@@ -42,7 +42,7 @@ finish() {
 main() {
     source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh" || return 1
     source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
-    local list=${1:?usage: run.sbatch LIST [OFFSET]} config run pid code index
+    local list=${1:?usage: run.sbatch LIST [OFFSET]} config fields run name ranks pid code index
     [[ -f $list ]] || { echo "task list not found: $list (stage1b.sh / advance.sh write it)" >&2; return 1; }
     index=$((${2:-0} + ${SLURM_ARRAY_TASK_ID:-0}))    # OFFSET: this array's first line, a list split within MaxArraySize
     config=$(sed -n "$((index + 1))p" "$list")
@@ -50,7 +50,12 @@ main() {
     # before any side effect: torch's import creates the inductor cache, so authorization runs without the release's
     env -u TORCHINDUCTOR_CACHE_DIR -u TRITON_HOME -u HF_HOME \
         "${release_python[@]}" -m experiments.release.gates --authorize "$config" --root "$RELEASE_ROOT" || return 1
-    run=$RELEASE_ROOT/runs/$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$config")
+    fields=$("${release_python[@]}" -c 'import sys
+from experiments.release.config import RunConfig
+c = RunConfig.load(sys.argv[1])
+print(c.name, c.ranks_per_node)' "$config") || return 1    # torchrun starts the ranks the config names
+    read -r name ranks <<<"$fields"
+    run=$RELEASE_ROOT/runs/$name
     if [[ -f $run/final.json ]]; then    # a kill while the trainer pruned leaves ckpt/: the trainer alone prunes it and exits before any collective
         "${release_python[@]}" -m experiments.release.train "$config"
         return
@@ -59,7 +64,7 @@ main() {
     rm -f "$run/REQUEUE"
     trap 'touch "$run/STOP"' USR1
     srun env -u CUDA_VISIBLE_DEVICES "${release_python[@]}" -m torch.distributed.run \
-        --nproc_per_node=gpu --nnodes="$SLURM_JOB_NUM_NODES" --rdzv_id="$SLURM_JOB_ID" \
+        --nproc_per_node="$ranks" --nnodes="$SLURM_JOB_NUM_NODES" --rdzv_id="$SLURM_JOB_ID" \
         --rdzv_backend=c10d --rdzv_endpoint="$MASTER_ADDR:$MASTER_PORT" \
         -m experiments.release.train "$config" &
     pid=$!

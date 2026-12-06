@@ -141,7 +141,7 @@ def _cluster(tmp_path):
         bin_dir / "sbatch",
         '#!/bin/bash\necho "sbatch $PWD $*" >>"$STUB_LOG"\n'
         'for argument in "$@"; do [[ $argument == *.sbatch ]] && { [[ -f $argument ]] || exit 9; }; done\n'
-        'echo 4242\n',
+        '[[ -n $STUB_SERIAL ]] && { grep -c "^sbatch" "$STUB_LOG"; exit 0; }\necho 4242\n',    # serial: the call's number
     )
     _script(bin_dir / "srun", '#!/bin/bash\nexec bash -c "$SRUN_STUB"\n')
     _script(bin_dir / "setsid", '#!/bin/bash\nexec "$@"\n')
@@ -378,6 +378,18 @@ def test_run_sbatch_fails_on_an_unreadable_final_json(cluster, tmp_path):
     assert (run / "ckpt").exists() and _calls(cluster) == []
 
 
+@pytest.mark.parametrize("ranks", [1, 4])
+def test_run_sbatch_starts_the_ranks_its_config_names(cluster, tmp_path, ranks):
+    """Codex's case: torchrun started every GPU of the node whatever the config named, so a one-rank premise run met
+    four ranks and its trainer refused the topology before publishing its evidence."""
+    task_list, run = _run_list(tmp_path, ranks_per_node=ranks)
+    _script(Path(cluster["env"]["PATH"].split(os.pathsep)[0]) / "srun", '#!/bin/bash\necho "srun $*" >>"$STUB_LOG"\n')
+    result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], RUN=run.as_posix())
+    assert result.returncode == 0, result.stderr
+    [call] = [c for c in _calls(cluster) if c.startswith("srun")]
+    assert f" --nproc_per_node={ranks} " in call, call
+
+
 @pytest.mark.skipif(os.name == "nt", reason="SIGUSR1 is unavailable on Windows")
 def test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes(cluster, tmp_path):
     """The real trainer behind the stub srun, through torchrun on CPU (one process, as on a one-GPU node)."""
@@ -587,14 +599,15 @@ def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cl
 
 
 def _calibrate(root):
-    """Stage 1b's calibration of every shape the Stage 2 grid submits."""
-    shapes = {
-        sweep.shape_key(c): c["micro_seqs"]
-        for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))
-    }
+    """Stage 1b's calibration of every benchmarked shape (`sweep.bench_configs`), at its least benchmarked micro-batch
+    (stage 1b takes the greatest that fits, the estimate; the least makes calibration change the runs)."""
+    bench, shapes = sweep.bench_configs(root), {}
+    for c in bench:
+        key = sweep.shape_key(c)
+        shapes[key] = min(c["micro_seqs"], shapes.get(key, c["micro_seqs"]))
     (root / "calibration").mkdir()
     (root / "calibration" / "micro.json").write_text(json.dumps(    # current: the benchmark runs as they are now
-        {"inputs": sweep.inputs_hash(root, [c["name"] for c in sweep.bench_configs(root)]), "shapes": shapes}))
+        {"inputs": sweep.inputs_hash(root, [c["name"] for c in bench]), "shapes": shapes}))
 
 
 def _option(call, name, default):
@@ -606,6 +619,15 @@ def _listed(call):
     *_, path, offset = call.split()
     count = int(_option(call, "array", None).split("%")[0].removeprefix("0-")) + 1
     return [Path(line).stem for line in Path(path).read_text().split()[int(offset):int(offset) + count]]
+
+
+def _premises(call):
+    """Whether ``call`` submits premise runs (`preflight.sh` premise_jobs: a list named by its content)."""
+    return "/premises-" in call
+
+
+def _phase_arrays(calls):
+    return [call for call in calls if "--array=" in call and not _premises(call)]
 
 
 def _concurrent_nodes(calls):
@@ -673,9 +695,14 @@ def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv,
     _calibrate(tmp_path / "root")
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
     assert result.returncode == 0, result.stderr[-2000:]
-    arrays = [call for call in calls if "--array=" in call]
+    arrays = _phase_arrays(calls)
     nodes = [_option(call, "nodes", "1") for call in arrays]
     assert len(nodes) == len(set(nodes))
+    premised = [call for call in calls if _premises(call)]    # the grid's engine runs read the premise runs first
+    expected = {c["name"] for stage in ("W", "L", "D", "P")
+                for c in sweep.generate("small", stage, "premises", tmp_path / "root" / "runs")}
+    assert expected and sorted(name for call in premised for name in _listed(call)) == sorted(expected)
+    assert all(_option(call, "dependency", "") == "afterany:" + ":".join(["4242"] * len(premised)) for call in arrays)
     grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", tmp_path / "root" / "runs")]
     assert sorted(set(nodes)) == sorted({str(c["nodes"]) for c in grid})
     listed = [name for call in arrays for name in _listed(call)]
@@ -697,14 +724,16 @@ def test_advance_splits_a_phase_beyond_max_array_size_into_arrays_covering_each_
     assert len([c for c in expected if c["nodes"] == 1]) > sweep.MAX_ARRAY_SIZE    # gate 2.1's compared seeds
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
     assert result.returncode == 0, result.stderr[-2000:]
-    arrays = [call for call in calls if "--array=" in call]
+    arrays = _phase_arrays(calls)
     assert all(len(_listed(call)) <= sweep.MAX_ARRAY_SIZE for call in arrays)
     assert len([call for call in arrays if _option(call, "nodes", "1") == "1"]) == len(sweep.array_chunks(
         len([c for c in expected if c["nodes"] == 1])
     ))
     listed = [name for call in arrays for name in _listed(call)]
     assert sorted(listed) == sorted(c["name"] for c in expected)    # every run exactly once
-    assert _concurrent_nodes(calls) <= sweep.MAX_NODES
+    premised = [call for call in calls if _premises(call)]    # the phase's arrays run after these, at once
+    assert _concurrent_nodes(premised) <= sweep.MAX_NODES
+    assert _concurrent_nodes([re.sub(r" --dependency=\S+", "", call) for call in arrays]) <= sweep.MAX_NODES
     assert "--dependency=afterany:" + ":".join(["4242"] * len(arrays)) in calls[-1]    # the follow-up waits on every one
 
 
@@ -714,6 +743,7 @@ def test_advance_submits_gate_21s_due_later_look_through_the_sweep_cli(cluster_w
     submits exactly its runs."""
     root = tmp_path / "root"
     monkeypatch.setenv("RELEASE_ROOT", str(root))
+    _calibrate(root)
     carried = {}
     while True:
         state, due, reason, _ = advance.decide(root, "small")
@@ -733,10 +763,9 @@ def test_advance_submits_gate_21s_due_later_look_through_the_sweep_cli(cluster_w
     assert due.key == "w-1" and due.phase == "w-seeds-1"
     expected = advance.expected(due, "small", root)
     assert expected
-    _calibrate(root)
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
     assert result.returncode == 0, result.stderr[-2000:]
-    listed = [name for call in calls if "--array=" in call for name in _listed(call)]
+    listed = [name for call in _phase_arrays(calls) for name in _listed(call)]
     assert sorted(listed) == sorted(c["name"] for c in expected)
 
 
@@ -784,7 +813,7 @@ def test_advance_retry_clears_stopped_and_resubmits_only_the_missing_runs(cluste
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small", "--retry"])
     assert result.returncode == 0, result.stderr[-2000:]
     assert not (root / "advance" / "STOPPED").exists()
-    listed = [name for call in calls if "--array=" in call for name in _listed(call)]
+    listed = [name for call in _phase_arrays(calls) for name in _listed(call)]
     assert sorted(listed) == sorted(c["name"] for c in grid[1:])
 
 
@@ -888,16 +917,30 @@ def test_stage3_refuses_without_explicit_go(cluster_with_venv, tmp_path):
 
 
 def test_stage1b_holds_every_gpu_job_until_the_environment_passes(cluster_with_venv):
+    cluster_with_venv["env"]["STUB_SERIAL"] = "1"    # each job's id is its submission's number
     result, submitted = _login(cluster_with_venv, ["stage1b.sh"])
     assert result.returncode == 0, result.stderr[-2000:]
+    ids = {call: str(number) for number, call in enumerate(submitted, 1)}
     assert "check_env.sbatch" in submitted[0] and "--dependency" not in submitted[0]
     assert len(submitted) > 2
     for call in submitted[1:]:
-        assert _option(call, "dependency", "").split(",")[0] == "afterok:4242", call    # the stub's id for the environment job
+        assert _option(call, "dependency", "").split(",")[0] == "afterok:1", call    # the environment job's id
         assert "--kill-on-invalid-dep=yes" in call.split(), call
     (requeue,) = [call for call in submitted[1:] if "--signal=B:USR1@300" in call]
-    bench = [call for call in submitted[1:] if "--array=" in call]
-    assert _option(requeue, "dependency", "") == "afterok:4242,afterany:" + ":".join(["4242"] * len(bench))    # after the bench
+    bench = _phase_arrays(submitted[1:])
+    premised = [call for call in submitted if _premises(call)]
+    for call in premised:    # each on its runs' nodes: a premise run splits its batch as its four-node target does
+        *_, path, _ = call.split()
+        listed = {json.loads(Path(line).read_text())["nodes"] for line in Path(path).read_text().split()}
+        assert listed == {int(_option(call, "nodes", None))}, call
+    counts = list(dict.fromkeys(int(_option(call, "nodes", None)) for call in premised))
+    assert len(counts) > 1 and max(counts) > 1
+    groups = [[call for call in premised if int(_option(call, "nodes", None)) == nodes] for nodes in counts]
+    for earlier, later in zip(groups, groups[1:]):    # one node count after another: their nodes never add up
+        assert all(_option(call, "dependency", "") == "afterok:1,afterany:" + ":".join(ids[c] for c in earlier)
+                   for call in later), later
+    assert all(_option(call, "dependency", "") == "afterok:1" for call in groups[0])
+    assert _option(requeue, "dependency", "") == "afterok:1,afterany:" + ":".join(ids[call] for call in bench)
 
 
 @pytest.mark.parametrize("preflight_exit", ["0", "1"])
@@ -1053,11 +1096,12 @@ def test_advance_records_each_array_as_it_is_submitted(cluster_with_venv, launch
     _calibrate(root)
     _script(
         tmp_path / "bin" / "sbatch",
-        '#!/bin/bash\nn=$(($(grep -c "^sbatch" "$STUB_LOG") + 1))\necho "sbatch $*" >>"$STUB_LOG"\n'
+        '#!/bin/bash\nn=$(($(grep "^sbatch" "$STUB_LOG" | grep -vc /premises-) + 1))\necho "sbatch $*" >>"$STUB_LOG"\n'
+        '[[ $* != */premises-* ]] || { echo 4999; exit 0; }\n'
         '(($n < 2)) || { echo "sbatch: error" >&2; exit 1; }\necho 500$n\n',
     )
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
-    assert result.returncode != 0 and len(calls) == 2
+    assert result.returncode != 0 and len([call for call in calls if not _premises(call)]) == 2
     records = [json.loads(line) for line in (root / "advance" / "log.jsonl").read_text().splitlines()]
     assert records == [{"kind": "phase", "variant": "small", "phase": "grid", "jobs": ["5001"]}]
 

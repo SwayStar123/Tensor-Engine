@@ -1,21 +1,31 @@
 """Plants of the floored divisors' checks, on the models their own tests (`tests.test_norm_eps_dominance`) refute."""
 from __future__ import annotations
 
+import math
+from contextlib import nullcontext
 from functools import cache
+from unittest import mock
 
 import torch
+import torch.nn.functional as F
+from torch import fx
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.assumptions import floor_attained
-from tensor_engine.errors import DerivationError
+from tensor_engine.assumptions import FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK, floor_attained, lower_premise
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
+from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inherited_premises, require_branch,
+                                            require_factor_branch)
+from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
-from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
+from tensor_engine.validate import (CheckReading, ShippedModel, UserModule, _checked_mode, _configuration, _Entries,
+                                   _on_build, _Same, build_readings, divisor_rows, floor_branch, merged,
+                                   premise_readings, transferable, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
+from tests import test_pool_base_value as pools
 from tests.plants import Plant, guards
 
 NOT_CHECKS = {
@@ -103,10 +113,132 @@ def _floor_bound() -> ShippedModel:
     return ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4)
 
 
-def _upstream(input_factor: float):
+def _upstream_model(input_factor: float) -> ShippedModel:
+    """h's floored rows below its epsilon at ``input_factor`` 1e-5."""
     d = derive_for(eps._premised(input_factor), ADAM)
-    return upstream_floor_rows(ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True),
-                               seeds=eps.SEEDS)
+    return ShippedModel(d, ADAM, eps._base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True)
+
+
+def _upstream(input_factor: float):
+    return upstream_floor_rows(_upstream_model(input_factor), seeds=eps.SEEDS)
+
+
+def _readings(input_factor: float):
+    """`premise_readings` of `_upstream_model`: h's rows refute its premise at ``input_factor`` 1e-5."""
+    return premise_readings(_upstream_model(input_factor), seeds=eps.SEEDS)
+
+
+def _logit_range(**options):
+    return eps._logit_range(eps._premised_mhc(**options))
+
+
+def _base_build_reading(ratio: float):
+    """`_on_build` of the premised mHC's Sinkhorn on a shipped model at ``ratio`` times its base width, every margin
+    1."""
+    d = eps._premised_mhc(logit_scale=0.05)
+    model = ShippedModel(d, ADAM, eps._base_sizes(d, ratio), batch=4, seq=4, inputs_are_data=True)
+    return _on_build(model, [_op(d, "B")], lambda op, xs: 1.0, 1, 0)
+
+
+@cache
+def _scaled_mhc():
+    return eps._premised_mhc(logit_scale=0.05)
+
+
+@cache
+def _pool_premised():
+    """A pool into a floored norm: the norm's location is premised on the pool's logit scale."""
+    g, out, _, _ = pools._graph(2)
+    g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
+           CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def _inherited(sourceless: bool):
+    """`inherited_premises` of `_pool_premised`, its premised locations naming no source when ``sourceless``."""
+    with mock.patch.object(base, "lower_premises", lambda *args: frozenset()) if sourceless else nullcontext():
+        return inherited_premises(_pool_premised())
+
+
+def _divisor_rows(latent_eps: float | None, ratio: int):
+    """`divisor_rows` on `_LatentModule` built at ``ratio`` x its base width (eps 0.02: its latent rows, above it at the
+    base, below it by 16x)."""
+    build, example, traced, d, rules = eps._latent_traced(latent_eps)
+    return divisor_rows(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale={"width": 32 * ratio}))
+
+
+def _norm(eps: float | None, shift: bool = False) -> list[dict]:
+    """The `_configuration` of a functional RMS norm traced at ``eps`` (``shift``: of its input plus one, an operation
+    more)."""
+    return _configuration(fx.symbolic_trace(lambda x: F.rms_norm(x + 1 if shift else x, (4,), eps=eps)))
+
+
+_SAME = torch.zeros(2)     # one tensor: `_Same` holds it as itself
+
+
+def _dropout(training: bool) -> list[dict]:
+    """The `_configuration` of a functional dropout masking when ``training``."""
+    return _configuration(fx.symbolic_trace(lambda x: F.dropout(x, 0.1, training=training)))
+
+
+def _dropout_module(training: bool) -> list[dict]:
+    """The `_configuration` of a dropout module in mode ``training``."""
+    return _configuration(fx.symbolic_trace(torch.nn.Sequential(torch.nn.Dropout(0.1))).train(training))
+
+
+def _attention(change: str = "") -> tuple[list[dict], list[dict]]:
+    """(executed, checked) `_configuration`s of a self-attention leaf, its output projection between them kept, its
+    bias refilled in place (``change`` "bias") or swapped for a same-shaped one ("swap")."""
+    attention = torch.nn.MultiheadAttention(4, 2, batch_first=True)
+    module = torch.nn.Sequential(attention)
+    checked = _configuration(fx.symbolic_trace(module))
+    if change == "bias":
+        torch.nn.init.constant_(attention.out_proj.bias, 1.0)
+    if change == "swap":
+        attention.out_proj = torch.nn.modules.linear.NonDynamicallyQuantizableLinear(4, 4)
+    return _configuration(fx.symbolic_trace(module)), checked
+
+
+def _loss(function) -> list[dict]:
+    """The `_configuration` of ``function`` (a loss taking a ``target`` argument) of two inputs."""
+    return _configuration(fx.symbolic_trace(lambda x, y: function(x, y)))
+
+
+def _leaf(setting) -> list[dict]:
+    """The `_configuration` of a linear map whose module holds ``setting`` as a public attribute."""
+    linear = torch.nn.Linear(2, 2)
+    linear.setting = setting
+    return _configuration(fx.symbolic_trace(torch.nn.Sequential(linear)))
+
+
+def _scaled_at(scale: dict) -> dict:
+    """`UserModule._at` of `_LatentModule` at ``scale`` (an axis its builder does not take: refused)."""
+    build, example, traced, d, rules = eps._latent_traced(None)
+    return UserModule(build, example, traced, d, rules, scale=scale)._at
+
+
+def _read_against(width: int):
+    """`premise_readings` of `_LatentModule` at its base build, its base readings read at ``width`` (off it: refused)."""
+    build, example, traced, d, rules = eps._latent_traced(None)
+    scale = None if width == traced.bases["width"] else {"width": width}
+    return premise_readings(UserModule(build, example, traced, d, rules, inputs_are_data=True),
+                            UserModule(build, example, traced, d, rules, inputs_are_data=True, scale=scale), seeds=1)
+
+
+def _scaled_branch(width: int):
+    build, example, traced, d, rules = eps._latent_traced(None)
+    scale = None if width == traced.bases["width"] else {"width": width}
+    return floor_branch(UserModule(build, example, traced, d, rules, inputs_are_data=True, scale=scale), seeds=1)
+
+
+def _merged(at_base: CheckReading, at_build: CheckReading) -> CheckReading:
+    return merged([("base build", at_base), ("target build", at_build)])
+
+
+def _transferable(at_base: CheckReading | None):
+    """A Sinkhorn's reading at a target off the base build, with ``at_base`` its base build's (None: unread)."""
+    return transferable({SINKHORN_RANGE_CHECK: CheckReading({"s": (2.0,)}, {})},
+                        None if at_base is None else {SINKHORN_RANGE_CHECK: at_base}, True)
 
 
 def _unexecuted():
@@ -142,8 +274,79 @@ PLANTS = {
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
-    "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
+    "tensor_engine.parameterization:inherited_premises": Plant(lambda: _inherited(True), lambda: _inherited(False),
+                                                               raises=AssertionError),
+    "tensor_engine.parameterization:inherited_premises.<locals>.premises": Plant(
+        lambda: _inherited(True), lambda: _inherited(False), raises=AssertionError),
+    "tensor_engine.validate:sinkhorn_logit_range": (
+        Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
+        Plant(lambda: eps._collapsed_chain(1e-3), lambda: eps._collapsed_chain(1.0)),
+        # a shared Sinkhorn's second stream cancelled by its last write: only its carried output shows it
+        Plant(lambda: eps._collapsed_chain(0.0, shared=True, collapsed="cres"),
+              lambda: eps._collapsed_chain(1.0, shared=True, collapsed="cres"))),
+    "tensor_engine.validate:sinkhorn_logit_range.<locals>.margin": Plant(
+        lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
+        raises=FloatingPointError),
+    "tensor_engine.validate:pool_output_floor": Plant(lambda: pools._checked(cancelling=True)[0],
+                                                       lambda: pools._checked()[0]),
+    "tensor_engine.validate:_premised_values": tuple(Plant(lambda f=f: pools._checked(output=lambda x: f * x)[0],
+                                                           lambda: pools._checked()[0]) for f in (1e-3, math.nan)),
+    "tensor_engine.validate:_on_build": Plant(
+        lambda: _base_build_reading(2), lambda: _base_build_reading(1),
+        fired=lambda found: not found.margins and "not the base build" in found.unmeasured["B"],
+        silent=lambda found: found.confirmed),
+    "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
+                                                      [("bogus",)]),
+    "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),
+                                            Plant(lambda: _scaled_branch(64), lambda: _scaled_branch(32),
+                                                  raises=ValueError)),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
+    "tensor_engine.validate:premise_readings": (
+        Plant(lambda: _readings(1e-5), lambda: _readings(1.0),
+              fired=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].refuted == ("h",),
+              silent=lambda found: list(found) == [FLOOR_ROWS_CHECK] and found[FLOOR_ROWS_CHECK].confirmed),
+        Plant(lambda: _read_against(64), lambda: _read_against(32), raises=ValueError)),
+    # a premise holds only where it holds at both builds: a refusal or a gap at either one stands
+    "tensor_engine.validate:merged": (
+        Plant(lambda: _merged(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (0.5,)}, {})),
+              lambda: _merged(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (1.5,)}, {})),
+              fired=lambda found: found.refuted == ("s",)),
+        Plant(lambda: _merged(CheckReading({}, {"s": "no consumer"}), CheckReading({"s": (1.5,)}, {})),
+              lambda: _merged(CheckReading({"s": (2.0,)}, {}), CheckReading({"s": (1.5,)}, {})),
+              fired=lambda found: found.unmeasured == {"s": "base build: no consumer"})),
+    # off the base build a base value's premise needs the base build's reading: none read holds nowhere
+    "tensor_engine.validate:transferable": Plant(
+        lambda: _transferable(None), lambda: _transferable(CheckReading({"s": (2.0,)}, {})),
+        fired=lambda found: "not read at the base build" in found[SINKHORN_RANGE_CHECK].unmeasured["s"],
+        silent=lambda found: found[SINKHORN_RANGE_CHECK].confirmed),
+    "tensor_engine.validate:build_readings": Plant(
+        lambda: build_readings(_upstream_model(1e-5), seeds=eps.SEEDS),
+        lambda: build_readings(_upstream_model(1.0), seeds=eps.SEEDS),
+        fired=lambda found: found[FLOOR_ROWS_CHECK].refuted == ("h",),
+        silent=lambda found: found[FLOOR_ROWS_CHECK].confirmed),
+    "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
+                                                   raises=ValueError),
+    "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),
+                                                   [(_norm(1.0), _norm(None)), (_norm(None, True), _norm(None)),
+                                                    (_loss(F.l1_loss), _loss(F.mse_loss))],
+                                                   raises=UnsupportedMeasurementError)
+    # a mask may switch off between modes, never on: as a function's argument or a module's flag
+    + guards(_checked_mode, (_dropout(False), _dropout(True)), [(_dropout(True), _dropout(False))],
+             raises=UnsupportedMeasurementError)
+    + guards(_checked_mode, (_dropout_module(False), _dropout_module(True)),
+             [(_dropout_module(True), _dropout_module(False))], raises=UnsupportedMeasurementError)
+    # an opaque leaf's submodules: their values and identity
+    + guards(_checked_mode, _attention(), [_attention("bias"), _attention("swap")],
+             raises=UnsupportedMeasurementError),
+    "tensor_engine.validate:_configuration.<locals>.plain": guards(_leaf, (0.5,), [(object(),)],
+                                                                   raises=UnsupportedMeasurementError),
+    "tensor_engine.validate:_Entries.__eq__": Plant(lambda: _Entries(torch.zeros(2)) == _Entries(-torch.zeros(2)),
+                                                    lambda: _Entries(torch.zeros(2)) == _Entries(torch.zeros(2)),
+                                                    fired=lambda equal: not equal, silent=bool),
+    "tensor_engine.validate:_Same.__eq__": Plant(lambda: _Same(torch.zeros(2)) == _Same(torch.zeros(2)),
+                                                 lambda: _Same(_SAME) == _Same(_SAME),
+                                                 fired=lambda equal: not equal, silent=bool),
+    "tensor_engine.validate:divisor_rows": Plant(lambda: _divisor_rows(0.02, 16), lambda: _divisor_rows(None, 4)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(_unexecuted, _branch, raises=ValueError)),
 }

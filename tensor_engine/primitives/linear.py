@@ -711,7 +711,12 @@ class Linear(BaseValue, InitRows, MatrixUse):
         init = op.param.init_use or op
         plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
         drawn = init is op or plain and _same_gain(init, op)
-        return found._replace(centred=frozenset(fan_dims(op)[1])) if fresh and drawn and found is not None else None
+        if not (fresh and drawn) or found is None:
+            return None
+        # a copy axis it passes through, mapped alike (mean_k W x_k = W mean_k x_k): not its parameter's own dims, whose
+        # rows are independent draws
+        kept = found.mean_over & set(op.output.dims) - set(op.param.shape)
+        return found._replace(centred=frozenset(fan_dims(op)[1]), mean_over=kept)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
