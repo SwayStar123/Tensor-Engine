@@ -8,6 +8,7 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.claims import MLP_GAUSSIAN_PROCESS_LIMIT, NETSOR_MOMENT_MASTER_JOINTPL, SUM_OF_MEAN_PLUS_NOISE
 from tensor_engine.tp import claim_bridge
 from tensor_engine.tp.gaussian import GaussianMatrix
+from tensor_engine.tp.limits import ADAM_ENTRYWISE
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.series import Origin, Scalar, Series
 from tensor_engine.tp.tape import Node, Tape
@@ -177,7 +178,8 @@ def test_update_fluctuation_branches_read_the_sum_claim(monkeypatch):
     assert torch.equal(rank_out.coef(Fraction(1, 3)), rank_expected)
 
     hyper = Hyper(None, Scalar(2.0), None, Scalar(3.0))
-    pairs = AdamPairs(2, 2, 4.0, 4.0, hyper, 2, torch.Generator().manual_seed(0), unresolved)
+    pairs = AdamPairs(2, 2, 4.0, 4.0, hyper, 2, torch.Generator().manual_seed(0), unresolved,
+                      floor=ADAM_ENTRYWISE.floor)
     pairs.add_step((torch.ones(2, 1), torch.ones(2, 1), Fraction(0), Fraction(0), {}, {}, frozenset(), frozenset(),
                     Origin.ALGEBRAIC, None))
     adam_out = pairs.apply(vector)
@@ -192,7 +194,7 @@ def test_finite_rank_and_entrywise_actions_read_sum_claim(monkeypatch):
     rank = FiniteRank(Series.of(torch.tensor([[2.0], [3.0]])), Series.of(torch.ones(2, 1)),
                       torch.ones(1, 1), Fraction(0), 4.0, 4.0)
     hyper = Hyper(None, Scalar(2.0), None, Scalar(3.0))
-    pairs = AdamPairs(2, 2, 4.0, 4.0, hyper, 2, torch.Generator().manual_seed(0))
+    pairs = AdamPairs(2, 2, 4.0, 4.0, hyper, 2, torch.Generator().manual_seed(0), floor=ADAM_ENTRYWISE.floor)
     pairs.add_step((torch.ones(2, 1), torch.ones(2, 1), Fraction(0), Fraction(0), {}, {}, frozenset(), frozenset(),
                     Origin.ALGEBRAIC, None))
     before_rank, before_entry = rank.apply(vector), pairs.apply(vector)

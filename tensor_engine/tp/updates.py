@@ -21,9 +21,12 @@ eps) invariant to the scale of G, so only G's leading order enters (its largest 
 """
 from __future__ import annotations
 
+import functools
+import itertools
 import math
 import sys
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from fractions import Fraction
 
 import torch
@@ -50,7 +53,8 @@ class Hyper:
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):
-    """Factors of the largest nonzero gradient order and the products' floor, or None for identically zero products.
+    """Factors of the largest nonzero gradient order and the products' unread part (their floor and their orders below
+    that one), or None for identically zero products.
 
     A small residue can hide a nonzero asymptotic leading term: descend only after an exact cancellation certificate
     for the stored factors. Cancellation beyond the complete product window, or onto the factors' floors, is refused."""
@@ -60,8 +64,7 @@ def leading_common(pairs: list[tuple[Series, Series]]):
             for ex, tx in x.terms.items():
                 orders.setdefault(ed + ex, []).append((td, tx))
     floor = merged(*(product_floor(d, x) for d, x in pairs))
-    if not orders or not any(bool((td.coef.any(dim=0) & tx.coef.any(dim=0)).any())
-                             for products in orders.values() for td, tx in products):
+    if not orders or not any(_meets(td, tx) for products in orders.values() for td, tx in products):
         # every product exactly zero: no gradient (not a cancellation), unless the decided factors' floors make one; an
         # undetermined factor's refusal reaches the weight through its cotangent (`GrownMatrix.step`)
         if floor is not None and not any(d.undetermined or x.undetermined for d, x in pairs):
@@ -91,16 +94,26 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         dd |= td.dependencies
         dx |= tx.dependencies
         origins.append(product_origin(td.origin, tx.origin))
+    lower = {e: [par_mul(td.parity, tx.parity) for td, tx in products if _meets(td, tx)]
+             for e, products in orders.items() if e < best}
+    lower = {e: parities for e, parities in lower.items() if parities}
+    if lower:
+        floor = merged(floor, Floor(max(lower), functools.reduce(par_merge, itertools.chain(*lower.values()))))
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
     # put it all on D
     return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins), floor
 
 
-def step_order(unknown: Floor | None, scale, exp) -> Fraction | None:
-    """Where a normalised step (Adam's, Muon's: smooth and of degree 0 in the gradient over its denominator's order
-    ``scale``, at r^exp there) holds its gradients' ``unknown`` part: at that part's order relative to ``scale``, at the
-    step's own where it reaches it."""
-    return None if unknown is None else exp + unknown.order - highest(scale, unknown.order)
+def _meets(td, tx) -> bool:
+    """Whether two factor terms share a column where both are nonzero (a nonzero product)."""
+    return bool((td.coef.any(dim=0) & tx.coef.any(dim=0)).any())
+
+
+def response(e, scale, exp, degree=0) -> Fraction:
+    """Where a part of order ``e`` of its input that a step does not read moves it: a map homogeneous of degree p in the
+    input (a normalised step, Adam's or Muon's over its denominator's order ``scale``: p = 0; a linear one: p = 1), at
+    r^(exp + p scale) on the orders it reads, moves by r^(exp + e - (1 - p) scale), at most its own order."""
+    return exp + e - (1 - degree) * highest(scale, e)
 
 
 def _exact_cancellation(products: list) -> bool:
@@ -356,19 +369,31 @@ class AdamRunning:
     (the gradient's exponent minus eps's, per power) are kept down to ``window`` below the first. This is the asymptotic
     regime even when a small damping coefficient puts its crossover at a very large finite width (one beyond REACH is
     recorded, `take_unreached`). The EMAs are the state,
-    so a step costs O(entries) whatever the number of steps before it."""
+    so a step costs O(entries) whatever the number of steps before it. ``unread`` collects what the steps do not read
+    (`limits.LimitRule.floor`): the gradients' parts below their pushed orders, a gradient below the top, the top a
+    larger one restarts; ``parity`` is the read gradients'."""
 
     def __init__(self, betas, eps: Scalar | None, window: Fraction | None = None):
         self.betas, self.eps, self.window = betas, eps, kept_window() if window is None else window
         self.t = 0
         self.top: Fraction | None = None
         self.m = self.v = None
+        self.unread: Floor | None = None
+        self.parity: Parity | None = None
 
-    def push(self, g: torch.Tensor | None, e) -> dict | None:
+    def push(self, g: torch.Tensor | None, e, unread: Floor | None = None, parity=Parity()) -> dict | None:
+        """``unread``: the gradient's part below ``e``; ``parity``: its order e's."""
         b1, b2 = self.betas
         self.t += 1
         if e is not None and (self.top is None or e > self.top):
-            self.top, self.m, self.v = e, torch.zeros_like(g), torch.zeros_like(g)
+            if self.top is not None:
+                unread = merged(unread, Floor(self.top, self.parity))
+            self.top, self.m, self.v, self.parity = e, torch.zeros_like(g), torch.zeros_like(g), Parity.of(parity)
+        elif e is not None and e < self.top:
+            unread = merged(unread, Floor(e, parity))
+        elif e is not None:
+            self.parity = par_merge(self.parity, parity)
+        self.unread = merged(self.unread, unread)
         if self.top is None:
             return None
         self.m.mul_(b1)             # in place: the EMAs are this object's own
@@ -422,6 +447,7 @@ class AdamPairs:
     par_d: dict | None = None
     par_x: dict | None = None
     dependencies: Families = Families()
+    floor: Callable = field(kw_only=True)        # its rule's `limits.LimitRule.floor`
 
     def __post_init__(self):
         self.cols = torch.randperm(self.c_in, generator=self.gen)[:min(self.sample, self.c_in)]
@@ -436,16 +462,14 @@ class AdamPairs:
         self.gradient_origin = None
         self.gradient_top = None
         self.live = False
-        self.unknown: Floor | None = None        # the gradients' unknown part (`step_order`)
 
     def add_step(self, factors) -> None:
         scale = -self.hyper.lr.coef * self.hyper.mult.coef
         if factors is None:
-            g_cols = g_rows = e = None
+            g_cols = g_rows = e = floor = parity = None
         else:
             d, x, e_d, e_x, pd, px, dd, dx, origin, floor = factors
-            e = e_d + e_x
-            self.unknown = merged(self.unknown, floor)
+            e, parity = e_d + e_x, par_mul(pd, px)
             g_cols, g_rows = d @ x[self.cols].T, d[self.rows] @ x.T
             self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
             self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
@@ -455,8 +479,8 @@ class AdamPairs:
             elif e == self.gradient_top:
                 self.gradient_origin = sum_origin(self.gradient_origin, origin)
             self.live = True
-        _add_into(self.total_cols, self.on_cols.push(g_cols, e), scale)
-        self.last_rows = self.on_rows.push(g_rows, e)
+        _add_into(self.total_cols, self.on_cols.push(g_cols, e, floor, parity), scale)
+        self.last_rows = self.on_rows.push(g_rows, e, floor, parity)
         _add_into(self.total_rows, self.last_rows, scale)
         for shift in self.last_rows or {}:
             current = self.gradient_origin
@@ -479,10 +503,10 @@ class AdamPairs:
             return Series()
         grow, totals = (self.grow_out, self.total_rows) if transpose else (self.grow_in, self.total_cols)
         par = self.par_x if transpose else self.par_d
-        eps = self.on_rows.eps
-        step = step_order(self.unknown, highest(self.on_rows.top, None if eps is None else eps.exp), self.exp)
+        eps, adam = self.on_rows.eps, self.on_rows
+        step = self.floor(adam.unread, highest(adam.top, None if eps is None else eps.exp), self.exp, adam.parity)
         orders = ([y.floor.order + self.exp + max(totals)] if y.floor is not None and totals else []) + (
-            [step + y.top] if step is not None and y.top is not None else [])
+            [step.order + y.top] if step is not None and y.top is not None else [])
         out = Series(floor=Floor(max(orders) + sum_power(grow, zero_mean=False), par_merge(par, Parity()))
                      if orders else None)
         for ey, ty in y.terms.items():
