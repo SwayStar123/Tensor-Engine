@@ -6,9 +6,9 @@ c^(a + b) or c^w. Products add grades, quotients subtract, powers multiply (pro 
 three rules are the whole proof, by substitution and induction over steps). A transform records its step and the
 quantities its damping is added to as `Expression`s over its `State`s (`calculus.Transform.output`, ``damping``);
 `sde.schedule` reads them split by moment, tests/test_grades.py checks each against the executed step. Guards against
-division by zero at roundoff (``clamp_min(tiny)``) are not recorded. A step's `Homogeneity` and `RowScaling` are read off
-its records where its transform declares the step exactly covariant (`calculus.Transform.covariant`). Each damped quantity is declared with
-where it and its eps are formed (`Formed`, `calculus.Transform.damped_quantities`).
+division by zero at roundoff (``clamp_min(tiny)``) are not recorded. A step's `Homogeneity` and `RowScaling` are read
+off its records where its transform declares the step exactly covariant (`calculus.Transform.covariant`). Each damped
+quantity is declared with where it and its eps are formed (`Formed`, `calculus.Transform.damped_quantities`).
 """
 from __future__ import annotations
 

@@ -101,8 +101,9 @@ One exponent per fused parameter is maximal for every slice only where an exchan
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
 bracketed, not derived. A fused parameter's one Adam eps is its smallest slice reading, so a slice the exchange moves
 above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. Fused qkv's
-rules are the separate ones moved along the v / out gauge: exactly under SGD and Lion, under Adam but for that eps,
-under Muon / Shampoo only given `parts.ROW_BLOCK_SPECTRA`. The delta rule's v is a q↔v gauge point; its erasure is
+rules are the separate ones moved along the v / out gauge: exactly where the step rescales with its row blocks and
+reads only its own rows (`Transform.row_scaling`, read off its records: SGD, Lion), under Adam but for that eps, and
+only given `parts.ROW_BLOCK_SPECTRA` where its rows read other rows (Muon, Shampoo, Newton-Schulz of Sign). The delta rule's v is a q↔v gauge point; its erasure is
 derived Θ(1); its memory is min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
 fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
 by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width demo beyond KDA's decay chain, whose

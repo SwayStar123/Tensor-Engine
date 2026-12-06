@@ -135,10 +135,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
     free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
     if free := [name for name in free if name in steps_of]:
         _state(steps, GRADIENT_FREE_SLICE, free)
-    # a step whose rows read other rows, its slices' constants resting on comparable spectra
-    shared = [s.param for s in trained if not _own(steps_of[s.param])
-              and (s in coupled and steps_of[s.param].row_blocks is not RowBlocks.POOLED
-                   or steps_of[s.param].row_scaling is not None)]
+    shared = [s.param for s in trained if _spectra_shared(steps_of[s.param], s in coupled)]
     for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}, steps):
         r, transform = d.params[name], steps_of[name]
         share, own, scaling = transform.row_blocks, _own(transform), transform.row_scaling
@@ -174,7 +171,8 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             shift = _own_shifts(transform, g_fused, damped_at, fan_in, fan_out, by_reader)
             why = shift if isinstance(shift, str) else _accepted(steps, name, shift)
         elif share not in (RowBlocks.SPANNED, RowBlocks.SPANNED_BAND, RowBlocks.RATIO):
-            why = "its step does not rescale with its rows (`row_scaling`) and its transform declares no share (`RowBlocks`)"
+            why = ("its step does not rescale with its rows (`row_scaling`) and its transform declares no share "
+                   "(`RowBlocks`)")
         elif largest is None and not all(is_mono(g) for g in gradients):
             why = "an envelope among them, not ordered on every ray"
         else:
@@ -428,6 +426,14 @@ def _own(transform) -> bool:
     (`RowBlocks.OWN`)."""
     scaling = transform.row_scaling
     return scaling.own_rows if scaling is not None else transform.row_blocks is RowBlocks.OWN
+
+
+def _spectra_shared(transform, coupled: bool) -> bool:
+    """Whether its slices' constants rest on comparable spectra (`ROW_BLOCK_SPECTRA`): its rows read other rows, and it
+    rescales with them or, ``coupled``, shares itself otherwise than by a pooled statistic."""
+    if _own(transform):
+        return False
+    return transform.row_scaling is not None or coupled and transform.row_blocks is not RowBlocks.POOLED
 
 
 def _scale_free(optimizer, r, transform) -> bool:
