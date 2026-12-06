@@ -226,7 +226,7 @@ def moe_sgd_coarse_keys_identity : Prop :=
     derivative 1/eps at 0 and 1/(4 eps) at eps, so its derivative's Lipschitz constant is at least 3/(4 eps^2): an eps
     falling with width against the coherent gradient has no width-uniform bound. Entrywise Adam on W, W2 (fixed eps > 0,
     nonzero lr) leaves the gradient factors' span: not R.
-    Used by: calculus (`Transform.regular_update`: the transforms whose step is R, so B5 / B6 cover them). -/
+    Used by: calculus (`Transform.regularity`, `Optimizer.regular_update`: the updates in R, which B5 / B6 cover). -/
 def moe_regular_updates_identity : Prop :=
   ∀ (B : ℕ) (η β wd β1 β2 ε : ℝ),
     (moeSgdOpt η).Regular B ∧ (moeHeavyBallOpt η β wd).Regular B ∧

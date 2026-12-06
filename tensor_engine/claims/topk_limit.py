@@ -295,7 +295,7 @@ MOE_SGD_COARSE_KEYS = Claim(
 
 MOE_REGULAR_UPDATES = Claim(
     name="moe_regular_updates",
-    used_by="calculus (`Transform.regular_update`: the transforms whose step is R, so B5 / B6 cover them)",
+    used_by="calculus (`Transform.regularity`, `Optimizer.regular_update`: the updates in R, which B5 / B6 cover)",
     statement=("Instances of R (`MoeOpt.Regular`): SGD at the muP rates; zero-dampening, non-Nesterov heavy ball "
                "with a separate decoupled decay; plain bias-corrected Adam (`Ops.adamUpdate`, fixed betas, no decay) "
                "on U, Q, v at a fixed eps > 0 in coherent units with 0 < beta2 < 1, beside heavy ball on W, W2. "
