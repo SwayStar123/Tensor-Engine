@@ -175,14 +175,15 @@ def test_a_hook_delivering_anything_but_its_callers_object_leaves_every_value_un
 
 
 class _Tempered(nn.Module):
-    """A `_Norm` of its input transposed, called with a non-tensor leaf (``temperature``, unused by the leaf)."""
+    """A `_Norm`, doubled, of its input transposed, called with a non-tensor leaf (``temperature``, unused by the
+    leaf)."""
 
     def __init__(self):
         super().__init__()
         self.norm, self.temperature = _TemperedNorm(), 0.5
 
     def forward(self, x):
-        return self.norm(x.transpose(1, 2), self.temperature)
+        return 2 * self.norm(x.transpose(1, 2), self.temperature)
 
 
 class _TemperedNorm(_Norm):
