@@ -1234,8 +1234,8 @@ def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, fro
 
 
 def _not_certified(g: Graph, write: str) -> None:
-    """``write`` is never certified mean zero by Python (todo "Mean-zero writes in the core"): it is read at the coherent
-    bound (`write means bounded over depth`) or its CLT reading is stated (`writes mean zero over depth`)."""
+    """``write`` is never certified mean zero by Python (todo "Mean-zero writes in the core"): it is read at the
+    coherent bound (`write means bounded over depth`) or its CLT reading is stated (`writes mean zero over depth`)."""
     stated = {s.name: s.statement for s in derive_for(g, ADAM).stated}
     assert any(f"{write} (" in stated.get(name, "") for name in ("writes mean zero over depth",
                                                                  "write means bounded over depth")), stated.keys()
@@ -1259,8 +1259,8 @@ def test_a_norm_of_copies_is_not_certified_mean_zero():
     d, h = _block(g)
     g.init_laws.update(A="normal", B="normal")
     a = g.gain(g.input("c", d, encoding="dense"), "a", dims=(), param_name="A")
-    x = g.add(a, g.gain(g.act(a, "relu", name="r"), "b", dims=(), param_name="B"), "x")
-    _not_certified(_head(g, g.residual(h, g.norm(x, "n", gain=False), "res", scale=Mono.of(depth=-1))), "res")
+    s = g.add(a, g.gain(g.act(a, "relu", name="r"), "b", dims=(), param_name="B"), "s")
+    _not_certified(_head(g, g.residual(h, g.norm(s, "n", gain=False), "res", scale=Mono.of(depth=-1))), "res")
 
 
 def test_a_draw_applied_twice_is_not_certified_mean_zero():
@@ -1273,15 +1273,16 @@ def test_a_draw_applied_twice_is_not_certified_mean_zero():
 
 
 def test_a_write_reached_by_a_buffer_through_the_recurrence_is_not_certified_mean_zero():
-    """u_l = W_l h_l (one read of a fresh draw), then a unit update writing B_l - h'_l with a per-layer buffer B_l: with
-    B_l = sign(W_{l+1}) the next block starts at B_l and its first write is |W_{l+1}|, of positive mean."""
+    """u_l = W_l h_l (one read of a fresh draw), then an update writing B_l - h'_l with a per-layer buffer B_l: with a
+    unit multiplier and B_l = sign(W_{l+1}) the next block starts at B_l and its first write is |W_{l+1}|, of positive
+    mean (here at L^-1, a stable stack with the same recurrence through the buffer)."""
     g = Graph()
     d, h = _block(g)
     g.init_laws["W"] = "normal"
     h1 = g.residual(h, g.gain(h, "u", dims=(), param_name="W"), "res_u", scale=Mono.of(depth=-1))
     shift = g.offset(g.norm(g.input("e", d, encoding="dense"), "e_n", gain=False), "b_shift", table="shift")
     shift.producer.attrs.update(buffer="shift", buffer_axis=-1)
-    h2 = g.residual(h1, g.add(shift, g.gain(h1, "neg", dims=()), "w2"), "res_b", scale=Mono())
+    h2 = g.residual(h1, g.add(shift, g.gain(h1, "neg", dims=()), "w2"), "res_b", scale=Mono.of(depth=-1))
     _not_certified(_head(g, h2), "res_u")
 
 

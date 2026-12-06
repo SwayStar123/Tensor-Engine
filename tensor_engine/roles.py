@@ -313,7 +313,8 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
     """By tensor id, every block op's output's mean over the blocks: the part identical in every block it carries
     (tensors computed outside the block, or from nothing that differs across blocks, carried linearly by exact own
     rules) and whether the rest is read as mean zero given the earlier blocks (linear in one of the block's own
-    symmetric draws: a CLT sum over depth, stated by `unproved_writes`). The stream is not derived; a nonlinear map is read at its bound (`_Mean.kept`). Once per
+    symmetric draws: a CLT sum over depth, stated by `unproved_writes`). The stream is not derived; a nonlinear map is
+    read at its bound (`_Mean.kept`). Once per
     graph within a `provenance.memoized` scope, as `provenance.init_provenance`."""
     from .provenance import cached      # cycle: provenance reads the roles
     return cached(("block means", block.stream.name, buffers_differ), graph,
@@ -520,9 +521,9 @@ def unproved_writes(graph: Graph) -> dict[str, str]:
     for block, op, means, others in _update_means(graph):
         whys = [m.rest for m in means if m.rest not in (None, MEAN_ZERO)] + [b for m in means for b in m.bounds]
         if any(m.rest == MEAN_ZERO for m in means):
-            whys.append("its part read as mean zero given the earlier blocks (linear in the block's own symmetric draws, "
-                        "zero parameters or fresh noise) is not certified: sign symmetry of the whole write given the "
-                        "earlier blocks is assumed")
+            whys.append("its part read as mean zero given the earlier blocks (linear in the block's own symmetric "
+                        "draws, zero parameters or fresh noise) is not certified: sign symmetry of the whole write "
+                        "given the earlier blocks is assumed")
         if any(m != WHOLE for m in others):
             whys.append(f"{op.kind} {op.output.name} weighs its writes by inputs that differ per block")
         buffers = [o.output.name for o in block.ops if "buffer" in o.attrs
