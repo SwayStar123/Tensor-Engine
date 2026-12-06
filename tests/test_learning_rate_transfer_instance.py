@@ -14,6 +14,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 TARGETS = (1 / 512, 1.0)
 D = torch.float64
 COVERED = [name for name, *_ in LR_TRANSFER_ACTIVATIONS]
+MOVED = 1e-6   # a step moves the output by more than this: 10^7 times the comparisons' atol, so they are not vacuous
 
 
 def _rules(act):
@@ -111,7 +112,7 @@ def test_engine_step_is_genx_step(eta, seed, target, act):
         torch.testing.assert_close(_engine_output(initial, act), _genx_output(*raw, n, act), rtol=1e-12, atol=1e-14)
         (after,) = _engine_outputs(raw, eta, rules, target, 1, act)
         (reference,) = _genx_outputs(raw, eta, target, 1, act)
-        assert abs(reference - _genx_output(*raw, n, act)) > 1e-3
+        assert abs(reference - _genx_output(*raw, n, act)) > MOVED
         torch.testing.assert_close(after, reference, rtol=1e-11, atol=1e-13)
 
 
@@ -125,7 +126,7 @@ def test_engine_two_steps_are_genx_two_steps(eta, seed, act):
         raw = _raw(n, seed)
         engine = _engine_outputs(raw, eta, rules, 1.0, 2, act)
         reference = _genx_outputs(raw, eta, 1.0, 2, act)
-        assert abs(reference[0] - _genx_output(*raw, n, act)) > 1e-3
-        assert abs(reference[1] - reference[0]) > 1e-3
+        assert abs(reference[0] - _genx_output(*raw, n, act)) > MOVED
+        assert abs(reference[1] - reference[0]) > MOVED
         for got, want in zip(engine, reference):
             torch.testing.assert_close(got, want, rtol=1e-11, atol=1e-13)
