@@ -97,7 +97,7 @@ lemma inp_fo0_rows {u : ℕ} (q : Fin S) (hs : idx (.fo 0 q : Slot S d) ≤ u) (
       = ∑ r, causalSoftmaxRow q (fun k => pMom c T u (idx (.sc 0 q k : Slot S d))) r
         * pRow c T u ξ (idx (.fw 2 r : Slot S d)) := by
   rw [inp_stage c T hs]
-  simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR, z_sc, z_zf0, mul_zero, sub_zero, Fin.isValue]
+  simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR, AdamMlp.mCarry_adam, z_sc, z_zf0, mul_zero, sub_zero, Fin.isValue]
 
 /-- A causal row at position 0 reads position 0 only. -/
 lemma sum_causal_zero {p₀ : Fin S} (h₀ : (p₀ : ℕ) = 0) (s : Fin S → ℝ) (F : Fin S → ℝ) :
@@ -120,7 +120,7 @@ theorem step1_pivot_vanishes (hc : Reg c) (hS : 2 ≤ S) :
   rintro ⟨hp₀, hp₁⟩
   set p₀ : Fin S := ⟨0, by omega⟩
   set p₁ : Fin S := ⟨1, by omega⟩
-  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  have hφ := jointPL_idealPhi hc.entry (outerPL_star T hc.entry)
   set u := idx (.fo 1 p₁ : Slot S d)
   set i₀₀ := idx (.fo 0 p₀ : Slot S d)
   set i₀₁ := idx (.fo 0 p₁ : Slot S d)

@@ -5,6 +5,7 @@
    pseudo-Lipschitz coordinates (`GenX.Plx`); every row function of step t is then pseudo-Lipschitz in v as soon as
    the events it reads are (the same major bounds as `Congr.lean`). The causal softmax is 2-Lipschitz in the scores
    (`AttnNet.softmaxRow_lip`) and its backward is a polynomial in the softmax and the moments. -/
+import TensorEngine.Proofs.Programs.Adam.History
 import TensorEngine.Proofs.AttentionAdam.Ideal
 import TensorEngine.Proofs.AttentionLimit.SoftmaxPlx
 
@@ -30,12 +31,26 @@ def OuterPL (Of : OuterFns S) : Prop := ∀ o t, ∃ L, PseudoLipschitz (Of o t)
 
 variable {c : Cfg S d}
 
+/-- The entry histories and loss derivatives used by the attention row law. -/
+structure EntryReg (c : Cfg S d) [plan : AdamMlp.Plan c.adam] : Prop where
+  dl : ∀ p, Lip (c.dl p)
+  matrix : BddLip plan.matrix.2.U
+  readout : BddLip plan.readout.2.U
+
+theorem Reg.entry (h : Reg c) : EntryReg c := by
+  have hb := AdamMlp.adS_bddLip (c := c.adam) h.β₂pos h.β₂lt h.εpos
+  exact ⟨h.dl, hb, hb⟩
+
+instance : Coe (Reg c) (EntryReg c) := ⟨Reg.entry⟩
+
 lemma adS_pl (hc : Reg c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS c.adam g) L 0 :=
   AdamMlp.adS_plip hc.β₂pos hc.β₂lt hc.εpos t
 
+variable [AdamMlp.Plan c.adam]
+
 section Plx
 
-variable {m : ℕ} (hc : Reg c) {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b) {E : ℕ}
+variable {m : ℕ} (hc : EntryReg c) {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b) {E : ℕ}
   (hZ : ∀ e < E, Plx fun v => Zs v e)
 include hc hU hZ
 
@@ -54,8 +69,10 @@ lemma plx_hR (p : Fin S) : Plx fun v => hR c (U v) p :=
   AdamMlp.Plx.sum _ fun _ _ => (plx_const _).mul (hU _)
 
 omit hc in
-lemma plx_xR {t : ℕ} (hE : base S d (7 + 10 * t) ≤ E) (μ : Fin 3) (p : Fin S) : Plx fun v => xR c (U v) (Zs v) μ t p :=
-  (hU _).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac)))
+lemma plx_xR {t : ℕ} (hE : base S d (7 + 10 * t) ≤ E) (μ : Fin 3) (p : Fin S) : Plx fun v => xR c (U v) (Zs v) μ t p := by
+  simp only [xR, AdamMlp.mCarry_eq]
+  exact
+  ((plx_const _).mul (hU _)).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac)))
 
 omit hc in
 lemma plx_aR {t : ℕ} (hE : base S d (8 + 10 * t) ≤ E) (p : Fin S) : Plx fun v => aR c (U v) (Zs v) t p :=
@@ -63,17 +80,20 @@ lemma plx_aR {t : ℕ} (hE : base S d (8 + 10 * t) ≤ E) (p : Fin S) : Plx fun 
     (plx_xR hU hZ ((base_mono (by omega)).trans hE) 2 q)
 
 omit hc in
-lemma plx_yR {t : ℕ} (hE : base S d (10 + 10 * t) ≤ E) (p : Fin S) : Plx fun v => yR c (U v) (Zs v) t p :=
-  (hU _).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac)))
+lemma plx_yR {t : ℕ} (hE : base S d (10 + 10 * t) ≤ E) (p : Fin S) : Plx fun v => yR c (U v) (Zs v) t p := by
+  simp only [yR, AdamMlp.mCarry_eq]
+  exact
+  ((plx_const _).mul (hU _)).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac)))
 
 lemma plx_gvR {r : ℕ} (hE : base S d (11 + 10 * r) ≤ E) : Plx fun v => gvR c (U v) (Zs v) r :=
   AdamMlp.Plx.sum _ fun p _ => ((plx_ev hZ hE _ (by major_tac)).comp (hc.dl p)).mul
     (plx_yR hU hZ ((base_mono (by omega)).trans hE) p)
 
 lemma plx_vR {t : ℕ} (hE : base S d (4 + 10 * t) ≤ E) : Plx fun v => vR c (U v) (Zs v) t := by
-  refine (hU _).sub ((plx_const _).mul (AdamMlp.Plx.sum _ fun s _ => ?_))
-  obtain ⟨L, hL⟩ := adS_pl hc (s + 1)
-  refine AdamMlp.Plx.comp_vec hL fun r => plx_gvR hc hU hZ ((base_mono ?_).trans hE)
+  simp only [vR, AdamMlp.vCarry_eq]
+  refine ((plx_const _).mul (hU _)).sub ((plx_const _).mul (AdamMlp.Plx.sum _ fun s _ => ?_))
+  obtain ⟨L, hL⟩ := AdamMlp.history_pl hc.readout s
+  refine (plx_const _).mul (AdamMlp.Plx.comp_vec hL fun r => plx_gvR hc hU hZ ((base_mono ?_).trans hE))
   have := r.isLt
   have := s.isLt
   omega
@@ -81,8 +101,10 @@ lemma plx_vR {t : ℕ} (hE : base S d (4 + 10 * t) ≤ E) : Plx fun v => vR c (U
 lemma plx_gyR {t : ℕ} (hE : base S d (11 + 10 * t) ≤ E) (p : Fin S) : Plx fun v => gyR c (U v) (Zs v) t p :=
   ((plx_ev hZ hE _ (by major_tac)).comp (hc.dl p)).mul (plx_vR hc hU hZ ((base_mono (by omega)).trans hE))
 
-lemma plx_gAR {t : ℕ} (hE : base S d (13 + 10 * t) ≤ E) (p : Fin S) : Plx fun v => gAR c (U v) (Zs v) t p :=
-  ((plx_ev hZ hE _ (by major_tac)).comp (hc.dl p)).mul ((hU _).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac))))
+lemma plx_gAR {t : ℕ} (hE : base S d (13 + 10 * t) ≤ E) (p : Fin S) : Plx fun v => gAR c (U v) (Zs v) t p := by
+  simp only [gAR, AdamMlp.mCarry_eq]
+  exact
+  ((plx_ev hZ hE _ (by major_tac)).comp (hc.dl p)).mul (((plx_const _).mul (hU _)).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac))))
 
 omit hc hU in
 lemma plx_dSR {t : ℕ} (hE : base S d (14 + 10 * t) ≤ E) (p q : Fin S) : Plx fun v => dSR (d := d) (Zs v) t p q :=
@@ -171,7 +193,7 @@ end Plx
 
 section Ideal
 
-variable (hc : Reg c) {Of : OuterFns S} (hO : OuterPL Of) {m : ℕ}
+variable (hc : EntryReg c) {Of : OuterFns S} (hO : OuterPL Of) {m : ℕ}
   {U M : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b) (hM : ∀ b, Plx fun v => M v b)
 include hc hO hU hM
 
@@ -208,7 +230,7 @@ lemma plx_ideal_psiRow (k : ℕ) : Plx fun v => psiRow c k (U v) (idealZ c Of (U
 
 end Ideal
 
-variable (hc : Reg c) {Of : OuterFns S} (hO : OuterPL Of)
+variable (hc : EntryReg c) {Of : OuterFns S} (hO : OuterPL Of)
 include hc hO
 
 /-- **The ideal program's inputs are jointly pseudo-Lipschitz** in (moments, row). -/

@@ -52,7 +52,7 @@ lemma Ostar_fwd (q : Fin S) (a : Fin (1 * S) → ℝ) :
       ∑ p, a (finProdFinEquiv (0, p)) * hTok c T p ξ) * hTok c T q ξ ∂(stdPi (K S d T)) := by
   rw [Ostar_fwd_t]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
-  simp only [Uf, Fin.sum_univ_one, rankSMap, blockOf, unflat_pair]
+  simp only [Uf, Fin.sum_univ_one, AdamMlp.mCarry_adam, AdamMlp.mDir_adam, blockOf, unflat_pair]
   congr 2
   funext r
   rw [Subsingleton.elim (⟨r, _⟩ : Fin 1) 0]
@@ -92,7 +92,7 @@ lemma z_zf21 {u : ℕ} (v : ℕ → ℝ) (q : Fin S) :
   congr 1
   funext k
   have h1 : ((unflat k).1 : ℕ) = 0 := by simp
-  simp only [oHist, lft_two, gVR, gAR, fR, pR, scR, h1, z_fm, z_sc, z_za0, mul_zero, sub_zero, kapW, attnW, sum_mul]
+  simp only [oHist, lft_two, gVR, gAR, AdamMlp.mCarry_adam, fR, pR, scR, h1, z_fm, z_sc, z_za0, mul_zero, sub_zero, kapW, attnW, sum_mul]
   exact sum_congr rfl fun p _ => by ring
 
 /-- **The step-1 limit input of W_O at p**: A_1p = Σ_q P_1,pq (V_0q − η G_q(κ v̂_0)). -/
@@ -103,7 +103,7 @@ lemma inp_fo1 {u : ℕ} (p : Fin S) (hs : idx (.fo 1 p : Slot S d) ≤ u) (ξ : 
         * (pRow c T u ξ (idx (.fw 2 q : Slot S d)) - c.adam.η * Ostar c T (.fwd 2 q) 1
           (fun k => kapW c (pMom c T u) 0 (unflat k).2 * pRow c T u ξ (idx (.bo 0 : Slot S d)))) := by
   rw [inp_stage c T hs]
-  simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR]
+  simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR, AdamMlp.mCarry_adam]
   refine sum_congr rfl fun q _ => ?_
   rw [show (Fin.castSucc (2 : Fin 3)) = (2 : Fin 4) from rfl, z_zf21]
   simp only [z_sc]

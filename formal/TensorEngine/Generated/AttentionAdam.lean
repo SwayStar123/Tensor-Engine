@@ -7,6 +7,19 @@ import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 namespace TensorEngine
 
+/-- For arbitrary entry forms with bounded Lipschitz history increments and the stated row regularity, pseudo-Lipschitz averages of the trained program rows converge in probability to their expectation in the ideal program in the attention network.
+    Used by: The entry-form program limit in the attention network. -/
+def entry_attention_fld_avg_limit_identity : Prop :=
+  ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (p : Programs.AdamMlp.Plan c.adam),
+    letI : Programs.AdamMlp.Plan c.adam := p
+    ∀ (T : ℕ), Programs.AttentionAdam.Prog.EntryReg c →
+      ∀ {D : ℕ} (sel : Fin D → Programs.AttentionAdam.Prog.Fld × ℕ × Fin S), (∀ j, (sel j).1.InRange T (sel j).2.1) →
+        ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+        Programs.InProb.ToConst (M := Programs.AttentionAdam.Prog.K S d T + 4)
+          (fun n Ws => (∑ i, f fun j => Programs.AttentionAdam.Prog.fldR c (sel j).1 (sel j).2.1 (sel j).2.2 (Programs.AttentionAdam.Prog.aA c T Ws i) (Programs.AttentionAdam.Prog.aZ c T Ws i)) / n)
+          (∫ ξ, f (fun j => Programs.AttentionAdam.Prog.fldR c (sel j).1 (sel j).2.1 (sel j).2.2
+            (Programs.AttentionAdam.Prog.uStar c T (Programs.AttentionAdam.Prog.Ostar c T) ξ) (Programs.AttentionAdam.Prog.zStar c T (Programs.AttentionAdam.Prog.Ostar c T) ξ)) ∂(Programs.stdPi (Programs.AttentionAdam.Prog.K S d T)))
+
 /-- For rank-S gradient histories and a valid Adam configuration, the finite-width trained matrix's forward and transposed actions equal the initial actions minus the summed Adam corrections.
     Used by: standalone finite-width identity (the execution proof uses `Prog`'s own step lemmas). -/
 def attention_adam_rank_s_outer_identity : Prop :=

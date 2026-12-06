@@ -34,7 +34,7 @@ def oSlot : Outer S → ℕ → Slot S d
 /-- The step-t history coordinates (r, p') of a flat index. -/
 abbrev unflat {t : ℕ} (k : Fin (t * S)) : Fin t × Fin S := finProdFinEquiv.symm k
 
-variable (c : Cfg S d)
+variable (c : Cfg S d) [AdamMlp.Plan c.adam]
 
 /-- The outer row of event (o, t): lft_μ (forward) or A (transposed) at the steps r < t. -/
 def oHist (o : Outer S) (t : ℕ) (u z : ℕ → ℝ) : Fin (t * S) → ℝ := fun k =>

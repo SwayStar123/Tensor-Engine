@@ -18,11 +18,11 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open Stab GenX Limits InProb
 
-variable {S d : ℕ} {c : Cfg S d} {T : ℕ} {Of : OuterFns S}
+variable {S d : ℕ} {c : Cfg S d} [AdamMlp.Plan c.adam] {T : ℕ} {Of : OuterFns S}
 
 section Ind
 
-variable (hc : Reg c) (hO : OuterPL Of) (hcons : Consistent c T Of)
+variable (hc : EntryReg c) (hO : OuterPL Of) (hcons : Consistent c T Of)
 include hc hO hcons
 
 omit hO hcons in

@@ -28,7 +28,11 @@ open Stab GenX Limits InProb Ops AttnNet
 
 variable {S d : ℕ} {c : Cfg S d} {T : ℕ}
 
-variable (hc : Reg c)
+section EntryMoments
+
+variable [AdamMlp.Plan c.adam]
+
+variable (hc : EntryReg c)
 include hc
 
 /-- Every executed moment inside the program converges in probability to its limit. -/
@@ -37,10 +41,15 @@ theorem mom_limit {s : Slot S d} (hs : IsMom s) (hK : idx s < K S d T) :
   ToConst.of_toZero (mStar_momLim hc hK ▸ toConst_mI s)
     ((good_all hc (outerPL_star T hc) (consistent_star c T)).mom s hs hK)
 
+end EntryMoments
+
+variable (hc : Reg c)
+include hc
+
 /-- **The executed outputs converge in probability.** -/
 theorem out_limit {t : ℕ} (ht : t ≤ T) (p : Fin S) :
     ToConst (fun _ Ws => nF (exRun c T Ws t).weights (Htok c T Ws) p) (momLim c T (.fm t p)) := by
-  have h := mom_limit hc (s := .fm t p) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
+  have h := mom_limit hc.entry (s := .fm t p) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
   refine fun ε hε => (h ε hε).congr' (Filter.Eventually.of_forall fun _ => ?_)
   congr 1
   ext Ws
@@ -50,7 +59,7 @@ theorem out_limit {t : ℕ} (ht : t ≤ T) (p : Fin S) :
 /-- **The executed scores converge in probability.** -/
 theorem score_limit {t : ℕ} (ht : t ≤ T) (p q : Fin S) :
     ToConst (fun _ Ws => nSc (exRun c T Ws t).weights (Htok c T Ws) p q) (momLim c T (.sc t p q)) := by
-  have h := mom_limit hc (s := .sc t p q) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
+  have h := mom_limit hc.entry (s := .sc t p q) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
   refine fun ε hε => (h ε hε).congr' (Filter.Eventually.of_forall fun _ => ?_)
   congr 1
   ext Ws
@@ -60,7 +69,7 @@ theorem score_limit {t : ℕ} (ht : t ≤ T) (p q : Fin S) :
 /-- **The executed attendBackP moments converge in probability** (t < T). -/
 theorem backP_limit {t : ℕ} (ht : t < T) (p q : Fin S) :
     ToConst (fun _ Ws => bPm c.dl (exRun c T Ws t).weights (Htok c T Ws) p q) (momLim c T (.dp t p q)) := by
-  have h := mom_limit hc (s := .dp t p q) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
+  have h := mom_limit hc.entry (s := .dp t p q) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
   refine fun ε hε => (h ε hε).congr' (Filter.Eventually.of_forall fun _ => ?_)
   congr 1
   ext Ws
@@ -126,7 +135,7 @@ def Fld.InRange (T t : ℕ) : Fld → Prop
   | _ => t < T
 
 /-- A field as a row function. -/
-def fldR (c : Cfg S d) : Fld → ℕ → Fin S → (ℕ → ℝ) → (ℕ → ℝ) → ℝ
+def fldR (c : Cfg S d) [AdamMlp.Plan c.adam] : Fld → ℕ → Fin S → (ℕ → ℝ) → (ℕ → ℝ) → ℝ
   | .Q, t, p, u, z => xR c u z 0 t p
   | .K, t, p, u, z => xR c u z 1 t p
   | .V, t, p, u, z => xR c u z 2 t p
@@ -176,7 +185,11 @@ lemma netFld_eq {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) {f : Fld} {t : ℕ}
   · exact (congrArg _ (bwd_Q (ef_all c T Ws t hf.le) hf p i)).trans (mul_div_cancel₀ _ hn)
   · exact (congrArg _ (bwd_K (ef_all c T Ws t hf.le) hf p i)).trans (mul_div_cancel₀ _ hn)
 
-lemma genPL_fldR (hc : Reg c) (f : Fld) (t : ℕ) (p : Fin S) : GenPL (fldR c f t p) := by
+section EntryRows
+
+variable [AdamMlp.Plan c.adam]
+
+lemma genPL_fldR (hc : EntryReg c) (f : Fld) (t : ℕ) (p : Fin S) : GenPL (fldR c f t p) := by
   cases f
   · exact genPL_xR 0 t p
   · exact genPL_xR 1 t p
@@ -191,7 +204,7 @@ lemma genPL_fldR (hc : Reg c) (f : Fld) (t : ℕ) (p : Fin S) : GenPL (fldR c f 
   · exact fun _ _ _ hU hZ => plx_gKR hU (E := base S d (14 + 10 * t)) (fun e _ => hZ e) le_rfl p
 
 /-- Every field in range is close on the executed and the frozen ideal rows. -/
-lemma CQ_fldR {Of : OuterFns S} (hc : Reg c) (hO : OuterPL Of) (hcons : Consistent c T Of) {f : Fld} {t : ℕ}
+lemma CQ_fldR {Of : OuterFns S} (hc : EntryReg c) (hO : OuterPL Of) (hcons : Consistent c T Of) {f : Fld} {t : ℕ}
     (hf : f.InRange T t) (p : Fin S) : CQ c T Of (fldR c f t p) := by
   have hG : ∀ m ≤ 11 + 10 * T, Good c T Of (base S d m) := fun m hm =>
     (good_all hc hO hcons).mono (base_mono hm)
@@ -208,7 +221,7 @@ lemma CQ_fldR {Of : OuterFns S} (hc : Reg c) (hO : OuterPL Of) (hcons : Consiste
   · exact CQ_gQR hc hO (hG _ (by omega)) p
   · exact CQ_gKR hc hO (hG _ (by omega)) p
 
-variable (hc : Reg c)
+variable (hc : EntryReg c)
 include hc
 
 /-- **Every degree-1 pseudo-Lipschitz average of the executed rows' fields converges in probability** to its
@@ -222,6 +235,11 @@ theorem fld_avg_limit {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : �
   (rowsLLN hc T (outerPL_star T hc)).avg_transfer (fun k => genPL_fldR hc _ _ _)
     (fun k => CQ_fldR hc (outerPL_star T hc) (consistent_star c T) (hsel k) _) hf
 
+end EntryRows
+
+variable (hc : Reg c)
+include hc
+
 /-- **The network's own fields**: every degree-1 pseudo-Lipschitz average of Q, K, V, A, Y, v (t ≤ T) and of n times
     the backward signals (t < T) of the executed network converges in probability to its expectation over the
     limit rows. -/
@@ -231,7 +249,7 @@ theorem net_avg_limit {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : �
       (fun n Ws => (∑ i, f fun k => netFld c T Ws (sel k).1 (sel k).2.1 (sel k).2.2 i) / n)
       (∫ ξ, f (fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (uStar c T (Ostar c T) ξ)
         (zStar c T (Ostar c T) ξ)) ∂(stdPi (K S d T))) := by
-  have h := fld_avg_limit hc sel hsel hf
+  have h := fld_avg_limit hc.entry sel hsel hf
   refine fun ε hε => (h ε hε).congr' (Filter.Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws

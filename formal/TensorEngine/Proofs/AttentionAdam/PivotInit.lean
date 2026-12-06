@@ -146,6 +146,10 @@ section Stage
 
 variable (c : Cfg S d) (T : ℕ)
 
+section Entry
+
+variable [AdamMlp.Plan c.adam]
+
 /-- The limit parameters at stage u. -/
 abbrev pTh (u : ℕ) : GenX.ParG u :=
   GenX.thetaStarG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idealPsi c (Ostar c T)) (K S d T) u
@@ -156,6 +160,8 @@ abbrev pRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
 
 /-- The stored limit moments at stage u, by index. -/
 abbrev pMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => GenX.pg (pTh c T u) 4 b b
+
+end Entry
 
 /-- The pivot of instruction u at its own stage. -/
 abbrev pPiv (u : ℕ) : Prop :=
@@ -276,7 +282,7 @@ include hc hx
 
 /-- **The pivots of the W_Q, W_K, W_V uses are nonzero** when the token inputs x_p are linearly independent. -/
 theorem pivot_fw (μ : Fin 3) : ∀ q : Fin S, pPiv c T (idx (.fw μ q : Slot S d)) := by
-  refine pivot_of_family (jointPL_idealPhi hc (outerPL_star T hc)) (fun q => idx (.fw μ q : Slot S d))
+  refine pivot_of_family (jointPL_idealPhi hc.entry (outerPL_star T hc.entry)) (fun q => idx (.fw μ q : Slot S d))
     (fun q => idx_lt_base_of (by simp only [Slot.major]; omega)) (fun q s hs hcl => cls_fw hs hcl) (aFw c μ)
     (fun q r hrq ξ => ?_) (fun q hmem => ?_)
   -- the inputs are linear in the embedding coordinates
@@ -351,7 +357,7 @@ include hc
 /-- The limit W_V G-var of position r is linear in the coordinates of the W_V uses. -/
 lemma row_fwV {u : ℕ} (hu : u ≤ K S d T) (r : Fin S) (hr : idx (.fw 2 r : Slot S d) < u) (ξ : Fin u → ℝ) :
     pRow c T u ξ (idx (.fw 2 r : Slot S d)) = ∑ j, coefZ c T u r j * ξ j := by
-  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  have hφ := jointPL_idealPhi hc.entry (outerPL_star T hc.entry)
   simp only [eg, hr, ↓reduceDIte]
   rw [GenX.zG_decomp (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idealPsi c (Ostar c T)) hφ hu hr ξ]
   have hopp : ∀ t : ℕ, cls (aMat S d T) (aTr S d) t ≠ oppClass (aMat S d T) (aTr S d) (idx (.fw 2 r : Slot S d)) := by
@@ -403,7 +409,7 @@ lemma inp_fo0 {u : ℕ} (hu : u ≤ K S d T) (q : Fin S) (hs : idx (.fo 0 q : Sl
   have hr : ∀ r : Fin S, idx (.fw 2 r : Slot S d) < u := fun r =>
     lt_of_lt_of_le (idx_lt_idx (by simp [Slot.major])) hs
   rw [inp_stage c T hs]
-  simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR, z_sc, z_zf0, mul_zero, sub_zero, Fin.isValue]
+  simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR, AdamMlp.mCarry_adam, z_sc, z_zf0, mul_zero, sub_zero, Fin.isValue]
   simp only [aO_fo, Finset.sum_mul]
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun r _ => ?_
@@ -440,7 +446,7 @@ include hx
 /-- **The pivots of the step-0 forward uses of W_O are nonzero** when the token inputs x_p are linearly
     independent. -/
 theorem pivot_fo_init : ∀ p : Fin S, pPiv c T (idx (.fo 0 p : Slot S d)) := by
-  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  have hφ := jointPL_idealPhi hc.entry (outerPL_star T hc.entry)
   have hK : ∀ q : Fin S, idx (.fo 0 q : Slot S d) < K S d T :=
     fun q => idx_lt_base_of (by simp only [Slot.major]; omega)
   refine pivot_of_family hφ (fun q => idx (.fo 0 q : Slot S d)) hK (fun q s hs hcl => cls_fo0 hs hcl) (aO c T)
@@ -465,7 +471,7 @@ end Fo0
 
 /-- **The pivot of the first transposed use of W_O is nonzero**: its limit input v_0 is a Gaussian coordinate. -/
 theorem pivot_bo0 {c : Cfg S d} (T : ℕ) (hc : Reg c) (hT : 0 < T) : pPiv c T (idx (.bo 0 : Slot S d)) := by
-  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  have hφ := jointPL_idealPhi hc.entry (outerPL_star T hc.entry)
   have hu : idx (.bo 0 : Slot S d) < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
   have hrd : idx (.rd : Slot S d) < idx (.bo 0 : Slot S d) := idx_lt_idx (by simp [Slot.major])
   refine GenX.pivot_first_ne _ _ _ _ _ hφ (fun t ht h => ?_) (fun _ => 1) ?_

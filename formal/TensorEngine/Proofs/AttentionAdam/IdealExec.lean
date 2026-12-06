@@ -26,7 +26,7 @@ def IsMom : Slot S d → Prop
 
 section Prog
 
-variable (c : Cfg S d) (T : ℕ) (Of : OuterFns S) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ)
+variable (c : Cfg S d) [AdamMlp.Plan c.adam] (T : ℕ) (Of : OuterFns S) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ)
 
 /-- The frozen inputs: the moments replaced by their limits m*. -/
 abbrev idPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ :=
@@ -79,7 +79,7 @@ end Prog
 
 section LLN
 
-variable {c : Cfg S d} (hc : Reg c) (T : ℕ) {Of : OuterFns S} (hO : OuterPL Of)
+variable {c : Cfg S d} [AdamMlp.Plan c.adam] (hc : EntryReg c) (T : ℕ) {Of : OuterFns S} (hO : OuterPL Of)
 include hc hO
 
 /-- **The stored limit moment of a slot is its summand's expectation over the limit rows.** -/

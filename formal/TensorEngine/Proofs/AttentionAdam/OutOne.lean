@@ -43,7 +43,7 @@ lemma row_chol (hc : Reg c) {k : ℕ} (hk : k < K S d T) (ξ : Fin (K S d T) →
     pRow c T (K S d T) ξ k = ∑ j : Fin (K S d T), cK c T k j * ξ j
       + ∑ t : Fin k, if cls (aMat S d T) (aTr S d) t = oppClass (aMat S d T) (aTr S d) k then
           cxK c T k t * dirK c T ξ t else 0 := by
-  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  have hφ := jointPL_idealPhi hc.entry (outerPL_star T hc.entry)
   have hpg : ∀ s ≤ k, GenX.pg (pTh c T (K S d T)) 0 k s = cK c T k s := fun s hs => GenX.pg_star_chol _ _ _ _ hφ hk hs
   simp only [eg, hk, ↓reduceDIte]
   rw [GenX.zG_decomp _ _ _ _ _ hφ le_rfl hk]
@@ -145,7 +145,7 @@ lemma dir_bo0 (hc : Reg c) (hT : 1 ≤ T) (ξ : Fin (K S d T) → ℝ) :
       = GenX.pg (pTh c T (K S d T)) 3 (idx (.bo 0 : Slot S d)) (idx (.bo 0 : Slot S d))
       * ξ (rdK T) := by
   unfold dirK
-  rw [sg_eq_lam_resU _ _ _ _ _ (jointPL_idealPhi hc (outerPL_star T hc)) (bo0_lt hT)]
+  rw [sg_eq_lam_resU _ _ _ _ _ (jointPL_idealPhi hc.entry (outerPL_star T hc.entry)) (bo0_lt hT)]
   unfold resU
   rw [inp_bo0 (bo0_lt hT).le]
   congr 1
@@ -219,7 +219,7 @@ abbrev gK : ℕ → ℕ → ℝ :=
   GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (K S d T) (pTh c T (K S d T))
 
 lemma cK_diag_ne (hc : Reg c) {a : ℕ} (ha : a < K S d T) (hp : pPiv c T a) : cK c T a a ≠ 0 := by
-  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  have hφ := jointPL_idealPhi hc.entry (outerPL_star T hc.entry)
   unfold cK
   rw [← GenX.pg_star_chol _ _ _ _ hφ ha le_rfl]
   exact slope_ne hφ ha hp
@@ -277,7 +277,7 @@ lemma plx_inpK (hc : Reg c) (a : ℕ) : Plx fun ξ => inpM (fun _ => 1) (idealPh
     (K S d T) a
     (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (K S d T) (pTh c T (K S d T)) ξ) := by
   obtain ⟨L, p, hpl⟩ := LocPL.pl_at
-    (GenX.locPL_inp_zGM _ _ _ _ (jointPL_idealPhi hc (outerPL_star T hc)) (pTh c T (K S d T)) a)
+    (GenX.locPL_inp_zGM _ _ _ _ (jointPL_idealPhi hc.entry (outerPL_star T hc.entry)) (pTh c T (K S d T)) a)
   exact LocPL.of_pl hpl
 
 /-- The W_V rows do not read the transposed coordinate. -/
@@ -294,7 +294,7 @@ lemma int_corr_zero [NeZero S] (hc : Reg c) (hT : 1 ≤ T) {F : (Fin (K S d T) �
       (pTh c T (K S d T)) (K S d T) (idx (.fo 1 0 : Slot S d))
       (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (K S d T) (pTh c T (K S d T)) ξ))
       ∂(stdPi (K S d T)) = 0 := by
-  obtain ⟨_, _, hV⟩ := (plx_pRow hc (T := T) (K S d T) (idx (.fw 2 0 : Slot S d))).pl
+  obtain ⟨_, _, hV⟩ := (plx_pRow hc.entry (T := T) (K S d T) (idx (.fw 2 0 : Slot S d))).pl
   obtain ⟨_, _, hA⟩ := (plx_inpK hc (T := T) (idx (.fo 1 0 : Slot S d))).pl
   refine integral_odd_zero {⟨_, bo0_lt hT⟩} (hF.mul (hV.continuous.sub hA.continuous)) fun ξ => ?_
   rw [hev, inp_fo10 hc hT, inp_fo10 hc hT, row_fw_flip hc hT, row_bo0 hc hT, row_bo0 hc hT]
@@ -317,7 +317,7 @@ lemma gK_fo10_fo0 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT :
       (pTh c T (K S d T)) ξ)
   set V : Fin S → (Fin (K S d T) → ℝ) → ℝ := fun q ξ => pRow c T (K S d T) ξ (idx (.fw 2 q : Slot S d))
   have hA : Plx A := plx_inpK hc _
-  have hV : ∀ q, Plx (V q) := fun q => plx_pRow hc _ _
+  have hV : ∀ q, Plx (V q) := fun q => plx_pRow hc.entry _ _
   have hAV : ∀ q, ∫ ξ, A ξ * V q ξ ∂(stdPi (K S d T)) = ∑ e, c.x 0 e * c.x q e := fun q => by
     have h0 := int_corr_zero hc hT (F := V q) ((hV q).pl.choose_spec.choose_spec.continuous)
       fun ξ => row_fw_flip hc hT 2 q ξ
@@ -354,7 +354,7 @@ lemma Ostar_fwdO (q : Fin S) (a : Fin (1 * S) → ℝ) :
   rw [consistent_star c T]
   unfold Form Outer.outerLim
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
-  simp only [Q, PhiRow, embA_iA, oRow_iB, oRow_iC, sHist, sCur, rgt_three, Uf, Fin.sum_univ_one, rankSMap, blockOf,
+  simp only [Q, PhiRow, embA_iA, oRow_iB, oRow_iC, sHist, sCur, rgt_three, Uf, Fin.sum_univ_one, AdamMlp.mCarry_adam, AdamMlp.mDir_adam, blockOf,
     unflat_pair]
   congr 2
   funext r
@@ -434,7 +434,7 @@ def gV (y : ℝ) : ℝ := ∫ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c 
 
 lemma plx_uV (hc : Reg c) : Plx (uV c T) :=
   LocPL.finset_sum (F := fun q _ ξ => kap0 c T q * pRow c T (K S d T) ξ (idx (.fw 2 q : Slot S d))) _
-    fun _ _ => (plx_const _).mul (plx_pRow hc _ _)
+    fun _ _ => (plx_const _).mul (plx_pRow hc.entry _ _)
 
 lemma plx_adS1 (hc : Reg c) {N : ℕ} {F : (Fin N → ℝ) → ℝ} (hF : Plx F) :
     Plx fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => F ξ) := by
@@ -455,7 +455,7 @@ lemma Ostar_fwdO_eq [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT
   set F : (Fin (K S d T) → ℝ) → ℝ := fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T ξ)
   have hF : Plx F := plx_adS1 hc ((plx_const y).mul (plx_uV hc))
   have hA : Plx A := plx_inpK hc _
-  have hV : Plx fun ξ => pRow c T (K S d T) ξ (idx (.fw 2 0 : Slot S d)) := plx_pRow hc _ _
+  have hV : Plx fun ξ => pRow c T (K S d T) ξ (idx (.fw 2 0 : Slot S d)) := plx_pRow hc.entry _ _
   have h1 : ∀ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 => ∑ p, dl0 c T p * y
       * aR c (uStar c T (Ostar c T) ξ) (zStar c T (Ostar c T) ξ) 0 p)
       * aR c (uStar c T (Ostar c T) ξ) (zStar c T (Ostar c T) ξ) 1 0
@@ -493,7 +493,7 @@ lemma Ostar_fwdO_eq [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT
 
 lemma vR_one (u z : ℕ → ℝ) :
     vR c u z 1 = u (idx (.rd : Slot S d)) - c.adam.η * AdamMlp.adS c.adam (fun _ : Fin 1 => gvR c u z 0) := by
-  simp only [vR, Fin.sum_univ_one]
+  simp only [vR, Fin.sum_univ_one, AdamMlp.vCarry_adam, AdamMlp.vDir_adam]
   congr 2
 
 variable (c T) in
@@ -519,7 +519,7 @@ lemma psi_fm10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) (ξ : Fin (K S d T) → �
     simp [vR, hrd]
   have hg : gvR c (pRow c T (K S d T) ξ) (idealZ c (Ostar c T) (pRow c T (K S d T) ξ) (pMom c T (K S d T))) 0
       = ∑ j : Fin (K S d T), cG c T j * ξ j := by
-    simp only [gvR, fR, yR, z_fm, z_zf0, mul_zero, sub_zero, row_fo0 hc, cG, sum_mul, mul_sum]
+    simp only [gvR, fR, yR, AdamMlp.mCarry_adam, z_fm, z_zf0, mul_zero, sub_zero, row_fo0 hc, cG, sum_mul, mul_sum]
     rw [Finset.sum_comm]
     exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
   have hz : idealZ c (Ostar c T) (pRow c T (K S d T) ξ) (pMom c T (K S d T)) (idx (.zf 3 1 0 : Slot S d))
@@ -530,7 +530,7 @@ lemma psi_fm10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) (ξ : Fin (K S d T) → �
     simp only [oHist, lft_three, gyR, fR, z_fm, Fin.val_eq_zero, hv0]
   simp only [psiSlot, zStar, mStar_eq]
   rw [show uStar c T (Ostar c T) ξ = pRow c T (K S d T) ξ from rfl]
-  simp only [yR, vR_one, hz, row_fo10 hc hT, hrd, hg]
+  simp only [yR, AdamMlp.mCarry_adam, vR_one, hz, row_fo10 hc hT, hrd, hg]
 
 /-! ### Signs -/
 
@@ -585,7 +585,7 @@ lemma cxK_fo10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
       (pTh c T (K S d T)) ξ)
   set V : (Fin (K S d T) → ℝ) → ℝ := fun ξ => pRow c T (K S d T) ξ (idx (.fw 2 0 : Slot S d))
   have hA : Plx A := plx_inpK hc _
-  have hV : Plx V := plx_pRow hc _ _
+  have hV : Plx V := plx_pRow hc.entry _ _
   have hb : Plx fun ξ : Fin (K S d T) → ℝ => ξ ⟨_, bo0_lt hT⟩ := plx_coord _
   have h0 : ∫ ξ, ξ ⟨_, bo0_lt hT⟩ * V ξ ∂(stdPi (K S d T)) = 0 := by
     obtain ⟨_, _, hpl⟩ := hV.pl
@@ -609,7 +609,7 @@ lemma cxK_fo10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
 lemma lam_bo0 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
     GenX.pg (pTh c T (K S d T)) 3 (idx (.bo 0 : Slot S d)) (idx (.bo 0 : Slot S d))
       = (cK c T (idx (.bo 0 : Slot S d)) (idx (.bo 0 : Slot S d)))⁻¹ := by
-  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  have hφ := jointPL_idealPhi hc.entry (outerPL_star T hc.entry)
   rw [GenX.pg_star_lam _ _ _ _ _ hφ (bo0_lt hT), ite_eq_left ⟨idx (.fo 1 0 : Slot S d),
     mem_Ioo.2 ⟨idx_lt_idx (by simp only [Slot.major]; omega), fo10_lt hT⟩, by rw [aMat_fo, aMat_bo]⟩,
     GenX.pg_star_chol _ _ _ _ hφ (bo0_lt hT) le_rfl]
@@ -669,7 +669,7 @@ theorem out10_sign [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hβ
   have hA : Plx A := plx_adS1 hc hG
   have hLin : Plx Lin := plx_lin _
   have hΦ : Plx Φ := by
-    obtain ⟨LΦ, hLΦ⟩ := outerPL_star T hc (.fwd 3 0) 1
+    obtain ⟨LΦ, hLΦ⟩ := outerPL_star T hc.entry (.fwd 3 0) 1
     exact LocPL.comp_pl hLΦ (F := fun k _ ξ => dl0 c T (unflat k).2 * ξ (rdK T)) fun _ =>
       (plx_const _).mul (plx_coord _)
   -- the integrand

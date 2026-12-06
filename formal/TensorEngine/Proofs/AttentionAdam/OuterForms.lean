@@ -18,7 +18,7 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open GenX Limits
 
-variable {S d : ℕ} (c : Cfg S d)
+variable {S d : ℕ} (c : Cfg S d) [plan : AdamMlp.Plan c.adam]
 
 /-! ### The accumulated rank-S Adam update of a matrix entry -/
 
@@ -27,22 +27,24 @@ def blockOf {t s : ℕ} (hs : s < t) (x : Fin (t * S) → ℝ) : Fin (s + 1) →
   fun r p => x (finProdFinEquiv (⟨r, by omega⟩, p))
 
 /-- Uf_t(x) = Σ_(s<t) adS(Σ_p x_(r,p), r ≤ s) on a flattened history x ∈ ℝ^(tS). -/
-def Uf (t : ℕ) (x : Fin (t * S) → ℝ) : ℝ := ∑ s : Fin t, rankSMap c.adam (blockOf s.isLt x)
+def Uf (t : ℕ) (x : Fin (t * S) → ℝ) : ℝ :=
+  ∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s)
+    (AdamMlp.mDir c.adam s (fun r => ∑ p, blockOf s.isLt x r p))
 
 variable {c}
 
-private lemma Uf_regular (hc : Reg c) (t : ℕ) :
+private lemma Uf_regular (hc : EntryReg c) (t : ℕ) :
     ∃ B L : ℝ, 0 ≤ B ∧ 0 ≤ L ∧ (∀ x, |Uf c t x| ≤ B) ∧
       ∀ x x', |Uf c t x - Uf c t x'| ≤ L * ‖x - x'‖ := by
   let a : Fin t → Fin S → Fin (t * S) := fun r p => finProdFinEquiv (r, p)
-  have h := (AdamMlp.adS_bddLip (c := c.adam) hc.β₂pos hc.β₂lt hc.εpos).accumulate_sum 1 a
-  simpa only [historyAccum_one, Uf, rankSMap, blockOf, a] using h
+  have h := hc.matrix.accumulate_sum plan.matrix.2.c a
+  simpa only [historyAccum, Uf, AdamMlp.mCarry_eq, blockOf, a] using h
 
-lemma Uf_bound (hc : Reg c) (t : ℕ) : ∃ B, ∀ x : Fin (t * S) → ℝ, |Uf c t x| ≤ B := by
+lemma Uf_bound (hc : EntryReg c) (t : ℕ) : ∃ B, ∀ x : Fin (t * S) → ℝ, |Uf c t x| ≤ B := by
   obtain ⟨B, -, -, -, hB, -⟩ := Uf_regular hc t
   exact ⟨B, hB⟩
 
-lemma Uf_lip (hc : Reg c) (t : ℕ) : ∃ L, 0 ≤ L ∧ ∀ x x' : Fin (t * S) → ℝ, |Uf c t x - Uf c t x'| ≤ L * ‖x - x'‖ := by
+lemma Uf_lip (hc : EntryReg c) (t : ℕ) : ∃ L, 0 ≤ L ∧ ∀ x x' : Fin (t * S) → ℝ, |Uf c t x - Uf c t x'| ≤ L * ‖x - x'‖ := by
   obtain ⟨-, L, -, hL0, -, hL⟩ := Uf_regular hc t
   exact ⟨L, hL0, hL⟩
 
@@ -88,7 +90,7 @@ lemma oRow_iC (o : Outer S) (t : ℕ) (u z : ℕ → ℝ) : oRow c o t u z (iC t
 
 variable {c}
 
-lemma regular_Q (hc : Reg c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (Q c t) B L := by
+lemma regular_Q (hc : EntryReg c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (Q c t) B L := by
   obtain ⟨B, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   exact ⟨B, L, hL0, Outer.elementwise_form_regular (Uf c t) hL0 hB hL iA iB (iC t)⟩
@@ -133,7 +135,7 @@ lemma oRow_congr (o : Outer S) (t : ℕ) (hu : Agree (base S d (oSlot o t : Slot
   rw [oHist_congr o t (hu.below hm) (hz.below hm), sHist_congr o t (hu.below hm) (hz.below hm),
     sCur_congr o t hu hz]
 
-variable (hc : Reg c) {m : ℕ} {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b) {E : ℕ}
+variable (hc : EntryReg c) {m : ℕ} {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun v => U v b) {E : ℕ}
   (hZ : ∀ e < E, Plx fun v => Zs v e)
 include hc hU hZ
 
@@ -173,21 +175,23 @@ lemma unflat_pair {t : ℕ} (r : Fin t) (p : Fin S) : unflat (finProdFinEquiv (r
   finProdFinEquiv.symm_apply_apply _
 
 lemma sum_qM (μ : Fin 4) (p : Fin S) (t : ℕ) (i j : Fin n) :
-    ∑ s : Fin t, qM c μ A Z i j s =
+    ∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s) (qM c μ A Z i j s) =
       Uf c t (fun k => oHist c (.fwd μ p) t (A i) (Z i) k * sHist c (.fwd μ p) t (A j) (Z j) k) := by
-  unfold Uf qM rankSMap blockOf
+  unfold Uf qM blockOf
   refine sum_congr rfl fun s _ => ?_
-  congr 1
+  apply congrArg (AdamMlp.mCarry c.adam (t - 1 - s))
+  apply congrArg (AdamMlp.mDir c.adam s)
   funext r
   refine sum_congr rfl fun p _ => ?_
   simp only [oHist, sHist, unflat_pair]
 
 lemma sum_qM_T (t : ℕ) (l j : Fin n) :
-    ∑ s : Fin t, qM c 3 A Z l j s =
+    ∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s) (qM c 3 A Z l j s) =
       Uf c t (fun k => oHist c .bwd t (A j) (Z j) k * sHist c .bwd t (A l) (Z l) k) := by
-  unfold Uf qM rankSMap blockOf
+  unfold Uf qM blockOf
   refine sum_congr rfl fun s _ => ?_
-  congr 1
+  apply congrArg (AdamMlp.mCarry c.adam (t - 1 - s))
+  apply congrArg (AdamMlp.mDir c.adam s)
   funext r
   refine sum_congr rfl fun p _ => ?_
   simp only [oHist, sHist, unflat_pair, mul_comm]

@@ -27,7 +27,7 @@ variable {S d : ℕ}
 
 section Family
 
-variable (c : Cfg S d) (T : ℕ) (Of : OuterFns S)
+variable (c : Cfg S d) [AdamMlp.Plan c.adam] (T : ℕ) (Of : OuterFns S)
 
 /-- The limit parameters of the ideal program. -/
 def thStar : GenX.ParG (K S d T) :=
@@ -72,7 +72,7 @@ def FamAgree (E : ℕ) (Of Of' : OuterFns S) : Prop :=
 
 section Agree
 
-variable {c : Cfg S d} {E : ℕ} {Of Of' : OuterFns S} (h : FamAgree (d := d) E Of Of')
+variable {c : Cfg S d} [AdamMlp.Plan c.adam] {E : ℕ} {Of Of' : OuterFns S} (h : FamAgree (d := d) E Of Of')
 include h
 
 lemma idealZ_fam (u m : ℕ → ℝ) : ∀ e < E, idealZ c Of u m e = idealZ c Of' u m e := by
@@ -152,10 +152,10 @@ lemma star_fam (ξ : Fin (K S d T) → ℝ) :
 
 end Agree
 
-lemma PhiRow_fam {c : Cfg S d} (T : ℕ) (o : Outer S) (t : ℕ) {Of Of' : OuterFns S}
+lemma PhiRow_fam {c : Cfg S d} [AdamMlp.Plan c.adam] (T : ℕ) (o : Outer S) (t : ℕ) {Of Of' : OuterFns S}
     (h : FamAgree (d := d) (idx (oSlot o t : Slot S d)) Of Of') : PhiRow c T Of o t = PhiRow c T Of' o t := by
   funext ξ
-  obtain ⟨hu, -, hz⟩ := star_fam h T ξ
+  obtain ⟨hu, -, hz⟩ := star_fam (c := c) h T ξ
   have hb := base_le_idx (oSlot o t : Slot S d)
   exact oRow_congr o t (hu.mono (by omega)) (hz.mono hb)
 
@@ -173,12 +173,14 @@ lemma embA_pl {t : ℕ} (k : Fin (t * S + t * S + 1)) :
 
 section Reg
 
-variable {c : Cfg S d} (hc : Reg c) (T : ℕ) {Of : OuterFns S} (hO : OuterPL Of)
+variable {c : Cfg S d} [AdamMlp.Plan c.adam] (hc : EntryReg c) (T : ℕ) {Of : OuterFns S} (hO : OuterPL Of)
 include hc hO
 
+set_option maxHeartbeats 800000 in
 lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Of ξ b :=
   plx_eg_zG (aMat S d T) (aTr S d) (fun _ => 1) (jointPL_idealPhi hc hO) _ b
 
+set_option maxHeartbeats 800000 in
 lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Of ξ e :=
   plx_idealZ hc hO (U := uStar c T Of) (M := fun _ => mStar c T Of) (plx_uStar hc T hO) (fun _ => plx_const _) e
 
@@ -199,7 +201,7 @@ end Reg
 
 section Construct
 
-variable (c : Cfg S d) (T : ℕ)
+variable (c : Cfg S d) [AdamMlp.Plan c.adam] (T : ℕ)
 
 /-- The outer event of an event index. -/
 def evDec (e : ℕ) : Option (Outer S × ℕ) :=
@@ -230,11 +232,11 @@ theorem consistent_star : Consistent c T (Ostar c T) := fun o t a =>
 variable {c}
 
 /-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : Reg c) : OuterPL (Ostar c T) :=
+theorem outerPL_star (hc : EntryReg c) : OuterPL (Ostar c T) :=
   EventRec.star_pl _ _ _ (Form c T) evDec_idx fun _ hF => Form_pl hc T hF
 
 /-- **A consistent family of Lipschitz limit outer functions exists.** -/
-theorem exists_consistent (hc : Reg c) : ∃ Of : OuterFns S, OuterPL Of ∧ Consistent c T Of :=
+theorem exists_consistent (hc : EntryReg c) : ∃ Of : OuterFns S, OuterPL Of ∧ Consistent c T Of :=
   ⟨Ostar c T, outerPL_star T hc, consistent_star c T⟩
 
 end Construct

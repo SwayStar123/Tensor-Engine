@@ -6,6 +6,7 @@ import TensorEngine.Proofs.AttentionAdam
 
 namespace TensorEngine
 
+#print axioms entry_attention_fld_avg_limit_identity_holds
 #print axioms attention_adam_rank_s_outer_identity_holds
 #print axioms attention_adam_rank_s_outer_regular_identity_holds
 #print axioms attention_adam_matrix_invariant_identity_holds

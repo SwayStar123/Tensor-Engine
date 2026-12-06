@@ -125,7 +125,7 @@ lemma bwd_A (p : Fin S) (j : Fin n) : bA c.dl Wt Hh p j = gAR c (Aa j) (Zz j) t 
   rw [bA_apply]
   simp only [hb, mul_assoc, ← Finset.mul_sum]
   rw [actT_of_entry _ hE.2.2.2.1 (Wt).v j, gAR, aA_bo c T Ws ht, aZ_idx, fwd_F hE ht.le p j]
-  simp only [evSlot, hE.2.2.2.2]
+  simp only [evSlot, hE.2.2.2.2, AdamMlp.mCarry_adam]
   ring
 
 lemma bwd_V (q : Fin S) (j : Fin n) : bV c.dl Wt Hh q j = gVR c (Aa j) (Zz j) t q / n := by

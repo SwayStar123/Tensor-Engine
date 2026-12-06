@@ -292,7 +292,27 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
 """,
 )
 
-CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
+ENTRY_ATTENTION_FLD_AVG_LIMIT = Claim(
+    name="entry_attention_fld_avg_limit",
+    used_by="The entry-form program limit in the attention network",
+    statement=("For arbitrary entry forms with bounded Lipschitz history increments and the stated row "
+               "regularity, pseudo-Lipschitz averages of the trained program rows converge in probability "
+               "to their expectation in the ideal program in the attention network."),
+    terms=(),
+    lean_identity=r"""
+∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (p : Programs.AdamMlp.Plan c.adam),
+  letI : Programs.AdamMlp.Plan c.adam := p
+  ∀ (T : ℕ), Programs.AttentionAdam.Prog.EntryReg c →
+    ∀ {D : ℕ} (sel : Fin D → Programs.AttentionAdam.Prog.Fld × ℕ × Fin S), (∀ j, (sel j).1.InRange T (sel j).2.1) →
+      ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+      Programs.InProb.ToConst (M := Programs.AttentionAdam.Prog.K S d T + 4)
+        (fun n Ws => (∑ i, f fun j => Programs.AttentionAdam.Prog.fldR c (sel j).1 (sel j).2.1 (sel j).2.2 (Programs.AttentionAdam.Prog.aA c T Ws i) (Programs.AttentionAdam.Prog.aZ c T Ws i)) / n)
+        (∫ ξ, f (fun j => Programs.AttentionAdam.Prog.fldR c (sel j).1 (sel j).2.1 (sel j).2.2
+          (Programs.AttentionAdam.Prog.uStar c T (Programs.AttentionAdam.Prog.Ostar c T) ξ) (Programs.AttentionAdam.Prog.zStar c T (Programs.AttentionAdam.Prog.Ostar c T) ξ)) ∂(Programs.stdPi (Programs.AttentionAdam.Prog.K S d T)))
+""",
+)
+
+CLAIMS = (ENTRY_ATTENTION_FLD_AVG_LIMIT, ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
           ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
           ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_AVG_LIMIT,

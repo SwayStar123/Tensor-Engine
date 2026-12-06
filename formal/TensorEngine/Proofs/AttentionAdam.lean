@@ -52,4 +52,10 @@ theorem attention_adam_step1_pivot_vanishes_identity_holds : attention_adam_step
   intro S d c T hS hc
   exact Programs.AttentionAdam.Prog.step1_pivot_vanishes hc hS
 
+theorem entry_attention_fld_avg_limit_identity_holds : entry_attention_fld_avg_limit_identity := by
+  intro S d c p
+  letI : Programs.AdamMlp.Plan c.adam := p
+  intro T hc D sel hsel f L hf
+  exact Programs.AttentionAdam.Prog.fld_avg_limit hc sel hsel hf
+
 end TensorEngine

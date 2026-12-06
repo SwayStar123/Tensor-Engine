@@ -34,7 +34,7 @@ lemma Agree.slot {m : ℕ} {u u' : ℕ → ℝ} (h : Agree (base S d m) u u') (s
     u (idx s) = u' (idx s) :=
   h _ (idx_lt_base_of hs)
 
-variable (c : Cfg S d)
+variable (c : Cfg S d) [AdamMlp.Plan c.adam]
 
 /-! ### Row functions -/
 
@@ -87,6 +87,7 @@ lemma vR_congr (t : ℕ) (hu : Agree (base S d (4 + 10 * t)) u u') (hz : Agree (
   congr 2
   refine Finset.sum_congr rfl fun s _ => ?_
   congr 1
+  apply congrArg (AdamMlp.vDir c.adam s)
   funext r
   have := r.isLt
   have := s.isLt

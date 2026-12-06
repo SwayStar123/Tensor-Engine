@@ -17,7 +17,7 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open Stab GenX Limits InProb Ops
 
-variable {S d : ℕ} (c : Cfg S d) (T : ℕ) (Of : OuterFns S)
+variable {S d : ℕ} (c : Cfg S d) [AdamMlp.Plan c.adam] (T : ℕ) (Of : OuterFns S)
 
 /-- A row functional evaluated on the executed rows and on the ideal rows. -/
 abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K S d T + 4) := fun _ Ws i => q (aA c T Ws i) (aZ c T Ws i)
@@ -47,7 +47,7 @@ lemma toConst_mI (s : Slot S d) : ToConst (mI c T Of s) (mStar c T Of (idx s)) :
 
 section GenPL
 
-variable (hc : Reg c)
+variable (hc : EntryReg c)
 include hc
 
 lemma genPL_psiSlot (s : Slot S d) : GenPL (psiSlot c s) := fun _ _ _ hU hZ =>
@@ -71,13 +71,13 @@ end GenPL
 /-! ### The ideal side -/
 
 /-- The ideal rows obey the LLN for row functionals. -/
-lemma rowsLLN (hc : Reg c) (T : ℕ) (hO : OuterPL Of) :
+lemma rowsLLN (hc : EntryReg c) (T : ℕ) (hO : OuterPL Of) :
     RowsLLN GenPL (fun _ Ws => idA c T Of Ws) (fun _ Ws => idZ c T Of Ws) (uStar c T Of) (zStar c T Of) :=
   ⟨ideal_rows_lln hc T hO, genPL_pb (plx_uStar hc T hO) (plx_zStar hc T hO)⟩
 
 section Ideal
 
-variable (hc : Reg c) (hO : OuterPL Of)
+variable (hc : EntryReg c) (hO : OuterPL Of)
 include hc hO
 
 /-- The average of a moment's summand over the ideal rows converges to the limit moment. -/

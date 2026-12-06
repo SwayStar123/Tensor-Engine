@@ -14,7 +14,7 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open Stab GenX Limits InProb Ops
 
-variable {S d : ℕ} {c : Cfg S d} {T : ℕ} {Of : OuterFns S}
+variable {S d : ℕ} {c : Cfg S d} [AdamMlp.Plan c.adam] {T : ℕ} {Of : OuterFns S}
 
 /-! ### Everything below an index is close -/
 
@@ -41,7 +41,7 @@ lemma Good.slot_ev {m : ℕ} (h : Good c T Of (base S d m)) (s : Slot S d) (hs :
 
 section Rows
 
-variable (hc : Reg c) (hO : OuterPL Of)
+variable (hc : EntryReg c) (hO : OuterPL Of)
 include hc hO
 
 omit hc hO in
@@ -56,8 +56,9 @@ lemma CQ_hR {m : ℕ} (hG : Good c T Of (base S d m)) (hm : 1 ≤ m) (p : Fin S)
 
 omit hc hO in
 lemma CQ_xR {t : ℕ} (hG : Good c T Of (base S d (7 + 10 * t))) (μ : Fin 3) (p : Fin S) :
-    CQ c T Of fun u z => xR c u z μ t p :=
-  rowClose_sub (hG.slot_col _ (by major_tac)) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _)
+    CQ c T Of fun u z => xR c u z μ t p := by
+  simp only [xR, AdamMlp.mCarry_eq]
+  exact rowClose_sub (rowClose_const_mul (hG.slot_col _ (by major_tac)) _) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _)
 
 lemma CQ_aR {t : ℕ} (hG : Good c T Of (base S d (8 + 10 * t))) (p : Fin S) :
     CQ c T Of fun u z => aR c u z t p :=
@@ -66,8 +67,9 @@ lemma CQ_aR {t : ℕ} (hG : Good c T Of (base S d (8 + 10 * t))) (p : Fin S) :
     (fun _ Ws i => pR_aZ Ws i t p q) (fun _ Ws i => pR_idZ Ws i t p q)
 
 omit hc hO in
-lemma CQ_yR {t : ℕ} (hG : Good c T Of (base S d (10 + 10 * t))) (p : Fin S) : CQ c T Of fun u z => yR c u z t p :=
-  rowClose_sub (hG.slot_col _ (by major_tac)) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _)
+lemma CQ_yR {t : ℕ} (hG : Good c T Of (base S d (10 + 10 * t))) (p : Fin S) : CQ c T Of fun u z => yR c u z t p := by
+  simp only [yR, AdamMlp.mCarry_eq]
+  exact rowClose_sub (rowClose_const_mul (hG.slot_col _ (by major_tac)) _) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _)
 
 omit hO in
 /-- The loss derivative at an output is a close scalar. -/
@@ -89,8 +91,10 @@ lemma CQ_gvR {r : ℕ} (hG : Good c T Of (base S d (11 + 10 * r))) : CQ c T Of f
   rowClose_sum fun p => CQ_dl_mul hc hO hG p (CQ_yR (hG.below (by omega)) p) (genPL_yR r p)
 
 lemma CQ_vR {t : ℕ} (hG : Good c T Of (base S d (4 + 10 * t))) : CQ c T Of fun u z => vR c u z t := by
-  refine rowClose_sub (hG.slot_col _ (by simp only [Slot.major]; omega)) (rowClose_const_mul (rowClose_sum fun s => ?_) _)
-  obtain ⟨L, -, hL⟩ := AdamMlp.adS_lip hc.β₂pos hc.β₂lt hc.εpos (c := c.adam) (s + 1)
+  simp only [vR, AdamMlp.vCarry_eq]
+  refine rowClose_sub (rowClose_const_mul (hG.slot_col _ (by simp only [Slot.major]; omega)) _)
+    (rowClose_const_mul (rowClose_sum fun s => rowClose_const_mul ?_ _) _)
+  obtain ⟨-, L, -, hL⟩ := hc.readout s
   refine rowClose_vec (fun r => ?_) hL
   have := r.isLt
   have := s.isLt
@@ -101,10 +105,11 @@ lemma CQ_gyR {t : ℕ} (hG : Good c T Of (base S d (11 + 10 * t))) (p : Fin S) :
   CQ_dl_mul hc hO hG p (CQ_vR hc hO (hG.below (by omega))) (genPL_vR hc t)
 
 lemma CQ_gAR {t : ℕ} (hG : Good c T Of (base S d (13 + 10 * t))) (p : Fin S) :
-    CQ c T Of fun u z => gAR c u z t p :=
-  CQ_dl_mul hc hO (hG.below (by omega)) p
-    (rowClose_sub (hG.slot_col _ (by major_tac)) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _))
-    (GenPL.sub (genPL_col _) (genPL_mul (genPL_const _) (genPL_ev _)))
+    CQ c T Of fun u z => gAR c u z t p := by
+  simp only [gAR, AdamMlp.mCarry_eq]
+  exact CQ_dl_mul hc hO (hG.below (by omega)) p
+    (rowClose_sub (rowClose_const_mul (hG.slot_col _ (by major_tac)) _) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _))
+    (GenPL.sub (genPL_mul (genPL_const _) (genPL_col _)) (genPL_mul (genPL_const _) (genPL_ev _)))
 
 section Signals
 

@@ -11,7 +11,7 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open GenX
 
-variable {S d : ℕ} (c : Cfg S d) (T : ℕ) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ)
+variable {S d : ℕ} (c : Cfg S d) [AdamMlp.Plan c.adam] (T : ℕ) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ)
 
 local notation "Aa" => aA c T Ws
 local notation "Zz" => aZ c T Ws

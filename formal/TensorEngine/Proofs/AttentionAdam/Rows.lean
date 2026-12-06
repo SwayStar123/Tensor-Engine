@@ -23,6 +23,10 @@ structure Cfg (S d : ℕ) where
 
 variable {S d : ℕ} (c : Cfg S d)
 
+section Program
+
+variable [AdamMlp.Plan c.adam]
+
 /-! ### Row functions of a row u (G-vars by index) and its events z (by index) -/
 
 section Row
@@ -33,7 +37,7 @@ def hR (p : Fin S) : ℝ := ∑ a, c.x p a * u (idx (.emb a : Slot S d))
 
 /-- Q, K, V (μ = 0, 1, 2) at step t. -/
 def xR (μ : Fin 3) (t : ℕ) (p : Fin S) : ℝ :=
-  u (idx (.fw μ p : Slot S d)) - c.adam.η * z (idx (.zf μ.castSucc t p : Slot S d))
+  AdamMlp.mCarry c.adam t (u (idx (.fw μ p : Slot S d))) - c.adam.η * z (idx (.zf μ.castSucc t p : Slot S d))
 
 def scR (t : ℕ) (p q : Fin S) : ℝ := z (idx (.sc t p q : Slot S d))
 
@@ -42,7 +46,7 @@ def pR (t : ℕ) (p q : Fin S) : ℝ := causalSoftmaxRow p (fun k => scR (d := d
 
 def aR (t : ℕ) (p : Fin S) : ℝ := ∑ q, pR (d := d) z t p q * xR c u z 2 t q
 
-def yR (t : ℕ) (p : Fin S) : ℝ := u (idx (.fo t p : Slot S d)) - c.adam.η * z (idx (.zf 3 t p : Slot S d))
+def yR (t : ℕ) (p : Fin S) : ℝ := AdamMlp.mCarry c.adam t (u (idx (.fo t p : Slot S d))) - c.adam.η * z (idx (.zf 3 t p : Slot S d))
 
 /-- The outputs. -/
 def fR (t : ℕ) (p : Fin S) : ℝ := z (idx (.fm t p : Slot S d))
@@ -51,13 +55,14 @@ def fR (t : ℕ) (p : Fin S) : ℝ := z (idx (.fm t p : Slot S d))
 def gvR (r : ℕ) : ℝ := ∑ p, c.dl p (fR (d := d) z r p) * yR c u z r p
 
 def vR (t : ℕ) : ℝ :=
-  u (idx (.rd : Slot S d)) - c.adam.η * ∑ s : Fin t, AdamMlp.adS c.adam (fun r : Fin (s + 1) => gvR c u z r)
+  AdamMlp.vCarry c.adam t (u (idx (.rd : Slot S d))) - c.adam.η *
+    ∑ s : Fin t, AdamMlp.vCarry c.adam (t - 1 - s) (AdamMlp.vDir c.adam s (fun r => gvR c u z r))
 
 def gyR (t : ℕ) (p : Fin S) : ℝ := c.dl p (fR (d := d) z t p) * vR c u z t
 
 /-- n times ∂L/∂A_tp = ℓ_p'(f_tp) W_O,tᵀ v_t/√n. -/
 def gAR (t : ℕ) (p : Fin S) : ℝ :=
-  c.dl p (fR (d := d) z t p) * (u (idx (.bo t : Slot S d)) - c.adam.η * z (idx (.za t : Slot S d)))
+  c.dl p (fR (d := d) z t p) * (AdamMlp.mCarry c.adam t (u (idx (.bo t : Slot S d))) - c.adam.η * z (idx (.za t : Slot S d)))
 
 /-- The score signal: the softmax backward of the moments ⟨gA_tp, V_tk⟩_n. -/
 def dSR (t : ℕ) (p q : Fin S) : ℝ :=
@@ -110,12 +115,12 @@ variable {n : ℕ}
 
 /-- The (scaled) Adam update of entry (i, j) of matrix μ after step s. -/
 def qM (μ : Fin 4) (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) : ℝ :=
-  AdamMlp.adS c.adam (fun r : Fin (s + 1) => ∑ p, lft c (A i) (Z i) μ r p * rgt c (A j) (Z j) μ r p)
+  AdamMlp.mDir c.adam s (fun r => ∑ p, lft c (A i) (Z i) μ r p * rgt c (A j) (Z j) μ r p)
 
 /-- The value of a slot's event at every row, from the rows A and the events Z. -/
 def evSlot (A Z : Fin n → ℕ → ℝ) : Slot S d → Fin n → ℝ
-  | .zf μ t p => fun i => (∑ j, (∑ s : Fin t, qM c μ A Z i j s) * rgt c (A j) (Z j) μ t p) / n
-  | .za t => fun i => (∑ l, (∑ s : Fin t, qM c 3 A Z l i s) * vR c (A l) (Z l) t) / n
+  | .zf μ t p => fun i => (∑ j, (∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s) (qM c μ A Z i j s)) * rgt c (A j) (Z j) μ t p) / n
+  | .za t => fun i => (∑ l, (∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s) (qM c 3 A Z l i s)) * vR c (A l) (Z l) t) / n
   | s => fun _ => (∑ l, psiSlot c s (A l) (Z l)) / n
 
 def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ := match dec (S := S) (d := d) e with
@@ -133,8 +138,6 @@ end Exec
 
 /-! ### The executed program and the network read from its arrays -/
 
-section Run
-
 variable (T : ℕ) {n : ℕ}
 
 /-- The executed program's G-vars. -/
@@ -144,6 +147,12 @@ abbrev aG (Ws : Idx (K S d T + 4) n → ℝ) : Fin n → Fin (K S d T) → ℝ :
 abbrev aA (Ws : Idx (K S d T + 4) n → ℝ) : Fin n → ℕ → ℝ := fun i => eg (aG c T Ws i)
 
 abbrev aZ (Ws : Idx (K S d T + 4) n → ℝ) : Fin n → ℕ → ℝ := fun i e => execZ c (aA c T Ws) e i
+
+end Program
+
+section Run
+
+variable (T : ℕ) {n : ℕ}
 
 /-- The tokens H_p,i = Σ_c x_pc u_c,i from the embedding G-vars. -/
 def Htok (Ws : Idx (K S d T + 4) n → ℝ) : Fin S → Fin n → ℝ := fun p i => hR c (aA c T Ws i) p
