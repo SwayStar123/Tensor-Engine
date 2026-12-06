@@ -1,7 +1,6 @@
 /- Time-dependent linear filters of the coherent gradient history. -/
 import TensorEngine.Proofs.Programs.UpdateMap
 import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Topology.Algebra.Ring.Basic
 
 noncomputable section

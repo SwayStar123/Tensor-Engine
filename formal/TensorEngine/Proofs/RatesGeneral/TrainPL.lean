@@ -1,8 +1,8 @@
 /- The explicit regularity constants of the T-step μP SGD program (`Programs.GenX.tPhi`, `tPsi`, `Defs.lean`'s `tPhiC`,
    `tPsiC`): h1_t, h2_t, v_t and δh2_t are `QPL` in the moments (the parameter) and the row, with the recursions
    `tH1`, `tH2`, `tV`, `tD2`. Template: `plx_h1F`, `plx_h2F`, `plx_vF`, `plx_d2F`, `jointPL_tPhi`, `jointPL_tPsi`. -/
+import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 import TensorEngine.Proofs.RatesGeneral.RegQ
-import TensorEngine.Proofs.Programs.General.X.MlpT
 
 noncomputable section
 

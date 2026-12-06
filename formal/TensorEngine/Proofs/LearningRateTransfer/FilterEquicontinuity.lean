@@ -2,7 +2,6 @@
 import Mathlib.Topology.UniformSpace.HeineCantor
 import TensorEngine.Proofs.LearningRateTransfer.BackpropUI
 import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityBounds
-import TensorEngine.Proofs.LearningRateTransferOneStep
 import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityMatrix
 import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityOps
 import TensorEngine.Proofs.LearningRateTransfer.InitUI
