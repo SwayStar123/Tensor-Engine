@@ -42,7 +42,7 @@ _NETWORK = (
     "(U : n x d, W : n x n stored with multiplier 1/√n, v : n; readout multiplier 1/n: `BatchLimit.netH1`, `BatchLimit.netH2`, `BatchLimit.netOut`), trained on "
     "the fixed batch x_0, ..., x_(B−1) with the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) (per-sample losses: "
     "labels, sample weights; ℓ'_b = `dl b`). Backward maps per sample (`BatchLimit.netDelta2`, `BatchLimit.netDx1`): δh2_b = ℓ'_b(f_b) v "
-    "act'(h2_b), δx1 = `Ops.linearT (1/√n) W δh2`; the batch gradients (`bGradW`, `bGradU`, `bGradV`) are their batch "
+    "act'(h2_b), δx1 = `Ops.linearT (1/√n) W δh2`; the batch gradients (`BatchLimit.meanGradW`, `BatchLimit.meanGradU`, `BatchLimit.meanGradV`) are their batch "
     "means, namely ∂L/∂W = (1/B) Σ_b δh2_b act(h1_b)ᵀ/(n√n), ∂L/∂U = (1/B) Σ_b (δx1_b ⊙ act'(h1_b)) x_bᵀ/n, "
     "∂L/∂v = (1/B) Σ_b ℓ'_b(f_b) act(h2_b)/n; they are the coordinate derivatives of L (`muon_batch_gradient`, act' "
     "and ℓ'_b being the derivatives). U and v take μP SGD steps (learning "
@@ -78,7 +78,7 @@ MUON_BATCH_GRADIENT = Claim(
                "inputs x_b), act and every ℓ_b differentiable with derivatives dact and dl b (hypotheses of the claim). "
                + _NETWORK + " For the batch-mean loss L(W, U, v) = (1/B) Σ_(b<B) ℓ_b(f(x_b)) with f computed by the "
                "executed forward pass: the derivative at 0 of t ↦ L with v_i, resp. W_ij, resp. U_ik, replaced by its "
-               "value + t is `bGradV` i, resp. `bGradW` i j, resp. `bGradU` i k. The per-sample statements are round 2's "
+               "value + t is `BatchLimit.meanGradV` i, resp. `BatchLimit.meanGradW` i j, resp. `BatchLimit.meanGradU` i k. The per-sample statements are round 2's "
                "`netGrad*_hasDerivAt` with input dimension d instead of 2 (chain rule through `Ops.linear`)."),
     terms=(),
     lean_identity=lean_ns("""
@@ -86,13 +86,13 @@ MUON_BATCH_GRADIENT = Claim(
   (∀ b f, HasDerivAt (ℓ b) (dl b f) f) →
   ∀ {n : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ),
     (∀ i, HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
-        ℓ b (BatchLimit.netOut act W U (fun k => v k + if k = i then t else 0) (C.x b))) (§bGradV C act dl W U v i) 0) ∧
+        ℓ b (BatchLimit.netOut act W U (fun k => v k + if k = i then t else 0) (C.x b))) (BatchLimit.meanGradV act C.B C.x dl W U v i) 0) ∧
     (∀ i j, HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
         ℓ b (BatchLimit.netOut act (fun k l => W k l + if k = i ∧ l = j then t else 0) U v (C.x b)))
-      (§bGradW C act dact dl W U v i j) 0) ∧
+      (BatchLimit.meanGradW act dact C.B C.x dl W U v i j) 0) ∧
     (∀ i (j : Fin C.d), HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
         ℓ b (BatchLimit.netOut act W (fun k l => U k l + if k = i ∧ l = j then t else 0) v (C.x b)))
-      (§bGradU C act dact dl W U v i j) 0)
+      (BatchLimit.meanGradU act dact C.B C.x dl W U v i j) 0)
 """),
 )
 

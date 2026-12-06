@@ -1,16 +1,9 @@
-/- Expanded batches for batch Muon: a batch whose inputs are signed copies of the inputs of a batch of distinct inputs
-   trains exactly like the distinct batch with aggregated per-sample loss derivatives. Sample b of the expanded batch
-   (`expCfg C B σ s`, B samples) has the input s_b x_(σ b) of the distinct batch C, s_b a sign with act(s_b z) =
-   s_b act(z) and, if s_b ≠ 0, act'(s_b z) = act'(z) (s_b = 1: a copy; −1: an antipodal copy, act odd, act' even; 0: a
-   zero input, act(0) = 0). Each per-sample gradient is s_b ℓ'_b(s_b f) times the class's gradient for the loss
-   derivative 1 (`BatchLimit.netGrad*_smul`), so with ℓ̃'_u(f) = (B_C/B) Σ_(σ b = u) s_b ℓ'_b(s_b f) the gradients, hence
-   the executed state (SGD on U and v, Muon on W, which see the gradients only) coincide at every width; the program's
-   initial arrays agree; the output on sample b is s_b times the class's. Equal multiplicities m (`repCfg`) give
-   ℓ̃' = ℓ'. -/
+/- Signed and repeated batches for the executed batch Muon program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Net
 import TensorEngine.Proofs.MuonBatch.RowsProg
 import TensorEngine.Proofs.Programs.Restrict
+import TensorEngine.Proofs.Programs.BatchDedup
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -21,8 +14,10 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open TensorEngine.BatchLimit (Weights SignedBatch signedInputs meanGrads)
+
 /-- The expanded batch: B samples, sample b has the input s_b x_(σ b) of C. -/
-def expCfg (C : Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) : Cfg := ⟨C.T, B, C.d, fun b j => s b * C.x (σ b) j⟩
+def expCfg (C : Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) : Cfg := ⟨C.T, B, C.d, signedInputs σ s C.x⟩
 
 /-- The m-fold repetition of every sample: B = m B' samples, sample b has the input x'_(b / m). -/
 abbrev repCfg (m : ℕ) (C : Cfg) : Cfg := expCfg C (m * C.B) (· / m) (fun _ => 1)
@@ -32,13 +27,7 @@ lemma e_le_tK' (C : Cfg) : C.lay.e ≤ C.lay.tK := by unfold Lay.tK; omega
 /-- The program of the distinct batch is a prefix of the expanded batch's. -/
 lemma tK_mono (C : Cfg) {B : ℕ} (σ : ℕ → ℕ) (s : ℕ → ℝ) (hle : C.B ≤ B) :
     C.lay.tK + 1 ≤ (expCfg C B σ s).lay.tK + 1 := by
-  have h1 : C.T * C.B ≤ C.T * B := Nat.mul_le_mul_left _ hle
-  show C.lay.tK + 1 ≤ (C.d + 1 + (2 * (C.T * B) + 3) * (C.T * B + B)) + 1
-  unfold Lay.tK Lay.bsz
-  show C.d + 1 + (2 * (C.T * C.B) + 3) * (C.T * C.B + C.B) + 1 ≤ _
-  have : (2 * (C.T * C.B) + 3) * (C.T * C.B + C.B) ≤ (2 * (C.T * B) + 3) * (C.T * B + B) :=
-    Nat.mul_le_mul (by omega) (by omega)
-  omega
+  exact Nat.add_le_add_right (Nat.add_le_add_left (BatchLimit.train_blocks_mono C.T hle) (C.d + 1)) 1
 
 section Initial
 
@@ -67,6 +56,21 @@ lemma muRw_init (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (η lam : ℝ) (Ws : Id
 end Initial
 
 
+private abbrev State (n d : ℕ) :=
+  (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) × (Fin n → Fin n → ℝ)
+
+private def stepMean {n d : ℕ} (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ) (S : State n d) (G : Weights n d) : State n d :=
+  let p := Muon.muonStep μ ks lam ε0 S.2.1 G.2.1 S.2.2.2
+  (fun i j => S.1 i j - η * n * G.1 i j, p.1, fun i => S.2.2.1 i - η * n * G.2.2 i, p.2)
+
+private lemma muState_succ_mean (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ)
+    (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ} (Ws : Idx (C.lay.tK + 1) n → ℝ) (t : ℕ) :
+    let S := muState C μ ks act dact dl η lam Ws ε0 t
+    muState C μ ks act dact dl η lam Ws ε0 (t + 1) =
+      stepMean μ ks η lam ε0 S (meanGrads act dact C.B C.x dl S.2.1 S.1 S.2.2.1) := by
+  rw [muState]
+  rfl
+
 section Exp
 
 variable {C : Cfg} {B : ℕ} {σ : ℕ → ℕ} {s : ℕ → ℝ} {dl dl' : ℕ → ℝ → ℝ} {act dact : ℝ → ℝ}
@@ -76,27 +80,6 @@ include hB hle h hs hds
 
 variable {n : ℕ}
 
-lemma bGradW_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
-    bGradW (expCfg C B σ s) act dact dl W U v = bGradW C act dact dl' W U v := by
-  funext i j
-  show 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradW act dact (dl b) W U v (fun k => s b * C.x (σ b) k) i j
-    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, BatchLimit.netGradW act dact (dl' u) W U v (C.x u) i j
-  exact BatchLimit.meanGradW_agg act dact hB (lt_of_lt_of_le hB hle) h hs hds C.x W U v i j
-
-lemma bGradU_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
-    bGradU (expCfg C B σ s) act dact dl W U v = bGradU C act dact dl' W U v := by
-  refine funext fun i => funext fun (k : Fin C.d) => ?_
-  show 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradU act dact (dl b) W U v (fun j => s b * C.x (σ b) j) i k
-    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, BatchLimit.netGradU act dact (dl' u) W U v (C.x u) i k
-  exact BatchLimit.meanGradU_agg act dact hB (lt_of_lt_of_le hB hle) h hs hds C.x W U v i k
-
-lemma bGradV_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
-    bGradV (expCfg C B σ s) act dl W U v = bGradV C act dl' W U v := by
-  funext i
-  show 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradV act (dl b) W U v (fun k => s b * C.x (σ b) k) i
-    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, BatchLimit.netGradV act (dl' u) W U v (C.x u) i
-  exact BatchLimit.meanGradV_agg act hB (lt_of_lt_of_le hB hle) h hs C.x W U v i
-
 variable (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ)
 
 /-- **The executed Muon state of the expanded batch is that of the distinct batch with aggregated loss derivatives**
@@ -104,33 +87,23 @@ variable (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ)
 lemma muState_exp (Ws : Idx ((expCfg C B σ s).lay.tK + 1) n → ℝ) (t : ℕ) :
     muState (expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t
       = muState C μ ks act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) ε0 t := by
-  induction t with
-  | zero =>
-    have hcol : ∀ (i : Fin n) (k : ℕ), k ≤ C.d →
-        muRw (expCfg C B σ s) μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i k
-          = muRw C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) i k := by
-      intro i k hk
-      rw [muRw_init (expCfg C B σ s) act dact dl μ ks _ η lam Ws hk i, muRw_init C act dact dl' μ ks _ η lam _ hk i]
-      rfl
-    have hW : blk Ws 0 = blk (resWs (tK_mono C σ s hle) Ws) 0 := by funext i j; rfl
+  let Cₑ := expCfg C B σ s
+  let hK := tK_mono C σ s hle
+  have hbatch : SignedBatch act dact B C.B σ s dl dl' Cₑ.x C.x := ⟨h, hs, hds, fun _ _ => rfl⟩
+  have hcol := initRows_restrict (d := C.d) hK Ws
+    (fun i k hk => ⟨_, muRw_init Cₑ act dact dl μ ks (Muon.nzExec ε0) η lam Ws hk i⟩)
+    (fun i k hk => ⟨_, muRw_init C act dact dl' μ ks (Muon.nzExec ε0) η lam (resWs hK Ws) hk i⟩)
+  have h0 : muState Cₑ μ ks act dact dl η lam Ws ε0 0 =
+      muState C μ ks act dact dl' η lam (resWs hK Ws) ε0 0 := by
     simp only [muState]
-    rw [hW]
-    exact Prod.ext (funext fun i => funext fun k => hcol i k k.2.le)
+    exact Prod.ext (funext fun i => funext fun (j : Fin C.d) => hcol i j j.2.le)
       (Prod.ext rfl (Prod.ext (funext fun i => hcol i C.d le_rfl) rfl))
-  | succ t ih =>
-    simp only [muState]
-    have hU : bStepU (n := n) (expCfg C B σ s) act dact dl η = bStepU C act dact dl' η := by
-      funext W U v i k
-      have e := congrFun (congrFun (bGradU_exp hB hle h hs hds W U v) i) k
-      simp only [bStepU]
-      rw [e]
-    have hV : bStepV (n := n) (expCfg C B σ s) act dl η = bStepV C act dl' η := by
-      funext W U v i
-      have e := congrFun (bGradV_exp hB hle h hs hds W U v) i
-      simp only [bStepV]
-      rw [e]
-    rw [ih, bGradW_exp hB hle h hs hds, hU, hV]
-    rfl
+  exact hbatch.run_eq (lt_of_lt_of_le hB hle) hB (fun S : State n C.d => (S.1, S.2.1, S.2.2.1))
+    (fun _ => stepMean μ ks η lam ε0)
+    (r := muState Cₑ μ ks act dact dl η lam Ws ε0)
+    (r' := muState C μ ks act dact dl' η lam (resWs hK Ws) ε0) h0
+    (muState_succ_mean Cₑ μ ks act dact dl η lam ε0 Ws)
+    (muState_succ_mean C μ ks act dact dl' η lam ε0 (resWs hK Ws)) t
 
 end Exp
 
@@ -155,18 +128,12 @@ theorem output_exp_limit (hb : b < B)
           (muState (expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t).1
           (muState (expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t).2.2.1 ((expCfg C B σ s).x b) - s b * L|})
       atTop (𝓝 0) := by
-  obtain ⟨ε', hε', hεε⟩ := exists_eps_of_smul hε (s b)
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε' hε') (fun n => zero_le) (fun n => ?_)
-  refine le_trans (measure_mono ?_) (Programs.matsLaw_restrict_le (tK_mono C σ s hle) _)
-  intro Ws hWs
-  simp only [Set.mem_setOf_eq, Set.mem_preimage] at hWs ⊢
-  change ε' ≤ |BatchLimit.netOut act (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) ε0 t).2.1
-    (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) ε0 t).1
-    (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) ε0 t).2.2.1 (C.x (σ b)) - L|
-  rw [muState_exp hB hle h hs hds μ ks η lam ε0 Ws t] at hWs
-  change ε ≤ |BatchLimit.netOut act _ _ _ (fun j => s b * C.x (σ b) j) - s b * L| at hWs
-  rw [BatchLimit.netOut_smul _ _ _ _ (hs b hb), ← mul_sub, abs_mul] at hWs
-  exact hεε _ hWs
+  refine toConst_restrict_smul (tK_mono C σ s hle) (Y' := fun n Ws =>
+    let S := muState C μ ks act dact dl' η lam Ws ε0 t
+    BatchLimit.netOut act S.2.1 S.1 S.2.2.1 (C.x (σ b))) ?_ hL ε hε
+  intro n Ws
+  rw [muState_exp hB hle h hs hds]
+  exact BatchLimit.netOut_smul _ _ _ _ (hs b hb)
 
 end Transfer
 

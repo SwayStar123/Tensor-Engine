@@ -1,7 +1,7 @@
 /- The executed batch Adam run IS the executed program (exact, every width, every weight value).
 
    Starting from the program's arrays as weights (`init`: U = [g_0, ..., g_(d−1)], W = W_0, v = g_d, moments 0), after
-   t ≤ T executed Adam steps (`run`, batch-mean gradients `gradU/W/V`): the first layer is U_t = `hh t`, the readout
+   t ≤ T executed Adam steps (`run`, batch-mean gradients `meanGradU/W/V`): the first layer is U_t = `hh t`, the readout
    weights are v_t, the hidden matrix acts as
      W_t x/√n = W_0 x/√n − η (1/n) Σ_j (Σ_(s<t) qW_ij(s)) x_j          (and its transpose),
    the Adam moments of every entry are the EMAs of its (scaled) batch-mean gradient history, and for every sample
@@ -17,6 +17,8 @@ open Finset
 set_option linter.deprecated false
 
 noncomputable section
+
+open TensorEngine.BatchLimit (meanGradU meanGradW meanGradV batchMean_range)
 
 namespace TensorEngine.Programs.AdamBatch
 
@@ -192,10 +194,10 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   obtain ⟨hU, hv, hF, hB, hmU, hmW, hmv⟩ := hI
   have hI : Inv c T Ws t := ⟨hU, hv, hF, hB, hmU, hmW, hmv⟩
   have hBc : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
-  have hgU : ∀ i (j : Fin d), gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+  have hgU : ∀ i (j : Fin d), meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
       = gUh c T Ws i j t / n := by
     intro i j
-    simp only [gradU, BatchLimit.netGradU]
+    simp only [meanGradU, BatchLimit.netGradU, batchMean_range]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
     have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
         * c.dact (BatchLimit.netH1 (Sx t).U (c.xs b) i) * c.xs b j
@@ -207,9 +209,9 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
       ring
     rw [Finset.sum_congr rfl hs, sum_range_div_mul]
     field_simp
-  have hgV : ∀ i, gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i = gVh c T Ws i t / n := by
+  have hgV : ∀ i, meanGradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i = gVh c T Ws i t / n := by
     intro i
-    simp only [gradV, BatchLimit.netGradV]
+    simp only [meanGradV, BatchLimit.netGradV, batchMean_range]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
     have hs : ∀ b ∈ range c.B, c.dl b (BatchLimit.netOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)) * (1 / (n : ℝ))
         * c.act (BatchLimit.netH2 c.act (Sx t).W (Sx t).U (c.xs b) i)
@@ -221,10 +223,10 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     rw [Finset.sum_congr rfl hs, sum_range_div_mul]
     unfold gVh gV
     field_simp
-  have hgW : ∀ i j, gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+  have hgW : ∀ i j, meanGradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
       = pWh c T Ws i j t / (n * Real.sqrt n) := by
     intro i j
-    simp only [gradW, BatchLimit.netGradW]
+    simp only [meanGradW, BatchLimit.netGradW, batchMean_range]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
     have hsn : Real.sqrt n ≠ 0 := (sqrt_n_pos i).ne'
     have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
@@ -239,42 +241,42 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     unfold pWh
     field_simp
   have hSU : ∀ i (j : Fin d), (Sx (t + 1)).U i j = (Sx t).U i j - c.η * Training.adamUpd c.β₁ c.β₂ (c.ε / n) (t + 1)
-      (c.β₁ * (Sx t).mU i j + (1 - c.β₁) * gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)
-      (c.β₂ * (Sx t).wU i j + (1 - c.β₂) * (gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
-        * gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)) := fun i j => rfl
+      (c.β₁ * (Sx t).mU i j + (1 - c.β₁) * meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)
+      (c.β₂ * (Sx t).wU i j + (1 - c.β₂) * (meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+        * meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)) := fun i j => rfl
   have hSv : ∀ i, (Sx (t + 1)).v i = (Sx t).v i - c.η * Training.adamUpd c.β₁ c.β₂ (c.ε / n) (t + 1)
-      (c.β₁ * (Sx t).mv i + (1 - c.β₁) * gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i)
-      (c.β₂ * (Sx t).wv i + (1 - c.β₂) * (gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i
-        * gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i)) := fun i => rfl
+      (c.β₁ * (Sx t).mv i + (1 - c.β₁) * meanGradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i)
+      (c.β₂ * (Sx t).wv i + (1 - c.β₂) * (meanGradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i
+        * meanGradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i)) := fun i => rfl
   have hSW : ∀ i j, (Sx (t + 1)).W i j = (Sx t).W i j - c.η / Real.sqrt n
       * Training.adamUpd c.β₁ c.β₂ (c.ε / (n * Real.sqrt n)) (t + 1)
-      (c.β₁ * (Sx t).mW i j + (1 - c.β₁) * gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)
-      (c.β₂ * (Sx t).wW i j + (1 - c.β₂) * (gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
-        * gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)) := fun i j => rfl
+      (c.β₁ * (Sx t).mW i j + (1 - c.β₁) * meanGradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)
+      (c.β₂ * (Sx t).wW i j + (1 - c.β₂) * (meanGradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+        * meanGradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)) := fun i j => rfl
   -- the new moments
   have mU1 : ∀ i (j : Fin d), c.β₁ * (Sx t).mU i j
-      + (1 - c.β₁) * gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+      + (1 - c.β₁) * meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gUh c T Ws i j r) / n := by
     intro i j; rw [AdamMlp.ema_succ, (hmU i j).1, hgU i j]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
   have wU1 : ∀ i (j : Fin d), c.β₂ * (Sx t).wU i j
-      + (1 - c.β₂) * (gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
-        * gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)
+      + (1 - c.β₂) * (meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+        * meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gUh c T Ws i j r * gUh c T Ws i j r) / n ^ 2 := by
     intro i j; rw [AdamMlp.ema_succ, (hmU i j).2, hgU i j]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
-  have mv1 : ∀ i, c.β₁ * (Sx t).mv i + (1 - c.β₁) * gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i
+  have mv1 : ∀ i, c.β₁ * (Sx t).mv i + (1 - c.β₁) * meanGradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gVh c T Ws i r) / n := by
     intro i; rw [AdamMlp.ema_succ, (hmv i).1, hgV i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
-  have wv1 : ∀ i, c.β₂ * (Sx t).wv i + (1 - c.β₂) * (gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i
-      * gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i)
+  have wv1 : ∀ i, c.β₂ * (Sx t).wv i + (1 - c.β₂) * (meanGradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i
+      * meanGradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gVh c T Ws i r * gVh c T Ws i r) / n ^ 2 := by
     intro i; rw [AdamMlp.ema_succ, (hmv i).2, hgV i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
   have mW1 : ∀ i j, c.β₁ * (Sx t).mW i j
-      + (1 - c.β₁) * gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+      + (1 - c.β₁) * meanGradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => pWh c T Ws i j r) / (n * Real.sqrt n) := by
     intro i j; rw [AdamMlp.ema_succ, (hmW i j).1, hgW i j]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
   have wW1 : ∀ i j, c.β₂ * (Sx t).wW i j
-      + (1 - c.β₂) * (gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
-        * gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)
+      + (1 - c.β₂) * (meanGradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+        * meanGradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => pWh c T Ws i j r * pWh c T Ws i j r) / (n * Real.sqrt n) ^ 2 := by
     intro i j; rw [AdamMlp.ema_succ, (hmW i j).2, hgW i j]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
   -- the W update entry is qW

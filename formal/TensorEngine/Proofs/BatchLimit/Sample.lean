@@ -2,9 +2,9 @@
    v : n. Forward: h1 = `Ops.linear 1 U x`, h2 = `Ops.linear (1/√n) W act(h1)`, f = `Ops.linear (1/n) [v] act(h2)`.
    Backward for a loss derivative ℓ' (the derivatives of ℓ ∘ f, `Grad.lean`): ∂ℓ/∂v_i = ℓ'(f) act(h2_i)/n,
    ∂ℓ/∂W_ij = δh2_i act(h1_j)/(n √n), ∂ℓ/∂U_ij = δx1_i act'(h1_i) x_j / n with δh2 = ℓ'(f) v act'(h2),
-   δx1 = `Ops.linearT (1/√n) W δh2`. Shared by the batch SGD (`BatchLimit`) and batch Muon (`MuonBatch`) programs;
+   δx1 = `Ops.linearT (1/√n) W δh2`. Shared by the batch SGD, Adam and Muon programs;
    a batch-mean of per-sample gradients over an expanded batch (sample b: input s_b x_(σ b), s_b a sign with
-   act(s z) = s act(z)) is the distinct batch's with aggregated loss derivatives (`*_smul`, `meanGrad*_agg`). -/
+   act(s z) = s act(z)) is the distinct batch's with aggregated loss derivatives (`*_smul`, `SignedBatch.meanGrads_eq`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Fibers
@@ -170,39 +170,94 @@ lemma netGradU_smul (dlb : ℝ → ℝ) (i : Fin n) (k : Fin d) :
 
 end Sign
 
-section Agg
+/-! ### Batch-mean gradients -/
 
-variable (act dact : ℝ → ℝ) {n d B B' : ℕ} {σ : ℕ → ℕ} {s : ℕ → ℝ} {dl dl' : ℕ → ℝ → ℝ} (hB : 0 < B')
-  (hB0 : 0 < B) (h : Agg B' B σ s dl dl') (hs : ∀ b < B, ∀ z, act (s b * z) = s b * act z)
-  (hds : ∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z) (x : ℕ → Fin d → ℝ) (W : Fin n → Fin n → ℝ)
-  (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
-include hB hB0 h hs
+section Mean
 
-/-- The batch-mean of the per-sample v-gradients over an expanded batch (sample b: input s_b x_(σ b)) is the distinct
-    batch's, aggregated. -/
-lemma meanGradV_agg (i : Fin n) :
-    1 / (B : ℝ) * ∑ b : Fin B, netGradV act (dl b) W U v (fun k => s b * x (σ b) k) i
-      = 1 / (B' : ℝ) * ∑ u : Fin B', netGradV act (dl' u) W U v (x u) i := by
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradV_smul W U v (x (σ b)) (hs b b.2) (dl b) i),
-    Finset.sum_congr rfl (fun (u : Fin B') _ => netGradV_dl act (dl' u) W U v (x u) i)]
-  exact mean_agg hB hB0 h (fun u => netOut act W U v (x u)) (fun u => netGradV act (fun _ => 1) W U v (x u) i)
+variable (act dact : ℝ → ℝ) {n d : ℕ} (B : ℕ) (xs : ℕ → Fin d → ℝ) (dl : ℕ → ℝ → ℝ)
+  (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
 
-include hds
+/-- The arithmetic mean of the first B values. -/
+def batchMean (B : ℕ) (f : ℕ → ℝ) : ℝ := (1 / (B : ℝ)) * ∑ b : Fin B, f b
 
-lemma meanGradW_agg (i j : Fin n) :
-    1 / (B : ℝ) * ∑ b : Fin B, netGradW act dact (dl b) W U v (fun k => s b * x (σ b) k) i j
-      = 1 / (B' : ℝ) * ∑ u : Fin B', netGradW act dact (dl' u) W U v (x u) i j := by
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradW_smul W U v (x (σ b)) (hs b b.2) (hds b b.2) (dl b) i j),
-    Finset.sum_congr rfl (fun (u : Fin B') _ => netGradW_dl act dact (dl' u) W U v (x u) i j)]
-  exact mean_agg hB hB0 h (fun u => netOut act W U v (x u)) (fun u => netGradW act dact (fun _ => 1) W U v (x u) i j)
+lemma batchMean_range (B : ℕ) (f : ℕ → ℝ) : batchMean B f = (∑ b ∈ Finset.range B, f b) / B := by
+  rw [batchMean, Fin.sum_univ_eq_sum_range f]
+  ring
 
-lemma meanGradU_agg (i : Fin n) (k : Fin d) :
-    1 / (B : ℝ) * ∑ b : Fin B, netGradU act dact (dl b) W U v (fun j => s b * x (σ b) j) i k
-      = 1 / (B' : ℝ) * ∑ u : Fin B', netGradU act dact (dl' u) W U v (x u) i k := by
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradU_smul W U v (x (σ b)) (hs b b.2) (hds b b.2) (dl b) i k),
-    Finset.sum_congr rfl (fun (u : Fin B') _ => netGradU_dl act dact (dl' u) W U v (x u) i k)]
-  exact mean_agg hB hB0 h (fun u => netOut act W U v (x u)) (fun u => netGradU act dact (fun _ => 1) W U v (x u) i k)
+/-- The batch-mean loss gradient on U. -/
+def meanGradU : Fin n → Fin d → ℝ :=
+  fun i j => batchMean B fun b => netGradU act dact (dl b) W U v (xs b) i j
 
-end Agg
+/-- The batch-mean loss gradient on W. -/
+def meanGradW : Fin n → Fin n → ℝ :=
+  fun i j => batchMean B fun b => netGradW act dact (dl b) W U v (xs b) i j
+
+/-- The batch-mean loss gradient on v. -/
+def meanGradV : Fin n → ℝ :=
+  fun i => batchMean B fun b => netGradV act (dl b) W U v (xs b) i
+
+/-- The shape of the MLP's weights and gradients. -/
+abbrev Weights (n d : ℕ) := (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)
+
+/-- The gradient oracle for the deep MLP. -/
+def meanGrads : Weights n d :=
+  (meanGradU act dact B xs dl W U v, meanGradW act dact B xs dl W U v, meanGradV act B xs dl W U v)
+
+end Mean
+
+/-- Signed copies of the input of each class. -/
+def signedInputs {ι : Type*} (σ : ℕ → ℕ) (s : ℕ → ℝ) (xs : ℕ → ι → ℝ) : ℕ → ι → ℝ :=
+  fun b j => s b * xs (σ b) j
+
+/-- Expansion along signed copies, with loss derivatives aggregated in the distinct batch. -/
+structure SignedBatch {d : ℕ} (act dact : ℝ → ℝ) (B B' : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ)
+    (dl dl' : ℕ → ℝ → ℝ) (xs xs' : ℕ → Fin d → ℝ) : Prop where
+  agg : Agg B' B σ s dl dl'
+  act_s : ∀ b < B, ∀ z, act (s b * z) = s b * act z
+  dact_s : ∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z
+  xs : ∀ b < B, xs b = signedInputs σ s xs' b
+
+namespace SignedBatch
+
+variable {n d B B' : ℕ} {act dact : ℝ → ℝ} {σ : ℕ → ℕ} {s : ℕ → ℝ} {dl dl' : ℕ → ℝ → ℝ}
+  {xs xs' : ℕ → Fin d → ℝ} (h : SignedBatch act dact B B' σ s dl dl' xs xs')
+  (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
+
+include h
+
+/-- Output scales by the sign of the copy. -/
+lemma out_eq {b : ℕ} (hb : b < B) :
+    netOut act W U v (xs b) = s b * netOut act W U v (xs' (σ b)) := by
+  rw [h.xs b hb]
+  exact netOut_smul W U v _ (h.act_s b hb)
+
+/-- Signed expansion preserves the entire gradient of the batch-mean loss. -/
+theorem meanGrads_eq (hB : 0 < B) (hB' : 0 < B') :
+    meanGrads act dact B xs dl W U v = meanGrads act dact B' xs' dl' W U v := by
+  refine Prod.ext (funext fun i => funext fun j => ?_)
+    (Prod.ext (funext fun i => funext fun j => ?_) (funext fun i => ?_))
+  · simp only [meanGrads, meanGradU, batchMean]
+    rw [Finset.sum_congr rfl (fun (b : Fin B) _ => by
+      refine Eq.trans (congrArg (fun x => netGradU act dact (dl b) W U v x i j) (h.xs b b.2)) ?_
+      exact netGradU_smul W U v (xs' (σ b)) (h.act_s b b.2) (h.dact_s b b.2) (dl b) i j),
+      Finset.sum_congr rfl (fun (u : Fin B') _ => netGradU_dl act dact (dl' u) W U v (xs' u) i j)]
+    exact mean_agg hB' hB h.agg (fun u => netOut act W U v (xs' u))
+      (fun u => netGradU act dact (fun _ => 1) W U v (xs' u) i j)
+  · simp only [meanGrads, meanGradW, batchMean]
+    rw [Finset.sum_congr rfl (fun (b : Fin B) _ => by
+      refine Eq.trans (congrArg (fun x => netGradW act dact (dl b) W U v x i j) (h.xs b b.2)) ?_
+      exact netGradW_smul W U v (xs' (σ b)) (h.act_s b b.2) (h.dact_s b b.2) (dl b) i j),
+      Finset.sum_congr rfl (fun (u : Fin B') _ => netGradW_dl act dact (dl' u) W U v (xs' u) i j)]
+    exact mean_agg hB' hB h.agg (fun u => netOut act W U v (xs' u))
+      (fun u => netGradW act dact (fun _ => 1) W U v (xs' u) i j)
+  · simp only [meanGrads, meanGradV, batchMean]
+    rw [Finset.sum_congr rfl (fun (b : Fin B) _ => by
+      refine Eq.trans (congrArg (fun x => netGradV act (dl b) W U v x i) (h.xs b b.2)) ?_
+      exact netGradV_smul W U v (xs' (σ b)) (h.act_s b b.2) (dl b) i),
+      Finset.sum_congr rfl (fun (u : Fin B') _ => netGradV_dl act (dl' u) W U v (xs' u) i)]
+    exact mean_agg hB' hB h.agg (fun u => netOut act W U v (xs' u))
+      (fun u => netGradV act (fun _ => 1) W U v (xs' u) i)
+
+end SignedBatch
 
 end TensorEngine.BatchLimit

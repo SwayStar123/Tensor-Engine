@@ -37,7 +37,7 @@ def weightedTanhCfg (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin 
 
 /-- The signed expanded batch: sample b has the input s_b x_(σ b) and the label y_b. -/
 abbrev expCfg {B : ℕ} (hB : 0 < B) (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) : Cfg d :=
-  tanhCfg B hB ys (fun b j => s b * xs (σ b) j) η β₁ β₂ ε
+  tanhCfg B hB ys (BatchLimit.signedInputs σ s xs) η β₁ β₂ ε
 
 /-- **A signed expanded tanh / logistic batch deduplicates to the distinct batch with labels κ_u and normalised
     multiplicity weights B' m_u / B** (s_b ∈ {1, −1, 0}; signed labels s_b y_b = κ_(σ b) when s_b ≠ 0; m_u the number of
@@ -55,11 +55,7 @@ theorem dedup_tanh_weighted {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B') (σ mult : 
   β₁ := rfl
   β₂ := rfl
   ε := rfl
-  agg := agg_fibers s (fun b => ylogistic (ys b)) (fun u => ylogistic (κ u)) hmap
-    (fun b hb h0 f => by rw [GenX.ylogistic_smul, hκ b hb h0]) hfiber
-  act_s := fun b hb z => GenX.tanh_sign (hsgn b hb) z
-  dact_s := fun b hb h0 z => GenX.dtanh_sign (hsgn b hb) h0 z
-  xs := fun _ _ => rfl
+  batch := BatchLimit.SignedBatch.tanh_weighted xs hmap hsgn hκ hfiber
 
 /-- Every step of weighted Adam on the distinct samples is exactly every step on the signed expanded batch, at every
     width and from every initial state. -/

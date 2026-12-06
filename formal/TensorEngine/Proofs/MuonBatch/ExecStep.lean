@@ -10,6 +10,8 @@ open Finset Matrix
 
 noncomputable section
 
+open TensorEngine.BatchLimit (meanGradW)
+
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core gramN)
@@ -31,8 +33,8 @@ variable {C μ ks act dact dl η lam ε0 Ws}
 /-- The Nesterov input of step t is A diag(c) Bᵀ/(n√n) with A = [δ_0 ..], B = [x_0 ..] over the first (t + 1) B
     columns. -/
 lemma muInv_nest (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t) :
-    (fun i j => bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
-        + μ * (μ * (ST t).2.2.2 i j + bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j))
+    (fun i j => meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
+        + μ * (μ * (ST t).2.2.2 i j + meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j))
       = Matrix.of.symm ((1 / (n * Real.sqrt n)) • (Matrix.of (fun i (s : Fin ((t + 1) * C.B)) => DD s i)
           * nestB C μ t ((t + 1) * C.B) * (Matrix.of (fun j (r : Fin ((t + 1) * C.B)) => XX r j))ᵀ)) := by
   funext i j
