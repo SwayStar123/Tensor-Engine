@@ -11,7 +11,7 @@ import pytest
 from tensor_engine import calculus
 from tensor_engine.calculus import Elementwise, MemoryClocks, executed_transforms, transform_rule_data, with_settings
 from tensor_engine.symbolic_betas import Gaps, Lead, NotRational, VanishingLead, ZeroGap, as_gaps, lead
-from tensor_engine.linear_filter import Filter
+from tensor_engine.linear_filter import Filter, Part
 from tensor_engine.sde import H, _squared_weight_ratio
 
 B1, B2 = Gaps.betas()
@@ -62,8 +62,8 @@ def _constructed(momentum_filter):
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         @dataclasses.dataclass(frozen=True)
         class Constructed(Elementwise):
-            def momentum_filter(self, betas):
-                return momentum_filter(betas)
+            def momentum_parts(self, betas):
+                return (Part(momentum_filter(betas)),)
     return Constructed(damped=False, memory_class="slow")
 
 

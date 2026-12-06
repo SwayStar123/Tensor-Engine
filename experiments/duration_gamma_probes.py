@@ -30,7 +30,7 @@ from scipy import stats
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments.duration_gamma import KEY, _data, eta_at, train
 from experiments.duration_stats import ENDPOINT, LEVEL, gamma_of_q
-from tensor_engine.calculus import StepForm
+from tensor_engine.ratio_form import executes_adam_update
 from tensor_engine.torch_model import loss_fn
 
 EARLY_STOP = 1e-10      # heuristic: Lanczos stops when beta < EARLY_STOP * max(1, max |alpha|) (an invariant subspace)
@@ -42,7 +42,7 @@ BOUND = "principal-submatrix lower bound: excluded groups and unmoved coordinate
 
 def plain_adam(group):
     """Whether the group's step is torch's Adam in a fixed diagonal metric (no sphere, constraint or decay)."""
-    return (group["transform"].step_form is StepForm.ADAM and not group["sphere"] and group["step"] == "raw"
+    return (executes_adam_update(group["transform"]) and not group["sphere"] and group["step"] == "raw"
             and group["constraint"] is None and not group["weight_decay"])
 
 

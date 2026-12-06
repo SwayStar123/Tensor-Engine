@@ -15,8 +15,9 @@ from typing import Mapping, Sequence
 import torch
 from torch import Tensor, nn
 
-from .calculus import StepForm, Transform, group_transform
+from .calculus import STOCK_TRANSFORMS, Transform, group_transform
 from .errors import UnsupportedMeasurementError
+from .ratio_form import diagonal_metric
 
 
 Gradient = Mapping[nn.Parameter, Tensor]
@@ -54,16 +55,16 @@ def capture_gradients(model: nn.Module, *, clone: bool = True) -> dict[nn.Parame
     }
 
 
-def _adam_metric(parameter: nn.Parameter, group: dict, optimizer) -> Tensor:
-    """``1 / (sqrt(v_hat) + eps)`` from an Adam-style optimizer's live second moment (bias-corrected when the
-    state counts steps, as torch's ``step`` and `EngineOptimizer`'s ``t`` do)."""
+def _adam_metric(parameter: nn.Parameter, group: dict, optimizer, second_of) -> Tensor:
+    """``1 / (sqrt(v_hat) + eps)`` from an Adam-style optimizer's live second moment, read off its state by
+    ``second_of`` (bias-corrected when the state counts steps, as torch's ``step`` and `EngineOptimizer`'s ``t`` do)."""
     if optimizer is None:
         raise ValueError("the Adam metric needs the optimizer (its second-moment state)")
     state = optimizer.state.get(parameter, {})
     if "members" in state:
         raise UnsupportedMeasurementError("stacked (per-member) optimizer state: pass an explicit "
                                           "parameter-to-diagonal metric")
-    second = state.get("exp_avg_sq", state.get("v"))
+    second = second_of(state)
     if second is None:
         raise ValueError("the Adam metric requires an initialized second-moment state")
     step, betas = state.get("step", state.get("t")), group.get("betas")
@@ -74,14 +75,20 @@ def _adam_metric(parameter: nn.Parameter, group: dict, optimizer) -> Tensor:
     return second.double().sqrt().add(group["eps"]).reciprocal()
 
 
+def _torch_second_moment(state: dict) -> Tensor | None:
+    """A torch.optim Adam-family state's running second moment."""
+    return state.get("exp_avg_sq")
+
+
 def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor | None:
     """The diagonal of the quadratic metric ``P`` of the group's update (None: Euclidean).
 
     ``group["metric"]`` may be ``"identity"``, ``"adam"``, a tensor, or a parameter-to-diagonal mapping.  The default,
-    ``"auto"``, reads the group's engine transform (`calculus.group_transform`): SGD is Euclidean, damped Adam has the
-    Adam metric, and every other transform (Muon, Shampoo, SOAP, Lion, ...) is refused, because its update is not a
-    fixed diagonal quadratic form.  A group without a transform (a plain torch optimizer) is recognised as Adam (by its
-    class or second-moment state) or as SGD; an unrecognised optimizer is refused rather than assumed Euclidean.
+    ``"auto"``, reads the group's engine transform (`calculus.group_transform`), or for a plain torch optimizer the stock
+    transform its class executes (`calculus.STOCK_TRANSFORMS`): a linear step is Euclidean, a step that divides its first
+    moment by sqrt(v_hat) + eps per entry has that diagonal (`ratio_form.diagonal_metric`), and every other transform
+    (Muon, Shampoo, SOAP, Lion, ...) is refused, because its update is not a fixed diagonal quadratic form; so is an
+    optimizer whose class executes no stock transform, rather than assumed Euclidean.
     """
     metric = group.get("metric", "auto")
     if isinstance(metric, Mapping):
@@ -91,7 +98,7 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
     if metric == "identity":
         return None
     if metric == "adam":
-        return _adam_metric(parameter, group, optimizer)
+        return _adam_metric(parameter, group, optimizer, lambda state: state.get("exp_avg_sq", state.get("v")))
     if metric in {"muon", "orthogonal"}:
         raise UnsupportedMeasurementError("Muon's orthogonalisation is not a fixed quadratic metric; B_noise is "
                                           "undefined")
@@ -99,19 +106,22 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
         raise ValueError(f"unknown metric {metric!r}")
     if "transform" in group or "direction" in group:
         transform = group_transform(group)
-        if transform.step_form is StepForm.SGD:
-            return None
-        if transform.step_form is StepForm.ADAM:
-            return _adam_metric(parameter, group, optimizer)
-        raise UnsupportedMeasurementError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so "
-                                          "B_noise is undefined for it; pass metric=<a parameter-to-diagonal mapping> "
-                                          "to choose one")
-    if optimizer is None or isinstance(optimizer, torch.optim.SGD):
+        second_of = transform.stored_second_moment
+    elif optimizer is None:
         return None
-    is_adam = isinstance(optimizer, (torch.optim.Adam, torch.optim.AdamW))
-    if is_adam or "exp_avg_sq" in optimizer.state.get(parameter, {}):
-        return _adam_metric(parameter, group, optimizer)
-    raise UnsupportedMeasurementError(f"cannot infer the metric of {type(optimizer).__name__}; pass metric= explicitly")
+    else:
+        transform = next((t for t in STOCK_TRANSFORMS if isinstance(optimizer, getattr(torch.optim, t.stock))), None)
+        if transform is None:
+            raise UnsupportedMeasurementError(f"cannot infer the metric of {type(optimizer).__name__} (no stock "
+                                              "transform's class); pass metric= explicitly")
+        second_of = _torch_second_moment
+    if transform.linear:
+        return None
+    if diagonal_metric(transform):
+        return _adam_metric(parameter, group, optimizer, second_of)
+    raise UnsupportedMeasurementError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so "
+                                      "B_noise is undefined for it; pass metric=<a parameter-to-diagonal mapping> "
+                                      "to choose one")
 
 
 def _quadratic(gradient: Gradient, metrics: Mapping[nn.Parameter, Tensor | None]) -> float:

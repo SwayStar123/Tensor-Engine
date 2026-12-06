@@ -25,7 +25,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
-from tensor_engine.linear_filter import Filter
+from tensor_engine.linear_filter import Filter, Part
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
@@ -1112,10 +1112,10 @@ def _geometric(transform) -> bool:
     return len(filt.taps) == len(filt.tails) == 1
 
 
-# every executed transform whose step scales with one geometric first-moment filter (the flag sets `sde._filter_gain`),
-# plus grafts, whose scale is the norm's (a mixture's flag is its inner's: docs/todo.md)
+# every executed transform whose step scales with one geometric first-moment filter (the flags set `sde._filter_gain`),
+# plus grafts, whose scale is the norm's, and a mixture of a corrected and an uncorrected part
 SCALED = [t for t in executed_transforms() if t.output.grade.first and _geometric(t)] + [
-    Grafted(Elementwise(), Elementwise()), Grafted(Identity(), Elementwise())]
+    Grafted(Elementwise(), Elementwise()), Grafted(Identity(), Elementwise()), AdEMAMix()]
 
 
 @pytest.mark.parametrize("transform", SCALED, ids=str)
@@ -1128,7 +1128,8 @@ def test_bias_corrected_flag_matches_execution(transform):
         for t in range(1, 4):
             out = transform.execute(g, state, t, (beta1, 0.99), 1e-12, weight=torch.ones_like(g))
         outputs.append(out)
-    assert torch.allclose(outputs[0], outputs[1]) == transform.bias_corrected
+    corrected = all(part.corrected for part in transform.step_scale_parts((0.9, 0.99)))
+    assert torch.allclose(outputs[0], outputs[1]) == corrected
 
 
 def _sgd_filtered(coefficients):
@@ -1136,8 +1137,8 @@ def _sgd_filtered(coefficients):
     against a copy of the transform registry: a test's local subclass is not one of the calculus's transforms."""
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         class Constructed(Identity):
-            def step_scale_filter(self, betas):
-                return Filter.geometric(*coefficients(betas[0]), betas[0])
+            def step_scale_parts(self, betas):
+                return (Part(Filter.geometric(*coefficients(betas[0]), betas[0])),)
     return Constructed()
 
 
@@ -1180,8 +1181,8 @@ def test_a_gain_whose_sign_the_base_betas_set_is_read_at_the_given_betas():
     without them."""
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         class Constructed(Identity):
-            def step_scale_filter(self, betas):
-                return Filter.geometric(1.0, (betas[1] - betas[0]) / (1 - betas[0]), betas[0])
+            def step_scale_parts(self, betas):
+                return (Part(Filter.geometric(1.0, (betas[1] - betas[0]) / (1 - betas[0]), betas[0])),)
     data = transform_rule_data(Constructed())
     assert _filter_gain(data, (DRIFT, DRIFT), (0.9, 0.99)) == (-DRIFT, None)
     gain, error = _filter_gain(data, (DRIFT, DRIFT), (0.99, 0.9))
@@ -1449,8 +1450,8 @@ def test_a_slow_tail_is_read_from_its_exact_gap(shrink, derives):
     close (a power of 1 - beta fitted at numeric betas rounded 1 - 1e-8 to beta1's clock)."""
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         class Shrunk(Elementwise):
-            def momentum_filter(self, betas):
-                return Filter.geometric(1 - betas[0], 1 - betas[0], shrink * betas[0])
+            def momentum_parts(self, betas):
+                return (Part(Filter.geometric(1 - betas[0], 1 - betas[0], shrink * betas[0]), corrected=True),)
     result = schedule(Shrunk(memory_class="slow"), WEAK)
     assert isinstance(result.lr, Undetermined) != derives
     if not derives:
@@ -1463,8 +1464,8 @@ def _tailed(ratio):
     """Adam whose first moment decays at r = ratio(beta1, beta2), on a registry copy (as `_sgd_filtered`)."""
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         class Tailed(Elementwise):
-            def momentum_filter(self, betas):
-                return Filter.geometric(1 - betas[0], 1 - betas[0], ratio(*betas))
+            def momentum_parts(self, betas):
+                return (Part(Filter.geometric(1 - betas[0], 1 - betas[0], ratio(*betas)), corrected=True),)
     return Tailed(memory_class="slow")
 
 
@@ -1768,9 +1769,9 @@ def test_a_negative_tap_between_fixed_and_the_run_is_refused():
     with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
         @dataclasses.dataclass(frozen=True)
         class Dipped(Elementwise):
-            def momentum_filter(self, betas):
+            def momentum_parts(self, betas):
                 gap = 1 - betas[0]
-                return Filter((gap, -2 * gap), ((gap, betas[0]),))
+                return (Part(Filter((gap, -2 * gap), ((gap, betas[0]),))),)
     rule = schedule(_clocked(Dipped(damped=False), Fraction(1, 2)), WEAK)
     assert isinstance(rule.lr, Undetermined) and "a negative weight" in rule.lr.reason
     assert rule.response_source == "underived"

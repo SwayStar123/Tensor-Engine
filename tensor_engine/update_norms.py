@@ -47,6 +47,7 @@ from .damped import consumed
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
+from .linear_filter import Part
 from .working_precision import working_dtype
 
 BALANCED_POSITION_SUM = Stated(
@@ -443,8 +444,8 @@ class Balanced(Transform):
     def execute(self, g, state, t, betas, eps, *, weight=None):
         return self.balance(Momentum.NESTEROV_EMA.step(g, state, self.momentum), self.tau, self.iterations, self.side)
 
-    def momentum_filter(self, betas):
-        return Momentum.NESTEROV_EMA.filter(self.momentum)
+    def momentum_parts(self, betas):
+        return (Part(Momentum.NESTEROV_EMA.filter(self.momentum)),)
 
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)
@@ -495,7 +496,7 @@ class SignOrthogonal(Orthogonal):
     saturated branch (`capture.py`). Not a variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
-    step_form = None
+    orthogonalises = None           # the orthogonaliser's op on Sign(M), not on M
     monotonicity = None             # G -> O(Sign(G)) is not monotone even for the exact polar factor (tests)
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
     row_blocks = RowBlocks.EQUAL    # Sign(M)'s slices have unit entries; comparable spectra (`parts.ROW_BLOCK_SPECTRA`)

@@ -213,7 +213,8 @@ def test_a_dominant_eps_reads_the_numerator(transform):
     of the undamped step of grade 1 on the same first-moment filter: Adam's numerator m (bias-corrected), SGD's
     heavy ball otherwise (an uncorrected filter's gain, `sde._filter_gain`)."""
     assert transform.output.without(transform.damping).grade == Grade(first=1)
-    reference = schedule(Elementwise() if transform.bias_corrected else Identity(), DOMINANT)
+    corrected = all(part.corrected for part in transform.step_scale_parts((0.9, 0.99)))
+    reference = schedule(Elementwise() if corrected else Identity(), DOMINANT)
     reading = schedule(transform, DOMINANT)
     assert not isinstance(reading.lr, Undetermined) and reading.eps == Mono()
     assert (reading.lr, reading.update) == (reference.lr, reference.update)

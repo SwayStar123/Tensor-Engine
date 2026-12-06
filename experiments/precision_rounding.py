@@ -120,8 +120,9 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
         key = group["name"]
         beta1 = group["betas"][0]
         transform = group["transform"]
-        (a,), ((c, r),) = (f := transform.momentum_filter(group["betas"])).taps, f.tails     # geometric
-        correction = 1 - beta1 ** t if transform.bias_corrected else 1.0
+        (part,) = transform.momentum_parts(group["betas"])
+        (a,), ((c, r),) = part.filter.taps, part.filter.tails     # geometric
+        correction = 1 - beta1 ** t if part.corrected else 1.0
         w = before[key]
         xs = torch.stack([s[key][0] for s in fresh])
         grads = torch.stack([s[key][1] for s in fresh]).double()

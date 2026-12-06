@@ -16,6 +16,7 @@ from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, Mono, Mul
 from tensor_engine import calculus
 from tensor_engine import Envelope, solve
 from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.linear_filter import Part
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
 from tensor_engine.param_geometry import is_vector
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
@@ -103,8 +104,8 @@ def negative_pole(monkeypatch):
     class AlternatingMomentum(calculus.Identity):
         contract_key = "alternating_momentum@1"
 
-        def momentum_filter(self, betas):
-            return calculus.Momentum.HEAVY_BALL.filter(-betas[0])
+        def momentum_parts(self, betas):
+            return (Part(calculus.Momentum.HEAVY_BALL.filter(-betas[0])),)
 
     return AlternatingMomentum()
 

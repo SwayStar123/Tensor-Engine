@@ -178,7 +178,7 @@ def test_orthogonal_hooks_read_the_chosen_orthogonaliser():
     assert (step.gain, step.fro) == (pytest.approx(drawn.gain, rel=1e-9), pytest.approx(drawn.fro, rel=1e-9))
     assert exact.assumes == (EXACT_POLAR_SPECTRUM, UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
     assert ORTHOGONAL_INPUT_CAPTURE in shipped.assumes
-    assert exact.step_form is None and shipped.step_form is not None
+    assert not exact.orthogonalises.rules.proved_op and shipped.orthogonalises.rules.proved_op
     assert exact.monotonicity.monotone and not shipped.monotonicity.monotone
     with pytest.raises(ValueError, match="no linear branch"):
         Orthogonal(orthogonaliser="exact_polar", branch="linear")
@@ -201,7 +201,7 @@ def test_dual_s_spectral_step_follows_its_orthogonaliser():
 
 def test_exact_polar_cites_no_newton_schulz_certificate():
     """Derived with the exact polar factor, Muon's matrices get no capture certificate (whose damping floor and
-    `capture_frame` are about `Ops.orthogonalise`) and no first-step coefficient certificate (`StepForm.MUON` cites
+    `capture_frame` are about `Ops.orthogonalise`) and no first-step coefficient certificate (its "muon" form cites
     the Newton-Schulz band); the quintic's get both."""
     from tensor_engine import derive_for
     from tensor_engine.claims.coefficient_certificates import Unavailable, _transform

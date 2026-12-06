@@ -10,8 +10,7 @@ from typing import TYPE_CHECKING
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
                           REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
-                       ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
-                       transform_rule_data)
+                       Transform, TransformRuleData, clip_binds, horizon_power, transform_rule_data)
 from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
@@ -22,6 +21,8 @@ from .exponents import Mono, is_mono
 from .grades import MARK
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
+from .linear_filter import total
+from .ratio_form import ResponseScope, executes_adam_update
 
 if TYPE_CHECKING:
     from .solve import Derivation
@@ -583,7 +584,7 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[fl
     constants, error = _base_gaps(betas)
     if error:
         return error
-    for filter_of in (data.momentum_filter, data.step_scale_filter):
+    for filter_of in (data.momentum_filter, lambda betas: total(data.step_scale_parts(betas))):
         try:
             filt = filter_of(Gaps.betas())
         except UnsupportedMeasurementError:
@@ -741,10 +742,17 @@ def _base_gaps(betas: tuple[float, float] | None) -> tuple[tuple[Fraction, ...] 
 
 def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
                  betas: tuple[float, float] | None) -> tuple[Mono | None, str | None]:
-    """Exponent of the executed first moment over the bias-corrected EMA: its step-scale filter's sum over the run
-    unless the transform divides it out (a sign set by the base betas read at ``betas``, as `_squared_weight_ratio`
-    does); O(1) on fixed clocks."""
-    if data.bias_corrected:
+    """Exponent of the executed first moment over the bias-corrected EMA, part by part (`linear_filter.Part`): a
+    bias-corrected part's O(1), the uncorrected parts' sum over the run (a sign set by the base betas read at
+    ``betas``, as `_squared_weight_ratio` does), the larger; O(1) on fixed clocks."""
+    try:
+        step_parts = data.step_scale_parts(Gaps.betas())
+    except UnsupportedMeasurementError:
+        return None, f"transform {data.transform.name} declares no executed momentum filter"
+    except NotEvaluated as reason:
+        return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
+    uncorrected = tuple(part for part in step_parts if not part.corrected)
+    if not uncorrected:
         return Mono(), None
     powers, error = _clock_powers(clocks)
     if error or not any(powers):
@@ -752,23 +760,19 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
     constants, error = _base_gaps(betas)
     if error:
         return None, error
-    try:
-        filt = data.step_scale_filter(Gaps.betas())
-    except UnsupportedMeasurementError:
-        return None, f"transform {data.transform.name} declares no executed momentum filter"
-    except NotEvaluated as reason:
-        return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
-    parts = _filter_parts(filt, powers, constants)
+    parts = _filter_parts(total(uncorrected), powers, constants)
     if isinstance(parts, str):
         return None, f"transform {data.transform.name}: first-moment filter: {parts}"
     _, head_sum, tails = parts
-    total = _leading([head for head in (head_sum,) if head] + [_run_sum(*tail) for tail in tails],
-                     "its sum over the run")
-    if isinstance(total, Lead) and total.sign != 1:
-        total = "its sum over the run is not positive"
-    if isinstance(total, str):
-        return None, f"transform {data.transform.name}: first-moment filter: {total}"
-    return H * total.order, None
+    run = _leading([head for head in (head_sum,) if head] + [_run_sum(*tail) for tail in tails],
+                   "its sum over the run")
+    if isinstance(run, Lead) and run.sign != 1:
+        run = "its sum over the run is not positive"
+    if isinstance(run, str):
+        return None, f"transform {data.transform.name}: first-moment filter: {run}"
+    # a corrected part is O(1): the larger of the two has the lower order in B/D
+    order = run.order if len(uncorrected) == len(step_parts) else min(run.order, Fraction(0))
+    return H * order, None
 
 
 def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
@@ -1120,7 +1124,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         # kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and
         # `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
         one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
-        adam_step = damped and data.transform.step_form is StepForm.ADAM
+        adam_step = damped and executes_adam_update(data.transform)
         proved = one_slow_clock and adam_step
         # adam_horizon_bound: both complements are c_i B/D (the step clock, whatever the exposure), so every step
         # of the run has t h <= 1; c_i h <= 1/2 is betas >= 1/2, at the base here and as rendered in `param_groups`

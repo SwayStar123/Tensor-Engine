@@ -9,17 +9,13 @@ Registered with `calculus` on import (`Transform.__init_subclass__`).
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
-                       Wrapper, _inner)
-from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
-                     ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_MIXTURE_EFREE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE,
-                     ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SCALED_LINEAR_RESPONSE,
-                     ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY)
-from .linear_filter import Filter
+from .calculus import Chain, Elementwise, Momentum, Orthogonal, Transform, Wrapper, _inner
+from .linear_filter import Filter, Part
 
 ADEMAMIX_CLOCK = Stated(
     "ademamix slow clock",
@@ -52,12 +48,13 @@ MARS_APPROXIMATE = Stated(
 
 @dataclass(frozen=True)
 class AdEMAMix(Wrapper):
-    """(m_hat + alpha m2) / (sqrt(v_hat) + eps): the inner Adam-family step (`Elementwise.moments`) with the uncorrected
-    slow EMA m2 <- beta3 m2 + (1 - beta3) g added to its numerator. ``memory``: the slow EMA's memory in units of the
+    """(m_hat + alpha m2) / (sqrt(v_hat) + eps): the inner step, a numerator linear in g over its divisor
+    (`Transform.numerator_linear`, its `moments`), with the uncorrected slow EMA m2 <- beta3 m2 + (1 - beta3) g added
+    to its numerator. ``memory``: the slow EMA's memory in units of the
     fast one's, 1 - beta3 = (1 - beta1) / memory, so beta3 runs on the first-moment clock (`ADEMAMIX_CLOCK`; the
     paper's beta3 = 0.9999 at beta1 = 0.9 is 1000). ``warmup``: the paper's T_alpha = T_beta3 in steps (0: none;
     `mixture`). The numerator stays linear in the gradients, so the rest is the inner's."""
-    inner: Elementwise = Elementwise()
+    inner: Transform = Elementwise()
     alpha: float = 5.0
     memory: float = 1000.0
     warmup: int = 0
@@ -67,10 +64,11 @@ class AdEMAMix(Wrapper):
         return (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
 
     covariant = _inner("covariant")     # its numerator stays linear in the gradients
+    numerator_linear = True
 
     def __post_init__(self):
-        if not (isinstance(self.inner, Elementwise) and self.inner.damped):
-            raise ValueError(f"AdEMAMix over {self.inner.name}: the slow EMA is added to an Adam-family numerator")
+        if not self.inner.numerator_linear:
+            raise ValueError(f"AdEMAMix over {self.inner.name}: the slow EMA is added to a numerator linear in g")
         if self.memory < 1 or self.warmup < 0 or self.alpha < 0:
             raise ValueError(f"AdEMAMix memory {self.memory} (>= 1: the slow EMA), warmup {self.warmup} (>= 0) and "
                              f"alpha {self.alpha} (>= 0: the slow EMA adds to the numerator)")
@@ -106,59 +104,34 @@ class AdEMAMix(Wrapper):
         """None: Adam's divisor, a preconditioner, not a norm."""
         return None
 
-    def execute(self, g, state, t, betas, eps, *, weight=None):
+    def moments(self, g, state, betas, eps):
+        """The inner's (numerator, divisor) with alpha_t times the slow EMA added to the numerator, at the step its
+        state counts (`Elementwise.moments`'s bias-correction steps)."""
         import torch
 
-        self._executed()
-        alpha, b3 = self.mixture(t, betas[0])
         numerator, divisor = self.inner.moments(g, state.setdefault("inner", {}), betas, eps)
+        state["slow_steps"] = state.get("slow_steps", 0) + 1
+        alpha, b3 = self.mixture(state["slow_steps"], betas[0])
         if "slow" not in state:
             state["slow"] = torch.zeros_like(g)
         state["slow"].mul_(b3).add_(g, alpha=1 - b3)
-        return (numerator + alpha * state["slow"]) / divisor
+        return numerator + alpha * state["slow"], divisor
 
-    @property
-    def centring_claims(self):
-        # Adam's step at (beta1, beta2) plus alpha (1 - beta3^t) times Adam's at (beta3, beta2) (`adam_sde_mixture_tie`):
-        # nonnegative rows of sum 1 + alpha (1 - beta3^t); a warmup's changing beta3 is not tied
-        tied = self.inner.step_form is StepForm.ADAM and self.warmup == 0
-        return (ADAM_SDE_MIXTURE_TIE, ADAM_SDE_CENTRING) if tied else ()
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        self._executed()
+        numerator, divisor = self.moments(g, state, betas, eps)
+        return numerator / divisor
 
-    @property
-    def response_claims(self):
-        if not self.centring_claims:
-            return ()
-        return self.centring_claims + (
-            ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS,
-            ADAM_SDE_SCALED_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE, ADAM_SDE_MIXTURE_EFREE,
-            ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_CROSS_COVARIANCE,
-            ADAM_SDE_SCALED_VAR_M_LOWER)
+    def stored_second_moment(self, state):
+        return self.inner.stored_second_moment(state.get("inner", {}))
 
-    @property
-    def response_scope(self):
-        if not self.centring_claims:
+    def ratio_form(self, betas):
+        """The inner's with the slow EMA's uncorrected part added to its numerator; None through a warmup, whose
+        alpha_t and beta3_t move (no fixed filter)."""
+        form = self.inner.ratio_form(betas)
+        if form is None or (self.warmup and self.alpha):
             return None
-        return ResponseScope(
-            proved="at a frozen parameter with constant f, s over the window and eps = e s co-scaled with the noise: "
-                   "centring; R'(0) = J with the scaled susceptibility's lower bound, its upper bound A/e (A = 1 + "
-                   "alpha (1 - beta3^t), vacuous at the shipped e) and the e-free J <= (1 + alpha) sqrt(3 K1) from "
-                   "step 3; the r^2 remainder, e-free for |r| <= 1 from step 7 ((1 + alpha)(K1 + 2 sqrt(2 K3)), "
-                   "adam_sde_mixture_efree) and with 1/e^2 constants, linear in 1 + alpha, at steps 1-6 and for "
-                   "|r| > 1; Var M_K >= K; the integrated covariance at r = 0, e-free as sqrt(Var S_K) <= (1 + alpha) "
-                   "((3 K2)^(1/4) sqrt(6K) + 8/bmin^(3/2)) (adam_sde_mixture_covariance_efree), its two-sided bounds "
-                   "keeping 1/e^2 and (sqrt 3 + e)^-2 constants (K1, K2, K3: the beta2 row's negative moments, "
-                   "adam_sde_ema_neg_moment)",
-            gaps="Paper proofs only (docs/research/adam_sde_theorem.md): the covariance for r != 0 near 0, the "
-                 "Var M_K asymptotics beyond Var M_K >= K (D3 for the fast rows; the slow rows add at most alpha to "
-                 "each W_k), the sharp (1 - beta2) log N regime (C5, C6). Not derived: the horizon increment's "
-                 "exponents (adam_sde_limit_classes is Adam's rows, not the mixture's), the beta-clock exponents (no "
-                 "claim derives 1 - beta ~ B/D; the frozen model is indifferent to the clocks, they come from the "
-                 "memory class), the moving-parameter SDE limit, non-Gaussian innovations.",
-            window=ADAM_RESPONSE_SCOPE.window,
-            window_why="the remainder constants are uniform in t for beta2 > 0 (adam_sde_mixture_linear_response, "
-                       "adam_sde_mixture_efree; the beta2 row alone sets the denominator), linear in 1 + alpha, with "
-                       "no condition on beta1 or beta3",
-            window_holds=ADAM_RESPONSE_SCOPE.window_holds)
+        return dataclasses.replace(form, numerator=self.momentum_parts(betas))
 
     @property
     def one_use_direction(self):
@@ -177,9 +150,10 @@ class AdEMAMix(Wrapper):
         factor = 1 + alpha * (1 - beta3)
         return StepResponse(factor * inner.gain, factor * inner.fro)
 
-    def momentum_filter(self, betas):
+    def momentum_parts(self, betas):
         alpha, b3 = self.mixture(self.warmup, betas[0])     # stationary: past the warmup
-        return self.inner.momentum_filter(betas) + Filter.ema(b3).scaled(alpha)
+        slow = (Part(Filter.ema(b3).scaled(alpha)),) if alpha else ()      # uncorrected
+        return self.inner.momentum_parts(betas) + slow
 
 
 @dataclass(frozen=True)
@@ -239,8 +213,9 @@ class Corrected(Wrapper):
     def filtered(self, g, state, betas):
         return super().filtered(self._corrected(g, state), state, betas)
 
-    def momentum_filter(self, betas):
-        return self.inner.momentum_filter(betas).convolved((1 + self.gain, -self.gain))
+    def momentum_parts(self, betas):
+        prefilter = (1 + self.gain, -self.gain)
+        return tuple(Part(part.filter.convolved(prefilter), part.corrected) for part in self.inner.momentum_parts(betas))
 
     def zero_state_term(self, betas):
         """c_1 = g_1 is the stationary c_1 minus gain g_1: gain times the inner's filter, plus the inner's own term."""

@@ -269,8 +269,8 @@ class Dual(Transform):
             return ball.lmo(u, eps)
         return ball.lmo(u, consumed(eps, self._lines, lambda: ball.lines(u), rows=True))
 
-    def momentum_filter(self, betas):
-        return self._orthogonal.momentum_filter(betas)
+    def momentum_parts(self, betas):
+        return self._orthogonal.momentum_parts(betas)
 
     def correlation_map(self, rows, cols):
         self._executed()

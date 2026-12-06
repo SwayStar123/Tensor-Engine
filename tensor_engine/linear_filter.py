@@ -8,13 +8,16 @@ One tap and one tail is an EMA, heavy ball, Nesterov or Lion's sign argument; se
 finite prefilter adds taps (MARS's correction, `Filter.convolved`). The form is closed under sums, scaling and finite
 prefilters, and so are its second-order statistics under white input: the output's lag autocorrelation is again of
 this form (`Filter.autocorrelation`), and the truncated filter's (state starting at zero) cross-correlations are
-closed form (`Filter.truncated_cross`). `step_correlation` consumes both.
+closed form (`Filter.truncated_cross`). `step_correlation` consumes both. A step's first moment is a sum of `Part`s,
+each bias-corrected or not on its own (AdEMAMix: a corrected fast EMA plus an uncorrected slow one).
 """
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 import numbers
+import operator
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -176,3 +179,26 @@ class Filter:
         r = self.slowest
         n = len(self.taps) + (0 if r == 0 else math.ceil(math.log(np.finfo(float).eps) / (p * math.log(r))))
         return float(np.sum(np.abs(self(np.arange(n + 1))) ** p))
+
+
+@dataclass(frozen=True)
+class Part:
+    """One component of a step's first moment (`calculus.Transform.momentum_parts`): its stationary filter and whether
+    the executed state is divided by that filter's partial sum (bias correction)."""
+    filter: Filter
+    corrected: bool = False
+
+    @property
+    def first_weight(self):
+        """The weight of g_1 in its executed state at step 1 from a zero state: 1 corrected (h_0 / h_0), else h_0."""
+        return 1 if self.corrected else self.filter.taps[0]
+
+
+def total(parts: tuple[Part, ...]) -> Filter:
+    """The filter of the sum of ``parts``."""
+    return functools.reduce(operator.add, (part.filter for part in parts[1:]), parts[0].filter)
+
+
+def first_weight(parts: tuple[Part, ...]):
+    """The weight of g_1 in the executed sum of ``parts`` at step 1."""
+    return sum((part.first_weight for part in parts), 0)

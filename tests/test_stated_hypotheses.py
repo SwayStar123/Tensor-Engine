@@ -103,7 +103,7 @@ def test_comparable_contributions_are_sufficient_only():
 
 def test_damped_entry_share_is_the_bias_corrected_step():
     """The shipped Adam's first step is the claim's D = g / (|g| + eps). No shipped transform runs Adam's moments
-    uncorrected (`Elementwise.bias_corrected` is `damped`), so the statement names the corrected step."""
+    uncorrected (a damped `Elementwise`'s first-moment part is corrected), so the statement names the corrected step."""
     g = torch.tensor([[1.0, -2.0, 0.5, 0.0]], dtype=torch.double)
     for eps in (0.5, 1.0, 2.0):
         step = ADAM.transform.execute(g, {}, 1, BETAS, eps)
