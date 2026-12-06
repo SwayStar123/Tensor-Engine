@@ -199,30 +199,32 @@ class Optimizer:
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
 
     def regular_update(self, r: ParamResult, eps_gradient: Scale | None) -> tuple[bool | None, str]:
-        """Whether ``r``'s update map meets R (`Regularity`) with its eps sized at ``eps_gradient`` (None: no size
-        derived), and why; None: undecided."""
+        """Whether ``r``'s update map is one Lean proves R (`moe_regular_updates`), its eps sized at ``eps_gradient``
+        (None: no size derived), and why; None: undecided."""
         transform = self.transform_for(r.param, r.geometry)
         name = f"{r.param.name} ({transform.name})"
         if self.manifold_for(r.param, r.geometry) is not None:
-            return None, f"{name}: a manifold's retraction is not among R's maps"
+            return None, f"{name}: a manifold's retraction is not among R's instances"
+        if self.gradient_coupled_l2_for(r.param, r.geometry):
+            return None, f"{name}: gradient-coupled L2 is not among R's instances (decoupled decay is)"
         regularity = transform.regularity
         if regularity is None:
-            return None, f"{name}: its step's regularity is not declared"
+            return None, f"{name}: its step is not among R's instances"
         if regularity is Regularity.NONE:
             return False, f"{name}: its step is not C^{{1,1}} in the gradient"
         if regularity is Regularity.SPAN:
-            return True, f"{name}: a fixed linear filter of the gradients"
-        g = r.geometry
-        if not g.vector and g.read_fan_in.get("width") > 0 and g.fan_out.get("width") > 0:
-            return False, f"{name}: an entrywise map of an n x n gradient leaves the span of its factors"
+            return True, f"{name}: heavy ball, a fixed linear filter of the gradients"
+        if both_fans_grow(r.param, r.geometry):
+            return False, f"{name}: an entrywise map of a gradient both of whose fans grow leaves its factors' span"
         if eps_gradient is None:
             return None, f"{name}: its eps size is not derived"
-        if not r.grad.le(eps_gradient):
-            return False, (f"{name}: eps sized at {eps_gradient}, below its trained gradient {r.grad} (`eps below the "
-                           "trained gradient`): its first step is order one and random")
         if not eps_gradient.le(r.grad):
-            return False, f"{name}: eps sized at {eps_gradient}, above its trained gradient {r.grad}"
-        return True, f"{name}: an entrywise C^{{1,1}} map at eps on its trained gradient"
+            return None, f"{name}: eps sized at {eps_gradient}, above its trained gradient {r.grad}: not an instance"
+        if not r.grad.le(eps_gradient):
+            return False, (f"{name}: eps sized at {eps_gradient}, below its trained gradient {r.grad}: outside R "
+                           "(width-dependent eps); `moe_router_onset_eps` shows the first router step random on its "
+                           "model")
+        return True, f"{name}: Adam's per-entry map at eps on its trained gradient, given 0 < beta2 < 1 (group betas)"
 
     def homogeneity_for(self, param, geometry: ParamGeometry) -> Homogeneity | None:
         """How this parameter's executed step scales (`Transform.homogeneity`); None on a manifold (its radius is fixed)
@@ -378,11 +380,11 @@ class RowBlocks(Choice):
 
 class Regularity(Choice):
     """How a transform's step meets the regular-update hypothesis R (`MoeOpt.Regular`, claim `moe_regular_updates`)."""
-    SPAN = "span"               # a fixed linear filter of the gradients: R on every parameter
-    # a C^{1,1} map of each entry's history at a positive damping: R on a parameter with at most one width-growing
-    # fan, with eps at its trained gradient
+    SPAN = "span"               # a fixed linear filter; proved for heavy ball (decoupled decay), on every parameter
+    # Adam's per-entry map at eps > 0, 0 < beta2 < 1: proved on a parameter whose fans do not both grow, eps at its
+    # trained gradient
     ENTRYWISE = "entrywise"
-    NONE = "none"               # R fails
+    NONE = "none"               # outside R
 
 
 class MemoryClass(Choice):
@@ -655,10 +657,7 @@ class Transform:
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
 
-    @property
-    def regularity(self) -> Regularity | None:
-        """How its step meets R (`Regularity`): SPAN where `linear`; None: undeclared."""
-        return Regularity.SPAN if self.linear else None
+    regularity: Regularity | None = None    # how its step meets R (`Regularity`); None: undeclared
 
     @property
     def keeps_sign(self) -> bool:
@@ -957,7 +956,6 @@ class Wrapper(Transform):
     # RMS(W), Corrected's c_1 = g_1)
     scalar_reads_step = False
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
-    filters_inner = False   # its own map is a fixed linear filter of the inner's input or numerator (`regularity`)
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
@@ -977,10 +975,6 @@ class Wrapper(Transform):
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
-
-    @property
-    def regularity(self):
-        return self.inner.regularity if self.filters_inner else None
 
     @property
     def uncorrected_damped_moment(self):
@@ -1105,6 +1099,7 @@ class Identity(Transform):
     executable = True
     entrywise = True
     linear = True               # heavy ball: a fixed linear filter of the gradients
+    regularity = Regularity.SPAN    # executed as torch's heavy ball (dampening 0, not Nesterov): `moeHeavyBallOpt`
     plain_step = True
     stock = "SGD"
     step_form = StepForm.SGD

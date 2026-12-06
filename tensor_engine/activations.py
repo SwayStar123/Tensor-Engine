@@ -25,7 +25,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
   constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention (torch's relu'(0)
   is 0: `onset` reads phi'(0) == 0 from it).
-* ``smooth``: phi and phi' are weighted C^{1,1} as executed (derivatives polynomially bounded; no kink, jump or
+* ``smooth``: weighted C^{2,1} as executed (phi'' locally Lipschitz with polynomial weight; no kink, jump or
   threshold: torch's softplus switches to x at 20), what `claims.topk_limit.SMOOTH_MAPS` asks of the single-router
   layer's maps (`primitives.route.single_router_layer`).
 * ``flat``: the pieces between breakpoints (or +-inf) on which phi is constant (`Act.flat_at`, `Act.forward_value`).
@@ -272,7 +272,7 @@ class Activation:
     parameter: Parameter | None = None       # a family over one torch option
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
-    smooth: bool = False                     # weighted C^{2,1} as executed: no kink, jump or threshold
+    smooth: bool = False                     # weighted C^{2,1} as executed (`smooth` in the module docstring)
     flat: tuple[tuple[float, float], ...] = ()   # open pieces between breakpoints (or +-inf) where phi is constant
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
