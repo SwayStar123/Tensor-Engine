@@ -113,4 +113,7 @@ theorem nexort_master_theorem_identity_holds : nexort_master_theorem_identity :=
 theorem nexort_ket_clauses_identity_holds : nexort_ket_clauses_identity :=
   @Programs.OuterNG.nexort_ket_clauses
 
+theorem nexort_ket_law_identity_holds : nexort_ket_law_identity :=
+  @Programs.OuterNG.nexort_ket_law
+
 end TensorEngine

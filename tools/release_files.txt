@@ -1931,6 +1931,7 @@ formal/TensorEngine/Proofs/Programs/OuterNG/Feedback.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Interleaved.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/InterleavedMaster.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Ket.lean
+formal/TensorEngine/Proofs/Programs/OuterNG/KetLaw.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Master.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Partials.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Rademacher.lean
