@@ -9,6 +9,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SHAMPOO, SOAP, derive_for, parameterize, trace
+from tensor_engine.solve import upstream_params
 from tensor_engine.validate import module_conformance, powered_seeds
 
 SEEDS = powered_seeds(33)       # 33 needed at 8 seeds (the Shampoo control's damped rows, at the run's every test)
@@ -115,3 +116,11 @@ def checks(case: str) -> dict[str, list]:
     result = module_conformance(build, example, traced, derivation, parameterize(derivation, optimizer), optimizer,
                                 ratios={axis: RATIOS[axis] for axis in axes}, seeds=SEEDS, allow_unobservable=True)
     return dict(result)
+
+
+def behind_position_concats(case: str) -> set[str]:
+    """The parameters upstream of the case's positions concats."""
+    build, example, layout, axes, _ = WAVE7[case]
+    graph = trace(build, example, None, layout, axes=axes).graph
+    return upstream_params([t for op in graph.ops if op.kind == "concat" and op.attrs["along"] == "positions"
+                            for t in op.inputs])

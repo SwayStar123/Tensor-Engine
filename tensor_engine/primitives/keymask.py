@@ -37,7 +37,7 @@ from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import DENSE, Dim, Graph, Tensor, exact_count
+from ..graph import DENSE, Dim, Graph, Tensor, scaled_count
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
@@ -471,9 +471,10 @@ def _own_pairs(t) -> bool:
         queries, keys = layout[1:3]
         if queries == keys != "infer" and key_position_count(op) is None:
             return True
+        # at every shape: fixed, or recorded axes growing alike (their ratio their traced bases')
         refs = None if op.graph is None else op.graph.position_extents
-        q, k = exact_count(queries, refs), exact_count(keys, refs)
-        return q is not None and k is not None and 0 < q <= k
+        q, k = scaled_count(queries, refs), scaled_count(keys, refs)
+        return q is not None and k is not None and q[1] == k[1] and 0 < q[0] <= k[0]
     maps, passed = primitive.index_map(op).inputs, primitive.pair_inputs(op)
     return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
                                 for i in passed)

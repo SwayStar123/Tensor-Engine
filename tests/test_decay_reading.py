@@ -14,6 +14,7 @@ from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Mono, derive, d
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.decay_reading import (DECAY_BOX, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading, DecayRun,
                                          holds_at, readings, step_shares)
+from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.sde import Undetermined
@@ -271,10 +272,11 @@ def test_a_nonzero_bias_added_to_a_larger_input_reads_its_own_stored_scale():
         assert shares[name] == d.params[name].mu - d.params[name].sigma, name
 
 
-def test_an_envelope_share_is_rendered_at_its_actual_value():
-    """MoE W_down's share is an envelope (min(1, granularity^-1/2 n^1/2)): `param_groups` reads its value at the
-    rendered sizes, so a coherent fixed-point group renders where `holds_at` at that value says it holds and is refused
-    where it says it does not."""
+def test_a_fixed_point_decay_over_an_lr_interval_is_refused():
+    """MoE W_down's share is an envelope (min(1, granularity^-1/2 n^1/2)) and along granularity its lr
+    min(g^1/2 n^-1/2, g n^-1) moves within an interval (`coefficient_interval.render`). Its fixed-point decay
+    (lr wd ~ share) is no derived function of the lr executed there (the share moves with the step on one branch
+    only), so `param_groups` refuses it, inside the reading's range (`holds_at`) and outside it."""
     run = DecayRun(1e-2, 10, 400, coherent=True)
     rule = parameterize(_derived("moe"), ADAM, run=run)["W_down"]
     # its eps's selection tail is not under test: unlocated on a graph recording no positions per step
@@ -286,18 +288,11 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
     for ratio in (4.0, 1e6):
         ratios = _ratios("granularity", ratio)
         lr, wd = run.lr * rule.lr.value(ratios), run.weight_decay * rule.weight_decay.value(ratios)
-        inside = holds_at(rule.decay_reading, min(1.0, rule.step_share.value(ratios)), lr, run.lr, wd, run.steps)
-        # W_down's lr envelope moves apart along granularity alone (`exponents.moved` refuses it): read every
-        # coefficient normalised at the base, as `GraphModel` does, since the share's range is under test
-        kw = dict(base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps,
-                  moving=lambda value, ratios, what: value, stock=True)
-        found.append(inside)
-        if inside:
-            assert param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)[0]["weight_decay"] == wd
-        else:
-            with pytest.raises(DerivationError, match="undetermined in c"):
-                param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)
-    assert found == [True, False]       # both branches exercised: the far size leaves the reading's range
+        found.append(holds_at(rule.decay_reading, min(1.0, rule.step_share.value(ratios)), lr, run.lr, wd, run.steps))
+        with pytest.raises(OpenBranchConstants, match="which it is no derived function of"):
+            param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, base_betas=(0.9, 0.99),
+                         base_weight_decay=run.weight_decay, base_steps=run.steps, stock=True)
+    assert found == [True, False]       # both refused: the far size leaves the reading's range too
 
 
 def test_an_undetermined_share_round_trips_and_holds_only_at_the_base():

@@ -121,6 +121,16 @@ def exact_count(expr: CountExpr, position_extents=None) -> int | None:
         return None
 
 
+def scaled_count(expr: CountExpr, position_extents) -> tuple[int, Mono] | None:
+    """(base, scale) of a count that is its base times the size ratios' ``scale`` at every shape: a fixed one (scale
+    ONE), or a recorded input axis (its traced base, `Graph.position_extents`); None otherwise."""
+    if (fixed := exact_count(expr, position_extents)) is not None:
+        return fixed, ONE
+    keyed = position_extents is not None and isinstance(expr, tuple) and expr[0] == "input"
+    recorded = position_extents.get(expr[1:]) if keyed else None
+    return recorded if recorded is not None and recorded[1] is not None else None
+
+
 def same_count(a: CountExpr, b: CountExpr, position_extents=None) -> bool:
     """Whether two count expressions are equal at every shape: equal fixed values, or one polynomial normal form."""
     if a == b:

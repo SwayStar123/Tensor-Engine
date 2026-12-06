@@ -44,7 +44,9 @@ def _scales():
 
 
 @needs_core
-@pytest.mark.parametrize("x, y", list(product(_scales(), repeat=2)), ids=lambda s: str(s))
+# ids in plain ASCII: pytest escapes others again at each collection in one process, so `--shard` would not match them
+@pytest.mark.parametrize("x, y", list(product(_scales(), repeat=2)),
+                         ids=lambda s: str(s).encode("ascii", "replace").decode())
 def test_answers_agree_with_exponents(x, y):
     """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y; max and sum equal to
     `exponents`' by meaning."""
