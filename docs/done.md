@@ -2296,3 +2296,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **VarDim random initial scalars (task 136, G1, 2026-12-05).** `vardim_initial_scalars_as`: θ_m → c₀ a.s. gives a.s. VarDim class averages and moments on proportional schedules; one P71 Lemma 6 recursion (`outVec_outMoment_sub_le_with`).
 - **VarDim feedback beyond proportional schedules (task 136, G9, 2026-12-06).** `vardim_feedback_*`: box rate,
   a.s. on summable, profile and ratio schedules; `vardim_balanced_*` are their `dropMoments` case.
+- **VarDim Gaussian 𝒱 with feedback (task 136, G1/G9, 2026-12-06).** `vardim_feedback_initial_*`: the four
+  `vardim_feedback_*` forms with Gaussian initial vectors and external Θ via `ClassSeeds`; BP-like N(μ^c, Σ^c).
