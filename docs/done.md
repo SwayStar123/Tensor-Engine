@@ -2353,3 +2353,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **LR transfer over activation regularity (2026-12-06).** `lr_limit_transfer` / `lr_argmin_set_transfer` state the
+  GenX transfer over `LimitRegular` / `UniformRegular` (what the proofs read); `lr_transfer_activations` covers tanh,
+  sigmoid, sin (uniform) and SiLU, GELU, identity (limit), checked complete against the registry. The SP layer
+  (`SPNet/`, was `SPTanh/`) holds for `SPNet.Regular`, with tanh and sigmoid corollaries. The step stays SGD.

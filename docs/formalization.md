@@ -304,12 +304,14 @@ Statement review (what each says; what it does not):
 - `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
 
 ## Learning-rate transfer (`Proofs/LearningRateTransfer*`)
-- [x] **Proved in Lean:** `tanh_uniform_squared_loss` gives compact-uniform convergence in probability
-  for the executed Gaussian-initialized tanh MLP after every fixed number of squared-loss SGD steps.
+- [x] **Proved in Lean (claims `lr_limit_transfer`, `lr_argmin_set_transfer`, `lr_transfer_activations`,
+  `Regular.lean`):** stated over what the proofs read. `LimitRegular` (act and backward factor dact Lipschitz, dact
+  bounded; dl Lipschitz) gives measurable argmin selectors, random-lr limits and crossing stability;
+  `UniformRegular` (+ act bounded) gives compact-uniform convergence and argmin-set transfer. Corollaries on the
+  executed ops: tanh, sigmoid, sin uniform; SiLU, GELU, identity limit-only. The GenX step stays SGD (lr η·n on the
+  current gradient); a step map in topk's `MoeOpt.Regular` form is the open generalisation.
   `tanh_argmin_transfer` transfers every compact argmin under a unique limiting minimizer; it is
-  instantiated by `tanh_one_step_lr_transfer` (below).
-  `executed_uniform_output` also covers bounded Lipschitz activations and bounded Lipschitz derivative
-  functions, with a Lipschitz output-loss derivative. `TrainEquicont.tState_regular` proves a global
+  instantiated by `tanh_one_step_lr_transfer` (below). `TrainEquicont.tState_regular` proves a global
   stochastic modulus from the actual recursion: fixed-rate backward square-tail integrability upgrades
   to compact-uniform integrability after each step's mean-square equicontinuity proof. No pivot,
   random modulus, or uniform-error hypothesis remains in these network-level theorems.
