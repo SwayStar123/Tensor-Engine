@@ -4,6 +4,7 @@
 import TensorEngine.Proofs.TopKLimit.RouteHistoryTransfer
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie
-import TensorEngine.Proofs.TopKLimit.MoeTopkSgdTwoScale
+import TensorEngine.Proofs.TopKLimit.MoeTopkTwoScale
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Early
 import TensorEngine.Proofs.TopKLimit.RegularUpdates
 import TensorEngine.Proofs.TopKLimit.MoeRouterOnsetEps

@@ -274,7 +274,7 @@ MOE_FROZEN_GAUSSIAN_CLT = Claim(
 MOE_SGD_COARSE_KEYS = Claim(
     name="moe_sgd_coarse_keys",
     used_by="moe_frozen_gaussian_clt (B6's keys identified for SGD)",
-    statement=("For SGD at the muP rates (`moeSgdOpt`, an instance of R), every coarse key a and covariance R of "
+    statement=("For SGD at the muP rates (`moeSgdOpt`, an instance of R), all coarse keys in "
                "B6's limit vanish at steps 0 and 1 for every frozen first selection, and distinct members' init "
                "contrasts have limiting variance exactly twice the stream kernel's diagonal. " + MODEL),
     terms=(),

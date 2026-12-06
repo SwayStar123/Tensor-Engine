@@ -7,13 +7,59 @@ import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Stream
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.StepData
 
-/-! Identify the first two coarse centers and initial contrast variances for arbitrary held selections. -/
+/-! Identify the first two coarse centers and initial contrast variances for SGD with arbitrary held selections. -/
 open MeasureTheory ProbabilityTheory Filter Topology
 noncomputable section
 
 namespace TensorEngine.TopKLimit.FrozenClt
 
 variable {T B N : ℕ}
+
+/-- The abstract SGD step in coherent units agrees with the direct SGD step. -/
+private lemma sgdOpt_step {n : ℕ} (act dact φ dφ : ℝ → ℝ) (c η : ℝ)
+    (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (t : ℕ)
+    (P : Fin (t + 1) → MoeW N n) (S : Fin (t + 1) → Fin B → Finset (Fin N)) :
+    (moeSgdOpt η).step t (P (Fin.last t)) (fun s =>
+      moeCohGrad act dact φ dφ c dl xs (S s) (P s)) =
+      moeSgdStep act dact φ dφ c η dl xs (S (Fin.last t)) (P (Fin.last t)) := by
+  have h (i : Fin n) (g : ℝ) :
+      η / Real.sqrt n * (n * Real.sqrt n * g) = η * n * g := by
+    have hn : (n : ℝ) ≠ 0 := by exact_mod_cast (Fin.pos i).ne'
+    have hroot : Real.sqrt n ≠ 0 := (Real.sqrt_ne_zero (by positivity)).2 hn
+    field_simp
+  unfold MoeOpt.step moeSgdOpt moeCohGrad moeSgdStep
+  dsimp only [wU, wQ, wW, wW2, wv]
+  congr 1
+  · funext i l
+    ring
+  · congr 1
+    · funext e i
+      ring
+    · congr 1
+      · funext e i j
+        rw [h i]
+      · congr 1
+        · funext e i j
+          rw [h i]
+        · funext i
+          ring
+
+/-- The abstract frozen SGD path recovers the direct frozen SGD recurrence. -/
+private lemma moeOptFrozen_sgd {n : ℕ} (act dact φ dφ : ℝ → ℝ) (c η : ℝ)
+    (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (A : Hist (T + 1) B N) (θ : MoeW N n) (t : ℕ) :
+    moeOptFrozen act dact φ dφ c (moeSgdOpt η) dl xs A θ t =
+      moeSgdFrozen act dact φ dφ c η dl xs A θ t := by
+  induction t with
+  | zero => rfl
+  | succ t ih =>
+    simp only [moeOptFrozen, moeOptAt, moeOptPath, ite_eq_right (Nat.not_succ_le_self t)]
+    let S (s : ℕ) (b : Fin B) := if h : s < T + 1 then A ⟨s, h⟩ b else ∅
+    let P (s : Fin (t + 1)) := moeOptPath act dact φ dφ c (moeSgdOpt η) dl xs (fun r _ => S r) θ t s
+    calc
+      _ = moeSgdStep act dact φ dφ c η dl xs (S t)
+          (moeOptFrozen act dact φ dφ c (moeSgdOpt η) dl xs A θ t) :=
+        sgdOpt_step act dact φ dφ c η dl xs t P (fun r => S r)
+      _ = _ := by rw [ih, moeSgdFrozen]
 
 private abbrev initLogit (act : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (b : Fin B) (e : Fin N)
     (n : ℕ) (θ : MoeW N n) := moeLogit act (1 / (n : ℝ)) θ (xs b) e
@@ -957,11 +1003,11 @@ variable {R : Key T B N → Key T B N → ℝ}
 section Identification
 
 /-- Root-n fluctuations force convergence to the coarse center. -/
-theorem coarse_from_fine (hc : MoeGaussianCLT act dact φ dφ η dl xs a R) (i : Key T B N) :
-    Programs.CvP (moeLaw N) (fun _ θ => frozenLogit act dact φ dφ η dl xs θ i)
+theorem coarse_from_fine (hc : MoeGaussianCLT act dact φ dφ (moeSgdOpt η) dl xs a R) (i : Key T B N) :
+    Programs.CvP (moeLaw N) (fun _ θ => frozenLogit act dact φ dφ (moeSgdOpt η) dl xs θ i)
       (a i.1 i.2.1 i.2.2.1 i.2.2.2) := by
   let c := a i.1 i.2.1 i.2.2.1 i.2.2.2
-  let F := fluctField act dact φ dφ η dl xs a
+  let F := fluctField act dact φ dφ (moeSgdOpt η) dl xs a
   have hd := (inLawTo_iff_tendstoInDistribution.mp hc).continuous_comp (continuous_apply i)
   -- The CLT supplies a.e. measurability, so use a measurable version before rescaling.
   let Y n := (hd.forall_aemeasurable n).mk (fun θ => F n θ i)
@@ -1115,7 +1161,7 @@ theorem init_diff_law (ha : C11W act dact) (b : Fin B) (e f : Fin N) (hef : e �
     simpa only [Function.comp_apply, he] using htransport
 
 /-- Uniqueness of the projected Gaussian law identifies the initial contrast variance. -/
-theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ η dl xs a R)
+theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ (moeSgdOpt η) dl xs a R)
     (hz : ∀ A b e, a A 0 b e = 0) (A : Hist (T+1) B N) (b : Fin B) (e f : Fin N) (v : ℝ)
     (hv : 0 ≤ v) (hdiff : InLawTo (moeLaw N)
       (fun n θ => Real.sqrt n * (initLogit act xs b e n θ - initLogit act xs b f n θ))
@@ -1127,10 +1173,10 @@ theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ η dl xs a R
   have hC : Continuous C := (continuous_apply i).sub (continuous_apply j)
   have hproj := (inLawTo_iff_tendstoInDistribution.mp hc).continuous_comp hC
   have hinit (n : ℕ) :
-      C ∘ fluctField act dact φ dφ η dl xs a n =
+      C ∘ fluctField act dact φ dφ (moeSgdOpt η) dl xs a n =
         fun θ => Real.sqrt n * (initLogit act xs b e n θ - initLogit act xs b f n θ) := by
     funext θ
-    simp [C, i, j, fluctField, frozenLogit, moeSgdFrozen, hz, initLogit, mul_sub]
+    simp [C, i, j, fluctField, frozenLogit, moeOptFrozen_sgd, moeSgdFrozen, hz, initLogit, mul_sub]
   simp only [hinit] at hproj
   have he := tendstoInDistribution_unique _ hproj (inLawTo_iff_tendstoInDistribution.mp hdiff)
   rw [Measure.map_id, show C ∘ id = C from rfl, gaussLaw_map_contrast R i j] at he
@@ -1143,14 +1189,14 @@ end Identification
 
 /-- Identify the first two centers and the initialization contrast variances. -/
 theorem early_identification (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
-    (hc : MoeGaussianCLT act dact φ dφ η dl xs a R) :
+    (hc : MoeGaussianCLT act dact φ dφ (moeSgdOpt η) dl xs a R) :
     (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T+1) A b e, a A ⟨1,h⟩ b e = 0) ∧
       ∀ A b e f, e ≠ f → contrastVar R (A,0,b,e) (A,0,b,f) = 2 * streamKer act xs b b := by
   have hb := init_bounds (N := N) hs.act_c11 hs.dact_c11 xs
   have hz : ∀ A b e, a A 0 b e = 0 := by
     intro A b e
     apply Programs.CvP.unique (coarse_from_fine hc (A,0,b,e))
-    simpa only [frozenLogit, Fin.val_zero, moeSgdFrozen] using hb.router b e
+    simpa only [frozenLogit, moeOptFrozen_sgd, Fin.val_zero, moeSgdFrozen] using hb.router b e
   refine ⟨hz, ?_, ?_⟩
   · intro ht A b e
     let S := A 0
@@ -1163,7 +1209,7 @@ theorem early_identification (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : �
     have hzero : Programs.CvP (moeLaw N) X 0 := by
       simpa only [sub_add_cancel, add_zero, Y] using Programs.CvP.add hdiff hz'
     apply Programs.CvP.unique (coarse_from_fine hc (A,⟨1,ht⟩,b,e))
-    simpa [frozenLogit, moeSgdFrozen, X, initLogit, S] using hzero
+    simpa [frozenLogit, moeOptFrozen_sgd, moeSgdFrozen, X, initLogit, S] using hzero
   · intro A b e f hef
     have hv : 0 ≤ 2 * streamKer act xs b b := by
       unfold streamKer
@@ -1171,3 +1217,12 @@ theorem early_identification (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : �
     exact identify_init_contrast hc hz A b e f _ hv (init_diff_law hs.act_c11 b e f hef)
 
 end TensorEngine.TopKLimit.FrozenClt
+
+namespace TensorEngine
+
+/-- Identify the SGD centers at steps zero and one and the initial contrast variances. -/
+theorem moe_sgd_coarse_keys_identity_holds : moe_sgd_coarse_keys_identity := by
+  intro T B N act dact ddact φ dφ ddφ hs η dl ddl hl xs a R hc
+  exact TopKLimit.FrozenClt.early_identification hs hl hc
+
+end TensorEngine

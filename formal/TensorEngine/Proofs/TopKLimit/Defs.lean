@@ -2,10 +2,10 @@
    Selection histories and their recursion, the lexicographic (two-scale) selection, convergence in probability and
    in law over a width-indexed family of probability spaces, and a one-layer MoE with ONE router over the full width
    (as the release models; the per-block router of `Blocks.moeTopSpec` is a different layer), executed with
-   `Ops.route`, trained by SGD or Adam with the selection held in the backward pass (torch's autograd). -/
+   `Ops.route`, trained by an abstract update map (`MoeOpt`) with the selection held in the backward pass (torch's autograd). -/
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
+import TensorEngine.Ops.Updates
 import TensorEngine.OpsReal.Route
-import TensorEngine.OpsReal.Updates
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.Gauss

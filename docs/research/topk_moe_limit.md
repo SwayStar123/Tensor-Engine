@@ -30,7 +30,7 @@ Width n → ∞; N experts, top-k, tokens and steps fixed (Regime I of `docs/pap
    (P420, refereed by P422 / P423). No Adam CLT is proved (P422's fixed-ε argument assumes a recursive retained span;
    P423 §1 sketches another). Its cutoff is strict iff no L² class is split on a reachable prefix
    (`no_reachable_split_iff`). With strictly increasing scores and k ≤ N, the executed selection history then
-   converges in law to the lexicographic one (B5, `moe_topk_sgd_two_scale`). Strictness can fail under a valid CLT:
+   converges in law to the lexicographic one (B5, `moe_topk_two_scale`). Strictness can fail under a valid CLT:
    P420 astra §5 (T = 6, all smooth, two experts equal at both scales). Without a C^{1,1} ℓ' the CLT can fail: P420 sol §3 (T = 2, a Lipschitz ℓ' with an
    oscillating cusp). P421 / P424 give pointwise strictness for the ideal release scores (not torch's thresholded
    sqrt-softplus) on the one-layer model under activity and spanning conditions (paper). None of this discharges
