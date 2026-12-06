@@ -1,7 +1,7 @@
 """The AdamSde claims for Adam-family steps whose numerator rows do not sum to 1 (task 47): AdEMAMix's step is Adam's at
 the same second moment with the slow EMA added to the numerator, rows a = a_fast + α a_slow with Σ a = 1 + α (1 − β3^t);
 AdamW's decay would weight the steps of a window by (1 − η λ)^(K − t) (no transform reads that case). The unit-sum
-claims of `adam_sde` rescale (J, the remainder and Var M scale with Σ a); `AdEMAMix.response_claims` reads them,
+claims of `adam_sde` rescale (J, the remainder and Var M scale with Σ a); `ratio_form.ratio_claims` reads them,
 `sde.schedule` through it. Lean:
 statements in `Generated/AdamSdeVariants.lean`, proofs in `Proofs/AdamSdeVariants.lean`."""
 from __future__ import annotations
@@ -19,7 +19,7 @@ MIXTURE_ROW = """if k ≤ t then
 
 ADAM_SDE_MIXTURE_TIE = Claim(
     name="adam_sde_mixture_tie",
-    used_by=("AdEMAMix.centring_claims and response_claims, read by sde.schedule; ties the AdamSde claims to "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; ties the AdamSde claims to "
              "AdEMAMix's executed step (no warmup), whose Python execution tests/test_adam_sde_variants.py checks "
              "against Ops.adamUpdate's (Elementwise) at betas (β1, β2) and (β3, β2)"),
     statement=("At gradients g_j = f + s ξ_j and eps = e s (s > 0, constant β1, β2, β3 ∈ [0, 1), α ≥ 0), the "
@@ -44,7 +44,7 @@ ADAM_SDE_MIXTURE_TIE = Claim(
 
 ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS = Claim(
     name="adam_sde_scaled_susceptibility_bounds",
-    used_by=("AdEMAMix.response_claims, read by sde.schedule; adam_sde_susceptibility_bounds for numerator rows "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; adam_sde_susceptibility_bounds for numerator rows "
              "of any sum A = Σ a (AdEMAMix: 1 + α (1 − β3^t))"),
     statement=("For iid N(0, 1) innovations, a ≥ 0, c ≥ 0 with Σ c = 1 and e > 0, J = Σ_k a_k E[ξ_k² / (√(Σ c ξ²) + "
                "e)] satisfies Σ_k a_k / (√(1 + 2 c_k) + e) ≤ J ≤ A / e, |J − A/(1 + e)| ≤ A √6 ρ / (e (1 + e)) "
@@ -62,7 +62,7 @@ ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS = Claim(
 
 ADAM_SDE_SCALED_LINEAR_RESPONSE = Claim(
     name="adam_sde_scaled_linear_response",
-    used_by=("AdEMAMix.response_claims, read by sde.schedule; adam_sde_linear_response for numerator rows of any "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; adam_sde_linear_response for numerator rows of any "
              "positive sum A (steps 1, 2 of adam_sde_mixture_linear_response)"),
     statement=("For iid N(0, 1) innovations, c ≥ 0 with Σ c = 1, c_k = 0 ⇒ a_k = 0, A = Σ a > 0 and e > 0: "
                "|E u(r) − J r| ≤ (A + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (u is A times the unit-sum step of a/A, "
@@ -80,7 +80,7 @@ ADAM_SDE_SCALED_LINEAR_RESPONSE = Claim(
 
 ADAM_SDE_SCALED_VAR_M_LOWER = Claim(
     name="adam_sde_scaled_var_m_lower",
-    used_by=("AdEMAMix.response_claims, read by sde.schedule; Var M_K ≥ K for rows summing to at least 1 "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; Var M_K ≥ K for rows summing to at least 1 "
              "(AdEMAMix), and (Σ_t A_t)² / n for any row sums A_t (the general form: AdamW's decay weights would be "
              "a case, read by no transform)"),
     statement=("For K rows over n innovations with sums A_t = Σ_k a_tk: Σ_k W_k = Σ_t A_t (W_k = Σ_t a_tk), so "
@@ -95,7 +95,7 @@ ADAM_SDE_SCALED_VAR_M_LOWER = Claim(
 
 ADAM_SDE_MIXTURE_LINEAR_RESPONSE = Claim(
     name="adam_sde_mixture_linear_response",
-    used_by=("AdEMAMix.response_claims, read by sde.schedule; the e-dependent remainder of AdEMAMix's response, "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the e-dependent remainder of AdEMAMix's response, "
              "uniform in t, K, β1 and β3 and linear in 1 + α (β2 ≥ β_min > 0): the β2 row alone sets the denominator; "
              "adam_sde_mixture_efree is the e-free form"),
     statement=("For AdEMAMix's rows at any step t + 1 (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, "
@@ -129,7 +129,7 @@ MIXTURE_COMMON = """
 
 ADAM_SDE_MIXTURE_EFREE = Claim(
     name="adam_sde_mixture_efree",
-    used_by=("AdEMAMix.response_claims, read by sde.schedule; the e-free J and r² remainder of AdEMAMix's response "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the e-free J and r² remainder of AdEMAMix's response "
              "(adam_sde_mixture_linear_response keeps the 1/e² factor), linear in 1 + α"),
     statement=("For AdEMAMix's rows (0 ≤ β1, β3 < 1, β2 ∈ [β_min, 1), β_min > 0, α ≥ 0, e > 0, iid N(0, 1) "
                "innovations) and K₁ = 3 exp(1/β_min)/β_min², K₃ = (7 exp(1/β_min)/β_min⁶)³/15 as in "
@@ -157,7 +157,7 @@ ADAM_SDE_MIXTURE_EFREE = Claim(
 
 ADAM_SDE_MIXTURE_COVARIANCE_EFREE = Claim(
     name="adam_sde_mixture_covariance_efree",
-    used_by=("AdEMAMix.response_claims, read by sde.schedule; the e-free diffusion upper bound of AdEMAMix's "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the e-free diffusion upper bound of AdEMAMix's "
              "integrated covariance at r = 0 (adam_sde_integrated_covariance keeps the 1/e² factor), linear in 1 + α"),
     statement=("For AdEMAMix's rows (constants as in adam_sde_mixture_efree) and every window of K steps at r = 0: "
                "S_K ∈ L² and √Var S_K ≤ (1 + α) ((3K₂)^{1/4} √(6K) + 8/β_min^{3/2}), K₂ = (5 exp(1/β_min)/β_min⁴)²/3, "

@@ -264,9 +264,10 @@ Hypotheses as in the theorem (frozen parameter, iid Gaussian, weak force, co-sca
 HYBRID and SLOW all give steps B⁻¹D, lr B^½D^−½, ε B^−½, coupled decay B^½D^−½ and decoupled decay B D⁻¹, differing
 only in the clocks (1−β1: 1, 1, B D⁻¹; 1−β2: 1, B D⁻¹, B D⁻¹): they agree with the theory.
 
-`sde.schedule` reads the claims from `Elementwise.response_claims` for fixed memory (the derived response source, the
+`sde.schedule` reads the claims from `Transform.response_claims` for fixed memory (the derived response source, the
 offset certificate from `TrainingScale.innovations`) and cites them next to the stated joint limit for hybrid and slow
-memory under the default Gaussian innovations; `StepForm.ADAM` keys the claims and `response_scope` carries what is
+memory under the default Gaussian innovations; the step's derived ratio form keys the claims (`ratio_form.ratio_claims`)
+and `response_scope` carries what is
 proved and what stays open (C5/C6, D3's asymptotics, the β-clock exponents, the moving-parameter limit, non-Gaussian
 innovations). A schedule whose scalings have no joint drift and diffusion limit is not called derived. The engine reads
 the β-free remainder (`adam_sde_ema_linear_response`, `adam_sde_mixture_linear_response` for AdEMAMix), so it derives

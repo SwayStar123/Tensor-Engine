@@ -8,7 +8,7 @@ constants depending on e only through the lower bounds' 1/(√3 + e), so η S_K 
 limit constants); the diffusion lower bound needs K ≳ (φ K₃)² (claim text). Not proved: the moving-parameter SDE
 limit, the β-clock exponents (the frozen model is indifferent to the clocks), the sharp regimes C5 / C6, Var M
 asymptotics beyond Θ(K), non-Gaussian innovations (`calculus.ADAM_RESPONSE_SCOPE`). Listed by
-`Elementwise.response_claims`; tests/test_adam_sde_limit.py checks the exponents against `sde.schedule`. Lean:
+`ratio_form.ratio_claims`; tests/test_adam_sde_limit.py checks the exponents against `sde.schedule`. Lean:
 statements in `Generated/AdamSdeLimit.lean`, proofs in `Proofs/AdamSdeLimit.lean` (helpers in
 `Proofs/AdamSdeLimit/`)."""
 from __future__ import annotations
@@ -49,7 +49,7 @@ _CONSTANTS = """
 
 ADAM_SDE_LIMIT_COLUMN_SUMS = Claim(
     name="adam_sde_limit_column_sums",
-    used_by=("Elementwise.response_claims, read by sde.schedule; with adam_sde_var_m_lower, Var M_K = Σ W² = Θ(K) for "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; with adam_sde_var_m_lower, Var M_K = Σ W² = Θ(K) for "
              "every β1 (so in every memory class, β1 may depend on K): the diffusion scale behind "
              "adam_sde_limit_classes"),
     statement=("For the shipped bias-corrected rows a_tk = emaWeight β (t+1) (k+1) (k ≤ t) on a window of K steps, "
@@ -67,7 +67,7 @@ ADAM_SDE_LIMIT_COLUMN_SUMS = Claim(
 
 ADAM_SDE_LIMIT_CLASSES = Claim(
     name="adam_sde_limit_classes",
-    used_by=("Elementwise.response_claims, read by sde.schedule: cited as proved, under the default Gaussian "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule: cited as proved, under the default Gaussian "
              "innovations, for fixed (the derived response) and for hybrid and slow memory (next to their stated joint "
              "limit); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for all three "
              "under TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))"),
@@ -106,7 +106,7 @@ ADAM_SDE_LIMIT_CLASSES = Claim(
 ADAM_SDE_LIMIT_DECAY = Claim(
     name="adam_sde_limit_decay",
     bounds=Bounds.EXACT,
-    used_by=("Elementwise.response_claims, read by sde.schedule (cited like adam_sde_limit_classes); "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule (cited like adam_sde_limit_classes); "
              "tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's decoupled weight decay for "
              "fixed, hybrid and slow memory under TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))"),
     statement=("A decoupled per-step decay ℓ/K over the horizon of K steps retains e^(−2ℓ) ≤ (1 − ℓ/K)^K ≤ e^(−ℓ) "

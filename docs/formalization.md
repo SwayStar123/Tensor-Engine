@@ -444,7 +444,7 @@ Statement review (what each says; what it does not):
 
 ## L2 — Adam's batch / duration rule from Gaussian innovations (`claims/adam_sde.py`, `claims/post_filter.py`; task 47)
 One coordinate of the shipped Adam step, frozen parameter, iid Gaussian innovations; the theorem and its paper proofs are in
-`docs/research/adam_sde_theorem.md`. `Elementwise.response_claims` names 15 of the 22 AdamSde claims and the three
+`docs/research/adam_sde_theorem.md`. `ratio_form.ratio_claims` names 15 of the 22 AdamSde claims and the three
 AdamSdeLimit ones (rule bridge, read by `sde.schedule`: the tie, centring, scale invariance, susceptibility and its
 bounds, linear response with its β-free forms, integrated covariance, cross covariance, Var M_K ≥ K, and the three
 e-free claims `adam_sde_limit_classes` consumes). Not read: the denominator moments / window and EMA ρ (research), EMA Λ

@@ -25,7 +25,7 @@ INDEPENDENT_SYMMETRIC = """
 
 ADAM_SDE_SCALE_INVARIANCE = Claim(
     name="adam_sde_scale_invariance",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the change of variables behind its co-scaled eps "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the change of variables behind its co-scaled eps "
              "(EpsilonResponse.CO_SCALED): the step at gradients f + s ξ and ε = e s is the step at f / s + ξ and e"),
     statement=("For any weight rows a, c, innovations ξ, f, e and s > 0: "
                "Σ a (f + s ξ) / (√(Σ c (f + s ξ)²) + e s) = Σ a (f/s + ξ) / (√(Σ c (f/s + ξ)²) + e). So the law of "
@@ -40,7 +40,7 @@ ADAM_SDE_SCALE_INVARIANCE = Claim(
 
 ADAM_SDE_CENTRING = Claim(
     name="adam_sde_centring",
-    used_by=("Elementwise.centring_claims and response_claims, read by sde.schedule; for stated sign-symmetric "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; for stated sign-symmetric "
              "innovations (Gaussian among them), the zero offset of the fixed-memory step at every batch size, with "
              "no B vs √D condition, and the centring of the Gaussian response"),
     statement=("For independent innovations ξ_k with sign-symmetric integrable laws μ_k (μ_k∘neg = μ_k, E|ξ_k| < ∞; "
@@ -59,7 +59,7 @@ ADAM_SDE_CENTRING = Claim(
 
 ADAM_SDE_CROSS_COVARIANCE = Claim(
     name="adam_sde_cross_covariance",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the covariance kernel of two steps sharing "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the covariance kernel of two steps sharing "
              "innovations, behind its integrated covariance for Adam"),
     statement=("For iid innovations with a sign-symmetric law μ and E ξ² < ∞: E[ξ_i ξ_j φ(ξ²)] = 0 for i ≠ j and "
                "bounded measurable φ (the integrand is integrable, so the zero is not the Bochner convention for "
@@ -83,7 +83,7 @@ ADAM_SDE_CROSS_COVARIANCE = Claim(
 
 ADAM_SDE_SUSCEPTIBILITY_BOUNDS = Claim(
     name="adam_sde_susceptibility_bounds",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the finite, nonzero susceptibility of Adam's "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the finite, nonzero susceptibility of Adam's "
              "response under Gaussian innovations (what CENTRED_RESPONSE_SUSCEPTIBILITY states otherwise); "
              "J = dE u/dr at 0 is adam_sde_susceptibility"),
     statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums and e > 0, "
@@ -107,7 +107,7 @@ ADAM_SDE_SUSCEPTIBILITY_BOUNDS = Claim(
 
 ADAM_SDE_SUSCEPTIBILITY = Claim(
     name="adam_sde_susceptibility",
-    used_by=("Elementwise.response_claims, read by sde.schedule; Adam's linear susceptibility under Gaussian "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; Adam's linear susceptibility under Gaussian "
              "innovations: R(r) = E u(r) is differentiable with R'(0) = J"),
     statement=("For iid N(0, 1) innovations, ANY weight rows a, c and e > 0, R(r) = E u(r), "
                "u(r) = Σ a (r + ξ) / (√(Σ c (r + ξ)²) + e), is differentiable at every r with "
@@ -140,7 +140,7 @@ ADAM_SDE_DENOMINATOR_SECOND_MOMENT = Claim(
 
 ADAM_SDE_INTEGRATED_COVARIANCE = Claim(
     name="adam_sde_integrated_covariance",
-    used_by=("Elementwise.response_claims, read by sde.schedule; at r = 0, Adam's integrated covariance "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; at r = 0, Adam's integrated covariance "
              "(Gamma = 2qb with q = 0) is within e-dependent factors of Var M_K at every batch size"),
     statement=("For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 with Σ_k c_tk = 1 over a common window and "
                "e > 0, S = Σ_t u_t and M = Σ_t Σ_k a_tk ξ_k (W_k = Σ_t a_tk) satisfy Var M = Σ W², "
@@ -204,7 +204,7 @@ ADAM_SDE_DENOMINATOR_WINDOW = Claim(
 
 ADAM_SDE_EXECUTED_TIE = Claim(
     name="adam_sde_executed_tie",
-    used_by=("Elementwise.response_claims, read by sde.schedule; ties the AdamSde claims to the executed op "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; ties the AdamSde claims to the executed op "
              "Ops.adamUpdate"),
     statement=("At gradients g_j = f + s ξ_j (constant mean f and scale s over the window: a frozen parameter) and "
                "eps = e s (s > 0, constant β1, β2 ∈ [0, 1)), the executed one-coordinate Adam update at every step "
@@ -263,7 +263,7 @@ ADAM_SDE_EMA_LAMBDA = Claim(
 
 ADAM_SDE_VAR_M_LOWER = Claim(
     name="adam_sde_var_m_lower",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the lower half of Var M_K = Θ(K) in every memory "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the lower half of Var M_K = Θ(K) in every memory "
              "class (window n = K)"),
     statement=("For K unit-sum rows over n innovations, Σ_k W_k = K (W_k = Σ_t a_tk), so by Cauchy–Schwarz "
                "K² ≤ n Σ_k W_k²; on the shipped window (n = K) Var M_K = Σ W² ≥ K."),
@@ -276,7 +276,7 @@ ADAM_SDE_VAR_M_LOWER = Claim(
 
 ADAM_SDE_LINEAR_RESPONSE = Claim(
     name="adam_sde_linear_response",
-    used_by="Elementwise.response_claims, read by sde.schedule; the drift remainder of Adam's linear response",
+    used_by="ratio_form.ratio_claims, read by sde.schedule; the drift remainder of Adam's linear response",
     statement=("For iid N(0, 1) innovations, rows with Σ a = Σ c = 1, c ≥ 0 and c_k = 0 ⇒ a_k = 0, e > 0: "
                "|E u(r) − J r| ≤ (1 + 2Λ) r² / e² for every r, Λ = √(Σ a²/c) (pathwise |m| ≤ Λ √V and "
                "|u''| ≤ (2 + 4Λ)/e²). Λ_t of the shipped EMA rows is bounded in t exactly when β1² < β2 "
@@ -294,7 +294,7 @@ ADAM_SDE_LINEAR_RESPONSE = Claim(
 
 ADAM_SDE_NEG_MOMENT = Claim(
     name="adam_sde_neg_moment",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the denominator input of "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the denominator input of "
              "adam_sde_linear_response_uniform (p = 1) and of adam_sde_ema_neg_moment, which adam_sde_limit_classes "
              "consumes at p = 1, 2, 3"),
     statement=("For iid N(0, 1) innovations, a row c ≥ 0 with at least m > 2p weights c_k ≥ c_* > 0 (p ≥ 1) and any r: "
@@ -315,7 +315,7 @@ ADAM_SDE_NEG_MOMENT = Claim(
 ADAM_SDE_EMA_NEG_MOMENT = Claim(
     name="adam_sde_ema_neg_moment",
     bounds=Bounds.UPPER,
-    used_by=("Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it at "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it at "
              "p = 1, 2, 3 (the denominator moments of the e-free remainder, susceptibility and integrated "
              "covariance of the shipped rows)"),
     statement=("For the shipped bias-corrected β2 rows (as in adam_sde_executed_tie, β2 = β2(K) ∈ [β_min, 1) for each "
@@ -344,7 +344,7 @@ ADAM_SDE_EMA_NEG_MOMENT = Claim(
 
 ADAM_SDE_LINEAR_RESPONSE_UNIFORM = Claim(
     name="adam_sde_linear_response_uniform",
-    used_by="Elementwise.response_claims, read by sde.schedule; the β-free form of adam_sde_linear_response",
+    used_by="ratio_form.ratio_claims, read by sde.schedule; the β-free form of adam_sde_linear_response",
     statement=("For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and "
                "E[1/V(s)] ≤ K (1/V(s) integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1, K > 0: "
                "|E u(r) − J r| ≤ max((1 + 2√(2K))/e², 3/e) r² for every r. No Λ = √(Σ a²/c): along the line the "
@@ -366,7 +366,7 @@ ADAM_SDE_LINEAR_RESPONSE_UNIFORM = Claim(
 
 ADAM_SDE_EMA_LINEAR_RESPONSE = Claim(
     name="adam_sde_ema_linear_response",
-    used_by=("Elementwise.response_claims, read by sde.schedule; the e-dependent remainder (1/e²) of Adam's response "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule; the e-dependent remainder (1/e²) of Adam's response "
              "for steps t + 1 ≥ 3, uniform in t, K and β1 for every β2 ≥ β_min > 0, so the response claims need no "
              "window beyond β2 > 0 (steps 1, 2: adam_sde_linear_response with Λ² ≤ 2/β2, the lemma lambda_sq_early). "
              "adam_sde_limit_classes uses the e-free form instead (adam_sde_ema_linear_response_efree)"),
@@ -424,7 +424,7 @@ ADAM_SDE_LINEAR_RESPONSE_EFREE = Claim(
 ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE = Claim(
     name="adam_sde_ema_linear_response_efree",
     bounds=Bounds.UPPER,
-    used_by=("Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it "
              "(the e-free form of adam_sde_ema_linear_response: its drift at the shipped e = ε/s)"),
     statement=("For the shipped bias-corrected rows (as in adam_sde_executed_tie; β1 = β1(K) ∈ [0, 1), "
                "β2 = β2(K) ∈ [β_min, 1) for each window of K steps, β_min > 0), iid N(0, 1) innovations and e > 0: "
@@ -480,7 +480,7 @@ ADAM_SDE_INTEGRATED_COVARIANCE_EFREE = Claim(
 
 ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE = Claim(
     name="adam_sde_ema_integrated_covariance_efree",
-    used_by=("Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it "
+    used_by=("ratio_form.ratio_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it "
              "(the e-free form of adam_sde_integrated_covariance's Var S ≤ Var M/e², at r = 0)"),
     statement=("For the shipped bias-corrected rows (β1 = β1(K) ∈ [0, 1), β2 = β2(K) ∈ [β_min, 1), β_min > 0), "
                "iid N(0, 1) innovations, e > 0 and every window of K steps at r = 0: S_K ∈ L² and "
