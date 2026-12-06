@@ -22,7 +22,7 @@ def prefixAverage (k : ℕ) (g : (Fin k → ℝ) → ℝ) (E : ℕ → Fin T →
   (∑ i : Fin N, g (fun t => eg (E i) t)) / N
 
 /-- Etemadi's strong law for one integrable test of the first k innovation columns. -/
-theorem ae_prefixAverage_tendsto {k : ℕ} (hk : k ≤ T) {g : (Fin k → ℝ) → ℝ} (hm : Measurable g)
+private theorem ae_prefixAverage_tendsto {k : ℕ} (hk : k ≤ T) {g : (Fin k → ℝ) → ℝ} (hm : Measurable g)
     (hi : Integrable g (stdPi k)) :
     ∀ᵐ E ∂sharedLaw T, Tendsto (prefixAverage k g E) atTop (𝓝 (∫ ξ, g ξ ∂stdPi k)) := by
   have hp := prefix_measurePreserving (T := T) hk
@@ -44,7 +44,7 @@ theorem ae_prefixAverage_tendsto {k : ℕ} (hk : k ≤ T) {g : (Fin k → ℝ) �
 private def cell {k : ℕ} (q : ℕ) (z : Fin k → ℤ) : Set (Fin k → ℝ) := {u | ∀ t, ⌊(q : ℝ) * u t⌋ = z t}
 
 private lemma measurableSet_cell {k : ℕ} (q : ℕ) (z : Fin k → ℤ) : MeasurableSet (cell q z) := by
-  simp only [cell, Set.setOf_forall]
+  simp only [cell, Set.ofPred_forall]
   exact MeasurableSet.iInter fun t =>
     (Int.measurable_floor.comp ((measurable_pi_apply t).const_mul _)) (measurableSet_singleton (z t))
 
@@ -89,7 +89,7 @@ private lemma abs_sub_grid_le {k : ℕ} {g : (Fin k → ℝ) → ℝ} {L : ℝ} 
   have hq1 : (1 : ℝ) ≤ q := by exact_mod_cast hq
   let w : Fin k → ℤ := fun t => ⌊(q : ℝ) * u t⌋
   have hind (z : Fin k → ℤ) : (cell q z).indicator (1 : (Fin k → ℝ) → ℝ) u = if w = z then 1 else 0 := by
-    simp only [Set.indicator_apply, cell, Set.mem_setOf_eq, funext_iff, Pi.one_apply, w]
+    simp only [Set.indicator_apply, cell, Set.mem_ofPred_eq, funext_iff, Pi.one_apply, w]
   -- The discretization reads the cell of u when it lies in the box and vanishes outside.
   have ha : ∑ z ∈ Z, g (fun t => z t / q) * (cell q z).indicator 1 u =
       if w ∈ Z then g (fun t => w t / q) else 0 := by

@@ -32,7 +32,8 @@ theorem gramTest_pl (P : PLProgram S T L p) (k a b : ℕ) :
       simp [rowGate, hj]
   exact pseudoLipschitz_gram (fun _ => 1) (rowGate S T) hgate k a b
 
-/-- P72 (25): each within-matrix Gram entry is a class average at its original source width. -/
+omit [Nonempty C] in
+/-- Each within-matrix Gram entry is a class average at its original source width. -/
 theorem sampleGram_eq_linearAverage (hf : S.Forward T) {k : ℕ} (hk : k < T) {a b : ℕ} (ha : a ≤ k)
     (hb : b ≤ k) (hm : S.mat a = S.mat b) (n : C → ℕ) (hn : ∀ c, 0 < n c) (E : Seeds n T) :
     sampleGram S n T k E a b = linearAverage n (S.inputClass a) (gramTest S T k a b) (sampleFactor S n T k E) E := by
@@ -76,20 +77,6 @@ theorem sampleGram_eq_linearAverage (hf : S.Forward T) {k : ℕ} (hk : k < T) {a
       simp only [linearAverage, G, resampled_row S n hk.le E]
       rfl
 
-/-- P72 (25) reads each within-matrix Gram entry at its original source width. -/
-theorem gram_tracks (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk : k < T)
-    (hA : Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k))
-    {a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) (hm : S.mat a = S.mat b) :
-    Tracks T (fun n E => sampleGram S n T k E a b) (refGram S T k a b) := by
-  obtain ⟨Lf, pf, hpl⟩ := gramTest_pl S P k a b
-  have havg : Tracks T (fun n E => linearAverage n (S.inputClass a) (gramTest S T k a b)
-      (sampleFactor S n T k E) E) (refGram S T k a b) :=
-    class_average_tracks hk.le _ (fun n E => sampleFactor S n T k E) (refFactor S T k) hA _ hpl
-  intro ε hε s
-  obtain ⟨K, hK⟩ := havg ε hε s
-  refine ⟨K, fun n hn => ?_⟩
-  simpa only [sampleGram_eq_linearAverage S hf hk ha hb hm n hn] using hK n hn
-
 private theorem sampleFactor_succ_entry (n : C → ℕ) {k : ℕ} (E : Seeds n T) (a t : Fin (k + 1)) :
     sampleFactor S n T (k + 1) E a t = cholRec S.mat (sampleGram S n T k E) a t := by
   -- Dropping the last innovation column recovers the same prefix of E.
@@ -125,48 +112,58 @@ theorem sampleFactor_succ_tendsto {ι : Type*} {l : Filter ι} {k : ℕ} (n : ι
       simpa only [refFactor, limStage, Fin.lastCases_castSucc, Fin.coe_castSucc, dif_neg ht,
         fun z => cholRec_gt S.mat (sampleGram S (n z) T k (E z)) hit] using tendsto_const_nhds
 
-/-- Assemble an appended coefficient row and the previous block in the finite sup norm. -/
-theorem factor_tracks_succ (P : PLProgram S T L p) {k : ℕ} (hk : k < T)
-    (hA : Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k))
-    (hrow : ∀ t : Fin (k + 1), Tracks T
-      (fun n E => cholRec S.mat (sampleGram S n T k E) k t)
-      (cholRec S.mat (refGram S T k) k t)) :
-    Tracks T (fun n E => sampleFactor S n T (k + 1) E) (refFactor S T (k + 1)) :=
-  tracks_of_tendsto fun _ l hl => sampleFactor_succ_tendsto S (ι := Σ n : C → ℕ, Seeds n T)
-    (fun z => z.1) (fun z => z.2) (hA.tendsto hl) fun t => (hrow t).tendsto hl
+section Generic
 
-/-- P72 Lemma 5 applied to the finite forward recursion, with no rank-failure term. -/
-theorem factor_tracks (P : PLProgram S T L p) (hf : S.Forward T) :
-    ∀ k ≤ T, Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k) := by
+variable {ι : Type*} {l : Filter ι} (n : ι → C → ℕ) (E : (z : ι) → Seeds (n z) T)
+
+omit [Nonempty C] [DecidableEq C] in
+/-- A class average with converging linear row coefficients, along any filter with fixed PL averages. -/
+theorem linearAverage_tendsto_of
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
+      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+    {k : ℕ} (hk : k ≤ T) (c : C) {f : (Fin k → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf)
+    {Λ : ι → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ} (hΛ : Tendsto Λ l (𝓝 A₀)) :
+    Tendsto (fun z => linearAverage (n z) c f (Λ z) (E z)) l (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) := by
+  obtain ⟨w, Lw, q, hw, hrow⟩ := linear_test_envelope A₀ hf
+  exact linearAverage_tendsto (Λ := Λ) c n E hrow hΛ (hfix k hk c w Lw q hw)
+    (hfix k hk c _ _ _ (PseudoLipschitz.comp_mv hf A₀))
+
+/-- The coefficient factors converge stage by stage along any filter with fixed PL averages, eventual
+positivity and exact zero pivots. -/
+theorem sampleFactor_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
+      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+    (hpos : ∀ᶠ z in l, ∀ c, 0 < n z c)
+    (hzero : ∀ k ≤ T, ∀ u < k, cholRec S.mat (refGram S T k) u u = 0 →
+      ∀ᶠ z in l, cholRec S.mat (sampleGram S (n z) T k (E z)) u u = 0) :
+    ∀ k ≤ T, Tendsto (fun z => sampleFactor S (n z) T k (E z)) l (𝓝 (refFactor S T k)) := by
   intro k
   induction k with
-  | zero =>
-    intro _ ε hε s
-    refine ⟨0, fun n _ => ?_⟩
-    -- The factor difference has no entries at stage zero.
-    have hnorm (E : Seeds n T) : ‖sampleFactor S n T 0 E - refFactor S T 0‖ = 0 := by
-      have hdiff : sampleFactor S n T 0 E - refFactor S T 0 = (0 : Fin 0 → Fin 0 → ℝ) :=
-        Subsingleton.elim _ _
-      rw [hdiff, norm_zero]
-    -- A positive threshold makes the deviation event empty.
-    have hempty : {E : Seeds n T | ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖} = ∅ := by
-      refine Set.eq_empty_iff_forall_notMem.mpr fun E hE => ?_
-      change ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖ at hE
-      rw [hnorm E] at hE
-      exact (not_le.mpr hε) hE
-    calc
-      Limits.weightLaw (outerWidth n) T {E | ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖} = 0 := by
-        rw [hempty, measure_empty]
-      _ ≤ (↑(0 : ℝ≥0) : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := zero_le
+  | zero => exact fun _ => tendsto_const_nhds.congr fun _ => Subsingleton.elim _ _
   | succ k ih =>
     intro hk
-    have hlt : k < T := Nat.lt_of_succ_le hk
+    have hlt : k < T := hk
     have hA := ih hlt.le
-    apply factor_tracks_succ S P hlt hA
-    intro t
-    apply chol_tracks S.mat k (fun n E => sampleGram S n T k E) (refGram S T k)
-    · exact fun a ha b hb hm => gram_tracks S P hf hlt hA ha hb hm
-    · exact fun u hu _ hz n hn => ae_sample_zero_pivot S P hf hu hlt.le hz n hn
+    refine sampleFactor_succ_tendsto S n E hA fun t => ?_
+    refine cholRec_tendsto S.mat k (fun z => sampleGram S (n z) T k (E z)) (refGram S T k)
+      (fun a ha b hb hm => ?_) (fun u hu _ h0 => hzero k hlt.le u hu h0) t
+    -- Each Gram entry is a class average along the converging factors.
+    obtain ⟨Lf, pf, hpl⟩ := gramTest_pl S P k a b
+    refine (linearAverage_tendsto_of n E hfix hlt.le (S.inputClass a) hpl hA).congr' ?_
+    filter_upwards [hpos] with z hz
+    exact (sampleGram_eq_linearAverage S hf hlt ha hb hm (n z) hz _).symm
+
+end Generic
+
+/-- The finite forward recursion tracks its reference factors, with no rank-failure term. -/
+theorem factor_tracks (P : PLProgram S T L p) (hf : S.Forward T) :
+    ∀ k ≤ T, Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k) := by
+  refine fun k hk => tracks_of_tendsto fun s l hl => sampleFactor_tendsto_of S (ι := Σ n : C → ℕ, Seeds n T)
+    (fun z => z.1) (fun z => z.2) P hf (fun k hk c g L p hg => (fixed_class_average_tracks hk c g hg).tendsto hl)
+    ((hl _).2 ⟨0, fun n hn => ?_⟩) (fun k hk u hu h0 => (hl _).2 ⟨0, fun n hn => ?_⟩) k hk
+  · exact (measure_mono_null (fun E hE => (hE hn).elim) measure_empty).le.trans zero_le
+  -- The exact zero-pivot event has full measure at every positive profile.
+  · simpa only [ENNReal.coe_zero, zero_mul] using (ae_iff.mp (ae_sample_zero_pivot S P hf hu hk h0 n hn)).le
 
 theorem classTest_pl (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
     Limits.PseudoLipschitz (classTest S c ψ) |Lψ| pψ := by
@@ -219,7 +216,7 @@ theorem measurable_cropped_resampled (P : PLProgram S T L p) (n : C → ℕ) :
     exact measurable_const
 
 omit [Nonempty C] in
-/-- P72 (22): on each class row, cropping keeps exactly the coordinates selected by the test. -/
+/-- On each class row, cropping keeps exactly the coordinates selected by the test. -/
 theorem empiricalAverage_crop_resampled (n : C → ℕ) (E : Seeds n T) (c : C) (ψ : (Fin T → ℝ) → ℝ) :
     empiricalAverage S n (cropHistory S n (resampled S n T T E)) c ψ =
       linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E := by
@@ -238,7 +235,7 @@ theorem empiricalAverage_crop_resampled (n : C → ℕ) (E : Seeds n T) (c : C) 
       congrArg (fun j : Fin (outerWidth n) => resampled S n T T E j t) hrow
   · simp only [history, if_neg ht]
 
-omit [Nonempty C] in
+omit [Fintype C] [Nonempty C] in
 /-- The class average is continuous in the history because its mask is fixed. -/
 theorem continuous_empiricalAverage_history (n : C → ℕ) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Continuous ψ) :
     Continuous fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ := by

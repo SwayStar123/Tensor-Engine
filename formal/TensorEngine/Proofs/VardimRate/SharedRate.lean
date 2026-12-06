@@ -13,7 +13,7 @@ variable {C : Type} [Fintype C] [Nonempty C] {T : ℕ}
 
 namespace Forward
 
-/-- P72 Lemma 2 maximally: one fixed PL test leaves its η-band after sample size N with probability O(N^-s). -/
+/-- Maximal tail: one fixed PL test leaves its η-band after sample size N with probability O(N^-s). -/
 theorem prefixAverage_sup_tail {k : ℕ} (hk : k ≤ T) {g : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hg : Limits.PseudoLipschitz g L p) {η : ℝ} (hη : 0 < η) (s : ℕ) :
     ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → sharedLaw T {E | ∃ N' ≥ N, η ≤ |prefixAverage k g E N' - ∫ ξ, g ξ ∂stdPi k|} ≤
@@ -70,29 +70,20 @@ private lemma exists_shared_filter (s : ℕ) :
     ∃ l : Filter ((C → ℕ) × (ℕ → Fin T → ℝ)), ∀ P : (C → ℕ) × (ℕ → Fin T → ℝ) → Prop,
       (∀ᶠ z in l, P z) ↔ ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N →
         sharedLaw T {E | ∃ n : C → ℕ, N ≤ minDim n ∧ ¬ P (n, E)} ≤ K * ((N : ℝ≥0∞)⁻¹) ^ s := by
-  let mass (U : Set ((C → ℕ) × (ℕ → Fin T → ℝ))) (N : ℕ) :=
-    sharedLaw T {E | ∃ n : C → ℕ, N ≤ minDim n ∧ (n, E) ∈ U}
-  refine ⟨Filter.comk (fun U => ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → mass U N ≤ K * ((N : ℝ≥0∞)⁻¹) ^ s) ?_ ?_ ?_,
-    fun _ => Iff.rfl⟩
-  · exact ⟨0, fun N _ => by simp [mass]⟩
-  · rintro V ⟨K, hK⟩ U hUV
-    refine ⟨K, fun N hN => le_trans (measure_mono ?_) (hK N hN)⟩
-    rintro E ⟨n, hn, hE⟩
-    exact ⟨n, hn, hUV hE⟩
-  · rintro U ⟨K, hK⟩ V ⟨K', hK'⟩
-    refine ⟨K + K', fun N hN => ?_⟩
-    -- The same width factor multiplies both constants in the union bound.
-    have hle : mass (U ∪ V) N ≤ mass U N + mass V N := by
-      refine le_trans (measure_mono ?_) (measure_union_le _ _)
-      rintro E ⟨n, hn, hE | hE⟩
-      exacts [Or.inl ⟨n, hn, hE⟩, Or.inr ⟨n, hn, hE⟩]
-    exact hle.trans (by simpa only [ENNReal.coe_add, add_mul] using add_le_add (hK N hN) (hK' N hN))
+  refine exists_bound_filter (fun N : ℕ => 1 ≤ N) (fun N => ((N : ℝ≥0∞)⁻¹) ^ s)
+    (fun N U => sharedLaw T {E | ∃ n : C → ℕ, N ≤ minDim n ∧ (n, E) ∈ U}) (fun _ => by simp)
+    (fun _ _ _ h => measure_mono fun E hE => ?_) (fun _ U V => le_trans (measure_mono fun E hE => ?_)
+      (measure_union_le _ _))
+  · obtain ⟨n, hn, hE⟩ := hE
+    exact ⟨n, hn, h hE⟩
+  · obtain ⟨n, hn, hE | hE⟩ := hE
+    exacts [Or.inl ⟨n, hn, hE⟩, Or.inr ⟨n, hn, hE⟩]
 
 end Forward
 
 variable [DecidableEq C] (S : Spec C) {L Lψ : ℝ} {p pψ : ℕ}
 
-/-- P72 Prop 20, rate form: some profile of minimum width ≥ N deviates by ε with probability ≤ K N^-s. -/
+/-- Rate form of the shared-innovation theorem: some profile of minimum width ≥ N deviates with mass ≤ K N^-s. -/
 theorem vardim_shared_innovations_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ) :
     ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → Forward.sharedLaw T {E | ∃ n : C → ℕ, N ≤ minDim n ∧

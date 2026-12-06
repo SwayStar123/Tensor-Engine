@@ -1329,13 +1329,17 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
     name="vardim_shared_innovations_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Prop 20: for moment-free pseudo-Lipschitz forward programs with constant initial vectors, every "
-        "profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through "
-        "P72's Cholesky resampling (22), so every profile's marginal is the exact program law. Off one null set, "
-        "for every class and pseudo-Lipschitz test, the class average converges as the minimum width grows. Versus "
-        "TP1 [L:3771, L:3811] it is stronger (uniform over the whole width lattice, no ratio or summability "
-        "condition), narrower (pseudo-Lipschitz, not controlled, maps and tests) and differently coupled: TP1's "
-        "product space [L:4102-4113] makes it false (vardim_slow_min_not_as)."
+        "P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free "
+        "pseudo-Lipschitz forward programs with constant initial vectors, every profile n reads the first max_c "
+        "n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, so every "
+        "profile's marginal is the exact program law. One null set serves every class, pseudo-Lipschitz test and "
+        "width profile at once. This quantifier order is the content: a single fixed test converging a.s. under "
+        "some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at "
+        "every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every class average "
+        "converges as the minimum width grows. Versus TP1 [L:3771, L:3811] it is stronger (uniform over the whole "
+        "width lattice, no ratio or summability condition), narrower (pseudo-Lipschitz, not controlled, maps and "
+        "tests) and differently coupled: TP1's product space [L:4102-4113] makes it false "
+        "(vardim_slow_min_not_as)."
     ),
     terms=(),
     lean_identity="""
@@ -1357,9 +1361,14 @@ VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "vardim_shared_innovations_as with independent Gaussian input rows of any within-class mean and "
-        "covariance, singular allowed (R2), drawn as extra innovation columns. At every profile the coupled class "
-        "average has the law of the native class average; only this scalar law is identified. Off one null set "
-        "every pseudo-Lipschitz test converges to the encoded limit, uniformly over the width lattice."
+        "covariance, singular allowed (R2), drawn as extra innovation columns of P72's shared-innovation "
+        "construction (Prop 20). Conjunct 1 is only the scalar-average law: at every positive profile, for each "
+        "class and test, the coupled class average has the law of the native class average; no joint law of "
+        "histories is identified. One null set serves every class, pseudo-Lipschitz test and width profile at "
+        "once. This quantifier order is the content: a single fixed test converging a.s. under some "
+        "exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every "
+        "positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every test converges to "
+        "the encoded limit, uniformly over the width lattice."
     ),
     terms=(),
     lean_identity="""
@@ -1384,9 +1393,10 @@ VARDIM_SHARED_VS_PRODUCT = Claim(
     used_by="Nondegenerate witness for vardim_gaussian_shared_innovations_as; no rule consumes it.",
     statement=(
         "The coupling decides TP1's almost-sure claim: for the two-layer ReLU program of vardim_slow_min_not_as "
-        "(squared-output average, limit 1/2), TP1's product coupling along the slow schedule fails almost surely, "
-        "while the shared-innovation average has the same law at every profile and converges almost surely, on "
-        "the whole width lattice and along that schedule."
+        "(squared-output average, limit 1/2), TP1's product coupling slowMinProduct, whose k-th coordinate has law "
+        "inputLaw (slowMinProfile k) by construction, fails almost surely along the slow schedule, while P72's "
+        "shared-innovation construction (Prop 20) has the same law at every profile and converges almost surely, "
+        "on the whole width lattice and along that schedule."
     ),
     terms=(),
     lean_identity="""
@@ -1408,9 +1418,9 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
     name="vardim_shared_innovations_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "Rate form of vardim_shared_innovations_as (P72 Prop 20): for each test, tolerance and order s, the "
-        "probability that some profile of minimum width at least N deviates is at most K N⁻ˢ. K exists but is "
-        "not explicit."
+        "Rate form of vardim_shared_innovations_as (P72's shared-innovation construction, Prop 20): for each "
+        "test, tolerance and order s, the outer probability (no measurability asserted) that some profile of "
+        "minimum width at least N deviates is at most K N⁻ˢ. K exists but is not explicit."
     ),
     terms=(),
     lean_identity="""

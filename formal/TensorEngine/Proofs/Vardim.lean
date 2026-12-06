@@ -213,7 +213,6 @@ theorem vardim_feedback_initial_witness_identity_holds : vardim_feedback_initial
   intro Ω _ Pr q hq hlaw
   exact initial_alternating_as Pr q hq hlaw
 
-
 theorem vardim_shared_innovations_as_identity_holds : vardim_shared_innovations_as_identity :=
   @VardimReal.vardim_shared_innovations_as
 

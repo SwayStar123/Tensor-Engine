@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.VardimRate.Resampling
 
 open MeasureTheory Finset
-open scoped ENNReal
+open scoped NNReal ENNReal
 
 noncomputable section
 
@@ -316,7 +316,7 @@ lemma linear_test_envelope {k : ℕ} (A₀ : Fin k → Fin k → ℝ)
 open Filter Topology
 
 omit [Nonempty C] in
-/-- P72 Lemma 5's pathwise step: converging coefficients and two fixed averages along any filter. -/
+/-- Pathwise step for linear row coefficients: converging coefficients and two fixed averages, any filter. -/
 theorem linearAverage_tendsto {ι : Type*} {l : Filter ι} {k : ℕ} (c : C) (n : ι → C → ℕ)
     (E : (z : ι) → Seeds (n z) T) {Λ : ι → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ}
     {f w : (Fin k → ℝ) → ℝ} {a b : ℝ}
@@ -350,27 +350,28 @@ theorem linearAverage_tendsto {ι : Type*} {l : Filter ι} {k : ℕ} (c : C) (n 
   rw [abs_sub_lt_iff]
   constructor <;> linarith [h1.1, h1.2, h2.1, h2.2]
 
+/-- Events whose complements' masses obey one bound up to a constant form a filter. -/
+theorem exists_bound_filter {Z J : Type*} (valid : J → Prop) (w : J → ℝ≥0∞) (mass : J → Set Z → ℝ≥0∞)
+    (hempty : ∀ j, mass j ∅ = 0) (hmono : ∀ j ⦃U V : Set Z⦄, U ⊆ V → mass j U ≤ mass j V)
+    (hunion : ∀ j U V, mass j (U ∪ V) ≤ mass j U + mass j V) :
+    ∃ l : Filter Z, ∀ p : Z → Prop,
+      (∀ᶠ z in l, p z) ↔ ∃ K : ℝ≥0, ∀ j, valid j → mass j {z | ¬ p z} ≤ K * w j := by
+  refine ⟨Filter.comk (fun U => ∃ K : ℝ≥0, ∀ j, valid j → mass j U ≤ K * w j) ⟨0, fun j _ => by simp [hempty j]⟩
+    (fun V ⟨K, hK⟩ U hUV => ⟨K, fun j hj => (hmono j hUV).trans (hK j hj)⟩) (fun U ⟨K, hK⟩ V ⟨K', hK'⟩ => ?_),
+    fun _ => Iff.rfl⟩
+  -- The same weight multiplies both constants in the union bound.
+  exact ⟨K + K', fun j hj => (hunion j U V).trans
+    (by simpa only [ENNReal.coe_add, add_mul] using add_le_add (hK j hj) (hK' j hj))⟩
+
 /-- At fixed order, events whose complements have the profile bound form a filter. -/
-theorem exists_profile_filter (s : ℕ) :
+private lemma exists_profile_filter (s : ℕ) :
     ∃ l : Filter (Σ n : C → ℕ, Seeds n T), ∀ p : (Σ n : C → ℕ, Seeds n T) → Prop,
       (∀ᶠ z in l, p z) ↔ ProfileBound s (fun n =>
         Limits.weightLaw (outerWidth n) T {E | ¬ p ⟨n, E⟩}) := by
-  let mass (U : Set (Σ n : C → ℕ, Seeds n T)) (n : C → ℕ) :=
-    Limits.weightLaw (outerWidth n) T {E | ⟨n, E⟩ ∈ U}
-  refine ⟨Filter.comk (fun U => ProfileBound s (mass U)) ?_ ?_ ?_, fun _ => Iff.rfl⟩
-  · refine ⟨0, fun n _ => ?_⟩
-    simp [mass]
-  · intro V hV U hUV
-    obtain ⟨K, hK⟩ := hV
-    refine ⟨K, fun n hn => (measure_mono ?_).trans (hK n hn)⟩
-    exact fun E hE => hUV hE
-  · intro U hU V hV
-    obtain ⟨K, hK⟩ := hU
-    obtain ⟨L, hL⟩ := hV
-    refine ⟨K + L, fun n hn => ?_⟩
-    -- The same profile factor multiplies both constants in the union bound.
-    have hle : mass (U ∪ V) n ≤ mass U n + mass V n := measure_union_le _ _
-    exact hle.trans (by simpa only [ENNReal.coe_add, add_mul] using add_le_add (hK n hn) (hL n hn))
+  refine exists_bound_filter (fun n : C → ℕ => ∀ c, 0 < n c) (fun n => ((minDim n : ℝ≥0∞)⁻¹) ^ s)
+    (fun n (U : Set (Σ n : C → ℕ, Seeds n T)) => Limits.weightLaw (outerWidth n) T {E : Seeds n T | Sigma.mk n E ∈ U})
+    (fun _ => by simp) (fun _ _ _ h => measure_mono fun _ hE => ?_) (fun _ _ _ => measure_union_le _ _)
+  exact h hE
 
 /-- A tracked statistic converges along each fixed-order profile filter. -/
 theorem Tracks.tendsto {V : Type*} [SeminormedAddCommGroup V] {X : (n : C → ℕ) → Seeds n T → V} {x : V}
@@ -390,7 +391,7 @@ theorem tracks_of_tendsto {V : Type*} [SeminormedAddCommGroup V] {X : (n : C →
   obtain ⟨l, hl⟩ := exists_profile_filter (C := C) (T := T) s
   simpa only [dist_eq_norm, not_lt] using (hl _).1 (Metric.tendsto_nhds.mp (h s l hl) ε hε)
 
-/-- P72 Lemma 5, one class average with random linear row coefficients as in (22). -/
+/-- One class average with random linear row coefficients tracks its Gaussian limit. -/
 theorem class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C)
     (A : (n : C → ℕ) → Seeds n T → Fin k → Fin k → ℝ) (A₀ : Fin k → Fin k → ℝ)
     (hA : Tracks T A A₀) (f : (Fin k → ℝ) → ℝ) {L : ℝ} {p : ℕ}
@@ -459,19 +460,5 @@ theorem cholRec_tendsto {M : ℕ} (mat : ℕ → Fin M) (k : ℕ) {ι : Type*} {
     · simp only [fun B => cholRec_gt mat B hab]
       exact tendsto_const_nhds
   exact row k le_rfl rfl t
-
-/-- Local continuity of the singular Cholesky recursion on its exact zero-pivot branch. -/
-theorem chol_tracks {M : ℕ} (mat : ℕ → Fin M) (k : ℕ)
-    (Γ : (n : C → ℕ) → Seeds n T → ℕ → ℕ → ℝ) (Γ₀ : ℕ → ℕ → ℝ)
-    (hΓ : ∀ a ≤ k, ∀ b ≤ k, mat a = mat b →
-      Tracks T (fun n E => Γ n E a b) (Γ₀ a b))
-    (hz : ∀ u < k, mat u = mat k → cholRec mat Γ₀ u u = 0 →
-      ∀ n : C → ℕ, (∀ c, 0 < n c) → ∀ᵐ E ∂Limits.weightLaw (outerWidth n) T,
-        cholRec mat (Γ n E) u u = 0) (t : ℕ) :
-    Tracks T (fun n E => cholRec mat (Γ n E) k t) (cholRec mat Γ₀ k t) := by
-  refine tracks_of_tendsto fun s l hl => cholRec_tendsto mat k (fun z => Γ z.1 z.2) Γ₀
-    (fun a ha b hb hm => (hΓ a ha b hb hm).tendsto hl) (fun u hu hm h0 => (hl _).2 ⟨0, fun n hn => ?_⟩) t
-  -- The exact zero-pivot event has full measure at every positive profile.
-  simpa only [ENNReal.coe_zero, zero_mul] using (ae_iff.mp (hz u hu hm h0 n hn)).le
 
 end TensorEngine.VardimReal.Forward
