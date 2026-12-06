@@ -245,8 +245,10 @@ MOMENTUM = tuple(t for t in (with_settings(t, momentum=0.95) for t in executed_t
 
 @pytest.mark.parametrize("transform", MOMENTUM, ids=lambda t: t.name)
 def test_momentum_late_step_does_not_pair(transform):
-    """`momentum_late_step_no_pairing` (risk R5) on every executed transform meeting its hypotheses: g_0 = G, g_1 = -c G
-    with c = h1 / (2 h0) read from the transform's momentum filter moves the second step against the current gradient."""
+    """`momentum_late_step_no_pairing` (risk R5) executed on every transform whose filter meets its hypotheses (strict
+    pairing is each step's own claim): g_0 = G, g_1 = -c G with c = h1 / (2 h0) read from the transform's
+    `momentum_filter` (so the filter's weights are those of the executed step input, e.g. Nesterov's 1 + mu and mu^2)
+    moves the second step against the current gradient."""
     G, weight = _randn(5, 4, seed=80), _randn(5, 4, seed=81)
     h = transform.momentum_filter(BETAS)
     c = h(1) / (2 * h(0))

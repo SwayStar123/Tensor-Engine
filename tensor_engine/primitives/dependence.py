@@ -108,7 +108,7 @@ class Gather:
 
     def law(self, op, ins, sweep):
         """Its entries copied, at most rearranged: the law its inputs share, if they are parts of one tensor (read the
-        same sources); a scalar function at every place as `Primitive.law`."""
+        same sources); `Primitive.law`'s when it is a scalar function at every place."""
         if self.scalar_function(op) is not None:
             return super().law(op, ins, sweep)
         parts = {frozenset(sweep.out.lineage[t.name]) for t in op.inputs}

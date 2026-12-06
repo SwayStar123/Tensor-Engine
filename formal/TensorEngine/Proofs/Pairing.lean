@@ -246,7 +246,7 @@ theorem adam_first_step_pairing_identity_holds : adam_first_step_pairing_identit
 /-! ### Momentum: no pairing at step 2 -/
 
 theorem momentum_late_step_no_pairing_identity_holds : momentum_late_step_no_pairing_identity := by
-  intro m n step h0 h1 hh0 hh1 hpair G hG
+  intro m n G hG step h0 h1 hh0 hh1 hpair
   set X : Fin m → Fin n → ℝ := fun i j => h1 / 2 * G i j with hXdef
   have hX : (fun i j => h0 * (-(h1 / (2 * h0)) * G i j) + h1 * G i j) = X := by
     funext i j

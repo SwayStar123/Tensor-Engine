@@ -724,26 +724,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Per-case results to state over properties (generality audit, 2026-12-06).** Each is one statement over a transform
-  descriptor, a primitive rule or graph structure, with today's case a corollary; none should move a coefficient.
-  - `StepForm` picks claims by family (`calculus.py` `centring_claims` / `response_claims`, `sde.py` `adam_step`,
-    `filter_transforms.py` AdEMAMix tie, `probes._metric_diagonal`): give each claim an applicability predicate on
-    the step's descriptors (damped, `plain_step`, moment, numerator linear in g) and drop the enum.
-  - Program stacks per optimizer (`Proofs/{BatchLimit,AdamBatch,MuonBatch}/Dedup`, the `NormAdam` / `NormLimit` /
-    `AttentionAdam` / `AdamBatch` Congr and Exec files): one Programs theorem over a causal, Lipschitz update map of
-    the gradient history; Dedup first (it uses only gradient aggregation).
-  - LR-transfer proofs fixed to tanh and SGD (`Proofs/LearningRateTransfer*`): check which activation and step
-    properties they use and restate over those.
-  - The head limit (`docs/papers/multihead_limits.md`, SGD) and Adam's (tp4b) as one statement over the step map.
-  - Fused qkv's rules (findings): a gauge move is exact iff the step commutes with the slice scaling, a transform
-    property (holds for SGD / sign, eps breaks it, spectral steps need `parts.ROW_BLOCK_SPECTRA`).
-  - `filter_transforms.AdEMAMix` admits only `Elementwise(damped=True)` by type: state the numerator property it needs.
-  - Tests holding per-optimizer expectation tables (`test_lookup_growth.EMBED`, `test_calculus`
-    `test_chains_give_the_classic_closed_forms`, `test_depth_zero_init`, `test_duration_exponent`'s batch powers,
-    `test_batch_duration.test_adam_family_row_is_derived`, `first_step_mhc_cases.BUDGET`; per-optimizer splits in
-    `test_claims_update_actions`): compare with a relation over `noise_powers` / the filter, as
-    `test_tied_head_gauge` does, or move the table to `tests/references.py` when it is a paper's claim.
-
+- **Per-case results to state over properties (generality audit, 2026-12-06).** Each becomes one statement over a
+  transform descriptor, primitive rule or graph structure, today's case a corollary; none should move a coefficient.
+  - `StepForm` picks claims by family (`centring_claims`, `response_claims`, `sde` `adam_step`, the AdEMAMix tie,
+    `probes`): a per-claim applicability predicate on the step's descriptors instead.
+  - Per-optimizer Lean program stacks (`BatchLimit` / `AdamBatch` / `MuonBatch` Dedup, the Congr / Exec files): one
+    Programs theorem over a causal, Lipschitz update map of the gradient history; Dedup first.
+  - LR transfer (`Proofs/LearningRateTransfer*`, tanh and SGD) and the head limit (SGD; Adam via tp4b): restate over
+    the activation and step properties they use.
+  - Fused qkv's per-optimizer split (findings): exact iff the step commutes with the slice scaling.
+  - `filter_transforms.AdEMAMix` admits its inner step by type, not by the numerator property it needs.
+  - Tests with per-optimizer expectation tables (`test_lookup_growth.EMBED`, `test_calculus` closed forms,
+    `test_depth_zero_init`, `test_duration_exponent`, `first_step_mhc_cases.BUDGET`): a relation over
+    `noise_powers` / the filter, as `test_tied_head_gauge`, or `tests/references.py` if it is a paper's claim.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
@@ -894,7 +887,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "one" part skip `check_rank_one`; `counted_uses` skips a SignOrthogonal whose declared count chose "full"; Balanced
   at fixed R > 1 states nothing on the rows tau keeps; `lag_response` is optional, so a transform that does not
   declare it (today Shampoo, SOAP, Balanced) never reads "one", even at momentum 0 (one-sided SOAP "auto" is
-  refused): derive it for every transform from its filter and step map.
+  refused); candidate: derive it for every transform from its filter and step map.
 - **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
 - **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to
@@ -999,8 +992,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     below `ROUNDING` × the reference, so an exactly computed small-scale gradient (a 1e-11 scale) is deleted unrefused
     (pre-existing); a leading-order step map (today Adam and Muon) represents no floor for the gradient orders it
     does not read (breakit adam_break (b): a nonzero r^-1/2 step term read as absent, pre-existing); flooring them
-    refuses Adam rows broadly (8 TP tests), so it needs its own design: every step map declares its first unread
-    order (the next-order step term), one floor rule for all.
+    refuses Adam rows broadly (8 TP tests), so it needs its own design (candidate: every step map declares its first
+    unread order, one floor rule for all).
 - **A sliced SGD step's per-slice peak still reads the init-scale state at no one time** (`parts._slice_gradients`);
   SGD's lr and step damping now read onset's recurrence (`onset.peak_gradients`). `derive_for` still switches grown
   starts off wherever a step grows with the gradient (`solve._grown_starts_off`), which the peak may not need (the
