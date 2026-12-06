@@ -157,13 +157,14 @@ def _vars(term: Affine) -> list[Var]:
 def _classify(source: solve.RowSource | None, term: Affine | None,
               op: Op | None) -> tuple[str, str | None, str | None, str | None]:
     """(class, channel, owner, structural assumption) of a row, from what it bounds and its term's variables."""
-    if source is not None and source.kind == "term":
+    if source is not None and source.kind in ("term", "own"):
         channel, owner = source.var.kind, source.var.owner
         if channel.startswith("A"):                  # an attained change (`solve._attained_change`): as its change's
             channel = "D" + channel[1:]
         kinds = {v.kind for v in _vars(term)}
         changes = kinds & _CHANGE_KINDS
-        if channel in ("T", "V"):                    # a trained scale, a deviation: the max of its own parts
+        # the max of its own parts (a trained scale, a deviation; "own" on Vt only: a mistagged row keeps attribution)
+        if channel in ("T", "V") or (source.kind == "own" and channel == "Vt"):
             return "definition", channel, owner, None
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
@@ -299,8 +300,8 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure, 
     for r, (expr, why) in enumerate(call.rows):
         op, phase, source = sources[r]
         term = None
-        if source is not None and source.kind in ("term", "stream"):
-            if source.kind == "term":
+        if source is not None and source.kind in ("term", "own", "stream"):
+            if source.kind != "stream":
                 op = producers.get(source.var.owner, op)
             term = expr + Affine.var(source.var)
         cls, channel, owner, assumption = _classify(source, term, op)
@@ -409,7 +410,8 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "target":      a stability row (``scale <= 1`` itself; its terms are separate rows);
     "desideratum": a stated requirement of the solver (nondegenerate reads, non-lazy tensors), not a bound of the scales;
     "requirement": a rule's own bound (e.g. the residual depth sum at init), not a term of a scale (none cited);
-    "definition":  a term of a variable the solver defines as the max of its terms (T: a tensor's trained scale);
+    "definition":  a term of a variable the solver defines as the max of its terms (T: a tensor's trained scale; V: a
+                   deviation; Vt: a fully deviating tensor's changes);
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    in every form of the row's term (each piece of a minimum) every reading is covered by an attained
                    one sharing a claim reading (`attainment.attained`);

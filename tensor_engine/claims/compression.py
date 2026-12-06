@@ -256,7 +256,30 @@ KEYMASK_ATTENDING_COUNTS = Claim(
 """,
 )
 
-CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION,
+POOLED_BASE_LOWER = Claim(
+    name="pooled_base_lower",
+    bounds=Bounds.LOWER,
+    conditional_on=("the steps around the proved inequality, none formalised: for values v_j = <a, u_j> and logits "
+                    "z_j = <g, u_j> of one input's rows u_j (a, g, u independent; a's entries zero-mean, uncorrelated, "
+                    "of variance s_v), E[out^2 | u] = s_v ||m||^2, m = sum_j w_j u_j; Cauchy-Schwarz S = <m, P g> "
+                    "(P onto the block's span, E ||P g||^2 <= s_z n); the "
+                    "Gaussian tail mean E (rho N - c)_+ (`primitives.pool.tail_mean`, g's entries i.i.d. N(0, s_z): "
+                    "another `init_law` is not covered); Jensen over slots and blocks through the convexity of f(t) "
+                    "= (E (t^1/2 N - log n)_+)^2, giving E out^2 >= V f(Z_0) / (Z_0 n) at the logits' mean square Z "
+                    ">= Z_0, as E (rho N - c)_+ / rho increases with rho",),
+    used_by="the pool primitive's base value (`Pool.base_value`): a lower bound on its output's RMS at init",
+    statement=("Gibbs: for softmax weights w = softmax(z) over n slots, S = sum_j w_j z_j >= z_k - log n for every "
+               "slot k (Jensen for exp: exp(sum_j w_j (z_k - z_j)) <= sum_j w_j exp(z_k - z_j) <= n); the pool's lower "
+               "base value reads it as E S_+ >= E (z_k - log n)_+."),
+    terms=(),
+    lean_identity="""
+∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),
+  z k - Real.log n ≤ ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j
+""",
+)
+
+CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, POOLED_BASE_LOWER,
+          SINK_SOFTMAX_NORMALISATION,
           KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------

@@ -147,7 +147,9 @@ experiments/lr_power.py
 experiments/lr_transfer.py
 experiments/merge_split_diagnostic.py
 experiments/mhc_depth_checks.py
+experiments/mhc_gate_terms.py
 experiments/mhc_grown_coherence.py
+experiments/mhc_mixing_gradient.py
 experiments/models/__init__.py
 experiments/models/deepseek.py
 experiments/models/frontier.py
@@ -204,6 +206,7 @@ experiments/release/dryrun.py
 experiments/release/gates.py
 experiments/release/gpt2_reference.py
 experiments/release/pack.py
+experiments/release/premises.py
 experiments/release/preprocess.py
 experiments/release/seeds.py
 experiments/release/slurm/advance.sh
@@ -228,7 +231,9 @@ experiments/release/train.py
 experiments/release_models.py
 experiments/reporting.py
 experiments/route_flips.py
+experiments/route_selection_gradient.py
 experiments/routed_rstar.py
+experiments/router_change_terms.py
 experiments/router_gradient_alignment.py
 experiments/sde_post_filter.py
 experiments/seeded_escape_curved.py
@@ -3480,6 +3485,7 @@ tensor_engine/filter_transforms.py
 tensor_engine/findings.py
 tensor_engine/finite_width.py
 tensor_engine/fixpoint.py
+tensor_engine/fork_locks.py
 tensor_engine/formats.py
 tensor_engine/forward_check.py
 tensor_engine/frontend.py
@@ -3517,6 +3523,7 @@ tensor_engine/newton_schulz.py
 tensor_engine/nondegeneracy.py
 tensor_engine/norm_ball.py
 tensor_engine/objectives.py
+tensor_engine/observed.py
 tensor_engine/onset.py
 tensor_engine/overdrive.py
 tensor_engine/overlap.py
@@ -3660,6 +3667,7 @@ tests/coverage_replica.py
 tests/cross_arch_gpt.py
 tests/cross_arch_matching.py
 tests/delta_mixer_helpers.py
+tests/depth_read_coherence.py
 tests/derivation_grid.py
 tests/diagnosed.py
 tests/disk_cache.py
@@ -3739,6 +3747,7 @@ tests/plants/floors.py
 tests/plants/forward_check.py
 tests/plants/frontend.py
 tests/plants/objectives.py
+tests/plants/observed.py
 tests/plants/refusals_0.py
 tests/plants/refusals_1.py
 tests/plants/refusals_10.py
@@ -3760,8 +3769,10 @@ tests/plants/refusals_7.py
 tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
+tests/plants/route_gradient.py
 tests/plants/scripts.py
 tests/plants/setup.py
+tests/plants/softmax_change.py
 tests/plants/streams.py
 tests/plants/tp_rows.py
 tests/plants/validate.py
@@ -3785,6 +3796,7 @@ tests/rulecheck_differential_shared.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
+tests/softmax_change_audit.py
 tests/step_constants_cases.py
 tests/sweep_context.py
 tests/synthetic_worker.py
@@ -3973,6 +3985,7 @@ tests/test_dep_map.py
 tests/test_depth.py
 tests/test_depth_coherence.py
 tests/test_depth_law.py
+tests/test_depth_read_coherence_executed.py
 tests/test_depth_read_moment.py
 tests/test_depth_tied.py
 tests/test_depth_write_gram.py
@@ -4191,6 +4204,7 @@ tests/test_normalized_stream_transport.py
 tests/test_null_blocks.py
 tests/test_numeric_constants.py
 tests/test_objectives.py
+tests/test_observed.py
 tests/test_onset_step_breakit.py
 tests/test_op_order.py
 tests/test_optimizer_references.py
@@ -4198,6 +4212,7 @@ tests/test_optimizer_state.py
 tests/test_order_one_cert.py
 tests/test_orthogonaliser.py
 tests/test_own_fraction_finite.py
+tests/test_own_rows.py
 tests/test_p06_jupiter.py
 tests/test_package_check.py
 tests/test_param_geometry.py
@@ -4206,6 +4221,7 @@ tests/test_parametric_lp.py
 tests/test_physical_layouts.py
 tests/test_piecewise.py
 tests/test_plants.py
+tests/test_pool_base_value.py
 tests/test_position_means.py
 tests/test_position_reduce.py
 tests/test_position_wise.py
@@ -4260,6 +4276,7 @@ tests/test_release_ladder.py
 tests/test_release_memory.py
 tests/test_release_paired.py
 tests/test_release_preflight.py
+tests/test_release_premises.py
 tests/test_release_preprocess.py
 tests/test_release_seeds.py
 tests/test_release_slurm.py
@@ -4280,6 +4297,7 @@ tests/test_replica_digests.py
 tests/test_require_lean.py
 tests/test_roundoff.py
 tests/test_route_flips.py
+tests/test_route_selection_gradient.py
 tests/test_routed_product_rho.py
 tests/test_router_gradient_alignment.py
 tests/test_routing.py
