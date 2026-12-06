@@ -53,7 +53,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBE
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
@@ -235,7 +235,7 @@ def _ordered_range(op: Op, d) -> tuple[Stated | Decided, ...]:
             continue
         x = p.inputs[0].name
         vanishing = bound > 0 and bool(axes) and all(
-            isinstance(s, Mono) and all(s.get(a) < 0 for a in axes) for s in (d.forward[x], d.trained(x)))
+            is_mono(s) and all(s.get(a) < 0 for a in axes) for s in (d.forward[x], d.trained(x)))
         reason = (f"{op.output.name}: {x} vanishes on every ray, below {p.output.name}'s order bound {bound:g} from "
                   "some scale on")
         out += (Decided(ORDERED_SCORE_RANGE.name, Decision.DERIVED, reason),) if vanishing else (ORDERED_SCORE_RANGE,)
