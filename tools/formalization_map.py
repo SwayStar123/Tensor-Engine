@@ -845,14 +845,16 @@ ASSUMPTION_DISPOSITIONS = {
                      "(p22 Lemmas 8-9, unverified)"),
     "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
                                 "output's maximality does not force it (p22 Theorem 13)"),
-    "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
-                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); neither established nor "
-                           "refuted in general: task 95 measured the tie on the engine's own router (task 86's "
-                           "addendum), on p25's vanishing ray with N - k >= 2; #177's reviews found graphs keeping "
-                           "the cutoff after one step (sigmoid with fixed values, shared softmax denominator, "
-                           "bias after raw scores with an auxiliary loss on them, raw scores with that loss)"),
-    "two-scale selection": ("conditional modelling assumption, not proved — p34 Theorem 8 (unverified) and its "
-                            "hypotheses where never-selected rows stay at init; stated beside boundary avoidance"),
+    "boundary avoidance": ("conditional modelling assumption, not proved — a strict cross-cutoff gap at every "
+                           "decision (one scale: bounded away from zero; two scales: a strict lexicographic cutoff, "
+                           "exactly no zero-contrast-variance equal-coarse class split); pointwise for the release "
+                           "scores under smooth acts with spanning tokens (refereed paper proofs, not formalised)"),
+    "two-scale selection": ("conditional modelling assumption, not proved — deterministic coarse keys and a jointly "
+                            "convergent fine field on every frozen history (Gaussian for smooth programs, SGD and "
+                            "fixed-eps Adam: refereed paper proof, not formalised; Lean MoeFluctuationCLT false as "
+                            "stated) where never-selected rows stay at init; stated beside boundary avoidance"),
+    "ordered score range": ("stated premise on values, not checked — the ranked entries stay where every map on "
+                            "the ranking chain keeps order in execution (torch's softplus threshold 20)"),
     "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
                                 "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "

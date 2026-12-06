@@ -1792,36 +1792,53 @@ ROUTER_MAXIMALITY = Stated(
 
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
-    "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, neither "
-    "established nor refuted in general (training can collapse the scores onto a boundary, Counterexample A). Known "
-    "evidence: where the init margin vanishes with N - k >= 2, under p25's model the k-th slot is contested by two "
-    "vanishing-score members, measured on the engine's own router (task 86's addendum) with gap slopes "
-    "-0.46 SGD / -0.50 Adam against -1/2 (task 95). After one step, fixed member values with sigmoid scores, "
-    "a shared softmax denominator, a bias after raw scores with an auxiliary loss on those scores, or raw scores "
-    "with an auxiliary loss on them keep an uncontested cutoff there "
-    "(`test_routing`'s counterexamples). Checked at init: a ranking zero or identical across the members at any query "
-    "(the first block's included) is refused (`DegenerateInit`; with a selection bias, while the bias is equal across "
-    "members). Of p25's certificates, the Gaussian contrast is checkable only at init, the analytic score difference "
-    "only partly from structure, the margin exponent not at all. Where `two-scale selection` is stated it would order "
-    "that tie; its p34 Theorem 8 is not formalised, so this stays stated beside it (without a selection bias, its replacement is "
-    "recorded failed in `Derivation.decided`)")
+    "at every decision along the limiting causal history the selected set has almost surely a strict cross-cutoff "
+    "gap at the comparison scale. In one scale: the gap bounded away from zero in probability at the limiting "
+    "comparison scale (positivity at each finite width is insufficient; training can collapse the scores onto a "
+    "boundary, p22 Counterexample A). In the two-scale regime (`two-scale selection`): a strict lexicographic (coarse, "
+    "fine) cutoff, coarse ties allowed; for a Gaussian fine field this holds exactly when no class of equal-coarse "
+    "members with L2-equal influences (zero contrast variance) is split by the cutoff with positive probability on a "
+    "strictly reached prefix. That criterion, and its consequence for normalised top-k (1 < k < N, no selection bias) "
+    "with ideal sigmoid or sqrt(softplus) scores (`ordered score range`), init std and lr n^-1, under SGD or fixed-eps "
+    "Adam (strict at every step where the activation act feeding the router is nonaffine real-analytic with "
+    "{1, act(<u, x_b>)} independent (u a weight row, x_b its input tokens) on span{x_b} and, at each update, the "
+    "tokens with a nonempty selection and nonzero loss derivative span the input space; a zero token under SiLU ties "
+    "every logit), are refereed paper "
+    "proofs, not formalised (findings 2026-12-05; measured ties: task 95; counterexamples: `test_routing`). Checked at "
+    "init: a ranking zero or identical across the members at any query (the first block's included) is refused "
+    "(`DegenerateInit`; with a selection bias, while the bias is equal across members). Where two-scale selection is "
+    "stated, the unformalised criterion would decide this, so it stays stated beside it (without a selection bias, "
+    "its replacement is recorded failed in `Derivation.decided`)")
 
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
-    "where the ranking's init margin vanishes against its trained scale, p34 Theorem 8 (an unverified gpt-pro answer) "
-    "makes the selection the lexicographic top-k of (coarse score, fresh readout) at a fixed step (of their negations "
-    "through a decreasing map): a member never "
-    "selected keeps its init row and coarse score 0. Checked from the graph: each member's own parameter row reads a "
-    "shared input, only strictly monotone entrywise maps lead to the route, nothing else reads that chain or uses the "
-    "parameter; from the derivation: the init row's reading of the input's change vanishes too; from the optimizer: no "
-    "gradient-coupled L2. Assumed, Theorem 8's hypotheses: the coarse and fresh fields converge jointly on every "
-    "frozen selection history (worked out for router SGD only); the never-selected rows' init entries are iid "
-    "Gaussian, independent of the rest (Lemma 5.1); a zero-state optimizer, whose state and step stay 0 on a row "
-    "with no gradient up to a rescaling common to those rows (a sphere retraction's, decoupled weight decay's; "
-    "Lemma 5.5; not decided from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral "
-    "ball, a matrix sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict coarse cutoff where a trained row ties; a "
-    "selection bias equal across the members. Its lr -> 0 limit differs (Propositions 17-18)",
+    "where the ranking's init margin vanishes against its trained scale: along the fixed-count width limit and at "
+    "each fixed finite horizon, the causal frozen ranking keys (executed, or logits where a common strictly increasing "
+    "score keeps their order; negated through a decreasing map) have deterministic coarse values a and a jointly "
+    "convergent fine field sqrt(n) (K_n - a), all frozen prefixes on the same initialization. For smooth programs (C^1 "
+    "maps with polynomially weighted Lipschitz derivatives) under SGD or fixed-eps Adam (with a retained-query span) "
+    "the fine law is the centred joint Gaussian with the trained covariance: a refereed paper proof, not formalised "
+    "(Lean `MoeFluctuationCLT` is false as stated; findings 2026-12-05). With `boundary avoidance` the executed "
+    "history converges to the lexicographic (coarse, fine) top-k (claims.ROUTE_TWO_SCALE, given its margins); a "
+    "member never selected keeps its init row and coarse score 0. Checked from the graph: each member's own parameter "
+    "row reads a shared input, only strictly monotone entrywise maps lead to the route, nothing else reads that chain "
+    "or uses the parameter; from the derivation: the init row's reading of the input's change vanishes too; from the "
+    "optimizer: no gradient-coupled L2. Assumed: the never-selected rows' init entries are iid Gaussian, independent "
+    "of the rest (p34 Lemma 5.1); a zero-state optimizer, whose state and step stay 0 on a row with no gradient up to "
+    "a rescaling common to those rows (a sphere retraction's, decoupled weight decay's; p34 Lemma 5.5; not decided "
+    "from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral ball, a matrix sphere's "
+    "tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a selection bias equal "
+    "across the members. Its lr -> 0 limit differs (p34 Propositions 17-18)",
     consequence=("route_two_scale",))
+
+ORDERED_SCORE_RANGE = Stated(
+    "ordered score range",
+    "at every visited step, the input entries of each map on a route's ranking chain whose executed order holds only "
+    "below a bound (`Primitive.order_bound`: torch's softplus is x above 20, below its value at 20 by up to "
+    "log(1 + e^-20)) stay at most that bound, so the executed selection is the ideal score's, which the margin, "
+    "`two-scale selection` and `boundary avoidance` read. Decided where that input vanishes on every ray at init and "
+    "trained (`Derivation.decided`: from some scale on, base constants undetermined); float rounding (saturation "
+    "ties) is precision's, not this premise's")
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",

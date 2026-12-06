@@ -35,10 +35,10 @@ from scipy.stats import binom, poisson
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
-from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
+from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LIMITING_MEMBER_TAIL, LOSS_INVARIANT_PARAMETER,
-                                       POLAR_ROUTER_ROWS, TAIL_CHANCE, TAIL_SHORTFALL,
+                                       ORDERED_SCORE_RANGE, POLAR_ROUTER_ROWS, TAIL_CHANCE, TAIL_SHORTFALL,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
@@ -1474,6 +1474,42 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
             "aligned members"} <= names
 
 
+@pytest.mark.parametrize("trained", [False, True], ids=["frozen router", "trained router"])
+def test_the_ordered_score_range_is_decided_only_where_the_bounded_maps_input_vanishes(trained):
+    """A route ranking through sqrt_softplus (executed order only below `Activation.ordered_below`): a frozen n^-1 router
+    keeps its logits Theta(n^-1/2) at init and trained, so their limit 0 is below the bound and `ORDERED_SCORE_RANGE`
+    is decided; trained, the logits move Theta(1) and it is stated. A sigmoid ranking (no bound) has neither."""
+    def derived(act):
+        g = Graph()
+        hidden, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+        members = g.dim("members", base_size=8)
+        z = g.linear(g.input("h", hidden, encoding="dense"), members, "U")
+        g.params["U"].trainable = trained
+        values = g.grouped(g.input("x", one, encoding="dense"), members, one, "V")
+        routed = g.route(g.act(z, act, "scores"), values, members, g.dim("top", base_size=2), "routed", scale=ONE)
+        g.loss(routed, CROSS_ENTROPY)
+        return derive_for(g, ADAM, init={"U": Mono.of(width=-1)}), z.name
+
+    d, z = derived("sqrt_softplus")
+    assert d.forward[z] == Mono.of(width=Fraction(-1, 2)) and (d.trained(z) == ONE) == trained
+    decided = [o for o in d.decided if o.name == ORDERED_SCORE_RANGE.name and o.outcome is Decision.DERIVED]
+    assert (ORDERED_SCORE_RANGE in d.stated) == trained and bool(decided) != trained
+    d, _ = derived("sigmoid")
+    assert ORDERED_SCORE_RANGE not in d.stated and ORDERED_SCORE_RANGE.name not in {o.name for o in d.decided}
+
+
+def test_ordered_below_is_the_executed_functions_order_bound():
+    """Each `Activation.ordered_below` is where the executed function (float64, over R up to rounding) stops keeping
+    order: strictly increasing below it, a downward step just across it."""
+    for name, a in ACTIVATIONS.items():
+        if not math.isfinite(a.ordered_below):
+            continue
+        phi = resolve(a.torch)
+        assert (phi(torch.linspace(a.ordered_below - 50, a.ordered_below, 50001, dtype=torch.float64)).diff() > 0).all()
+        step = phi(torch.tensor([a.ordered_below, a.ordered_below + 1e-9], dtype=torch.float64))
+        assert step[1] < step[0], name
+
+
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
 def test_a_route_selecting_every_member_has_no_flip_term(every):
     """k = N at every size has no selection boundary: the change has no flip term (`route.FLIP`, the held reading's
@@ -1855,8 +1891,8 @@ def _replaced(d):
 @pytest.mark.parametrize("pinned", [False, True], ids=["engine router", "pinned gap"])
 def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     """`route_flips`' MoE under the engine's router (init n^-1): its logits' init vanishes against their change, so a
-    member never selected keeps coarse score 0 and the derivation states p34 Theorem 8's lexicographic selection beside
-    boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded failed); pinned to a
+    member never selected keeps coarse score 0 and the derivation states the lexicographic selection beside boundary
+    avoidance, which stays (the strictness criterion is not formalised: its replacement is recorded failed); pinned to a
     Theta(1) gap the init does not vanish and the router's rule carries boundary avoidance alone (the route states it,
     by dependency: todo O32). The trigger is the derivation's own forward and change at the ranking tensor."""
     _, d, rendered = route_flips.traced_rules(pinned=pinned)
@@ -1869,7 +1905,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
         assert ({BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} & set(statements)) == (
             {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else {BOUNDARY_AVOIDANCE})
     assert [o.reason for o in _replaced(d)] == ([f"route: two-scale selection would order its vanishing margin's ties "
-                                                 "(p34 Theorem 8, not formalised)"] if vanishing else [])
+                                                 "(the strictness criterion, not formalised)"] if vanishing else [])
 
 
 class _AbsRouterMoE(route_flips.MoE):
@@ -2027,12 +2063,12 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters():
                            ("independent", set())):
         assert premises & set(d.param_stated.get(name, ())) == expected, name
     assert [o.reason for o in _replaced(d)] == ["excluded_route: two-scale selection would order its vanishing "
-                                                "margin's ties (p34 Theorem 8, not formalised)"]
+                                                "margin's ties (the strictness criterion, not formalised)"]
 
 
 def test_a_schedule_keeps_both_selection_premises():
     """A schedule moving the router's lr along duration keeps both premises on the router's rule: each run still has a
-    fixed lr (Theorem 8's setting), and boundary avoidance is never dropped."""
+    fixed lr (the fine-field limit's setting), and boundary avoidance is never dropped."""
     _, d, _ = route_flips.traced_rules()
     held, scheduled = parameterize(d, ADAM), parameterize(d, ADAM, training=route_flips.WEAK)
     lr = scheduled[route_flips.ROUTER].lr

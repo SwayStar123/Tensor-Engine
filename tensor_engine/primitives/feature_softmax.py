@@ -127,8 +127,8 @@ class FeatureSoftmax(Primitive):
             return True
         return SCALE if op.output.dims == (dim,) else False
 
-    def order_preserving(self, op, dim):
-        return dim == op.attrs["over"]          # e^x_e over one normaliser per position
+    def order_bound(self, op, dim):
+        return math.inf if dim == op.attrs["over"] else None     # e^x_e over one normaliser per position
 
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))

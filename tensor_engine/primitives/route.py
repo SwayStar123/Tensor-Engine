@@ -44,7 +44,7 @@ from types import MappingProxyType
 
 from .. import certified, claims as claim_set, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
-                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
+                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, ORDERED_SCORE_RANGE,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
@@ -53,7 +53,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBE
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
@@ -200,7 +200,7 @@ def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> Iterator[tup
 def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     """The op whose parameter's never-selected rows the graph keeps at their init (p34 Lemmas 1 and 5), or None: it
     reads each member's own parameter row against a shared input (a use linear in both whose input lacks the member
-    axis), only strictly monotone entrywise maps (`Primitive.order_preserving`) lead from it to the route, no other op
+    axis), only strictly monotone entrywise maps (`Primitive.order_bound`) lead from it to the route, no other op
     or output reads a tensor on that chain, and no other op or layer (`Param.tied`) uses the parameter. A coupling map (a softmax's shared
     denominator) or another reader gives the unselected rows a gradient."""
     from . import of                    # cycle: the registry imports this module
@@ -214,7 +214,7 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
         if readers.get(id(t)) != [reader] or id(t) in ends:
             return None
         p = t.producer
-        if p is None or p.param is not None or not of(p).order_preserving(p, t.dims[-1]):
+        if p is None or p.param is not None or of(p).order_bound(p, t.dims[-1]) is None:
             break
         if of(p).scalar_function(p) is None or len(p.inputs) != 1:
             return None
@@ -223,6 +223,24 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
             and t.dims[-1] not in p.inputs[0].dims and not p.param.tied
             and sum(o.param is p.param for o in graph.ops) == 1)
     return p if kept else None
+
+
+def _ordered_range(op: Op, d) -> tuple[Stated | Decided, ...]:
+    """`ORDERED_SCORE_RANGE` for each map on the route's ranking chain whose executed order holds only below a bound
+    (`Primitive.order_bound`): decided where the map's input vanishes on every ray at init and trained (its limiting
+    entries, 0, lie below a positive bound), stated otherwise."""
+    from . import of                    # cycle: the registry imports this module
+    axes, out = d.graph.scaling_axes, ()
+    for p in rules.ranking_maps(rules.ranked(op)):
+        if not math.isfinite(bound := of(p).order_bound(p, p.output.dims[-1])):
+            continue
+        x = p.inputs[0].name
+        vanishing = bound > 0 and bool(axes) and all(
+            is_mono(s) and all(s.get(a) < 0 for a in axes) for s in (d.forward[x], d.trained(x)))
+        reason = (f"{op.output.name}: {x} vanishes on every ray, below {p.output.name}'s order bound {bound:g} from "
+                  "some scale on")
+        out += (Decided(ORDERED_SCORE_RANGE.name, Decision.DERIVED, reason),) if vanishing else (ORDERED_SCORE_RANGE,)
+    return out
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
@@ -481,8 +499,9 @@ class Route(Primitive):
         (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
         input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
         that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
-        replacement there is recorded failed: p34 Theorem 8 is not formalised."""
-        shrinking = self.eps_refused(op, d)
+        replacement there is recorded failed: the strictness criterion deciding it is not formalised. With them,
+        `ORDERED_SCORE_RANGE` (`_ordered_range`)."""
+        shrinking = self.eps_refused(op, d) + (_ordered_range(op, d) if rules.reselects(op) else ())
         reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
         r = None if reader is None else d.params.get(reader.param.name)
         if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
@@ -492,7 +511,7 @@ class Route(Primitive):
             return shrinking
         replaced = () if op.attrs["selection_bias"] else (Decided(
             BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
-            "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
+            "vanishing margin's ties (the strictness criterion, not formalised)"),)
         return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
     @staticmethod
