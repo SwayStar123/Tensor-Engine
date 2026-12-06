@@ -255,6 +255,12 @@ SPARSE_ALIGNED_SUM = Claim(
     over="active",
 )
 
+
+def _routed_count(constants, positions: int, top: int, members: int) -> tuple[F, ...]:
+    """E M's terms, 1 and n q, at ``positions`` P per step (n = P - 1 others) with ``top`` k of ``members`` N."""
+    return F(1), F(positions - 1) * top / members
+
+
 ROUTED_EFFECTIVE_POSITIONS = Claim(
     name="routed_effective_positions",
     bounds=Bounds.EXACT,
@@ -277,7 +283,8 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
     counts=("positions", "top", "members"),
     terms_kind="identity",
     power=1,                            # M = 1 + n q, a count: its terms add linearly
-    term_constants=(F(1), F(1)),          # E M = 1 + n q exactly, n at most the base count it is read at
+    term_constants=(F(1), F(1)),          # E M = 1 + n q exactly (`_routed_count`, n = P - 1)
+    evaluator=_routed_count,
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
   (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →

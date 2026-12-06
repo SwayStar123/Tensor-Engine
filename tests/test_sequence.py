@@ -11,11 +11,11 @@ from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, pa
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.graph import AVERAGED, Count, Reduction, along_scale
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import AxisRatios, mono_max
 from tensor_engine.provenance import across_overlaps, along_ray
 from tensor_engine.overlap import mean_collision
 from tensor_engine.primitives.base import stored_std
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import Check
 
 from tensor_engine.model_zoo.models import attention_block

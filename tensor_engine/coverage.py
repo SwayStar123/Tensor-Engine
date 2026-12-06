@@ -15,7 +15,6 @@ from dataclasses import dataclass, replace
 
 from .assumptions import GradientScale
 from .calculus import step_degree
-from .bounds import LOWER, UPPER
 from .exponents import Mono
 from .parameterization import COEFFICIENTS
 from .sde import Undetermined
@@ -78,15 +77,20 @@ def _outcome(check, level: float) -> Outcome:
     return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
 
 
+def cleared(sits: tuple[float, float], accepts: tuple[float, float], move: float) -> bool:
+    """Whether ``move`` takes every true error a correct row may hold (``sits``, `Check.unfaulted`) out of what its gate
+    accepts (``accepts``, `Check.acceptance`) by `DEPARTURE`, what the powered gate fails at `POWER`."""
+    past = sits[0] + move - accepts[1] if move > 0 else accepts[0] - sits[1] - move
+    return past >= DEPARTURE - SLOPE_ROUNDING
+
+
 def identified(check, moved: Mapping[int, float | None]) -> set[str]:
     """The sides of a coefficient ``check`` identifies: ``moved`` (+1 / -1: the coefficient's exponent moved up / down
     by `ALTERNATIVE`) is how far its derived exponent moves there, None where it has none; a side counts where that
-    move is at least the allowance (with a bound's slack) plus `DEPARTURE` (what the powered gate fails at `POWER`) on
-    a side the gate closes (an UPPER bound is open below)."""
-    slack = check.bound.slack if check.bound is not None else 0.0
+    move is `cleared` from every error a correct row may hold against its gate at the allowance."""
+    sits, accepts = check.unfaulted(), check.acceptance(SMALL_SIZES)
     return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
-            if move is not None and abs(move) >= SMALL_SIZES + slack + DEPARTURE - SLOPE_ROUNDING
-            and check.side != (LOWER if move > 0 else UPPER)}
+            if move is not None and cleared(sits, accepts, move)}
 
 
 class _Shifts:
@@ -285,7 +289,7 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                                 and GRADIENT_CHECKS & {q for q, _ in keys})
                     cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
                     runs = (result, result.past[axis]) if moved else (result,)
-                    executed = [b.why for run in runs if (b := run.branches.get(axis, {}).get((name, coefficient)))]
+                    executed = [t for run in runs if (t := run.transfers.get(axis, {}).get((name, coefficient)))]
                     note = (f"rows {', '.join(f'{q} {n}' for q, n in moved)} measured at {axis} ratios "
                             f"{result.past[axis].ratios[axis]}, past every meeting its first sweep crosses"
                             if moved else "")

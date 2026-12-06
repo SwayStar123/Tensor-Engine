@@ -45,7 +45,8 @@ class Groups:
     base_steps: float | Run | tuple[float, float] | None = None
     reference_confirmed: frozenset[str] = frozenset()
     stock: bool = False         # a torch.optim class's groups (`torch_bridge.param_groups`)
-    moving: Callable = joint    # how each coefficient is rendered at the ratios (`torch_bridge.param_groups`)
+    moving: Callable = joint    # how each beta clock is rendered at the ratios (`torch_bridge.param_groups`)
+    strict: bool = False        # refuse a step coefficient whose branches move apart (`coefficient_interval.render`)
 
 
 @dataclass(frozen=True)

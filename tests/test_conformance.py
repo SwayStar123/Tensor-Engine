@@ -23,7 +23,7 @@ from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.exponents import ONE, mono_max
+from tensor_engine.exponents import AxisRatios, ONE, mono_max
 from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
@@ -542,7 +542,7 @@ def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
     none."""
     from tensor_engine.input_set import further_uses
     from tensor_engine.primitives import of
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.torch_model import GraphModel, Shape
     g, base = build()
     measured_graph = validate.at_measurement(g, base, {}, batch=_BATCH, seq=_SEQ)
     d = derive_for(measured_graph, ADAM)
@@ -2062,9 +2062,9 @@ def _plain_derivation(case):
     return shared
 
 
-def _counts(case):
-    """A case's measurement counts, hashable: its base sizes and depths, batch and positions."""
-    k = dict(case.kwargs)
+def _counts(case, axis):
+    """A case's measurement counts along ``axis``, hashable: its base sizes and depths, batch and positions."""
+    k = case.kwargs_for(axis)
     return (tuple(k["base"].items()), tuple((k.get("base_depth") or {}).items()), k.get("batch", validate.BATCH),
             k.get("seq", validate.SEQ))
 
@@ -2096,13 +2096,14 @@ def _deriving(derive, module=validate):
         yield derived
 
 
-def _shared_derivation(case, opt):
-    """A `derive_for` for a case's graph under ``opt``, answered from `_case_derivation`."""
+def _shared_derivation(case, opt, axis):
+    """A `derive_for` for a case's graph under ``opt`` at its run's counts along ``axis``, answered from
+    `_case_derivation`."""
     def shared(graph, optimizer, *arguments, **options):
         assert optimizer is _optimizer(opt)
-        assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
+        assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case, axis))), \
             "the cache key does not stand for the graph run built"
-        return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
+        return _case_derivation(case.graph, opt, _counts(case, axis), arguments, tuple(sorted(options.items())))
     return shared
 
 
@@ -2111,7 +2112,7 @@ def _case_run(kind, axis, opt):
     """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
-    with _deriving(_shared_derivation(case, opt)) as derived:
+    with _deriving(_shared_derivation(case, opt, axis)) as derived:
         checks = tuple(case.measure(axis, _optimizer(opt)))
     (derivation,) = derived
     return checks, derivation
@@ -2132,7 +2133,7 @@ def test_primitive_case(kind, axis, opt):
     range: exactly those of `SHALLOW`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
-    crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
+    crossed = first_step_crossed(d, _optimizer(opt), axis, case.kwargs_for(axis).get("ratios", validate.DEFAULT_RATIOS))
     labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
     unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
@@ -2166,7 +2167,7 @@ def _executed_overlaps(d, case, axis, opt, names) -> dict:
     """Per class of ``names`` (`_blocks`), nu per ratio and seed from its use's input on each executed first step: per
     member block, the explicit overlap matrix less its mean over the own terms, the largest over the blocks; the graph
     built and fed as `validate.measure` builds it."""
-    kwargs = dict(case.kwargs)
+    kwargs = case.kwargs_for(axis)
     graph, rules = d.graph, parameterize(d, _optimizer(opt))
     found = {name: [] for name in names}
     for ratio in kwargs.get("ratios", validate.DEFAULT_RATIOS):
@@ -2221,7 +2222,7 @@ def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, o
     own = {c.name: c for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated
            and _alignment_label(c) is not None}
     names = [name for name in own if _blocks(d, name) is not None]
-    ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
+    ratios = case.kwargs_for(axis).get("ratios", validate.DEFAULT_RATIOS)
     nus = _executed_overlaps(d, case, axis, opt, names)
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
 
@@ -2382,7 +2383,7 @@ def test_final_gain_bend_is_the_same_under_each_case_optimizer():
             checked += 1
             for opt in case.optimizers:
                 with _deriving(_plain_derivation(case), solve):
-                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs))[0].offset
+                    bend = final_gain_mean(case.graph(), _optimizer(opt), case.kwargs_for(dev.axis))[0].offset
                 assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
     assert checked, "no case carries the final gain's mean"
 
@@ -2398,8 +2399,9 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
         return used
 
     monkeypatch.setattr(validate.HeldSelection, "mask", spy)
-    with _deriving(_shared_derivation(case, "adam")):
-        conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
+    with _deriving(_shared_derivation(case, "adam", "experts")):
+        # step 3, not 2: at the safe-end lr (experts^-1/2 at ratios 2, 4) step 2's update moves no selection
+        conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 3})
     assert len(draws) == 3 * 2 * 2                                  # before and after the step, per seed and ratio
     moved = False
     for before, after in (draws[i:i + 2] for i in range(0, len(draws), 2)):
@@ -2426,12 +2428,13 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
     case = _cases()["pool"]
 
     def fresh(opt):
-        return derive_for(_at_measurement(case.graph, _counts(case)), _optimizer(opt), *arguments, **dict(options))
+        return derive_for(_at_measurement(case.graph, _counts(case, "width")), _optimizer(opt), *arguments,
+                          **dict(options))
 
-    first = _case_derivation(case.graph, "adam", _counts(case), arguments, options)
-    assert first is not _case_derivation(case.graph, "adam", _counts(case), arguments, options)
+    first = _case_derivation(case.graph, "adam", _counts(case, "width"), arguments, options)
+    assert first is not _case_derivation(case.graph, "adam", _counts(case, "width"), arguments, options)
     assert _observed(first) == _observed(fresh("adam"))
-    muon = _case_derivation(case.graph, "muon", _counts(case), arguments, options)
+    muon = _case_derivation(case.graph, "muon", _counts(case, "width"), arguments, options)
     assert _observed(muon) == _observed(fresh("muon")) != _observed(first)
 
 

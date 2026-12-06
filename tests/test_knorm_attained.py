@@ -15,7 +15,8 @@ from tensor_engine import SGD, derive_for, parameterize
 from tensor_engine.bounds import LOWER, Bound
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.onset import common_parts, orders
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, Check, fired, gate
 
 RATIOS = (16, 64)

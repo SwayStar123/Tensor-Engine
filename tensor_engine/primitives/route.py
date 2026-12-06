@@ -36,7 +36,6 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 import dataclasses
-import functools
 import math
 import sys
 from collections.abc import Callable, Iterator, Mapping
@@ -535,7 +534,8 @@ class Route(Primitive):
         sizes = [d.base_size for d in values]
         top = top_base(op)
         return (BaseCount("top", f"members selected of {over.name}", op.attrs["top"],
-                          int(top) if top.denominator == 1 else None),
+                          int(top) if top.denominator == 1 else None,
+                          dim=None if op.attrs["top_dim"] is None else op.attrs["top_dim"].name),
                 BaseCount("size", f"value coordinates {' x '.join(d.name for d in values)}", op.output.size,
                           None if None in sizes else math.prod(sizes)))
 
@@ -804,21 +804,25 @@ class Route(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
+        from ..finite_width import counted
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(56)),
                   ("gradient_scale", "init"))
         # 56 seeds: sized for the experts' damped rows under Muon, which at P k / N = 16 the tail bound leaves
-        # undetermined (`SelectionTail`; tests/test_routing.py measures them at 512 positions per step)
+        # undetermined (`SelectionTail`; tests/test_routing.py measures them at 512 positions per step). Along width:
+        # 16 positions per step, every sign read's builds after its sign-coherence meeting at the P_eff their own
+        # counts declare, which places the down-projection's safe-end lr's rows there (`finite_width.placed`); at 32
+        # the router's would straddle it (along the experts, 32 keeps the members selected past ratio 4)
+        width = (("seq", 8), ("declared", counted))
 
         def graph():
             return moe_block("sqrt_softplus", shared_act="softplus")
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
-                               optimizers=("adam", "muon"), kwargs=kwargs,
-                               deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
+                               optimizers=("adam", "muon"), kwargs=kwargs, by_axis=(("width", width),))
 
 
 
-ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
+ROUTED_ATTRS = ("support_over", "support", "support_dim", "exposure_scale", "exposure_constant", "support_spreads")
 SELECTION_ATTRS = ROUTED_ATTRS + ("private_input",)      # all `refresh_routed_support` marks a member use with
 
 
@@ -872,8 +876,8 @@ def refresh_routed_support(graph: Graph) -> None:
             if "support_over" in op.attrs:
                 raise DerivationError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
                                       f"and {over}: nested routing is not derived")
-            op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
-                                               route.attrs["exposure_constant"],
+            op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["top_dim"],
+                                               route.attrs["exposure_scale"], route.attrs["exposure_constant"],
                                                spreads(route))))   # Mono attrs: `Graph.along` maps them
             op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
     for op in graph.ops:
@@ -1265,29 +1269,15 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # base sizes: ``topk`` is the number of selected experts (it grows along ``granularity``, as the experts do while each
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
-# measured deviations (findings) of the MoE block's conformance, Adam and Muon, along width and experts, at batch 2 x
-# seq 16, by name; the cases (`Route.conformance_case`, `FeatureSoftmax.conformance_case`) state where each is seen. The
-# granularity axis is measured by tests/test_routing.py.
-ROUTED_POSITIONS = ("Adam +0.26 above 0: below claims.ROUTED_EFFECTIVE_POSITIONS's crossover along experts (P k / N "
-                    "= 16-4 here) a member's P_eff falls with N, so its sign update's coherent part rises faster than "
-                    "the engine's P_eff -> 1 reads; that crossover raises the row and W_router's propagation split "
-                    "lowers it (`Derivation.crossover_reach`), so the derivation fixes no side. Muon +0.10 conforms. "
-                    "Its cap is a regression tripwire at the held-out size, not a bound")
+# measured deviations (findings) of the MoE block's conformance, Adam and Muon, along the experts at batch 2 x seq 16,
+# by name; the case (`FeatureSoftmax.conformance_case`) states where each is seen. The granularity axis is measured by
+# tests/test_routing.py.
 ROUTER_RANK = ("Muon at 32 positions per step measured +0.26 to +0.28 against the former all-row router reading. "
                "The selected-row bound (`polar router rows`) multiplies the gain by sqrt(N / k). The cap is a tripwire "
                "at the held-out size")
-# the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
-# and at the gate's, rounded up to a tenth
-ROUTED_POSITIONS_CAP, ROUTER_RANK_CAP = 0.3, 0.3
-
-
-def moe_deviations(graph, kwargs: dict):
-    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
-    from ..calculus import ADAM
-    from ..validate import Deviation
-    from .depth_read import final_gain_mean
-    return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
-            *final_gain_mean(graph, ADAM, kwargs))
+# its cap (`validate.Deviation`: a tripwire): each size at held-out seeds (1000+), and at the gate's, rounded up to a
+# tenth
+ROUTER_RANK_CAP = 0.3
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,

@@ -1454,6 +1454,24 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     consequence=("adam_step_bound",),
     special_cases=("entry_attainment_criterion", "damped_entry_share"))
 
+SAFE_END = Stated(
+    "safe end of a step coefficient's interval",
+    "An lr or eps whose monomials move by different factors between the base build and the build rendered is executed "
+    "at its smallest factor (`coefficient_interval`): its branches' O(1) constants, and the counts a count claim's "
+    "exponent reading floors, place the true factor inside [smallest, largest], and which end holds is not derived. "
+    "The smallest is the stable side of an lr and the undamped side of an eps (at most the smallest gradient reading "
+    "it is sized at); it can learn slower than the true factor by up to the interval's width, and it need not be the "
+    "branch that holds in the limit along the move. A decay at its step-stationary equilibrium follows the lr executed. "
+    "Validation reads the rows such an lr reaches against its interval: exact at the first step (an update is at most "
+    "linear in its lr), leading order past it.")
+
+PLACED = Stated(
+    "builds placed by a declared P_eff",
+    "At step 1 a declared P_eff (`finite_width.declare`) places every build of a measurement on one side of its "
+    "parameter's sign-coherence crossover (`finite_width.placed`): the rows its safe-end lr reaches read at the branch "
+    "that holds there (or the limit's, which the rows' exponents derive at), not across its interval. It places a "
+    "measurement only, never a coefficient, and rests on the declaration's statements.")
+
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
     "A derived decay holds the weight at the radius its rule reads (claim `weight_decay_equilibrium`): the update's "

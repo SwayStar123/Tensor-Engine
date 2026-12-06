@@ -315,7 +315,7 @@ def _unplaced(ratios_of):
     from tests.test_conformance_coverage import _crossed, _narrow_declared
     traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
     rows = _crossed(d, validate.DEFAULT_RATIOS)
-    sweep = validate._past_sweep(rows, "width", validate.DEFAULT_RATIOS, traced.bases["width"], {}, None)
+    sweep = validate._past_sweep(rows, "width", validate.DEFAULT_RATIOS, traced.bases["width"], None)
     return validate._unplaced(_crossed(d, ratios_of(sweep)))
 
 

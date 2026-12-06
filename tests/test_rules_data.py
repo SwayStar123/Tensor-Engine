@@ -480,7 +480,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 35     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 36     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1075,24 +1075,34 @@ def test_a_malformed_refusal_is_rejected(refused):
         load_rules(raw)
 
 
-def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
-    """The zoo MoE's routed down-projection lr is the sign crossover's two-branch envelope: its rule
-    carries that crossover's claim, the JSON round-trips it, and `format_table` adds one declare-P_eff footnote line
-    for it (none for a parameter whose lr is one monomial)."""
-    from tensor_engine.claims import SIGN_UPDATE_COHERENCE
+def test_an_lr_envelope_footnotes_its_safe_end_and_the_json_keeps_its_count_laws():
+    """The zoo MoE's routed down-projection lr is a two-branch envelope: `format_table` adds one footnote line saying
+    rendering returns its interval's safe end (none for a one-monomial lr), and the JSON round-trips each routed
+    member's count law (`Rule.count_laws`: its lr ~ P_eff^1/2, P_eff = 1 + n q) and every decay's slope; an export of
+    schema 35, which carries neither, is refused at the version check."""
+    from fractions import Fraction
     from tensor_engine.exponents import is_envelope
     from tensor_engine.parameterization import format_table
     from tensor_engine.primitives.route import moe_block
     derivation = derive_for(moe_block(), ADAM)
     rules = parameterize(derivation, ADAM)
-    enveloped = {name for name, rule in rules.items() if rule.lr is not None and is_envelope(rule.lr)}
-    assert "W_down" in enveloped and SIGN_UPDATE_COHERENCE.name in rules["W_down"].lr_crossovers
-    assert all(not rule.lr_crossovers for name, rule in rules.items() if name not in enveloped)
-    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 4, "granularity": 1})))
-    assert load_rules(raw).rules["W_down"].lr_crossovers == rules["W_down"].lr_crossovers
-    notes = [line for line in format_table(rules).splitlines() if "finite_width.moving decides the branch" in line]
-    assert [line.split(":")[0] for line in notes] == sorted(enveloped, key=list(rules).index)
-    assert SIGN_UPDATE_COHERENCE.name in notes[0] and "declare P_eff (finite_width.declare)" in notes[0]
+    enveloped = [name for name, rule in rules.items() if rule.lr is not None and is_envelope(rule.lr)]
+    notes = [line for line in format_table(rules).splitlines() if "the safe end of its interval" in line]
+    assert enveloped == ["W_down"] and [line.split(":")[0] for line in notes] == enveloped
+    (law,) = rules["W_up"].count_laws
+    assert (law.branch, law.power, len(law.claims)) == (rules["W_up"].lr, Fraction(1, 2), 1)
+    assert rules["W_shared_up"].count_laws == () and rules["W_up"].decay_slope == -1
+    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM,
+                                             base_sizes={"width": 32, "experts": 4, "granularity": 1})))
+    loaded = load_rules(raw).rules
+    assert {n: (r.count_laws, r.decay_slope) for n, r in loaded.items()} == {
+        n: (r.count_laws, r.decay_slope) for n, r in rules.items()}
+    raw["schema_version"] = 35
+    for parameter in raw["parameters"].values():
+        parameter.pop("count_laws", None)
+        parameter.pop("decay_slope", None)
+    with pytest.raises(ValueError, match="unsupported rules schema version 35"):
+        load_rules(raw)
 
 
 def test_a_crossovers_other_counts_round_trip():

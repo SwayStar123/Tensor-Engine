@@ -8,7 +8,8 @@ from scipy.optimize import curve_fit
 import torch
 
 from tensor_engine import ADAM, Assumptions, derive_for, parameterize
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape
 from tests.tp_models import diluted_tied_head, tied_depth_writes
 
 pytestmark = pytest.mark.slow

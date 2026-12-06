@@ -14,8 +14,9 @@ import torch
 
 from . import certified
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
+from .coefficient_interval import Builds, Factor, Rendered, render, why as transfer_why
 from .contract import mismatch, stock_mismatch
-from .exponents import Envelope, Mono, Scale, is_envelope, joint
+from .exponents import AxisRatios, Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
@@ -36,7 +37,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
                  confirmed: frozenset[str] = frozenset(),
                  branch_ratios: Mapping[str, float] | None = None,
-                 branch_reference: Mapping[str, float] | None = None, stock: bool = False) -> list[dict]:
+                 branch_reference: Mapping[str, float] | None = None, stock: bool = False,
+                 strict: bool = False,
+                 sizes: tuple[Mapping[str, frozenset[int]], Mapping[str, frozenset[int]]] = ({}, {})) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
@@ -64,11 +67,14 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     (`route.SelectionTail`: a `route.Run` gives each build's executed steps by the trainer's rule, a pair (base run's,
     this build's) gives them as run).
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
-    groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
-    branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
-    build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
-    ``branch_reference``: the base values' build over it (default: the base build itself).
+    ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at. lr, eps and weight
+    decay render at the safe end of their interval (`coefficient_interval.render`; ``strict`` refuses one not a point),
+    carried with its statement under "transfer". The betas render from ``moving``'s scale (`exponents.joint`: one
+    branch). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the build's sizes over
+    the derivation's base build where each branch is selected (default ``ratios``); ``branch_reference``: the base
+    values' build over it (default: the base build itself). ``sizes``: each dim's possible executed sizes at the
+    build and at the base values' (`coefficient_interval.Builds`), which a count law reads; a dim not given is read
+    at its base count rounded (`Count.executed`).
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
@@ -95,11 +101,19 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                                      geometry[name])) is not None:
             raise ValueError(f"{name}: {why}")
 
-        def read(coefficient: str) -> Scale:
+        rendered: dict[str, Rendered] = {}     # the step coefficients rendered (a decay follows the lr's)
+        builds = Builds(ratios if branch_ratios is None else branch_ratios,
+                        AxisRatios() if branch_reference is None else branch_reference, *sizes)
+
+        def read(coefficient: str) -> Scale | Factor:
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
-            return moving(value, ratios, f"{name}.{coefficient}")
+            if coefficient not in STEP_FIELDS:
+                return moving(value, ratios, f"{name}.{coefficient}")
+            found = rendered[coefficient] = render(rule, coefficient, ratios, f"{name}.{coefficient}", strict, builds,
+                                                   rendered.get("lr"))
+            return found.value
 
         # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
         # before any base value is asked for
@@ -153,6 +167,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = eps.value(ratios, base_eps)
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
+        bases = {"lr": base_lr, "eps": base_eps, "weight_decay": base_weight_decay}
+        if transfer := {c: r for c, r in rendered.items() if r.stated}:
+            group["transfer"] = {c: {"interval": r.bounds(ratios, bases[c]), "executed": str(r.value),
+                                     "stated": r.stated[0].name, "why": transfer_why(r, f"{name}.{c}")}
+                                 for c, r in transfer.items()}
         if chosen:
             outside = _decay_range(rule, ratios, group["lr"], base_lr, group["weight_decay"], run_steps)
             if outside:

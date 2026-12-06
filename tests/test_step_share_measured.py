@@ -17,7 +17,8 @@ from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.decay_reading import own_init
 from tensor_engine.model_zoo import models as M
 from tensor_engine.solve import _EvalContext
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _inputs
 from tests.derivation_grid import BASE, BASE_BUILDS, GRAPHS

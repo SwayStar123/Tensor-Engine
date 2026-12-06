@@ -5,6 +5,7 @@ export / load round-trips it on rendered sets where it is not its default. A new
 import dataclasses
 import json
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -12,10 +13,13 @@ import torch
 from tensor_engine import ADAM, LION, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import Checked, Stated
 from tensor_engine.calculus import Chain, Elementwise, update_descriptor
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
+from tensor_engine.coefficient_interval import Count, CountLaw
 from tensor_engine.contract import Contract, item
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, Status, UnitInit
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import Derivation
 from tensor_engine.verification import Level
@@ -46,6 +50,14 @@ def _wider(coefficient):
                   lambda n, r: isinstance(getattr(r, coefficient), Mono))
 
 
+def _narrowing(rule, d):
+    """``rule`` with a count law moving its one-monomial lr by width^-1: a routed count read along width, its own
+    sizes held."""
+    held = tuple(Count(name, Mono(), None, None) for name in ROUTED_EFFECTIVE_POSITIONS.counts)
+    return replace(rule, count_laws=(CountLaw(rule.lr, Fraction(1),
+                                              ((ROUTED_EFFECTIVE_POSITIONS.name, WIDE, held),)),))
+
+
 def _run_chosen(rule, d):
     """The decay reading a declared run chose: the horizon reading, the stored weight all steps."""
     return replace(rule, decided=(*rule.decided, RUN), decay_reading=DecayReading.HORIZON, step_share=Mono())
@@ -73,6 +85,12 @@ EXECUTABLE = {
         "init_std": ("free", None, _wider("init_std"), EVERY, None),
         **{name: ("free", None, _wider(name), EVERY, None)
            for name in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")},
+        # a count law moving the lr below itself along width: its safe end executes it (`coefficient_interval.render`)
+        "count_laws": ("free", None, _rules(_narrowing, lambda n, r: isinstance(r.lr, Mono)), EVERY, None),
+        # that decay follows the lr executed with the opposite slope (`coefficient_interval.decay_slope`)
+        "decay_slope": ("free", _rules(_narrowing, lambda n, r: isinstance(r.lr, Mono)),
+                        _rules(lambda r, d: replace(r, decay_slope=-r.decay_slope),
+                               lambda n, r: r.decay_slope is not None), EVERY, None),
         "verification": ("free", None, _rules(lambda r, d: replace(r, verification={
             c: replace(v, level=Level.STATED if v.level is not Level.STATED else Level.DERIVED)
             for c, v in r.verification.items()})), EVERY, None),
@@ -121,8 +139,7 @@ EXECUTABLE = {
 REFUSALS = (ValueError, FrontendError, DerivationError, UnsupportedMeasurementError)
 RECORDS = {
     Rule: {"param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
-           "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
-           "lr_crossovers"},    # a hint on which build decides the lr's branch (#501), not a claim the step reads
+           "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings"},
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
@@ -135,7 +152,8 @@ RECORDS = {
         "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met",
-        "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
+        # read by parameterize into each `Rule.contract` and `Rule.count_laws`, which the consumers execute
+        "contract", "count_reads"},
 }
 
 
@@ -258,7 +276,8 @@ def _fixtures():
         (derived_case("held", ADAM), ADAM, {}), (_derived("deep_alpha_half"), ADAM, {"run": RUNS[0]}),
         (_routed()[1], ADAM, {}), (derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM, {}),
         (derive_for(mlp(biases=False), coupled), coupled, {"training": ranged(Mono.of(tokens="-1/2"))}),
-        (derive_for(_trace_head(True).graph, ADAM), ADAM, {}), (_qualified(), ADAM, {})]
+        (derive_for(_trace_head(True).graph, ADAM), ADAM, {}), (_qualified(), ADAM, {}),
+        (derive_for(moe_block(), ADAM), ADAM, {})]     # routed members' lr count variants
 
 
 def test_export_and_load_carry_every_executable_field():

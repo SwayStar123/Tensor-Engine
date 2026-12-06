@@ -41,7 +41,7 @@ from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READIN
 from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import AxisRatios, ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
@@ -585,7 +585,7 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     from ..parameterization import parameterize
     from ..validate import _unrefused
     from ..solve import derive_for
-    from ..torch_model import AxisRatios, GraphModel, Shape
+    from ..torch_model import GraphModel, Shape
     d = derive_for(graph, optimizer, init_independent_of=init_independent_of)
     rules = _unrefused(parameterize(d, optimizer))
     (logits,) = graph.loss_inputs
@@ -730,7 +730,7 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     from ..parameterization import parameterize
     from ..validate import _unrefused
     from ..solve import derive_for, evaluate_resolved
-    from ..torch_model import AxisRatios, GraphModel, Shape
+    from ..torch_model import GraphModel, Shape
     from ..validate import DEFAULT_RATIOS
     d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),

@@ -15,6 +15,7 @@ from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
+from .coefficient_interval import Count, CountLaw
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
@@ -28,7 +29,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -59,6 +60,26 @@ def _mono_data(value: Mono) -> dict:
     return {"kind": "mono", "exponents": {
         axis: str(power) for axis, power in value.powers
     }}
+
+
+def _count_law(law: CountLaw) -> dict:
+    return {"branch": _mono_data(law.branch), "power": str(law.power),
+            "claims": [{"claim": claim, "reading": _mono_data(reading), "counts": [
+                {"name": c.name, "scale": _mono_data(c.scale), "base": c.base, "dim": c.dim} for c in counts]}
+                for claim, reading, counts in law.claims]}
+
+
+def _load_count_law(data, field: str) -> CountLaw:
+    def count(item, at):
+        if item["base"] is not None and (isinstance(item["base"], bool) or not isinstance(item["base"], int)):
+            raise ValueError(f"{at}.base: expected an integer count or null")
+        return Count(item["name"], _decode_monomial_expression(item["scale"], f"{at}.scale"), item["base"],
+                     item["dim"])
+    return CountLaw(_decode_monomial_expression(data["branch"], f"{field}.branch"),
+                    _rational(data["power"], f"{field}.power"),
+                    tuple((c["claim"], _decode_monomial_expression(c["reading"], f"{field}.claims[{i}].reading"),
+                           tuple(count(item, f"{field}.claims[{i}].counts[{j}]") for j, item in enumerate(c["counts"])))
+                          for i, c in enumerate(data["claims"])))
 
 
 def _tail(tail: SelectionTail) -> dict:
@@ -368,12 +389,12 @@ def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
 
 def _counts(counts) -> list[dict]:
     return [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _count_data(b.base),
-             "bound": b.bound} for b in counts]
+             "bound": b.bound, "dim": b.dim} for b in counts]
 
 
 def _load_counts(data, field: str) -> tuple[BaseCount, ...]:
     return tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], f"crossovers.{field}.size"),
-                           _load_count(b["base"], f"crossovers.{field}.base"), b["bound"]) for b in data)
+                           _load_count(b["base"], f"crossovers.{field}.base"), b["bound"], b["dim"]) for b in data)
 
 
 def _crossover(c: Crossover) -> dict:
@@ -589,7 +610,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
-            "lr_crossovers": list(rule.lr_crossovers),
+            "count_laws": [_count_law(law) for law in rule.count_laws],
+            "decay_slope": None if rule.decay_slope is None else str(rule.decay_slope),
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
             "entries": entries,
@@ -667,12 +689,6 @@ def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update: tuple[str, 
         raise ValueError(f"{name}.stock: torch.optim.{value} does not execute this rule (lr {lr}, eps {eps}, "
                          f"gradient-coupled L2 {coupled_l2})")
     return value
-
-
-def _load_claims(data, where: str) -> tuple[str, ...]:
-    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
-        raise ValueError(f"{where}: expected a list of claim names")
-    return tuple(data)
 
 
 def _load_refused(value, name: str) -> tuple[str, ...]:
@@ -899,7 +915,10 @@ def load_rules(data: Mapping) -> LoadedRules:
                                            else DecayReading(parameter["decay_reading"])),
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
                                                  for i, item in enumerate(parameter["decay_readings"])),
-                            lr_crossovers=_load_claims(parameter["lr_crossovers"], f"{name}.lr_crossovers"))
+                            count_laws=tuple(_load_count_law(law, f"{name}.count_laws[{i}]")
+                                             for i, law in enumerate(parameter["count_laws"])),
+                            decay_slope=None if parameter["decay_slope"] is None else _rational(
+                                parameter["decay_slope"], f"{name}.decay_slope"))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

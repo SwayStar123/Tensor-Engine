@@ -112,7 +112,7 @@ from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, requi
 from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
-from .primitives.route import Run
+from .primitives.route import Route, Run
 from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
@@ -120,6 +120,7 @@ from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_mem
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
+from .coefficient_interval import Builds
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -895,8 +896,7 @@ class Traced:
         """Raise unless ``model`` is the traced model built at ``scale`` (graph parameters at their stored sizes, one
         block per stack unit, all else frozen zeros the graph omits). Returns each engine parameter's built dim sizes
         and ``scale``'s ratios; ``required``: axes ``scale`` must name besides the model's."""
-        storage = {op.param.name: op.attrs.get("parameter_shape", op.param.shape)
-                   for op in reversed(self.graph.ops) if op.param is not None}
+        storage = self._storage()
         axes = {axis for param in self.graph.params.values()
                 for extent in (*param.shape, *storage[param.name]) if isinstance(extent, Dim)
                 for axis in extent.size.axes}
@@ -967,20 +967,21 @@ class Traced:
         fold = check(self.forward.entries, self.forward.links, target, streams, registered, refuse)
         try:       # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
-                self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype), target, fold,
-                                  scale)
+                routed = self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype), target,
+                                           fold, scale)
             # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target itself
             _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": model},
                                      self.forward.probes.outside)
         except FrontendError as error:
             refuse(str(error))
-        self.checked[model] = (key, fold.blocks)
+        self.checked[model] = (key, fold.blocks, routed)
 
     def _check_folds(self, isolated: nn.Module, gm: fx.GraphModule, inputs: tuple, target: list, fold: Fold,
-                     scale: Mapping[str, float]) -> None:
+                     scale: Mapping[str, float]) -> dict[str, tuple[frozenset[int], frozenset[int]]]:
         """Build the probes again with each distinct fold of the target appended (`_fold`: fold k runs each stack's
         k-th block, or its last), so that every reading of the builder is checked at the target's scale
         (`_Builder.law`). A fold whose blocks hold an earlier fold's literals and state (`_forward_state`) is skipped.
+        Returns each route's k and N as the folds execute them (`_route_counts`).
         Parameters are the target's, constant-initialised ones at the trace's constant as setup gives them."""
         probes = self.forward.probes
         nodes = list(gm.graph.nodes)
@@ -1013,7 +1014,9 @@ class Traced:
             gms.append(folded)
             records.append(_canonical(folded, folded, inputs))
             exact_records.append(_exact_record(folded, inputs))
-        probes.built(models, gms, records, exact_records, [(label, point) for label, _ in folds])
+        builder = probes.built(models, gms, records, exact_records, [(label, point) for label, _ in folds])
+        return {op.output.name: _route_counts(builder, builder.groups[op.output.name][0])
+                for op in self.graph.ops if op.kind == Route.kind}
 
     def _fold(self, nodes: list, fold: Fold, chosen: Mapping[str, str], gm: fx.GraphModule, memo: dict,
               isolated: nn.Module) -> fx.GraphModule:
@@ -1074,19 +1077,19 @@ class Traced:
                      *, reference: Mapping[str, float], base_betas: tuple[float, float],
                      base_steps: float | Run | tuple[float, float] | None = None, moving=joint,
                      confirmed: frozenset[str] = frozenset(),
-                     reference_confirmed: frozenset[str] = frozenset(), stock: bool = False) -> list[dict]:
+                     reference_confirmed: frozenset[str] = frozenset(), stock: bool = False,
+                     strict: bool = False) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its engine-scaled lr,
         betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and weight decay (0
         unless ``base_weight_decay``), for the target asked for: `torch_optim.EngineOptimizer` with an engine
         ``optimizer`` descriptor (e.g. a `Sphere`), a torch.optim class with ``stock``. ``scale`` must be the one the
-        model is built at; ``base_steps``, ``moving`` and ``confirmed`` as `torch_bridge.param_groups` takes them. The
-        base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
-        F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
-        with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`)."""
+        model is built at; ``base_steps``, ``moving``, ``confirmed`` and ``strict`` as `torch_bridge.param_groups` takes
+        them. The base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale)
+        / F(reference), so both builds must lie on the branch the rules rest on: the target checked with ``confirmed``,
+        the reference with ``reference_confirmed`` (each build's own evidence, `parameterization.require_branch`)."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
-            stock, moving))
+            stock, moving, strict))
         return setup_runtime.param_groups(model, plan.groups)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
@@ -1105,12 +1108,47 @@ class Traced:
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
+        builds = self._builds(model, built, at, tuned)
         return param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
                             optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
                             member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
-                            branch_reference=tuned, stock=spec.stock)
+                            branch_reference=tuned, stock=spec.stock, strict=spec.strict,
+                            sizes=(builds.target_sizes, builds.reference_sizes))
+
+    def builds(self, model: nn.Module, scale: Mapping[str, float], reference: Mapping[str, float]) -> Builds:
+        """``model``, the traced model built at ``scale``, and the build at ``reference`` as a step coefficient moves
+        between them (`coefficient_interval.Builds`)."""
+        built, at = self._check_built_at(model, scale, frozenset())
+        return self._builds(model, built, at, self.ratios(reference, set()))
+
+    def _storage(self) -> dict[str, tuple]:
+        """Each parameter's stored extents (an op's ``parameter_shape``, else its shape)."""
+        return {op.param.name: op.attrs.get("parameter_shape", op.param.shape)
+                for op in reversed(self.graph.ops) if op.param is not None}
+
+    def _builds(self, model: nn.Module, built: Mapping[str, Mapping[str, int]], at, tuned) -> Builds:
+        """The builds at ``at`` (``model``'s) and ``tuned``: a route's k and N at those it executes (`check_forward`),
+        each other dim at the sizes its parameters' stored shapes were built at (``built``), else at every size a
+        builder may round it to there (`_built_sizes`' options); at the trace's own build, its sizes."""
+        routed = self.checked[model][2]
+        def options(ratios):
+            def sizes(dim):
+                return self._extent_options(dim, ratios) | (self._rounded_base_sizes(dim, ratios) or set())
+            return {name: frozenset(sizes(dim)) for name, dim in self.graph.dims.items() if name in self.base_sizes}
+        storage, executed = self._storage(), {}
+        for param, sizes in built.items():
+            for name, size in sizes.items():
+                if any(isinstance(e, Dim) and e.name == name for e in storage[param]):     # read off its stored shape
+                    executed[name] = executed.get(name, frozenset()) | {size}
+        counted: dict[str, frozenset[int]] = {}       # a route's k and N as it executes them, whatever else shares them
+        for op in self.graph.ops:
+            if op.kind == Route.kind:
+                for dim, sizes in zip((op.attrs["top_dim"], op.inputs[0].dims[0]), routed[op.output.name]):
+                    if dim is not None:
+                        counted[dim.name] = counted.get(dim.name, frozenset()) | sizes
+        return Builds(at, tuned, {**options(at), **executed, **counted}, options(tuned))
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
@@ -2643,6 +2681,14 @@ class Probes:
             builder.run()
             builder.check_reads()
         return builder
+
+
+def _route_counts(builder: "_Builder", node: fx.Node) -> tuple[frozenset[int], frozenset[int]]:
+    """A traced route's k (its call's literal) and N (its scores' last axis) in ``builder``'s target builds."""
+    builds = range(builder.probe_count, len(builder.records))
+    ks = builder.literal(node, 2, "k")
+    return (frozenset(int(ks[b]) for b in builds),
+            frozenset(builder.records[b][node_argument(node, "scores", 0).name].shape[-1] for b in builds))
 
 
 def _placed(inputs: tuple, model: nn.Module, traced: torch.dtype | None) -> tuple:

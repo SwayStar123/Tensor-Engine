@@ -312,6 +312,12 @@ def _cached_hash(cls):
     return cls
 
 
+class AxisRatios(dict):
+    """Scaling-axis ratios (`torch_model.Shape.ratios`), 1 for axes not given (the base build's)."""
+    def __missing__(self, key):
+        return 1
+
+
 @_cached_hash
 @dataclass(frozen=True)
 class Mono:
@@ -675,7 +681,7 @@ def joint(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> Mono:
     compared in exact arithmetic (a common factor pulls through every min and max). Refused (`OpenBranchConstants`)
     where two differ."""
     exact = {}
-    for axis in sorted(x.axes):      # read, not listed: a mapping may give unlisted axes (`torch_model.AxisRatios`)
+    for axis in sorted(x.axes):      # read, not listed: a mapping may give unlisted axes (`AxisRatios`)
         try:
             exact[axis] = Fraction(ratios[axis])
         except KeyError:
@@ -747,7 +753,8 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 # pass, 4 and 7 in each state; not derived).
 # Until O14 lands the cap is also the only stop for a built-share iteration that does not terminate.
 MAX_MONOMIALS = 32
-# prefixes of the axes the engine mints itself (`free` slices ":free ...", unattained marks "?..."): no user axis
+# prefixes of the axes the engine mints itself (`free` slices ":free ...", unattained marks "?...",
+# `coefficient_interval.PROBE`): no user axis
 RESERVED_AXIS_PREFIXES = (":", "?")
 
 

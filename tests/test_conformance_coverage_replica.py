@@ -4,37 +4,32 @@ frontier replicas, `tests.coverage_replica.MODELS`), release tier: one test per 
 sign read's P_eff declared (`tests.coverage_replica.declared`). With the first test they assert exactly the model's
 listed failed cells (`tests.known_misses`, group "<model> replica width coverage"): an unlisted failure fails the gate,
 and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why (`_gate`, `Cell.lost`;
-a planted miss shows the gate fires). Rows an open lr reaches (its branches move apart along width, `open_lrs`) are
-read from the run past its meeting, where its derived P_eff decides the branch."""
+a planted miss shows the gate fires). An lr whose branches move apart along width (`open_lrs`) executes the safe
+end of its interval; the rows its update acts on read against that interval (`Check.spread`), its update row its
+rule's lr."""
 import dataclasses
 import functools
 import math
-from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, finite_width
-from tensor_engine.assumptions import BALANCED_EXPOSURE
+from tensor_engine import ADAM, finite_width, parameterize
+from tensor_engine.assumptions import PLACED, SAFE_END
+from tensor_engine.coefficient_interval import render
 from tensor_engine.coverage import coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, ISOTROPIC_ACTION_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import joint
 from tensor_engine.sde import Undetermined
-from tensor_engine.validate import DEFAULT_RATIOS, Check, PastSweep, Unresolved, _past_ratios
+from tensor_engine.validate import DEFAULT_RATIOS, Check, PastSweep, Unresolved
 from tensor_engine.verification import Outcome
-from tests.coverage_replica import DEPTH, DIGEST, MODELS, counted, declared, derived, measured
+from tests.coverage_replica import DEPTH, DIGEST, MODELS, declared, derived, measured
 from tests.known_misses import listed, replica_group
 
 pytestmark = pytest.mark.release
 PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters: one test each
 CASES = [(model, index) for model in MODELS for index in range(PARAMETERS[model])]
-
-
-def _branched(result) -> set:
-    """The parameters whose lr the run's past sweep executed on a branch its declared P_eff decides."""
-    past = result.past.get("width")
-    return set() if past is None else {name for name, coefficient in past.branches["width"] if coefficient == "lr"}
 
 
 def _listed(model: str) -> set:
@@ -50,8 +45,8 @@ def _held(model: str) -> dict:
 @functools.cache
 def open_lrs(model: str, widths: tuple[float, ...] = tuple(DEFAULT_RATIOS)) -> tuple[str, ...]:
     """The parameters whose derived lr's branches move apart along width at a build of ``widths`` (`exponents.joint`;
-    the others held as measured), for the tests with no run; the run's own record (its past sweep's
-    `ModuleConformance.branches`, at its ratios) is checked equal."""
+    the others held as measured), for the tests with no run; the run records each executed at its interval's safe
+    end (`ModuleConformance.transfers`)."""
     _, _, rules = derived(model)
     found = []
     for name, rule in rules.items():
@@ -80,9 +75,9 @@ def _past_every_meeting(model: str, result) -> str:
 def _gate(model: str, name: str, cells, result) -> list[str]:
     """Why ``name``'s width cells break the gate: a listed cell missing or not failing, an unlisted failure, or a cell
     not failing as listed with a row measured but not read in either sweep (`Cell.lost`: its coverage lost, so no
-    crossover, straddle or roundoff drop hides a row). A status the derivation sets (unchecked, refused, a coefficient
-    the theory leaves open or a rule it does not derive for the run) or an underpowered row passes. Lost coverage fails
-    whatever the cell's status: a listed failure hides no other row."""
+    crossover, open coefficient or roundoff drop hides a row). A status the derivation sets (unchecked, refused, a
+    coefficient the theory leaves open or a rule it does not derive for the run) or an underpowered row passes. Lost
+    coverage fails whatever the cell's status: a listed failure hides no other row."""
     listed_cells = _listed(model)
     problems = [f"listed cell {name} {coefficient} is not covered" for n, coefficient in sorted(listed_cells)
                 if n == name and coefficient not in cells[name]]
@@ -125,7 +120,7 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
     assert f"listed cell {listed_name} {listed_coefficient} is not covered" in gate(listed_name, {listed_name: {}}, run)
     unlisted = next(name for name, rule in rules.items() if name not in {n for n, _ in _listed(model)}
                     and rule.eps is not None and not isinstance(rule.eps, Undetermined))
-    for kind in Unresolved:     # the straddled meeting's included (`finite_width.branch`'s `StraddledCrossover`)
+    for kind in Unresolved:
         row = f"update  {unlisted} UNDETERMINED measured -0.10: {kind.value}"
         cell = Cell(Outcome.UNDETERMINED, "", (row,), lost=((kind, row),))
         assert [p.split(":")[0] for p in gate(unlisted, {unlisted: {"lr": {"width": cell}}}, run)] == [
@@ -133,17 +128,18 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
     # a second sweep the runner's memory caps (`coverage_replica.past_widest`) leaves its rows lost, and says why, in
     # a listed failing cell too; refused, it fails the model's gate with no cell losing a row (a gradient-only meeting)
     capped = SimpleNamespace(ratios=run.ratios, past={}, sweeps={"width": PastSweep(
-        (("w", "open lr", 32.0),), None, "its widest build, 128x, exceeds the 16x allowed")})
-    straddled = Cell(Outcome.UNDETERMINED, "", (row,), lost=((Unresolved.STRADDLED, row),))
-    problems = gate(unlisted, {unlisted: {"lr": {"width": straddled}}}, capped)
+        (("w", "sign_update_coherence", 32.0),), None, "its widest build, 128x, exceeds the 16x allowed")})
+    crossed = Cell(Outcome.UNDETERMINED, "", (row,), lost=((Unresolved.CROSSOVER, row),))
+    problems = gate(unlisted, {unlisted: {"lr": {"width": crossed}}}, capped)
     assert len(problems) == 1 and problems[0].startswith("coverage lost") and "exceeds the 16x" in problems[0]
-    failing = Cell(Outcome.FAILED, "planted", (row,), lost=((Unresolved.STRADDLED, row),))
+    failing = Cell(Outcome.FAILED, "planted", (row,), lost=((Unresolved.CROSSOVER, row),))
     assert [p.split(":")[0] for p in gate(listed_name, {listed_name: {listed_coefficient: {"width": failing}}},
                                           capped)] == ["coverage lost"]
     (refused,) = _sweep_gate(model, capped)
     assert refused.startswith("second sweep refused: its widest build, 128x, exceeds the 16x"), refused
     unplaced = SimpleNamespace(ratios=run.ratios, past={}, sweeps={"width": PastSweep(
-        (("w", "open lr", 2.0),), (4.0, 8.0, 16.0), unplaced="selection tail of w along width at an unknown ratio")})
+        (("w", "sign_update_coherence", 2.0),), (4.0, 8.0, 16.0),
+        unplaced="selection tail of w along width at an unknown ratio")})
     assert len(_sweep_gate(model, unplaced)) == 1 and _sweep_gate(model, run) == []
     open_cell = Cell(Outcome.UNDETERMINED, "the theory leaves the coefficient open")
     assert gate(unlisted, {unlisted: {"lr": {"width": open_cell}}}, run) == []
@@ -159,7 +155,7 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
     for sweep, check, ratios in ((result, decided, DEFAULT_RATIOS), (beyond, mixed, (8, 16, 32))):
         sweep["width"], sweep.ratios["width"], sweep.level = [check], ratios, 0.01
         sweep.unchecked["width"] = {k: why for k, why in unread.items() if k != ("damped", unlisted)}
-    result.opened["width"], result.past["width"] = frozenset(), beyond
+    result.past["width"] = beyond
     eps = coverage(derivation, {unlisted: rules[unlisted]}, result, ("width",))[unlisted]["eps"]["width"]
     assert eps.lost == ((Unresolved.MIXED_ROUNDOFF, str(mixed)),) and str(mixed) not in eps.checks, eps
     assert [p.split(":")[0] for p in gate(unlisted, {unlisted: {"eps": {"width": eps}}}, result)] == [
@@ -218,13 +214,17 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(model, index, repli
     cells = coverage(declared(model), {name: rules[name]}, result, ("width",))
     problems = _gate(model, name, cells, result)
     assert not problems, "\n".join(problems)
-    if name in _branched(result):     # measured past its meeting, on the branch its declared P_eff decides
+    if name in open_lrs(model, tuple(result.ratios["width"])):     # its lr executes the safe end of its
+        # interval; the rows its update acts on read at the branch the declared P_eff places its builds
+        # at (`finite_width.placed`), else against that interval; its update row reads its rule's lr
         reason = cells[name]["lr"]["width"].reason
-        assert "past every meeting its first sweep crosses" in reason and "sit after" in reason, reason
-        (update,) = (c for c in result.past["width"]["width"] if isinstance(c, Check) and (c.quantity, c.name) ==
-                     ("update", name))
-        assert update.undetermined is None and math.isfinite(update.engine), update     # a decided numerical check
-        assert {BALANCED_EXPOSURE, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(update.stated), update.stated
+        assert "the safe end of its interval" in reason, reason
+        placed = finite_width.placed(declared(model), name, rules[name].lr, "width", result.ratios["width"])
+        mark = SAFE_END if placed is None else PLACED
+        checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
+        acted = [c for key, c in checks.items() if mark in c.stated]
+        assert acted and all(mark not in checks[q, name].stated for q in ("update", "decay") if (q, name) in checks)
+        assert placed is not None or any(c.spread[0] < 0 for c in acted), acted
 
 
 @pytest.mark.parametrize("model", MODELS)
@@ -234,14 +234,13 @@ def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(model, replica_conf
     result, digest = measured(model)
     record_property(f"{DIGEST} {model}", digest)
     _, _, rules = derived(model)
-    opened = result.opened["width"]
 
     def cells(name):
         return coverage(declared(model), {name: rules[name]}, result, ("width",))
 
     target = next(c for c in result["width"] if isinstance(c, Check) and c.quantity == "update"
                   and c.undetermined is None and math.isfinite(c.engine) and c.name in rules
-                  and c.name not in {name for name, _ in _listed(model)} and ("update", c.name) not in opened
+                  and c.name not in {name for name, _ in _listed(model)}
                   and _gate(model, c.name, cells(c.name), result) == [])
     result["width"] = [dataclasses.replace(c, measured=c.engine + 1.0) if c is target else c for c in result["width"]]
     planted = cells(target.name)
@@ -342,16 +341,13 @@ def test_a_refuted_premise_refuses_the_locations_resting_on_it(model):
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_the_open_lrs_are_the_runs_branched_lrs(model, replica_conformance, record_property):
-    """The lrs whose branches move apart at the run's own second-sweep ratios are the ones it executed on a branch; a
-    first sweep reaching an open lr runs a second sweep."""
+def test_the_open_lrs_execute_their_intervals_safe_end(model, replica_conformance, record_property):
+    """Each lr whose branches move apart at the run's width ratios (`open_lrs`) executed the safe end of its interval,
+    which the run records (`ModuleConformance.transfers`)."""
     result, digest = measured(model)
     record_property(f"{DIGEST} {model}", digest)
-    if open_lrs(model, tuple(result.ratios["width"])):
-        assert "width" in result.past, f"{model}'s first sweep reaches an open lr but runs no second sweep"
-    past = result.past.get("width")
-    widths = () if past is None else tuple(past.ratios["width"])
-    assert set(open_lrs(model, widths)) == _branched(result)
+    executed = {name for name, coefficient in result.transfers.get("width", {}) if coefficient == "lr"}
+    assert set(open_lrs(model, tuple(result.ratios["width"]))) <= executed
 
 
 @pytest.mark.parametrize("model", MODELS)
@@ -372,36 +368,13 @@ def _open(model: str) -> tuple[str, ...]:
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
-    """Undeclared, each open lr envelope (`open_lrs`) names the P_eff declaration that places its sign-coherence
-    crossover; at the replica's own P_eff (`tests.coverage_replica.counted`, as `declared`) both width builds sit on
-    the side `finite_width.report` reads, and that side's branch is the one executed (`finite_width.branch`)."""
-    _, derivation, rules = derived(model)
-    positions = counted(model)
-    sides = {r.param: {w.side for w in r.widths}
-             for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
-    declared_d = finite_width.declare(derivation, ADAM, positions, damping=0.0)
-    ratios = {"width": 2, **_held(model)}     # the measured build over the traced base
-    for name in _open(model):
-        what, lr = f"{name}.lr", rules[name].lr
-        chosen, why = finite_width.branch(derivation, name, lr, ratios, "width", what)
-        assert chosen is None and "declare P_eff (finite_width.declare)" in why
-        (side,) = sides[name]
-        chosen, why = finite_width.branch(declared_d, name, lr, ratios, "width", what)
-        ray = {"width": Fraction(1 if side == finite_width.AFTER else -1)}
-        assert chosen.at(ray) == lr.at(ray) and f"sit {side}" in why
-
-
-@pytest.mark.parametrize("model", MODELS)
-def test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover(model):
-    """Each open lr's P_eff from the replica's own counts (`tests.coverage_replica.declared`) places its sign-coherence
-    meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures past it, from the
-    first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
+def test_a_declared_p_eff_sets_no_step_coefficient(model):
+    """Each open lr's parameter (`open_lrs`) has the same step coefficients with every sign read's P_eff declared
+    (`tests.coverage_replica.declared`) as without, and its lr renders at its interval's safe end along width."""
     traced, _, rules = derived(model)
-    held = _held(model)
+    declared_rules = parameterize(declared(model), ADAM)
     for name in _open(model):
-        at = finite_width.past(declared(model), name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
-        assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
-        beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
-        assert finite_width.branch(declared(model), name, rules[name].lr, {"width": beyond[-1], **held}, "width",
-                                   f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None
+        for field in ("lr", "count_laws", "decay_slope", "eps", "weight_decay"):
+            assert getattr(declared_rules[name], field) == getattr(rules[name], field), (name, field)
+        found = render(rules[name], "lr", {**dict.fromkeys(traced.bases, 1), "width": 2}, f"{name}.lr")
+        assert found.stated == (SAFE_END,) and found.value == found.low != found.high, found

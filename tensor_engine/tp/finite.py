@@ -10,7 +10,8 @@ from __future__ import annotations
 import torch
 
 from . import BASE_EPS
-from ..torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
+from ..exponents import AxisRatios
+from ..torch_model import GraphModel, Shape, _measuring_param_groups
 from ..validate import mean_loss
 from ..torch_optim import DEFAULT_EPS, EngineOptimizer
 

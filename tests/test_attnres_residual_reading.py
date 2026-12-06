@@ -317,7 +317,7 @@ def test_a_reads_undetermined_own_row_does_not_hide_its_meeting_from_the_second_
     ends = {c.crossover for check in first for c in check.crossings}
     (located,) = ends - {None}
     assert None in ends and DEFAULT_RATIOS[0] < located < DEFAULT_RATIOS[-1]
-    sweep = _past_sweep(first, "width", DEFAULT_RATIOS, d.graph.dims[final.output.dims[-1].name].base_size, {}, None)
+    sweep = _past_sweep(first, "width", DEFAULT_RATIOS, d.graph.dims[final.output.dims[-1].name].base_size, None)
     assert sweep.ratios[0] >= located > sweep.ratios[0] / 2
     assert _unplaced(rows(sweep.ratios)) == (f"sign_update_coherence of {final.output.name} along width at an "
                                              "unknown ratio")

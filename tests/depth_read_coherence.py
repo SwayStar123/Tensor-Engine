@@ -16,10 +16,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from scipy import stats
 
-from tensor_engine import ADAM, MultiplierFree, derive_for, finite_width, parameterize, trace
+from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
 from tensor_engine.checks import Fired
-from tensor_engine.errors import OpenBranchConstants
-from tensor_engine.exponents import ONE
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
 from tensor_engine.primitives.depth_stack import depth_stack
@@ -120,22 +118,6 @@ def draw_ids(flavour: Flavour, generator: torch.Generator) -> torch.Tensor:
     return torch.randint(0, flavour.ids, (BATCH, SEQ), generator=generator)
 
 
-def _moving(d, widths: tuple[int, int]):
-    """`param_groups`' ``moving``: the engine's (`finite_width.moving`), except that an eps whose branches move apart
-    is executed at its base value, an opt-out `first_steps` covers by asserting the sign limit at every step (eps
-    then scales nothing); any other open coefficient is refused."""
-    decided = finite_width.moving(d, "width", {}, (widths[0] / BASE_WIDTH, widths[1] / BASE_WIDTH))
-
-    def moving(value, ratios, what):
-        try:
-            return decided(value, ratios, what)
-        except OpenBranchConstants:
-            if not what.endswith(".eps"):
-                raise
-            return ONE
-    return moving
-
-
 def _action_sq(read, query: torch.Tensor, direction: torch.Tensor) -> float:
     """||J direction||^2 of the normaliser's output ``read(query)`` over its query, summed over uses and features
     (forward mode)."""
@@ -152,15 +134,15 @@ def _ratio(read, query: torch.Tensor, step: torch.Tensor, seed: int) -> float:
     return _action_sq(read, query, step) / float(own)
 
 
-def first_steps(flavour: Flavour, parts, width: int, widths: tuple[int, int], seeds) -> np.ndarray:
+def first_steps(flavour: Flavour, parts, width: int, seeds) -> np.ndarray:
     """A^2 of the executed sign step / the own term for the final read at ``width``, per seed: that seed's model (its
     init loaded into one module, whose groups `Traced.param_groups` builds once), batch and first step of the final
-    query alone (``widths``: the measured range, which `finite_width.moving` reads)."""
-    traced, d, rules = parts
+    query alone (its eps at its interval's safe end, `coefficient_interval.render`: the sign limit holds either way)."""
+    traced, _, rules = parts
     net = Net(width, DEPTH, flavour).double()
     scale = {"width": float(width), "depth": float(DEPTH)}
     groups = traced.param_groups(net, rules, scale, BASE_LR, 1e-30, optimizer=ADAM, base_betas=DEFAULT_BETAS,
-                                 reference=traced.bases, moving=_moving(d, widths))
+                                 reference=traced.bases)
     (group,) = [g for g in groups if g["params"][0] is net.query]
     out = []
     for seed in seeds:

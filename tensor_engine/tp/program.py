@@ -59,7 +59,7 @@ from ..crossover import FLOORED_DIVISOR
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
-from ..exponents import is_envelope
+from ..exponents import AxisRatios, is_envelope
 from ..objectives import law as objective_law
 from ..objectives import batch_scale, seed as objective_seed
 from ..graph import Dim, Graph, Op, Tensor
@@ -71,7 +71,7 @@ from ..primitives import of
 from ..primitives.base import Primitive, laid_out_pairwise, sign_symmetric_draw, weight_std
 from ..provenance import source
 from ..sde import Undetermined
-from ..torch_model import AxisRatios, Shape
+from ..torch_model import Shape
 from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix

@@ -18,7 +18,8 @@ from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from experiments._context import default_dtype
 from experiments.damping_regime import TF, data

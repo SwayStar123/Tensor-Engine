@@ -34,7 +34,8 @@ from tensor_engine.primitives.base import PARAM
 from tensor_engine.provenance import Parity
 from tensor_engine.provenance import local_sources
 from tensor_engine.solve import derive_for
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import at_measurement, draw_inputs
 from tests.derivation_grid import GRAPHS
 

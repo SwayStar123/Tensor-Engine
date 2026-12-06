@@ -19,7 +19,8 @@ import torch
 
 from tensor_engine import ADAM, Assumptions, Mono, parameterize, roles, rules
 from tensor_engine.solve import Infeasible
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.exponents import AxisRatios
+from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import cache
 from tests.test_claims_linear import ORDER, _gated_writes, _random_gain, _scalar_gate
 

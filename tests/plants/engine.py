@@ -19,9 +19,12 @@ from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
+from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
-from tensor_engine import contract
+from tensor_engine import contract, parameterize, rules, rules_data
+from tensor_engine import coefficient_interval
+from tensor_engine.coefficient_interval import Builds, Count, _exact, _moves, count_laws, render
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
@@ -827,10 +830,50 @@ def _moe():
     return derive_for(moe_block(), ADAM)
 
 
-def _moving_w_down(width: int):
+def _decay_off_its_lr(slope: Fraction | None):
+    """W_up's decay along experts x2, where its lr is an interval: with no slope its equilibrium is no function of the
+    lr executed."""
+    rule = replace(parameterize(_moe(), ADAM)["W_up"], decay_slope=slope)
+    return render(rule, "weight_decay", {"width": 1, "experts": 2, "granularity": 1}, "W_up.weight_decay")
+
+
+def _gain_off_p_eff(mixed: bool):
+    """W_up's count laws, with its update gain (if ``mixed``) also moving with width as P_eff moves."""
     d = _moe()
-    return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": 1},
-                                               "W_down.lr")
+    rule, gains = parameterize(d, ADAM)["W_up"], rules.update_gains
+
+    def moved(*args, positions, **kwargs):
+        found = gains(*args, positions=positions, **kwargs)
+        return [g + Mono.of(width=1) for g in found] if mixed and positions.get(coefficient_interval.PROBE) else found
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rules, "update_gains", moved)
+        return count_laws(d, ADAM, "W_up", rule)
+
+
+def _loaded_count(base):
+    """W_up's exported count law with its first claim's last count base replaced by ``base``."""
+    data = rules_data._count_law(parameterize(_moe(), ADAM)["W_up"].count_laws[0])
+    data["claims"][0]["counts"][-1]["base"] = base
+    return rules_data._load_count_law(data, "W_up.count_laws[0]")
+
+
+def _routed_moves(positions: Mono, base: int | None, claim=ROUTED_EFFECTIVE_POSITIONS, members: int | None = 4):
+    """The factors ``claim``'s count moves by as experts double, choosing 2 of ``members`` (None: held) along experts,
+    at ``positions`` read from ``base``."""
+    counts = (Count("positions", positions, base, None), Count("top", Mono(), 2, None),
+              Count("members", Mono.of(experts=1) if members else Mono(), members, None))
+    ratios = {"experts": Fraction(2)}
+    return _moves(claim, counts, ratios, Builds(ratios), "a plant's routed count")
+
+
+# a claim whose held positions add to its members, so its term moves with them
+UNCANCELLED = SimpleNamespace(name="uncancelled", evaluate=lambda positions, top, members: (positions + members,))
+
+
+def _strict_routed_lr(experts: int):
+    """W_up's lr rendered strictly along experts: its count variant moves apart from it past the base build."""
+    rule = parameterize(_moe(), ADAM)["W_up"]
+    return render(rule, "lr", {"width": 1, "experts": experts, "granularity": 1}, "W_up.lr", strict=True)
 
 
 def _counted_reads(exposures: tuple | None, ratios: dict | None = None) -> dict:
@@ -853,9 +896,26 @@ def _unlocated(positions) -> str | None:
     return finite_width.unlocated(first, d)
 
 
-# W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
-FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
-                                                                         OpenBranchConstants),
+WIDE = Mono.of(width=1)
+FINITE_WIDTH = {"tensor_engine.coefficient_interval:render": guards(_strict_routed_lr, (1,), [(2,)],
+                                                                   OpenBranchConstants),
+                # fault: a decay at its step-stationary equilibrium with no slope in the lr; clean: its rule's
+                "tensor_engine.coefficient_interval:_rendered": guards(_decay_off_its_lr, (Fraction(-1),), [(None,)],
+                                                                      OpenBranchConstants),
+                # fault: positions moving with no executed size, held but not cancelling, or falling to one with
+                # members held (n q vanishes at one build only); clean: all known
+                "tensor_engine.coefficient_interval:_moves": guards(
+                    _routed_moves, (Mono(), 2), [(Mono.of(experts=1), None), (Mono(), None, UNCANCELLED),
+                                                 (Mono.of(experts=-1), 2, ROUTED_EFFECTIVE_POSITIONS, None)],
+                    OpenBranchConstants),
+                # fault: an update gain moving off P_eff's own power; clean: the rule's
+                "tensor_engine.coefficient_interval:count_laws": guards(_gain_off_p_eff, (False,), [(True,)]),
+                # fault: a non-integer count base; clean: the exported one
+                "tensor_engine.rules_data:_load_count_law.<locals>.count": guards(_loaded_count, (4,),
+                                                                                      [(True,), (1.5,)]),
+                # fault: a ratio missing the axis the coefficient reads; clean: given
+                "tensor_engine.coefficient_interval:_exact": guards(_exact, (WIDE, (WIDE,), {"width": 2}, "w"),
+                                                                    [(WIDE, (WIDE,), {}, "w")]),
                 # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
                 # the graph; clean: their own, at the base
                 "tensor_engine.finite_width:counted": guards(_counted_reads, (None,),

@@ -55,7 +55,7 @@ def _inverse_high(flavour) -> float:
 
 @cache
 def _ratios(flavour):
-    return {n: D.first_steps(flavour, _parts(flavour), n, (WIDTHS[0], WIDTHS[-1]), SEEDS) for n in WIDTHS}
+    return {n: D.first_steps(flavour, _parts(flavour), n, SEEDS) for n in WIDTHS}
 
 
 @cache
