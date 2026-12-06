@@ -43,7 +43,7 @@ lemma ownLim_embed_scaleLr (η : ℝ) (T t : ℕ) (q : Fin c.S) :
 lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t .embed q := by
   have hr0 := tfNet_reg (hw.reg.scaleLr 0)
-  have hO := Net.outerPL_star T hr0
+  have hO := Net.outerPL_star T hr0.entry
   obtain ⟨a, hgp⟩ := (witness_gramPos hw T).2.2.1
   have hL := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad (.emb a) q).1)
   have hR := fun a => Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad (.emb a) q).2)
@@ -74,7 +74,7 @@ lemma ownLim_readout_scaleLr (η : ℝ) (T t : ℕ) (q : Fin c.S) :
 lemma eventually_readout_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLim (c.scaleLr η) T t .readout q := by
   have hr0 := tfNet_reg (hw.reg.scaleLr 0)
-  have hO := Net.outerPL_star T hr0
+  have hO := Net.outerPL_star T hr0.entry
   obtain ⟨o, hgp⟩ : ∃ o : Fin c.O, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.rd o)).l
       ((tfNet (c.scaleLr 0)).vgrad (.rd o)).r := (witness_gramPos hw T).2.2.2.2
   have hR : L2Vec _ (facR c T (.rd o)) := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad (.rd o) q).2)
@@ -159,7 +159,7 @@ lemma exists_eventually_gain_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T)
     ∃ p, ∀ᶠ η in 𝓝[>] (0 : ℝ),
       0 < ((tfNet c).scaleLr η).vownStar T (fun _ : Fin 1 => v) (fun _ => ((tfNet (c.scaleLr 0)).vgrad v).r p) t := by
   have hr0 := tfNet_reg (hw.reg.scaleLr 0)
-  have hO := Net.outerPL_star T hr0
+  have hO := Net.outerPL_star T hr0.entry
   have hL : L2Vec _ (facL c T v) := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad v q).1)
   have hR : L2Vec _ (facR c T v) := Net.l2Vec_rows (T := T) hr0 hO 0 (fun q => (hr0.vgrad v q).2)
   have hreg := tfNet_reg hw.reg

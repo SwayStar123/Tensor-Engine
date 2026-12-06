@@ -249,7 +249,7 @@ theorem null_h1_beta0 (hβ : c.β₁ = 0) (hη : c.η ≠ 0) (hpiv : ∀ t < T, 
             subst this
             simp [hx]
           · simp [hr]
-        rw [hhist, hform 0]
+        rw [hhist, uDir_adam, uCarry_adam, hform 0]
         simp
       set N2 : Set (Fin (K T) → ℝ) := {ξ | 0 < kap c T Fs Gs s ξ ∧ kap c T Fs Gs (s + 1) ξ = 0} with hN2def
       have hN2m : MeasurableSet N2 :=

@@ -75,7 +75,7 @@ lemma outStar_zero (hact : Continuous c.act) : outStar c T Fs Gs 0 = 0 := by
       * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) 0)
       = ξ r1 * c.act (P * ξ r2 - c.η * Fs 0 Fin.elim0) := fun ξ => by
     unfold vv h2
-    simp only [Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
+    simp only [Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero, vCarry_adam, mCarry_adam]
     rw [hu1, show fI 0 = 2 from rfl, hu2, show zStar c T Fs Gs ξ 0 = Fs 0 Fin.elim0 from idealZ_zero _ _]
   unfold outStar
   simp_rw [hint]

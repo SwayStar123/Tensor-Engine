@@ -85,7 +85,7 @@ lemma h1_drift : ∀ t ≤ N, |AdamMlp.h1 c u z t - u 0| ≤ |c.η| * (t * B) :=
       have hb := hB (t + 1) ht (fun r : Fin (t + 1) => AdamMlp.d1 c u z r * c.dact (AdamMlp.h1 c u z r))
       have hstep : AdamMlp.h1 c u z (t + 1) = AdamMlp.h1 c u z t - c.η * AdamMlp.adS c
           (fun r : Fin (t + 1) => AdamMlp.d1 c u z r * c.dact (AdamMlp.h1 c u z r)) := by
-        rw [AdamMlp.h1]
+        simp only [AdamMlp.h1_succ, AdamMlp.uCarry_adam, AdamMlp.uDir_adam]
       rw [hstep]
       have : |AdamMlp.h1 c u z t - c.η * AdamMlp.adS c (fun r : Fin (t + 1) =>
           AdamMlp.d1 c u z r * c.dact (AdamMlp.h1 c u z r)) - u 0|
@@ -103,7 +103,7 @@ lemma h1_drift : ∀ t ≤ N, |AdamMlp.h1 c u z t - u 0| ≤ |c.η| * (t * B) :=
 
 lemma vv_drift : ∀ t ≤ N, |AdamMlp.vv c u z t - u 1| ≤ |c.η| * (t * B) := by
   intro t ht
-  unfold AdamMlp.vv
+  simp only [AdamMlp.vv, AdamMlp.vCarry_adam, AdamMlp.vDir_adam]
   have e : u 1 - c.η * ∑ s : Fin t, AdamMlp.adS c (fun r : Fin (s + 1) => AdamMlp.gV c u z r) - u 1
       = -(c.η * ∑ s : Fin t, AdamMlp.adS c (fun r : Fin (s + 1) => AdamMlp.gV c u z r)) := by ring
   rw [e, abs_neg, abs_mul]

@@ -238,7 +238,7 @@ theorem piv_bwd_relu {t u : ℕ} (hdl : c.dl (fLim c T Fs Gs t) ≠ 0) (hu : u =
     unfold bI at hs
     unfold fI
     omega
-  obtain ⟨Bv, hBv0, hBv⟩ := Uf_bound H0.hc.regA t
+  obtain ⟨Bv, hBv0, hBv⟩ := Uf_bound H0.hc.regA.entry t
   have hne1 : (⟨1, h1u⟩ : Fin u) ≠ j := by
     intro h
     have := congrArg Fin.val h
