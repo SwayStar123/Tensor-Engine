@@ -453,11 +453,6 @@ variable (p : Tape)
 abbrev F := p.clamp p.φ p.star
 abbrev S := p.clamp p.ψ p.star
 
-/-- P420 astra §2 [S; P422]. C11 with polynomial weight gives pseudo-Lipschitz rows at each
-fixed scalar argument. The clamped map ignores its first vector, including on padding slots. -/
-lemma jointPL (f : Slot) (hf : Regular f) : GenX.JointPL (p.clamp f p.star) := by
-  sorry
-
 def center (k : ℕ) : GenX.ParG k :=
   GenX.thetaStarG p.mat p.tr (fun _ => 1) (F p) (S p) p.K k
 
@@ -520,6 +515,11 @@ private lemma regular_clamp_pl (f : Slot) (hf : Regular f) : GenX.JointPL (p.cla
     (GenX.jointPL_of_pl (P := fun _ => True) (g := fun a =>
       f a (fun i => if h : i.val < p.K then p.star ⟨i.val, h⟩ else 0))
       (fun a _ => regular_row_pl f hf a _))
+
+/-- P420 astra §2 [S; P422]. C11 with polynomial weight gives pseudo-Lipschitz rows at each
+fixed scalar argument. The clamped map ignores its first vector, including on padding slots. -/
+lemma jointPL (f : Slot) (hf : Regular f) : GenX.JointPL (p.clamp f p.star) :=
+  regular_clamp_pl p f hf
 
 /-- P420 astra (4) [S; P422 zero-pivot identification]. At the clamped program's own `thetaStarG`,
 a zero Cholesky diagonal forces the corresponding executed residual to vanish for *every* draw.
@@ -1524,10 +1524,85 @@ lemma next_chart {k : ℕ} (hk : k < p.K)
     change coeff p (k+1) n E = GenX.growP (coeff p k n E) _
     exact (congrArg (GenX.growP (coeff p k n E)) hrow).symm
 
-/-- P420 astra (3) [S; unrestricted ranks]. Coefficients of the clamped row map are measurable:
-use measurability of thetaHatG and restriction to the first k seed coordinates. -/
+/-- Assemble the measurable empirical row without masking any pivots. -/
+private lemma measurable_seedRowHat {k n : ℕ} {θ : Rows p.K n → GenX.ParG k}
+    (hθ : Measurable θ) (t : Fin (k+1)) (q : Fin 5) :
+    Measurable (fun E => GenX.newRowHat p.mat p.tr (fun _ => 1) (F p) (S p) p.K k (θ E)
+      (fun i => seedPrefix (k+1) (E i)) t q) := by
+  let b (E : Rows p.K n) := avg (probes p k (θ E)) E
+  obtain ⟨D, hD, _⟩ := reg_probes p k
+  have hp : Continuous (Function.uncurry (probes p k)) :=
+    continuous_iff_continuousAt.2 fun x => (hD x).continuousAt
+  have hb (j : Probe k) : Measurable (fun E => b E j) := by
+    simp only [b, avg, Pi.smul_apply, Finset.sum_apply]
+    apply measurable_const.mul
+    apply Finset.measurable_sum
+    intro i _
+    exact (measurable_pi_apply j).comp
+      (hp.measurable.comp (hθ.prodMk (measurable_pi_apply i)))
+  have hav (E : Rows p.K n) (j : Probe k) :
+      b E j = (∑ i, probes p k (θ E) (E i) j) / n := by
+    simp [b, avg, Finset.sum_apply, div_eq_inv_mul]
+  let L (E : Rows p.K n) (u : ℕ) := cholRec (cls p.mat p.tr) (gramOf (b E)) k u
+  have hL (u : ℕ) : Measurable (fun E => L E u) := by
+    apply measurable_cholRec
+    intro a c
+    by_cases ha : a < k+1
+    all_goals by_cases hc : c < k+1
+    all_goals simp only [gramOf, ha, hc, dite_true, dite_false]
+    · exact hb _
+    all_goals exact measurable_const
+  have hchol (E : Rows p.K n) (u : ℕ) : L E u = cholRec (cls p.mat p.tr)
+      (GenX.empGramM (fun _ => 1) (F p) (θ E)
+        (fun i => GenX.zG p.mat p.tr (fun _ => 1) (F p) k (θ E) (seedPrefix k (E i)))) k u := by
+    refine cholRec_congr (cls p.mat p.tr) k (fun a c ha hc => ?_) u
+    rw [gramOf, dite_eq_left (Nat.lt_succ_of_le ha), dite_eq_left (Nat.lt_succ_of_le hc), hav]
+    rfl
+  fin_cases q
+  · simpa [GenX.newRowHat, seedPrefix_init, ← hchol] using hL t
+  · by_cases ht : cls p.mat p.tr t = oppClass p.mat p.tr k
+    · simpa [GenX.newRowHat, ht, seedPrefix_init, hav, probes, seedPrefix] using
+        hb (.noise ⟨t, prior_of_opp p t ht⟩)
+    · simp [GenX.newRowHat, ht]
+  · by_cases ht : cls p.mat p.tr t = oppClass p.mat p.tr k
+    · let s : Fin k := ⟨t, prior_of_opp p t ht⟩
+      have hsum : Measurable (fun E => ∑ u : Fin k,
+          if cls p.mat p.tr u = cls p.mat p.tr k then L E u * b E (.ansDir s u) else 0) := by
+        apply Finset.measurable_sum
+        intro u _
+        by_cases hu : cls p.mat p.tr u = cls p.mat p.tr k
+        · simpa [hu] using (hL u).fun_mul (hb (.ansDir s u))
+        · simp [hu]
+      convert (hb (.ansIn s)).fun_sub hsum using 1
+      funext E
+      simp [GenX.newRowHat, ht, seedPrefix_init, hav, probes, hchol, s]
+      rfl
+    · simp [GenX.newRowHat, ht]
+  · by_cases ht : (t : ℕ) = k ∧ usedLater p.mat p.K k
+    · simpa [GenX.newRowHat, ht, seedPrefix_init, hchol] using (hL k).fun_inv
+    · simp [GenX.newRowHat, ht]
+  · by_cases ht : (t : ℕ) = k
+    · convert hb .moment using 1
+      funext E
+      simp [GenX.newRowHat, ht, seedPrefix_init, hav, probes]
+      rfl
+    · simp [GenX.newRowHat, ht]
+
+/-- P420 astra (3) [S; unrestricted ranks]. The padded empirical coefficient recursion is measurable. -/
 lemma coeff_measurable (k n : ℕ) : Measurable (coeff p k n) := by
-  sorry
+  induction k with
+  | zero => exact measurable_pi_iff.2 fun i => Fin.elim0 i
+  | succ k ih =>
+    change Measurable (fun E => GenX.growP (coeff p k n E) (GenX.newRowHat p.mat p.tr (fun _ => 1)
+      (F p) (S p) p.K k (coeff p k n E) (fun i => seedPrefix (k+1) (E i))))
+    refine measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => measurable_pi_iff.2 fun q => ?_
+    refine Fin.lastCases ?_ (fun i => ?_) i
+    · simpa only [GenX.growP, Fin.snoc_last] using measurable_seedRowHat p ih j q
+    · refine Fin.lastCases ?_ (fun j => ?_) j
+      · simp only [GenX.growP, Fin.snoc_castSucc, Fin.snoc_last]
+        exact measurable_const
+      · simpa only [GenX.growP, Fin.snoc_castSucc] using
+          measurable_pi_iff.1 (measurable_pi_iff.1 (measurable_pi_iff.1 ih i) j) q
 
 /-- P420 astra (3)-(6) [S; P422, P423]. Append the joint raw means, then apply
 the masked coefficient chart to form growP θ (newRowHat ...), including the projection slot. -/
