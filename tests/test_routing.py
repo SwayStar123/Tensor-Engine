@@ -1512,10 +1512,10 @@ def test_ordered_below_is_the_executed_functions_order_bound():
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_a_routers_first_step_waits_on_alignment_only_under_a_step_growing_with_its_gradient(optimizer):
-    """`ROUTER_MAXIMALITY`'s step-0 reading (claims.MOE_ROUTER_FIRST_STEP_TIE, P430): at init the router's gradient
-    is a fresh readout, below its aligned one. SGD's lr is sized at the aligned reading, so its Theta(1) step waits on
-    `attainment step undetermined`; Adam's eps sits at the init reading, so its first step attains it. The members'
-    output weights and the embedding stay out of the alignment set under both."""
+    """`ROUTER_MAXIMALITY`'s step-0 reading (claims.topk_limit.MOE_ROUTER_FIRST_STEP_TIE, P430): at init the router's
+    gradient is a fresh readout, below its aligned one. SGD's lr is sized at the aligned reading, so its Theta(1) step
+    waits on `attainment step undetermined`; Adam's eps sits at the init reading, so its first step attains it. The
+    members' output weights and the embedding stay out of the alignment set under both."""
     d, _ = _moe_derived("sqrt_softplus", optimizer)
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale="init"),
                              d.evaluated_factors).params["W_router"].grad

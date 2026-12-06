@@ -130,7 +130,6 @@ from .limits import *             # noqa: F401,F403
 from .linear import *             # noqa: F401,F403
 from .muon_limit import *        # noqa: F401,F403
 from .nonsmooth import *         # noqa: F401,F403
-from .topk_limit import *        # noqa: F401,F403
 from .norm import *               # noqa: F401,F403
 from .pairing import *           # noqa: F401,F403
 from .positivity import *        # noqa: F401,F403

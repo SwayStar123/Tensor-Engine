@@ -448,7 +448,7 @@ for _regime in ("MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III"):
         "(`docs/papers/moe_mss.md:38`, [main:817-821]), the trained gradient. The engine sizes it at the smallest "
         "gradient of the run (`solve.size_eps`): the router's init-scale gradient is n^-1/2 below its trained one, so "
         "its eps is n^-1/2 lower and damps no step, where the paper's eps-damps the router's first steps (to o(1) on "
-        "one layer: claims.MOE_ROUTER_FIRST_STEP_TIE). A differing desideratum, not an engine bug.")
+        "one layer: claims.topk_limit.MOE_ROUTER_FIRST_STEP_TIE). A differing desideratum, not an engine bug.")
 
 # Depth: how residual blocks' per-step contributions add over the L blocks ("aligned": L, "independent": sqrt L) and the
 # branch multiplier each paper picks (depth exponent of L^-alpha). Keys: (paper, quantity); "own" = a block's own

@@ -973,9 +973,8 @@ def _effective_selection(op) -> Selection | None:
     else:
         analysis = None if graph is None else CountAnalysis(graph)
         scales = None if analysis is None else analysis.positive(extent)
-        if (scales is None and analysis is not None and not isinstance(selector, slice)
-                and analysis.raw(extent) == (ONE,)):
-            scales = (ONE,)  # A successful integer or nonempty table selection has a positive input count.
+        if scales is None and analysis is not None and not isinstance(selector, slice):
+            scales = analysis.nonempty(extent)  # a successful integer or nonempty table selection: a positive count
         if not scales:
             return None
         source = next((s for s in scales if ONE.le(s) and all(t.le(s) for t in scales)), None)
