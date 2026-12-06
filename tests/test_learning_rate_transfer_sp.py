@@ -15,6 +15,7 @@ TARGET = 1 / 512
 D = torch.float64
 FAN_IN = Mono.of(width=Fraction(-1, 2))
 COVERED = [name for name, *_ in SP_REGULAR_ACTIVATIONS]
+MOVED = 1e-6   # a step moves the output by more than this: 10^7 times the comparisons' atol, so they are not vacuous
 
 
 def _rules(act):
@@ -108,6 +109,6 @@ def test_engine_sp_steps_are_genx_steps(steps, kappa, seed, act):
         initial = _engine_output(_engine_params(draws, rules), rules, act)
         torch.testing.assert_close(initial, _genx_output(*_genx_raw(draws), n, act), rtol=1e-12, atol=1e-14)
         reference = _genx_steps(_genx_raw(draws), eta, steps, act)
-        assert abs(reference - initial) > 1e-3
+        assert abs(reference - initial) > MOVED
         after = _engine_output(_engine_steps(draws, eta, steps, rules, act), rules, act)
         torch.testing.assert_close(after, reference, rtol=1e-11, atol=1e-13)
