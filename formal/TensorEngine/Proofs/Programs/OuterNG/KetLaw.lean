@@ -1,116 +1,17 @@
 /- TP4b Def 2.6.5 [TP4b:1097-1130] fixes the kets' law. `KetClauses` states the Hat, Dot (Rem 2.6.6's normal
    equations) and OuterNonlin (iid copies as a product measure) clauses for random hats and kets on any probability
    space; eqn:dotket's E ∂ coefficients solve the normal equations when line k's x̃ unwinds smoothly through the hats
-   (`HatClauses.normalEq_dotket`, Stein's lemma for a centred Gaussian vector `stein_isGaussian`). By induction over
+   (`HatClauses.normalEq_dotket`, by `Measurable.stein_isGaussian`). By induction over
    lines (`ketAgree_succ`), every ket is a.s. a common measurable map of the hats below it, and those hats have one
    Gaussian law. Lean's ket satisfies the clauses, so any solution has its joint law (`nexort_ket_law`) and Def 2.6.5's
    c̊ is the compiled limit (`ketLimit_iff`). -/
+import TensorEngine.Proofs.Programs.Measurable.GaussStein
 import TensorEngine.Proofs.Programs.OuterNG.Ket
 import TensorEngine.Proofs.Programs.OuterNG.ScalarHistory
-import TensorEngine.Proofs.Programs.Training.Law
-import TensorEngine.Proofs.Programs.Measurable.GaussStein
 
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
-
-namespace TensorEngine.Programs
-
-open Limits (PseudoLipschitz)
-open Matrix
-open scoped MatrixOrder
-
-/-- **Stein's identity for a centred Gaussian vector**: E[z_t Φ(z)] = Σ_s E[z_t z_s] E[∂_sΦ(z)] for Φ differentiable
-    and pseudo-Lipschitz; ν is N(0, I)'s image under the square root S of its second-moment matrix R. -/
-theorem stein_isGaussian {m : ℕ} (ν : Measure (Fin m → ℝ)) [IsGaussian ν] (h0 : ∀ i, ∫ z, z i ∂ν = 0)
-    {Φ : (Fin m → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hpl : PseudoLipschitz Φ L p) (hd : Differentiable ℝ Φ) (t : Fin m) :
-    ∫ z, z t * Φ z ∂ν = ∑ s, (∫ z, z t * z s ∂ν) * ∫ z, fderiv ℝ Φ z (Pi.single s 1) ∂ν := by
-  set R : Matrix (Fin m) (Fin m) ℝ := Matrix.of fun i j => ∫ z, z i * z j ∂ν
-  have hmem (a : Fin m) : MemLp (fun z : Fin m → ℝ => z a) 2 ν :=
-    IsGaussian.memLp_dual ν (ContinuousLinearMap.proj a) 2 (by simp)
-  have hR : R.PosSemidef := by
-    refine Matrix.posSemidef_iff_dotProduct_mulVec.2 ⟨?_, fun x => ?_⟩
-    · ext i j
-      simp only [R, Matrix.conjTranspose_apply, Matrix.of_apply, star_trivial, mul_comm]
-    have hint (i j : Fin m) : Integrable (fun z : Fin m → ℝ => x i * z i * (x j * z j)) ν :=
-      ((hmem i).const_mul (x i)).integrable_mul ((hmem j).const_mul (x j))
-    have e : star x ⬝ᵥ (R *ᵥ x) = ∫ z, (∑ i, x i * z i) ^ 2 ∂ν := by
-      simp_rw [sq, Finset.sum_mul_sum]
-      rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => hint i j]
-      simp only [dotProduct, Matrix.mulVec, star_trivial, R, Matrix.of_apply, Finset.mul_sum]
-      refine Finset.sum_congr rfl fun i _ => ?_
-      rw [integral_finsetSum _ fun j _ => hint i j]
-      refine Finset.sum_congr rfl fun j _ => ?_
-      rw [show x i * ((∫ z, z i * z j ∂ν) * x j) = ∫ z, x i * x j * (z i * z j) ∂ν by
-        rw [integral_const_mul]
-        ring]
-      exact integral_congr_ae (ae_of_all _ fun z => by ring)
-    rw [e]
-    exact integral_nonneg fun z => sq_nonneg _
-  set S := CFC.sqrt R
-  have hS (a b : Fin m) : S b a = S a b := by
-    have := (CFC.sqrt_nonneg R).isHermitian
-    rw [Matrix.IsHermitian, Matrix.conjTranspose_eq_transpose_of_trivial] at this
-    simpa [S] using congrFun (congrFun this a) b
-  have hSS : S * S = R := CFC.sqrt_mul_sqrt_self R hR.nonneg
-  set G : (Fin m → ℝ) →L[ℝ] (Fin m → ℝ) := LinearMap.toContinuousLinearMap (Matrix.toLin' S)
-  have hG (ξ : Fin m → ℝ) : G ξ = S *ᵥ ξ := rfl
-  have hνG : ν = (stdPi m).map G := by
-    have : IsGaussian ((stdPi m).map G) := by
-      rw [← stdG_fin]
-      infer_instance
-    refine Training.gaussian_ext_fin _ _ (fun a => ?_) fun a b => ?_
-    · rw [h0, integral_map G.continuous.aemeasurable (measurable_pi_apply a).aestronglyMeasurable]
-      simp only [hG, Matrix.mulVec, dotProduct]
-      rw [integral_finsetSum _ fun b _ =>
-        Integrable.const_mul (μ := stdPi m) ((memLp_coord (A := Fin m) b).integrable one_le_two) _]
-      refine (Finset.sum_eq_zero fun b _ => ?_).symm
-      rw [integral_const_mul, show ∫ ξ : Fin m → ℝ, ξ b ∂stdPi m = 0 from
-        (integral_stdPi_coord b (f := id) measurable_id).trans integral_id_gaussianReal, mul_zero]
-    · have hmv : (stdPi m).map G = (multivariateGaussian 0 R).map WithLp.ofLp := by
-        rw [Measurable.multivariateGaussian_eq_map_stdPi, Measure.map_map (by fun_prop) (by fun_prop)]
-        rfl
-      rw [hmv, covariance_map (measurable_pi_apply a).aestronglyMeasurable
-        (measurable_pi_apply b).aestronglyMeasurable (by fun_prop)]
-      refine Eq.trans ?_ (covariance_eval_multivariateGaussian hR a b).symm
-      simp only [covariance, h0, sub_zero]
-      rfl
-  have hPG : PseudoLipschitz (fun ξ => Φ (G ξ)) _ p := Programs.PseudoLipschitz.comp_mv hpl S
-  have hdG : Differentiable ℝ fun ξ => Φ (G ξ) := hd.comp G.differentiable
-  have hfd (ξ v : Fin m → ℝ) : fderiv ℝ (fun ξ => Φ (G ξ)) ξ v = fderiv ℝ Φ (G ξ) (G v) := by
-    rw [show (fun ξ => Φ (G ξ)) = Φ ∘ G from rfl, fderiv_comp ξ (hd _) G.differentiableAt, G.fderiv]
-    rfl
-  have hGe (a : Fin m) : G (Pi.single a 1) = ∑ s, S s a • Pi.single s 1 := by
-    ext i
-    simp [hG, Matrix.mulVec_single, Pi.single_apply]
-  have hD (s : Fin m) : Integrable (fun ξ => fderiv ℝ Φ (G ξ) (Pi.single s 1)) (stdPi m) :=
-    GenX.integrable_fderiv_comp_clm hpl G _
-  have hRS (s : Fin m) : ∫ z, z t * z s ∂ν = (S * S) t s := by rw [hSS]; rfl
-  simp_rw [hRS]
-  have htΦ : Continuous fun z : Fin m → ℝ => z t * Φ z := (continuous_apply t).mul hpl.continuous
-  rw [hνG, integral_map G.continuous.aemeasurable htΦ.aestronglyMeasurable]
-  simp_rw [integral_map G.continuous.aemeasurable (measurable_fderiv_apply_const ℝ Φ _).aestronglyMeasurable]
-  calc ∫ ξ, G ξ t * Φ (G ξ) ∂stdPi m = ∑ a, S t a * ∫ ξ, ξ a * Φ (G ξ) ∂stdPi m := by
-        simp only [hG, Matrix.mulVec, dotProduct, Finset.sum_mul]
-        rw [integral_finsetSum _ fun a _ => ((GenX.integrable_coord_mul_pl a hPG).const_mul (S t a)).congr
-          (ae_of_all _ fun ξ => by simp only [hG]; ring)]
-        refine Finset.sum_congr rfl fun a _ => ?_
-        rw [← integral_const_mul]
-        exact integral_congr_ae (ae_of_all _ fun ξ => by ring)
-    _ = ∑ a, S t a * ∑ s, S s a * ∫ ξ, fderiv ℝ Φ (G ξ) (Pi.single s 1) ∂stdPi m := by
-        refine Finset.sum_congr rfl fun a _ => ?_
-        rw [stein_stdPi_pl a hPG hdG]
-        simp_rw [hfd, hGe, map_sum, map_smul, smul_eq_mul]
-        rw [integral_finsetSum _ fun s _ => (hD s).const_mul _]
-        simp_rw [integral_const_mul]
-    _ = ∑ s, (S * S) t s * ∫ ξ, fderiv ℝ Φ (G ξ) (Pi.single s 1) ∂stdPi m := by
-        simp_rw [Finset.mul_sum, Matrix.mul_apply, Finset.sum_mul]
-        rw [Finset.sum_comm]
-        refine Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun a _ => ?_
-        rw [hS a s]
-        ring
-
-end TensorEngine.Programs
 
 namespace TensorEngine.Programs.OuterAS
 
@@ -120,7 +21,7 @@ open Limits (PseudoLipschitz)
 variable {M V d : ℕ} (P : PrimitiveProgram M V d) (c : Fin d → ℝ) {K : ℕ}
 
 /-- The ket row of the first k lines in `Outer.rowF`'s layout: G-var kets z, then register kets h. -/
-private def preRow (k : ℕ) (hk : k ≤ K) (z h : Fin K → ℝ) : Fin (k + k) → ℝ :=
+def preRow (k : ℕ) (hk : k ≤ K) (z h : Fin K → ℝ) : Fin (k + k) → ℝ :=
   Fin.append (fun j : Fin k => z (j.castLE hk)) fun j => h (j.castLE hk)
 
 /-- x̃ᵏ = σ_k H_k, the vector line k multiplies. -/
@@ -146,7 +47,7 @@ def PrimitiveProgram.KetNormalEq (μ : Measure Ω) (zh H : Ω → Fin K → ℝ)
 def PrimitiveProgram.KetDotSum (μ : Measure Ω) (zh Z H : Ω → Fin K → ℝ) (k : Fin K) (a : Fin k → ℝ) : Prop :=
   ∀ᵐ ω ∂μ, Z ω k = zh ω k + ∑ t : Fin k, if P.Opp t k then a t * P.xt (H ω) (t.castLE k.isLt.le) else 0
 
-/-- Dot (Rem 2.6.6): a solution a of line k's normal equations gives Z_k = ẑ_k + Σ_t a_t x̃ᵗ a.s. -/
+/-- Dot (Rem 2.6.6): some solution a of line k's normal equations gives Z_k = ẑ_k + Σ_t a_t x̃ᵗ a.s. -/
 def PrimitiveProgram.DotClause (μ : Measure Ω) (zh Z H : Ω → Fin K → ℝ) (k : Fin K) : Prop :=
   ∃ a, P.KetNormalEq μ zh H k a ∧ P.KetDotSum μ zh Z H k a
 
@@ -178,7 +79,7 @@ theorem PrimitiveProgram.HatClauses.normalEq_dotket {μ : Measure Ω} [IsProbabi
     h.hat.map_fun (ContinuousLinearMap.pi fun j : Fin k => ContinuousLinearMap.proj (j.castLE k.isLt.le))
   have := hY.isGaussian_map
   have hm := hY.aemeasurable
-  have hst := stein_isGaussian (μ.map Y) (fun i => by
+  have hst := Measurable.stein_isGaussian (μ.map Y) (fun i => by
       rw [integral_map hm (measurable_pi_apply i).aestronglyMeasurable]
       exact h.hat_mean _) hpl hd
   intro t ht

@@ -1,6 +1,6 @@
 /- TP4b Def 2.6.5 [TP4b:1097-1130] for Lean's NE⊗OR⊤ ket (`ScalarProgram.ketRow`, `ketZ`, `ketIn`). Z is the GenX
    limit of the frozen program (`Outer.zRow`), so `GenX.zdot_identification` with φ = `Outer.phiH` of the frozen
-   registers and ψ = `Outer.psi0` gives Hat, Dot (Rem 2.6.6, eqn:dotket) and Init; OuterNonlin is `Outer.frz_eq`. -/
+   registers and ψ = `Outer.psi0` gives Hat, Dot (Rem 2.6.6) and Init; OuterNonlin is `Outer.frz_eq`. -/
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 
@@ -54,11 +54,6 @@ def PrimitiveProgram.Unwinding (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : F
     Prop :=
   Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
     ∀ ξ, P.encoded.ketIn c ξ k = Φ (fun j => zHat ξ (j.castLE k.isLt.le))
-
-/-- eqn:dotket: every unwinding gives Ż_k = Σ_t E[∂_tΦ] x̃ᵗ. -/
-def PrimitiveProgram.DotDeriv (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : Fin K) : Prop :=
-  ∀ Φ, P.Unwinding c zHat k Φ → P.DotSum c zHat k fun t =>
-    ∫ η, fderiv ℝ Φ (fun j => zHat η (j.castLE k.isLt.le)) (Pi.single t 1) ∂stdPi K
 
 /-- Init: an input line multiplies 1, and its G-var ket is its hat, of law N(0, 1). -/
 def PrimitiveProgram.InitKet (zHat : (Fin K → ℝ) → Fin K → ℝ) (k : Fin K) : Prop :=
@@ -150,7 +145,7 @@ variable {M V d : ℕ}
 /-- **Lean's ket satisfies TP4b Def 2.6.5's clauses** at every scalar tuple: Hat, Dot, Init, OuterNonlin. -/
 theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ) :
     (∃ zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ), P.HatKet c zHat ∧ ∀ k : Fin K,
-      P.DotKet c zHat k ∧ P.DotDeriv c zHat k ∧
+      P.DotKet c zHat k ∧
       ((∀ a ≤ (k : ℕ), P.order a = 0 ∧ ∀ w, Differentiable ℝ (fun x => P.lineKernel c a x w)) →
         ∃ Φ, P.Unwinding c zHat k Φ) ∧ P.InitKet c zHat k) ∧
     P.encoded.StageConsistent c K ∧ P.encoded.OuterNonlinKet c K := by
@@ -191,8 +186,8 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
       exact if_congr (cls_encoded P j k).symm (hZh ξ j) rfl
     · funext ξ j
       exact if_congr (cls_encoded P j k).symm rfl (hZh ξ j)
-  · obtain ⟨hspan, -, huniq, hderiv, -⟩ := hk k k.isLt
-    refine ⟨⟨?_, fun a ha ξ => ?_⟩, fun Φ ⟨hd, hpl, hΦ⟩ ξ => ?_, fun h0 => ?_, fun v hv => ?_⟩
+  · obtain ⟨hspan, -, huniq, -, -⟩ := hk k k.isLt
+    refine ⟨⟨?_, fun a ha ξ => ?_⟩, fun h0 => ?_, fun v hv => ?_⟩
     · obtain ⟨b, hb⟩ := GenX.zdot_span P.encoded.mat P.encoded.tr P.encoded.scale Outer.psi0 hφ k.isLt
       refine ⟨fun j => b j, fun t ht => ?_⟩
       have h := GenX.zdot_adjoint P.encoded.mat P.encoded.tr P.encoded.scale Outer.psi0 hφ k.isLt t.isLt
@@ -217,14 +212,6 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
           rfl
         · simp only [hZh, hX]
           rfl
-    · have h := hderiv Φ hd hpl
-        (fun η => (hX η k).symm.trans ((hΦ η).trans (congrArg Φ (funext fun j => hZh η _)))) ξ
-      refine (hZ ξ k).trans (h.trans ?_)
-      rw [hZh]
-      congr 1
-      exact sum_opp P k fun t _ => by
-        simp only [hZh, hX]
-        rfl
     · -- Unwind the program truncated after line k: up to line k it is P.
       have hagree : ∀ a < (k : ℕ), Fz a = Outer.trunc Fz (k + 1) a := fun a ha => (Outer.trunc_eq (by omega)).symm
       have hφ' : GenX.JointPL (Outer.phiH (Outer.trunc Fz (k + 1))) :=

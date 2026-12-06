@@ -770,8 +770,10 @@ NEXORT_MASTER_THEOREM = Claim(
         "θ → c₀ a.s. (c₀ = 0 is the paper's case), and c̊ defined by Def 2.6.5 [TP4b:1097-1130]: "
         "`(N.hist _).KetLimit c₀ v` says each Avg entry of v is E of its slot under some hats and kets, on any "
         "probability space in `Type`, satisfying the clauses (`nexort_ket_law`: Dot read as Rem 2.6.6's "
-        "normal equations, which eqn:dotket's E ∂ coefficients solve under a differentiable PL unwinding; Init "
-        "implied by Hat and OuterNonlin) of its compiled prefix `Nexort.prog` at the earlier entries. The clauses are stated on the compiled program (equal to Def 2.6.1's "
+        "normal equations, which eqn:dotket's E ∂ coefficients solve under a differentiable PL unwinding, so "
+        "eqn:dotket systems without such an unwinding are not covered; Init implied by Hat and OuterNonlin) of its "
+        "compiled prefix `Nexort.prog` at the earlier entries. The clauses are stated on the compiled program "
+        "(equal to Def 2.6.1's "
         "execution by `Nexort.compile_exec`): Def 2.6.1's vectors plus a constant-one register per initial vector "
         "and a copying register per MatMul. Such a v exists (it is `(N.hist _).limit c₀`), and for every such v: "
         "in both setups the scalars converge to v a.s., and an a.s. Õ(n^-1/2) initial error (Def 1.2.5 "
@@ -809,18 +811,19 @@ NEXORT_KET_CLAUSES = Claim(
         "ξ ~ N(0, I_K), satisfies each clause of TP4b Def 2.6.5 [TP4b:1097-1130]. Hat (eqn:hatketcovar): some linear "
         "ẑ = zHat ξ is centred Gaussian, E ẑ_i ẑ_j = [same symbol] E x̃^i x̃^j, independent across symbols "
         "(Wᵀ distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot (Rem 2.6.6 [TP4b:1147-1170]): line k's normal "
-        "equations are solvable, and every solution gives Z_k = ẑ_k + Σ_t a_t x̃^t. eqn:dotket holds for every "
-        "differentiable PL unwinding x̃^k = Φ(ẑ_<k), constructed only for order-0 differentiable kernels; otherwise "
-        "Dot rests on the normal equations. Init: an input line has x̃ = 1 and Z = ẑ ~ N(0, 1). OuterNonlin: stage "
+        "equations are solvable, and every solution gives Z_k = ẑ_k + Σ_t a_t x̃^t. A differentiable PL unwinding "
+        "x̃^k = Φ(ẑ_<k) exists for order-0 differentiable kernels, and there `nexort_ket_law`'s bridge gives "
+        "eqn:dotket; otherwise Dot rests on the normal equations. Init: an input line has x̃ = 1 and "
+        "Z = ẑ ~ N(0, 1). OuterNonlin: stage "
         "kets are consistent and H_k is `Outer.vlim` of ψ_k. Avg holds by definition (`ketAvg`). These are the "
-        "pointwise forms on Lean's latent space plus eqn:dotket; `nexort_ket_law` states the clauses on any "
+        "pointwise forms on Lean's latent space; `nexort_ket_law` states the clauses on any "
         "probability space and proves that they fix the kets' law."
     ),
     terms=(),
     lean_identity="""
 ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ),
   (∃ zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ), P.HatKet c zHat ∧ ∀ k : Fin K,
-    P.DotKet c zHat k ∧ P.DotDeriv c zHat k ∧
+    P.DotKet c zHat k ∧
     ((∀ a ≤ (k : ℕ), P.order a = 0 ∧ ∀ w, Differentiable ℝ (fun x => P.lineKernel c a x w)) →
       ∃ Φ, P.Unwinding c zHat k Φ) ∧ P.InitKet c zHat k) ∧
   P.encoded.StageConsistent c K ∧ P.encoded.OuterNonlinKet c K
@@ -844,7 +847,8 @@ NEXORT_KET_LAW = Claim(
         "normal equations (Stein's lemma), so an eqn:dotket system with such an unwinding satisfies Dot. "
         "Differences from the paper: Dot is read as Rem 2.6.6's normal equations with x the vectors multiplied by "
         "Wᵀ before line k (line k computing Wx), any solution accepted, and eqn:dotket systems are covered only "
-        "through that form. Init is not a clause: in the compiled encoding an initial vector is the hat line of a "
+        "through that form: those without a differentiable PL unwinding are not covered. Init is not a clause: in "
+        "the compiled encoding an initial vector is the hat line of a "
         "constant-one register with its own symbol, so Hat and OuterNonlin give x̃ = 1 and Z = ẑ ~ N(0, 1). The iid "
         "copies are a product measure; c is any tuple (the paper's initial c̊ = 0 is one case); no measurability or "
         "moment hypothesis is put on Z or H."
