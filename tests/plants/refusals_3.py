@@ -794,6 +794,15 @@ def _changing(start=0):
     return lambda *args, **kwargs: {"planted": Mono.of(width=next(count))}
 
 
+def _unsettling(real):
+    """`_solve` whose every derivation did not settle."""
+    def solved(*args, **kwargs):
+        d = copy.copy(real(*args, **kwargs))
+        d.unsettled += ("planted",)
+        return d
+    return solved
+
+
 def _minimum_added(real):
     """`_delta_terms` that adds an exact minimum of its own in a scratch build (one reading exact scales)."""
     def terms(op, xs, change, live, frozen, ctx):
@@ -875,7 +884,9 @@ DERIVE = {
         ("mlp", [("_grown_starts", _starts_moving(solve._grown_starts))]),
         ("mlp", [("_known", _changing())])], DerivationError),
         *guards(_derive_with, (), [([_FAILED_CHECK],), ([_FAILED_CHECK], True)],
-                (solve.CertificateValidationError, solve._UnverifiedInits))),
+                (solve.CertificateValidationError, solve._UnverifiedInits)),
+        Plant(lambda: _derive("mlp", [("_known", _changing()), ("_solve", _unsettling(solve._solve))]),
+              lambda: _derive("temperature"), raises=solve.Unsettled)),
     "tensor_engine.solve:_build_rows": guards(_derive, ("mlp",), [
         ("unit_sum",), ("mlp", [("_delta_terms", _minimum_added(solve._delta_terms))]),
         ("mlp", [("_binding_reads", lambda ctx: [Var("F", "planted")])])], (DerivationError, AssertionError,

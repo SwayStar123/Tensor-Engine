@@ -5345,8 +5345,10 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)
-    raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
-                          f"last issues: {derivation.issues}")
+    why = f"forward scales did not settle between solves; last state: {derivation.forward}"
+    if not derivation.settled:      # read off solves that did not settle: refused as they are (`Unsettled`)
+        raise Unsettled((why, *derivation.unsettled))
+    raise DerivationError(f"{why}; last issues: {derivation.issues}")
 
 
 MAX_FIXED_POINT_ITERATIONS = 10
@@ -7251,7 +7253,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             return None
         try:
             none, _ = solved(step, bottom)
-        except ScaleTooComplex:
+        except (ScaleTooComplex, Unsettled):
             return None
         return bottom if none.settled and none.built_changes == whole.built_changes else None
 
