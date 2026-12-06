@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
-import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Degenerate.Rank
+import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 
 /-! Compile fixed-matrix tangents and show convergence of the empirical Jacobian. -/

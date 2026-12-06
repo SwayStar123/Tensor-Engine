@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Univ.Layered.Tail
-import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Perturb
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Frozen
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Perturb
 
 /-! Restore scalar feedback by differentiating with the original matrix draw fixed. -/
 noncomputable section

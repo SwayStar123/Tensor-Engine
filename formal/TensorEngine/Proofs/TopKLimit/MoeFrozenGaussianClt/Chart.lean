@@ -1,11 +1,11 @@
 import Mathlib.Analysis.Calculus.FDeriv.Measurable
 import Mathlib.Analysis.Normed.Operator.Prod
 import Mathlib.MeasureTheory.SpecificCodomains.Pi
-import TensorEngine.Proofs.Blocks.GaussRows
+import Mathlib.RingTheory.Finiteness.Prod
 import TensorEngine.Proofs.CLT.EmpiricalDelta
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
+import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
-import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Probability
 
 
 /-! The empirical chart of a clamped GenX tape, with exact elimination at discarded pivots. -/

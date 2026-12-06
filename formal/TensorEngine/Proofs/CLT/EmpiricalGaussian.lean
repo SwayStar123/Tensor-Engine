@@ -2,6 +2,7 @@ import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.EmpiricalDelta
 import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.CLT.IidVector
+import TensorEngine.Proofs.CLT.VectorDelta
 
 /-! Gaussian limit of a same-sample influence expansion. -/
 open MeasureTheory ProbabilityTheory Filter Topology

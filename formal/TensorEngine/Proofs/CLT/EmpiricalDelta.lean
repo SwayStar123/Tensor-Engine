@@ -1,8 +1,7 @@
 import Mathlib.Analysis.Calculus.FDeriv.Measurable
 import Mathlib.Analysis.Normed.Operator.Prod
 import Mathlib.MeasureTheory.SpecificCodomains.Pi
-import TensorEngine.Proofs.CLT.VectorDelta
-import TensorEngine.Proofs.Limits.PLn
+import TensorEngine.Proofs.Programs.Master
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Probability
 
 /-! Influence expansions for empirical averages and smooth charts. -/

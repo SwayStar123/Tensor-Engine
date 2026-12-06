@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.TopKLimit.Defs
 
