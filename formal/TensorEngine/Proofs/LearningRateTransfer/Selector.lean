@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep.Moments
 import TensorEngine.Proofs.LearningRateTransfer.MeasurableArgmin
 import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
 
@@ -9,7 +8,7 @@ open TensorEngine.Programs TensorEngine.Programs.GenX
 
 noncomputable section
 
-namespace TensorEngine.LearningRateTransfer.Instance
+namespace TensorEngine.LearningRateTransfer
 
 private lemma initial_gvar {M n : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : InMap)
     (Ws : Idx M n → ℝ) (i : Fin n) (k : ℕ) : ∀ K (hk : k < K),
@@ -49,37 +48,40 @@ private lemma initial_row (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ) (Ws
   refine Or.inl (Finset.sum_congr rfl fun j _ => ?_)
   congr 2
 
-attribute [local fun_prop] continuous_tanh' continuous_d
+section Continuity
+
+variable {act dact dl : ℝ → ℝ}
 
 private lemma continuous_netOut {P : Type*} [TopologicalSpace P] {n : ℕ}
-    (W : P → Fin n → Fin n → ℝ) (U : P → Fin n → Fin 2 → ℝ) (v : P → Fin n → ℝ)
+    (ha : Continuous act) (W : P → Fin n → Fin n → ℝ) (U : P → Fin n → Fin 2 → ℝ) (v : P → Fin n → ℝ)
     (hW : ∀ i j, Continuous (fun p => W p i j)) (hU : ∀ i j, Continuous (fun p => U p i j))
     (hv : ∀ i, Continuous (fun p => v p i)) (x : Fin 2 → ℝ) :
-    Continuous (fun p => netOut Real.tanh (W p) (U p) (v p) x) := by
+    Continuous (fun p => netOut act (W p) (U p) (v p) x) := by
   simp only [netOut, netH2, netH1, Ops.linear_apply]
   fun_prop
 
 private lemma continuous_netStep {P : Type*} [TopologicalSpace P] {n : ℕ}
-    (y : ℝ) (η : P → ℝ) (W : P → Fin n → Fin n → ℝ) (U : P → Fin n → Fin 2 → ℝ)
+    (ha : Continuous act) (hd : Continuous dact) (hl : Continuous dl)
+    (η : P → ℝ) (W : P → Fin n → Fin n → ℝ) (U : P → Fin n → Fin 2 → ℝ)
     (v : P → Fin n → ℝ) (hη : Continuous η)
     (hW : ∀ i j, Continuous (fun p => W p i j)) (hU : ∀ i j, Continuous (fun p => U p i j))
     (hv : ∀ i, Continuous (fun p => v p i)) (x : Fin 2 → ℝ) :
-    (∀ i j, Continuous (fun p => netStepU Real.tanh d (fun f => f - y) (η p) (W p) (U p) (v p) x i j)) ∧
-    (∀ i j, Continuous (fun p => netStepW Real.tanh d (fun f => f - y) (η p) (W p) (U p) (v p) x i j)) ∧
-    (∀ i, Continuous (fun p => netStepV Real.tanh (fun f => f - y) (η p) (W p) (U p) (v p) x i)) := by
+    (∀ i j, Continuous (fun p => netStepU act dact dl (η p) (W p) (U p) (v p) x i j)) ∧
+    (∀ i j, Continuous (fun p => netStepW act dact dl (η p) (W p) (U p) (v p) x i j)) ∧
+    (∀ i, Continuous (fun p => netStepV act dl (η p) (W p) (U p) (v p) x i)) := by
   have h1 (i : Fin n) : Continuous (fun p => netH1 (U p) x i) := by
     simp only [netH1, Ops.linear_apply]
     fun_prop
-  have h2 (i : Fin n) : Continuous (fun p => netH2 Real.tanh (W p) (U p) x i) := by
+  have h2 (i : Fin n) : Continuous (fun p => netH2 act (W p) (U p) x i) := by
     simp only [netH2, Ops.linear_apply]
     fun_prop
-  have hout := continuous_netOut W U v hW hU hv x
+  have hout := continuous_netOut ha W U v hW hU hv x
   have hdelta (i : Fin n) :
-      Continuous (fun p => netDelta2 Real.tanh d (fun f => f - y) (W p) (U p) (v p) x i) := by
+      Continuous (fun p => netDelta2 act dact dl (W p) (U p) (v p) x i) := by
     simp only [netDelta2]
     fun_prop
   have hdx (i : Fin n) :
-      Continuous (fun p => netDx1 Real.tanh d (fun f => f - y) (W p) (U p) (v p) x i) := by
+      Continuous (fun p => netDx1 act dact dl (W p) (U p) (v p) x i) := by
     simp only [netDx1, Ops.linearT_apply]
     fun_prop
   refine ⟨?_, ?_, ?_⟩
@@ -93,54 +95,65 @@ private lemma continuous_netStep {P : Type*} [TopologicalSpace P] {n : ℕ}
     simp only [netStepV, netGradV]
     fun_prop
 
-private lemma continuous_sgdRun {P : Type*} [TopologicalSpace P] {n : ℕ} (y : ℝ) (η : P → ℝ)
+private lemma continuous_sgdRun {P : Type*} [TopologicalSpace P] {n : ℕ}
+    (ha : Continuous act) (hd : Continuous dact) (hl : Continuous dl) (η : P → ℝ)
     (U : P → Fin n → Fin 2 → ℝ) (W : P → Fin n → Fin n → ℝ) (v : P → Fin n → ℝ)
     (hη : Continuous η) (hU : ∀ i j, Continuous (fun p => U p i j))
     (hW : ∀ i j, Continuous (fun p => W p i j)) (hv : ∀ i, Continuous (fun p => v p i)) (t : ℕ) :
-    (∀ i j, Continuous (fun p => (sgdRun Real.tanh d (fun f => f - y) (η p) (U p, W p, v p) t).1 i j)) ∧
-    (∀ i j, Continuous (fun p => (sgdRun Real.tanh d (fun f => f - y) (η p) (U p, W p, v p) t).2.1 i j)) ∧
-    (∀ i, Continuous (fun p => (sgdRun Real.tanh d (fun f => f - y) (η p) (U p, W p, v p) t).2.2 i)) := by
+    (∀ i j, Continuous (fun p => (sgdRun act dact dl (η p) (U p, W p, v p) t).1 i j)) ∧
+    (∀ i j, Continuous (fun p => (sgdRun act dact dl (η p) (U p, W p, v p) t).2.1 i j)) ∧
+    (∀ i, Continuous (fun p => (sgdRun act dact dl (η p) (U p, W p, v p) t).2.2 i)) := by
   induction t with
   | zero => exact ⟨hU, hW, hv⟩
   | succ t ih =>
-    exact continuous_netStep y η _ _ _ hη ih.2.1 ih.1 ih.2.2 ![1, 0]
+    exact continuous_netStep ha hd hl η _ _ _ hη ih.2.1 ih.1 ih.2.2 ![1, 0]
 
-/-- The executed loss is jointly continuous in all initialization entries and the learning rate. -/
-theorem continuous_executedSquaredLoss (y : ℝ) (T t n : ℕ) :
+/-- The executed output is jointly continuous in initialization and learning rate. -/
+theorem continuous_executedOutput (ha : Continuous act) (hd : Continuous dact) (hl : Continuous dl)
+    (T t n : ℕ) :
     Continuous (fun p : (Idx (tK T + 1) n → ℝ) × ℝ =>
-      executedSquaredLoss Real.tanh d (fun f => f - y) T t y n p.1 p.2) := by
+      executedOutput act dact dl T t n p.1 p.2) := by
   have hrow (i : Fin n) (k : Fin 2) :
       Continuous (fun p : (Idx (tK T + 1) n → ℝ) × ℝ =>
-        tRw Real.tanh d (fun f => f - y) p.2 T p.1 i k) := by
+        tRw act dact dl p.2 T p.1 i k) := by
     simp_rw [initial_row]
     fun_prop
   have hU (i : Fin n) (j : Fin 2) : Continuous (fun p : (Idx (tK T + 1) n → ℝ) × ℝ =>
-      (![tRw Real.tanh d (fun f => f - y) p.2 T p.1 i 0, 0] : Fin 2 → ℝ) j) := by
+      (![tRw act dact dl p.2 T p.1 i 0, 0] : Fin 2 → ℝ) j) := by
     fin_cases j
     · exact hrow i 0
     · exact continuous_const
   have hW (i j : Fin n) : Continuous (fun p : (Idx (tK T + 1) n → ℝ) × ℝ => blk p.1 0 i j) := by
     simp only [blk]
     fun_prop
-  obtain ⟨hU1, hW1, hv1⟩ := continuous_sgdRun y Prod.snd _ _ _ continuous_snd hU hW
+  obtain ⟨hU1, hW1, hv1⟩ := continuous_sgdRun ha hd hl Prod.snd _ _ _ continuous_snd hU hW
     (fun i => hrow i 1) t
-  have hout := continuous_netOut _ _ _ hW1 hU1 hv1 ![1, 0]
-  simp only [executedSquaredLoss, executedOutput, tState_eq_sgdRun]
-  exact ((hout.sub continuous_const).pow 2).div_const 2
+  simp only [executedOutput, tState_eq_sgdRun]
+  exact continuous_netOut ha _ _ _ hW1 hU1 hv1 ![1, 0]
+
+/-- Joint continuity is preserved by squared evaluation loss. -/
+theorem continuous_executedSquaredLoss (ha : Continuous act) (hd : Continuous dact) (hl : Continuous dl)
+    (y : ℝ) (T t n : ℕ) :
+    Continuous (fun p : (Idx (tK T + 1) n → ℝ) × ℝ =>
+      executedSquaredLoss act dact dl T t y n p.1 p.2) :=
+  (((continuous_executedOutput ha hd hl T t n).sub continuous_const).pow 2).div_const 2
 
 /-- Measurable exact minimizers exist for every target, horizon and nonempty compact learning-rate window. -/
-theorem exists_measurable_argmin_selector_on (y a b : ℝ) (hab : a ≤ b) (T t : ℕ) :
+theorem exists_measurable_argmin_selector_on
+    (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (y a b : ℝ) (hab : a ≤ b) (T t : ℕ) :
     ∃ eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ,
       (∀ n, Measurable (eta n)) ∧
       ∀ n Ws, IsArgminOn
-        (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws)
+        (executedSquaredLoss act dact dl T t y n Ws)
         a b (eta n Ws) := by
-  refine ⟨fun n => maxArgmin (executedSquaredLoss Real.tanh d (fun f => f - y) T t y n) a b, ?_, ?_⟩
+  refine ⟨fun n => maxArgmin (executedSquaredLoss act dact dl T t y n) a b, ?_, ?_⟩
   · intro n
-    exact measurable_maxArgmin hab (continuous_executedSquaredLoss y T t n)
+    exact measurable_maxArgmin hab (continuous_executedSquaredLoss ha.continuous hd.continuous hl.continuous y T t n)
   · intro n Ws
-    exact maxArgmin_isArgmin hab (continuous_executedSquaredLoss y T t n) Ws
+    exact maxArgmin_isArgmin hab (continuous_executedSquaredLoss ha.continuous hd.continuous hl.continuous y T t n) Ws
 
-end TensorEngine.LearningRateTransfer.Instance
+end Continuity
 
-#print axioms TensorEngine.LearningRateTransfer.Instance.exists_measurable_argmin_selector_on
+end TensorEngine.LearningRateTransfer
+
+#print axioms TensorEngine.LearningRateTransfer.exists_measurable_argmin_selector_on

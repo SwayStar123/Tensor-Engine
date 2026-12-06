@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Identify
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Selector
+import TensorEngine.Proofs.LearningRateTransfer.Selector
 import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 
@@ -682,7 +682,7 @@ theorem order_one_window_root_selector {a₀ a b c₀ c : ℝ} (w : OrderOneWind
     · exact huniq η ⟨h, hη.2⟩ heq
   refine ⟨ηStar, hStar, ?_, ?_, ?_, ?_, ?_,
     ⟨kernel_margin hStar.1.le, sub_pos.mpr w.kernel_lt_a⟩, ?_, kernel_root,
-    exists_measurable_argmin_selector_on 1 a₀ b (ha₀.trans w.a_lt_b.le) 1 1⟩
+    exists_measurable_argmin_selector_on lip_tanh lip_dtanh (lip_sub 1) 1 a₀ b (ha₀.trans w.a_lt_b.le) 1 1⟩
   · simpa only [programOutput_eq_F, mul_one] using hroot
   · simpa only [programOutput_eq_F, mul_one] using hsep
   · simpa only [programOutput_eq_F, mul_one] using hcoarse

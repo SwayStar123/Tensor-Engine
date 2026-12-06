@@ -1,7 +1,6 @@
 /- Stability of a sign change of the limiting output: the executed output crosses the
    same level in the same open learning-rate interval with probability tending to one. -/
-import TensorEngine.Proofs.LearningRateTransfer.FiniteWidth
-import TensorEngine.Proofs.LearningRateTransfer.TrainTransfer
+import TensorEngine.Proofs.LearningRateTransfer.Selector
 
 open MeasureTheory Set Filter Topology
 
@@ -64,37 +63,37 @@ theorem crossing_zero_stability_of_tendsto {Ω : ℕ → Type*} [∀ n, Measurab
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le)
     fun n => (measure_mono (hsub n)).trans (measure_union_le _ _)
 
-/-- The executed tanh output is Lipschitz, hence continuous, in η on every compact interval. -/
-private lemma executed_tanh_continuousOn (y : ℝ) (T t n : ℕ) (Ws : Idx (tK T + 1) n → ℝ) (a b : ℝ) :
-    ContinuousOn (executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws)
-      (Icc a b) := by
-  obtain ⟨K, hK⟩ := tExec_lipschitzOn_compact lip_tanh lip_dtanh (lip_sub y) T Ws t a b
-  exact hK.continuousOn
+variable {act dact dl : ℝ → ℝ} {B : ℝ}
 
 /-- A strict sign change of the limit output across `[ξ - h, ξ + h]` gives, with probability tending to one,
     an executed learning rate in the open interval hitting `y`. -/
-theorem crossing_zero_stability (y ξ h : ℝ) (hh : 0 < h) {T t : ℕ} (ht : t ≤ T)
-    (hsign : (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ - h) - y)
-      * (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ + h) - y) < 0) :
+theorem crossing_zero_stability
+    (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl)
+    (y ξ h : ℝ) (hh : 0 < h) {T t : ℕ} (ht : t ≤ T)
+    (hsign : (limitingOutput act dact dl T t (ξ - h) - y)
+      * (limitingOutput act dact dl T t (ξ + h) - y) < 0) :
     Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ¬ ∃ ζ ∈ Ioo (ξ - h) (ξ + h),
-      executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws ζ = y})
+      executedOutput act dact dl T t n Ws ζ = y})
       atTop (𝓝 0) := by
-  have hpt := fun η => tExec_out_limit_free (η := η) lip_tanh lip_dtanh abs_dtanh_le_one (lip_sub y) ht
+  have hpt := fun η => tExec_out_limit_free (η := η) ha hd hB hl ht
   exact crossing_zero_stability_of_tendsto _ _ _ y ξ h hh
-    (fun n Ws => executed_tanh_continuousOn y T t n Ws _ _) hsign (hpt (ξ - h)) (hpt (ξ + h))
+    (fun n Ws => ((continuous_executedOutput ha.continuous hd.continuous hl.continuous T t n).comp
+      (continuous_const.prodMk continuous_id)).continuousOn)
+    hsign (hpt (ξ - h)) (hpt (ξ + h))
 
 /-- Hence the executed argmin set on `[a, b] ⊇ [ξ - h, ξ + h]` meets `(ξ - h, ξ + h)` with probability tending to one. -/
-theorem crossing_argmin_stability (y ξ h a b : ℝ) (hh : 0 < h) (ha : a ≤ ξ - h)
+theorem crossing_argmin_stability
+    (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl)
+    (y ξ h a b : ℝ) (hh : 0 < h) (hlo : a ≤ ξ - h)
     (hb : ξ + h ≤ b) {T t : ℕ} (ht : t ≤ T)
-    (hsign : (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ - h) - y)
-      * (limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ + h) - y) < 0) :
+    (hsign : (limitingOutput act dact dl T t (ξ - h) - y)
+      * (limitingOutput act dact dl T t (ξ + h) - y) < 0) :
     Tendsto (fun n => matsLaw (tK T + 1) n {Ws | Disjoint (Ioo (ξ - h) (ξ + h))
-      (argminSet (executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2)
-        (fun f => f - y) T t y n Ws) a b)}) atTop (𝓝 0) := by
+      (argminSet (executedSquaredLoss act dact dl T t y n Ws) a b)}) atTop (𝓝 0) := by
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
-    (crossing_zero_stability y ξ h hh ht hsign) (fun _ => zero_le) fun n => measure_mono ?_
+    (crossing_zero_stability ha hd hB hl y ξ h hh ht hsign) (fun _ => zero_le) fun n => measure_mono ?_
   rintro Ws hdis ⟨ζ, hζ, hζy⟩
-  refine Set.disjoint_left.mp hdis hζ ⟨⟨ha.trans hζ.1.le, hζ.2.le.trans hb⟩, fun x _ => ?_⟩
+  refine Set.disjoint_left.mp hdis hζ ⟨⟨hlo.trans hζ.1.le, hζ.2.le.trans hb⟩, fun x _ => ?_⟩
   unfold executedSquaredLoss
   rw [hζy, sub_self, zero_pow two_ne_zero, zero_div]
   positivity
