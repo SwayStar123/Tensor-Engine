@@ -72,7 +72,8 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
     cached = damping(replace(d), ADAM)
 
     assert cached == plain
-    assert vars(cached.derivation) == vars(plain.derivation)
+    # every copy starts its own `solve.Memo` (compared by identity)
+    assert vars(cached.derivation) | {"memo": None} == vars(plain.derivation) | {"memo": None}
     assert cached.change[-1]["stream"] == Estimate(d.delta["stream"])
     assert observed and observed[0] > 0
 

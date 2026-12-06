@@ -152,7 +152,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case[route-width-muon]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[feature_softmax]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[hyper_residual]",
-    "test_conformance.py::test_primitive_case_deviations_are_seen[route]",
     "test_soundness.py::test_a_planted_wrong_declaration_is_refuted",
     "test_soundness.py::test_every_primitive_and_every_probe_is_exercised",
     "test_soundness.py::test_linearity_is_refuted_by_a_small_local_bend_only",

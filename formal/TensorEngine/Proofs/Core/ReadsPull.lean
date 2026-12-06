@@ -1,4 +1,9 @@
 /- The per-op transfer's soundness (`Proofs/Core/Reads.lean` gives the model and the meaning of a read). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.CharP.Defs
+import Mathlib.Algebra.EuclideanDomain.Basic
+import Mathlib.Algebra.EuclideanDomain.Int
+import Mathlib.Tactic.Ring
 import TensorEngine.Proofs.Core.ReadsJoin
 
 namespace TensorEngine.Core.Reads
