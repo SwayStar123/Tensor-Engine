@@ -46,8 +46,9 @@ lemma inv_E_oneHot {x : Fin S → Fin d → ℝ} {η : ℝ} {dl : Fin S → ℝ 
     {t : Fin (T + 1)} (tok : Fin S → Fin d) (hx : x = oneHotX tok) (hI : Inv x η dl Ws t) (i : Fin n) (c : Fin d) :
     (exSt x η dl Ws t.val).E i c = rwA x η dl Ws i ((numbering H S d T).idx (Tag.emb c))
       - η * ∑ r : Fin t.val, ∑ p' ∈ univ.filter (fun p' => tok p' = c),
-          evA x η dl Ws ((sdA x η dl Ws (stp t r)).gH p') i := by
+          evAWith x (Training.uniform (.sgd η)) dl Ws ((sdAWith x (Training.uniform (.sgd η)) dl Ws (stp t r)).gH p') i := by
   rw [hI.1 i c]
+  simp only [Training.uniform, LinearFilter.base_sgd, LinearFilter.weight_sgd, one_mul, ← Finset.mul_sum]
   congr 2
   refine Finset.sum_congr rfl fun r _ => ?_
   rw [Finset.sum_filter]

@@ -41,7 +41,7 @@ lemma cvp_zero_of_odd {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ :
         _ = |X n ω - c| + |X n ω + c| := add_comm _ _
     have h4 : |c + c| = 2 * |c| := by
       rw [← two_mul, abs_mul]
-      simp
+      simp [Training.uniform]
     linarith [hω.1, hω.2]
   have hlim : Tendsto (fun n => μ n {ω | |c| ≤ |X n ω - c|} + μ n {ω | |c| ≤ |X n ω + c|}) atTop (𝓝 0) := by
     have := h1.add h1
@@ -88,7 +88,7 @@ lemma flipArrE_mp : MeasurePreserving (flipArrE M n F) (matsLaw M n) (matsLaw M 
   have hneg : MeasurePreserving (fun x : ℝ => -x) (gaussianReal 0 1) (gaussianReal 0 1) := by
     refine ⟨measurable_neg, ?_⟩
     rw [gaussianReal_map_neg]
-    simp
+    simp [Training.uniform]
   exact measurePreserving_pi (fun _ : Idx M n => gaussianReal 0 1) (fun _ : Idx M n => gaussianReal 0 1)
     (f := fun c (x : ℝ) => if F c.1 then -x else x) fun c => by
       by_cases hc : F c.1
@@ -138,7 +138,7 @@ lemma g_emb (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (c : Fin d) (i : Fin
   refine h.trans ?_
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  have e1 : (attnSpec x η dl).cst (Tag.emb c) (mtA x η dl Ws) = 1 := by simp [attnSpec, attnCst, attnUse]
+  have e1 : (attnSpec x η dl).cst (Tag.emb c) (mtA x η dl Ws) = 1 := by simp [attnSpec, attnSpecWith, attnCst, attnUse]
   have e2 : (attnSpec x η dl).inp (Tag.emb c) (mtA x η dl Ws) = 0 := rfl
   rw [e1, e2]
   simp [evG_zero]
@@ -154,15 +154,16 @@ lemma rw_emb_flip (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (c : Fin d) (i
   rw [g_emb x η dl, g_emb x η dl, flip_blk_other _ _ (fresh_ne _)]
 
 lemma Htok_flip (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (p : Fin S) :
-    Htok x η dl (flipW (wQ S d T) Ws) p = Htok x η dl Ws p := by
+    HtokWith x (Training.uniform (.sgd η)) dl (flipW (wQ S d T) Ws) p = HtokWith x (Training.uniform (.sgd η)) dl Ws p := by
   funext j
-  unfold Htok hF
+  unfold HtokWith hF
   simp only [evG_sum, evG_smul, bs, evG_single, rw_emb_flip x η dl]
 
 lemma rw_fq_flip (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (p : Fin S) (i : Fin n) :
     rwA x η dl (flipW (wQ S d T) Ws) i ((numbering S d T).idx (Tag.fq p))
       = - rwA x η dl Ws i ((numbering S d T).idx (Tag.fq p)) := by
-  rw [g_fq, g_fq, Htok_flip]
+  unfold rwA
+  rw [g_fqWith, g_fqWith, Htok_flip]
   have : ∀ j, wsMat (flipW (wQ S d T) Ws) 0 i j = - wsMat Ws 0 i j := fun j => flip_blk_self Ws i j
   simp only [this]
   rw [← neg_mul, ← Finset.sum_neg_distrib]
@@ -173,28 +174,30 @@ lemma rw_fq_flip (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (p : Fin S) (i 
 lemma rw_fk_flip (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (p : Fin S) (i : Fin n) :
     rwA x η dl (flipW (wQ S d T) Ws) i ((numbering S d T).idx (Tag.fk p))
       = rwA x η dl Ws i ((numbering S d T).idx (Tag.fk p)) := by
-  rw [g_fk, g_fk, Htok_flip]
+  unfold rwA
+  rw [g_fkWith, g_fkWith, Htok_flip]
   have : wsMat (flipW (wQ S d T) Ws) 1 = wsMat Ws 1 := by
     unfold wsMat
     exact flip_blk_other Ws _ (by intro h; have := congrArg Fin.val h; simp [wQ] at this)
   rw [this]
 
 lemma evA_Q_zero (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (t : Fin (T + 1)) (ht : t.val = 0) (p : Fin S) (i : Fin n) :
-    evA x η dl Ws ((sdA x η dl Ws t).Q p) i = rwA x η dl Ws i ((numbering S d T).idx (Tag.fq p)) := by
+    evAWith x (Training.uniform (.sgd η)) dl Ws ((sdAWith x (Training.uniform (.sgd η)) dl Ws t).Q p) i = rwA x η dl Ws i ((numbering S d T).idx (Tag.fq p)) := by
   haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
   rw [evA_Q]
-  simp
+  simp [Training.uniform, rwA]
 
 lemma evA_K_zero (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (t : Fin (T + 1)) (ht : t.val = 0) (p : Fin S) (i : Fin n) :
-    evA x η dl Ws ((sdA x η dl Ws t).K p) i = rwA x η dl Ws i ((numbering S d T).idx (Tag.fk p)) := by
+    evAWith x (Training.uniform (.sgd η)) dl Ws ((sdAWith x (Training.uniform (.sgd η)) dl Ws t).K p) i = rwA x η dl Ws i ((numbering S d T).idx (Tag.fk p)) := by
   haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
   rw [evA_K]
-  simp
+  simp [Training.uniform, rwA]
 
 /-- The score moment of block 0 is odd under W_Q ↦ −W_Q. -/
 lemma score_odd (Ws : Idx (nMat (numbering S d T) 4) n → ℝ) (p q : Fin S) :
     mtA x η dl (flipW (wQ S d T) Ws) (Tag.sc (t0 T) p q) = - mtA x η dl Ws (Tag.sc (t0 T) p q) := by
-  rw [m_sc, m_sc, ← neg_div, ← Finset.sum_neg_distrib]
+  unfold mtA
+  rw [m_scWith, m_scWith, ← neg_div, ← Finset.sum_neg_distrib]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [evA_Q_zero x η dl _ (t0 T) rfl, evA_K_zero x η dl _ (t0 T) rfl, evA_Q_zero x η dl _ (t0 T) rfl, evA_K_zero x η dl _ (t0 T) rfl,

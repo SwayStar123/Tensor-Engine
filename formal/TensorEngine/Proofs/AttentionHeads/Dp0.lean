@@ -86,7 +86,7 @@ lemma rwF_emb (c : Fin d) (i : Fin n) :
   refine h.trans ?_
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  have e1 : (attnSpec x η dl).cst (Tag.emb c) (msT H T x η dl) = 1 := by simp [attnSpec, attnCst, attnUse]
+  have e1 : (attnSpec x η dl).cst (Tag.emb c) (msT H T x η dl) = 1 := by simp [attnSpec, attnSpecWith, attnCst, attnUse]
   have e2 : (attnSpec x η dl).inp (Tag.emb c) (msT H T x η dl) = 0 := rfl
   rw [e1, e2]
   simp [Fz.evF_zero]
@@ -101,7 +101,7 @@ lemma rwF_rd (i : Fin n) :
   refine h.trans ?_
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  have e1 : (attnSpec x η dl).cst (Tag.rd : Tag H S d T) (msT H T x η dl) = 1 := by simp [attnSpec, attnCst, attnUse]
+  have e1 : (attnSpec x η dl).cst (Tag.rd : Tag H S d T) (msT H T x η dl) = 1 := by simp [attnSpec, attnSpecWith, attnCst, attnUse]
   have e2 : (attnSpec x η dl).inp (Tag.rd : Tag H S d T) (msT H T x η dl) = 0 := rfl
   rw [e1, e2]
   simp [Fz.evF_zero]
@@ -116,8 +116,7 @@ lemma rwF_fz (k : Fin 3) (hd : Fin H) (t : Fin (T + 1)) (p : Fin S) (i : Fin n) 
   refine h.trans ?_
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  rw [attn_cst_use (x := x) (η := η) (dl := dl) (a := Tag.fz k hd t p) rfl, zero_add]
-  rfl
+  simp only [attnSpec, attnSpecWith, attnCst, attnUse, reduceCtorEq, ite_false, zero_add] <;> rfl
 
 /-- G-var of W_O^h transposed on gy_tp, frozen. -/
 lemma rwF_bo (hd : Fin H) (t : Fin (T + 1)) (p : Fin S) (i : Fin n) :
@@ -129,8 +128,7 @@ lemma rwF_bo (hd : Fin H) (t : Fin (T + 1)) (p : Fin S) (i : Fin n) :
   refine h.trans ?_
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  rw [attn_cst_use (x := x) (η := η) (dl := dl) (a := Tag.bo hd t p) rfl, zero_add]
-  rfl
+  simp only [attnSpec, attnSpecWith, attnCst, attnUse, reduceCtorEq, ite_false, zero_add] <;> rfl
 
 /-- G-var of W_k^h transposed on gZ^k_tp, frozen. -/
 lemma rwF_bz (k : Fin 3) (hd : Fin H) (t : Fin (T + 1)) (p : Fin S) (i : Fin n) :
@@ -142,8 +140,7 @@ lemma rwF_bz (k : Fin 3) (hd : Fin H) (t : Fin (T + 1)) (p : Fin S) (i : Fin n) 
   refine h.trans ?_
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  rw [attn_cst_use (x := x) (η := η) (dl := dl) (a := Tag.bz k hd t p) rfl, zero_add]
-  rfl
+  simp only [attnSpec, attnSpecWith, attnCst, attnUse, reduceCtorEq, ite_false, zero_add] <;> rfl
 
 /-! The frozen evaluation of the block-0 forms -/
 

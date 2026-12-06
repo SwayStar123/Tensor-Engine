@@ -1,5 +1,5 @@
 /- The bounds of the attention forms (support below a rank, dependence on moments of smaller rank): induction over the
-   blocks (`locBd`), then `attn_wellOrdered`. -/
+   blocks (`locBd`), then `attn_wellOrderedWith`. -/
 import Mathlib.Tactic.Cases
 import TensorEngine.Proofs.AttentionLimit.ExecGen
 import TensorEngine.Proofs.AttentionLimit.FormsOrder
@@ -10,7 +10,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.AttnNet
 
-variable {S d T : ℕ} (η : ℝ) (dl : Fin S → ℝ → ℝ)
+variable {S d T : ℕ} (upd : Training) (dl : Fin S → ℝ → ℝ)
 
 /-- The base rank of block t. -/
 abbrev bB (t : Fin (T + 1)) : ℕ := 16 * (t.val + 1)
@@ -20,55 +20,55 @@ lemma Bd.congr {κs κd : ℕ} {F G : (Tag S d T → ℝ) → LF S d T} (h : ∀
   have : F = G := funext h
   rwa [← this]
 
-lemma sdF_Q (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).Q p = qF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_K (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).K p = kF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_V (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).V p = vvF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_A (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).A p = aF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_Y (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).Y p = yF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_gy (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).gy p = gyF η dl m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_gA (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).gA p = gAF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_gQ (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).gQ p = gQF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_gK (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).gK p = gKF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_gV (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
-    (sdF η dl m t).gV p = gVF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
-lemma sdF_v (m : Tag S d T → ℝ) (t : Fin (T + 1)) :
-    (sdF η dl m t).v = rdF η dl m t (fun r => sdF η dl m (stp t r)) := by rw [sdF_eq]; rfl
+lemma sdF_QWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).Q p = qFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_KWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).K p = kFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_VWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).V p = vvFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_AWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).A p = aFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_YWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).Y p = yFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_gyWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).gy p = gyFWith upd dl m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_gAWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).gA p = gAFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_gQWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).gQ p = gQFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_gKWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).gK p = gKFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_gVWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdFWith upd dl m t).gV p = gVFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := by rw [sdF_eqWith]; rfl
+lemma sdF_vWith (m : Tag S d T → ℝ) (t : Fin (T + 1)) :
+    (sdFWith upd dl m t).v = rdFWith upd dl m t (fun r => sdFWith upd dl m (stp t r)) := by rw [sdF_eqWith]; rfl
 
 /-- The bounds of the forms of block t. -/
-def LocBd (d : ℕ) (η : ℝ) (dl : Fin S → ℝ → ℝ) (t : Fin (T + 1)) : Prop :=
-  (∀ p, Bd (bB t) (bB t) fun m : Tag S d T → ℝ => (sdF η dl m t).Q p) ∧
-  (∀ p, Bd (bB t) (bB t) fun m : Tag S d T → ℝ => (sdF η dl m t).K p) ∧
-  (∀ p, Bd (bB t) (bB t) fun m : Tag S d T → ℝ => (sdF η dl m t).V p) ∧
-  (∀ p, Bd (bB t) (bB t + 2) fun m : Tag S d T → ℝ => (sdF η dl m t).A p) ∧
-  (∀ p, Bd (bB t + 4) (bB t + 3) fun m : Tag S d T → ℝ => (sdF η dl m t).Y p) ∧
-  (Bd (bB t) (bB t) fun m : Tag S d T → ℝ => (sdF η dl m t).v) ∧
-  (∀ p, Bd (bB t) (bB t + 5) fun m : Tag S d T → ℝ => (sdF η dl m t).gy p) ∧
-  (∀ p, Bd (bB t + 7) (bB t + 6) fun m : Tag S d T → ℝ => (sdF η dl m t).gA p) ∧
-  (∀ p, Bd (bB t + 7) (bB t + 8) fun m : Tag S d T → ℝ => (sdF η dl m t).gV p) ∧
-  (∀ p, Bd (bB t) (bB t + 8) fun m : Tag S d T → ℝ => (sdF η dl m t).gQ p) ∧
-  (∀ p, Bd (bB t) (bB t + 8) fun m : Tag S d T → ℝ => (sdF η dl m t).gK p)
+def LocBd (d : ℕ) (upd : Training) (dl : Fin S → ℝ → ℝ) (t : Fin (T + 1)) : Prop :=
+  (∀ p, Bd (bB t) (bB t) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).Q p) ∧
+  (∀ p, Bd (bB t) (bB t) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).K p) ∧
+  (∀ p, Bd (bB t) (bB t) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).V p) ∧
+  (∀ p, Bd (bB t) (bB t + 2) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).A p) ∧
+  (∀ p, Bd (bB t + 4) (bB t + 3) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).Y p) ∧
+  (Bd (bB t) (bB t) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).v) ∧
+  (∀ p, Bd (bB t) (bB t + 5) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).gy p) ∧
+  (∀ p, Bd (bB t + 7) (bB t + 6) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).gA p) ∧
+  (∀ p, Bd (bB t + 7) (bB t + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).gV p) ∧
+  (∀ p, Bd (bB t) (bB t + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).gQ p) ∧
+  (∀ p, Bd (bB t) (bB t + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m t).gK p)
 
 /-- What the later blocks read of block s. -/
-def HistBd (d : ℕ) (η : ℝ) (dl : Fin S → ℝ → ℝ) (s : Fin (T + 1)) : Prop :=
-  ∀ p, (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).A p) ∧
-    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).Y p) ∧
-    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).gy p) ∧
-    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).gQ p) ∧
-    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).gK p) ∧
-    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).gV p)
+def HistBd (d : ℕ) (upd : Training) (dl : Fin S → ℝ → ℝ) (s : Fin (T + 1)) : Prop :=
+  ∀ p, (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m s).A p) ∧
+    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m s).Y p) ∧
+    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m s).gy p) ∧
+    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m s).gQ p) ∧
+    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m s).gK p) ∧
+    (Bd (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdFWith upd dl m s).gV p)
 
-variable {η dl}
+variable {upd dl}
 
-lemma LocBd.hist {t : Fin (T + 1)} (h : LocBd d η dl t) : HistBd d η dl t := by
+lemma LocBd.hist {t : Fin (T + 1)} (h : LocBd d upd dl t) : HistBd d upd dl t := by
   obtain ⟨-, -, -, hA, hY, -, hgy, -, hgV, hgQ, hgK⟩ := h
   exact fun p => ⟨(hA p).mono (by omega) (by omega), (hY p).mono (by omega) (by omega),
     (hgy p).mono (by omega) (by omega), (hgQ p).mono (by omega) (by omega),
@@ -88,71 +88,76 @@ lemma depS_dSF (t : Fin (T + 1)) (p q : Fin S) : DepS (bB t + 8) fun m : Tag S d
   exact ((depS_pw t p q).mono (by omega)).mul
     ((depS_dp t p q).sub (DepS.sum _ fun j _ => (depS_dp t p j).mul ((depS_pw t p j).mono (by omega))))
 
-lemma locBd_of_hist (t : Fin (T + 1)) (hist : ∀ r : Fin t.val, HistBd d η dl (stp t r)) : LocBd d η dl t := by
+private lemma Bd.filter {a b : ℕ} (u : LinearFilter) (t : ℕ) {F : (Tag S d T → ℝ) → LF S d T}
+    {G : Fin t → (Tag S d T → ℝ) → LF S d T} (hF : Bd a b F) (hG : ∀ r, Bd a b (G r)) :
+    Bd a b fun m => filterForm u t (F m) (fun r => G r m) :=
+  Bd.sub (Bd.smulc _ hF) (Bd.sum _ fun r _ => Bd.smulc _ (hG r))
+
+lemma locBd_of_hist (t : Fin (T + 1)) (hist : ∀ r : Fin t.val, HistBd d upd dl (stp t r)) : LocBd d upd dl t := by
   have hle : ∀ r : Fin t.val, bB (stp t r) + 8 ≤ bB t := fun r => by
     have := r.isLt
     simp only [bB, stp]
     omega
-  have hQ : ∀ p, Bd (bB t) (bB t) fun m => qF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
-    unfold qF
-    refine Bd.sub (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+  have hQ : ∀ p, Bd (bB t) (bB t) fun m => qFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := fun p => by
+    unfold qFWith
+    refine Bd.filter _ _ (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (fun r => Bd.sum _ fun p' _ => ?_)
     exact Bd.smul (depS_proj _ (by simp only [Tag.rk, bB]; omega))
       (((hist r p').2.2.2.1).mono (hle r) (hle r))
-  have hK : ∀ p, Bd (bB t) (bB t) fun m => kF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
-    unfold kF
-    refine Bd.sub (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+  have hK : ∀ p, Bd (bB t) (bB t) fun m => kFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := fun p => by
+    unfold kFWith
+    refine Bd.filter _ _ (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (fun r => Bd.sum _ fun p' _ => ?_)
     exact Bd.smul (depS_proj _ (by simp only [Tag.rk, bB]; omega))
       (((hist r p').2.2.2.2.1).mono (hle r) (hle r))
-  have hV : ∀ p, Bd (bB t) (bB t) fun m => vvF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
-    unfold vvF
-    refine Bd.sub (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+  have hV : ∀ p, Bd (bB t) (bB t) fun m => vvFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := fun p => by
+    unfold vvFWith
+    refine Bd.filter _ _ (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (fun r => Bd.sum _ fun p' _ => ?_)
     exact Bd.smul (depS_proj _ (by simp only [Tag.rk, bB]; omega))
       (((hist r p').2.2.2.2.2).mono (hle r) (hle r))
-  have hA : ∀ p, Bd (bB t) (bB t + 2) fun m => aF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
-    unfold aF
+  have hA : ∀ p, Bd (bB t) (bB t + 2) fun m => aFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := fun p => by
+    unfold aFWith
     exact Bd.sum _ fun q _ => Bd.smul (depS_pw t p q) ((hV q).mono le_rfl (by omega))
-  have hY : ∀ p, Bd (bB t + 4) (bB t + 3) fun m => yF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
-    unfold yF
-    refine Bd.sub (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+  have hY : ∀ p, Bd (bB t + 4) (bB t + 3) fun m => yFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := fun p => by
+    unfold yFWith
+    refine Bd.filter _ _ (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (fun r => Bd.sum _ fun p' _ => ?_)
     exact Bd.smul (depS_proj _ (by simp only [Tag.rk, bB, stp]; omega))
       (((hist r p').2.2.1).mono (by have := hle r; omega) (by have := hle r; omega))
-  have hv : Bd (bB t) (bB t) fun m : Tag S d T → ℝ => rdF η dl m t (fun r => sdF η dl m (stp t r)) := by
-    unfold rdF
-    refine Bd.sub (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+  have hv : Bd (bB t) (bB t) fun m : Tag S d T → ℝ => rdFWith upd dl m t (fun r => sdFWith upd dl m (stp t r)) := by
+    unfold rdFWith
+    refine Bd.filter _ _ (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (fun r => Bd.sum _ fun p' _ => ?_)
     have hr := r.isLt
     exact Bd.smul (DepS.comp (depS_proj _ (by simp only [Tag.rk, bB, stp]; omega)) (dl p'))
       (((hist r p').2.1).mono (hle r) (hle r))
-  have hgy : ∀ p, Bd (bB t) (bB t + 5) fun m => gyF η dl m t (fun r => sdF η dl m (stp t r)) p := fun p => by
-    unfold gyF
+  have hgy : ∀ p, Bd (bB t) (bB t + 5) fun m => gyFWith upd dl m t (fun r => sdFWith upd dl m (stp t r)) p := fun p => by
+    unfold gyFWith
     exact Bd.smul (DepS.comp (depS_proj _ (by simp only [Tag.rk, bB]; omega)) (dl p)) (hv.mono le_rfl (by omega))
-  have hgA : ∀ p, Bd (bB t + 7) (bB t + 6) fun m => gAF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
-    unfold gAF
-    refine Bd.sub (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+  have hgA : ∀ p, Bd (bB t + 7) (bB t + 6) fun m => gAFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := fun p => by
+    unfold gAFWith
+    refine Bd.filter _ _ (Bd.bs _ (by simp only [Tag.rk, bB]; omega)) (fun r => Bd.sum _ fun p' _ => ?_)
     have hr := r.isLt
     exact Bd.smul (depS_proj _ (by simp only [Tag.rk, bB, stp]; omega))
       (((hist r p').1).mono (by have := hle r; omega) (by have := hle r; omega))
-  have hgV : ∀ q, Bd (bB t + 7) (bB t + 8) fun m => gVF η m t (fun r => sdF η dl m (stp t r)) q := fun q => by
-    unfold gVF
+  have hgV : ∀ q, Bd (bB t + 7) (bB t + 8) fun m => gVFWith upd m t (fun r => sdFWith upd dl m (stp t r)) q := fun q => by
+    unfold gVFWith
     exact Bd.sum _ fun p _ => Bd.smul ((depS_pw t p q).mono (by omega)) ((hgA p).mono le_rfl (by omega))
-  have hgQ : ∀ p, Bd (bB t) (bB t + 8) fun m => gQF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
-    unfold gQF
+  have hgQ : ∀ p, Bd (bB t) (bB t + 8) fun m => gQFWith upd m t (fun r => sdFWith upd dl m (stp t r)) p := fun p => by
+    unfold gQFWith
     exact Bd.sum _ fun q _ => Bd.smul (depS_dSF t p q) ((hK q).mono le_rfl (by omega))
-  have hgK : ∀ q, Bd (bB t) (bB t + 8) fun m => gKF η m t (fun r => sdF η dl m (stp t r)) q := fun q => by
-    unfold gKF
+  have hgK : ∀ q, Bd (bB t) (bB t + 8) fun m => gKFWith upd m t (fun r => sdFWith upd dl m (stp t r)) q := fun q => by
+    unfold gKFWith
     exact Bd.sum _ fun p _ => Bd.smul (depS_dSF t p q) ((hQ p).mono le_rfl (by omega))
-  exact ⟨fun p => (hQ p).congr fun w => (sdF_Q η dl w t p).symm,
-    fun p => (hK p).congr fun w => (sdF_K η dl w t p).symm,
-    fun p => (hV p).congr fun w => (sdF_V η dl w t p).symm,
-    fun p => (hA p).congr fun w => (sdF_A η dl w t p).symm,
-    fun p => (hY p).congr fun w => (sdF_Y η dl w t p).symm,
-    hv.congr fun w => (sdF_v η dl w t).symm,
-    fun p => (hgy p).congr fun w => (sdF_gy η dl w t p).symm,
-    fun p => (hgA p).congr fun w => (sdF_gA η dl w t p).symm,
-    fun p => (hgV p).congr fun w => (sdF_gV η dl w t p).symm,
-    fun p => (hgQ p).congr fun w => (sdF_gQ η dl w t p).symm,
-    fun p => (hgK p).congr fun w => (sdF_gK η dl w t p).symm⟩
+  exact ⟨fun p => (hQ p).congr fun w => (sdF_QWith upd dl w t p).symm,
+    fun p => (hK p).congr fun w => (sdF_KWith upd dl w t p).symm,
+    fun p => (hV p).congr fun w => (sdF_VWith upd dl w t p).symm,
+    fun p => (hA p).congr fun w => (sdF_AWith upd dl w t p).symm,
+    fun p => (hY p).congr fun w => (sdF_YWith upd dl w t p).symm,
+    hv.congr fun w => (sdF_vWith upd dl w t).symm,
+    fun p => (hgy p).congr fun w => (sdF_gyWith upd dl w t p).symm,
+    fun p => (hgA p).congr fun w => (sdF_gAWith upd dl w t p).symm,
+    fun p => (hgV p).congr fun w => (sdF_gVWith upd dl w t p).symm,
+    fun p => (hgQ p).congr fun w => (sdF_gQWith upd dl w t p).symm,
+    fun p => (hgK p).congr fun w => (sdF_gKWith upd dl w t p).symm⟩
 
-theorem locBd (t : Fin (T + 1)) : LocBd d η dl t := by
+theorem locBd (t : Fin (T + 1)) : LocBd d upd dl t := by
   induction' hn : t.val using Nat.strong_induction_on with n ih generalizing t
   exact locBd_of_hist t fun r => (ih r.val (by rw [← hn]; exact r.isLt) (stp t r) rfl).hist
 
@@ -183,14 +188,14 @@ lemma sup_apply {F : (Tag S d T → ℝ) → LF S d T} {κs : ℕ} (hS : Sup κs
     (h : κs ≤ a.rk) {w : Tag S d T → ℝ} (hc : a.rk ≤ c.rk) : F w c = 0 :=
   hS w c (le_trans h hc)
 
-theorem attn_wellOrdered (x : Fin S → Fin d → ℝ) : WellOrdered (numbering S d T) (attnSpec x η dl) := by
-  have L := fun t : Fin (T + 1) => locBd (d := d) (η := η) (dl := dl) t
+theorem attn_wellOrderedWith (x : Fin S → Fin d → ℝ) : WellOrdered (numbering S d T) (attnSpecWith x upd dl) := by
+  have L := fun t : Fin (T + 1) => locBd (d := d) (upd := upd) (dl := dl) t
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro a w w' h
     rfl
   · intro a w w' h c
     have h' : Agree a.rk w w' := h
-    show attnInp x η dl a w c = attnInp x η dl a w' c
+    show attnInpWith x upd dl a w c = attnInpWith x upd dl a w' c
     cases a with
     | fo t p =>
         obtain ⟨-, -, -, hA, -⟩ := L t
@@ -201,7 +206,7 @@ theorem attn_wellOrdered (x : Fin S → Fin d → ℝ) : WellOrdered (numbering 
     | _ => rfl
   · intro a w c h
     have h' : a.rk ≤ c.rk := h
-    show attnInp x η dl a w c = 0
+    show attnInpWith x upd dl a w c = 0
     cases a with
     | fq p => exact hF_supp x p c (by simp only [rk_fq, rk_fk, rk_fv, rk_gh] at h'; omega)
     | fk p => exact hF_supp x p c (by simp only [rk_fq, rk_fk, rk_fv, rk_gh] at h'; omega)
@@ -215,33 +220,33 @@ theorem attn_wellOrdered (x : Fin S → Fin d → ℝ) : WellOrdered (numbering 
     | _ => rfl
   · intro a w w' h c
     have h' : Agree a.rk w w' := h
-    show attnPa x η dl a w c = attnPa x η dl a w' c
+    show attnPaWith x upd dl a w c = attnPaWith x upd dl a w' c
     cases a with
     | sc t p q =>
         obtain ⟨hQ, -⟩ := L t
         exact dep_apply (hQ p).2 (by simp only [Tag.rk, bB]; omega) h' c
     | aa t r p' p =>
         by_cases hr : r.val < t.val
-        · have := (locBd (d := d) (η := η) (dl := dl) r).hist
-          simp only [attnPa, if_pos hr]
+        · have := (locBd (d := d) (upd := upd) (dl := dl) r).hist
+          simp only [attnPaWith, if_pos hr]
           exact dep_apply (this p').1.2 (by simp only [Tag.rk, bB]; omega) h' c
-        · simp only [attnPa, if_neg hr, Pi.zero_apply]
+        · simp only [attnPaWith, if_neg hr, Pi.zero_apply]
     | fm t p =>
         obtain ⟨-, -, -, -, -, hv, -⟩ := L t
         exact dep_apply hv.2 (by simp only [Tag.rk, bB]; omega) h' c
     | yy t r p' p =>
         by_cases hr : r.val < t.val
-        · have := (locBd (d := d) (η := η) (dl := dl) r).hist
-          simp only [attnPa, if_pos hr]
+        · have := (locBd (d := d) (upd := upd) (dl := dl) r).hist
+          simp only [attnPaWith, if_pos hr]
           exact dep_apply (this p').2.2.1.2 (by simp only [Tag.rk, bB]; omega) h' c
-        · simp only [attnPa, if_neg hr, Pi.zero_apply]
+        · simp only [attnPaWith, if_neg hr, Pi.zero_apply]
     | dp t p q =>
         obtain ⟨-, -, -, -, -, -, -, hgA, -⟩ := L t
         exact dep_apply (hgA p).2 (by simp only [Tag.rk, bB]; omega) h' c
     | _ => rfl
   · intro a w c h
     have h' : a.rk ≤ c.rk := h
-    show attnPa x η dl a w c = 0
+    show attnPaWith x upd dl a w c = 0
     cases a with
     | gh p p' => exact hF_supp x p c (by simp only [rk_fq, rk_fk, rk_fv, rk_gh] at h'; omega)
     | sc t p q =>
@@ -249,26 +254,26 @@ theorem attn_wellOrdered (x : Fin S → Fin d → ℝ) : WellOrdered (numbering 
         exact sup_apply (hQ p).1 (by simp only [Tag.rk, bB]; omega) h'
     | aa t r p' p =>
         by_cases hr : r.val < t.val
-        · have := (locBd (d := d) (η := η) (dl := dl) r).hist
-          simp only [attnPa, if_pos hr]
+        · have := (locBd (d := d) (upd := upd) (dl := dl) r).hist
+          simp only [attnPaWith, if_pos hr]
           exact sup_apply (this p').1.1 (by simp only [Tag.rk, bB]; omega) h'
-        · simp only [attnPa, if_neg hr, Pi.zero_apply]
+        · simp only [attnPaWith, if_neg hr, Pi.zero_apply]
     | fm t p =>
         obtain ⟨-, -, -, -, -, hv, -⟩ := L t
         exact sup_apply hv.1 (by simp only [Tag.rk, bB]; omega) h'
     | yy t r p' p =>
         by_cases hr : r.val < t.val
-        · have := (locBd (d := d) (η := η) (dl := dl) r).hist
-          simp only [attnPa, if_pos hr]
+        · have := (locBd (d := d) (upd := upd) (dl := dl) r).hist
+          simp only [attnPaWith, if_pos hr]
           exact sup_apply (this p').2.2.1.1 (by simp only [Tag.rk, bB]; omega) h'
-        · simp only [attnPa, if_neg hr, Pi.zero_apply]
+        · simp only [attnPaWith, if_neg hr, Pi.zero_apply]
     | dp t p q =>
         obtain ⟨-, -, -, -, -, -, -, hgA, -⟩ := L t
         exact sup_apply (hgA p).1 (by simp only [Tag.rk, bB]; omega) h'
     | _ => rfl
   · intro a w w' h c
     have h' : Agree a.rk w w' := h
-    show attnPb x η dl a w c = attnPb x η dl a w' c
+    show attnPbWith x upd dl a w c = attnPbWith x upd dl a w' c
     cases a with
     | sc t p q =>
         obtain ⟨-, hK, -⟩ := L t
@@ -276,25 +281,25 @@ theorem attn_wellOrdered (x : Fin S → Fin d → ℝ) : WellOrdered (numbering 
     | aa t r p' p =>
         by_cases hr : r.val < t.val
         · obtain ⟨-, -, -, hA, -⟩ := L t
-          simp only [attnPb, if_pos hr]
+          simp only [attnPbWith, if_pos hr]
           exact dep_apply (hA p).2 (by simp only [Tag.rk, bB]; omega) h' c
-        · simp only [attnPb, if_neg hr, Pi.zero_apply]
+        · simp only [attnPbWith, if_neg hr, Pi.zero_apply]
     | fm t p =>
         obtain ⟨-, -, -, -, hY, -⟩ := L t
         exact dep_apply (hY p).2 (by simp only [Tag.rk, bB]; omega) h' c
     | yy t r p' p =>
         by_cases hr : r.val < t.val
         · obtain ⟨-, -, -, -, -, -, hgy, -⟩ := L t
-          simp only [attnPb, if_pos hr]
+          simp only [attnPbWith, if_pos hr]
           exact dep_apply (hgy p).2 (by simp only [Tag.rk, bB]; omega) h' c
-        · simp only [attnPb, if_neg hr, Pi.zero_apply]
+        · simp only [attnPbWith, if_neg hr, Pi.zero_apply]
     | dp t p q =>
         obtain ⟨-, -, hV, -⟩ := L t
         exact dep_apply (hV q).2 (by simp only [Tag.rk, bB]; omega) h' c
     | _ => rfl
   · intro a w c h
     have h' : a.rk ≤ c.rk := h
-    show attnPb x η dl a w c = 0
+    show attnPbWith x upd dl a w c = 0
     cases a with
     | gh p p' => exact hF_supp x p' c (by simp only [rk_gh] at h'; omega)
     | sc t p q =>
@@ -303,21 +308,25 @@ theorem attn_wellOrdered (x : Fin S → Fin d → ℝ) : WellOrdered (numbering 
     | aa t r p' p =>
         by_cases hr : r.val < t.val
         · obtain ⟨-, -, -, hA, -⟩ := L t
-          simp only [attnPb, if_pos hr]
+          simp only [attnPbWith, if_pos hr]
           exact sup_apply (hA p).1 (by simp only [Tag.rk, bB]; omega) h'
-        · simp only [attnPb, if_neg hr, Pi.zero_apply]
+        · simp only [attnPbWith, if_neg hr, Pi.zero_apply]
     | fm t p =>
         obtain ⟨-, -, -, -, hY, -⟩ := L t
         exact sup_apply (hY p).1 (by simp only [Tag.rk, bB]; omega) h'
     | yy t r p' p =>
         by_cases hr : r.val < t.val
         · obtain ⟨-, -, -, -, -, -, hgy, -⟩ := L t
-          simp only [attnPb, if_pos hr]
+          simp only [attnPbWith, if_pos hr]
           exact sup_apply (hgy p).1 (by simp only [Tag.rk, bB]; omega) h'
-        · simp only [attnPb, if_neg hr, Pi.zero_apply]
+        · simp only [attnPbWith, if_neg hr, Pi.zero_apply]
     | dp t p q =>
         obtain ⟨-, -, hV, -⟩ := L t
         exact sup_apply (hV q).1 (by simp only [Tag.rk, bB]; omega) h'
     | _ => rfl
+
+theorem attn_wellOrdered {η : ℝ} (x : Fin S → Fin d → ℝ) :
+    WellOrdered (numbering S d T) (attnSpec x η dl) :=
+  attn_wellOrderedWith x
 
 end TensorEngine.Programs.AttnNet
