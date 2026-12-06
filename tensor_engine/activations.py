@@ -25,6 +25,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
   constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention (torch's relu'(0)
   is 0: `onset` reads phi'(0) == 0 from it).
+* ``smooth``: phi and phi' are weighted C^{1,1} as executed (derivatives polynomially bounded; no kink, jump or
+  threshold: torch's softplus switches to x at 20), what `claims.topk_limit.SMOOTH_MAPS` asks of the single-router
+  layer's maps (`primitives.route.single_router_layer`).
 * ``flat``: the pieces between breakpoints (or +-inf) on which phi is constant (`Act.flat_at`, `Act.forward_value`).
 * ``homogeneity_claim``: the claim whose statement is phi(c y) = c phi(y) for c >= 0 for the executed function (the
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
@@ -269,6 +272,7 @@ class Activation:
     parameter: Parameter | None = None       # a family over one torch option
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
+    smooth: bool = False                     # weighted C^{2,1} as executed: no kink, jump or threshold
     flat: tuple[tuple[float, float], ...] = ()   # open pieces between breakpoints (or +-inf) where phi is constant
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
@@ -399,7 +403,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
-                           magnitude=(0.0, 1.0, None), taylor=(F(0), F(1), *[F(0)] * 6)),
+                           magnitude=(0.0, 1.0, None), taylor=(F(0), F(1), *[F(0)] * 6), smooth=True),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
@@ -429,7 +433,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True, taylor=(F(0), F(1), F(0), F(-1, 3), F(0), F(2, 15), F(0), F(-17, 315)),
-                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0), smooth=True),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
@@ -437,7 +441,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None)),
+                       gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None),
+                       smooth=True),
     # tanh-approximated GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))): within 0.0005 of exact GELU,
     # |gelu_tanh z| <= |z|; no forward claim (output ~ input), attained by claims.ACT_GELU_TANH_LOWER.
     # phi'(z) + phi'(-z) = 1, so sup |phi'| = phi'(1.41850...) = 1.1289931 (the root of phi''), rounded up.
@@ -445,7 +450,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
                             derivative_at_zero=0.5, gaussian_mean_nonzero=True, lipschitz=1.12900,
-                            magnitude=(0.0, 1.0, None)),
+                            magnitude=(0.0, 1.0, None), smooth=True),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
                        forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
@@ -453,7 +458,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None)),
+                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None), smooth=True),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
@@ -461,7 +466,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                           derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
                           taylor=(F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0), F(-17, 80640)),
                           gaussian_mean_nonzero=True,
-                          lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
+                          lipschitz=0.25, magnitude=(0.5, 0.25, 1.0), smooth=True),
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
     # not monotone; torch's abs'(0) = sgn(0) = 0
     "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
@@ -489,7 +494,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # (claims.ACT_SIN_LOWER).
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
-                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0), smooth=True),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
@@ -497,7 +502,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
-                                magnitude=(1.0, 0.0, 1.0)),
+                                magnitude=(1.0, 0.0, 1.0), smooth=True),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
     # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
     # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by

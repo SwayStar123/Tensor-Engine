@@ -198,6 +198,32 @@ class Optimizer:
         manifold = self.manifold_for(param, geometry)
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
 
+    def regular_update(self, r: ParamResult, eps_gradient: Scale | None) -> tuple[bool | None, str]:
+        """Whether ``r``'s update map meets R (`Regularity`) with its eps sized at ``eps_gradient`` (None: no size
+        derived), and why; None: undecided."""
+        transform = self.transform_for(r.param, r.geometry)
+        name = f"{r.param.name} ({transform.name})"
+        if self.manifold_for(r.param, r.geometry) is not None:
+            return None, f"{name}: a manifold's retraction is not among R's maps"
+        regularity = transform.regularity
+        if regularity is None:
+            return None, f"{name}: its step's regularity is not declared"
+        if regularity is Regularity.NONE:
+            return False, f"{name}: its step is not C^{{1,1}} in the gradient"
+        if regularity is Regularity.SPAN:
+            return True, f"{name}: a fixed linear filter of the gradients"
+        g = r.geometry
+        if not g.vector and g.read_fan_in.get("width") > 0 and g.fan_out.get("width") > 0:
+            return False, f"{name}: an entrywise map of an n x n gradient leaves the span of its factors"
+        if eps_gradient is None:
+            return None, f"{name}: its eps size is not derived"
+        if not r.grad.le(eps_gradient):
+            return False, (f"{name}: eps sized at {eps_gradient}, below its trained gradient {r.grad} (`eps below the "
+                           "trained gradient`): its first step is order one and random")
+        if not eps_gradient.le(r.grad):
+            return False, f"{name}: eps sized at {eps_gradient}, above its trained gradient {r.grad}"
+        return True, f"{name}: an entrywise C^{{1,1}} map at eps on its trained gradient"
+
     def homogeneity_for(self, param, geometry: ParamGeometry) -> Homogeneity | None:
         """How this parameter's executed step scales (`Transform.homogeneity`); None on a manifold (its radius is fixed)
         or under gradient-coupled L2 (the weight joins the gradient)."""
@@ -348,6 +374,15 @@ class RowBlocks(Choice):
     RATIO = "ratio"                 # each slice moves by its gradient ratio to the largest slice
     THRESHOLD = "threshold"         # rows a power below the mean row RMS take no step in the limit
     EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
+
+
+class Regularity(Choice):
+    """How a transform's step meets the regular-update hypothesis R (`MoeOpt.Regular`, claim `moe_regular_updates`)."""
+    SPAN = "span"               # a fixed linear filter of the gradients: R on every parameter
+    # a C^{1,1} map of each entry's history at a positive damping: R on a parameter with at most one width-growing
+    # fan, with eps at its trained gradient
+    ENTRYWISE = "entrywise"
+    NONE = "none"               # R fails
 
 
 class MemoryClass(Choice):
@@ -619,6 +654,11 @@ class Transform:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
+
+    @property
+    def regularity(self) -> Regularity | None:
+        """How its step meets R (`Regularity`): SPAN where `linear`; None: undeclared."""
+        return Regularity.SPAN if self.linear else None
 
     @property
     def keeps_sign(self) -> bool:
@@ -917,6 +957,7 @@ class Wrapper(Transform):
     # RMS(W), Corrected's c_1 = g_1)
     scalar_reads_step = False
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
+    filters_inner = False   # its own map is a fixed linear filter of the inner's input or numerator (`regularity`)
 
     executable = _inner("executable")
     entrywise = _inner("entrywise")
@@ -936,6 +977,10 @@ class Wrapper(Transform):
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
+
+    @property
+    def regularity(self):
+        return self.inner.regularity if self.filters_inner else None
 
     @property
     def uncorrected_damped_moment(self):
@@ -1363,6 +1408,13 @@ class Elementwise(Transform):
     @property
     def monotonicity(self):
         return None if self.damped else SIGN_MONOTONICITY     # the Adam family's is not declared
+
+    @property
+    def regularity(self):
+        # a sign is discontinuous at 0; x / (sqrt(v) + eps) per entry is C^{1,1} at eps > 0; other estimators undeclared
+        if not self.damped:
+            return Regularity.NONE
+        return Regularity.ENTRYWISE if self.entrywise and self.power == 1 else None
 
     @property
     def row_blocks(self):

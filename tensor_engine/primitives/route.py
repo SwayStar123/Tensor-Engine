@@ -43,6 +43,7 @@ from collections.abc import Callable, Iterator
 from fractions import Fraction
 
 from .. import certified, claims as claim_set, provenance, rulelang, rules
+from ..activations import ACTIVATIONS
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
@@ -222,6 +223,62 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
             and t.dims[-1] not in p.inputs[0].dims and not p.param.tied
             and sum(o.param is p.param for o in graph.ops) == 1)
     return p if kept else None
+
+
+SMOOTH_LAWS = ("cross_entropy", "mse", "value")     # loss laws whose derivative is weighted C^{1,1}
+
+
+def single_router_layer(op: Op, graph: Graph) -> bool:
+    """Whether ``graph`` is `claims.topk_limit.MODEL`'s layer, routed by ``op``: h = act(U x), x of fixed size; scores
+    phi(Q h), phi strictly increasing and positive; a normalised top-k without bias or eps, route scale 1, of fixed k
+    and N; members W2 act(W h) on h's sizes; the routed sum read by one linear readout of fixed size into a loss of
+    smooth derivative; no other op. Every map is smooth (`Activation.smooth`, `topk_limit.SMOOTH_MAPS`)."""
+    def made(t: Tensor, kind: str) -> Op | None:
+        return t.producer if t.producer is not None and t.producer.kind == kind else None
+
+    def act(t: Tensor | None, score: bool = False) -> Op | None:     # the smooth activation producing t
+        p = None if t is None else made(t, "act")
+        a = None if p is None else ACTIVATIONS[p.attrs["fn"]]
+        increasing = a is not None and a.strictly_monotone and a.derivative_at_zero > 0 and a.strictly_positive
+        return p if a is not None and a.smooth and (increasing or not score) else None
+
+    def fixed(t: Tensor) -> bool:
+        return not any(d.size.axes for d in t.dims)
+
+    scores, values = op.inputs
+    if (not op.attrs["normalize"] or op.attrs["selection_bias"] or op.attrs["eps"] or op.attrs["factor"] != ONE
+            or op.attrs["base_scale"] != 1 or op.attrs["top"].axes or provenance.count_grows(scores.dims[0].size)):
+        return False
+    score = act(scores, score=True)
+    router = None if score is None else made(score.inputs[0], "linear")
+    h = None if router is None else router.inputs[0]
+    first = act(h)
+    inner = None if first is None else made(first.inputs[0], "linear")
+    out = made(values, "grouped")
+    hidden = None if out is None else act(out.inputs[0])
+    up = None if hidden is None else made(hidden.inputs[0], "grouped")
+    readers = [o for o in graph.ops if op.output in o.inputs]
+    if None in (inner, up) or len(readers) != 1 or readers[0].kind != "linear":
+        return False
+    readout = readers[0]
+    x = inner.inputs[0]
+    layer = {id(o) for o in (inner, first, router, score, up, hidden, out, op, readout)}
+    return (len(layer) == len(graph.ops) == 9 and x.producer is None and fixed(x) and fixed(readout.output)
+            and up.inputs[0] is h and not up.attrs["batched"] and out.attrs["batched"]
+            and hidden.attrs["fn"] == first.attrs["fn"] and op.output.dims == h.dims
+            and [d.size for d in up.output.dims[1:]] == [d.size for d in h.dims]
+            and graph.loss_inputs == [readout.output] and not graph.return_inputs
+            and graph.objectives[readout.output].law in SMOOTH_LAWS)
+
+
+def _irregular(d, optimizer) -> list[str]:
+    """Why each trained parameter's update is not decided regular (`Optimizer.regular_update`), its eps at the size
+    `solve.size_eps` gives it."""
+    from ..solve import eps_sizes
+    sizes = eps_sizes(d, optimizer)
+    verdicts = (optimizer.regular_update(r, sizes.get(name, r.grad)) for name, r in d.params.items()
+                if r.mu is not None)
+    return [reason for regular, reason in verdicts if regular is not True]
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
@@ -472,8 +529,10 @@ class Route(Primitive):
         """`TWO_SCALE_SELECTION`, with `BOUNDARY_AVOIDANCE` beside it, where the graph keeps never-selected rows at init
         (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
         input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
-        that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
-        replacement there is recorded failed: p34 Theorem 8 is not formalised."""
+        that input). Decided instead on `moe_topk_two_scale`'s layer (`single_router_layer`) where every update is
+        regular (`_irregular`; else its failure is recorded). Without a selection bias (which decides coarse ties once
+        unequal) boundary avoidance's replacement there is recorded failed: p34 Theorem 8 is not formalised, and
+        `moe_topk_two_scale` premises the strict cutoff."""
         shrinking = self.eps_refused(op, d)
         reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
         r = None if reader is None else d.params.get(reader.param.name)
@@ -485,7 +544,17 @@ class Route(Primitive):
         replaced = () if op.attrs["selection_bias"] else (Decided(
             BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
             "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
-        return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+        if not single_router_layer(op, d.graph):
+            return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+        if irregular := _irregular(d, optimizer):
+            return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced + (Decided(
+                TWO_SCALE_SELECTION.name, Decision.FAILED, f"{op.output.name}: `moe_topk_two_scale`'s layer, but "
+                f"not every update is regular (R): {'; '.join(irregular)}"),)
+        return shrinking + (BOUNDARY_AVOIDANCE, Decided(
+            BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: `moe_topk_two_scale` orders its vanishing "
+            "margin's ties only under its strict-cutoff premise (`NoReachableSplit`)"), Decided(
+            TWO_SCALE_SELECTION.name, Decision.DERIVED, f"{op.output.name}: `moe_topk_two_scale`'s layer under "
+            "regular updates (R)"))
 
     @staticmethod
     def eps_refused(op, d) -> tuple[NotDerived, ...]:

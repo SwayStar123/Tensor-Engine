@@ -3636,6 +3636,13 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     return sizes, ReadRegimes(regimes), found
 
 
+def eps_sizes(d: Derivation, optimizer) -> dict[str, Mono | Envelope | None]:
+    """Each damped parameter's eps size as `size_eps` reads it, without setting it (None: not derived)."""
+    names = eps_params(d, optimizer)
+    read = eps_readings(d, optimizer, names, _at_other_scale(d), _other_scale(d)) if names else None
+    return dict.fromkeys(names) if read is None else read[0]
+
+
 def executed_eps_readings(d: Derivation, optimizer, names: list[str], rows: Collection[str]):
     """``names``' `EpsReading`s and eps sizes, as `size_eps` reads them but per entry exactly where ``rows`` (as
     executed: `validate`'s damped rows); None where refused."""
