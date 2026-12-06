@@ -80,6 +80,7 @@ from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.sweep_context import count_every_sweep
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -4143,12 +4144,13 @@ def test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in():
 
 @requires_lean
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
-    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
-    while the query keeps the real cap."""
+    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point;
+    every sweep counted, `count_every_sweep`), while the query keeps the real cap."""
     args = _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions())
     cap = SWEEPS
     q, real = _sweep_query(args)
     monkeypatch.setitem(globals(), "SWEEPS", 1)
+    monkeypatch.setattr(solve._Sweeps, "count", count_every_sweep)
     capped, expected = _sweep_query(args)
     assert expected != real
     assert capped == q.replace(f" cap={cap} ", " cap=1 ") != q
