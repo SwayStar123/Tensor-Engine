@@ -25,6 +25,10 @@ from tensor_engine import torch_ops
 from tensor_engine.claims.rates_pair import MLP_KERNEL_RATE, MLP_PAIR_RATE_UNBOUNDED, MLP_TRAINING_STEP_RATE
 from tests import bands
 from tests.quadrature import gauss_pair_avg, normal_grid
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/claims/rates_pair.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": lambda z: 1 / (1 + np.exp(-z)),
               "gelu": lambda z: z * 0.5 * (1 + np.vectorize(math.erf)(z / math.sqrt(2))),

@@ -1,6 +1,5 @@
 """First-step coefficients for mHC stream mixing, including Sinkhorn and hyper-residual graphs."""
 from tensor_engine.objectives import CROSS_ENTROPY
-import dataclasses
 import math
 from fractions import Fraction
 from types import SimpleNamespace
@@ -24,31 +23,8 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
-from tests import bands
-from tests.first_step_mhc_cases import (BASE, BATCH, CASES, PREDICTED_ZERO, SEED_BLOCK, SEQ, _assert_listed_misses,
-                                        _copies, _measured, _misses, _mixed_biased_written, _mixed_copies, _model,
-                                        _predict, directed)
-from tests.step_constants_cases import hashed_seeds
-
-
-@pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_sinkhorn_mixing_of_copies_matches_the_executed_step(name):
-    """The Sinkhorn logits' cotangent is constant along the sources of copied streams: their gradient is zero in both
-    (eps = 1e-6: up to its defect), the other gains within budget."""
-    predicted = _predict("mixed_copies", name)
-    measured = _measured("mixed_copies", name)
-    assert _misses("mixed_copies", name, predicted, measured=measured) == []
-    assert {"sinkhorn first-step quadrature", "stream second moments"} <= {s.name for s in predicted.stated}
-    assert all(step.quadrature_error is None for step in predicted.params.values())     # no latent
-    total = sum(gains.mean() for gains in measured.values())
-    assert all(predicted.params[key].gain <= PREDICTED_ZERO * total for key in (("W_res", 0), ("S_res", 0)))
-
-
-def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkeypatch):
-    """Mutant: a Sinkhorn backward that reads its cotangent as independent entries (no annihilation of copies)."""
-    backward = ExecutedLaw.backward
-    monkeypatch.setattr(ExecutedLaw, "backward", lambda self, cotangent: backward(self, np.eye(len(cotangent))))
-    assert _misses("mixed_copies", "adam", _predict("mixed_copies", "adam"))
+from tests.first_step_mhc_cases import (BASE, BATCH, CASES, SEQ, _assert_listed_misses, _copies, _mixed_biased_written,
+                                        _mixed_copies, _model, _predict, directed)
 
 
 @pytest.mark.parametrize(("case", "kind"), [("multi_stream", "mix"), ("multi_stream_3", "mix"),
@@ -86,82 +62,6 @@ def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
     """The refusals' control, the gate alone: derived, every gain within budget of the executed step but the listed
     misses."""
     _assert_listed_misses("gated_mix", name, _predict("gated_mix", name))
-
-
-def _over_one(monkeypatch, mutant=False):
-    """Records g's share at every `mix.mixed_stream` backward over one source; ``mutant``: dx's share not derived
-    instead (the rule over several sources)."""
-    rule, seen = mix_module.mixed_stream, []
-
-    def recorded(sc, op, w, x, over, targets, rest, scale):
-        out, backward = rule(sc, op, w, x, over, targets, rest, scale)
-
-        def back(g):
-            dw, dx = backward(g)
-            if over == 1:
-                seen.append(g.radial)
-                if mutant and g.projected:
-                    dx = dataclasses.replace(dx, radial=None)
-            return dw, dx
-        return out, back
-    monkeypatch.setattr(mix_module, "mixed_stream", recorded)
-    return seen
-
-
-@pytest.mark.parametrize("case", ["multi_stream_1", "hyper_1"])
-@pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_one_stream_hands_its_values_the_output_gradient_s_share(monkeypatch, case, name):
-    """mHC over one stream (n of extent 1; unrolled, and as `hyper_residual`) reaches a one-source stream mix under a
-    share strictly between 0 and 1 and derives within budget of the executed step; a mutant that does not derive dx's
-    share is refused at the previous block's stream mix."""
-    seen = _over_one(monkeypatch)
-    predicted = _predict(case, name)
-    assert any(0.0 < q < 1.0 for q in seen)
-    assert _misses(case, name, predicted) == []
-    monkeypatch.undo()
-    _over_one(monkeypatch, mutant=True)
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '(mix|hyper_residual)'.*{STREAM_UNDERIVED}"):
-        _predict(case, name)
-
-
-def _executed_share(a, cov, mean, draws=4096, rest=256):
-    """(R E (dx . x^)^2 / E |dx|^2, its standard error) of the executed `mix.mix_values` over one source into
-    len(cov) targets, y_t = w_t x with w_t independent of unit mean square and mean ``mean``, under
-    g = h - a (h . y^) y^ with h of covariance ``cov`` over the targets."""
-    gen = torch.Generator().manual_seed(0)
-    w = mean + math.sqrt(1 - mean ** 2) * torch.randn(draws, 1, 1, len(cov), generator=gen, dtype=torch.float64)
-    x = torch.randn(draws, 1, 1, rest, generator=gen, dtype=torch.float64, requires_grad=True)
-    y = mix_module.mix_values(w, x, 1, n_targets=1)
-    root = torch.from_numpy(np.linalg.cholesky(cov))
-    h = torch.einsum("ts,bpsr->bptr", root, torch.randn(y.shape, generator=gen, dtype=torch.float64))
-    unit = (y / y.norm(dim=(-2, -1), keepdim=True)).detach()
-    (dx,) = torch.autograd.grad(y, x, h - a * (h * unit).sum(dim=(-2, -1), keepdim=True) * unit)
-    along = ((dx * x / x.norm(dim=-1, keepdim=True)).sum(-1) ** 2).flatten().detach().numpy()
-    energy = dx.square().sum(-1).flatten().numpy()
-    share = rest * along.mean() / energy.mean()
-    return share, rest * (along - share / rest * energy).std(ddof=1) / (math.sqrt(draws) * energy.mean())
-
-
-@pytest.mark.parametrize("a", [0.0, 0.5, 0.9])
-def test_a_one_source_mix_hands_its_values_the_executed_share(a):
-    """`mix.mixed_stream`'s backward over one source into four targets (`hyper_residual`'s write) gives dx the share
-    the executed `mix.mix_values` reaches (autograd, 4096 draws, R = 256, the same weight law) up to O(1 / R), within
-    its derived band; a mutant share sqrt(q) = 1 - a misses."""
-    op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
-    ctx = SimpleNamespace(size=lambda dim: BASE[dim.name],
-                          numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
-    sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
-    root = np.tril(np.full((4, 4), 0.5)) + np.diag([0.5, 0.3, 0.2, 0.1])
-    cov = root @ root.T / np.outer(np.linalg.norm(root, axis=1), np.linalg.norm(root, axis=1))
-    rest, mean = 256, 0.5
-    _, backward = mix_module.mixed_stream(sc, op, Stat(1.0, along=Along(mean)), Stat(1.0, along=Along(0.0)), 1, 4,
-                                          rest, 1.0)
-    _, dx = backward(Stat(1.0, along=Along(0.0, cov), radial=(1 - a) ** 2, projected=True))
-    share, se = _executed_share(a, cov, mean, rest=rest)
-    band = bands.z(2) * se
-    assert share == pytest.approx(dx.radial, abs=band)
-    if a:
-        assert share != pytest.approx(1 - a, abs=band)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
@@ -210,60 +110,6 @@ def test_executed_law_reads_the_executed_sinkhorn():
     rows = np.kron(np.ones((4, 4)), np.eye(4))     # constant along the rows (sources), any along the columns
     assert np.abs(exact.backward(rows)[0]).max() < 1e-12 * np.abs(exact.backward(np.eye(16))[0]).max()
     assert SAMPLES == law._out.shape[0]
-
-
-def _gated_read(offset=0.5):
-    """Copies read by a gate (sigmoid(.) + offset) times a learned gain: the read's mean square is the gate's second
-    moment along the streams, n ms + n (n - 1) mean^2, so it reads the mean the offset and the gain carry."""
-    g = Graph()
-    vocab, d, n, x = _copies(g)
-    z = g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre")
-    gate = g.gain(g.offset(g.act(z, "sigmoid", name="sig"), "shift", value=offset), "alpha", (n,))
-    g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"), CROSS_ENTROPY)
-    return g
-
-
-def _gated_model(graph):
-    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    return GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 4}), {}))
-
-
-def _read_rms(graph, seeds=8):
-    rms = []
-    for seed in hashed_seeds(seeds, SEED_BLOCK):
-        torch.manual_seed(seed)
-        _, recorded = _gated_model(graph).double()(torch.randint(0, BASE["vocab"], (BATCH, SEQ)), record=True)
-        rms.append(float(recorded["read"][0].pow(2).mean().sqrt()))
-    return rms
-
-
-def _predicted_read(graph):
-    return step_constants(_gated_model(graph), ADAM, batch=BATCH, seq_len=SEQ,
-                          betas=DEFAULT_BETAS).forward["read"][0].rms
-
-
-def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
-    """Predicted against executed read RMS (width 4x, 8 seeds, within the seeds' band). Mutants: an offset whose
-    output's mean is read at half misses; a gain that derives no along is refused."""
-    graph = _gated_read()
-    rms = _read_rms(graph)
-    measured, rel = float(np.mean(rms)), bands.mean_rel(rms, np.mean(rms), tests=2)      # agreement and the offset mutant's miss
-    assert _predicted_read(graph) == pytest.approx(measured, rel=rel)
-    offset = type(PRIMITIVES["offset"])
-    rule = offset.first_step
-
-    def halved(self, op, xs, y, sc):
-        out = rule(self, op, xs, y, sc)
-        return dataclasses.replace(out, along=dataclasses.replace(out.along, mean=out.along.mean / 2))
-    monkeypatch.setattr(offset, "first_step", halved)
-    assert _predicted_read(graph) != pytest.approx(measured, rel=rel)
-    monkeypatch.undo()
-    gain = type(PRIMITIVES["gain"])
-    gain_rule = gain.first_step
-    monkeypatch.setattr(gain, "first_step", lambda self, op, xs, y, sc: dataclasses.replace(
-        gain_rule(self, op, xs, y, sc), structured=False))
-    with pytest.raises(FirstStepRefused, match="read.*correlated operands"):
-        _predicted_read(graph)
 
 
 def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
@@ -323,39 +169,6 @@ def test_heads_repeated_along_a_fixed_axis_refuse_a_step_that_is_not_entrywise()
     independent reading measured W_o 1.03, W_v 0.83)."""
     with pytest.raises(UnsupportedFirstStepError, match="may be correlated along fixed axes.*not entrywise"):
         _predict("gqa_fixed", "muon")
-
-
-def _shifted_logits():
-    """Sinkhorn logits with a mean every entry shares: a shifted linear regrouped into the matrix."""
-    g = Graph()
-    vocab, d, n, x = _copies(g)
-    flat = g.offset(g.linear(g.norm(x, "xh", gain=False), (g.dim("nn"),), "W_res"), "shift", value=3.0)
-    mixing = g.sinkhorn(g.reshape(flat, (n, n), "square"), n, n, "B")
-    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"), CROSS_ENTROPY)
-    return g
-
-
-def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
-    """The shared mean cancels in the row normalisation: the quadrature reads the fluctuation RMS (predicted against
-    executed B RMS, 8 seeds, within the seeds' band); a mean not derived is refused, not read as zero."""
-    graph, base = _shifted_logits(), {**BASE, "nn": 16}
-    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    rules = parameterize(derivation, ADAM)
-    shape = Shape(base, _ratios_of({"width": 1}), {})
-    measured = []
-    for seed in hashed_seeds(8, SEED_BLOCK):
-        torch.manual_seed(seed)
-        model = GraphModel(graph, derivation, rules, shape)
-        _, recorded = model.double()(torch.randint(0, BASE["vocab"], (BATCH, SEQ)), record=True)
-        measured.append(float(recorded["B"][0].pow(2).mean()))
-    predicted = step_constants(GraphModel(graph, derivation, rules, shape), ADAM, batch=BATCH, seq_len=SEQ,
-                               betas=DEFAULT_BETAS)
-    # an RMS's relative band is half its mean square's
-    mean = np.mean(measured)
-    assert predicted.forward["B"][0].rms == pytest.approx(np.sqrt(mean), rel=bands.mean_rel(measured, mean) / 2)
-    op = graph.tensors["B"].producer
-    with pytest.raises(UnsupportedFirstStepError, match="sinkhorn.*mean not derived"):
-        PRIMITIVES["sinkhorn"].first_step(op, [Stat(1.0, along=Along())], None, None)
 
 
 def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():

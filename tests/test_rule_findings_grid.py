@@ -11,6 +11,10 @@ from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS
 from tests.prebuild import default_derivation_case
 from tests.test_rule_findings import _first_order
 
+pytestmark = pytest.mark.on_change("tensor_engine/solve.py", "tensor_engine/rules.py", "tensor_engine/onset.py",
+                                   "tensor_engine/calculus.py", "tensor_engine/primitives/",
+                                   "tests/derivation_grid.py")
+
 
 def _grid(make) -> dict:
     """Per grid optimizer, the shared cases' rules derived on one graph, or the infeasibility the derivation raised."""

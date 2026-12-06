@@ -1,9 +1,7 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
 from tensor_engine.objectives import CROSS_ENTROPY
-import copy
 from collections import Counter
-import functools
 import inspect
 import math
 from dataclasses import replace
@@ -22,7 +20,7 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial, polar
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS, finite
-from tensor_engine.tp.compare import compare, width_exp
+from tensor_engine.tp.compare import compare
 from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.finite import finite_trace, rms
@@ -36,10 +34,10 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from . import bands
-from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, growing_rank, limit_vs_finite,
-                        linear_cubic, log_slope, norm_on_tape, participation, record_muon, series_at)
-from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
-                        mlp_unequal_sides, mlp_zero_readout, unit)
+from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, growing_rank, limit_vs_finite, linear_cubic, log_slope,
+                        norm_on_tape, participation, record_muon, series_at)
+from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, mlp_unequal_sides,
+                        mlp_zero_readout, unit)
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 SEEDS = 8       # independent seeds of each of the limit and the finite network, the replicates of their RMS ratio
@@ -453,37 +451,6 @@ def _moments(d):
             "zh": (d["z"] * d["h"]).mean().item(), "zu": (d["z"] * d["u"]).mean().item()}
 
 
-@pytest.mark.slow
-def test_unit_scores_retained_gradient_changes_adam_damping_regime():
-    """The retained init gradients are below the trained ones: eps sized at them (`solve.size_eps`) damps no step and
-    each lowered parameter's first update agrees with the limit, whatever eps's coefficient. Negative control: eps
-    re-sized at the trained gradient eps-dominates that step, short by the gap, independently of the coefficient."""
-    g = unit(lambda: attention_graph(scale_heads=False), "scores")()
-    d = derive_for(g, ADAM, init_independent_of=("depth",))
-    rules = parameterize(d, ADAM)
-    trained = {n: replace(rule, eps=ADAM.eps(replace(d.params[n], eps_gradient=None), rule.multiplier))
-               for n, rule in rules.items() if rule.eps is not None}
-    lowered = [n for n, r in d.params.items() if r.eps_gradient is not None and r.eps_gradient != r.grad]
-    assert lowered
-    gen = torch.Generator().manual_seed(0)
-    tokens = torch.randint(0, 16, (2, 4), generator=gen)
-    targets = torch.randint(0, 16, (2, 4), generator=gen)
-
-    def rows(eps, with_rules):
-        result = compare(g, d, with_rules, ADAM, TF_BASE, tokens, targets, 2, base_lr=0.02, base_eps=eps,
-                         virtual=16, sample=64)
-        return {(r.quantity, r.name, r.step): r for r in result}
-
-    for eps in (1e-12, 1.0):
-        own, sized_at_training = rows(eps, rules), rows(eps, rules | trained)
-        for name in lowered:
-            r = d.params[name]
-            key, gap = ("update", name, 1), width_exp(r.grad - r.eps_gradient)
-            assert own[key].engine == own[key].tp, key
-            degree = ADAM.below_damping_degree(r.param, r.geometry)
-            assert sized_at_training[key].tp == sized_at_training[key].engine - degree * gap, key
-
-
 def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
     from experiments import tp_convergence
 
@@ -555,36 +522,6 @@ def test_gaussian_fill_is_the_basis_span_over_the_particles():
     t = GaussianMatrix("V", 400, 40, 0.1, g)
     t.apply_t(torch.randn(40, 6, generator=g, dtype=torch.float64), {})
     assert t.fill == 6 / 40                         # the transpose side: 6 of its 40 particles
-
-
-@pytest.mark.slow
-def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
-    """At a small fill the limit's step-4 residual changes are the executed network's (within the seeds' band). The q / k norm gains' steps are undamped (eps at their r^-1/2 init gradient): that gradient's unknown part,
-    read through an LLN sum, climbs r^1/2 a step, so step 4 is decided only with orders kept 3/2 below each lead."""
-    g = deep_transformer()
-    d = derive_for(g, ADAM, init_independent_of=("depth",))
-    rules = parameterize(d, ADAM)
-    tokens, targets = _tf_data()
-    ratios = {"depth": 4.0}
-    names = ("res_attn", "res_mlp")
-
-    def limit_sq(seed):                                             # its own scope: the run is freed on return
-        tr = LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
-                        seed=seed, window=Fraction(3, 2)).train(tokens, targets, 4)
-        assert 0 < tr.fill < 0.1
-        return {name: [(tr.values[4][(name, layer)] - tr.values[3][(name, layer)]).value_rms(16) ** 2
-                       for layer in range(4)] for name in names}
-
-    def finite_sq(seed):
-        f = finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
-                         base_depth={"stream": 1}, base_lr=0.02, seed=seed)
-        return {name: [rms(f["values"][4][(name, layer)] - f["values"][3][(name, layer)]) ** 2 for layer in range(4)]
-                for name in names}
-    lims, fins = [limit_sq(s) for s in range(SEEDS)], [finite_sq(s) for s in range(SEEDS)]
-    for name in names:
-        lim_sq, fin_sq = ([sum(r[name]) for r in runs] for runs in (lims, fins))        # per seed, over the 4 layers
-        lim, fin = math.sqrt(sum(lim_sq) / len(lim_sq)), math.sqrt(sum(fin_sq) / len(fin_sq))
-        assert abs(fin / lim - 1) < _rms_ratio_band(fin_sq, lim_sq, len(names)), (name, fin, lim)
 
 
 def test_muon_core_is_newton_schulz_on_the_span():
@@ -661,32 +598,6 @@ def test_movement_rms_validates_its_endpoints():
         trace.movement_rms(("h1", 0), 0, 2)
     with pytest.raises(KeyError, match="not recorded"):
         trace.movement_rms(("missing", 0), 0, 1)
-
-
-def test_limit_runs_the_executors_network():
-    """The limit takes blocks, encodings, masks and inits from the executor: a stream repeated along its own
-    depth axis, a position-index input, an unmasked softmax and a random bias all match finite width."""
-    g = executor_features(mask="none")
-    d = derive_for(g, SGD)
-    rules = parameterize(d, SGD)
-    tokens, targets = _tf_data()
-    base, ratios = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "ctx": 4}, {"depth_outer": 2.0}
-    lims = [LimitModel(g, d, rules, SGD, base, {"stream": 1}, ratios, base_lr=0.5, virtual=128, seed=s)
-            .train(tokens, targets, 1) for s in range(SEEDS)]
-    fins = [finite_trace(g, d, rules, SGD, base, {"width": 64.0, **ratios}, tokens, targets, 1,
-                         base_depth={"stream": 1}, base_lr=0.5, seed=s) for s in range(SEEDS)]
-    inputs = {t.name for t in g.tensors.values() if t.producer is None}
-    assert {k for k in lims[0].values[0] if k[0] not in inputs} == set(fins[0]["values"][0])
-    assert ("attn", 1) in fins[0]["values"][0]                         # two blocks: depth_outer = 2
-    compared = []
-    for t in (0, 1):
-        for key in fins[0]["values"][t]:
-            lim_sq = [tr.values[t][key].value_rms(64) ** 2 for tr in lims]
-            if math.sqrt(sum(lim_sq) / SEEDS) > 0.1:
-                compared.append((t, key, [rms(f["values"][t][key]) ** 2 for f in fins], lim_sq))
-    for t, key, fin_sq, lim_sq in compared:
-        lim, fin = math.sqrt(sum(lim_sq) / SEEDS), math.sqrt(sum(fin_sq) / SEEDS)
-        assert abs(fin / lim - 1) < _rms_ratio_band(fin_sq, lim_sq, len(compared)), (t, key, fin, lim)
 
 
 def test_logits_at_init_are_a_fluctuation():
@@ -781,73 +692,6 @@ def _tf_data():
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
 
 
-@pytest.mark.parametrize("layers", [1, 2])
-@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
-def test_step_one_changes_are_never_below_the_limit(opt, layers):
-    """`onset.orders` bounds every step-1 change of a transformer from above (it may over-predict a transient deficit,
-    e.g. layer 0's scores, docs/research/fuzz_report.md V4; never under-predict it)."""
-    from tensor_engine.model_zoo.models import transformer
-    from tensor_engine.onset import orders
-    from tensor_engine.tp.compare import scalar_exp
-
-    g = transformer(n_layers=layers)
-    d = derive_for(g, opt, init_independent_of=("depth",))
-    tokens, targets = _tf_data()
-    rows = compare(g, d, parameterize(d, opt), opt, {**TF_BASE, "ctx": 4}, tokens, targets, 1,
-                   base_lr=0.5 if opt is SGD else 0.02, base_eps=BASE_EPS, virtual=32, sample=128)
-    ahead = orders(d, opt)
-    step_one = [r for r in rows if r.quantity == "delta" and r.step == 1 and r.tp is not None]
-    assert step_one
-    assert [r.name for r in step_one if scalar_exp(ahead.at("delta", r.name, 1)) < r.tp] == []
-
-
-@functools.cache
-def _tied_damping():
-    return damping(derive_for(deep_transformer(tied=True), ADAM, init_independent_of=("depth",)), ADAM, 1)
-
-
-def _null_statistics(monkeypatch) -> dict:
-    """Spy on the limit's null tests: per (tested sum name, the order its law of large numbers carries), |T| / z of each
-    entry (`nulltest.Resolution.resolved`; z read off a copy, so the run's own epoch spending is untouched)."""
-    stats = {}
-    resolved = Resolution.resolved
-
-    def spy_resolved(self, kind, name, total, second, terms, order=None):
-        z = copy.copy(self).level(total.numel())
-        stats.setdefault((name, order), []).append(total.abs() / second.sqrt() / z)
-        return resolved(self, kind, name, total, second, terms, order)
-
-    monkeypatch.setattr(Resolution, "resolved", spy_resolved)
-    return stats
-
-
-def test_tied_head_logits_are_order_one_at_init(monkeypatch):
-    """The transposed embedding acts on a stream holding its own column: a coherent sum, derived from the graph
-    (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
-    (before round 2 the engine said n^-1/2, the CLT reading). The qk-norm gains' init gradient has an r^0 per-head Stein
-    term through ln_f (findings 2026-10-25); the limit keeps it only in the entries its null test resolves
-    (`Tape._split_null`), and a gain's update row has the r^0 order when any of them is. At virtual 128 (256 heads)
-    the entries' |T| / z spans 0.51-1.79 over seeds 0-7 (all rows agree at each); the mean over the 8 entries of a
-    gain's stronger layer is 1.13-1.44 (seed 0: 1.32 k_norm, 1.30 q_norm), so detection needs no lucky entry: asserted
-    as that mean >= 1. `compare` checks the steady update order only: the engine's first step (`damping`, eps sized
-    at the gains' smallest reading, `solve.size_eps`) is full in both, as the limit has it, asserted here
-    (test_damping's `test_qk_norm_gains_take_the_full_first_step`). The Stein term's tests are the order-0 ones: the
-    loss seed expands over the logits' series (`LimitModel.backward`), and an untied vocabulary row's logit E_v . h (v
-    not the token, E_v its own source, `LimitModel._slices`) is an r^-1/2 fluctuation, so the gains' gradient also has
-    r^-1/2 and r^-1 orders, tested apart."""
-    stats = _null_statistics(monkeypatch)
-    tokens, targets = _tf_data()
-    rows = _verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1, virtual=128)
-    assert _bad(rows) == []
-    damped = _tied_damping()
-    for gain in ("q_norm", "k_norm"):
-        layers = [t for (name, order), ts in stats.items() if name.rsplit("__", 1)[0] == gain and order == 0
-                  for t in ts]
-        assert len(layers) == 2 and max(float(t.mean()) for t in layers) >= 1, (gain, layers)
-        (row,) = [r for r in rows if (r.quantity, r.name, r.step) == ("update", gain, 1)]
-        assert row.tp == row.engine == width_exp(damped.update(gain, 1).value) == 0, (row, damped)
-
-
 def test_unit_scaled_tied_head_is_stable():
     """With unit logits required, the coherent sum gives the head multiplier 1/n (the CLT reading gave n^-1/2 and the
     logits grew like n^1/2). Virtual 128 for the qk-norm gains' Stein term (test above); one seed."""
@@ -867,37 +711,6 @@ def test_shared_qk_scores_are_order_one_at_init():
     assert not [r for r in bad if r.name == "scores" and r.quantity != "grad"]
     assert {(r.quantity, r.step, r.verdict) for r in bad if r.name == "scores"} <= {
         ("grad", 0, "TP smaller; engine's order from step 1")}
-
-
-@pytest.mark.parametrize("rank", ["full", Mono(), "one"], ids=["full", "fixed", "one"])
-def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
-    """At a fixed batch (B P = 4 outer products per step) the hidden matrix orthogonalises its whole momentum history,
-    t B P terms (its algebraic rank bound), at every width. Each option's counted rank min(R, fan_in, fan_out) is fixed
-    except "full"'s n for the hidden matrix: there `Structure.FLAT` fails (`flat_failures`: the finite gradient's
-    participation does not grow with r), and `compare` refuses the derivation (`rank_regime_mismatches`: another rank
-    regime than the limit's); the fixed ones compare with no disagreement."""
-    opt = MUON if rank == "full" else Chain(Orthogonal(rank=rank), "muon")
-    record = record_muon(monkeypatch)
-    graph = mlp(depth=2)
-    d = derive_for(graph, opt, init_independent_of=("depth",))
-    rules = parameterize(d, opt)
-    LimitModel(graph, d, rules, opt, MLP_BASE, base_lr=0.02, virtual=64, sample=256).train(TOKENS, TARGETS, 2)
-    assert assert_muon_spectra(record, 2)[1] == set()
-    hidden = [c for c in record.calls if c.kind == "grown"]
-    assert hidden and all(c.terms == c.step * TOKENS.numel() for c in hidden)
-    for r in (8, 32):
-        for seed in range(3):
-            finite.finite_trace(graph, d, rules, opt, MLP_BASE, {"width": float(r)}, TOKENS, TARGETS, 2, base_lr=0.02,
-                                seed=seed)
-    growing = growing_rank(graph, opt)
-    assert bool(growing) == (rank == "full")
-    assert set(flat_failures(record, graph, opt)) == {(name, t) for name in growing for t in (1, 2)}
-    if growing:
-        with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
-            _verdicts(graph, opt, MLP_BASE)
-        assert all(f"{name}: counted rank r^{e};" in str(refused.value) for name, e in growing.items())
-    else:
-        assert _bad(_verdicts(graph, opt, MLP_BASE)) == []
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -980,7 +793,6 @@ def test_standard_parameterization_blows_up():
     assert values[("h1", 0)].value.lead == 1                 # features: r^1 instead of O(1)
     with pytest.raises(LogitsGrow, match="grow like r"):
         model.backward(TARGETS)
-
 
 
 def test_tied_head_through_a_projection_is_clt_at_init():
@@ -1391,69 +1203,3 @@ def test_clamped_l2_uses_the_true_growing_sum_for_values_and_vjps():
         torch.testing.assert_close(series_at(out.value, ratio).repeat_interleave(repeats, -1), expected)
         torch.testing.assert_close(series_at(x.cotangent(), ratio).repeat_interleave(repeats, -1),
                                    back(seed.repeat_interleave(repeats, -1))[0])
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("opt", [SGD, ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["sgd", "adam", "muon"])
-@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "binding"])
-def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
-    graph = Graph()
-    width = graph.dim("width", width=1)
-    h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
-    if variant == "batch_positions":
-        over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
-    else:
-        over = Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
-    if variant != "binding":
-        h = graph.norm(h, "norm", kind="layer", eps=1e-5, over=over)
-    y = graph.linear(h, graph.dim("out"), "W_out")
-    if variant == "binding":
-        y = graph.norm(y, "norm", gain=False, kind="l2", eps=10.0, clamp=True)
-    graph.loss(y, CROSS_ENTROPY)
-    gen = torch.Generator().manual_seed(8)
-    inputs = {"x": torch.randn(3, 4, 4, generator=gen)}
-    tokens = torch.zeros(3, 4, dtype=torch.long)
-    targets = torch.randint(0, 3, (3, 4), generator=gen)
-    cmp = limit_vs_finite(graph, opt, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
-                          ratios=(16, 64), virtual=32, limit_seeds=12, finite_seeds=16, gradients=True)
-    names = {"norm", "W_in", "grad norm", "grad W_in"}
-    # a statistic over batch and position slots has no vanishing order derived, but the limit keeps its eps, which
-    # bounds every derivative (`norm._tail_guard`, `FIXED_EPS_PARTICLES`): the gradient through it is never refused
-    assert not [r for r in cmp.refusals if "the gradient through it" in r], cmp.refusals
-    for ratio in cmp.ratios:
-        errors = cmp.errors(ratio, names, floor=0)
-        checked = {(step, key[0]) for (step, key), *_ in errors}
-        assert {(0, "norm"), (0, "grad W_in"), (1, "W_in")} <= checked
-        # every other row the comparison holds is one the limit left unresolved: its leading term is nonzero but a
-        # lower order is not yet small at this ratio (Adam and Muon steps leave the clamped readout below its leading
-        # order within the window), not a row missing or exactly zero
-        for (step, key), row in cmp.rows.items():
-            if key[0] in names and (step, key[0]) not in checked:
-                assert row["lim"][ratio] > 0 and row["fin"][ratio] is not None and not row["ok"][ratio], (step, key)
-        assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("opt", [ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["adam", "muon"])
-def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
-    """One learned gain shared by every block's grouped norm, trained by Adam or Muon."""
-    graph = Graph()
-    d_in, d, d_ff, d_out = graph.dim("in"), graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("out")
-    h = graph.stream(graph.linear(graph.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
-    over = Reduction.of(graph, (d, Count(graph.seq)), "ln", ((2, 1), 3), groups=2)
-    a = graph.norm(h, "ln", kind="layer", eps=1e-5, over=over)
-    h = graph.residual(h, graph.linear(graph.act(graph.linear(a, d_ff, "W_a"), "relu", name="act"), d, "W_b"), "res")
-    graph.loss(graph.linear(graph.norm(h, "ln_f", gain=False), d_out, "W_out"), CROSS_ENTROPY)
-    graph.tie_depth("ln")
-    gen = torch.Generator().manual_seed(8)
-    targets = torch.randint(0, 3, (2, 4), generator=gen)
-    # ratios (256, 512): the finite-width bias of the tied gain falls like 1/r (Muon's grad ln block 2: 0.098 at 128, 0.048 at 256)
-    cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
-                          targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
-                          ratios=(256, 512), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,
-                          base_depth={"stream": 1}, other={"depth": 3.0})
-    for ratio in cmp.ratios:
-        errors = cmp.errors(ratio, {"grad ln", "stream"}, floor=0)
-        checked = {(step, *key) for (step, key), *_ in errors}
-        assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked
-        assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []

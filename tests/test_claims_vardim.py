@@ -23,7 +23,11 @@ from tests import bands
 from tests.cached import cache, copied
 
 
-pytestmark = pytest.mark.usefixtures("one_thread")
+pytestmark = [pytest.mark.usefixtures("one_thread"), pytest.mark.on_change("tensor_engine/claims/vardim.py",
+                                                                           "tensor_engine/torch_ops.py",
+                                                                           "tensor_engine/torch_optim.py",
+                                                                           "tensor_engine/calculus.py",
+                                                                           "tensor_engine/tp/")]
 
 GAUGE = MultiplierFree()
 

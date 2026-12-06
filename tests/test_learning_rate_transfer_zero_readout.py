@@ -8,6 +8,9 @@ from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 
 def _rules():
     return parameterize(derive_for(mlp(depth=2, act="tanh", biases=False), SGD,

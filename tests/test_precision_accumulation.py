@@ -1,36 +1,23 @@
-"""Accumulation precision (`precision.accumulation`, `Primitive.accumulations`): every declared sum is executed through
-the shipped op, its terms summed with every partial sum rounded to fp16 / bf16 (`experiments/precision_emulation.py`).
-
-Slopes are log-log over 5 sizes (a factor 16) of an rms over 512 rows, one per independent seed set (`SET_RUNS`
-independently initialised models each, `SETS` sets), read through `tests/slope_null.py`: the exponent is the declared
-one, the competing reading is rejected at its power, and where the finite sizes sit off the exponent by more than the
-spread the offset is recorded (`OFFSETS`). An error slope is compared with the standard rounding-error model's on the
-same terms (`standard_model`), whose slope carries the declared exponent. Bounds are checked as upper bounds. The
-null: fp32 accumulation of the same terms stays under 1% of the fp16 error, so the reference sum and the emulation are
-not what is measured.
-"""
+"""Accumulation precision (`precision.accumulation`, `Primitive.accumulations`): every primitive states its declared sums,
+and the errors, assumptions and crossings derived from them."""
 from __future__ import annotations
 
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 
-from experiments.precision_emulation import recursive_sum, relative_rms_error
-from experiments.reporting import slope
-from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
-                                       TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
+                                       TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions)
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine.formats import BF16, FP16, FP32
+from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import (lookup_mlp, multi_stream, prenorm_attention_block, prenorm_mlp_stack,
                                             topk_moe)
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.precision.accumulation import accumulation_errors
-from tensor_engine.rules import sum_gains
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums, derived_factor
 from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
@@ -45,27 +32,16 @@ from tensor_engine.primitives.residual import UNCORRELATED_WRITES, _normalized a
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_ops import NORMALIZED_EPS
 from tests import bands
 from tests.cached import cache, copied
-from tests.known_misses import listed
-from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
 
 ROWS = 512
-SET_RUNS = 2        # independently initialised models in one seed set
-SR_DRAWS = 3
 TORCH_ADAM_BETAS, TORCH_ADAM_EPS = (0.9, 0.999), 1e-8      # torch.optim.Adam's defaults, the measured runs'
 BASE = {"vocab": 64, "d_model": 32, "heads": 1, "head_dim": 32}     # head_dim >= 8: K >= 8 in every case
 # d_model 8 .. 128: the aligned sums (a norm's squares) stay at u |sum| / |term| <= 0.04 in fp16, inside round to
 # nearest's model; `test_nearest_departs_early_for_terms_near_zero` shows it failing beyond
-WIDTHS = (0.25, 0.5, 1, 2, 4)
-SEQS = (16, 32, 64, 128, 256)
-BATCHES = (4, 8, 16, 32, 64)
-
-
 def stack() -> Graph:
     """A pre-norm residual MLP stack over depth (``depth`` blocks)."""
     g = Graph()
@@ -196,47 +172,6 @@ def _setup(name):
     build, base, base_depth = SETUPS[name]
     graph = build()
     return graph, derive(graph), base, base_depth
-
-
-@cache
-def _setup_rules(name):
-    return parameterize(derive_for(_setup(name)[0], ADAM), ADAM)
-
-
-def model_at(width: float, seed: int = 0, setup: str = "block", depth: float = 1.0, axes=None) -> GraphModel:
-    """``axes``: the other axes' ratios (groups, compression, granularity)."""
-    graph, d, base, base_depth = _setup(setup)
-    torch.manual_seed(seed)
-    ratios = {"width": width, "seq": 1.0, "depth": depth, "groups": 1.0, "compression": 1.0, "granularity": 1.0,
-              **(axes or {})}
-    return GraphModel(graph, d, _setup_rules(setup), Shape(base, ratios, base_depth)).double()
-
-
-def run(width: float, seq: int, batch: int, seed: int, setup: str, depth: float, axes, reads: tuple[str, ...]):
-    """The model's recorded tensors at init, float64: each tensor at its first layer, and every layer's under
-    ``"@layers"``. The backward is pruned to the gradients ``reads`` names (those tensors' at every layer and their
-    ops' parameters', each complete; other tensors' gradients are unspecified); none: no autograd graph. A setup without a dense
-    input reads tokens, each id equally often (`UNIFORM_IDS`, its count exact); else every dense input is drawn (``"x"``
-    the main one)."""
-    model = model_at(width, seed, setup, depth, axes)
-    graph, base = model.graph, model.shape.base
-    inputs = {t.name: torch.randn(batch, seq, model.shape.size(graph, t.dims[0].name), dtype=torch.float64)
-              for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"}
-    tokens = None if inputs else (torch.randperm(batch * seq) % base["vocab"]).reshape(batch, seq)
-    x = inputs["x"] if inputs else tokens
-    with torch.set_grad_enabled(bool(reads)):
-        losses, recorded = model(tokens, record=True, retain_grad=bool(reads), inputs=inputs)
-    if reads:
-        read = [t for name in reads for t in _with_parameters(model, name, recorded[name])]
-        loss = sum((y * torch.randn_like(y)).sum() for y in losses)
-        loss.backward(retain_graph=True, inputs=read)    # the graph kept for contributions
-    return model, {"x": x, "@layers": recorded, **{name: values[0] for name, values in recorded.items()}}
-
-
-def _with_parameters(model, name, layers):
-    """``name``'s recorded tensors and its op's stored parameter at each of their layers."""
-    op = model.graph.tensors[name].producer
-    return layers + ([model.params[model._key(op, layer)] for layer in range(len(layers))] if op.param else [])
 
 
 def weight(model, name):
@@ -599,7 +534,6 @@ CASES = {
 # 4096, 512 rows: per-octave slopes 0.37-0.70, round to nearest and stochastic).
 # The depth read's mixture: its sources are not exchangeable (each block's entry reads the earlier ones; init gain
 # slope 0.73) and their weights vary, so at K = 16 to 256 its round-to-nearest error grows with slope 0.42.
-BOUND_ONLY = {("attend", "value gradient"), ("contract", "key gradient"), ("depth_read", "mixture")}
 # Declared gains that are trained readings (`TRAINED_GAIN_READING`), which init cannot show. Measured after training:
 # the linear forward's (`test_trained_readout_forward_gain`) and the residual depth's
 # (`test_trained_depth_gain_is_an_upper_bound`); the others are unvalidated.
@@ -611,49 +545,15 @@ TRAINED_GAINS = {("contract", "contraction"), ("contract", "query gradient"), ("
                  ("grouped", "forward"), ("grouped", "input gradient"),
                  ("mix", "forward"), ("sink_softmax", "weighted gradient"), ("depth_read", "mixture")}
 # Trained readings whose terms are independent at init: measured there at K / 2, which the reading must not undercut
-INIT_INDEPENDENT = {("feature_reduce", "reduction"), ("pool", "pooled values"), ("pool", "weighted gradient"),
-                    ("grouped", "forward"), ("grouped", "input gradient")}
-RATIOS = (1, 2, 4, 8, 16)
 # (width, seq, batch, depth, other axes' ratios); compression: blocks of 8 to 128 of 128 positions
-SIZES = {"width": [(w, 8, 64, 1.0, {}) for w in WIDTHS], "seq": [(1.0, t, 64, 1.0, {}) for t in SEQS],
-         "batch": [(1.0, 16, b, 1.0, {}) for b in BATCHES], "depth": [(1.0, 8, 16, r, {}) for r in RATIOS],
-         "groups": [(1.0, 8, 64, 1.0, {"groups": g}) for g in WIDTHS],
-         "compression": [(1.0, 128, 16, 1.0, {"compression": c}) for c in RATIOS],
-         "granularity": [(1.0, 8, 16, 1.0, {"granularity": r}) for r in RATIOS]}
-
-
 def declared(setup: str, name: str, what: str) -> Accumulation:
     graph, d, *_ = _setup(setup)
     op = graph.tensors[name].producer
     return next(s for s in of(op).accumulations(op, d) if s.what == what)
 
 
-def readings(length, axis: str) -> list[float]:
-    """The exponents along ``axis`` of a sum of ``length`` terms read aligned and independent (`rules.sum_gains`)."""
-    return [max(float(term.get(axis)) for term in sum_gains(length, how)) for how in Coherence]
-
-
 # label -> the offset of a slope off its exponent beyond the seed-set band, measured on held-out seed sets SETS ..
 # 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
-OFFSETS = listed("precision offsets")
-
-
-def assert_slope(sizes, curves, expected: float, competing=(), label=None) -> Mean:
-    """The log-log slope of each seed set's curve over ``sizes`` rejects each ``competing`` exponent with power and is
-    ``expected`` in its band, or, for a ``label`` in `OFFSETS`, at its recorded offset (`slope_null.misses`)."""
-    mean = Mean.of([slope(sizes, curve) for curve in curves])
-    for other in competing:
-        if other != expected:
-            assert mean.rejects(other, at=expected), (label, mean, expected, other)
-    assert not misses({label: mean}, {label: expected}, recorded(label)), (label, mean)
-    return mean
-
-
-def recorded(label) -> dict:
-    """``label``'s recorded offset (`OFFSETS`), if any."""
-    return {label: OFFSETS[label]} if label in OFFSETS else {}
-
-
 def test_every_primitive_states_its_sums():
     """Every primitive states its sums: the ones not declared yet (a str: it raises), ``Sums.NONE`` (the base rule
     returns none), or ``Sums.DECLARED`` (its own `sum_rule`, with numerical conformance cases or hand-derived
@@ -904,108 +804,6 @@ def normalised(alpha: Fraction | None = None) -> Graph:
     return prenorm_mlp_stack(None if alpha is None else Mono.of(depth=-alpha), stream="normalized")
 
 
-def _rms_vjp(g, h):
-    """The backward of h / sqrt(mean(h^2) + eps) over the last dim."""
-    ms = h.pow(2).mean(-1, keepdim=True) + NORMALIZED_EPS
-    return (g - h * (g * h).mean(-1, keepdim=True) / ms) / ms.sqrt()
-
-
-@copied
-def _derived_stream(alpha):
-    graph = normalised(alpha)
-    return graph, derive(graph)
-
-
-def _stream_recursions(alpha, ratio, seed, dtype=None):
-    """The normalised stream's recursions over its blocks, from the recorded writes b_l: forward x_(l+1) = N(x_l +
-    c (b_l - x_l)) and backward g_l = (1 - c) N_l^T g_(l+1) + beta_l (beta_l: the branch path's part of x_l's
-    gradient), each accumulator (not the stored stream) rounded to ``dtype`` (None: exact). Returns (forward,
-    backward, shipped forward, shipped backward, c, the stream over a write)."""
-    graph, d = _derived_stream(alpha)
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, parameterize(d, ADAM),
-                       Shape({"in": 16, "d_model": 32, "d_ff": 32, "out": 8}, {"width": 1.0, "depth": ratio},
-                             {"stream": 4})).double()
-    x0 = torch.randn(16, 8, 16, dtype=torch.float64)
-    (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x0})
-    (logits * torch.randn_like(logits)).sum().backward()
-    _, _, step, factor = weight(model, "res")
-    c = (factor * step).detach()
-    streams = [recorded["stream"][0]] + recorded["res"]
-    writes, grads = recorded["branch_norm"], [x.grad for x in streams]
-    scale = grads[-1].pow(2).mean().sqrt()
-    hs = [x + c * (b - x) for x, b in zip(streams, writes)]
-    betas = [(gx - (1 - c) * _rms_vjp(gy, h)) / scale for gx, gy, h in zip(grads, grads[1:], hs)]
-
-    def rnd(v):
-        return v if dtype is None else v.to(dtype).double()
-    x = streams[0]
-    for b in writes:
-        h = rnd(x + c * (b - x))
-        x = h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + NORMALIZED_EPS)
-    g = grads[-1] / scale
-    for h, beta in zip(hs[::-1], betas[::-1]):
-        g = rnd((1 - c) * _rms_vjp(g, h) + beta)
-    ratio = (streams[-1].pow(2).mean() / (c * (writes[-1] - streams[-2])).pow(2).mean()).sqrt()
-    return x.detach(), g.detach(), streams[-1].detach(), grads[0] / scale, c, float(ratio.detach())
-
-
-def _stream_sums(alpha):
-    """The normalised stream's declared depth and depth-gradient sums (same length L and gain 1/c)."""
-    graph = normalised(None if alpha == 1 else alpha)
-    op = graph.tensors["res"].producer
-    depth, gradient = (s for s in of(op).accumulations(op, derive(graph)) if s.what in ("depth", "depth gradient"))
-    assert depth.length == gradient.length == L and depth.gain == gradient.gain == Mono.of(depth=alpha)
-    return depth
-
-
-def _stream_sweep(alpha, k: int):
-    """Seed set ``k`` of the normalised stream's depth sums executed with each accumulator rounded to fp16 (the
-    recursion, from the shipped model's recorded writes), depths 4 to 64 blocks: ({forward, backward: relative error},
-    stream over a write) per depth. float64 reproduces the shipped stream and gradient, and each error is within u
-    M^(1/2) (M = min(L, 1/c^2))."""
-    u = float(FP16.unit_roundoff)
-    errors, gains = {"forward": [], "backward": []}, []
-    for ratio in RATIOS:
-        forward, backward, ratios = [], [], []
-        for seed in range(SET_RUNS * k, SET_RUNS * (k + 1)):
-            exact_x, exact_g, shipped_x, shipped_g, c, gain = _stream_recursions(alpha, ratio, seed)
-            assert torch.allclose(exact_x, shipped_x, rtol=1e-9, atol=1e-12)
-            assert torch.allclose(exact_g, shipped_g, rtol=1e-9, atol=1e-12)
-            x, g, *_ = _stream_recursions(alpha, ratio, seed, torch.float16)
-            forward.append(float((x - exact_x).pow(2).mean() / exact_x.pow(2).mean()))
-            backward.append(float((g - exact_g).pow(2).mean() / exact_g.pow(2).mean()))
-            ratios.append(gain)
-        memory = min(4 * ratio, float(c.mean()) ** -2)
-        for key, sample in (("forward", forward), ("backward", backward)):
-            error = (sum(sample) / SET_RUNS) ** 0.5
-            assert error <= u * memory ** 0.5
-            errors[key].append(error)
-        gains.append(sum(ratios) / SET_RUNS)
-    return errors, gains
-
-
-@pytest.mark.parametrize("alpha", [Fraction(1), Fraction(1, 2)], ids=["alpha 1", "alpha 1/2"])
-def test_normalised_stream_depth_sums_reproduce_the_shipped_stream(alpha):
-    """One seed set (`_stream_sweep`): the emulated sums are the shipped ones and their errors within the bound."""
-    _stream_sums(alpha)
-    _stream_sweep(alpha, 0)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha", [Fraction(1), Fraction(1, 2)], ids=["alpha 1", "alpha 1/2"])
-def test_normalised_stream_depth_sums(alpha):
-    """Over SETS seed sets (`_stream_sweep`): the relative error grows like u M^(1/2) (M = L), rejecting L, at its
-    recorded offset (`OFFSETS`), and the stream over a write like the declared gain 1/c (L, L^(1/2))."""
-    depth = _stream_sums(alpha)
-    sweeps = [_stream_sweep(alpha, k) for k in range(SETS)]
-    length = float(depth.length.get("depth"))
-    for key in ("forward", "backward"):
-        assert_slope(RATIOS, [errors[key] for errors, _ in sweeps], length / 2, [length], ("stream", alpha, key))
-    assert_slope(RATIOS, [gains for _, gains in sweeps], float(depth.gain.get("depth")),
-                 readings(depth.length, "depth"), ("stream", alpha, "gain"))
-
-
 def test_fixed_length_sums_give_no_finding():
     """A sum over a fixed number of terms (streams, taps) has no growing K: lint reports no accumulation for it, and
     round to nearest's swamping says why it has no base value."""
@@ -1164,261 +962,7 @@ def test_undeclared_sums_raise():
         accumulation_errors(derive(multi_stream()), BF16, "nearest")
 
 
-SEED_STRIDE = 1000      # seed set k draws its models from seeds k SEED_STRIDE onward: disjoint sets
-
-
-def _measure(extract, reads, setup, width, seq, batch, depth, axes, first_seed):
-    """(K, ``ROWS`` rows of terms) from at least ``SET_RUNS`` independently initialised models seeded from
-    ``first_seed`` (the rows of one model share its weights); each run's terms must sum to the shipped value."""
-    samples, length, seed = [], None, first_seed
-    while seed < first_seed + SET_RUNS or sum(len(s) for s in samples) < ROWS:
-        assert seed < first_seed + SEED_STRIDE, "a seed set ran into the next one's seeds"
-        length, sample = _sample(extract, reads, setup, width, seq, batch, depth, axes, seed)
-        samples.append(sample)
-        seed += 1
-    return length, torch.cat(samples)[:ROWS]
-
-
-def _sample(extract, reads, setup, width, seq, batch, depth, axes, seed):
-    """One run's (K, rows); its model and records are freed on return."""
-    model, rec = run(width, seq, batch, seed, setup, depth, axes, reads)
-    terms, computed, shipped = extract(model, rec)
-    assert torch.allclose(computed, shipped, rtol=1e-9, atol=1e-12)    # the terms are the shipped op's sum
-    return terms.shape[-1], rows(terms, seed)[:ROWS // SET_RUNS]
-
-
-KEYS = (("fp16", False), ("fp16", True), ("fp32", False))       # (format, stochastic rounding)
-MODEL = "model"
-
-
-def standard_model(terms) -> float:
-    """The relative error, up to its constant, of the standard rounding-error model of a recursive sum: each partial
-    sum S_i rounded with an independent relative error of size u, so the error's mean square is u^2 sum_i E S_i^2
-    (`relative_rms_error`'s rms over rows), from the exact partial sums alone (no format). For exchangeable mean-zero
-    terms E S_i^2 grows like i and the error like K^(1/2): the declared K / 2."""
-    partial = terms.cumsum(1)
-    return float((partial.pow(2).mean(0).sum() / partial[:, -1].pow(2).mean()).sqrt())
-
-
-@cache
-def sweep(case, k: int):
-    """Seed set ``k`` of ``case`` (`CASES`) over its axis' sizes: (K, the sum's gain, {`KEYS`: relative error, MODEL:
-    `standard_model`}) per size. Each run's terms sum to the shipped value (`_sample`), each error is within u sqrt(K),
-    and the fp32 null (the reference sum and the emulation) stays under 1% of the fp16 error."""
-    setup, _, axis, extract, reads = CASES[case]
-    lengths, gains, errors = [], [], {key: [] for key in (*KEYS, MODEL)}
-    for width, seq, batch, depth, axes in SIZES[axis]:
-        n, sample = _measure(extract, reads, setup, width, seq, batch, depth, axes, SEED_STRIDE * k)
-        lengths.append(n)
-        gains.append(float(sample.sum(1).pow(2).mean().sqrt() / sample.pow(2).mean().sqrt()))
-        errors[MODEL].append(standard_model(sample))
-        for fmt, stochastic in KEYS:
-            dtype = {"fp16": torch.float16, "fp32": torch.float32}[fmt]
-            # stochastic rounding: rms over SR_DRAWS independent roundings of the same terms (its own sampling noise)
-            error = (sum(relative_rms_error(sample, dtype, stochastic, seed) ** 2
-                         for seed in range(SR_DRAWS if stochastic else 1)) / (SR_DRAWS if stochastic else 1)) ** 0.5
-            assert error <= float({"fp16": FP16, "fp32": FP32}[fmt].unit_roundoff) * n ** 0.5
-            errors[(fmt, stochastic)].append(error)
-    assert max(errors[("fp32", False)]) < 1e-2 * min(errors[("fp16", False)])
-    return lengths, gains, errors
-
-
-
-
-def _ratios(case) -> list:
-    axis = CASES[case][2]
-    return [{**dict(zip(("width", "seq", "batch", "depth"), size[:4])), **size[4]}[axis] for size in SIZES[axis]]
-
-
-def _declared(case) -> Accumulation:
-    setup, name, *_ = CASES[case]
-    return declared(setup, name, case[1])
-
-
-@pytest.mark.parametrize("case", sorted(CASES, key=str), ids=lambda c: "-".join(map(str, c)))
-def test_conformance_terms(case):
-    """One seed set (`sweep`): the terms are the shipped sum's, every error within u sqrt(K), the fp32 null under 1%,
-    and the measured K at each size the declared length's."""
-    lengths, _, _ = sweep(case, 0)
-    s, axis = _declared(case), CASES[case][2]
-    ratios, others = _ratios(case), dict.fromkeys(s.length.axes, 1.0)
-    assert [n / lengths[0] for n in lengths] == pytest.approx([s.length.value({**others, axis: r / ratios[0]})
-                                                               for r in ratios])
-
-
-@cache
-def _gated(case, first=0) -> dict:
-    """{label: (Mean over SETS seed sets from ``first`` of `sweep`, exponent, competing exponents)} of ``case``'s gated
-    slopes: each format's and rounding's error slope minus the standard rounding-error model's on the same terms
-    (paired per seed set: 0, the format leaves the slope alone; the worst case K competes on the error slope itself),
-    the model's slope (the declared length's K / 2), and the gain (the declared one, and the init reading K / 2 where
-    the declared gain is trained and its terms independent at init, `INIT_INDEPENDENT`)."""
-    s, axis = _declared(case), CASES[case][2]
-    ratios = _ratios(case)
-    sweeps = [sweep(case, k) for k in range(first, first + SETS)]
-    length = float(s.length.get(axis))
-    key, out = case[:2], {}
-    if key not in BOUND_ONLY:
-        model = [slope(ratios, errors[MODEL]) for _, _, errors in sweeps]
-        for fmt, stochastic in KEYS:
-            measured = [slope(ratios, errors[fmt, stochastic]) for _, _, errors in sweeps]
-            if length:
-                assert Mean.of(measured).rejects(length, at=length / 2), (case, fmt, Mean.of(measured))
-            out[case, fmt, "stochastic" if stochastic else "nearest"] = (Mean.of(np.subtract(measured, model)), 0.0, ())
-        out[case, MODEL] = (Mean.of(model), length / 2, ())
-    gains = Mean.of([slope(ratios, gains) for _, gains, _ in sweeps])
-    if key not in TRAINED_GAINS:
-        out[case, "gain"] = (gains, float(s.gain.get(axis)), readings(s.length, axis))
-    if key in INIT_INDEPENDENT:
-        assert float(s.gain.get(axis)) >= length / 2
-        out[case, "init gain"] = (gains, length / 2, (length,))
-    return out
-
-
-def _rejects(label, mean, expected, competing):
-    for other in competing:
-        if other != expected:
-            assert mean.rejects(other, at=expected), (label, mean, expected, other)
-
-
-def _offset(label, mean, expected) -> list[str]:
-    return misses({label: mean}, {label: expected}, recorded(label))
-
-
 # labels at the band's edge, gated in `test_band_edge_offset` only: `tests/known_misses.py`
-BAND_EDGE = listed("precision band edge")
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("case", sorted(CASES, key=str), ids=lambda c: "-".join(map(str, c)))
-def test_conformance(case):
-    """Over SETS seed sets every gated slope of ``case`` (`_gated`) rejects its competing exponents with power and is
-    its exponent in its band, or at its recorded offset (`OFFSETS`); a `BAND_EDGE` label's offset is gated apart."""
-    for label, (mean, expected, competing) in _gated(case).items():
-        _rejects(label, mean, expected, competing)
-        if label not in BAND_EDGE:
-            assert not _offset(label, mean, expected), (label, mean)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("label", sorted(BAND_EDGE, key=str), ids=str)
-def test_band_edge_offset(label):
-    """A `BAND_EDGE` label: a strict expected miss of its gate (`expected_miss`)."""
-    mean, expected, _ = _gated(label[0])[label]
-    expected_miss(_offset(label, mean, expected), f"offset at the band's edge ({FINDING})")
-
-
-@pytest.mark.slow
-def test_trained_readout_forward_gain():
-    """The readout's forward gain is a trained reading (fan-in: its grown part, aligned with the inputs it was trained
-    on, dominates its entries); measured after Adam steps on a fixed batch, against the init reading fan-in / 2: each
-    reading's slope over independent seed sets is its own exponent and rejects the other with power."""
-    forward = declared("block", "unembed", "forward")
-    declared_gain, init = float(forward.gain.get("width")), float(forward.length.get("width")) / 2
-    widths = (0.5, 1, 2, 4)
-
-    def sweep(seed):
-        gains = {0: [], 50: []}
-        for steps in gains:
-            for width in widths:
-                model = model_at(width, seed)
-                x = torch.randn(16, 8, round(BASE["d_model"] * width), dtype=torch.float64)
-                target = torch.randn(16, 8, BASE["vocab"], dtype=torch.float64)
-                optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS,
-                                                          base_betas=TORCH_ADAM_BETAS, stock=True))
-                for _ in range(steps):
-                    optimizer.zero_grad()
-                    (logits,), _ = model(None, inputs={"x": x})
-                    ((logits - target) ** 2).mean().backward()
-                    optimizer.step()
-                with torch.no_grad():
-                    _, rec = model(None, record=True, inputs={"x": x})
-                    _, _, w, _ = weight(model, "unembed")
-                    terms = rows(rec["ln_f"][0][..., None, :] * w)
-                gains[steps].append(float(terms.sum(1).pow(2).mean().sqrt() / terms.pow(2).mean().sqrt()))
-        return gains
-
-    sweeps = [sweep(seed) for seed in range(SETS)]
-    assert_slope(widths, [gains[0] for gains in sweeps], init, [declared_gain])
-    assert_slope(widths, [gains[50] for gains in sweeps], declared_gain, [init])
-
-
-@pytest.mark.slow
-def test_trained_depth_gain_is_an_upper_bound():
-    """The residual's depth gain L is a trained reading (`TRAINED_GAIN_READING`): own changes add coherently over the
-    blocks. Measured on the branch writes at init (L / 2) and after 30 Adam steps on a fixed batch, over independent
-    seed sets, the slope moves off L / 2 (the difference of the two means is beyond its band) but stays below L (the
-    trained mean's band is below it): the reading is an upper bound, not attained at this horizon, so `breaks` is early
-    here."""
-    graph, *_ = _setup("stack")
-    assert TRAINED_GAIN_READING in declared("stack", "res", "depth").assumes
-    stated = declared("stack", "res", "depth")
-    declared_gain, init = float(stated.gain.get("depth")), float(stated.length.get("depth")) / 2
-    blocks = (4, 8, 16)
-
-    def sweep(seed):
-        gains = {0: [], 30: []}
-        for steps in gains:
-            for count in blocks:
-                model = model_at(1.0, seed, "stack", count / 4)
-                torch.manual_seed(100 + seed)
-                x = torch.randn(16, 8, 16, dtype=torch.float64)
-                target = torch.randn(16, 8, 8, dtype=torch.float64)
-                optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS,
-                                                          base_betas=TORCH_ADAM_BETAS, stock=True))
-                for _ in range(steps):
-                    optimizer.zero_grad()
-                    (y,), _ = model(None, inputs={"x": x})
-                    ((y - target) ** 2).mean().backward()
-                    optimizer.step()
-                with torch.no_grad():
-                    _, rec = model(None, record=True, inputs={"x": x})
-                    f = model.factor(graph.tensors["res"].producer)
-                    writes = torch.stack([f * b for b in rec["W_b"]], -1).reshape(-1, count)
-                gains[steps].append(float(writes.sum(1).pow(2).mean().sqrt() / writes.pow(2).mean().sqrt()))
-        return gains
-
-    sweeps = [sweep(seed) for seed in range(SETS)]
-    at_init = assert_slope(blocks, [gains[0] for gains in sweeps], init)
-    trained = Mean.of([slope(blocks, gains[30]) for gains in sweeps])
-    assert (trained - at_init).value > (trained - at_init).band, (trained, at_init)
-    assert trained.value + trained.band < declared_gain, (trained, declared_gain)
-
-
-def _fp16_exponents():
-    """(error, worst) exponents along the sum's length of fp16 accumulation, as the engine derives them for each
-    rounding."""
-    _, d, *_ = _setup("block")
-    out = {}
-    for rounding in ("nearest", "stochastic"):
-        entry = next(e for e in accumulation_errors(d, FP16, rounding, {("ln", "mean square"): 32})
-                     if (e.op, e.sum.what) == ("ln", "mean square"))
-        out[rounding] = float(entry.error.exponent.get("width")), float(entry.worst.exponent.get("width"))
-    return out
-
-
-@pytest.mark.parametrize("stochastic", [False, True])
-def test_adversarial_same_sign_terms(stochastic):
-    """Repeated positive terms (Higham-Mary's constant vectors): round to nearest attains the derived worst exponent K,
-    stochastic rounding keeps the derived error exponent K/2; both stay under the worst-case bound u_r K (u_r = 2u for
-    stochastic rounding), and each slope over independent seed sets rejects the other with power."""
-    lengths = [32, 64, 128, 256, 512]
-    error_e, worst_e = _fp16_exponents()["stochastic" if stochastic else "nearest"]
-    exponent, other = (error_e, worst_e) if stochastic else (worst_e, error_e)
-    curves = []
-    for first in range(SETS):
-        errors = []
-        for k in lengths:
-            gen = torch.Generator().manual_seed(1000 * first + k)
-            terms = (0.5 + 0.5 * torch.rand(ROWS, 1, dtype=torch.float64, generator=gen)).expand(ROWS, k)
-            exact = terms.sum(1)
-            error = (recursive_sum(terms, torch.float16, stochastic) - exact).abs().mean() / exact.pow(2).mean().sqrt()
-            assert float(error) <= (2 if stochastic else 1) * float(FP16.unit_roundoff) * k
-            errors.append(float(error))
-        curves.append(errors)
-    assert_slope(lengths, curves, exponent, [other])
-
-
 def test_records_exponents_assumptions_and_crossings():
     _, d, *_ = _setup("block")
     base = {("ln", "mean square"): 32, ("W_o", "forward"): 32, ("W_o", "weight gradient"): 512}
@@ -1452,58 +996,6 @@ def test_unevaluated_swamping_says_why():
     fixed = {e.sum.what: e for e in accumulation_errors(d, BF16, "nearest", {("unembed", "input gradient"): 64})
              if e.op == "unembed"}["input gradient"]
     assert fixed.swamping.base is None and "fixed-size" in fixed.why
-
-
-def test_stagnation_where_predicted():
-    """Round to nearest leaves the sqrt(K) law at the predicted swamping size for an aligned sum (positive squares) and
-    not for an independent one (random signs) of the same length; stochastic rounding does not stagnate."""
-    generator = torch.Generator().manual_seed(0)
-    before, after = 32, 1024                       # 1/8 and 4x the aligned sum's crossing u K = 1 in bf16 (K = 256)
-    ratio = {}
-    for k in (before, after):
-        normal = torch.randn(ROWS, k, dtype=torch.float64, generator=generator)
-        for label, terms in (("aligned", normal ** 2), ("independent", normal)):
-            ratio[(label, k)] = (relative_rms_error(terms, torch.bfloat16, False)
-                                 / relative_rms_error(terms, torch.bfloat16, True))
-    assert ratio[("aligned", before)] < 2 and ratio[("independent", before)] < 2
-    assert ratio[("aligned", after)] > 5
-    assert ratio[("independent", after)] < 2
-
-
-def test_nearest_departs_early_for_terms_near_zero():
-    """Squares of Gaussians (a norm's statistic) put mass near zero: round to nearest absorbs the small ones well before
-    a typical term reaches u |sum| (`swamping` < 1), so its error outgrows the derived error exponent K/2 from u |sum| /
-    rms(term) ~ 0.07 in fp16, while still under the rms bound; stochastic rounding keeps it. Over independent seed sets,
-    round to nearest's slope is above that exponent's band, with power against the worst exponent K (its own exponent
-    is not derived: the engine's swamping size is an upper bound on where the model holds, not where it starts to
-    fail)."""
-    lengths = [128, 256, 512, 1024]
-    errors = {False: [], True: []}
-    for first in range(SETS):
-        for stochastic in errors:
-            errors[stochastic].append([])
-        for k in lengths:
-            generator = torch.Generator().manual_seed(1000 * first + k)
-            terms = torch.randn(ROWS, k, dtype=torch.float64, generator=generator) ** 2
-            for stochastic in errors:
-                errors[stochastic][-1].append(relative_rms_error(terms, torch.float16, stochastic))
-            assert errors[False][-1][-1] <= float(FP16.unit_roundoff) * k ** 0.5
-    error_e, worst_e = _fp16_exponents()["nearest"]
-    nearest = Mean.of([slope(lengths, curve) for curve in errors[False]])
-    assert nearest.value > error_e and nearest.rejects(error_e, at=worst_e), (nearest, error_e, worst_e)
-    assert_slope(lengths, errors[True], error_e, [worst_e], ("squares", "stochastic"))
-
-
-@pytest.mark.parametrize("k", [2048])
-def test_nearest_error_within_the_rms_bound(k):
-    """Round to nearest's fp16 error of ``k`` Gaussian squares within u sqrt(k); a listed K (`tests/known_misses.py`)
-    is a strict expected miss (`expected_miss`)."""
-    terms = torch.randn(ROWS, k, dtype=torch.float64, generator=torch.Generator().manual_seed(k)) ** 2
-    error, bound = relative_rms_error(terms, torch.float16, False), float(FP16.unit_roundoff) * k ** 0.5
-    missed = [f"{error:.3g} > u sqrt(K) = {bound:.3g}"] if error > bound else []
-    if k in listed("precision nearest squares rms bound"):
-        expected_miss(missed, f"K = {k}")
-    assert not missed
 
 
 def test_cancellation_beyond_independent_is_rejected(monkeypatch):

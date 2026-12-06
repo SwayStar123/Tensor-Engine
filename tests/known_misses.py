@@ -1,6 +1,6 @@
 """Every known conformance or first-step miss: an executed check beyond its calibrated band that the suite tolerates.
 
-The one list (CONTRIBUTING.md, "Experiment protocol"). A test reads its entries by group (`listed`) and fails on a miss not
+The one list (CONTRIBUTING.md, "Test tiers and experiment protocol"). A test reads its entries by group (`listed`) and fails on a miss not
 listed there and on a listed miss that now passes (`slope_null.expected_miss`, a stale offset, a closed gap, an
 improved pin), so the list only shrinks. An entry measured on a release model fails every coefficient of it
 (`verification.failed`); the release check requires none (`release_blockers`).
@@ -8,7 +8,6 @@ improved pin), so the list only shrinks. An entry measured on a release model fa
 from __future__ import annotations
 
 from dataclasses import dataclass
-from fractions import Fraction
 
 from tests.slope_null import Mean
 
@@ -69,10 +68,6 @@ _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (
-    Miss("step share", ("moe", "W_down", "granularity"),
-         "slope -0.104 against derived -1/2 (band ±0.085, 8 seeds, granularity 1 .. 4)",
-         "undiagnosed (a one-step sign step may not test the routed member's steady-state share)",
-         "todo 'Decay readings (2026-11-24, `decay_reading`)'"),
     Miss("hyper depth tied offsets", "sum", "-0.00034 ± 0.000033 (held-out seed sets SETS .. 2 SETS - 1)",
          "the tied sum's last slope (L = 16 .. 32): " + SUBLEADING, SLOPES, Mean(-0.00034, 0.000033, 7)),
     Miss("muon rank k offsets", "K", "-0.050 ± 0.0070 (held-out seeds SETS .. 2 SETS - 1)",
@@ -100,117 +95,10 @@ MISSES: tuple[Miss, ...] = (
     Miss("dropout attention seq", "attn", "-0.124 ± 0.008 against 0 (seq 16..128 at init, 4 seeds)",
          "nearby positions' values are correlated (`Assumptions.value_independence` beta < 1); beta is not measured, "
          "so the slope is not derived (open)", SLOPES),
-    # test_gain_lr: width slopes of the gain's step
-    Miss("gain lr logit norm offset", "logit_norm", "-0.023 ± 0.0059 (held-out draws 96..191)", SUBLEADING, SLOPES,
-         Mean(-0.023, 0.0059, 95)),
-    Miss("gain lr trained offsets", "orthogonal", "-0.034 ± 0.0087 after three steps (held-out draws 40..79)",
-         SUBLEADING, SLOPES, Mean(-0.034, 0.0087, 39)),
-    Miss("gain lr trained offsets", "aligned", "+0.043 ± 0.0085 after three steps (held-out draws 40..79)",
-         SUBLEADING, SLOPES, Mean(0.043, 0.0085, 39)),
-    Miss("gain lr trained edge", "logits",
-         "+0.042 ± 0.013 after three steps, beyond the band (0.041) on held-out draws 40..79, within it on the gated "
-         "0..39",
-         f"{EDGE}; {SUBLEADING}", SLOPES, Mean(0.042, 0.013, 39)),
     # test_gradient_peak: the unpeaked first SGD step
     Miss("gradient peak unattained", "W_r", "0.47 ± 0.011 against the derived 1.0",
          "the exponent derived for that lr is a worst-case bound (`solve.evaluate` without `Assumptions.propagation`), "
          "not attained by W_r (embed attains it)", SLOPES),
-    # test_lipschitz: measured constants' last slopes (mlp)
-    *(Miss("lipschitz growing edge", ("mlp", label),
-           "beyond the band on the gated initialisations (-0.047 to -0.058 over the six rows), within it on held-out "
-           "ones from seed 1000 (-0.010 to -0.034); per row not recorded",
-           f"{EDGE}; {SUBLEADING}: no bound on certified constants' subleading terms is derived", SLOPES)
-      for label in ("size", "input:x", "W_h1|W_h1", "b_h1|b_h1", "W_h2|W_h2", "b_h2|b_h2")),
-    # test_lipschitz: weight norms' last slopes (widths 16 -> 32), part 0 init, part 1 one aligned Adam step
-    Miss("lipschitz norm offsets", ("mlp", 0, "W_in__0|W_in"),
-         "-0.028 ± 0.00603 (held-out initialisations 1000..1085)", "the init norm's finite-width terms", SLOPES,
-         Mean(-0.028, 0.00603, 85)),
-    Miss("lipschitz norm offsets", ("mlp", 0, "W_out__0|W_out"),
-         "-0.0753 ± 0.00834 (held-out initialisations 1000..1085)", "the init norm's finite-width terms", SLOPES,
-         Mean(-0.0753, 0.00834, 85)),
-    *(Miss("lipschitz norm offsets", ("gpt", 0, symbol), f"{m.value:+.3g} ± {m.se:.3g} (held-out initialisations "
-           "1000..1190)", "the init norm's finite-width terms", SLOPES, m)
-      for symbol, m in (("wte__0|wte", Mean(-0.0387, 0.00409, 190)), ("wpe__0|wpe", Mean(-0.0291, 0.00605, 190)),
-                        ("head__0|head", Mean(-0.0734, 0.00585, 190)), ("W_q0__0|W_q0", Mean(0.00952, 0.00231, 190)),
-                        ("W_k0__0|W_k0", Mean(0.00966, 0.00254, 190)), ("W_v0__0|W_v0", Mean(0.0115, 0.00227, 190)),
-                        ("W_o0__0|W_o0", Mean(0.0103, 0.00215, 190)), ("W_up0__0|W_up0", Mean(0.0076, 0.00251, 190)),
-                        ("W_q1__0|W_q1", Mean(0.0156, 0.00235, 190)), ("W_k1__0|W_k1", Mean(0.0119, 0.00241, 190)),
-                        ("W_v1__0|W_v1", Mean(0.0129, 0.00228, 190)), ("W_o1__0|W_o1", Mean(0.00933, 0.00213, 190)),
-                        ("W_up1__0|W_up1", Mean(0.0138, 0.00246, 190)),
-                        ("W_down1__0|W_down1", Mean(0.0104, 0.00241, 190)))),
-    *(Miss("lipschitz norm offsets", ("gpt", 1, symbol), f"{m.value:+.3g} ± {m.se:.3g} (held-out initialisations "
-           "1000..1190)", "the first Adam step's eps / |g| part", SLOPES, m)
-      for symbol, m in (("wte__0|wte", Mean(-1.08e-06, 2.84e-07, 190)), ("wpe__0|wpe", Mean(-1.34e-06, 1.75e-07, 190)),
-                        ("ln1_0__0|ln1_0", Mean(-2.28e-08, 5.36e-09, 190)),
-                        ("ln2_0__0|ln2_0", Mean(-4.05e-08, 8.73e-09, 190)),
-                        ("ln1_1__0|ln1_1", Mean(-3.22e-08, 6.22e-09, 190)),
-                        ("ln2_1__0|ln2_1", Mean(-3.91e-08, 8.52e-09, 190)),
-                        ("ln_f__0|ln_f", Mean(-1.52e-08, 2.75e-09, 190)),
-                        ("ln1_b0__0|ln1_b0", Mean(-3.9e-06, 1.02e-06, 190)),
-                        ("ln2_b1__0|ln2_b1", Mean(-1.89e-06, 5.69e-07, 190)))),
-    *(Miss("lipschitz norm edge", key, "not recorded", f"{EDGE} (or on its offset); {SUBLEADING}", SLOPES)
-      for key in (("mlp", 0, "W_h1__0|W_h1"), ("gpt", 0, "W_down0__0|W_down0"), ("gpt", 0, "W_k1__0|W_k1"),
-                  ("gpt", 1, "W_k1__0|W_k1"), ("gpt", 1, "ln2_b1__0|ln2_b1"))),
-    # test_precision_accumulation: (case, "model") the standard model's slope off K / 2, (case, "gain") the gain's,
-    # (case, format, rounding) an error slope off the model's; all on held-out seed sets 8..15
-    *(Miss("precision offsets", label, f"{m.value:+.3g} ± {m.se:.3g} (held-out seed sets 8..15)", cause, SLOPES, m)
-      for label, m, cause in (
-          ((("attend", "probability gradient"), "model"), Mean(-0.035, 0.00679, 7), SUBLEADING),
-          ((("attend", "values"), "model"), Mean(-0.0502, 0.00244, 7), SUBLEADING),
-          ((("contract", "query gradient"), "model"), Mean(-0.0569, 0.00352, 7), SUBLEADING),
-          ((("depth_read", "denominator"), "model"), Mean(-0.0232, 0.00389, 7), SUBLEADING),
-          ((("depth_read", "denominator"), "gain"), Mean(-0.0358, 0.00647, 7), SUBLEADING),
-          ((("grouped", "input gradient"), "model"), Mean(-0.0303, 0.00647, 7), SUBLEADING),
-          ((("lerp", "weight gradient"), "model"), Mean(-0.0129, 0.00245, 7), SUBLEADING),
-          ((("lerp", "weight gradient"), "fp32", "nearest"), Mean(-0.0181, 0.00237, 7), "undiagnosed"),
-          ((("linear", "forward"), "model"), Mean(-0.0243, 0.00383, 7), SUBLEADING),
-          ((("linear", "row gradient", "batch"), "model"), Mean(-0.0371, 0.00323, 7), SUBLEADING),
-          ((("norm", "mean square"), "model"), Mean(-0.0429, 0.000975, 7), SUBLEADING),
-          ((("norm", "mean square"), "gain"), Mean(-0.0366, 0.000931, 7), SUBLEADING),
-          ((("norm", "weight gradient"), "model"), Mean(-0.0207, 0.00343, 7), SUBLEADING),
-          ((("pool", "denominator"), "model"), Mean(-0.0336, 0.000885, 7), SUBLEADING),
-          ((("pool", "denominator"), "fp16", "stochastic"), Mean(0.0167, 0.00223, 7),
-           "stochastic rounding of a positive sum: the u K stagnation regime"),
-          ((("pool", "denominator"), "gain"), Mean(-0.0528, 0.00171, 7), SUBLEADING),
-          ((("position_reduce", "reduction"), "model"), Mean(-0.0132, 0.002, 7), SUBLEADING),
-          ((("residual", "depth gradient"), "model"), Mean(0.019, 0.00288, 7), SUBLEADING),
-          ((("residual", "depth"), "model"), Mean(-0.0393, 0.00329, 7), SUBLEADING),
-          ((("route", "normaliser"), "model"), Mean(-0.0939, 8.92e-05, 7), SUBLEADING),
-          ((("route", "normaliser"), "fp16", "nearest"), Mean(0.0393, 0.00583, 7), "the route normaliser (open)"),
-          ((("route", "normaliser"), "fp16", "stochastic"), Mean(0.0323, 0.00326, 7), "the route normaliser (open)"),
-          ((("route", "normaliser"), "fp32", "nearest"), Mean(0.0278, 0.00382, 7), "the route normaliser (open)"),
-          ((("route", "normaliser"), "gain"), Mean(-0.00028, 4.73e-05, 7), SUBLEADING),
-          ((("sink_softmax", "denominator"), "model"), Mean(-0.0177, 0.000377, 7), SUBLEADING),
-          ((("sink_softmax", "weight gradient"), "model"), Mean(-0.029, 0.00299, 7), SUBLEADING),
-          ((("sink_softmax", "weighted gradient"), "model"), Mean(-0.0465, 0.00488, 7), SUBLEADING),
-          ((("softmax", "denominator"), "model"), Mean(-0.0183, 0.000717, 7), SUBLEADING),
-          ((("softmax", "denominator"), "fp16", "stochastic"), Mean(0.0177, 0.00291, 7),
-           "stochastic rounding of a positive sum: the u K stagnation regime"),
-          ((("softmax", "denominator"), "gain"), Mean(-0.0318, 0.000938, 7), SUBLEADING),
-          ((("softmax", "weighted gradient"), "model"), Mean(-0.0602, 0.00464, 7), SUBLEADING),
-          (("stream", Fraction(1), "forward"), Mean(0.0242, 0.00185, 7), SUBLEADING),
-          (("stream", Fraction(1), "backward"), Mean(0.025, 0.00143, 7), SUBLEADING),
-          (("squares", "stochastic"), Mean(-0.0714, 0.00474, 7), SUBLEADING))),
-    *(Miss("precision band edge", label, measured, f"{EDGE}; {SUBLEADING}", SLOPES)
-      for label, measured in (
-          ((("attend", "probability gradient"), "model"), HELD),
-          ((("depth_read", "denominator"), "model"), HELD),
-          ((("expand", "copies gradient"), "model"), "not recorded"),
-          ((("grouped", "input gradient"), "model"), HELD),
-          ((("lerp", "weight gradient"), "model"), HELD),
-          ((("linear", "forward"), "model"), HELD),
-          ((("pool", "pooled values"), "model"), "not recorded"),
-          ((("position_reduce", "reduction"), "model"), HELD),
-          ((("residual", "depth gradient"), "model"), HELD),
-          ((("depth_read", "denominator"), "fp16", "stochastic"), "not recorded"),
-          ((("lerp", "weight gradient"), "fp32", "nearest"), HELD),
-          ((("norm", "mean square"), "fp16", "nearest"), "not recorded"),
-          ((("norm", "mean square"), "fp16", "stochastic"), "not recorded"),
-          ((("pool", "denominator"), "fp16", "stochastic"), HELD),
-          ((("sink_softmax", "denominator"), "fp16", "stochastic"), "not recorded"))),
-    Miss("precision nearest squares rms bound", 2048, "0.0288 > u sqrt(K) = 0.0221 (fp16, round to nearest, seed 2048)",
-         "squares of Gaussians put mass near zero: round to nearest absorbs the small ones before a typical term "
-         "reaches u |sum|, so its error outgrows K / 2 (its own exponent is not derived)", SLOPES),
     # test_depth_tied: the tied stack's last forward-sum slope (L = 16..32)
     Miss("depth tied forward offsets", ("-1", True), "+0.0063 ± 0.00092 (held-out seed sets 8..15)", SUBLEADING,
          SLOPES, Mean(0.0063, 0.00092, 7)),
@@ -221,15 +109,6 @@ MISSES: tuple[Miss, ...] = (
          Mean(0.019, 0.0011, 7)),
     Miss("muon rank ray offsets", 1.5, "+0.052 ± 0.0017 (held-out seeds 8..15)", "the rank's finite-K terms", SLOPES,
          Mean(0.052, 0.0017, 7)),
-    # test_propagation_measured: the final stream's response, last slope along depth (L = 16..32)
-    Miss("propagation response offsets", ("-1", False), "-0.094 ± 0.0079 (held-out seed sets 8..15)",
-         "untied at L^-1 the decaying sum is still being added to the change at L = 16..32", SLOPES,
-         Mean(-0.094, 0.0079, 7)),
-    # test_rule_findings: spread attention's score-parameter step slopes under Adam (T = 32..1024)
-    Miss("rule findings score offsets", "W_q", "-0.109 ± 0.024 (held-out seeds 12..23)", f"{SUBLEADING} (open)",
-         SLOPES, Mean(-0.109, 0.024, 11)),
-    Miss("rule findings score offsets", "W_k", "-0.095 ± 0.022 (held-out seeds 12..23)", f"{SUBLEADING} (open)",
-         SLOPES, Mean(-0.095, 0.022, 11)),
     # ----- primitive conformance cases: (kind, axis, quantity, name) -> cap (None: open on its side) -----------------
     Miss("primitive deviations", ("route", "experts", "delta", "routed"),
          "Adam +0.27 +- 0.02 against the engine's 0 (Muon +0.09 +- 0.02, conforms); cap 0.3 at held-out seeds 1000+, "
@@ -251,11 +130,6 @@ MISSES: tuple[Miss, ...] = (
     Miss("primitive deviations", ("feature_softmax", "experts", "delta", "scores"),
          "Adam -0.52 for -1 (matches -1 + sigma / sqrt(2 ln N) = -0.51), Muon -0.16",
          "the weights' change: Adam's order statistic, not derived; Muon has no law", _SELECTED_TODO),
-    # test_feature_softmax `joint_router`'s weights' change `delta p`, allowance 0.25
-    Miss("feature softmax joint ray", ("muon", "ray"),
-         "-0.61 ± 0.014 on the (width, experts) ray for the reading's -1 (96 seeds)",
-         "`JOINT_RAY_READING` refuted: the ray sits 0.12 ± 0.020 above the experts alone (-0.73 ± 0.014, Muon has no "
-         "law there; Adam +0.054 ± 0.013, within the band)", _JOINT),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),
     Miss("primitive deviations", ("feature_softmax", "experts", "forward", "routed"),
@@ -288,21 +162,6 @@ MISSES: tuple[Miss, ...] = (
          "a crossover of the case's sizes entering through the embedding's unit-RMS-column step (Muon with only that "
          "step swapped: -0.23); its cause is open",
          "findings 2026-10-23 'Steepest descent in the derived norm leaves no width or depth in the lr'", 0.4),
-    Miss("piecewise crossover caps", ("W_up0", "act0", "W_down0"),
-         "slopes -0.4 to -0.55 at widths 32-256; cap 0.6, master's band",
-         "crossed fans along width: the crossed projections' changes fall below the engine's (an open crossover, as "
-         "HDiT's merge)", "todo 'Open questions (not tasks yet)' (HDiT merge / split)", 0.6),
-    Miss("piecewise crossover caps", ("b.norm", "b.up", "gelu(b.up)", "b.final", "head"),
-         "slopes ~ +0.4 along outer; cap 0.55, master's band", "the start's init still weighs at these widths",
-         "none (no todo item or findings entry names it)", 0.55),
-    Miss("piecewise crossover caps", ("mid.norm", "mid.up", "gelu(mid.up)", "final", "W_out"),
-         "not recorded (as in the two-stage stack); cap 0.55, master's band",
-         "the start's init still weighs at these widths", "none (no todo item or findings entry names it)", 0.55),
-    Miss("recurrence use mean offset", "param",
-         "not recorded (gated two-sided around engine - 1/2 per unit log T)",
-         "the mean over the T uses of a parameter's incoherent init gradients is one use's / sqrt(T), below the "
-         "engine's one-use exponent (`rules.param_activation`)",
-         "todo 'Init-noise deviation along a shrinking loss count' (derive the offset from the derivation)", -0.5),
     Miss("recurrence tied sequence caps", "o", "-0.644 at held-out seeds 12-23, seq ~ n; cap 0.7", _TIED_CAUSE,
          _TIED, 0.7),
     Miss("recurrence tied sequence caps", "merge", "-0.644 at held-out seeds 12-23, seq ~ n; cap 0.7", _TIED_CAUSE,
@@ -316,28 +175,9 @@ MISSES: tuple[Miss, ...] = (
            "the stored matrix's gradient RMS includes the vocabulary's unused rows: the used fraction falls like n^-1, "
            "its RMS n^-1/2 below the engine's per-row gradient", "none (no todo item or findings entry names it)", -0.5)
       for name in ("embed", "pos_embed")),
-    # ----- strict xfails on numerical misses --------------------------------------------------------------------------
-    Miss("route flips width", "score_step",
-         "slope -0.21 (band 0.08) vs the derived 0; local slopes -0.34, -0.19, -0.10",
-         "preasymptotic at CPU widths 32-256",
-         "findings 2026-11-06 'Top-k flips set the routed change where the score step vanishes over a fixed margin'"),
-    Miss("route flips width", "delta", "slope +0.08 (band 0.06) vs the derived 0",
-         "the routed change rises as the flips grow toward saturation at CPU widths 32-256 (preasymptotic)",
-         "findings 2026-11-06 'Top-k flips set the routed change where the score step vanishes over a fixed margin'"),
     Miss("score row law sink attend", 1.0, "correlation 0.665 against the covariance ratio 0.652 (beyond 4 SE)",
          "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean",
          "docs/todo.md (cited by the xfail; no item names it)"),
-    Miss("kappa first-order gain", "W_in",
-         "limit gain relative to W_out: 0.0783 ± 0.0007 against step constants' 0.0743 (about 6 SE; band 3 SE)",
-         "undiagnosed: the step constants' tanh statistics or independence reading",
-         "todo R2 'Cross-architecture transfer'; findings 2026-11-19 'The finite-K readout term'"),
-    Miss("recurrence use-sum counterexamples", "cancelling scan",
-         "ratios zero to float64 rounding against 17/12 (the noncancelling control)",
-         "the position signs cancel the mean's coherent part", "todo 'Moonshots 4 opens', p29"),
-    *(Miss("recurrence use-sum counterexamples", length, f"{2 / length:g} against the lower bound 1/4",
-           "the signed uses sum to 2, so the mean has norm 2/T while each use has norm 1",
-           "todo 'Moonshots 4 opens', p29")
-      for length in (16, 64, 256)),
     *(Miss("primitive mutation misses", key, measured, cause,
            "findings 2026-11-06 'A wrong rule of a primitive’s own fails its case except in seven directions'")
       for key, measured, cause in (
@@ -360,80 +200,6 @@ MISSES: tuple[Miss, ...] = (
     Miss("lineage growth", "_even_scaled", "growth exponent -0.35 executed vs derived 1/2 (band 0.15)",
          "`provenance.product_coherence`'s read-once guard takes an even factor for a joint flip: over-stated",
          "todo 'Copy-axis coherence, over-stated'"),
-    # tests/step_constants_cases.py `test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps`:
-    # (optimizer, batch, parameter key), pinned beyond the 0.15 band (`assert_gains_within` gaps)
-    Miss("factored mlp gain gaps", ("adafactor", 8, ("W_h1", 0)),
-         "W_h1 1.20 predicted / measured (se <= 0.02) against 0.15",
-         "`DRAWN_STEP` reads a Gaussian draw whose rows' and columns' 8-use norms are too uniform (rho 0.97 each, "
-         "measured 0.89 / 0.88: gelu kurtosis and per-row / per-column weight scales the uses share)",
-         "todo 'Generality audit 2 (task 88)' (research/generality_audit.md 'Drawn first steps read i.i.d. Gaussian "
-         "rows'); findings 2026-11-04 'Adafactor's 8-use gap is the draw's too-uniform rows'"),
-    # tests/step_constants_cases.py `OPEN_RMS`: (case, name) -> the engine-over-executed per-entry mean square, pinned
-    # within its sampling margin both ways (`_check_rms`; 1,800 hashed seeds)
-    Miss("square signal rms pins", ("two_layer", "W_q"),
-         "0.740 against the 0.20 RMS budget",
-         "the query side on correlated operands needs the realised position correlations' law (E[R o (Pi R Pi)]), "
-         "which the score rows do not carry",
-         "todo P0.10.3 'Frontend reach'; findings 2026-11-04 'Square attention signal checks on hashed seeds'",
-         0.740),
-    Miss("square signal rms pins", ("two_layer", "W_k"),
-         "1.212 against the 0.20 RMS budget",
-         "undiagnosed: W_k's RMS is high on correlated operands",
-         "todo P0.10.3 'Frontend reach'; findings 2026-11-04 'Square attention signal checks on hashed seeds'",
-         1.212),
-    Miss("square signal rms pins", ("lookup", "W_k"),
-         "1.214 against the 0.20 RMS budget",
-         "undiagnosed: W_k's RMS is high on correlated operands",
-         "todo P0.10.3 'Frontend reach'; findings 2026-11-04 'Square attention signal checks on hashed seeds'",
-         1.214),
-    Miss("square signal rms pins", ("T4", "W_q"),
-         "0.846, 1.5 SE inside the 0.20 RMS budget's edge (unresolved at 1,800 seeds)",
-         "undiagnosed: W_q's RMS is low at every T",
-         "todo P0.10.3 'Frontend reach'; findings 2026-11-04 'Square attention signal checks on hashed seeds'",
-         0.846),
-    Miss("square signal rms pins", ("key_bias", "W_q"),
-         "0.831, 1.3 SE inside the 0.20 RMS budget's edge (unresolved at 1,800 seeds)",
-         "undiagnosed: W_q's RMS is low at every T",
-         "todo P0.10.3 'Frontend reach'; findings 2026-11-04 'Square attention signal checks on hashed seeds'",
-         0.831),
-    # tests/step_constants_cases.py `test_pins_the_open_t8_rms_deficit`: projection -> its T = 8 ratio, pinned both ways
-    Miss("square t8 rms pins", "W_q",
-         "0.807 against the 0.20 RMS budget (at its edge)",
-         "undiagnosed: W_q's RMS is low at every T",
-         "todo P0.10.3 'Frontend reach'; findings 2026-11-04 'Square attention signal checks on hashed seeds'",
-         0.807),
-    Miss("square t8 rms pins", "W_v",
-         "0.837 against the 0.20 RMS budget (within its sampling margin of the edge)",
-         "undiagnosed: W_v's RMS falls with T",
-         "todo P0.10.3 'Frontend reach'; findings 2026-11-04 'Square attention signal checks on hashed seeds'",
-         0.837),
-    # tests/step_constants_cases.py `_kernel_parts` (also the mask file's): (name, law, part) not compared; pinned open
-    # by `test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term`
-    Miss("square signal kernel open parts", ("W_q", "skewed", "across"),
-         "predicted 0, measured 0.10 at width 8, 0.024 at 32, 0.003 at 128 (distance to the 0.10 budget not "
-         "recorded)",
-         "the keys and values share each position's input, so for fixed weights dq has a mean along the shared loss "
-         "gradient: a 1/width term",
-         "todo P0.10.3 'Frontend reach'; findings 2026-10-24 'The score rows carry the values' position covariance; "
-         "the query side's correlated operands are open'"),
-    # tests/test_first_step_softmaxes.py `test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned`:
-    # (graph, parameter key), SGD at 16 x 8 uses, pinned beyond the 0.25 band
-    Miss("softmax attention sgd gaps", ("sink", ("W_out", 0)),
-         "under-predicted, 0.64 (readout and values; per parameter not recorded) against 0.25",
-         "undiagnosed: the attention layer's, not the sink's (the plain softmax misses too)",
-         "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
-    Miss("softmax attention sgd gaps", ("sink", ("W_v", 0)),
-         "under-predicted, 0.64 (readout and values; per parameter not recorded) against 0.25",
-         "undiagnosed: the attention layer's, not the sink's (the plain softmax misses too)",
-         "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
-    Miss("softmax attention sgd gaps", ("plain", ("W_out", 0)),
-         "under-predicted, 0.56 (readout and values; per parameter not recorded) against 0.25",
-         "undiagnosed: the attention layer's, not the sink's",
-         "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
-    Miss("softmax attention sgd gaps", ("plain", ("W_v", 0)),
-         "under-predicted, 0.56 (readout and values; per parameter not recorded) against 0.25",
-         "undiagnosed: the attention layer's, not the sink's",
-         "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
     # tests/first_step_mhc_cases.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
     # predicted / measured gain, pinned at 1e-3 (hashed seeds: 48 unless stated)
     *(Miss("first-step misses", ("gated_mix", "adam", 2, 4, 48, p),
@@ -473,174 +239,6 @@ MISSES: tuple[Miss, ...] = (
           ("sgd", 2, 32, "ln_in", 0.418, 0.0882), ("sgd", 2, 32, "W_up", 0.371, 0.0778),
           ("sgd", 2, 32, "W_down", 0.463, 0.0727), ("sgd", 2, 32, "ln_f", 0.324, 0.0931),
           ("sgd", 2, 32, "head", 0.454, 0.0676))),
-    # tests/test_attention_mask_signals.py `OPEN_RMS`: (case, target) -> r, pinned two-sided against the test block
-    Miss('mask signal rms pins', ('causal_4q_6k', 'W_q'),
-         'r 0.7973 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
-         "undiagnosed: W_q's RMS is low in every rectangle and slot case",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.7973),
-    Miss('mask signal rms pins', ('causal_6q_4k', 'W_q'),
-         'r 0.7979 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
-         "undiagnosed: W_q's RMS is low in every rectangle and slot case",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.7979),
-    Miss('mask signal rms pins', ('cross_4q_6k', 'W_q'),
-         'r 0.7815 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
-         "undiagnosed: W_q's RMS is low in every rectangle and slot case",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.7815),
-    Miss('mask signal rms pins', ('window3_4q_6k', 'W_q'),
-         'r 0.7999 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
-         "undiagnosed: W_q's RMS is low in every rectangle and slot case",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.7999),
-    Miss('mask signal rms pins', ('zero_slot_T4', 'W_q'),
-         'r 0.7873 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
-         "undiagnosed: W_q's RMS is low in every rectangle and slot case",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.7873),
-    Miss('mask signal rms pins', ('zero_slot_cross_4q_6k', 'W_q'),
-         'r 0.7853 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
-         "undiagnosed: W_q's RMS is low in every rectangle and slot case",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.7853),
-    Miss('mask signal rms pins', ('T16', 'W_q'),
-         'r 0.7593 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
-         "undiagnosed: W_q's RMS is low at every T",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.7593),
-    Miss('mask signal rms pins', ('T16', 'W_v'),
-         'r 0.7776 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
-         "undiagnosed: W_v's RMS falls with T",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.7776),
-    # tests/test_attention_mask_signals.py `OPEN_KERNELS`: (case, name, law, part, kind) -> d, or a zero part's
-    # measured entries, pinned against the test block
-    Miss('mask signal kernel pins', ('causal_6q_4k', 'W_v', 'uses-skewed', 'across', 'd'),
-         'd 0.1173 against the 0.10 kernel budget (calibration block, 10,000 seeds)',
-         "undiagnosed (at the budget's edge: 0.101 on the test block)",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.1173),
-    Miss('mask signal kernel pins', ('causal_6q_4k', 'W_v', 'loss_kernel-skewed', 'across', 'd'),
-         'd 0.1173 against the 0.10 kernel budget (calibration block, 10,000 seeds)',
-         "undiagnosed (at the budget's edge: 0.101 on the test block)",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.1173),
-    Miss('mask signal kernel pins', ('window3_T8', 'W_k', 'uses-skewed', 'across', 'zero'),
-         'predicted 0, measured 0.46% of the within-sequence norm (36 entries pinned)',
-         "hypothesis: a shared-loss-gradient mean, like W_q's 1/width term (not measured across widths)",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-03 'Attention-mask zero parts not consistent with zero'",
-         (
-          0.009584, -0.00162, 0.002037, -0.002009, 0.0007526, -0.002195, -0.003838, -0.002711, 0.003271,
-          -0.002646, 0.004377, -0.001522, -0.001549, 0.002601, -0.002912, -0.002325, 0.0008534, -0.000701,
-          0.003906, -0.001017, -0.0001073, -0.006441, 0.002916, 0.000235, 0.0003257, -0.0002579, 4.557e-05,
-          -4.393e-05, -0.001918, 0.0004701, 0.001557, -0.0003217, -0.001588, 0.002011, 0.002157, 0.004949,
-    )),
-    Miss('mask signal kernel pins', ('window3_T8', 'W_k', 'loss_kernel-skewed', 'across', 'zero'),
-         'predicted 0, measured 0.46% of the within-sequence norm (36 entries pinned)',
-         "hypothesis: a shared-loss-gradient mean, like W_q's 1/width term (not measured across widths)",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-03 'Attention-mask zero parts not consistent with zero'",
-         (
-          0.009584, -0.00162, 0.002037, -0.002009, 0.0007526, -0.002195, -0.003838, -0.002711, 0.003271,
-          -0.002646, 0.004377, -0.001522, -0.001549, 0.002601, -0.002912, -0.002325, 0.0008534, -0.000701,
-          0.003906, -0.001017, -0.0001073, -0.006441, 0.002916, 0.000235, 0.0003257, -0.0002579, 4.557e-05,
-          -4.393e-05, -0.001918, 0.0004701, 0.001557, -0.0003217, -0.001588, 0.002011, 0.002157, 0.004949,
-    )),
-    Miss('mask signal kernel pins', ('window3_T8', 'W_v', 'uses-iid', 'across', 'zero'),
-         'predicted 0, measured 0.70% of the within-sequence norm (36 entries pinned)',
-         "undiagnosed (candidate: the shared loss gradient's mean through fixed weights)",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-03 'Attention-mask zero parts not consistent with zero'",
-         (
-          0.00652, 0.003322, 0.007486, 0.001259, 0.007284, -0.0005672, 0.002467, 0.006887, 0.004794,
-          0.002482, 0.002351, 0.0005897, 0.001497, 0.0001732, 0.003047, 0.00203, 0.003152, 0.003132,
-          0.003866, 0.002145, -0.0007706, 0.007562, 0.007283, 0.002999, 0.003977, 0.00139, 0.002472,
-          0.003806, 0.001963, 0.002637, 0.002548, 0.001664, 0.002166, -0.000784, 0.001203, 0.0007621,
-    )),
-    Miss('mask signal kernel pins', ('window3_4q_6k', 'W_v', 'uses-iid', 'across', 'zero'),
-         'predicted 0, measured 0.95% of the within-sequence norm (10 entries pinned)',
-         'undiagnosed; not confirmed on the test block (p 0.68): may be an exact zero',
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-03 'Attention-mask zero parts not consistent with zero'",
-         (
-          0.03416, 0.01003, 0.003679, 0.002299, 3.768e-05, 0.0009036, 0.001474, 0.001811, -0.0006932,
-          -0.0009462,
-    )),
-    Miss('mask signal kernel pins', ('T16', 'W_q', 'uses-skewed', 'within', 'd'),
-         'd 0.2001 against the 0.10 kernel budget (calibration block, 10,000 seeds)',
-         'missing term not identified (candidates: the self-attended score, sharper score rows)',
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.2001),
-    Miss('mask signal kernel pins', ('T16', 'W_q', 'loss_kernel-skewed', 'within', 'd'),
-         'd 0.2001 against the 0.10 kernel budget (calibration block, 10,000 seeds)',
-         'missing term not identified (candidates: the self-attended score, sharper score rows)',
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.2001),
-    Miss('mask signal kernel pins', ('T16', 'W_v', 'uses-iid', 'across', 'zero'),
-         'predicted 0, measured 1.46% of the within-sequence norm (136 entries pinned)',
-         "undiagnosed (candidate: the shared loss gradient's mean through fixed weights)",
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-03 'Attention-mask zero parts not consistent with zero'",
-         (
-          0.03701, 0.03275, 0.02834, 0.01184, 0.01713, 0.01402, 0.01334, 0.0106, -0.0009182, 0.001315,
-          0.001706, 0.004881, 0.005222, 0.0008892, -0.001445, -0.0001656, 0.02403, 0.01692, 0.007465,
-          0.009949, 0.01394, 0.006719, 0.006577, 0.00646, 0.005406, -0.002415, 0.002358, 0.001768, 0.00252,
-          0.0009266, 0.0004823, 0.01388, 0.003384, 0.002562, 0.007626, 0.005286, 0.002687, 0.002323,
-          0.004349, 0.001992, 0.004271, 0.003569, -0.0004214, -0.0003853, -0.0002543, -0.0004557, 0.002245,
-          0.004904, 0.002223, -0.000435, 0.003748, 0.002525, 0.001565, 0.0005903, 0.0007328, -0.000981,
-          0.000896, 0.0001229, 0.00664, 0.005226, 0.008372, 0.005364, 0.0005045, 0.003785, 0.003735,
-          0.001593, 0.001216, 0.001043, 0.0009271, -5.737e-05, 0.00159, 0.001389, 0.003047, 0.0009802,
-          0.0007759, 0.003004, 0.001512, -7.221e-05, -0.0004342, 0.0003706, 0.0004616, 0.0007285, 0.0009051,
-          0.002589, 0.001707, 0.001613, 0.0004288, 0.000217, 0.001454, 0.00141, -7.242e-05, 0.003508,
-          0.0004711, 9.406e-05, 7.379e-05, 6.442e-05, 0.0003748, 0.0005316, 0.001084, -0.0001547, 0.0006063,
-          0.0001683, 0.001054, -0.0003149, 0.0008882, 0.0004387, 0.001014, -0.000141, 0.002331, 0.001211,
-          0.001175, 0.0009318, 0.000865, 0.0001655, 0.000124, 8.355e-05, 0.00111, 0.0005197, -4.156e-05,
-          7.654e-05, 0.0002829, 0.0002994, 0.0002206, 0.0003153, 0.000642, 0.0002949, -0.0003145, 0.0006461,
-          -0.0002646, -1.024e-05, 0.0005414, -0.0001544, -0.000135, -0.0001961, 6.508e-05, 0.0002176,
-    )),
-    Miss('mask signal kernel pins', ('T16', 'W_v', 'uses-skewed', 'within', 'd'),
-         'd 0.1509 against the 0.10 kernel budget (calibration block, 10,000 seeds)',
-         'missing term not identified (candidates: the self-attended score, sharper score rows)',
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.1509),
-    Miss('mask signal kernel pins', ('T16', 'W_v', 'uses-skewed', 'across', 'd'),
-         'd 0.2189 against the 0.10 kernel budget (calibration block, 10,000 seeds)',
-         'missing term not identified (candidates: the self-attended score, sharper score rows)',
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.2189),
-    Miss('mask signal kernel pins', ('T16', 'W_v', 'loss_kernel-skewed', 'within', 'd'),
-         'd 0.1509 against the 0.10 kernel budget (calibration block, 10,000 seeds)',
-         'missing term not identified (candidates: the self-attended score, sharper score rows)',
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.1509),
-    Miss('mask signal kernel pins', ('T16', 'W_v', 'loss_kernel-skewed', 'across', 'd'),
-         'd 0.2189 against the 0.10 kernel budget (calibration block, 10,000 seeds)',
-         'missing term not identified (candidates: the self-attended score, sharper score rows)',
-         "todo P0.10.3 'Frontend reach'; "
-         "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
-         0.2189),
-    # test_first_step_pool: SGD's first-step gains at random logits on an overlapping biased pool (shared input)
-    *(Miss("pool shared input gain gaps", ("sgd", "overlap bias", (name, 0)), f"predicted / measured {ratio}",
-           "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
-           "findings 2026-11-19 'Pool's shared input at random logits'")
-      for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
     # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
     # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
     *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
@@ -654,31 +252,6 @@ MISSES: tuple[Miss, ...] = (
           ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA_PRE),
           ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA_POST),
           ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
-    # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
-    Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
-         _GQA_SCORE, "todo P0.10.2 'Coverage'"),
-    *(Miss("vitmoe depth steps", (quantity, name), measured, _VITMOE, "todo P0.10.2 'Coverage'")
-      for quantity, name, measured in (
-          ("step", "blocks.0.attn.k.weight", "+0.69 ± 0.070 over L = 2 .. 8 (bound 0)"),
-          ("step", "blocks.0.moe.down", "+0.86 ± 0.092 over L = 2 .. 8 (bound 0)"),
-          ("step", "blocks.0.moe.up", "+0.86 ± 0.097 over L = 2 .. 8 (bound 0)"),
-      )),
-)
-
-MISSES += (
-    Miss("arm d inputs", "regeneration",
-         "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
-         "not fit a cloud VM; "
-         "arm_d_inputs.json predates it (its fields renamed by hand, every kappa undetermined by a removed refusal)",
-         "memory: ~26-29 GB per out / norm replica at 2V (extrapolated), tok OOM-killed already at V/2 on 15 GB "
-         "(experiments/demos/PROTOCOL.md 'Cost')",
-         "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
-    # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
-    Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (a mix reading the stream's "
-         "copies of one embedding as uncorrelated operands)",
-         "`predict` carries (RMS, correlation across positions) only, not second moments along a fixed axis",
-         "todo O20 'Init moments along fixed axes'",
-         "its init moment has no rule for correlated operands"),
 )
 
 

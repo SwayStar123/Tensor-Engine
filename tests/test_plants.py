@@ -30,22 +30,19 @@ from pathlib import Path
 import pytest
 
 import tests.plants
-from experiments.fuzz.mutants import Recovery
 from tensor_engine.validate import CheckReading
 from tensor_engine.checks import Record
 from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("tensor_engine", "experiments", "tests/branch_coverage.py", "tests/primcheck_audit.py",
-           "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py")
-LAYER = ("tensor_engine.validate", "tensor_engine.verification", "experiments.verdicts", "experiments.fuzz.gate",
-         "experiments.fuzz.understate", "experiments.fuzz.mutants", "experiments.fuzz.controls",
-         "experiments.fuzz.clocks", "experiments.release.coord", "experiments.release.collect",
-         "tests.branch_coverage", "tests.primcheck_audit")
+# the shipped engine, and the test-side audits that guard it
+SOURCES = ("tensor_engine", "tests/branch_coverage.py", "tests/primcheck_audit.py", "tests/copy_deviation_audit.py",
+           "tests/softmax_change_audit.py")
+LAYER = ("tensor_engine.validate", "tensor_engine.verification", "tests.branch_coverage", "tests.primcheck_audit")
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")
-VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|"
-                     r"RegretWalk|Verification)\b"
+VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Finding|Verdict|"
+                     r"Verification)\b"
                      r"|^((str|Exception) \| None|None \| (str|Exception)|Optional\[(str|Exception)\])$")
 # builtins a raise of which signals a programming error, not a refusal; every other raised value refuses
 NOT_REFUSALS = frozenset({"NotImplementedError", "TypeError", "KeyError", "AttributeError", "IndexError",
@@ -68,6 +65,7 @@ NOT_CHECKS: dict[str, str] = {
 
 AREAS = [importlib.import_module(f"tests.plants.{info.name}") for info in pkgutil.iter_modules(tests.plants.__path__)]
 PLANTS: dict[str, tuple[Plant, ...]] = merged(*(area.PLANTS for area in AREAS))
+pytestmark = pytest.mark.on_change("tensor_engine/", *SOURCES[1:], "tests/plants/")
 NOT_CHECKS |= {key: why for area in AREAS for key, why in getattr(area, "NOT_CHECKS", {}).items()}
 
 
@@ -299,8 +297,6 @@ def reading(verdict, annotation: str) -> bool:
     match verdict:
         case CheckReading():
             return bool(verdict.refuted)
-        case Recovery():
-            return verdict.outcome == "recovered"
         case None:
             return False
         case str() if verdict:
@@ -422,8 +418,18 @@ def test_every_def_of_the_layer_states_its_return_type():
     assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
 
 
-@pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
-                                 for key, plants in sorted(PLANTS.items())])
+AREA_OF = {key: Path(area.__file__).resolve().relative_to(ROOT).as_posix() for area in AREAS for key in area.PLANTS}
+
+
+def _keyed(key):
+    """A plant reruns when its check's module, its own area or the plant layer changes."""
+    path = key.partition(":")[0].replace(".", "/")
+    path = f"{path}/__init__.py" if (ROOT / path).is_dir() else f"{path}.py"
+    return pytest.mark.on_change(path, AREA_OF[key], "tests/plants/__init__.py")
+
+
+@pytest.mark.parametrize("key", [pytest.param(key, marks=[_keyed(key)] + [pytest.mark.slow] * any(p.slow for p in ps))
+                                 for key, ps in sorted(PLANTS.items())])
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
     assert not (found := check_problems(discovered()[key], PLANTS[key])), found
 

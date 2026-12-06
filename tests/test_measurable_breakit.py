@@ -10,7 +10,7 @@ from tensor_engine import Graph, derive_for
 from tensor_engine.primitives.base import POSITIVE, entry_floor
 from tensor_engine.primitives.route import SPREAD_ROUTING
 from tests.derivation_grid import OPTIMIZERS
-from tests.test_measurable import build
+from tests.measurable_cases import build
 
 EXPERTS, TOP = 4, 2
 

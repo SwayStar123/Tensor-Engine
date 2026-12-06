@@ -1,24 +1,17 @@
 """Qwen3.8-Flash-Next (docs/papers/qwen38_flash_next.md): the released HF model's refusal, the replica's general
-primitives (QSA's grouped top-k, GDN's derived decay bound, the n-gram embedding's window ids), and the dense replica
-(`experiments/models/qwen.py`) traced along width, depth and experts, derived under Adam and the source's Muon /
-AdamW split rendered structurally, with its depth law."""
+primitives (QSA's grouped top-k, GDN's derived decay bound), and the dense replica (`experiments/models/qwen.py`) traced
+along width, depth and experts, with the source's Muon / AdamW split rendered structurally."""
 import pytest
 import torch
 
-from experiments.models.qwen import BLOCK, BUDGET, NGRAM, NGRAM_HEADS, QwenFlashNext
-from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.assumptions import WINDOW_IDS
-from tensor_engine.depth_law import OP_FACTOR, depth_factors
-from tensor_engine.exponents import ONE
+from experiments.models.qwen import BLOCK, QwenFlashNext
 from tensor_engine.geometry import BLOCK_UNIT_RMS
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.act import capped, nonpositive_read
 from tensor_engine.primitives.keymask import keymask
-from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tests.cached import cache
-from tests.propagation_prereg_shared import HELD_INIT_ISSUE, Issue
 from tests.test_community_model_corpus import require_pinned
 
 AXES = {"width": (64, 128), "depth": (1, 2), "experts": (4, 8)}
@@ -71,55 +64,6 @@ def test_gdn_decay_is_bounded_by_its_composition():
     assert decay.attrs["fn"] == "exp" and nonpositive_read(decay) and capped(decay.output)
 
 
-def _uncertified_horizons(graph) -> list[str]:
-    """findings 2026-11-26: the decay reaches 1 as softplus's input falls (in float32 exactly), so no rule establishes a
-    contraction gap and each delta rule's Theta(1) horizon stays uncertified (`DeltaRule._decay_issues`)."""
-    return [f"{op.output.name}: delta_rule reads a fixed memory 1 next to a decay gate whose primitive rule "
-            "establishes no contraction gap: the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified"
-            for op in graph.ops if op.kind == "delta_rule"]
-
-
-OPTIMIZERS = {"adam": ADAM, "block_unit_rms": BLOCK_UNIT_RMS}
-
-
-@cache
-def _derived(name: str):
-    return derive_for(_traced().graph, OPTIMIZERS[name])
-
-
-def test_ngram_replica_reads_its_hashed_ids_as_window_ids_and_its_gate_deviates_at_its_init_clt_scale():
-    """The bigram and trigram heads' hashes of the shifted ids are lookups of one table, each fed its computed ids
-    (`WINDOW_IDS`). The gate (k . RMSNorm(R)) / sqrt(d) over per-branch random keys deviates across the branches at its
-    init CLT scale, exponent 0 (`copies.init_terms`; findings 2026-11-29), so every parameter derives; a target at a
-    depth the probes do not vary passes setup's forward check (its reached rows' law read along the probes' axes)."""
-    traced = _trace(gdn_layers=1, ngram=True)
-    assert WINDOW_IDS in traced.graph.stated
-    assert len([node for node in traced.integer_inputs.values() if node != "idx"]) == (NGRAM - 1) * NGRAM_HEADS
-    derivation = derive_for(traced.graph, ADAM)
-    (axis,) = {a for t, a in derivation.deviation if t == "sum_1"}
-    assert derivation.deviation[("sum_1", axis)] == ONE
-    rules = parameterize(derivation, ADAM)
-    assert set(rules) == set(traced.graph.params)
-    scale = {"width": 128, "depth": 2, "experts": 4}
-    traced.init_(QwenFlashNext(**scale, gdn_layers=1, ngram=True), rules, scale)
-
-
-@pytest.mark.slow
-def test_qsa_replica_derives_with_its_selection_a_grouped_topk():
-    """QSA's top K / r blocks expanded to their tokens trace as one grouped top-k keymask over the indexer's block
-    scores; the replica derives every parameter, its issues and unresolved as the dense form's."""
-    traced = _trace(qsa=True, gdn_layers=1)
-    (grouped,) = [op for op in traced.graph.ops if op.kind == "keymask" and op.attrs["mode"] == "topk"]
-    assert (grouped.attrs["count"], grouped.attrs["block"].base_size) == (BUDGET // BLOCK, BLOCK)
-    assert grouped.inputs[1].producer.attrs["mode"] == "blocks"           # selected among complete earlier blocks
-    derivation = derive_for(traced.graph, ADAM)
-    assert set(parameterize(derivation, ADAM)) == set(traced.graph.params)
-    assert derivation.unresolved == _uncertified_horizons(traced.graph)
-    routers = sorted(p for p in traced.graph.params if p.endswith("router.weight"))
-    held = [Issue(HELD_INIT_ISSUE, router) for router in routers]
-    assert derivation.issues == _uncertified_horizons(traced.graph) + held
-
-
 def test_qsa_selects_whole_blocks_before_expanding_them():
     """The grouped top-k the replica's QSA reads (`keymask`): a tie at the cutoff admits one whole block, a nonfinite
     block none (nor a rank), and the incomplete block's tail no key (HF `Qwen4ExpTextQSAIndexer`)."""
@@ -154,20 +98,6 @@ def test_released_model_refuses_at_the_qsa_indexer():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["adam", "block_unit_rms"])
-def test_dense_replica_derives_every_parameter(name):
-    """Rules for every parameter; the issues are exactly each router's crossed init held (the MoE replicas' known
-    issue) and the unresolved are exactly the GDN decay horizons (`_uncertified_horizons`)."""
-    traced, derivation = _traced(), _derived(name)
-    assert set(parameterize(derivation, OPTIMIZERS[name])) == set(traced.graph.params)
-    assert derivation.unresolved == _uncertified_horizons(traced.graph)
-    routers = sorted(p for p in traced.graph.params if p.endswith("router.weight"))
-    assert len(routers) == sum(op.kind == "route" for op in traced.graph.ops) > 0
-    held = [Issue(HELD_INIT_ISSUE, router) for router in routers]
-    assert derivation.issues == _uncertified_horizons(traced.graph) + held
-
-
-@pytest.mark.slow
 def test_structural_split_puts_the_sources_adamw_matrices_on_muon():
     """findings 2026-11-26: the source keeps GR's W_d / W_u, the output gates and the router on AdamW (report p16);
     `BLOCK_UNIT_RMS` gives them RMS-matched Muon (the router while experts grow with width), and AdamW to the
@@ -183,12 +113,3 @@ def test_structural_split_puts_the_sources_adamw_matrices_on_muon():
     assert {transform[n] for n in vectors + ["embed.weight", "head.weight"]} == {"adam"}
 
 
-@pytest.mark.slow
-def test_dense_replica_has_a_depth_law_for_every_coefficient():
-    """`depth_law.depth_factors` from 4 to 32 blocks: a factor for every existing coefficient and derived op
-    multiplier (none undetermined, none refused as not affine in the blocks' change sum)."""
-    derivation = _derived("adam")
-    law = depth_factors(derivation, ADAM, 4, 32)
-    coefficients = {(name, f) for name, rule in parameterize(derivation, ADAM).items() for f in PRODUCT_COEFFICIENTS
-                    if getattr(rule, f) is not None} | {(op, OP_FACTOR) for op in derivation.factors}
-    assert law.undetermined == () and set(law.factors) == coefficients

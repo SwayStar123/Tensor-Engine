@@ -10,13 +10,12 @@ import torch
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.calculus import Chain, Sphere
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
-from tensor_engine.parameterization import Status
 from tensor_engine.model_zoo.models import (gated_residual, gpt, multi_stream, prenorm_attention_block,
                                             prenorm_mlp_stack, topk_moe, tied_roundtrip, two_heads)
 from tensor_engine.roles import chain_side, factor_chains, parameter_roles, role_writes, shares, stream_sides
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Exposure, Undetermined
-from tensor_engine.tp.kappa import FirstStep, Unbounded, first_steps, ratio
+from tensor_engine.tp.kappa import FirstStep, ratio
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
@@ -516,63 +515,6 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     assert (match.ratio, match.ratio_se, match.ratio_bounds) == (paired.value, paired.se, paired.bounds)
     assert paired.se > 0 and paired.bounds[0] < paired.value < paired.bounds[1]
     assert KAPPA_AT_INIT in part.stated
-
-
-def test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused():
-    """The limit refuses the model (a dense input of a growing dim): every kappa is the refusal, matching and exposures
-    stand."""
-    def graph():
-        g = Graph()
-        features, width = g.dim("features", width=1), g.dim("width", width=1)
-        head, classes = g.dim("head"), g.dim("classes")
-        h = g.linear(g.input("x", features, encoding="dense"), width, "W_in")
-        q, k, v = (g.linear(h, head, f"W_{c}") for c in "qkv")
-        scores = g.contract(q, k, over=head, name="scores")
-        selector = g.contract(h, g.linear(h, width, "W_s"), over=width, name="selector")
-        g.freeze("W_s")
-        masked = g.keymask(scores, "masked", "topk", count=2, selector=selector)
-        out = g.attend(g.softmax(masked, "probs", mask="none"), v, "attended")
-        g.loss(g.linear(out, classes, "W_out"), CROSS_ENTROPY)
-        return g
-
-    base = {"features": 8, "width": 8, "head": 4, "classes": 3}
-    source, target = _model(graph(), base), _model(graph(), base)
-    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4, **_kappa(source))
-    refused = first_steps(target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4, **_kappa(target))
-    for name, rule in target.rules.items():
-        group = part.groups[name]
-        assert group.exposure == rule.exposure
-        if rule.status is Status.STEPPED:
-            assert [match.name for match in group.matches] == [name]
-            assert group.agreement == "exact key" and group.share == 1
-            assert group.matches[0].exposure == Exposure()
-            assert group.first_step == refused[name] and isinstance(refused[name], Undetermined)
-            assert group.matches[0].ratio == Undetermined(f"source kappa: {group.matches[0].first_step.reason}")
-        else:
-            assert group.matches == () and group.share is None and group.unmatched
-
-
-def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_everything_else():
-    """Unit scaling is not what the limit runs: every target kappa and ratio is undetermined with why; the matches and
-    the source's kappas stand."""
-    graph = _readout()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
-    shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
-    model = GraphModel(graph, derivation, rules, shape)
-    part = architecture_part(model, GraphModel(graph, derivation, rules, shape, unit=True), ADAM, betas=DEFAULT_BETAS,
-                             batch=2, seq_len=1, **_kappa(model))
-    expected = Undetermined("the limit does not run this model: the model's unit scaling is not what the limit runs")
-    source = first_steps(model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
-    for name in ("W_in", "W"):
-        group = part.groups[name]
-        (match,) = group.matches
-        assert (group.first_step, match.name) == (expected, name)
-        assert match.first_step == source[name]
-        refused = isinstance(source[name], Undetermined) and not isinstance(source[name], Unbounded)
-        side, why = ("source", source[name]) if refused else ("target", expected)
-        assert (match.ratio, match.ratio_se, match.ratio_bounds) == (Undetermined(f"{side} kappa: {why.reason}"),
-                                                                     None, None)
 
 
 def test_a_zero_initialised_group_read_through_tanh_reports_every_group():

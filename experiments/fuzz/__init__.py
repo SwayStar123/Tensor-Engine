@@ -1,1 +1,1 @@
-"""A theory fuzzer: random graphs and optimizer chains checked against the engine's derived exponents."""
+"""Random small architectures (recipes) the Tensor Programs reference runner draws, and planted wrong exponents."""

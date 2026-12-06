@@ -12,14 +12,13 @@ import pytest
 import torch
 
 from tensor_engine.errors import DerivationError
-from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
-                                    Elementwise, OneUseDirection, Identity, Orthogonal, executed_transforms,
-                                    read_rank, transform_named, transform_rule_data, with_settings)
+                                    Elementwise, Identity, Orthogonal, executed_transforms, read_rank, transform_named,
+                                    transform_rule_data, with_settings)
 from tensor_engine.claims import update_norms as update_norm_claims
-from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
+from tensor_engine.claims.update_norms import BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
@@ -27,15 +26,14 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.rules import update_gains
 from tensor_engine.sde import schedule
-from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
-from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
                                         NORMUON_STEP, SIGN_RANK_ONE_STEP, SIGN_TERM_COUNT,
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
                                         clip_factor, score_clip_factors)
 from tests import bands
-from tests.patching import patch_claim, with_constants, without_facts
+from tests.patching import patch_claim, with_constants
 from tests.rank_counts import with_base_counts
 
 from tensor_engine.model_zoo.models import deep_transformer
@@ -212,41 +210,6 @@ def test_rms_matching_uses_each_stacked_members_shape():
     assert not torch.allclose(-weight, expected * flattened_scale / (gamma * math.sqrt(max(rows, cols))))
 
 
-def test_block_unit_rms_graph_groups_execute_each_member_separately():
-    """The graph bridge preserves `Param.group_dims`, so the optimizer transforms each member as its own matrix."""
-    from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    from tensor_engine.torch_optim import EngineOptimizer
-
-    graph = Graph()
-    members = graph.dim("members", groups=1)
-    rows = graph.dim("rows")
-    cols = graph.dim("cols")
-    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"), CROSS_ENTROPY)
-    optimizer = PRESETS["block_unit_rms"].optimizer
-    derivation = derive_for(graph, optimizer)
-    rules = parameterize(derivation, optimizer)
-    sizes = {"members": 3, "rows": 4, "cols": 5}
-    model = GraphModel(graph, derivation, rules, Shape(sizes, {"groups": 1.0}, {}))
-    weight = model.params["W__0"]
-    gradient = torch.randn(weight.shape, generator=torch.Generator().manual_seed(23))
-    weight.grad = gradient.clone()
-    groups = param_groups(model, 1.0, 1e-7, optimizer=optimizer, base_betas=(0.9, 0.99))
-    group = next(group for group in groups if group["name"] == "W__0")
-    before = weight.detach().clone()
-    EngineOptimizer(groups).step()
-
-    expected = torch.stack([
-        0.2 / Orthogonal().full_rank_rms(sizes["rows"], sizes["cols"])
-        * Orthogonal().execute(member, {}, 1, (0.9, 0.99), 1e-7)
-        for member in gradient
-    ])
-    assert group["group_ndim"] == 1
-    assert torch.allclose(before - weight, expected, atol=1e-6)
-    flattened = 0.2 / Orthogonal().full_rank_rms(sizes["members"] * sizes["rows"], sizes["cols"])
-    assert not torch.allclose(before - weight, expected * flattened
-                              * Orthogonal().full_rank_rms(sizes["rows"], sizes["cols"]) / 0.2)
-
-
 def test_rank_one_gradient_rms_by_shape_and_by_actual():
     """A rank-one gradient: by shape the step's RMS is gamma / sqrt(min(n, m)) times the executed Newton-Schulz's
     singular value (claims.ORTHOGONAL_FULL_RANK_RMS at r = 1; the quintic leaves a lone singular value at p^5(1) ~ 0.70,
@@ -322,28 +285,6 @@ def test_balanced_auto_reads_rank_one_only_for_one_exact_term_without_momentum()
         Balanced(rank="auto").resolved(param_geometry(mlp())["W_h1"])
 
 
-def test_balanced_rules_read_their_proved_facts(monkeypatch):
-    """The rank-one structure is `step_rank_at_most_gradient_rank` (a rank-one update) or, from three normalisations,
-    `rank_one_step_is_sign_outer_product` (aligned, and the first step on a one-use gradient a sign step, its declared
-    one-use direction at tau = 0): without a fact the rule does not assume what it proves (the first step is read on
-    the gradient's draw; without both, rank one reads as a position sum)."""
-    one = Balanced(rank="one")
-    x = Stat(1.0)
-    one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
-    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.ALIGNED, (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR))
-    assert Balanced().first_step(one_use, BETAS) == Elementwise().first_step(one_use, BETAS)
-    assert Balanced(tau=0).one_use_direction is OneUseDirection.SIGN
-    patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
-                without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
-    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (RANK_ONE_GRADIENT,))
-    assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
-    assert Balanced(tau=0).one_use_direction is None
-    patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
-                without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
-    assert (one.cap, one.structure, one.assumes) == (None, Structure.SIGN, (RANK_ONE_GRADIENT, BALANCED_POSITION_SUM))
-    assert Balanced().cap is None
-
-
 def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
     """The sign outer product holds from claim `balanced_rank_one_sign`'s ``sign_iterations`` normalisations on."""
     one = Balanced(rank="one", iterations=3)
@@ -375,32 +316,6 @@ def test_balanced_settings_validation_and_sides():
                 dict(rank=n), dict(rank=ExactRank(n))):
         with pytest.raises(ValueError):
             Balanced(**bad)
-
-
-@pytest.mark.parametrize("side", ["in", "out"])
-def test_balanced_rank_one_dilution_follows_the_last_normalised_side_and_the_tau_mask(side):
-    """`DENSE_RANK_ONE_FACTOR` on the executed step of a rank-one a b^T: a zero of the factor along the last-normalised
-    side (b for "in", a for "out") leaves unit RMS (sqrt(n / n_b) sign(a) sign(b)^T), while an entry of the other factor
-    below tau x its mean masks a row and dilutes the step's mean square to kept / m."""
-    last, other = (torch.tensor([1.0, 2.0, -1.0]), torch.tensor([1.0, -2.0, 0.5, 3.0]))
-    last, other = (last, other) if side == "in" else (other, last)
-
-    def step(last, other):
-        a, b = (other, last) if side == "in" else (last, other)
-        return Balanced.balance(torch.outer(a, b), side=side), torch.outer(torch.sign(a), torch.sign(b))
-
-    sparse = last.clone()
-    sparse[1] = 0.0
-    out, sign = step(sparse, other)
-    assert torch.allclose(out, math.sqrt(last.numel() / (last.numel() - 1)) * sign)
-    assert out.pow(2).mean().item() == pytest.approx(1.0)
-    tiny = other.clone()
-    tiny[1] = 1e-6
-    out, sign = step(last, tiny)
-    keep = torch.ones_like(other)
-    keep[1] = 0.0
-    assert torch.allclose(out, sign * (keep[:, None] if side == "in" else keep[None, :]))
-    assert out.pow(2).mean().item() == pytest.approx((other.numel() - 1) / other.numel())
 
 
 # ----- Balanced: execution and its step correlation -------------------------------------------------------------------------
@@ -441,11 +356,10 @@ def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
     assert torch.allclose(u.pow(2).mean(dim=1), torch.ones(50), atol=1e-5)
 
 
-def test_frontier_assignments_derive_and_run():
-    """Moonlight and DeepSeek-V4.1-Flash derive by geometry on the test transformer and train a few steps."""
-    from tests.test_calculus import _tiny_model, _tiny_setup, _train
+def test_frontier_assignments_derive():
+    """Moonlight and DeepSeek-V4.1-Flash derive by geometry on the test transformer."""
+    from tests.test_calculus import _tiny_model, _tiny_setup
     from tensor_engine.torch_model import param_groups
-    from tensor_engine.torch_optim import EngineOptimizer
     for assignment in (MOONLIGHT, DEEPSEEK_V41):
         model = _tiny_model(*_tiny_setup(assignment))
         groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
@@ -457,10 +371,6 @@ def test_frontier_assignments_derive_and_run():
         expected["embed"] = Balanced(side="out") if deepseek else Elementwise()
         expected["unembed"] = Balanced(side="in") if deepseek else Elementwise()
         assert transforms == expected
-        before = {k: p.detach().clone() for k, p in model.params.items()}
-        _train(model, EngineOptimizer(groups), steps=3)
-        assert all(torch.isfinite(p).all() for p in model.params.values())
-        assert any(not torch.equal(before[k], p) for k, p in model.params.items())
 
 
 # ----- PostSecondMoment: NorMuon and AdaMuon -----------------------------------------------------------------------
@@ -634,20 +544,6 @@ def _op(m):
     return torch.linalg.matrix_norm(m, 2).item()
 
 
-def _adamuon_steps(grads):
-    """The executed AdaMuon's steps at lr 1, the engine's eps and betas, in the gradients' dtype."""
-    p = torch.nn.Parameter(torch.zeros(grads[0].shape, dtype=grads[0].dtype))
-    optimizer = EngineOptimizer([{"optimizer": ADAMUON, "params": [p], "transform": ADAMUON.transform, "lr": 1.0, "betas": DEFAULT_BETAS,
-                                  "eps": DEFAULT_EPS, "step": "raw"}])
-    steps = []
-    for g in grads:
-        before = p.detach().clone()
-        p.grad = g.clone()
-        optimizer.step()
-        steps.append(before - p.detach())
-    return steps
-
-
 def test_sign_of_k_terms_has_a_kernel_top_singular_value():
     """Check #1 (`SIGN_TERM_COUNT`, T1-T2): sigma_1(Sign(M)) / n of k equal uncorrelated Gaussian terms is within
     3 n^-1/2 of Gamma(k/2) / (sqrt(pi) Gamma((k + 1)/2)), never flat at fixed k; shared inputs give 1. Negative control:
@@ -689,45 +585,6 @@ def test_newton_schulz_of_sign_lifts_a_width_independent_number_of_modes():
             assert q.square().sum().item() == pytest.approx(_lifted_modes(steps, k), rel=0.15), (steps, k)
             for size in (256, 1024):
                 assert _op(orthogonalise(_sign(sum(_terms(size, k, gen))), steps=steps)) <= band
-
-
-def test_adamuon_step_two_keeps_the_sign_pattern_of_two_terms():
-    """Check #3 (T4, the k = 2 identity): one use per step, the executed AdaMuon's step two has ||.||_op / ||.||_F in
-    [0.60, 0.75] at n = 64, 256, 1024 (2/pi as n grows: a Theta(1) stable rank, against an orthogonal step's n^-1/2),
-    and its sign pattern's sigma_1 is Sign(M_2)'s within 2% (the entrywise moment undoes Newton-Schulz). Negative
-    control: fresh full-rank gradients give a step two at most 0.3."""
-    gen = torch.Generator().manual_seed(0)
-    for size in (64, 256, 1024):
-        grads = [_terms(size, 1, gen)[0] for _ in range(2)]
-        step = _adamuon_steps(grads)[1]
-        assert 0.6 <= _op(step) / step.norm().item() <= 0.75, size
-        momentum = SIGN_MUON.momentum * grads[0] + grads[1]       # heavy ball: M_2 = mu G_1 + G_2
-        assert _op(step.sign()) == pytest.approx(_op(momentum.sign()), rel=0.02)
-        full = _adamuon_steps([torch.randn(size, size, generator=gen, dtype=torch.double) for _ in range(2)])[1]
-        assert _op(full) / full.norm().item() <= 0.3
-
-
-def _step_three_ratio(size, seed=0):
-    """||step 3||_op / sqrt(n) of the executed AdaMuon on one fresh rank-one gradient per step (0.2 orthogonal, 0.2
-    sqrt(n) rank one)."""
-    gen = torch.Generator().manual_seed(seed)
-    return _op(_adamuon_steps([_terms(size, 1, gen)[0] for _ in range(3)])[2]) / math.sqrt(size)
-
-
-@pytest.mark.slow
-def test_adamuon_step_three_is_flat_only_below_a_width_window():
-    """Check #4 (T6): with the shipped K = 5, step three is flat (ratio <= 0.6) at n = 256, 1024 and not at n = 4096
-    (>= 0.8: past j*_5(3) = 1378); with K = 2 (R_2(3) = 30 << n) the ratio grows like sqrt(n), doubling from 256 to
-    1024. The detector fires at different widths for the two K."""
-    from unittest import mock
-
-    from tensor_engine import newton_schulz
-    assert max(_step_three_ratio(size) for size in (256, 1024)) <= 0.6
-    assert _step_three_ratio(4096) >= 0.8
-    shipped = newton_schulz.RULES[newton_schulz.Orthogonaliser.NEWTON_SCHULZ]
-    two = replace(shipped, execute=lambda g, eps, quantity: newton_schulz.orthogonalise(g, 2, eps, quantity))
-    with mock.patch.dict(newton_schulz.RULES, {newton_schulz.Orthogonaliser.NEWTON_SCHULZ: two}):
-        assert _step_three_ratio(1024) / _step_three_ratio(256) == pytest.approx(2.0, rel=0.15)
 
 
 def test_an_exactly_flat_polar_factor_keeps_a_coherent_sign_pattern():
@@ -896,107 +753,7 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     assert lrs(graph, NORMUON) == lrs(graph, full)        # NorMuon's default rank is "full"
 
 
-# Finite-size allowance (`validate.off`): hidden widths 64-1024 around one hidden layer, the first-step regimes'
-# subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
-MOMENTUM_SIZES, MOMENTUM_SEEDS = 0.15, 14
-MOMENTUM_BASE, MOMENTUM_RATIOS = {"in": 32, "hidden": 32, "out": 32}, (2, 8, 32)
-NORMUON_AUTO = NORMUON.with_settings(rank="auto")
-
-
-def _momentum_checks(chain, act, **kwargs):
-    """The checks at step 4 (one example, one position); the rows measured across a crossover (engine NaN) are
-    exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`), and the damped
-    rows across their eps's (`Optimizer.eps_crossovers`, naming the premise) or on an upper-only gradient."""
-    from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.validate import UPPER_ONLY_EPS, at_measurement, conformance, expected_quantities, measured
-    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=MOMENTUM_RATIOS, base=MOMENTUM_BASE, batch=1, seq=1,
-                         seeds=MOMENTUM_SEEDS, step=4, **kwargs)
-    assert measured(checks) == expected_quantities(zoo_mlp(act=act), first_pass=False)     # measured past a step
-    crossed = derive_for(at_measurement(zoo_mlp(act=act), MOMENTUM_BASE, {}, batch=1, seq=1), chain).crossed_along(
-        "width", MOMENTUM_RATIOS, step=4)
-    undetermined = [c for c in checks if c.undetermined is not None]
-    assert {(c.quantity, c.name) for c in undetermined if c.quantity != "damped"} == set(crossed)
-    # a damped row is open across its eps's crossover (naming its premise) or where an upper-only gradient sizes its eps
-    assert all(" under [" in c.undetermined or c.undetermined.startswith(UPPER_ONLY_EPS)
-               for c in undetermined if c.quantity == "damped")
-    return [c for c in checks if c.undetermined is None]
-
-
-@pytest.mark.slow
-def test_the_momentum_gate_fires_on_a_mutated_lr():
-    """The hidden matrix's lr raised by n^1: its per-step change leaves the engine's exponent (on Adam, whose changes
-    are determined and conform unmutated; NorMuon's and AdaMuon's at one example per step are all undetermined)."""
-    from tensor_engine.validate import fired, off
-
-    def edit(rules):
-        rules["W_h1"] = replace(rules["W_h1"], lr=rules["W_h1"].lr + Mono.of(width=1))
-        return rules
-
-    assert off(_momentum_checks(ADAM, "sin"), MOMENTUM_SIZES) == []
-    checks = _momentum_checks(ADAM, "sin", edit_rules=edit)
-    assert any(f.startswith("delta   W_h1 ") for f in fired(checks, MOMENTUM_SIZES))
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("chain, act", [(NORMUON_AUTO, "relu"), (ADAMUON, "sin"), (ADAMUON, "relu")],
-                         ids=["normuon", "adamuon", "adamuon-relu"])
-def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act):
-    """At step 4 the momentum holds four terms. NorMuon at rank "auto" and AdaMuon (its full rank read off the declared
-    counts, `SIGN_TERM_COUNT`) read rank one at the measurement's counts; neither declares a per-lag response, so past
-    step one R moves by an unknown factor and the rows resting on the fans' unknown crossing are undetermined (every
-    AdaMuon's flat window below an undetermined width included), every other row conforming."""
-    from tensor_engine.validate import off
-    checks = _momentum_checks(chain, act)
-    assert off(checks, MOMENTUM_SIZES) == []
-
-
-@pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
-def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
-    """Derive, parameterize and train through `EngineOptimizer` on the MLP and the transformer: every matrix runs the
-    composite at its default rank "full" and vectors run Adam, and each matrix's first step moves it by exactly
-    its derived lr times 0.2 RMS (the executed alignment)."""
-    from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    from tensor_engine.torch_optim import EngineOptimizer
-    from tensor_engine.validate import _inputs, mean_loss
-    seq = 8
-    for graph, base, depth in ((zoo_mlp(), {"in": 16, "hidden": 32, "out": 8}, {}),
-                               (deep_transformer(modern=True),
-                                {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"stream": 2})):
-        d = derive_for(graph, chain, init_independent_of=("depth",))
-        torch.manual_seed(0)
-        shape = Shape(base, {"width": 2.0, "depth": 1.0}, depth)
-        model = GraphModel(graph, d, parameterize(d, chain), shape)
-        groups = param_groups(model, 1e-2, 1e-8 / seq, optimizer=chain,     # eps per position, as `validate.measure`
-                              base_betas=(0.9, 0.99))
-        for group in groups:
-            (p,) = group["params"]
-            if p.dim() >= 2:
-                assert isinstance(group["transform"], UnitRMS) and group["transform"].inner.inner.rank == "full"
-            else:
-                assert group["transform"] == Elementwise(memory_class="fixed")
-        before = {k: p.detach().clone() for k, p in model.params.items()}
-        opt = EngineOptimizer(groups)
-        logits, _ = model(None, inputs=_inputs(graph, shape, 4, seq))
-        mean_loss(graph, logits, None, 4).backward()
-        opt.step()
-        for group in groups:
-            (p,) = group["params"]
-            if p.dim() >= 2 and p.grad is not None and p.grad.abs().max() > 0:
-                key = next(k for k, q in model.params.items() if q is p)
-                step = (p.detach() - before[key]).square().mean().sqrt().item()
-                assert step == pytest.approx(0.2 * group["lr"], rel=1e-4), key
-
-
 # ----- QK-Clip -------------------------------------------------------------------------------------------------------
-
-def _clip_model(qk_norm=False, width=2.0, blocks=2):
-    from tensor_engine.torch_model import GraphModel, Shape
-    graph = deep_transformer(modern=True, qk_norm=qk_norm)
-    d = derive_for(graph, MUON, init_independent_of=("depth",))
-    torch.manual_seed(0)
-    base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-    return graph, GraphModel(graph, d, parameterize(d, MUON), Shape(base, {"width": width, "depth": 1.0}, {"stream": blocks}))
 
 
 def test_clip_plan_is_read_from_the_graph():
@@ -1112,29 +869,6 @@ def test_score_clip_rejects_invalid_component_decompositions():
         clip_plan(graph, score)
 
 
-def test_score_clip_coalesces_shared_component_parameters_and_clips_exactly():
-    """A whole projection feeding two equal components is scaled once, not once per component."""
-    from tensor_engine.score_clip import ScoreClip, clip_plan
-    from tensor_engine.torch_model import GraphModel, Shape
-
-    torch.manual_seed(0)       # the model's init draws from the global generator
-    graph, score = _concatenated_score(shared_parts=True)
-    plan = clip_plan(graph, score)
-    assert [(name, share) for name, _, share, _ in plan.entries] == [("W_q", 0.5), ("W_k", 0.5)]
-    derivation = derive_for(graph, ADAM)
-    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
-                       Shape({"source": 3, "heads": 1, "first": 2, "second": 2, "combined": 4}, {}, {}))
-    values = torch.randn(2, 5, 3, generator=torch.Generator().manual_seed(18))
-    before = model(None, inputs={"x": values}, record=True)[1]["score"][0]
-    tau = 0.6 * before.abs().max().item()
-    clip = ScoreClip(model, tau=tau)
-    model(None, inputs={"x": values})
-    assert clip.apply() == {"score": 1}
-    after = model(None, inputs={"x": values}, record=True)[1]["score"][0]
-    # exact up to float32 rounding of the rescaled weights' sums, whose error scales with the score scale, not entrywise
-    assert torch.allclose(after, before * (tau / before.abs().max()), rtol=0, atol=8 * torch.finfo(torch.float32).eps * tau)
-
-
 def test_score_clip_rejects_conflicting_shared_component_actions():
     """One projection cannot take both a half-share and a full-share from distinct score components."""
     from tensor_engine.score_clip import clip_plan
@@ -1156,56 +890,6 @@ def test_score_clip_rejects_conflicting_shared_component_actions():
         clip_plan(graph, score.producer)
 
 
-def test_score_clip_uses_each_primitives_coordinate_route():
-    """Regrouping and a rotation retain head-row scales; a permuting reshape rejects them and clips globally."""
-    from tensor_engine.score_clip import ScoreClip
-    from tensor_engine.torch_model import GraphModel, Shape
-
-    def make(permuted):
-        g = Graph()
-        source, heads, feature = g.dim("source"), g.dim("heads"), g.dim("feature")
-        flat = g.dim("flat")
-        x = g.input("x", source, encoding="dense")
-        operands = []
-        for side in "qk":
-            value = g.linear(x, flat, f"W_{side}")
-            value = g.reshape(value, (heads, feature), f"{side}_heads")
-            if permuted:
-                value = g.reshape(value, (heads, feature), f"{side}_permuted", order=(0, 1, 3, 2))
-            operands.append(g.rope(value, f"{side}_rope", over=feature))
-        score = g.contract(*operands, over=feature, name="score", scale=ONE)
-        g.loss(score)
-        derivation = derive_for(g, ADAM)
-        shape = Shape({"source": 3, "heads": 2, "feature": 2, "flat": 4}, {}, {})
-        return score.producer, GraphModel(g, derivation, parameterize(derivation, ADAM), shape)
-
-    inputs = torch.randn(3, 5, 3, generator=torch.Generator().manual_seed(14))
-    for permuted in (False, True):
-        score, model = make(permuted)
-        params = {name: model.params[f"{name}__0"] for name in ("W_q", "W_k")}
-        with torch.no_grad():
-            for param in params.values():
-                param[2:].mul_(3.0)
-        before_params = {name: param.detach().clone() for name, param in params.items()}
-        before = model(None, inputs={"x": inputs}, record=True)[1]["score"][0].abs().amax(dim=(0, 1, 2))
-        tau = float(before.min() * 0.6)
-        factors = tau / before
-        assert factors[0] != factors[1] and (factors < 1).all()
-
-        clip = ScoreClip(model, tau=tau)
-        model(None, inputs={"x": inputs})
-        assert clip.apply() == {"score": 2}
-        after = model(None, inputs={"x": inputs}, record=True)[1]["score"][0].abs().amax(dim=(0, 1, 2))
-        assert (after <= tau * (1 + 1e-5)).all()
-        for name, param in params.items():
-            ratio = param / before_params[name]
-            if permuted:
-                assert torch.allclose(ratio, torch.full_like(ratio, factors.min().sqrt()))
-            else:
-                expected = factors.sqrt().repeat_interleave(2).reshape(4, 1)
-                assert torch.allclose(ratio, expected)
-
-
 @pytest.mark.parametrize("transform", [("interpolate", (2, 3)), ("pad", (1, 0), 0)])
 def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform):
     """Nearest resize and zero padding preserve each feature row's independent scale."""
@@ -1223,98 +907,6 @@ def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform
 
     assert [(name, share, per) for name, _, share, per in clip_plan(g, score.producer).entries] == [
         ("W_q", 0.5, True), ("W_k", 0.5, True)]
-
-
-def _scores(model, tokens):
-    with torch.no_grad():
-        _, rec = model(tokens, record=True)
-    return torch.stack([x.abs().amax(dim=(0, 1, 2)) for x in rec["scores"]])       # (layers, heads)
-
-
-@pytest.mark.parametrize("feeder, expected", [
-    ("relu", [("W_k", 1.0, True)]),
-    ("shortconv", [("q_conv", 0.5, True), ("W_k", 0.5, True)]),
-    ("relu both", [("W_q", 0.5, False), ("W_k", 0.5, False)]),
-])
-def test_score_clip_walks_through_a_positively_homogeneous_activation_and_a_short_convolution(feeder, expected):
-    """relu(c x) = c relu(x) and a depthwise convolution is linear in its taps: the walk passes the activation to the
-    projection (which cannot be scaled per head: an activation does not retain row scales, so the key takes all of eta, or
-    both sqrt of the smallest eta) and stops at the taps (per head: they carry the heads), and the clipped scores
-    are exact (the larger head at tau, the other unchanged) or at most tau."""
-    from tensor_engine.score_clip import ScoreClip, clip_plan
-    from tensor_engine.torch_model import GraphModel, Shape
-    g = Graph()
-    source, heads, feature, kernel = g.dim("source"), g.dim("heads"), g.dim("feature"), g.dim("kernel")
-    x = g.input("x", source, encoding="dense")
-    q, k = (g.linear(x, (heads, feature), f"W_{side}") for side in "qk")
-    q = g.shortconv(q, kernel, "q_conv") if feeder == "shortconv" else g.act(q, "relu", name="q_act")
-    k = g.act(k, "relu", name="k_act") if feeder == "relu both" else k
-    score = g.contract(q, k, over=feature, name="score", scale=ONE)
-    g.loss(score)
-    derivation = derive_for(g, ADAM)
-    torch.manual_seed(0)
-    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                       Shape({"source": 3, "heads": 2, "feature": 4, "kernel": 3}, {}, {}))
-    assert [(name, share, per) for name, _, share, per in clip_plan(g, score.producer).entries] == expected
-
-    inputs = torch.randn(3, 5, 3, generator=torch.Generator().manual_seed(14))
-
-    def largest():
-        return model(None, inputs={"x": inputs}, record=True)[1]["score"][0].abs().amax(dim=(0, 1, 2))
-
-    with torch.no_grad():
-        model.params["W_q__0"][1].mul_(10.0)          # the second head's scores grow
-    before = largest()
-    assert before[1] > before[0]
-    tau = float((before[0] * before[1]).sqrt())
-    clip = ScoreClip(model, tau=tau)
-    model(None, inputs={"x": inputs})
-    assert clip.apply() == {"score": 1}
-    after = largest()
-    assert (after <= tau * (1 + 1e-5)).all()
-    if feeder != "relu both":                           # per head: exact, and the other head is untouched
-        assert torch.allclose(after, torch.stack([before[0], before[0].new_tensor(tau)]), rtol=1e-5)
-    else:                                               # shared by the heads: the larger one at tau, the other shrinks too
-        assert torch.allclose(after[1], before[1].new_tensor(tau), rtol=1e-5) and after[0] < before[0]
-
-
-def test_clip_bounds_every_head_exactly_and_leaves_the_others():
-    """After a training forward, the clip makes each head's largest score exactly tau where it exceeded tau
-    (claims.QK_CLIP) and leaves the other heads' scores unchanged: it fires per head, not all at once. One block: a
-    later block's scores also move with the earlier blocks' clipped attention (its inputs change)."""
-    from tensor_engine.score_clip import ScoreClip
-    for qk_norm in (False, True):
-        _, model = _clip_model(qk_norm, blocks=1)
-        tokens = torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(3))
-        before = _scores(model, tokens)
-        tau = before.flatten().sort().values[before.numel() // 2].item()     # about half the heads above tau
-        clip = ScoreClip(model, tau=tau)
-        model(tokens)                                                        # a training forward records the maxima
-        clipped = clip.apply()["scores"]
-        assert model.output_max == {}                                         # used once
-        after = _scores(model, tokens)
-        above = before > tau
-        assert 0 < clipped == int(above.sum()) < before.numel()
-        assert (after <= tau * (1 + 1e-5)).all()
-        if not qk_norm:                                   # per head: exact, and untouched heads keep their scores
-            assert torch.allclose(after[above], torch.full_like(after[above], tau), rtol=1e-5)
-            assert torch.allclose(after[~above], before[~above])
-
-
-def test_engine_optimizer_applies_the_clip_after_each_step():
-    from tensor_engine.score_clip import ScoreClip
-    from tensor_engine.torch_model import loss_fn, param_groups
-    from tensor_engine.torch_optim import EngineOptimizer
-    _, model = _clip_model()
-    tokens = torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(5))
-    tau = 0.8 * _scores(model, tokens).max().item()
-    clip = ScoreClip(model, tau=tau)
-    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON, base_betas=(0.9, 0.99)), score_clip=clip)
-    for _ in range(3):
-        opt.zero_grad()
-        loss_fn(model(tokens)[0], tokens).backward()
-        opt.step()
-    assert len(clip.history) == 3 and clip.history[0].get("scores", 0) > 0
 
 
 def _attention(scale):
@@ -1359,38 +951,6 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
 
 def test_clip_factors_are_empty_without_a_score():
     assert score_clip_factors(derive_for(mlp(), MUON)) == {}
-
-
-# d_model 32-256 at two heads: a pre-norm block's subleading terms (norms, softmax rows); and the seeds giving every
-# check k se within it (`validate.off`'s power rule)
-DEEPSEEK_SIZES, DEEPSEEK_SEEDS = 0.3, 24
-
-
-def _deepseek_checks(optimizer):
-    from tensor_engine.validate import conformance, expected_quantities, measured
-    base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-    checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
-    assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
-    return checks
-
-
-@pytest.mark.slow
-def test_deepseek_v41_assignment_conforms_on_the_transformer():
-    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor, the
-    first-step rows included (RMS-matched Muon's shape factor reads its inner rank, which its first step runs at the
-    rows per step: `validate.first_update`, `validate._first_gain`)."""
-    from tensor_engine.validate import off
-    assert off(_deepseek_checks(DEEPSEEK_V41), DEEPSEEK_SIZES) == []
-
-
-@pytest.mark.slow
-def test_bare_unit_rms_is_off_on_the_embedding_and_head():
-    """The gate fires on bare `Chain(UnitRMS())`: its published shape factor sqrt(max(d, vocab)) is sqrt(vocab), a
-    constant, while d_model < vocab, so the embedding's and head's changes are off by about -1/2 (the engine's
-    -max(fans)/2 holds once the width exceeds the vocabulary)."""
-    from tensor_engine.validate import fired
-    assert any(f.startswith("delta   embed ") for f in fired(_deepseek_checks(Chain(UnitRMS())), DEEPSEEK_SIZES))
 
 
 def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():

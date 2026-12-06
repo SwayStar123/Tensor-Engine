@@ -143,12 +143,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     width certificate per mean (`tp.width`; `KAPPA_PARTICLE_BIAS` bounds nothing, P410 §6.4), the sampling interval of
     #430, an operating point past the hybrids' gate saturation (1 sequence at V = 64, P411), freed stencil values and a fast
     `ShortConv.limit`.
-  - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
-    `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
-    arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
-    -0.12 slope bias, findings 2026-11-24) has no crossover, so the held-out over rate sits at its ceiling (2 of 20).
+  - **O1 Route under-statements.** Open: route findings 2026-11-16 (1)–(5); the top-k softmax's n^-1/2 logit term (a
+    derived -0.12 slope bias, findings 2026-11-24) has no crossover.
     Next: a two-term claim for the route's selected weights (1/N and the order statistic times the logit scale), its
-    Lean identity, rulelang and goldens, so the gates read its range. The routed gradients' order-statistic factor
+    Lean identity, rulelang and goldens. The routed gradients' order-statistic factor
     is derived and measured (`experiments/route_selection_gradient.py`, findings 2026-12-02). Next: a derived offset
     on the gradient-sized rows (param, eps, damped) in `route`, replacing the `_SELECTED` deviations it explains.
     Open: the unnormalised softmax's members (3 SE), granularity, and whether the factor causes #519's router eps
@@ -194,12 +192,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the earliest-layer
     query reading under depth coherence 1/2 (L^-3/4 below the representative, trained) has no executed check; the
     keys' mean term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
-    sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
-    leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
-    ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
-    derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
-    the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.14 above, the keys'
-    moment exact there); executed and open (findings 2026-11-23): under Muon
+    sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; executed and open (findings 2026-11-23): under Muon
     block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
     measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
     see the stream's tying).
@@ -313,7 +306,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reads y at its trained size (n^0, measured n^-1/2). Strict xfails per row (`test_conformance.py`).
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
-    10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
+    10-60x the base width; no constant is derived.
   - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
     selects; past its crossover coefficients are undetermined (`Rule.past_crossover`, the limit a diagnostic). The
     limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
@@ -485,33 +478,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   stays open (−1.49 measured, −3/2 at step 1, −1 compared).
 - **Attnres depth-read query at init** (findings 2026-11-25). Its zero-init query's own forward row is skipped in
   conformance: `init_forward` and `Derivation.forward` give L^-1, measured L^-1/2 (depth_push / depth_stack).
-- **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81). Fuzzer calibration: at 36fae2e the bands re-select as stored on the gate's own code
-  (0.16; the 0.49 / 0.54 of findings 2026-11-22 do not reproduce); with crossover ranges and null runs, (0.09, 0.09)
-  and 0.14 (findings 2026-11-24).
-  - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
-    crossover.
-  - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
-    `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.18); not shrunk.
-- **Architecture fuzzer (`experiments/archfuzz`).** Random plain-PyTorch modules through the library path, refereed
-  per optimizer; equivalent rewrites must get equal rules. Confirmed buckets: 14 fixtures
-  (`experiments/archfuzz/fixtures.py`); findings 2026-11-25.
-  - Each fixture lands as a passing test with its fix: 64ef9156 (post-norm and normalised-stream stacks along depth),
-    1976ea9b (attention scores, GLU, zero first steps, the MHA KeyError, MHA / fused qkv rules); 3a058f61's five
-    are fixed but for O22 and O23 (findings 2026-11-25 "Fuzzer buckets").
-  - A Linear as a kernel-1 Conv1d drops the "dense gradient support" assumptions from its stated list.
-  - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
-  - Switch `gate.measure` to `validate.verify` when #426 lands.
-  - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
-    experts axes, and the own, step, decay, eps, damped and update rows, have no null (`gate.CALIBRATED_QUANTITIES`).
-    Seed 76: its norm gain's depth gradient reads +0.25 +- 0.093 against 0 since #475, a possible engine miss first;
-    no confirmation look is sized by the power rule to decide it (a strict xfail in `test_the_fixed_seed_subset_passes`). 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
-  - ReLU MLP and GLU at a fixed hidden width: their first-step delta rows missed (-0.4 vs 0); the engine now refuses
-    them along width alone (`OpenBranchConstants`, `tests/test_fuzz_open_misses.py`): re-read once that refusal lifts.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
-  - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
-    rewrites"): ops on the stream and between blocks, interleaved feature stacks, width + fixed fused
+  - open rewrite pairs (findings 2026-11-23 "Metamorphic rewrites"): ops on the stream and between blocks, interleaved feature stacks, width + fixed fused
     rows, a concat slice straddling its parts;
   - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
     golden; a map's own noise, second inputs and copy deviations (refused); attainment of the maps' writes;
@@ -563,12 +532,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its use, eps against the statistic it is added to, decay at its equilibrium radius); a zero-init class's decay (a
     second-step check); `verify` does not run the `UserModule` assumption checks; refused: a declared SOAP spread,
     nGPT's plain-torch trace.
-  - Archfuzz depth / stream (findings 2026-11-25), open:
+  - Depth / stream (findings 2026-11-25), open:
     - a stream map whose scale differs from its start's (undetermined now);
     - gradient rows behind a zero-init weight's grown backward read at step 0 against the steady reading
       (`onset.orders` step 0);
-    - an unshrunk single-module candidate: seed 204 (Lion param row);
-    - archfuzz seed 10: a block with a dropout and a post-norm layer is refused by the deeper-build graph
+    - a block with a dropout and a post-norm layer is refused by the deeper-build graph
       check (output 0.012 off at depth 2; either part alone traces): likely the dropout draws' alignment, unverified.
   - lr detection (findings 2026-11-25), open: a ±¼ lr error is inside `SMALL_SIZES` (0.25), so it is not seen
     (0.04–0.21); the `update` row's null spread is near zero for sign-like steps, so a calibrated per-row allowance
@@ -584,8 +552,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     clustered nonzero spectra (MKL single-thread gesdd; the Stiefel retraction's cause); unseen on its rank-1..16 or
     Gaussian inputs, and the Stiefel Newton-Schulz cannot share its rank cut (zeroing sub-cut directions needs vectors).
     Refused on the release Llama proxy: Muon (fixed-beta stationary response), SOAP / Shampoo (`tok.weight` lag lift).
-    The fuzz gates judge only their calibrated quantities (`experiments/fuzz/gate.QUANTITIES`); the archfuzz gate
-    (#464) crashes on `validate.Finding` rows and its SOAP / Shampoo refusal count predates #426.
     `provenance.share_owners` walks plain consumers only, not a stream's accumulated change.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
@@ -721,8 +687,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
-  ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
   each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
   engine or the expectation:
@@ -747,7 +711,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     attn_plain's `indep_act_beta_half` coefficients rest on it (`tests/golden/derivation/attn_plain.txt`, every
     optimizer): W_v's init seq^-1/4 and W_o's seq^1/4 come from W_v's upper-only change holding attn non-lazy
     (`test_plain_attention_under_independent_activations_leaves_attn_open`, strict xfail); a kernel-1 conv1d and a
-    linear differ likewise (`test_archfuzz_fixtures`, strict xfail). Filtering them like PROP (b2f200f) drops those
+    linear differ likewise. Filtering them like PROP (b2f200f) drops those
     powers and leaves attn / merge lazy, but moved 12 fast-tier tests (certified-solve pivots, `NoAlternatives` at the
     engine's point, frozen reads, tp references) and took DeepSeek's derivation past 300 s.
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
@@ -1112,8 +1076,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
     files; copy-paste proofs (`CoreC`, `Programs/General/X`); `lp.verify` vs `Solver.check` differential; a cache-free
     build per train; Lean-in-Python claim strings; `BOUNDED_INPUT` prose in claims (needs a Lean regen).
   - Tests: `KNOWN_DISAGREEMENTS` without pinned engine values (needs the engine side recorded per key); per-area
-    claims tests that restate claims; the xfail debt line; experiments' tests in their own tree; tests on solver
-    privates; monolith files; `test_xarch_smoke`'s CIFAR skip.
+    claims tests that restate claims; the xfail debt line; tests on solver privates; monolith files.
   - Engine: `decay_radius="init"` and dropped manifolds fall back silently (`calculus.py:219`, `:3060`: state or
     raise); `MEAN_FIELD_RATCHET` / `MEAN_FIELD_SUM` are never reported; `STREAM_OPS` is test-only; duplicated `cap`
     / `structure` properties; `solve.py`'s 50-line docstring (solve.py is being split, task 128).

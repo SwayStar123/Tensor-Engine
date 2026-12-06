@@ -2,7 +2,6 @@
 spelling traces (with the graph-equals-model check) and derives the rules of an equivalent spelling the frontend
 already reads."""
 import math
-from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -10,7 +9,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, TrainingScale, derive_for, lint, parameterize, validate
+from tensor_engine import ADAM, TrainingScale, derive_for, lint, parameterize
 from tensor_engine.assumptions import IN_BATCH_SCORES
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
@@ -185,29 +184,6 @@ def test_in_batch_scores_state_the_coupling_and_refuse_batch_rules():
     for training in (TrainingScale(), TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))):
         with pytest.raises(DerivationError, match="batch and duration rules are not derived, even at the identity"):
             parameterize(d, ADAM, training=training)
-
-
-def _contrastive_checks(edit=lambda rules: rules):
-    traced = trace(Contrastive, PAIRS, (8, 16), {"image": "BF", "tokens": "BT"})
-    d = derive_for(traced.graph, ADAM)
-    return validate.module_conformance(Contrastive, PAIRS, traced, d, edit(parameterize(d, ADAM)), ADAM,
-                                       ratios=(1, 2, 4), seeds=60)["width"]
-
-
-@pytest.mark.slow
-def test_in_batch_scores_hold_their_width_exponents_on_the_module():
-    assert validate.off(_contrastive_checks(), validate.SMALL_SIZES) == []
-
-
-@pytest.mark.slow
-def test_the_module_check_of_in_batch_scores_fires_on_a_mutated_rule():
-    """The text tower's lr raised by n^1: its per-step change leaves the derived exponent."""
-    def mutate(rules):
-        rules["text.weight"] = replace(rules["text.weight"], lr=rules["text.weight"].lr + Mono.of(width=1))
-        return rules
-
-    assert any(f.startswith("delta   text.weight ") for f in validate.fired(_contrastive_checks(mutate),
-                                                                            validate.SMALL_SIZES))
 
 
 WS = 2

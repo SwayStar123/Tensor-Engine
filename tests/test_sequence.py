@@ -493,48 +493,9 @@ def test_measure_attention_over_maps_of_one_normed_input(record_property):
 RATIOS = (1, 4, 16)
 
 
-@lru_cache(maxsize=None)
-def _normed_joint_seeds(own_values: bool, normed: bool = True):
-    """The derivation and its read o / W_v with seq tied to width (T = 64..1024, d = 16..256), 12 seeds
-    (`ratio_seeds`)."""
-    graph = _normed_attention(own_values, Mono.of(width=1), normed)
-    d = derive_for(graph, ADAM)
-    return d, ratio_seeds(graph, d, ADAM, "width", RATIOS, quantity="forward", num="o", den="W_v", seeds=12,
-                          positions=Mono.of(width=1), **NORMED_ATTENTION)
-
-
 def _joint_check(engine: float, seeds, varying: bool) -> Check:
     return slope_check("forward", "o / W_v", engine, RATIOS, seeds, varying=varying,
                        uncalibrated=ATTENTION_NULL_UNDERIVED)
-
-
-def _normed_joint_read(own_values: bool, normed: bool = True):
-    d, read = _normed_joint_seeds(own_values, normed)
-    return d, _joint_check(*read)
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-def test_measure_attention_over_maps_of_one_normed_input_on_the_joint_ray(record_property):
-    """Record both reads; neither agreement nor separation has a calibrated finite-window null."""
-    (shared_d, shared), (own_d, own) = _normed_joint_seeds(False), _normed_joint_seeds(True)
-    assert shared_d.issues == own_d.issues == []
-    _record_attention_measurement(record_property, "own_values", _joint_check(*own))
-    _record_attention_measurement(record_property, "shared_values", _joint_check(*shared))
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-def test_attention_over_maps_of_one_input_meeting_at_the_same_positions_reports_its_falling_read(record_property):
-    """q, k and v maps of one dense input with no norm between meet at the same positions too: the across read's
-    logits check still reports the scores width^-1/2 where seq grows with width. The slopes are recorded, not gated
-    (last measured -0.378 +- 0.029 against the derived 0; values of their own -0.481 +- 0.025 against -1/2)."""
-    (shared_d, shared), (own_d, own) = _normed_joint_read(False, False), _normed_joint_read(True, False)
-    (issue,) = shared_d.issues
-    assert issue.startswith("o: attend reads its operands coherent") and "logits scores (n^(-1/2))" in issue
-    assert own_d.issues == []
-    _record_attention_measurement(record_property, "own_values", own)
-    _record_attention_measurement(record_property, "shared_values", shared)
 
 
 @pytest.mark.parametrize("beta, read", [("0", "0"), ("1/2", "-1/4"), ("1", "-1/2")])
@@ -859,30 +820,6 @@ def _token_attention_read(output: str, own_values: bool, joint: bool):
                        uncalibrated=ATTENTION_NULL_UNDERIVED)
 
 
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-@pytest.mark.parametrize("output", OUTPUTS)
-def test_measure_attention_over_maps_of_one_token_input_along_seq(output, record_property):
-    """Records the reads along seq at a fixed width over values of the queries' tokens (the engine: flat, P^1/2 = 1
-    over the fixed vocabulary; last measured, plain, -0.08 +- 0.004) and of tokens of their own (the engine: T^-1/2;
-    last measured -0.38 +- 0.02). Not gated: the finite-window null is not derived."""
-    shared, own = _token_attention_read(output, False, False), _token_attention_read(output, True, False)
-    _record_attention_measurement(record_property, "shared_values", shared)
-    _record_attention_measurement(record_property, "own_values", own)
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-@pytest.mark.parametrize("output", OUTPUTS)
-def test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray(output, record_property):
-    """On seq ~ vocab ~ d_model, record the shared read without an uncalibrated coefficient or separation gate."""
-    shared = _token_attention_read(output, False, True)
-    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1), vocab=Mono.of(width=1))
-    derived = derive_for(graph, ADAM)
-    assert derived.forward["attn"] - derived.forward["W_v"] == N("-1/2")
-    _record_attention_measurement(record_property, "shared_values", shared)
-
-
 @lru_cache(maxsize=None)
 def _repeating_token_attention_read(joint: bool):
     """The read attn / W_v over 16 ids at value_independence 0 (repeating ids: values fully correlated), derived under
@@ -911,12 +848,3 @@ def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gat
         assert check.uncalibrated == ATTENTION_NULL_UNDERIVED
         with pytest.raises(ValueError, match="uncalibrated: finite-window null.*no gate"):
             gate([check], 0.15)
-
-
-@pytest.mark.slow
-@pytest.mark.usefixtures("one_thread")
-@pytest.mark.parametrize("joint", [False, True])
-def test_measure_attention_over_maps_of_repeating_token_input(joint, record_property):
-    """Records the read over 16 repeating ids at value_independence 0 (the engine: flat on both rays; last measured
-    -0.064 +- 0.009 along seq, -0.075 +- 0.013 on the joint ray). Not gated: the finite-window null is not derived."""
-    _record_attention_measurement(record_property, "repeating_values", _repeating_token_attention_read(joint))

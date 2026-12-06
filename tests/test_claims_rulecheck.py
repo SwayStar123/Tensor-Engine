@@ -6,6 +6,10 @@ import torch
 
 from tensor_engine import torch_ops
 from tests import bands
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/claims/rulecheck.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 torch.manual_seed(0)
 

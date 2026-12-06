@@ -19,6 +19,8 @@ from tests import bands
 from tests.derivation_grid import BASE
 from tools.behaviour_dump import UNIT_GAUGE_OPTIMIZERS, _optimizers
 
+pytestmark = pytest.mark.on_change("tensor_engine/primitives/attend.py", "tests/derivation_grid.py")
+
 BLOCKS = {"plain": lambda: M.attention_block(), "scaled": lambda: M.attention_block("scaled"),
           "norm_unit": lambda: M.attention_block("norm", unit=True)}
 GRID = [pytest.param(case, gauge, id=f"{case[1]}-{gauge}-{case[0]}")

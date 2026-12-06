@@ -12,8 +12,11 @@ from itertools import product
 from pathlib import Path
 
 import pytest
+import torch
 
-from tensor_engine import Assumptions, Graph, Mono, Propagation
+from experiments.models.frontier import REDUCED
+from tensor_engine import Assumptions, Graph, Mono, Propagation, trace
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min, swept,
@@ -21,7 +24,6 @@ from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, lea
 from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, without_axes
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
-from tests.frontier_replicas_shared import traced
 from tests.sweep_context import SweepContext
 from tests.test_stream_fixed_point import _refused, routed_stream
 
@@ -323,7 +325,10 @@ def test_a_real_graph_s_streams_are_derived_to_diverge(monkeypatch):
     """SP-style scales (init 1/sqrt(fan_in), O(1) Adam update entries, free multipliers 1) on the reduced DeepSeek-V4.1
     replica along width: its decoder stream's grown change multiplies itself by n a sweep, so the exact solve derives
     divergence (with the encoder's at its least value 0, hence at every value), the same under any round cap."""
-    graph = traced("deepseek_v41", "reduced").graph.along({"width": 1}, axis="width")
+    replica = REDUCED["deepseek_v41"]
+    torch.manual_seed(0)
+    graph = trace(replica.build, lambda m: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
+                  axes=replica.trace_axes, objective=CROSS_ENTROPY).graph.along({"width": 1}, axis="width")
     sp = {name: ParamScales(None if p.zero_init else -p.fan_in / 2, ONE) for name, p in graph.params.items()}
     factors = {op.output.name: ONE for op in graph.free_scales}
     reasons = []

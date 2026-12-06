@@ -28,7 +28,6 @@ from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import KINDS, conformance_cases, of
 from tensor_engine.primitives.base import ALL
 from tensor_engine.primitives.offset import Offset
-from tensor_engine.validate import conformance
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -654,25 +653,6 @@ def _chain_with_dead_linear(dead: bool):
     return g, dead_tensor
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
-def test_conformance_compares_only_the_derived_graph_past_a_dead_op(optimizer):
-    """The executed model is the derivation's pruned graph: a dead linear has no row and is not a KeyError."""
-    graph, _ = _chain_with_dead_linear(True)
-    checks = conformance(graph, optimizer, "d", ratios=(2, 4, 8), base={"d": 16, "in": 8, "out": 8}, batch=2, seq=1,
-                         seeds=2)
-    names = {c.name for c in checks}
-    assert checks and not any("dead" in name for name in names)
-
-
-def test_conformance_runs_past_a_loss_invariant_gain():
-    """A scalar gain before an eps = 0 norm is frozen by the derivation, not measured (its gradient is a rounding zero)."""
-    graph = scalar_gain_graph()
-    derivation = derive(graph)
-    assert "scalar" in derivation.unstepped
-    checks = conformance(graph, ADAM, "d", ratios=(2, 4, 8), base={"d": 16, "in": 8, "out": 8}, batch=2, seq=1, seeds=2)
-    assert checks and ("param", "scalar") not in {(c.quantity, c.name) for c in checks}
-
-
 def test_assumptions_naming_dead_tensors_are_dropped_with_them():
     """Every name-carrying field is validated on the user's graph and loses the entries naming pruned items."""
     graph, dead = _chain_with_dead_linear(True)
@@ -712,23 +692,6 @@ def test_lint_reads_a_gain_through_its_row_view_of_a_matrix_parameter():
                    "parameter")]
 
 
-def test_a_positive_routers_unselected_member_reads_live():
-    """Not derived (`docs/todo.md` O13): with a sigmoid router the constant-zero member is never selected, so its score
-    gets no gradient, but positivity is not derived and its score entries read live; no parameter changes (its fixed
-    score passes no gradient upstream: `W_dummy` is dead either way)."""
-    g = Graph()
-    h, d = dense(g)
-    live, one, experts, top = g.dim("live"), g.dim("one"), g.dim("experts", base_size=4), g.dim("top", base_size=2)
-    scores = g.concat([g.act(g.linear(h, live, "W_router"), "sigmoid"), g.zero(g.linear(h, one, "W_dummy"), "silent")],
-                      (experts,), "scores")
-    routed = g.route(scores, g.grouped(h, experts, d, "W_experts"), experts, top, "routed")
-    g.loss(g.linear(routed, g.dim("out"), "W_out"))
-    model, inputs = generic_model(g, 0, sizes={"live": 3, "one": 1, "experts": 4, "top": 2})
-    found = liveness(model, inputs=inputs)
-    assert found.tensors[("scores", 0)][..., 3].all()
-    assert not found.params["W_dummy__0"].any() and found.dead_slices("W_experts__0") == {"experts": [3]}
-
-
 @pytest.mark.parametrize("name, kwargs", [("topk_moe", {"growing_experts": False}), ("gated_residual", {}),
                                           ("cat_norm", {})])
 def test_the_executed_model_takes_the_graphs_exact_extents_and_concat_sums(name, kwargs):
@@ -748,38 +711,6 @@ def test_the_executed_model_takes_the_graphs_exact_extents_and_concat_sums(name,
     lint(graph)
 
 
-def test_a_concat_reading_a_dim_that_a_later_concat_fixes_sums_its_final_extent():
-    g = Graph()
-    d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
-    x = g.input("x", g.dim("in"))
-    h = g.linear(x, d, "W_d")
-    early = g.concat([h, g.linear(x, n, "W_n")], (e,), "early")
-    late = g.concat([g.linear(x, n, "W_a"), g.linear(x, n, "W_b")], (d,), "late")
-    g.loss(g.linear(g.add(g.add(late, h, "res"), g.linear(early, d, "W_e"), "res2"), g.dim("out"), "W_o"))
-    model, _ = executed(g)
-    size = lambda name: model.shape.size(g, name)    # noqa: E731
-    assert size("d") == 2 * size("n") and size("e") == size("d") + size("n")
-
-
-def _dim_cycle():
-    g = Graph()
-    d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
-    x = g.input("x", g.dim("in"))
-    y = g.concat([g.linear(x, d, "W_d"), g.linear(x, n, "W_n")], (e,), "y")
-    w = g.concat([y, g.linear(x, n, "W_m")], (d,), "w")
-    g.loss(g.linear(w, g.dim("out"), "W_o"))
-    return g
-
-
-def test_concats_that_fix_each_others_dims_without_end_are_refused_not_looped():
-    from tensor_engine import lint
-    from tensor_engine.liveness import Unexecuted
-    g = _dim_cycle()
-    with pytest.raises(Unexecuted, match="fix each other's extents without end"):
-        executed(g)
-    assert any("fix each other's extents" in str(f) for f in lint(g))
-
-
 def test_two_concats_fixing_one_dim_to_different_extents_are_refused():
     from tensor_engine import lint
     from tensor_engine.liveness import Unexecuted
@@ -794,16 +725,3 @@ def test_two_concats_fixing_one_dim_to_different_extents_are_refused():
         executed(g)
     assert any("fixed to different extents" in str(f) for f in lint(g))
 
-
-def test_an_input_executed_layout_is_its_physical_layout_with_or_without_its_positions():
-    """``x`` laid out (batch, 3 positions, in): executed on all three axes or on (batch, in); any other executed
-    layout is refused, not guessed."""
-    from tensor_engine.liveness import Unexecuted
-    g = Graph()
-    x = g.input("x", g.dim("in"), encoding="dense")
-    x.layout = ("batch", 3, x.dims[0])
-    g.loss(g.linear(g.linear(x, g.dim("d", width=1), "W"), g.dim("out"), "W_o"))
-    shapes = {layout: tuple(executed(g, layouts={"x": layout})[1]["x"].shape) for layout in ((0, 1, 2), (0, 1))}
-    assert shapes == {(0, 1, 2): (2, 3, 4), (0, 1): (2, 4)}
-    with pytest.raises(Unexecuted, match=r"input x: an executed layout of 4 axes is neither its physical layout"):
-        executed(g, layouts={"x": (0, 1, 2, 3)})

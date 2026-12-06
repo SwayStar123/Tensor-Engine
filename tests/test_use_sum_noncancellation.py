@@ -23,6 +23,8 @@ from tensor_engine.solve import _grows_per_example, _use_counts
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _unit_axes, _unit_cotangents,
                                     coherence_p_values, use_sum_noncancellation)
 
+pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/assumptions.py")
+
 TRIALS = 1000
 EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
 MLP = {"in": 16, "hidden": 32, "out": 8}

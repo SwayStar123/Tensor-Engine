@@ -66,7 +66,7 @@ from tests.softmax_change_audit import SETTINGS, joint_router
 from tests.test_feature_softmax import (OWN_STEP_REFUSALS, Refusal, _producer,
                                         coupled_logits, gated_scan, grouped_logits, mapped_stream, sparse_logits,
                                         stream_start)
-from tests.test_first_step_pool import BASE as POOL_BASE, BATCH, SEQ, pool_graph
+from tests.first_step_graphs import BASE as POOL_BASE, BATCH, SEQ, pool_graph
 from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
 from tests.tp_models import dense_tanh_mlp

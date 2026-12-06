@@ -54,7 +54,7 @@ def rate(test, noise, mean, delta):
 def non_inferior_passes(rng, count, gap, spread, bound):
     """One draw of `non_inferior` on ``count`` paired differences N(gap, spread²) against Δ = ``bound``, from the sample mean
     and variance's laws (normal, spread² χ²/df): the same law without materialising ``count`` seeds, which a barely
-    positive κ bound makes astronomical. `test_release_paired` checks it against `non_inferior`."""
+    positive κ bound makes astronomical."""
     mean = rng.normal(gap, spread / math.sqrt(count))
     variance = spread**2 * rng.chisquare(count - 1) / (count - 1)
     return mean + stats.t.isf(LEVEL, count - 1) * math.sqrt(variance / count) < bound

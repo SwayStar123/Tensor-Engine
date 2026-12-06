@@ -679,35 +679,31 @@ python -m experiments.coord_check --axis depth
 `tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`.
 `tools/golden_diff.py` classifies a derivation-golden change.
 `python -m tools.code_check --list` runs the source checker (`CONTRIBUTING.md`'s rules as AST invariants over resolved
-names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
-stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
+names, plus pinned ruff; allowances in `tools/code_check_allow.py`). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 
+Tests are per-change or on-change. Per-change tests run on every engine PR. An on-change test carries
+`@pytest.mark.on_change(*paths)` and, under `--changed-since REF`, runs only when the change touches its own file or a
+path (a path ending in `/` is a directory): conformance (each primitive's case keyed on its rule), plants, merge-tool
+tests, numerics of claims without Lean credit. The full suite, on-change tests included, runs at release.
+
 ```bash
-python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
-python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean" --replicas reduced  # task-PR tier
-python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> --changed-since master       # a merge: per change + triggered
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not on_change"           # every per-change test
+python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: at release
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3
-python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
-# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run (or the fast tier's class)
+# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run (or the per-change classes)
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden \
     "Failed: execution.txt dump differs from its golden"
 ```
 
-The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-tier: trains run it, and the train lead runs
-`python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
-`results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
-
-An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`).
-A full-tier `collect --write-times` records that run (sha, invocation, each failure's class from `--base`, which
-`rerun` upgrades to `passed on rerun` and `rerun --at` to its base class) in `tests/full_tier.json` (the train commits
-it). The record passes when every failure meets bar (a): same on base or passed on rerun. A train runs the full tier
-at least every `FULL_EVERY` (30) first-parent commits: on a `cl-train-*` ref a fast-tier `prompts` is refused and
-`collect` fails unless the record passed and is that recent, and any fast-tier `--write-times` is refused; on other
-refs (a task PR's fast tier) both only print the note:
+An integration train runs the change tier (`-m "not on_change"`) on its frozen merged head as K cloud machines
+(`tools/shard_run.py --tier change`), and `-m on_change --changed-since <base>` once; the release runs the full tier.
+A full-tier `collect --write-times` records its run (sha, invocation, each failure's class from `--base`, which
+`rerun` upgrades to `passed on rerun` and `rerun --at` to its base class) in `tests/full_tier.json`:
 
 ```bash
 python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session
@@ -722,7 +718,7 @@ pass on rerun (`rerun`, which keeps pytest's exit code; an unrun or uncalled tar
 listed id that did not fail; a failed id must pass, not xfail).
 
 A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
-collected and ran ids and table rows (both tiers: the fast tier's `-m` selects one whole time class), and every train
+collected and ran ids and table rows (both tiers: the change tier's `-m` selects whole time classes), and every train
 commits `collect --write-times`' tables, so the shard weights follow the suite. `collect`
 fails a shard where a collected id has no or more than one JUnit outcome, never ran its test function (an
 `xfail(run=False)`: no `called` property) or skips an id not in `tests/expected_skips.txt`. It checks that the shards
@@ -733,8 +729,8 @@ unexcused failure on any shard keeps its old rows, so a file that keeps failing 
 
 A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
 heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is
-below 300 s. A shard weighs each file by the classes its run executes (`run_classes`: the fast tier's `-m` its fast
-class, release only under `--release`); `--write-file-times` rebuilds those classes' rows and keeps the others. A
+below 300 s. A shard weighs each file by the classes its run executes (`run_classes`: the change tier's `-m` all but
+`on_change`, release only under `--release`); `--write-file-times` rebuilds those classes' rows and keeps the others. A
 machine still takes at least its longest unit and all readers of a shared build; memory-heavy files stay whole on one
 worker. The machines must collect the same node ids and `shares` keys (`collect`'s partition check).
 
@@ -746,7 +742,7 @@ other files run, all of them otherwise) and shared by the workers through `tests
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
 the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard (a `per_machine`
 build, which every machine reproduces bit-identically, lets them split). `--dist loadfile` keeps each file (or unit)
-on one worker and schedules light ones by duration for the selected test classes (fast, slow and lean). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
+on one worker and schedules light ones by duration for the selected test classes (fast, slow, lean, on_change). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
 `tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
 first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
 workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
@@ -754,14 +750,12 @@ workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild p
 With a budget, the summary reports how many collected files have no recorded peak and are counted as light.
 Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
 avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
-(`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs
-`tests/requirements-corpus.txt` (aborts when missing). `--replicas full|reduced` (default `full`; the header prints it)
-picks the frontier replicas the replica tests derive: task PRs run `reduced`
-(every sublayer kind of a block once, `experiments.models.frontier.REDUCED`; the structural bug classes are listed in
-`tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the full replicas' exact
-configuration and skip under `reduced`. `--changed-since REF` (`tools/test_select.py`) runs the test files whose static
-import closure holds a file changed since REF, every file for a non-Python change: a dev-loop convenience, never a
-substitute for the fast tier or suite (it cannot see state one test file leaves for another). It helps for edits to
+(`tests/conftest.py` lists them): `on_change` keys a test on paths (above), `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs
+`tests/requirements-corpus.txt` (aborts when missing). The release replicas' rules are frozen per change by their
+derivation goldens (`tools/behaviour_dump.py`, shards `replica_<model>_<optimizer>`, on the reduced replicas of
+`experiments.models.frontier.REDUCED`). `--changed-since REF` (`tools/test_select.py`) runs the test files whose static
+import closure holds a file changed since REF, every file for a non-Python change, and drops the on-change tests the
+change does not touch (it cannot see state one test file leaves for another). It helps for edits to
 tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
 modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
@@ -835,8 +829,7 @@ After editing a claim, run
 
 The public repository is one squashed commit of the tree `tools/release_tree.py` exports: the files of HEAD on its
 allowlist, each reference to a paper source rewritten into the paper's citation. It refuses while a shipped file holds
-a secret-shaped string, a local path or a mention of a file the export drops; `tests/test_release_tree.py` keeps
-secrets and local paths out of the tree at every commit.
+a secret-shaped string, a local path or a mention of a file the export drops.
 
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.

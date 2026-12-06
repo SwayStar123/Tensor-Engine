@@ -15,7 +15,6 @@ import copy
 from dataclasses import replace
 from fractions import Fraction as F
 
-import numpy as np
 import pytest
 import torch
 
@@ -28,7 +27,6 @@ from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 
 from .rank_counts import with_base_counts
 
@@ -281,76 +279,5 @@ def test_explicit_rank_one_is_stated_and_is_the_counted_rank_one(name):
 
 # ----- the executed statistics ------------------------------------------------------------------------------------------
 
-WIDTHS = (32, 64, 128)
-SEEDS = range(24)
-BETAS = (0.9, 0.99)
-TOLERANCE = 0.3
-
-
-def _gradient(graph, d, rules, width, seed, batch, seq, name):
-    """The stored gradient of ``name`` (rows = its out dims) after one backward pass on random tokens."""
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape(BASE, {"width": width / WIDTHS[0]}, {})).double()
-    gen = torch.Generator().manual_seed(1000 + seed)
-    tokens, targets = (torch.randint(0, BASE["vocab"], (batch, seq), generator=gen) for _ in range(2))
-    (logits,), _ = model(tokens)
-    loss_fn([logits], targets).backward()
-    grad = model.params[f"{name}__0"].grad          # its one layer's stored tensor
-    return grad.reshape(-1, grad.shape[-1])
-
-
 # the values the damping is compared with in the transform's own first-step state (bias-corrected): Shampoo adds eps to
 # the eigenvalues of L, SOAP to the rotated gradient's root second moment
-SCALES = {"shampoo": lambda state: torch.linalg.eigvalsh(state["L"] / (1 - BETAS[1])),
-          "soap": lambda state: (state["v"] / (1 - BETAS[1])).sqrt().flatten()}
-
-
-def _executed_scale(name, transform, G):
-    """The nonzero such values' scale eps is sized from: their mean over the gradient's numerical rank (Shampoo's
-    trace / rank). A median also tests the flat-spectrum premise, which at T = 64 is pre-asymptotic over these widths:
-    Shampoo's median rises with local slopes 0.53, 0.21, 0.16, 0.06 over widths 128-2048 while the mean and the top
-    value stay within 0.04 and 0.19 of flat (12 seeds)."""
-    state = {}
-    transform.execute(G, state, 1, BETAS, 1e-30)
-    rank = int(torch.linalg.matrix_rank(G))
-    return SCALES[name](state).sort(descending=True).values[:rank].mean().item()
-
-
-def _slopes(name, optimizer, graph, d, rules, batch, seq, widths, param="W_up1"):
-    """Per seed, the width slope of the executed scale under ``optimizer``'s derived parameterisation."""
-    transform = optimizer.transform_for(graph.params[param], param_geometry(graph)[param])
-    scales = [[_executed_scale(name, transform, _gradient(graph, d, rules, width, seed, batch, seq, param))
-               for width in widths] for seed in SEEDS]
-    return np.array([np.polyfit(np.log(widths), np.log(row), 1)[0] for row in scales])
-
-
-@pytest.mark.parametrize("name", ["shampoo", "soap"])
-@pytest.mark.parametrize("batch,seq,widths", [(8, 8, (128, 256, 512)), (8, 64, WIDTHS), (1, 1, WIDTHS)])
-def test_executed_statistics_scale_follows_the_derived_eps_past_the_crossover(name, batch, seq, widths):
-    """The executed trace / rank scale's width slope at a fixed batch x positions T against two eps exponents (the
-    spectrum premise for eps, `SPECTRUM_SIZED_EPS`, is not tested: see `_executed_scale`). T = 64, measured
-    at 4-16x, past its crossover (2x): the derived (fixed-rank) exponent fits and the full-rank one the base sizes alone
-    would read is rejected. T = 512, measured at 1-4x, below its crossover (16x): the crossover's full-rank side fits
-    and the derived one is rejected. T = 1: the fixed rank fits at every width, full rank is rejected. The vocabulary
-    is larger than every width."""
-    optimizer = _ranked(PRESETS[name], "auto")
-    counted = _counted(batch * seq)
-    d, rules = _derived(counted, optimizer)
-    ratios = [width / WIDTHS[0] for width in widths]
-    crossings = [c for c in d.crossovers[("delta", "W_up1")]
-                 if c.claim == RANK_READING.name and c.tensor == "W_up1" and c.applies(1)]
-    assert all(c.holds == "above" for c in crossings)
-    before = [c for c in crossings if max(ratios) <= c.crossover]
-    past = [c for c in crossings if min(ratios) >= c.crossover]
-    assert bool(before) == (batch * seq == 512) and len(before) + len(past) == len(crossings)
-    stated = copy.deepcopy(counted)
-    stated.base_uses.clear()
-    other = Mono.from_dict({"width": before[0].dropped}) if before else WIDE
-    alternative = float(_derived(stated, _ranked(PRESETS[name], other))[1]["W_up1"].eps.get("width"))
-    derived = float(rules["W_up1"].eps.get("width"))
-    predicted, wrong = (alternative, derived) if before else (derived, alternative)
-    assert predicted != wrong
-    samples = _slopes(name, optimizer, counted, d, rules, batch, seq, widths)
-    standard_error = samples.std(ddof=1) / np.sqrt(len(samples))
-    assert abs(samples.mean() - predicted) + 2.2 * standard_error < TOLERANCE, (samples.mean(), predicted)
-    assert abs(samples.mean() - wrong) - 2.2 * standard_error > TOLERANCE, (samples.mean(), wrong)

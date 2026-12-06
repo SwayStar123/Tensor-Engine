@@ -1,7 +1,8 @@
 """The test files a change can affect: those whose static import closure holds a changed file.
 
-A dev-loop convenience and a merge train's preflight (`--train`, `train_preflight`), never a replacement for the fast
-tier or the full suite (cross-file state is not an edge).
+A merge runs the files it selects (pytest `--changed-since`), with each `on_change` test kept only when the change
+`touches` its own file or key paths; the full suite runs at release (cross-file state is not an edge). Also a merge
+train's preflight (`--train`, `train_preflight`).
 Conservative: a changed file that is not a module of the graph (Lean, JSON, goldens, pyproject, a deleted module)
 selects every test file, and a test reaching an opaque file is selected by any change: a non-literal import, a module
 loader, exec / eval, a nested pytest run, a python subprocess whose `-m` module (in the repository), `-c` code or script
@@ -264,6 +265,11 @@ def changed_since(ref: str, root: Path = ROOT) -> set[str]:
     """Files differing from ``ref`` in the working tree (both sides of a rename), untracked ones included."""
     diff = _git(root, "diff", "--name-only", "--no-renames", ref)
     return {*diff, *_git(root, "ls-files", "--others", "--exclude-standard")}
+
+
+def touches(paths, changed) -> bool:
+    """Whether a changed file is one of ``paths`` or lies under one ending in '/' (an on-change test's key)."""
+    return any(file == path or path.endswith("/") and file.startswith(path) for file in changed for path in paths)
 
 
 def train_preflight(graph: Graph, base: str, root: Path = ROOT) -> list[str]:

@@ -52,7 +52,7 @@ from tests.plants.validate import AT
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
-from tests.test_kappa_radial import model as radial_model
+from tests.first_step_graphs import radial_model
 from tests.test_tp_kappa import _estimate as estimate
 from tests.test_update_norms import _concatenated_score as concatenated_score
 from tests.tp_kappa_helpers import CONSTANT_BASE, MLP_BASE as KAPPA_BASE, PROBE as KAPPA_PROBE, \

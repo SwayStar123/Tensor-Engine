@@ -3,6 +3,9 @@ import numpy as np
 import torch
 
 from tensor_engine.model_zoo.hdit import float32_linspace
+import pytest
+
+pytestmark = pytest.mark.on_change("tools/behaviour_dump.py", "tensor_engine/model_zoo/")
 
 
 def scalar_linspace(start, end, steps):

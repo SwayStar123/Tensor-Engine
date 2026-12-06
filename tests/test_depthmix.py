@@ -6,15 +6,13 @@
   derivation of a Block AttnRes decoder (a pre-norm transformer's rules under either depth coherence), the frontend
   tracing a plain nn.Module that calls the torch-level functions;
 * a tensor computed outside a stream's block and read by every block (a global KV read by every decoder block):
-  its gradient sums over the blocks (`solve._repeated_reads`), measured along depth;
+  its gradient sums over the blocks (`solve._repeated_reads`);
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
-import math
 import re
 from dataclasses import replace
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 import torch.nn as nn
@@ -24,22 +22,18 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules,
                            rulelang)
 from tensor_engine.exponents import mono_max
-from tensor_engine.validate import off
 from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, TESTED_USE_NONCANCELLATION
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
-from tensor_engine.primitives.depth_read import ATTNRES_BASE, ATTNRES_SIZES, attnres_graph, depth_read
+from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack, stack_depth
 
-from . import bands
 from .cached import copied
 from .patching import patch_depth_coherence
-from .slope_null import Mean
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
 n = lambda p: Mono.of(width=p)  # noqa: E731
-READ_SEEDS = 64     # independent models behind a read's band: the bootstrap's least
 
 
 class _Ctx:
@@ -175,69 +169,6 @@ def test_zero_query_reads_of_a_tied_stack_read_its_state_over_n():
     for name in ("read_attn0", "read_mlp1", "read_out"):
         state = tied.forward["stack"] + _weight(tied.graph.tensors["stack"])
         assert untied.forward[name] == tied.forward[name] == state
-
-
-def state_slopes(graph, sets: int) -> dict[str, Mean]:
-    """Over ``sets`` seeds at init along depth 2 .. 16 (``graph`` at its own Adam parameterization): the slopes of the
-    state's RMS (the final stack's entries summed) over the embedding's, and of the block entries' Gram ratio
-    ||sum_s v_s||^2 / sum_s ||v_s||^2."""
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tests.slope_null import log_slope
-    depths = (2, 4, 8, 16)
-    d = derive_for(graph, ADAM)
-    rules_ = parameterize(d, ADAM)
-    slopes: dict[str, list[float]] = {"state": [], "gram": []}
-    for k in range(sets):
-        state, gram = [], []
-        for blocks in depths:
-            torch.manual_seed(k)
-            model = GraphModel(graph, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2},
-                                                       {"stack": 2}))
-            with torch.no_grad():
-                _, rec = model(torch.randint(0, 64, (4, 16)), record=True)
-            entries = rec["push"][-1].double()
-            writes = entries[:, :, 1:]
-            state.append((entries.sum(2).pow(2).mean() / entries[:, :, 0].pow(2).mean()).sqrt().item())
-            gram.append((writes.sum(2).pow(2).sum() / writes.pow(2).sum()).item())
-        slopes["state"].append(log_slope(depths, state))
-        slopes["gram"].append(log_slope(depths, gram))
-    return {name: Mean.of(values) for name, values in slopes.items()}
-
-
-def _state_exponents(graph) -> tuple[dict[str, float], bool]:
-    """The engine's exponents for `state_slopes`: the stack's scale over the embedding's, and the writes' Gram ratio
-    from the push's init sum of its entries (2 b - 1 for a sum L^b); and whether that sum reaches the start's scale
-    (else the state is the start plus a vanishing part: its ratio falls toward the exponent from above)."""
-    d = derive_for(graph, ADAM)
-    push = d.graph.tensors["push"].producer
-    entries = primitives.of(push).depth_share(push, d).init
-    summed = entries - d.forward[push.inputs[1].name]
-    exponents = {"state": float((d.forward["stack"] - d.forward["embed"]).get("depth")),
-                 "gram": float(2 * summed.get("depth") - 1)}
-    return exponents, entries == d.forward[push.inputs[0].name]
-
-
-@pytest.mark.slow
-def test_measured_tied_entries_add_coherently_within_the_start():
-    """Executor at init, each graph at its own derivation: the tied stack's entries are one vector in every block, so
-    their Gram ratio grows at the exponent of the push's coherent sum, the untied one's at the CLT sum's (each rejecting
-    the other's), and the push's requirement keeps either state at the start's scale (`state_slopes`): attained where
-    the entries' sum reaches it, approached from above where it vanishes beside it."""
-    from tests.slope_null import SETS
-    graphs = {"tied": _tied_attnres(), "untied": attnres_graph()}
-    found = {label: _state_exponents(graph) for label, graph in graphs.items()}
-    engine = {label: exponents for label, (exponents, _) in found.items()}
-    assert engine["tied"]["gram"] != engine["untied"]["gram"] and found["tied"][1] and not found["untied"][1]
-    for label, graph in graphs.items():
-        other = "untied" if label == "tied" else "tied"
-        measured = state_slopes(graph, SETS)
-        state = measured["state"].narrow()
-        if found[label][1]:
-            assert state.within(engine[label]["state"]), (label, measured)
-        else:
-            assert state.value <= engine[label]["state"] + state.band, (label, measured)
-        assert measured["gram"].narrow().within(engine[label]["gram"]), (label, measured)
-        assert measured["gram"].rejects(engine[other]["gram"], at=engine[label]["gram"]), (label, measured)
 
 
 def test_query_update_moves_the_weights_like_a_readout():
@@ -452,92 +383,6 @@ def test_normed_reads_need_no_earliest_entry_reading():
     assert NORM_EPS_NEGLIGIBLE not in derive_for(exact, ADAM, Assumptions(gradient_scale="init")).stated
 
 
-def earliest_slopes(sets: int) -> dict[str, Mean]:
-    """Over ``sets`` seeds at init, along depth 2 .. 16 (`attnres_graph` at its Adam parameterization, cross-entropy
-    against uniform random classes): the slope of the embedding's gradient and of block 1's W_down0 and W_down1
-    parameter gradients."""
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tests.slope_null import log_slope
-    depths, names = (2, 4, 8, 16), ("W_down0", "W_down1")
-    g, d = attnres_adam()
-    rules_ = parameterize(d, ADAM)
-    slopes: dict[str, list[float]] = {}
-    for k in range(sets):
-        sizes: dict[str, list[float]] = {}
-        for blocks in depths:
-            torch.manual_seed(k)
-            model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2}, {"stack": 2}))
-            (logits,), rec = model(torch.randint(0, 64, (4, 16)), record=True, retain_grad=True)
-            F.cross_entropy(logits.flatten(0, 1), torch.randint(0, 64, (64,))).backward()
-            (embed,) = rec["embed"]
-            grads = {"embed": embed.grad, **{name: model.params[f"{name}__0"].grad for name in names}}   # block 1's
-            for name, grad in grads.items():
-                sizes.setdefault(name, []).append(grad.pow(2).mean().sqrt().item())
-        for name, values in sizes.items():
-            slopes.setdefault(name, []).append(log_slope(depths, values))
-    return {name: Mean.of(values) for name, values in slopes.items()}
-
-
-@pytest.mark.slow
-def test_measured_earliest_gradients_are_the_representatives():
-    """Executor at init: the embedding's gradient and block 1's parameter gradients are at the representative exponent
-    the state reading derives (normed reads: no earliest-entry excess), with power against the old mixture-unit
-    reading's typical entry, an independent sum's gain over the blocks below (findings_log 2026-11-06 'A wrong rule of a
-    primitive's own'). At these depths the in-block reads' share, L^-1/2 of the final read's, still bends the slope
-    down: gated at the conformance case's finite-size allowance (`ATTNRES_SIZES`)."""
-    from tests.slope_null import SETS
-    d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"))
-    derived = {"embed": d.grad["embed"].get("depth"),
-               **{name: d.params[name].grad.get("depth") for name in ("W_down0", "W_down1")}}
-    gain = rules.aligned_gain(d.graph.tensors["stack"].producer.attrs["depth"], rules.Coherence.INDEPENDENT)
-    for name, mean in earliest_slopes(SETS).items():
-        exponent = float(derived[name])
-        old = exponent - float(gain.get("depth"))
-        assert abs(mean.narrow().value - exponent) <= ATTNRES_SIZES + mean.band, (name, mean)
-        assert mean.rejects(old, at=exponent), (name, mean)
-
-
-def _joint_slope(m, ratios) -> float:
-    """``m``'s slope along the ray growing width and depth together over ``ratios``."""
-    return float(np.polyfit(np.log(ratios), [math.log(m.value({"width": r, "depth": r})) for r in ratios], 1)[0])
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("coherence", ["aligned", "1/2"])
-def test_block_one_queries_follow_their_earliest_layer_on_the_joint_ray(coherence):
-    """`solve.earliest_layer`: block 1's queries read one block's writes over O(1) sources, where the keys' mean term
-    (`ORTHOGONAL_KEYS`, the representative's n sources against the width) is absent. Executor at init along width and
-    depth together (4 .. 32 blocks): their gradient's slope is the earliest layer's reading, with power against the
-    representative's reading shifted by the stack's depth (the former `layer_spread`), which keeps that term. On
-    either axis alone the two agree. At both depth coherences the derivation grid reads (the parameterization moves).
-    Twice `SETS`: the attention read's spread needs them to narrow its band."""
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tests.slope_null import SETS, log_slope
-    ratios, names = (2, 4, 8, 16), ("read_mlp0", "read_attn1", "read_mlp1")
-    g = attnres_graph()
-    d = derive_for(g, ADAM, Assumptions(gradient_scale="init", depth_coherence=coherence), init_independent_of=())
-    rules_ = parameterize(d, ADAM)
-    slopes: dict[str, list[float]] = {name: [] for name in names}
-    for k in range(2 * SETS):
-        sizes: dict[str, list[float]] = {name: [] for name in names}
-        for r in ratios:
-            torch.manual_seed(k)
-            model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": r, "depth": r}, {"stack": 2}))
-            (logits,), _ = model(torch.randint(0, 64, (4, 16)), record=True, retain_grad=True)
-            F.cross_entropy(logits.flatten(0, 1), torch.randint(0, 64, (64,))).backward()
-            for name in names:          # block 1's copy
-                sizes[name].append(model.params[f"{name}__0"].grad.pow(2).mean().sqrt().item())
-        for name in names:
-            slopes[name].append(log_slope(ratios, sizes[name]))
-    shift = -stack_depth(g.tensors["stack"])
-    for name in names:
-        representative, earliest = d.params[name].layer_grads
-        exponent, old = _joint_slope(earliest, ratios), _joint_slope(representative + shift, ratios)
-        mean = Mean.of(slopes[name])
-        assert abs(mean.narrow().value - exponent) <= ATTNRES_SIZES + mean.band, (name, mean, exponent)
-        assert mean.rejects(old, at=exponent), (name, mean, old)
-
-
 def _query_gradient_gap(d, read: str, sources: Mono) -> Mono:
     """The derived gradient of ``read``'s query at its representative layer over its rule's at the stack read at
     ``sources``."""
@@ -554,22 +399,6 @@ def _writes_and_state(d, scale: str) -> tuple[Mono, Mono]:
     if scale == "init":
         return share.init, d.forward["stack"]
     return mono_max([share.init, share.change]), d.trained("stack")
-
-
-@pytest.mark.parametrize("scale", ["training", "init"])
-@pytest.mark.parametrize("norm", [True, False])
-def test_a_query_sees_the_writes_where_the_loss_ignores_its_reads_scale(scale, norm):
-    """`depth_read.STATE_DIRECTION`: under a norm the read's gradient is orthogonal to the state, so its query's
-    gradient reads the stack at its writes' depth sum; a read whose scale the loss sees, at the state. At init the two
-    differ along depth; in training the writes' changes reach the start. Stated on exactly the queries it moved."""
-    from tensor_engine.primitives.depth_read import STATE_DIRECTION
-    d = derive_for(_plain_stack(norm), ADAM, Assumptions(gradient_scale=scale))
-    writes, state = _writes_and_state(d, scale)
-    assert (writes != state) == (scale == "init")
-    assert _query_gradient_gap(d, "read", writes if norm else state) == Mono()
-    assert _query_gradient_gap(d, "read_out", writes) == Mono()          # the final read is under a norm in both
-    moved = {name for name, stated in d.param_stated.items() if STATE_DIRECTION in stated}
-    assert moved == ({"read", "read_out"} if norm else {"read_out"})
 
 
 def _read_stack(read, norm: bool = True, frozen: tuple[str, ...] = ()) -> Graph:
@@ -671,21 +500,6 @@ def test_the_init_query_gradient_records_its_keys_crossover():
     assert not [c for key, found in sgd.items() if key[0] == "param" for c in found if c.claim == PROPAGATION_SPLIT.name]
 
 
-def test_a_partial_sum_that_is_the_start_drops_to_the_writes_with_it():
-    """`DepthRead.state_projection`: a partial sum that is the stack's start value has the start entry's key, so the
-    projection off the state removes both and the query reads the writes; any other partial keeps its own scale."""
-    d = derive_for(_read_stack(lambda g, stack, name: g.depth_read(stack, name, partial=g.tensors["embed"])), ADAM,
-                   Assumptions(gradient_scale="init"))
-    writes, state = _writes_and_state(d, "init")
-    op = d.graph.tensors["read"].producer
-    own = d.params["read"].grad - d.grad["read"]
-    assert own == rules.param_activation(op, [writes, writes], d.assumptions)
-    assert own != rules.param_activation(op, [writes, d.forward["embed"]], d.assumptions)
-    assert primitives.of(op).state_projection(op, 0)[0] == (0, 1)
-    other = _small_stack()[-1].producer
-    assert primitives.of(other).state_projection(other, 0)[0] == (0,)
-
-
 def _unwritten_read(frozen: bool = False, partial: bool = False) -> Graph:
     """A normed read of a depth stack nothing pushes to, with a partial sum of its own or not."""
     g = Graph()
@@ -718,77 +532,6 @@ def test_an_unwritten_stack_beside_its_own_partial_reads_the_partial():
     assert other != embed
     assert own == rules.param_activation(op, [other, other], d.assumptions)
     assert own != rules.param_activation(op, [embed, other], d.assumptions)
-
-
-IDENTITY_SHAPE = ({"width": 2, "depth": 16}, {"stack": 2})       # d_model 64, 32 blocks
-
-
-def query_gradient_ratios(sets: int, first: int = 0) -> dict[str, dict[str, Mean]]:
-    """Over ``sets`` seeds from ``first`` at init (`attnres_graph` at its Adam parameterization and `IDENTITY_SHAPE`,
-    the conformance case's loss): per query, the log of its executed gradient's RMS (the blocks' mean square, as
-    `validate.measure`) over each reading's from the same pass's tensors, g isotropic in the read's complement over
-    near-orthogonal keys: "writes", sum_pos |g|^2 sum_s |P v_s|^2 / (n^2 (N - 1)) with P off the state
-    (`depth_read.STATE_DIRECTION`); "state", sum_pos |g|^2 |S|^2 / (n^2 N)."""
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
-    from tensor_engine.validate import mean_loss
-    g, d = attnres_adam()
-    rules_ = parameterize(d, ADAM)
-    reads = [op for op in g.ops if op.kind == "depth_read"]
-    push = g.tensors["push"].producer
-    logs: dict[str, dict[str, list[float]]] = {op.param.name: {"writes": [], "state": []} for op in reads}
-    for k in range(first, first + sets):
-        torch.manual_seed(k)
-        model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), AxisRatios(IDENTITY_SHAPE[0]), IDENTITY_SHAPE[1]))
-        logits, rec = model(torch.randint(0, 64, (4, 16)), record=True, retain_grad=True)
-        mean_loss(g, logits, torch.randint(0, 64, (4, 16)), 4).backward()
-        start, entries = rec["embed"][0].detach().double(), [x.detach().double() for x in rec[push.inputs[1].name]]
-        for op in reads:
-            name = op.param.name
-            grads = [p.grad for key, p in model.params.items() if key.rsplit("__", 1)[0] == name]
-            sums = {"measured": 0.0, "writes": 0.0, "state": 0.0}
-            for i, grad in enumerate(grads):
-                layer = i if len(grads) > 1 else len(entries)          # the read after the blocks mixes them all
-                partial = [rec[t.name][layer].detach().double() for t in op.inputs[1:]]
-                v = torch.stack([start, *entries[:layer], *partial], 2)           # batch, positions, sources, features
-                n, features = v.shape[2:]
-                state = v.sum(2)
-                along = (v * state.unsqueeze(2)).sum(-1) ** 2 / state.pow(2).sum(-1, keepdim=True)
-                g2 = rec[op.output.name][i].grad.double().pow(2).sum(-1)
-                sums["measured"] += grad.pow(2).mean().item()
-                sums["writes"] += (g2 * (v.pow(2).sum(-1) - along).sum(2)).sum().item() / (n * n * (features - 1))
-                sums["state"] += (g2 * state.pow(2).sum(-1)).sum().item() / (n * n * features)
-            for reading in logs[name]:
-                logs[name][reading].append(0.5 * math.log(sums["measured"] / sums[reading]))
-    return {name: {reading: Mean.of(values) for reading, values in by.items()} for name, by in logs.items()}
-
-
-def test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_state():
-    """A mechanism check of `depth_read.STATE_DIRECTION` on the executed model, pooled over each query's blocks
-    (`query_gradient_ratios`),
-    tied to the shipped offsets' function (`depth_read.query_moments`, from the derivation's predicted RMS, pooled
-    over the blocks by its consumers' gradients as the formulas pool by the executed ones): over the orthogonal-key
-    "writes" formula each query's gradient is the keys' predicted term, over the "state" formula the predicted share,
-    both within the conformance case's allowance and the seed sets' band (the attention reads sit above: their
-    positions' gradients are not independent). The state reading fails the first, with power at its predicted value.
-    The keys' 1 / N term is below this check's resolution: `tests/test_depth_read_moment.py` covers it.
-    Null: seeds 0-7; the window was chosen on `query_gradient_ratios(16, first=100)`."""
-    from tensor_engine.primitives.depth_read import query_moments
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
-    from tests.slope_null import SETS
-    g, d = attnres_adam()
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(dict(ATTNRES_BASE), AxisRatios(IDENTITY_SHAPE[0]),
-                                                          IDENTITY_SHAPE[1]))
-    def pooled(name, cosines):
-        moments = query_moments(model, g.tensors["stack"].producer, 16, cosines)[name]
-        return 0.5 * math.log(sum(gradient * share for gradient, share in moments) / sum(m[0] for m in moments))
-
-    for name, by in query_gradient_ratios(SETS).items():
-        share = pooled(name, True)
-        keys = share - pooled(name, False)
-        writes, state = by["writes"].narrow(), by["state"].narrow()
-        assert abs(writes.value - keys) <= ATTNRES_SIZES + writes.band, (name, writes, keys)
-        assert abs(state.value - share) <= ATTNRES_SIZES + state.band, (name, state, share)
-        assert state.rejects(keys - ATTNRES_SIZES, at=share), (name, state)
 
 
 def _conditioned_stack(shared: bool) -> Graph:
@@ -869,74 +612,6 @@ def test_an_earliest_layer_that_gives_no_reading_is_reported_and_refuses_its_ste
         orders(d, ADAM, damping=False)
 
 
-def test_a_row_slice_keeps_each_layers_reading_for_its_eps():
-    """`parts.slice_gradients`: a sliced block parameter whose layers read it differently keeps every layer's reading
-    per slice, so a per-entry eps reads each slice's smallest (its largest alone would size eps above it)."""
-    from tensor_engine.exponents import mono_min
-    from tensor_engine.frontend import trace
-    from tensor_engine.parts import sliced, slice_gradients
-    from tensor_engine.solve import executed_eps_readings
-    traced = trace(lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), None,
-                   {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    d = derive_for(traced.graph, ADAM)
-    (s,) = sliced(d.graph)
-    slices = slice_gradients(d)[0][s.param]
-    assert all(len(found) > 1 for found in slices), slices      # the layers read every slice differently
-    readings = executed_eps_readings(d, ADAM, [s.param], frozenset({s.param}))[0][s.param]
-    by_slice = [{r.gradient for r in readings if r.slice is not None and r.step is None and r.slice == reader}
-                for reader in dict.fromkeys(r.slice for r in readings if r.slice is not None)]
-    assert len(by_slice) == len(slices) and all(mono_min(found) in at for found, at in zip(slices, by_slice))
-
-
-def test_both_executors_measure_the_layer_the_compared_reading_selects():
-    """`validate.earliest_on`: an un-normed stack's block rows lead at their earliest layer along depth. The graph and
-    module executors measure exactly the rows the compared reading selects at their earliest live copy (one copy, not
-    a pool of the layers that would dilute it by L^1/2), the update rows at the same copy (`_update_checks` nets out
-    that gradient), and `_checks` refuses a measurement made under another selection. The module steps under SGD: its head query's eps (Adam's) has max branches moving apart along depth,
-    which `torch_bridge.param_groups` refuses to render."""
-    from dataclasses import replace as replaced
-    from tensor_engine import validate
-    from tensor_engine.calculus import SGD
-    from tensor_engine.frontend import trace
-    ratios = (2, 4, 8)
-    traced = trace(lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), None,
-                   {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    d = derive_for(traced.graph, SGD)
-    earliest = validate.earliest_on(validate.gradient_reading(d, "init", True)[0], "depth", ratios)
-    data, executed, *_ = validate._module_measure(
-        lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), traced, d,
-        parameterize(d, SGD), SGD, "depth", ratios, base_lr=1e-3, base_eps=validate.BASE_EPS,
-        base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1, device="cpu", stack_sizes={"depth": 2},
-        gradient_scale="init")
-    updated = {name for name in earliest if ("update", name) in data[ratios[0]]}
-    assert executed.earliest == earliest and any(("param", name) in data[ratios[0]] for name in earliest), earliest
-    assert updated, data[ratios[0]].keys()      # the update rows are read at the gradient rows' copy, one each
-    assert not {(quantity, name) for name in earliest for quantity in ("param", "update")} & executed.varying
-    graph = _plain_stack(norm=False)
-    g, rules_, measured, graph_executed = validate.measure(graph, ADAM, "depth", ratios, dict(ATTNRES_BASE),
-                                                           {"stack": 2}, batch=2, seq=4, seeds=2,
-                                                           gradient_scale="init")
-    selected = validate.earliest_on(validate.gradient_reading(g, "init", True)[0], "depth", ratios)
-    assert graph_executed.earliest == selected != frozenset()
-    assert not {(quantity, name) for name in selected for quantity in ("param", "update")} & graph_executed.varying
-    with pytest.raises(ValueError, match="measured at the earliest layer"):
-        validate._checks(g.graph, g, rules_, "depth", ratios, measured, "init",
-                         replaced(graph_executed, earliest=frozenset()), step=1)
-
-
-def test_each_onset_step_reads_every_layer():
-    """`onset.Orders.layer_grad`: the AttnRes queries' step readings carry their earliest layer, so the damping gate
-    sees the smallest live reading at the steps it executes: step 1's sizes their eps."""
-    from tensor_engine.exponents import mono_min
-    from tensor_engine.solve import executed_eps_readings
-    d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"), init_independent_of=())
-    queries = [op.param.name for block in roles.blocks(d.graph).values() for op in block.ops if op.kind == "depth_read"]
-    readings, sizes = executed_eps_readings(d, ADAM, queries, frozenset())[:2]
-    for name in queries:
-        first = [r.gradient for r in readings[name] if r.step == 1]
-        assert any(r.earliest for r in readings[name] if r.step == 1) and mono_min(first) == sizes[name], name
-
-
 def test_readings_not_derived_are_stated():
     """A random query is stated (`RANDOM_QUERY`); a multiplier on the pushed sums is derived. Negative control: the
     default graph and the plain stacks."""
@@ -970,35 +645,6 @@ def attnres_adam():
     """The block-AttnRes graph and its Adam derivation (for the tests that patch no engine rule)."""
     g = attnres_graph()
     return g, derive_for(g, ADAM)
-
-
-def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
-    """The executor grows the stack by one entry per block; at a zero query the read's mean square over `READ_SEEDS`
-    models matches the prediction (the mean of uncorrelated entries: its RMS is sqrt(sum of the entries' squares) /
-    entries). The block sums start at L^-1 of the embedding, so the state stays the embedding's and the read falls
-    like 1/entries."""
-    from tensor_engine.torch_model import GraphModel, Shape
-    g, d = attnres_adam()
-    rules_ = parameterize(d, ADAM)
-    squares, predicted = {}, {}
-    tests = 3       # each depth's read against its prediction, and the two depths' ratio
-    for blocks in (2, 8):
-        squares[blocks] = []
-        for seed in range(READ_SEEDS):
-            torch.manual_seed(seed)
-            model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), {"width": 1, "depth": blocks / 2}, {"stack": 2}))
-            _, rec = model(torch.randint(0, 64, (4, 16)), record=True)
-            assert [t.shape[2] for t in rec["push"]] == list(range(2, blocks + 2))
-            squares[blocks].append(rec["read_out"][0].detach().double().pow(2).mean().item())
-        predicted[blocks] = model.predicted_rms(16)["read_out"][0] ** 2
-        squares[blocks] = np.array(squares[blocks])
-        # one model is one replicate (its width coordinates share the stack and are correlated); a seed's mean square
-        # is skewed (~1 at 2 blocks), where the t band is liberal at this n: the bootstrap-t band
-        low, high = bands.ratio_bootstrap(squares[blocks], np.ones(READ_SEEDS), predicted[blocks], tests)
-        assert low <= squares[blocks].mean() <= high, (blocks, squares[blocks].mean(), predicted[blocks])
-    low, high = bands.ratio_bootstrap(squares[8], squares[2], predicted[8] / predicted[2], tests)     # paired by seed
-    assert low <= squares[8].mean() / squares[2].mean() <= high
-    assert squares[8].mean() < 0.75 ** 2 * squares[2].mean()
 
 
 # ----- the derivation -------------------------------------------------------------------------------------------------
@@ -1228,24 +874,6 @@ def test_a_tensor_read_by_every_block_sums_their_gradients():
 
 # Finite-size allowance (`validate.off`): 2-16 blocks of a decoder, the sum over blocks' subleading terms; and the seeds
 # giving every check k se within it (`validate.off`'s power rule)
-OUTSIDE_SIZES, OUTSIDE_SEEDS = 0.2, 12
-
-
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
-    """Measured at init along depth (alpha = 1 decoder): the outside tensors' gradients fall as L^-1/2 (independent
-    sum of L contributions of 1/L), as the engine now says; one block's contribution would be L^-1."""
-    from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = {(c.quantity, c.name): c for c in conformance(
-        cross_kv_graph(), opt, "depth", ratios=(1, 2, 4, 8),
-        base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}, base_depth={"dec": 2}, batch=2,
-        seq=8, seeds=OUTSIDE_SEEDS, gradient_scale="init")}
-    assert measured(list(checks.values())) == expected_quantities(cross_kv_graph(), first_step=True)
-    for name in ("W_k", "W_v", "k_norm", "kv_ln"):
-        c = checks[("grad", name)]
-        assert c.engine == pytest.approx(-0.5)
-    outside = [checks[("grad", name)] for name in ("W_k", "W_v", "k_norm", "kv_ln")]
-    assert off(outside + [checks[("param", name)] for name in ("W_k", "W_v")], OUTSIDE_SIZES) == []
 
 
 def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():

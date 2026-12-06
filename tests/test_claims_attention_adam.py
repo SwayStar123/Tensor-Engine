@@ -33,6 +33,9 @@ from tests.cached import cache
 from .adam_programs import adam_hist, check_limit, outer_avg, outer_avg_T, run_program
 from .test_claims_attention_limit import _engine_graph
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/attention_adam.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 D = torch.float64
 ETA, EPS0, BETAS = 0.5, 0.3, (0.9, 0.99)
 

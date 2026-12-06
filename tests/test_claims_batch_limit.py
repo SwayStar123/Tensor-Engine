@@ -32,6 +32,10 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m, _moment
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/claims/batch_limit.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 ETA = 0.5

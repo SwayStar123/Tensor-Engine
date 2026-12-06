@@ -15,6 +15,8 @@ from tests import disk_cache
 from tests.child_process import child_env
 from tests import rulecheck_differential_shared as shared
 
+pytestmark = pytest.mark.on_change("tests/disk_cache.py")
+
 
 @pytest.fixture(autouse=True)
 def as_a_builder(monkeypatch):

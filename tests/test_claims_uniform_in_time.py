@@ -18,6 +18,10 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, EPS0, ETA, groups
 from tensor_engine import ADAM
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/claims/uniform_in_time.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 X = torch.tensor([1.0, 0.0], dtype=D)

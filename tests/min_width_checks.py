@@ -1,20 +1,16 @@
 """Helpers of the minimum-width tests: the residual MLP, its executed draws and the binomial detector."""
 import functools
 import json
-import subprocess
 import sys
 from fractions import Fraction
 
-import numpy as np
 import torch
 from scipy import stats
 
-from tensor_engine import SGD, derive_for, min_width, parameterize
-from tensor_engine.claims.rates import RESIDUAL_INIT_WINDOW
+from tensor_engine import SGD, derive_for, parameterize
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.child_process import REPO, child_env
 
 ALPHA = 1e-3                                                  # level of every binomial test below
 TOKENS = {1: torch.tensor([[3]]), 3: torch.tensor([[1, 4, 6]])}
@@ -66,35 +62,6 @@ def executed_residual_rms(name, depth, act, width, seed, alpha=Fraction(1, 2)):
     model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": width, "out": 4, "vocab": 50},
                                               {"width": 1.0, "depth": float(depth)}, {})).double()
     return float(model(TOKENS[1], record=True)[1][name][0].pow(2).mean().sqrt())
-
-
-def executed_in_child(name, depth, act, widths, seeds):
-    """`executed_residual_rms` of seeds 0..seeds-1 at each width, run in a child process whose glibc heap serves the
-    freed 9-36 M entry matrices again instead of faulting fresh pages in (half the run time; the settings are the
-    child's alone, and other allocators ignore them)."""
-    env = child_env(MALLOC_MMAP_MAX_="0", MALLOC_TRIM_THRESHOLD_=str(2**31 - 1))
-    done = subprocess.run([sys.executable, "-m", "tests.min_width_checks", name, str(depth), act, str(seeds),
-                           *map(str, widths)], cwd=REPO, env=env, capture_output=True, text=True, timeout=3600)
-    assert done.returncode == 0, done.stderr
-    return {int(width): np.array(values) for width, values in json.loads(done.stdout).items()}
-
-
-def rms_failures(rms, scale, factor):
-    return int(np.sum((rms < scale / factor) | (rms > scale * factor)))
-
-
-def reported_width_holds(act, name, factor, delta):
-    """The residual MLP (three blocks, alpha = 1/2) at the reported width and at twice it (100 seeds): the failure rate
-    of the output's RMS leaving [scale / F, scale F] is consistent with <= delta (one-sided binomial; the bound is
-    sufficient, so this rejects a width too small, not one too large). The embedding is a lookup, so its RMS is the
-    draw's."""
-    cert = min_width.min_widths(residual_model(3, act), factor, delta)[name]["init"]
-    assert cert.claim == RESIDUAL_INIT_WINDOW.name
-    widths = (cert.width, 2 * cert.width)
-    rms = executed_in_child(name, 3, act, widths, 100)
-    for width in widths:
-        fails = rms_failures(rms[width], cert.scale, factor)
-        assert not_rejected(fails, 100, delta), (act, name, width, fails)
 
 
 if __name__ == "__main__":       # the child of `executed_in_child`

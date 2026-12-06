@@ -4,16 +4,7 @@
  "failures": {
   "tests/test_community_model_corpus.py::test_community_model_corpus[hf_mixtral_batched_mm]": "same on base",
   "tests/test_community_model_corpus.py::test_community_model_corpus[hf_qwen3_moe_batched_mm]": "same on base",
-  "tests/test_corpus_marker.py::test_unmarked_tests_import_no_corpus_package": "same on base",
-  "tests/test_demos_seeds.py::test_seed_designs_block_is_current": "passes on base",
-  "tests/test_hdit_jupiter.py::test_a_failed_submission_is_not_a_round_and_a_failed_follow_up_is_reported": "passed on rerun",
-  "tests/test_hdit_jupiter.py::test_stage_sh_does_not_submit_while_the_last_round_runs_and_stops_if_squeue_fails": "passed on rerun",
-  "tests/test_hdit_jupiter.py::test_stage_sh_reports_done_when_the_schedule_is_complete": "passed on rerun",
-  "tests/test_hdit_jupiter.py::test_stage_sh_stops_on_a_run_that_never_produced_a_file_and_reset_continues": "passed on rerun",
-  "tests/test_hdit_jupiter.py::test_stage_sh_submits_the_round_as_an_array_commits_it_and_chains_a_follow_up": "passed on rerun",
-  "tests/test_hdit_jupiter.py::test_the_real_jupiter_protocol_derives_and_its_engine_lr_is_the_base_lr_at_the_proxy": "passed on rerun",
   "tests/test_lean_cache.py::test_the_scope_follows_the_compiler_contents": "same on base",
-  "tests/test_lean_identity.py::test_digest_is_cached_until_the_file_is_rewritten": "same on base",
   "tests/test_lint_demo.py::test_lint_demo[hf_mixtral]": "same on base",
   "tests/test_lint_demo.py::test_lint_demo[hf_olmoe]": "same on base",
   "tests/test_lint_demo.py::test_lint_demo[hf_olmoe_experts]": "same on base",
@@ -22,12 +13,6 @@
   "tests/test_lint_demo.py::test_lint_demo[hf_qwen3_moe_experts]": "same on base",
   "tests/test_lint_demo.py::test_lint_demo[hf_qwen3_moe_normalized_experts]": "same on base",
   "tests/test_module_conformance.py::test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent": "same on base",
-  "tests/test_normalized_stream_transport.py::test_flip_coupling_input_coupling_is_exactly_zero_without_training": "same on base",
-  "tests/test_release_stage1_vanishing.py::test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay[0.9]": "passed on rerun",
-  "tests/test_release_tools.py::test_tuned_sp_refuses_two_outcomes_of_one_registered_w_sp_point[1]": "same on base",
-  "tests/test_release_train.py::test_engine_arm_executes_every_lint_fix[deepseek]": "same on base",
-  "tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight": "passed on rerun",
-  "tests/test_soap_premises.py::test_step_one_roundoff_excess_grows_with_the_rank": "passed on rerun",
-  "tests/test_tp_primitives.py::test_compressed_attention_limit": "same on base"
+  "tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight": "passed on rerun"
  }
 }

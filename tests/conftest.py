@@ -7,16 +7,12 @@ with one key run consecutively, for a `tests.cached.single` value); an unmarked 
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
   * ``corpus``: needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run.
   * ``release``: the release tier, deselected unless ``--release`` (the release verification) selects it.
-  * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
-    layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
-
-``--replicas full|reduced`` (default full, printed in the header) picks the frontier replicas the replica tests trace
-and derive: the full ones (integration trains) or the reduced ones (task PRs; `experiments.models.frontier.REDUCED`).
+  * ``on_change(*paths)``: under ``--changed-since``, the test runs only when the change touches its own file or a path
+    (one ending in '/' is a directory); ``-m "not on_change"`` is the per-change set.
 
 Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale per-user temp directory):
 
-    python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier
-    python -m pytest ... -m "not slow and not lean" --replicas reduced   # task-PR tier (touched files)
+    python -m pytest -n 4 --dist loadfile --basetemp=<dir> --changed-since master   # a merge
     python -m pytest -n 4 --dist loadfile --basetemp=<dir>   # everything: one worker per file, so module
                                                              # fixtures are computed once per file, not per test
     python -m pytest                                         # everything, serial
@@ -66,7 +62,7 @@ from tools import dep_map, test_select
 
 ROOT = Path(__file__).parent.parent
 CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
-CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
+CHANGED_SELECTION = pytest.StashKey[dict]()     # --changed-since: the changed files and the test files to collect
 MAP_SELECTION = pytest.StashKey[list]()     # --select-from-map: the test files whose items are not deselected
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
@@ -86,24 +82,10 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
-    "test_coverage_misses.py::test_the_zoo_llama_misses_its_grouped_query_score_change_along_width",
-    "test_coverage_misses.py::test_vitmoe_misses_three_classes_own_steps_along_depth",
-    "test_demos_seeds.py::test_seed_designs_block_is_current",
-    "test_archfuzz.py::test_a_module_compared_with_itself_has_equal_rules",
-    "test_archfuzz.py::test_a_null_unit_of_each_stratum_does_not_fire_at_the_stored_band",
-    "test_archfuzz.py::test_a_planted_rule_difference_fires_the_rewrite_comparison",
-    "test_archfuzz.py::test_a_rewrite_that_leaves_parameters_untransferred_is_the_generators_bug_not_a_finding",
-    "test_archfuzz.py::test_the_fixed_seed_subset_passes",
-    "test_archfuzz.py::test_the_referee_fires_on_planted_controls_and_not_on_the_null",
-    "test_archfuzz_fixtures.py::test_the_relu_mlp_with_a_fixed_hidden_width_passes_the_referee_but_its_diagnosed_rows",
-    "test_archfuzz_fixtures.py::test_the_relu_mlps_first_step_change_passes_the_referee",
-    "test_archfuzz_synth.py::test_every_class_of_rewrite_is_established_as_the_same_function",
-    "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
     "test_conformance_coverage_replica.py::test_a_parameter_fails_along_width_only_its_listed_cells",
     "test_conformance_coverage_replica.py::test_the_tests_cover_every_parameter_and_every_listed_cell",
     "test_conformance_coverage_replica.py::test_a_declared_p_eff_decides_each_open_lrs_branch",
     "test_conformance_coverage_replica.py::test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover",
-    "test_formalization_map.py::test_release_rules_render_every_release_model",
     "test_conformance_coverage.py::test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined",
     "test_conformance_coverage.py::test_a_declared_p_eff_decides_the_open_lr_branch",
     "test_conformance_coverage.py::test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open",
@@ -175,9 +157,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[score_bias-forward-up]",
     "test_constants.py::test_gaussian_mean_vector_matches_isserlis[covariance3]",
     "test_copies.py::test_positive_epsilon_keeps_the_certified_init_gate_gradients",
-    "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",
-    "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[growing_slot-adam]",
-    "test_cross_arch_toys.py::test_gate_search_converges[0.1]",
     "test_delta_mixers_gate.py::test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit",
     "test_delta_mixers_gate.py::test_eps_at_the_training_gradient_leaves_the_kda_decay_short",
     "test_depth_tied.py::test_a_tied_stream_is_read_per_stream_not_by_one_global_flag",
@@ -186,16 +165,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_depth_zero_init.py::test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not",
     "test_depthmix.py::test_frontend_traces_block_attnres_along_width_and_depth",
     "test_depthmix.py::test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block",
-    "test_derivation_grid.py::test_a_shared_case_equals_a_fresh_derivation_in_another_process",
-    "test_derivation_grid.py::test_deriving_the_optimizers_in_turn_on_one_graph_equals_fresh_graphs",
     "test_desiderata.py::test_no_desideratum_is_imposed_through_an_unattained_gradient",
     "test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable",
-    "test_dropout.py::test_mlp_width_noise_conformance",
-    "test_feature_softmax.py::test_a_second_softmax_router_conforms_along_the_experts_as_the_first[adam]",
-    "test_feature_softmax.py::test_a_second_softmax_router_conforms_along_the_experts_as_the_first[muon]",
-    "test_feature_softmax.py::test_the_second_routers_gate_fires_on_a_derived_exponent_half_off_its_measured_slope[adam]",
-    "test_feature_softmax.py::test_the_second_routers_gate_fires_on_a_derived_exponent_half_off_its_measured_slope[muon]",
-    "test_formalization_map.py::test_declared_certificate_bridges_exist_and_cover_every_certified_name",
     "test_frontend.py::test_a_cls_token_is_an_embedding_of_one_constant_id",
     "test_frontend.py::test_a_parameter_added_is_a_position_table_or_a_bias",
     "test_frontend.py::test_combined_nanogpt_equivalent_corpus_matches_fx_and_export",
@@ -204,60 +175,12 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontend.py::test_gpt_depth_from_plain_residual_code",
     "test_frontend.py::test_param_groups_cover_every_block_of_a_deeper_model",
     "test_frontend.py::test_shape_assert_uses_export_fallback_and_matches_fx_graph",
-    # the same reading of V4's fused mHC block (replica classes, MLP body) is fast under every optimizer in
-    # test_mhc_depth.py::test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer;
-    # the replica's attention / MoE bodies stay fast only in the Muon replica's case
-    "test_frontier_replicas_deepseek_v4_adam.py::test_mhc_mixing_only_gradients_are_upper_bounds",
-    "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_mhc_mixing_only_gradients_are_upper_bounds",
-    "test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_rules_export_the_exposure_the_clocks_use",
-    "test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_topk_changes_the_exported_exposure_constant",
-    "test_frontier_replicas_deepseek_v41_adam.py::test_mhc_mixing_only_gradients_are_upper_bounds",
-    "test_frontier_replicas_deepseek_v41_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v41_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_deepseek_v41_dual.py::test_mhc_mixing_only_gradients_are_upper_bounds",
-    "test_frontier_replicas_deepseek_v41_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v41_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_deepseek_v41_muon.py::test_mhc_mixing_only_gradients_are_upper_bounds",
-    "test_frontier_replicas_deepseek_v41_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v41_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_deepseek_v41_muon_dense.py::test_mhc_mixing_only_gradients_are_upper_bounds",
-    "test_frontier_replicas_deepseek_v41_muon_dense.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v41_muon_dense.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_deepseek_v4_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v4_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_deepseek_v4_muon.py::test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability",
-    "test_frontier_replicas_deepseek_v4_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v4_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3.py::test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover",
-    "test_frontier_replicas_kimi_k3.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_kimi_k3.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3_attnres_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_kimi_k3_attnres_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_fused_slices.py::test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 48 s: ray conflicts
     "test_fused_slices.py::test_slices_move_at_their_realised_steps[muon-one-token]",  # 280 s: widths to 512
     "test_frontend_cases.py::test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream",  # 49 s: two T5s
     "test_frontend_cases.py::test_neox_interleaved_fused_qkv_is_the_blocked_one_and_its_slices_cover_its_rows",  # 21 s
     "test_frontend_cases.py::test_a_product_of_two_broadcasting_operands_is_the_product_of_their_expansions",  # 19 s
     "test_frontend_cases.py::test_the_fused_qkv_rule_is_each_projections_rule_moved_by_the_optimizers_rescaling",  # 18 s
-    "test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_kimi_k3_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_kimi_k3_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_kimi_k3_muon.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
-    "test_frontier_replicas_kimi_k3_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_fuzz_understate_copy_axis_clt.py::test_a_planted_control_is_detected_where_it_changes_the_derivation",
-    "test_fuzz_understate_held_out.py::"
-    "test_held_out_false_positive_rates_are_below_the_ceiling_and_planted_mis_statements_fire",
-    "test_fuzz_understate_long_hunt.py::test_a_longer_hunt_confirms_exactly_the_known_under_statements",
-    "test_fuzz_understate_pipeline.py::"
-    "test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs",
-    "test_fuzz_understate_planted_controls.py::test_a_planted_control_is_detected_where_it_changes_the_derivation",
-    "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
-    "test_gpu_experiment_smoke.py::"
-    "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
     "test_hdit.py::test_couplings_only_where_a_quantity_feeds_several_stacks",
     "test_hdit.py::test_each_stack_derives_its_own_branch_scale",
     "test_hdit.py::test_hdit_depth_from_code_gives_each_stack_its_own_axis",
@@ -265,33 +188,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_hdit.py::test_hdit_traces_and_gets_consistent_width_rules",
     "test_hdit.py::test_independent_level_widths_derive_cross_level_rules",
     "test_hdit.py::test_shared_conditioning_couples_stack_depths",
-    "test_hf_transfer.py::test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm",
-    "test_hf_transfer.py::test_toy_sweeps_run_resume_analyze_and_plot",
     "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
-    "test_kappa_radial.py::test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp",
-    "test_kappa_radial.py::test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b",
     "test_lineage.py::test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects",
-    "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
-    "test_lipschitz.py::test_joint_ray_last_slopes_are_nearest_the_derived_exponents[branch_scale1-ray1-ratios1--3]",
     "test_lipschitz.py::test_exactly_these_rules_are_unbounded",
-    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_push]",
-    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_read]",
-    "test_lipschitz.py::test_primitive_bounds_hold[conformance:depth_stack]",
-    "test_lipschitz.py::test_primitive_bounds_hold[conformance:hyper_residual]",
-    "test_lipschitz.py::test_primitive_bounds_hold[gpt]",
-    "test_lipschitz.py::test_primitive_bounds_hold[multi_stream]",
-    "test_lipschitz.py::test_primitive_bounds_hold[transformer]",
-    "test_lipschitz_weight_scales.py::test_weight_scales_at_the_band_edge",
-    "test_lipschitz_weight_scales.py::test_weight_scales_match_the_measured_norms",
-    "test_lr_power.py::test_soap_update_row_of_an_attention_output_conforms",
-    "test_metamorphic.py::test_a_perturbed_rule_mismatches",
-    "test_metamorphic.py::test_another_model_mismatches",
-    "test_metamorphic.py::test_rewrite_keeps_rules_slow",
-    "test_normalized_stream_depth.py::test_finite_width_offsets_match_the_tangent_rms_replacements",
-    "test_normalized_stream_depth.py::test_flip_curvature_matches_the_exact_in_lr_width_limit",
-    "test_normalized_stream_depth.py::test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
-    "test_normalized_stream_depth.py::test_kink_coefficient_matches_a_finite_width_monte_carlo",
-    "test_normalized_stream_depth.py::test_output_identifies_base_learning_rate",
     "test_op_order.py::test_every_topological_order_derives_the_same_rules[multi_stream]",      # 11 s
     "test_optimizer_references.py::test_normuon_lr_given_depth_mup_branches",
     "test_param_groups.py::test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere",
@@ -301,139 +200,38 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_param_groups.py::test_traced_module_trains_with_engine_optimizer_on_the_sphere[row_sphere]",
     "test_param_groups.py::test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer",
     "test_piecewise.py::test_an_evaluation_projects_to_the_evaluation_on_sampled_rays[moe_muon]",
-    "test_preconditioner_rank.py::test_executed_statistics_scale_follows_the_derived_eps_past_the_crossover",
-    "test_precision_lint_executed.py::test_range_flags_exactly_the_tensors_whose_rms_drifts",
-    "test_precision_lint_executed.py::test_stagnation_flags_exactly_the_parameters_whose_stall_grows",
     "test_pretrained_pins.py::test_pinning_changes_nothing_where_the_derivations_agree",
     "test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage",
     "test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new",
-    "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer0]",
-    "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer1]",
-    "test_release_dryrun.py::test_advance_plans_the_first_landscape_grid",
-    "test_release_dryrun.py::test_collect_reports_every_gate_with_its_status",
-    "test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify",
-    "test_release_dryrun.py::test_every_arm_and_architecture_finishes",
-    "test_release_dryrun.py::test_hard_kill_resume_equals_the_uninterrupted_run",
-    "test_release_dryrun.py::test_stop_resume_is_bitwise_and_passes_gate_1a3",
-    "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
-    "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
-    "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
-    "test_release_stage1_support.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",
-    "test_release_stage1_support.py::test_certified_distance_is_at_most_each_sides_exact_distance[two reaches]",
-    "test_release_stage1_support.py::test_family_slopes_bound_every_directions_support[tie]",
-    "test_release_stage1_support.py::test_family_slopes_bound_every_directions_support[two reaches]",
-    "test_release_stage1_support.py::test_polar_direction_is_polar_on_the_dense_grid[two reaches]",
-    "test_release_stage1_calibration.py::"
-    "test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family",
-    "test_release_stage1_calibration.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale",
-    "test_release_stage1_support.py::"
-    "test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic",
-    "test_release_stage1_calibration.py::test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie",
-    "test_release_stage1_calibration.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width",
-    "test_release_stage1_calibration.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge",
-    "test_release_stage1_coord.py::test_coord_compares_every_arm_with_its_own_derived_exponents",
-    "test_release_stage1_support.py::test_polar_support_bounds_the_dense_max",
-    "test_release_stage1_undetermined.py::test_coord_fails_an_undetermined_prediction",
-    "test_release_stage1_readings.py::"
-    "test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined",
-    "test_release_tools.py::test_gate_1a2_runs_the_real_collect_flow",
-    "test_release_tools.py::test_stage2_analysis_dry_run_and_planted_drift",
-    "test_release_train.py::test_a_two_rank_fsdp_premise_run_fails_loudly",
-    "test_release_train.py::test_engine_arm_executes_every_lint_fix",
-    "test_release_train.py::test_hard_kill_after_a_timer_checkpoint_resumes_without_duplicate_records",
-    "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter",
-    "test_release_train.py::test_release_dims_trace_derives_and_sparse_execution_matches",
-    "test_release_train.py::test_two_process_cpu_stop_and_resume_is_bit_exact",
-    "test_recurrence.py::test_a_growing_memory_along_width",
-    "test_routing.py::test_granularity_conformance",
-    "test_routing.py::test_granularity_conformance_member_input",
-    "test_routing.py::test_granularity_conformance_muon",
-    "test_routing.py::test_granularity_conformance_muon_with_every_member_selected",
-    "test_routing.py::test_an_experts_damped_row_is_compared_only_where_its_selection_holds",
-    "test_routing.py::test_muon_router_change_exceeds_its_rises",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[hyperp]",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[muon]",
-    "test_routing.py::test_routed_change_conforms_past_its_finite_size_factors",
-    "test_routing.py::test_routed_weights_factor",
     "test_routing.py::test_router_dependent_weights_follow_the_routed_count_exponent",
-    "test_rule_findings.py::test_sharp_attention_keeps_the_score_lrs",
-    "test_rule_findings.py::test_trained_tangential_share_excludes_the_inverse_width_rate",
     "test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale",
-    "test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners",
-    "test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
-    "test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
-    "test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
-    "test_rulecheck_differential_attributes_finite_rank.py::"
-    "test_finite_rank_helper_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_helpers_a.py::test_init_only_helper_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_helpers_b.py::test_helper_only_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_helpers_c.py::test_helper_only_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding",
-    "test_rulecheck_differential_attributes_helpers_d.py::test_helper_only_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched",
-    "test_rulecheck_differential_attributes_mutation.py::test_attribute_witness_search_restores_owner_attributes",
-    "test_rulecheck_differential_attributes_other_owner.py::"
-    "test_other_owner_helper_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches",
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
     "test_rules_data.py::test_coupled_envelope_round_trip",
     "test_rules_data.py::test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",
-    "test_sde_post_filter.py::test_fixed_beta_transfer_prediction_and_measurements",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor-deep_modern]",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-deep_modern]",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adam_mini-deep_modern]",
     "test_shard.py::test_shards_partition_the_collection_and_split_only_long_files",
-    "test_spread_attention.py::test_shipped_sgd_k_eff_drops_at_the_third_update",
-    "test_spread_attention.py::test_step3_update_is_resolved_in_the_shipped_training",
-    "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_adam",
-    "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_sgd",
-    "test_step_constants_1.py::test_hyperp_head_and_embedding_gains_on_the_sphere",
-    "test_step_constants_2.py::test_function_space_groups_aligned_part_matches_measurement",
     "test_streammix.py::test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect",
     "test_streammix.py::test_hyper_residual_derived_multiplier_and_depth_rules",
     "test_streammix.py::test_hyper_residual_reports_the_executed_mixing",
-    "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",
     "test_tp_exact_zeros.py::test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
-    "test_tp_grouped.py::test_grouped_heads_limit",
-    "test_tp_grouped.py::test_moe_limit[adam]",
-    "test_tp_grouped.py::test_moe_limit[muon]",
-    "test_tp_kappa_architecture.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power",
-    "test_tp_kappa_architecture.py::test_identical_models_give_ratio_one_for_every_group",
-    "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
-    "test_tp_limit.py::test_limit_muon_spectrum_against_the_declared_structure",
-    "test_tp_limit.py::test_limit_runs_the_executors_network",
     "test_tp_limit.py::test_muon_core_is_newton_schulz_on_the_span",
-    "test_tp_limit.py::test_step_one_changes_are_never_below_the_limit[adam-2]",
-    "test_tp_limit.py::test_step_one_changes_are_never_below_the_limit[sgd-2]",
     "test_tp_limit.py::test_participation_slope_reads_the_flat_null",
-    "test_tp_limit.py::test_tied_head_logits_are_order_one_at_init",
-    "test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
-    "test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
-    "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
-    "test_tp_primitives.py::test_frozen_per_copy_parameter_has_no_update_readiness_dependency",
-    "test_tp_primitives.py::test_hyper_residual_limit",
-    "test_tp_primitives.py::test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term",
-    "test_tp_primitives.py::test_ready_copy_deviation_orders_are_reported",
-    "test_tp_primitives.py::test_residual_gate_transient_disagreements_are_reported",
-    "test_tp_transpose_reuse.py::test_tp_limit_matches_finite_width_on_transpose_reuse",
     "test_two_step_cert.py::test_base_contains_oracle",
     "test_two_step_cert.py::test_check_contains_oracle",
     "test_two_step_cert.py::test_every_gate_passes",
     "test_two_step_cert.py::test_every_channel_tiles_its_domain",
     "test_two_step_cert.py::test_tiling_checks_fail_on_a_gap_and_an_overlap",
     "test_two_step_cert.py::test_emitted_cert_files_are_current",
-    "test_typed_refusals.py::test_zoo_executor_and_limit_stages_refuse_with_a_reason",
     "test_uniqueness.py::test_every_witness_is_exact",
     "test_uniqueness.py::test_the_gauge_fixed_corollary_holds_for_the_engines_solver[NgptAdam]",
     "test_uniqueness_anomalies.py::test_ngpts_readout_is_a_bounded_choice_without_the_desiderata",
     "test_uniqueness_anomalies.py::"
     "test_the_branch_multiplier_is_a_choice_without_the_desiderata_and_determined_with_them",
     "test_uniqueness_anomalies.py::test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs",
-    "test_verify_power_lines_decay.py::test_power_lines_recursion_checks_finite_duration_diagnostics",
-    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-lora]",
-    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-vit]",
-    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-lora]",
-    "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-vit]",
 ))
 
 HEAVY_SCOPE = "heavy files"
@@ -480,8 +278,6 @@ def pytest_addoption(parser):
     parser.addoption("--expect-failure", action="append", nargs=2, default=[], metavar=("NODEID", "MESSAGE"),
                      help="with --write-file-times: a test known to fail here, in its call, with a message starting "
                           "MESSAGE; the run must fail these, and a file failing otherwise keeps its rows")
-    parser.addoption("--replicas", choices=("full", "reduced"), default="full",
-                     help="frontier replicas the replica tests use: full (trains, default) or reduced (task PRs)")
     parser.addoption("--changed-since", metavar="REF",
                      help="collect only the test files a change since the git REF can affect (tools/test_select.py)")
     parser.addoption("--select-from-map", metavar="MAP",
@@ -489,7 +285,7 @@ def pytest_addoption(parser):
 
 
 def pytest_report_header(config):
-    lines = [f"frontier replicas: {config.getoption('replicas')} (--replicas)"]
+    lines = []
     if config.getoption("select_from_map") is not None:
         lines.append(f"dependency-map selection: {len(config.stash[MAP_SELECTION])} of {len(suite_files())} "
                      "test files (python tools/dep_map.py select MAP lists them with reasons)")
@@ -503,9 +299,10 @@ PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
                        ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
                        ("--changed-since", "changed_since"), ("--select-from-map", "select_from_map"))
-TIME_CLASSES = frozenset({"release", "lean", "slow", "fast"})     # `time_class`
+ON_CHANGE = "on_change"
+TIME_CLASSES = frozenset({"release", ON_CHANGE, "lean", "slow", "fast"})     # `time_class`
 # a marker expression selecting exactly whole time classes: a run under it measures, and is weighed by, those classes
-CLASS_SELECTIONS = {"not slow and not lean": frozenset({"fast"})}
+CLASS_SELECTIONS = {"not on_change": frozenset({"lean", "slow", "fast"})}
 
 
 class FileTimes:
@@ -639,9 +436,9 @@ class FileTimes:
 
 
 def time_class(item):
-    """The class of a test by its markers (never its keywords, which hold parametrize ids): release, else lean, else
-    slow, else fast."""
-    return next((kind for kind in ("release", "lean", "slow") if item.get_closest_marker(kind)), "fast")
+    """The class of a test by its markers (never its keywords, which hold parametrize ids): release, else on_change,
+    else lean, else slow, else fast."""
+    return next((kind for kind in ("release", ON_CHANGE, "lean", "slow") if item.get_closest_marker(kind)), "fast")
 
 
 def measured(seconds):
@@ -724,12 +521,12 @@ def pytest_configure(config):
     if budget is None and sys.platform != "linux" and config.getoption("dist", None) == "loadfile":
         raise pytest.UsageError("--dist loadfile off Linux needs --memory-budget GiB (no MemTotal default)")
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
-    for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
+    for line in ("on_change(*paths): under --changed-since, runs only when the change touches its own file or a path "
+                 "(a path ending in '/' is a directory); deselect with -m 'not on_change'",
+                 "lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
                  "release: runs only with --release (the release verification, README's Release)",
                  "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
-                 "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
-                 "reduced",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads",
                  "shares(key): the tests of a module with the same key run consecutively (`tests.cached.single`)"):
         config.addinivalue_line("markers", line)
@@ -754,8 +551,6 @@ def pytest_configure(config):
         partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)
                    and not (dest == "markexpr" and selection)]
         partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
-        if config.getoption("replicas") != "full":      # the full-replica tests would record near-zero times
-            partial.append("--replicas " + config.getoption("replicas"))
         if partial:
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
@@ -772,18 +567,17 @@ def pytest_configure(config):
 
 
 def changed_selection(ref):
-    """The test files a change since ``ref`` can affect (a test file named on the command line runs regardless)."""
+    """The files changed since ``ref`` and the test files they can affect (a test file named on the command line runs
+    regardless)."""
     try:
         changed = test_select.changed_since(ref, ROOT)
     except subprocess.CalledProcessError as error:
         raise pytest.UsageError(f"--changed-since {ref}: {error.stderr.strip()}") from None
-    return test_select.Graph(ROOT).select(changed)
+    return {"changed": sorted(changed), "tests": test_select.Graph(ROOT).select(changed)}
 
 
 def map_selection(path, config):
-    """The test files the dependency map at ``path`` selects (the map is the full suite's, at `--replicas full`)."""
-    if config.getoption("replicas") != "full":
-        raise pytest.UsageError("--select-from-map: the map is recorded with --replicas full")
+    """The test files the dependency map at ``path`` selects (the map is the full suite's)."""
     try:
         return list(dep_map.map_select(dep_map.read_map(path), len(config.getoption("tx", None) or ()), ROOT))
     except (subprocess.CalledProcessError, RuntimeError, ValueError) as error:
@@ -866,7 +660,7 @@ def pytest_configure_node(node):
 
 
 def pytest_ignore_collect(collection_path, config):
-    selected = config.stash.get(CHANGED_SELECTION, None)
+    selected = config.stash.get(CHANGED_SELECTION, {}).get("tests")
     if selected is None or collection_path.parent != ROOT / "tests" or not collection_path.name.startswith("test_"):
         return None
     return True if collection_path.relative_to(ROOT).as_posix() not in selected else None
@@ -1260,8 +1054,6 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.lean)
         if is_slow(item.nodeid):
             item.add_marker(pytest.mark.slow)
-        if config.getoption("replicas") == "reduced" and item.get_closest_marker("full_replica"):
-            item.add_marker(pytest.mark.skip(reason="full_replica: needs --replicas full"))
         item.user_properties.append((TIME_CLASS, time_class(item)))
     # the classes the run does not execute go before the shard plan, which weighs only the others (`run_classes`)
     classes = run_classes(config)
@@ -1270,6 +1062,8 @@ def pytest_collection_modifyitems(config, items):
     config.hook.pytest_deselected(items=outside)
     if config.getoption("shard") is not None:
         select_shard(config, items)
+    if CHANGED_SELECTION in config.stash:
+        deselect_untriggered(config, items)
     if MAP_SELECTION in config.stash:
         deselect_unmapped(config, items)
     items[:] = grouped_by_share(items)
@@ -1284,6 +1078,18 @@ def pytest_collection_modifyitems(config, items):
             return (-heavy[file], file) if file in heavy else (0, "")
         items.sort(key=order)
     return result
+
+
+def deselect_untriggered(config, items):
+    """Drop the on-change tests whose own file and paths the change leaves untouched."""
+    changed = config.stash[CHANGED_SELECTION]["changed"]
+    kept, dropped = [], []
+    for item in items:
+        marker = item.get_closest_marker(ON_CHANGE)
+        untouched = marker is not None and not test_select.touches((file_of(item.nodeid), *marker.args), changed)
+        (dropped if untouched else kept).append(item)
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = kept
 
 
 def deselect_unmapped(config, items):
@@ -1340,12 +1146,6 @@ def _marked_torch_threads(request):
             f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
     with torch_threads(marker.args[0] if marker else torch.get_num_threads()):
         yield
-
-
-@pytest.fixture(scope="session")
-def replica_tier(pytestconfig):
-    """The frontier replicas of this run (``--replicas``): "full" or "reduced"."""
-    return pytestconfig.getoption("replicas")
 
 
 @pytest.fixture(autouse=True, scope="session")

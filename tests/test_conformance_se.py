@@ -15,6 +15,11 @@ from tests import bands
 from tests.test_conformance import MLP
 from tests.test_module_conformance import EXAMPLE, BiaslessMLP
 
+pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/measurable.py",
+                                   "tensor_engine/torch_ops.py", "tensor_engine/torch_bridge.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py",
+                                   "tensor_engine/frontend.py", "tests/known_misses.py", "tests/slope_null.py")
+
 X = np.log([1.0, 2.0, 8.0])
 SEEDS, REPETITIONS, SIGMA = 3, 6000, 0.15
 

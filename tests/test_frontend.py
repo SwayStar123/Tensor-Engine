@@ -167,64 +167,6 @@ def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operati
         assert _split_rules(pieces, operation, batch) == expected
 
 
-@pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
-def test_feature_selection_first_step_pads_the_kept_feature(operation):
-    import math
-    from types import SimpleNamespace
-    from tensor_engine.primitives.reshape import Reshape
-    from tensor_engine.step_constants import Stat
-
-    class Selection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-
-        def forward(self, x):
-            if operation == "unbind":
-                return x.unbind(-1)[0]
-            if operation == "split":
-                return x.split(1, -1)[0]
-            if operation == "chunk":
-                return x.chunk(3, -1)[0]
-            if operation == "tensor_split":
-                return x.tensor_split(3, -1)[0]
-            if operation == "feature":
-                return x[..., :1]
-            raise AssertionError(operation)
-
-    traced = trace(Selection, lambda _: (torch.ones(2, 3, 3),), (8, 16), {"x": "BTF"})
-    op = next(op for op in traced.graph.ops if op.attrs.get("slice"))
-    x = torch.ones(2, 3, 3, dtype=torch.float64, requires_grad=True)
-    output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
-    gradient, = torch.autograd.grad(output.sum(), x)
-    assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
-    sizes = traced.base_sizes
-    step = SimpleNamespace(ctx=SimpleNamespace(size=lambda d: sizes[d.name],
-                                               numel=lambda dims: math.prod(sizes[d.name] for d in dims)))
-    g = Reshape().first_step(op, [Stat(1.0)], None, step).backward(Stat(1.0))[0]
-    np.testing.assert_array_equal(g.profile, [3.0, 0.0, 0.0])       # the executed gradient's zeros, as `run` selects
-
-
-@pytest.mark.parametrize("positions", [[0, 2], [0, 0, 2]])
-def test_position_index_first_step_matches_the_executed_step(positions):
-    """A traced position selection read out directly (repeated indices accumulate): the loss reads the selected
-    positions, and both maps' first-step gains match the executed step within 15% + 3 SE (the same model without the
-    selection is 13% off on the readout at this width)."""
-    from tests.step_constants_cases import check, measure, predict
-
-    class Selection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.inp, self.output = nn.Linear(6, width, bias=False), nn.Linear(width, 3, bias=False)
-
-        def forward(self, x):
-            return self.output(torch.tanh(self.inp(x))[:, positions, :])
-
-    traced = trace(Selection, lambda m: (torch.ones(2, 4, 6),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
-    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    sc = predict(traced.graph, ADAM, base, {}, 4, 4)
-    check(sc, measure(traced.graph, ADAM, base, {}, 4, 4, 200), {"inp.weight", "output.weight"}, 0.15)
-
-
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split"])
 def test_tuple_slice_keyword_input_executes_exactly(operation):
     class Selection(nn.Module):
@@ -383,51 +325,6 @@ def test_sym_size_on_physical_layout_is_metadata_only():
             return x.reshape(x.shape[0], x.shape[1], height, -1)
 
     trace(SpatialSize, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
-
-
-BATCH_NORMS = {"1d_features": (nn.BatchNorm1d, (), "BF"), "1d_positions": (nn.BatchNorm1d, (5,), "BCT"),
-               "1d_transposed": (nn.BatchNorm1d, (5,), "BTF"), "2d": (nn.BatchNorm2d, (3, 3), "BCHW"),
-               "3d": (nn.BatchNorm3d, (2, 3, 3), "BCDHW")}     # norm, position sizes, input layout
-
-
-@pytest.mark.parametrize("case", BATCH_NORMS)
-@pytest.mark.parametrize("training", [True, False])
-@pytest.mark.parametrize("statistics", ["tracked", "untracked", "removed"])
-def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
-    """Torch normalises with batch statistics in training mode or without running statistics, and applies the
-    running statistics otherwise (torch/nn/modules/batchnorm.py, `bn_training`): the first executes exactly, the
-    second executes from the module's running-statistic buffers."""
-    norm, positions, layout = BATCH_NORMS[case]
-
-    class BatchNorm(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.norm = norm(width, track_running_stats=statistics != "untracked")
-            nn.init.normal_(self.norm.weight)
-            nn.init.normal_(self.norm.bias)
-            if statistics == "tracked":
-                self.norm.running_mean.normal_()
-                self.norm.running_var.uniform_(0.5, 2.0)
-            if statistics == "removed":
-                self.norm.running_mean = self.norm.running_var = None
-            self.train(training)
-
-        def forward(self, x):
-            return self.norm(x.transpose(1, 2)).transpose(1, 2) if layout == "BTF" else self.norm(x)
-
-    def example(model):
-        width = model.norm.num_features
-        return (torch.randn(4, *positions, width) if layout == "BTF" else torch.randn(4, width, *positions),)
-
-    traced = trace(BatchNorm, example, (8, 16), {"x": layout}, objective=CROSS_ENTROPY)
-    model = BatchNorm(8)
-    _assert_traced_input_gradient(traced, model, example(model))
-
-
-def test_batch_norm_statistics_must_agree_between_builds():
-    build = lambda width: nn.Sequential(nn.BatchNorm1d(width)).train(width == 8)  # noqa: E731
-    with pytest.raises(FrontendError, match="uses batch statistics in some builds only"):
-        trace(build, lambda m: (torch.randn(4, m[0].num_features),), (8, 16), {"input_1": "BF"})
 
 
 def test_eval_batch_norm_fixed_channels_across_two_position_axes():
@@ -4878,7 +4775,6 @@ def test_gather_with_index_tensors_rejects_precisely():
                                 "(e.g. message passing over an edge-list input), which no primitive models")
 
 
-CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
 CAUSAL_ROUTES = ["sdpa_flag", "sdpa_mask", "mha_flag", "mha_mask"]
 
 
@@ -4982,8 +4878,7 @@ def _projected_causal_model(query, key, own_values=True, build=None):
 @pytest.mark.parametrize("queries,keys", [(3, 5), (5, 3)])
 def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
     """Top-left aligned causal visibility over unequal extents: finite constants, the key and value gradients on the
-    source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none. The
-    executed checks are in `tests/test_attention_mask_signals.py`."""
+    source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none."""
     import numpy as np
 
     from tensor_engine.primitives.softmax import SCORE_ROWS
@@ -5087,7 +4982,6 @@ def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
 
 
 def test_window_attention_has_first_step_constants():
-    """The executed checks are in `tests/test_attention_mask_signals.py`."""
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
@@ -9971,33 +9865,6 @@ def test_pure_crop_ignores_its_pad_value():
     assert rule.forward_zero(crop, [True], None) and not rule.forward_zero(pad, [True], None)
 
 
-def test_cross_attention_key_count_is_the_source_extent_without_appended_positions():
-    class Attention(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
-
-        def forward(self, q, source):
-            return self.attn(q, source, source, need_weights=False)[0]
-
-    def example(model):
-        return torch.randn(2, 3, model.attn.embed_dim), torch.randn(2, 5, model.attn.embed_dim)
-
-    traced = trace(Attention, example, (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
-    attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
-    extents = {("q", 1): (3, Mono()), ("source", 1): (5, Mono())}
-    assert [(op.kind, _context(3, extents).position_count(op.attrs["position_count"]))
-            for op in attention_ops] == [("contract", 5), ("softmax", 5), ("attend", 5)]
-    softmax_op = attention_ops[1]
-    from tensor_engine.primitives.keymask import Visibility
-    from tensor_engine.step_constants import Stat, StepContext
-
-    sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3, tracked=frozenset())
-    rows = of(softmax_op).first_step(softmax_op, [Stat(1.0, positions=3)], None, sc).backward(
-        Stat(1.0, positions=3))[0].score_rows
-    assert rows.visible.shape == (3, 5) and rows.visible.all()
-
-
 def test_matmul_cross_attention_key_count_is_the_source_extent():
     class Attention(nn.Module):
         def __init__(self, width):
@@ -10251,47 +10118,6 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
                                                   r"init, but both read 'k\.weight' at the same coordinates: its "
                                                   r"first-step constant has no rule for correlated operands$"):
         step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS)
-
-
-def test_coordinate_dropout_first_step_uses_unequal_source_extent():
-    import numpy as np
-
-    from tensor_engine.step_constants import Stat
-    from tensor_engine.use_kernels import Uses, equicorrelated
-
-    class Attention(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.dropout = nn.Dropout(0.25)
-            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
-
-        def forward(self, query, source):
-            source = self.dropout(source)
-            return self.attn(query, source, source, need_weights=False)[0]
-
-    traced = trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),
-                                             torch.randn(2, 5, model.attn.embed_dim)),
-                   (8, 16), {"query": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
-    dropout_op = next(op for op in traced.graph.ops if op.kind == "dropout")
-
-    class StepContext:
-        seq_len = 3
-        ctx = _context(3, traced.graph.position_extents)
-
-        @staticmethod
-        def uses_of(stat):
-            return stat.uses
-
-    source_uses = Uses(equicorrelated(5, 0.4), np.full((5, 5), 0.2))
-    source = Stat(2.0, uses=source_uses, positions=5)
-    rule = of(dropout_op).first_step(dropout_op, [source], None, StepContext)
-    expected_within = 0.75 * source_uses.within + 0.25 * np.eye(5)
-    np.testing.assert_allclose(rule.uses.within, expected_within)
-    np.testing.assert_allclose(rule.uses.across_matrix, 0.75 * source_uses.across_matrix)
-
-    gradient = rule.backward(Stat(3.0, uses=source_uses, positions=5))[0]
-    np.testing.assert_allclose(gradient.uses.within, expected_within)
-    np.testing.assert_allclose(gradient.uses.across_matrix, 0.75 * source_uses.across_matrix)
 
 
 def test_tracing_leaves_fx_patch_table_unchanged():

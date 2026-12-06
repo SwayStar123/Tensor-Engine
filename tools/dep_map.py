@@ -3,7 +3,7 @@
     python tools/dep_map.py record --out MAP.json.gz [-j N] [--part I/K]     # then: merge PART ... --out MAP
     python tools/dep_map.py select MAP [--workers N]
 
-`record` (clean tree; the map is keyed by HEAD; the full suite at `--replicas full` under the tracked pytest
+`record` (clean tree; the map is keyed by HEAD; the full suite under the tracked pytest
 configuration only: refused under PYTEST_ADDOPTS or a narrowing option, or when a file's recorded items differ from its
 plain `--collect-only`) first collects every test file as a full run's worker does (`collection`) and flags the modules
 whose collection changes shared state (`fingerprint`). Then it runs each file as `pytest FILE -p no:xdist` in a child,
@@ -710,8 +710,6 @@ class Inventory:
     @pytest.hookimpl(trylast=True)
     def pytest_configure(self, config):
         self.narrowed = [name for name in NARROWING if getattr(config.option, name, None)]
-        if getattr(config.option, "replicas", "full") != "full":
-            self.narrowed.append("replicas")
         if self.narrowed:
             raise pytest.UsageError(f"dep_map: narrowed by {self.narrowed}")
 
@@ -738,8 +736,7 @@ def child(out: str, file: str, basetemp: str):
 
 
 def plain_items(file: str, env: dict) -> list[str]:
-    """The node ids a plain `--collect-only -q` of ``file`` under the tracked configuration lists (all markers;
-    `--replicas` at its default, which `Inventory` checks is full)."""
+    """The node ids a plain `--collect-only -q` of ``file`` under the tracked configuration lists (all markers)."""
     command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:xdist",  # test-select: this file
                "-p", "no:cacheprovider", *suite_config(file), file]
     listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env).stdout

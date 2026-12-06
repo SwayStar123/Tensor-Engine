@@ -18,6 +18,8 @@ from tensor_engine.solve import derive_for
 from tensor_engine import validate
 from tensor_engine.validate import ShippedModel, conformance, first_step_alignment
 
+pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/assumptions.py")
+
 BASE = {"in": 16, "hidden": 16, "out": 16}
 HIDDEN = "W_h1"
 

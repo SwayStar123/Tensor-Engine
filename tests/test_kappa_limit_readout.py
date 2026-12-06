@@ -15,7 +15,8 @@ import torch
 from tensor_engine.tp import kappa
 from tests import bands
 
-pytestmark = pytest.mark.torch_threads(1)    # `_classes` draws a K-sized dot per replica: one thread is faster
+# `_classes` draws a K-sized dot per replica: one thread is faster
+pytestmark = [pytest.mark.torch_threads(1), pytest.mark.on_change("tensor_engine/tp/", "tensor_engine/onset.py")]
 
 LAM = 1.0
 DIMS = (2, 8, 512, 50304)      # vocabulary sizes K

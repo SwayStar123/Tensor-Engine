@@ -6,3 +6,8 @@ from tests.rulecheck_differential_shared import (
     test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain,
     test_the_gate_catches_a_rule_branch_no_query_reaches,
 )
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/primitives/", "tensor_engine/rules.py", "tensor_engine/rulelang/",
+                                   "formal/TensorEngine/Ops/", "formal/TensorEngine/Rules/",
+                                   "tensor_engine/torch_ops.py", "tests/rulecheck_differential_shared.py")

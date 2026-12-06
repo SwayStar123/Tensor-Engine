@@ -16,7 +16,6 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
-from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.expand import expand_copies
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -27,13 +26,8 @@ from tensor_engine.torch_ops import sinkhorn
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
 from tests import copy_deviation_audit as audit
-from tests.slope_null import SETS, Mean, log_slope
 
 INIT = "init"
-
-
-def _width(m):
-    return None if m is None else m.get("width")
 
 
 def _derive(graph, **kwargs):
@@ -71,49 +65,7 @@ def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypat
     assert derivation.grad["mixed"] == Mono.of(width=Fraction(-1, 2))
 
 
-WIDTHS = (16, 32, 64, 128, 256)
 PERTURBATION = Fraction(-1, 2)      # width exponent of the measured inputs' part that varies over the copies
-
-
-def _rope_rule():
-    """(whole, centered) gradient exponents of rope's copy rule for a cotangent whose part varying over the copies is
-    width^PERTURBATION."""
-    graph = Graph()
-    copies_dim, features = graph.dim("n"), graph.dim("d", width=1)
-    value = graph.input("copies", (copies_dim, features), encoding="dense")
-    op = graph.rope(value, "rotated", over=features).producer
-    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
-                            {"n": Mono.of(width=PERTURBATION)}, {}, frozenset())
-    (whole,), (centered,) = PRIMITIVES["rope"].copy_backward(op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
-    return whole, centered["n"]
-
-
-def _rope_slopes(k):
-    """Seed set ``k``: the width slopes of the centered and the whole RMS of rope's VJP for a cotangent common to the
-    copies plus a part varying over them of RMS width^PERTURBATION."""
-    from tensor_engine.torch_ops import rope
-
-    centered_rms, whole_rms = [], []
-    for width in WIDTHS:
-        generator = torch.Generator().manual_seed(10_000 + 1000 * k + width)
-        x = torch.randn(2, 5, width, 8, generator=generator, dtype=torch.float64, requires_grad=True)
-        common = torch.randn(2, 5, 1, 8, generator=generator, dtype=torch.float64)
-        perturbation = torch.randn(x.shape, generator=generator, dtype=torch.float64) * width ** float(PERTURBATION)
-        (vjp,) = torch.autograd.grad(rope(x, lead=1), x, common + perturbation)
-        centered_rms.append(vjp.var(2).mean().sqrt().item())        # unbiased over the copies: no 1 - 1/width bias
-        whole_rms.append(vjp.square().mean().sqrt().item())
-    return log_slope(WIDTHS, centered_rms), log_slope(WIDTHS, whole_rms)
-
-
-def test_rope_centered_vjp_scales_below_the_whole_gradient_at_several_widths():
-    """A shared rotation commutes with copy centering: the measured centered VJP follows the rule's centered exponent,
-    told apart from the former whole-gradient bound, which the whole VJP follows."""
-    whole, centered = (float(m.get("width")) for m in _rope_rule())
-    measured_centered, measured_whole = (Mean.of(s) for s in zip(*(_rope_slopes(k) for k in range(SETS))))
-    assert measured_centered.conforms(centered), measured_centered
-    assert measured_centered.rejects(whole, at=centered), measured_centered
-    assert measured_whole.conforms(whole), measured_whole
-    assert measured_whole.rejects(centered, at=whole), measured_whole
 
 
 def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
@@ -147,34 +99,6 @@ def _lerp_rule(centered_cotangent):
     grads, centered = Lerp().copy_backward(
         op, [ONE, ONE], ONE, ParamScales(Mono.of(width=PERTURBATION), None), None, solve.Assumptions(), {}, sym)
     return grads, [part["n"] for part in centered]
-
-
-def _lerp_slopes(k):
-    """Seed set ``k``: width slopes of a's centered and whole gradient and b's whole gradient of lerp(a, b, w) for a
-    constant cotangent, w of RMS width^PERTURBATION per copy."""
-    centered_a, whole_a, whole_b = [], [], []
-    for width in WIDTHS:
-        generator = torch.Generator().manual_seed(20_000 + 1000 * k + width)
-        a = torch.randn(width, 64, generator=generator, dtype=torch.float64, requires_grad=True)
-        b = torch.randn(width, 64, generator=generator, dtype=torch.float64, requires_grad=True)
-        w = torch.randn(width, 1, generator=generator, dtype=torch.float64) * width ** float(PERTURBATION)
-        ga, gb = torch.autograd.grad(torch.lerp(a, b, w), (a, b), torch.ones_like(a))
-        centered_a.append(ga.var(0).mean().sqrt().item())
-        whole_a.append(ga.square().mean().sqrt().item())
-        whole_b.append(gb.square().mean().sqrt().item())
-    return tuple(log_slope(WIDTHS, values) for values in (centered_a, whole_a, whole_b))
-
-
-def test_lerp_copy_indexed_weight_vjp_scaling():
-    """A constant cotangent: the measured gradients follow the rule's exponents, a's centered part told apart from a's
-    whole gradient."""
-    (whole_a, whole_b), (centered_a, _) = _lerp_rule(None)
-    expected = [float(m.get("width")) for m in (centered_a, whole_a, whole_b)]
-    measured = [Mean.of(s) for s in zip(*(_lerp_slopes(k) for k in range(SETS)))]
-    assert all(m.conforms(e) for m, e in zip(measured, expected)), (measured, expected)
-    assert measured[0].rejects(expected[1], at=expected[0]), measured[0]
-    assert measured[1].rejects(expected[0], at=expected[1]), measured[1]
-    assert measured[2].rejects(expected[1], at=expected[2]), measured[2]           # b's weight, not a's
 
 
 @pytest.mark.parametrize("centered_cotangent", [None, Mono.of(width=-1)], ids=("constant", "varying"))
@@ -323,33 +247,6 @@ def _sinkhorn_backward(n: int, logits: float = 1.0):
                                  StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())).backward
 
 
-def test_sinkhorn_first_step_annihilates_only_an_exactly_row_constant_cotangent():
-    """Exact column sums annihilate a cotangent constant along the rows, decided on the covariance's exact binary
-    values: exact copies give an exactly zero gradient (where the float projection left ~1e-18 at n = 3). The same
-    covariance rebuilt through a matmul of its eigendecomposition is not exactly constant along the rows; its residual
-    rounds away in the backward, so it is refused as unresolved, not zeroed. A 2 x 2 covariance 1 - 2^-50 off the
-    copies keeps the checkerboard mode the Jacobian passes (its float projection leaves 2^-51, within a rounding
-    bound): a nonzero gradient. Cotangents off the copies pass."""
-    n = 3
-    backward = _sinkhorn_backward(n)
-    root = np.random.default_rng(0).normal(size=(n, n))
-    cols_cov = root @ root.T / np.mean(np.diag(root @ root.T))
-    copied = np.kron(np.ones((n, n)), cols_cov)
-    (annihilated,) = backward(Stat(1.0, along=Along(0.0, copied)))
-    assert annihilated.rms == 0.0 and not annihilated.projected
-    values, vectors = np.linalg.eigh(copied)
-    rebuilt = (vectors * values) @ vectors.T
-    assert not np.array_equal(rebuilt, copied)
-    with pytest.raises(UnsupportedFirstStepError, match="its size is not resolved"):
-        backward(Stat(1.0, along=Along(0.0, rebuilt)))
-    near = 1 - 2.0 ** -50
-    (checkerboard,) = _sinkhorn_backward(2)(Stat(1.0, along=Along(0.0, np.kron([[1, near], [near, 1]], np.eye(2)))))
-    assert checkerboard.rms > 0
-    for cov in (np.eye(n * n), (copied + 1e-6 * np.eye(n * n)) / (1 + 1e-6)):
-        (passed,) = backward(Stat(1.0, along=Along(0.0, cov)))
-        assert math.isfinite(passed.rms) and passed.rms > 0
-
-
 def test_sinkhorn_first_step_reads_a_far_smaller_residual_at_its_own_scale():
     """A residual far below its cotangent's scale (the 2 x 2 near-copy covariance times 2^-550, the surviving mode
     about 2^-600) keeps its moments: the gradient's RMS and E|.| are the unscaled one's times 2^-275 exactly and its
@@ -364,22 +261,6 @@ def test_sinkhorn_first_step_reads_a_far_smaller_residual_at_its_own_scale():
     beside = np.kron(block * 2.0 ** -550, np.diag([1.0, 0.0])) + np.kron(np.full((2, 2), 2.0), np.diag([0.0, 1.0]))
     (mixed,) = backward(Stat(1.0, along=Along(0.0, beside)))
     assert 0 < mixed.rms < 2.0 ** -250 and math.isfinite(mixed.kurt)
-
-
-def test_sinkhorn_first_step_at_uniform_logits_annihilates_double_centred_cotangents():
-    """At uniform logits with eps = 0 the Jacobian double-centres (J = D / n), so a cotangent constant along the
-    columns within each row (I2 (x) ones) is annihilated exactly, as one constant along the rows is; at random logits
-    only the column sums are exact and it passes; the identity passes at both."""
-    uniform = _sinkhorn_backward(2, logits=0.0)
-    along_columns, along_rows = np.kron(np.eye(2), np.ones((2, 2))), np.kron(np.ones((2, 2)), np.eye(2))
-    for cov in (along_columns, along_rows):
-        (annihilated,) = uniform(Stat(1.0, along=Along(0.0, cov)))
-        assert annihilated.rms == 0.0 and not annihilated.projected
-    (passed,) = _sinkhorn_backward(2)(Stat(1.0, along=Along(0.0, along_columns)))
-    assert passed.rms > 0
-    for backward in (uniform, _sinkhorn_backward(2)):
-        (passed,) = backward(Stat(1.0, along=Along(0.0, np.eye(4))))
-        assert passed.rms > 0
 
 
 @pytest.mark.parametrize("distinct_axes", [True, False])
@@ -720,35 +601,6 @@ def test_copy_axes_are_positions_not_names():
         assert {k for k in range(len(tensor.dims)) if _spread(y, 2 + k) == 0} == exact[tensor.name]
 
 
-def test_attention_carries_copies_along_its_kept_axes():
-    """q, k, v copied over the heads: the scores (contract), probabilities (softmax), output (attend), its regroup's
-    kept heads (reshape) and a concat along another axis stay copies along the heads (`Primitive.carries_copies`);
-    the merge of heads into one axis claims none. Each checked on the executed model (`GraphModel`)."""
-    from tensor_engine.parameterization import parameterize
-    from tensor_engine.torch_model import GraphModel, Shape
-
-    g = Graph()
-    heads, hd = g.dim("heads", base_size=4), g.dim("head_dim", width=1)
-    x = g.input("x", hd, encoding="dense")
-    q, k, v = (g.expand(g.linear(x, hd, f"W_{n}"), (heads, hd), n, new=(0,)) for n in "qkv")
-    probs = g.softmax(g.contract(q, k, hd, "scores"), "probs")
-    out = g.attend(probs, v, "out")
-    kept = g.reshape(out, (heads, hd), "kept")
-    joined = g.concat([kept, kept], (heads, g.dim("joined", width=1)), "joined")
-    merged = g.reshape(out, (g.dim("merged", width=1),), "merged")
-    g.loss(g.linear(g.concat([g.reshape(joined, (g.dim("flat", width=1),), "flat"), merged],
-                             (g.dim("all", width=1),), "all"), g.dim("out"), "W_out"))
-    exact = copies.exact_axes(g)
-    assert [exact[t.name] for t in (probs, out, kept, joined, merged)] == [{0}, {0}, {0}, {0}, frozenset()]
-    d = derive_for(g, ADAM)
-    sizes = {"heads": 4, "head_dim": 4, "joined": 8, "merged": 16, "flat": 32, "all": 48, "out": 3}
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1}, {})).double()
-    _, recorded = model(None, record=True, inputs={"x": torch.randn(2, 5, 4, dtype=torch.float64)})
-    for t in (probs, out, kept, joined, merged):
-        value, = recorded[t.name]
-        assert {j for j in range(len(t.dims)) if _spread(value, value.dim() - len(t.dims) + j) < 1e-12} == exact[t.name]
-
-
 @pytest.mark.parametrize("fn", ["sum", "prod"])
 @pytest.mark.parametrize("axis", [2, 3], ids=["along the copies", "along the features"])
 def test_a_scan_keeps_copies_but_along_its_scanned_axis(fn, axis):
@@ -775,31 +627,6 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     g.loss(g.linear(g.bias(shared, "b", zero_init=False), g.dim("classes"), "W_out"))
     (flow,) = copies.flows(g)
     assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]
-
-
-
-def test_a_per_copy_random_key_gate_deviates_at_its_init_clt_scale():
-    """Each copy's gate (k . RMSNorm(R)) / sqrt(d) sums independent draws of its own normalised key against the shared
-    normalised stream: variance 1 per copy, 3/4 centred over the 4 copies, exponent 0 exactly (the change rule's aligned
-    reading made it sqrt(d), an infeasible deviation). The executed init slope conforms to 0 and is told apart from
-    the old reading's 1/2."""
-    assert audit.derived(audit.GATE) == ONE
-    measured = audit.executed_slopes(audit.PerCopyKeyGate, audit.INIT)
-    assert measured.conforms(0.0)
-    assert measured.rejects(0.5, at=0.0)
-
-
-@pytest.mark.parametrize("build,probe", [(audit.FrozenReadouts, "w"), (audit.NormGain, "mean"),
-                                         (audit.OuterGain, "mean")])
-def test_init_draws_met_by_a_coherent_change_deviate_at_the_change_s_scale(build, probe):
-    """Per-copy random draws met by a change training builds coherent with them (h's change through frozen readouts
-    w_b; a shared gain's update over independent normalised rows, inside the norm or after it) deviate by the change's
-    own scale, Theta(1), not the init reading's width^-1/2: one Adam step's executed change conforms to the derived
-    exponent and is told apart from -1/2."""
-    case = audit.Case(build, probe, audit.TRAINED, executed=True)
-    exponent = float(audit.derived(case).get("width"))
-    assert not audit.deviation_misses(case)
-    assert audit.executed_slopes(build, audit.TRAINED).rejects(-0.5, at=exponent)
 
 
 def test_a_fixed_sum_mixing_of_exact_copies_is_exact_at_init():

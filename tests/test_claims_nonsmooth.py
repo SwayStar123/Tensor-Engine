@@ -27,6 +27,9 @@ from tensor_engine.claims import (NETSOR_GIA_DIAGONAL_LIMIT, NETSOR_PIECEWISE_MA
                                   NETSOR_PIECEWISE_MASTER_THEOREM, NETSOR_PIECEWISE_RANK_STABLE, NETSOR_RELU_MLP_INIT,
                                   NETSOR_RELU_MLP_T_STEPS, NONSMOOTH_NO_ATOM)
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/nonsmooth.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 DT = torch.float64
 
 

@@ -177,7 +177,7 @@ def _rope_op():
 
 @cache
 def _alibi_op():
-    from tests.test_tp_primitives import _alibi_attention
+    from tests.tp_primitive_cases import _alibi_attention
     return _alibi_attention().tensors["scores_alibi"].producer
 
 
@@ -459,7 +459,7 @@ def _fixed_buffer(name, value=None):
 
 @cache
 def _alibi_model():
-    from tests.test_tp_primitives import ALIBI_BASE, _alibi_attention
+    from tests.tp_primitive_cases import ALIBI_BASE, _alibi_attention
     model = _model(_alibi_attention(), ALIBI_BASE)
     model(torch.zeros(1, 3, dtype=torch.long))
     return model
@@ -754,7 +754,7 @@ def _own_rows():
 
 
 def _coupled_under_muon():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
 
 
@@ -806,7 +806,7 @@ def _clean_result():
 
 @cache
 def _pool_result():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(), ADAM, BASE, {}, BATCH, SEQ)
 
 

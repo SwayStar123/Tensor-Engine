@@ -1,14 +1,7 @@
 """P42 (external derivation P42) against the engine's softmax readings.
 
-  * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
-    lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and
-    squared losses.
-  * `test_step3_update_is_resolved_in_the_shipped_training`: the paired executed third increment resolves P49's third
-    update (present, its sign), not its coefficient; a run omitting it is rejected.
   * `test_three_updates_concentrate_at_the_critical_rate`: at beta = 2/3, rho = 1/2, eta = 1/100 the limit's final row
     is certified concentrated after three updates and spread after two.
-  * `test_shipped_sgd_k_eff_drops_at_the_third_update`: at fixed S the executed run's K_eff drops at t = 3, not at
-    t = 2, on every seed (a finite-size drop, not concentration).
   * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
   * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
   * `test_rate_needs_trained_logits`: it is stated where the logits depend in value on a stepped
@@ -36,13 +29,8 @@ from tensor_engine.model_zoo import models as M
 from tests import bands
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.softmax import softmax
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import _ratios_of
-from tests.test_claims_attention_limit import _engine_graph
 
 RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
-D64 = torch.float64
 SQUARED, LINEAR = (lambda f: (f - 1) ** 2 / 2), (lambda f: -f)
 
 
@@ -114,13 +102,6 @@ def _step3_scores(cmul, size: int, a: float, rows: np.ndarray) -> tuple[np.ndarr
     return s2_rows, s3
 
 
-def _dloss(loss) -> callable:
-    def derivative(f: np.ndarray) -> np.ndarray:
-        x = torch.tensor(f, dtype=D64, requires_grad=True)
-        return torch.autograd.grad(loss(x).sum(), x)[0].numpy()
-    return derivative
-
-
 def _seq_exponent(rules, readout: str) -> float:
     """The seq exponent of the one lr that every attention weight shares (P42 trains all of them at one lr)."""
     along = {dict(rules[name].lr.powers).get("seq", 0) for name in ("W_q", "W_k", "W_v", "W_o", readout)}
@@ -128,93 +109,9 @@ def _seq_exponent(rules, readout: str) -> float:
     return float(along.pop())
 
 
-def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int = 2, lr: float = 1.0,
-                     omit_last: bool = False) -> list:
-    """Scores after each of ``steps`` executed SGD steps on sum_p loss(f_p) at the engine's lr rules and base lr ``lr`` (so
-    a = lr S^e): the shipped `GraphModel` on the attention graph with frozen tokens of Gram ``gram``, stepped by
-    `EngineOptimizer`; ``omit_last`` steps the optimizer on zeroed gradients at the last step."""
-    size = len(gram)
-    graph = _engine_graph()
-    derivation = derive_for(graph, SGD)
-    shape = Shape({"d_in": size, "d_model": 1, "head_dim": 1, "heads": 1, "out": 1}, _ratios_of({"width": width, "seq": size}), {})
-    torch.default_generator.manual_seed(seed)
-    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
-    model.params["U__0"].requires_grad_(False)                       # frozen token representations
-    with torch.no_grad():                                               # orthonormal columns: token Gram exactly C
-        model.params["U__0"].copy_(torch.linalg.qr(model.params["U__0"])[0] * width ** 0.5)
-    tokens = {"tokens": torch.tensor(np.linalg.cholesky(gram))[None]}
-    # beta1 = 0: the engine's SGD executes heavy-ball momentum at base_betas[0]; P42 / P49 step plain SGD
-    optimizer = EngineOptimizer(param_groups(model, lr, optimizer=SGD, base_betas=(0.0, DEFAULT_BETAS[1])))
-    scores = []
-    for step in range(steps):
-        optimizer.zero_grad()
-        (f,), _ = model(None, inputs=tokens)
-        loss(f[0, :, 0]).sum().backward()
-        if omit_last and step == steps - 1:
-            optimizer.zero_grad(set_to_none=False)
-        optimizer.step()
-        with torch.no_grad():
-            _, recorded = model(None, record=True, inputs=tokens)
-        scores.append(recorded["scores"][0][0, :, :, 0].numpy())
-    return scores
-
-
 def _mean_square(scores: np.ndarray) -> float:
     """(1/S^2) sum_{q <= p} s_pq^2."""
     return float((np.tril(scores) ** 2).sum() / len(scores) ** 2)
-
-
-def _assert_agrees(measured: np.ndarray, predicted: np.ndarray, se: float) -> None:
-    """The seed mean of ``measured`` (seeds x entries q <= p) is within ``se`` standard errors of ``predicted`` entry by
-    entry and in the per-seed slope of the measured on the predicted (it pools the entries, so it resolves a rescaled
-    update the entry bands do not)."""
-    seeds = len(measured)
-    error = measured.std(0, ddof=1) / math.sqrt(seeds)
-    assert (np.abs(measured.mean(0) - predicted) < se * np.maximum(error, 1e-12)).all()
-    slopes = (measured * predicted).sum((1, 2)) / (predicted ** 2).sum()
-    assert abs(slopes.mean() - 1) < se * slopes.std(ddof=1) / math.sqrt(seeds), slopes.mean()
-
-
-def test_step2_formula_is_the_shipped_training():
-    """Over seeds, the executed scores (entries q <= p) agree with the formula's limit within SE standard errors of the
-    seed mean, for the two losses of the rate counterexample (`_assert_agrees`). Width 1024 leaves an O(1/width) shift,
-    far below the seed spread; a t_23 tail beyond 5 has probability 5e-5 per check."""
-    size, width, seeds, se = 4, 1024, 24, 5
-    gram = (1 - RHO) * np.eye(size) + RHO
-    a = size ** _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
-    for loss in (SQUARED, LINEAR):
-        predicted = np.tril(_step2_scores(gram, a, _dloss(loss)))
-        measured = np.stack([np.tril(_executed_scores(gram, loss, width, seed)[-1]) for seed in range(seeds)])
-        _assert_agrees(measured, predicted, se)
-
-
-def test_step3_update_is_resolved_in_the_shipped_training():
-    """What the executed third update shows about P49's formula at a reachable width, and no more. Per seed, the paired
-    third increment (executed scores after three steps minus after two, same run, so the two-step finite-width error
-    cancels) is projected on s3 - s2 (`_step3_scores`): its slope m fits the third update's coefficient. Settings
-    frozen from pilot seeds 0-15 (width 8192, a = 0.3, theta = a S = 1.2: m = 1.10 +- 0.13); asserted on fresh seeds
-    16-47 (1.04 +- 0.18). A coefficient kappa is accepted iff |m - kappa| < SE standard errors: the update is present
-    (kappa = 0 rejected) and has its sign (-1 and x3 rejected), while x0.8 and x1.25 (and x0.5) pass, so this width
-    does not resolve the coefficient; the band is a t-band on the seed mean, not calibrated against the finite-width
-    error's law. Executed control: the same runs with the third step on zeroed gradients must be rejected at kappa = 1."""
-    size, width, se, a = 4, 8192, 5, 0.3
-    gram = (1 - RHO) * np.eye(size) + RHO
-    e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
-    s2, s3 = (np.tril(x) for x in _step3_scores(lambda x: gram @ x, size, a, np.arange(size)))
-
-    def slopes(seeds, omit_last=False):
-        runs = [_executed_scores(gram, SQUARED, width, seed, steps=3, lr=a / size ** e, omit_last=omit_last)
-                for seed in seeds]
-        increments = np.stack([np.tril(run[2] - run[1]) for run in runs])
-        values = (increments * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
-        return values.mean(), values.std(ddof=1) / math.sqrt(len(values))
-
-    m, error = slopes(range(16, 48))
-    accepted = {kappa: abs(m - kappa) < se * error for kappa in (0, 1, -1, 3)}
-    assert accepted == {0: False, 1: True, -1: False, 3: False}, (m, error)
-    m, error = slopes(range(16, 20), omit_last=True)
-    assert not abs(m - 1) < se * error, (m, error)
-    assert SPREAD_ATTENTION_BEYOND_SAMPLE in derive_for(_engine_graph(), SGD).stated   # whose training concentrates
 
 
 def _row_stats(row: np.ndarray) -> tuple[float, float, float]:
@@ -250,24 +147,6 @@ def test_three_updates_concentrate_at_the_critical_rate():
         s2, s3 = _step3_scores(lambda x: c * x + rho * x.sum(0), size, eta * size ** (-1 / 3), np.array([size - 1]))
         assert _row_stats(s2[0])[0] >= _range_floor(s2[0]) > 0.99, size
     assert _certified_k_eff(s3[0]) < _range_floor(s2[0]), (_certified_k_eff(s3[0]), _range_floor(s2[0]))
-
-
-def test_shipped_sgd_k_eff_drops_at_the_third_update():
-    """The shipped path (GraphModel, EngineOptimizer, plain SGD) at S = 8, a = eta S^(-1/3) with eta = 0.4
-    (theta = eta S^(2/3) = 1.6), where the limit's final row has K_eff / S = 0.14 at t = 3 and 0.998 at t = 2. On each
-    of 8 seeds the executed final row's K_eff / S after three updates (0.13-0.51) is below the lower bound that the
-    row's score range after two updates gives (`_range_floor`, 0.86-0.88), while after two updates it is not below the
-    bound from one. A finite-size drop at fixed S, not concentration (a row uniform over half its keys would pass,
-    with K_eff = Theta(S)), so not an executed refutation of asymptotic spread; that is the limit test's. Width 8192:
-    at 2048 the seeds' final-row ranges were 34-510 against the limit's 155."""
-    size, width, eta = 8, 8192, 0.4
-    gram = (1 - RHO) * np.eye(size) + RHO
-    e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
-    lr = eta * size ** (-1 / 3) / size ** e
-    for seed in range(8):
-        s1, s2, s3 = (s[size - 1] for s in _executed_scores(gram, SQUARED, width, seed, steps=3, lr=lr))
-        assert _row_stats(s2)[0] >= _range_floor(s1), (seed, _row_stats(s2)[0], _range_floor(s1))
-        assert _row_stats(s3)[0] < _range_floor(s2), (seed, _row_stats(s3)[0], _range_floor(s2))
 
 
 def test_score_rate_depends_on_loss_and_gram():

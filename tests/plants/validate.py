@@ -339,7 +339,20 @@ OWN_ROWS = {"tensor_engine.validate:_own_rows": (
                       raises=TimeoutError))}
 
 
+def _fewest_deciding(required: int, missing: int, rate: float) -> int:
+    """The fewest seeds at which as many as ``missing`` of ``required`` coordinates zero at every seed by chance at
+    ``rate`` is below ERROR_RATE: the binomial tail in closed form."""
+    def tail(seeds):
+        p = rate ** seeds
+        return 1 - sum(math.comb(required, k) * p ** k * (1 - p) ** (required - k) for k in range(missing))
+    return next(seeds for seeds in range(1, 100) if tail(seeds) < ERROR_RATE)
+
+
 PLANTS = {
+    "tensor_engine.validate:_decides": tuple(
+        Plant(lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5) - 1),
+              lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))
+        for missing in (1, 2)),
     "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
                                               lambda: _unplaced(lambda sweep: sweep.ratios)),
     "tensor_engine.validate:_decoded": Plant(

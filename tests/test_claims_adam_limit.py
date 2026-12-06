@@ -34,6 +34,10 @@ from .adam_programs import BETAS, D, ETA, EPS0, SingleInputMlp, adam_hist, check
 from .adam_programs import T  # noqa: F401  (tests/test_claims_stable_degree.py imports it from here)
 from .tp_helpers import _limit_m
 from tensor_engine import ADAM
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/claims/adam_limit.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 PROGRAM = SingleInputMlp("tanh")
 _prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps   # (tests/test_claims_stable_degree.py)

@@ -16,7 +16,7 @@ from tools.order_one_cert import generate as gen
 from tools.order_one_cert.dyadic import Ival
 from tools.order_one_cert.program import PROGRAMS, eval_ival, eval_jet, outs_name, show
 
-pytestmark = requires_lean
+pytestmark = [requires_lean, pytest.mark.on_change("tools/order_one_cert/", "formal/TensorEngine/")]
 
 MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Integrands"
 HEADER = f"""import {MODULE}

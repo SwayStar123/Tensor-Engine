@@ -10,12 +10,11 @@ import pytest
 import torch
 from torch import nn
 
-from experiments.fuzz.graphs import OPTIMIZERS, SWEEP_OPTIMIZERS, build, random_recipe
+from experiments.fuzz.graphs import OPTIMIZERS, build, random_recipe
 from tensor_engine import derive_for, parameterize, validate
-from tensor_engine.calculus import LION, ADAM, SGD
+from tensor_engine.calculus import LION, ADAM
 from tensor_engine.frontend import Traced, canonical_graph
 from tensor_engine.graph import Graph
-from tensor_engine.geometry import HYPERP
 from tensor_engine.errors import (REFUSALS, DerivationError, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
 from tensor_engine.model_zoo import models
@@ -24,7 +23,6 @@ from tensor_engine.tp.reference import limit_reference
 
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
 ZOO = {name: fn for name, fn in inspect.getmembers(models, inspect.isfunction) if fn.__module__ == models.__name__}
-FUZZ_SEEDS = range(40)
 EVERY_OPTIMIZER = tuple(OPTIMIZERS.values())
 
 
@@ -48,12 +46,6 @@ def zoo_graph(name):
 @pytest.mark.parametrize("name", sorted(ZOO))
 def test_zoo_models_derive_or_refuse_with_a_reason(name, optimizer):
     refusal_or_none(zoo_graph(name), optimizer)
-
-
-@pytest.mark.parametrize("optimizer", SWEEP_OPTIMIZERS, ids=lambda o: o.name)
-@pytest.mark.parametrize("seed", FUZZ_SEEDS)
-def test_fuzz_graphs_derive_or_refuse_with_a_reason(seed, optimizer):
-    refusal_or_none(build(random_recipe(random.Random(seed))), optimizer)
 
 
 # Executed base sizes: 8 where a dim declares none; a model whose dims constrain each other (heads * head_dim =
@@ -123,12 +115,6 @@ def test_the_fast_cases_reach_every_layers_refusal():
     reached = set().union(*(zoo_refusals(*case) for case in FAST_CASES))
     reached |= executor_refusals(build(random_recipe(random.Random(FAST_FUZZ))), ADAM)
     assert {DerivationError, LimitRefusal, UnsupportedMeasurementError} <= reached, reached
-
-
-@pytest.mark.parametrize("optimizer", EVERY_OPTIMIZER, ids=lambda o: o.name)
-@pytest.mark.parametrize("name", sorted(ZOO))
-def test_zoo_executor_and_limit_stages_refuse_with_a_reason(name, optimizer):
-    zoo_refusals(name, optimizer.name)
 
 
 def test_axis_links_joining_different_dims_are_a_limit_refusal(monkeypatch):

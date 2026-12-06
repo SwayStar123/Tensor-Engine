@@ -28,6 +28,9 @@ from tensor_engine import torch_ops
 from tensor_engine.claims import rates_general as rg
 from tests import bands
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/rates_general.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 # ---- a transcription of formal/TensorEngine/Proofs/RatesGeneral/Defs.lean (written from the Lean text, not checked
 # against it: the one evaluator of its constants) -----------------------------------------------------------------------
 

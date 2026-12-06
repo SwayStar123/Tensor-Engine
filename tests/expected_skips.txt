@@ -4,8 +4,6 @@ tests/test_frontend.py::test_graph_check_loads_parameters_on_cuda
 tests/test_lint.py::test_liveness_loads_a_held_buffer_on_its_executor_keeping_integer_and_bool_dtypes[dtype0-cuda]
 tests/test_lint.py::test_liveness_loads_a_held_buffer_on_its_executor_keeping_integer_and_bool_dtypes[dtype1-cuda]
 tests/test_lint.py::test_liveness_loads_a_held_buffer_on_its_executor_keeping_integer_and_bool_dtypes[dtype2-cuda]
-tests/test_release_train.py::test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast
-tests/test_release_train.py::test_the_observers_step0_cost_at_the_release_micro_batch
 # A growing window exists for sliding visibility only.
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[full-mask_dtype0-True-sdpa]
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[full-mask_dtype0-True-mha]
@@ -16,13 +14,4 @@ tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[ca
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[causal-mask_dtype1-True-sdpa]
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[causal-mask_dtype1-True-mha]
 # Platform-dependent by design: skipped where no probed kernel breaks the copies.
-tests/test_exact_arithmetic.py::test_kernels_that_break_copies_differ_within_the_summation_bound
 # The CIFAR-10 batches (data/cifar-10-batches-py) are not on the cloud VMs.
-tests/test_xarch_smoke.py::test_every_arm_trains[resnet-hyperp]
-tests/test_xarch_smoke.py::test_every_arm_trains[resnet-hyperp_spectral]
-tests/test_xarch_smoke.py::test_every_arm_trains[resnet-mup]
-tests/test_xarch_smoke.py::test_every_arm_trains[resnet-sp]
-tests/test_xarch_smoke.py::test_every_arm_trains[vit-hyperp]
-tests/test_xarch_smoke.py::test_every_arm_trains[vit-hyperp_spectral]
-tests/test_xarch_smoke.py::test_every_arm_trains[vit-mup]
-tests/test_xarch_smoke.py::test_every_arm_trains[vit-sp]

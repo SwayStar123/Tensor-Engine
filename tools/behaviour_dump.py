@@ -45,13 +45,26 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # derivation
 # ======================================================================================================
 
+# The release replicas (`tests.known_misses.RELEASE_MODELS`) at the reduced forms the release gates measure
+# (`experiments.models.frontier.REDUCED`: every sublayer kind of a block once), with the optimizers
+# (`experiments.frontier_rules.OPTIMIZERS`) their rules are shipped for; the head-wise V4.1 carries V4.1's own.
+REPLICA_GOLDENS = (("deepseek_v41", "adam"), ("deepseek_v41", "muon"), ("deepseek_v41", "dual"),
+                   ("deepseek_v41_headwise", "deepseek_v41"),
+                   ("kimi_k3", "adam"), ("kimi_k3", "muon"), ("kimi_k3", "dual"), ("kimi_k3", "hyperp"),
+                   ("kimi_k3", "moonlight"))
+
+
 def derivation_shards() -> dict:
-    """Shard name -> its dump: one per derivation-grid graph, the optimizer calculus on its own, the rank cases."""
+    """Shard name -> its dump: one per derivation-grid graph and per release replica x optimizer, the optimizer
+    calculus on its own, the rank cases."""
     from functools import partial
     from tests.derivation_grid import GRAPHS
     shards = {name: partial(_graph_dump, name) for name in GRAPHS}
-    assert not shards.keys() & {"calculus", "rank_auto"}, "a grid graph shadows a model-free shard"
-    return {**shards, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
+    replicas = {f"replica_{model}_{optimizer}": partial(_replica_dump, model, optimizer)
+                for model, optimizer in REPLICA_GOLDENS}
+    assert not (shards.keys() | replicas.keys()) & {"calculus", "rank_auto"} and not shards.keys() & replicas.keys(), (
+        "a grid graph or replica shadows another shard")
+    return {**shards, **replicas, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
 
 
 def _graph_dump(graph: str, default_case=None) -> str:
@@ -70,6 +83,27 @@ def _graph_dump(graph: str, default_case=None) -> str:
         d = derive_for(make(), opt, a)
         buf.append(format_derivation_case(label, d, (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
     return "\n".join(buf) + "\n"
+
+
+def _replica_dump(model: str, optimizer: str) -> str:
+    """The replica traced under its language-model loss, derived under default assumptions: the grid's case text plus
+    the exposure each parameter's clocks read (`Rule.exposure`), which the rule table does not show."""
+    import torch
+
+    from experiments.frontier_rules import OPTIMIZERS
+    from experiments.models.frontier import REDUCED
+    from tensor_engine import Exposure, derive_for, parameterize, trace
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tests.derivation_grid import RULE_SETTINGS, format_derivation_case
+    replica, opt = REDUCED[model], OPTIMIZERS[optimizer]
+    torch.manual_seed(0)
+    traced = trace(replica.build, lambda m: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
+                   axes=replica.trace_axes, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, opt)
+    rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
+    exposures = [f"  exposure {name}: scale={rule.exposure.scale} constant={rule.exposure.constant}"
+                 for name, rule in rules[0].items() if rule.exposure != Exposure()]
+    return "\n".join([format_derivation_case(f"{model} / {optimizer} / default", d, rules), *exposures]) + "\n"
 
 
 def _calculus_dump() -> str:

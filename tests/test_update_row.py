@@ -24,6 +24,9 @@ from tensor_engine.validate import (SMALL_SIZES, conformance, engine_slope, expe
                                     first_update, measured, module_conformance, own_change, param_uses)
 from tests import bands
 
+pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/assumptions.py",
+                                   "tensor_engine/torch_model.py", "tensor_engine/torch_optim.py")
+
 OPTIMIZERS = {o.name: o for o in (SGD, ADAM, LION, ADAFACTOR, MUON, SOAP, SHAMPOO)}
 BASE = {"in": 16, "hidden": 16, "out": 16}
 KWARGS = dict(ratios=(1, 2, 4), base=BASE, batch=8, seq=1, seeds=12)     # 8 rows: a first gradient below the fans

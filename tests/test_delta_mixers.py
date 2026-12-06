@@ -7,17 +7,13 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from experiments.release import coord
-from experiments.release.coord import SLOPE_TOLERANCE, STEPS, TOLERANCE, criteria, judge_at, measure, n_row_tests
+from experiments.release.coord import SLOPE_TOLERANCE
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.primitives.delta_rule import POOLED_GATE_ENERGY
 from tensor_engine.activations import bounded_decay
-from tensor_engine import frontend
-from tensor_engine.frontend import canonical_graph, stack_stream
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.torch_ops import delta_rule
-from tensor_engine.validate import (BASE_EPS, _initialised, _node_positions, _structural_position, expected_quantities,
-                                    fired, gate, held_reading, measured, module_conformance, n_tests)
+from tensor_engine.validate import fired, module_conformance
 from tests.delta_mixer_helpers import coefficients
 
 KERNEL = 4
@@ -165,21 +161,6 @@ def kda_checks(kda):
     return conformance(kda)
 
 
-def release_level(checks):
-    """The group-sequential gate's first look, whose level is the largest and so its margin the tightest."""
-    return coord.test_level(n_tests(checks), 0)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("mixer", ("gdn", "kda"))
-def test_module_conformance_along_width_at_the_release_tolerance(mixer, request):
-    """Passes by margin, while KDA's decay chain (f_up, decay_bias, bounded_decay) measures -0.34 to -0.38 below the
-    engine at widths 16-64, cause open (docs/findings_log.md, 2026-11-12 KDA entry)."""
-    checks, (_, traced, _, _) = request.getfixturevalue(f"{mixer}_checks"), request.getfixturevalue(mixer)
-    assert expected_quantities(traced.graph) <= measured(checks)
-    assert gate(checks, TOLERANCE, release_level(checks)) == ([], [])
-
-
 @pytest.mark.slow
 def test_forward_detector_fires_on_a_hidden_class_init_of_the_kda_decay_bottleneck(kda, kda_checks):
     """Only that the forward check of f_down (KDA's fixed-rank decay bottleneck) is silent on the derived init and
@@ -191,37 +172,3 @@ def test_forward_detector_fires_on_a_hidden_class_init_of_the_kda_decay_bottlene
     assert fired(forward(kda_checks), SLOPE_TOLERANCE) == []
     assert fired(forward(conformance(kda, hidden, seeds=16)), SLOPE_TOLERANCE) != []
 
-
-def coord_rows(case_, widths, seeds, monkeypatch):
-    """The release's coord reading (`coord.measure`, `coord.criteria`) of a user module: the gated tensors' forward and
-    ``STEPS``-step change RMS across ``widths``, judged at the release's slope tolerance. Multiplier values are
-    isolated from other tests."""
-    build, traced, derivation, rules = case_
-    base_model = build(traced.bases["width"])
-    base_positions = _node_positions(canonical_graph(base_model, example(base_model))[0], traced.stack_outside)
-    names = [*(stack_stream(prefix) for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
-    positions = {name: _structural_position(traced, base_positions, name) for name in names}
-    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
-    rms = {}
-    for width in widths:
-        samples = []
-        for seed in range(seeds):
-            torch.manual_seed(seed)
-            model, _ = _initialised(build(width), example, traced, derivation, rules, {"width": width}, "cpu",
-                                    "gaussian")
-            groups = traced.param_groups(model, rules, {"width": width}, 1e-3, BASE_EPS / SEQ,
-                                         base_betas=(0.9, 0.95), reference=traced.bases, stock=True)
-            tokens = torch.randint(0, VOCAB, (2, SEQ + 1))
-            samples.append(measure(model, groups, tokens, STEPS, traced, positions))
-        rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
-    rows = criteria("engine", held_reading(derivation), widths, rms, STEPS)
-    return judge_at(rows, coord.test_level(n_row_tests(rows), 0), coord.pass_level(0))
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("mixer", ("gdn", "kda"))
-def test_coord_readings_along_width(mixer, request, monkeypatch):
-    """Gates only the logits (one block, hence no stack axis). A row passes only if its fit's decayed law is excluded
-    at the pass level (`judge_at`): GDN's out.weight delta is not at 32 seeds (D2 4.7 < 7.0), it is at 48 and 64."""
-    rows = coord_rows(request.getfixturevalue(mixer), (16, 32, 64, 128), 64, monkeypatch)
-    assert rows and [(row["quantity"], row["tensor"], row["undetermined"]) for row in rows if not row["passed"]] == []

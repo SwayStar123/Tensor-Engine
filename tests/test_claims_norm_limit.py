@@ -35,6 +35,10 @@ from tensor_engine.claims import (NORM_L2_GAUGE, NORM_MLP_INIT_EPS0, NORM_MLP_EX
 from tests import bands
 from .quadrature import gauss_avg
 from .tp_helpers import _limit_m
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/claims/norm_limit.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 ETA, GAMMA, EPS = 0.6, 1.3, 0.2
@@ -367,20 +371,6 @@ def test_limit_numeric():
     errs = np.array(errs)
     assert np.all(errs[-1] < 0.12), errs
     assert np.mean(errs[-1]) < 0.75 * np.mean(errs[0]), errs
-
-
-def test_norm_output_scale_in_the_limit():
-    """Forward rule in the limit: ms(x1_t) = gamma² mu_t/(mu_t + eps) at every width (finite-width identity), so with mu_t -> mu*
-    the norm's output scale -> gamma² mu*/(mu* + eps) <= gamma²: independent of the input's scale mu* up to eps."""
-    T, n = 1, 2048
-    L = Lay(T)
-    g, m, w, fns = _run(T, n, torch.Generator().manual_seed(1), keep=True)
-    for t in (0, 1):
-        x1 = fns["x1"](g, m, t, torch)
-        ms = float((x1 ** 2).mean())
-        mu = m[L.mu(t)]
-        assert abs(ms - GAMMA ** 2 * mu / (mu + EPS)) < 1e-12
-        assert ms <= GAMMA ** 2
 
 
 def test_init_scale():

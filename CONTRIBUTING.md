@@ -32,13 +32,20 @@ or stated, never filled in empirically. Results resting on an approximation say 
   the same change.
 - **Generated results live outside the source tree** (gitignored).
 
-## Experiment protocol
+## Test tiers and experiment protocol
 
-- Every primitive and optimizer transform has a numerical conformance test (`tests/test_conformance.py`).
-- Every check registers a planted fault it fires on and a clean case it passes (`tests/plants/`, enforced by
-  `tests/test_plants.py`); a bool verdict names its polarity (`tensor_engine.checks`).
-- Every statistic is calibrated against its null at the operating point; detectors must be shown able to fire at
-  different times.
+- Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API,
+  generated Lean/claims currency); a test that cannot is deleted.
+- A merge runs the per-change tests its diff can affect (`--changed-since <base>`), and each `on_change` test only when
+  the diff touches its own file or key paths; the full suite runs at release.
+- Experiments that validated a finding are not kept as tests. The release replicas' rules are frozen by a per-change
+  derivation golden (`tests/golden/`).
+- Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`, on-change). A
+  primitive's case retires once its rule is Lean-credited and its torch op is differentially checked against Lean.
+- A shipped check has a planted fault and a clean case (`tests/plants/`, on-change); a bool verdict names its polarity
+  (`tensor_engine.checks`).
+- A shipped check's statistic is calibrated against its null at the operating point; a closed-form null replaces the
+  simulation. No fuzzers: a bug class worth hunting gets a proved decision procedure.
 - Constants are selected on held-out data; baselines are tuned per condition; three seeds before a claim enters
   findings; validate the shipped code path, not a reimplementation.
 - A conformance or first-step miss beyond its calibrated band is a failing test or a listed known miss

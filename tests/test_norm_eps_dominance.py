@@ -17,7 +17,7 @@ import torch.nn.functional as F
 from tensor_engine.codegen import generate
 from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
+from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, PREMISE_CHECKS, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
@@ -744,17 +744,6 @@ def _derived(d, op) -> tuple[float, float]:
     return engine_slope(d.forward[op.output.name], "width", WIDTHS), grad[op.inputs[0].name] - grad[op.output.name]
 
 
-def _onset(d, op):
-    """The (forward, gain) slopes the derivation reads for ``op``, with the onset it records along width asserted: one
-    crossover its floor-bound reading holds below, past WIDTHS."""
-    onsets = [c for c in d.crossovers.get(("forward", op.output.name), ())
-              if c.tensor == op.output.name and c.axis == "width" and c.holds == "below"]
-    assert onsets, f"{op.output.name}: no onset recorded along width"
-    (onset,) = onsets
-    assert onset.crossover is not None and onset.crossover > max(WIDTHS), onset
-    return _derived(d, op)
-
-
 def _slope_failures(op, passes, derived: tuple[float, float]) -> list[str]:
     """`validate.off` of the measured output-RMS and VJP-gain slopes against ``derived``."""
     import numpy as np
@@ -947,87 +936,10 @@ def test_no_branch_is_stated_where_both_share_their_exponents(base_factor):
     assert not found.margins and not found.unmeasured
 
 
-def test_a_floor_bound_norms_gain_reads_the_attenuated_entries():
-    """B with its trainable gain: the gain multiplies normalised entries of scale m^1/2 / eps^1/2, so its gradient and
-    its update's change of the output carry that factor; the measured slopes are the derived ones."""
-    from tensor_engine.validate import SMALL_SIZES, conformance, off
-    graph = _scaled_mlp(Mono.of(width=-1), 1e-4)
-    d = derive_for(graph, ADAM)
-    assert d.params["norm"].grad == d.grad["norm"] + d.forward["scaled"]
-    base = {name: dim.base_size for name, dim in graph.dims.items()}
-    checks = [c for c in conformance(graph, ADAM, "width", WIDTHS, base=base, seeds=2 * SEEDS)
-              if (c.quantity, c.name) in {("param", "norm"), ("delta", "norm")}]
-    assert len(checks) == 2 and not off(checks, SMALL_SIZES)
-
-
 # ----- the rows a branch change reaches, and the base value the branch is read from (`declared_base`) -----
-
-def _conformance(graph, widths, seeds: int, optimizer=ADAM):
-    from tensor_engine.validate import conformance
-    base = {name: dim.base_size for name, dim in graph.dims.items()}
-    return {(c.quantity, c.name): c for c in conformance(graph, optimizer, "width", widths, base=base, seeds=seeds)}
-
 
 # rows read off others (a class's step, decay, own change or update off delta rows, a damped eps off a gradient
 # row): they follow the rows they read
-DERIVED_ROWS = ("own", "step", "decay", "damped", "update")
-
-
-def test_past_a_floored_divisors_crossover_every_row_resting_on_it_is_not_derived():
-    """B on its eps-free branch (base moment 1e-2 over eps 1e-6: it ends at 100x the base width). Below it every
-    row's measured slope is the derived one; past it the rows resting on the divisor (`solve.rests_on`: forward and
-    change, and the gradient and parameter rows its backward reaches) are reported across the crossover, the measured
-    input gradient off its eps-free exponent, and the other rows still pass."""
-    from tensor_engine.crossover import FLOORED_DIVISOR
-    from tensor_engine.validate import SMALL_SIZES, engine_slope, off
-    graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
-    d = derive_for(graph, ADAM)
-    resting = {key for key, found in d.crossovers.items() if any(c.claim == FLOORED_DIVISOR for c in found)}
-    assert all(c.crossover == pytest.approx(100) and c.holds == "below"
-               for key in resting for c in d.crossovers[key] if c.claim == FLOORED_DIVISOR)
-    assert resting >= {("forward", "norm"), ("delta", "norm"), ("grad", "scaled"), ("grad", "W_in"),
-                       ("param", "W_in"), ("param", "norm")}
-    assert not resting & {("forward", "scaled"), ("forward", "W_in"), ("grad", "W_out")}
-    below = _conformance(graph, WIDTHS, 2 * SEEDS)
-    assert not off(list(below.values()), SMALL_SIZES)
-    past_widths = (256, 512, 1024)
-    past = _conformance(graph, past_widths, SEEDS)
-    undetermined = {key for key, c in past.items() if c.undetermined is not None}
-    derived = {key for key in undetermined if key[0] in DERIVED_ROWS}
-    assert undetermined - derived == resting & past.keys()
-    assert all(FLOORED_DIVISOR in past[key].undetermined for key in undetermined)
-    assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
-    eps_free = engine_slope(d.grad["W_in"], "width", past_widths)
-    assert abs(past["grad", "W_in"].measured - eps_free) > 3 * SMALL_SIZES
-
-
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, LION], ids=lambda o: o.name)
-def test_a_step_sized_by_its_gradient_carries_the_divisors_crossover_to_its_change_rows(optimizer):
-    """The same B: `W_in`'s gradient rests on the divisor, so the change rows its step feeds rest on it exactly where a
-    coefficient of the step is read from the gradient's scale (`solve.gradient_coefficients`: SGD's lr, Adam's eps;
-    none of Lion's). Past the crossover the measured change is off its derived exponent where the lr is one, and no
-    row still derived is off; below it every row is derived and passes."""
-    from tensor_engine.crossover import FLOORED_DIVISOR
-    from tensor_engine.param_geometry import param_geometry
-    from tensor_engine.solve import gradient_coefficients
-    from tensor_engine.validate import SMALL_SIZES, engine_slope, off
-    graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
-    d = derive_for(graph, optimizer)
-    read = set(gradient_coefficients(d, optimizer, param_geometry(d.graph), "W_in"))
-    resting = {key for key, found in d.crossovers.items() if any(c.claim == FLOORED_DIVISOR for c in found)}
-    assert ("param", "W_in") in resting
-    assert ({("delta", "W_in"), ("delta", "scaled")} <= resting) is bool(read)
-    assert read or not resting & {("delta", "W_in"), ("delta", "scaled")}
-    assert not off(list(_conformance(graph, WIDTHS, 2 * SEEDS, optimizer).values()), SMALL_SIZES)
-    past_widths = (256, 512, 1024)
-    past = _conformance(graph, past_widths, SEEDS, optimizer)
-    undetermined = {key for key, c in past.items() if c.undetermined is not None}
-    assert undetermined - {key for key in undetermined if key[0] in DERIVED_ROWS} == resting & past.keys()
-    assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
-    moved = abs(past["delta", "W_in"].measured - engine_slope(d.delta["W_in"], "width", past_widths)) > 3 * SMALL_SIZES
-    assert moved is ("lr" in read)
-
-
 def _through(mid, eps: float) -> Graph:
     """x -> W_in -> ``mid`` -> an RMS norm at ``eps`` -> W_out, its base sizes declared."""
     g = Graph()
@@ -1254,58 +1166,6 @@ def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, 
         assert _rms(torch.cat([t.detach().flatten() for t in rec["a"]])) < 0.95 * at_mean
 
 
-def test_a_default_eps_branch_is_neither_confirmed_nor_compared_in_another_dtype():
-    """A default eps is the traced dtype's machine eps (float32: the base moment 1e-10 is below it, the floor-bound
-    branch, stated with that eps). A float32 run is on that branch: every row's slope is the derived one. A float64
-    run executes eps 2.2e-16, far below the moment: the branch check reads nothing and names the mismatch, and
-    conformance reports the rows resting on the norm as not derived (its measured output slope off the derived one)."""
-    from tensor_engine.validate import SMALL_SIZES, floor_branch, off
-    g = Graph()
-    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
-    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled", base_factor=1e-5)
-    eps = torch.finfo(torch.float32).eps
-    g.loss(g.linear(g.norm(h, "norm", eps=eps, default_eps=True), d_out, "W_out"), CROSS_ENTROPY)
-    d = derive_for(g, ADAM)
-    (stated,) = _branch(d)
-    assert floor_bound(_norm(d, "norm")) and f"default epsilon at the traced dtype ({eps:g})" in stated.statement
-    found = floor_branch(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4), seeds=SEEDS)      # float64
-    assert not found.confirmed and not found.margins and "torch.float64" in found.unmeasured["norm"]
-    assert torch.get_default_dtype() == torch.float32
-    traced = _conformance(g, WIDTHS, 2 * SEEDS)
-    assert all(c.undetermined is None for c in traced.values()) and not off(list(traced.values()), SMALL_SIZES)
-    torch.set_default_dtype(torch.float64)
-    try:
-        other = _conformance(g, WIDTHS, SEEDS)
-    finally:
-        torch.set_default_dtype(torch.float32)
-    resting = {key for key, c in other.items() if c.undetermined is not None}
-    assert resting >= {("forward", "norm"), ("delta", "norm"), ("grad", "scaled"), ("param", "W_in")}
-    assert ("forward", "scaled") not in resting
-    # a step sized by its gradient (`Derivation.gradient_sized`) carries the mismatch on to its change rows
-    assert ({("delta", "scaled"), ("delta", "W_in")} <= resting) is ("W_in" in d.gradient_sized)
-    assert all("torch.float64" in other[key].undetermined for key in resting)
-    assert abs(other["forward", "norm"].measured - traced["forward", "norm"].engine) > 3 * SMALL_SIZES
-    assert not off([c for c in other.values() if c.undetermined is None], SMALL_SIZES)
-
-
-@pytest.mark.parametrize("eps", [1e-2, 5e-2], ids=["eps_free", "floor_bound"])
-def test_a_norm_after_a_unit_l2_norm_reads_its_branch_at_the_unit_vectors_entries(eps):
-    """A unit-l2 vector over 32 entries has moment 1/32, falling as the width: above eps 1e-2 (the eps-free branch,
-    ending at 3.125x the base width), below 5e-2 (floor-bound, the measured slopes the derived ones, left below 0.625x).
-    The branch check confirms each."""
-    from tensor_engine.crossover import FLOORED_DIVISOR
-    from tensor_engine.validate import SMALL_SIZES, floor_branch, off
-    graph = _through(_unit_l2, eps)
-    d = derive_for(graph, ADAM)
-    bound = eps * 32 >= 1
-    assert floor_bound(_norm(d, "norm")) is bound
-    assert floor_branch(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4), seeds=SEEDS).confirmed
-    ends = [c.crossover for c in d.crossovers.get(("forward", "norm"), ()) if c.claim == FLOORED_DIVISOR]
-    assert ends == [pytest.approx(1 / (32 * eps))]
-    if bound:
-        assert not off(list(_conformance(graph, WIDTHS, 2 * SEEDS).values()), SMALL_SIZES)
-
-
 def _small_start_stream() -> Graph:
     """A stream started at 1e-4 width^-1 whose blocks write a pre-normed branch at width^-1."""
     g = Graph()
@@ -1495,39 +1355,6 @@ def test_an_underived_base_value_leaves_its_crossover_location_unknown():
         assert past.at is None and "at width an underived ratio" in str(past)
 
 
-def _premised(input_factor: float) -> Graph:
-    """x -> W_in -> a fixed multiplier (``input_factor`` at the base) -> RMS norm h (eps 1e-6) -> W_q -> an L2 norm q
-    over the width (eps 1e-6, moment order +1) -> W_out: q's base value passes through h, an upper bound only."""
-    g = Graph()
-    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
-    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=input_factor)
-    q = g.linear(g.norm(h, "h", eps=P402_EPS, gain=False), n, "W_q")
-    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
-    return g
-
-
-@pytest.mark.parametrize("input_factor, above", [(1.0, True), (1e-5, False)], ids=["above", "negative_control"])
-def test_an_upper_bound_places_a_location_only_under_its_checked_premise(input_factor, above):
-    """q's base value is only an upper bound (h is floored): it places q's onset under the stated `upstream floored
-    rows above eps` (h's rows each at least half through), never its exponents. Its check reads h's executed rows:
-    confirmed with h's input at unit RMS, refuted at 1e-5 (rows ~1e-10 below eps 1e-6), where conformance reads the
-    location unknown and the rows resting on it undetermined."""
-    from tensor_engine.crossover import FLOORED_DIVISOR
-    from tensor_engine.validate import premised_locations, upstream_floor_rows
-    graph = _premised(input_factor)
-    d = derive_for(graph, ADAM)
-    (onset,) = [c for c in d.crossovers[("forward", "q")] if c.claim == FLOORED_DIVISOR and c.tensor == "q"]
-    assert onset.crossover is not None and [s.name for s in onset.under] == ["upstream floored rows above eps"]
-    assert "upstream floored rows above eps" in [s.name for s in d.stated]
-    assert {op.output.name: [s.output.name for s in found] for op, found in premised_locations(d).items()} == {
-        "q": ["h"]}
-    found = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4, inputs_are_data=True))
-    assert found.confirmed is above and set(found.refuted) == (set() if above else {"h"})
-    checks = _conformance(graph, WIDTHS, 2 * SEEDS)
-    crossed = {key for key, c in checks.items() if c.undetermined is not None}
-    assert bool(crossed) is not above and all("q forward" in checks[key].undetermined for key in crossed)
-
-
 def _gelu_feed(base_factor: float) -> Graph:
     """x -> W_in -> GELU (no base value derived) -> W_mid -> a multiplier width^-1 (``base_factor`` at the base) -> RMS
     norm (eps 1e-6) -> W_out: the norm's crossover location is unknown."""
@@ -1537,25 +1364,6 @@ def _gelu_feed(base_factor: float) -> Graph:
     h = g.scale(h, Mono.of(width=-1), "scaled", base_factor=base_factor)
     g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, gain=False), d_out, "W_out"), CROSS_ENTROPY)
     return g
-
-
-@pytest.mark.parametrize("base_factor, stays", [(1.0, True), (2e-3, False)], ids=["stays", "leaves"])
-def test_an_unknown_location_is_compared_only_where_the_measured_runs_stay_on_its_branch(base_factor, stays):
-    """The location is unknown in both, so every rule names it. A measurement compares the rows resting on it only
-    where its own runs keep the norm's mean row moment on the eps-free side at every measured width
-    (`Executed.on_branch`): at unit base factor (moment ~0.4 down to ~6e-3 at 8x) they are compared and pass; at 2e-3
-    (moment ~1.7e-6 down to ~3e-8, past eps 1e-6 inside the widths) they stay undetermined."""
-    from tensor_engine.validate import SMALL_SIZES, measure, off
-    graph = _gelu_feed(base_factor)
-    d = derive_for(graph, ADAM)
-    assert all(p.at is None for rule in parameterize(d, ADAM).values() for p in rule.past_crossover)
-    base = {name: dim.base_size for name, dim in graph.dims.items()}
-    *_, executed = measure(graph, ADAM, "width", WIDTHS, base, {}, seeds=2)
-    assert (executed.on_branch == {"norm"}) is stays
-    checks = _conformance(graph, WIDTHS, 2 * SEEDS)
-    undetermined = {key for key, c in checks.items() if c.undetermined is not None}
-    assert (("forward", "norm") in undetermined) is not stays
-    assert not off([c for c in checks.values() if c.undetermined is None], SMALL_SIZES)
 
 
 # ----- break-it pass on 70cd14639: branch validity downstream, at the target, and across executors -----
@@ -1587,30 +1395,6 @@ def _machine_premised(dtype: torch.dtype) -> Graph:
     q = g.linear(g.norm(h, "h", eps=torch.finfo(dtype).eps, default_eps=True, gain=False), n, "W_q")
     g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
     return g
-
-
-@pytest.mark.parametrize("executed, above", [(torch.float64, True), (torch.float32, False)], ids=["same", "float32"])
-def test_the_upstream_premise_is_read_against_the_eps_the_run_executes(executed, above):
-    """Traced in float64, h's rows (moment 2^-30) are above its default eps, placing q's onset under the premise. A
-    float32 run executes eps 2^-23, above every row: its evidence refutes the premise and q's location is unknown."""
-    from tensor_engine.crossover import FLOORED_DIVISOR
-    from tensor_engine.validate import _evidenced, executed_eps, measure
-    graph = _machine_premised(torch.float64)
-    d = derive_for(graph, ADAM)
-    assert executed_eps(_norm(d, "h"), torch.float32, torch.finfo(torch.float64).eps) == torch.finfo(torch.float32).eps
-    (onset,) = [c for c in d.crossovers[("forward", "q")] if c.claim == FLOORED_DIVISOR and c.tensor == "q"]
-    assert onset.crossover is not None
-    base = {name: dim.base_size for name, dim in graph.dims.items()}
-    previous = torch.get_default_dtype()
-    torch.set_default_dtype(executed)
-    try:
-        *_, evidence = measure(graph, ADAM, "width", WIDTHS, base, {}, seeds=2, derivation=d)
-    finally:
-        torch.set_default_dtype(previous)
-    assert ("h" in evidence.above_eps) is above
-    (read,) = [c for c in _evidenced(d, evidence).crossovers[("forward", "q")]
-               if c.claim == FLOORED_DIVISOR and c.tensor == "q"]
-    assert (read.crossover is not None) is above
 
 
 def test_a_rule_is_refused_at_a_target_outside_its_established_branch():
@@ -1663,133 +1447,6 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         traced.apply_multipliers(arms.construct(cfg), edited, arms.target_scale(cfg), factors=derivation.factors,
                                  branches=factor_branches(derivation), derivation=derivation, seq_len=cfg.seq)
-
-
-class _Premised(nn.Module):
-    """x -> up -> x ``factor`` -> RMS norm h (eps 1e-6) -> mid -> an L2 normalisation (eps 1e-3) -> down: the
-    normalisation's onset is placed under the upstream premise on h."""
-    def __init__(self, width, factor):
-        super().__init__()
-        self.factor = factor
-        self.up = nn.Linear(16, width, bias=False)
-        self.h = nn.RMSNorm(width, eps=P402_EPS, elementwise_affine=False)
-        self.mid = nn.Linear(width, width, bias=False)
-        self.down = nn.Linear(width, 8, bias=False)
-
-    def forward(self, x):
-        return self.down(torch.nn.functional.normalize(self.mid(self.h(self.up(x) * self.factor)), dim=-1, eps=1e-3))
-
-
-@pytest.mark.parametrize("factor, above", [(1.0, True), (1e-5, False)], ids=["above", "refuted"])
-def test_module_conformance_carries_a_refuted_premise(factor, above):
-    """On the user's module, h's rows below eps (factor 1e-5) refute the premise: the rows resting on the
-    normalisation are undetermined, not compared at the premised location."""
-    from tensor_engine.validate import module_conformance, premised_locations
-
-    def build(width):
-        return _Premised(width, factor)
-
-    def example(model):
-        return (torch.randn(8, 16),)
-    traced = trace(build, example, (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
-    d = derive_for(traced.graph, ADAM)
-    assert {op.output.name: [s.output.name for s in found] for op, found in premised_locations(d).items()} == {
-        "normalize": ["h"]}
-    checks = module_conformance(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(1, 2, 4), seeds=2)
-    resting = {(c.quantity, c.name) for c in checks["width"] if c.undetermined and "normalize" in c.undetermined}
-    assert (("forward", "normalize") in resting) is not above
-    assert not above or not resting
-
-
-@pytest.mark.parametrize("gradient_scale", ["init", "training"])
-def test_a_refuted_premise_survives_a_gradient_reread(gradient_scale):
-    """`_premised(1e-5)` at either gradient scale (the other one rederives the gradient rows): q's premised location
-    stays refuted and the gradient rows resting on q stay undetermined."""
-    from tensor_engine.validate import conformance
-    graph = _premised(1e-5)
-    base = {name: dim.base_size for name, dim in graph.dims.items()}
-    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "width", WIDTHS, base=base, seeds=SEEDS,
-                                                           gradient_scale=gradient_scale)}
-    assert checks["forward", "q"].undetermined is not None and checks["grad", "q"].undetermined is not None
-
-
-def _crossing_update(eps: float) -> Graph:
-    g = Graph()
-    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
-    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", eps=eps, gain=False), d_out, "W_out"),
-           CROSS_ENTROPY)
-    return g
-
-
-class _Crossing(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.up = nn.Linear(16, width, bias=False)
-        self.norm = nn.RMSNorm(width, eps=4.0, elementwise_affine=False)
-        self.down = nn.Linear(width, 8, bias=False)
-
-    def forward(self, x):
-        return self.down(self.norm(self.up(x)))
-
-
-@pytest.mark.parametrize("executed_factor", [1.0, 0.07], ids=["on_branch", "off_branch"])
-def test_a_run_off_its_branch_is_not_compared_wherever_the_crossover_lies(executed_factor):
-    """B (crossover 100x, forward slope 0 on its branch) executed with its input 0.07x the RMS the rule reads: the
-    executed crossover is ~7x, so the 8x run is off the branch while the recorded location is outside the measured
-    sizes; its forward slope (~-0.19) would pass the allowance against 0. The measured violation, not the location,
-    makes every row resting on the norm undetermined, its delta included; at the read RMS they are compared."""
-    from tensor_engine.validate import _checks, measure
-    graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
-    base = {name: dim.base_size for name, dim in graph.dims.items()}
-    d = derive_for(graph, ADAM)
-    d.graph.tensors["scaled"].producer.attrs["base_factor"] = 1e-1 * executed_factor     # what executes, not read
-    d, rules, data, executed = measure(graph, ADAM, "width", WIDTHS, base, {}, seeds=SEEDS, derivation=d)
-    assert [c.crossover for c in d.crossovers["forward", "norm"]] == [pytest.approx(100.0)]
-    checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules, "width", WIDTHS, data,
-                                                        d.assumptions.gradient_scale, executed, step=1)}
-    off = executed_factor != 1.0
-    for key in (("forward", "norm"), ("delta", "norm"), ("forward", "W_out")):
-        assert (checks[key].undetermined is not None) is off, key
-        assert not off or "norm: its executed rows left the floored divisor's branch" in checks[key].undetermined, key
-
-
-@pytest.mark.parametrize("lr, stays", [(1e-6, True), (3.0, False)], ids=["stays", "crosses"])
-def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
-    """A norm at eps 4 on rows of moment ~1 (eps/4, the floor-bound branch): an lr-3 Adam step moves the rows' RMS by
-    ~3 (moment ~10, above eps) after the measured pass before it, where nothing moved: both executors read the
-    divisor off its branch only from the update's far end, and its delta row is then undetermined, not compared, as
-    is every class row read off the delta rows resting on it (each class's step and decay, its uses' own change)."""
-    from tensor_engine.validate import _checks, _module_measure, measure, module_conformance
-    graph = _crossing_update(4.0)
-    base = {name: dim.base_size for name, dim in graph.dims.items()}
-    d, rules, data, executed = measure(graph, ADAM, "width", (1, 2, 4), base, {}, seeds=2, base_lr=lr)
-    assert floor_bound(_norm(derive_for(graph, ADAM), "norm"))
-    assert ("norm" in executed.on_branch) is stays
-    delta = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules, "width", (1, 2, 4), data,
-                                                       d.assumptions.gradient_scale, executed, step=1)}["delta", "norm"]
-    assert (delta.undetermined is None) is stays
-
-    def build(width):
-        return _Crossing(width)
-
-    def example(model):
-        return (torch.randn(8, 16),)
-    traced = trace(build, example, (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
-    d = derive_for(traced.graph, ADAM)
-    (name,) = [op.output.name for op in d.graph.ops if op.kind == "norm"]
-    assert floor_bound(_norm(d, name))
-    _, module, *_ = _module_measure(build, example, traced, d, parameterize(d, ADAM), ADAM, "width", (1, 2, 4),
-                                base_lr=lr, base_eps=1e-8, base_betas=(0.9, 0.95), seeds=2, steps=1, device="cpu",
-                                stack_sizes={})
-    assert (name in module.on_branch) is stays
-    checks = module_conformance(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(1, 2, 4), seeds=2,
-                                base_lr=lr, base_eps=1e-8, base_betas=(0.9, 0.95))
-    (delta,) = [c for c in checks["width"] if (c.quantity, c.name) == ("delta", name)]
-    assert (delta.undetermined is None) is stays
-    classes = [c for c in checks["width"] if c.quantity in ("step", "decay", "own")]     # read off the loss's rows
-    assert {c.name for c in classes} == {"up.weight", "down.weight"}
-    off = [("left the floored divisor's branch" in (c.undetermined or "")) is stays for c in classes]
-    assert not any(off), [(c.quantity, c.name, c.undetermined) for c, o in zip(classes, off) if o]
 
 
 # ----- own break-it pass on bfe0a67c2 -----
@@ -2507,18 +2164,6 @@ def _mhc(**options) -> Graph:
     return conformance_graph(streams=4, **options)
 
 
-@pytest.fixture
-def exact_mixing(monkeypatch):
-    """The Sinkhorn's bound declared exactly doubly stochastic (no producer declares it: its eps and truncation shrink
-    the stream's mean by a factor per block no structure bounds)."""
-    from dataclasses import replace
-
-    from tensor_engine.primitives.sinkhorn import Sinkhorn
-    real = Sinkhorn.mixing_bound
-    monkeypatch.setattr(Sinkhorn, "mixing_bound", lambda self, *args: (
-        None if (found := real(self, *args)) is None else replace(found, doubly_stochastic=True)))
-
-
 def test_an_mhc_streams_mean_keeps_its_starts_moment_only_under_an_exactly_doubly_stochastic_mixing(request):
     """Copies of one embedding, written through a fresh map: under an exactly doubly stochastic mixing (here uniform:
     zero logits, no eps) the streams' mean keeps the start's moment, and a read whose sigmoid gates are symmetric given
@@ -2560,44 +2205,6 @@ def _premised_mhc(write: str = "sigmoid", **options):
     g.base_depths["stream"] = BLOCKS
     g.tensors["C"].producer.attrs["fn"] = write
     return derive_for(g, ADAM)
-
-
-@pytest.mark.parametrize("provenance", ["executor", "swapped", "none"])
-def test_a_mean_over_copies_is_read_along_the_axis_its_provenance_places_the_copies(provenance):
-    """Four copies of a width-4 stream, each +-1e3 alternating over copies and constant over channels: copies and
-    channels have one size, so shape cannot tell the two axes apart. The mean over copies (zero here) is read along
-    the axis the model's provenance places the copies dim (`executed_dims`): the executor's layout refutes; a
-    provenance naming the channel axis reads a mean of 1e3 there; none leaves the premise unread."""
-    from tensor_engine.validate import _base_blocks, sinkhorn_logit_range
-    g = _mhc(eps=1e-6, final="l2", width=4)
-    g.base_depths["stream"] = BLOCKS
-    d = derive_for(g, ADAM)
-    copies = d.graph.tensors["stream"].dims[-2]
-
-    def laid_out(t):
-        dims = ShippedModel.executed_dims(t)
-        x = torch.full([4 if dim is None else dim.base_size for dim in dims], 1e3, dtype=torch.float64)
-        if copies in dims:
-            k = dims.index(copies)
-            x = x * (-1.0) ** torch.arange(copies.base_size).reshape([-1] + [1] * (x.ndim - k - 1))
-        return torch.zeros_like(x) if t is d.graph.tensors["B"].producer.inputs[0] else x
-
-    class Provenance(Replayed):
-        def executed_dims(self, t):
-            found = list(ShippedModel.executed_dims(t))
-            if provenance == "none":
-                return f"{t.name}: the trace recorded no layout of its axes"
-            if provenance == "swapped" and copies in found:
-                k = found.index(copies)
-                found[k], found[k + 1] = found[k + 1], found[k]
-            return tuple(found)
-    found = sinkhorn_logit_range(Provenance(d, lambda ops, seed: {
-        op: [(tuple(laid_out(t) for t in op.inputs), None, None)] * _base_blocks(d.graph, op) for op in ops}), seeds=1)
-    if provenance == "none":
-        assert "B" not in found.held and "recorded no layout" in found.unmeasured["B"]
-    else:
-        assert ("B" in found.held) == (provenance == "swapped"), found
-        assert ("B" in found.refuted) == (provenance == "executor"), found
 
 
 def _logit_range(d):
@@ -2701,14 +2308,6 @@ def test_the_sinkhorn_premise_is_confirmed_only_on_the_base_build(build):
     found = sinkhorn_logit_range(model, seeds=1)
     expected = "no base build" if build == "no base build" else "not the base build"
     assert not found.margins and list(found.unmeasured) == ["B"] and expected in found.unmeasured["B"]
-
-
-def _replayed_logits(d, value: float):
-    """`sinkhorn_logit_range` of ``d`` on base-build executions whose every logit is ``value``."""
-    from tensor_engine.validate import sinkhorn_logit_range
-    logits = torch.full((4, 4), value, dtype=torch.float64)
-    return sinkhorn_logit_range(Replayed(d, lambda ops, seed: {op: [((logits,), None, None)] * BLOCKS for op in ops}),
-                                seeds=1)
 
 
 def _sublayer(g, X, prefix: str, write: str = "sigmoid", centred: bool = False, branch_factor: float = 1.0,

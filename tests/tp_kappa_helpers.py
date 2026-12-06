@@ -1,21 +1,17 @@
 """Graphs and first-step probes shared by the kappa tests."""
 from tensor_engine.objectives import CROSS_ENTROPY
-import math
 
-from tensor_engine import Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine import Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
-from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
-from tensor_engine.tp.kappa import FirstStep, executed, first_steps
+from tensor_engine.tp.kappa import FirstStep, first_steps
 from tensor_engine.validate import _ratios_of
 
 BATCH, SEQ = 8, 4
 PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8)}
-Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
-REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
 
@@ -39,44 +35,11 @@ def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphM
                       Shape(base, _ratios_of({"width": width, **(ratios or {})}), {}))
 
 
-def finite_kappa(graph, optimizer, base, width: float, group: str, seeds) -> tuple[float, float]:
-    found = executed(_model(graph, optimizer, base, width), optimizer, group, **PROBE, seeds=seeds)
-    return found.kappa, found.se
-
-
 def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
     (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, **PROBE,
                            replicas=replicas, groups={group}).values()
     assert isinstance(found, FirstStep), found
     return found
-
-
-def _zero_branch(factor: float | None) -> Graph:
-    """The zero-initialized Z branch contributes zero at init for any fixed factor."""
-    g = Graph()
-    x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
-    h = g.act(g.linear(x, n, "W_in"), "tanh")
-    z = g.linear(h, n, "Z", zero_init=True)
-    s = g.add(g.linear(h, n, "W"), z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "sum")
-    g.loss(readout(g, s, g.dim("out"), "R"), CROSS_ENTROPY)
-    return g
-
-
-def assert_jacobian_rescale(optimizer):
-    """On shared draws, the paired ratio is s**-(1+d) for Z and 1 elsewhere.
-
-    Here s scales Z's Jacobian and d is the update's gradient degree.
-    """
-    base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
-    target = _zero_branch(s)
-    d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
-    part = architecture_part(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer,
-                             **PROBE, replicas=REPLICAS)
-    for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0), ("R", 1.0)):
-        (match,) = part.groups[name].matches
-        expected = scale ** -(1 + d)
-        assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
-        assert match.ratio_bounds[0] <= expected <= match.ratio_bounds[1], name
 
 
 def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:

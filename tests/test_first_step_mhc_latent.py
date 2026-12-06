@@ -22,6 +22,10 @@ from tensor_engine.use_kernels import Coherence, Uses
 from tests import bands
 from tests.first_step_mhc_cases import RADIAL, THROUGH, _misses, _predict, directed
 
+pytestmark = pytest.mark.on_change("tensor_engine/latent.py", "tensor_engine/primitives/mix.py",
+                                   "tensor_engine/primitives/sinkhorn.py",
+                                   "tensor_engine/primitives/hyper_residual.py")
+
 
 POSITIVE = r"a per-use factor not shown to stay away from 0"
 # per-use gates whose op keeps them positive (sigmoid), on four or two streams, a shifted read of tanh copies, a bias

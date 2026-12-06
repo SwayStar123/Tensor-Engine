@@ -102,7 +102,7 @@ def frontier_graph(model: str, axes: tuple[str, ...] | None = None):
     rep = REPLICAS[model]
     trace_axes = rep.trace_axes if axes is None else {axis: rep.trace_axes[axis] for axis in axes}
     torch.manual_seed(0)
-    # graph only: the graph-equals-model check of these traces runs in `tests/frontier_replicas_shared.traced`
+    # graph only: the graph-equals-model check of these traces runs in `tools/behaviour_dump._replica_dump`
     return trace(lambda **kw: rep.build(**{**rep.defaults, **kw}),
                  lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
                  axes=trace_axes, check=False).graph

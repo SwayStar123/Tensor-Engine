@@ -59,7 +59,7 @@ from tests.step_constants_cases import ATTENTION_BASE, _attention_graph, _expand
 from tests.test_capture import RANK_ONE, _block as _capture_block
 from tests.test_dual_max_norm import ATOMS, THIRDS, _packed
 from tests.test_rules_data import _hand_graph
-from tests.test_tp_primitives import _extents, _physical_layout_cases, _stored
+from tests.tp_primitive_cases import _extents, _physical_layout_cases, _stored
 from tests.test_uniqueness import A, B, _lp as _uniqueness_lp
 
 NAN = float("nan")
@@ -546,7 +546,7 @@ def _physical(index: int):
 
 @functools.cache
 def _physical_tensors():
-    """`tests.test_tp_primitives`' stored grid and unrecorded tensor of one feature, and its sizes."""
+    """`tests.tp_primitive_cases`' stored grid and unrecorded tensor of one feature, and its sizes."""
     graph = Graph()
     feature = graph.dim("feature")
     return _stored(("batch", feature, 3, 5), feature), _stored(None, feature), _extents(feature=2, taps=3), feature

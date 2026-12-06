@@ -41,12 +41,6 @@ def _adam_setup(builder):
     return graph, d, parameterize(d, ADAM)
 
 
-def _logits(model, inputs):
-    torch.manual_seed(0)
-    (y,), _ = model(None, inputs=inputs)
-    return y
-
-
 def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
     """`lipschitz.measure`, differentiable (a masked entry, -inf, is absent)."""
     x = x.masked_fill(torch.isneginf(x), 0.0)

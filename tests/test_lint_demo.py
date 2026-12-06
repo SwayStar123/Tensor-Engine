@@ -17,7 +17,10 @@ from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
 from tests.test_lint import assert_directions_hold, dead_whole, rounding_bounds
 
-pytestmark = pytest.mark.usefixtures("one_thread")
+pytestmark = [pytest.mark.usefixtures("one_thread"), pytest.mark.on_change("tensor_engine/frontend.py",
+                                                                           "tensor_engine/linting.py",
+                                                                           "tests/requirements-corpus.txt",
+                                                                           "experiments/lint_demo.py")]
 
 K_BIAS = "model.vit.layers.0.attention.k_proj.bias"
 QKV_BIAS = "model.blocks.0.attn.qkv.bias"

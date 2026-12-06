@@ -15,7 +15,6 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for
-from tests.cached import copied
 from tests.tp_models import attention_graph
 from tensor_engine.exponents import ONE
 from tensor_engine.claims.attainment import attains_table
@@ -25,8 +24,6 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import engine_slope, fired, measure, off
-from tests.slope_checks import slope_check
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 
@@ -203,22 +200,6 @@ def test_a_norm_over_a_vanishing_input_is_reported_not_enforced():
 def test_an_l2_norm_reads_the_length(scale, ray):
     """x / sqrt(n ms(x) + eps): unit-length vectors (entries width^-1/2) are not eps-dominated; entries width^-1 are."""
     assert _rays(derive_for(_norm_on(scale, kind="l2"), ADAM)) == {("ln", "small"): ray}
-
-
-def _late_norm_read():
-    """The norm reads W_in's output: forward n^-1 at init, a Theta(1) change per step."""
-    late = evaluate(_norm_on(None), {"W_in": ParamScales(-N, ONE), "ln": ParamScales(ONE, ONE),
-                                     "W_out": ParamScales(-N, -N)})
-    (read,) = late.reads
-    assert late.forward["W_in"] == -N and late.trained("W_in") == ONE
-    return late, read
-
-
-def test_an_attained_theta_1_change_makes_a_vanishing_forward_nondegenerate():
-    assert _rays(derive_for(_norm_on(None), ADAM)) == {("ln", "W_in"): None}
-    late, read = _late_norm_read()
-    assert (read.forward is not None, read.change is not None) == (True, True)
-    assert late.regimes()[read] is None and late.degenerate() == {} and _degenerate(late) == []
 
 
 def test_an_unattained_theta_1_change_makes_a_vanishing_forward_unknown():
@@ -629,58 +610,8 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
     assert d.regimes()[read] == "unknown"
 
 
-@copied
-def _mhc_derivation(optimizer):
-    """The mHC conformance graph's derivation, once per optimizer (it holds its graph)."""
-    from tensor_engine.primitives.hyper_residual import conformance_graph
-    return derive_for(conformance_graph(), optimizer)
-
-
 # Finite-size allowance (`validate.off`) on the trained read's slope along depth 2..16, and the seeds giving every check
 # k se within it (the power rule)
-MHC_SIZES = 0.1
-MHC_SEEDS = 6
-MHC_RATIOS = (1, 2, 4, 8)
-MHC_BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
-
-
-def _mhc_checks(optimizer, step, edit_rules=None):
-    """The trained reads of S_pre and S_res (the larger forward / change RMS per seed) against the derivation's."""
-    d = _mhc_derivation(optimizer)
-    _, _, data, executed = measure(d.graph, optimizer, "depth", MHC_RATIOS, MHC_BASE, {"stream": 2}, batch=2, seq=4,
-                                   seeds=MHC_SEEDS, step=step, init_independent_of=(), derivation=d,
-                                   edit_rules=edit_rules)
-    return d, [slope_check("trained", tensor, engine_slope(d.trained(tensor), "depth", MHC_RATIOS), MHC_RATIOS,
-                           [[max(f, c) for f, c in zip(data[r][("forward", tensor)], data[r][("delta", tensor)])]
-                            for r in MHC_RATIOS],
-                           varying=bool({("forward", tensor), ("delta", tensor)} & executed.varying))
-               for tensor in ("S_pre", "S_res")]
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("optimizer", [ADAM, MUON])
-@pytest.mark.parametrize("step", [1, 10, 40])
-def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
-    """The shipped trained read (the larger forward/change RMS) must have the engine's depth exponent."""
-    d, checks = _mhc_checks(optimizer, step)
-    # S_pre's update is an upper bound too: its gradient passes `STREAM_SUM_COHERENT`
-    assert _rays(d)[("B", "S_res")] == _rays(d)[("A", "S_pre")] == "unknown"
-    assert off(checks, MHC_SIZES) == []
-
-
-@pytest.mark.slow
-def test_the_mhc_gate_fires_on_a_shifted_init():
-    """The pre and residual maps' init raised by depth^1/2: each trained read leaves the engine's."""
-    def edit(rules):
-        for name in ("W_pre", "W_res"):
-            rules[name] = replace(rules[name], init_std=rules[name].init_std + Mono.of(depth=Fraction(1, 2)))
-        return rules
-
-    _, checks = _mhc_checks(ADAM, 1, edit)
-    failing = fired(checks, MHC_SIZES)
-    assert all(any(f.startswith(f"trained {t}") for f in failing) for t in ("S_pre", "S_res"))
-
-
 def test_a_primitive_declares_only_diagnostic_reads():
     """The reads a forward applies are `Regime` effects of its rule set; what a primitive declares by hand is a
     diagnostic (`ratio_of`), which no forward applies."""

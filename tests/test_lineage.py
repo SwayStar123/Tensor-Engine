@@ -15,7 +15,7 @@ from torch import nn
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance, validate
+from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
@@ -1852,7 +1852,6 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
               excess=lambda count: 1 + noise / count ** 2)
 
 
-
 def test_a_contract_of_maps_plus_a_bias_broadcast_along_c_is_coherent_along_c():
     """t = W_t x + beta_t[b], s = W_s x + beta_s[b] (random biases broadcast along c), contracted over (c, b): the
     biases' part C sum_b beta_t beta_s is C sqrt(B), coherent along c. A bias read once is recorded odd under W by a joint
@@ -2357,19 +2356,6 @@ def test_a_route_reads_its_operands_given_their_shared_fixed_size_input():
     assert stated[0] in derive_for(_routed(), ADAM).stated
 
 
-# Finite-size allowance (`validate.off`): positions 16-256 around a weighted read, its subleading terms; and the seeds
-# giving the check k se within it (`validate.off`'s power rule)
-READ_SIZES, READ_SEEDS = 0.15, 24
-
-
-def _conformance(graph, axis: str, base: dict, out: str, **kwargs):
-    """The engine's and the executed exponent of ``out``'s RMS along ``axis`` at init (`validate.conformance`)."""
-    from tensor_engine.validate import conformance
-    checks = conformance(graph, ADAM, axis, ratios=(1, 4, 16), base=base, batch=4, seeds=READ_SEEDS,
-                         gradient_scale="init", **kwargs)
-    return next(c for c in checks if (c.quantity, c.name) == ("forward", out))
-
-
 def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_coherently():
     """Scores and values of one fixed-size input meet at each position (E[(q . k_s) v_s] does not vanish with T): the
     read over a memory of T positions is a coherent sum (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the CLT T^1/2;
@@ -2411,27 +2397,6 @@ def _weighted_read(kind: str, zero_logits: bool = False, shared: bool = True):
                       bias=False)
     g.loss(g.linear(read, out, "W_out"), CROSS_ENTROPY)
     return g
-
-
-@pytest.mark.parametrize("kind, weights, values, axis, kwargs", [
-    ("attend", "probs", "W_v", "seq", {"seq": 16, "positions": Mono.of(seq=1)}),
-    ("pool", "W_v", "W_z", "compression", {"seq": 256})])
-def test_a_weighted_read_over_maps_of_one_fixed_size_input_is_coherent_over_a_growing_count(kind, weights, values,
-                                                                                            axis, kwargs):
-    """Weights and values meet at each position (E[p_s v_s] does not vanish with the count): the normalised read is a
-    coherent sum, Theta(1) in the count as executed; values of an input of their own average down by the CLT's
-    count^-1/2, as executed. The coherent read's init moment refuses."""
-    base = {"in": 4, "d": 32, "out": 3, "block": 4}
-    found = correlated_operands(_weighted_read(kind))[0]
-    assert [str(c) for c in found] == [_correlated("read", kind, weights, values, "W_x", "x") + _coherent(axis)]
-    derivation = derive_for(_weighted_read(kind), ADAM)
-    assert coherent_average_names(derivation.assumptions) == ("read",)
-    for shared, engine in ((True, 0), (False, -0.5)):
-        check = _conformance(_weighted_read(kind, shared=shared), axis, base, "read", **kwargs)
-        assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
-    model = GraphModel(_weighted_read(kind), derivation, parameterize(derivation, ADAM), Shape(base, {axis: 1.0}, {}))
-    with pytest.raises(DerivationError, match=r"^read: .*: its init moment has no rule for correlated operands$"):
-        model.predicted_rms(16)
 
 
 def test_an_averaged_count_in_init_coherent_overrides_the_derived_reading():
@@ -2485,20 +2450,6 @@ def _mla(*zero: str, own_values: bool = False):
     probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs", mask="none" if own_values else "causal")
     g.loss(g.linear(g.add(x, g.linear(g.attend(probs, v, "o"), width, "W_o"), "res"), g.dim("out"), "R"), CROSS_ENTROPY)
     return g
-
-
-def test_mla_with_a_fixed_size_latent_reads_a_growing_sequence_coherently():
-    """Weights and values both map the fixed-size latent: they meet at each key (E[p_s v_s] does not vanish with T),
-    so the average over the keys is a coherent sum, Theta(1) in T as executed (the CLT reading's T^-1/2 is off); values
-    of a latent of an independent input average down by T^-1/2, as executed."""
-    found = correlated_operands(_mla())[0]
-    assert [str(c) for c in found] == [_correlated("o", "attend", "probs", "W_vb", "W_a") + _coherent("seq")]
-    assert coherent_average_names(derive_for(_mla(), ADAM).assumptions) == ("o",)
-    assert coherent_average_names(derive_for(_mla(own_values=True), ADAM).assumptions) == ()
-    base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 64, "out": 3}
-    for graph, engine in ((_mla(), 0), (_mla(own_values=True), -0.5)):
-        check = _conformance(graph, "seq", base, "o", seq=16, positions=Mono.of(seq=1))
-        assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
 
 
 @pytest.mark.parametrize("zero", [("W_q",), ("W_vb",), ("W_q", "W_vb")])

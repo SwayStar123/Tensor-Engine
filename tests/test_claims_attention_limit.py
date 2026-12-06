@@ -53,6 +53,9 @@ from . import bands
 from .lean_runner import build_exe, decode, failure, floats, requires_lean
 from .tp_helpers import _limit_exact, _limit_m, _moment
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/attention_limit.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 D = torch.float64
 ETA = 0.4
 

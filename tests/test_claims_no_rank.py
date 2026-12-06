@@ -33,6 +33,9 @@ from tests import bands
 from .test_claims_programs import ETA, RHO_M, _limit_deg, _prog_mlp, _run_m
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/no_rank.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 LIMIT_SAMPLES = 1_000_000
 
 

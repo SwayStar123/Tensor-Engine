@@ -31,6 +31,9 @@ from tensor_engine import setup_runtime, torch_ops
 from tests import bands
 from tests.cached import cache
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/universality.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 SEEDS = 16
 Z_MAX = 5.0       # |z| bound: Student t with SEEDS - 1 dof, P(|t| > 5) = 1.6e-4 per statistic
 

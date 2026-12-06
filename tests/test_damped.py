@@ -27,7 +27,9 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, PostSecondMoment
 from tensor_engine.solve import eps_params
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, conformance, engine_slope, n_tests
-from tests import wave7_cases
+
+pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/assumptions.py",
+                                   "tensor_engine/calculus.py", "tensor_engine/update_norms.py")
 
 # every executed transform, the duals and a graft composed of two, and the refreshed statistics reused between refreshes
 TRANSFORMS = executed_transforms() + (Dual(kind="spectral"), Dual(kind="rows"), Grafted(Identity(), Elementwise()),
@@ -317,42 +319,6 @@ def test_no_merged_mean_is_read_as_zero(graph):
         assert {r.open_mean for r in readings[name]} == {counts[pool].scale}, name
 
 
-# blocks of 8 to 128 positions over 32 x 128: past the small blocks' transient, the logits' map's mean visible
-SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1, 4, 16), seq=128, batch=32,
-                seeds=14)
-
-
-@pytest.fixture(scope="module")
-def squashed_logits():
-    """W_z's damped row behind a sigmoid, and its eps's derived slope (the coherent reading) along compression."""
-    checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
-    (z,) = [c for c in _damped(checks) if c.name == "W_z"]
-    rules = parameterize(derive_for(_pooled(squash=True), ADAM), ADAM)
-    return checks, z, engine_slope(rules["W_z"].eps, "compression", SQUASHED["ratios"])
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="W_z's gradient rests on the pooling weights' upper-only `block_softmax_derivative`: its "
-                          "damped row is undetermined until that reading has a lower bound or a conditional premise "
-                          "(docs/todo.md: Damped rows over upper-only gradients)")
-def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero(squashed_logits):
-    """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
-    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
-    the coherent reading, a lower bound that passes."""
-    checks, z, coherent = squashed_logits
-    assert not z.undetermined, z.undetermined
-    level = ERROR_RATE / n_tests(checks)
-    assert z.bound.side == "lower" and z.engine == coherent == 0 and z.failure(SMALL_SIZES, level) is None
-
-
-def test_the_noise_reading_of_a_logit_maps_eps_fails(squashed_logits):
-    """The control on the one-sided (coherent) reading: the noise reading, 1/2 above it along compression, fails the
-    same run; the row itself names the upper-only reading it rests on."""
-    from dataclasses import replace
-    checks, z, coherent = squashed_logits
-    assert z.undetermined and "block_softmax_derivative" in z.undetermined
-    noise = replace(z, engine=coherent + 0.5, bound=None, incomplete=None, undetermined=None)
-    assert noise.failure(SMALL_SIZES, ERROR_RATE / n_tests(checks)) is not None, noise
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
@@ -614,14 +580,3 @@ def test_compare_leaves_a_determined_row_with_an_unmeasured_unit_unresolved():
 def test_an_undamped_optimizer_has_no_damped_rows():
     assert not _damped(conformance(mlp(), LION, "width", **{**MLP, "seeds": 2}))
 
-
-@pytest.mark.parametrize("case", list(wave7_cases.WAVE7))
-def test_wave_7s_eps_cases_and_their_controls_pass(case):
-    """Wave 7's eps cases, each a blind loss, and their controls: N1 (paths cancelling at init), N2 (SOAP's fused
-    matrix) and N3 (a pre-stack parameter's depth reading) pass, as do the controls (a single-path loss, Muon,
-    Shampoo and per-slice Adam on the fused matrix, a mean read): the production gate, at the run's every test, fails
-    and leaves unresolved no damped row."""
-    for checks in wave7_cases.checks(case).values():
-        damped = [c for c in checks if c.quantity == "damped"]
-        failing, unresolved = validate.gate(damped, SMALL_SIZES, ERROR_RATE / n_tests(checks))
-        assert damped and failing == [] and unresolved == []

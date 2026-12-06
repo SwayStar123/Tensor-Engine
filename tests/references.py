@@ -607,8 +607,7 @@ KNOWN_DISAGREEMENTS.update({
 })
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not
-# papers: no transcribed source, so outside `PAPER_CLAIM_RECORDS` and its source check). Measured values:
-# `python -m experiments.fuzz.optim cases`.
+# papers: no transcribed source, so outside `PAPER_CLAIM_RECORDS` and its source check).
 
 
 def P16_LR(gamma: Fraction) -> Mono:

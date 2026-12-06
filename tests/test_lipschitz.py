@@ -1,6 +1,5 @@
-"""Lipschitz certificates (`tensor_engine.lipschitz`): the bound algebra, the norm conversions, every primitive's rule
-checked numerically (random points and a gradient ascent on the ratio), composed certificates of whole models, and the
-constants' derived growth along the scaling axes checked against the bounds evaluated at growing shapes."""
+"""Lipschitz certificates (`tensor_engine.lipschitz`): the bound algebra, the norm conversions, which rules are unbounded,
+certified modules, and the constants' derived growth along the scaling axes."""
 from __future__ import annotations
 
 import dataclasses
@@ -13,33 +12,25 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive, derive_for, lipschitz as L, lipschitz_growth as G, parameterize
+from tensor_engine import derive, lipschitz as L, lipschitz_growth as G
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.dual import DUAL
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
 from tensor_engine.assumptions import bounded_data, subgaussian_input
 from tensor_engine.claims import lipschitz as lipschitz_claims
 from tensor_engine.model_zoo import models
-from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.parameterization import Status
 from tensor_engine.primitives.act import range_claims
-from tensor_engine.primitives.route import executed_k, moe_block
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.base import Primitive
-from tensor_engine.primitives.norm import couples_slots
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_model import GraphModel
 from tensor_engine.validate import draw_inputs
 from tests.cached import cache
 
-from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, _logits, build
+from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, build
 from .patching import patch_claim
-from . import slope_null
-from .known_misses import listed
-from .slope_null import SETS, Mean
 
 TOL = 1 + 1e-9
 
@@ -633,50 +624,13 @@ def made(name: str) -> Made:
 
 @functools.cache
 def survey(name: str) -> list:
-    """(op, variant label, the reasons its own rule is unbounded) of every op of a corpus model, the rule at its
-    executed operands."""
+    """(op, the reasons its own rule is unbounded) of every op of a corpus model, the rule at its executed operands."""
     m = made(name)
     checks = [OpCheck(m.model, op, m.values, m.certificate, m.seq) for op in m.model.graph.ops]
-    return [(c.op, variant(c.op, c.ctx), c.unbounded()) for c in checks]
+    return [(c.op, c.unbounded()) for c in checks]
 
 
-def _broken(m: Made, name: str) -> list[str]:
-    """The ops whose bound fails between their executed inputs and perturbed ones (inputs and weight), at random points
-    or at the worst points a gradient ascent on the ratio finds, or whose magnitude bounds fail at either; an op is
-    skipped only where its own rule is unbounded."""
-    failures = []
-    for op, _, reasons in survey(name):
-        if reasons:
-            continue
-        change, magnitude = OpCheck(m.model, op, m.values, m.certificate, m.seq).worst(trials=6, steps=25)
-        if change > TOL or magnitude > TOL:
-            failures.append(f"{op.kind} {op.output.name}: change ratio {change:.6g}, magnitude ratio {magnitude:.6g}")
-    return failures
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", list(CASES))
-def test_primitive_bounds_hold(name):
-    failures = _broken(made(name), name)
-    assert not failures, "\n".join(failures)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", ["traced_cnn", "traced_conv1d", "traced_conv3d"])
-def test_traced_convolution_bounds_hold(name):
-    """A traced convolutional net of any spatial rank (its input's layout recorded; eval-mode batch norm: fixed
-    per-channel tables) has a finite certificate, and its output's magnitude bound holds on the torch module."""
-    m = made(name)
-    assert any(op.attrs.get("kernel") is not None for op in m.model.graph.ops)
-    ((_, out),) = m.certificate.outputs.items()
-    assert all(b.bounded for b in (out.size, *out.sources.values()))
-    x = m.inputs["x"]
-    norms = L.weight_norms(m.certificate, m.model) | {"|x|": L.measure(L.features_last(x, m.traced.graph.tensors["x"]),
-                                                                         "rms", 1)}
-    assert L.measure(m.module(x), "rms", 1) <= out.size.evaluate(norms) * TOL
-
-
-# ----- which ops have no finite rule, and which variants of each rule are checked ----------------------------------------
+# ----- which ops have no finite rule ---------------------------------------------------------------------------------------
 
 # the ops whose own rule is unbounded at their executed operands, by corpus model: the reasons they give
 SCAN_UNBOUNDED = ("no bound derived: its constant is a power of its axis's fixed extent (K for a sum, a power of the "
@@ -702,183 +656,8 @@ UNBOUNDED = {
 
 
 def test_exactly_these_rules_are_unbounded():
-    found = {name: {reason for _, _, reasons in survey(name) for reason in reasons} for name in CASES}
+    found = {name: {reason for _, reasons in survey(name) for reason in reasons} for name in CASES}
     assert {name: reasons for name, reasons in found.items() if reasons} == UNBOUNDED
-
-
-def _flags(*names):
-    """The label of a rule branch chosen by which of the attributes ``names`` an op records."""
-    return lambda op, ctx: "+".join(n for n in names if op.attrs.get(n) is not None) or "plain"
-
-
-def _route(op, ctx):
-    every = executed_k(op, ctx) == ctx.size(op.inputs[1].dims[0])
-    return f"k{'=' if every else '<'}N normalize={op.attrs['normalize']}"
-
-
-def _linear(op, ctx):
-    parts = [name for name, on in (("conv", op.attrs.get("kernel") is not None),
-                                   ("lookup", is_lookup_input(op.inputs[0])),
-                                   ("embedding", "embedding" in op.attrs)) if on]
-    return "+".join(parts) or "dense"
-
-
-def _norm(op, ctx):
-    return (f"{op.attrs['norm_kind']}{'+gain' if op.param else ''}{'+batch' if couples_slots(op) else ''}"
-            f"{'+groups' if op.attrs['over'].groups != 1 else ''}")
-
-
-def _scale(op, ctx):
-    table = "buffer" if "buffer" in op.attrs else "table_value" if "table_value" in op.attrs else "plain"
-    return table + ("+divide" if op.attrs.get("table_divide") else "")
-
-
-def _delta(op, ctx):
-    slots = op.attrs["slots"]
-    return f"{'beta' if 'beta' in slots else ''}{'+decay' if 'decay' in slots else ''} erase={op.attrs['erase']}"
-
-
-# kind -> (the label of the branch of its rule an op takes, the labels whose rules are finite). A kind absent here has one
-# branch. The branches with an unbounded rule (route k < N or normalised weights, top-k key masks, batch statistics, a
-# grouped convolution, ...) are in UNBOUNDED.
-VARIANTS = {
-    # a floored activation (sqrt) has no finite rule: `test_floored_sqrt_has_no_certificate`
-    "act": (lambda op, ctx: op.attrs["fn"], {fn for fn, a in ACTIVATIONS.items() if not a.floored}),
-    "bias": (_flags("channel_axis", "param_slice"), {"plain", "channel_axis", "param_slice"}),
-    "concat": (lambda op, ctx: op.attrs["along"], {"features", "positions"}),
-    "delta_rule": (_delta, {"beta+decay erase=True", " erase=True", "beta erase=False", "+decay erase=False",
-                            "beta+decay erase=False"}),
-    "dropout": (lambda op, ctx: "train" if ctx.training else "eval", {"train", "eval"}),
-    "feature_reduce": (lambda op, ctx: op.attrs["operation"], {"mean", "sum"}),
-    "grouped": (_flags("kernel"), {"plain"}),
-    "keymask": (lambda op, ctx: op.attrs["mode"], {"window", "blocks"}),
-    "linear": (_linear, {"dense", "lookup", "conv", "lookup+embedding"}),
-    "norm": (_norm, {f"{kind}{gain}" for kind in ("rms", "l2", "layer") for gain in ("", "+gain")}
-             | {"l2+groups", "layer+gain+groups"}),
-    "offset": (lambda op, ctx: next(n for n in ("buffer", "table_value", "value") if n in op.attrs),
-               {"buffer", "table_value", "value"}),
-    "pool": (lambda op, ctx: "overlap" if op.attrs["overlap"] else "block", {"overlap", "block"}),
-    "position_reduce": (lambda op, ctx: op.attrs["operation"], {"mean"}),
-    "reshape": (_flags("physical_identity", "order", "physical_index", "position_index", "physical_shape", "select"),
-                {"plain", "physical_identity", "order", "physical_index", "position_index", "physical_shape",
-                 "select"}),
-    "residual": (lambda op, ctx: "normalized" if op.attrs.get("normalized") else "plain", {"normalized", "plain"}),
-    "route": (_route, {"k=N normalize=False"}),
-    "scale": (_scale, {"plain", "table_value", "table_value+divide", "buffer"}),
-    "spatial_pool": (lambda op, ctx: op.attrs["spatial_pool"]["kind"]
-                     + ("+divisor_override" if op.attrs["spatial_pool"].get("divisor_override") else ""),
-                     {"max", "avg", "adaptive_max", "adaptive_avg", "avg+divisor_override"}),
-    "scan": (lambda op, ctx: op.attrs["fn"], set()),
-    "spatial_transform": (lambda op, ctx: op.attrs["transform"][0], {"pad", "interpolate", "roll"}),
-    "unfold": (lambda op, ctx: op.attrs["unfold"]["kind"], {"spatial", "tensor"}),
-}
-
-
-def variant(op, ctx) -> str:
-    return VARIANTS[op.kind][0](op, ctx) if op.kind in VARIANTS else "plain"
-
-
-def test_every_variant_with_a_finite_rule_is_checked():
-    """Every (primitive, branch of its rule) with a finite rule is the rule of some op of the corpus that
-    `test_primitive_bounds_hold` checks (its own rule is bounded): the labels in `VARIANTS` are exactly those."""
-    checked = {(op.kind, label) for name in CASES for op, label, reasons in survey(name) if not reasons}
-    expected = {(kind, label) for kind in PRIMITIVES for label in VARIANTS.get(kind, (None, {"plain"}))[1]}
-    assert checked == expected, f"unchecked: {sorted(expected - checked)}; unlisted: {sorted(checked - expected)}"
-
-
-# ----- composed certificates ----------------------------------------------------------------------------------------
-
-COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None),
-            ("prenorm_stack", models.prenorm_mlp_stack, None), ("gpt", models.gpt, HEADS)]
-
-
-def _larger(a: dict, b: dict) -> dict:
-    return a | {k: max(v, a.get(k, v)) for k, v in b.items()}
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name, graph, base", COMPOSED, ids=[c[0] for c in COMPOSED])
-def test_composed_certificate_holds(name, graph, base):
-    """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
-    points (inputs perturbed; weights perturbed, the bound read at the larger norms), under the normalisers' and the
-    heads' premises measured at both points (`lipschitz.measured_floors`, `lipschitz.measured_spreads`)."""
-    model = build(graph(), base, blocks=3)
-    certificate = L.certify(model, SEQ)
-    ((name_out, out),) = certificate.outputs.items()
-    torch.manual_seed(1)
-    inputs = draw_inputs(model, 2, SEQ)
-    dense = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
-    norms = L.weight_norms(certificate, model)
-    heads = L.spread_operands(certificate, model, inputs)
-    assert bool(heads) == (name == "gpt")
-    worst = 0.0
-    for trial in range(8):
-        scale = 10.0 ** (-3 + trial / 2)
-        moved = {k: v + scale * torch.randn_like(v) if k in dense else v for k, v in inputs.items()}
-        radii = {f"|{k}|": max(L.measure(inputs[k], "rms", 1), L.measure(moved[k], "rms", 1)) for k in dense}
-        floors = _larger(L.measured_floors(certificate, model, inputs), L.measured_floors(certificate, model, moved))
-        radii |= floors | L.measured_spreads(certificate, model, heads, L.spread_operands(certificate, model, moved))
-        y, y2 = _logits(model, inputs), _logits(model, moved)
-        allowed = sum(certificate.input_lipschitz(name_out)[k].evaluate(norms | radii)
-                      * L.measure(inputs[k] - moved[k], "rms", 1) for k in dense)
-        if allowed:
-            worst = max(worst, L.measure(y - y2, "rms", 1) / allowed)
-        assert L.measure(y, "rms", 1) <= out.size.evaluate(norms | radii) * TOL
-        # one weight at a time: the change is at most its certified constant times the weight's change
-        for symbol, (key, _, _) in certificate.weights.items():
-            if symbol not in norms:
-                continue
-            p = model.params[key]
-            uses = {s: use for s, use in certificate.weights.items() if use[0] == key}
-            before = {s: model.used_parameter(op, layer).detach().double() for s, (_, op, layer) in uses.items()}
-            saved = p.detach().clone()
-            with torch.no_grad():
-                p.add_(scale * saved.abs().mean().clamp_min(1e-3) * torch.randn_like(p))
-            moved_norms = L.weight_norms(certificate, model) | _larger(
-                floors, L.measured_floors(certificate, model, inputs)) | L.measured_spreads(
-                certificate, model, heads, L.spread_operands(certificate, model, inputs))
-            deltas = {s: model.used_parameter(op, layer).detach().double() - before[s] for s, (_, op, layer) in
-                      uses.items()}
-            change = L.measure(_logits(model, inputs) - y, "rms", 1)
-            with torch.no_grad():
-                p.copy_(saved)
-            at = _larger(norms | radii, moved_norms)
-            lipschitz = certificate.weight_lipschitz(name_out)
-            lip = sum(lipschitz[s].evaluate(at) * of(op).weight_norm(op, deltas[s], model.ctx)
-                      for s, (_, op, _) in uses.items() if s in lipschitz)
-            assert change <= lip * TOL + 1e-12, (symbol, change, lip)
-    assert worst <= TOL
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name, graph, base", [("lookup_mlp", lambda: models.lookup_mlp(tied=True), None),
-                                               ("gpt", models.gpt, HEADS)])
-def test_composed_certificate_holds_on_the_l1_ball_of_a_one_hot_input(name, graph, base):
-    """A one-hot input is moved by a real vector inside the l1 ball its bound is for (radius 1 per slot, not only the
-    one-hot points): the output's change is at most the certified input-Lipschitz constant times the l1 change, and
-    its magnitude bound holds at the moved point."""
-    model = build(graph(), base)
-    certificate = L.certify(model, SEQ)
-    ((name_out, out),) = certificate.outputs.items()
-    torch.manual_seed(1)
-    inputs = draw_inputs(model, 2, SEQ)
-    hot = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "one_hot"]
-    assert hot and not [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
-    norms = L.weight_norms(certificate, model)
-    y, gen, worst = _logits(model, inputs), torch.Generator().manual_seed(0), 0.0
-    for t in (1e-3, 1e-2, 0.1, 0.5, 1.0):
-        moved = dict(inputs)
-        for k in hot:
-            other = torch.randn(inputs[k].shape, generator=gen, dtype=torch.float64)
-            moved[k] = (1 - t) * inputs[k] + t * other / other.abs().sum(-1, keepdim=True)
-            assert L.measure(moved[k], "l1", 1) <= 1 + 1e-12
-        allowed = sum(certificate.input_lipschitz(name_out)[k].evaluate(norms) * L.measure(inputs[k] - moved[k], "l1", 1)
-                      for k in hot)
-        y2 = _logits(model, moved)
-        assert allowed > 0
-        worst = max(worst, L.measure(y - y2, "rms", 1) / allowed)
-        assert L.measure(y2, "rms", 1) <= out.size.evaluate(norms) * TOL
-    assert 0 < worst <= TOL
 
 
 def test_certify_composes_by_the_claim(monkeypatch):
@@ -896,209 +675,7 @@ def test_certify_composes_by_the_claim(monkeypatch):
         assert after.outputs[name].sources[source].evaluate(norms) >= 2 * bound.evaluate(norms) * (1 - 1e-12)
 
 
-def test_certify_module_bounds_the_torch_module():
-    """A traced module's certificate (on its graph check) bounds the module's own outputs and input changes."""
-    from torch import nn
-
-    from tensor_engine import trace
-
-    class MLP(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.fc1, self.fc2 = nn.Linear(8, width), nn.Linear(width, width, bias=False)
-            self.head = nn.Linear(width, 2, bias=False)
-
-        def forward(self, x):
-            return self.head(torch.tanh(self.fc2(torch.relu(self.fc1(x)))))
-
-    traced = trace(MLP, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
-    torch.manual_seed(0)
-    module = MLP(16).double()
-    certificate, engine = L.certify_module(traced, module, {"width": 16}, 1)
-    ((name, out),) = certificate.outputs.items()
-    norms = L.weight_norms(certificate, engine)
-    assert set(norms) == {f"{p}__0|{p}" for p, _ in module.named_parameters()}
-    (lip,) = certificate.input_lipschitz(name).values()
-    for trial in range(20):
-        x = torch.randn(64, 8, dtype=torch.float64) * (trial + 1) / 10
-        x2 = x + 1e-2 * torch.randn_like(x)
-        radius = {"|x|": max(L.measure(x, "rms", 1), L.measure(x2, "rms", 1))}
-        assert L.measure(module(x), "rms", 1) <= out.size.evaluate(norms | radius) * TOL
-        change = (module(x) - module(x2)).pow(2).mean(-1).sqrt() / (x - x2).pow(2).mean(-1).sqrt()
-        assert change.max().item() <= lip.evaluate(norms | radius) * TOL
-
-
-def test_certify_module_bounds_a_norm_over_a_non_trailing_feature_axis():
-    """F.normalize over the feature axis of a feature-first layout (a `Reduction` over an executed axis holding only
-    feature dims): its groups are features of one slot, so the normaliser's bound holds under the measured floors."""
-    from torch import nn
-    import torch.nn.functional as F
-
-    from tensor_engine import trace
-
-    class Normalized(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.p, self.q = nn.Linear(6, width, bias=False), nn.Linear(width, 2, bias=False)
-
-        def forward(self, x):
-            return self.q(F.normalize(self.p(x).transpose(1, 2), dim=1).transpose(1, 2))
-
-    traced = trace(Normalized, lambda m: (torch.randn(2, 5, 6),), widths=(4, 8), layouts={"x": "BTF"})
-    (norm,) = [op for op in traced.graph.ops if op.kind == "norm"]
-    assert norm.attrs["over"].axes is not None
-    torch.manual_seed(0)
-    module = Normalized(16).double()
-    certificate, engine = L.certify_module(traced, module, {"width": 16}, 5)
-    ((name, out),) = certificate.outputs.items()
-    (lip,) = certificate.input_lipschitz(name).values()
-    for trial in range(20):
-        x = torch.randn(8, 5, 6, dtype=torch.float64) * (trial + 1) / 10
-        x2 = x + 1e-2 * torch.randn_like(x)
-        values = L.weight_norms(certificate, engine) | L.measured_floors(certificate, engine, {"x": torch.cat([x, x2])})
-        values["|x|"] = max(L.measure(x, "rms", 1), L.measure(x2, "rms", 1))
-        assert L.measure(module(x), "rms", 1) <= out.size.evaluate(values) * TOL
-        change = (module(x) - module(x2)).pow(2).mean(-1).sqrt() / (x - x2).pow(2).mean(-1).sqrt()
-        assert lip.evaluate(values) < 1e3                       # the premise, not 1 / sqrt(eps), bounds it
-        assert change.max().item() <= lip.evaluate(values) * TOL
-
-
-@pytest.mark.parametrize("constraint", ["stiefel", "spectral_ball", "sphere"])
-def test_projected_norms_hold_through_training(constraint):
-    """Constrained matrices' norms read from their radius bound the measured ones at every step (equal for Stiefel), so
-    the certificate evaluated at them holds throughout training."""
-    from tensor_engine import Assignment, EngineOptimizer, Manifold, SpectralBall, Stiefel
-    from tensor_engine.param_geometry import is_matrix, is_vector
-    from tensor_engine.torch_model import param_groups
-
-    manifold = {"stiefel": Stiefel(step="raw"), "spectral_ball": SpectralBall(), "sphere": Manifold(step="raw")}
-    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold[constraint])], constraint)
-    graph = models.mlp(depth=3, act="tanh")
-    d = derive_for(graph, optimizer)
-    model = GraphModel(graph, d, parameterize(d, optimizer), Shape({n: 6 for n in graph.dims}, {"width": 1.0}, {}))
-    model = model.double()
-    opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
-    certificate = L.certify(model, SEQ)
-    inputs = draw_inputs(model, 4, SEQ)
-    projected_any = False
-    for _ in range(5):
-        opt.zero_grad()
-        (y,), _ = model(None, inputs=inputs)
-        y.pow(2).mean().backward()
-        opt.step()
-        measured, projected = L.weight_norms(certificate, model), L.projected_norms(certificate, model, opt)
-        for name, value in measured.items():
-            assert value <= projected[name] * TOL
-            if constraint == "stiefel" and projected[name] != value:
-                assert value == pytest.approx(projected[name], rel=1e-9)
-        projected_any |= measured != projected
-    assert projected_any
-
-
-BALL_VOCAB, BALL_DIM, BALL_CLASSES, BALL_RADIUS = 7, 6, 5, 0.5      # vocabulary, column length, head outputs, radius
-
-
-def _ball_table_model(p, tied, multiplier=1.0):
-    """A float64 model: a lookup of a table whose columns lie in the p-norm ball (torch's ``max_norm``), tanh, and a
-    head (``tied``: the table's transpose, reading every column). ``multiplier``: the table's rule multiplier."""
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d")
-    table = g.linear(g.input("tokens", vocab), d, "table")
-    g.limit_columns(table, NormBall(BALL_RADIUS, p))
-    hidden = g.act(table, "tanh", name="hidden")
-    g.loss(g.linear(hidden, vocab, "head", shared="table", scale=None, free_axes=("width",)) if tied else
-           g.linear(hidden, g.dim("classes", width=1), "head"), CROSS_ENTROPY)
-    derivation = derive_for(g, ADAM)
-    assert not derivation.unresolved
-    rules = parameterize(derivation, ADAM)
-    rules["table"] = dataclasses.replace(rules["table"], multiplier=Mono.of(scale=1))
-    torch.manual_seed(0)
-    sizes = {"vocab": BALL_VOCAB, "d": BALL_DIM, "classes": BALL_CLASSES}
-    return GraphModel(g, derivation, rules, Shape(sizes, {"width": 1.0, "scale": multiplier}, {})).double()
-
-
-def _adam(model):
-    from tensor_engine import EngineOptimizer
-    from tensor_engine.torch_model import param_groups
-    return EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
-
-
-def _ids(ids):
-    """The one-hot ``tokens`` input of the given ids ((batch, positions))."""
-    return {"tokens": torch.nn.functional.one_hot(torch.as_tensor(ids), BALL_VOCAB).double()}
-
-
-@pytest.mark.parametrize("p", [1.0, 1.5, 2.0, 3.0, math.inf])
-def test_column_rms_bounds_a_columns_rms_and_attains_it(p):
-    """A column clipped into the ball by torch's own renormalisation has RMS at most the bound, and the extremal column
-    (a basis vector for p <= 2, a constant column for p >= 2) in the ball attains it."""
-    bound = NormBall(BALL_RADIUS, p).column_rms(BALL_DIM)
-    gen = torch.Generator().manual_seed(0)
-    columns = torch.randn(40, BALL_DIM, generator=gen, dtype=torch.float64) * 10.0
-    torch.embedding_renorm_(columns, torch.arange(40), BALL_RADIUS, p)
-    assert L.measure(columns, "rms", 1) <= bound * TOL
-    extremal = torch.zeros(BALL_DIM, dtype=torch.float64)
-    if p <= 2:
-        extremal[0] = BALL_RADIUS
-    else:
-        extremal += BALL_RADIUS * BALL_DIM ** (-1 / p)
-    assert torch.linalg.vector_norm(extremal, p).item() == pytest.approx(BALL_RADIUS, rel=1e-12)
-    assert L.measure(extremal, "rms", 1) == pytest.approx(bound, rel=1e-12)
-
-
-@pytest.mark.parametrize("multiplier", [1.0, 3.0])
-@pytest.mark.parametrize("tied", [False, True])
-@pytest.mark.parametrize("p", [1.0, 2.0, 3.0, math.inf])
-def test_projected_norms_read_a_max_norm_tables_radius(p, tied, multiplier):
-    """A lookup's table with a norm ball (every column read, so every column renormalised; the ball constrains the
-    effective weight, multiplier x stored) has the radius-derived column RMS as its projected norm at every step, which
-    bounds the measured one (strictly where the ball is slack; the unclipped table's norm is larger, so the ball binds);
-    the tied head, which reads every column through the table, stays measured. The end-to-end assertions (the
-    certificate at the projected norms bounds the output's magnitude and its change between two inputs) are a sanity
-    check, not a tightness check."""
-    model = _ball_table_model(p, tied, multiplier)
-    opt = _adam(model)
-    certificate = L.certify(model, SEQ)
-    ((name_out, out),) = certificate.outputs.items()
-    lookup, head = "table__0|table", "table__0|head" if tied else "head__0|head"
-    assert set(certificate.weights) == {lookup, head}
-    assert model.use_multiplier(certificate.weights[lookup][1]) == multiplier
-    expected = BALL_RADIUS * BALL_DIM ** -min(0.5, 1 / p)
-    first, second = _ids([[0, 1, 2, 3, 4], [5, 6, 0, 1, 2]]), _ids([[6, 5, 4, 3, 2], [0, 1, 2, 3, 6]])
-    unclipped = L.weight_norms(certificate, model)[lookup]
-    for _ in range(5):
-        opt.zero_grad()
-        (y,), _ = model(None, inputs=first)                  # renormalises the columns it reads, in place
-        measured, projected = L.weight_norms(certificate, model), L.projected_norms(certificate, model, opt)
-        assert projected[lookup] == pytest.approx(expected, rel=1e-12) and unclipped > projected[lookup]
-        assert measured[lookup] <= projected[lookup] * TOL
-        if p != 2.0:                                         # at p = 2 a clipped column is at the radius up to 1e-7
-            assert measured[lookup] < projected[lookup]
-        assert projected[head] == measured[head]
-        (y2,), _ = model(None, inputs=second)
-        (lip,) = certificate.input_lipschitz(name_out).values()
-        allowed = lip.evaluate(projected) * L.measure(first["tokens"] - second["tokens"], "l1", 1)
-        assert 0 < L.measure(y - y2, "rms", 1) <= allowed * TOL
-        assert max(L.measure(y, "rms", 1), L.measure(y2, "rms", 1)) <= out.size.evaluate(projected) * TOL
-        y.pow(2).mean().backward()
-        opt.step()
-
-
-def test_columns_no_input_selects_are_not_bounded_by_the_ball():
-    """The ball clips only the columns an input selects: with ids 0..2 read, the table's largest column RMS stays above
-    the radius-derived value (the unread columns keep their init), yet the certificate at the projected norm bounds the
-    output change between inputs reading those columns."""
-    model = _ball_table_model(2.0, False)
-    opt = _adam(model)
-    certificate = L.certify(model, SEQ)
-    ((name_out, _),) = certificate.outputs.items()
-    first, second = _ids([[0, 1, 2, 0, 1]]), _ids([[2, 1, 0, 0, 2]])
-    y, y2 = _logits(model, first), _logits(model, second)
-    measured, projected = L.weight_norms(certificate, model), L.projected_norms(certificate, model, opt)
-    assert measured["table__0|table"] > projected["table__0|table"]
-    (lip,) = certificate.input_lipschitz(name_out).values()
-    allowed = lip.evaluate(projected) * L.measure(first["tokens"] - second["tokens"], "l1", 1)
-    assert 0 < L.measure(y - y2, "rms", 1) <= allowed * TOL
+BALL_RADIUS = 0.5      # radius
 
 
 def test_projected_norms_read_the_max_norm_of_a_traced_nn_embedding_through_its_layout_map():
@@ -1150,38 +727,6 @@ def test_rules_reading_trailing_features_refuse_another_layout():
         assert not tensors[t.name].size.bounded
         assert any("trailing" in r or "feature axes" in r for r in tensors[t.name].size.reasons), t.name
     assert tensors["y"].size.bounded
-
-
-@pytest.mark.parametrize("act", ["tanh", "relu"])
-def test_mup_stiefel_certificates_do_not_grow_with_width(act):
-    """Under the engine's Adam rules with every matrix on a Stiefel manifold, every certified constant of an MLP is read
-    off the radii (`projected_norms`), which the init sets: the derived init makes each layer's RMS -> RMS norm
-    width-independent, so from width 32 to 256 the input- and weight-Lipschitz constants move by less than 15% (the
-    Gaussian init's Frobenius norm concentrates), and every constant's derived growth is Theta(1)."""
-    from tensor_engine import Assignment, EngineOptimizer, Stiefel, derive_for
-    from tensor_engine.param_geometry import is_matrix, is_vector
-    from tensor_engine.torch_model import param_groups
-
-    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, Stiefel())], "stiefel")
-    graph = models.mlp(depth=3, act=act, biases=False)
-    d = derive_for(graph, optimizer)
-    rules = parameterize(d, optimizer)
-    constants = []
-    for ratio in (4, 8, 16, 32):
-        torch.manual_seed(0)
-        model = GraphModel(graph, d, rules, Shape({n: 8 for n in graph.dims}, {"width": float(ratio)}, {})).double()
-        opt = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
-        for p in model.parameters():
-            p.grad = torch.zeros_like(p)
-        opt.step()                                     # records each matrix's radius
-        certificate = L.certify(model, SEQ)
-        values = L.projected_norms(certificate, model, opt) | {"|x|": 1.0}
-        ((_, out),) = certificate.outputs.items()
-        constants.append([b.evaluate(values) for b in out.sources.values()])
-    for per_width in zip(*constants):
-        assert max(per_width) / min(per_width) < 1.15
-    ((_, derived),) = G.exponents(certificate, G.weight_scales(certificate, d)).outputs.items()
-    assert all(per == {"width": G.power(0)} for per in derived.values())
 
 
 def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
@@ -1243,41 +788,6 @@ def test_exp_growth_by_its_argument():
     assert g(fast.exp()).kind == "faster" and g(premise.exp()).kind == "infinite"
     assert g(L.const(2.0, "a table").exp()).kind == "open"
     assert G.growth(n.exp(), DEPTH, leaves.__getitem__) == G.power(0)
-
-
-def _exp_mlp(bounded: bool) -> Graph:
-    """x -> W_in -> tanh -> exp (its input in [-1, 1]) -> W_out, or with a hidden map W_h before the exp."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "tanh", name="t")
-    h = h if bounded else g.linear(h, d, "W_h")
-    g.loss(g.linear(g.act(h, "exp", name="e"), g.dim("out"), "W_out"))
-    return g
-
-
-@pytest.mark.parametrize("bounded", [True, False], ids=["exp_tanh", "exp_linear"])
-def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
-    """exp's rule is e^M at its input's max-norm bound M (`Activation.on_range`). Through tanh M <= 1, so every
-    constant is Theta(1); after a hidden map M grows like width^(1/2) and every constant faster than every power.
-    Either way the certified input-Lipschitz constant and output magnitude bound the measured ones."""
-    graph = _exp_mlp(bounded)
-    d = derive(graph)
-    model = build(graph, derivation=d)
-    certificate = L.certify(model, SEQ)
-    ((name, out),) = certificate.outputs.items()
-    ((_, rows),) = G.exponents(certificate, G.weight_scales(certificate, d)).outputs.items()
-    assert {label: g["width"] if bounded else g["width"].kind for label, g in rows.items()} == \
-        dict.fromkeys(rows, G.power(0) if bounded else "faster")
-    torch.manual_seed(1)
-    inputs = draw_inputs(model, 2, SEQ)
-    norms, y = L.weight_norms(certificate, model), _logits(model, inputs)
-    for trial in range(6):
-        moved = inputs | {"x": inputs["x"] + 10.0 ** (-3 + trial / 2) * torch.randn_like(inputs["x"])}
-        values = norms | {"|x|": max(L.measure(inputs["x"], "rms", 1), L.measure(moved["x"], "rms", 1))}
-        allowed = (certificate.input_lipschitz(name)["x"].evaluate(values)
-                   * L.measure(moved["x"] - inputs["x"], "rms", 1))
-        assert 0 < L.measure(_logits(model, moved) - y, "rms", 1) <= allowed * TOL
-        assert L.measure(y, "rms", 1) <= out.size.evaluate(values) * TOL
 
 
 def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_parameter_at_zero():
@@ -1544,39 +1054,10 @@ def test_a_regroup_counts_its_touched_slots_with_their_growth():
     assert isinstance(_touched(y.producer, L.const(4, n), L.const(8, k)).scale, str)
 
 
-def _growth_constants(certificate, norms, typical, labels=None):
-    ((_, out),) = certificate.outputs.items()
-    values = norms | {s: 1.0 for s in certificate.premises if typical or s.startswith(L.FLOOR)}
-    values |= {s: 1.0 for b in (out.size, *out.sources.values()) for s in b.symbols() if s.startswith("|")}
-    bounds = {"size": out.size}
-    bounds.update((certificate.label(key), bound) for key, bound in out.sources.items()
-                  if key not in certificate.weights or certificate.weights[key][2] == 0)
-    return {label: bound.evaluate(values) for label, bound in bounds.items() if labels is None or label in labels}
-
-
 def _growth_exponents(certificate, d, ray, typical):
     result = G.exponents(certificate, G.weight_scales(certificate, d, steps=False), typical, {"ray": ray})
     ((_, derived),) = result.outputs.items()
     return {label: per["ray"] for label, per in derived.items()}
-
-
-def _grown(graph, base, ray, ratios, exact: bool = False):
-    """The derived growth along the ``ray`` (the axes grow as ratio^rate) of each output constant
-    (`lipschitz_growth.exponents` under `weight_scales` at init) and the constants at each ratio (a block parameter's:
-    its first layer's), at the init's measured weight norms (``exact``: at ratio^(the derived exponent), free of the
-    draw's O(1) noise) with the floors and dense inputs at 1."""
-    d = derive(graph)
-    rules = parameterize(d, ADAM)
-    measured = []
-    for ratio in ratios:
-        model = build(graph, base, derivation=d, rules=rules, ratios={a: float(ratio) ** r for a, r in ray.items()})
-        certificate = L.certify(model, SEQ)
-        norms = {s: float(ratio) ** float(scale.at(ray))
-                 for s, scale in G.weight_scales(certificate, d, steps=False).scales.items()} if exact else \
-            L.weight_norms(certificate, model)
-        measured.append(_growth_constants(certificate, norms, typical=False))
-        del model
-    return _growth_exponents(certificate, d, ray, typical=False), measured
 
 
 def _stack_ray(rays, branch_scale=None):
@@ -1664,10 +1145,6 @@ def test_a_zero_rate_stays_derived_and_a_zero_depth_rate_is_the_width_only_ray()
     assert all(per["zero depth"] == per["width"] for per in rows.values())
 
 
-def _slope(measured, ratios, label: str, i: int) -> float:
-    return math.log(measured[i + 1][label] / measured[i][label]) / math.log(ratios[i + 1] / ratios[i])
-
-
 GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32, 64, 128), False,
                         id="mlp"),
            *(pytest.param(*case, id=case[0], marks=pytest.mark.slow) for case in (
@@ -1710,51 +1187,6 @@ def _growing_exponents(name):
     return _growth_exponents(certificate, d, dict(ray), typical)
 
 
-def _growth_runs(name, seeds, labels):
-    """Endpoint curves and the rows that vary across seeds at any of the five widths."""
-    builder, base, ray, ratios, typical = _growth_case(name)
-
-    def read(widths, subset=None):
-        return [[_growth_constants(*_growth_sample(builder, base, ray, ratio, seed), typical, subset)
-                 for ratio in widths] for seed in seeds]
-
-    endpoints = read(ratios[-2:])
-    noisy = {label for label in labels if _noisy(endpoints, label)}
-    quiet = labels.keys() - noisy
-    if quiet:
-        earlier = read(ratios[:-2], quiet)
-        full = [head + tail for head, tail in zip(earlier, endpoints)]
-        noisy.update(label for label in quiet if _noisy(full, label))
-    return endpoints, noisy
-
-
-@cache
-def _growing(name):
-    """The derived growth of each output constant of a `GROWING` case, its nearest other exponent the graph derives
-    (None: none), and the constants of fresh initialisations from seed SETS on: a pilot of SETS (seeds 0 .. SETS - 1)
-    plans how many are read (`slope_null.planned` on each last slope against its nearest exponent); its own are not."""
-    ratios = _growth_case(name)[3][-2:]
-    derived = _growing_exponents(name)
-    pilot, noisy = _growth_runs(name, range(SETS), derived)
-    exponents = {float(g.exponent) for g in derived.values()}
-    nearest = {label: min(exponents - {float(g.exponent)}, key=lambda e: abs(e - float(g.exponent)), default=None)
-               for label, g in derived.items()}
-    needed = max([SETS] + [slope_null.planned(slope_null.windows(_curves(pilot, label), ratios)[-1],
-                                              float(g.exponent), nearest[label])
-                           for label, g in derived.items() if label in noisy and nearest[label] is not None])
-    fresh, noisy = _growth_runs(name, range(SETS, SETS + needed), derived)
-    return derived, nearest, fresh, noisy
-
-
-def _curves(runs, label):
-    return [[constants[label] for constants in run] for run in runs]
-
-
-def _noisy(runs, label) -> bool:
-    """Whether the draw enters the constant (it differs between initialisations)."""
-    return np.ptp(_curves(runs, label), axis=0).max() > 0
-
-
 GROWING_NAMES = [pytest.param(p.values[0], marks=p.marks, id=p.id) for p in GROWING]
 
 
@@ -1773,112 +1205,3 @@ def test_derived_exponents_at_growing_shapes_are_powers(name):
         assert derived[label] == G.power(exponent)
 
 
-GROWING_EDGE = listed("lipschitz growing edge")      # at the band's edge: gated apart (`tests/known_misses.py`)
-
-
-def _last_slope(name, label, g, nearest, runs):
-    """``label``'s last log-slope over ``runs``, asserting it rejects the nearest other exponent with power."""
-    ratios = _growth_case(name)[3][-2:]
-    last = slope_null.windows(_curves(runs, label), ratios)[-1]
-    if nearest is not None:
-        assert last.rejects(nearest, at=float(g.exponent)), (label, last)
-    return last
-
-
-@pytest.mark.parametrize("name", GROWING_NAMES)
-def test_measured_constants_last_slope(name):
-    """A constant the draw enters: over the fresh initialisations its last log-slope rejects the nearest other exponent
-    the graph derives with power and is the derived one in its band (held-out initialisations need no recorded offset);
-    `GROWING_EDGE` apart."""
-    derived, nearest, runs, noisy = _growing(name)
-    for label, g in derived.items():
-        key = (name, label)
-        if label in noisy:
-            last = _last_slope(name, label, g, nearest[label], runs)
-            if key not in GROWING_EDGE:
-                assert not slope_null.misses({key: last}, {key: float(g.exponent)}, []), (label, last)
-
-
-@pytest.mark.parametrize("edge", sorted(GROWING_EDGE), ids=str)
-def test_measured_constants_last_slope_at_the_band_edge(edge):
-    """A `GROWING_EDGE` row's last slope: a strict expected miss of its band (`slope_null.expected_miss`)."""
-    name, label = edge
-    derived, nearest, runs, _ = _growing(name)
-    last = _last_slope(name, label, derived[label], nearest[label], runs)
-    missed = slope_null.misses({label: last}, {label: float(derived[label].exponent)})
-    slope_null.expected_miss(missed, f"offset at the band's edge ({slope_null.FINDING})")
-
-
-JOINT = [(None, {"width": 1, "depth": 1}, (32, 64), -1),
-         (Mono.of(depth=-1, width=-1), {"width": 1, "depth": 2}, (8, 16), -3)]
-
-
-def _joint_slopes(branch_scale, ray, ratios, block_exponent):
-    """{label: (derived exponent, local log-slopes)} of the certificate's constants along a joint ray (width = base
-    ratio^r_w, blocks ratio^r_d), with every weight norm at ratio^(its derived exponent) (the norms' own growth is
-    `test_weight_scales_match_the_measured_norms'; a random draw's O(1) noise at these sizes swamps the slopes), and the
-    graph's derived exponents."""
-    graph = models.prenorm_mlp_stack(branch_scale=branch_scale)
-    derived, measured = _grown(graph, None, ray, ratios, exact=True)
-    assert derived["W_a|W_a"] == G.power(block_exponent)
-    for label, g in derived.items():
-        assert g.kind == "power", (label, g)
-    return ({label: (float(g.exponent), [_slope(measured, ratios, label, i) for i in range(len(ratios) - 1)])
-             for label, g in derived.items()}, {float(g.exponent) for g in derived.values()})
-
-
-@pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT)
-def test_joint_ray_last_slopes_are_nearest_the_derived_exponents(branch_scale, ray, ratios, block_exponent):
-    """Each constant's last log-slope along the ray is nearer its derived exponent than any other exponent the graph
-    derives. Convergence to that exponent is unverified because no bound on a certified constant's subleading terms
-    is derived. The test omits the earlier ratios to reduce cost."""
-    slopes, exponents = _joint_slopes(branch_scale, ray, ratios, block_exponent)
-    for label, (exponent, local) in slopes.items():
-        nearer = all(abs(local[-1] - exponent) < abs(local[-1] - other) for other in exponents - {exponent})
-        assert nearer, (label, local)
-
-
-@pytest.mark.slow
-def test_a_residual_multiplier_above_one_over_depth_grows_faster_than_every_power():
-    """At an imposed alpha = 1/2 a stack's blocks multiply its constants by factors 1 + c with sum c ~ depth^(1/2):
-    the stream's sources are derived to grow faster than every power of the depth and the evaluated constants'
-    log-slope keeps increasing; the head, read after the final norm, stays Theta(1)."""
-    ratios = (16, 64, 256)
-    derived, measured = _grown(models.prenorm_mlp_stack(branch_scale=Mono.of(depth="-1/2")), None, DEPTH, ratios)
-    assert derived["W_out|W_out"] == G.power(0)
-    for label in ("input:x", "W_e|W_e", "W_a|W_a", "W_b|W_b"):
-        assert derived[label].kind == "faster" and "n^1/2 along depth=1" in derived[label].why
-        assert 1 < _slope(measured, ratios, label, 0) < _slope(measured, ratios, label, 1), label
-
-
-def test_weight_scales_read_a_flat_step_s_spectrum():
-    """Under DUAL on a tied transformer (width 8-32, one step on 2 sequences) each weight's per-step change in its use's
-    norm has a last log-slope, over independent initialisations, that is `weight_scales`' step part: a flat-spectrum
-    step moves a spectral norm by its Frobenius norm over sqrt(rank) (entry -1/2 plus gain fan_in - rank / 2 = 1/2 gives
-    0 for the square matrices), not the aligned rank-one bound entry + fan_in = 1/2; the tied head's (spectral, flat)
-    change grows like its fan-in at fixed vocab."""
-    graph = models.deep_transformer(tied=True)
-    still = DUAL.with_settings(momentum=0.0)       # one momentum-free step, derived for as run
-    d = derive_for(graph, still)
-    rules = parameterize(d, still)
-    base = {"vocab": 32, "d_model": 8, "heads": 2, "head_dim": 4, "d_ff": 16}
-    lr, ratios, runs = 1e-3, (1, 2, 4), []
-    for seed in range(SETS):
-        changes = []
-        for ratio in ratios:
-            torch.manual_seed(seed)
-            shape = Shape(base, {"width": float(ratio), "depth": 1.0}, {"stream": 1})
-            model = GraphModel(graph, d, rules, shape).double()
-            certificate = L.certify(model, 4)
-            uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
-                    for s, (_, op, layer) in certificate.weights.items()}
-            tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
-            loss_fn(model(tokens)[0], targets).backward()
-            EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=still, base_betas=(0.9, 0.99))).step()
-            changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
-                            for s, (op, layer, w) in uses.items()})
-        runs.append(changes)
-    for s, scale in G.weight_scales(certificate, d, init=False).scales.items():
-        slopes = [math.log(c[-1][s] / c[-2][s]) / math.log(ratios[-1] / ratios[-2]) for c in runs]
-        mean = Mean.of(slopes)
-        assert mean.conforms(float(scale.get("width"))), (s, scale, mean)

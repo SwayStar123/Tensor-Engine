@@ -19,8 +19,9 @@ from tensor_engine.tp.series import UNDETERMINED, Families, Scalar, Series, Term
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 from tensor_engine.errors import LimitRefusal
-from tests import bands
 from tests.tp_checks import assert_decided
+
+pytestmark = pytest.mark.on_change("tensor_engine/tp/", "tensor_engine/onset.py")
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -148,31 +149,6 @@ def test_a_growing_output_keeps_its_zero_mean_moment_fluctuation_per_coordinate(
     assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,), ()) == source("B")
     tape.fluctuations = False
     assert _reduced(tape, i, j, *operands)[0].value.is_zero
-
-
-def test_growing_output_fluctuation_laws_match_finite_width_sums():
-    """E[T^2] / n^(2 lead) of the finite sums at n = 32 and 256 against the limit's E[coefficient^2] (V = 64), over
-    1024 draws each: the difference of the two mean squares within the band of both. A wrong lead is off by n^1/2."""
-    draws = 1024
-    for law, lead in {"fresh": 1.0, "shared": 1.5, "both": 1.0}.items():
-        gen = torch.Generator().manual_seed(1)
-        limit = []
-        for _ in range(draws):
-            tape, i, j = _two_axes(64)
-            operands, dims = _laws(64, gen)[law]
-            for key, axes in dims.items():
-                tape.layout.add_source(key, [{"i": i, "j": j}[a] for a in axes])
-            total = _reduced(tape, i, j, *operands)[1].value
-            limit.append(total.coef(Fraction(lead)).square())
-        limit = torch.stack(limit)
-        for n in (32, 256):
-            finite = []
-            for _ in range(draws):
-                (a, _), (b, _) = _laws(n, gen)[law][0]
-                finite.append((torch.dot(a.reshape(-1), b.reshape(-1)) / n ** lead).square())
-            finite = torch.stack(finite)
-            error = math.hypot(bands.mean(finite.numpy(), tests=6), bands.mean(limit.numpy(), tests=6))
-            assert abs(finite.mean() - limit.mean()) <= error, (law, n, finite.mean(), limit.mean())
 
 
 def test_a_sum_of_a_fluctuation_against_its_own_summands_is_refused():

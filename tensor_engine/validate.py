@@ -546,8 +546,7 @@ def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allo
 @dataclass(frozen=True)
 class Miss:
     """A known engine miss along ``axis``: measured exponents there disagree with the derivation's beyond what any
-    `Deviation` records (``why``: the mismatches measured and their stated cause). Its runs do not calibrate the fuzz
-    gate's band (`experiments.fuzz.gate.calibration_runs`); the conformance gate is unchanged."""
+    `Deviation` records (``why``: the mismatches measured and their stated cause)."""
     axis: str
     why: str
 

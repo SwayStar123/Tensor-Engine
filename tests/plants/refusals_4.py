@@ -66,7 +66,7 @@ from tests.test_frontend_gather import EXAMPLES, NODES, LikeNodes
 from tests.test_frontend_reach import _check_at
 from tests.test_generality_audit_primitives_a import _routed_lookup
 from tests.test_liveness import FUSED, built, fused_attention_graph, generic_model
-from tests.test_tp_primitives import pairwise_scores
+from tests.tp_primitive_cases import pairwise_scores
 from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, certify
 
 NOT_CHECKS = {

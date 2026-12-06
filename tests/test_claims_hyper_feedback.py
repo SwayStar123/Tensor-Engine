@@ -21,6 +21,9 @@ from torch.autograd.functional import jacobian
 
 from tensor_engine import torch_ops
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/hyper_feedback.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 DT = torch.float64
 N, D, SIGMA = 3, 4, 0.7
 def _quadrature(nodes):

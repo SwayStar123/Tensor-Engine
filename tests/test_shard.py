@@ -22,6 +22,8 @@ from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, SH
 from tests.prebuild import READERS, file_of, readers
 from tests.test_prebuild import DECLARES
 
+pytestmark = pytest.mark.on_change("tests/conftest.py", "tests/prebuild.py")
+
 
 class Collector:
     def pytest_collection_finish(self, session):
@@ -893,13 +895,6 @@ def test_a_test_collected_twice_refuses_the_write(times_run, tmp_path):
                               source="def test_ok():\n    pass\n")
     assert table == {"tests/other.py": {"fast": 7.0}}
     assert "tests collected more than once ['test_fixture.py::test_ok']" in out
-
-
-def test_write_file_times_refuses_reduced_replicas(times_run):
-    code, table, out = times_run("--write-file-times", "--replicas", "reduced")
-    assert code == pytest.ExitCode.USAGE_ERROR
-    assert "--write-file-times needs a complete run, not --replicas reduced" in out
-    assert table == {"tests/other.py": {"fast": 7.0}}
 
 
 def test_expect_failure_without_write_file_times_is_a_usage_error(times_run):

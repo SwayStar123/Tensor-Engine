@@ -10,6 +10,9 @@ import pytest
 
 from tests import bands
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/readouts.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 
 # ----- the aligned readout --------------------------------------------------------------------------------------
 

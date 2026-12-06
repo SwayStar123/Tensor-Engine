@@ -39,6 +39,10 @@ from tests.conftest import torch_threads
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
 from .tp_helpers import _cls_g, _limit_m, _moment
 from tensor_engine import ADAM
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/claims/muon_batch.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 T_B, B_B = 2, 2

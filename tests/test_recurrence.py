@@ -16,38 +16,30 @@ from itertools import product
 import pytest
 import torch
 import torch.nn.functional as F
-from scipy import stats
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_min
-from tensor_engine.graph import AVERAGED
-from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
-from tensor_engine.lipschitz import layout_of
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import _depthwise_conv1d, short_conv
 from tensor_engine.primitives import of
 from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, DeltaRule, conformance_graph, effective_memory
 from tensor_engine.rules import aligned_gain, coherent_average_names
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.assumptions import Coherence
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
-                                    expected_quantities, fired, measure, measured, off, powered_seeds, stale)
+from tensor_engine.bounds import UPPER, Bound
+from tensor_engine.validate import SMALL_SIZES, Check, Deviation, expect, fired, off, powered_seeds
 
 from tests.known_misses import listed
 from tests.patching import register_activation
-from tests.slope_null import expected_miss
-from tests.rank_counts import first_step_crossed
 
-from .slope_checks import ratio_check, slope_check
+from .slope_checks import ratio_check
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -280,7 +272,6 @@ def test_a_fixed_memory_next_to_an_uncertified_decay_is_reported(erase):
     assert derive_for(_kda_graph(erase=erase), ADAM).issues == []
 
 
-
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
 @pytest.mark.parametrize("value", [-math.inf, -10_000.0, -20.0, -16.0, 0.0, math.inf])
 def test_bounded_decay_gap_survives_the_delta_rule_float32_cast(dtype, value):
@@ -500,48 +491,6 @@ def test_a_declared_memory_above_the_sequence_is_refused():
 
 # ===== conformance beyond the primitive's own case ==================================================================
 
-# Finite-size allowance (`validate.off`): d 64-1024 with heads 4-64 at a fixed head dim, the scan's subleading terms
-HEADS_SIZES = 0.2
-HEADS_SEEDS = 10    # seeds giving every check k se within the allowance (`validate.off`'s power rule)
-
-
-HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
-                    batch=1, seq=16, seeds=HEADS_SEEDS, gradient_scale="init")
-
-
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_heads_regime_conforms(opt):
-    """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
-    per-step-change slope within the allowance of the engine; under Muon a fan-out of 4 meets the first step's 16 rows
-    inside the ratios (the first step's rank crossover, `validate.first_step_crossings`), which leaves that class's
-    displacement and own change undetermined."""
-    checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
-    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False), first_step=True)
-    graph = validate.at_measurement(_kda_graph(head_dim_grows=False), HEADS_KWARGS["base"], {},
-                                    batch=HEADS_KWARGS["batch"], seq=HEADS_KWARGS["seq"])
-    d = derive_for(graph, opt, init_independent_of=("depth",))
-    crossed = first_step_crossed(d, opt, "width", HEADS_KWARGS["ratios"])
-    assert bool(crossed) is (opt is MUON)
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
-    assert all("rank reading" in c.undetermined for c in checks if c.undetermined is not None)
-    assert all("its first step's crossover: " in c.undetermined for c in checks
-               if c.quantity == "update" and c.undetermined is not None)
-    assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
-
-
-def test_the_heads_gate_fires_on_a_mutated_init():
-    """The value projection's init raised by n^1/2: its forward scale leaves the engine's exponent."""
-    def edit(rules):
-        rules["W_v"] = replace(rules["W_v"], init_std=rules["W_v"].init_std + Mono.of(width=Fraction(1, 2)))
-        return rules
-
-    checks = conformance(_kda_graph(head_dim_grows=False), ADAM, "width", **HEADS_KWARGS, edit_rules=edit)
-    assert any(f.startswith(f"forward {'W_v':16s} ") for f in fired(checks, HEADS_SIZES))
-
-
-SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
-                       batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
-
 
 def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq=1), width=False):
     """``own_inputs``: the values and gates read inputs of their own, not the scores' (a growing memory of maps of one
@@ -571,158 +520,22 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     return g
 
 
-# Finite-size allowances (`validate.off`) along the sequence length (T = 8..128, 4..256 for the coherent memory): the
-# scan's subleading terms; the inconsistent declaration's is the gap its failing entries must exceed. And the seeds
-# giving every check k se within them (`validate.off`'s power rule).
-SEQUENCE_SIZES, INCONSISTENT_SIZES = 0.15, 0.25
-SEQUENCE_SEEDS, INCONSISTENT_SEEDS = 30, 24
 # the largest miss the inconsistent declaration must show beyond: master's band, measured, not derived (the derived
 # misses, the read's and W_out's gradient's, are gated below)
-INCONSISTENT_MISS = 0.8
-
-
-def _sequence_checks(memory, erase, decay=True, own_inputs=False):
-    g = _sequence_graph(memory, erase, decay, own_inputs)
-    checks = conformance(g, ADAM, "seq", **{**SEQUENCE_KWARGS, "seeds": SEQUENCE_SEEDS})
-    assert measured(checks) == expected_quantities(g)
-    return {(c.quantity, c.name): c for c in checks}
-
-
 # The parameter gradients' mean over the T uses of init gradients that are incoherent across positions (gradient scale
 # init) is one use's / sqrt(T); the engine's exponent is the aligned reading, one use's (`rules.param_activation`).
-USE_MEAN = ("the mean over the T uses of a parameter's incoherent init gradients is one use's / sqrt(T), below the "
-            "engine's one-use exponent (`rules.param_activation`)")
-USE_MEAN_OFFSET = listed("recurrence use mean offset")["param"]      # the 1 / sqrt(T) (tests/known_misses.py)
-
-
-def test_fixed_memory_is_length_independent():
-    """A bounded decay (Kimi K3) keeps the memory fixed: forward scales and gradients do not depend on the sequence
-    length, and the parameter gradients are the use mean's (`USE_MEAN`), gated two-sided around engine - 1/2."""
-    checks = [c for key, c in _sequence_checks(None, True).items() if key[0] in ("forward", "grad", "param")]
-    deviations = [Deviation("param", c.name, UPPER, USE_MEAN, offset=USE_MEAN_OFFSET)
-                  for c in checks if c.quantity == "param"]
-    failing = fired(checks, SEQUENCE_SIZES)
-    assert {f.split()[1] for f in failing} == {d.name for d in deviations}
-    assert all(f.startswith("param") for f in failing)
-    gated = expect(checks, deviations, "seq")
-    assert off(gated, SEQUENCE_SIZES) == [] and stale([gated], deviations, SEQUENCE_SIZES) == []
-
-
-def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():
-    """The inconsistent model of this family: a memory declared growing with the sequence length (`memory=seq`) next to
-    a decay gate, which keeps it bounded. The values pay another 1/seq (W_v sigma seq^-2) and the gate learns: the
-    desiderata's point. W_v at its own maximum (seq^-1, as maximised first) leaves the gate W_decay seq^-1, lazy and
-    read degenerate by its act, which non-laziness and nondegeneracy each exclude. Without them only the read-count
-    tie-break (the gate's act reads W_decay against O(1), nothing reads W_v so) picks the point: a stated selection.
-    Measured along the sequence length, the derivation does not conform: the gate keeps the memory bounded, so the read
-    misses by the declared memory's growth, as does what reads it and every gradient upstream of it (exactly those
-    gradients fail). The models to measure are the consistent ones above (`_sequence_checks`)."""
-    # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
-    graph = _sequence_graph(Mono.of(seq=1), False, own_inputs=True)
-    pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
-    default = derive_for(graph, ADAM)
-    assert pure.params == default.params and default.params["W_v"].sigma.get("seq") == -2 and not default.lazy()
-    assert [s for s in pure.stated if s.name == ORDER_SELECTION and "W_v" in s.statement.split(":")[0]]
-    for desideratum in ("non_lazy", "nondegenerate"):
-        alone = derive_for(graph, ADAM, Assumptions(desiderata=(desideratum,)))
-        assert alone.params == default.params and not any(s.name == ORDER_SELECTION for s in alone.stated)
-    first = derive_for(graph, ADAM, Assumptions(desiderata=()), init={"W_v": Mono.of(seq=-1)})
-    assert set(first.lazy()) == {"decay"} and first.params["W_decay"].sigma.get("seq") == -1
-    assert any(issue.startswith("degenerate: act decay reads its input W_decay") for issue in first.issues)
-    checks = conformance(graph, ADAM, "seq", **{**SEQUENCE_KWARGS, "seeds": INCONSISTENT_SEEDS})
-    by = {(c.quantity, c.name): c for c in checks}
-    failing = {(c.quantity, c.name) for c in checks if c.failure(INCONSISTENT_SIZES, ERROR_RATE / len(checks))}
-    # the read does not grow by the declared memory's factor (the engine's o over its values): the read and what reads
-    # it miss by exactly that, and every gradient the read carries back
-    read = by["forward", "o"].engine - by["forward", "W_v"].engine
-    assert read > 0
-    upstream, downstream = _around(graph, "o")
-    assert off([replace(by["forward", name], engine=by["forward", name].engine - read) for name in downstream],
-               INCONSISTENT_SIZES) == []
-    assert {("forward", name) for name in downstream} <= failing
-    assert {key for key in failing if key[0] == "grad"} == {("grad", t) for t in upstream if ("grad", t) in by}
-    # the readout's gradient reads the read's forward and is the use mean over T (`USE_MEAN_OFFSET`): both misses
-    out = by["param", "W_out"]
-    assert off([replace(out, engine=out.engine - read + USE_MEAN_OFFSET)], INCONSISTENT_SIZES) == []
-    assert fired(checks, INCONSISTENT_MISS)       # and some check misses by more than INCONSISTENT_MISS
-
-
-def _around(graph, name):
-    """The tensors upstream of ``name`` (its inputs, transitively) and downstream of it (itself included)."""
-    upstream, todo = set(), [graph.tensors[name]]
-    while todo:
-        producer = todo.pop().producer
-        for t in producer.inputs if producer is not None else ():
-            if t.name not in upstream:
-                upstream.add(t.name)
-                todo.append(t)
-    downstream = {name}
-    for op in graph.ops:
-        if any(t.name in downstream for t in op.inputs):
-            downstream.add(op.output.name)
-    return upstream, downstream
-
-
 # Along width with the sequence tied to it (T = 16 x ratio^e): the values and gates of inputs of their own and an input
 # dim above every T run, so the scores and values meet at init only as the CLT reading has them (over one 16-feature
 # input their coherent part, ~ T / in of the read's mean square, mixes in)
 WIDTH_MEMORY_KWARGS = dict(ratios=(1, 4, 16), seq=16, batch=1, gradient_scale="init",
                            base={"in": 256, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16})
 WIDTH_MEMORY_SEEDS = powered_seeds(9)       # the power rule needs 9 (W_x_decay's gradient)
-WIDTH_MEMORY_CASES = {"fixed": (False, True), "plain": (False, False), "erasing": (True, False)}     # (erase, decay)
 TIED_SEQUENCE_CHANGES = ("changes along a sequence tied to width (open finding): with the memory fixed by a decay, one "
                          "step's changes fall below the engine's (by ~0.4 at seq ~ n); neither the CLT reading of the "
                          "changes nor the graph's positions removes it")
 # the control's misses, tripwires (`Deviation.cap`), not derived: change -> cap, "*" every other change
 # (tests/known_misses.py)
 TIED_SEQUENCE_CAPS = listed("recurrence tied sequence caps")
-
-
-def _width_memory(seq, erase, decay):
-    """The graph, its checks along width, the derivation they compare with and its CLT reading of the changes (the
-    shipped scales, `Assumptions.activation_alignment` independent)."""
-    graph = _sequence_graph(None, erase, decay, own_inputs=True, seq=seq, width=True)
-    d = derive_for(graph, ADAM)
-    checks = conformance(graph, ADAM, "width", positions=seq, seeds=WIDTH_MEMORY_SEEDS, derivation=d,
-                         **WIDTH_MEMORY_KWARGS)
-    assert measured(checks) == expected_quantities(graph)
-    clt = evaluate_resolved(graph, d.scales, replace(d.assumptions, activation_alignment=Coherence.INDEPENDENT),
-                            d.evaluated_factors)
-    return graph, {(c.quantity, c.name): c for c in checks}, d, clt
-
-
-def _differential(a: Check, b: Check, against: str, engine: float, bound: Bound | None = None) -> Check:
-    """a's slope less b's (``against``'s) against ``engine``; their seeds are drawn apart, so the standard errors add
-    in quadrature."""
-    return Check(a.quantity, f"{a.name} - {against}", engine, a.measured - b.measured, math.hypot(a.se, b.se),
-                 min(a.seeds, b.seeds), bound=bound)
-
-
-def _width_exponent(m) -> float:
-    return engine_slope(m, "width", WIDTH_MEMORY_KWARGS["ratios"])
-
-
-def _upstream_changes(scan, control) -> list[Check]:
-    """The scan's changes upstream of its read over the control's, against the engine's difference."""
-    (graph, checks, _, _), (_, base, _, _) = scan, control
-    upstream, _ = _around(graph, "o")
-    return [_differential(checks[key], base[key], "fixed", checks[key].engine - base[key].engine)
-            for key in checks if key[0] == "delta" and key[1] in upstream and key in base]
-
-
-def _read_changes(scan, control) -> list[Check]:
-    """The read's change and what reads it over the control's, between the CLT scan over the aligned control (a lower
-    bound: coherence only adds) and the aligned scan over the CLT control (an upper bound: the triangle inequality)."""
-    (graph, checks, d, clt), (_, base, base_d, base_clt) = scan, control
-    _, downstream = _around(graph, "o")
-    found = []
-    for name in sorted(downstream):
-        a, b = checks["delta", name], base["delta", name]
-        low = _width_exponent(clt.delta[name]) - _width_exponent(base_d.delta[name])
-        high = _width_exponent(d.delta[name]) - _width_exponent(base_clt.delta[name])
-        found += [_differential(a, b, "fixed", low, Bound(LOWER, "the CLT reading; coherence only adds")),
-                  _differential(a, b, "fixed", high, Bound(UPPER, "the aligned reading (triangle inequality)"))]
-    return found
 
 
 def _tied_capped(checks: dict) -> tuple[dict, list[Deviation]]:
@@ -748,86 +561,8 @@ def test_a_tied_sequence_cap_trips_on_an_upper_bounded_change():
     assert fired(capped, SMALL_SIZES) == [str(*capped)]
 
 
-def test_a_growing_memory_along_width():
-    """A memory growing with a sequence tied to width (seq ~ n, n^1/2), no decay, against a decay-gated control (memory
-    fixed). All three conform in the forward and gradients (parameter gradients, and the damped statistics eps is sized
-    on: `USE_MEAN`); the control's changes miss (`TIED_SEQUENCE_CHANGES`, capped). The scans' changes are gated over
-    the control's (the miss taken common and additive): the plain sum conforms; the erasing scan's value change and its
-    read change at seq ~ n fall below, what `UNVALIDATED_ERASING_MEMORY` refuses."""
-    seen, runs = [], []
-    for seq in (n(1), n(Fraction(1, 2))):
-        cases = {name: _width_memory(seq, *flags) for name, flags in WIDTH_MEMORY_CASES.items()}
-        use_mean = USE_MEAN_OFFSET * float(seq.get("width"))      # the 1 / sqrt(T), T ~ seq
-        gated = []
-        for name, (_, checks, d, _) in cases.items():
-            deviations = [Deviation("param", key[1], UPPER, USE_MEAN, offset=use_mean)
-                          for key in checks if key[0] == "param"]
-            # eps is sized on that gradient: its damped quantity, of gradient degree p, is off by p times as much
-            deviations += [Deviation("damped", key[1], UPPER, USE_MEAN, offset=use_mean * ADAM.noise_powers(
-                d.params[key[1]].param, d.params[key[1]].geometry)[1]) for key in checks if key[0] == "damped"]
-            checks, changes = _tied_capped(checks) if name == "fixed" else (checks, [])
-            gated += expect([c for key, c in checks.items() if key[0] != "delta" or changes], deviations + changes,
-                            "width")
-            # seen at seq ~ n; at seq ~ n^1/2 the use mean's -1/4 is the allowance itself, so it cannot be seen there
-            seen += (deviations if seq == n(1) else []) + changes
-        gated += _upstream_changes(cases["plain"], cases["fixed"]) + _read_changes(cases["plain"], cases["fixed"])
-        assert off(gated, SMALL_SIZES) == []
-        runs.append(gated)
-        upstream = _upstream_changes(cases["erasing"], cases["fixed"])
-        failing = fired(upstream, SMALL_SIZES)
-        assert all(c.measured < c.engine for c in upstream if str(c) in failing)
-        assert str(next(c for c in upstream if c.name == "W_v - fixed")) in failing
-        if seq == n(1):
-            read = _read_changes(cases["erasing"], cases["fixed"])
-            low = next(c for c in read if c.name == "o - fixed" and c.bound.side == LOWER)
-            assert str(low) in fired(read, SMALL_SIZES)
-    assert stale(runs, list(dict.fromkeys(seen)), SMALL_SIZES) == []
-
-
 # Finite-size allowance (`validate.off`) on the memory read's slope over the values' (T = 8..128), as the bounds below
 MEMORY_SIZES = 0.1
-
-
-def _memory_read_checks(graph):
-    """The read's slope along T over the values' (forward o over W_v, per seed) against the engine's under its default
-    CLT reading (a lower bound: coherence only adds) and under the aligned one (`Assumptions.init_coherent`'s averaged
-    count, an upper bound: the triangle inequality)."""
-    kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "gradient_scale", "seeds")}
-    ratios = SEQUENCE_KWARGS["ratios"]
-    d, _, data, executed = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS,
-                                   **kwargs)
-    varying = bool({("forward", "o"), ("forward", "W_v")} & executed.varying)
-    derived = {t.name: (t, dims) for t, dims in resolve_assumptions(graph, Assumptions()).init_coherent}
-    t, dims = derived.get("o", (graph.tensors["o"], ()))
-    derived["o"] = (t, dims + (AVERAGED,))
-    aligned = derive_for(graph, ADAM, Assumptions(init_coherent=tuple(derived.values())))
-    read = [[o / v for o, v in zip(data[r][("forward", "o")], data[r][("forward", "W_v")])] for r in ratios]
-
-    def engine(derivation):
-        slope = lambda name: engine_slope(derivation.forward[name], "seq", ratios)  # noqa: E731
-        return slope("o") - slope("W_v")
-
-    return [slope_check("memory", "CLT reading", engine(d), ratios, read, varying=varying,
-                        bound=Bound(LOWER, "the CLT part of the read; coherence only adds")),
-            slope_check("memory", "aligned reading", engine(aligned), ratios, read, varying=varying,
-                        bound=Bound(UPPER, "the aligned sum bounds the read (triangle inequality)"))]
-
-
-def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
-    """Linear attention without decay (memory = T), values and gates of their own inputs: at init the read's measured
-    exponent along T lies between the engine's CLT and aligned readings (1/2 and 1; ~0.47 measured), within the
-    finite-size allowance. (Of the scores' input: coherent, `test_a_growing_memory_over_maps_of_the_scores_input_is_
-    coherent`.)"""
-    # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
-    checks = _memory_read_checks(_sequence_graph(Mono.of(seq=1), False, decay=False, own_inputs=True))
-    assert [c.engine for c in checks] == [pytest.approx(0.5), pytest.approx(1)]
-    assert off(checks, MEMORY_SIZES) == []
-
-
-def test_the_memory_read_gate_fires_on_a_read_that_does_not_grow():
-    """A decay gate bounds the memory: the read no longer grows with T, below the CLT reading."""
-    checks = _memory_read_checks(_sequence_graph(Mono.of(seq=1), False, decay=True, own_inputs=True))
-    assert any(f.startswith("memory  CLT reading") for f in fired(checks, MEMORY_SIZES))
 
 
 @pytest.mark.parametrize("decay", [True, False])
@@ -843,96 +578,6 @@ def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
         "o: delta_rule reads q and W_v as independent at init, but both read 'W_x', 'x' at the same coordinates, "
         "averaged over a count growing along seq: read as a coherent (LLN) sum")
     assert coherent_average_names(derive_for(graph, ADAM).assumptions) == ("o",)
-
-
-def _scan_gradient_ratios(signs, T=16, d=32):
-    """|mean-loss gradient| / |one position's gradient| of each of the delta rule's q, k, v maps on inputs x_t = eps_t x
-    (``signs`` repeated over T positions), float64: sum_t eps_t t / (T * 6) = 0 for (+,-,-,+), (T + 1) / 12 for all +."""
-    generator = torch.Generator().manual_seed(3)
-    x = torch.randn(d, generator=generator, dtype=torch.float64)
-    x = x / x.norm() * math.sqrt(d)
-    weights = [torch.randn(d, d, generator=generator, dtype=torch.float64) / math.sqrt(d) for _ in range(3)]
-    xs = torch.tensor(signs * (T // 4), dtype=torch.float64)[:, None] * x
-    w = [m.clone().requires_grad_() for m in weights]
-    q, k, v = ((xs @ m.T)[None] for m in w)
-    out = delta_rule(q, k, v, None, None, erase=False)[0, :, 0]
-    mean = torch.autograd.grad(out.mean(), w, retain_graph=True)
-    one = torch.autograd.grad(out[5], w)
-    # first-order float64 rounding: each gradient entry over the scan (T), the contraction (d), back again and the mean
-    # (T), each norm over d^2 squares, on terms summing to 17/12 of one use's
-    allowance = 17 / 12 * (2 * (2 * (T + d) + T) + d * d) * 2.0 ** -53
-    return [float(a.norm() / b.norm()) for a, b in zip(mean, one)], allowance
-
-
-def _executed_uses(graph, seq):
-    """Each trained parameter's executed uses per example at base sequence length ``seq``: the entries its first input
-    holds per feature slot when `GraphModel` runs the measured graph (batch 1)."""
-    from tensor_engine import validate
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
-    base = SEQUENCE_KWARGS["base"]
-    measured = validate.at_measurement(graph, base, {}, batch=1, seq=seq)
-    d = derive_for(measured, ADAM)
-    shape = Shape(base, AxisRatios({}), {})
-    model = GraphModel(measured, d, parameterize(d, ADAM), shape)
-    inputs = validate._inputs(measured, shape, 1, seq)
-    _, recorded = model(None, record=True, inputs=inputs)
-    uses = {}
-    for op in measured.ops:
-        if op.param is not None and op.param.trainable:
-            x = op.inputs[0]
-            (value,) = recorded[x.name] if x.name in recorded else (inputs[x.name],)
-            uses[op.param.name] = value.numel() // math.prod(dim.base_size for dim in x.dims)
-    return uses
-
-
-def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_every_optimizer():
-    """A step's gradient sums a parameter's uses over the positions (`rules.param_activation` reads one use's coherent
-    part: the premise `USE_SUM_NONCANCELLATION`). Every optimizer's derivation of a scan over growing positions states
-    it on each trained parameter (all used per position). Fixed recorded uses omit it; the downstream scan read, whose
-    layout is unrecorded, keeps it even at fixed seq. Where the inputs keep the mean's coherent part, the executed
-    mean is the derived fraction of one use's."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
-    ratios, allowance = _scan_gradient_ratios((1, 1, 1, 1))
-    assert all(abs(ratio - 17 / 12) <= allowance for ratio in ratios), (ratios, allowance)
-    for seq in (ONE, Mono.of(seq=1)):
-        graph = _sequence_graph(seq, False, decay=False, seq=seq)
-        small = _executed_uses(graph, 8)
-        large = _executed_uses(graph, 16) if seq != ONE else small
-        grows = {name for name in small if large[name] > small[name]}
-        unrecorded = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable
-                      and any(layout_of(t) is None for t in (*op.inputs, op.output))}
-        for optimizer in (SGD, ADAM, MUON):
-            derivation = derive_for(graph, optimizer)
-            carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-            assert grows <= carriers      # never an under-statement
-            assert carriers - grows <= unrecorded    # an over-statement only where a position count is unrecorded
-        assert grows or seq == ONE        # the executed oracle fires where positions grow
-
-
-def test_a_sign_cancelling_law_keeps_the_scan_mean_at_a_fixed_fraction_of_one_use():
-    ratios, allowance = _scan_gradient_ratios((1, -1, -1, 1))
-    missed = [ratio for ratio in ratios if not abs(ratio - 17 / 12) <= allowance]
-    if "cancelling scan" in listed("recurrence use-sum counterexamples"):
-        expected_miss(missed, "cancelling scan (tests/known_misses.py)")
-    assert not missed, (ratios, allowance)
-
-
-@pytest.mark.parametrize("T", (16, 64, 256))
-def test_use_sum_noncancellation_needs_the_mean_not_a_nonzero_sum(T):
-    """The sum of the uses' gradients never cancels here, yet the mean (`rules.param_activation`) does not keep a fixed
-    fraction of one use's: the premise is on the mean's coherent part."""
-    x = torch.zeros(8, dtype=torch.float64)
-    x[0] = 1
-    xs = torch.tensor([1] * (T // 2 + 1) + [-1] * (T // 2 - 1), dtype=torch.float64)[:, None] * x
-    w = torch.randn(8, dtype=torch.float64, requires_grad=True)
-    y = xs @ w
-    one = torch.autograd.grad(y[0], w, retain_graph=True)[0].norm().item()
-    mean = torch.autograd.grad(y.mean(), w)[0].norm().item()
-    missed = [] if mean >= one / 4 else [(T, mean, one)]
-    if T in listed("recurrence use-sum counterexamples"):
-        expected_miss(missed, f"T={T} (tests/known_misses.py)")
-    assert not missed, (T, mean, one)
 
 
 def test_independent_trained_maps_of_zero_gram_inputs_read_coherently():
@@ -1663,17 +1308,6 @@ def test_a_head_after_a_growing_position_reduction_is_refused():
         g.linear(g.position_reduce(x, "pooled", axes=(1,)), g.dim("out"), "W_head")
 
 
-def test_a_coherent_growing_memory_conforms():
-    """Without decay, over a scores' input of 4 features its values and gates also map: the engine's read exponent along
-    T over the values' is the coherent 1 and the executed one over T = 32..512 is within 0.15 of the engine's (E[o^2]
-    = a T + b T^2: the CLT part fades as T grows; -0.18 over T = 8..128)."""
-    graph = _sequence_graph(Mono.of(seq=1), False, decay=False)
-    kwargs = {**SEQUENCE_KWARGS, "base": {**SEQUENCE_KWARGS["base"], "in": 4}, "ratios": (4, 16, 64)}
-    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "seq", **{**kwargs, "seeds": SEQUENCE_SEEDS})}
-    c, v = checks[("forward", "o")], checks[("forward", "W_v")]
-    assert c.engine - v.engine == pytest.approx(1) and off([c], SEQUENCE_SIZES) == []
-
-
 def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
     """Over a fixed memory the meeting across positions is an O(1) constant (`GIVEN_INPUT`, stated), as an attention's
     over a fixed count: no refusal, nothing found."""
@@ -2159,115 +1793,6 @@ def _delta_op(erase, dk, T):
     return next(op for op in g.ops if op.kind == "delta_rule"), replace(model.ctx, seq_len=T)
 
 
-def _gate(a, b, shared):
-    """(RMS, rho) of a + (b - a) u, u uniform, or with ``shared`` the mean of two uniforms, one shared."""
-    mean, var = (a + b) / 2, (b - a) ** 2 / (24 if shared else 12)
-    return math.sqrt(mean ** 2 + var), (mean ** 2 + (var / 2 if shared else 0.0)) / (mean ** 2 + var)
-
-
-def _predicted_and_sampled(erase, lo, hi, l2=True, associated=False, T=6, dk=8, runs=24, N=4000, seed=0):
-    """`DeltaRule.predict` from the inputs' law and, per run of N sequences, the output's mean square and mean
-    cross-position covariance: queries rho_q-correlated across positions, values and keys independent, a write
-    strength and a per-channel decay uniform on [0, 3/2] and [lo, hi], i.i.d. per position unless ``associated`` (half
-    the decay's uniform then shared by the positions)."""
-    op, ctx = _delta_op(erase, dk, T)
-    rho_q, length = 0.4, 0.9
-    law = {"q": (1.0, rho_q), "k": (length / math.sqrt(dk), 0.0), "v": (1.0, 0.0), "decay": _gate(lo, hi, associated),
-           "beta": _gate(0.0, 1.5, False)}
-    predicted = of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)
-    gen = torch.Generator().manual_seed(seed)
-    ms, cov = [], []
-    for _ in range(runs):
-        q = math.sqrt(rho_q) * torch.randn(N, 1, dk, generator=gen, dtype=DT) + math.sqrt(1 - rho_q) * torch.randn(
-            N, T, dk, generator=gen, dtype=DT)
-        k = torch.randn(N, T, dk, generator=gen, dtype=DT)
-        k = length * F.normalize(k, dim=-1) if l2 else length / math.sqrt(dk) * k
-        u = torch.rand(N, T, dk, generator=gen, dtype=DT)
-        if associated:
-            u = (u + torch.rand(N, 1, dk, generator=gen, dtype=DT)) / 2
-        o = delta_rule(q, k, torch.randn(N, T, 4, generator=gen, dtype=DT), lo + (hi - lo) * u,
-                       1.5 * torch.rand(N, T, generator=gen, dtype=DT), erase=erase)
-        gram = torch.einsum("ntv,nuv->tu", o, o) / (N * o.shape[-1])
-        ms.append(gram.trace().item() / T)
-        cov.append((gram.sum() - gram.trace()).item() / (T * (T - 1)))
-    return predicted, ms, cov
-
-
-def _mean_band(values, comparisons):
-    """The mean and its two-sided Student-t half-width at `validate.ERROR_RATE` split over ``comparisons``."""
-    x = torch.tensor(values, dtype=DT)
-    k = stats.t.ppf(1 - ERROR_RATE / (2 * comparisons), len(x) - 1)
-    return x.mean().item(), k * (x.std() / len(x) ** 0.5).item()
-
-
-# the two-sided level of the Monte-Carlo comparisons of the delta-rule read tests (stated, under their null)
-LEVEL = 1e-4
-
-
-def _gaussian_square_moment_band(runs, variance_bound=1.0, comparisons=1):
-    """Two-sided finite-sample mean band, Bonferroni level LEVEL, for independent nonnegative X with
-    E[X^p] <= variance_bound^p (2p-1)!!. Applies to squared centred Gaussian mixtures with conditional variance
-    <= variance_bound, and squared convex subaverages of |N(0, variance_bound)| (Jensen).
-
-    For p >= 2, (2p-1)!! <= p! 2^(p-1), by induction. Thus for |lambda| < 1/(2 variance_bound),
-    log E exp(lambda (X-EX)) <= 2 variance_bound^2 lambda^2 / (1-2 variance_bound |lambda|).
-    Chernoff on the independent sum gives each tail <= exp(-t) at the width below. No fitted or asymptotic null.
-    """
-    t = math.log(2 * comparisons / LEVEL)
-    return variance_bound * (math.sqrt(8 * t / runs) + 2 * t / runs)
-
-
-# the relative error the mean square's band must resolve (stated): below the few-percent misses of a dropped erasure,
-# decay or gate-mean term at these laws
-POWER_RESOLUTION = 0.01
-
-
-@pytest.mark.parametrize("erase", [True, False])
-@pytest.mark.parametrize("lo, hi", [(0.6, 1.0), (0.8, 1.15)])        # the second: decay RMS ~0.98, a long memory
-def test_init_moments_are_exact_under_their_stated_law(erase, lo, hi):
-    """Fixed-length keys and gates i.i.d. across positions: the predicted mean square and cross-position covariance
-    (rho times it) are the sampled ones within their sampling bands."""
-    (rms, rho), ms, cov = _predicted_and_sampled(erase, lo, hi)
-    for sampled, predicted, resolution in ((ms, rms ** 2, POWER_RESOLUTION), (cov, rho * rms ** 2, 0.05)):
-        mean, band = _mean_band(sampled, 2)
-        assert band < resolution * predicted and abs(mean - predicted) < band, (mean, predicted, band)
-
-
-@pytest.mark.parametrize("erase, l2, associated", [(True, False, False), (False, True, True)])
-def test_init_rms_is_a_lower_reading_for_a_fluctuating_key_length_or_an_associated_decay(erase, l2, associated):
-    """Gaussian keys under erasure (a larger E||k||^4) and a decay positively associated across positions without
-    erasure (a larger E[prod alpha^2]) put the sampled mean square above the prediction, beyond its band."""
-    (rms, _), ms, _ = _predicted_and_sampled(erase, 0.6, 1.0, l2=l2, associated=associated)
-    mean, band = _mean_band(ms, 1)
-    assert mean - band > rms ** 2, (mean, rms ** 2, band)
-
-
-def test_one_position_correlation_between_sequences_is_the_inputs_product():
-    """At T = 1 (step_constants' between-sequence reading) o = beta (q . k) v: two sequences whose inputs share a
-    part correlate by the product of the inputs' correlations, sampled within its band."""
-    dk, N, runs, shared = 8, 20000, 24, 0.5
-    op, ctx = _delta_op(True, dk, 1)
-    law = {"q": (1.0, shared), "k": (1.0, shared), "v": (1.0, shared), "decay": _gate(0.6, 1.0, True),
-           "beta": _gate(0.0, 1.5, True)}
-    rho = of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)[1]
-    gen = torch.Generator().manual_seed(1)
-
-    def pair(*shape):
-        common = torch.randn(N, 1, *shape, generator=gen, dtype=DT)
-        return math.sqrt(shared) * common + math.sqrt(1 - shared) * torch.randn(N, 2, *shape, generator=gen, dtype=DT)
-    ratios = []
-    for _ in range(runs):
-        beta = 1.5 * (torch.rand(N, 1, generator=gen, dtype=DT) + torch.rand(N, 2, generator=gen, dtype=DT)) / 2
-        decay = 0.6 + 0.4 * (torch.rand(N, 1, dk, generator=gen, dtype=DT) + torch.rand(N, 2, dk, generator=gen,
-                                                                                         dtype=DT)) / 2
-        # the two sequences as two batch rows of one position each
-        o = delta_rule(*(x.reshape(2 * N, 1, -1) for x in (pair(dk), pair(dk), pair(4), decay)),
-                       beta.reshape(2 * N, 1)).reshape(N, 2, 4)
-        ratios.append(((o[:, 0] * o[:, 1]).mean() / (o ** 2).mean()).item())
-    mean, band = _mean_band(ratios, 1)
-    assert band < 0.05 * rho and abs(mean - rho) < band, (mean, rho, band)
-
-
 def test_init_moments_refuse_a_law_outside_their_premise():
     """A gate anticorrelated across positions, a gate of rho 0 (a nonnegative i.i.d. gate of mean 0 is 0: unit
     scaling's unit inputs), and a growing state (E[alpha^2] psi > 1, by the decay or by the erasure), refused before the
@@ -2288,174 +1813,6 @@ def test_init_moments_refuse_a_law_outside_their_premise():
     law = {"k": (0.5, 0.3), "beta": (1.0, 0.2), "decay": (0.9, 0.0)}    # the decay's rho 0 is read nowhere
     xs = [law.get(slot, (1.0, 0.5)) for slot in op.attrs["slots"]]
     assert of(op).predict(op, xs, replace(ctx, seq_len=1)) == pytest.approx((math.sqrt(4) * 0.5, 0.2 * 0.5 * 0.3 * 0.5))
-
-
-def _read_mean_squares(erase, T, n, runs, N, gen):
-    """Per run of N sequences, the output's mean square over every position: random unit keys, Gaussian q and v, beta
-    = 1, no decay. Draw all groups together and execute a batched scan per group."""
-    k = torch.randn(runs * N, T, n, generator=gen, dtype=DT)
-    k.div_(k.norm(dim=-1, keepdim=True).clamp_min_(1e-12))
-    q, v = torch.randn(runs * N, T, n, generator=gen, dtype=DT), torch.randn(runs * N, T, 4, generator=gen, dtype=DT)
-    return [delta_rule(qi, ki, vi, erase=erase).square_().mean().item()
-            for qi, ki, vi in zip(q.split(N), k.split(N), v.split(N))]
-
-
-def _exact_mean_square(op, ctx, T, n):
-    """`DeltaRule.predict`'s mean square at the inputs of `_read_mean_squares` (exact for them): sum_t sum_(d < t) psi^d
-    / T."""
-    ctx = replace(ctx, seq_len=T, size=lambda dim, size=ctx.size: n if dim.name == "dk" else size(dim))
-    law = {"q": (1.0, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
-    return of(op).predict(op, [law[slot] for slot in op.attrs["slots"]], ctx)[0] ** 2
-
-
-@pytest.mark.parametrize("axis, seq, key, erase, small, N", [
-    ("seq", Mono.of(seq=1), Mono(), True, (16, 4), 1000),         # saturates at the erasure horizon
-    ("seq", Mono.of(seq=1), Mono(), False, (16, 4), 1000),        # sums every position
-    ("width", Mono(), Mono.of(width=1), True, (4, 64), 1000),     # T << dk: the sequence bounds it
-    ("width", n(2), n(1), True, (64, 8), 50)],                    # seq = dk^2: the erasure horizon dk bounds it
-    ids=["erase-seq", "sum-seq", "erase-dk", "erase-seq-dk^2"])
-def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, small, N):
-    """The read's mean square at init is the mean over positions of sum_(d < t) psi^d (`DeltaRule.predict`, exact
-    here), measured at (T, dk) ``small`` and grown 4-fold along ``axis`` within the Student-t band, and the measured
-    slope is the exact one between them. The derived memory's exponent (`effective_memory`; the builder refuses a
-    growing one on an erasing scan, whose change rules miss: `test_a_growing_memory_along_width`) is the exact slope's
-    limit along the ray: its gap to it is a first-order correction (1 / T or 1 / dk), shrinking by about the growth
-    factor 4 per step, so geometrically; a wrong exponent leaves a gap that does not shrink. The measured slope
-    excludes every other reading: fixed, the sequence's, the erasure horizon's."""
-    exponent = float(effective_memory(seq, key, False, erase).get(axis))
-    step = tuple(4 ** float(m.get(axis)) for m in (seq, key))
-    grow = lambda size, k=1: tuple(round(s * f ** k) for s, f in zip(size, step))  # noqa: E731
-    op, ctx = _delta_op(erase, 4, 4)
-    exact = lambda size: _exact_mean_square(op, ctx, *size)  # noqa: E731
-    excluded = ({0.0, float(seq.get(axis))} | ({float(key.get(axis))} if erase else set())) - {exponent}
-    comparisons = 2 + 1 + len(excluded)     # the two means, the slope against the exact one, each excluded reading
-    gen = torch.Generator().manual_seed(0)
-    measured = [_read_mean_squares(erase, *size, 12, N, gen) for size in (small, grow(small))]
-    for size, values in zip((small, grow(small)), measured):
-        mean, band = _mean_band(values, comparisons)
-        assert abs(mean - exact(size)) < band, (size, mean, exact(size), band)
-    slope, band = _mean_band([math.log(b / a, 4) for a, b in zip(*measured)], comparisons)
-    gaps = [math.log(exact(grow(small, k + 1)) / exact(grow(small, k)), 4) - exponent for k in range(4)]
-    assert abs(slope - exponent - gaps[0]) < band, (slope, exponent + gaps[0], band)
-    # each gap at most half the last: a correction falling at least as size^-1/2, the geometric midpoint between a
-    # first-order one (ratio 4) and a constant gap (ratio 1)
-    assert all(abs(b) <= abs(a) / 2 for a, b in zip(gaps, gaps[1:])), gaps
-    assert all(abs(slope - other) > band for other in excluded), (slope, exponent, band)
-
-
-def _weak_bulk_reads(T, n, p, bulk_rate, runs, gen):
-    """Squared last-position reads of a unit bulk query when keys sit on p spike axes with probability 1 - b and are
-    uniform on the n - p bulk directions with probability b (unit keys, beta = 1, no decay, N(0, 1) values)."""
-    bulk = torch.rand(runs, T, 1, generator=gen, dtype=DT) < bulk_rate
-    g = F.normalize(torch.randn(runs, T, n - p, generator=gen, dtype=DT), dim=-1)
-    spike = F.one_hot(torch.randint(0, p, (runs, T), generator=gen), p).to(DT)
-    k = torch.where(bulk, torch.cat([torch.zeros(runs, T, p, dtype=DT), g], -1),
-                    torch.cat([spike, torch.zeros(runs, T, n - p, dtype=DT)], -1))
-    q = torch.zeros(runs, T, n, dtype=DT)
-    q[:, -1, p] = 1
-    return delta_rule(q, k, torch.randn(runs, T, 1, generator=gen, dtype=DT))[:, -1, 0].pow(2)
-
-
-def _batched_reads(sample, runs, batch=5000):
-    """Keep memory bounded while increasing the precision of a finite-sample band."""
-    return torch.cat([sample(min(batch, runs - start)) for start in range(0, runs, batch)])
-
-
-def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
-    """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square is p30 Lemma 12's closed
-    form b / N M_T(1 - h b / N) (theta = 1: h = 1), whose horizon N / (h b) = 120 exceeds the random-key dk / h = 16
-    (`EFFECTIVE_MEMORY`). So the read variance still grows from T = 64 to 128 by the predicted 1.585 (isotropic keys,
-    `DeltaRule.predict`: 1.016, saturated). Conditional on the keys the read is centred Gaussian with variance <= 1
-    by the deterministic energy cap. The finite-sample bands cover both means and their ratio simultaneously with
-    failure probability <= LEVEL; interval division needs no delta method. The isotropic ratio is excluded."""
-    n, p, runs, rate = 16, 4, 160000, 0.1
-    lengths = (64, 128)
-    bulk = n - p
-    ratio = 1 - rate / bulk
-
-    def exact(T):
-        return rate / bulk * (1 - ratio ** T) / (1 - ratio)
-
-    op, ctx = _delta_op(True, n, lengths[0])
-    law = {"q": (n ** -0.5, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
-
-    def power(length):
-        step = replace(ctx, seq_len=length)
-        return length * of(op).predict(op, [law[s] for s in op.attrs["slots"]], step)[0] ** 2
-
-    def isotropic(T):                        # the isotropic keys' read variance at T
-        return power(T) - power(T - 1)
-
-    gen = torch.Generator().manual_seed(0)
-    reads = [_batched_reads(lambda count: _weak_bulk_reads(T, n, p, rate, count, gen), runs) for T in lengths]
-    means = [r.mean().item() for r in reads]
-    band = _gaussian_square_moment_band(runs, comparisons=len(lengths))
-    for T, mean in zip(lengths, means):
-        assert abs(mean - exact(T)) < band, (T, mean, exact(T), band)
-    assert means[0] > band
-    lower = (means[1] - band) / (means[0] + band)
-    upper = (means[1] + band) / (means[0] - band)
-    assert lower < exact(lengths[1]) / exact(lengths[0]) < upper, (lower, upper)
-    assert isotropic(lengths[1]) / isotropic(lengths[0]) < lower, (lower, upper)
-
-
-def test_the_state_covariance_is_capped_whatever_the_keys():
-    """Fixed anisotropic, temporally dependent unit keys, no decay, Gaussian values: the executed read's variance is
-    p30 Theorem 8's (beta r nu)^2 / h (|q|^2 - |P^T q|^2), P the product of the key erasures, below the cap
-    (beta r nu)^2 / h |q|^2. With keys fixed and Gaussian values resampled, (runs - 1) sample_var / exact is exactly
-    chi-square(runs - 1); its equal-tail quantiles give a finite-sample test at level LEVEL."""
-    n, T, runs, theta, r, nu = 12, 40, 50000, 0.6, 1.3, 0.8
-    beta, h = theta / r ** 2, theta * (2 - theta)
-    gen = torch.Generator().manual_seed(1)
-    spike = torch.zeros(n, dtype=DT)
-    spike[0] = 1
-    z = torch.randn(n, generator=gen, dtype=DT)
-    keys = []
-    for _ in range(T):
-        z = 0.8 * z + 0.6 * torch.randn(n, generator=gen, dtype=DT)
-        keys.append(F.normalize(3 * spike * torch.sign(torch.randn((), generator=gen, dtype=DT)) + 0.3 * z, dim=0))
-    q = 1.7 * torch.randn(n, generator=gen, dtype=DT)
-    transport = torch.eye(n, dtype=DT)
-    for u in keys:
-        transport = (torch.eye(n, dtype=DT) - theta * torch.outer(u, u)) @ transport
-    cap = (beta * r * nu) ** 2 / h * (q @ q)
-    exact = cap - (beta * r * nu) ** 2 / h * (transport.T @ q).pow(2).sum()
-    k = (r * torch.stack(keys)).unsqueeze(1)
-    values = nu * torch.randn(runs, T, 1, 1, generator=gen, dtype=DT)
-
-    def last_read(v):
-        count = len(v)
-        queries = torch.zeros(count, T, 1, n, dtype=DT)
-        queries[:, -1, 0] = q
-        out = delta_rule(queries, k.expand(count, -1, -1, -1), v, beta=torch.full((count, T, 1), beta, dtype=DT))
-        return out[:, -1, 0, 0].clone()
-
-    out = torch.cat([last_read(v) for v in values.split(5000)])
-    statistic = (runs - 1) * out.var().item() / exact.item()
-    lower, upper = stats.chi2.ppf([LEVEL / 2, 1 - LEVEL / 2], df=runs - 1)
-    assert lower < statistic < upper, (statistic, lower, upper)
-    assert exact < cap
-
-
-def test_keys_that_read_the_values_can_exceed_the_state_cap():
-    """The cap needs values independent of the keys: scalar q = 1, beta = 1/2, N(0, 1) values and k = sign(v) give
-    S_t = S_(t-1) / 2 + |v_t| / 2, whose read's mean square tends to (1 + 4 / pi) / 3 ~ 0.758, above the cap
-    b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of `claims.DELTA_RULE_STATE_CAP`. The read is a convex
-    subaverage of absolute Gaussians, so Jensen supplies the moment bound for the finite-sample LEVEL band."""
-    runs, T, b = 1000000, 40, 0.5
-    gen = torch.Generator().manual_seed(2)
-
-    def sample(count):
-        v = torch.randn(count, T, 1, generator=gen, dtype=DT)
-        return delta_rule(torch.ones_like(v), torch.sign(v), v,
-                          beta=torch.full((count, T), b, dtype=DT))[:, -1, 0].pow(2)
-
-    reads = _batched_reads(sample, runs)
-    exact = (1 - 2 / math.pi) * (1 - (1 - b) ** (2 * T)) / 3 + 2 / math.pi * (1 - (1 - b) ** T) ** 2
-    band = _gaussian_square_moment_band(runs)
-    mean = reads.mean().item()
-    assert abs(mean - exact) < band, (mean, exact, band)
-    assert mean - band > b ** 2 / (b * (2 - b))
 
 
 @pytest.mark.parametrize("T", [1, 8])

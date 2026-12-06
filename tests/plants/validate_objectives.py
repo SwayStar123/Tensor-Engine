@@ -214,7 +214,7 @@ def _stream_start(moved: bool):
 def _slices_lost(lost: bool):
     """`_module_measure` of `_FusedMHC` along depth, its row slices' gradients recorded at the first pass; with
     ``lost``, missing at the second (forced), so null blocks would be left out at one pass and pooled at the other."""
-    from tests.test_mhc_depth import _FusedMHC
+    from tests.mhc_depth_cases import _FusedMHC
     traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)

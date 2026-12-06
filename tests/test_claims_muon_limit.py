@@ -42,6 +42,10 @@ from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orth
 
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m, _moment, _tsteps_layout
+import pytest
+
+pytestmark = pytest.mark.on_change("tensor_engine/claims/muon_limit.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 T_MU, MU, ETA, LAM, EPS0 = 2, 0.5, 0.5, 0.5, 0.05

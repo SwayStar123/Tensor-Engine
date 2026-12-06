@@ -22,6 +22,9 @@ import torch
 from . import bands
 from .prenorm_scaffolding import D, PrenormStack, lin_chg, loglog_slope, mean_square
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/trained_deep.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 
 def _model(n, L, alpha, seed, mode, t=3, d0=4, tied=False):
     """The Lean model's stream at the init base point with a history of mode 'oblivious' (all-ones steps and grown parts,

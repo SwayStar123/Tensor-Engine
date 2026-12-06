@@ -219,23 +219,10 @@ def stream_sum(derivation, graph=None) -> float:
     return max(float((of(op).depth_share(op, e).init - e.forward[start.name]).get("depth")) for op in block.updates)
 
 
-def stream_response(derivation, graph=None) -> float:
-    """The depth exponent of the change of the stream's last update over the change of its input, both moved by a step
-    of the parameter writing that input alone (`alone`), at the derivation's parameterization on ``graph``."""
-    block, start = _stream(graph or derivation.graph)
-    change = predicted(derivation, alone(derivation, start.producer.param.name), "depth", graph)
-    return change["delta", block.output.name] - change["delta", start.name]
-
-
 def shifted(derivation, name: str, lr) -> dict:
     """``name``'s scales with its lr exponent moved by ``lr`` (every step is linear in the lr: mu moves with it)."""
     s = derivation.scales[name]
     return {name: replace(s, mu=s.mu + lr, grown=s.mu + lr)}
-
-
-def alone(derivation, name: str) -> dict:
-    """Every parameter but ``name`` frozen with nothing grown: the scales of a first step of ``name`` by itself."""
-    return {other: replace(s, mu=None, grown=None) for other, s in derivation.scales.items() if other != name}
 
 
 def windows(curves, sizes) -> list[Mean]:

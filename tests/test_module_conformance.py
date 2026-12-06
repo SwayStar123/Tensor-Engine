@@ -34,6 +34,11 @@ from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConf
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
+pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/measurable.py",
+                                   "tensor_engine/torch_ops.py", "tensor_engine/torch_bridge.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py",
+                                   "tensor_engine/frontend.py", "tests/known_misses.py", "tests/slope_null.py")
+
 
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
 # subleading 1/sqrt(n) terms bend the fitted slope.

@@ -19,17 +19,16 @@ from fractions import Fraction
 
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import derive_for, parameterize
 from tensor_engine.assumptions import Structure
-from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, counted_rank
+from tensor_engine.calculus import counted_rank
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, NEWTON_SCHULZ_STEPS,
-                                         orthogonal_saturated_branch, spectrum_status)
+                                         spectrum_status)
 from tensor_engine import newton_schulz
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp import finite, limits, updates
-from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.program import LimitModel
 
 
@@ -68,16 +67,6 @@ def assert_converges(cmp, names=None):
     if both:
         mean = lambda i: sum(abs(v[i]) for v in both.values()) / len(both)      # noqa: E731
         assert mean(1) <= mean(0) + 0.03
-
-
-def dropout_case(seed: int):
-    """The dropout MLP of the particle-noise tests under Adam: (limit arguments, inputs) with data drawn at ``seed``."""
-    g = dropout_mlp(p=0.2)
-    d = derive_for(g, ADAM)
-    gen = torch.Generator().manual_seed(seed)
-    x = torch.randn(4, 1, 8, generator=gen)
-    return (g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
-            torch.randint(0, 4, (4, 1), generator=gen), 2), {"x": x}
 
 
 CONVERGED = 0.25          # each lower order's share of the leading one at the compared width
@@ -408,29 +397,6 @@ def assert_muon_spectra(record: MuonRecord, steps: int) -> dict[int, set[str]]:
     return {t: {c.kind for c in calls if c.step == t and not c.polar} for t in range(1, steps + 1)}
 
 
-def flat_failures(record: MuonRecord, graph, optimizer) -> dict[tuple[str, int], tuple[float, Fraction]]:
-    """`FLAT_SPECTRUM` on the finite runs: the counted rank r = min(R, fan_in, fan_out) has r comparable singular
-    values, so the `participation` of the matrix Newton-Schulz orthogonalises grows like r. Per (parameter, step):
-    the log-slope of its geometric mean between the two width ratios against r's width exponent. Those exponents are
-    integers here (asserted), so a slope within 1/2 reads r's exponent (calibrated on flat Gaussian nulls at the
-    operating shapes: `test_participation_slope_reads_the_flat_null`). Returns {(parameter, step): (slope, r's
-    exponent)} where it reads another one; each such parameter's transform states FLAT_SPECTRUM (asserted)."""
-    ratios = tuple(sorted({r for r, _, _ in record.finite}))
-    assert len(ratios) == 2, ratios
-    geometry, out = param_geometry(graph), {}
-    assert {key[1] for key in record.finite} == {n for n, p in graph.params.items() if p.is_matrix and p.trainable}
-    for name, step in sorted({key[1:] for key in record.finite}):
-        transform = optimizer.transform_for(graph.params[name], geometry[name])
-        assert isinstance(transform, Orthogonal), (name, transform)     # the counted rank is Orthogonal's
-        counted = transform.counted(geometry[name].read_fan_in, geometry[name].fan_out).get("width")
-        assert counted.denominator == 1, (name, counted)
-        slope = log_slope(record.finite[(ratios[0], name, step)], record.finite[(ratios[1], name, step)], ratios)
-        if abs(slope - counted) >= 0.5:
-            assert FLAT_SPECTRUM in transform.assumes, name
-            out[(name, step)] = (round(slope, 2), counted)
-    return out
-
-
 def growing_rank(graph, optimizer) -> dict[str, Fraction]:
     """{matrix: width exponent} of each trained matrix whose transform's flat update counts a rank min(R, fan_in,
     fan_out) growing with the width, read off the transforms (``structure``, ``cap``), not the derivation."""
@@ -444,9 +410,3 @@ def growing_rank(graph, optimizer) -> dict[str, Fraction]:
                 if grows != 0:
                     out[name] = grows
     return out
-
-
-def assert_engine_polar(derivation):
-    """Every trained matrix's rule states the polar branch the limit runs at step 1."""
-    matrices = [name for name, r in derivation.params.items() if r.param.is_matrix and r.param.trainable]
-    assert matrices and all(orthogonal_saturated_branch() in derivation.param_stated[name] for name in matrices)

@@ -18,6 +18,9 @@ from tests import bands
 from .test_claims_programs import (D, XBAR, _limit_deg, _limit_g, _limit_m, _mlp_forward, _mlp_sgd_step, _prog_mlp,
                                    _run_g, _run_m, _stats_g, _stats_mlp)
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/programs_as.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 
 @pytest.fixture(autouse=True, scope="module")
 def _one_thread():

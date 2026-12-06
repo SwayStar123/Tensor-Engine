@@ -15,7 +15,7 @@ from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import NULL_RESIDUE
 
-from tests.test_mhc_depth import _FusedMHC
+from tests.mhc_depth_cases import _FusedMHC
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 DEPTHS = (1, 2, 4)      # of a base depth of 2 blocks

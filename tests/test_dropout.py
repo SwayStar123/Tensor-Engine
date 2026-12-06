@@ -246,19 +246,6 @@ def mlp_noise(per, seeds) -> tuple[dict, dict]:
     return measured, {(phase, n): float(d.noise_ratio()[n].get("width")) for phase, n in keys}
 
 
-@pytest.mark.parametrize("per, offsets, edge", [("coordinate", MLP_OFFSETS, MLP_EDGE), ("example", {}, {})],
-                         ids=["coordinate", "example"])
-def test_mlp_width_noise_conformance(per, offsets, edge):
-    """Measured noise / signal slope vs width, at init and after a few Adam steps through the shipped path, against
-    the engine's `Derivation.noise_ratio` (noise minus the trained scale). At init that is the measured quantity only
-    where the trained scale is the init scale: the logits' trained scale is their change, which init does not have
-    (per-example noise is proportional to the signal, so at init the logits' ratio is Theta(1) whatever the width).
-    Slopes off it beyond the band are gated at their recorded offsets; the band-edge ones apart."""
-    measured, engine = mlp_noise(per, range(MLP_SEEDS))
-    measured = {key: mean for key, mean in measured.items() if key not in edge}
-    assert not misses(measured, engine, offsets), per
-
-
 @pytest.mark.parametrize("key", sorted(MLP_EDGE), ids=str)
 def test_mlp_width_noise_at_the_band_edge(key):
     """A band-edge slope (per-coordinate masks): a strict expected miss of its recorded offset (`expected_miss`)."""

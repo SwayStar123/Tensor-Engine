@@ -28,6 +28,10 @@ from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import deep_transformer
 from tests.cached import cache
 
+pytestmark = pytest.mark.on_change("tensor_engine/solve.py", "tensor_engine/rules.py", "tensor_engine/onset.py",
+                                   "tensor_engine/calculus.py", "tensor_engine/primitives/",
+                                   "tensor_engine/uniqueness.py")
+
 F = Fraction
 OFF = Assumptions(desiderata=())
 

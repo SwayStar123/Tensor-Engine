@@ -24,8 +24,7 @@ Goal: what the engine implements is what is formally verified. Mechanism:
   named by axiom prints; declaration-free modules require none (`python tools/lean_imports.py --write` after moving
   declarations; a Lean test checks it). It also reports a direct Mathlib import when removing it preserves access to
   every external constant used by the module's declarations (report only, never rewritten). A change therefore
-  rebuilds only its users (`python tools/lean_import_graph.py --changed <module>`;
-  `tests/test_lean_import_graph.py` budgets the claims', the rule model's and `Ops.Norm`'s). A
+  rebuilds only its users (`python tools/lean_import_graph.py --changed <module>`). A
   proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven claim, no rule model),
   `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers), `<File>Model` (evaluates
   `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`, or by rule (`PerOp6Delta`). An

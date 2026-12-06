@@ -17,6 +17,9 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine import ADAM
 from tests.tp_helpers import MUON_HIDDEN_SGD_EDGES
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 D = torch.float64
 ETA, EPS0, BETAS, T = 0.5, 0.3, (0.9, 0.99), 4
 DIM = 3

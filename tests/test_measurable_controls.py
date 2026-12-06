@@ -15,7 +15,7 @@ from tensor_engine.primitives.route import SPREAD_ROUTING
 from tensor_engine.solve import derive_for
 from tests import bands
 from tests.test_claims_positivity import _divided
-from tests.test_measurable import build
+from tests.measurable_cases import build
 from tests.test_routing import _fixed_route
 
 

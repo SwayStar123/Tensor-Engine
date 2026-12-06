@@ -28,6 +28,9 @@ from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, format_tabl
 from . import bands
 from .quadrature import normal_nodes
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/residual_limit.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 D = torch.float64
 ACT = np.tanh
 

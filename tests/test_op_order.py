@@ -26,7 +26,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models
 from tensor_engine.rescaling import Rescalings
 from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHECKED, SYMMETRIC_POINT
-from tests import test_delta_rule_value as delta
+from tests import delta_lm as delta
 from tests import test_fused_slices as fused
 from tests.test_tied_head_gauge import TwoReads, V, T
 

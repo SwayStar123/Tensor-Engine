@@ -32,6 +32,9 @@ from tensor_engine.model_zoo.models import mlp
 from .test_claims_adam_limit import _prog, _run_exec, _steps, T
 from .tp_helpers import _limit_m
 
+pytestmark = pytest.mark.on_change("tensor_engine/claims/stable_degree.py", "tensor_engine/torch_ops.py",
+                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
+
 CLAIMS = (DEGREE_TRANSFER, DEGREE_UPGRADE, STABLE_MASTER_DEGREE, MLP_T_STEPS_DEGREE, ADAM_NET_AVG_DEGREE,
           ADAM_INIT_GVARS_TAILUI, ADAM_NET_AVG_ALL_DEGREES, ADAM_LOSS_SCALAR_BOUND, TAILUI_ALGEBRA)
 

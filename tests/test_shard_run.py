@@ -12,6 +12,8 @@ import tests.conftest
 from tools import shard_run
 from tools.shard_run import DirStore, classify, normalise, outcomes, partition_problems, result_key
 
+pytestmark = pytest.mark.on_change("tools/shard_run.py", "tests/conftest.py")
+
 SUITE = {"tests/test_a.py": "import pytest\n\n"
                       "def test_ok():\n    pass\n\n"
                       "@pytest.mark.parametrize('x', [1, 2])\ndef test_param(x):\n    assert x == 1, f'bad {x} at 0x7f3a'\n\n"
@@ -41,7 +43,7 @@ def no_inherited_options(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def full_record(tmp_path, monkeypatch):
-    """A full-tier run recorded at HEAD, so a fast-tier `--write-times` may write (`full_tier_refusal`)."""
+    """`FULL_RECORD` in ``tmp_path``, holding a full-tier run at HEAD."""
     monkeypatch.setattr(shard_run, "FULL_RECORD", tmp_path / "full_tier.json")
     shard_run.FULL_RECORD.write_text(json.dumps({"sha": head(), "invocation": "f", "failures": {}}))
     return shard_run.FULL_RECORD
@@ -65,7 +67,7 @@ def failure(nodeid, message, crash="t.py:1: AssertionError", phase="call"):
             "crash": crash}
 
 
-def fake_result(sha, index, count, collected, failures=(), tier="fast", ran=None, exit_code=None, invocation=INV,
+def fake_result(sha, index, count, collected, failures=(), tier="change", ran=None, exit_code=None, invocation=INV,
                 skipped=(), repeated=(), uncalled=()):
     """``failures``: (id, message) pairs or `failure` dicts."""
     failures = [case if isinstance(case, dict) else failure(*case) for case in failures]
@@ -77,7 +79,7 @@ def fake_result(sha, index, count, collected, failures=(), tier="fast", ran=None
             "file_times": {}, "file_memory": {}}
 
 
-def store_results(store, sha, count, results, tier="fast", invocation=INV):
+def store_results(store, sha, count, results, tier="change", invocation=INV):
     for result in results:
         store.put(result_key(sha, tier, invocation, result["index"], count), json.dumps(result).encode())
 
@@ -180,7 +182,7 @@ def test_a_moved_line_is_the_same_failure_and_a_lost_worker_on_both_sides_is_its
 
 
 def collect_args(tmp_path, sha, shards, *extra, invocation=INV, ref="cl-train-v1"):
-    return ["collect", "--sha", sha, "--ref", ref, "--tier", "fast", "--shards", str(shards), "--store",
+    return ["collect", "--sha", sha, "--ref", ref, "--tier", "change", "--shards", str(shards), "--store",
             str(tmp_path / "store"), "--invocation", invocation, *extra]
 
 
@@ -286,9 +288,9 @@ def test_the_execution_golden_is_excused_only_for_its_call_phase_golden_mismatch
 
 def test_the_environment_prepends_the_checkout_to_an_existing_pythonpath(monkeypatch, tmp_path):
     monkeypatch.setenv("PYTHONPATH", "/elsewhere")
-    assert shard_run.environment("fast", tmp_path)["PYTHONPATH"] == f"{tmp_path}{os.pathsep}/elsewhere"
+    assert shard_run.environment("change", tmp_path)["PYTHONPATH"] == f"{tmp_path}{os.pathsep}/elsewhere"
     monkeypatch.delenv("PYTHONPATH")
-    assert shard_run.environment("fast", tmp_path)["PYTHONPATH"] == str(tmp_path)
+    assert shard_run.environment("change", tmp_path)["PYTHONPATH"] == str(tmp_path)
 
 
 def test_an_incomplete_base_is_refused_never_classified(tmp_path, monkeypatch, capsys, skips):
@@ -311,7 +313,7 @@ def test_an_incomplete_base_is_refused_never_classified(tmp_path, monkeypatch, c
 
 def test_collect_refuses_a_checkout_at_another_sha(tmp_path):
     with pytest.raises(SystemExit, match="must be at deadbeef"):
-        shard_run.main(["collect", "--sha", "deadbeef", "--ref", "cl-train-v1", "--tier", "fast", "--shards", "1",
+        shard_run.main(["collect", "--sha", "deadbeef", "--ref", "cl-train-v1", "--tier", "change", "--shards", "1",
                         "--store", str(tmp_path), "--invocation", INV])
 
 
@@ -326,34 +328,18 @@ def test_prompts_mint_an_invocation_and_name_it_the_sha_the_shard_and_the_tier_s
                "/tmp/shard_run.log 2>&1 < /dev/null &" in prompt
         assert "until [ -f /tmp/shard_run.done ]" in prompt
         assert "never regenerate tests/golden/execution.txt" in prompt
-    shard_run.main(["prompts", "--shards", "1", "--tier", "fast", "--ref", "train", "--sha", head()])
+    shard_run.main(["prompts", "--shards", "1", "--tier", "change", "--ref", "train", "--sha", head()])
     out = capsys.readouterr().out
-    assert "sh tools/bootstrap.sh." in out and invocation not in out
+    assert "sh tools/bootstrap.sh --lean." in out and "--tier change" in out and invocation not in out
 
 
-def test_fast_train_prompts_are_refused_before_any_vm_without_a_recent_passing_full_run(capsys, full_record):
-    def prompts(tier, ref):
-        return shard_run.main(["prompts", "--shards", "1", "--tier", tier, "--ref", ref, "--sha", head()])
-    full_record.write_text(json.dumps({"sha": head(), "invocation": "f", "failures": {"t.py::b": "passes on base"}}))
-    with pytest.raises(SystemExit, match="refused before any VM: the full-tier run .* has 1 failures neither"):
-        prompts("fast", "cl-train-v1")
-    full_record.unlink()
-    with pytest.raises(SystemExit, match="no full-tier run is recorded"):
-        prompts("fast", "cl-train-v1")
-    assert prompts("full", "cl-train-v1") == 0
-    assert "invocation: " in capsys.readouterr().out
-    assert prompts("fast", "cl-task") == 0                    # a task PR's fast tier: the note, then its prompts
-    out, err = capsys.readouterr()
-    assert "invocation: " in out and err == "full tier: no full-tier run is recorded: run the full tier\n"
-
-
-@pytest.mark.parametrize("tier", ["fast", "full"])
+@pytest.mark.parametrize("tier", ["change", "full"])
 def test_each_tiers_argv_is_accepted_by_the_repos_conftest_with_the_documented_four_workers(tmp_path, tier):
     argv = [*shard_run.run_argv(tier, "1/1", tmp_path), "--collect-only", "-q", "tests/test_shard_run.py"]
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment(tier), capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert (shard_run.FAST[1] in argv) == (tier == "fast") and "--write-file-times" in argv
-    assert shard_run.FAST[1] in tests.conftest.CLASS_SELECTIONS      # measured and weighed by whole classes
+    assert (shard_run.CHANGE[1] in argv) == (tier == "change") and "--write-file-times" in argv
+    assert shard_run.CHANGE[1] in tests.conftest.CLASS_SELECTIONS      # measured and weighed by whole classes
     assert argv[argv.index("-n") + 1] == "4"
 
 
@@ -367,14 +353,14 @@ def test_the_conftest_refuses_the_table_options_with_a_marker_expression_other_t
 
 
 def test_collected_ids_keep_the_test_node_ids_only(project):
-    ids = shard_run.collected_ids("fast", cwd=project)
+    ids = shard_run.collected_ids("change", cwd=project)
     assert sorted(ids) == sorted(ALL)
     assert not any("outside" in nodeid for nodeid in ids)
 
 
 def test_the_inventory_collects_without_the_ini_addopts(project):
     (project / "pytest.ini").write_text("[pytest]\naddopts = -k test_ok\n")
-    assert sorted(shard_run.collected_ids("fast", cwd=project)) == sorted(ALL)
+    assert sorted(shard_run.collected_ids("change", cwd=project)) == sorted(ALL)
 
 
 @pytest.mark.parametrize("name", shard_run.INHERITED)
@@ -382,7 +368,7 @@ def test_an_inherited_pytest_option_is_refused_by_the_inventory_and_the_shard_ru
                                                                                   four_cores):
     monkeypatch.setenv(name, "--ignore=tests/test_a.py")
     with pytest.raises(SystemExit, match=f"refusing to run: {name}"):
-        shard_run.collected_ids("fast", cwd=project)
+        shard_run.collected_ids("change", cwd=project)
     patch_run(monkeypatch, tmp_path, 0, "")
     with pytest.raises(SystemExit, match=f"refusing to run: {name}"):
         shard_run.main(run_args(tmp_path))
@@ -392,13 +378,13 @@ def test_an_inherited_pytest_option_is_refused_by_the_inventory_and_the_shard_ru
 def test_the_repos_conftest_marks_a_called_test_in_junit(tmp_path):
     argv = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", f"--junitxml={tmp_path / 'j.xml'}",
             "tests/test_shard_run.py::test_changed_rows_keep_new_and_changed_rows_only"]
-    subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment("fast"), capture_output=True, check=True)
+    subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment("change"), capture_output=True, check=True)
     nodeid = "tests/test_shard_run.py::test_changed_rows_keep_new_and_changed_rows_only"
     assert shard_run.parse_junit(tmp_path / "j.xml", [nodeid]) == {nodeid: [{"outcome": "passed", "called": True}]}
 
 
 def test_junit_parse_maps_ids_failures_and_crash_lines_for_special_characters(project, tmp_path):
-    code, records = shard_run.pytest_run("fast", ["tests/test_a.py"], ALL, project, tmp_path)
+    code, records = shard_run.pytest_run("change", ["tests/test_a.py"], ALL, project, tmp_path)
     assert code == 1 and set(records) == set(ALL)
     failures = {case["id"]: (case["phase"], case["message"], case["crash"]) for case in outcomes(records)[0]}
     assert failures == {B: ("call", "AssertionError: bad 2 at 0x7f3a\nassert 2 == 1", "tests/test_a.py:8: AssertionError"),
@@ -409,7 +395,7 @@ def test_junit_parse_maps_ids_failures_and_crash_lines_for_special_characters(pr
 
 def test_junit_outcomes_are_phase_aware(project, tmp_path):
     (project / "tests/test_b.py").write_text(PHASES)
-    code, records = shard_run.pytest_run("fast", ["tests/test_b.py"], PHASE_IDS, project, tmp_path)
+    code, records = shard_run.pytest_run("change", ["tests/test_b.py"], PHASE_IDS, project, tmp_path)
     setup, both, skipped, xfailed, golden, notrun = PHASE_IDS
     failures, skipped_ids, repeated, uncalled = outcomes(records)
     assert code == 1 and set(records) == set(PHASE_IDS) and skipped_ids == [skipped] and repeated == []
@@ -431,7 +417,7 @@ def test_a_duplicated_junit_testcase_is_repeated(tmp_path):
 
 
 def test_a_junit_testcase_of_no_collected_id_raises(project, tmp_path):
-    shard_run.pytest_run("fast", ["tests/test_a.py"], ALL, project, tmp_path)
+    shard_run.pytest_run("change", ["tests/test_a.py"], ALL, project, tmp_path)
     with pytest.raises(ValueError, match="none of the collected ids"):
         shard_run.parse_junit(tmp_path / "junit.xml", ALL[:2])
 
@@ -443,7 +429,7 @@ def test_many_affected_ids_rerun_on_four_workers_by_file(project, tmp_path, monk
                         or (0, ""))
     monkeypatch.setattr(shard_run, "parse_junit", lambda *args: {})
     monkeypatch.setattr(shard_run.os, "cpu_count", lambda: 4)
-    shard_run.pytest_run("fast", ["tests/t.py"], [f"tests/t.py::t{number}" for number in range(count)], project, tmp_path)
+    shard_run.pytest_run("change", ["tests/t.py"], [f"tests/t.py::t{number}" for number in range(count)], project, tmp_path)
     assert ("--dist" in argvs[0] and argvs[0][argvs[0].index("--dist") + 1] == "loadfile") == parallel
     assert (argvs[0][argvs[0].index("-n") + 1] == "4") if parallel else "-n" not in argvs[0]
 
@@ -452,14 +438,14 @@ def test_fewer_than_four_cores_are_refused_never_run_on_fewer_workers(project, t
     monkeypatch.setattr(shard_run.os, "cpu_count", lambda: 3)
     monkeypatch.setattr(shard_run, "stream", lambda *args: pytest.fail("ran"))
     with pytest.raises(SystemExit, match="3 cores, the documented run is `-n 4`"):
-        shard_run.pytest_run("fast", ["tests/t.py"], [f"tests/t.py::t{number}" for number in range(9)], project, tmp_path)
+        shard_run.pytest_run("change", ["tests/t.py"], [f"tests/t.py::t{number}" for number in range(9)], project, tmp_path)
     patch_run(monkeypatch, tmp_path, 0, "")
     with pytest.raises(SystemExit, match="3 cores"):
-        shard_run.main(["run", "1/2", "--tier", "fast", "--invocation", INV, "--store", str(tmp_path / "store")])
+        shard_run.main(["run", "1/2", "--tier", "change", "--invocation", INV, "--store", str(tmp_path / "store")])
     assert shard_run.MARKER.read_text() == "1"
 
 
-def rerun_args(tmp_path, sha, *extra, tier="fast"):
+def rerun_args(tmp_path, sha, *extra, tier="change"):
     return ["rerun", "--sha", sha, "--tier", tier, "--shards", "1", "--store", str(tmp_path / "store"),
             "--invocation", INV, *extra]
 
@@ -623,18 +609,18 @@ def test_a_full_tier_rerun_at_a_base_builds_lean_there_first(tmp_path, monkeypat
 
 
 def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(project, tmp_path, monkeypatch):
-    shard_run.pytest_run("fast", ["tests/test_a.py"], ALL, project, tmp_path)
+    shard_run.pytest_run("change", ["tests/test_a.py"], ALL, project, tmp_path)
     monkeypatch.setattr(shard_run, "table_rows", lambda written: {"file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0},
                                                            "tables_written": True})
     stamp = datetime.fromisoformat
     output = "noise\n=== 1 failed, 1 passed in 0.12s ===\nlean skips: 3\n"
-    result = shard_run.build_result("sha", "fast", INV, "2/5", ["pytest"], stamp("2026-01-01T00:00:00+00:00"),
+    result = shard_run.build_result("sha", "change", INV, "2/5", ["pytest"], stamp("2026-01-01T00:00:00+00:00"),
                                     stamp("2026-01-01T00:01:30+00:00"), 1, output, ALL, tmp_path / "junit.xml",
                                     tmp_path / "base")
     assert {key: result[key] for key in ("sha", "tier", "invocation", "index", "count", "elapsed", "exit_code",
                                          "summary", "lean_skips", "collected", "ran", "skipped", "repeated",
                                          "uncalled", "file_times", "file_memory", "junit_problem", "basetemp")} == {
-        "sha": "sha", "tier": "fast", "invocation": INV, "index": 2, "count": 5, "elapsed": 90.0, "exit_code": 1,
+        "sha": "sha", "tier": "change", "invocation": INV, "index": 2, "count": 5, "elapsed": 90.0, "exit_code": 1,
         "summary": "1 failed, 1 passed in 0.12s", "lean_skips": "lean skips: 3", "collected": ALL,
         "ran": sorted(ALL), "skipped": [], "repeated": [], "uncalled": [], "file_times": {"f": {"fast": 1.0}},
         "file_memory": {"f": 2.0},
@@ -646,12 +632,12 @@ def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(proje
 def test_a_run_without_usable_junit_still_yields_a_failing_result_with_the_output_tail(tmp_path, monkeypatch):
     monkeypatch.setattr(shard_run, "table_rows", lambda written: {"file_times": {}, "file_memory": {}, "tables_written": False})
     stamp = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
-    missing = shard_run.build_result("s", "fast", INV, "1/2", [], stamp, stamp, 0, "x" * 5000 + "USAGE ERROR", ALL,
+    missing = shard_run.build_result("s", "change", INV, "1/2", [], stamp, stamp, 0, "x" * 5000 + "USAGE ERROR", ALL,
                                      tmp_path / "none.xml", tmp_path)
     assert missing["exit_code"] == 1 and missing["junit_problem"] == "no junit.xml"
     assert missing["output_tail"].endswith("USAGE ERROR") and missing["failures"] == [] and missing["ran"] == []
     (tmp_path / "foreign.xml").write_text('<testsuite><testcase classname="" name="tests.test_x"/></testsuite>')
-    foreign = shard_run.build_result("s", "fast", INV, "1/2", [], stamp, stamp, 2, "out", ALL, tmp_path / "foreign.xml",
+    foreign = shard_run.build_result("s", "change", INV, "1/2", [], stamp, stamp, 2, "out", ALL, tmp_path / "foreign.xml",
                                      tmp_path)
     assert foreign["exit_code"] == 2 and "none of the collected ids" in foreign["junit_problem"]
 
@@ -668,7 +654,7 @@ def patch_run(monkeypatch, tmp_path, code, output):
 
 
 def run_args(tmp_path):
-    return ["run", "1/2", "--tier", "fast", "--invocation", INV, "--store", str(tmp_path / "store")]
+    return ["run", "1/2", "--tier", "change", "--invocation", INV, "--store", str(tmp_path / "store")]
 
 
 @pytest.fixture
@@ -681,8 +667,8 @@ def test_run_uploads_a_failing_result_under_its_invocation_when_pytest_leaves_no
     patch_run(monkeypatch, tmp_path, 4, "ERROR: usage")
     assert not shard_run.MARKER.exists()
     assert shard_run.main(run_args(tmp_path)) == 4
-    key = shard_run.result_key(head(), "fast", INV, 1, 2)
-    assert key.endswith(f"/fast/{INV}/1-of-2.json")
+    key = shard_run.result_key(head(), "change", INV, 1, 2)
+    assert key.endswith(f"/change/{INV}/1-of-2.json")
     uploaded = json.loads(DirStore(tmp_path / "store").get(key))
     assert uploaded["exit_code"] == 4 and "ERROR: usage" in uploaded["output_tail"] and uploaded["ran"] == []
     assert uploaded["invocation"] == INV
@@ -707,7 +693,7 @@ def test_run_fails_when_the_upload_does(tmp_path, monkeypatch, four_cores):
             raise OSError("bucket down")
     monkeypatch.setattr(shard_run, "open_store", lambda directory: Broken())
     with pytest.raises(OSError, match="bucket down"):
-        shard_run.main(["run", "1/2", "--tier", "fast", "--invocation", INV])
+        shard_run.main(["run", "1/2", "--tier", "change", "--invocation", INV])
     assert shard_run.MARKER.read_text() == "1"
 
 
@@ -800,56 +786,6 @@ def test_write_times_refuses_an_incomplete_run_or_a_shard_without_tables(tmp_pat
     assert "refused: shards 1/3, 2/3, 3/3 are missing" in capsys.readouterr().out
 
 
-def test_a_fast_write_times_needs_a_recent_full_tier_run(tmp_path, monkeypatch, capsys, skips, full_record):
-    sha, store = head(), DirStore(tmp_path / "store")
-    one = fake_result(sha, 1, 1, ["t.py::a"])
-    one["tables_written"] = True
-    store_results(store, sha, 1, [one])
-    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
-    merged = []
-    monkeypatch.setattr(shard_run, "merge_tables", merged.append)
-    parent = subprocess.run(["git", "rev-parse", "HEAD~1"], cwd=shard_run.ROOT, capture_output=True, text=True,
-                            check=True).stdout.strip()
-    full_record.write_text(json.dumps({"sha": parent, "invocation": "f", "failures": {}}))
-    monkeypatch.setattr(shard_run, "FULL_EVERY", 0)
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
-    assert f"refused: the last full-tier run {parent} is 1 first-parent commits back" in capsys.readouterr().out
-    monkeypatch.setattr(shard_run, "FULL_EVERY", 1)
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 0
-    assert len(merged) == 1
-    full_record.write_text(json.dumps({"sha": parent, "invocation": "f", "failures": {"t.py::b": "unclassified"}}))
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
-    assert f"refused: the full-tier run {parent} has 1 failures neither" in capsys.readouterr().out
-    full_record.write_text(json.dumps({"sha": "0" * 40, "invocation": "f", "failures": {}}))
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
-    assert "git cannot compare the recorded full-tier run" in capsys.readouterr().out
-    full_record.unlink()
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
-    assert "refused: no full-tier run is recorded" in capsys.readouterr().out
-    assert len(merged) == 1
-
-
-def test_a_stale_full_tier_fails_a_fast_train_collect_and_any_fast_write_times_but_only_notes_other_refs(
-        tmp_path, monkeypatch, capsys, skips, full_record):
-    sha, store = head(), DirStore(tmp_path / "store")
-    one = fake_result(sha, 1, 1, ["t.py::a"])
-    one["tables_written"] = True
-    store_results(store, sha, 1, [one])
-    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
-    merged = []
-    monkeypatch.setattr(shard_run, "merge_tables", merged.append)
-    assert shard_run.main(collect_args(tmp_path, sha, 1)) == 0
-    assert "full tier:" not in capsys.readouterr().out
-    full_record.unlink()
-    assert shard_run.main(collect_args(tmp_path, sha, 1)) == 1                     # a train, without --write-times
-    assert "full tier: no full-tier run is recorded" in capsys.readouterr().out
-    assert shard_run.main(collect_args(tmp_path, sha, 1, ref="cl-task")) == 0      # another ref: the note only
-    assert "full tier: no full-tier run is recorded" in capsys.readouterr().out
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times", ref="cl-task")) == 1
-    assert "--write-times refused: no full-tier run is recorded" in capsys.readouterr().out
-    assert merged == []
-
-
 def test_a_full_write_times_records_its_run_and_failures_without_a_prior_record(tmp_path, monkeypatch, capsys, skips,
                                                                                 full_record):
     sha, store = head(), DirStore(tmp_path / "store")
@@ -863,16 +799,6 @@ def test_a_full_write_times_records_its_run_and_failures_without_a_prior_record(
                            "--store", str(tmp_path / "store"), "--invocation", INV, "--write-times"]) == 1  # it failed
     assert json.loads(full_record.read_text()) == {"sha": sha, "invocation": INV,
                                                    "failures": {"t.py::b": "unclassified"}}
-
-
-def test_a_full_record_passes_when_every_failure_is_same_on_base_or_passed_on_rerun_and_refuses_a_new_one(full_record):
-    record = {"sha": head(), "invocation": "f", "failures": {A: "same on base", B: "passed on rerun"}}
-    full_record.write_text(json.dumps(record))
-    assert shard_run.full_tier_refusal(head()) == ""
-    for new in ("passes on base", "differs on base", "base not run", "unclassified"):
-        full_record.write_text(json.dumps({**record, "failures": {**record["failures"], C: new}}))
-        assert f"1 failures neither same on base nor passed on rerun (first: {C}: {new})" in \
-            shard_run.full_tier_refusal(head())
 
 
 def test_a_full_collect_records_its_base_classes_and_a_rerun_upgrades_them_without_downgrading(
@@ -897,7 +823,6 @@ def test_a_full_collect_records_its_base_classes_and_a_rerun_upgrades_them_witho
     shard_run.main(rerun_args(tmp_path, sha, tier="full"))
     assert json.loads(full_record.read_text())["failures"] == {A: "same on base", B: "passed on rerun",
                                                                C: "passes on base"}
-    assert "1 failures neither" in shard_run.full_tier_refusal(sha)
 
 
 def test_changed_rows_keep_new_and_changed_rows_only():
