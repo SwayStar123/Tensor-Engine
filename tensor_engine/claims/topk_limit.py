@@ -21,7 +21,8 @@ MODEL = ("The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>,
          "projections and a routed RMSNorm; both select with torch's topk.")
 
 # B5 / B6's map hypotheses: ReLU, kinked losses and torch's thresholded sqrt-softplus fail them
-SMOOTH_MAPS = "weighted C^{2,1} activation and scores, weighted C^{1,1} loss derivative"
+SMOOTH_MAPS = ("activation, scores and their first derivatives are weighted C^{1,1}; "
+               "loss derivatives are weighted C^{1,1}; scores are positive")
 
 ROUTE_HISTORY_TRANSFER = Claim(
     name="route_history_transfer",
@@ -193,16 +194,16 @@ NO_REACHABLE_SPLIT_IFF = Claim(
 MOE_TOPK_SGD_TWO_SCALE = Claim(
     name="moe_topk_sgd_two_scale",
     used_by="primitives.route (`TWO_SCALE_SELECTION`'s consequence on the single-router layer)",
-    statement=("B5, the executed unbiased SGD selection history of the single-router layer at every horizon. For a "
+    statement=("B5, the executed unbiased SGD selection history of the single-router layer at every horizon, for k ≤ N. For a "
                "weighted C^{2,1} activation, positive weighted C^{2,1} scores (`MoeSmooth`), strictly increasing scores "
                "and weighted C^{1,1} loss derivatives (`C11W`), the frozen-history logits have B6's coarse keys a and "
                "Gaussian fluctuation limit `gaussLaw R` (`moe_frozen_gaussian_clt`); if no L^2 class is split on a "
                "reachable prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection "
                "history converges in law to the lexicographic history of (a, R). Routed outputs and branch readouts are "
                "not in the conclusion. The split condition is a premise (counterexamples: "
-               "docs/research/topk_moe_limit.md). " + MODEL),
+               "docs/research/topk_moe_limit.md, which also gives the model scope)."),
     terms=(),
-    conditional_on=("no reachable split of an L^2 class", SMOOTH_MAPS),
+    conditional_on=("no reachable split of an L^2 class", SMOOTH_MAPS, "strictly increasing scores"),
     lean_identity="""
 ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (hφ : StrictMono φ)
   (k : ℕ) (hk : k ≤ N)
@@ -218,8 +219,7 @@ MOE_TOPK_SGD_TWO_SCALE = Claim(
 
 MOE_FROZEN_GAUSSIAN_CLT = Claim(
     name="moe_frozen_gaussian_clt",
-    used_by=("primitives.route (`TWO_SCALE_SELECTION`'s fine-field premise, on the single-router SGD layer only, "
-             "through B5 `moe_topk_sgd_two_scale`; it does not discharge that assumption's general hypothesis)"),
+    used_by="moe_topk_sgd_two_scale (B5)",
     statement=("B6, the frozen-field CLT of the single-router layer (P420, refereed by P422 §2 and P423 §1). Under "
                "SGD at the muP rates over T steps, for a weighted C^{2,1} activation, positive weighted C^{2,1} scores "
                "(`MoeSmooth`) and weighted C^{1,1} loss derivatives (`C11W`), the frozen-history logits' n^-1/2 "
@@ -227,7 +227,9 @@ MOE_FROZEN_GAUSSIAN_CLT = Claim(
                "step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`; singular covariances "
                "allowed). The coarse keys vanish at steps 0 and 1 for every frozen first selection, and distinct "
                "members' init contrasts have limiting variance exactly twice the stream kernel's diagonal. No Adam "
-               "CLT is proved. " + MODEL),
+               "CLT is proved. This is an existence result, not a covariance recursion or a strictness checker. "
+               "It does not discharge the engine's general `TWO_SCALE_SELECTION` assumption or certify a release "
+               "model. See docs/research/topk_moe_limit.md for model scope."),
     terms=(),
     conditional_on=(SMOOTH_MAPS,),
     lean_identity="""

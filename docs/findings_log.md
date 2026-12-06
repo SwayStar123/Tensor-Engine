@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-06 — The frozen SGD field has a joint Gaussian limit
+
+For the smooth one-layer SGD model, Lean's B6 (`moe_frozen_gaussian_clt`) proves root-width fluctuations at each
+fixed horizon and zero first-step centers, giving an Oₚ(n⁻¹ᐟ²) first-step logit bound. This supersedes the
+Lean-deferred status below; B4's broader one-step oₚ(1) result also covers fixed-ε Adam. B5 uses the B6 limit to
+transfer selection histories under no reachable split; neither claim certifies the release models.
+
 ## 2026-12-05 — The one-layer router's first-step logits vanish in probability
 
 At the release routers' init (std n^-1, logits Θ(n^-1/2)), the router's gradient at init is the readout's fresh
