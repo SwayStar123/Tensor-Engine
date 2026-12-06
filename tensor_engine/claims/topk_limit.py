@@ -10,6 +10,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TopKLimit"
+LEAN_DOC_WIDTH = 120
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Plumbing", "TensorEngine.Proofs.TopKLimit.Defs")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology", "TensorEngine.TopKLimit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -123,10 +124,12 @@ MOE_TOPK_INIT = Claim(
   (hR : ∀ b b', streamKer act xs b b' = ∑ l, R b l * R b' l) (hpos : ∀ b, 0 < streamKer act xs b b)
   (cR : ℕ → ℝ) (hcR : ∀ᶠ n in atTop, 0 < cR n) (c0 : ℝ) (hc0 : 0 ≤ c0)
   (hlim : Tendsto (fun n : ℕ => Real.sqrt n * cR n) atTop (𝓝 c0)),
-  (∀ sel : Fin B → Finset (Fin N), Tendsto (fun n => moeLaw N n {θ | ∀ b, moeSel act φ k (cR n) none θ (xs b) = sel b})
+  (∀ sel : Fin B → Finset (Fin N),
+      Tendsto (fun n => moeLaw N n {θ | ∀ b, moeSel act φ k (cR n) none θ (xs b) = sel b})
         atTop (𝓝 (gaussField N R {G | ∀ b, Ops.routeSel (fun e => G e b) k none = sel b}))) ∧
     (∀ b b', InLawTo (fun n => moeLaw N n)
-        (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i * moeRouteExec act φ k (cR n) none θ (xs b') i)
+        (fun n θ => (1 / (n : ℝ)) * ∑ i,
+          moeRouteExec act φ k (cR n) none θ (xs b) i * moeRouteExec act φ k (cR n) none θ (xs b') i)
         ((gaussField N R).map fun G => routedGram φ k c0 (memberKer act R) G b b')) ∧
     (c0 = 0 → ∀ b, Programs.CvP (fun n => moeLaw N n)
         (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i ^ 2) (memberKer act R b b / k))

@@ -1,5 +1,4 @@
 import Mathlib.MeasureTheory.Integral.Lebesgue.Markov
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Tight
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -35,10 +34,6 @@ theorem small_mono {X Y : ∀ n, Ω n → ℝ} (hY : Programs.CvP P Y 0)
   filter_upwards [h, hY ε hε δ hδ] with n hn hYn
   exact (measure_mono fun x hx => hx.trans (hn x)).trans_lt hYn
 
-theorem small_tight {X : ∀ n, Ω n → ℝ} (h : Programs.CvP P X 0) : Tight P X :=
-  fun δ hδ => ⟨1, ((small_iff.mp h) 1 one_pos δ hδ).mono fun n hn =>
-    (measure_mono fun x (hx : 1 < X n x) => hx.le.trans (le_abs_self _)).trans hn.le⟩
-
 private theorem two_bad {n : ℕ} {μ : MeasureTheory.Measure (Ω n)} {A B C : Set (Ω n)}
     {δ : ℝ≥0∞} (_hδ : 0 < δ) (hA : μ A < min δ 1 / 2) (hB : μ B < min δ 1 / 2)
     (hC : C ⊆ A ∪ B) : μ C < δ := by
@@ -61,22 +56,6 @@ theorem tight_pos_cutoff {Y : ∀ n, Ω n → ℝ} (hY : Tight P Y) {δ : ℝ≥
   refine ((measure_mono fun x (hx : |B| + 1 ≤ Y n x) => hlt.trans_le hx).trans hn).trans_lt ?_
   exact (ENNReal.half_lt_self (lt_min hδ zero_lt_one).ne'
     (ne_top_of_le_ne_top ENNReal.one_ne_top (min_le_right _ _))).trans_le (min_le_left _ _)
-
-theorem small_mul_tight {X Y : ∀ n, Ω n → ℝ} (hX : Programs.CvP P X 0) (hY : Tight P Y)
-    (hY₀ : ∀ n x, 0 ≤ Y n x) :
-    Programs.CvP P (fun n x => X n x * Y n x) 0 := by
-  rw [small_iff] at hX ⊢
-  intro ε hε δ hδ
-  obtain ⟨B, hB, hY⟩ := tight_pos_cutoff hY (half_pos hδ)
-  filter_upwards [hX (ε / B) (div_pos hε hB) _ (half_pos hδ), hY] with n hXn hYn
-  apply two_bad hδ hXn hYn
-  intro x hx
-  by_contra hh
-  simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hh
-  exact (not_lt_of_ge hx) (by
-    change |X n x * Y n x| < ε
-    rw [abs_mul, abs_of_nonneg (hY₀ n x)]
-    exact (mul_lt_mul'' hh.1 hh.2 (abs_nonneg _) (hY₀ n x)).trans_eq (div_mul_cancel₀ _ hB.ne'))
 
 theorem small_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ}
     (h : ∀ i ∈ s, Programs.CvP P (X i) 0) :

@@ -9,7 +9,12 @@ open TensorEngine.TopKLimit
 
 namespace TensorEngine
 
-/-- A1, finite-history transfer on the executed selection `Ops.routeSel`. Frozen-history keys s_n(A) (the keys a network computes with every selection replaced by the history A) close in probability to keys k_n(A) (deterministic, or random through a width-independent seed), and an observable L_n(A) to l_n(A). If the limit keys' visited cutoff gaps stay bounded away from zero in probability, uniformly for large widths, the executed history differs from the limit history with vanishing outer probability and the observable read along it closes to the limit observable. The implication `BOUNDARY_AVOIDANCE` licenses (p22 Theorem 14); the uniform margin itself stays a hypothesis.
+/-- A1, finite-history transfer on the executed selection `Ops.routeSel`. Frozen-history keys s_n(A) (the keys a network
+    computes with every selection replaced by the history A) close in probability to keys k_n(A) (deterministic, or
+    random through a width-independent seed), and an observable L_n(A) to l_n(A). If the limit keys' visited cutoff gaps
+    stay bounded away from zero in probability, uniformly for large widths, the executed history differs from the limit
+    history with vanishing outer probability and the observable read along it closes to the limit observable. The
+    implication `BOUNDARY_AVOIDANCE` licenses (p22 Theorem 14); the uniform margin itself stays a hypothesis.
     Used by: primitives.route (`BOUNDARY_AVOIDANCE`'s consequence: the transfer it licenses, p22 Theorem 14). -/
 def route_history_transfer_identity : Prop :=
   ∀ {T B N : ℕ} (k : ℕ) (hk : k ≤ N) {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]
@@ -25,7 +30,12 @@ def route_history_transfer_identity : Prop :=
       InProbClose P (fun n ω => L n (histRec (fun A t b => Ops.routeSel (s n A t b ω) k none)) ω)
         (fun n ω => ℓ n (histRec (fun A t b => Ops.routeSel (κ n A t b ω) k none)) ω)
 
-/-- A2, two-scale transfer on `Ops.routeSel`. Frozen keys a(A) + d_n F_n(A), with deterministic coarse keys a, d_n > 0 -> 0 and F_n = (s_n - a) / d_n the entire rescaled residual, converging in law to nu, which almost surely has a strict lexicographic cutoff at every decision of its lexicographic history: the executed history converges in law to that history. Observables with deterministic limits l(A) along every frozen history converge in law, along the executed history, to l evaluated on the limiting history. The mechanism `TWO_SCALE_SELECTION` states, given its convergence and cutoff premises (p34 Lemma 3 / Theorem 4).
+/-- A2, two-scale transfer on `Ops.routeSel`. Frozen keys a(A) + d_n F_n(A), with deterministic coarse keys a, d_n > 0
+    -> 0 and F_n = (s_n - a) / d_n the entire rescaled residual, converging in law to nu, which almost surely has a
+    strict lexicographic cutoff at every decision of its lexicographic history: the executed history converges in law to
+    that history. Observables with deterministic limits l(A) along every frozen history converge in law, along the
+    executed history, to l evaluated on the limiting history. The mechanism `TWO_SCALE_SELECTION` states, given its
+    convergence and cutoff premises (p34 Lemma 3 / Theorem 4).
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence: p34 Lemma 3 / Theorem 4). -/
 def route_lex_history_transfer_identity : Prop :=
   ∀ {T B N : ℕ} (k : ℕ) (hk : k ≤ N) {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]
@@ -42,7 +52,11 @@ def route_lex_history_transfer_identity : Prop :=
       InLawTo P (fun n ω => L n (histRec (fun A t b =>
           Ops.routeSel (fun e => a A t b e + δ n * F n ω (A, t, b, e)) k none)) ω) (ν.map fun x => ℓ (lexHist k a x))
 
-/-- A3, fresh readouts (p34 Lemma 6). Router rows q iid N(0, 1), jointly independent of streams h_n whose Gram converges in probability to K = R R^T and of statistics Y_n converging in law to mu_Y: the readouts n^-1/2 sum_i q_ei h_ji and Y_n converge jointly in law to N independent Gaussian vectors of covariance K, independent of Y's limit. The independence premise holds at init; for rows that stayed unselected it fails in general (remaining unselected depends on the rows' own scores).
+/-- A3, fresh readouts (p34 Lemma 6). Router rows q iid N(0, 1), jointly independent of streams h_n whose Gram converges
+    in probability to K = R R^T and of statistics Y_n converging in law to mu_Y: the readouts n^-1/2 sum_i q_ei h_ji and
+    Y_n converge jointly in law to N independent Gaussian vectors of covariance K, independent of Y's limit. The
+    independence premise holds at init; for rows that stayed unselected it fails in general (remaining unselected
+    depends on the rows' own scores).
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s fresh-field hypothesis, p34 Lemma 6). -/
 def fresh_readout_clt_identity : Prop :=
   ∀ {N : ℕ} {M m : ℕ} {Ω₀ : ℕ → Type} [∀ n, MeasurableSpace (Ω₀ n)]
@@ -55,20 +69,40 @@ def fresh_readout_clt_identity : Prop :=
         (fun n p => ((fun e j => (1 / Real.sqrt n) * ∑ i, p.2 e i * h n p.1 j i), Y n p.1))
         ((gaussField N R).prod μY)
 
-/-- A nonzero linear functional on the support of a centred Gaussian has null level sets: under `gaussLaw R` (covariance R R^T on a finite index set), {x | sum_i w_i x_i = c} has measure 0 whenever R^T w is nonzero, i.e. the contrast w has positive variance. A subset of such a set (the same tie on a positive-probability prefix event) is null too.
-    Used by: primitives.route (`BOUNDARY_AVOIDANCE` in the two-scale regime: a fine tie between members whose contrast has positive variance has probability 0). -/
+/-- A nonzero linear functional on the support of a centred Gaussian has null level sets: under `gaussLaw R` (covariance
+    R R^T on a finite index set), {x | sum_i w_i x_i = c} has measure 0 whenever R^T w is nonzero, i.e. the contrast w
+    has positive variance. A subset of such a set (the same tie on a positive-probability prefix event) is null too.
+    Used by: primitives.route (`BOUNDARY_AVOIDANCE` in the two-scale regime: a fine tie between members whose contrast
+    has positive variance has probability 0). -/
 def gaussian_contrast_null_identity : Prop :=
   ∀ {I : Type} [Fintype I] (R : I → I → ℝ) (w : I → ℝ) (c : ℝ), (∃ j, ∑ i, w i * R i j ≠ 0) →
     gaussLaw R {x | ∑ i, w i * x i = c} = 0
 
-/-- The exact strictness criterion for a centred Gaussian fine field (P420 sol eq. 4, astra eq. 9, refereed by P423 and P424 §3). For coarse keys a and the fine law `gaussLaw R`, with k <= N: the lexicographic cutoff is almost surely strict at every decision of the lexicographic history iff, at every decision, with probability 0 the cutoff cuts a tie group holding two members of equal coarse key whose contrast has zero variance (`NoReachableSplit`: no L^2 class is split on a reachable prefix). Members whose contrasts have positive variance tie with probability zero (`gaussian_contrast_null`), so only L^2 classes can be split, and a class that is split with positive probability on a reachable prefix breaks strictness.
-    Used by: primitives.route (`BOUNDARY_AVOIDANCE` / `TWO_SCALE_SELECTION`: the exact strictness test for a Gaussian fine field, P423 eq. 9, P424 §3). -/
+/-- The exact strictness criterion for a centred Gaussian fine field (P420 sol eq. 4, astra eq. 9, refereed by P423 and
+    P424 §3). For coarse keys a and the fine law `gaussLaw R`, with k <= N: the lexicographic cutoff is almost surely
+    strict at every decision of the lexicographic history iff, at every decision, with probability 0 the cutoff cuts a
+    tie group holding two members of equal coarse key whose contrast has zero variance (`NoReachableSplit`: no L^2 class
+    is split on a reachable prefix). Members whose contrasts have positive variance tie with probability zero
+    (`gaussian_contrast_null`), so only L^2 classes can be split, and a class that is split with positive probability on
+    a reachable prefix breaks strictness.
+    Used by: primitives.route (`BOUNDARY_AVOIDANCE` / `TWO_SCALE_SELECTION`: the exact strictness test for a Gaussian
+    fine field, P423 eq. 9, P424 §3). -/
 def no_reachable_split_iff_identity : Prop :=
   ∀ {T B N : ℕ} (k : ℕ) (hk : k ≤ N) (a : Hist T B N → Fin T → Fin B → Fin N → ℝ)
     (R : Hist T B N × Fin T × Fin B × Fin N → Hist T B N × Fin T × Fin B × Fin N → ℝ),
     NoReachableSplit k a R ↔ gaussLaw R {x | ¬ LexStrictHist k a x} = 0
 
-/-- B1, the single-router MoE at init, executed through `Ops.route`. Router scale cR_n > 0 eventually with sqrt(n) cR_n -> c0, 0 <= c0 < oo (cR = 1/n, the release routers' init std n^-1: c0 = 0; cR = n^-1/2: Theta(1) logits); positive stream-kernel diagonals and K = R R^T. The executed selections at the B tokens converge jointly in law to the top-k of N independent Gaussian vectors of covariance K (`streamKer`); each entry of the routed outputs' Gram converges in law to `routedGram` (distinct members uncorrelated in the limit); at c0 = 0 and k > 0 the selected gates tend to 1/k and the output energy to V(b, b) / k in probability: ROUTE_FORWARD's c^2 sum w^2 E v^2 with ROUTE_NORMALIZER's 1/k, in the limit at init. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
+/-- B1, the single-router MoE at init, executed through `Ops.route`. Router scale cR_n > 0 eventually with sqrt(n) cR_n
+    -> c0, 0 <= c0 < oo (cR = 1/n, the release routers' init std n^-1: c0 = 0; cR = n^-1/2: Theta(1) logits); positive
+    stream-kernel diagonals and K = R R^T. The executed selections at the B tokens converge jointly in law to the top-k
+    of N independent Gaussian vectors of covariance K (`streamKer`); each entry of the routed outputs' Gram converges in
+    law to `routedGram` (distinct members uncorrelated in the limit); at c0 = 0 and k > 0 the selected gates tend to 1/k
+    and the output energy to V(b, b) / k in probability: ROUTE_FORWARD's c^2 sum w^2 E v^2 with ROUTE_NORMALIZER's 1/k,
+    in the limit at init. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h /
+    sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout
+    and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a
+    normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections
+    and a routed RMSNorm; both select with torch's topk.
     Used by: primitives.route (`uncorrelated selected members`, claims.ROUTE_FORWARD and ROUTE_NORMALIZER at init). -/
 def moe_topk_init_identity : Prop :=
   ∀ {B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N)
@@ -76,15 +110,26 @@ def moe_topk_init_identity : Prop :=
     (hR : ∀ b b', streamKer act xs b b' = ∑ l, R b l * R b' l) (hpos : ∀ b, 0 < streamKer act xs b b)
     (cR : ℕ → ℝ) (hcR : ∀ᶠ n in atTop, 0 < cR n) (c0 : ℝ) (hc0 : 0 ≤ c0)
     (hlim : Tendsto (fun n : ℕ => Real.sqrt n * cR n) atTop (𝓝 c0)),
-    (∀ sel : Fin B → Finset (Fin N), Tendsto (fun n => moeLaw N n {θ | ∀ b, moeSel act φ k (cR n) none θ (xs b) = sel b})
+    (∀ sel : Fin B → Finset (Fin N),
+        Tendsto (fun n => moeLaw N n {θ | ∀ b, moeSel act φ k (cR n) none θ (xs b) = sel b})
           atTop (𝓝 (gaussField N R {G | ∀ b, Ops.routeSel (fun e => G e b) k none = sel b}))) ∧
       (∀ b b', InLawTo (fun n => moeLaw N n)
-          (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i * moeRouteExec act φ k (cR n) none θ (xs b') i)
+          (fun n θ => (1 / (n : ℝ)) * ∑ i,
+            moeRouteExec act φ k (cR n) none θ (xs b) i * moeRouteExec act φ k (cR n) none θ (xs b') i)
           ((gaussField N R).map fun G => routedGram φ k c0 (memberKer act R) G b b')) ∧
       (c0 = 0 → ∀ b, Programs.CvP (fun n => moeLaw N n)
           (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i ^ 2) (memberKer act R b b / k))
 
-/-- B4, the router at the release routers' init (std n^-1) after one step. Without a selection bias, after one SGD step at the muP rate and after one Adam step with fixed eps > 0 at the coherent gradient scale, every logit converges to 0 in probability (proved; the mechanism, the readout's fresh readout of the members at init, suggests O(n^-1/2), which is not proved). So the aligned Theta(1) score step that `ROUTER_MAXIMALITY` sizes the router's lr for does not occur at step 0 on this layer; later steps are not covered, and whether the release MoEs' deeper backward paths keep the vanishing is an open check. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
+/-- B4, the router at the release routers' init (std n^-1) after one step. Without a selection bias, after one SGD step
+    at the muP rate and after one Adam step with fixed eps > 0 at the coherent gradient scale, every logit converges to
+    0 in probability (proved; the mechanism, the readout's fresh readout of the members at init, suggests O(n^-1/2),
+    which is not proved). So the aligned Theta(1) score step that `ROUTER_MAXIMALITY` sizes the router's lr for does not
+    occur at step 0 on this layer; later steps are not covered, and whether the release MoEs' deeper backward paths keep
+    the vanishing is an open check. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2
+    act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a
+    1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route
+    scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds
+    latent projections and a routed RMSNorm; both select with torch's topk.
     Used by: primitives.route (`ROUTER_MAXIMALITY`: its Theta(1) step fails at step 0; findings 2026-12-05). -/
 def moe_router_first_step_tie_identity : Prop :=
   ∀ {B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ)
@@ -97,7 +142,17 @@ def moe_router_first_step_tie_identity : Prop :=
         (fun n θ => moeLogit act (1 / (n : ℝ))
           (moeAdamRun act dact φ dφ k (1 / (n : ℝ)) η β1 β2 ε dl xs (fun _ => none) θ 1).1 (xs b') e) 0
 
-/-- B5, the executed unbiased SGD selection history of the single-router layer at every horizon, for k ≤ N. For a weighted C^{2,1} activation, positive weighted C^{2,1} scores (`MoeSmooth`), strictly increasing scores and weighted C^{1,1} loss derivatives (`C11W`), the frozen-history logits have B6's coarse keys a and Gaussian fluctuation limit `gaussLaw R` (`moe_frozen_gaussian_clt`); if no L^2 class is split on a reachable prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history converges in law to the lexicographic history of (a, R). Routed outputs and branch readouts are not in the conclusion. The split condition is a premise (counterexamples: docs/research/topk_moe_limit.md). The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
+/-- B5, the executed unbiased SGD selection history of the single-router layer at every horizon, for k ≤ N. For a
+    weighted C^{2,1} activation, positive weighted C^{2,1} scores (`MoeSmooth`), strictly increasing scores and weighted
+    C^{1,1} loss derivatives (`C11W`), the frozen-history logits have B6's coarse keys a and Gaussian fluctuation limit
+    `gaussLaw R` (`moe_frozen_gaussian_clt`); if no L^2 class is split on a reachable prefix (`NoReachableSplit`, exact
+    by `no_reachable_split_iff`), the executed selection history converges in law to the lexicographic history of (a,
+    R). Routed outputs and branch readouts are not in the conclusion. The split condition is a premise (counterexamples:
+    docs/research/topk_moe_limit.md). The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2
+    act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a
+    1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route
+    scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds
+    latent projections and a routed RMSNorm; both select with torch's topk.
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence on the single-router layer). -/
 def moe_topk_sgd_two_scale_identity : Prop :=
   ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (hφ : StrictMono φ)
@@ -110,7 +165,18 @@ def moe_topk_sgd_two_scale_identity : Prop :=
         {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
         atTop (𝓝 (gaussLaw R {x | lexHist k a x = H})))
 
-/-- B6, the frozen-field CLT of the single-router layer (P420, refereed by P422 §2 and P423 §1). Under SGD at the muP rates over T steps, for a weighted C^{2,1} activation, positive weighted C^{2,1} scores (`MoeSmooth`) and weighted C^{1,1} loss derivatives (`C11W`), the frozen-history logits' n^-1/2 fluctuations about deterministic coarse keys a converge in law, jointly over every frozen history, step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`; singular covariances allowed). The coarse keys vanish at steps 0 and 1 for every frozen first selection, and distinct members' init contrasts have limiting variance exactly twice the stream kernel's diagonal. No Adam CLT is proved. It does not discharge the engine's general `TWO_SCALE_SELECTION` assumption. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
+/-- B6, the frozen-field CLT of the single-router layer (P420, refereed by P422 §2 and P423 §1). Under SGD at the muP
+    rates over T steps, for a weighted C^{2,1} activation, positive weighted C^{2,1} scores (`MoeSmooth`) and weighted
+    C^{1,1} loss derivatives (`C11W`), the frozen-history logits' n^-1/2 fluctuations about deterministic coarse keys a
+    converge in law, jointly over every frozen history, step, token and member, to a centred Gaussian `gaussLaw R`
+    (`MoeGaussianCLT`; singular covariances allowed). The coarse keys vanish at steps 0 and 1 for every frozen first
+    selection, and distinct members' init contrasts have limiting variance exactly twice the stream kernel's diagonal.
+    No Adam CLT is proved. It does not discharge the engine's general `TWO_SCALE_SELECTION` assumption. The model
+    (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k
+    by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs
+    differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a
+    thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both
+    select with torch's topk.
     Used by: moe_topk_sgd_two_scale (B5). -/
 def moe_frozen_gaussian_clt_identity : Prop :=
   ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)

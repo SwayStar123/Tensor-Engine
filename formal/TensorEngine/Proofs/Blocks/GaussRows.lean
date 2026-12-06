@@ -164,7 +164,8 @@ theorem gaussInt_tendsto (H : (β → ℝ) → ℝ) (hH : Continuous H) {B : ℝ
     exact ((hc _).tendsto _).comp (hquad _)
   rw [ProbabilityMeasure.tendsto_iff_forall_integral_tendsto] at hμ
   have hHc : Continuous (fun y : EuclideanSpace ℝ β => H (WithLp.ofLp y)) := hH.comp (by fun_prop)
-  let f : BoundedContinuousFunction (EuclideanSpace ℝ β) ℝ := BoundedContinuousFunction.mkOfBound ⟨fun y => H (WithLp.ofLp y), hHc⟩ (2 * B)
+  let f : BoundedContinuousFunction (EuclideanSpace ℝ β) ℝ :=
+    BoundedContinuousFunction.mkOfBound ⟨fun y => H (WithLp.ofLp y), hHc⟩ (2 * B)
     (fun x y => by
       rw [Real.dist_eq]
       have h1 := hB (WithLp.ofLp x)

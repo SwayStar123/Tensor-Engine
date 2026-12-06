@@ -313,7 +313,8 @@ def generated_lean(area: str) -> str:
               + "\n"
               "namespace TensorEngine\n\n"
               + "".join(f"universe {u}\n\n" for u in getattr(AREAS[area], "LEAN_UNIVERSES", ())))
-    return header + "\n".join(c.lean() for c in AREAS[area].CLAIMS) + "\nend TensorEngine\n"
+    doc_width = getattr(AREAS[area], "LEAN_DOC_WIDTH", None)
+    return header + "\n".join(c.lean(doc_width=doc_width) for c in AREAS[area].CLAIMS) + "\nend TensorEngine\n"
 
 
 def axioms_lean(area: str, library: str = DEFAULT_LIBRARY) -> str:

@@ -2,14 +2,14 @@ import Mathlib.Analysis.Calculus.FDeriv.Measurable
 import Mathlib.Analysis.Normed.Operator.Prod
 import Mathlib.MeasureTheory.SpecificCodomains.Pi
 import TensorEngine.Proofs.Programs.Master
-import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Probability
+import TensorEngine.Proofs.Programs.Tight
 
 /-! Influence expansions for empirical averages and smooth charts. -/
 open MeasureTheory ProbabilityTheory Filter Topology
 noncomputable section
 
 namespace TensorEngine.CLT.Empirical
-open Programs TopKLimit
+open Programs
 
 abbrev Vec (d : ℕ) := Fin d → ℝ
 
@@ -147,7 +147,7 @@ lemma unscale_tight {Z : ∀ n, Rows d n → ℝ} (hZ : ∀ n E, 0 ≤ Z n E)
       Set.eq_empty_iff_forall_notMem.2 fun E hE => hn.not_ge (by simpa only
         [Set.mem_ofPred_eq, sub_zero, Function.comp_apply] using hE),
       measure_empty]
-  have hp := FirstStepTie.small_mul_tight hc h (fun n E => mul_nonneg (Real.sqrt_nonneg _) (hZ n E))
+  have hp := small_mul_tight hc h (fun n E => mul_nonneg (Real.sqrt_nonneg _) (hZ n E))
   refine cvp_dominate hp ?_
   filter_upwards [eventually_gt_atTop 0] with n hn E
   have hs : Real.sqrt n ≠ 0 := (Real.sqrt_pos.2 (by exact_mod_cast hn)).ne'
@@ -161,7 +161,7 @@ lemma influence_tight {X : ∀ n, Rows d n → V} {x : V} {u : Vec d → V}
   have h := avg_tight hu.2.2.1
   rw [hu.2.2.2.1] at h
   simp only [sub_zero] at h
-  refine Tight.mono (Eventually.of_forall fun n E => ?_) ((FirstStepTie.small_tight hu.2.2.2.2).add h)
+  refine Tight.mono (Eventually.of_forall fun n E => ?_) ((cvp_tight hu.2.2.2.2).add h)
   rw [← mul_add]
   apply mul_le_mul_of_nonneg_left _ (Real.sqrt_nonneg _)
   simpa only [add_comm] using norm_le_insert' (X n E - x) (avg u E)
@@ -272,12 +272,12 @@ lemma append_average {X : ∀ n, Rows d n → V} {x : V} {u : Vec d → V}
     mul_nonneg (by positivity) (Finset.sum_nonneg fun i _ => hb₀ (E i))
   have htB : Tight (rowLaw d) (fun n E => avg b E) :=
     Tight.mono (Eventually.of_forall fun n E => le_of_eq (sub_add_cancel _ _).symm)
-      ((FirstStepTie.small_tight hB').add (tight_const (∫ z, b z ∂stdPi d)))
+      ((cvp_tight hB').add (tight_const (∫ z, b z ∂stdPi d)))
   have hSB : Tight (rowLaw d) (fun n E => S n E * avg b E) :=
     ht.mul htB hbavg₀
   have hS₀ : ∀ n E, 0 ≤ S n E := fun _ _ => mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _)
-  have hT := FirstStepTie.small_mul_tight hh hSB (fun n E => mul_nonneg (hS₀ n E) (hbavg₀ n E))
-  have hL := FirstStepTie.small_mul_tight hA ht hS₀
+  have hT := small_mul_tight hh hSB (fun n E => mul_nonneg (hS₀ n E) (hbavg₀ n E))
+  have hL := small_mul_tight hA ht hS₀
   have he : CvP (rowLaw d) err 0 := hue
   have hE := ((CvP.const (μ := rowLaw d) ‖A‖).mul he).congr_lim (mul_zero _)
   let Z n (E : Rows d n) := err n E + S n E * avg b E * ‖h n E‖ +
@@ -375,7 +375,7 @@ lemma apply_chart {X : ∀ n, Rows d n → V} {x : V} (hx : Linearized d X x)
     have hge : r ≤ ‖X n E - x‖ := le_of_not_gt fun hlt' =>
       (hb (X n E) (by simpa [Metric.mem_ball, dist_eq_norm] using hlt')).not_ge hE
     simpa [abs_of_nonneg (norm_nonneg _)] using hge
-  have hT := FirstStepTie.small_mul_tight hqX ht (fun n E => mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _))
+  have hT := small_mul_tight hqX ht (fun n E => mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _))
   have hL := ((CvP.const (μ := rowLaw d) ‖A‖).mul (show CvP (rowLaw d)
     (fun n E => Real.sqrt n * ‖X n E - x - avg u E‖) 0 from hu.2.2.2.2)).congr_lim (mul_zero _)
   let T n (E : Rows d n) := Real.sqrt n * ‖Y n E - g x - avg (A ∘ u) E‖

@@ -16,7 +16,8 @@ open Programs
 lemma iid_gauss {d j : ℕ} (u : Vec d → Vec j) (hm : Measurable u)
     (h₂ : MemLp u 2 (stdPi d)) (h₀ : (∫ z, u z ∂stdPi d) = 0) :
     ∃ R : Matrix (Fin j) (Fin j) ℝ,
-      TendstoInDistribution (fun (n : ℕ) E => Real.sqrt n • avg u E) atTop (R.mulVec) (rowLaw d) (stdG (Fin j)) := by
+      TendstoInDistribution (fun (n : ℕ) E => Real.sqrt n • avg u E) atTop
+        (R.mulVec) (rowLaw d) (stdG (Fin j)) := by
   let ψ : Fin j → Vec d → ℝ := fun i z => u z i
   have hmψ (i : Fin j) : Measurable (ψ i) := (measurable_pi_apply i).comp hm
   have h₂ψ (i : Fin j) : MemLp (ψ i) 2 (stdPi d) :=
@@ -82,7 +83,8 @@ lemma converges_of_norm_error {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
 lemma iid_slutsky {d j : ℕ} {u : Vec d → Vec j} {X : ∀ n, Rows d n → Vec j} {x : Vec j}
     {R : Matrix (Fin j) (Fin j) ℝ} (hm : ∀ n, Measurable (X n))
     (he : CvP (rowLaw d) (fun n E => Real.sqrt n * ‖X n E - x - avg u E‖) 0)
-    (hu : TendstoInDistribution (fun (n : ℕ) E => Real.sqrt n • avg u E) atTop (R.mulVec) (rowLaw d) (stdG (Fin j))) :
+    (hu : TendstoInDistribution (fun (n : ℕ) E => Real.sqrt n • avg u E) atTop
+      (R.mulVec) (rowLaw d) (stdG (Fin j))) :
     TendstoInDistribution (fun (n : ℕ) E => Real.sqrt n • (X n E - x)) atTop
       (R.mulVec) (rowLaw d) (stdG (Fin j)) := by
   let U : ∀ n, Rows d n → Vec j := fun (n : ℕ) E => Real.sqrt n • avg u E

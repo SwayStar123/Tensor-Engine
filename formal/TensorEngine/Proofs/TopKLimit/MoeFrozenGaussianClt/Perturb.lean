@@ -383,7 +383,8 @@ private lemma column_rate_of_envelope {p : Tape} {h : Param p} (hm : SlowMax p)
   intro ε hε
   obtain ⟨B, htail⟩ := hgood ε hε
   refine ⟨C, ?_⟩
-  have grow : Tendsto (fun n : ℕ => (n : ℝ) ^ η) atTop atTop := (tendsto_rpow_atTop hη).comp tendsto_natCast_atTop_atTop
+  have grow : Tendsto (fun n : ℕ => (n : ℝ) ^ η) atTop atTop :=
+    (tendsto_rpow_atTop hη).comp tendsto_natCast_atTop_atTop
   have decay (a : ℝ) (ha : a < 0) :
       Tendsto (fun n : ℕ => (n : ℝ) ^ a) atTop (𝓝 0) := by
     simpa [Function.comp_def] using (tendsto_rpow_neg_atTop (neg_pos.mpr ha)).comp tendsto_natCast_atTop_atTop

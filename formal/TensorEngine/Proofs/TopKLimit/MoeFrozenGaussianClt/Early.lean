@@ -379,7 +379,8 @@ private lemma init_expert {act dact ddact : ℝ → ℝ} (ha : C11W act dact) (h
   · have hr := (read.pull _ (init_assoc N) (fun _ => id)).small
     convert hr using 1
     funext n θ
-    simp only [FirstStepTie.readout, one_div_mul_eq_div, moeU, moeH2, moeH, moeH1, wU, wW, wW2, wv, Ops.linear_apply]
+    simp only [FirstStepTie.readout, one_div_mul_eq_div, moeU, moeH2, moeH, moeH1, wU, wW, wW2, wv,
+      Ops.linear_apply]
     rw [one_div, ← div_eq_mul_inv, div_div, Real.mul_self_sqrt (Nat.cast_nonneg _)]
 
 private lemma init_router {act dact : ℝ → ℝ} (ha : C11W act dact)
@@ -748,7 +749,7 @@ private theorem read_zero_of_sq_le_mul {X Y Z : ∀ n, MoeW N n → ℝ}
     Programs.CvP (moeLaw N) X 0 := by
   intro ε hε
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
-    (FirstStepTie.small_mul_tight hZ hY hY₀ (ε ^ 2) (by positivity)) (fun _ => bot_le) ?_
+    (Programs.small_mul_tight hZ hY hY₀ (ε ^ 2) (by positivity)) (fun _ => bot_le) ?_
   intro n
   apply measure_mono
   intro θ hθ

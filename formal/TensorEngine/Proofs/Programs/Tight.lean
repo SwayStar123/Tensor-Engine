@@ -1,8 +1,8 @@
 /- Bounded in probability under a measure family (`Tight`): its algebra (sums, products, powers, domination, tail
    bounds). `Stab.BddInProb` is `Tight` for `matsLaw`. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.MeasureTheory.Measure.Portmanteau
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -12,11 +12,48 @@ namespace TensorEngine.Programs
 
 section Tight
 
-variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ P : ∀ n, Measure (Ω n)}
 
 /-- Bounded in probability under the family μ. -/
 def Tight (μ : ∀ n, Measure (Ω n)) (Y : ∀ n, Ω n → ℝ) : Prop :=
   ∀ δ : ENNReal, 0 < δ → ∃ B : ℝ, ∀ᶠ n in atTop, μ n {ω | B < Y n ω} ≤ δ
+
+/-- Convergence in probability implies boundedness in probability. -/
+lemma cvp_tight {Y : ∀ n, Ω n → ℝ} {τ : ℝ} (h : CvP P Y τ) : Tight P Y := by
+  intro δ hδ
+  refine ⟨τ + 1, ?_⟩
+  filter_upwards [(tendsto_order.1 (h 1 one_pos)).2 δ hδ] with n hn
+  refine le_trans (measure_mono fun ω (hω : τ + 1 < Y n ω) => ?_) hn.le
+  show 1 ≤ |Y n ω - τ|
+  rw [abs_of_nonneg (by linarith)]
+  linarith
+
+/-- A vanishing factor times a tight nonnegative factor still converges to zero in probability. -/
+theorem small_mul_tight {X Y : ∀ n, Ω n → ℝ} (hX : CvP P X 0) (hY : Tight P Y)
+    (hY₀ : ∀ n x, 0 ≤ Y n x) :
+    CvP P (fun n x => X n x * Y n x) 0 := by
+  intro ε hε
+  simp only [sub_zero]
+  rw [ENNReal.tendsto_nhds_zero]
+  intro δ hδ
+  have hδ₂ := ENNReal.half_pos hδ.ne'
+  obtain ⟨B, hY⟩ := hY (δ / 2) hδ₂
+  let M := |B| + 1
+  have hM : 0 < M := by positivity
+  have hBM : B < M := (le_abs_self B).trans_lt (lt_add_one _)
+  have hX' := (ENNReal.tendsto_nhds_zero.mp (hX (ε / M) (div_pos hε hM))) _ hδ₂
+  simp only [sub_zero] at hX'
+  filter_upwards [hX', hY] with n hXn hYn
+  refine ((measure_mono (t := {x | ε / M ≤ |X n x|} ∪ {x | B < Y n x}) ?_).trans
+    ((measure_union_le _ _).trans (add_le_add hXn hYn))).trans (ENNReal.add_halves δ).le
+  intro x hx
+  by_contra hh
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le, not_lt] at hh
+  have hlt := mul_lt_mul'' hh.1 (hh.2.trans_lt hBM) (abs_nonneg _) (hY₀ n x)
+  change ε ≤ |X n x * Y n x| at hx
+  exact (not_lt_of_ge hx) (by
+    rw [abs_mul, abs_of_nonneg (hY₀ n x)]
+    exact hlt.trans_eq (div_mul_cancel₀ _ hM.ne'))
 
 /-- A continuous real statistic of a sequence converging in law is bounded in probability. -/
 lemma tight_of_tendstoInDistribution [∀ n, IsProbabilityMeasure (μ n)]

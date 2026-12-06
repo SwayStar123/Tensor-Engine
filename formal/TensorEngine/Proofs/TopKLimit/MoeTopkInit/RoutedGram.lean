@@ -1,7 +1,6 @@
 /- Deterministic Gram identities for the executed normalized route. -/
-import TensorEngine.Proofs.TopKLimit.Defs
-import TensorEngine.OpsReal
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.TopKLimit.Defs
 
 open Finset MeasureTheory
 

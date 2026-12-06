@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
-import TensorEngine.Proofs.Programs.Univ.Layered.Tail
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Frozen
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Perturb
 
@@ -188,7 +187,7 @@ lemma live_tight {p : Tape} {R D : Mat p.K} (hc : Causal p) (hr : Responds p D)
     let e : Param p := fun n W =>
       p.atParam n W (p.star + h n W) - p.fixed n W - mv D (h n W)
     have hprob : CvP p.law (fun n W => Real.sqrt n * ‖e n W‖) 0 := hr h hh
-    have herr := Univ.cvp_tight hprob
+    have herr := cvp_tight hprob
     let C : ℝ := ∑ a, |D j a|
     have hC : 0 ≤ C := Finset.sum_nonneg fun _ _ => abs_nonneg _
     refine Tight.mono (Eventually.of_forall fun n W => ?_) ((hfixed.add (hh.const_mul hC)).add herr)

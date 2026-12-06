@@ -1,5 +1,4 @@
 /- The empirical Gram entering the router and the expert layers. -/
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.TopKLimit.Defs
 

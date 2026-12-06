@@ -299,7 +299,8 @@ private theorem secondLimit_of_fourth {s : Statistic k d} {law : ProbabilityMeas
   let I (n : ℕ) := ∫ z, s n z ^ 2 ∂drawLaw k d n
   let J (n : ℕ) := ∫ z, f (s n z) ∂drawLaw k d n
   have hfint (n : ℕ) : Integrable (fun z => f (s n z)) (drawLaw k d n) :=
-    (integrable_const R).mono' ((f.continuous.measurable.comp_aemeasurable (h.forall_aemeasurable n)).aestronglyMeasurable)
+    (integrable_const R).mono'
+      (f.continuous.measurable.comp_aemeasurable (h.forall_aemeasurable n)).aestronglyMeasurable
       (ae_of_all _ fun z => by
         change ‖min ((s n z) ^ 2) R‖ ≤ R
         rw [Real.norm_eq_abs, abs_of_nonneg (le_min (sq_nonneg _) hR.le)]

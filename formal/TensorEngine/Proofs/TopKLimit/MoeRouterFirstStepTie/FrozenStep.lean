@@ -127,7 +127,7 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
     simpa only [hd₀, Pi.zero_apply, sub_zero, h₀] using
       rms_streamStep_sub hL hρ (wU θ) (U₀ n θ) 0 x
   have hh₁ : Tight (moeLaw N) (fun n θ => rms (h₁ n θ)) := by
-    refine Tight.mono ?_ (hh₀.add (small_tight hh_diff))
+    refine Tight.mono ?_ (hh₀.add (cvp_tight hh_diff))
     refine .of_forall fun n θ => ?_
     have he : h₁ n θ = fun i => h₀ n θ i + (h₁ n θ i - h₀ n θ i) := by funext i; ring
     nth_rw 1 [he]

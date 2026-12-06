@@ -1,7 +1,5 @@
-/- Tightness of the row moments of a block (task 41). A convergent sequence in probability is bounded in probability
-   (`cvp_tight`). If Σ_j ‖X_j(ω)‖² is bounded in probability, then so is the row average (1/n) Σ_i (1 + ‖rowS X
-   (a_i)‖)^r over the product of the block law and the sample law (conditional Markov inequality with the moment bound
-   `moment_wsum`). -/
+/- Tightness of the row moments of a block (task 41). If Σ_j ‖X_j(ω)‖² is bounded in probability, so is
+   (1/n) Σ_i (1 + ‖rowS X (a_i)‖)^r under the product law, by conditional Markov with `moment_wsum`. -/
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
 import TensorEngine.Proofs.Programs.Univ.Markov
 
@@ -12,15 +10,6 @@ noncomputable section
 namespace TensorEngine.Programs.Univ
 
 variable {B : ℕ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
-
-lemma cvp_tight {Y : ∀ n, Ω n → ℝ} {τ : ℝ} (h : CvP P Y τ) : Tight P Y := by
-  intro δ hδ
-  refine ⟨τ + 1, ?_⟩
-  filter_upwards [(tendsto_order.1 (h 1 one_pos)).2 δ hδ] with n hn
-  refine le_trans (measure_mono fun ω (hω : τ + 1 < Y n ω) => ?_) hn.le
-  show 1 ≤ |Y n ω - τ|
-  rw [abs_of_nonneg (by linarith)]
-  linarith
 
 section Rows
 

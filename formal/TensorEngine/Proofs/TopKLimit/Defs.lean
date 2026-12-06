@@ -5,7 +5,7 @@
    `Ops.route`, trained by SGD or Adam with the selection held in the backward pass (torch's autograd). -/
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 import TensorEngine.OpsReal.Route
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.Gauss
 
@@ -137,10 +137,6 @@ def wW {n : ℕ} (θ : MoeW N n) : Fin N → Fin n → Fin n → ℝ := θ.2.2.1
 def wW2 {n : ℕ} (θ : MoeW N n) : Fin N → Fin n → Fin n → ℝ := θ.2.2.2.1
 /-- The readout `v`. -/
 def wv {n : ℕ} (θ : MoeW N n) : Fin n → ℝ := θ.2.2.2.2
-
-instance weightLaw_isProbability (m d : ℕ) : IsProbabilityMeasure (Limits.weightLaw m d) := by
-  unfold Limits.weightLaw
-  infer_instance
 
 /-- The iid weights of one projection matrix per expert. -/
 def expertLaw (N n : ℕ) : Measure (Fin N → Fin n → Fin n → ℝ) :=
