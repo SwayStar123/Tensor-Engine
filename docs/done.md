@@ -2365,3 +2365,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   onset-sized router eps the first frozen Adam router step is random (`moe_router_onset_eps`, P432). R sits in the
   calculus (`Transform.regularity`, `Optimizer.regular_update`); `TWO_SCALE_SELECTION` is decided on the theorem's
   layer where every update is R.
+- **LR transfer over activation regularity (2026-12-06).** `lr_limit_transfer` / `lr_argmin_set_transfer` state the
+  GenX transfer over `LimitRegular` / `UniformRegular` (what the proofs read); `lr_transfer_activations` covers tanh,
+  sigmoid, sin (uniform) and SiLU, GELU, identity (limit), checked complete against the registry. The SP layer
+  (`SPNet/`, was `SPTanh/`) holds for `SPNet.Regular`, with tanh and sigmoid corollaries. The step stays SGD.

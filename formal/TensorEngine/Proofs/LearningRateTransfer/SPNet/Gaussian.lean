@@ -1,70 +1,87 @@
-/- Gaussian facts for the SP tanh network at initialisation: the kernel constants q, χ, β, K and their
-   variance comparison (coupling χ(s) = E tanh²(√s Z)), the moments E Z⁸ = 105 and E|Z| ≤ 1, Chebyshev for
+/- Gaussian facts for the SP network at initialisation: the kernel constants q, χ, β, K and their
+   variance comparison (coupling χ(s) = E φ²(√s Z)), the moments E Z⁸ = 105 and E|Z| ≤ 1, Chebyshev for
    iid averages on `Measure.pi`, and the joint law of (A a, g) for a fixed vector a. -/
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
-import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep.Coupling
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Tanh
+import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep.Moments
+import TensorEngine.Proofs.LearningRateTransfer.SPNet.Regular
+import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Polynomial
 
 noncomputable section
 
-namespace TensorEngine.LearningRateTransfer.SPTanh
+namespace TensorEngine.LearningRateTransfer.SPNet
 
-open Instance (d d_bounds q q_pos integrable_bounded integrable_tanh_sq integrable_d_sq)
+variable {φ d : ℝ → ℝ}
+
+open Instance (integrable_bounded)
 open Rates (integral_sq_std integrable_sq_std abs_sqrt_sub_le)
 
 /-! ### The constants -/
 
-/-- χ(s) = E tanh(√s Z)². -/
-def chi (s : ℝ) : ℝ := ∫ x, Real.tanh x ^ 2 ∂gaussianReal 0 s.toNNReal
+/-- First-layer second moment. -/
+def q (φ : ℝ → ℝ) : ℝ := ∫ x, φ x ^ 2 ∂gaussianReal 0 1
+
+/-- χ(s) = E φ(√s Z)². -/
+def chi (φ : ℝ → ℝ) (s : ℝ) : ℝ := ∫ x, φ x ^ 2 ∂gaussianReal 0 s.toNNReal
 
 /-- β(s) = E d(√s Z)². -/
-def beta (s : ℝ) : ℝ := ∫ x, d x ^ 2 ∂gaussianReal 0 s.toNNReal
+def beta (d : ℝ → ℝ) (s : ℝ) : ℝ := ∫ x, d x ^ 2 ∂gaussianReal 0 s.toNNReal
 
 /-- K_SP = χ + qβ. -/
-def K : ℝ := chi q + q * beta q
+def K (φ d : ℝ → ℝ) : ℝ := chi φ (q φ) + (q φ) * beta d (q φ)
 
 /-- Lipschitz constant of s ↦ χ(s) + s β(s) at q. -/
-def kerLip : ℝ := 1 / Real.sqrt q + 1 + 2 * Real.sqrt q
+def kerLip (φ : ℝ → ℝ) : ℝ := 2 / Real.sqrt (q φ) + 1 + 2 * Real.sqrt (q φ)
 
 /-- The constant of the kernel LLN: 4 · 6 from the conditional average, 4 kerLip² from the input average. -/
-def kernelProbConst : ℝ := 24 + 4 * kerLip ^ 2
+def kernelProbConst (φ : ℝ → ℝ) : ℝ := 24 + 4 * (kerLip φ) ^ 2
 
-lemma kernelProbConst_nonneg : 0 ≤ kernelProbConst := by
+lemma kernelProbConst_nonneg : 0 ≤ (kernelProbConst φ) := by
   unfold kernelProbConst
   positivity
 
-lemma tanh_sq_nonneg_le_one (x : ℝ) : 0 ≤ Real.tanh x ^ 2 ∧ Real.tanh x ^ 2 ≤ 1 :=
-  ⟨sq_nonneg _, Programs.GenX.tanh_sq_le_one x⟩
+lemma integrable_bounded_sq {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsFiniteMeasure μ]
+    {f : Ω → ℝ} (hm : Measurable f) (hb : ∀ x, f x ^ 2 ≤ 1) :
+    Integrable (fun x => f x ^ 2) μ :=
+  integrable_bounded (hm.pow_const 2).aestronglyMeasurable fun x => by
+    rw [abs_of_nonneg (sq_nonneg _)]
+    exact hb x
 
-lemma d_sq_le_one (x : ℝ) : d x ^ 2 ≤ 1 := by
-  nlinarith [(d_bounds x).1, (d_bounds x).2]
-
-@[fun_prop] lemma measurable_tanh : Measurable Real.tanh := continuous_tanh'.measurable
-
-@[fun_prop] lemma measurable_d : Measurable d := Instance.continuous_d.measurable
-
-/-- E tanh(X)² > 0 for a non-degenerate centred Gaussian X. -/
-lemma tanh_sq_integral_pos {v : NNReal} (hv : v ≠ 0) : 0 < ∫ x, Real.tanh x ^ 2 ∂gaussianReal 0 v := by
+/-- A non-degenerate centred Gaussian gives no mass to a countable set. -/
+lemma gaussian_countable_null {v : NNReal} {S : Set ℝ} (hv : v ≠ 0) (hS : S.Countable) :
+    gaussianReal 0 v S = 0 := by
   have := nullSingletonClass_gaussianReal (μ := 0) hv
-  have hi : Integrable (fun x : ℝ => Real.tanh x ^ 2) (gaussianReal 0 v) := integrable_tanh_sq measurable_id
-  rw [integral_pos_iff_support_of_nonneg (fun x => sq_nonneg _) hi]
-  have hs : Function.support (fun x => Real.tanh x ^ 2) = {0}ᶜ := by
+  exact hS.measure_zero _
+
+/-- A coordinate of a non-degenerate centred Gaussian vector avoids countable sets. -/
+lemma pi_coord_countable_null {n : ℕ} {v : NNReal} {S : Set ℝ} (hv : v ≠ 0)
+    (hS : S.Countable) (i : Fin n) :
+    (Measure.pi fun _ : Fin n => gaussianReal 0 v) {y | y i ∈ S} = 0 := by
+  change (Measure.pi fun _ : Fin n => gaussianReal 0 v) (Function.eval i ⁻¹' S) = 0
+  rw [(measurePreserving_eval _ i).measure_preimage hS.measurableSet.nullMeasurableSet]
+  exact gaussian_countable_null hv hS
+
+lemma act_sq_integral_pos (hφ : Regular φ d) {v : NNReal} (hv : v ≠ 0) : 0 < ∫ x, φ x ^ 2 ∂gaussianReal 0 v := by
+  rw [integral_pos_iff_support_of_nonneg (fun x => sq_nonneg _)
+    (integrable_bounded_sq hφ.continuous.measurable hφ.sq_le_one)]
+  have hs : Function.support (fun x => φ x ^ 2) = {x | φ x = 0}ᶜ := by
     ext x
-    simp [Real.tanh_eq_sinh_div_cosh, (Real.cosh_pos x).ne', Real.sinh_eq_zero]
-  rw [hs, measure_compl (measurableSet_singleton 0) (measure_ne_top _ _), measure_singleton]
+    simp [Function.mem_support]
+  rw [hs, measure_compl hφ.countable_zeros.measurableSet (measure_ne_top _ _), gaussian_countable_null hv hφ.countable_zeros]
   simp
 
-theorem chi_pos : 0 < chi q :=
-  tanh_sq_integral_pos (Real.toNNReal_pos.2 q_pos).ne'
+theorem q_pos (hφ : Regular φ d) : 0 < (q φ) := act_sq_integral_pos hφ one_ne_zero
 
-lemma beta_nonneg (s : ℝ) : 0 ≤ beta s := integral_nonneg fun _ => sq_nonneg _
+theorem chi_pos (hφ : Regular φ d) : 0 < chi φ (q φ) :=
+  act_sq_integral_pos hφ (Real.toNNReal_pos.2 (q_pos hφ)).ne'
 
-lemma beta_le_one (s : ℝ) : beta s ≤ 1 := by
-  calc beta s ≤ ∫ _, (1 : ℝ) ∂gaussianReal 0 s.toNNReal :=
-        integral_mono (integrable_d_sq measurable_id) (integrable_const 1) d_sq_le_one
+lemma beta_nonneg (s : ℝ) : 0 ≤ beta d s := integral_nonneg fun _ => sq_nonneg _
+
+lemma beta_le_one (hφ : Regular φ d) (s : ℝ) : beta d s ≤ 1 := by
+  calc beta d s ≤ ∫ _, (1 : ℝ) ∂gaussianReal 0 s.toNNReal :=
+        integral_mono (integrable_bounded_sq hφ.continuous_d.measurable hφ.d_sq_le_one) (integrable_const 1) hφ.d_sq_le_one
     _ = 1 := by simp
 
 lemma continuous_avg_of_bounded {f : ℝ → ℝ} (hc : Continuous f) (hb : ∀ x, |f x| ≤ 1) :
@@ -72,25 +89,20 @@ lemma continuous_avg_of_bounded {f : ℝ → ℝ} (hc : Continuous f) (hb : ∀ 
   (Limits.continuous_gaussAvg hc (C := 1) (p := 0) fun x => by linarith [hb x]).comp
     continuous_real_toNNReal
 
-lemma continuous_chi : Continuous chi :=
-  continuous_avg_of_bounded (continuous_tanh'.pow 2) fun x => by
+lemma continuous_chi (hφ : Regular φ d) : Continuous (chi φ) :=
+  continuous_avg_of_bounded (hφ.continuous.pow 2) fun x => by
     rw [abs_of_nonneg (sq_nonneg _)]
-    exact Programs.GenX.tanh_sq_le_one x
+    exact hφ.sq_le_one x
 
-lemma continuous_beta : Continuous beta :=
-  continuous_avg_of_bounded ((continuous_const.sub (continuous_tanh'.pow 2)).pow 2) fun x => by
+lemma continuous_beta (hφ : Regular φ d) : Continuous (beta d) :=
+  continuous_avg_of_bounded (hφ.continuous_d.pow 2) fun x => by
     rw [abs_of_nonneg (sq_nonneg _)]
-    exact d_sq_le_one x
+    exact hφ.d_sq_le_one x
 
-theorem K_pos : 0 < K := by
+theorem K_pos (hφ : Regular φ d) : 0 < (K φ d) := by
   unfold K
-  have := mul_nonneg q_pos.le (beta_nonneg q)
-  linarith [chi_pos]
-
-/-- tanh² = 1 − d is 1-Lipschitz. -/
-lemma abs_tanh_sq_sub_le (x y : ℝ) : |Real.tanh x ^ 2 - Real.tanh y ^ 2| ≤ 1 * |x - y| := by
-  rw [one_mul, show Real.tanh x ^ 2 - Real.tanh y ^ 2 = d y - d x by ring, abs_sub_comm x y]
-  exact abs_d_sub_le y x
+  have := mul_nonneg (q_pos hφ).le (beta_nonneg (d := d) (q φ))
+  linarith [chi_pos hφ]
 
 /-! ### Gaussian moments -/
 
@@ -164,36 +176,36 @@ lemma abs_integral_gaussian_sub_le {f : ℝ → ℝ} (hm : Measurable f) (hb : �
     _ ≤ L * |Real.sqrt s - Real.sqrt t| := mul_le_of_le_one_right hc integral_abs_std_le_one
 
 /-- |χ(s) + s β(s) − K| ≤ kerLip |s − q|. -/
-theorem abs_mean_sub_K_le {s : ℝ} (hs : 0 ≤ s) : |chi s + s * beta s - K| ≤ kerLip * |s - q| := by
-  have hq := q_pos
-  have hsq : 0 < Real.sqrt q := Real.sqrt_pos.2 hq
+theorem abs_mean_sub_K_le (hφ : Regular φ d) {s : ℝ} (hs : 0 ≤ s) : |chi φ s + s * beta d s - (K φ d)| ≤ (kerLip φ) * |s - (q φ)| := by
+  have hq := q_pos hφ
+  have hsq : 0 < Real.sqrt (q φ) := Real.sqrt_pos.2 hq
   have hroot := abs_sqrt_sub_le hs hq
-  have hchi : |chi s - chi q| ≤ 1 * (|s - q| / Real.sqrt q) :=
-    (abs_integral_gaussian_sub_le (measurable_tanh.pow_const 2)
-      (fun x => by rw [abs_of_nonneg (sq_nonneg _)]; exact Programs.GenX.tanh_sq_le_one x)
-      zero_le_one abs_tanh_sq_sub_le hs hq.le).trans (mul_le_mul_of_nonneg_left hroot zero_le_one)
-  have hbeta : |beta s - beta q| ≤ 2 * (|s - q| / Real.sqrt q) :=
-    (abs_integral_gaussian_sub_le (measurable_d.pow_const 2)
-      (fun x => by rw [abs_of_nonneg (sq_nonneg _)]; exact d_sq_le_one x)
-      zero_le_two abs_d_sq_sub_le hs hq.le).trans (mul_le_mul_of_nonneg_left hroot zero_le_two)
-  have hsplit : chi s + s * beta s - K
-      = (chi s - chi q) + (s - q) * beta s + q * (beta s - beta q) := by
+  have hchi : |chi φ s - chi φ (q φ)| ≤ 2 * (|s - (q φ)| / Real.sqrt (q φ)) :=
+    (abs_integral_gaussian_sub_le (hφ.continuous.measurable.pow_const 2)
+      (fun x => by rw [abs_of_nonneg (sq_nonneg _)]; exact hφ.sq_le_one x)
+      zero_le_two hφ.abs_act_sq_sub_le hs hq.le).trans (mul_le_mul_of_nonneg_left hroot zero_le_two)
+  have hbeta : |beta d s - beta d (q φ)| ≤ 2 * (|s - (q φ)| / Real.sqrt (q φ)) :=
+    (abs_integral_gaussian_sub_le (hφ.continuous_d.measurable.pow_const 2)
+      (fun x => by rw [abs_of_nonneg (sq_nonneg _)]; exact hφ.d_sq_le_one x)
+      zero_le_two hφ.abs_d_sq_sub_le hs hq.le).trans (mul_le_mul_of_nonneg_left hroot zero_le_two)
+  have hsplit : chi φ s + s * beta d s - (K φ d)
+      = (chi φ s - chi φ (q φ)) + (s - (q φ)) * beta d s + (q φ) * (beta d s - beta d (q φ)) := by
     unfold K
     ring
-  have hqq : q * (|s - q| / Real.sqrt q) = Real.sqrt q * |s - q| := by
-    rw [mul_div_assoc', div_eq_iff hsq.ne', mul_comm _ (Real.sqrt q),
+  have hqq : (q φ) * (|s - (q φ)| / Real.sqrt (q φ)) = Real.sqrt (q φ) * |s - (q φ)| := by
+    rw [mul_div_assoc', div_eq_iff hsq.ne', mul_comm _ (Real.sqrt (q φ)),
       ← mul_assoc, Real.mul_self_sqrt hq.le]
-  have h1 : |(s - q) * beta s| ≤ |s - q| := by
+  have h1 : |(s - (q φ)) * beta d s| ≤ |s - (q φ)| := by
     rw [abs_mul, abs_of_nonneg (beta_nonneg s)]
-    exact mul_le_of_le_one_right (abs_nonneg _) (beta_le_one s)
-  have h2 : |q * (beta s - beta q)| ≤ 2 * (Real.sqrt q * |s - q|) := by
+    exact mul_le_of_le_one_right (abs_nonneg _) (beta_le_one hφ s)
+  have h2 : |(q φ) * (beta d s - beta d (q φ))| ≤ 2 * (Real.sqrt (q φ) * |s - (q φ)|) := by
     rw [abs_mul, abs_of_pos hq, ← hqq]
     nlinarith
   rw [hsplit]
-  calc |(chi s - chi q) + (s - q) * beta s + q * (beta s - beta q)|
-      ≤ |chi s - chi q| + |(s - q) * beta s| + |q * (beta s - beta q)| := abs_add_three _ _ _
-    _ ≤ 1 * (|s - q| / Real.sqrt q) + |s - q| + 2 * (Real.sqrt q * |s - q|) := by linarith
-    _ = kerLip * |s - q| := by
+  calc |(chi φ s - chi φ (q φ)) + (s - (q φ)) * beta d s + (q φ) * (beta d s - beta d (q φ))|
+      ≤ |chi φ s - chi φ (q φ)| + |(s - (q φ)) * beta d s| + |(q φ) * (beta d s - beta d (q φ))| := abs_add_three _ _ _
+    _ ≤ 2 * (|s - (q φ)| / Real.sqrt (q φ)) + |s - (q φ)| + 2 * (Real.sqrt (q φ) * |s - (q φ)|) := by linarith
+    _ = (kerLip φ) * |s - (q φ)| := by
         unfold kerLip
         ring
 
@@ -247,24 +259,27 @@ theorem pair_law {m d : ℕ} (k : ℝ) (a : Fin d → ℝ) :
     ← Measure.map_prod_map _ _ hL measurable_id, Limits.map_linear_gaussian, Measure.map_id]
   exact ((measurePreserving_arrowProdEquivProdArrow ℝ ℝ (Fin m) _ _).symm e).map_eq
 
-/-- ψ_s(x, y) = tanh(x)² + s d(x)² y², a summand of (‖tanh h‖² + ‖a‖² ‖p‖²) / n when ‖a‖² / n = s. -/
-def kerTerm (s : ℝ) (w : ℝ × ℝ) : ℝ := Real.tanh w.1 ^ 2 + s * (d w.1 ^ 2 * w.2 ^ 2)
+/-- ψ_s(x, y) = φ(x)² + s d(x)² y², a summand of (‖φ h‖² + ‖a‖² ‖p‖²) / n when ‖a‖² / n = s. -/
+def kerTerm (φ d : ℝ → ℝ) (s : ℝ) (w : ℝ × ℝ) : ℝ := φ w.1 ^ 2 + s * (d w.1 ^ 2 * w.2 ^ 2)
 
 /-- The law of one (h_i, g_i) given ‖a‖² / n = s. -/
 abbrev pairLaw (s : ℝ) : Measure (ℝ × ℝ) := (gaussianReal 0 s.toNNReal).prod (gaussianReal 0 1)
 
-@[fun_prop] lemma measurable_kerTerm (s : ℝ) : Measurable (kerTerm s) := by
+lemma measurable_kerTerm (hφ : Regular φ d) (s : ℝ) : Measurable (kerTerm φ d s) := by
+  have hact := hφ.continuous.measurable
+  have hd := hφ.continuous_d.measurable
   unfold kerTerm
   fun_prop
 
-theorem integral_kerTerm (s : ℝ) : ∫ w, kerTerm s w ∂pairLaw s = chi s + s * beta s := by
-  have h1 : Integrable (fun w : ℝ × ℝ => Real.tanh w.1 ^ 2) (pairLaw s) := integrable_tanh_sq measurable_fst
+theorem integral_kerTerm (hφ : Regular φ d) (s : ℝ) : ∫ w, kerTerm φ d s w ∂pairLaw s = chi φ s + s * beta d s := by
+  have h1 : Integrable (fun w : ℝ × ℝ => φ w.1 ^ 2) (pairLaw s) :=
+    integrable_bounded_sq (hφ.continuous.measurable.comp measurable_fst) fun w => hφ.sq_le_one w.1
   have h2 : Integrable (fun w : ℝ × ℝ => d w.1 ^ 2 * w.2 ^ 2) (pairLaw s) :=
-    (integrable_d_sq (h := fun x => x) measurable_id).mul_prod integrable_sq_std
+    (integrable_bounded_sq hφ.continuous_d.measurable hφ.d_sq_le_one).mul_prod integrable_sq_std
   unfold kerTerm
   rw [integral_add h1 (h2.const_mul s), integral_const_mul,
     integral_prod_mul (fun x => d x ^ 2) (fun y => y ^ 2), integral_sq_std, mul_one,
-    integral_fun_fst (fun x => Real.tanh x ^ 2)]
+    integral_fun_fst (fun x => φ x ^ 2)]
   simp [chi, beta]
 
 lemma integrable_pow_four_std : Integrable (fun y : ℝ => y ^ 4) (gaussianReal 0 1) := by
@@ -280,34 +295,35 @@ lemma integrable_kerDom (s : ℝ) :
     integrable_one_add_two_sq.add integrable_pow_four_std
   exact h.comp_snd (gaussianReal 0 s.toNNReal)
 
-lemma kerTerm_sq_le {s : ℝ} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) (w : ℝ × ℝ) :
-    kerTerm s w ^ 2 ≤ 1 + 2 * w.2 ^ 2 + w.2 ^ 4 := by
-  obtain ⟨t0, t1⟩ := tanh_sq_nonneg_le_one w.1
+lemma kerTerm_sq_le (hφ : Regular φ d) {s : ℝ} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) (w : ℝ × ℝ) :
+    kerTerm φ d s w ^ 2 ≤ 1 + 2 * w.2 ^ 2 + w.2 ^ 4 := by
+  have t0 := sq_nonneg (φ w.1)
+  have t1 := hφ.sq_le_one w.1
   have hd0 := sq_nonneg (d w.1)
-  have hd1 := d_sq_le_one w.1
+  have hd1 := hφ.d_sq_le_one w.1
   have hy := sq_nonneg w.2
-  have h0 : 0 ≤ kerTerm s w := by unfold kerTerm; positivity
-  have h1 : kerTerm s w ≤ 1 + w.2 ^ 2 := by
+  have h0 : 0 ≤ kerTerm φ d s w := by unfold kerTerm; positivity
+  have h1 : kerTerm φ d s w ≤ 1 + w.2 ^ 2 := by
     unfold kerTerm
     have : s * (d w.1 ^ 2 * w.2 ^ 2) ≤ 1 * (1 * w.2 ^ 2) :=
       mul_le_mul hs1 (mul_le_mul_of_nonneg_right hd1 hy) (by positivity) zero_le_one
     linarith
   nlinarith
 
-lemma memLp_kerTerm {s : ℝ} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) : MemLp (kerTerm s) 2 (pairLaw s) := by
-  rw [memLp_two_iff_integrable_sq (measurable_kerTerm s).aestronglyMeasurable]
-  refine (integrable_kerDom s).mono' ((measurable_kerTerm s).pow_const 2).aestronglyMeasurable
+lemma memLp_kerTerm (hφ : Regular φ d) {s : ℝ} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) : MemLp (kerTerm φ d s) 2 (pairLaw s) := by
+  rw [memLp_two_iff_integrable_sq (measurable_kerTerm hφ s).aestronglyMeasurable]
+  refine (integrable_kerDom s).mono' ((measurable_kerTerm hφ s).pow_const 2).aestronglyMeasurable
     (ae_of_all _ fun w => ?_)
   rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-  exact kerTerm_sq_le hs0 hs1 w
+  exact kerTerm_sq_le hφ hs0 hs1 w
 
 /-- E ψ_s² ≤ 6 for 0 ≤ s ≤ 1. -/
-theorem integral_kerTerm_sq_le {s : ℝ} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) :
-    ∫ w, kerTerm s w ^ 2 ∂pairLaw s ≤ 6 := by
-  have hi := (memLp_two_iff_integrable_sq (measurable_kerTerm s).aestronglyMeasurable).1
-    (memLp_kerTerm hs0 hs1)
-  calc ∫ w, kerTerm s w ^ 2 ∂pairLaw s ≤ ∫ w, 1 + 2 * w.2 ^ 2 + w.2 ^ 4 ∂pairLaw s :=
-        integral_mono hi (integrable_kerDom s) (kerTerm_sq_le hs0 hs1)
+theorem integral_kerTerm_sq_le (hφ : Regular φ d) {s : ℝ} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) :
+    ∫ w, kerTerm φ d s w ^ 2 ∂pairLaw s ≤ 6 := by
+  have hi := (memLp_two_iff_integrable_sq (measurable_kerTerm hφ s).aestronglyMeasurable).1
+    (memLp_kerTerm hφ hs0 hs1)
+  calc ∫ w, kerTerm φ d s w ^ 2 ∂pairLaw s ≤ ∫ w, 1 + 2 * w.2 ^ 2 + w.2 ^ 4 ∂pairLaw s :=
+        integral_mono hi (integrable_kerDom s) (kerTerm_sq_le hφ hs0 hs1)
     _ = 6 := by
         rw [integral_fun_snd (fun y => 1 + 2 * y ^ 2 + y ^ 4), probReal_univ, one_smul,
           integral_add integrable_one_add_two_sq integrable_pow_four_std,
@@ -316,4 +332,4 @@ theorem integral_kerTerm_sq_le {s : ℝ} (hs0 : 0 ≤ s) (hs1 : s ≤ 1) :
         simp
         norm_num
 
-end TensorEngine.LearningRateTransfer.SPTanh
+end TensorEngine.LearningRateTransfer.SPNet

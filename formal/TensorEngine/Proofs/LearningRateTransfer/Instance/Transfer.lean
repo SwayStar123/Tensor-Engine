@@ -1,7 +1,7 @@
 /- Unconditional learning-rate transfer for the executed one-step Gaussian tanh network (cloud build: imports
    TrainTransfer). -/
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Identify
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Selector
+import TensorEngine.Proofs.LearningRateTransfer.Selector
 
 open MeasureTheory Set Filter Topology
 open TensorEngine.Programs TensorEngine.Programs.GenX
@@ -53,7 +53,8 @@ theorem tanh_one_step_lr_transfer :
     rw [← limitingOutput_eq_F, h, sub_self, abs_zero] at hb
     have h0 : |η - ηStar| = 0 := le_antisymm (by linarith [abs_nonneg (η - ηStar)]) (abs_nonneg _)
     exact sub_eq_zero.mp (abs_eq_zero.mp h0)
-  · exact exists_measurable_argmin_selector_on (1 / 512) (1 / 2) 2 (by norm_num) 1 1
+  · exact exists_measurable_argmin_selector_on lip_tanh lip_dtanh (lip_sub (1 / 512))
+      (1 / 512) (1 / 2) 2 (by norm_num) 1 1
   · intro eta harg
     refine tanh_argmin_transfer (T := 1) (t := 1) (1 / 512) (1 / 2) 2 ηStar le_rfl eta
       ⟨Ioo_subset_Icc_self hStar, ?_⟩ ?_ harg

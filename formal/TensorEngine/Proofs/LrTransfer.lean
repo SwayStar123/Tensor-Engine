@@ -2,10 +2,10 @@
    from `tensor_engine/claims/lr_transfer.py`) built by the default library (the TwoStepCert library's claim:
    `LrTransferTwoStepCert.lean`); the work is in `LearningRateTransfer/`. -/
 import TensorEngine.Generated.LrTransfer
-import TensorEngine.Proofs.LearningRateTransfer.Crossing
+import TensorEngine.Proofs.LearningRateTransfer.Activations
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferEveryHorizon
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TransferTwoStep
-import TensorEngine.Proofs.LearningRateTransfer.RandomLrTrain
+import TensorEngine.Proofs.LearningRateTransfer.SPNet.Activations
 import TensorEngine.Proofs.LearningRateTransfer.SPSelector
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutRate
 
@@ -20,23 +20,26 @@ theorem tanh_one_step_lr_transfer_order_one_identity_holds : tanh_one_step_lr_tr
 theorem tanh_lr_transfer_order_one_every_horizon_identity_holds : tanh_lr_transfer_order_one_every_horizon_identity :=
   LearningRateTransfer.Instance.tanh_lr_transfer_order_one_every_horizon
 
-theorem tanh_argmin_set_transfer_identity_holds : tanh_argmin_set_transfer_identity :=
-  fun y a b _ _ hab ht => ⟨LearningRateTransfer.tanh_argminSet_nonempty y hab ht,
-    (LearningRateTransfer.Instance.exists_measurable_argmin_selector_on y a b hab _ _).imp fun _ h => h.2,
-    fun eta harg => LearningRateTransfer.tanh_argmin_set_transfer y a b ht eta harg⟩
+theorem lr_limit_transfer_identity_holds : lr_limit_transfer_identity :=
+  LearningRateTransfer.lr_limit_transfer
 
-theorem tanh_crossing_zero_stability_identity_holds : tanh_crossing_zero_stability_identity :=
-  ⟨fun y ξ h a b _ _ hh ha hb ht hsign =>
-    ⟨LearningRateTransfer.crossing_zero_stability y ξ h hh ht hsign,
-      LearningRateTransfer.crossing_argmin_stability y ξ h a b hh ha hb ht hsign⟩,
-    fun _ hy hy' => LearningRateTransfer.Instance.one_step_sign_change hy hy'⟩
+theorem lr_argmin_set_transfer_identity_holds : lr_argmin_set_transfer_identity :=
+  LearningRateTransfer.lr_argmin_set_transfer
+
+theorem lr_transfer_activations_identity_holds : lr_transfer_activations_identity :=
+  LearningRateTransfer.lr_transfer_activations
+
+theorem tanh_one_step_sign_change_identity_holds : tanh_one_step_sign_change_identity :=
+  fun _ hy hy' => LearningRateTransfer.Instance.one_step_sign_change hy hy'
 
 theorem tanh_horizon_noncollapse_identity_holds : tanh_horizon_noncollapse_identity :=
   ⟨LearningRateTransfer.Instance.K_bounds.1, LearningRateTransfer.Instance.K_bounds.2, fun y _ _ ht =>
     ⟨rfl, rfl, fun _ hη => LearningRateTransfer.Expansion.limit_taylor_every_horizon y ht hη,
       LearningRateTransfer.Expansion.limit_hasDerivAt_every_horizon y ht, fun _ hy hb h1 =>
         ⟨rfl, LearningRateTransfer.Expansion.horizonRadius_pos hy hb h1,
-          LearningRateTransfer.tanh_argminSet_nonempty y hb.le ht,
+          (LearningRateTransfer.lr_argmin_set_transfer _ _ _ ⟨⟨Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh,
+            ⟨1, Programs.GenX.abs_dtanh_le_one⟩⟩, ⟨1, fun x => (Real.abs_tanh_lt_one x).le⟩⟩
+            (Programs.GenX.lip_sub y) y 0 _ _ _ hb.le ht).1,
           LearningRateTransfer.Expansion.horizon_argmin_noncollapse hy hb ht h1,
           fun eta harg => LearningRateTransfer.Expansion.horizon_executed_noncollapse hy hb ht h1 eta harg⟩⟩⟩
 
@@ -47,13 +50,13 @@ theorem tanh_one_step_noncollapse_identity_holds : tanh_one_step_noncollapse_ide
       fun eta harg => LearningRateTransfer.Instance.one_step_executed_noncollapse hy hb eta harg⟩,
     fun _ hy hy' hb hb3 => LearningRateTransfer.Instance.one_step_argmin_near_inverse_K hy hy' hb hb3⟩
 
-theorem sp_tanh_min_argmin_rate_identity_holds : sp_tanh_min_argmin_rate_identity := fun T hT y _ hη n =>
-  ⟨LearningRateTransfer.measurable_minArgmin hη.le (LearningRateTransfer.SPTanh.continuous_genxLoss y T n),
-    LearningRateTransfer.minArgmin_isArgmin hη.le (LearningRateTransfer.SPTanh.continuous_genxLoss y T n),
-    fun Ws _ h => LearningRateTransfer.minArgmin_le hη.le (LearningRateTransfer.SPTanh.continuous_genxLoss y T n) Ws h,
-    fun hn _ hδ => LearningRateTransfer.SPTanh.sp_tanh_min_argmin_rate hT y hη hn hδ⟩
+theorem sp_min_argmin_rate_identity_holds : sp_min_argmin_rate_identity :=
+  LearningRateTransfer.SPNet.sp_min_argmin_rate
 
-theorem sp_tanh_no_uniform_transfer_identity_holds : sp_tanh_no_uniform_transfer_identity :=
-  fun _ hT y _ hη => LearningRateTransfer.SPTanh.sp_tanh_no_uniform_transfer hT y hη
+theorem sp_no_uniform_transfer_identity_holds : sp_no_uniform_transfer_identity :=
+  LearningRateTransfer.SPNet.sp_no_uniform_transfer
+
+theorem sp_activations_identity_holds : sp_activations_identity :=
+  LearningRateTransfer.SPNet.sp_activations
 
 end TensorEngine

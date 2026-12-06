@@ -1230,7 +1230,10 @@ RESEARCH_AREA_REASONS = {
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
-    "LrTransfer": "learning-rate-transfer theory for one executed network; the engine's rules are tied to it only by tests/test_learning_rate_transfer_instance.py, not by a rule computing from the claim",
+    "LrTransfer": ("learning-rate-transfer theory for one executed network (GenX, SGD), stated over the activation "
+                   "regularity it reads with every covered registry activation a corollary; the engine's SGD rules are "
+                   "tied to it only by tests/test_learning_rate_transfer_instance.py and test_learning_rate_transfer_sp.py "
+                   "(per covered activation), not by a rule computing from the claims"),
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
     "UniformInTime": "one-network long-training theorems cited for derive's horizon reading and non-laziness",
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "

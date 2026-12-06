@@ -8211,7 +8211,7 @@
  "tests/test_learning_rate_transfer_instance.py": {
   "fast": 8.1
  },
- "tests/test_learning_rate_transfer_sp_tanh.py": {
+ "tests/test_learning_rate_transfer_sp.py": {
   "fast": 10.2
  },
  "tests/test_learning_rate_transfer_zero_readout.py": {

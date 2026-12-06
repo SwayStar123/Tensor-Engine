@@ -350,7 +350,7 @@
  "tests/test_lean_import_graph.py": 4.5,
  "tests/test_lean_imports.py": 3.5,
  "tests/test_learning_rate_transfer_instance.py": 2.1,
- "tests/test_learning_rate_transfer_sp_tanh.py": 2.0,
+ "tests/test_learning_rate_transfer_sp.py": 2.0,
  "tests/test_learning_rate_transfer_zero_readout.py": 1.4,
  "tests/test_library_api.py": 4.3,
  "tests/test_lineage.py": 5.6,

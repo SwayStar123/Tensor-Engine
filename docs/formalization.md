@@ -304,12 +304,14 @@ Statement review (what each says; what it does not):
 - `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
 
 ## Learning-rate transfer (`Proofs/LearningRateTransfer*`)
-- [x] **Proved in Lean:** `tanh_uniform_squared_loss` gives compact-uniform convergence in probability
-  for the executed Gaussian-initialized tanh MLP after every fixed number of squared-loss SGD steps.
+- [x] **Proved in Lean (claims `lr_limit_transfer`, `lr_argmin_set_transfer`, `lr_transfer_activations`,
+  `Regular.lean`):** stated over what the proofs read. `LimitRegular` (act and backward factor dact Lipschitz, dact
+  bounded; dl Lipschitz) gives measurable argmin selectors, random-lr limits and crossing stability;
+  `UniformRegular` (+ act bounded) gives compact-uniform convergence and argmin-set transfer. Corollaries on the
+  executed ops: tanh, sigmoid, sin uniform; SiLU, GELU, identity limit-only. The GenX step stays SGD (lr η·n on the
+  current gradient); a step map in topk's `MoeOpt.Regular` form is the open generalisation.
   `tanh_argmin_transfer` transfers every compact argmin under a unique limiting minimizer; it is
-  instantiated by `tanh_one_step_lr_transfer` (below).
-  `executed_uniform_output` also covers bounded Lipschitz activations and bounded Lipschitz derivative
-  functions, with a Lipschitz output-loss derivative. `TrainEquicont.tState_regular` proves a global
+  instantiated by `tanh_one_step_lr_transfer` (below). `TrainEquicont.tState_regular` proves a global
   stochastic modulus from the actual recursion: fixed-rate backward square-tail integrability upgrades
   to compact-uniform integrability after each step's mean-square equicontinuity proof. No pivot,
   random modulus, or uniform-error hypothesis remains in these network-level theorems.
@@ -348,7 +350,7 @@ Statement review (what each says; what it does not):
   quadrature over the data `tools/order_one_cert/two_step_cert.py` writes to `TwoStep/Cert/`).
 - [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound
   on an initialization event whose probability tends to one (operator norm ≤ 8, readout mean square ≤ 2;
-  `executed_lipschitz_of_initialGood`). `tanh_executed_random_lr_limit` covers arbitrary T and sample-dependent η_n
+  `executed_lipschitz_of_initialGood`). `lr_limit_transfer` covers, for every `LimitRegular` activation, arbitrary T and sample-dependent η_n
   converging in probability to a deterministic η₀, without independence or pivot assumptions; this does not imply
   compact-uniform convergence.
 - [x] **Proved in Lean:** Gaussian hidden weights with zero readout (`mlpG`, one step, not the T-step `tState`
@@ -368,14 +370,16 @@ Statement review (what each says; what it does not):
   Collapse to zero therefore depends on the selection, against Hayou's `thm:std-noHP` (every argmin →P 0) with its
   footnote's trainable-endpoint extension (read as the common SP η on W_0 and V)
   (findings 2026-11-02 "SP's one-step argmin collapse depends on the selection").
-- [x] **Proved in Lean (claims `sp_tanh_min_argmin_rate`, `sp_tanh_no_uniform_transfer`, `LearningRateTransfer/SPTanh/`):**
-  the executed Gaussian SP tanh MLP (GenX net at raw rates η/n, η, ηn = lr η on u, A, v; any target, any T ≥ 1,
-  loss minimised over [0, η̄]). For n ≥ 2/(Kη̄), K = χ + qβ, the measurable smallest minimiser has
+- [x] **Proved in Lean (claims `sp_min_argmin_rate`, `sp_no_uniform_transfer`, `LearningRateTransfer/SPNet/`):**
+  the executed Gaussian SP MLP with a regular activation (including tanh and sigmoid, `sp_activations`);
+  GenX raw rates η/n, η, ηn give lr η on u, A, v. Any target, T ≥ 1, and loss minimised over [0, η̄].
+  For n ≥ 2/(Kη̄), K = χ + qβ, the measurable smallest minimiser has
   P(|nη̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, ½)²) with explicit `rateConst`; so not every measurable selector
-  converges to one η* > 0. Not proved: anything about other selectors (p6's order-one random branch and (1.2));
-  D_T(y) ∝ (|y|+1)²; D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ ½), D_3(0) ≈ 1.4e8 (n ≈ 5.5e8); D_T grows
-  like T²·4^T. The engine tie is `test_learning_rate_transfer_sp_tanh.py` (the engine's W_in / W_h1 init, SP's W_out
-  init and shared lr), not a Lean theorem about `derive_for`.
+  converges to one η* > 0. Not proved: anything about other selectors (p6's order-one random branch and (1.2)).
+  D_T(y) ∝ (|y|+1)²; for tanh D_1(0) ≈ 3.3e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ ½; the generic φ² Lipschitz
+  constant 2 replaced tanh's 1); D_T grows like T²·4^T. Not covered: sin (cos changes sign) and unbounded activations. The engine tie is
+  `test_learning_rate_transfer_sp.py` (the engine's W_in / W_h1 init, SP's W_out init and shared lr, per covered
+  activation), not a Lean theorem about `derive_for`.
 - [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the
   **centered** learning-rate sensitivity or increments of executed output minus its limit, with uniform
   pivot control or rates through degenerate pivots. A common raw Lipschitz bound plus pointwise Chebyshev
