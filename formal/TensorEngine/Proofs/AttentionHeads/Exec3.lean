@@ -24,7 +24,7 @@ lemma fwd_H (hI : InvWith x upd dl Ws t) (p : Fin S) (i : Fin n) :
   unfold HtkWith
   rw [evA_Hf]
   simp only [hI.1]
-  simp only [sub_mul, Finset.sum_sub_distrib]
+  simp only [add_mul, Finset.sum_add_distrib]
   congr 1
   · rw [Finset.mul_sum]
     exact Finset.sum_congr rfl fun c _ => by ring
@@ -127,7 +127,7 @@ lemma bwd_A (hI : InvWith x upd dl Ws t) (hd : Fin H) (p : Fin S) (c : Fin n) :
     (fun l => evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gy p) l) c
   have h' : (∑ i, evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gy p) i * (exStWith x upd dl Ws t.val).WO hd i c) * (1 / Real.sqrt n)
       = upd.matrix.base t.val * ((∑ l, evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gy p) l * wsO Ws hd l c) * (1 / Real.sqrt n))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.yy t (stp t r) p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.yy t (stp t r) p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).A hd p') c := by
     rw [h]
     congr 1
@@ -197,7 +197,7 @@ lemma bwd_Z (hI : InvWith x upd dl Ws t) (k : Fin 3) (hd : Fin H) (p : Fin S) (c
 lemma bwd_Zback (hI : InvWith x upd dl Ws t) (k : Fin 3) (hd : Fin H) (p : Fin S) (j : Fin n) :
     (∑ i, bZ dl k hd (exStWith x upd dl Ws t.val) x p i * (exStWith x upd dl Ws t.val).WZ k hd i j) * (1 / Real.sqrt n)
       = (1 / (n : ℝ)) * (upd.matrix.base t.val * rwAWith x upd dl Ws j ((numbering H S d T).idx (Tag.bz k hd t p))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.zz k hd t (stp t r) p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.zz k hd t (stp t r) p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).Hf p') j) := by
   rw [g_bzWith]
   have e : ∑ i, bZ dl k hd (exStWith x upd dl Ws t.val) x p i * (exStWith x upd dl Ws t.val).WZ k hd i j
@@ -214,7 +214,7 @@ lemma bwd_Zback (hI : InvWith x upd dl Ws t) (k : Fin 3) (hd : Fin H) (p : Fin S
   have h' : (∑ i, evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gZ k hd p) i * (exStWith x upd dl Ws t.val).WZ k hd i j)
         * (1 / Real.sqrt n)
       = upd.matrix.base t.val * ((∑ l, evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gZ k hd p) l * wsZ Ws k hd l j) * (1 / Real.sqrt n))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.zz k hd t (stp t r) p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.zz k hd t (stp t r) p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).Hf p') j := by
     rw [h]
     congr 1

@@ -75,9 +75,6 @@ lemma Dep.const (F : LF S d T) : Dep κ (fun _ : Tag S d T → ℝ => F) := fun 
 lemma Dep.add {F G : (Tag S d T → ℝ) → LF S d T} (hF : Dep κ F) (hG : Dep κ G) : Dep κ (fun w => F w + G w) :=
   fun w w' hm => by simp only [hF w w' hm, hG w w' hm]
 
-lemma Dep.sub {F G : (Tag S d T → ℝ) → LF S d T} (hF : Dep κ F) (hG : Dep κ G) : Dep κ (fun w => F w - G w) :=
-  fun w w' hm => by simp only [hF w w' hm, hG w w' hm]
-
 lemma Dep.smul {c : (Tag S d T → ℝ) → ℝ} {F : (Tag S d T → ℝ) → LF S d T} (hc : DepS κ c) (hF : Dep κ F) :
     Dep κ (fun w => c w • F w) :=
   fun w w' hm => by simp only [hc w w' hm, hF w w' hm]
@@ -101,9 +98,6 @@ lemma Sup.const (F : LF S d T) (h : ∀ a : Tag S d T, κ ≤ a.rk → F a = 0) 
 lemma Sup.add {F G : (Tag S d T → ℝ) → LF S d T} (hF : Sup κ F) (hG : Sup κ G) : Sup κ (fun w => F w + G w) :=
   fun w a ha => by simp [hF w a ha, hG w a ha]
 
-lemma Sup.sub {F G : (Tag S d T → ℝ) → LF S d T} (hF : Sup κ F) (hG : Sup κ G) : Sup κ (fun w => F w - G w) :=
-  fun w a ha => by simp [hF w a ha, hG w a ha]
-
 lemma Sup.smul (c : (Tag S d T → ℝ) → ℝ) {F : (Tag S d T → ℝ) → LF S d T} (hF : Sup κ F) :
     Sup κ (fun w => c w • F w) :=
   fun w a ha => by simp [hF w a ha]
@@ -122,9 +116,6 @@ lemma Bd.bs (a : Tag S d T) (h : a.rk < κ) : Bd κ κ' (fun _ : Tag S d T → �
 
 lemma Bd.add {F G : (Tag S d T → ℝ) → LF S d T} (hF : Bd κ κ' F) (hG : Bd κ κ' G) :
     Bd κ κ' (fun w => F w + G w) := ⟨hF.1.add hG.1, hF.2.add hG.2⟩
-
-lemma Bd.sub {F G : (Tag S d T → ℝ) → LF S d T} (hF : Bd κ κ' F) (hG : Bd κ κ' G) :
-    Bd κ κ' (fun w => F w - G w) := ⟨hF.1.sub hG.1, hF.2.sub hG.2⟩
 
 lemma Bd.smul {c : (Tag S d T → ℝ) → ℝ} {F : (Tag S d T → ℝ) → LF S d T} (hc : DepS κ' c) (hF : Bd κ κ' F) :
     Bd κ κ' (fun w => c w • F w) := ⟨hF.1.smul c, hF.2.smul hc⟩

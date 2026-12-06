@@ -13,32 +13,32 @@ namespace TensorEngine.LearningRateTransfer
 open Programs Programs.GenX
 
 /-- Finite-width output along a family of update maps. -/
-def filterOutput (act dact dl : ℝ → ℝ) (T t : ℕ) (U W V : ℝ → HistoryLinear)
+def filterOutput (act dact dl : ℝ → ℝ) (T t : ℕ) (U W V : ℝ → LinearFilter)
     (n : ℕ) (Ws : Idx (tK T + 1) n → ℝ) (η : ℝ) : ℝ :=
   let s := filterState act dact dl T (U η) (W η) (V η) Ws t
   netOut act s.2.1 s.1 s.2.2 ![1, 0]
 
 theorem filterOutput_sgd {act dact dl : ℝ → ℝ} {T t : ℕ} (ht : t ≤ T) :
-    filterOutput act dact dl T t sgdLinear sgdLinear sgdLinear = executedOutput act dact dl T t := by
+    filterOutput act dact dl T t LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd = executedOutput act dact dl T t := by
   funext n Ws η
   simp only [filterOutput, executedOutput, sgd_filterState_eq ht]
 
 /-- Deterministic limit of the output along a family of update maps. -/
-def filterLimit (act dact dl : ℝ → ℝ) (T t : ℕ) (U W V : ℝ → HistoryLinear) (η : ℝ) : ℝ :=
+def filterLimit (act dact dl : ℝ → ℝ) (T t : ℕ) (U W V : ℝ → LinearFilter) (η : ℝ) : ℝ :=
   momStar (tMat T) (tTr T) (fun _ => 1) (filterPhi act dact dl T (U η) (W η) (V η))
     (filterPsi act dact dl T (U η) (W η) (V η)) (tK T) (outIdx T t)
 
 theorem filterLimit_sgd {act dact dl : ℝ → ℝ} {T t : ℕ} :
-    filterLimit act dact dl T t sgdLinear sgdLinear sgdLinear = limitingOutput act dact dl T t := rfl
+    filterLimit act dact dl T t LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd = limitingOutput act dact dl T t := rfl
 
 /-- The actual executed T-step network is stable under sample-dependent perturbations of
     a fixed learning rate. No independence between the rate and initialization is required. -/
 theorem filter_random_lr_limit {act dact dl : ℝ → ℝ} {B : ℝ}
     (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl)
-    (U W V : ℝ → HistoryLinear) {T t : ℕ} (ht : t ≤ T)
+    (U W V : ℝ → LinearFilter) {T t : ℕ} (ht : t ≤ T)
     (ηn : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ) (η0 : ℝ)
-    (hU : HistoryLinear.ContinuousAt U η0) (hW : HistoryLinear.ContinuousAt W η0)
-    (hV : HistoryLinear.ContinuousAt V η0) (hη : CvP (matsLaw (tK T + 1)) ηn η0) :
+    (hU : LinearFilter.ContinuousAt U η0) (hW : LinearFilter.ContinuousAt W η0)
+    (hV : LinearFilter.ContinuousAt V η0) (hη : CvP (matsLaw (tK T + 1)) ηn η0) :
     CvP (matsLaw (tK T + 1)) (fun n Ws => filterOutput act dact dl T t U W V n Ws (ηn n Ws))
       (filterLimit act dact dl T t U W V η0) := by
   let φ η := filterPhi act dact dl T (U η) (W η) (V η)
@@ -62,8 +62,8 @@ theorem executed_random_lr_limit {act dact dl : ℝ → ℝ} {B : ℝ}
     CvP (matsLaw (tK T + 1)) (fun n Ws => executedOutput act dact dl T t n Ws (ηn n Ws))
       (limitingOutput act dact dl T t η0) := by
   simpa only [filterOutput_sgd ht, filterLimit_sgd] using filter_random_lr_limit ha hd hB hl
-    sgdLinear sgdLinear sgdLinear ht ηn η0 (sgdLinear_continuousAt η0)
-    (sgdLinear_continuousAt η0) (sgdLinear_continuousAt η0) hη
+    LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd ht ηn η0 (LinearFilter.sgd_continuousAt η0)
+    (LinearFilter.sgd_continuousAt η0) (LinearFilter.sgd_continuousAt η0) hη
 
 /-- Sample-dependent rates for heavy ball with decoupled weight decay. -/
 theorem heavyBall_random_lr_limit {act dact dl : ℝ → ℝ} {B : ℝ}
@@ -71,12 +71,12 @@ theorem heavyBall_random_lr_limit {act dact dl : ℝ → ℝ} {B : ℝ}
     (β wd : ℝ) {T t : ℕ} (ht : t ≤ T)
     (ηn : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ) (η0 : ℝ)
     (hη : CvP (matsLaw (tK T + 1)) ηn η0) :
-    let L := fun η => heavyBallLinear η β wd
+    let L := fun η => LinearFilter.heavyBall η β wd
     CvP (matsLaw (tK T + 1)) (fun n Ws => filterOutput act dact dl T t L L L n Ws (ηn n Ws))
       (filterLimit act dact dl T t L L L η0) :=
   filter_random_lr_limit ha hd hB hl _ _ _ ht ηn η0
-    (heavyBallLinear_continuousAt β wd η0) (heavyBallLinear_continuousAt β wd η0)
-    (heavyBallLinear_continuousAt β wd η0) hη
+    (LinearFilter.heavyBall_continuousAt β wd η0) (LinearFilter.heavyBall_continuousAt β wd η0)
+    (LinearFilter.heavyBall_continuousAt β wd η0) hη
 
 end TensorEngine.LearningRateTransfer
 

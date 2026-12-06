@@ -91,7 +91,7 @@ lemma depS_dSF (t : Fin (T + 1)) (p q : Fin S) : DepS (bB t + 8) fun m : Tag S d
 private lemma Bd.filter {a b : ℕ} (u : LinearFilter) (t : ℕ) {F : (Tag S d T → ℝ) → LF S d T}
     {G : Fin t → (Tag S d T → ℝ) → LF S d T} (hF : Bd a b F) (hG : ∀ r, Bd a b (G r)) :
     Bd a b fun m => filterForm u t (F m) (fun r => G r m) :=
-  Bd.sub (Bd.smulc _ hF) (Bd.sum _ fun r _ => Bd.smulc _ (hG r))
+  Bd.add (Bd.smulc _ hF) (Bd.sum _ fun r _ => Bd.smulc _ (hG r))
 
 lemma locBd_of_hist (t : Fin (T + 1)) (hist : ∀ r : Fin t.val, HistBd d upd dl (stp t r)) : LocBd d upd dl t := by
   have hle : ∀ r : Fin t.val, bB (stp t r) + 8 ≤ bB t := fun r => by

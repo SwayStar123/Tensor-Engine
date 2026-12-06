@@ -42,7 +42,7 @@ theorem mlp_step_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x|
   exact ⟨h.1, fun b hb ε hε => h.2 b hb ε hε⟩
 
 /-- Fixed-horizon MLP limit for linear history maps, with no pivot hypotheses. -/
-theorem filter_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl) (T : ℕ) (U W V : HistoryLinear) :
+theorem filter_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl) (T : ℕ) (U W V : LinearFilter) :
     (∀ (f : (Fin (tK T) → ℝ) → ℝ) (L : ℝ), PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
       Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ε ≤ |(∑ i, f (gvarsT (tMat T) (tTr T)
           (xM (fun _ => 1) (filterPhi act dact dl T U W V) (filterPsi act dact dl T U W V)) n (tK T) Ws i)) / n
@@ -65,7 +65,7 @@ theorem filter_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| �
 
 /-- The executed output of the filter program converges without a pivot hypothesis. -/
 theorem filterState_out_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl)
-    {T : ℕ} (U W V : HistoryLinear) {t : ℕ} (htT : t ≤ T) :
+    {T : ℕ} (U W V : LinearFilter) {t : ℕ} (htT : t ≤ T) :
     ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ε ≤ |netOut act
       (filterState act dact dl T U W V Ws t).2.1 (filterState act dact dl T U W V Ws t).1
       (filterState act dact dl T U W V Ws t).2.2 ![1, 0] -
@@ -96,7 +96,7 @@ theorem mlpT_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤
             (zG (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T) b
               (thetaStarG (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T) (tPsi act dact dl η T) (tK T) b) ξ)
           ∂(stdPi b)|}) atTop (𝓝 0)) :=
-  filter_limit_free ha hd hB hl T (sgdLinear η) (sgdLinear η) (sgdLinear η)
+  filter_limit_free ha hd hB hl T (LinearFilter.sgd η) (LinearFilter.sgd η) (LinearFilter.sgd η)
 
 /-- **The EXECUTED network's output after t ≤ T μP SGD steps converges in probability**, without the pivot
     hypotheses of `tExec_out_limit` (act' bounded instead). The output is a moment, so no degree restriction. -/
@@ -112,6 +112,6 @@ theorem tExec_out_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x
               (outIdx T t)) ξ)
         ∂(stdPi (outIdx T t))|}) atTop (𝓝 0) := by
   simpa only [sgd_filterState_eq htT, momStar] using
-    filterState_out_limit_free ha hd hB hl (sgdLinear η) (sgdLinear η) (sgdLinear η) htT
+    filterState_out_limit_free ha hd hB hl (LinearFilter.sgd η) (LinearFilter.sgd η) (LinearFilter.sgd η) htT
 
 end TensorEngine.Programs.GenX

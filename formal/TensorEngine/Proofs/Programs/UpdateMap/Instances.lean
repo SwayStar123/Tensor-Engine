@@ -2,59 +2,13 @@
 import Mathlib.Analysis.Calculus.Deriv.Abs
 import TensorEngine.Proofs.AdamSde.Tie
 import TensorEngine.Proofs.Programs.Adam.AdamMap
-import TensorEngine.Proofs.Programs.UpdateMap
+import TensorEngine.Proofs.Programs.UpdateMap.LinearFilter
 
 noncomputable section
 
 open Asymptotics Filter Topology
 
 namespace TensorEngine.Programs
-
-/-- A linear filter of the gradient history uses only diagonal factor pairs. -/
-private def linearMat_spanForm (t B : ℕ) (c η : ℝ) (a : (s : ℕ) → Fin (s + 1) → ℝ) :
-    MatMap.SpanForm (fun n t' W G i j => c * W i j - η / Real.sqrt n *
-      ∑ s, a t' s * G s i j) B t where
-  c := c
-  K p q _ := if q = p then -η * a t p.1 else 0
-  eq n W d h := by
-    funext i j
-    have hsum : (∑ p : Factor t B, ∑ q : Factor t B,
-        (if q = p then -η * a t p.1 else 0) * d p i * h q j) =
-        -η * (∑ s, a t s * ∑ b, d (s, b) i * h (s, b) j) := by
-      simp only [ite_mul, zero_mul, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
-      rw [Fintype.sum_prod_type, Finset.mul_sum]
-      apply Finset.sum_congr rfl
-      intro s _
-      rw [Finset.mul_sum, Finset.mul_sum]
-      apply Finset.sum_congr rfl
-      intro b _
-      ring
-    simp only [outerHist, hsum]
-    ring
-
-/-- SGD's constant-coefficient span form. -/
-def sgdMat_spanForm (η : ℝ) (B t : ℕ) : (sgdMat η).SpanForm B t where
-  c := 1
-  K := (linearMat_spanForm t B 1 η (fun u s => if s = Fin.last u then 1 else 0)).K
-  eq n W d h := by
-    unfold sgdMat
-    simpa [linearMat_spanForm, ite_mul] using
-      (linearMat_spanForm t B 1 η (fun u s => if s = Fin.last u then 1 else 0)).eq n W d h
-
-/-- Heavy ball with decoupled decay has a constant-coefficient span form. -/
-def heavyBallMat_spanForm (η β wd : ℝ) (B t : ℕ) : (heavyBallMat η β wd).SpanForm B t where
-  c := 1 - η * wd
-  K := (linearMat_spanForm t B (1 - η * wd) η (fun u s => β ^ (u - (s : ℕ)))).K
-  eq n W d h := by
-    exact (linearMat_spanForm t B (1 - η * wd) η (fun u s => β ^ (u - (s : ℕ)))).eq n W d h
-
-theorem sgdMat_spanForm_continuous (η : ℝ) (B t : ℕ) (p q : Factor t B) :
-    Continuous ((sgdMat_spanForm η B t).K p q) :=
-  continuous_const
-
-theorem heavyBallMat_spanForm_continuous (η β wd : ℝ) (B t : ℕ) (p q : Factor t B) :
-    Continuous ((heavyBallMat_spanForm η β wd B t).K p q) :=
-  continuous_const
 
 private lemma adamHist_eq (β1 β2 ε : ℝ) (t : ℕ) (g : Fin (t + 1) → ℝ) :
     adamHist β1 β2 ε t g =
@@ -322,37 +276,21 @@ private lemma adam_window_c11 {m : ℕ} (a c : Fin m → ℝ) (hc : ∀ i, 0 < c
     rw [hP, Real.norm_eq_abs, sq_abs, mul_pow, Real.sq_sqrt (hc i).le]
   simpa only [hA, hn] using c11_comp_linear P (radial_c11 A hε)
 
-private lemma clm_c11 {m : ℕ} (A : (Fin m → ℝ) →L[ℝ] ℝ) : C11Wn A :=
-  ⟨A.differentiable, 0, 0, fun x y => by simp [A.fderiv]⟩
-
-private lemma const_locC11 {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (a : ℝ) :
-    LocC11 (fun _ : E => a) :=
-  ⟨differentiable_const _, fun _ => ⟨1, zero_lt_one, 0, fun _ _ _ _ => by simp⟩⟩
-
 theorem sgdEnt_regular (η : ℝ) : (sgdEnt η).Regular := by
-  intro t
-  let A : (Fin (t + 2) → ℝ) →L[ℝ] ℝ :=
-    ContinuousLinearMap.proj 0 - η • ContinuousLinearMap.proj (Fin.last t).succ
-  exact clm_c11 A
+  rw [← LinearFilter.ent_sgd]
+  exact (LinearFilter.sgd η).ent_regular
 
 theorem heavyBallEnt_regular (η β wd : ℝ) : (heavyBallEnt η β wd).Regular := by
-  intro t
-  let A : (Fin (t + 2) → ℝ) →L[ℝ] ℝ :=
-    (1 - η * wd) • ContinuousLinearMap.proj 0 -
-      η • ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) • ContinuousLinearMap.proj s.succ
-  have he : (A : (Fin (t + 2) → ℝ) → ℝ) =
-      fun x => heavyBallEnt η β wd t (x 0) (fun s => x s.succ) := by
-    funext x
-    simp [A, heavyBallEnt, sum_apply, smul_eq_mul]
-  change C11Wn _
-  rw [← he]
-  exact clm_c11 A
+  rw [← LinearFilter.ent_heavyBall]
+  exact (LinearFilter.heavyBall η β wd).ent_regular
 
-theorem sgdMat_regular (η : ℝ) (B : ℕ) : (sgdMat η).Regular B :=
-  fun t => ⟨sgdMat_spanForm η B t, fun _ _ => const_locC11 _⟩
+theorem sgdMat_regular (η : ℝ) (B : ℕ) : (sgdMat η).Regular B := by
+  rw [← LinearFilter.mat_sgd]
+  exact (LinearFilter.sgd η).mat_regular B
 
-theorem heavyBallMat_regular (η β wd : ℝ) (B : ℕ) : (heavyBallMat η β wd).Regular B :=
-  fun t => ⟨heavyBallMat_spanForm η β wd B t, fun _ _ => const_locC11 _⟩
+theorem heavyBallMat_regular (η β wd : ℝ) (B : ℕ) : (heavyBallMat η β wd).Regular B := by
+  rw [← LinearFilter.mat_heavyBall]
+  exact (LinearFilter.heavyBall η β wd).mat_regular B
 
 /-- Stabilized Adam is weighted C¹,¹ jointly in the entry and its history. -/
 theorem adamEnt_regular (η β1 : ℝ) {β2 ε : ℝ} (hε : 0 < ε) (hb0 : 0 < β2) (hb1 : β2 < 1) :

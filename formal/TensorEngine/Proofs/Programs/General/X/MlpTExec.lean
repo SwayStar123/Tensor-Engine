@@ -13,7 +13,7 @@ namespace TensorEngine.Programs.GenX
 
 section Congr
 
-variable {act dact dl : ℝ → ℝ} {U W V : HistoryLinear} {T : ℕ}
+variable {act dact dl : ℝ → ℝ} {U W V : LinearFilter} {T : ℕ}
 
 /-- The start of block t. -/
 abbrev bS (T t : ℕ) : ℕ := 2 + bsz T * t
@@ -93,7 +93,7 @@ end Congr
 
 section Prog
 
-variable (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : HistoryLinear) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
+variable (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : LinearFilter) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
 
 lemma eg_castLE {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i < k) :
     eg (fun c : Fin k => w (Fin.castLE h c)) i = eg w i := by
@@ -251,7 +251,7 @@ end Prog
 
 section Exec
 
-variable (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : HistoryLinear) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
+variable (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : LinearFilter) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
 
 local notation "rH₁" => fun t i => filterH1 act dact T U W (filterRow act dact dl T U W V Ws i)
   (filterMo act dact dl T U W V Ws) t
@@ -265,7 +265,7 @@ local notation "rD" => fun t i => filterD2 act dact dl T W V (filterRow act dact
 /-- Weights reconstructed from the rows of the fixed-horizon program. -/
 def filterState (t : ℕ) : NetState n :=
   (fun i => ![rH₁ t i, 0],
-    fun i j => W.retention t * blk Ws 0 i j +
+    fun i j => W.base t * blk Ws 0 i j +
       (∑ s : Fin t, W.weight t s * (rD s i * act (rH₁ s j))) / Real.sqrt n,
     rV t)
 
@@ -275,14 +275,14 @@ lemma filterState_h1 (t : ℕ) (i : Fin n) :
 
 private theorem linear_history (t : ℕ) (A : Fin n → Fin n → ℝ) (d x : Fin t → Fin n → ℝ)
     (z : Fin n → ℝ) (i : Fin n) :
-    (∑ j, (W.retention t * A i j + (∑ s : Fin t, W.weight t s * (d s i * x s j)) / Real.sqrt n) * z j)
+    (∑ j, (W.base t * A i j + (∑ s : Fin t, W.weight t s * (d s i * x s j)) / Real.sqrt n) * z j)
       * (1 / Real.sqrt n) =
-    W.retention t * ((∑ j, A i j * z j) * (1 / Real.sqrt n)) +
+    W.base t * ((∑ j, A i j * z j) * (1 / Real.sqrt n)) +
       ∑ s : Fin t, W.weight t s * (((∑ j, x s j * z j) / n) * d s i) := by
   have eq (j : Fin n) :
-      (W.retention t * A i j + (∑ s : Fin t, W.weight t s * (d s i * x s j)) / Real.sqrt n) * z j *
+      (W.base t * A i j + (∑ s : Fin t, W.weight t s * (d s i * x s j)) / Real.sqrt n) * z j *
         (1 / Real.sqrt n) =
-      W.retention t * (A i j * z j * (1 / Real.sqrt n)) +
+      W.base t * (A i j * z j * (1 / Real.sqrt n)) +
         ∑ s : Fin t, (W.weight t s * d s i / n) * (x s j * z j) := by
     rw [add_mul, add_mul]
     congr 1
@@ -305,14 +305,14 @@ private theorem linear_history (t : ℕ) (A : Fin n → Fin n → ℝ) (d x : Fi
 
 lemma filterState_linear (t : ℕ) (z : Fin n → ℝ) (i : Fin n) :
     Ops.linear (1 / Real.sqrt n) (filterState act dact dl T U W V Ws t).2.1 z i =
-      W.retention t * Ops.linear (1 / Real.sqrt n) (blk Ws 0) z i +
+      W.base t * Ops.linear (1 / Real.sqrt n) (blk Ws 0) z i +
       ∑ s : Fin t, W.weight t s * (((∑ j, act (rH₁ s j) * z j) / n) * rD s i) := by
   simpa only [Ops.linear_apply, filterState] using
     linear_history W t (blk Ws 0) (fun s i => rD s i) (fun s j => act (rH₁ s j)) z i
 
 lemma filterState_linearT (t : ℕ) (z : Fin n → ℝ) (i : Fin n) :
     Ops.linearT (1 / Real.sqrt n) (filterState act dact dl T U W V Ws t).2.1 z i =
-      W.retention t * Ops.linearT (1 / Real.sqrt n) (blk Ws 0) z i +
+      W.base t * Ops.linearT (1 / Real.sqrt n) (blk Ws 0) z i +
       ∑ s : Fin t, W.weight t s * (((∑ j, rD s j * z j) / n) * act (rH₁ s i)) := by
   simpa only [Ops.linearT_apply, filterState, mul_comm]
     using linear_history W t (fun i j => blk Ws 0 j i) (fun s i => act (rH₁ s i)) (fun s j => rD s j) z i
@@ -346,7 +346,7 @@ lemma filterState_delta {t : ℕ} (ht : t ≤ T) (i : Fin n) :
 lemma filterState_dx1 {t : ℕ} (ht : t < T) (i : Fin n) :
     netDx1 act dact dl (filterState act dact dl T U W V Ws t).2.1
       (filterState act dact dl T U W V Ws t).1 (filterState act dact dl T U W V Ws t).2.2 ![1, 0] i =
-      W.retention t * filterRow act dact dl T U W V Ws i (bIdx T t) +
+      W.base t * filterRow act dact dl T U W V Ws i (bIdx T t) +
       ∑ s : Fin t, W.weight t s *
         (filterMo act dact dl T U W V Ws (qIdx T s t) * act (rH₁ s i)) := by
   unfold netDx1
@@ -366,12 +366,12 @@ lemma filterState_zero :
     filterState act dact dl T U W V Ws 0 =
       (fun i => ![filterRow act dact dl T U W V Ws i 0, 0], blk Ws 0,
         fun i => filterRow act dact dl T U W V Ws i 1) := by
-  simp [filterState, filterH1, filterV, HistoryLinear.retention]
+  simp [filterState, filterH1, filterV, LinearFilter.base]
 
 /-- The reconstructed trajectory takes the specified map step on its coherent gradients. -/
 theorem filterState_succ {t : ℕ} (ht : t < T) :
     filterState act dact dl T U W V Ws (t + 1) =
-      historyStep act dact dl U.entry W.matrix V.entry t
+      historyStep act dact dl U.ent W.mat V.ent t
         (fun s => filterState act dact dl T U W V Ws s) := by
   have hs (s : Fin (t + 1)) : (s : ℕ) < T := s.isLt.trans_le (Nat.succ_le_of_lt ht)
   have hdx (s : Fin (t + 1)) :=
@@ -386,22 +386,22 @@ theorem filterState_succ {t : ℕ} (ht : t < T) :
   · funext i j
     fin_cases j
     · change (filterState act dact dl T U W V Ws (t + 1)).1 i 0 =
-        (historyStep act dact dl U.entry W.matrix V.entry t
+        (historyStep act dact dl U.ent W.mat V.ent t
           (fun s => filterState act dact dl T U W V Ws s)).1 i 0
       simp only [historyStep, hdx, filterState_h1]
       simp only [filterState, Matrix.cons_val_zero, mul_one]
       rw [filterH1]
-    · simp [historyStep, filterState, HistoryLinear.entry]
+    · simp [historyStep, filterState, LinearFilter.ent]
   · apply Prod.ext
     · funext i j
       simp only [historyStep, hd, filterState_h1]
       simp only [filterState]
-      exact (W.matrix_composed t (blk Ws 0)
+      exact (W.mat_unroll t (blk Ws 0)
         (fun s i j => rD s i * act (rH₁ s j)) i j).symm
     · funext i
       simp only [historyStep, ho, hh]
       simp only [filterState, filterV]
-      exact (V.entry_composed t _ _).symm
+      exact (V.unroll t _ _).symm
 
 end Exec
 
@@ -412,12 +412,12 @@ section SGD
 variable {act dact dl : ℝ → ℝ} {η : ℝ} {T n : ℕ} {Ws : Idx (tK T + 1) n → ℝ}
 
 theorem sgd_filterState_eq {t : ℕ} (ht : t ≤ T) :
-    filterState act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws t =
+    filterState act dact dl T (LinearFilter.sgd η) (LinearFilter.sgd η) (LinearFilter.sgd η) Ws t =
       tState act dact dl η T Ws t := by
   induction t with
   | zero => rw [filterState_zero]; rfl
   | succ t ih =>
-    rw [filterState_succ _ _ _ _ _ _ _ _ (by omega), sgdLinear_entry, sgdLinear_matrix]
+    rw [filterState_succ _ _ _ _ _ _ _ _ (by omega), LinearFilter.ent_sgd, LinearFilter.mat_sgd]
     simp only [historyStep, sgdEnt, Fin.val_last, ih (by omega : t ≤ T)]
     apply Prod.ext
     · funext i j

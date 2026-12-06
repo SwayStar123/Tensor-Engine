@@ -54,11 +54,11 @@ section Backward
 
 variable {act dact dl : ℝ → ℝ} {B : ℝ}
     (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl)
-    (T : ℕ) (U W V : HistoryLinear)
+    (T : ℕ) (U W V : LinearFilter)
 
 /-- The backward field as a function of the program's moments and row. -/
 def backwardRow {k : ℕ} (t : ℕ) (m u : Fin k → ℝ) : ℝ :=
-  W.retention t * eg u (bIdx T t) + ∑ s : Fin t, W.weight t s * (eg m (qIdx T s t) *
+  W.base t * eg u (bIdx T t) + ∑ s : Fin t, W.weight t s * (eg m (qIdx T s t) *
     act (filterH1 act dact T U W (eg u) (eg m) s))
 
 include ha hd hB in
@@ -138,7 +138,7 @@ theorem tState_dx1_empUI (η : ℝ) {t : ℕ} (ht : t < T) :
       netDx1 act dact dl (tState act dact dl η T Ws t).2.1
         (tState act dact dl η T Ws t).1 (tState act dact dl η T Ws t).2.2 ![1, 0]) := by
   simpa only [sgd_filterState_eq ht.le] using filterState_dx1_empUI ha hd hB hl T
-    (sgdLinear η) (sgdLinear η) (sgdLinear η) ht
+    (LinearFilter.sgd η) (LinearFilter.sgd η) (LinearFilter.sgd η) ht
 
 end Backward
 

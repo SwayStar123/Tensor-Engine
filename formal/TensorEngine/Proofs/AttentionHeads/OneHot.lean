@@ -48,7 +48,8 @@ lemma inv_E_oneHot {x : Fin S → Fin d → ℝ} {η : ℝ} {dl : Fin S → ℝ 
       - η * ∑ r : Fin t.val, ∑ p' ∈ univ.filter (fun p' => tok p' = c),
           evAWith x (Training.uniform (.sgd η)) dl Ws ((sdAWith x (Training.uniform (.sgd η)) dl Ws (stp t r)).gH p') i := by
   rw [hI.1 i c]
-  simp only [Training.uniform, LinearFilter.base_sgd, LinearFilter.weight_sgd, one_mul, ← Finset.mul_sum]
+  simp only [Training.uniform, LinearFilter.base_sgd, LinearFilter.weight_sgd, one_mul]
+  rw [← Finset.mul_sum, neg_mul, ← sub_eq_add_neg]
   congr 2
   refine Finset.sum_congr rfl fun r _ => ?_
   rw [Finset.sum_filter]

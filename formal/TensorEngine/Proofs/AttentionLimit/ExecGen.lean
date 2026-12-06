@@ -57,9 +57,6 @@ variable {N sp Ws}
 lemma evG_add (c d : Tag → ℝ) (i : Fin n) : evG N sp Ws (c + d) i = evG N sp Ws c i + evG N sp Ws d i := by
   simp only [evG, Pi.add_apply, add_mul, Finset.sum_add_distrib]
 
-lemma evG_sub (c d : Tag → ℝ) (i : Fin n) : evG N sp Ws (c - d) i = evG N sp Ws c i - evG N sp Ws d i := by
-  simp only [evG, Pi.sub_apply, sub_mul, Finset.sum_sub_distrib]
-
 lemma evG_smul (r : ℝ) (c : Tag → ℝ) (i : Fin n) : evG N sp Ws (r • c) i = r * evG N sp Ws c i := by
   simp only [evG, Pi.smul_apply, smul_eq_mul, Finset.mul_sum]
   exact Finset.sum_congr rfl fun a _ => by ring

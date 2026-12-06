@@ -93,7 +93,7 @@ theorem inv_succWith (t : Fin (T + 1)) (ht : t.val < T)
           evAWith x upd dl Ws ((sdAWith x upd dl Ws (rt r)).Y p) i)
   · show (exStWith x upd dl Ws (t.val + 1)).WQ i j = _
     rw [exStWith]
-    simp only [trainStep, scaled_mat]
+    simp only [trainStep, LinearFilter.mat_apply]
     change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WQ i j)
       (fun r => n * Real.sqrt n * gWQ dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n)) = _
     simp only [hQ]
@@ -103,7 +103,7 @@ theorem inv_succWith (t : Fin (T + 1)) (ht : t.val < T)
           HtokWith x upd dl Ws p j * (1 / Real.sqrt n))
   · show (exStWith x upd dl Ws (t.val + 1)).WK i j = _
     rw [exStWith]
-    simp only [trainStep, scaled_mat]
+    simp only [trainStep, LinearFilter.mat_apply]
     change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WK i j)
       (fun r => n * Real.sqrt n * gWK dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n)) = _
     simp only [hK]
@@ -113,7 +113,7 @@ theorem inv_succWith (t : Fin (T + 1)) (ht : t.val < T)
           HtokWith x upd dl Ws p j * (1 / Real.sqrt n))
   · show (exStWith x upd dl Ws (t.val + 1)).WV i j = _
     rw [exStWith]
-    simp only [trainStep, scaled_mat]
+    simp only [trainStep, LinearFilter.mat_apply]
     change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WV i j)
       (fun r => n * Real.sqrt n * gWV dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n)) = _
     simp only [hV]
@@ -123,7 +123,7 @@ theorem inv_succWith (t : Fin (T + 1)) (ht : t.val < T)
           HtokWith x upd dl Ws p j * (1 / Real.sqrt n))
   · show (exStWith x upd dl Ws (t.val + 1)).WO i j = _
     rw [exStWith]
-    simp only [trainStep, scaled_mat]
+    simp only [trainStep, LinearFilter.mat_apply]
     change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WO i j)
       (fun r => n * Real.sqrt n * gWO dl (W r) (HtokWith x upd dl Ws) i j * (1 / Real.sqrt n)) = _
     simp only [hO]

@@ -82,10 +82,6 @@ lemma Dep.add {F G : (Tag H S d T → ℝ) → LF H S d T} (hF : Dep κ F) (hG :
     Dep κ (fun w => F w + G w) :=
   fun w w' hm => by simp only [hF w w' hm, hG w w' hm]
 
-lemma Dep.sub {F G : (Tag H S d T → ℝ) → LF H S d T} (hF : Dep κ F) (hG : Dep κ G) :
-    Dep κ (fun w => F w - G w) :=
-  fun w w' hm => by simp only [hF w w' hm, hG w w' hm]
-
 lemma Dep.smul {c : (Tag H S d T → ℝ) → ℝ} {F : (Tag H S d T → ℝ) → LF H S d T} (hc : DepS κ c) (hF : Dep κ F) :
     Dep κ (fun w => c w • F w) :=
   fun w w' hm => by simp only [hc w w' hm, hF w w' hm]
@@ -107,10 +103,6 @@ lemma Sup.add {F G : (Tag H S d T → ℝ) → LF H S d T} (hF : Sup κ F) (hG :
     Sup κ (fun w => F w + G w) :=
   fun w a ha => by simp [hF w a ha, hG w a ha]
 
-lemma Sup.sub {F G : (Tag H S d T → ℝ) → LF H S d T} (hF : Sup κ F) (hG : Sup κ G) :
-    Sup κ (fun w => F w - G w) :=
-  fun w a ha => by simp [hF w a ha, hG w a ha]
-
 lemma Sup.smul (c : (Tag H S d T → ℝ) → ℝ) {F : (Tag H S d T → ℝ) → LF H S d T} (hF : Sup κ F) :
     Sup κ (fun w => c w • F w) :=
   fun w a ha => by simp [hF w a ha]
@@ -129,9 +121,6 @@ lemma Bd.bs (a : Tag H S d T) (h : a.rk < κ) : Bd κ κ' (fun _ : Tag H S d T �
 
 lemma Bd.add {F G : (Tag H S d T → ℝ) → LF H S d T} (hF : Bd κ κ' F) (hG : Bd κ κ' G) :
     Bd κ κ' (fun w => F w + G w) := ⟨hF.1.add hG.1, hF.2.add hG.2⟩
-
-lemma Bd.sub {F G : (Tag H S d T → ℝ) → LF H S d T} (hF : Bd κ κ' F) (hG : Bd κ κ' G) :
-    Bd κ κ' (fun w => F w - G w) := ⟨hF.1.sub hG.1, hF.2.sub hG.2⟩
 
 lemma Bd.smul {c : (Tag H S d T → ℝ) → ℝ} {F : (Tag H S d T → ℝ) → LF H S d T} (hc : DepS κ' c)
     (hF : Bd κ κ' F) : Bd κ κ' (fun w => c w • F w) := ⟨hF.1.smul c, hF.2.smul hc⟩
@@ -210,7 +199,7 @@ lemma depS_dSF (t : Fin (T + 1)) (hd : Fin H) (p q : Fin S) :
 private lemma Bd.filter {a b : ℕ} (u : LinearFilter) (t : ℕ) {F : (Tag H S d T → ℝ) → LF H S d T}
     {G : Fin t → (Tag H S d T → ℝ) → LF H S d T} (hF : Bd a b F) (hG : ∀ r, Bd a b (G r)) :
     Bd a b fun m => filterForm u t (F m) (fun r => G r m) :=
-  Bd.sub (Bd.smulc _ hF) (Bd.sum _ fun r _ => Bd.smulc _ (hG r))
+  Bd.add (Bd.smulc _ hF) (Bd.sum _ fun r _ => Bd.smulc _ (hG r))
 
 lemma locBd_of_hist (t : Fin (T + 1)) (hist : ∀ r : Fin t.val, HistBd H x upd dl (stp t r)) :
     LocBd H x upd dl t := by

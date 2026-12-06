@@ -127,7 +127,7 @@ lemma bwd_A (hI : InvWith x upd dl Ws t) (p : Fin S) (c : Fin n) :
     (fun l => evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gy p) l) c
   have h' : (∑ i, evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gy p) i * (exStWith x upd dl Ws t.val).WO i c) * (1 / Real.sqrt n)
       = upd.matrix.base t.val * ((∑ l, evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gy p) l * wsMat Ws 3 l c) * (1 / Real.sqrt n))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.yy t (stp t r) p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.yy t (stp t r) p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).A p') c := by
     rw [h]
     congr 1

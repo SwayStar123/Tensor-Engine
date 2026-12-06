@@ -454,7 +454,7 @@ HEAVY_BALL_RANDOM_LR_LIMIT = Claim(
 ∀ (β wd : ℝ) (T t : ℕ), t ≤ T →
 ∀ (ηn : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ) (η0 : ℝ),
   Programs.CvP (Programs.matsLaw (Programs.GenX.tK T + 1)) ηn η0 →
-  let L := fun η => Programs.heavyBallLinear η β wd
+  let L := fun η => Programs.LinearFilter.heavyBall η β wd
   Programs.CvP (Programs.matsLaw (Programs.GenX.tK T + 1))
     (fun n Ws => LearningRateTransfer.filterOutput act dact dl T t L L L n Ws (ηn n Ws))
     (LearningRateTransfer.filterLimit act dact dl T t L L L η0)
