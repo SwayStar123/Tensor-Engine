@@ -25,7 +25,7 @@ from experiments.fuzz import clocks, controls, gate, mutants, run, understate
 from experiments.fuzz.graphs import OPTIMIZERS, build, random_recipe
 from experiments.fuzz.optimum import Slope
 from experiments.fuzz.run import op_kinds
-from experiments.release import analyze, collect, coord, gates, preprocess, sweep
+from experiments.release import analyze, collect, coord, gates, preprocess, premises, sweep
 from experiments.release.train import NO_EDITS, next_logged
 from tensor_engine import primitives
 from tensor_engine.bounds import LOWER, UPPER
@@ -33,7 +33,7 @@ from tensor_engine.coverage import Cell
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer
-from tensor_engine.validate import ERROR_RATE, Check, _decides
+from tensor_engine.validate import ERROR_RATE, Check, CheckReading, _decides
 from tensor_engine.verification import Outcome
 from tests.plants import Plant
 from tests.release_coord import MIXES, NOISE, _coord_args, _fit_on, _gram_mix, _mix_reaches, _ratios
@@ -52,6 +52,7 @@ NOT_CHECKS = {
         "a structural pattern predicate: where a control's bug can fire on a built graph",
     "experiments.fuzz.controls:repeated_dim_summed.<locals>.hit":
         "a structural pattern predicate: where a control's bug can fire on a built graph",
+    "experiments.release.premises:_decoded": "rebuilds the readings a record holds; `premises.evidence` decides",
 }
 
 ADAM = OPTIMIZERS["adam"]
@@ -866,7 +867,16 @@ def _paired_within():
 def _both_passed(record) -> bool:
     return record["non_inferior"] is True and record["equivalent"] is True
 
+def _gathered(margin: float = 2.0, failed: str | None = None) -> dict:
+    """`premises.gathered` on one rank whose two forwards read one site, the second at ``margin``."""
+    forwards = [{"c": CheckReading({"s": (2.0,)}, {})}, {"c": CheckReading({"s": (margin,)}, {})}]
+    return premises.gathered(premises.Reader(None, None, forwards, failed), 1)
+
+
 PLANTS = {
+    "experiments.release.premises:gathered": (
+        Plant(lambda: _gathered(0.5), _gathered, fired=lambda found: bool(found["c"].refuted)),
+        Plant(lambda: _gathered(failed="forward 1: planted"), _gathered, raises=DerivationError)),
     "experiments.fuzz.gate:Gate.judge": Plant(lambda: gate.CALIBRATED.judge(quantities(0.5)),
                                               lambda: gate.CALIBRATED.judge(quantities(0.0)), fired=fires),
     "experiments.fuzz.gate:Gate._one": (
