@@ -33,7 +33,7 @@ MATRICES = ("W_in", "W_h1", "W_out")
 def test_chains_give_the_rules_their_executed_steps_ask_for():
     """Each chain's lr and eps (muP gauge) are what its executed step asks for (`tests.executed_step`): lr moves the
     stored weight by mu over the step's measured entry, eps sits at the measured size of what the step adds it to; no
-    eps where the step uses none. Planted: a wrong entry or eps rule (Muon's fans, SGD's peak, Lion's damping)."""
+    eps where the step uses none. Planted: Muon's entry read off one fan, Adam's eps off its quantity."""
     for graph in (mlp(), deep_transformer()):
         for opt in (SGD, ADAM, MUON, LION):
             d = derive_for(graph, opt, init_independent_of=("depth",))

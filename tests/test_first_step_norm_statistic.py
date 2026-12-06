@@ -26,6 +26,7 @@ from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
 from tensor_engine.validate import measure_first_step
+from tests.first_step_mhc_cases import gain_budget
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
@@ -35,9 +36,6 @@ BATCH, SEQ, SEEDS = 4, 8, 48
 # (SGD); without the norm 3% and 9% low (the readout's signals are coherent across the K = 32 uses, read as
 # independent), which the paired ratio does not cancel
 GAIN_BUDGET, RATIO_BUDGET = 0.05, 0.10
-# the first-step readings' model error elsewhere (`tests/first_step_mhc_cases.py` `gain_budget`): a graph's gains without the
-# norm under test (W at most 8% (Adam), 18% (SGD) low with dropout, measured), and a norm of a relu MLP's output
-CONTROL_BUDGET = {ADAM: 0.15, SGD: 0.25}
 
 
 def concentrated(monkeypatch):
@@ -133,6 +131,12 @@ def measured_gains(g, optimizer, base=BASE):
     return np.array([measure_first_step(g, optimizer, base, {}, batch=BATCH, seq=SEQ, seed=s,
                                         derivation=derivation).gain[("W", 0)]
                      for s in hashed_seeds(SEEDS, SEED_BLOCK)])
+
+
+def control_budget(g, optimizer):
+    """W's first-step model error elsewhere (`first_step_mhc_cases.gain_budget`): a graph's gains without the norm under
+    test (W at most 8% (Adam), 18% (SGD) low with dropout, measured), and a norm of a relu MLP's output."""
+    return gain_budget(optimizer, derive_for(g, optimizer, init_independent_of=("depth",)).params["W"])
 
 
 def test_a_norm_with_eps_near_its_mean_square_does_not_fix_its_output_statistic():
@@ -280,7 +284,7 @@ def test_a_norm_of_dropped_entries_is_refused(head, heads, p, optimizer):
         predicted_gain(dropped_heads(p), optimizer, base)
     g = dropped_heads(p, norm=False)
     assert not beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base),
-                      CONTROL_BUDGET[optimizer], 2)
+                      control_budget(g, optimizer), 2)
 
 
 @pytest.mark.parametrize("after", sorted(FLOORED))
@@ -386,9 +390,9 @@ def test_a_linear_map_of_a_wide_fan_in_bounds_its_row_atom(optimizer, monkeypatc
     predicted = predict(g, optimizer, MLP_BASE, {"width": 1.0}, BATCH, SEQ)
     assert NORM_STATISTIC_AT_MEAN in predicted.stated
     measured = measured_gains(g, optimizer, MLP_BASE)
-    assert not beyond(predicted.params[("W", 0)].gain, measured, CONTROL_BUDGET[optimizer], 2)
+    assert not beyond(predicted.params[("W", 0)].gain, measured, control_budget(g, optimizer), 2)
     norm_as_identity(monkeypatch)
-    assert beyond(predicted_gain(g, optimizer, MLP_BASE), measured, CONTROL_BUDGET[optimizer], 2)
+    assert beyond(predicted_gain(g, optimizer, MLP_BASE), measured, control_budget(g, optimizer), 2)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -402,7 +406,7 @@ def test_a_row_atom_is_read_only_within_the_jensen_gap(optimizer):
         predicted_gain(relu_mlp(p=0.5), optimizer, MLP_BASE)
     base, g = {**MLP_BASE, "hidden": 128}, relu_mlp(p=0.5)
     assert not beyond(predicted_gain(g, optimizer, base), measured_gains(g, optimizer, base),
-                      CONTROL_BUDGET[optimizer], 2)
+                      control_budget(g, optimizer), 2)
 
 
 def copied_rows():
