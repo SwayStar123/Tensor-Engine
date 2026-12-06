@@ -19,7 +19,6 @@ from tests.conftest import (FILE_TIMES, ROOT, SPLIT_SECONDS, TIME_CLASSES, class
                             suite_files)
 from tests.prebuild import readers
 
-pytestmark = pytest.mark.on_change("tests/prebuild.py", "tests/disk_cache.py")
 
 TRAIN = TIME_CLASSES - {"release"}     # a train's run: every class but the release tier
 BUILDER = """import os, subprocess, sys, time

@@ -11,7 +11,6 @@ import pytest
 from tools.package_check import (NO_TORCH_BLOCKS, PackageCheckError, check_contents, check_reproducible,
                                  readme_blocks)
 
-pytestmark = pytest.mark.on_change("tools/package_check.py", "tools/release_files.txt", "pyproject.toml")
 
 README = b"first\nsecond\n"
 

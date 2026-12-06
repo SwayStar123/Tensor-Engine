@@ -11,9 +11,6 @@ from torch import nn
 from tensor_engine import ADAM, LION, MUON, SGD, Mono, derive_for, trace
 from tensor_engine.errors import DerivationError
 
-pytestmark = pytest.mark.on_change("tensor_engine/solve.py", "tensor_engine/rules.py", "tensor_engine/onset.py",
-                                   "tensor_engine/calculus.py", "tensor_engine/primitives/",
-                                   "tensor_engine/graph.py")
 
 V, T, B = 32, 4, 64
 

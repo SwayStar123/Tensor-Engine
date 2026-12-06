@@ -39,8 +39,6 @@ from .adam_programs import (BETAS, D, EPS0, ETA, T, adam_hist, check_concentrati
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/adam_batch.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 B, DIM = 2, 2                                     # batch size, input dimension
 XS = ((1.0, 0.5), (-0.4, 1.2))                    # the training inputs x_b

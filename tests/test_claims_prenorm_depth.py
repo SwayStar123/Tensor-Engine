@@ -22,8 +22,6 @@ import pytest
 
 from .test_claims_prenorm_limit import ACT, _dact, _dl, _Fsq, _norm, _params, _preq
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/prenorm_limit.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 N_TEST = 128
 DEPTH_ALPHAS = (0.5, 0.75, 1.0)

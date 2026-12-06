@@ -8,7 +8,6 @@ import pytest
 from tensor_engine import SGD, Graph, Mono, derive_for
 from tensor_engine.tp.compare import Row, _bound_rows, init_bounds
 
-pytestmark = pytest.mark.on_change("tensor_engine/tp/", "tensor_engine/onset.py")
 
 
 W_H1_INIT = {"W_h1": Mono.of(width=Fraction(-1))}

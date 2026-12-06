@@ -15,7 +15,6 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph
 from tests.cached import copied
 
-pytestmark = pytest.mark.on_change("tensor_engine/frontend.py", "tensor_engine/model_zoo/")
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 DEPTHS = ("depth_outer", "depth_mid")

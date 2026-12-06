@@ -21,8 +21,4 @@ from tests.rulecheck_differential_shared import (
     test_grouped_routing_encodes_absent_valid_and_invalid_distinctly,
     test_linear_output_routing_changes_query_and_answer,
 )
-import pytest
 
-pytestmark = pytest.mark.on_change("tensor_engine/primitives/", "tensor_engine/rules.py", "tensor_engine/rulelang/",
-                                   "formal/TensorEngine/Ops/", "formal/TensorEngine/Rules/",
-                                   "tensor_engine/torch_ops.py", "tests/rulecheck_differential_shared.py")

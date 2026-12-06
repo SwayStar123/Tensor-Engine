@@ -42,11 +42,7 @@ D = torch.float64
 ETA, EPS0, BETAS = 0.3, 0.1, (0.9, 0.99)
 
 
-pytestmark = [pytest.mark.usefixtures("one_thread"), pytest.mark.on_change("tensor_engine/claims/trained_rules.py",
-                                                                           "tensor_engine/torch_ops.py",
-                                                                           "tensor_engine/torch_optim.py",
-                                                                           "tensor_engine/calculus.py",
-                                                                           "tensor_engine/tp/")]
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def _ms(x):

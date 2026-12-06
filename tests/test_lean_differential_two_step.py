@@ -17,7 +17,7 @@ from tools.order_one_cert.dyadic import Ival
 from tools.order_one_cert.program import eval_jet4, eval_jxy, show
 from tools.order_one_cert.two_step_cert import SPLITS, splits
 
-pytestmark = [requires_lean, pytest.mark.on_change("tools/order_one_cert/", "formal/TensorEngine/")]
+pytestmark = requires_lean
 
 MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs"
 HEADER = f"""import {MODULE}

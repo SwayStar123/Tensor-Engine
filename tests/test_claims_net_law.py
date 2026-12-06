@@ -22,10 +22,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine import ADAM
 from tests.tp_helpers import MUON_HIDDEN_SGD_EDGES
-import pytest
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/net_law.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 X0 = torch.tensor([1.0, 0.0], dtype=D)

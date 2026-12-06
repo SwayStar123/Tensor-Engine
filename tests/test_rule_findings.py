@@ -21,11 +21,7 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.sde import schedule
 from tests.cached import copied
 
-pytestmark = [pytest.mark.usefixtures("one_thread"), pytest.mark.on_change("tensor_engine/solve.py",
-                                                                           "tensor_engine/rules.py",
-                                                                           "tensor_engine/onset.py",
-                                                                           "tensor_engine/calculus.py",
-                                                                           "tensor_engine/primitives/")]
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 @copied

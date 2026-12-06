@@ -3,11 +3,7 @@
 from tensor_engine import Graph, Mono, derive_for
 from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_GRADIENT, Chain, Kronecker, Rotated
 from tensor_engine.model_zoo.models import mlp
-import pytest
 
-pytestmark = pytest.mark.on_change("tensor_engine/solve.py", "tensor_engine/rules.py", "tensor_engine/onset.py",
-                                   "tensor_engine/calculus.py", "tensor_engine/primitives/",
-                                   "tensor_engine/gradient_spectrum.py")
 
 
 def test_the_engine_reports_the_flat_readings_premises_and_roundoff_crossover():

@@ -35,10 +35,7 @@ from tensor_engine.claims import (NORM_L2_GAUGE, NORM_MLP_INIT_EPS0, NORM_MLP_EX
 from tests import bands
 from .quadrature import gauss_avg
 from .tp_helpers import _limit_m
-import pytest
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/norm_limit.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 ETA, GAMMA, EPS = 0.6, 1.3, 0.2

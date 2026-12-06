@@ -29,8 +29,6 @@ from .adam_programs import (BETAS, EPS0, ETA, adam_hist, check_concentration, ch
                             outer_avg_T, run_program)
 from .cached import copied
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/norm_adam.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 GAMMA, ETA_G, EPS_N, T = 1.3, 0.5, 0.2, 2

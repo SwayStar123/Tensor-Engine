@@ -1,10 +1,6 @@
 from tests.lean_runner import requires_lean
 from tests.primcheck_audit import GROUPS, coverage_build, coverage_failure, replay_group
-import pytest
 
-pytestmark = pytest.mark.on_change("formal/TensorEngine/Ops/", "formal/PrimCheck/", "formal/PrimCheck.lean",
-                                   "tensor_engine/torch_ops.py", "tests/primcheck_audit.py",
-                                   "tests/primcheck_replay.py")
 
 
 @requires_lean

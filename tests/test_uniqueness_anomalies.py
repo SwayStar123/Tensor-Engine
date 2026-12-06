@@ -18,7 +18,6 @@ Run without the desiderata (`Assumptions(desiderata=())`: the pure upstream-firs
 from fractions import Fraction
 from unittest import mock
 
-import pytest
 
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, solve
 from tensor_engine import uniqueness as uq
@@ -28,9 +27,6 @@ from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import deep_transformer
 from tests.cached import cache
 
-pytestmark = pytest.mark.on_change("tensor_engine/solve.py", "tensor_engine/rules.py", "tensor_engine/onset.py",
-                                   "tensor_engine/calculus.py", "tensor_engine/primitives/",
-                                   "tensor_engine/uniqueness.py")
 
 F = Fraction
 OFF = Assumptions(desiderata=())

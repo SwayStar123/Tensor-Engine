@@ -6,7 +6,6 @@ import pytest
 
 from tests import cached
 
-pytestmark = pytest.mark.on_change("tests/cached.py")
 
 
 def test_default_and_explicit_arguments_share_an_entry():

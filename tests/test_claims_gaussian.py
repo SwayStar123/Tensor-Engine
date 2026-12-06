@@ -21,8 +21,6 @@ from tensor_engine.claims import (GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_COND
                                   GAUSSIAN_CONDITIONING_RANK_ONE, GAUSSIAN_CONDITIONING_TWO_SIDED)
 from tests import bands
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/gaussian.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 D = torch.float64
 MONTE_CARLO_FALSE_FAILURE_RATE = 1e-6

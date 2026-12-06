@@ -19,8 +19,6 @@ import torch
 
 from tensor_engine import torch_ops
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/stability.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 
 @pytest.fixture(autouse=True)

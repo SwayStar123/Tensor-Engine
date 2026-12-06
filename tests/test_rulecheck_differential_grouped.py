@@ -7,8 +7,4 @@ from tests.rulecheck_differential_shared import (
     test_sweep_comparison_sees_a_loop_change,
     test_comparison_sees_a_lookup_wiring_bug,
 )
-import pytest
 
-pytestmark = pytest.mark.on_change("tensor_engine/primitives/", "tensor_engine/rules.py", "tensor_engine/rulelang/",
-                                   "formal/TensorEngine/Ops/", "formal/TensorEngine/Rules/",
-                                   "tensor_engine/torch_ops.py", "tests/rulecheck_differential_shared.py")

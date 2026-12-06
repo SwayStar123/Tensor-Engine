@@ -7,8 +7,6 @@ with one key run consecutively, for a `tests.cached.single` value); an unmarked 
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
   * ``corpus``: needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run.
   * ``release``: the release tier, deselected unless ``--release`` (the release verification) selects it.
-  * ``on_change(*paths)``: under ``--changed-since``, the test runs only when the change touches its own file or a path
-    (one ending in '/' is a directory); ``-m "not on_change"`` is the per-change set.
 
 Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale per-user temp directory):
 
@@ -62,7 +60,7 @@ from tools import dep_map, test_select
 
 ROOT = Path(__file__).parent.parent
 CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
-CHANGED_SELECTION = pytest.StashKey[dict]()     # --changed-since: the changed files and the test files to collect
+CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
 MAP_SELECTION = pytest.StashKey[list]()     # --select-from-map: the test files whose items are not deselected
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
@@ -299,10 +297,7 @@ PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
                        ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
                        ("--changed-since", "changed_since"), ("--select-from-map", "select_from_map"))
-ON_CHANGE = "on_change"
-TIME_CLASSES = frozenset({"release", ON_CHANGE, "lean", "slow", "fast"})     # `time_class`
-# a marker expression selecting exactly whole time classes: a run under it measures, and is weighed by, those classes
-CLASS_SELECTIONS = {"not on_change": frozenset({"lean", "slow", "fast"})}
+TIME_CLASSES = frozenset({"release", "lean", "slow", "fast"})     # `time_class`
 
 
 class FileTimes:
@@ -436,9 +431,9 @@ class FileTimes:
 
 
 def time_class(item):
-    """The class of a test by its markers (never its keywords, which hold parametrize ids): release, else on_change,
-    else lean, else slow, else fast."""
-    return next((kind for kind in ("release", ON_CHANGE, "lean", "slow") if item.get_closest_marker(kind)), "fast")
+    """The class of a test by its markers (never its keywords, which hold parametrize ids): release, else lean, else
+    slow, else fast."""
+    return next((kind for kind in ("release", "lean", "slow") if item.get_closest_marker(kind)), "fast")
 
 
 def measured(seconds):
@@ -455,7 +450,7 @@ def class_seconds(value):
 def merged_times(table, seconds, ran, split=None, selected=None):
     """``table`` with each file of ``seconds`` (file -> class -> test -> s; ``ran``: node ids whose call ran) rebuilt
     per class: measured if a test of it ran, else the old value if collected, else dropped; a class outside the run's
-    ``selected`` classes (`CLASS_SELECTIONS`; None: all) keeps its old value. A file above `SPLIT_SECONDS`, or in
+    ``selected`` classes (`run_classes`; None: all) keeps its old value. A file above `SPLIT_SECONDS`, or in
     ``split`` (file -> all its tests, split across `--shard` machines), is recorded per test, keeping other machines'
     rows for its tests."""
     split = split or {}
@@ -521,9 +516,7 @@ def pytest_configure(config):
     if budget is None and sys.platform != "linux" and config.getoption("dist", None) == "loadfile":
         raise pytest.UsageError("--dist loadfile off Linux needs --memory-budget GiB (no MemTotal default)")
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
-    for line in ("on_change(*paths): under --changed-since, runs only when the change touches its own file or a path "
-                 "(a path ending in '/' is a directory); deselect with -m 'not on_change'",
-                 "lean: runs Lean (`lake`); deselect with -m 'not lean'",
+    for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
                  "release: runs only with --release (the release verification, README's Release)",
                  "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
@@ -546,12 +539,8 @@ def pytest_configure(config):
         config.pluginmanager.register(Prebuild(config), "prebuild")
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
-    selection = config.option.markexpr in CLASS_SELECTIONS
-    if selection and config.getoption("release"):     # `run_classes` would deselect the release tier
-        raise pytest.UsageError(f"-m {config.option.markexpr!r} selects its classes, not --release's")
     if config.getoption("write_file_times"):
-        partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)
-                   and not (dest == "markexpr" and selection)]
+        partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)]
         partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
         if partial:
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
@@ -569,13 +558,13 @@ def pytest_configure(config):
 
 
 def changed_selection(ref):
-    """The files changed since ``ref`` and the test files they can affect (a test file named on the command line runs
+    """The test files the files changed since ``ref`` can affect (a test file named on the command line runs
     regardless)."""
     try:
         changed = test_select.changed_since(ref, ROOT)
     except subprocess.CalledProcessError as error:
         raise pytest.UsageError(f"--changed-since {ref}: {error.stderr.strip()}") from None
-    return {"changed": sorted(changed), "tests": test_select.Graph(ROOT).select(changed)}
+    return test_select.Graph(ROOT).select(changed)
 
 
 def map_selection(path, config):
@@ -662,7 +651,7 @@ def pytest_configure_node(node):
 
 
 def pytest_ignore_collect(collection_path, config):
-    selected = config.stash.get(CHANGED_SELECTION, {}).get("tests")
+    selected = config.stash.get(CHANGED_SELECTION)
     if selected is None or collection_path.parent != ROOT / "tests" or not collection_path.name.startswith("test_"):
         return None
     return True if collection_path.relative_to(ROOT).as_posix() not in selected else None
@@ -692,10 +681,8 @@ def file_weights(times, files, classes=None):
 
 
 def run_classes(config):
-    """The time classes a run executes: a class selection's (`CLASS_SELECTIONS`), else all; release only under
-    ``--release``."""
-    classes = CLASS_SELECTIONS.get(config.option.markexpr, TIME_CLASSES)
-    return classes if config.getoption("release") else classes - {"release"}
+    """The time classes a run executes: all, release only under ``--release``."""
+    return TIME_CLASSES if config.getoption("release") else TIME_CLASSES - {"release"}
 
 
 def class_rows(times, classes):
@@ -1064,8 +1051,6 @@ def pytest_collection_modifyitems(config, items):
     config.hook.pytest_deselected(items=outside)
     if config.getoption("shard") is not None:
         select_shard(config, items)
-    if CHANGED_SELECTION in config.stash:
-        deselect_untriggered(config, items)
     if MAP_SELECTION in config.stash:
         deselect_unmapped(config, items)
     items[:] = grouped_by_share(items)
@@ -1080,18 +1065,6 @@ def pytest_collection_modifyitems(config, items):
             return (-heavy[file], file) if file in heavy else (0, "")
         items.sort(key=order)
     return result
-
-
-def deselect_untriggered(config, items):
-    """Drop the on-change tests whose own file and paths the change leaves untouched."""
-    changed = config.stash[CHANGED_SELECTION]["changed"]
-    kept, dropped = [], []
-    for item in items:
-        marker = item.get_closest_marker(ON_CHANGE)
-        untouched = marker is not None and not test_select.touches((file_of(item.nodeid), *marker.args), changed)
-        (dropped if untouched else kept).append(item)
-    config.hook.pytest_deselected(items=dropped)
-    items[:] = kept
 
 
 def deselect_unmapped(config, items):

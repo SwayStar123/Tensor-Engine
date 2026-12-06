@@ -155,14 +155,13 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API,
   generated Lean/claims currency); a test that cannot is deleted.
-- A merge runs the per-change tests its diff can affect (`tools/test_select.py`, pytest `--changed-since <base>`), and
-  each `on_change` test only when the diff touches its own file or key paths; the full suite runs at release.
+- A merge runs the per-change tests its diff can affect (`tools/test_select.py`, pytest `--changed-since <base>`); the full suite
+  runs at release.
 - Experiments that validated a finding are not kept as tests; the finding stays in `docs/findings*`. The release
   replicas' rules are frozen by a per-change derivation golden (`tests/golden/`).
-- Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`, on-change,
-  keyed on its rule and torch op). A primitive's case retires once its rule is Lean-credited and its torch op is
+- Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`). A primitive's case retires once its rule is Lean-credited and its torch op is
   primcheck-differentially checked.
-- A shipped Python check has a planted fault and a clean case (`tests/plants/`, on-change); a bool verdict names its
+- A shipped Python check has a planted fault and a clean case (`tests/plants/`); a bool verdict names its
   polarity (`tensor_engine.checks`). A check in the verified core has its soundness proof instead.
 - A shipped check's statistic is calibrated against its null at the operating point; a closed-form null replaces the
   simulation. No fuzzers: a bug class worth hunting gets a decision procedure proved in the verified core.
@@ -206,7 +205,7 @@ paper's rule from memory.
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
 - Tests: per change `python -m pytest -n 4 --dist loadfile --basetemp=<dir> --changed-since <base>`; the full suite
-  (without `--changed-since`) at release; markers `on_change`, `lean`, `slow` (README).
+  (without `--changed-since`) at release; markers `lean`, `slow` (README).
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
