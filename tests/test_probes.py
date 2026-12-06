@@ -127,7 +127,7 @@ def test_the_variance_calibration_fires_on_a_misreported_variance():
 
 def test_adam_metric_uses_second_moment_state():
     model = nn.Linear(2, 1, bias=False).double()
-    optimizer = torch.optim.Adam(model.parameters(), eps=0.0)
+    optimizer = torch.optim.AdamW(model.parameters(), eps=0.0)
     parameter = model.weight
     optimizer.state[parameter]["exp_avg_sq"] = torch.tensor([[1.0, 16.0]], dtype=torch.float64)
     gradients = [
@@ -158,6 +158,26 @@ def test_engine_optimizer_adam_metric_is_bias_corrected():
     result = gradient_noise_scale(model, gradients, optimizer)["0"]
     assert result.signal == pytest.approx(signal)
     assert result.noise == pytest.approx(noise)
+
+
+def test_a_mixture_numerator_keeps_its_inner_diagonal_metric():
+    """AdEMAMix divides its numerator (fast plus slow EMA) by Adam's sqrt(v_hat) + eps: the same diagonal metric, read
+    off its derived ratio form, not its name."""
+    from tensor_engine.filter_transforms import ADEMAMIX
+    torch.manual_seed(0)
+    model = nn.Linear(4, 3, bias=False).double()
+    weight = model.weight
+    optimizer = EngineOptimizer([{"optimizer": ADEMAMIX, "transform": ADEMAMIX.transform, "betas": (0.9, 0.99),
+                                  "eps": DEFAULT_EPS, "params": [weight], "lr": 0.1}])
+    for _ in range(5):
+        weight.grad = torch.randn_like(weight)
+        optimizer.step()
+    gradients = [{weight: torch.randn_like(weight)} for _ in range(6)]
+    state, group = optimizer.state[weight], optimizer.param_groups[0]
+    corrected = state["inner"]["v"] / (1 - 0.99 ** state["t"])
+    signal, noise = _mccandlish([g[weight] for g in gradients], 1 / (corrected.sqrt() + group["eps"]))
+    result = gradient_noise_scale(model, gradients, optimizer)["0"]
+    assert (result.signal, result.noise) == (pytest.approx(signal), pytest.approx(noise))
 
 
 def test_sgd_transform_and_torch_sgd_are_euclidean():
@@ -206,7 +226,7 @@ def test_muon_metric_is_explicitly_undefined():
 
 def test_adam_metric_needs_state():
     model = nn.Linear(2, 1, bias=False)
-    optimizer = torch.optim.Adam(model.parameters())
+    optimizer = torch.optim.AdamW(model.parameters())
     gradients = [{model.weight: torch.ones(1, 2)}, {model.weight: -torch.ones(1, 2)}]
     with pytest.raises(ValueError, match="second-moment state"):
         gradient_noise_scale(model, gradients, optimizer)
