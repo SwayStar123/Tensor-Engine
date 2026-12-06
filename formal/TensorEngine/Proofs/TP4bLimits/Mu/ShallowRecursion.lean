@@ -238,8 +238,8 @@ theorem shallow_firstGradient (u : Routine 0 (d+1) 0 1) (φ : ℝ → ℝ) (hφ 
   have hg := shallow_reverse u φ hφ (fun _ => ξ) 0 Fields.init
   have hlast : ∀ᵐ x ∂stdPi (d+1), x (Fin.last d) ≠ 0 := by
     rw [ae_iff]
-    simpa only [stdPi, ne_eq, not_not] using
-      TensorEngine.LearningRateTransfer.SPTanh.pi_coord_eq_zero (V := 1) one_ne_zero (Fin.last d)
+    simpa only [stdPi, ne_eq, not_not, Set.mem_singleton_iff] using
+      LearningRateTransfer.SPNet.pi_coord_countable_null (v := 1) one_ne_zero (Set.countable_singleton 0) (Fin.last d)
   intro v
   filter_upwards [hlast] with x hx
   change fieldKets (reverseBatch u (fun _ => mlpOutput 0 φ ξ) 0 Fields.init) v x ≠ 0
