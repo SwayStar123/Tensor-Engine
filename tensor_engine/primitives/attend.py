@@ -7,11 +7,11 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
+from .. import measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
                            PRODUCT_CHANGE_MOMENTS,
                            SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           VALUES_GRADIENT_INDEPENDENCE, WEIGHTS_APART)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -24,8 +24,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, fixed_weights,
+                   pairwise_contractions, forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
 from .base import ForwardSum
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
@@ -85,8 +85,11 @@ class Attend(Primitive):
         values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
         # the overlap read's claim regime (claims.ATTENTION_SCORE_SCALE_MOMENT)
         overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
-        return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
+        return (self.assumes + fixed_weights(op, assumptions) + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
                 + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
+
+    def certificates(self, op):
+        return {WEIGHTS_APART: measurable.drawn_apart(values=1)}
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import provenance
+from .checks import Passed
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
@@ -264,6 +265,19 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
 def independent_of_weight(facts: Facts, op: Op) -> bool:
     """A use's weight is a random draw its input is independent of: W x is exactly the CLT product."""
     return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
+
+
+def drawn_apart(values: int):
+    """`values_drawn_apart` for an average of two inputs whose input ``values`` holds its values, the other its
+    weights."""
+    def values_drawn_apart(facts: Facts, op: Op) -> Passed:
+        """Whether the values are centred given the weights: exactly odd under a certified flip (`Facts.flips`: a
+        law-preserving negation of a draw independent of every other atom) the weights are independent of, so it fixes
+        the weights and negates the values, and E[values | weights] = 0. A tensor both read (one tensor the keys and
+        the values) fails it."""
+        weights, parity = op.inputs[1 - values], facts.parity[op.inputs[values].name]
+        return any(parity[s] == -1 and s in facts.flips and facts.independent(weights, s) for s in parity)
+    return values_drawn_apart
 
 
 def symmetric_input(facts: Facts, op: Op) -> bool:

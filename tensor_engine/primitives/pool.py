@@ -36,9 +36,9 @@ import math
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from .. import measurable, provenance, rulelang, rules
+from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, WEIGHTS_APART,
+                           Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
@@ -46,7 +46,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..index_maps import IndexMap, Map
 from .base import (PARAM, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, backward_coherence,
-                   rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
+                   fixed_weights, rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
 from .base import ForwardSum, forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
@@ -132,8 +132,11 @@ class Pool(Primitive):
         return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
 
     def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + (
+        return super().own_stated(op, assumptions) + fixed_weights(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
+
+    def certificates(self, op):
+        return {WEIGHTS_APART: measurable.drawn_apart(values=0)}
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,

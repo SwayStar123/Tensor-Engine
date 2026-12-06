@@ -29,7 +29,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
+from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, VALUES_GRADIENT_INDEPENDENCE, Stated
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
@@ -112,7 +112,7 @@ class SinkSoftmax(Primitive):
         # relative size keys^-1/2
         param_activation=Sum(WEIGHT, broadcast_pick(
             claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
-            (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
+            (UNCORRELATED_COPY_GRADIENTS, VALUES_GRADIENT_INDEPENDENCE), softmax.VISIBLE)))
     claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):

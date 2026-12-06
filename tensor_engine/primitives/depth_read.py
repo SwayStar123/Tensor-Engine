@@ -18,7 +18,8 @@ large source cannot dominate the weights), values the raw sources. With n = the 
   weight 1/n. The second is the weights' change from the logits' change dl (the query's update on the unit keys, as a
   readout: `QUERY_UPDATE`; and its init and grown parts on a changed key, at most unit, routed as maps acting on a
   change, `rulelang.Acting`): dalpha ~ dl / n (claims.depthmix_spread_weights) times the sources summed as the state
-  (`QUERY_UPDATE`), the partial sum's too. The logits' change must be O(1).
+  (`QUERY_UPDATE`), the partial sum's too. The logits' change must be O(1), and so must the trained logits (the
+  grown query on the unit keys): the claim reads the weights at them.
 * backward: each source gets its weight times the read's gradient (1/n); a stack entry is read by every later read,
   so the gradient a read sends to the stack sums over its copies in later blocks (`solve._repeated_reads`). The path
   through the logits carries the logits' scale (O(1) or smaller: w and its updates act on the unit keys with the
@@ -68,11 +69,13 @@ QUERY_UPDATE = Stated(
     "query update as a readout",
     "the pseudo-query's update acts on every source's unit key as a readout's update acts on its input (the update "
     "structure's gain over the features, `rules.update_gains`), so the logits change by mu plus the predicted "
-    "diluted action, including its independent fluctuation term; the weights' change re-weights the sources, whose "
-    "sum is read at the stack's state's trained scale: the softmax ignores the keys' common mode (a logit shift equal "
-    "at every source moves no weight), so over their incoherent parts and at most a width's worth of sources the "
-    "logit changes have O(1) l2 norm, and by Cauchy-Schwarz the init entries' re-weighting is within their "
-    "CLT sum (bounded within the start by `depth_push`), its changes summed by channel (`rules.depth_coherence`). The "
+    "diluted action, including its independent fluctuation term, and its grown part's trained logits likewise, every "
+    "source's at that reading (a key aligned with the grown query beyond it is not covered); the weights' change "
+    "re-weights the sources, whose sum is read at the stack's state's trained scale: the softmax ignores the keys' "
+    "common mode (a logit shift equal at every source moves no weight), so over their incoherent parts and at most a "
+    "width's worth of sources the logit changes have O(1) l2 norm, and by Cauchy-Schwarz the init entries' "
+    "re-weighting is within their CLT sum (bounded within the start by `depth_push`), its changes summed by channel "
+    "(`rules.depth_coherence`). The "
     "query's gradient is this read's adjoint and carries its gains (the weight, g, the sources' sum, no count over "
     "the sources). A read at block l is the state over l, read at the representative block's l = L and at the earliest "
     "layer's O(1) (`solve.earliest_layer`)")
@@ -141,13 +144,16 @@ def logit_read(dls: Expr) -> Expr:
 DELTA = Let(
     "gains", UpdateGains(Var("output_size"), ONE_, Str("structure"), linear.DENSE_POSITIONS, NOTHING),
     Let("key_gain", PropagationGain(Var("output_size"), ONE_, Var("share")),
-        # sum_s alpha_s dv_s over the entries (the state's change over n) and the partial sum, then the weights'
-        # change; the query's init and grown parts act on the sources' changes
-        Cat(Sum(DX, WEIGHT), Each(Sum(Item("change"), WEIGHT), first=1),
-            Acting(Cat(logit_read(Sum(UPDATE, Ref("gains"))),
-                       logit_read(If(CHANGED, Sum(param_part("sigma"), Ref("key_gain")), NOTHING)),
-                       logit_read(If(CHANGED, Sum(param_part("grown"), Ref("gains")), NOTHING))),
-                   init=(1,), grown=(2,), decorrelates=True))))
+        # the trained logits, claims.DEPTHMIX_SPREAD_WEIGHTS's premise at every step: the init query's on the init keys
+        # (`FORWARD`) and on a changed key (`logit_read`), and the grown query's on the unit keys, O(1)
+        Do(Require(Sum(param_part("grown"), Ref("gains")), "{name}: the mixture's trained logits are O(1)"),
+           # sum_s alpha_s dv_s over the entries (the state's change over n) and the partial sum, then the weights'
+           # change; the query's init and grown parts act on the sources' changes
+           Cat(Sum(DX, WEIGHT), Each(Sum(Item("change"), WEIGHT), first=1),
+               Acting(Cat(logit_read(Sum(UPDATE, Ref("gains"))),
+                          logit_read(If(CHANGED, Sum(param_part("sigma"), Ref("key_gain")), NOTHING)),
+                          logit_read(If(CHANGED, Sum(param_part("grown"), Ref("gains")), NOTHING))),
+                      init=(1,), grown=(2,), decorrelates=True)))))
 
 
 FEATURES = Var("output_size")
