@@ -1248,10 +1248,98 @@ lemma project_field {I : Type} [Fintype I] (p : Tape) (out : I → Fin p.K)
       (fun n w i => Real.sqrt n * (F n w i - p.star (out i))) (gaussLaw S) := by
   sorry
 
+private lemma C11W.measurable {g dg : ℝ → ℝ} (hg : C11W g dg) : Measurable g :=
+  (show Continuous g from continuous_iff_continuousAt.2 fun z => (hg.1 z).continuousAt).measurable
+
+private lemma measurable_moeH1 (x : Fin 2 → ℝ) (i : Fin n) :
+    Measurable (fun θ : MoeW N n => moeH1 θ x i) := by
+  simp only [moeH1, Ops.linear_apply, wU]
+  fun_prop
+
+private lemma measurable_moeLogit (ha : Measurable act) (cR : ℝ) (x : Fin 2 → ℝ)
+    (e : Fin N) : Measurable (fun θ : MoeW N n => moeLogit act cR θ x e) := by
+  have hh1 (i : Fin n) := measurable_moeH1 (N := N) x i
+  simp only [moeLogit, moeH, wQ]
+  fun_prop
+
+/-- A held-selection SGD step is Borel coordinatewise. -/
+private lemma measurable_moeSgdStep (hs : MoeSmooth act dact ddact φ dφ ddφ)
+    (hl : ∀ b, C11W (dl b) (ddl b)) (cR η : ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (S : Fin B → Finset (Fin N)) :
+    Measurable (moeSgdStep act dact φ dφ cR η dl xs S : MoeW N n → MoeW N n) := by
+  have ha := C11W.measurable hs.act_c11
+  have hda := C11W.measurable hs.dact_c11
+  have hφ := C11W.measurable hs.φ_c11
+  have hdφ := C11W.measurable hs.dφ_c11
+  have hdl (b : Fin B) := C11W.measurable (hl b)
+  have hlogit (b : Fin B) (e : Fin N) :=
+    measurable_moeLogit (n := n) ha cR (xs b) e
+  have hh1 (b : Fin B) (i : Fin n) := measurable_moeH1 (N := N) (xs b) i
+  have hh (b : Fin B) (i : Fin n) : Measurable (fun θ : MoeW N n => moeH act θ (xs b) i) :=
+    ha.comp (hh1 b i)
+  have hh2 (b : Fin B) (e : Fin N) (i : Fin n) :
+      Measurable (fun θ : MoeW N n => moeH2 act θ (xs b) e i) := by
+    simp only [moeH2, Ops.linear_apply, wW]
+    fun_prop
+  have hu (b : Fin B) (e : Fin N) (i : Fin n) :
+      Measurable (fun θ : MoeW N n => moeU act θ (xs b) e i) := by
+    simp only [moeU, Ops.linear_apply, wW2]
+    fun_prop
+  have hgate (b : Fin B) (e : Fin N) :
+      Measurable (fun θ : MoeW N n => moeGate act φ cR (S b) θ (xs b) e) := by
+    by_cases he : e ∈ S b
+    · simp only [moeGate, ite_eq_left he]
+      fun_prop
+    · simp only [moeGate, ite_eq_right he]
+      exact measurable_const
+  have hy (b : Fin B) (i : Fin n) :
+      Measurable (fun θ : MoeW N n => moeY act φ cR (S b) θ (xs b) i) := by
+    simp only [moeY]
+    fun_prop
+  have hout (b : Fin B) :
+      Measurable (fun θ : MoeW N n => moeOut act φ cR (S b) θ (xs b)) := by
+    simp only [moeOut, Ops.linear_apply, wv]
+    fun_prop
+  have hdlogit (b : Fin B) (e : Fin N) :
+      Measurable (fun θ : MoeW N n => moeDLogit act φ dφ cR (S b) θ (xs b) e) := by
+    by_cases he : e ∈ S b
+    · simp only [moeDLogit, ite_eq_left he, wv]
+      fun_prop
+    · simp only [moeDLogit, ite_eq_right he]
+      exact measurable_const
+  have hδ2 (b : Fin B) (e : Fin N) (i : Fin n) :
+      Measurable (fun θ : MoeW N n => moeDelta2 act dact φ cR (S b) θ (xs b)
+        (dl b (moeOut act φ cR (S b) θ (xs b))) e i) := by
+    simp only [moeDelta2, Ops.linearT_apply, wW2, wv]
+    fun_prop
+  have hδh (b : Fin B) (i : Fin n) :
+      Measurable (fun θ : MoeW N n => moeDeltaH act dact φ dφ cR (S b) θ (xs b)
+        (dl b (moeOut act φ cR (S b) θ (xs b))) i) := by
+    simp only [moeDeltaH, Ops.linearT_apply, wQ, wW]
+    fun_prop
+  change Measurable (fun θ : MoeW N n => moeSgdStep act dact φ dφ cR η dl xs S θ)
+  simp only [moeSgdStep, moeBatchGrad, moeGrad, wU, wQ, wW, wW2, wv]
+  repeat' apply Measurable.prodMk
+  all_goals
+    simp only [measurable_pi_iff]
+    intros
+    fun_prop
+
 /-- Astra §2, measurability [S]. Frozen selections are constants; all primitives are
 Borel, including Lean's totalized division on an empty set. -/
 lemma measurable_field (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (η : ℝ) (xs : Fin B → Fin 2 → ℝ) (n : ℕ) :
     Measurable (fun (w : MoeW N n) (i : Key T B N) => frozenLogit act dact φ dφ η dl xs w i) := by
-  sorry
+  refine measurable_pi_iff.2 fun i => ?_
+  have hrun (t : ℕ) :
+      Measurable (fun w : MoeW N n =>
+        moeSgdFrozen act dact φ dφ (1 / (n : ℝ)) η dl xs i.1 w t) := by
+    induction t with
+    | zero => exact measurable_id
+    | succ t ih =>
+      exact (measurable_moeSgdStep hs hl (1 / (n : ℝ)) η xs
+        (fun b => if h : t < T + 1 then i.1 ⟨t, h⟩ b else ∅)).comp ih
+  exact (measurable_moeLogit (C11W.measurable hs.act_c11) (1 / (n : ℝ)) (xs i.2.2.1) i.2.2.2).comp
+    (hrun i.2.1)
+
 end TensorEngine.TopKLimit.B6
