@@ -372,11 +372,16 @@ def moeHeavyBallOpt (η β wd : ℝ) : MoeOpt where
   ent _ t w g := (1 - η * wd) * w - η * ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) * g s
   mat _ n t W G := fun i j => (1 - η * wd) * W i j - η / Real.sqrt n * ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) * G s i j
 
-/-- torch's Adam (`Ops.adamUpdate`: bias-corrected, `ε` fixed in coherent units) on U, Q, v, and `m`'s rule on
-    W, W2 (Adam's own step there is entrywise in an n × n gradient, not regular). -/
-def moeAdamVecOpt (η β1 β2 ε : ℝ) (m : MoeOpt) : MoeOpt where
+/-- Bias-corrected entrywise Adam at the coherent gradient scale and μP rates of `moeAdamStep`. -/
+def moeAdamOpt (η β1 β2 ε : ℝ) : MoeOpt where
   ent _ t w g := w - η * Ops.adamUpdate β1 β2 ε
     (fun j => if h : 0 < j ∧ j ≤ t + 1 then g ⟨j - 1, by omega⟩ else 0) (t + 1)
+  mat _ n t W G := fun i j => W i j - η / Real.sqrt n * Ops.adamUpdate β1 β2 ε
+    (fun s => if h : 0 < s ∧ s ≤ t + 1 then G ⟨s - 1, by omega⟩ i j else 0) (t + 1)
+
+/-- Bias-corrected Adam on U, Q, v, with `m`'s rule on W, W2. -/
+def moeAdamVecOpt (η β1 β2 ε : ℝ) (m : MoeOpt) : MoeOpt where
+  ent := (moeAdamOpt η β1 β2 ε).ent
   mat := m.mat
 
 section Opt

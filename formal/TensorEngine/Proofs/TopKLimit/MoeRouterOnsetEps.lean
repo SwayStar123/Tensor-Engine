@@ -1,4 +1,4 @@
-/- The first Adam router step at onset damping does not concentrate. -/
+/- The frozen first Adam router step at onset damping has a nondegenerate limit law. -/
 import TensorEngine.Proofs.CLT.NetsorCLTCvP
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
@@ -54,10 +54,10 @@ private def frozenNext (η κ : ℝ) (p : Input) : ℝ :=
   p.2 * p.1.2 0 - η * gradient p / (|gradient p| + κ)
 
 private def stepLogit (η κ β1 β2 : ℝ) (xs : Fin 1 → Fin 2 → ℝ) (n : ℕ)
-    (θ : MoeW 3 n) (e : Fin 3) : ℝ :=
+    (θ : MoeW 3 n) : ℝ :=
   moeLogit (fun _ => 1) (1 / (n : ℝ))
-    (moeAdamRun (fun _ => 1) (fun _ => 0) Real.sigmoid ds 2 (1 / (n : ℝ)) η β1 β2
-      (κ / Real.sqrt n) (fun _ _ => 1) xs (fun _ => none) θ 1).1 (xs 0) e
+    (moeAdamStep (fun _ => 1) (fun _ => 0) Real.sigmoid ds (1 / (n : ℝ)) η β1 β2
+      (κ / Real.sqrt n) (fun _ _ => 1) xs (fun _ => pair) 0 (moeAdamInit θ)).1 (xs 0) 0
 
 private theorem scale_pos {n : ℕ} (hn : 0 < n) : 0 < scale n :=
   one_div_pos.mpr (Real.sqrt_pos.2 (by exact_mod_cast hn))
@@ -77,11 +77,12 @@ private theorem scaledLogit {n : ℕ} (hn : 0 < n) (xs : Fin 1 → Fin 2 → ℝ
     (eq_div_iff (by exact_mod_cast hn.ne')).2 (scale_sq hn)]
 
 /-- On the fixed selected pair, the coherent gradient and onset damping share the same scale. -/
-private theorem exactStep {n : ℕ} (hn : 0 < n) (η κ β1 β2 : ℝ)
-    (hβ1 : β1 < 1) (hβ2 : β2 < 1) (xs : Fin 1 → Fin 2 → ℝ) (θ : MoeW 3 n)
-    (hsel : moeSel (fun _ => 1) Real.sigmoid 2 (1 / (n : ℝ)) none θ (xs 0) = pair) :
-    stepLogit η κ β1 β2 xs n θ 0 = frozenNext η κ ((lRead θ, qRead xs θ), scale n) := by
-  let sel (b : Fin 1) := moeSel (fun _ => 1) Real.sigmoid 2 (1 / (n : ℝ)) none θ (xs b)
+private theorem exactStep (n : ℕ) (η κ β1 β2 : ℝ)
+    (hβ1 : β1 < 1) (hβ2 : β2 < 1) (xs : Fin 1 → Fin 2 → ℝ) (θ : MoeW 3 n) :
+    stepLogit η κ β1 β2 xs n θ = frozenNext η κ ((lRead θ, qRead xs θ), scale n) := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simp [stepLogit, moeLogit, frozenNext, scale, gradient, lRead]
+  let sel : Fin 1 → Finset (Fin 3) := fun _ => pair
   let d := moeDLogit (fun _ => 1) Real.sigmoid ds (1 / (n : ℝ)) pair θ (xs 0) 0
   have hnR : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
   have hg (i : Fin n) : (n : ℝ) *
@@ -89,8 +90,6 @@ private theorem exactStep {n : ℕ} (hn : 0 < n) (η κ β1 β2 : ℝ)
         (fun _ _ => 1) xs sel θ) 0 i = d := by
     simp only [moeBatchGrad, wQ, Fin.sum_univ_one, moeGrad, moeH, one_mul, mul_one]
     rw [mul_left_comm, mul_one_div_cancel hnR, mul_one]
-    unfold sel
-    rw [hsel]
   change moeLogit _ _ (moeAdamStep _ _ _ _ _ η β1 β2 _ _ xs sel 0 (moeAdamInit θ)).1 _ _ = _
   rw [FirstStepTie.moeLogit_adam_eq _ _ _ _ _ _ _ _ _ _ _ _ hβ1 hβ2]
   change (1 / (n : ℝ)) * (∑ i, (wQ θ 0 i -
@@ -294,35 +293,42 @@ private theorem continuous_frozenNext (η κ : ℝ) (hκ : 0 < κ) :
     ((continuous_const.mul hd).div (hd.abs.add continuous_const)
       (fun p => ne_of_gt (add_pos_of_nonneg_of_pos (abs_nonneg _) hκ)))
 
-private theorem chosenPair {n : ℕ} (hn : 0 < n) (xs : Fin 1 → Fin 2 → ℝ)
-    (θ : MoeW 3 n) (h0 : qRead xs θ 2 < qRead xs θ 0) (h1 : qRead xs θ 2 < qRead xs θ 1) :
-    moeSel (fun _ => 1) Real.sigmoid 2 (1 / (n : ℝ)) none θ (xs 0) = pair := by
-  rw [moeSel_eq_initReadout Real.sigmoid_strictMono 2 (by positivity) xs θ hn 0]
-  apply routeSel_eq_of_strict
-  · simp [pair]
-  · intro i hi j hj
-    have hj2 : j = 2 := by fin_cases j <;> simp_all [pair]
-    rw [hj2]
-    have hi' : i = 0 ∨ i = 1 := by simpa [pair] using hi
-    rcases hi' with rfl | rfl
-    · exact h0
-    · exact h1
-
 private theorem gradient_at_zero (l q : Vec) :
     gradient ((l,q),0) = (l 0 - l 1) / 8 := by
   norm_num [gradient, normalizer, score, ds, pair, Finset.sum_insert, Real.sigmoid_zero]
   ring
 
-private theorem stdPi_openPos (k : ℕ) : (stdPi k).IsOpenPosMeasure := by
-  have : (gaussianReal 0 1).IsOpenPosMeasure :=
-    (gaussianReal_absolutelyContinuous' 0 one_ne_zero).isOpenPosMeasure
-  unfold stdPi
-  infer_instance
+private def contrast (l : Vec) : ℝ := (l 0 - l 1) / 8
 
-private theorem nonconcentration (η κ β1 β2 : ℝ) (hη : 0 < η) (hκ : 0 < κ)
-    (hβ1 : β1 < 1) (hβ2 : β2 < 1) (xs : Fin 1 → Fin 2 → ℝ) (c : ℝ) :
-    ¬ CvP (moeLaw 3) (fun n θ => stepLogit η κ β1 β2 xs n θ 0) c := by
-  intro hc
+private theorem contrast_law : (stdPi 3).map contrast = gaussianReal 0 (1 / 32) := by
+  have evalLaw (i : Fin 3) : HasLaw (fun l : Vec => l i) (gaussianReal 0 1) (stdPi 3) :=
+    ⟨(measurable_pi_apply i).aemeasurable, (measurePreserving_eval _ i).map_eq⟩
+  have hind : iIndepFun (fun (i : Fin 3) (l : Vec) => l i) (stdPi 3) :=
+    iIndepFun_pi (X := fun _ => id) (fun _ => aemeasurable_id)
+  have he : IndepFun (fun l : Vec => l 0) (fun l : Vec => l 1) (stdPi 3) :=
+    hind.indepFun (by decide : (0 : Fin 3) ≠ 1)
+  have he' : IndepFun (fun l : Vec => l 0) (fun l : Vec => -l 1) (stdPi 3) :=
+    he.comp measurable_id measurable_neg
+  have hsub : HasLaw (fun l : Vec => l 0 - l 1) (gaussianReal 0 2) (stdPi 3) := by
+    refine ⟨by fun_prop, ?_⟩
+    change (stdPi 3).map ((fun l : Vec => l 0) + (fun l : Vec => -l 1)) = _
+    simpa [show (1 : NNReal) + 1 = 2 by norm_num] using
+      gaussianReal_add_gaussianReal_of_indepFun he' (evalLaw 0) (gaussianReal_neg (evalLaw 1))
+  change (stdPi 3).map (fun l : Vec => (l 0 - l 1) / 8) = _
+  rw [(gaussianReal_div_const hsub 8).map_eq, zero_div]
+  congr 1
+  apply Subtype.ext
+  norm_num [NNReal.coe_div, NNReal.coe_mk]
+
+private theorem continuous_limit (η κ : ℝ) (hκ : 0 < κ) :
+    Continuous (fun d : ℝ => -η * d / (|d| + κ)) :=
+  (continuous_const.mul continuous_id).div (continuous_abs.add continuous_const)
+    (fun d => ne_of_gt (add_pos_of_nonneg_of_pos (abs_nonneg d) hκ))
+
+private theorem frozen_inDistribution (η κ β1 β2 : ℝ) (hκ : 0 < κ)
+    (hβ1 : β1 < 1) (hβ2 : β2 < 1) (xs : Fin 1 → Fin 2 → ℝ) :
+    TendstoInDistribution (stepLogit η κ β1 β2 xs) atTop
+      (fun d : ℝ => -η * d / (|d| + κ)) (moeLaw 3) (gaussianReal 0 (1 / 32)) := by
   let ν : Measure Joint := (stdPi 3).prod (stdPi 3)
   let embed (z : Joint) : Input := (z, 0)
   let X (n : ℕ) (θ : MoeW 3 n) : Input := ((lRead θ, qRead xs θ), scale n)
@@ -336,69 +342,74 @@ private theorem nonconcentration (η κ β1 β2 : ℝ) (hη : 0 < η) (hκ : 0 <
     CLT.varying_continuous_comp_prodMk_cvpDist (g := id)
       (inLawTo_iff_tendstoInDistribution.mp (readouts_inLaw xs)) (fun _ => measurable_const) hd
       continuous_id
-  -- Keep the same strict cutoff at both witnesses and vary only the member readout.
-  let q : Vec := fun e => if e = 2 then 0 else 1
-  let l : Vec := fun e => if e = 0 ∧ c = 0 then 1 else 0
-  let F := frozenNext η κ
-  have hF : Continuous F := continuous_frozenNext η κ hκ
-  have hne : F (embed (l,q)) ≠ c := by
-    change 0 * q 0 - η * gradient ((l,q),0) / (|gradient ((l,q),0)| + κ) ≠ c
-    rw [gradient_at_zero]
-    by_cases hz : c = 0
-    · norm_num [l, hz, hη.ne']
-      positivity
-    · simpa [l, hz] using Ne.symm hz
-  let ε := |F (embed (l,q)) - c| / 2
-  have hε : 0 < ε := half_pos (abs_pos.mpr (sub_ne_zero.mpr hne))
-  let G : Set Input := {p | p.1.2 2 < p.1.2 0 ∧ p.1.2 2 < p.1.2 1 ∧ ε < |F p - c|}
-  have hq (e : Fin 3) : Continuous (fun p : Input => p.1.2 e) := by fun_prop
-  have hG : IsOpen G :=
-    (isOpen_lt (hq 2) (hq 0)).inter ((isOpen_lt (hq 2) (hq 1)).inter
-      (isOpen_lt (continuous_const (y := ε)) (hF.sub (continuous_const (y := c))).abs))
-  have hem : Measurable embed := by
-    unfold embed
+  let F := fun d : ℝ => -η * d / (|d| + κ)
+  have hF : Continuous F := continuous_limit η κ hκ
+  have hC : Measurable contrast := by
+    unfold contrast
     fun_prop
-  have hpos : 0 < (ν.map embed) G := by
-    rw [Measure.map_apply hem hG.measurableSet]
-    let := stdPi_openPos 3
-    apply (hG.preimage (show Continuous embed by
-      unfold embed
-      fun_prop)).measure_pos ν
-    refine ⟨(l,q), ?_⟩
-    change q 2 < q 0 ∧ q 2 < q 1 ∧ ε < |F (embed (l,q)) - c|
-    refine ⟨by norm_num [q], by norm_num [q], ?_⟩
+  have hmap : ν.map (frozenNext η κ ∘ embed) = (gaussianReal 0 (1 / 32)).map F := by
+    have he : frozenNext η κ ∘ embed = F ∘ contrast ∘ Prod.fst := by
+      funext z
+      rcases z with ⟨l, q⟩
+      simp [Function.comp_def, F, embed, frozenNext, gradient_at_zero, contrast, neg_mul, neg_div]
+    rw [he, ← Measure.map_map hF.measurable (hC.comp measurable_fst),
+      ← Measure.map_map hC measurable_fst, (measurePreserving_fst (ν := stdPi 3)).map_eq,
+      contrast_law]
+  have h := (hX.continuous_comp (continuous_frozenNext η κ hκ)).congr
+    (fun n => Eventually.of_forall fun θ => (exactStep n η κ β1 β2 hβ1 hβ2 xs θ).symm)
+    (EventuallyEq.rfl)
+  refine ⟨h.forall_aemeasurable, hF.measurable.aemeasurable, ?_⟩
+  convert h.tendsto using 1
+  exact congrArg nhds (Subtype.ext hmap.symm)
+
+private theorem nonconcentration {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {L : ∀ n, Ω n → ℝ}
+    (η κ : ℝ) (hη : 0 < η) (hκ : 0 < κ)
+    (hL : TendstoInDistribution L atTop (fun d : ℝ => -η * d / (|d| + κ)) μ
+      (gaussianReal 0 (1 / 32))) (c : ℝ) : ¬ CvP μ L c := by
+  intro hc
+  let F := fun d : ℝ => -η * d / (|d| + κ)
+  let d : ℝ := if c = 0 then 1 else 0
+  have hne : F d ≠ c := by
+    by_cases hz : c = 0
+    · simp [F, d, hz, hη.ne', (show 1 + κ ≠ 0 by positivity)]
+    · simpa [F, d, hz] using Ne.symm hz
+  let ε := |F d - c| / 2
+  have hε : 0 < ε := half_pos (abs_pos.mpr (sub_ne_zero.mpr hne))
+  let G : Set ℝ := {x | ε < |x - c|}
+  have hG : IsOpen G := isOpen_lt continuous_const (continuous_id.sub continuous_const).abs
+  have hF : Continuous F := continuous_limit η κ hκ
+  have hpos : 0 < ((gaussianReal 0 (1 / 32)).map F) G := by
+    rw [Measure.map_apply hF.measurable hG.measurableSet]
+    let : (gaussianReal 0 (1 / 32)).IsOpenPosMeasure :=
+      (gaussianReal_absolutelyContinuous' 0 (by norm_num)).isOpenPosMeasure
+    apply (hG.preimage hF).measure_pos (gaussianReal 0 (1 / 32))
+    refine ⟨d, ?_⟩
+    change ε < |F d - c|
     dsimp [ε] at hε ⊢
     linarith
-  have hport := ProbabilityMeasure.le_liminf_measure_open_of_tendsto hX.tendsto hG
-  change (ν.map embed) G ≤ liminf (fun n => ((moeLaw 3 n).map (X n)) G) atTop at hport
-  have hle : ∀ᶠ n in atTop, ((moeLaw 3 n).map (X n)) G ≤
-      moeLaw 3 n {θ | ε ≤ |stepLogit η κ β1 β2 xs n θ 0 - c|} := by
-    filter_upwards [eventually_gt_atTop 0] with n hn
-    rw [Measure.map_apply_of_aemeasurable (hX.forall_aemeasurable n) hG.measurableSet]
+  have hport := ProbabilityMeasure.le_liminf_measure_open_of_tendsto hL.tendsto hG
+  change ((gaussianReal 0 (1 / 32)).map F) G ≤ liminf (fun n => ((μ n).map (L n)) G) atTop at hport
+  have hle : ∀ n, ((μ n).map (L n)) G ≤ μ n {θ | ε ≤ |L n θ - c|} := by
+    intro n
+    rw [Measure.map_apply_of_aemeasurable (hL.forall_aemeasurable n) hG.measurableSet]
     apply measure_mono
     intro θ hθ
-    change qRead xs θ 2 < qRead xs θ 0 ∧ qRead xs θ 2 < qRead xs θ 1 ∧
-      ε < |F (X n θ) - c| at hθ
-    change ε ≤ |stepLogit η κ β1 β2 xs n θ 0 - c|
-    rw [exactStep hn η κ β1 β2 hβ1 hβ2 xs θ (chosenPair hn xs θ hθ.1 hθ.2.1)]
-    exact hθ.2.2.le
-  exact (not_le_of_gt hpos) ((hport.trans (liminf_le_liminf hle)).trans_eq (hc ε hε).liminf_eq)
+    change ε < |L n θ - c| at hθ
+    exact hθ.le
+  exact (not_le_of_gt hpos) ((hport.trans (liminf_le_liminf (.of_forall hle))).trans_eq
+    (hc ε hε).liminf_eq)
 
 end TopKLimit.OnsetEps
 
 open TopKLimit.OnsetEps
 
-/-- At onset damping, member zero's first Adam router logit has no deterministic probability limit. -/
-theorem moe_router_onset_eps_random (η κ β1 β2 : ℝ) (hη : 0 < η) (hκ : 0 < κ)
-    (hβ1 : 0 ≤ β1 ∧ β1 < 1) (hβ2 : 0 ≤ β2 ∧ β2 < 1) (xs : Fin 1 → Fin 2 → ℝ) :
-    ∃ e : Fin 3, ∀ c : ℝ, ¬ Programs.CvP (moeLaw 3)
-      (fun n θ => moeLogit (fun _ => 1) (1 / (n : ℝ))
-        (moeAdamRun (fun _ => 1) (fun _ => 0) Real.sigmoid
-          (fun z => Real.sigmoid z * (1 - Real.sigmoid z)) 2 (1 / (n : ℝ)) η β1 β2
-          (κ / Real.sqrt n) (fun _ _ => 1) xs (fun _ => none) θ 1).1 (xs 0) e) c :=
-  ⟨0, nonconcentration η κ β1 β2 hη hκ hβ1.2 hβ2.2 xs⟩
+/-- At onset damping, member zero's frozen first Adam router logit has a nondegenerate limit law. -/
+theorem moe_router_onset_eps_identity_holds : moe_router_onset_eps_identity := by
+  intro η κ β1 β2 hη hκ hβ1 hβ2 xs
+  have h := frozen_inDistribution η κ β1 β2 hκ hβ1.2 hβ2.2 xs
+  exact ⟨h, nonconcentration η κ hη hκ h⟩
 
-theorem moe_router_onset_eps_identity_holds : moe_router_onset_eps_identity :=
-  moe_router_onset_eps_random
+#print axioms moe_router_onset_eps_identity_holds
 
 end TensorEngine

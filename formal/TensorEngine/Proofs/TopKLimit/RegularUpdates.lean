@@ -313,7 +313,7 @@ private lemma adam_vec_regular {B : ℕ} {m : MoeOpt} (hm : m.Regular B) (η β1
       (fun s => x s.succ)) = fun x => A x - η * F (P x) := by
     funext x
     have hg (i : Fin (t + 1)) : (i : ℕ) ≤ t := Nat.le_of_lt_succ i.isLt
-    simp [moeAdamVecOpt, Ops.adamUpdate_eq, F, hg, A, P]
+    simp [moeAdamVecOpt, moeAdamOpt, Ops.adamUpdate_eq, F, hg, A, P]
   rw [he]
   refine ⟨A.differentiable.sub (hd.const_mul η), |η| * L, 0, fun x y => ?_⟩
   have hf (z : Fin (t + 2) → ℝ) :
@@ -324,8 +324,8 @@ private lemma adam_vec_regular {B : ℕ} {m : MoeOpt} (hm : m.Regular B) (η β1
     norm_smul, Real.norm_eq_abs, pow_zero, mul_one, mul_assoc]
   simpa only [norm_sub_rev y x] using mul_le_mul_of_nonneg_left (hL y x) (abs_nonneg η)
 
-private lemma adam_first_step (β1 β2 ε : ℝ) (hb1 : β1 ≠ 1) (hb2 : β2 ≠ 1) (x : ℝ) :
-    Ops.adamUpdate β1 β2 ε (fun _ => x) 1 = x / (|x| + ε) := by
+private lemma adam_first_step (β1 β2 ε : ℝ) (hb1 : β1 ≠ 1) (hb2 : β2 ≠ 1) (g : ℕ → ℝ) :
+    Ops.adamUpdate β1 β2 ε g 1 = g 1 / (|g 1| + ε) := by
   have h (b : ℝ) (hb : b ≠ 1) : Ops.emaWeights b 1 0 = 1 := by
     simp [Ops.emaWeights, Ops.emaWeight, sub_ne_zero.mpr (Ne.symm hb)]
   rw [Ops.adamUpdate_eq]
@@ -353,10 +353,53 @@ private lemma adam_first_derivs {β1 β2 ε : ℝ} (hε : 0 < ε) (hb1 : β1 ≠
   · field_simp
     ring
 
-/-- The shipped entry updates and linear matrix filters satisfy hypothesis R. -/
+/-- A single rank-one history already takes entrywise matrix Adam outside the factor span. -/
+private lemma adam_mat_not_regular {B : ℕ} {η β1 β2 ε : ℝ}
+    (hB : 1 ≤ B) (hη : η ≠ 0) (hε : 0 < ε) (hb1 : β1 ≠ 1) (hb2 : β2 ≠ 1) :
+    ¬ (moeAdamOpt η β1 β2 ε).Regular B := by
+  intro hreg
+  obtain ⟨c, K, _, hK⟩ := hreg.mat_span false 0
+  let b₀ : Fin B := ⟨0, hB⟩
+  let v (i : Fin 2) : ℝ := (i : ℕ) + 1
+  let a (p : Factor 0 B) : ℝ := if p.2 = b₀ then 1 else 0
+  let d (p : Factor 0 B) (i : Fin 2) := a p * v i
+  let C := (∑ p, ∑ q, K p q (factorGram d d) * a p * a q) / Real.sqrt 2
+  have hG (s : Fin 1) (i j : Fin 2) : (∑ b, d (s, b) i * d (s, b) j) = v i * v j := by
+    simp [d, a, ite_mul, mul_ite]
+  have hspan (i j : Fin 2) :
+      (∑ p, ∑ q, K p q (factorGram d d) * d p i * d q j) / Real.sqrt 2 = C * v i * v j := by
+    simp only [C, div_mul_eq_mul_div, Finset.sum_mul]
+    congr 1
+    apply Finset.sum_congr rfl
+    intro p _
+    apply Finset.sum_congr rfl
+    intro q _
+    dsimp [d]
+    ring
+  have hentry (i j : Fin 2) :
+      -(η / Real.sqrt 2 * (v i * v j / (|v i * v j| + ε))) = C * v i * v j := by
+    have hh := congrFun (congrFun (hK 2 0 d d) i) j
+    simpa [moeAdamOpt, adam_first_step _ _ _ hb1 hb2, hG, hspan] using hh
+  have h00 := hentry 0 0
+  have h01 := hentry 0 1
+  norm_num [v, Fin.val_zero, Fin.val_one] at h00 h01
+  -- Dividing by the corresponding gradient entry gives incompatible coefficients.
+  have he : η / Real.sqrt 2 * (1 / (1 + ε)) = η / Real.sqrt 2 * (1 / (2 + ε)) := by
+    linear_combination -h00 + (1 / 2 : ℝ) * h01
+  have hs : η / Real.sqrt 2 ≠ 0 := div_ne_zero hη (by positivity)
+  have he' := mul_left_cancel₀ hs he
+  have h1 : (1 + ε) ≠ 0 := by positivity
+  have h2 : (2 + ε) ≠ 0 := by positivity
+  field_simp [h1, h2] at he'
+  linarith
+
+/-- Which optimizer updates satisfy R, and why entrywise matrix Adam does not. -/
 theorem moe_regular_updates_identity_holds : moe_regular_updates_identity := by
   intro B η β wd β1 β2 ε
   exact ⟨sgd_regular B η, heavy_ball_regular B η β wd,
-    adam_vec_regular (heavy_ball_regular B η β wd) η β1, adam_first_derivs⟩
+    adam_vec_regular (heavy_ball_regular B η β wd) η β1, adam_first_derivs,
+    fun hB hη hε hb1 hb2 => adam_mat_not_regular hB hη hε hb1.2.ne hb2.2.ne⟩
+
+#print axioms moe_regular_updates_identity_holds
 
 end TensorEngine

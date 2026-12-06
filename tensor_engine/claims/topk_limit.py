@@ -166,18 +166,19 @@ MOE_ROUTER_FIRST_STEP_TIE = Claim(
 MOE_ROUTER_ONSET_EPS = Claim(
     name="moe_router_onset_eps",
     used_by="primitives.route (scope of B6's deterministic coarse keys)",
-    statement=("P432: with Adam eps at the engine's onset scale, kappa / sqrt(n) in coherent units, a "
-               "one-token top-2 MoE with three members, constant activation and sigmoid scores has a "
-               "random first-step router logit, refuting deterministic coarse keys at that scale."),
+    statement=("P432: freezing the first selection to {0, 1} gives an order-one random coarse key in the "
+               "one-token, three-member top-2 MoE, refuting deterministic coarse keys at onset eps = kappa / sqrt(n)."),
     terms=(),
     lean_identity="""
 ∀ (η κ β1 β2 : ℝ) (hη : 0 < η) (hκ : 0 < κ)
   (hβ1 : 0 ≤ β1 ∧ β1 < 1) (hβ2 : 0 ≤ β2 ∧ β2 < 1) (xs : Fin 1 → Fin 2 → ℝ),
-  ∃ e : Fin 3, ∀ c : ℝ, ¬ Programs.CvP (moeLaw 3)
-    (fun n θ => moeLogit (fun _ => 1) (1 / (n : ℝ))
-      (moeAdamRun (fun _ => 1) (fun _ => 0) Real.sigmoid
-        (fun z => Real.sigmoid z * (1 - Real.sigmoid z)) 2 (1 / (n : ℝ)) η β1 β2
-        (κ / Real.sqrt n) (fun _ _ => 1) xs (fun _ => none) θ 1).1 (xs 0) e) c
+  let L := fun n (θ : MoeW 3 n) => moeLogit (fun _ => 1) (1 / (n : ℝ))
+    (moeAdamStep (fun _ => 1) (fun _ => 0) Real.sigmoid
+      (fun z => Real.sigmoid z * (1 - Real.sigmoid z)) (1 / (n : ℝ)) η β1 β2
+      (κ / Real.sqrt n) (fun _ _ => 1) xs (fun _ => {0, 1}) 0 (moeAdamInit θ)).1 (xs 0) 0
+  TendstoInDistribution L atTop (fun d : ℝ => -η * d / (|d| + κ)) (moeLaw 3)
+    (ProbabilityTheory.gaussianReal 0 (1 / 32)) ∧
+  ∀ c : ℝ, ¬ Programs.CvP (moeLaw 3) L c
 """,
 )
 
@@ -300,7 +301,8 @@ MOE_REGULAR_UPDATES = Claim(
                "on U, Q, v at a fixed eps > 0 in coherent units with 0 < beta2 < 1, beside heavy ball on W, W2. "
                "Adam's first-step direction x / (|x| + eps) has derivative 1/eps at 0 and 1/(4 eps) at eps, so its "
                "derivative's Lipschitz constant is at least 3/(4 eps^2): an eps falling with width against the "
-               "coherent gradient has no width-uniform bound."),
+               "coherent gradient has no width-uniform bound. Entrywise Adam on W, W2 (fixed eps > 0, nonzero lr) "
+               "leaves the gradient factors' span: not R."),
     terms=(),
     lean_identity="""
 ∀ (B : ℕ) (η β wd β1 β2 ε : ℝ),
@@ -308,7 +310,9 @@ MOE_REGULAR_UPDATES = Claim(
   (0 < ε → 0 < β2 → β2 < 1 → (moeAdamVecOpt η β1 β2 ε (moeHeavyBallOpt η β wd)).Regular B) ∧
   (0 < ε → β1 ≠ 1 → β2 ≠ 1 →
     deriv (fun x => Ops.adamUpdate β1 β2 ε (fun _ => x) 1) 0 = 1 / ε ∧
-    deriv (fun x => Ops.adamUpdate β1 β2 ε (fun _ => x) 1) ε = 1 / (4 * ε))
+    deriv (fun x => Ops.adamUpdate β1 β2 ε (fun _ => x) 1) ε = 1 / (4 * ε)) ∧
+  (1 ≤ B → η ≠ 0 → 0 < ε → (0 ≤ β1 ∧ β1 < 1) → (0 ≤ β2 ∧ β2 < 1) →
+    ¬ (moeAdamOpt η β1 β2 ε).Regular B)
 """,
 )
 
