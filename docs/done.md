@@ -2298,3 +2298,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a.s. on summable, profile and ratio schedules; `vardim_balanced_*` are their `dropMoments` case.
 - **VarDim Gaussian 𝒱 with feedback (task 136, G1/G9, 2026-12-06).** `vardim_feedback_initial_*`: the four
   `vardim_feedback_*` forms with Gaussian initial vectors and external Θ via `ClassSeeds`; BP-like N(μ^c, Σ^c).
+- **P72 Prop 20 (task 136, G9, 2026-12-06).** `vardim_shared_innovations_as`: forward PL VarDim a.s. on the whole
+  width lattice under shared innovations, one null set for all PL tests; `_rate` O(N⁻ˢ); Gaussian corollary;
+  `vardim_shared_vs_product` witness.
