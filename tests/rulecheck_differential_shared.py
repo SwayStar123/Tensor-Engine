@@ -1852,30 +1852,6 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
         assert _flag_mismatches(_flag_queries(graphs))
 
 
-@requires_lean
-def test_lean_reads_the_pair_flags_python_reads():
-    """Lean's op carries `whole_pairs` (a contraction's and an attend's backward rule read it) and `axes_match` (an
-    attend's) at the values the Python rules read, true and false; either sent as 0 fails on such a call. The flag's
-    value only; the arm Lean then takes: `test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms`."""
-    graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
-    reads = {"whole_pairs": ("contract", "attend"), "axes_match": ("attend",)}
-
-    def kind(query: str) -> str:
-        return re.search(r" kind=(\w+) ", query).group(1)
-    queries = _flag_queries(graphs)
-    seen = {(flag, kind(q), read[flag]) for q, (rule, read) in queries.items() if rule == "backward"
-            for flag in reads if flag in read}
-    assert seen == {(flag, k, value) for flag, kinds in reads.items() for k in kinds for value in (False, True)}
-    mismatches = _flag_mismatches(queries)
-    assert not mismatches, "\n".join(mismatches[:10])
-    module = importlib.import_module(__name__)
-    real = _op_fields
-    for flag, kinds in reads.items():
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
-            assert {kind(m) for m in _flag_mismatches(_flag_queries(graphs))} == set(kinds), flag
-
-
 def _claim_queries(graphs, kinds) -> dict[str, frozenset]:
     """A `backward_claims` query per answered backward call of ``kinds``' ops on ``graphs``' corpus -> the claims the
     Python rule read (`claims_used`)."""
@@ -1905,8 +1881,9 @@ def _claim_mismatches(queries: dict) -> list[tuple[str, frozenset, frozenset]]:
 def test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms():
     """The arm a pair flag selects, which no exponent shows (`rulelang.aligned_reading`): Lean's `eval` of a
     contraction's and an attend's generated backward rule, its claim nodes marked (`backward_claims`), reads the
-    claims the Python rule reads, every aligned claim and its two-term one both occurring; with either flag sent as 0
-    Lean reads two-term claims where Python read aligned ones, on the kinds whose rules read that flag."""
+    claims the Python rule reads, every aligned claim and its two-term one both occurring, and on each kind whose rule
+    reads a flag, an aligned claim read with the flag 1 and none with it 0; with either flag sent as 0 Lean reads
+    two-term claims where Python read aligned ones, on those kinds."""
     graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
     reads = {"whole_pairs": {"contract", "attend"}, "axes_match": {"attend"}}
 
@@ -1916,6 +1893,11 @@ def test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms():
     aligned = {name for read in queries.values() for name in read if name.endswith("_aligned")}
     assert len(aligned) == 4 and all(any(name.removesuffix("_aligned") in read for read in queries.values())
                                      for name in aligned)
+    selected = {(flag, kind(q), re.search(rf" {flag}=(\d) ", q).group(1), bool(aligned & read))
+                for q, read in queries.items() for flag, kinds in reads.items() if kind(q) in kinds}
+    assert {(flag, k, "1", True) for flag, kinds in reads.items() for k in kinds} <= selected
+    assert {(flag, k, "0", False) for flag, kinds in reads.items() for k in kinds} <= selected
+    assert not any(value == "0" and read for _, _, value, read in selected), selected
     assert not _claim_mismatches(queries)
     module = importlib.import_module(__name__)
     real = _op_fields
@@ -2919,7 +2901,8 @@ def _attribute_accesses(active_reads):
     def unrecorded(flag):
         # a flag the protocol carries in one field, its arms giving one exponent: its reads have no answer witness,
         # its value is the witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`,
-        # `test_lean_takes_the_floor_bound_arms_python_takes`, `test_lean_reads_the_pair_flags_python_reads`)
+        # `test_lean_takes_the_floor_bound_arms_python_takes`,
+        # `test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms`)
         def read(env):
             saved, active_reads[0] = active_reads[0], None
             try:
