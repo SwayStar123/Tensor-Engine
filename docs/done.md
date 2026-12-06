@@ -2292,3 +2292,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **R3 (task 136).** P71 Lemma 8 proved once in ClipMom (`ProfileRun.Executes.mean_square_gap_le`); `VardimPL/ClipGap`
   deleted, claim statements unchanged.
+- **R3 one clipping proof (task 136).** The Outer clipping lemmas (`momDom_row`, `defect_le`, `clippable_xO`,
+  `momBdd_xO`) take width-indexed kernels with uniform constants (`KernPLU`); `OuterAS/Clipping` reuses them instead
+  of its own P71 Lemma 8 induction (−277 lines).
