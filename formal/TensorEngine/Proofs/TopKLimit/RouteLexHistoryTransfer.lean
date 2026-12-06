@@ -290,11 +290,7 @@ private theorem history_law (k : ℕ) (a : Coarse T B N) (δ : ℕ → ℝ)
     ⟨(P n).map (F n), inferInstance⟩
   let νp : ProbabilityMeasure (Field T B N) := ⟨ν, inferInstance⟩
   have hw : Tendsto μ atTop (𝓝 νp) := by
-    apply ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mpr
-    intro g
-    simp only [μ, νp, ProbabilityMeasure.coe_mk]
-    simp_rw [integral_map (hF.1 _) g.continuous.measurable.aestronglyMeasurable]
-    exact hF.2 g g.continuous ⟨‖g‖, fun x => by simpa using g.norm_coe_le_norm x⟩
+    simpa only [μ, νp, Measure.map_id] using (inLawTo_iff_tendstoInDistribution.1 hF).tendsto
   let X n (ω : Ω n) := execHist k a (δ n) (F n ω)
   let μH n := (P n).map (X n)
   let νH := ν.map (lexHist k a)

@@ -3,8 +3,7 @@
    in law over a width-indexed family of probability spaces, and a one-layer MoE with ONE router over the full width
    (as the release models; the per-block router of `Blocks.moeTopSpec` is a different layer), executed with
    `Ops.route`, trained by SGD or Adam with the selection held in the backward pass (torch's autograd). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 import TensorEngine.OpsReal.Route
 import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
@@ -63,10 +62,50 @@ def InLawTo {E : Type*} [TopologicalSpace E] [MeasurableSpace E] (P : ∀ n, Mea
     ∀ g : E → ℝ, Continuous g → (∃ C, ∀ x, |g x| ≤ C) →
       Tendsto (fun n => ∫ ω, g (X n ω) ∂P n) atTop (𝓝 (∫ x, g x ∂ν))
 
+/-- On probability spaces, bounded continuous tests characterize convergence in distribution. -/
+theorem inLawTo_iff_tendstoInDistribution {E : Type*} [TopologicalSpace E] [MeasurableSpace E]
+    [OpensMeasurableSpace E] {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)]
+    {X : ∀ n, Ω n → E} {ν : Measure E} [IsProbabilityMeasure ν] :
+    InLawTo P X ν ↔ TendstoInDistribution X atTop id P ν := by
+  constructor
+  · intro h
+    apply (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ h.1 aemeasurable_id).2
+    intro g
+    exact h.2 g g.continuous ⟨‖g‖, fun x => by simpa using g.norm_coe_le_norm x⟩
+  · intro h
+    refine ⟨h.forall_aemeasurable, fun g hg ⟨C, hC⟩ => ?_⟩
+    let gb : BoundedContinuousFunction E ℝ :=
+      ⟨⟨g, hg⟩, ⟨2 * C, fun x y => by
+        simpa [Real.dist_eq, two_mul] using (abs_sub _ _).trans (add_le_add (hC x) (hC y))⟩⟩
+    exact (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ
+      h.forall_aemeasurable aemeasurable_id).1 h gb
+
+/-! ### Gaussian laws -/
+
+/-- The centred Gaussian law on a finite index set with covariance `R Rᵀ`. -/
+def gaussLaw {I : Type*} [Fintype I] (R : I → I → ℝ) : Measure (I → ℝ) :=
+  (Programs.stdG I).map fun ξ i => ∑ j, R i j * ξ j
+
 /-- The centred Gaussian field over `Fin N × I` with covariance `δ_ee' (R Rᵀ)_jj'`: `N` independent copies of a
     Gaussian vector over `I` with covariance `R Rᵀ`. -/
 def gaussField {I : Type*} [Fintype I] (N : ℕ) (R : I → I → ℝ) : Measure (Fin N → I → ℝ) :=
   (Programs.stdG (Fin N × I)).map fun ξ e j => ∑ l, R j l * ξ (e, l)
+
+/-- A field is the Gaussian law of a repeated diagonal block, reshaped by expert and coordinate. -/
+theorem gaussField_eq_map_gaussLaw {I : Type*} [Fintype I] (N : ℕ) (R : I → I → ℝ) :
+    gaussField N R =
+      (gaussLaw (fun (a b : Fin N × I) => if a.1 = b.1 then R a.2 b.2 else 0)).map
+        (fun z e i => z (e, i)) := by
+  unfold gaussField gaussLaw
+  rw [Measure.map_map (by fun_prop) (by fun_prop)]
+  congr 1
+  funext z e i
+  simp only [Function.comp_apply, Fintype.sum_prod_type, ite_mul, zero_mul]
+  rw [Finset.sum_eq_single e]
+  · simp
+  · intro f _ hfe
+    exact Finset.sum_eq_zero fun j _ => if_neg hfe.symm
+  · simp
 
 /-! ### A one-layer MoE with a single router over the full width
 
@@ -338,10 +377,6 @@ def fluctField (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ �
     (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ) (n : ℕ) (θ : MoeW N n) :
     Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ :=
   fun i => Real.sqrt n * (frozenLogit act dact φ dφ η dl xs θ i - a i.1 i.2.1 i.2.2.1 i.2.2.2)
-
-/-- The centred Gaussian law on a finite index set with covariance `R Rᵀ`. -/
-def gaussLaw {I : Type*} [Fintype I] (R : I → I → ℝ) : Measure (I → ℝ) :=
-  (Programs.stdG I).map fun ξ i => ∑ j, R i j * ξ j
 
 /-- The variance `E (x_i − x_i')²` of a contrast under `gaussLaw R`. -/
 def contrastVar {I : Type*} [Fintype I] (R : I → I → ℝ) (i i' : I) : ℝ := ∑ j, (R i j - R i' j) ^ 2

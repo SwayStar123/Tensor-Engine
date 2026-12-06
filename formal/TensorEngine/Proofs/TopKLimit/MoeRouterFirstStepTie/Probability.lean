@@ -79,18 +79,6 @@ theorem small_mul_tight {X Y : ∀ n, Ω n → ℝ} (hX : Programs.CvP P X 0) (h
     rw [abs_mul, abs_of_nonneg (hY₀ n x)]
     exact (mul_lt_mul'' hh.1 hh.2 (abs_nonneg _) (hY₀ n x)).trans_eq (div_mul_cancel₀ _ hB.ne'))
 
-theorem small_add {X Y : ∀ n, Ω n → ℝ} (hX : Programs.CvP P X 0) (hY : Programs.CvP P Y 0) :
-    Programs.CvP P (fun n x => X n x + Y n x) 0 := by
-  rw [small_iff] at hX hY ⊢
-  intro ε hε δ hδ
-  filter_upwards [hX (ε / 2) (by positivity) _ (half_pos hδ),
-    hY (ε / 2) (by positivity) _ (half_pos hδ)] with n hXn hYn
-  apply two_bad hδ hXn hYn
-  intro x hx
-  by_contra hh
-  simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hh
-  exact (not_lt_of_ge hx) ((abs_add_le ..).trans_lt ((add_lt_add hh.1 hh.2).trans_eq (by ring)))
-
 theorem small_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ}
     (h : ∀ i ∈ s, Programs.CvP P (X i) 0) :
     Programs.CvP P (fun n x => ∑ i ∈ s, X i n x) 0 := by
@@ -106,8 +94,8 @@ theorem small_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ}
     exact hδ
   | insert i s hi ih =>
     simp only [Finset.sum_insert hi]
-    apply small_add (h i (Finset.mem_insert_self ..))
-    exact ih fun j hj => h j (Finset.mem_insert_of_mem hj)
+    simpa only [add_zero] using
+      (h i (Finset.mem_insert_self ..)).add (ih fun j hj => h j (Finset.mem_insert_of_mem hj))
 
 /-- A finite family can be evaluated at an arbitrary, possibly data-dependent index. -/
 theorem small_choose {ι : Type*} [Fintype ι] {X : ι → ∀ n, Ω n → ℝ}
@@ -214,17 +202,5 @@ theorem tight_measurePreserving {Ξ : ℕ → Type*} [∀ n, MeasurableSpace (Ξ
       P n {x | M < X n (f n x)} = Q n {x | M < X n x} := by
     rw [← (hf n).map_eq, Measure.map_apply (hf n).measurable (measurableSet_lt measurable_const (hX n))] <;> rfl
   simp only [Tight, he]
-
-theorem small_measurePreserving {Ξ : ℕ → Type*} [∀ n, MeasurableSpace (Ξ n)]
-    {Q : ∀ n, Measure (Ξ n)} {f : ∀ n, Ω n → Ξ n}
-    (hf : ∀ n, MeasurePreserving (f n) (P n) (Q n)) {X : ∀ n, Ξ n → ℝ}
-    (hX : ∀ n, Measurable (X n)) :
-    Programs.CvP P (fun n x => X n (f n x)) 0 ↔ Programs.CvP Q X 0 := by
-  have he (n : ℕ) (M : ℝ) :
-      P n {x | M ≤ |X n (f n x)|} = Q n {x | M ≤ |X n x|} := by
-    have hx_m := hX n
-    rw [← (hf n).map_eq, Measure.map_apply (hf n).measurable (measurableSet_le measurable_const (show Measurable (fun x => |X n x|) from by
-      simp_rw [abs_eq_max_neg]; fun_prop))] <;> rfl
-  simp only [small_iff, he]
 
 end TensorEngine.TopKLimit.FirstStepTie

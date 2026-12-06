@@ -47,20 +47,20 @@ private lemma joint_routeGramInput {act : ℝ → ℝ} (ha : Continuous act)
     intro ε hε
     simpa [unpack, C, coord, lim, abs_of_nonneg dist_nonneg] using hh ε hε
   have hW : TendstoInDistribution (fun _ θ => initReadout act xs θ) atTop id
-      (moeLaw N) (gaussField N R) := by
-    refine ⟨hG.1, aemeasurable_id, ?_⟩
-    change Tendsto (probabilityLaws hG.1) atTop
-      (𝓝 (⟨(gaussField N R).map id, inferInstance⟩ : ProbabilityMeasure _))
-    have he : (⟨(gaussField N R).map id, inferInstance⟩ :
-        ProbabilityMeasure (Fin N → Fin B → ℝ)) = ⟨gaussField N R, inferInstance⟩ :=
-      Subtype.ext Measure.map_id
-    rw [he]
-    exact (inLaw_iff_probabilityLaws_tendsto hG.1).1 hG
+      (moeLaw N) (gaussField N R) := inLawTo_iff_tendstoInDistribution.1 hG
   let g (p : (Fin N → Fin B → ℝ) × (ℝ × (Fin N → Fin N → ℝ))) : RouteGramInput N B :=
     (p.2.1, p.1, p.2.2)
   have hg : Continuous g := by unfold g; fun_prop
   have HH := CLT.varying_continuous_comp_prodMk_cvpDist hW hCm hdist hg
-  exact (inLaw_iff_probabilityLaws_tendsto HH.forall_aemeasurable).2 HH.tendsto
+  apply inLawTo_iff_tendstoInDistribution.2
+  refine ⟨HH.forall_aemeasurable, aemeasurable_id, ?_⟩
+  let ν := (gaussField N R).map (fun G => (a, G, M))
+  change Tendsto (β := ProbabilityMeasure (RouteGramInput N B))
+    (fun n => ⟨(moeLaw N n).map (fun θ => g (initReadout act xs θ, C n θ)), inferInstance⟩)
+    atTop (𝓝 (⟨ν.map id, inferInstance⟩ : ProbabilityMeasure (RouteGramInput N B)))
+  rw [show (⟨ν.map id, inferInstance⟩ : ProbabilityMeasure (RouteGramInput N B)) =
+    ⟨ν, inferInstance⟩ from Subtype.ext Measure.map_id]
+  exact HH.tendsto
 
 /-- Transfer the joint law of logits and expert Gram entries through normalized top-k routing. -/
 theorem execGram_inLaw_of_expertGram {act φ : ℝ → ℝ} {L : NNReal} (hact : LipschitzWith L act)
@@ -139,8 +139,9 @@ lemma inProb_of_inLaw_dirac {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     rw [Measure.dirac_apply' _ hs.measurableSet]
     simp [S, not_le.mpr hε]
   have ht := ProbabilityMeasure.tendsto_measure_of_null_frontier_of_tendsto'
-    ((inLaw_iff_probabilityLaws_tendsto h.1).1 h) (measure_mono_null hs.frontier_subset hz)
-  simpa only [probabilityLaws, ProbabilityMeasure.coe_mk, hz,
+    (inLawTo_iff_tendstoInDistribution.1 h).tendsto
+    (by simpa only [ProbabilityMeasure.coe_mk, Measure.map_id] using measure_mono_null hs.frontier_subset hz)
+  simpa only [ProbabilityMeasure.coe_mk, Measure.map_id, hz,
     Measure.map_apply_of_aemeasurable (h.1 _) hs.measurableSet, S, Set.preimage_ofPred_eq] using ht
 
 end TensorEngine.TopKLimit

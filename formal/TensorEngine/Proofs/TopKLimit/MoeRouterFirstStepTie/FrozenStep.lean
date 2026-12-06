@@ -86,7 +86,9 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
       simpa only [c, v, ← Finset.univ_product_univ, Finset.sum_product] using
         small_rms_combination (c := c) (v := v) Finset.univ
           (fun bj _ => hα bj.1 bj.2) (fun bj _ => hV bj.1 bj.2 l)
-    apply small_mono (small_add hsR hsV)
+    have hs := hsR.add hsV
+    rw [add_zero] at hs
+    apply small_mono hs
     exact .of_forall fun _ _ => by
       rw [abs_of_nonneg (rms_nonneg _), abs_of_nonneg (add_nonneg (rms_nonneg _) (rms_nonneg _))]
       exact rms_add_le _ _
@@ -149,11 +151,8 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
   have hmain : Programs.CvP (moeLaw N) (fun n θ =>
       (1 / (n : ℝ)) * ∑ i, wQ θ e i * h₀ n θ i) 0 := by
     have hs := independent_router_small (coreLaw N) ha₀ ha_tight e
-    have hm (n : ℕ) : Measurable (fun p : Core N n × (Fin N → Fin n → ℝ) =>
-        Ops.linear (1 / (n : ℝ)) p.2 (a n p.1) e) := by
-      have hh := ha₀ n
-      fun_prop
-    have ht := (small_measurePreserving (router_last_preserving N) hm).mpr hs
+    have ht := hs.transport (fun n => (router_last_preserving N n).measurable)
+      (fun n => (router_last_preserving N n).map_eq)
     convert ht using 1
     funext n θ
     simp only [Ops.linear_apply, ha_eq, wQ]
@@ -183,7 +182,9 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
         mul_le_mul_of_nonneg_right hr (rms_nonneg _)
       _ = rms (Q₁ n θ) * ((K : ℝ) * rms (h₁ n θ)) := by ring
       _ ≤ _ := le_abs_self _
-  apply small_mono (small_add (small_add hmain hdiff) hrow)
+  have hs := (hmain.add hdiff).add hrow
+  simp only [add_zero] at hs
+  apply small_mono hs
   filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
   intro θ
   apply le_of_eq
