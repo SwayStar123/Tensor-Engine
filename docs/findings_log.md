@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-05 — The one-layer router's first-step logits vanish in probability
+
+At the release routers' init (std n^-1, logits Θ(n^-1/2)), the router's gradient at init is the readout's fresh
+readout of the members' outputs: the readout is independent of them at init, whatever the selection. On a one-layer
+single-router MoE, Lean proves (`moe_router_first_step_tie`) that after one SGD step at the μP rate, and after one
+Adam step with fixed ε > 0 at the coherent gradient scale, every logit converges to 0 in probability. The aligned
+Θ(1) score step that `ROUTER_MAXIMALITY` sizes the router's lr for therefore does not occur at step 0 there; later
+steps are not covered. The mechanism suggests an n^-1/2 rate, which is not proved. Whether the release MoEs' deeper
+backward paths (DeepSeek's residual stack, Kimi's latent RMSNorm and up-projection) keep the vanishing is an open
+check. Measured alongside: the replica's decoder router use changes like n^-0.43 ± 0.02 against the engine's 0 (todo
+O21, findings 2026-11-23), a first-step check under Adam; the derived sign-coherence crossover gives -0.30. An n^-1/2
+step-0 change would be consistent, but this does not explain the miss: the replica's finite-width ε regime is
+unresolved. Consequence for the limit: the step-1 selection is decided below the coarse scale; the cutoff of a
+Gaussian fine field is strict iff no L² class is split on a reachable prefix (`no_reachable_split_iff`), and
+`moe_topk_sgd_two_scale` transfers the executed history under that condition and a Gaussian fluctuation CLT (paper
+proof P420 / P422 / P423, Lean deferred).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
