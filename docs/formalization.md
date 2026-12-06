@@ -374,8 +374,8 @@ Statement review (what each says; what it does not):
   For n ≥ 2/(Kη̄), K = χ + qβ, the measurable smallest minimiser has
   P(|nη̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, ½)²) with explicit `rateConst`; so not every measurable selector
   converges to one η* > 0. Not proved: anything about other selectors (p6's order-one random branch and (1.2)).
-  D_T(y) ∝ (|y|+1)²; for tanh D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ ½), D_3(0) ≈ 1.4e8; D_T grows like
-  T²·4^T. Not covered: sin (cos changes sign) and unbounded activations. The engine tie is
+  D_T(y) ∝ (|y|+1)²; for tanh D_1(0) ≈ 3.3e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ ½; the generic φ² Lipschitz
+  constant 2 replaced tanh's 1); D_T grows like T²·4^T. Not covered: sin (cos changes sign) and unbounded activations. The engine tie is
   `test_learning_rate_transfer_sp.py` (the engine's W_in / W_h1 init, SP's W_out init and shared lr, per covered
   activation), not a Lean theorem about `derive_for`.
 - [ ] **Open, original Gaussian rate:** first missing lemma is a root-n quantitative bound for the

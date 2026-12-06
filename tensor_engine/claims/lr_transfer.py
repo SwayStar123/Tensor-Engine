@@ -198,9 +198,10 @@ TANH_TWO_STEP_ORDER_ONE_DISPLACEMENT = Claim(
     library="TwoStepCert",
 )
 
-_GENX = ("the executed Gaussian-initialised two-hidden-layer MLP of `Programs.GenX` (activation act, backward factor "
-         "dact, any map; SGD has dact = act') trained by T SGD steps (lr η·n on raw U, W, v) on the single input "
-         "(1, 0) with loss derivative dl, read at step t ≤ T; the evaluation loss is (output − y)²/2")
+_GENX = ("the executed Gaussian-initialised two-hidden-layer MLP of `Programs.GenX` (activation act) after T GenX "
+         "updates (lr η·n on raw U, W, v) on the single input (1, 0), each backpropagating the loss derivative dl "
+         "through the backward factor dact (any map), read at step t ≤ T, with evaluation loss (output − y)²/2; the "
+         "updates are squared-loss SGD when dact = act' and dl f = f − y")
 
 LR_LIMIT_TRANSFER = Claim(
     name="lr_limit_transfer",
@@ -258,7 +259,7 @@ LR_ARGMIN_SET_TRANSFER = Claim(
 )
 
 # The registry activations `lr_limit_transfer` / `lr_argmin_set_transfer` cover: name, executed Lean forward and
-# backward (the derivative) and the regularity proved; uniform exactly for those the registry bounds
+# backward (the derivative) and the regularity proved; among them uniform exactly for those the registry bounds
 # (`Activation.magnitude` cap, checked by tests/test_learning_rate_transfer_instance.py)
 LR_TRANSFER_ACTIVATIONS = (
     ("tanh", "fun x : ℝ => Ops.tanhAct x", "fun x : ℝ => Ops.tanhVjp 1 x", "UniformRegular"),
@@ -291,7 +292,8 @@ TANH_ONE_STEP_SIGN_CHANGE = Claim(
     name="tanh_one_step_sign_change",
     used_by=_USED_BY,
     statement=("The sign-change hypothesis of `lr_limit_transfer`'s crossing conclusion holds for the tanh MLP at "
-               "T = t = 1, 0 < y < 1/240, bracket [1/2, 2]; for T ≥ 2 no instance is formalised."),
+               "T = t = 1, 0 < y < 1/240, bracket [1/2, 2]. This claim covers one step only (the two-step root ρ of "
+               "`tanh_two_step_order_one_displacement` brackets target 1 at T = 2)."),
     terms=(),
     lean_identity="""
 ∀ y : ℝ, 0 < y → y < 1 / 240 →
@@ -365,19 +367,19 @@ _SP_USED_BY = ("the SP contrast to the engine's μP rules on the same MLP graph 
                "(tests/test_learning_rate_transfer_sp.py checks a torch twin of `SPNet.genxStep` on the engine's "
                "W_in / W_h1 init, fan-in W_out, one shared SGD lr, for each `sp_activations` activation)")
 
-_SP_REGULAR = ("φ with derivative d, |φ| ≤ 1, 0 ≤ d ≤ 1, d 1-Lipschitz and a countable zero set (`SPNet.Regular`)")
+_SP_REGULAR = ("φ with derivative d, |φ| ≤ 1, 0 ≤ d ≤ 1, d 1-Lipschitz and φ's zero set countable (`SPNet.Regular`)")
 
 SP_MIN_ARGMIN_RATE = Claim(
     name="sp_min_argmin_rate",
     used_by=_SP_USED_BY,
     statement=("T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP "
                f"MLP with activation {_SP_REGULAR}, all three groups at one shared lr η; the loss is the post-step "
-               "loss on the training input, minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable "
+               "loss on the training input, minimised over [0, η̄] (η̄ > 0). The smallest minimiser `minArgmin` is a measurable "
                "argmin below every argmin, and with K = χ + qβ (q = E φ(Z)², χ = E φ(√q Z)², β = E d(√q Z)², K > 0), "
-               "for n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = "
-               "`SPNet.rateConst`. The content is the rate n η̂_min = 1/K + O_P(n^-1/2); for tanh D_1(0) ≈ 3.2e5 "
-               "(nontrivial from n ≈ 1.3e6 when Kδ ≥ 1/2), D_3(0) ≈ 1.4e8; D_T grows like T²·4^T, so for T ≥ 4 only "
-               "at impractical width"),
+               "for n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D(y)/(n min(Kδ, 1/2)²), D = "
+               "`SPNet.rateConst φ d T` (activation-dependent). The content is the rate n η̂_min = 1/K + O_P(n^-1/2); "
+               "for tanh D_1(0) ≈ 3.3e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ 1/2); D grows like T²·4^T, so for "
+               "T ≥ 3 only at impractical width"),
     terms=(),
     lean_identity="""
 ∀ (φ d : ℝ → ℝ), LearningRateTransfer.SPNet.Regular φ d →
