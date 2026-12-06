@@ -7,7 +7,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.FrozenLimit
-import TensorEngine.Proofs.Programs.Signs
 
 set_option linter.deprecated false
 
@@ -89,29 +88,22 @@ theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B
             (fun u f => (C.B : ℝ) * mult u / B * ylogistic (κ u) f) η lam (C.lay.outIdx (t * C.B + σ b))|})
       atTop (𝓝 0) := by
   have hle := le_of_fibers hfiber hmult
-  have hl : ∀ u, Lip (fun f => (C.B : ℝ) * mult u / B * ylogistic (κ u) f) := fun u => by
-    obtain ⟨L, hL0, hL⟩ := lip_ylogistic (κ u)
-    refine ⟨|(C.B : ℝ) * mult u / B| * L, by positivity, fun f f' => ?_⟩
-    rw [← mul_sub, abs_mul, mul_assoc]
-    exact mul_le_mul_of_nonneg_left (hL f f') (abs_nonneg _)
-  have hagg := agg_fibers s (fun b => ylogistic (ys b)) (fun u => ylogistic (κ u)) hmap
-    (fun b hb h0 f => by rw [ylogistic_smul, hκ b hb h0]) hfiber
+  have hl : ∀ u, Lip (fun f => (C.B : ℝ) * mult u / B * ylogistic (κ u) f) := fun u =>
+    lip_weighted_ylogistic _ (κ u)
+  have hbatch := BatchLimit.SignedBatch.tanh_weighted C.x hmap hsgn hκ hfiber
   have hτ' : 0 < ε0 ∨ ∀ w < C.T, 0 < tauB C μ (muMomStar C μ ks (nzExec ε0) Real.tanh
       (fun y => 1 - Real.tanh y ^ 2) (fun u f => (C.B : ℝ) * mult u / B * ylogistic (κ u) f) η lam) w := by
     rcases hτ with h | h | ⟨hx, hκ0, hη, hμ⟩
     · exact Or.inl h
     · exact Or.inr h
     obtain ⟨-, hd, hd2, -, hbd⟩ := tanh_logistic_T_hyps
-    have hdl : ∀ u < C.B, ∀ f, (C.B : ℝ) * mult u / B * ylogistic (κ u) f ≠ 0 := fun u hu f => by
-      have : (0 : ℝ) < mult u := by exact_mod_cast hmult u hu
-      have : (0 : ℝ) < C.B := by exact_mod_cast hB
-      have : (0 : ℝ) < B := by exact_mod_cast lt_of_lt_of_le hB hle
-      exact mul_ne_zero (by positivity) (ylogistic_ne_zero (hκ0 u hu) f)
+    have hdl : ∀ u < C.B, ∀ f, (C.B : ℝ) * mult u / B * ylogistic (κ u) f ≠ 0 := fun u hu f =>
+      mul_ne_zero (multiplicity_weight_ne_zero (lt_of_lt_of_le hB hle) hB (hmult u hu))
+        (ylogistic_ne_zero (hκ0 u hu) f)
     exact Or.inr (tau_exec_pos (ks := ks) (lam := lam) lip_tanh lip_dtanh hl hε hB
       (Or.inr ⟨AdamBatch.ridgeSep_tanh C.x hx, hasDerivAt_tanh⟩) hη hd hd2 hdl hbd hμ)
-  exact muon_exp_output_limit lip_tanh lip_dtanh Programs.GenX.abs_dtanh_le_one hl hε hτ' hB hle hagg
-    (fun b hb z => tanh_sign (hsgn b hb) z)
-    (fun b hb h0 z => dtanh_sign (hsgn b hb) h0 z) ht hb ε hε'
+  exact muon_exp_output_limit lip_tanh lip_dtanh Programs.GenX.abs_dtanh_le_one hl hε hτ' hB hle hbatch.agg
+    hbatch.act_s hbatch.dact_s ht hb ε hε'
 
 end Tanh
 

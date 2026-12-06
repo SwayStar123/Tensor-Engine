@@ -2,12 +2,14 @@
    when U (n × d), W (n × n), v (n) have iid N(0, 1) entries and zero Adam moments (`netLawD`, `networkStateD`), not
    only when read from the program's arrays (`init`): `init` is the network read from blocks 0, 1, ..., d + 1
    (`init_eq`), the run is measurable (`measurable_run`), and `GenX.netLawD_tendsto_std` transports. -/
-import TensorEngine.Proofs.AdamBatch.Limit
+import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.NetLaw.Transport
 
 open MeasureTheory Filter Topology Finset
 
 noncomputable section
+
+open TensorEngine.BatchLimit (meanGradU meanGradW meanGradV)
 
 namespace TensorEngine.Programs.AdamBatch
 
@@ -26,13 +28,13 @@ include ha hd hl
 
 lemma measurable_grads {α : Type*} [MeasurableSpace α] {W : α → Fin n → Fin n → ℝ} {U : α → Fin n → Fin d → ℝ}
     {v : α → Fin n → ℝ} (hW : Measurable W) (hU : Measurable U) (hv : Measurable v) :
-    Measurable (fun a => gradU c.act c.dact c.B c.xs c.dl (W a) (U a) (v a)) ∧
-    Measurable (fun a => gradW c.act c.dact c.B c.xs c.dl (W a) (U a) (v a)) ∧
-    Measurable (fun a => gradV c.act c.B c.xs c.dl (W a) (U a) (v a)) := by
+    Measurable (fun a => meanGradU c.act c.dact c.B c.xs c.dl (W a) (U a) (v a)) ∧
+    Measurable (fun a => meanGradW c.act c.dact c.B c.xs c.dl (W a) (U a) (v a)) ∧
+    Measurable (fun a => meanGradV c.act c.B c.xs c.dl (W a) (U a) (v a)) := by
   refine ⟨measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ?_,
     measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ?_, measurable_pi_iff.2 fun i => ?_⟩ <;>
-    refine (Finset.measurable_sum _ fun b hb => ?_).div_const _ <;>
-    have := hl b (mem_range.1 hb) <;>
+    refine (Finset.measurable_sum _ fun (b : Fin c.B) _ => ?_).const_mul _ <;>
+    have := hl b b.2 <;>
     simp only [BatchLimit.netGradU, BatchLimit.netGradW, BatchLimit.netGradV, BatchLimit.netDx1,
       BatchLimit.netDelta2, BatchLimit.netOut, BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.linearT, Ops.dot,
       Ops.sumFin_eq_sum] <;> fun_prop
@@ -55,7 +57,7 @@ lemma measurable_run (t : ℕ) :
   | succ t ih =>
     obtain ⟨hU, hW, hv, hmU, hwU, hmW, hwW, hmv, hwv⟩ := ih
     obtain ⟨hgU, hgW, hgV⟩ := measurable_grads ha hd hl hW hU hv
-    simp only [run, step, Training.adamUpd]
+    simp only [run, step, stepMean, BatchLimit.meanGrads, Training.adamUpd]
     have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> fun_prop
 
@@ -71,18 +73,7 @@ lemma init_eq (Ws : Idx (K c.B d T + 1) n → ℝ) :
   have hK := o_lt_K c T
   have hcol : ∀ k (hk : k ≤ d), (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by omega⟩ := fun k hk => by
     funext i
-    have hW : ¬ IsW d k := by unfold IsW; omega
-    have hmat : aMat c.B d T k = ⟨k + 1, by omega⟩ := by
-      unfold aMat
-      simp only [hW, ↓reduceIte]
-      exact Fin.ext (by simp; omega)
-    have htr : aTr d k = false := by unfold aTr; simp; omega
-    have hphi : ∀ u z : ℕ → ℝ, phiRow c k u z = 1 := fun u z => by
-      unfold phiRow
-      simp only [show ¬ (d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 0) by omega,
-        show ¬ (d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 2) by omega, ↓reduceIte]
-    rw [aA_col c T Ws (by omega) i]
-    simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, hphi, gaussianColumn]
+    simpa only [gaussianColumn, Ops.linear_apply, blk, mul_one] using aA_init c T Ws hk i
   simp only [init, networkStateD, stdNetworkD, blockNetworkD, Net.mk.injEq, and_true]
   exact ⟨funext fun i => funext fun j => congrFun (hcol j j.isLt.le) i, rfl, funext fun i => congrFun (hcol d le_rfl) i⟩
 

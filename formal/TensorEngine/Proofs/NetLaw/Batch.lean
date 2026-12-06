@@ -41,7 +41,7 @@ lemma measurable_netRun (ha : Measurable c.act) (hd : Measurable c.dact) (hl : â
   | zero => exact measurable_id
   | succ t ih =>
     simp only [netRun]
-    unfold stepU stepW stepV
+    unfold stepU stepW stepV meanGradU meanGradW meanGradV batchMean
     simp only [netGradU, netGradW, netGradV, netDx1, netDelta2, netOut, netH2, netH1,
       Ops.linear, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum]
     fun_prop

@@ -15,6 +15,15 @@ lemma ylogistic_smul (s y f : ℝ) : s * ylogistic y (s * f) = ylogistic (s * y)
   rw [show y * (s * f) = s * y * f by ring]
   ring
 
+lemma multiplicity_weight_ne_zero {B B' m : ℕ} (hB : 0 < B) (hB' : 0 < B') (hm : 0 < m) :
+    (B' : ℝ) * m / B ≠ 0 := by positivity
+
+lemma lip_weighted_ylogistic (w y : ℝ) : Lip (fun f => w * ylogistic y f) := by
+  obtain ⟨L, hL0, hL⟩ := lip_ylogistic y
+  refine ⟨|w| * L, by positivity, fun f f' => ?_⟩
+  rw [← mul_sub, abs_mul, mul_assoc]
+  exact mul_le_mul_of_nonneg_left (hL f f') (abs_nonneg _)
+
 lemma tanh_sign {s : ℝ} (h : s = 1 ∨ s = -1 ∨ s = 0) (z : ℝ) : Real.tanh (s * z) = s * Real.tanh z := by
   rcases h with rfl | rfl | rfl <;> simp [Real.tanh_neg]
 

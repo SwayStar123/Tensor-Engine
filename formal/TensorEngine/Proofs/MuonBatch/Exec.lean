@@ -14,6 +14,8 @@ open Finset Matrix
 
 noncomputable section
 
+open TensorEngine.BatchLimit (meanGradU meanGradW batchMean)
+
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core gramN)
@@ -34,7 +36,7 @@ lemma BatchLimit.netH1_stepU (η : ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n
     BatchLimit.netH1 (bStepU C act dact dl η W U v) x' i = BatchLimit.netH1 U x' i - η * (1 / (C.B : ℝ)) * ∑ b : Fin C.B,
       (BatchLimit.netDx1 act dact (dl b) W U v (C.x b) i * dact (BatchLimit.netH1 U (C.x b) i)) * ∑ k, C.x b k * x' k := by
   have hn := nz_of i
-  simp only [BatchLimit.netH1_apply, bStepU, bGradU, BatchLimit.netGradU, sub_mul, Finset.sum_sub_distrib]
+  simp only [BatchLimit.netH1_apply, bStepU, meanGradU, batchMean, BatchLimit.netGradU, sub_mul, Finset.sum_sub_distrib]
   congr 1
   simp only [Finset.mul_sum, Finset.sum_mul]
   rw [Finset.sum_comm]
@@ -164,12 +166,13 @@ lemma muInv_dx1 {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks act dact dl η lam
     (lt_S_of' htT.le hw hs) (lt_nb htT.le hb)]
 
 lemma muInv_gradW {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t) (i j : Fin n) :
-    bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
+    meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
       = 1 / (C.B : ℝ) * ∑ a : Fin C.B, 1 / (n : ℝ) * DD (t * C.B + a) i * XX (t * C.B + a) j
           * (1 / Real.sqrt n) := by
-  unfold bGradW BatchLimit.netGradW
+  unfold meanGradW batchMean BatchLimit.netGradW
   congr 1
   refine Finset.sum_congr rfl fun a _ => ?_
+  dsimp only
   rw [muInv_delta2 htT hI a.isLt i, hI.1 a a.isLt j]
 
 end Exec

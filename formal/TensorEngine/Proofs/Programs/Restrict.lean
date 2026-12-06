@@ -2,11 +2,11 @@
    one, so an event of the smaller family has at least the probability of its preimage. Used by the deduplication of a
    batch (`AdamBatch.Dedup`, `MuonBatch.Dedup`), whose program has fewer instructions than the repeated batch's. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.InProb.Prob
 
 set_option linter.deprecated false
 
-open MeasureTheory ProbabilityTheory
+open MeasureTheory ProbabilityTheory Filter Topology
 
 noncomputable section
 
@@ -41,6 +41,41 @@ lemma matsLaw_restrict_le {M M' n : ℕ} (hM : M' ≤ M) (S : Set (Idx M' n → 
 /-- The first M' matrices of the program of the full batch. -/
 def resWs {M M' n : ℕ} (hM : M' ≤ M) (Ws : Idx M n → ℝ) : Idx M' n → ℝ :=
   fun x => Ws (Fin.castLE hM x.1, x.2.1, x.2.2)
+
+
+/-- The initial row-sum columns agree under restriction to a prefix. -/
+lemma initRows_restrict {M M' n d : ℕ} (hM : M' ≤ M) (Ws : Idx M n → ℝ)
+    {a a' : Fin n → ℕ → ℝ} (h : ∀ i k, k ≤ d → ∃ hk : k + 1 < M,
+      a i k = (∑ j, Ws (⟨k + 1, hk⟩, i, j)) * (1 / Real.sqrt n))
+    (h' : ∀ i k, k ≤ d → ∃ hk : k + 1 < M',
+      a' i k = (∑ j, resWs hM Ws (⟨k + 1, hk⟩, i, j)) * (1 / Real.sqrt n)) :
+    ∀ i k, k ≤ d → a i k = a' i k := by
+  intro i k hk
+  obtain ⟨_, e⟩ := h i k hk
+  obtain ⟨_, e'⟩ := h' i k hk
+  rw [e, e']
+  rfl
+
+open InProb in
+/-- Convergence transfers through a prefix restriction, including a fixed scalar rescaling. -/
+theorem toConst_restrict_smul {M M' : ℕ} (hM : M' ≤ M) {Y : RV M} {Y' : RV M'} {s L : ℝ}
+    (hY : ∀ n Ws, Y n Ws = s * Y' n (resWs hM Ws)) (hL : ToConst Y' L) :
+    ToConst Y (s * L) := by
+  have hL' := toZero_const_mul hL s
+  intro ε hε
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL' ε hε) (fun n => zero_le) (fun n => ?_)
+  refine le_trans (measure_mono ?_) (matsLaw_restrict_le hM _)
+  intro Ws hWs
+  change ε ≤ |s * (Y' n (resWs hM Ws) - L)|
+  change ε ≤ |Y n Ws - s * L| at hWs
+  rw [hY, ← mul_sub] at hWs
+  exact hWs
+
+open InProb in
+/-- Convergence transfers through a prefix restriction. -/
+theorem toConst_restrict {M M' : ℕ} (hM : M' ≤ M) {Y : RV M} {Y' : RV M'} {L : ℝ}
+    (hY : ∀ n Ws, Y n Ws = Y' n (resWs hM Ws)) (hL : ToConst Y' L) : ToConst Y L := by
+  simpa only [one_mul] using toConst_restrict_smul hM (s := 1) (by simpa only [one_mul] using hY) hL
 
 
 end TensorEngine.Programs

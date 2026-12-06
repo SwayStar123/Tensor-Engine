@@ -23,12 +23,14 @@
      terms are deterministic functions Fs_(t,b)(δh2 history) and Gs_(t,b)(x1 history) of the row (the limits of the
      outer averages, `Consistent`), and whose output events are its moments. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.AdamBatch.Net
+import TensorEngine.Proofs.BatchLimit.Sample
 import TensorEngine.Proofs.Programs.Adam.Defs
 
 open MeasureTheory ProbabilityTheory Finset
 
 noncomputable section
+
+open TensorEngine.BatchLimit (Weights meanGrads)
 
 namespace TensorEngine.Programs.AdamBatch
 
@@ -228,23 +230,26 @@ section Run
 
 variable {n : ℕ}
 
-/-- One executed Adam step (the step count after it is t + 1): batch-mean gradients (`gradU/W/V`), EMA moments,
-    bias-corrected update with lr η, eps ε/n on U and v and lr η/√n, eps ε/(n√n) on W. -/
-def step (S : Net n d) (t : ℕ) : Net n d :=
-  let gU := gradU c.act c.dact c.B c.xs c.dl S.W S.U S.v
-  let gW := gradW c.act c.dact c.B c.xs c.dl S.W S.U S.v
-  let gv := gradV c.act c.B c.xs c.dl S.W S.U S.v
-  let mU := fun i j => c.β₁ * S.mU i j + (1 - c.β₁) * gU i j
-  let wU := fun i j => c.β₂ * S.wU i j + (1 - c.β₂) * (gU i j * gU i j)
-  let mW := fun i j => c.β₁ * S.mW i j + (1 - c.β₁) * gW i j
-  let wW := fun i j => c.β₂ * S.wW i j + (1 - c.β₂) * (gW i j * gW i j)
-  let mv := fun i => c.β₁ * S.mv i + (1 - c.β₁) * gv i
-  let wv := fun i => c.β₂ * S.wv i + (1 - c.β₂) * (gv i * gv i)
-  { U := fun i j => S.U i j - c.η * Training.adamUpd c.β₁ c.β₂ (c.ε / n) (t + 1) (mU i j) (wU i j)
+/-- The bias-corrected Adam update of the current weights and running moments. -/
+def stepMean (η β₁ β₂ ε : ℝ) (t : ℕ) (S : Net n d) (G : Weights n d) : Net n d :=
+  let gU := G.1
+  let gW := G.2.1
+  let gv := G.2.2
+  let mU := fun i j => β₁ * S.mU i j + (1 - β₁) * gU i j
+  let wU := fun i j => β₂ * S.wU i j + (1 - β₂) * (gU i j * gU i j)
+  let mW := fun i j => β₁ * S.mW i j + (1 - β₁) * gW i j
+  let wW := fun i j => β₂ * S.wW i j + (1 - β₂) * (gW i j * gW i j)
+  let mv := fun i => β₁ * S.mv i + (1 - β₁) * gv i
+  let wv := fun i => β₂ * S.wv i + (1 - β₂) * (gv i * gv i)
+  { U := fun i j => S.U i j - η * Training.adamUpd β₁ β₂ (ε / n) (t + 1) (mU i j) (wU i j)
     W := fun i j => S.W i j
-      - c.η / Real.sqrt n * Training.adamUpd c.β₁ c.β₂ (c.ε / (n * Real.sqrt n)) (t + 1) (mW i j) (wW i j)
-    v := fun i => S.v i - c.η * Training.adamUpd c.β₁ c.β₂ (c.ε / n) (t + 1) (mv i) (wv i)
+      - η / Real.sqrt n * Training.adamUpd β₁ β₂ (ε / (n * Real.sqrt n)) (t + 1) (mW i j) (wW i j)
+    v := fun i => S.v i - η * Training.adamUpd β₁ β₂ (ε / n) (t + 1) (mv i) (wv i)
     mU := mU, wU := wU, mW := mW, wW := wW, mv := mv, wv := wv }
+
+/-- One step of Adam on the batch-mean gradients at the μP rates. -/
+def step (S : Net n d) (t : ℕ) : Net n d :=
+  stepMean c.η c.β₁ c.β₂ c.ε t S (meanGrads c.act c.dact c.B c.xs c.dl S.W S.U S.v)
 
 /-- t executed Adam steps from S0. -/
 def run (S0 : Net n d) : ℕ → Net n d
