@@ -81,6 +81,18 @@ def proxyRead (act dact : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (
     (S : Fin B → Finset (Fin N)) (b : Fin B) (e : Fin N) (n : ℕ) (θ : MoeW N n) :=
   (∑ i, wQ θ e i * ungatedH act dact η dl xs S b n θ i) / n
 
+/-- The gate and loss derivative factor out of both expert transposes. -/
+private theorem expertBack_scaled {n : ℕ} (c : ℝ) (θ : MoeW N n) (S : Finset (Fin N))
+    (x : Fin 2 → ℝ) (χ : ℝ) (e : Fin N) (i : Fin n) :
+    Ops.linearT (1 / Real.sqrt n) (wW θ e) (moeDelta2 act dact φ c S θ x χ e) i =
+      (χ * moeGate act φ c S θ x e) * expertBack act dact x θ e i := by
+  have hδ : moeDelta2 act dact φ c S θ x χ e = fun j =>
+      (χ * moeGate act φ c S θ x e) *
+        (Ops.linearT (1 / Real.sqrt n) (wW2 θ e) (wv θ) j * dact (moeH2 act θ x e j)) := by
+    funext j
+    rw [moeDelta2, Ops.linearT_smul, mul_assoc]
+  rw [hδ, Ops.linearT_smul, expertBack]
+
 /-- P420 astra §2, unroll the first batch step (S; SGD only).
 The expert profile carries χg and the router profile χD. The factor n in the step
 cancels the readout scale; θ, including the matrices in expertBack, is pre-update. -/
@@ -95,7 +107,48 @@ theorem first_profiles {n : ℕ} (hn : 0 < n) (θ : MoeW N n) (S : Fin B → Fin
         ((∑ l, xs b l * x l) * dact (moeH1 θ (xs b) i) *
          ∑ e, (α b e * wQ θ e i + β b e * expertBack act dact (xs b) θ e i))) ∧
     (∀ e i, wQ θ' e i = wQ θ e i - η * ∑ b, α b e * moeH act θ (xs b) i) := by
-  sorry
+  intro c θ' χ α β
+  have hnR : (n : ℝ) ≠ 0 := by
+    exact_mod_cast (Nat.ne_of_gt hn)
+  have hc : (n : ℝ) * c = 1 := by
+    dsimp [c]
+    rw [one_div, mul_inv_cancel₀ hnR]
+  let profile (b : Fin B) (i : Fin n) :=
+    ∑ e, (α b e * wQ θ e i + β b e * expertBack act dact (xs b) θ e i)
+  have hδ (b : Fin B) (i : Fin n) :
+      moeDeltaH act dact φ dφ c (S b) θ (xs b) (χ b) i = profile b i := by
+    simp only [moeDeltaH, hc, one_mul, expertBack_scaled, profile, α, β]
+  have hU (i : Fin n) (l : Fin 2) :
+      wU θ' i l = wU θ i l - η * ∑ b,
+        profile b i * dact (moeH1 θ (xs b) i) * xs b l := by
+    change wU θ i l - η * n * (∑ b,
+      moeDeltaH act dact φ dφ c (S b) θ (xs b) (χ b) i *
+        dact (moeH1 θ (xs b) i) * xs b l / n) = _
+    rw [mul_assoc, Finset.mul_sum]
+    apply congrArg (fun z : ℝ => wU θ i l - η * z)
+    apply Finset.sum_congr rfl
+    intro b _
+    rw [hδ, ← mul_div_assoc, mul_comm (n : ℝ), mul_div_cancel_right₀ _ hnR]
+  constructor
+  · intro i
+    change moeH1 θ' x i = moeH1 θ x i - η * ∑ b,
+      (∑ l, xs b l * x l) * dact (moeH1 θ (xs b) i) * profile b i
+    simp only [moeH1, Ops.linear_apply, mul_one, hU, sub_mul, Finset.sum_sub_distrib]
+    apply congrArg (fun z : ℝ => (∑ l, wU θ i l * x l) - z)
+    simp only [Finset.mul_sum, Finset.sum_mul]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro b _
+    apply Finset.sum_congr rfl
+    intro l _
+    ring
+  · intro e i
+    change wQ θ e i - η * n * (∑ b, α b e * c * moeH act θ (xs b) i) = _
+    rw [mul_assoc, Finset.mul_sum]
+    apply congrArg (fun z : ℝ => wQ θ e i - η * z)
+    apply Finset.sum_congr rfl
+    intro b _
+    rw [← mul_assoc, mul_left_comm (n : ℝ), hc, mul_one]
 
 /-- P420 astra §2, coarse scalar restoration (M; P422 scalar localization).
 In a finite linear combination of profiles with tight empirical moments, one can freeze the
