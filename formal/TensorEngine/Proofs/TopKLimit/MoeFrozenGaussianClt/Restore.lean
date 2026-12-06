@@ -57,11 +57,89 @@ Use the moment-free rank theorem and NETSOR⊤+ master theorem on the augmented 
 all PL tests, not just first-degree tests, then have deterministic limits. -/
 lemma dual_good {p : Tape} (d : Dual p) :
     ∃ Z : Vec d.K → Vec d.K, GenX.Good d.run Z p.law := by
-  sorry
+  let σ : ℕ → ℝ := fun _ => 1
+  let ψ : Slot := fun _ _ _ => 0
+  let θ := GenX.thetaStarG d.mat d.tr σ d.φ ψ d.K d.K
+  have hψ : GenX.JointPL ψ := fun k => ⟨0, 0, fun u v => by simp [ψ]⟩
+  have hOK := GenX.pivotsOK_of_rankStable d.mat d.tr σ
+    (GenX.rankStableG_of_momentFree d.mat d.tr σ d.pl hψ d.mf d.K) d.K
+  refine ⟨GenX.zG d.mat d.tr σ d.φ d.K θ, ?_, ?_⟩
+  · intro c
+    exact (GenX.locPL_stGM d.mat d.tr σ d.φ d.pl d.K θ c 0).pl_at
+  · exact GenX.netsorGenM_master_deg d.mat d.tr σ d.pl hψ le_rfl hOK
 
 def JacLimit (p : Tape) (D : Mat p.K) : Prop :=
   (∀ j a, j ≤ a → D j a = 0) ∧
   ∀ j a, InProbTo p.law (fun n W => jac p n W j a) (D j a)
+
+/-- The clamped execution at stage k cannot see parameters at or after k. -/
+private lemma clamped_prefix_eq (p : Tape) (n : ℕ) (W : p.Draw n) (s t : Vec p.K)
+    (k : ℕ) (h : ∀ a : Fin p.K, a.val < k → s a = t a) :
+    GenX.gvarsT p.mat p.tr (GenX.xM (fun _ => 1) (p.clamp p.φ s) (p.clamp p.ψ s)) n k W =
+      GenX.gvarsT p.mat p.tr (GenX.xM (fun _ => 1) (p.clamp p.φ t) (p.clamp p.ψ t)) n k W := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    let X (v : Vec p.K) : GenX.InMap := GenX.xM (fun _ => 1) (p.clamp p.φ v) (p.clamp p.ψ v)
+    let G (v : Vec p.K) := GenX.gvarsT p.mat p.tr (X v) n k W
+    have hG : G s = G t := ih fun a ha => h a (Nat.lt_succ_of_lt ha)
+    have hX : GenX.xin (X s) (G s) k = GenX.xin (X t) (G t) k := by
+      funext i
+      rw [hG]
+      simp only [X, GenX.xin_xM _ _ _ _ le_rfl, Tape.clamp]
+      congr 2
+      funext a
+      split
+      · exact h _ (Nat.lt_succ_of_lt a.isLt)
+      · rfl
+    change GenX.gvarsT p.mat p.tr (X s) n (k + 1) W =
+      GenX.gvarsT p.mat p.tr (X t) n (k + 1) W
+    simp only [GenX.gvarsT]
+    rw [show GenX.xin (X s) (GenX.gvarsT p.mat p.tr (X s) n k W) k = _ from hX]
+    rw [show GenX.gvarsT p.mat p.tr (X s) n k W = _ from hG]
+
+/-- Restricting the readout to its prefix removes all later scalar parameters. -/
+private lemma atParam_prefix_eq (p : Tape) (n : ℕ) (W : p.Draw n) (j : Fin p.K)
+    (s t : Vec p.K) (h : ∀ a : Fin p.K, a.val < j.val → s a = t a) :
+    p.atParam n W s j = p.atParam n W t j := by
+  let X (v : Vec p.K) : GenX.InMap := GenX.xM (fun _ => 1) (p.clamp p.φ v) (p.clamp p.ψ v)
+  have hstage (v : Vec p.K) :
+      p.atParam n W v j =
+        GenX.momF (p.clamp p.ψ v) (GenX.gvarsT p.mat p.tr (X v) n j W) j := by
+    unfold Tape.atParam
+    rw [← GenX.gvarsT_restrictD p.mat p.tr (X v) j.isLt.le W]
+    exact (GenX.momF_restrict _ _ j.isLt.le j le_rfl).symm
+  rw [hstage s, hstage t, clamped_prefix_eq p n W s t j.val h]
+  simp only [GenX.momF_eq _ _ j.val, dite_eq_left le_rfl, Tape.clamp]
+  congr 1
+  refine Finset.sum_congr rfl fun i _ => ?_
+  congr 1
+  funext a
+  split
+  · exact h _ a.isLt
+  · rfl
+
+/-- A direction outside the readout prefix has zero derivative. -/
+private lemma jac_eq_zero (p : Tape) (n : ℕ) (W : p.Draw n) (j a : Fin p.K) (hja : j ≤ a) :
+    jac p n W j a = 0 := by
+  let f := fun s => p.atParam n W s j
+  let v : Vec p.K := Pi.single a 1
+  change fderiv ℝ f p.star v = 0
+  by_cases hf : DifferentiableAt ℝ f p.star
+  · let g := fun x : ℝ => p.star + x • v
+    have hg : HasDerivAt g v 0 := by
+      simpa [g] using ((hasDerivAt_id (0 : ℝ)).smul_const v).const_add p.star
+    have hg0 : g 0 = p.star := by simp [g]
+    have hconst : f ∘ g = fun _ => f p.star := by
+      funext x
+      apply atParam_prefix_eq
+      intro b hb
+      have hba : b ≠ a := ne_of_lt (lt_of_lt_of_le hb hja)
+      simp [g, v, Pi.single_eq_of_ne hba]
+    have hcomp := fderiv_comp_deriv_of_eq 0 hf hg.differentiableAt hg0.symm
+    rw [hconst, deriv_const, hg0, hg.deriv] at hcomp
+    exact hcomp.symm
+  · rw [fderiv_zero_of_not_differentiableAt hf, zero_apply]
 
 /-- P420 Astra (7), tangent LLN (S); P423 derivative at fixed matrices.
 Integrate each tangent readout test under the same population row law; response j ignores
@@ -69,7 +147,15 @@ scalar inputs indexed ≥ j, so this matrix of deterministic limits is strictly 
 lemma tangent_lln {p : Tape} {d : Dual p} (hd : Encodes d)
     {Z : Vec d.K → Vec d.K} (hg : GenX.Good d.run Z p.law) :
     ∃ D, JacLimit p D := by
-  sorry
+  let D : Mat p.K := fun j a => ∫ ξ, d.test j a (Z ξ) ∂(stdPi d.K)
+  have hD (j a : Fin p.K) : CvP p.law (fun n W => jac p n W j a) (D j a) := by
+    obtain ⟨L, q, hpl⟩ := d.test_pl j a
+    simpa only [CvP, hd.2.2, D] using hg.2 (d.test j a) L q hpl
+  refine ⟨D, ?_, hD⟩
+  intro j a hja
+  let (n : ℕ) : IsProbabilityMeasure (p.law n) :=
+    inferInstanceAs (IsProbabilityMeasure (matsLaw p.M n))
+  exact (hD j a).unique (by simpa only [jac_eq_zero p _ _ j a hja] using CvP.const (μ := p.law) 0)
 
 def SlowMax (p : Tape) : Prop :=
   ∀ δ : ℝ, 0 < δ →
