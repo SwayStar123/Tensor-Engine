@@ -98,6 +98,7 @@ import TensorEngine.Axioms.HyperFeedback
 import TensorEngine.Axioms.HyperDepth
 import TensorEngine.Axioms.Readouts
 import TensorEngine.Axioms.Decay
+import TensorEngine.Axioms.MuonSusceptibility
 import TensorEngine.Axioms.RouteFlips
 import TensorEngine.Axioms.FilterKernels
 import TensorEngine.Axioms.FilterWitnesses
