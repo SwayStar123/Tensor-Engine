@@ -12,7 +12,7 @@ open MuonBatch
 variable {C : Cfg} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η : ℝ} {F : MatMap}
   (form : ∀ t, F.SpanForm C.B t)
 
-local notation "DEC" => fun t => (form t).c
+local notation "DEC" => (fun t => MatMap.SpanForm.c (form t))
 local notation "K" => spanCore C form
 
 /-- At each step, the coefficients are continuous at the factor moments of the limit program. -/

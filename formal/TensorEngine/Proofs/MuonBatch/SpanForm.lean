@@ -52,7 +52,8 @@ def muonMat_spanForm (t : ℕ) : (muonMat B μ ks lam ε0).SpanForm B t where
       rw [Finset.mul_sum]
       refine Finset.sum_congr rfl fun b _ => ?_
       simp only [SpanBatch.factor_col, Equiv.symm_apply_apply, col_div b.isLt, nestCoeff]
-      rw [show (s : ℕ) = t ↔ s = Fin.last t from ⟨fun h => Fin.ext h, fun h => congrArg Fin.val h⟩]
+      have he : (s : ℕ) = t ↔ s = Fin.last t := ⟨fun h => Fin.ext h, fun h => congrArg Fin.val h⟩
+      simp only [he]
       ring
     have hA : gramN A A = gramBlock B Sum.inl (factorGram d h) := by
       ext p q
@@ -75,9 +76,9 @@ def muonMat_spanForm (t : ℕ) : (muonMat B μ ks lam ε0).SpanForm B t where
       rw [Finset.sum_comm]
     have hR : Real.sqrt n / n = 1 / Real.sqrt n := by
       field_simp
-      exact Real.mul_self_sqrt hn.le
-    rw [sub_eq_add_neg, ← neg_mul, ← neg_mul, div_eq_mul_inv]
-    simp only [Finset.mul_sum, Finset.sum_mul]
+      simpa only [pow_two] using Real.mul_self_sqrt hn.le
+    rw [sub_eq_add_neg, ← neg_mul, ← neg_mul]
+    simp only [div_eq_mul_inv, Finset.mul_sum, Finset.sum_mul]
     refine congrArg (W i j + ·) (Finset.sum_congr rfl fun p _ => ?_)
     refine Finset.sum_congr rfl fun q _ => ?_
     have hRR : Real.sqrt n * (1 / (n : ℝ)) = (Real.sqrt n)⁻¹ := by simpa [div_eq_mul_inv] using hR
@@ -93,9 +94,11 @@ def muonTau {t : ℕ} (g : FactorGram t B) : ℝ :=
 lemma muonMat_spanForm_continuousAt {t : ℕ} {g : FactorGram t B}
     (hnz : ContinuousAt (nzExec ε0) (muonTau B μ g))
     (p q : Factor t B) : ContinuousAt ((muonMat_spanForm B μ ks lam ε0 t).K p q) g := by
-  have hc := Muon.continuousAt_coreIter ks (P := gramBlock B Sum.inl) (Q := gramBlock B Sum.inr)
-    (continuous_pi fun p => continuous_pi fun q => (continuous_apply _).comp (continuous_apply _))
-    (continuous_pi fun p => continuous_pi fun q => (continuous_apply _).comp (continuous_apply _)) (diagN B μ t) hnz
+  have hblock (f : Factor t B → Factor t B ⊕ Factor t B) : Continuous (gramBlock B f) := by
+    refine continuous_pi fun i => continuous_pi fun j => ?_
+    change Continuous (fun g : FactorGram t B => g (f (finProdFinEquiv.symm i)) (f (finProdFinEquiv.symm j)))
+    exact (continuous_apply _).comp (continuous_apply _)
+  have hc := Muon.continuousAt_coreIter ks (hblock Sum.inl) (hblock Sum.inr) (diagN B μ t) hnz
   exact continuousAt_const.mul ((continuous_apply (finProdFinEquiv q)).continuousAt.comp
     ((continuous_apply (finProdFinEquiv p)).continuousAt.comp hc))
 
@@ -108,12 +111,12 @@ variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl : ℕ → 
 private lemma gramBlock_left (m : ℕ → ℝ) (t : ℕ) :
     gramBlock C.B Sum.inl (readGram C m t) = gdB C m ((t + 1) * C.B) := by
   ext i j
-  simp [gramBlock, readGram, gramIdx, gdB]
+  simp only [gramBlock, readGram, gramIdx, gdB, Matrix.of_apply, Equiv.apply_symm_apply]
 
 private lemma gramBlock_right (m : ℕ → ℝ) (t : ℕ) :
     gramBlock C.B Sum.inr (readGram C m t) = gxB C m ((t + 1) * C.B) := by
   ext i j
-  simp [gramBlock, readGram, gramIdx, gxB]
+  simp only [gramBlock, readGram, gramIdx, gxB, Matrix.of_apply, Equiv.apply_symm_apply]
 
 lemma muonTau_at_moments (C : Cfg) (μ : ℝ) (m : ℕ → ℝ) (t : ℕ) :
     muonTau C.B μ (readGram C m t) = tauB C μ m t := by
@@ -153,9 +156,10 @@ theorem muon_readsSpan :
         coreB C μ ks (nzExec ε0) M t p q * d2B C μ ks (nzExec ε0) act dact dl η lam (R i) M p
           * act (h1B C μ ks (nzExec ε0) act dact η lam (R j) M q) := by
     rw [sum_flat]
-    simp_rw [← hg, coeff_at_moments, Equiv.apply_symm_apply, D, H, left, right, mul_assoc (-lam), ← Finset.mul_sum]
+    simp_rw [← hg, coeff_at_moments, Equiv.apply_symm_apply, mul_assoc (-lam), ← Finset.mul_sum]
     congr 1
-    exact Finset.sum_congr rfl fun p _ => Finset.sum_congr rfl fun q _ => by ring
+    refine Finset.sum_congr rfl fun p _ => Finset.sum_congr rfl fun q _ => ?_
+    simp only [D, H, left, right, Equiv.apply_symm_apply, h1B, d2B, R, M]
   change W i j + (∑ p, ∑ q, (muonMat_spanForm C.B μ ks lam ε0 t).K p q (factorGram D H) * D p i * H q j)
     / Real.sqrt n = _
   rw [hs]

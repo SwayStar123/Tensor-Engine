@@ -9,13 +9,15 @@ theorem span_batch_limit_identity_holds : span_batch_limit_identity := by
   exact output_limit form ha hd hdB hl hB hcont ht hb
 
 theorem span_batch_linear_filters_identity_holds : span_batch_linear_filters_identity := by
-  intro C act dact dl η λ β wd hB ha hd ⟨Bd, hdB⟩ hl
+  intro C act dact dl η lr β wd hB ha hd ⟨Bd, hdB⟩ hl
   constructor
-  · intro t ht b hb
-    exact output_limit (Programs.sgdMat_spanForm λ C.B) ha hd hdB hl hB
+  · dsimp only
+    intro t ht b hb
+    exact output_limit (Programs.sgdMat_spanForm lr C.B) ha hd hdB hl hB
       (fun _ _ _ _ => continuousAt_const) ht hb
-  · intro t ht b hb
-    exact output_limit (Programs.heavyBallMat_spanForm λ β wd C.B) ha hd hdB hl hB
+  · dsimp only
+    intro t ht b hb
+    exact output_limit (Programs.heavyBallMat_spanForm lr β wd C.B) ha hd hdB hl hB
       (fun _ _ _ _ => continuousAt_const) ht hb
 
 end TensorEngine

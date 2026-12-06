@@ -51,14 +51,14 @@ SPAN_BATCH_LINEAR_FILTERS = Claim(
     ),
     terms=(),
     lean_identity=_lean("""
-∀ (C : Programs.GenX.MuonBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η λ β wd : ℝ), 0 < C.B →
+∀ (C : Programs.GenX.MuonBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lr β wd : ℝ), 0 < C.B →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∃ Bd : ℝ, ∀ x, |dact x| ≤ Bd) →
   (∀ b, Continuous (dl b)) →
-  (let F := Programs.sgdMat λ
-   let form := Programs.sgdMat_spanForm λ C.B
+  (let F := Programs.sgdMat lr
+   let form := Programs.sgdMat_spanForm lr C.B
    """ + _CONCLUSION + """) ∧
-  (let F := Programs.heavyBallMat λ β wd
-   let form := Programs.heavyBallMat_spanForm λ β wd C.B
+  (let F := Programs.heavyBallMat lr β wd
+   let form := Programs.heavyBallMat_spanForm lr β wd C.B
    """ + _CONCLUSION + ")"),
 )
 

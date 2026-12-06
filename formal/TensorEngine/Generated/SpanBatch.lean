@@ -22,18 +22,18 @@ def span_batch_limit_identity : Prop :=
 /-- The batch span limit applies to SGD and to heavy ball with decoupled weight decay: their coefficients in the gradient-history span are independent of the Gram moments. For a batch-mean loss, normalize the gradient term by 1/B without changing the decay factor.
     Used by: the SGD and heavy-ball (with optional decoupled weight decay) instances of span_batch_limit. -/
 def span_batch_linear_filters_identity : Prop :=
-  ∀ (C : Programs.GenX.MuonBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η λ β wd : ℝ), 0 < C.B →
+  ∀ (C : Programs.GenX.MuonBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lr β wd : ℝ), 0 < C.B →
     Programs.GenX.Lip act → Programs.GenX.Lip dact → (∃ Bd : ℝ, ∀ x, |dact x| ≤ Bd) →
     (∀ b, Continuous (dl b)) →
-    (let F := Programs.sgdMat λ
-     let form := Programs.sgdMat_spanForm λ C.B
+    (let F := Programs.sgdMat lr
+     let form := Programs.sgdMat_spanForm lr C.B
      ∀ t ≤ C.T, ∀ b < C.B, ∀ ε > 0,
     Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
       |BatchLimit.netOut act (Programs.GenX.SpanBatch.state C (fun s => (form s).c) (Programs.GenX.SpanBatch.spanCore C form) act dact dl η (-1) Ws F t).2.1 (Programs.GenX.SpanBatch.state C (fun s => (form s).c) (Programs.GenX.SpanBatch.spanCore C form) act dact dl η (-1) Ws F t).1 (Programs.GenX.SpanBatch.state C (fun s => (form s).c) (Programs.GenX.SpanBatch.spanCore C form) act dact dl η (-1) Ws F t).2.2.1 (C.x b)
         - Programs.GenX.SpanBatch.limitMoment C (fun s => (form s).c) (Programs.GenX.SpanBatch.spanCore C form) act dact dl η (-1) (C.lay.outIdx (t * C.B + b))|})
       Filter.atTop (nhds 0)) ∧
-    (let F := Programs.heavyBallMat λ β wd
-     let form := Programs.heavyBallMat_spanForm λ β wd C.B
+    (let F := Programs.heavyBallMat lr β wd
+     let form := Programs.heavyBallMat_spanForm lr β wd C.B
      ∀ t ≤ C.T, ∀ b < C.B, ∀ ε > 0,
     Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
       |BatchLimit.netOut act (Programs.GenX.SpanBatch.state C (fun s => (form s).c) (Programs.GenX.SpanBatch.spanCore C form) act dact dl η (-1) Ws F t).2.1 (Programs.GenX.SpanBatch.state C (fun s => (form s).c) (Programs.GenX.SpanBatch.spanCore C form) act dact dl η (-1) Ws F t).1 (Programs.GenX.SpanBatch.state C (fun s => (form s).c) (Programs.GenX.SpanBatch.spanCore C form) act dact dl η (-1) Ws F t).2.2.1 (C.x b)
