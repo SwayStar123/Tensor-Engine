@@ -171,8 +171,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             shift = _own_shifts(transform, g_fused, damped_at, fan_in, fan_out, by_reader)
             why = shift if isinstance(shift, str) else _accepted(steps, name, shift)
         elif share not in (RowBlocks.SPANNED, RowBlocks.SPANNED_BAND, RowBlocks.RATIO):
-            why = ("its step does not rescale with its rows (`row_scaling`) and its transform declares no share "
-                   "(`RowBlocks`)")
+            why = "its transform declares no share (`RowBlocks`)"      # and its step has no `row_scaling`
         elif largest is None and not all(is_mono(g) for g in gradients):
             why = "an envelope among them, not ordered on every ray"
         else:
