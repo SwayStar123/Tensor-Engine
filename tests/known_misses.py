@@ -686,9 +686,8 @@ MISSES += (
          "(experiments/demos/PROTOCOL.md 'Cost')",
          "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
-    Miss("unit gauge refusals", "deepseek", "refused: no init moment for the top-k keymasks, the shared K = V attends "
-         "and the indexers' head sums",
-         "`predict` carries `along.Along`, but no rule derives these reads' moments along a fixed axis",
+    Miss("unit gauge refusals", "deepseek", "refused: no init moment for the top-k keymasks and the shared K = V "
+         "attends", "`predict` carries `along.Along`, but no rule derives a moment of operands that read one draw",
          "todo O20 'Init moments along fixed axes' (a, b, c)",
          "its init moment has no rule for correlated operands"),
 )

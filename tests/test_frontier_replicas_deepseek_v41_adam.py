@@ -39,11 +39,11 @@ FIXED = 1e-6        # a normalised tensor's mean square is one number at every i
 
 @shared.reading("deepseek_v41", "adam")
 def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_attends(replica_tier, monkeypatch):
-    """Init moments along fixed axes (todo O20). Refused: each top-k keymask (its selector reads the scores' keys),
-    each attend (its values are the scores' keys) and the indexers' head sums, whose weights, a slice of a normed mHC
-    stream, are not certified to read distinct draws along the heads (`Context.distinct`). Carried
-    (`Primitive.carries_along`): the reads of the mHC streams. With the keymasks and the head sums read as their rules
-    read them and each attend's output replaced by its executed mean square (over inits of their own), every other
+    """Init moments along fixed axes (todo O20). Refused, the first in graph order: each top-k keymask (its selector
+    reads the scores' keys) and each attend (its values are the scores' keys). Carried (`Primitive.carries_along`):
+    every mix, the reads of the mHC streams and the indexers' head sums (their weights a fresh linear's output, distinct
+    draws along the heads: `Context.distinct`). With the keymasks read as their rules read them, any uncarried mix
+    waived, and each attend's output replaced by its executed mean square (over inits of their own), every other
     tensor's prediction but the probabilities' (no unit-scale RMS: NaN), each read's among them, meets the executed
     inits within its sampling band (the stand-ins' own sampling error not added to it); the pass states the stream
     moments, the mixed streams' norm statistic at its mean, the Sinkhorn quadrature and the Gaussian activation
@@ -57,7 +57,8 @@ def test_deepseek_v41_init_moments_derive_up_to_its_topk_keymasks_and_shared_kv_
     topk = {op.output.name for op in graph.ops if op.kind == "keymask" and op.attrs["mode"] == "topk"}
     assert set(model.unpredicted) == attends | topk
     assert all("keymask reads" in model.unpredicted[name] for name in topk)
-    with pytest.raises(DerivationError, match="mix reads the entries of .* as uncorrelated at init"):
+    first = next(op.output.name for op in graph.ops if op.output.name in model.unpredicted)
+    with pytest.raises(DerivationError, match=re.escape(model.unpredicted[first])):
         model.predicted_rms(rep.seq)
     carried = {name for name, records in model.correlated.items() if any(c.along is not None for c in records)}
     assert carried == {op.output.name for op in graph.ops if op.kind == "mix"}
