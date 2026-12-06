@@ -34,8 +34,6 @@ lemma decode {k : ℕ} (hk : c.o ≤ k) : k = c.o + (c.posOf k + c.bsz * c.stepO
   have := Nat.mod_add_div (k - c.o) c.bsz
   omega
 
-lemma posOf_lt (k : ℕ) : c.posOf k < c.bsz := Nat.mod_lt _ c.bsz_pos
-
 lemma bsz_mul_lt {s t : ℕ} (h : s < t) : c.bsz * s + c.bsz ≤ c.bsz * t := by
   have := Nat.mul_le_mul_left c.bsz (Nat.succ_le_of_lt h)
   rw [Nat.mul_succ] at this
