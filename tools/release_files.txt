@@ -3073,10 +3073,14 @@ formal/TensorEngine/Proofs/VardimRate/BalancedProfile.lean
 formal/TensorEngine/Proofs/VardimRate/BalancedProjection.lean
 formal/TensorEngine/Proofs/VardimRate/BalancedTracking.lean
 formal/TensorEngine/Proofs/VardimRate/Defs.lean
+formal/TensorEngine/Proofs/VardimRate/Empirical.lean
 formal/TensorEngine/Proofs/VardimRate/Forward.lean
 formal/TensorEngine/Proofs/VardimRate/Initial.lean
 formal/TensorEngine/Proofs/VardimRate/RateSummability.lean
 formal/TensorEngine/Proofs/VardimRate/Resampling.lean
+formal/TensorEngine/Proofs/VardimRate/Shared.lean
+formal/TensorEngine/Proofs/VardimRate/SharedRate.lean
+formal/TensorEngine/Proofs/VardimRate/SharedWitness.lean
 formal/TensorEngine/Proofs/VardimRate/SlowMin.lean
 formal/TensorEngine/Proofs/VardimRate/SlowMinTwoLayer.lean
 formal/TensorEngine/Proofs/VardimRate/Summability.lean

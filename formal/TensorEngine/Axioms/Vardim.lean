@@ -59,6 +59,10 @@ namespace TensorEngine
 #print axioms vardim_feedback_initial_as_of_ratio_identity_holds
 #print axioms vardim_feedback_initial_bplike_law_identity_holds
 #print axioms vardim_feedback_initial_witness_identity_holds
+#print axioms vardim_shared_innovations_as_identity_holds
+#print axioms vardim_gaussian_shared_innovations_as_identity_holds
+#print axioms vardim_shared_vs_product_identity_holds
+#print axioms vardim_shared_innovations_rate_identity_holds
 #print axioms VardimReal.ClassSeeds.bplike_of_signed
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy

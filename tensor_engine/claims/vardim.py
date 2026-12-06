@@ -16,7 +16,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCBackpropStacked",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
-    "TensorEngine.Proofs.VardimRate.SlowMinTwoLayer",
+    "TensorEngine.Proofs.VardimRate.SharedWitness",
     "TensorEngine.Proofs.VardimRate.Unbalanced",
     "TensorEngine.Proofs.VardimEpsFree.NormWitness",
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
@@ -970,7 +970,7 @@ VARDIM_SLOW_MIN_NOT_AS = Claim(
         "TP1’s minimum-width assertion [L:3811] is false as an almost-sure statement on its own product "
         "space [L:4104]. CE18 uses one Gaussian input, and its two-layer ReLU variant tests each width m "
         "exactly once. For forward pseudo-Lipschitz programs the conclusion holds in probability and almost "
-        "surely under shared innovations (P72 Prop 20)."
+        "surely under shared innovations (P72 Prop 20, vardim_shared_vs_product)."
     ),
     terms=(),
     lean_identity="""
@@ -1325,6 +1325,104 @@ E.body.φ 3 ![0, 0, 1] ![0, 1, 1] ≠ E.body.φ 3 ![0, 0, 2] ![0, 1, 1] ∧
 """,
 )
 
+VARDIM_SHARED_INNOVATIONS_AS = Claim(
+    name="vardim_shared_innovations_as",
+    used_by="No rule consumes this claim",
+    statement=(
+        "P72 Prop 20: for moment-free pseudo-Lipschitz forward programs with constant initial vectors, every "
+        "profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through "
+        "P72's Cholesky resampling (22), so every profile's marginal is the exact program law. Off one null set, "
+        "for every class and pseudo-Lipschitz test, the class average converges as the minimum width grows. Versus "
+        "TP1 [L:3771, L:3811] it is stronger (uniform over the whole width lattice, no ratio or summability "
+        "condition), narrower (pseudo-Lipschitz, not controlled, maps and tests) and differently coupled: TP1's "
+        "product space [L:4102-4113] makes it false (vardim_slow_min_not_as)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T : ℕ} {L : ℝ} {p : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T),
+  (∀ n : C → ℕ, (∀ b, 0 < n b) →
+    (VardimReal.Forward.sharedLaw T).map (VardimReal.Forward.sharedHistory S n) =
+      (VardimReal.law S n).map (fun W => VardimReal.execute S n W T)) ∧
+  ∀ᵐ E ∂VardimReal.Forward.sharedLaw T, ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ),
+    (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
+      N ≤ VardimReal.minDim n →
+      |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
+        S.realLimit (fun _ => 1) c ψ| < ε
+""",
+)
+
+VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
+    name="vardim_gaussian_shared_innovations_as",
+    used_by="No rule consumes this claim",
+    statement=(
+        "vardim_shared_innovations_as with independent Gaussian input rows of any within-class mean and "
+        "covariance, singular allowed (R2), drawn as extra innovation columns. At every profile the coupled class "
+        "average has the law of the native class average; only this scalar law is identified. Off one null set "
+        "every pseudo-Lipschitz test converges to the encoded limit, uniformly over the width lattice."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ}
+  (I : VardimReal.GaussianInputs C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) (hf : S.Forward T)
+  (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p),
+  (∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) →
+    ∀ n : C → ℕ, (∀ b, 0 < n b) →
+    (VardimReal.Forward.sharedLaw (I.d + T)).map (fun E => VardimReal.empiricalAverage (I.encoded S φ) n
+      (VardimReal.Forward.sharedHistory (I.encoded S φ) n E) c (I.encodedTest c ψ)) =
+    (I.inputLaw S n).map (I.inputAverage S φ n c ψ)) ∧
+  ∀ᵐ E ∂VardimReal.Forward.sharedLaw (I.d + T), ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ),
+    (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
+      N ≤ VardimReal.minDim n →
+      |VardimReal.empiricalAverage (I.encoded S φ) n (VardimReal.Forward.sharedHistory (I.encoded S φ) n E) c
+          (I.encodedTest c ψ) - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)| < ε
+""",
+)
+
+VARDIM_SHARED_VS_PRODUCT = Claim(
+    name="vardim_shared_vs_product",
+    used_by="Nondegenerate witness for vardim_gaussian_shared_innovations_as; no rule consumes it.",
+    statement=(
+        "The coupling decides TP1's almost-sure claim: for the two-layer ReLU program of vardim_slow_min_not_as "
+        "(squared-output average, limit 1/2), TP1's product coupling along the slow schedule fails almost surely, "
+        "while the shared-innovation average has the same law at every profile and converges almost surely, on "
+        "the whole width lattice and along that schedule."
+    ),
+    terms=(),
+    lean_identity="""
+(∀ᵐ ω ∂VardimRate.slowMinProduct VardimRate.slowMinTwoSpec, ¬ Tendsto (fun k =>
+  VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate
+    (VardimRate.slowMinProfile k) (T := 2) false (fun u => u 2 ^ 2) (ω k)) atTop (𝓝 (1 / 2))) ∧
+  (∀ n : Bool → ℕ, (∀ b, 0 < n b) →
+    (VardimReal.Forward.sharedLaw (VardimRate.slowMinInputs.d + 2)).map (VardimRate.slowMinShared n) =
+      (VardimRate.slowMinInputs.inputLaw VardimRate.slowMinTwoSpec n).map
+        (VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate n (T := 2)
+          false (fun u => u 2 ^ 2))) ∧
+  ∀ᵐ E ∂VardimReal.Forward.sharedLaw (VardimRate.slowMinInputs.d + 2),
+    (∀ ε > 0, ∃ N : ℕ, ∀ n : Bool → ℕ, N ≤ VardimReal.minDim n → |VardimRate.slowMinShared n E - 1 / 2| < ε) ∧
+    Tendsto (fun k => VardimRate.slowMinShared (VardimRate.slowMinProfile k) E) atTop (𝓝 (1 / 2))
+""",
+)
+
+VARDIM_SHARED_INNOVATIONS_RATE = Claim(
+    name="vardim_shared_innovations_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Rate form of vardim_shared_innovations_as (P72 Prop 20): for each test, tolerance and order s, the "
+        "probability that some profile of minimum width at least N deviates is at most K N⁻ˢ. K exists but is "
+        "not explicit."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
+  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+  ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → VardimReal.Forward.sharedLaw T {E | ∃ n : C → ℕ, N ≤ VardimReal.minDim n ∧
+    ε ≤ |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
+      S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((N : ℝ≥0∞)⁻¹) ^ s
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
@@ -1341,7 +1439,9 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           RMS_NORM_LAYER_NORM_REAL_RATIOS, UNIFORM_TIGHT_EMPIRICAL_ABS_POWER,
           CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS, CDC_BPLIKE_PLUS_WITNESS, VARDIM_FEEDBACK_INITIAL_BALANCED_RATE,
           VARDIM_FEEDBACK_INITIAL_AS_OF_SUMMABLE, VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES,
-          VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO, VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW, VARDIM_FEEDBACK_INITIAL_WITNESS)
+          VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO, VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW, VARDIM_FEEDBACK_INITIAL_WITNESS,
+          VARDIM_SHARED_INNOVATIONS_AS, VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS, VARDIM_SHARED_VS_PRODUCT,
+          VARDIM_SHARED_INNOVATIONS_RATE)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",

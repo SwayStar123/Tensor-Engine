@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.VardimRate.SharedRate
 
 namespace TensorEngine
 
@@ -211,5 +212,18 @@ theorem vardim_feedback_initial_witness_identity_holds : vardim_feedback_initial
     fun m => ⟨rfl, rfl⟩, ?_⟩
   intro Ω _ Pr q hq hlaw
   exact initial_alternating_as Pr q hq hlaw
+
+
+theorem vardim_shared_innovations_as_identity_holds : vardim_shared_innovations_as_identity :=
+  @VardimReal.vardim_shared_innovations_as
+
+theorem vardim_gaussian_shared_innovations_as_identity_holds : vardim_gaussian_shared_innovations_as_identity :=
+  fun S _ I φ hf hφ => I.shared_innovations_as S φ hf hφ
+
+theorem vardim_shared_vs_product_identity_holds : vardim_shared_vs_product_identity :=
+  VardimRate.vardim_shared_vs_product
+
+theorem vardim_shared_innovations_rate_identity_holds : vardim_shared_innovations_rate_identity :=
+  fun S _ _ _ _ _ P hf c ψ hψ ε hε s => VardimReal.vardim_shared_innovations_rate S P hf c ψ hψ ε hε s
 
 end TensorEngine
