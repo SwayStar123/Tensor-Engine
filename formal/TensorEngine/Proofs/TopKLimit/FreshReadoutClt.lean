@@ -36,7 +36,7 @@ private lemma mixtureCharLimit {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n
     {ι : Type} [Fintype ι] [DecidableEq ι]
     (G : ∀ n, Ω n → Matrix ι ι ℝ) (K : Matrix ι ι ℝ)
     (hGm : ∀ n, Measurable (G n)) (hG : ∀ n ω, (G n ω).PosSemidef) (hK : K.PosSemidef)
-    (hlim : ∀ a b, InProbTo P (fun n ω => G n ω a b) (K a b))
+    (hlim : ∀ a b, Programs.CvP P (fun n ω => G n ω a b) (K a b))
     (t : EuclideanSpace ℝ ι) (V : ∀ n, Ω n → ℂ) (hVm : ∀ n, AEMeasurable (V n) (P n))
     (hVb : ∀ n ω, ‖V n ω‖ ≤ 1) (v : ℂ)
     (hV : Tendsto (fun n => ∫ ω, V n ω ∂P n) atTop (𝓝 v)) :
@@ -104,7 +104,6 @@ theorem fresh_readout_clt_identity_holds : fresh_readout_clt_identity := by
         ((measurable_pi_apply i).comp ((measurable_pi_apply e).comp measurable_snd)).mul
           ((measurable_pi_apply i).comp ((measurable_pi_apply j).comp
             ((hhm n).comp measurable_fst)))).const_mul _
-  refine ⟨hXm, ?_⟩
   -- Use Euclidean coordinates for Lévy's theorem, then return to the original arrays.
   let E := EuclideanSpace ℝ (Fin N × Fin M)
   let F := EuclideanSpace ℝ (Fin m)
@@ -156,7 +155,7 @@ theorem fresh_readout_clt_identity_holds : fresh_readout_clt_identity := by
           (((measurable_pi_apply i).comp (measurable_pi_apply a.2)).comp (hhm n)).mul
             (((measurable_pi_apply i).comp (measurable_pi_apply b.2)).comp (hhm n))).const_mul _
       · exact measurable_const
-    have hGlim (a b : Fin N × Fin M) : InProbTo P (fun n ω => G n ω a b) (K' a b) := by
+    have hGlim (a b : Fin N × Fin M) : Programs.CvP P (fun n ω => G n ω a b) (K' a b) := by
       simp_rw [hG_eq, hK_eq, kronK]
       by_cases hab : a.1 = b.1
       · simpa only [hab, if_true] using hK a.2 b.2
@@ -171,9 +170,7 @@ theorem fresh_readout_clt_identity_holds : fresh_readout_clt_identity := by
     have hnorm (y : Fin m → ℝ) : ‖phase y‖ = 1 := Complex.norm_exp_ofReal_mul_I _
     have hphaseLim : Tendsto (fun n => ∫ ω, phase (Y n ω) ∂P n) atTop
         (𝓝 (∫ y, phase y ∂μY)) := by
-      have hd : TendstoInDistribution Y atTop id P μY :=
-        (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ hY.1 aemeasurable_id).mpr
-          (fun f => hY.2 f f.continuous ⟨‖f‖, fun x => (Real.norm_eq_abs _).symm.trans_le (f.norm_coe_le_norm x)⟩)
+      have hd := inLawTo_iff_tendstoInDistribution.1 hY
       let f : BoundedContinuousFunction (Fin m → ℝ) ℂ :=
         BoundedContinuousFunction.mkOfBound ⟨phase, hphase⟩ 2 (fun x y => by
           rw [dist_eq_norm]
@@ -243,34 +240,17 @@ theorem fresh_readout_clt_identity_holds : fresh_readout_clt_identity := by
         show ν = (gaussField N R).prod μY from rfl,
         ← Measure.map_prod_map _ _ hp₁ hp₂, charFun_prod]
       have hgauss : (gaussField N R).map p₁ = multivariateGaussian 0 K' := by
-        unfold gaussField
-        rw [Measure.map_map hp₁ (by fun_prop)]
-        rw [← matrixGaussian B]
-        apply congrArg (fun f => (stdG (Fin N × Fin M)).map f)
-        funext q
-        apply congrArg (WithLp.toLp 2)
-        funext a
-        exact (bdMat_mulVec R q a).symm
+        rw [gaussField_eq_map_gaussLaw, Measure.map_map hp₁ (by fun_prop), ← matrixGaussian B]
+        unfold gaussLaw
+        exact Measure.map_map (hp₁.comp (by fun_prop)) (by fun_prop)
       let χ (z : F) := Complex.exp ((⟪z, (WithLp.ofLp t).2⟫ : ℝ) * Complex.I)
       have hχ : Continuous χ := by unfold χ; fun_prop
       have hy : charFun (μY.map p₂) (WithLp.ofLp t).2 = ∫ y, phase y ∂μY :=
         integral_map hp₂.aemeasurable hχ.aestronglyMeasurable
       rw [hgauss, hy]
     simpa only [hchar, hchar₀] using hmix
-  intro g hg ⟨C, hC⟩
-  let f : BoundedContinuousFunction J ℝ :=
-    BoundedContinuousFunction.mkOfBound ⟨g ∘ unpack, hg.comp hu⟩ (2 * C) (fun x y => by
-      rw [Real.dist_eq]
-      change |g (unpack x) - g (unpack y)| ≤ 2 * C
-      exact (abs_sub _ _).trans ((add_le_add (hC _) (hC _)).trans_eq (by ring)))
-  have htest := ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hw f
-  change Tendsto (fun n => ∫ z, g (unpack z) ∂(μ n).map (pack ∘ X n)) atTop
-    (𝓝 (∫ z, g (unpack z) ∂ν.map pack)) at htest
-  have he (n : ℕ) : (∫ z, g (unpack z) ∂(μ n).map (pack ∘ X n)) =
-      ∫ p, g (X n p) ∂μ n :=
-    integral_map (hpm n) (hg.comp hu).aestronglyMeasurable
-  have he₀ : (∫ z, g (unpack z) ∂ν.map pack) = ∫ x, g x ∂ν :=
-    integral_map hp.measurable.aemeasurable (hg.comp hu).aestronglyMeasurable
-  simpa only [he, he₀] using htest
+  have hd : TendstoInDistribution (fun n => pack ∘ X n) atTop pack μ ν :=
+    ⟨hpm, hp.measurable.aemeasurable, hw⟩
+  exact inLawTo_iff_tendstoInDistribution.2 (hd.continuous_comp hu)
 
 end TensorEngine

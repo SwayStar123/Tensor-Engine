@@ -3,10 +3,8 @@
    in law over a width-indexed family of probability spaces, and a one-layer MoE with ONE router over the full width
    (as the release models; the per-block router of `Blocks.moeTopSpec` is a different layer), executed with
    `Ops.route`, trained by SGD or Adam with the selection held in the backward pass (torch's autograd). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 import TensorEngine.OpsReal.Route
-import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Gauss
 
@@ -51,10 +49,6 @@ def lexSel (k : ℕ) (c f : Fin N → ℝ) : Finset (Fin N) :=
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
 
-/-- `X n → c` in probability under `P n`. -/
-def InProbTo (P : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (c : ℝ) : Prop :=
-  ∀ ε > 0, Tendsto (fun n => P n {ω | ε ≤ |X n ω - c|}) atTop (𝓝 0)
-
 /-- `X n - Y n → 0` in probability under `P n` (random limits on the same spaces). -/
 def InProbClose (P : ∀ n, Measure (Ω n)) (X Y : ∀ n, Ω n → ℝ) : Prop :=
   ∀ ε > 0, Tendsto (fun n => P n {ω | ε ≤ |X n ω - Y n ω|}) atTop (𝓝 0)
@@ -66,10 +60,50 @@ def InLawTo {E : Type*} [TopologicalSpace E] [MeasurableSpace E] (P : ∀ n, Mea
     ∀ g : E → ℝ, Continuous g → (∃ C, ∀ x, |g x| ≤ C) →
       Tendsto (fun n => ∫ ω, g (X n ω) ∂P n) atTop (𝓝 (∫ x, g x ∂ν))
 
+/-- On probability spaces, bounded continuous tests characterize convergence in distribution. -/
+theorem inLawTo_iff_tendstoInDistribution {E : Type*} [TopologicalSpace E] [MeasurableSpace E]
+    [OpensMeasurableSpace E] {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)]
+    {X : ∀ n, Ω n → E} {ν : Measure E} [IsProbabilityMeasure ν] :
+    InLawTo P X ν ↔ TendstoInDistribution X atTop id P ν := by
+  constructor
+  · intro h
+    apply (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ h.1 aemeasurable_id).2
+    intro g
+    exact h.2 g g.continuous ⟨‖g‖, fun x => by simpa using g.norm_coe_le_norm x⟩
+  · intro h
+    refine ⟨h.forall_aemeasurable, fun g hg ⟨C, hC⟩ => ?_⟩
+    let gb : BoundedContinuousFunction E ℝ :=
+      ⟨⟨g, hg⟩, ⟨2 * C, fun x y => by
+        simpa [Real.dist_eq, two_mul] using (abs_sub _ _).trans (add_le_add (hC x) (hC y))⟩⟩
+    exact (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ
+      h.forall_aemeasurable aemeasurable_id).1 h gb
+
+/-! ### Gaussian laws -/
+
+/-- The centred Gaussian law on a finite index set with covariance `R Rᵀ`. -/
+def gaussLaw {I : Type*} [Fintype I] (R : I → I → ℝ) : Measure (I → ℝ) :=
+  (Programs.stdG I).map fun ξ i => ∑ j, R i j * ξ j
+
 /-- The centred Gaussian field over `Fin N × I` with covariance `δ_ee' (R Rᵀ)_jj'`: `N` independent copies of a
     Gaussian vector over `I` with covariance `R Rᵀ`. -/
 def gaussField {I : Type*} [Fintype I] (N : ℕ) (R : I → I → ℝ) : Measure (Fin N → I → ℝ) :=
   (Programs.stdG (Fin N × I)).map fun ξ e j => ∑ l, R j l * ξ (e, l)
+
+/-- A field is the Gaussian law of a repeated diagonal block, reshaped by expert and coordinate. -/
+theorem gaussField_eq_map_gaussLaw {I : Type*} [Fintype I] (N : ℕ) (R : I → I → ℝ) :
+    gaussField N R =
+      (gaussLaw (fun (a b : Fin N × I) => if a.1 = b.1 then R a.2 b.2 else 0)).map
+        (fun z e i => z (e, i)) := by
+  unfold gaussField gaussLaw
+  rw [Measure.map_map (by fun_prop) (by fun_prop)]
+  congr 1
+  funext z e i
+  simp only [Function.comp_apply, Fintype.sum_prod_type, ite_mul, zero_mul]
+  rw [Finset.sum_eq_single e]
+  · simp
+  · intro f _ hfe
+    exact Finset.sum_eq_zero fun j _ => if_neg hfe.symm
+  · simp
 
 /-! ### A one-layer MoE with a single router over the full width
 
@@ -98,10 +132,18 @@ def wW2 {n : ℕ} (θ : MoeW N n) : Fin N → Fin n → Fin n → ℝ := θ.2.2.
 /-- The readout `v`. -/
 def wv {n : ℕ} (θ : MoeW N n) : Fin n → ℝ := θ.2.2.2.2
 
+/-- The iid weights of one projection matrix per expert. -/
+def expertLaw (N n : ℕ) : Measure (Fin N → Fin n → Fin n → ℝ) :=
+  Measure.pi fun _ : Fin N => Limits.weightLaw n n
+
+instance (N n : ℕ) : IsProbabilityMeasure (expertLaw N n) := by
+  unfold expertLaw Limits.weightLaw
+  infer_instance
+
 /-- Every entry iid N(0, 1). -/
 def moeLaw (N n : ℕ) : Measure (MoeW N n) :=
-  (Limits.weightLaw n 2).prod ((Limits.weightLaw N n).prod ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod
-    ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod (Programs.stdPi n))))
+  (Limits.weightLaw n 2).prod ((Limits.weightLaw N n).prod ((expertLaw N n).prod
+    ((expertLaw N n).prod (Programs.stdPi n))))
 
 section Moe
 
@@ -144,10 +186,6 @@ def moeOut (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) : ℝ :=
 /-- The executed routed output `Ops.route`. -/
 def moeRouteExec (bias : Option (Fin N → ℝ)) (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ :=
   Ops.route (fun e => φ (moeLogit act cR θ x e)) (moeU act θ x) k true 1 bias
-
-/-- The executed output: the readout of `Ops.route`. -/
-def moeOutExec (bias : Option (Fin N → ℝ)) (θ : MoeW N n) (x : Fin 2 → ℝ) : ℝ :=
-  Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => wv θ) (moeRouteExec act φ k cR bias θ x) 0
 
 /-! Backward pass with the selection `S` held and loss derivative `χ = ℓ'(f)`. With
 `r_e = (1/n) Σ_i v_i u_ei`, `D = Σ_S φ(ψ)` and `g` the gates: ∂f/∂ψ_e = φ'(ψ_e)/D (r_e − Σ_S g r) on `S`, 0 off it;
@@ -254,13 +292,6 @@ def moeAdamStep (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B �
 /-- Zero moments. -/
 def moeAdamInit (θ : MoeW N n) : MoeAdam N n := (θ, 0, 0)
 
-/-- Adam along a frozen selection history. -/
-def moeAdamFrozen (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
-    (A : Hist (T + 1) B N) (θ : MoeW N n) : ℕ → MoeAdam N n
-  | 0 => moeAdamInit θ
-  | t + 1 => moeAdamStep act dact φ dφ cR η β1 β2 ε dl xs
-      (fun b => if h : t < T + 1 then A ⟨t, h⟩ b else ∅) t (moeAdamFrozen η β1 β2 ε dl xs A θ t)
-
 /-- The executed Adam run, with a per-token selection-only bias. -/
 def moeAdamRun (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
     (bias : Fin B → Option (Fin N → ℝ)) (θ : MoeW N n) : ℕ → MoeAdam N n
@@ -268,11 +299,6 @@ def moeAdamRun (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B �
   | t + 1 =>
       let s := moeAdamRun η β1 β2 ε dl xs bias θ t
       moeAdamStep act dact φ dφ cR η β1 β2 ε dl xs (fun b => moeSel act φ k cR (bias b) s.1 (xs b)) t s
-
-/-- The executed selection history of the Adam run over steps `0..T`. -/
-def moeAdamHist (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
-    (bias : Fin B → Option (Fin N → ℝ)) (θ : MoeW N n) : Hist (T + 1) B N :=
-  fun t b => moeSel act φ k cR (bias b) (moeAdamRun act dact φ dφ k cR η β1 β2 ε dl xs bias θ t).1 (xs b)
 
 end Moe
 
@@ -323,10 +349,6 @@ def routedGram (φ : ℝ → ℝ) (k : ℕ) (c0 : ℝ) (V : Fin B → Fin B → 
   let w := fun b e => φ (c0 * G e b) / ∑ e' ∈ S b, φ (c0 * G e' b)
   V b b' * ∑ e ∈ S b ∩ S b', w b e * w b' e
 
-/-- The executed routed output at token `b`. -/
-def execY (act φ : ℝ → ℝ) (k : ℕ) (cR : ℝ) {n : ℕ} (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ :=
-  moeRouteExec act φ k cR none θ x
-
 /-- The frozen-history logits of the SGD run at decision `(A, t, b, e)`. -/
 def frozenLogit (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) {n : ℕ}
     (θ : MoeW N n) (i : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N) : ℝ :=
@@ -337,10 +359,6 @@ def fluctField (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ �
     (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ) (n : ℕ) (θ : MoeW N n) :
     Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ :=
   fun i => Real.sqrt n * (frozenLogit act dact φ dφ η dl xs θ i - a i.1 i.2.1 i.2.2.1 i.2.2.2)
-
-/-- The centred Gaussian law on a finite index set with covariance `R Rᵀ`. -/
-def gaussLaw {I : Type*} [Fintype I] (R : I → I → ℝ) : Measure (I → ℝ) :=
-  (Programs.stdG I).map fun ξ i => ∑ j, R i j * ξ j
 
 /-- The variance `E (x_i − x_i')²` of a contrast under `gaussLaw R`. -/
 def contrastVar {I : Type*} [Fintype I] (R : I → I → ℝ) (i i' : I) : ℝ := ∑ j, (R i j - R i' j) ^ 2

@@ -1,9 +1,8 @@
 /- Proof of `moe_topk_sgd_two_scale_identity` (`tensor_engine/claims/topk_limit.py`): the transfer from a Gaussian
    fluctuation field to the executed history, applied to B6's field. -/
-import TensorEngine.Proofs.TopKLimit.RouteLexHistoryTransfer
 import TensorEngine.Proofs.TopKLimit.NoReachableSplitIff
+import TensorEngine.Proofs.TopKLimit.RouteLexHistoryTransfer
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt
-import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory Filter Topology
 
@@ -100,7 +99,7 @@ theorem moe_topk_sgd_two_scale_of_clt (act dact φ dφ : ℝ → ℝ) (hφ : Str
   have hs := (no_reachable_split_iff_identity_holds k hk a R).mp hsplit
   -- Only the history part of the transfer is needed, so take a constant readout.
   have hL (A : Hist (T + 1) B N) :
-      InProbTo (moeLaw N) (fun n (_ : MoeW N n) => 0) 0 := by
+      Programs.CvP (moeLaw N) (fun n (_ : MoeW N n) => 0) 0 := by
     intro ε hε
     simp [not_le_of_gt hε]
   have h := (route_lex_history_transfer_identity_holds k hk (moeLaw N) a δ hδ hδ0

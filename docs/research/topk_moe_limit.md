@@ -1,67 +1,49 @@
-# Width limits of top-k MoE: what the release models need, what is provable, what is open
+# Width limits of top-k MoE: what the release models need, what is proved, what is open
 
-Scope note for the top-k MoE limit task (2026-12-05). Width n → ∞; N experts, top-k, tokens and steps fixed (Regime I
-of `docs/papers/moe_mss.md`) unless stated. Statements: `formal/TensorEngine/Proofs/TopKLimit/Statements.lean`.
+Width n → ∞; N experts, top-k, tokens and steps fixed (Regime I of `docs/papers/moe_mss.md`). Statements:
+`formal/TensorEngine/Generated/TopKLimit.lean` (claims `tensor_engine/claims/topk_limit.py`, objects
+`Proofs/TopKLimit/Defs.lean`). The deferred targets B2, B3 and B6 were Lean statements in
+`Proofs/TopKLimit/Deferred.lean` at commit 8e095f95d2 (B6 also on branch `topk-b6plan`).
 
 ## Which case the release models are in
 
-- **Router parameterisation.** DeepSeek-V4.1 (`experiments/models/deepseek.py`, sqrt-softplus scores) and the Kimi K3
-  replica (`experiments/models/kimi.py`, sigmoid scores) both have a single `nn.Linear(d, N)` router over the full
-  width on a normed stream, normalised top-k, and a zero `balance` buffer that no replica updates. The engine gives
-  both routers init std n^-1 and Adam lr n^-1 (`tests/golden/propagation_preregistered.json`); the init is held
-  (`HELD_INIT_ISSUE` / `UNCERTIFIED_INIT_ISSUE`), not derived. So the logits are Θ(n^-1/2) at init: the readout-like
-  router of μP-for-MoE (`docs/papers/mup_moe.md`) and of MSS Regime I's μP column. It is **not** the "nondegenerate
-  Θ(1) Gaussian logits" case.
-- **Axes.** Along width at fixed N and k, this is Regime I. The experts axis (N grows, k fixed) and the granularity
-  axis (N and k grow) are fine-grained regimes; nothing here covers them.
-- `RELEASE_MODELS` (`tests/known_misses.py`) lists only `deepseek_v41`; Kimi K3 is a frontier replica with the same
-  router law.
+- **Router parameterisation.** DeepSeek-V4.1 (the release MoE model) and the Kimi K3 replica each have one
+  `nn.Linear(d, N)` router over the full width on a normed stream, normalised top-k, and a zero `balance` buffer that
+  no replica updates. The engine holds both routers' init at std n^-1 (not derived) with Adam lr n^-1, so the logits
+  are Θ(n^-1/2) at init: the readout-like router of μP-for-MoE and of MSS Regime I's μP column, not a router with
+  nondegenerate Θ(1) Gaussian logits.
+- **Axes.** Width at fixed N and k is Regime I. The experts-only axis (N grows at fixed k) lies outside MSS's three
+  regimes; granularity (N and k grow) is fine-grained. Neither is covered.
 
 ## The structure of the limit
 
-1. **At init the vanishing logits do no harm to the selection.** Top-k is invariant under strictly increasing score
-   maps and positive rescaling. With zero bias, S_0 = top-k(G_n), G_n = √n ψ_0 = n^-1/2 ⟨q̃_e, h⟩ (q̃ = n q iid
-   N(0,1)), exactly Gaussian with covariance Gram_n ⊗ I_N given the stream. So S_0 converges in law to the top-k of a
-   Gaussian field with kernel K ⊗ I_N, tie-free when K(x,x) > 0; the gates tend to 1/k. The Θ(1) router is the same
-   with G_n = ψ_0. Not yet in Lean: `block_moe_topk` has a router per block, `block_moe_shared_router` fixes d.
-2. **After a step the coarse limit ties.** In a NETSOR⊤ limit the logits are deterministic given the frozen selection
-   history, and experts with the same history (membership pattern over tokens and steps) are exchangeable, so their
-   coarse logits are equal.
-   - **Every expert ties at step 1** (B4, on the one-layer model). The router's gradient at init is the readout's
-     fresh readout of the expert outputs, O(n^-1/2); SGD and ε-Adam (fixed ε at the coherent gradient scale) move the
-     logits by that much. So the engine's aligned Θ(1) router change (`ROUTER_MAXIMALITY`) does not hold at step 0.
-     For k ≥ 2 a sign step (ε = o(n^-1/2)) would move them by a random Θ(1); at k = 1 the router gets no gradient.
-     Consistent with the listed router miss (todo O21: measured n^-0.43 against 0), not shown to explain it.
-   - **A class selected alone stays tied.** Exchangeable selected experts with normalised gates have equal r_e, so
-     their coarse router gradient φ'/D (r_e − Σ g r) is 0: with one token, or one subset selected at every token, the
-     coarse limit never moves (MSS: without symmetry breaking the router stays uniform).
-   - **Hence the selection is decided at the n^-1/2 scale.** Under SGD the frozen-history fluctuation field is
-     jointly centred Gaussian at every horizon for weighted C^{1,1} maps (P420, refereed by P422 / P423); fixed-ε
-     Adam needs a recursive retained-span condition. The cutoff is strict almost surely iff no L² class (equal
-     coarse key, zero-variance contrast) is split on a reachable prefix (P423 eq. 9, P424 §3). The conjecture that it
-     is always strict is false: P420 sol §3 (T = 2, a non-differentiable ℓ'), P420 astra §5 (T = 6, all smooth, two
-     experts equal at both scales). For the release scores, P421 / P424 give pointwise strictness on the one-layer
-     model under activity and spanning conditions; the full replicas remain open.
-3. **The Θ(1)-logit router is not the μP router at fixed N** (heuristic). Through a router of init std n^-1/2 the
-   stream gradient is n^-1/2 ⟨g, v_e⟩ against μP's n^-1, so it dominates once training correlates g with the expert
-   outputs. Nondegenerate ranking keys therefore come from per-token selection noise frozen over training (noisy
-   top-k; B2/B3). A token-shared noise selects one subset everywhere, which stays tied (item 2).
+1. **Init.** Top-k reads only the order of the scores, so the vanishing logits select by the top-k of a Gaussian field
+   with kernel K ⊗ I_N, tie-free when K(x, x) > 0, with gates 1/k. Proved on the single-router layer: B1
+   (`moe_topk_init`).
+2. **Step 1 ties.** The router's first gradient is the readout's fresh readout of the members' outputs. After one SGD
+   or ε-Adam step every logit is still o(1): B4 (`moe_router_first_step_tie`, one layer). Experts with the same
+   frozen history have equal coarse keys, and a subset selected alone keeps a zero coarse router gradient, so ties at
+   the coarse scale persist.
+3. **The fine scale decides.** Paper proof (P420, refereed by P422 / P423; Lean deferred as B6): under SGD the frozen
+   fluctuation field is jointly centred Gaussian at every horizon for weighted C^{1,1} maps (fixed-ε Adam needs a
+   recursive retained-span condition). Its cutoff is strict iff no L² class is split on a reachable prefix (proved:
+   `no_reachable_split_iff`), and under both the executed history transfers (proved: B5, `moe_topk_sgd_two_scale`).
+   Strictness always holding is false: P420 sol §3 (T = 2, a non-differentiable ℓ') and P420 astra §5 (T = 6, all
+   smooth, two experts equal at both scales). P421 / P424 give pointwise strictness for the release scores on the
+   one-layer model under activity and spanning conditions (paper).
+4. **A Θ(1)-logit router at fixed N** would dominate the stream gradient by √n once g correlates with the experts
+   (heuristic), so nondegenerate ranking keys need per-token selection noise (deferred B2 / B3).
 
-## Targets
+## Proved (Lean, standard axioms only)
 
-- **Pure probability on `Ops.routeSel`:** A1 coarse finite-history transfer (p22 Theorem 14), A2 two-scale transfer
-  (p34 Lemma 3 / Theorem 4), A3 the fresh-readout CLT (p34 Lemma 6), `gaussian_contrast_null` and
-  `no_reachable_split_iff` (the strictness test).
-- **The single-router layer:** B1 the init forward pass for any router scale with √n cR → c0 < ∞; B4 the step-1 tie;
-  B5 the executed history under the Gaussian CLT and no reachable split; B6 the Gaussian frozen-field CLT under SGD at
-  every horizon (paper proof P420 / P422 / P423).
-- **Deferred:** B2 / B3, T SGD / Adam steps with per-token selection noise (`Proofs/TopKLimit/Deferred.lean`,
-  statements only): they model noisy routing, which the release models do not use.
+A1 coarse finite-history transfer, A2 two-scale transfer, A3 fresh readouts, `gaussian_contrast_null`,
+`no_reachable_split_iff`, B1 the init forward pass, B4 the step-1 tie, B5 the executed history under the CLT and no
+reachable split.
 
 ## Open
 
-- Strictness (no reachable split) for the full release replicas, beyond the one-layer model.
-- The fixed-ε Adam CLT's retained-span condition; Adam at ε = 0 (sign) beyond one step.
-- A trained selection bias (none in the replicas).
-- The fine-grained regimes (N, k → ∞ with n: an empirical-quantile threshold).
+- B6, the Gaussian frozen-field CLT in Lean (decomposed on branch `topk-b6plan`).
+- Strictness and the step-1 tie for the full release MoEs, beyond the one-layer model.
+- The fixed-ε Adam CLT's retained-span condition; Adam at ε = 0 (sign).
+- A trained selection bias (none in the replicas); the fine-grained and experts-only regimes.
 - Which branch the n^-1 router init should take: it is held, not derived.
