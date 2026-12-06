@@ -44,7 +44,9 @@ def test_a_junit_passed_twice_counts_once(tmp_path):
 
 def test_a_replica_test_records_the_digest_it_read(monkeypatch):
     recorded = []
-    monkeypatch.setattr(replica, "measured", lambda model: (SimpleNamespace(past={}), f"d {model}"))
+    result = SimpleNamespace(past={}, ratios={"width": ()})
+    monkeypatch.setattr(replica, "measured", lambda model: (result, f"d {model}"))
+    monkeypatch.setattr(replica, "open_lrs", lambda model, widths: ())
     monkeypatch.setattr(replica, "derived", lambda model: (None, "derivation", {"p": "rule"}))
     monkeypatch.setattr(replica, "declared", lambda model: "declared")
     monkeypatch.setattr(replica, "coverage", lambda d, rules, result, axes: {name: {} for name in rules})

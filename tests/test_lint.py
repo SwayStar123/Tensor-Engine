@@ -475,9 +475,10 @@ class TwoSets(nn.Module):
 
 def test_traced_module_with_dropped_positions():
     """A traced module mixing two token sets along positions, read out only at the second set's: the first set's own
-    projection never reaches the loss (no op mixes positions), the shared ones do. The solver does not place the
-    concat's reads, so the image projection's gradient is an upper bound its eps is read from. The one gauge direction:
-    the image projection against the shared map (tanh pins the map's output, the first set's positions are cut off)."""
+    projection never reaches the loss (no op mixes positions), the shared ones do. The concat's backward to a part is
+    only an upper bound (`elementwise.CONCAT_BACKWARD_SCATTER`), so the image projection's gradient is an upper bound
+    its eps is read from. The one gauge direction: the image projection against the shared map (tanh pins the map's
+    output, the first set's positions are cut off)."""
     traced = trace(TwoSets, lambda model: (torch.randn(2, 3, 8), torch.randn(2, 4, 8)), widths=(4, 8),
                    layouts={"t": "BTF", "x": "BTF"})
     dead, one_sided, gauge = lint(traced)
@@ -485,9 +486,8 @@ def test_traced_module_with_dropped_positions():
     assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3-6] of 7 "
                            "of input 0")
     assert one_sided.kind == "one_sided" and one_sided.params == ("img.weight",)
-    assert one_sided.reason == ("no path both placed and attained reaches that of their gradients: a read that may "
-                                "send nothing (not placed: `solve.unproven_edges`) moves it, or its attained paths "
-                                "pass one: the gradient is an upper bound and their eps are read from it")
+    assert one_sided.reason == ("no attained backward path reaches the order of their gradients (cut at concat "
+                                "'cat'): the gradient is an upper bound and their eps are read from it")
     assert gauge.kind == "gauge" and gauge.params == ("img.weight", "mlp.weight")
     assert gauge.reason == "the loss is invariant to rescaling img.weight by c, mlp.weight by c^-1"
     assert_directions_hold(traced, TwoSets(8), (torch.randn(2, 3, 8, dtype=torch.float64),
@@ -710,7 +710,8 @@ def test_no_carried_cut_without_a_carried_entry():
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
-    heads, head_dim, experts = g.dim("heads", width=1), g.dim("head_dim"), g.dim("experts", base_size=4)
+    # the routing part is a fifth of the fused width: its experts grow with it
+    heads, head_dim, experts = g.dim("heads", width=1), g.dim("head_dim"), g.dim("experts", base_size=4, width=1)
     fused = g.bias(g.linear(h, g.dim("fused", width=1), "W_fused"), "b_fused")
 
     def part(i, dims, name):
@@ -1331,15 +1332,19 @@ class PositionTable(nn.Module):
 def test_fixed_position_table_runs_at_its_traced_length():
     """A CLS token and a learned table of 4 positions (CLS + 3 patches), read out at the CLS only: the trace records
     the position counts of the table's ids, so liveness executes at 4 (not an invented length that breaks the add) and
-    finds the patch projection dead (the loss reads position 0 alone) and everything else live. The one gauge
-    direction: the CLS token and the table against the linear head."""
+    finds the patch projection dead (the loss reads position 0 alone) and everything else live. The CLS token's
+    gradient is an upper bound, as the concat's backward to a part is (`elementwise.CONCAT_BACKWARD_SCATTER`). The one
+    gauge direction: the CLS token and the table against the linear head."""
     traced = trace(PositionTable, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
     assert traced.graph.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
                                              ("add_pos_ids", 1): (4, ONE)}
-    dead, gauge = lint(traced)
+    dead, one_sided, gauge = lint(traced)
     assert dead.kind == "dead" and dead.params == ("patch.weight",)
     assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem_1'@0 reads only axis 1 [0] of 4 of "
                            "input 0")
+    assert one_sided.kind == "one_sided" and one_sided.params == ("cls",)
+    assert one_sided.reason.startswith("no attained backward path reaches the order of their gradients (cut at concat "
+                                       "'cat')")
     assert gauge.kind == "gauge" and gauge.params == ("cls", "head.weight", "pos")
     assert gauge.reason == "the loss is invariant to rescaling cls by c, head.weight by c^-1, pos by c"
     assert_directions_hold(traced, PositionTable(8), (torch.randn(2, 3, 8, dtype=torch.float64),))

@@ -19,7 +19,7 @@ from itertools import product
 from . import certified
 from .assumptions import DECAY_STEP_STATIONARITY, SAFE_END, Stated
 from .errors import OpenBranchConstants
-from .exponents import AxisRatios, Envelope, Mono, Scale, joint
+from .exponents import AxisRatios, Envelope, Mono, Scale, is_mono, joint
 
 FIELDS = ("lr", "eps", "weight_decay")
 PROBE = ":lr_probe"     # a probe of how a rule moves with the lr or a count (`RESERVED_AXIS_PREFIXES`: no user axis)
@@ -141,7 +141,7 @@ def _moves(claim, counts: tuple[Count, ...], ratios, builds: Builds, what: str) 
 
 
 def monomials(x: Scale) -> tuple[Mono, ...]:
-    return (x,) if isinstance(x, Mono) else tuple(dict.fromkeys(m for g in x.groups for m in g))
+    return (x,) if is_mono(x) else tuple(dict.fromkeys(m for g in x.groups for m in g))
 
 
 def _below(a: Factor, b: Factor, ratios: Mapping[str, Fraction]) -> int:
@@ -161,7 +161,7 @@ def _extreme(factors, ratios, side: int) -> Factor:
 def limit(x: Scale, ratios) -> Mono:
     """The monomial ``x``'s normal form selects at the branches' own factors at ``ratios``: the branch holding in the
     limit along the move (max over groups of min)."""
-    if isinstance(x, Mono):
+    if is_mono(x):
         return x
     exact = _exact(x, monomials(x), ratios, str(x))
     pick = lambda monos, side: _extreme([Factor(m) for m in monos], exact, side).mono
@@ -299,7 +299,7 @@ def count_laws(d, optimizer, name: str, rule) -> tuple[CountLaw, ...]:
     fi, fo, rank = r.geometry.read_fan_in, r.param.fan_out, optimizer.rank_for(r.param, r.geometry)
     derived = optimizer.lr(r, rule.multiplier)
     offset = _translation(derived, lr) if isinstance(derived, (Mono, Envelope)) else None
-    found = None if offset is None or isinstance(lr, Mono) else finite_width.sign_branches(d, name, derived)
+    found = None if offset is None or is_mono(lr) else finite_width.sign_branches(d, name, derived)
     pair = None if found is None else tuple(m + offset for m in found)
     probe = Mono.of(**{PROBE: 1})
 
@@ -322,7 +322,7 @@ def count_laws(d, optimizer, name: str, rule) -> tuple[CountLaw, ...]:
         for m in monomials(lr):
             if pair is not None:
                 kinds = ("coherent",) if m == pair[0] else ("own",)
-            elif isinstance(lr, Mono) and len(whole) == 1:
+            elif is_mono(lr) and len(whole) == 1:
                 kinds = tuple(k for k in powers if part(k, positions) == whole[0]) or tuple(powers)
             else:
                 kinds = tuple(powers)
