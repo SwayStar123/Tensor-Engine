@@ -23,9 +23,6 @@ def muonMat : MatMap :=
   fun n t W G i j => W i j - lam * Real.sqrt n * Ops.orthogonalise ks (ε0 / Real.sqrt n)
     (fun l k => (1 / (n * Real.sqrt n)) * ∑ s, nestCoeff B μ t s * G s l k) i j
 
-private def diagN (t : ℕ) : Matrix (Fin ((t + 1) * B)) (Fin ((t + 1) * B)) ℝ :=
-  Matrix.diagonal fun p => (1 / (B : ℝ)) * if p.val / B = t then 1 + μ else μ ^ (t - p.val / B + 1)
-
 private def gramBlock {t : ℕ} (f : Factor t B → Factor t B ⊕ Factor t B)
     (g : FactorGram t B) : Matrix (Fin ((t + 1) * B)) (Fin ((t + 1) * B)) ℝ :=
   Matrix.of fun p q => g (f (finProdFinEquiv.symm p)) (f (finProdFinEquiv.symm q))
@@ -33,12 +30,12 @@ private def gramBlock {t : ℕ} (f : Factor t B → Factor t B ⊕ Factor t B)
 /-- Newton–Schulz induces a span form with coefficient matrices on the two Gram blocks. -/
 def muonMat_spanForm (t : ℕ) : (muonMat B μ ks lam ε0).SpanForm B t where
   c := 1
-  K p q g := -lam * coreIter ks (nzExec ε0) (gramBlock B Sum.inl g) (gramBlock B Sum.inr g) (diagN B μ t) (finProdFinEquiv p) (finProdFinEquiv q)
+  K p q g := -lam * coreIter ks (nzExec ε0) (gramBlock B Sum.inl g) (gramBlock B Sum.inr g) (nestB B μ t ((t + 1) * B)) (finProdFinEquiv p) (finProdFinEquiv q)
   eq n W d h := by
     funext i j
     let A : Matrix (Fin n) (Fin ((t + 1) * B)) ℝ := Matrix.of fun i p => d (finProdFinEquiv.symm p) i
     let D : Matrix (Fin n) (Fin ((t + 1) * B)) ℝ := Matrix.of fun j p => h (finProdFinEquiv.symm p) j
-    let C₀ := diagN B μ t
+    let C₀ := nestB B μ t ((t + 1) * B)
     have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos i
     have hs : Real.sqrt n ≠ 0 := (Real.sqrt_pos.mpr hn).ne'
     have hN : (fun l k => (1 / (n * Real.sqrt n)) * ∑ s, nestCoeff B μ t s * outerHist d h s l k)
@@ -47,7 +44,7 @@ def muonMat_spanForm (t : ℕ) : (muonMat B μ ks lam ε0).SpanForm B t where
       change _ = (1 / (n * Real.sqrt n)) * (A * C₀ * Dᵀ) l k
       congr 1
       rw [Matrix.mul_apply, ← finProdFinEquiv.sum_comp, Fintype.sum_prod_type]
-      simp only [C₀, diagN, Matrix.mul_diagonal, Matrix.transpose_apply, A, D, Matrix.of_apply, outerHist]
+      simp only [C₀, nestB, Matrix.mul_diagonal, Matrix.transpose_apply, A, D, Matrix.of_apply, outerHist]
       refine Finset.sum_congr rfl fun s _ => ?_
       rw [Finset.mul_sum]
       refine Finset.sum_congr rfl fun b _ => ?_
@@ -83,12 +80,12 @@ def muonMat_spanForm (t : ℕ) : (muonMat B μ ks lam ε0).SpanForm B t where
     refine Finset.sum_congr rfl fun q _ => ?_
     have hRR : Real.sqrt n * (1 / (n : ℝ)) = (Real.sqrt n)⁻¹ := by simpa [div_eq_mul_inv] using hR
     linear_combination (-lam * coreIter ks (nzExec ε0) (gramBlock B Sum.inl (factorGram d h))
-      (gramBlock B Sum.inr (factorGram d h)) (diagN B μ t) p q * d (finProdFinEquiv.symm p) i
+      (gramBlock B Sum.inr (factorGram d h)) (nestB B μ t ((t + 1) * B)) p q * d (finProdFinEquiv.symm p) i
         * h (finProdFinEquiv.symm q) j) * hRR
 
 /-- The Frobenius normalization moment of the Nesterov history. -/
 def muonTau {t : ℕ} (g : FactorGram t B) : ℝ :=
-  Muon.gramTr (gramBlock B Sum.inl g) (gramBlock B Sum.inr g) (diagN B μ t)
+  Muon.gramTr (gramBlock B Sum.inl g) (gramBlock B Sum.inr g) (nestB B μ t ((t + 1) * B))
 
 /-- Muon's coefficients are continuous wherever its Frobenius normalization is continuous. -/
 lemma muonMat_spanForm_continuousAt {t : ℕ} {g : FactorGram t B}
@@ -98,7 +95,7 @@ lemma muonMat_spanForm_continuousAt {t : ℕ} {g : FactorGram t B}
     refine continuous_pi fun i => continuous_pi fun j => ?_
     change Continuous (fun g : FactorGram t B => g (f (finProdFinEquiv.symm i)) (f (finProdFinEquiv.symm j)))
     exact (continuous_apply _).comp (continuous_apply _)
-  have hc := Muon.continuousAt_coreIter ks (hblock Sum.inl) (hblock Sum.inr) (diagN B μ t) hnz
+  have hc := Muon.continuousAt_coreIter ks (hblock Sum.inl) (hblock Sum.inr) (nestB B μ t ((t + 1) * B)) hnz
   exact continuousAt_const.mul ((continuous_apply (finProdFinEquiv q)).continuousAt.comp
     ((continuous_apply (finProdFinEquiv p)).continuousAt.comp hc))
 

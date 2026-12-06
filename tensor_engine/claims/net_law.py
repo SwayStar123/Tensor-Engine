@@ -17,7 +17,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam",
                 "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",
                 "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg", "TensorEngine.Proofs.BatchLimit.ReluDefs",
-                "TensorEngine.Proofs.BatchLimit.ReluFresh", "TensorEngine.Proofs.BatchLimit.Trained")
+                "TensorEngine.Proofs.BatchLimit.ReluFresh", "TensorEngine.Proofs.BatchLimit.ReluObs")
 # plumbing of the iid-network-law transport: unused input column, initial columns and weight laws, bad-event measurability
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.netOut_replace_second", "Programs.GenX.sgdRun_replace_second",
@@ -332,10 +332,9 @@ _BCONCL = f"""  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ 
 
 BATCH_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="batch_mlp_t_steps_network_law",
-    used_by=("the limits of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` (batch SGD, any batch "
-             "size B and input dimension d) for the network's own iid-Gaussian initialization"),
-    statement=("The conclusions of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` under the iid "
-               "NETWORK law: U (n × d), W (n × n), v (n) independent with iid N(0, 1) entries (`GenX.netLawD`), "
+    used_by="the original batch-layout limit constants under the network's own iid-Gaussian initialization",
+    statement=("Executed batch SGD converges under the iid network law: independent U, W and v with iid N(0, 1) "
+               "entries (`GenX.netLawD`). This identity retains the original layout's limit formulas. The network is "
                "trained by t ≤ T executed batch SGD steps (`BatchLimit.Cfg.netRun`: `stepU/W/V` from any weights). "
                "Same hypotheses (act, act' Lipschitz, act' bounded, every ℓ'_b Lipschitz; no pivot or rank "
                "condition; non-vacuity: `batch_mlp_tanh_logistic`). Then on every batch or evaluation input b < B + E "

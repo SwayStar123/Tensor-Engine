@@ -3,7 +3,7 @@
    hypothesis of the limit theorems (`Limit.lean`, `Trained.lean`) is discharged, so for every input dimension, batch
    size, number of evaluation inputs, steps, inputs X (any Gram matrix), labels and learning rate the executed outputs
    and the trained-quantity averages converge. -/
-import TensorEngine.Proofs.BatchLimit.Limit
+import TensorEngine.Proofs.BatchLimit.Span
 
 noncomputable section
 
@@ -37,14 +37,11 @@ section Limit
 
 variable (d B E T : ℕ) (hB : 0 < B) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ)
 
-theorem tanhLogistic_exec_out {t : ℕ} (ht : t ≤ T) {b : ℕ} (hb : b < B + E) (ε : ℝ) (hε : 0 < ε) :
-    Filter.Tendsto (fun n => matsLaw ((tanhCfg d B E T hB X y η).K + 1) n {Ws | ε ≤ |netOut Real.tanh
-      ((tanhCfg d B E T hB X y η).tState Ws t).2.1 ((tanhCfg d B E T hB X y η).tState Ws t).1
-      ((tanhCfg d B E T hB X y η).tState Ws t).2.2 ((tanhCfg d B E T hB X y η).inp b)
-      - (tanhCfg d B E T hB X y η).momLim ((tanhCfg d B E T hB X y η).outIdx (t * (B + E) + b))|})
-      Filter.atTop (nhds 0) :=
-  Cfg.exec_out_limit_free (c := tanhCfg d B E T hB X y η) lip_tanh lip_dtanh Programs.GenX.abs_dtanh_le_one
-    (fun b => lip_dlogY (y b)) ht hb ε hε
+theorem tanhLogistic_exec_out {t : ℕ} (ht : t ≤ T) {b : ℕ} (hb : b < B + E) :
+    Programs.InProb.ToConst ((tanhCfg d B E T hB X y η).spanOutput t b)
+      ((tanhCfg d B E T hB X y η).spanOutputStar t b) :=
+  Cfg.span_output_limit (c := tanhCfg d B E T hB X y η) lip_tanh lip_dtanh Programs.GenX.abs_dtanh_le_one
+    (fun b => lip_dlogY (y b)) ht hb
 
 end Limit
 

@@ -31,19 +31,6 @@ lemma K_mono {B : ℕ} (hB : 0 < B) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl : �
 
 variable {n : ℕ}
 
-/-- The first d + 1 columns of the program are the row sums of the matrices 1, ..., d + 1: U and v at init. -/
-lemma tRw_init (Ws : Idx (c.K + 1) n → ℝ) {k : ℕ} (hk : k ≤ c.d) (i : Fin n) :
-    c.tRw Ws i k = (∑ j, Ws (⟨k + 1, by unfold K o; omega⟩, i, j)) * (1 / Real.sqrt n) := by
-  have hk' : k < c.K := by unfold K o; omega
-  simp only [Programs.eg, dif_pos hk']
-  rw [c.tG_col Ws hk' i]
-  have hW : ¬ c.isW k := by unfold isW o; omega
-  have htr : c.tTr k = false := by unfold tTr o; simp; omega
-  have hmat : c.tMat k = ⟨k + 1, by unfold K o; omega⟩ := by
-    unfold tMat; rw [if_neg hW]; exact Fin.ext (by simp; unfold K o; omega)
-  have hphi : ∀ m u : Fin k → ℝ, c.tPhi k m u = 1 := fun m u => by
-    unfold tPhi o; rw [if_neg (by omega), if_neg (by omega)]
-  simp only [htr, Bool.false_eq_true, if_false, Ops.linear_apply, hphi, hmat, mul_one, blk]
 
 end Cfg
 
@@ -80,22 +67,25 @@ lemma tState_exp {n : ℕ} (Ws : Idx ((c.expCfg hB σ s dl).K + 1) n → ℝ) (t
   exact hbatch.run_eq hB c.hB id (fun _ => stepMean c.η)
     h0 (tState_succ_mean cₑ Ws) (tState_succ_mean c (resWs hK Ws)) t
 
-/-- **The expanded batch's executed output has s_b times the distinct batch's limit at the class σ b.** -/
+/-- The expanded output has the signed limit of the weighted distinct batch. -/
 theorem exp_out_limit {L : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hdB : ∀ x, |c.dact x| ≤ L)
     (hl : ∀ b, Lip (c.dl b)) {t : ℕ} (ht : t ≤ c.T) {b : ℕ} (hb : b < B) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw ((c.expCfg hB σ s dl).K + 1) n {Ws | ε ≤ |netOut c.act
-        ((c.expCfg hB σ s dl).tState Ws t).2.1 ((c.expCfg hB σ s dl).tState Ws t).1 ((c.expCfg hB σ s dl).tState Ws t).2.2
-        ((c.expCfg hB σ s dl).inp b) - s b * c.momLim (c.outIdx (t * c.P + σ b))|}) atTop (𝓝 0) := by
-  have hσ : σ b < c.P := by
-    show σ b < c.B + c.E
-    have := h.1 b hb
+    InProb.ToConst ((c.expCfg hB σ s dl).spanOutput t b) (s b * c.spanOutputStar t (σ b)) := by
+  let e := c.expCfg hB σ s dl
+  have hP : c.P ≤ e.P := by
+    change c.B + c.E ≤ B + 0
     omega
-  have hL := c.exec_out_limit_free ha hd hdB hl ht hσ
-  refine toConst_restrict_smul (c.K_mono hB σ s dl hE hle) (Y' := fun n Ws =>
-    let S := c.tState Ws t
-    netOut c.act S.2.1 S.1 S.2.2 (c.inp (σ b))) ?_ hL
+  have hK : c.spanCfg.lay.tK + 1 ≤ e.spanCfg.lay.tK + 1 :=
+    Nat.add_le_add_right (Nat.add_le_add_left (train_blocks_mono c.T hP) (c.d + 1)) 1
+  have hσ : σ b < c.P := (h.1 b hb).trans_le (Nat.le_add_right _ _)
+  refine toConst_restrict_smul hK (Y' := c.spanOutput t (σ b)) ?_ (c.span_output_limit ha hd hdB hl ht hσ)
   intro n Ws
+  unfold spanOutput spanWeights
+  dsimp only
   rw [tState_exp hE hle h hs hds]
+  have hres : resWs (c.K_mono hB σ s dl hE hle) (resWs e.spanCfg_le Ws) =
+      resWs c.spanCfg_le (resWs hK Ws) := rfl
+  rw [hres]
   exact netOut_smul _ _ _ _ (hs b hb)
 
 end Cfg
@@ -116,22 +106,14 @@ include hmap hsgn hκ hfiber hmult
     limit.** Sample b has input s_b x_(σ b) (s_b ∈ {1, −1, 0}) and label y_b with s_b y_b = κ_(σ b) when s_b ≠ 0; class u
     has m_u ≥ 1 samples of nonzero sign. Any inputs (any Gram matrix), labels and learning rate. -/
 theorem tanh_weighted_out_limit {t : ℕ} (ht : t ≤ T) {b : ℕ} (hb : b < B) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw ((tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).K + 1) n
-      {Ws | ε ≤ |netOut Real.tanh
-        ((tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).tState Ws t).2.1
-        ((tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).tState Ws t).1
-        ((tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).tState Ws t).2.2
-        ((tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).inp b)
-      - s b * (wTanhCfg d B' T hB' X κ (fun u => (B' : ℝ) * mult u / B) η).momLim
-          ((wTanhCfg d B' T hB' X κ (fun u => (B' : ℝ) * mult u / B) η).outIdx (t * B' + σ b))|}) atTop (𝓝 0) := by
+    InProb.ToConst ((tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η).spanOutput t b)
+      (s b * (wTanhCfg d B' T hB' X κ (fun u => (B' : ℝ) * mult u / B) η).spanOutputStar t (σ b)) := by
   let c := wTanhCfg d B' T hB' X κ (fun u => (B' : ℝ) * mult u / B) η
   have hbatch := SignedBatch.tanh_weighted (fun b (j : Fin d) => X b j) hmap hsgn hκ hfiber
   have hl : ∀ u, Lip (c.dl u) := fun u =>
     GenX.lip_weighted_ylogistic _ (κ u)
   have h := Cfg.exp_out_limit (c := c) (hB := hB) rfl (le_of_fibers hfiber hmult)
     hbatch.agg hbatch.act_s hbatch.dact_s lip_tanh lip_dtanh Programs.GenX.abs_dtanh_le_one hl ht hb
-  have hP : c.P = B' := rfl
-  rw [hP] at h
   exact h
 
 end TensorEngine.BatchLimit

@@ -137,20 +137,8 @@ variable {C : Cfg} {μ : ℝ} {ks : ℕ}
 
 lemma tauB_congr (m m' : ℕ → ℝ) {w : ℕ} (hw : (w + 1) * C.B ≤ C.lay.S)
     (h : ∀ b < C.lay.bS ((w + 1) * C.B), m b = m' b) : tauB C μ m w = tauB C μ m' w := by
-  have hgx : gxB C m ((w + 1) * C.B) = gxB C m' ((w + 1) * C.B) := by
-    ext r s
-    simp only [gxB, Matrix.of_apply]
-    have hr := r.isLt
-    have hs := s.isLt
-    exact h _ (C.lay.lt_bS' (pos_lt_bsz (by omega)) (by omega))
-  have hgd : gdB C m ((w + 1) * C.B) = gdB C m' ((w + 1) * C.B) := by
-    ext r s
-    simp only [gdB, Matrix.of_apply]
-    have hr := r.isLt
-    have hs := s.isLt
-    exact h _ (C.lay.lt_bS' (pos2_lt_bsz (by omega)) (by omega))
-  unfold tauB
-  rw [hgx, hgd]
+  obtain ⟨hx, hd⟩ := gramB_congr m m' hw h
+  simp only [tauB, hx, hd]
 
 lemma core_clip_eq {κ ε0 : ℝ} (m : ℕ → ℝ) (w : ℕ) (h : κ ≤ tauB C μ m w) :
     coreB C μ ks (nzClip κ ε0) m w = coreB C μ ks (nzExec ε0) m w := by
@@ -232,7 +220,7 @@ lemma exec_clip_event (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : ∀ b,
       simp only [gxB, Matrix.of_apply]
       exact hM _ (hidx _ _ (by have := r.isLt; have := s.isLt; omega)
         (by have := r.isLt; have := s.isLt; omega)).1.le
-    exact Muon.CvPM.gramTr hP hQ (nestB C μ w ((w + 1) * C.B))
+    exact Muon.CvPM.gramTr hP hQ (nestB C.B μ w ((w + 1) * C.B))
   -- the good event and its probability
   set E : ∀ n, Set (Programs.Idx (C.lay.tK + 1) n → ℝ) := fun n => {Ws | ∀ w < C.T, κ ≤ τh n Ws w}
   have hE : Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n (E n)ᶜ) atTop (𝓝 0) := by

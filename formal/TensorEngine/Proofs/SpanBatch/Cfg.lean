@@ -100,4 +100,8 @@ lemma N_le_col {t b w : ℕ} (hw : w < t) : (w + 1) * C.B ≤ t * C.B + b := by
 lemma lt_S_of' {t w r : ℕ} (htT : t ≤ C.T) (hw : w < t) (hr : r < (w + 1) * C.B) : r < C.lay.S :=
   lt_of_lt_of_le hr (N_le_S' htT hw)
 
+lemma stepOf_div_le (hB : 0 < C.B) {a : ℕ} (ha : a < C.lay.tK) : C.lay.stepOf a / C.B ≤ C.T := by
+  have hnb : 0 < C.lay.nb := by show 0 < C.T * C.B + C.B; omega
+  exact div_le_T (C := C) (C.lay.stepOf_lt_nb hnb ha)
+
 end TensorEngine.Programs.GenX.MuonBatch

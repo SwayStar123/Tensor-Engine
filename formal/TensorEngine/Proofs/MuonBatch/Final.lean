@@ -75,10 +75,6 @@ local notation "MS" => muMomStar C μ ks (nzExec ε0) act dact dl η lam
 local notation "ME" a:max => fun b : Fin a => pg (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
   (muPhi C μ ks (nzExec ε0) act dact dl η lam) (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK a) 4 b b
 
-lemma stepOf_div_le (hB : 0 < C.B) {a : ℕ} (ha : a < C.lay.tK) : C.lay.stepOf a / C.B ≤ C.T := by
-  have hnb : 0 < C.lay.nb := by show 0 < C.T * C.B + C.B; omega
-  exact div_le_T (C := C) (C.lay.stepOf_lt_nb hnb ha)
-
 /-- At the executed program's limit moments of stage a, the executed and the clipped maps agree when the clip is
     inactive at the cores the stage reads. -/
 lemma clip_agree (hB : 0 < C.B) (κ : ℝ) {a : ℕ} (ha : a < C.lay.tK)

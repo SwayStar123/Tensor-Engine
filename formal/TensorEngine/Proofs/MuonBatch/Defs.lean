@@ -27,13 +27,13 @@ def gdB (m : ℕ → ℝ) (N : ℕ) : Matrix (Fin N) (Fin N) ℝ :=
 
 /-- The Nesterov coefficients at step w over the first N columns: column p has coefficient
     (1/B)(1 + μ) when p is in step w and (1/B) μ^(w − step(p) + 1) before. -/
-def nestB (w N : ℕ) : Matrix (Fin N) (Fin N) ℝ :=
-  Matrix.diagonal fun s => (1 / (C.B : ℝ)) *
-    (if (s : ℕ) / C.B = w then 1 + μ else μ ^ (w - (s : ℕ) / C.B + 1))
+def nestB (B : ℕ) (μ : ℝ) (w N : ℕ) : Matrix (Fin N) (Fin N) ℝ :=
+  Matrix.diagonal fun s => (1 / (B : ℝ)) *
+    (if (s : ℕ) / B = w then 1 + μ else μ ^ (w - (s : ℕ) / B + 1))
 
 /-- The core R_w of Muon's update at step w: O_w = A R_w Bᵀ/n over the N_w = (w + 1) B columns. -/
 def coreB (m : ℕ → ℝ) (w : ℕ) : Matrix (Fin ((w + 1) * C.B)) (Fin ((w + 1) * C.B)) ℝ :=
-  coreIter ks nz (gdB C m ((w + 1) * C.B)) (gxB C m ((w + 1) * C.B)) (nestB C μ w ((w + 1) * C.B))
+  coreIter ks nz (gdB C m ((w + 1) * C.B)) (gxB C m ((w + 1) * C.B)) (nestB C.B μ w ((w + 1) * C.B))
 
 /-- The Muon core in the span program's coefficient order. -/
 abbrev muCore : SpanBatch.Core C.B := fun m w p q => coreB C μ ks nz m w p q
@@ -84,7 +84,7 @@ end Arrays
 
 /-- τ_w = tr(Cᵀ P̂ C Q̂) at step w from the moments: n ‖N_w‖_F² for the Nesterov input N_w. -/
 def tauB (C : Cfg) (μ : ℝ) (m : ℕ → ℝ) (w : ℕ) : ℝ :=
-  gramTr (gdB C m ((w + 1) * C.B)) (gxB C m ((w + 1) * C.B)) (nestB C μ w ((w + 1) * C.B))
+  gramTr (gdB C m ((w + 1) * C.B)) (gxB C m ((w + 1) * C.B)) (nestB C.B μ w ((w + 1) * C.B))
 
 /-- The limit of moment b of the program (the row-map integral of the NETSOR⊤+ master theorem). -/
 def muMomStar (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam : ℝ) (b : ℕ) : ℝ :=

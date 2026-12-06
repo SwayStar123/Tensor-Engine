@@ -183,6 +183,21 @@ lemma tMo_q {r s : ℕ} (hr : r < c.cut s) (hs : s < c.nb) :
       (fun j hj => eg_castLE _ _ (lt_of_le_of_lt hj hft))
       (fun b hb => eg_mom _ (lt_of_le_of_lt hb hot))]
 
+/-- The first d + 1 columns of the program are the row sums of the matrices 1, ..., d + 1: U and v at init. -/
+lemma tRw_init (Ws : Idx (c.K + 1) n → ℝ) {k : ℕ} (hk : k ≤ c.d) (i : Fin n) :
+    c.tRw Ws i k = (∑ j, Ws (⟨k + 1, by unfold K o; omega⟩, i, j)) * (1 / Real.sqrt n) := by
+  have hk' : k < c.K := by unfold K o; omega
+  simp only [Programs.eg, dif_pos hk']
+  rw [c.tG_col Ws hk' i]
+  have hW : ¬ c.isW k := by unfold isW o; omega
+  have htr : c.tTr k = false := by unfold tTr o; simp; omega
+  have hmat : c.tMat k = ⟨k + 1, by unfold K o; omega⟩ := by
+    unfold tMat; rw [if_neg hW]; exact Fin.ext (by simp; unfold K o; omega)
+  have hphi : ∀ m u : Fin k → ℝ, c.tPhi k m u = 1 := fun m u => by
+    unfold tPhi o; rw [if_neg (by omega), if_neg (by omega)]
+  simp only [htr, Bool.false_eq_true, if_false, Ops.linear_apply, hphi, hmat, mul_one, blk]
+
+
 end Cfg
 
 end TensorEngine.BatchLimit

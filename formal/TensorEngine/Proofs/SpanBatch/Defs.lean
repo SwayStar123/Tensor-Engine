@@ -1,5 +1,5 @@
 /- Batch row maps with a moment-dependent span core and decoupled decay. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.SpanBatch.Cfg
 import TensorEngine.Proofs.Programs.General.X.MDefs
 import TensorEngine.Proofs.Programs.UpdateMap
@@ -131,11 +131,7 @@ end Arrays
 
 /-- The limit of moment b of the program (the row-map integral of the NETSOR⊤+ master theorem). -/
 def limitMoment (C : Cfg) (c : ℕ → ℝ) (K : Core C.B) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam : ℝ) (b : ℕ) : ℝ :=
-  ∫ ξ, psi C c K act dact dl η lam b
-      (fun j : Fin b => pg (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (phi C c K act dact dl η lam)
-        (psi C c K act dact dl η lam) C.lay.tK b) 4 j j)
-      (zG C.lay.tMat C.lay.tTr (fun _ => 1) (phi C c K act dact dl η lam) b
-        (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (phi C c K act dact dl η lam)
-          (psi C c K act dact dl η lam) C.lay.tK b) ξ) ∂(stdPi b)
+  momStar C.lay.tMat C.lay.tTr (fun _ => 1) (phi C c K act dact dl η lam)
+    (psi C c K act dact dl η lam) C.lay.tK b
 
 end TensorEngine.Programs.GenX.SpanBatch

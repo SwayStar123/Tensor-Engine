@@ -35,31 +35,33 @@ lemma h2B_eq (u m : ℕ → ℝ) (p : ℕ) :
     SpanBatch.h2_eq_delta (C := C) (c := fun _ => 1) (K := coreB C μ ks nz) (act := act) (dact := dact)
       (dl := dl) (η := η) (lam := lam) u m p
 
-/-- The core of step w reads the moments below the start of block (w + 1) B only. -/
-lemma coreB_congr (m m' : ℕ → ℝ) {w : ℕ} (hw : (w + 1) * C.B ≤ C.lay.S)
-    (h : ∀ b < C.lay.bS ((w + 1) * C.B), m b = m' b) :
-    coreB C μ ks nz m w = coreB C μ ks nz m' w := by
-  have hgx : gxB C m ((w + 1) * C.B) = gxB C m' ((w + 1) * C.B) := by
+/-- The factor Gram blocks read only their own history. -/
+lemma gramB_congr (m m' : ℕ → ℝ) {N : ℕ} (hN : N ≤ C.lay.S)
+    (h : ∀ b < C.lay.bS N, m b = m' b) : gxB C m N = gxB C m' N ∧ gdB C m N = gdB C m' N := by
+  have hgx : gxB C m N = gxB C m' N := by
     ext r s
     simp only [gxB, Matrix.of_apply]
     have hr := r.isLt
     have hs := s.isLt
     exact h _ (C.lay.lt_bS' (pos_lt_bsz (by omega)) (by omega))
-  have hgd : gdB C m ((w + 1) * C.B) = gdB C m' ((w + 1) * C.B) := by
+  have hgd : gdB C m N = gdB C m' N := by
     ext r s
     simp only [gdB, Matrix.of_apply]
     have hr := r.isLt
     have hs := s.isLt
     exact h _ (C.lay.lt_bS' (pos2_lt_bsz (by omega)) (by omega))
-  unfold coreB
-  rw [hgx, hgd]
+  exact ⟨hgx, hgd⟩
 
+/-- The core of step w reads the moments below the start of block (w + 1) B only. -/
+lemma coreB_congr (m m' : ℕ → ℝ) {w : ℕ} (hw : (w + 1) * C.B ≤ C.lay.S)
+    (h : ∀ b < C.lay.bS ((w + 1) * C.B), m b = m' b) :
+    coreB C μ ks nz m w = coreB C μ ks nz m' w := by
+  obtain ⟨hx, hd⟩ := gramB_congr m m' hw h
+  simp only [coreB, hx, hd]
 
 lemma core_causal (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) :
     SpanBatch.Causal C (muCore C μ ks nz) :=
   fun m m' _ hw h => congrArg (fun M => fun i j => M i j) (coreB_congr m m' (Nat.mul_le_mul_right _ hw) h)
-
-lemma bS_mono_col {C : Cfg} {N p : ℕ} (h : N ≤ p) : C.lay.bS N ≤ C.lay.bS p := C.lay.bS_le_bS h
 
 /-- h1 of column p < nb reads the G-vars and moments below the start of block p only. -/
 lemma h1B_congr2 (u u' m m' : ℕ → ℝ) :

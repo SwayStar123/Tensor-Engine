@@ -1,6 +1,6 @@
 /- The relu batch expressions (`ReluDefs.lean`) evaluate to the program's row functions (`pwFun c.tPhiE = c.tPhi`,
    `pwFun c.tPsiE = c.tPsi` when act = relu, act' = 1[· > 0]) and are well formed when every ℓ'_b is Lipschitz. -/
-import TensorEngine.Proofs.BatchLimit.PL
+import TensorEngine.Proofs.BatchLimit.Defs
 import TensorEngine.Proofs.BatchLimit.ReluDefs
 import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
 

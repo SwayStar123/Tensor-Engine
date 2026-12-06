@@ -13,11 +13,11 @@ theorem span_batch_linear_filters_identity_holds : span_batch_linear_filters_ide
   constructor
   · dsimp only
     intro t ht b hb
-    exact output_limit (Programs.sgdMat_spanForm lr C.B) ha hd hdB hl hB
+    exact output_limit ((Programs.LinearFilter.sgd lr).span C.B) ha hd hdB hl hB
       (fun _ _ _ _ => continuousAt_const) ht hb
   · dsimp only
     intro t ht b hb
-    exact output_limit (Programs.heavyBallMat_spanForm lr β wd C.B) ha hd hdB hl hB
+    exact output_limit ((Programs.LinearFilter.heavyBall lr β wd).span C.B) ha hd hdB hl hB
       (fun _ _ _ _ => continuousAt_const) ht hb
 
 end TensorEngine

@@ -21,11 +21,6 @@ def ContinuousAtGram (C : Cfg) {F : MatMap} (form : ∀ t, F.SpanForm C.B t)
   ∀ t < C.T, ∀ p q, ContinuousAt ((form t).K p q)
     (readGram C (limitMoment C (fun s => (form s).c) (spanCore C form) act dact dl η (-1)) t)
 
-lemma stage_le (hB : 0 < C.B) {k : ℕ} (hk : k < C.lay.tK) : C.lay.stepOf k / C.B ≤ C.T :=
-  div_le_T (C.lay.stepOf_lt_nb (by
-    show 0 < C.T * C.B + C.B
-    omega) hk)
-
 lemma gramAt_stage {k w : ℕ} (hwT : w < C.T) (hw : w < C.lay.stepOf k / C.B) :
     readGram C (eg (fun j : Fin k => limitMoment C DEC K act dact dl η (-1) j)) w =
       readGram C (limitMoment C DEC K act dact dl η (-1)) w := by
@@ -52,7 +47,7 @@ theorem output_limit {Bd : ℝ} (ha : Lip act) (hd : Lip dact) (hdB : ∀ x, |da
           - limitMoment C DEC K act dact dl η (-1) (C.lay.outIdx (t * C.B + b))|}) atTop (𝓝 0) := by
   have hC : ContinuousAtLimits C DEC K act dact dl η (-1) := by
     intro k hk w hw i j
-    have hwT := hw.trans_le (stage_le hB hk)
+    have hwT := hw.trans_le (stepOf_div_le hB hk)
     have h := hcont w hwT (finProdFinEquiv.symm i) (finProdFinEquiv.symm j)
     rw [← gramAt_stage (act := act) (dact := dact) (dl := dl) (η := η) form hwT hw] at h
     exact h.comp (continuous_readGram C w).continuousAt

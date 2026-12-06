@@ -2,7 +2,7 @@
 from .core import Claim, claim_exports
 
 AREA = "SpanBatch"
-LEAN_IMPORTS = ("TensorEngine.Proofs.SpanBatch.Limit", "TensorEngine.Proofs.Programs.UpdateMap.Instances")
+LEAN_IMPORTS = ("TensorEngine.Proofs.SpanBatch.Limit", "TensorEngine.Proofs.Programs.UpdateMap.LinearFilter")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _STATE = "§state C (fun s => (form s).c) (§spanCore C form) act dact dl η (-1) Ws F t"
@@ -54,11 +54,11 @@ SPAN_BATCH_LINEAR_FILTERS = Claim(
 ∀ (C : Programs.GenX.MuonBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lr β wd : ℝ), 0 < C.B →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∃ Bd : ℝ, ∀ x, |dact x| ≤ Bd) →
   (∀ b, Continuous (dl b)) →
-  (let F := Programs.sgdMat lr
-   let form := Programs.sgdMat_spanForm lr C.B
+  (let F := (Programs.LinearFilter.sgd lr).mat
+   let form := (Programs.LinearFilter.sgd lr).span C.B
    """ + _CONCLUSION + """) ∧
-  (let F := Programs.heavyBallMat lr β wd
-   let form := Programs.heavyBallMat_spanForm lr β wd C.B
+  (let F := (Programs.LinearFilter.heavyBall lr β wd).mat
+   let form := (Programs.LinearFilter.heavyBall lr β wd).span C.B
    """ + _CONCLUSION + ")"),
 )
 

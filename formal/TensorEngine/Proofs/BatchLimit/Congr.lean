@@ -1,7 +1,7 @@
 /- The batch row functions read the G-vars and moments of earlier instructions only. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Idx
-import TensorEngine.Proofs.BatchLimit.PL
+import TensorEngine.Proofs.BatchLimit.Defs
 
 noncomputable section
 
