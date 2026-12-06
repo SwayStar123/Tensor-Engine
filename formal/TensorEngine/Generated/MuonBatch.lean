@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/MuonBatch.lean. -/
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.MuonBatch.RankCap
-import TensorEngine.Proofs.Programs.General.X.YLogistic
 import TensorEngine.Proofs.MuonBatch.Witness
 import TensorEngine.Proofs.MuonBatch.Trained
 

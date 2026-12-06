@@ -2,7 +2,6 @@
    differentiable with derivative act' and every ℓ_b differentiable with derivative ℓ'_b, the derivatives of
    (1/B) Σ_b ℓ_b(f(x_b)) are the batch means `meanGradV`, `meanGradW`, `meanGradU` used by the executed Adam step (`step`), the
    batch mean of the per-sample derivative theorems `BatchLimit.netGradV/W/U_hasDerivAt`. -/
-import TensorEngine.Proofs.BatchLimit.Sample
 import TensorEngine.Proofs.BatchLimit.Grad
 
 open Finset
