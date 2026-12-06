@@ -7929,7 +7929,8 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                 if name not in (a.depth_tied or ())]
     if unproved:
         stated.append(Stated("writes mean zero over depth", f"{'; '.join(unproved)}: a part of these writes carried "
-                             "through a per-block value, or added at an upper bound of its scale, is read coherently "
+                             "through a per-block value, added or kept by a nonlinear map at an upper bound of its "
+                             "scale, is read coherently "
                              "over depth (L, an upper bound); any other "
                              "part neither identical in every block nor shown mean zero given the earlier blocks (a "
                              "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "

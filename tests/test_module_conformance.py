@@ -4,6 +4,7 @@ import operator
 import weakref
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 from functools import partial
 from types import MethodType, SimpleNamespace
 
@@ -14,7 +15,7 @@ from torch import nn
 
 from tensor_engine.parameterization import factor_branches
 from tests import bands
-from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, Mono, derive, derive_for, parameterize, roles
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
@@ -1487,6 +1488,53 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     unscaled = replace(derivation, factors={"branch": Mono.of(**{a: factor.get(a) for a in factor.axes - {"depth"}})})
     wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert fired(wrong["depth"], MODULE_SIZES)
+
+
+class ProjectedReluBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.proj = nn.Linear(width, width, bias=False)
+        self.down = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.down(torch.relu(self.proj(x)))
+
+
+def _stream_growth(depth_exponent, width=128, depths=(4, 64), seeds=4):
+    """The executed ReluStack stream's rms at the deepest over the shallowest depth, its weights drawn at std
+    n^-1/2 L^depth_exponent."""
+    torch.manual_seed(0)
+    rms = []
+    for depth in depths:
+        model = ReluStack(width, depth)
+        total = 0.0
+        for _ in range(seeds):
+            for block in model.blocks:
+                nn.init.normal_(block.proj.weight, std=width ** -0.5 * depth ** depth_exponent)
+            x = torch.randn(64, width)
+            with torch.no_grad():
+                for block in model.blocks:
+                    x = block(x)
+            total += x.pow(2).mean().sqrt().item() / seeds
+        rms.append(total)
+    return rms[1] / rms[0]
+
+
+def test_a_bare_relu_write_keeps_its_mean_and_adds_coherently_over_depth():
+    """relu(W_l h_l) keeps a positive mean in every block, so its L writes add as L (the coherent bound), not as a CLT
+    sum: executed at the derived init the stream stays O(1), while the CLT reading's init (L^1/2 above) grows with L.
+    Control: W2 relu(W1 h) is odd in W2, mean zero given the earlier blocks, a CLT sum."""
+    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+    axes = {"width": (8, 16), "depth": (1, 2)}
+    traced = trace(ReluStack, example, None, {"x": "BTF"}, axes=axes, objective=CROSS_ENTROPY)
+    write, = roles.unproved_writes(traced.graph).values()
+    assert "no exact linear own rule" in write and roles.mean_zero_writes(traced.graph) == []
+    init = parameterize(derive_for(traced.graph, ADAM), ADAM)["blocks.0.proj.weight"].init_std.get("depth")
+    assert _stream_growth(init) < 1.5 and _stream_growth(init + Fraction(1, 2)) > 4
+    projected = trace(partial(ReluStack, block=ProjectedReluBlock), example, None, {"x": "BTF"}, axes=axes,
+                      objective=CROSS_ENTROPY)
+    assert roles.mean_zero_writes(projected.graph) and roles.unproved_writes(projected.graph) == {}
+
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case
