@@ -248,7 +248,15 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated inputs": "conditional modelling assumption, not proved — a read's uses' inputs are uncorrelated with "
                            "equal variance (input Gram the identity), so P_eff counts its uses; repeated ids, a shared "
                            "mean or mixing across positions break it",
-    "P_eff undeclared": "input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
+    "normalised mixture read": "conditional modelling assumption, not proved — a softmax mixture's query read by one "
+                               "normaliser above its eps, in the conditional Gaussian sign model (`effective_positions"
+                               ".mixture`), brackets its P_eff in [1, U (S - 1)]; tied queries, several readers or its "
+                               "own row have no law",
+    "isotropic action cotangents": "conditional modelling assumption, not proved — the cotangent projected on a "
+                                   "mixture's action range is angularly isotropic given the action, giving the "
+                                   "bracket's P_eff <= U (S - 1) end; a cotangent concentrated on weakly acting uses "
+                                   "exceeds it",
+    "P_eff undeclared":"input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
                         "so its step-one sign-coherence crossover is unlocated and the rows resting on its update "
                         "are undetermined",
     "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
