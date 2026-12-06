@@ -51,10 +51,9 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-_ALPHA = ("its own change m dalpha reads m = fn(x) at its init size (n^-1/2, measured -0.46 .. -0.53 at widths 64 .. 1024) and "
-          "leads alpha_0 dm at alpha_0 = 0.01 at the widths run; the amplitudes are not derived")
-_ROUTER = ("W0 dx (n^-0.48, 1.7x the own change at width 256) leads the derived Theta(1) own change at the widths run; "
-           "their meeting rests on base constants (P431), the own change follows the finite-width sign law")
+_ALPHA = ("its own change m dalpha reads m = fn(x) at its init size (n^-1/2, measured -0.46 .. -0.53); hypothesis, not "
+          "measured: it leads alpha_0 dm at alpha_0 = 0.01 at the widths run")
+_ROUTER = "W0 dx (n^-0.48, 1.7x the own change at width 256) leads the Theta(1) own change at the widths run"
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 

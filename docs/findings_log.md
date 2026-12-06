@@ -17,33 +17,23 @@ The coverage harness and #608's direct script read different rows. On one box, a
 | W0 dx (every class but the router steps) | 256 .. 1024 | -0.476 ± 0.013 | -0.362 ± 0.023 |
 | whole step (the lr cell's row) | 256 .. 1024 | -0.352 ± 0.012 | -0.174 ± 0.016 |
 
-- **The listed -0.43 is stale.** It was measured on 2026-11-24 at widths 64 .. 256, before W_down's lr was open there.
-  - The base sweep now executes that open lr at its base value and leaves the whole-step rows unread.
-  - The gate reads the cell from the past sweep instead: ratios 4, 8, 16, past W_down's meeting at 3.11x.
-- **The own change follows the engine's finite-width sign law,** √(1 + h/n) at h = πP/2 − 1 with P = 128. Predicted -0.30
-  and -0.14; measured -0.26 and -0.13. Free selection only adds noise: stepping the stacked class re-selects block 0,
-  which moves block 1's router input.
-- **The whole step adds W0 dx,** the input change read through the router's n^-1 init. It falls like n^-1/2. At width 256
-  it is 1.7x the own change on the decoder router; the two meet near width 1300. On the encoder router it is 0.6x, and
-  the whole step reads -0.17.
-- **P431's derivation (gpt-6.2-astra, xhigh).** The limit exponent 0 is right, and the slope at these widths reads a
-  pre-asymptotic mixture.
-  - The meeting rests on base constants. The propagated-to-coherent ratio is (c a_x / η₀) √(πP / 2n): a count, times
-    an O(1) constant ratio. Measured, that ratio is ≈ 2.5, which moves the meeting 6.5x past the count-only one.
-  - So no exponent or coefficient is wrong. The cell stays listed, with the corrected value and cause.
-  - What the gate misreads is the meeting's place. The router's sign-coherence meeting (3.1x) reaches the whole-step
-    row (`crossover_reach`), but it is located by the own action's law. On that row W0 dx also feeds the dropped side,
-    so the location is a lower bound there (todo O21 (a)).
-- **P431 also flags the flat branch of W0 dx** in the engine's reading, max(E^-1/2 k^-1, n^-1/2) (`propagation_split`).
-  - That branch needs the router to carry a non-vanishing share of the upstream gradient. The incoherent estimate gives
-    that share as n^-1/2.
-  - Measured, W0 dx goes like n^-0.48 (dec) and n^-0.36 (enc). No coefficient reads it.
-- **mHC alphas: the same kind of miss, with different terms.** Their own change m dα reads m = fn(x) at its init size,
-  n^-1/2: -0.50 at both width ranges for every alpha, with no crossover. The whole step mixes it with α₀ dm, at
-  α₀ = 0.01. In the past sweep the slopes are -0.25 .. -0.48.
-- **SGD (base lr 1).** Own is -0.66 ± 0.02 at 64 .. 256; #608 measured -0.61 ± 0.04. In P431 §3, the self term
-  (n^-1/2) and the cross-position Gram terms (n^-1) meet at n ≈ P. An iid model gives -0.75 over these widths, and
-  position correlations set the rest. This is a count-located crossover, not the whole step's mechanism.
+- **Where the cell is read.** W_down's lr is open at widths 64 .. 256. The base sweep executes it at its base value and
+  leaves the whole-step rows unread, so the gate reads the cell from the past sweep (ratios 4, 8, 16).
+  - The listed -0.43 (2026-11-24, widths 64 .. 256, before that lr was open) is not reproducible at this commit.
+- **The own change sits near the engine's finite-width sign law** √(1 + h/n), with h = πP/2 − 1 and P = 128. The law
+  predicts -0.30 and -0.14; measured: -0.26 (4σ off) and -0.13.
+- **The whole step adds W0 dx,** which falls like n^-1/2.
+  - At width 256 it is 1.7x the own change on the decoder router (0.6x on the encoder). Their slopes differ by 0.34, so
+    they meet near width 1300 (≈ 20x the base width): 6.5x past the 3.1x sign-coherence meeting the gate reads the row
+    past (`crossover_reach`).
+  - P431 (gpt-6.2-astra, xhigh): exponent 0 is compatible with the data under its noncancellation assumption. The
+    whole step's meeting has no count-only counterpart to πP/2 − 1: it rests on base constants and correlations.
+  - P431 also finds the engine's flat branch of W0 dx (`propagation_split`, max(E^-1/2 k^-1, n^-1/2)) unjustified as a
+    graph law. No coefficient reads it (todo O21 (b)).
+- **mHC alphas.** Their own change m dα is -0.46 .. -0.53 at both width ranges; in the past sweep their whole steps read
+  -0.25 .. -0.48. That α₀ dm (α₀ = 0.01) is the smaller term is the earlier hypothesis, not measured here.
+- **SGD (base lr 1).** Own is -0.66 ± 0.02 at 64 .. 256 (#608: -0.61 ± 0.04). P431 §3: the self term (n^-1/2) and the
+  cross-position terms (n^-1) meet at n ≈ P, and an iid model gives -0.75.
 
 ## 2026-12-06 — B4 is the router's init reading, which the engine already reads; it does not explain O21
 

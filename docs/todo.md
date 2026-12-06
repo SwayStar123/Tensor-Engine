@@ -265,20 +265,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 The replica's lr misses along width (findings 2026-11-23, 2026-12-06 'O21's router cell').** Each of the
-    eight listed cells reads its use's whole first step past W_down's meeting (widths 256 .. 1024).
-    - There an n^-1/2 term with a base-constant amplitude leads:
-      - for the decoder router, W0 dx (n^-0.48, 1.7x the own change at 256), giving -0.35;
-      - for the mHC alphas, m dα at m's init size, beside α₀ dm at α₀ = 0.01, giving -0.25 .. -0.48.
-    - The limit exponent 0 holds (P431). The router's own change follows the finite-width sign law.
+  - **O21 The replica's lr misses along width (findings 2026-11-23, 2026-12-06 'O21's router cell').** The eight listed
+    cells read their uses' whole first step past W_down's meeting (widths 256 .. 1024), where an n^-1/2 term leads.
+    - Decoder router: W0 dx (n^-0.48, 1.7x the own change at 256) gives -0.35. Exponent 0 is compatible under P431's
+      noncancellation assumption.
+    - mHC alphas: m dα at m's init size; α₀ dm being the smaller term is a hypothesis.
     - Open:
-      - (a) The router's sign-coherence meeting (3.1x, `finite_width.declare`) is located by its own action's law. It
-        is carried to every row it reaches (`crossover_reach`), the whole-step delta included, but there W0 dx also
-        feeds the dropped side. So on that row the location is only a lower bound, ≈ 6.5x early here. Derive the
-        row's meeting (its count part is P_eff, its O(1) ratio is not derived), or read it as unlocated there.
-      - (b) P431 finds W0 dx's flat branch (`propagation_split`, max(E^-1/2 k^-1, n^-1/2)) unjustified as a graph law:
-        it needs the router to carry a non-vanishing share of the upstream gradient.
-      - (c) The SGD own change, -0.66 at 64 .. 256: the self and cross-position terms meet at n ≈ P (iid model: -0.75).
+      - (a) The gate reads the router's whole-step row past the 3.1x sign-coherence meeting, which is located by the own
+        action's law. On that row the meeting is not derived: measured ≈ 20x the base width, and P431 says it rests
+        on base constants. Make `crossover_reach` read it as unlocated there, or derive it.
+      - (b) P431 finds the flat branch of W0 dx (`propagation_split`, max(E^-1/2 k^-1, n^-1/2)) unjustified as a graph
+        law.
+      - (c) A probe, not a listed miss: SGD's own router change is -0.66 at 64 .. 256. The self and cross-position terms
+        meet at n ≈ P (iid model: -0.75).
     - Every sign read's P_eff is now declared (`finite_width.counted`). The dense meetings sit at 0.78-6.25x the base
       width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
       (lead v41-conformance-cost). Until then the release gate fails on each listed cell, "coverage lost".
