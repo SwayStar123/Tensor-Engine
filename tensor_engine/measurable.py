@@ -93,7 +93,7 @@ def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
                 uses.append(op)
     values = {}
     for name, ops in drawing.items():
-        kinds = {unknown_value(o) for o in ops}
+        kinds = {unknown_value(o, drawing=True) for o in ops}
         values[name] = None if name in zero else kinds.pop() if len(kinds) == 1 else "mixed init"
     return values
 

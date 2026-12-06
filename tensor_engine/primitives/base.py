@@ -2313,33 +2313,35 @@ def conditional_mean(t: Tensor, *given: Tensor) -> float | None:
     return rule.conditional_mean(t.producer, given) if isinstance(rule, ConditionalMean) else None
 
 
-def starts_constant(op: Op) -> bool:
+def starts_constant(op: Op, drawing: bool = False) -> bool:
     """Whether op's parameter, with no traced law, starts at a constant (``constant_param``): decided by the use it is
-    initialised at (`Param.init_use`), which a tied use of another kind does not change."""
+    initialised at (`Param.init_use`), which a tied use of another kind does not change; ``drawing``: ``op`` itself,
+    which draws the storage copies it reads (`GraphModel.initial_params`)."""
     from . import of
     use = op.param.init_use
-    return of(op if use is None else use).constant_param
+    return of(op if drawing or use is None else use).constant_param
 
 
-def sign_symmetric_draw(op: Op) -> bool:
+def sign_symmetric_draw(op: Op, drawing: bool = False) -> bool:
     """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
     zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
     `Traced.init_`) or, with no traced law, its initialising primitive's `draw` (every engine law is sign symmetric)
     rather than its `constant_start` (`starts_constant`)."""
     p = op.param
     return (p.pretrained is None and not p.zero_init
-            and (p.init_law == "normal" if p.init_law is not None else not starts_constant(op)))
+            and (p.init_law == "normal" if p.init_law is not None else not starts_constant(op, drawing)))
 
 
-def unknown_value(op: Op) -> str | None:
+def unknown_value(op: Op, drawing: bool = False) -> str | None:
     """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
-    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
+    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones). ``drawing``: as
+    `starts_constant`'s."""
     p = op.param
     if p.pretrained is not None:
         return "pretrained value"
-    if p.zero_init or p.init_law == "const" or (p.init_law is None and starts_constant(op)):
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and starts_constant(op, drawing)):
         return None
-    return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
+    return "random draw" if sign_symmetric_draw(op, drawing) else f"{p.init_law} init"
 
 
 def refuse_unknown_gain(op: Op) -> None:
