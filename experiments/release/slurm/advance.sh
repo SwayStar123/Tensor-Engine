@@ -84,7 +84,7 @@ fi
 [[ $state == submit ]] || exit 0
 if $dry; then
     echo "generate: ${release_python[*]} -m experiments.release.sweep --variant $variant --stage $stages --phase $sweep_phase"
-    echo "submit phase: $phase"
+    echo "submit phase: $phase, after its premise runs (--phase premises)"
     exit 0
 fi
 "${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage $stages --phase "$sweep_phase"
@@ -115,10 +115,13 @@ done
 ((${#lists[@]})) || { echo "phase $phase generated no work"; exit 1; }
 arrays=$(array_jobs "${pairs[@]}")    # the phase's arrays run at once: together within MAX_NODES
 readarray -t arrays <<<"$arrays"
+premise_jobs "$variant" "" $stages    # the base and reference builds' runs its engine runs read first
+after_premises=()
+[[ -z $premise_ids ]] || after_premises=(--dependency=afterany:"$premise_ids")
 jobs=()
 for array in "${arrays[@]}"; do
     read -r i nodes offset size throttle <<<"$array"
-    job=$(sbatch --parsable --account="${ACCOUNT:?}" --nodes="$nodes" --array="0-$((size - 1))$throttle" experiments/release/slurm/run.sbatch "${lists[i]}" "$offset")
+    job=$(sbatch --parsable --account="${ACCOUNT:?}" --nodes="$nodes" "${after_premises[@]}" --array="0-$((size - 1))$throttle" experiments/release/slurm/run.sbatch "${lists[i]}" "$offset")
     jobs+=("${job%%;*}")
     # after every sbatch (the latest record wins): a failure on a later one must not leave the earlier arrays unrecorded
     printf '{"kind":"phase","variant":"%s","phase":"%s","jobs":[%s]}\n' "$variant" "$phase" "$(printf '"%s",' "${jobs[@]}" | sed 's/,$//')" >>"$log"

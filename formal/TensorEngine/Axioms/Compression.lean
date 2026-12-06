@@ -12,6 +12,7 @@ namespace TensorEngine
 #print axioms block_softmax_derivative_scaling_holds
 #print axioms convex_mean_plus_noise_identity_holds
 #print axioms convex_mean_plus_noise_scaling_holds
+#print axioms pooled_base_lower_identity_holds
 #print axioms sink_softmax_normalisation_identity_holds
 #print axioms sink_softmax_normalisation_scaling_holds
 #print axioms keymask_restriction_identity_holds
