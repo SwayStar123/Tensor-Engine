@@ -64,6 +64,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
 from .. import lineage, measurable, provenance, rules
+from ..along import UNDERIVED_MEAN, Along, elementwise_size, flipped, sum_across, summed
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
@@ -86,7 +87,18 @@ if TYPE_CHECKING:
     from ..provenance import Parity
     from ..solve import Derivation
 
-Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
+class Moments(tuple):
+    """(RMS, cross-position correlation rho) of a tensor at init (`constants.py`), with ``along``: its entries' second
+    moments over its fixed-size feature axes (`along.Along`; None: not derived)."""
+
+    def __new__(cls, rms: float, rho: float, along: Along | None = None):
+        self = super().__new__(cls, (rms, rho))
+        self.along = along
+        return self
+
+    def scaled(self, factor: float) -> "Moments":
+        """These moments of ``factor`` times the tensor."""
+        return Moments(abs(factor) * self[0], self[1], flipped(self.along, factor))
 
 
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
@@ -1379,10 +1391,29 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
-        """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
-        consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
-        records its scores' RMS and mask for the attend that averages with its probabilities."""
+        """The output's `Moments` at init from the inputs'; a bare (RMS, rho) where the rule derives no along
+        (`moments`). An op may leave what a consumer needs beyond the consumer's inputs' moments in ``ctx.notes``
+        (keyed by its output tensor; one prediction pass), e.g. softmax records its scores' RMS and mask for the
+        attend that averages with its probabilities."""
         raise NotImplementedError(self.kind)
+
+    def moments(self, op: Op, xs: list[Moments], ctx) -> Moments:
+        """`predict`'s output with its along: the rule's own, else not derived (never the inputs'). Entries independent
+        along the fixed axes (an along of no covariance) are the rule's only where they are certified to read
+        distinct draws (`Context.distinct`); else no along is derived."""
+        y = self.predict(op, xs, ctx)
+        y = y if isinstance(y, Moments) else Moments(*y)
+        if y.along is None or y.along.cov is not None:
+            return y
+        fixed = [k for k, d in enumerate(op.output.dims) if not d.size.powers]
+        return y if ctx.distinct(op.output, fixed) else Moments(*y)
+
+    def carries_along(self, op: Op, xs: list[Moments], operand: int) -> bool:
+        """Whether `predict` reads input ``operand``'s entries along the fixed axis it sums from their derived second
+        moments (`Moments.along`), so entries repeating a source along it (`provenance.Correlated.along`) leave the
+        init moment a rule.
+        Top: it reads them as uncorrelated; `GraphModel.predicted_rms` refuses the record."""
+        return False
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
@@ -2274,25 +2305,31 @@ def conditional_mean(t: Tensor, *given: Tensor) -> float | None:
     return rule.conditional_mean(t.producer, given) if isinstance(rule, ConditionalMean) else None
 
 
+def starts_constant(op: Op) -> bool:
+    """Whether op's parameter, with no traced law, starts at a constant (``constant_param``): decided by the use it is
+    initialised at (`Param.init_use`), which a tied use of another kind does not change."""
+    from . import of
+    use = op.param.init_use
+    return of(op if use is None else use).constant_param
+
+
 def sign_symmetric_draw(op: Op) -> bool:
     """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
     zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
-    `Traced.init_`) or, with no traced law, the primitive's own `draw` (every engine law is sign symmetric) rather than
-    its `constant_start` (``constant_param``)."""
-    from . import of
+    `Traced.init_`) or, with no traced law, its initialising primitive's `draw` (every engine law is sign symmetric)
+    rather than its `constant_start` (`starts_constant`)."""
     p = op.param
     return (p.pretrained is None and not p.zero_init
-            and (p.init_law == "normal" if p.init_law is not None else not of(op).constant_param))
+            and (p.init_law == "normal" if p.init_law is not None else not starts_constant(op)))
 
 
 def unknown_value(op: Op) -> str | None:
     """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
     law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
-    from . import of
     p = op.param
     if p.pretrained is not None:
         return "pretrained value"
-    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and starts_constant(op)):
         return None
     return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
 
@@ -2490,7 +2527,7 @@ def _draws(op: Op) -> frozenset:
     primitive, p = of(op), op.param
     own = set()
     if p is not None and p.pretrained is None and not p.zero_init and p.init_law != "const" \
-            and (p.init_law is not None or not primitive.constant_param):
+            and (p.init_law is not None or not starts_constant(op)):
         own.add(("param", p.name))
     if primitive.noise_channel(op) is not None:
         own.add(("noise", op.output.name))
@@ -2864,6 +2901,43 @@ def mix(a: Moments, b: Moments) -> Moments:
     (ra, pa), (rb, pb) = a, b
     power = ra * ra + rb * rb
     return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)
+
+
+def independent_sum(op: Op, xs: list[Moments], ctx) -> Moments:
+    """The sum of two independent tensors of ``op``'s output dims: second moments add, along the entries and across
+    positions, with the cross term of their means, 2 E a E b: zero beside a derived zero mean, read zero beside one
+    not derived (`UNDERIVED_MEAN`)."""
+    parts = [(x.along, x[0]) for x in xs]
+    along = apart_along(summed(parts, elementwise_size(op, [a for a, _ in parts], ctx)), op, ctx)
+    rms, rho = mix(xs[0], xs[1])
+    means = [None if a is None else a.mean for a, _ in parts]
+    if 0 in means or None in means:
+        if 0 not in means:
+            ctx.state(UNDERIVED_MEAN)
+        return Moments(rms, rho, along)
+    return Moments(*sum_across(parts, rms, rho), along)
+
+
+def apart_along(along: Along | None, op: Op, ctx) -> Along | None:
+    """``along``, derived for ``op``'s output from its two inputs read as independent: its covariance along the fixed
+    axes holds only where they are certified to read no common draw (`Context.disjoint`), else none is derived.
+    Independent entries (no covariance) are certified on the output instead (`Primitive.moments`)."""
+    return along if along is None or along.cov is None or ctx.disjoint(*op.inputs[:2]) else None
+
+
+def refuse_reread_draw(op: Op, ctx) -> None:
+    """Refuse a random parameter added to an input not certified independent of it (`Context.fresh`): the sum's cross
+    term 2 E[x b] is then no zero, and no rule derives it."""
+    if not ctx.fresh(op):
+        raise DerivationError(f"{op.kind} {op.output.name}: its input may already read its own draw "
+                              f"{op.param.name}; the cross term of their sum has no rule")
+
+
+def state_added_mean(x: Moments, ctx) -> None:
+    """An added value that is no zero-mean draw (a constant, a pretrained one) has a mean no rule derives: its cross
+    term with ``x``'s is read zero, stated (`UNDERIVED_MEAN`) unless ``x``'s mean is a derived zero."""
+    if x.along is None or x.along.mean != 0:
+        ctx.state(UNDERIVED_MEAN)
 
 
 def linked_slots(op: Op, groups) -> dict:

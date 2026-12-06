@@ -573,6 +573,17 @@ the counted sweeps end (master swept on to 200, the probes to 8).
   solve. Such flows settle by sweeps in every graph of the suite; one that did not is refused where the counted
   sweeps end (the count decides there). The rule language emitting the cross terms would make the map extractable.
 
+## 2026-12-02 — Init moments along fixed axes: the mHC reads derive; DeepSeek's unit gauge stops at two other dependences
+
+A weighted sum over streams reads E[y_t y_t'] = Σ_oo' E[w_ot w_o't'] E[x_o x_o'] (`mix.stream_moments`): √n times the
+orthogonal reading over n copies under near-constant gates. On `multi_stream` and the hyper-residual stack every
+tensor's predicted mean square is within the sampling band of 192 executed inits under both gauges; with the
+covariance dropped the check fails at the reads.
+
+DeepSeek-V4.1 (reduced replica): its reads carry. With the top-k keymasks read by their rule and the shared K = V
+attends at their executed mean square, every other tensor but the probabilities is within band of 48 inits. What the
+activations, routes and floored fixed-size norm groups read is stated, not derived (todo O20).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

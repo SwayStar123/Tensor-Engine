@@ -5,6 +5,7 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang
+from ..along import UNDERIVED_MEAN, Along, elementwise_size, sum_across, summand_cosines, summed
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
@@ -14,8 +15,8 @@ from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, loaded_table_stated, loaded_table_tail, own_first, passes,
-                   same_axes, NONPOSITIVE)
+                   Dependence, Moments, Primitive, Sums, every_entry, loaded_table_stated, loaded_table_tail, own_first,
+                   passes, same_axes, NONPOSITIVE)
 
 
 class Offset(ConditionalMean, Primitive):
@@ -177,13 +178,22 @@ class Offset(ConditionalMean, Primitive):
         return xs[0] + _constant(op, xs[0], ctx)
 
     def predict(self, op, xs, ctx):
-        """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
+        """x + c: the second moments along the entries and across positions add c^2 and the cross term 2 c E x (a
+        mean of x not derived is read zero: `UNDERIVED_MEAN`); the constant is shared by every position."""
         (rms, rho), c = xs[0], _constant(op)
         power = rms * rms + c * c
-        return math.sqrt(power), (rho * rms * rms + c * c) / power
+        orthogonal = math.sqrt(power), (rho * rms * rms + c * c) / power if power else 0.0
+        if not math.isfinite(c):
+            return orthogonal       # a mask's -inf: an infinite RMS (rho inf / inf: NaN), no along to add to
+        parts = _summands(xs[0].along, rms, c)
+        along = summed(parts, elementwise_size(op, (xs[0].along,), ctx))
+        if xs[0].along is None or xs[0].along.mean is None:
+            if c:
+                ctx.state(UNDERIVED_MEAN)
+            return Moments(*orthogonal, along)
+        return Moments(*sum_across(parts, *orthogonal), along)
 
     def first_step(self, op, xs, y, sc):
-        from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
         from ..step_constants import Stat, StepRule, mix_uses, raised, summand_gradient
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
@@ -198,17 +208,13 @@ class Offset(ConditionalMean, Primitive):
         else:
             abs_mean = abs(c)
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
-        # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
-        parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
-        along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))
-        # a derived mean of x adds its cross term 2 c E x to the mean square
-        rms = None if x.along is None or x.along.mean is None else sum_rms(parts)
+        parts = _summands(x.along, x.rms, c)
         cosine = summand_cosines(parts)[0]
 
         def backward(g):                    # x is one summand of the output, along which g's radial share is
             return (summand_gradient(g, cosine),)
         # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
-        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
+        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True,
                         **raised(x, c * c))
 
     limit_masked = True
@@ -337,3 +343,8 @@ def _constant(op, like=None, ctx=None, whole=False):
 def runtime_leaf(ctx):
     """The value of a selection's leaf at ``ctx``: a feature `Dim`'s size or a graph input's runtime extent."""
     return lambda extent: ctx.size(extent) if isinstance(extent, Dim) else ctx.runtime_size(*extent[1:])
+
+
+def _summands(along, rms: float, c: float) -> list:
+    """x (its ``along``, ``rms``) and the constant (deterministic, mean sign(c)) as independent summands."""
+    return [(along, rms), (Along(math.copysign(1.0, c)), abs(c))]

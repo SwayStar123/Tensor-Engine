@@ -9,7 +9,7 @@ from .. import rules
 from .act import Act
 from .add import Add
 from .attend import Attend
-from .base import Primitive
+from .base import Primitive, starts_constant
 from .bias import Bias
 from .concat import Concat
 from .contract import Contract
@@ -95,11 +95,11 @@ def of(op) -> Primitive:
 
 def differs_at_init(op) -> bool:
     """Whether the op's parameter takes different values in its copies (per block, per copy) at init: a random draw
-    (not zero-initialised; a traced init law other than "const", else not ``constant_param``) or pretrained."""
+    (not zero-initialised; a traced init law other than "const", else not `starts_constant`) or pretrained."""
     p = op.param
     if p.pretrained is not None:
         return True
-    return not p.zero_init and (p.init_law != "const" if p.init_law is not None else not of(op).constant_param)
+    return not p.zero_init and (p.init_law != "const" if p.init_law is not None else not starts_constant(op))
 
 
 def _declared_homogeneity(primitive) -> str | None:

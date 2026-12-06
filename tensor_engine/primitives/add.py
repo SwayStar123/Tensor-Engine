@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..along import summand_cosines
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -10,8 +11,8 @@ from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
-                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
-                   visible_keys, zero_write, NONPOSITIVE)
+                   independent_sum, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail,
+                   union_restrictions, visible_keys, zero_write, NONPOSITIVE)
 
 
 class Add(BaseValue, InitRows, Primitive):
@@ -160,25 +161,19 @@ class Add(BaseValue, InitRows, Primitive):
         return xs[0] + xs[1]
 
     def predict(self, op, xs, ctx):
-        return mix(xs[0], xs[1])
+        return independent_sum(op, xs, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import elementwise_size, sum_rms, summand_cosines, summed
         from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient, summand_scales
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
-        # independent operands over the output's dims: second moments along fixed axes add (else not derived)
-        parts = [(x.along, x.rms) for x in xs]
-        along = summed(parts, elementwise_size(op, [a for a, _ in parts], sc.ctx))
-        # derived nonzero means add their cross term to the mean square, and to each summand's cosine with the sum
-        means = [None if a is None else a.mean for a, _ in parts]
-        rms = sum_rms(parts) if None not in means and any(means) else None
-        cosines = summand_cosines(parts)
+        # derived nonzero means add their cross term to each summand's cosine with the sum
+        cosines = summand_cosines([(x.along, x.rms) for x in xs])
 
         def backward(g):                                    # claims.ADD_BACKWARD
             return tuple(summand_gradient(g, cosine) for cosine in cosines)
         scales = summand_scales(sc.ctx, [x.name for x in op.inputs]) if any(x.random_gram for x in xs) else None
-        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms,
+        return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True,
                         **sum_flags(xs, scales, sc.ctx))
 
     def limit(self, op, model, xs, layer, name):

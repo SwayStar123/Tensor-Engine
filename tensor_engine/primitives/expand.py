@@ -19,7 +19,7 @@ from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from ..index_maps import position_wise
 from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
+                   Moments, Primitive, Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
 
@@ -194,25 +194,34 @@ class Expand(BaseValue, Gather, Primitive):
         return expand_copies(value, op.attrs["sources"], op.output.dims, ctx.size)
 
     def predict(self, op, xs, ctx):
-        return xs[0]
-
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import UNPROJECTED, StepRule, gaussian_read, varies
-        copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
-        coherent = op.output.name in sc.coherent
-        x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
-        entries = _fixed_map(op, sc.ctx)
+        x = xs[0].along
+        if x is None:
+            return Moments(*xs[0], None)
+        entries, repeats, size = self._copied(op, ctx)
         identity = entries is not None and np.array_equal(entries, np.arange(size)[:, None])
         # claim EXPAND_FORWARD: the same entries, so the copies' second moments along fixed axes are the input's, at
         # one coordinate of the growing axes (one index of an input fixed axis copied into a growing one: averaged)
-        repeats = entries is None or any(len(np.unique(k)) < len(k) for k in entries.T)
-        if x is None or identity or (x.cov is None and not repeats):
+        if identity or (x.cov is None and not repeats):
             along = x
         elif entries is None or x.mean is None:
             along = None
         else:
             second = x.second(size)
             along = Along(x.mean, np.mean([second[np.ix_(k, k)] for k in entries.T], axis=0) - x.mean ** 2)
+        return Moments(*xs[0], along)
+
+    def _copied(self, op, ctx):
+        """(the fixed entry map, whether it repeats entries, the input's fixed size)."""
+        entries = _fixed_map(op, ctx)
+        repeats = entries is None or any(len(np.unique(k)) < len(k) for k in entries.T)
+        return entries, repeats, fixed_size(op.inputs[0].dims, ctx)
+
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import UNPROJECTED, StepRule, gaussian_read, varies
+        copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
+        coherent = op.output.name in sc.coherent
+        x = xs[0].along
+        entries, repeats, size = self._copied(op, sc.ctx)
 
         # an input of fixed axes only, copied along growing ones: the sum over the copies is the gradient's projection
         # on the copied direction, which a gradient orthogonal to the output loses (`_projected`)
@@ -260,7 +269,7 @@ class Expand(BaseValue, Gather, Primitive):
             return (gaussian_read(sc, op.inputs[0], out),)
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
-        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
+        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True,
                         gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
                         row_atom=xs[0].row_atom)
 

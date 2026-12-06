@@ -8122,6 +8122,9 @@
  "tests/test_init.py": {
   "fast": 1.2
  },
+ "tests/test_init_along.py": {
+  "fast": 55.5
+ },
  "tests/test_init_coherence.py": {
   "fast": 3.3,
   "slow": 6.2

@@ -7,7 +7,7 @@ from fractions import Fraction
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
+from ..along import Along, checked_entries, fixed_size, structured, summand_cosines
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
 from ..errors import DerivationError
@@ -17,30 +17,31 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
-                   param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
-                   sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std, use_positions)
+                   Moments, Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+                   param_axes, passes, per_entry_support, refuse_reread_draw, released_zeros_stated, rescaled,
+                   same_axes, scaled_tail, sign_symmetric_draw, state_added_mean, stored_std, suffix_axes,
+                   weight_gradient, weight_std, use_positions)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
 
-def _random_bias_along(op, x, std: float, ctx):
-    """The along of x + b for a zero-mean b of entry std ``std``, independent per coordinate of its own dims and
-    shared along the output's other fixed axes: second moments add (x's mean diluted)."""
-    out_fixed = fixed_dims(op.output.dims)
-    shared = [d for d in out_fixed if d not in op.param.shape]
-    if not structured(x.along) and not shared:
+def _random_bias_along(op, x, std: float, own: tuple[int, ...], ctx):
+    """The along of x (its `Moments`) + b for a zero-mean b of entry std ``std``, independent per coordinate of the
+    output axes ``own`` it is added along and shared along the output's other fixed axes (by position: a dim may recur):
+    second moments add (x's mean diluted)."""
+    fixed = [k for k, d in enumerate(op.output.dims) if not d.size.powers]
+    if not structured(x.along) and set(fixed) <= set(own):
         mean = x.along.mean
-        return Along(None if mean is None else mean * x.rms / math.hypot(x.rms, std))
-    size = math.prod(ctx.size(d) for d in out_fixed)
+        return Along(None if mean is None else mean * x[0] / math.hypot(x[0], std))
+    size = fixed_size(op.output.dims, ctx)
     if x.along is None or x.along.mean is None or not checked_entries(size):
         return None
-    grid = np.indices([ctx.size(d) for d in out_fixed]).reshape(len(out_fixed), -1)
-    own = grid[[i for i, d in enumerate(out_fixed) if d not in shared]]
-    same = np.all(own[:, :, None] == own[:, None, :], axis=0).astype(float)      # entries sharing b's coordinate
-    ms = x.rms ** 2 + std ** 2
-    second = (x.rms ** 2 * x.along.second(size) + std ** 2 * same) / ms
-    mean = x.along.mean * x.rms / math.sqrt(ms)
+    grid = np.indices([ctx.size(op.output.dims[k]) for k in fixed]).reshape(len(fixed), -1)
+    at = grid[[i for i, k in enumerate(fixed) if k in own]]
+    same = np.all(at[:, :, None] == at[:, None, :], axis=0).astype(float)      # entries sharing b's coordinate
+    ms = x[0] ** 2 + std ** 2
+    second = (x[0] ** 2 * x.along.second(size) + std ** 2 * same) / ms
+    mean = x.along.mean * x[0] / math.sqrt(ms)
     return Along(mean, second - mean ** 2)
 
 
@@ -299,9 +300,17 @@ class Bias(AddedParameter):
         return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
     def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
+        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`). A value
+        that is no zero-mean draw derives no along (`state_added_mean`)."""
         std = _init_std(op, ctx)[1]
-        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
+        if std == 0.0:
+            return xs[0]
+        y = mix(xs[0], (std, 1.0))
+        if sign_symmetric_draw(op):
+            refuse_reread_draw(op, ctx)
+            return Moments(*y, _random_bias_along(op, xs[0], std, tuple(self._stored_axes(op)[1]), ctx))
+        state_added_mean(xs[0], ctx)
+        return y
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -319,7 +328,7 @@ class Bias(AddedParameter):
                                stored, coherence=sc.coherence(op, ones, g))
         if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
-                            structured=True, along=xs[0].along, atom=xs[0].atom, row_atom=xs[0].row_atom)
+                            structured=True, atom=xs[0].atom, row_atom=xs[0].row_atom)
         # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
         # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted
@@ -328,7 +337,7 @@ class Bias(AddedParameter):
         cosine = summand_cosines([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])[0]
         return StepRule(lambda g: (summand_gradient(g, cosine),), gradient=gradient,
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
-                        structured=True, along=_random_bias_along(op, xs[0], std, ctx),
+                        structured=True,
                         **raised(xs[0], std * std))     # by the init's mean square
 
     def limit(self, op, model, xs, layer, name):

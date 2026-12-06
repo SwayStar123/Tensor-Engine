@@ -478,6 +478,12 @@ def _dense_mlp():
     return _model(g, {"in": 4, "out": 3})
 
 
+def _attended_probabilities():
+    """The unit-gauge model of an attend whose values are probabilities (a NaN predicted RMS)."""
+    from tests.test_init_along import _model as init_model
+    return init_model("attended_probabilities", True)
+
+
 @cache
 def _tied_heads():
     from tests.test_executor import _BASE, _normed, _refusal, _tied_head
@@ -503,6 +509,8 @@ TORCH_MODEL = {
         Plant(lambda: _tied_heads()[1].predicted_rms(4), lambda: _mlp_model().predicted_rms(4),
               raises=DerivationError),
         Plant(lambda: _tied_heads()[0].predicted_rms(4, unit_inputs=True), lambda: _mlp_model().predicted_rms(4),
+              raises=DerivationError),
+        Plant(_attended_probabilities, lambda: _mlp_model().predicted_rms(4, make_unit=True),
               raises=DerivationError)),
     "tensor_engine.torch_model:loss_fn": guards(
         lambda targets: loss_fn([torch.zeros(2, 3, 4)], targets), (torch.zeros(2, 3, dtype=torch.long),),

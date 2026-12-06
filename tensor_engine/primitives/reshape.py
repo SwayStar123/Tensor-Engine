@@ -11,18 +11,20 @@ from typing import NamedTuple
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
+from ..along import fixed_dims, structured
 from ..assumptions import NONEMPTY_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, count_value, exact_count, total_size
-from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, layout_of, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Absent, Fail, Flag, If, Or, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
+                   Moments, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes,
+                   rescaled)
 from .dependence import Gather
 
 SCATTER_OUTPUT, SCATTER_INPUT = Var("scatter_output_size"), Var("scatter_input_size")
@@ -689,7 +691,42 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                                          f"{build}'s extent {extent}")
 
     def predict(self, op, xs, ctx):
-        return xs[0]
+        if "position_index" in op.attrs:
+            return xs[0][0], xs[0][1]
+        # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
+        # composed: a covariance is not derived), where each output entry's fixed coordinates are a function of its
+        # input entry's (`_regroups_fixed`): one carved out of another axis indexes entries the input's along says
+        # nothing of
+        kept = not structured(xs[0].along) and self._regroups_fixed(op, ctx)
+        return Moments(*xs[0], xs[0].along if kept else None)
+
+    def _regroups_fixed(self, op, ctx) -> bool:
+        """Whether every output fixed axis's coordinate is a function of the input's fixed axes' and every other input
+        axis's of the output's others: an axis order or selection keeping the fixed dims, or a row-major regroup of
+        trailing features (`_function_of`, both ways)."""
+        x, out = op.inputs[0].dims, op.output.dims
+        if op.attrs.get("physical_identity"):
+            return True
+        kept = Counter(fixed_dims(out))
+        if "order" in op.attrs:
+            return kept == Counter(fixed_dims(x))
+        if "physical_shape" in op.attrs:       # its features trailing on both sides: the leading axes regroup apart
+            layout = layout_of(op.inputs[0])
+            if (not out or list(op.attrs["physical_shape"][-len(out):]) != list(out)
+                    or (layout is not None and list(layout[-len(x):]) != list(x))):
+                return False
+        elif "physical_index" in op.attrs:
+            return kept <= Counter(fixed_dims(x))
+        sizes = [ctx.size(d) for d in x]
+        if select := op.attrs.get("select"):
+            for k, (lo, hi) in select.items():
+                sizes[k] = round(hi * sizes[k]) - round(lo * sizes[k])
+        fixed_in, fixed_out = [not d.size.powers for d in x], [not d.size.powers for d in out]
+        sizes_out = [ctx.size(d) for d in out]
+        if math.prod(sizes_out) != math.prod(sizes):        # positions folded into features: a regroup of no flat index
+            return False
+        return (_function_of(sizes_out, fixed_out, sizes, fixed_in)
+                and _function_of(sizes, [not f for f in fixed_in], sizes_out, [not f for f in fixed_out]))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
@@ -700,7 +737,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
         from dataclasses import replace
 
-        from ..along import INDEPENDENT, structured
+        from ..along import INDEPENDENT
         from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
@@ -719,13 +756,11 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             ms[kept] = 1.0 if g.profile is None else g.profile
             return with_profile(g, ms)
         if "position_index" not in op.attrs:
-            # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
-            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
-            # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
+            # g . x = g_out . y keeps the radial share; a regroup or selection of i.i.d. Gaussian entries keeps them
+            # so, a fixed statistic's groups are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
             return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            along=None if structured(source.along) else source.along,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
@@ -822,6 +857,34 @@ def _feature_axis(x, axis: int) -> int | None:
     layout = x.physical_layout or ("batch", "position", *x.dims)
     entry = layout[axis] if -len(layout) <= axis < len(layout) else None
     return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
+
+
+def _places(sizes) -> list[tuple[int, int]]:
+    """Each axis's place values [lo, hi) in a row-major flat index of axes ``sizes``."""
+    return [(math.prod(sizes[k + 1:]), math.prod(sizes[k:])) for k in range(len(sizes))]
+
+
+def _function_of(targets, chosen, sources, given) -> bool:
+    """Whether, in a row-major regroup of axes ``sources`` into ``targets`` (equal totals), the coordinate of every
+    ``chosen`` target axis is a function of the ``given`` source axes': its place values [a, b) lie within the widest
+    run of given axes [L, T) (a size-1 axis has no digit, so it never breaks one) with L | a and b | T, so it is
+    floor(f / a) mod (b / a) of their digits alone."""
+    places = _places(sources)
+    given = [g or lo == hi for (lo, hi), g in zip(places, given)]
+    for (a, b), pick in zip(_places(targets), chosen):
+        if not pick or b == a:
+            continue
+        over = [k for k, (lo, hi) in enumerate(places) if lo < b and hi > a]
+        if not over or not all(given[k] for k in over):
+            return False
+        first, last = over[0], over[-1]
+        while first > 0 and given[first - 1]:
+            first -= 1
+        while last < len(places) - 1 and given[last + 1]:
+            last += 1
+        if a % places[last][0] or places[first][1] % b:
+            return False
+    return True
 
 
 def _is_integer(index) -> bool:

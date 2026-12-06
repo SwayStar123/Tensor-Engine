@@ -12,6 +12,7 @@ from .. import certified, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
                            POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING,
                            VANISHING_Z_DOT)
+from ..along import INDEPENDENT, centred, fixed_dims
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -26,9 +27,9 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
-                   InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
-                   sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
+                   InitRows, Moments, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions,
+                   derived_factor, fresh_use, gradient_formed, normalised_over, param_along, passes, per_entry_support,
+                   rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .base import ForwardSum, forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
@@ -170,6 +171,12 @@ def summed_side(op) -> tuple:
     """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
     p = op.param
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
+
+
+def _carried_fixed(op) -> tuple:
+    """The input's fixed-size dims the use does not sum over (prefix coordinates, carried to the output)."""
+    dims = op.inputs[0].dims
+    return fixed_dims(dims[:len(dims) - len(summed_side(op))])
 
 
 def executes_plain_linear(op) -> bool:
@@ -507,7 +514,16 @@ class MatrixUse(Primitive):
     def predict(self, op, xs, ctx):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+        y = weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+        drawn = op.param.zero_init or sign_symmetric_draw(op) and not op.value_mapped
+        # a use whose input reads the draw is independent of it only in the limit of a growing fan-in
+        afresh = fresh_use(op) or provenance.count_grows(total_size(summed_side(op)))
+        if not (drawn and afresh) or op.attrs.get("transpose") or op.attrs.get("kernel") is not None:
+            return y        # known or mapped entries, a reused draw's own rows, a kernel's shared entries: not derived
+        # independent zero-mean rows: entries independent along the output axes, whatever the input's; along a fixed
+        # axis it carries (not summed) they keep the input's correlation E[x_k . x_k'] (a shared mean's too): zero for
+        # centred ones, else not derived here
+        return Moments(*y, INDEPENDENT if not _carried_fixed(op) or centred(xs[0].along) else None)
 
     def channel_law(self, op, inner):
         """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
@@ -723,7 +739,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
-        from ..along import INDEPENDENT, structured
         from ..step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, UNPROJECTED, PointMass, GradientLaw, StepRule,
                                       dense_columns, mixed_gaussian, scaled, union_mass, varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
@@ -763,9 +778,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))
-        # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
-        # carries (not summed) keep their correlation, not derived here
-        carried = len(op.inputs[0].dims) > len(summed_side(op))
         # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
         # i.i.d. Gaussian outputs of one variance
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
@@ -783,7 +795,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
-                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
+                        structured=True,
                         gated=True if per_use else None, atom=None, row_atom=row_atom)
 
     def _row_profile(self, op, profile, copies, rows):

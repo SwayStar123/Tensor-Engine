@@ -3744,6 +3744,7 @@ tests/plants/first_step.py
 tests/plants/floors.py
 tests/plants/forward_check.py
 tests/plants/frontend.py
+tests/plants/init_along.py
 tests/plants/objectives.py
 tests/plants/observed.py
 tests/plants/refusals_0.py
@@ -4124,6 +4125,7 @@ tests/test_identity_streams.py
 tests/test_import_root.py
 tests/test_imposed_scale.py
 tests/test_init.py
+tests/test_init_along.py
 tests/test_init_coherence.py
 tests/test_init_law.py
 tests/test_input_set.py

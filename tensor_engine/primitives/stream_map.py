@@ -177,7 +177,7 @@ class StreamMap(Primitive):
         from dataclasses import replace
         from ..step_constants import StepRule
         return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0), g), abs_mean=xs[1].abs,
-                        kurt=xs[1].kurt, inherit=True, structured=True, along=xs[1].along)
+                        kurt=xs[1].kurt, inherit=True, structured=True)
 
     def limit(self, op, model, xs, layer, name):
         return xs[1]

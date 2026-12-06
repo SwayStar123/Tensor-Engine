@@ -25,7 +25,7 @@ from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..index_maps import position_wise
 from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
-                   ConditionalMean, Dependence, centred_write,
+                   ConditionalMean, Dependence, centred_write, Moments,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
 
@@ -494,14 +494,29 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return torch_ops.act(xs[0], executed(op))
 
     def predict(self, op, xs, ctx):
-        from ..constants import act_corr, act_rms
-        x, rho = xs[0]
-        return act_rms(executed(op), x), act_corr(executed(op), x, rho)
+        from ..constants import act_corr, act_corr_map, act_moment, act_rms
+        fn, (r, rho), activation = executed(op), xs[0], ACTIVATIONS[op.attrs["fn"]]
+        along = xs[0].along
+        if not activation.preserves_values:
+            ctx.state(GAUSSIAN_INPUT)
+        if along is not None and not activation.preserves_values:
+            # the output's entries along fixed axes: the activation's Mehler map of their correlation, about its mean;
+            # an odd activation's is zero exactly where its input's law is derived sign-symmetric, else not derived
+            if activation.odd:
+                mean = 0.0 if ctx.sign_symmetric is not None and ctx.sign_symmetric(op.inputs[0]) else None
+            else:
+                ms = act_moment(fn, 2, r)
+                mean = act_moment(fn, 1, r) / math.sqrt(ms) if ms > 0 else 0.0
+            correlation = _input_correlation(along)
+            if along.cov is not None and correlation is not _UNDERIVED and mean is not None:
+                ctx.state(JOINTLY_GAUSSIAN)
+            along = _forward_along(along, correlation, act_corr_map(fn, r), mean)
+        return Moments(act_rms(fn, r), act_corr(fn, r, rho), along)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis, act_moment)
+                                 act_kurtosis)
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
@@ -527,8 +542,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
                 return {"radial": None}
             return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
-        # an odd activation of a centred Gaussian has mean zero exactly
-        mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))
         # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece
         # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
         # per-use factors
@@ -542,7 +555,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
-                        structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom,
+                        structured=True, atom=atom,
                         row_atom=row_atom)
 
     def limit(self, op, model, xs, layer, name):
@@ -560,27 +573,41 @@ class Act(BaseValue, ConditionalMean, Primitive):
 _UNDERIVED = object()
 
 
+GAUSSIAN_INPUT = Stated(
+    "gaussian activation input",
+    "an activation's init moments read each input entry as a centred Gaussian at its RMS, a derived nonzero mean not "
+    "read: exact in the width limit of a sum of independent terms over a growing fan-in, and for a moment needing only "
+    "the sign symmetry the input has (relu's mean square of a symmetric law); an uncentred, skewed, bounded or "
+    "scale-mixture entry (another activation's output, a normalised fixed group, a Sinkhorn) has other moments")
+
+JOINTLY_GAUSSIAN = Stated(
+    "jointly gaussian entries",
+    "an activation of entries correlated along fixed axes reads them jointly Gaussian (the Mehler map of their "
+    "correlation): exact for copies and sums of Gaussian entries, not for the bounded entries of a normalised fixed "
+    "group or of a Sinkhorn")
+
+
 def _input_correlation(along):
     """The correlation of an activation's zero-mean input entries along its fixed axes, for its Mehler maps (None:
-    independent); `_UNDERIVED` where it is not derived, the entries have a derived nonzero mean (the maps read zero-mean
-    inputs; a mean not derived is read zero, as the rule reads its input) or unequal variances."""
-    if along is None or along.mean:
+    independent); `_UNDERIVED` where it is not derived, the entries' mean is not a derived zero (the maps read zero-mean
+    inputs) or their variances are unequal."""
+    if along is None or along.mean != 0:
         return _UNDERIVED
     if along.cov is None:
         return None
     if not np.allclose(np.diag(along.cov), 1.0, rtol=0.0, atol=1e-12):
         return _UNDERIVED
-    return along.cov
+    return np.clip(along.cov, -1.0, 1.0)        # a unit diagonal within rounding is 1
 
 
 def _forward_along(along, correlation, h, mean):
-    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+    """The output's along: independent entries stay independent (their mean ``mean`` for a derived zero-mean input, else
+    not derived); correlated ones take the Mehler map of their correlation (None where ``mean`` is not derived)."""
     if along is None:
         return None
     if along.cov is None:
-        return Along() if along.mean else Along(mean)
-    if correlation is _UNDERIVED:
+        return Along(mean if along.mean == 0 else None)
+    if correlation is _UNDERIVED or mean is None:
         return None
     second = h(correlation)
     np.fill_diagonal(second, 1.0)

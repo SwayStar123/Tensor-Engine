@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from enum import Enum
 from fractions import Fraction
 from typing import Literal, get_args
+
+import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
@@ -20,14 +23,15 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
+from ..along import INDEPENDENT, UNDERIVED_MEAN, Along, centred, checked_entries, fixed_dims, fixed_size, flipped
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains, Premise,
+                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, Moments, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
@@ -39,6 +43,143 @@ NORM_PROFILE_FLOOR = Stated(
     "a normalisation's backward of a gradient with a per-coordinate scale (`Stat.profile`) gives each coordinate "
     "p_i (1 - a) + b of its mean square (`Norm._profile_floor`, to O(1/n^2)); the floor's entries (y_i <y, g> / n, a "
     "product of Gaussians at one use) are read with the gradient's own shape law")
+
+
+# the least spread 1 - mean^2 of independent entries that the mean ratio's rounding (one eps) leaves within sqrt(eps)
+RESOLVED = math.sqrt(np.finfo(float).eps)
+
+
+def _reduced_axes(op) -> tuple[int, ...] | None:
+    """The input's feature axes the statistic reduces over, by position (a dim may recur: mHC's (n, n)); None where an
+    explicit reduction's layout does not place a repeated dim."""
+    over, dims = op.attrs["over"], op.inputs[0].dims
+    extents = [e for e in over.extents if isinstance(e, Dim)]
+    if over.axes is None:
+        return tuple(range(len(dims) - len(extents), len(dims)))
+    layout = layout_of(op.inputs[0])
+    features = [] if layout is None else [k for k, a in enumerate(layout) if isinstance(a, Dim)]
+    if features and [layout[k] for k in features] == list(dims):
+        return tuple(features.index(a) for a in over.executed(len(layout)) if a in features)
+    if all(dims.count(d) == 1 for d in extents):
+        return tuple(dims.index(d) for d in extents)
+    return None
+
+
+def _same_group(op, ctx) -> np.ndarray:
+    """Whether two of the input's flattened fixed entries are at one coordinate of the fixed axes ``op`` does not reduce
+    over (one statistic's group holds both)."""
+    reduced, dims = _reduced_axes(op), op.inputs[0].dims
+    if reduced is None:
+        repeated = sorted({d.name for d in dims if dims.count(d) > 1})
+        raise DerivationError(f"norm {op.output.name}: which of its input's repeated {', '.join(repeated)} axes it "
+                              "reduces over is not placed (no layout): its groups along them are not derived")
+    same = np.ones((1, 1))
+    for k, d in enumerate(dims):
+        if not d.size.powers:
+            same = np.kron(same, np.ones((ctx.size(d),) * 2) if k in reduced else np.eye(ctx.size(d)))
+    return same
+
+
+class Group(Enum):
+    """How a statistic's growing group reads its draws along its growing axes (`_growing_group`)."""
+    DISTINCT = "distinct"
+    COPIED = "copied"
+    SHARED = "shared"
+
+
+def _growing_group(op, ctx) -> Group | None:
+    """How the entries of a statistic's growing group read their draws along its growing axes (None: a fixed group):
+    DISTINCT ones, certified (`Context.distinct`), over which it concentrates; COPIED of one entry
+    (`Context.copies`), which leave it the statistic of its fixed axes' entries; else SHARED, neither."""
+    if not provenance.count_grows(op.attrs["over"].size):
+        return None
+    x = op.inputs[0]
+    reduced = _reduced_axes(op)
+    if reduced is None:
+        return Group.SHARED
+    growing = [k for k in reduced if x.dims[k].size.powers]
+    if ctx.distinct(x, growing, tuple(k for k in reduced if k not in growing)):
+        return Group.DISTINCT
+    return Group.COPIED if ctx.copies(x, growing) else Group.SHARED
+
+
+def _first_step_group(op, ctx) -> Group | None:
+    """`_growing_group`, refusing COPIED entries: the fixed group they leave has no backward derived at the growing
+    count."""
+    group = _growing_group(op, ctx)
+    if group == Group.COPIED:
+        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its statistic's growing group is copies "
+                               "of its fixed axes' entries, a fixed group whose backward is not derived")
+    return group
+
+
+def _fixed_group_entries(op, ctx) -> int:
+    """The entries along fixed axes one statistic sums (its fixed reduced extents', a grouped one's share)."""
+    over = op.attrs["over"]
+    fixed = fixed_dims(e for e in over.extents if isinstance(e, Dim))
+    grouped = next((e for e in over.extents if isinstance(e, Dim)), None)
+    return ctx.numel(fixed) // (over.groups if grouped in fixed else 1)
+
+
+def _init_statistic(op, rms: float, along: Along | None, n: int, ctx, state) -> float:
+    """The mean square a norm of ``n`` entries divides by: an RMSNorm's is the input's; a LayerNorm's the expected
+    centred one, E x^2 - E xbar^2, from the entries' derived mean and covariance along the fixed axes (the mean of
+    its groups' where they differ): ms (tr C - sum of C within the groups / n) / entries, for independent entries ms
+    (1 - mean^2) (1 - 1/n) (claim `centred_mean_square`). A mean not derived is read zero (``state``d:
+    `UNDERIVED_MEAN`); a group of entries along fixed axes whose covariance no rule derives is refused."""
+    if op.attrs["norm_kind"] != "layer":
+        return rms ** 2
+    if along is None and _fixed_group_entries(op, ctx) > 1:
+        raise DerivationError(f"norm {op.output.name}: its centred mean square sums its input's entries along fixed "
+                              "axes, whose mean and covariance along them no rule derives")
+    if along is None or along.mean is None:
+        state(UNDERIVED_MEAN)
+        return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2, n=n)
+    if along.cov is None:
+        spread = 1.0 - along.mean ** 2
+        if spread < RESOLVED:
+            raise DerivationError(f"norm {op.output.name}: its input's spread about its mean, 1 - mean^2 = {spread:.3g}"
+                                  " of its mean square, is not resolved by the mean ratio's rounding")
+        return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2 * spread, n=n)
+    over = op.attrs["over"]
+    if over.groups != 1 and fixed_dims(e for e in over.extents if isinstance(e, Dim)):
+        raise DerivationError(f"norm {op.output.name}: its centred mean square over groups of a fixed axis, whose "
+                              "entries are correlated along it, is not derived")
+    within = along.cov * _same_group(op, ctx)
+    kept = float(np.trace(along.cov) - within.sum() / n)
+    terms = float(np.trace(along.cov) + np.abs(within).sum() / n)
+    gamma = along.cov.size * np.finfo(float).eps
+    return rms ** 2 * kept / len(along.cov) if kept > gamma * terms else 0.0     # a cancelled sum's rounding is 0
+
+
+EXCHANGEABLE_GROUP = Stated(
+    "exchangeable normalised group",
+    "a LayerNorm over a fixed-size group of n independent entries reads them as exchangeable: centred, they sum to 0, "
+    "so E y_i y_j = -E y^2 / (n - 1) for every pair (exact for identically distributed entries)")
+
+FIXED_GROUP_INDEPENDENT = Stated(
+    "fixed normalised group independent",
+    "the first step reads an RMSNorm over a fixed-size group of n independent zero-mean entries as independent "
+    "zero-mean outputs: they are uncorrelated where each entry's law is symmetric about 0 (the derived zero mean does "
+    "not show it), but not independent: their squares share one statistic, sum y_i^2 = n m / (m + eps), which ties "
+    "them at O(1/n)")
+
+SHARED_GROUP_AT_MEAN = Stated(
+    "shared-draw group statistic at its mean",
+    "a normalisation over a growing group whose entries are not certified to read distinct draws along it (weights or "
+    "a tied table shared along it, copies beside other entries) reads its statistic as that of independent entries, at "
+    "its mean, where it does not concentrate: its eps attenuation, a centred statistic, the correlation across "
+    "positions and the entries' mean ratio and covariance along fixed axes, kept as a concentrating statistic keeps "
+    "them (exact copies along it are their fixed group instead, deriving none)")
+
+FIXED_GROUP_AT_MEAN = Stated(
+    "fixed-group statistic at its mean",
+    "a normalisation over a fixed-size group (one entry included) with eps > 0 reads its statistic m at its mean: the "
+    "output's mean square E h(m), h(m) = m / (m + eps) (an l2 norm's S / (S + eps) / n of the sum S = n m; a clamp's "
+    "min(1, S / eps^2) / n), as h(E m), and the first step its normalised input and eps share likewise; m does not "
+    "concentrate over a fixed group and h is concave, so the reading overestimates (Jensen), exact only where h is "
+    "linear over m's support (m constant; a clamp's S on one side of eps^2; at eps = 0, where m > 0, h is 1)")
+
 NORM_STATISTIC_AT_MEAN = Stated(
     "normalisation statistic at its mean",
     "a normalisation's backward reads 1/(m + eps) at the mean of its statistic m over a growing group of n entries, "
@@ -386,8 +527,20 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def dependence(self, op):
         # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
         # layer norm passes its input's cross-position correlation, which centring changes
-        # (LAYER_NORM_UNCORRELATED, stated)
-        return Dependence()
+        # (LAYER_NORM_UNCORRELATED, stated); its centring sums the entries along the fixed axes it reduces over
+        if op.attrs["norm_kind"] != "layer":
+            return Dependence()
+        dims = op.inputs[0].dims
+        reduced = _reduced_axes(op)
+        if reduced is None:     # a repeated dim not placed: every axis of a reduced fixed dim
+            names = {e for e in op.attrs["over"].extents if isinstance(e, Dim)}
+            reduced = tuple(k for k, d in enumerate(dims) if d in names)
+        return Dependence(along=tuple((0, k) for k in reduced if not dims[k].size.powers))
+
+    def carries_along(self, op, xs, operand):
+        """A LayerNorm's centred mean square reads its input's explicit covariance along them (`_init_statistic`)."""
+        along = xs[0].along
+        return op.attrs["norm_kind"] == "layer" and along is not None and along.cov is not None
 
     def lineage(self, op, ins, sweep):
         # a statistic over a fixed-size group of feature coordinates couples them at O(1 / size) (over a growing one it
@@ -642,9 +795,15 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         kind = op.attrs["norm_kind"]
         if kind != "l2" and (why := _not_feature_statistics(op)):
             raise DerivationError(why)
-        n = reduction_count(op, ctx)
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
+        n, group = reduction_count(op, ctx), _growing_group(op, ctx)
+        if group == Group.SHARED:
+            ctx.state(SHARED_GROUP_AT_MEAN)
+        # copies along the growing axes: one statistic's distinct entries are its fixed axes'
+        distinct = _fixed_group_entries(op, ctx) if group == Group.COPIED else n
+        ms = _init_statistic(op, xs[0][0], xs[0].along, distinct, ctx, ctx.state)
         eps = _eps(op, ctx)
+        if eps > 0 and ms > 0 and group in (None, Group.COPIED):
+            ctx.state(FIXED_GROUP_AT_MEAN)
         if op.attrs.get("clamp"):      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
         else:
@@ -656,15 +815,41 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if op.param is not None and "parameter_map" in op.attrs:
             parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
         parameter_gain = 0.0 if parameter_gain is None else parameter_gain
-        gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
-        return gain, xs[0][1]
+        gain = parameter_gain * op.attrs.get("constant_gain", 1.0)
+        along = self._forward_along(op, xs[0].along, ctx, group)
+        return Moments(attenuation * abs(gain), xs[0][1], flipped(along, gain))
+
+    def _forward_along(self, op, x, ctx, group):
+        """The output's along from the input's ``x`` (``group``: `_growing_group`). Over a growing group of DISTINCT
+        entries the statistic concentrates, so it divides every entry alike: the correlation along the fixed axes it
+        reduces over is kept, LayerNorm's centring removes independent entries' mean (a correlation about a nonzero
+        mean is not derived), and fixed axes it does not reduce over get statistics of their own, which change a
+        correlation across them. Over SHARED ones it is read so, stated (`SHARED_GROUP_AT_MEAN`). Over a fixed-size
+        group (and COPIED along the growing axes) the statistic ties its entries: a LayerNorm's n exchangeable
+        independent ones sum to 0, E y_i y_j = -E y^2 / (n - 1) within a group (`EXCHANGEABLE_GROUP`), 0 across
+        groups; any other is not derived. Nor is anything through a gain of unknown value."""
+        layer = op.attrs["norm_kind"] == "layer"
+        if x is None or not (_whole(op) or x.cov is None) or (layer and x.mean and x.cov is not None):
+            return None
+        if op.param is not None and unknown_value(op):
+            return None
+        if group in (None, Group.COPIED):
+            if (group is not None or not layer or x.cov is not None or op.attrs["over"].groups != 1
+                    or _reduced_axes(op) is None or not checked_entries(fixed_size(op.inputs[0].dims, ctx))):
+                return None
+            same = _same_group(op, ctx)
+            n = int(same[0].sum())
+            if n == 1:
+                return None
+            ctx.state(EXCHANGEABLE_GROUP)
+            return Along(0.0, (n * np.eye(len(same)) - same) / (n - 1))
+        return Along(0.0) if layer and x.mean else x
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import Along, fixed_dims
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
                                       with_profile)
         refuse_unknown_gain(op)
@@ -674,9 +859,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if why := _not_feature_statistics(op):
             raise FirstStepRefused(why)
         ctx, x = sc.ctx, xs[0]
-        n, eps = reduction_count(op, ctx), _eps(op, ctx)
-        # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
+        n, eps, group = reduction_count(op, ctx), _eps(op, ctx), _first_step_group(op, ctx)
+        if group == Group.SHARED:
+            sc.state(SHARED_GROUP_AT_MEAN)
+        ms = _init_statistic(op, x.rms, x.along, n, ctx, sc.state)
+        if not ms + eps:
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a zero statistic without eps")
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         parameter_map = op.attrs.get("parameter_map")
@@ -687,17 +875,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
                                        if parameter_map is not None else (init_gain, 1.0))
         mapped_gain = abs(mapped_gain)
-        # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
-        # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
-        # nonzero mean is not derived); fixed axes it does not reduce over get statistics of their own, which change a
-        # correlation across them
-        reduced = {d.name for d in op.attrs["over"].extents if isinstance(d, Dim)}
-        whole = op.attrs["over"].groups == 1 and {d.name for d in fixed_dims(op.inputs[0].dims)} <= reduced
-        kept = x.along is not None and (whole or x.along.cov is None)
-        if not kept or (kind == "layer" and x.along.mean and x.along.cov is not None):
-            along = None
-        else:
-            along = Along(0.0) if kind == "layer" and x.along.mean else x.along
+        whole = _whole(op)
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
@@ -750,17 +928,23 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
         kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
+        # the normalised entries' along; over a fixed group of independent zero-mean ones `predict` derives none
+        forward = self._forward_along(op, x.along, ctx, group)
+        stated = None
+        if forward is None and kind == "rms" and not provenance.count_grows(over.size) and centred(x.along):
+            sc.state(FIXED_GROUP_INDEPENDENT)
+            stated = INDEPENDENT
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions, along=along)
+                        uses=x.uses, positions=x.positions, along=stated or forward)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if settled else None, structured=True, along=along)
+                        row=dims if settled else None, structured=True, along=stated)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
@@ -1209,3 +1393,10 @@ def _feature_group(op) -> str | None:
     if not all(isinstance(extent, Dim) for extent in over.extents):
         return None
     return "fixed" if over.size == ONE else "growing" if provenance.grows(over.extents) else None
+
+
+def _whole(op) -> bool:
+    """Whether one statistic covers all of the input's fixed axes (one group over them, by position)."""
+    reduced = _reduced_axes(op)
+    return (op.attrs["over"].groups == 1 and reduced is not None
+            and all(k in reduced for k, d in enumerate(op.inputs[0].dims) if not d.size.powers))

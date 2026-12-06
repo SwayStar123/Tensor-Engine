@@ -24,7 +24,7 @@ from .activations import function, resolve, torch_functions
 from .errors import UnsupportedMeasurementError
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono, is_mono
-from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
+from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, Tensor, count_value
 from .init_law import InitLaw
 from .primitives.base import Moments
 
@@ -430,6 +430,7 @@ class Context:
     position_extents: Mapping[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)  # `Graph`'s
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
     moments: Mapping | None = None                # each tensor's moments so far in a prediction pass (its state)
+    stated: dict = field(default_factory=dict)    # the assumptions the rules of one prediction pass applied (`state`)
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
@@ -443,6 +444,12 @@ class Context:
     guard_shape_counts: bool = True                  # off for the frontend's unscaled execution comparison
     base_seq: int | None = None
     base_batch: int | None = None
+    sign_symmetric: Callable[[Tensor], bool] | None = None   # a tensor's law at init derived invariant under negation
+    draws: Callable | None = None                 # the graph's init provenance (None: nothing is certified)
+
+    def state(self, assumption) -> None:
+        """Record an assumption a prediction rule applied (`GraphModel.init_stated`)."""
+        self.stated[assumption] = None
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
@@ -499,6 +506,27 @@ class Context:
             raise _Undeclared(f"{op.output.name}: {axis} has no declared reference extent")
 
         return count_value(expr, leaf)
+
+    def distinct(self, t: Tensor, axes, free: tuple[int, ...] = ()) -> bool:
+        """Whether ``t``'s entries at coordinates differing along its feature ``axes`` (whatever they are along
+        ``free``) are certified to read distinct init draws (`provenance.repeated`): independent along them."""
+        from .provenance import repeated
+        return self.draws is not None and not repeated(t, axes, self.draws(), free)
+
+    def copies(self, t: Tensor, axes) -> bool:
+        """Whether ``t``'s entries along its feature ``axes`` are certified copies of one (`provenance.copies`)."""
+        from .provenance import copies
+        return self.draws is not None and copies(t, axes, self.draws())
+
+    def fresh(self, op: Op) -> bool:
+        """Whether ``op``'s parameter is certified a draw none of its inputs reads (`provenance.reads_own_draw`)."""
+        from .provenance import reads_own_draw
+        return self.draws is not None and not reads_own_draw(op, self.draws())
+
+    def disjoint(self, a: Tensor, b: Tensor) -> bool:
+        """Whether ``a`` and ``b`` are certified to read no common init draw (`provenance.common`): independent."""
+        from .provenance import common
+        return self.draws is not None and not common(a, b, self.draws())
 
     def position_count(self, expr: CountExpr) -> int:
         """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent

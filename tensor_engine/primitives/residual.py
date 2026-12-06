@@ -24,8 +24,9 @@ from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, mix, param_axes, passes, per_entry_support, rescaled,
-                   same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
+                   floor_read, identical_share, independent_sum, key_axis, param_axes, passes, per_entry_support,
+                   rescaled, same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions,
+                   weight_gradient)
 from .base import ForwardSum, forward_accumulation
 
 
@@ -492,7 +493,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
+        """The stream plus the scaled branch (`independent_sum`); a normalised one has unit RMS and derives no along."""
+        out = independent_sum(op, [xs[0], xs[1].scaled(ctx.factor(op))], ctx)
         return (1.0, out[1]) if _normalized(op) else out
 
     def init(self, op, shape, scale, ctx):

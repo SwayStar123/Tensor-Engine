@@ -27,6 +27,7 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import untrained
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.base import Moments
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.softmax import ScoreClasses, ScoreRows, build_score_rows
 from tensor_engine.relative import started_matrices
@@ -49,6 +50,11 @@ def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gau
 
 
 SELECTION_SEED_BLOCK, SIGNAL_SEED_BLOCK = 3, 2       # `hashed_seeds` blocks; 0 and 1 are `test_attention_mask_signals`'
+
+
+def distinct_draws(tensor, axes, free=()):
+    """A hand-built context's `Context.distinct`: the premise of a norm over a growing group of distinct draws."""
+    return True
 
 
 def hashed_seeds(count, block):
@@ -1366,6 +1372,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         init_op=None,
         base_std={},
         unit=True,
+        distinct=distinct_draws,
     )
     # a lerp reads the population gradient: its law and seed
     sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy", loss_seed=1.0)
@@ -2314,7 +2321,8 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0,
-                                                  init_scale=lambda op: 1.0), state=lambda assumption: None)
+                                                  init_scale=lambda op: 1.0, distinct=distinct_draws),
+                              state=lambda assumption: None)
     x = Stat(2.0, row=GAUSSIAN_ROWS)
 
     def expected(dof, removed):     # E (1 - removed(t)) / (m + eps) over m = 4 chi^2_dof / 8 (Gaussian entries)
@@ -2335,9 +2343,11 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=False, eps=0.0, constant_gain=3.0)
     op = output.producer
-    context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
-    assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
+    context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8, state=lambda assumption: None,
+                              distinct=distinct_draws)
+    assert Norm().predict(op, [Moments(2.0, 0.0)], context)[0] == 3.0
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, distinct=distinct_draws),
+                         state=lambda assumption: None)
     rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
     # E 1/m = 8 / 6 / 4 over 8 Gaussian entries of RMS 2, of which 7/8 passes
     assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 6))
@@ -2351,8 +2361,8 @@ def test_constant_and_learned_norm_gains_multiply_in_prediction():
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
     context = SimpleNamespace(init_scale=lambda operation: 2.0, multiplier=lambda operation: 1.0,
-                              numel=lambda dims: 8)
-    assert Norm().predict(output.producer, [(1.0, 0.0)], context)[0] == 6.0
+                              numel=lambda dims: 8, state=lambda assumption: None, distinct=distinct_draws)
+    assert Norm().predict(output.producer, [Moments(1.0, 0.0)], context)[0] == 6.0
 
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
@@ -2386,7 +2396,7 @@ def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execu
     model = GraphModel(graph, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
     x = torch.full((1, 1, 4), 1e-5, dtype=torch.float64)
     executed = model(None, inputs={"x": x})[0][0].square().mean().sqrt()
-    predicted = PRIMITIVES["norm"].predict(output.producer, [(1e-5, 0.0)], model.ctx)[0]
+    predicted = PRIMITIVES["norm"].predict(output.producer, [Moments(1e-5, 0.0)], model.ctx)[0]
     reference = F.rms_norm(x, (4,), eps=torch.finfo(torch.float64).eps).square().mean().sqrt()
     assert model.ctx.dtype == torch.float64
     assert predicted == pytest.approx(reference.item())
@@ -2440,9 +2450,9 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
     op = output.producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
-                          init_scale=lambda operation: 1.0)
+                          init_scale=lambda operation: 1.0, distinct=distinct_draws)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, state=lambda assumption: None)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
@@ -2469,7 +2479,8 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=eps)
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width, distinct=distinct_draws),
+                         state=lambda assumption: None)
     rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
                              (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2

@@ -7,6 +7,10 @@
   sweep phase ends within `SOLVE_AFTER` (n + 1) sweeps for any map on n leaves (Lean `sweep_phase_terminates`). Goldens and replica derivations
   byte-identical; DeepSeek-V4 / Adam (full replica, one cloud core): derivation 223 -> 217 CPU-s, `step_damping` (10
   steps) 403 -> 398 CPU-s, i.e. unchanged: no real graph reached a cap. Open: todo O14.
+- **Init moments along fixed axes (O20, 2026-12-02).** `Primitive.predict` returns `Moments` with `along.Along`; a
+  read of copied or mixed streams is carried where its rule derives it. What no rule derives along those axes is
+  refused or stated (`SetupPlan.stated`; the readings left as on master: todo O20 d). The unit gauge derives the mHC
+  stacks.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

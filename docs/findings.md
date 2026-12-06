@@ -728,6 +728,7 @@ before they are relied on.
 - [A pool's premise is checked on its executed output, not its inputs' RMS](findings_log.md#2026-12-02--a-pools-premise-is-checked-on-its-executed-output-not-its-inputs-rms)
 - [DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output](findings_log.md#2026-12-02--deepseek-v41s-mhc-read-norms-are-located-the-compressor-pools-lower-base-a-stream-started-from-anothers-output)
 - [Mutual waits are decided by enforcement; a refused probe is not a divergence](findings_log.md#2026-12-02--mutual-waits-are-decided-by-enforcement-a-refused-probe-is-not-a-divergence)
+- [Init moments along fixed axes: the mHC reads derive; DeepSeek's unit gauge stops at two other dependences](findings_log.md#2026-12-02--init-moments-along-fixed-axes-the-mhc-reads-derive-deepseeks-unit-gauge-stops-at-two-other-dependences)
 - [A sharp softmax's own-step change factor agrees with a conditional model along the width](findings_log.md#2026-12-01--a-sharp-softmaxs-own-step-change-factor-agrees-with-a-conditional-model-along-the-width)
 - [An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound](findings_log.md#2026-12-01--an-executed-sinkhorn-mhc-stream-keeps-half-its-starts-mean-square-under-a-checked-logit-bound)
 - [A gate whose row slice the loss ignores at a block's copies changes by propagation alone there](findings_log.md#2026-12-01--a-gate-whose-row-slice-the-loss-ignores-at-a-blocks-copies-changes-by-propagation-alone-there)

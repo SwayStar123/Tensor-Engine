@@ -24,7 +24,7 @@ from .assumptions import Stated
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
 from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, UNPROJECTED, Column, GradientLaw, Stat, StepContext,
-                             StepRule, _unit_diagonal, gamma_ratio)
+                             StepRule, _unit_diagonal, gamma_ratio, init_moments)
 from .use_kernels import Block, Coherence, Template, Uses
 
 LATENT_QUADRATURE = Stated(
@@ -152,7 +152,8 @@ class Latent:
         regularised = "eps" in op.attrs and ctx.numeric(op, "eps") != 0
         free = replace(ctx, constant=lambda o, attribute: 0.0 if attribute == "eps" else ctx.numeric(o, attribute))
         pairs = list(zip(jacobians(ctx), jacobians(free) if regularised else [None] * len(xs)))
-        rule = of(op).first_step(op, xs, None, sc) if op.param is not None else None     # its parameter's law
+        # its parameter's law
+        rule = of(op).first_step(op, xs, init_moments(op, xs, ctx), sc) if op.param is not None else None
 
         def backward(g: Stat) -> tuple[Stat, ...]:
             if g.along is None or g.along.mean != 0.0:
