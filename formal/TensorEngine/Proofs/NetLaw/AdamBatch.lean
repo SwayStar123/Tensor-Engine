@@ -73,7 +73,7 @@ lemma init_eq (Ws : Idx (K c.B d T + 1) n → ℝ) :
   have hK := o_lt_K c T
   have hcol : ∀ k (hk : k ≤ d), (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by omega⟩ := fun k hk => by
     funext i
-    exact aA_init c T Ws hk i
+    simpa only [gaussianColumn, Ops.linear_apply, blk, mul_one] using aA_init c T Ws hk i
   simp only [init, networkStateD, stdNetworkD, blockNetworkD, Net.mk.injEq, and_true]
   exact ⟨funext fun i => funext fun j => congrFun (hcol j j.isLt.le) i, rfl, funext fun i => congrFun (hcol d le_rfl) i⟩
 
