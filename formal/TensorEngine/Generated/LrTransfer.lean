@@ -2,7 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/LrTransfer.lean. -/
 import TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon
 import TensorEngine.Proofs.LearningRateTransfer.FrozenKernel
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Rate
+import TensorEngine.Proofs.LearningRateTransfer.Regular
+import TensorEngine.Proofs.LearningRateTransfer.SPNet.Rate
 open MeasureTheory
 open Set
 open Filter
@@ -107,27 +108,55 @@ def tanh_two_step_order_one_displacement_identity : Prop :=
       ρ ∈ LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5 ∧
       ηStar ∈ LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - 1) T T 1) (1 / 4) 5
 
-/-- For every target y, interval [a, b] (a ≤ b), number of steps T and evaluation step t ≤ T of the executed Gaussian-initialised tanh MLP under squared-loss SGD on the single input (1, 0): the limit loss's argmin set on [a, b] is nonempty, an argmin selector of the executed loss exists, and every such selector is within any δ > 0 of the limit argmin set with probability → 1 as the width grows (one-sided, not Hausdorff). No uniqueness hypothesis.
-    Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
-def tanh_argmin_set_transfer_identity : Prop :=
-  ∀ (y a b : ℝ) (T t : ℕ), a ≤ b → t ≤ T →
-    (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) a b).Nonempty ∧
-    (∃ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ, ∀ n Ws,
-      LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) a b (eta n Ws)) ∧
-    ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ,
-      (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) a b (eta n Ws)) →
-      ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
-        (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y) a b)}) atTop (𝓝 0)
+/-- For the executed Gaussian-initialised two-hidden-layer MLP of `Programs.GenX` (activation act, backward factor dact, any map; SGD has dact = act') trained by T SGD steps (lr η·n on raw U, W, v) on the single input (1, 0) with loss derivative dl, read at step t ≤ T; the evaluation loss is (output − y)²/2, if act and dact are Lipschitz, dact is bounded (`LimitRegular`) and dl is Lipschitz: a measurable argmin selector of the executed loss exists on every [a, b]; a sample-dependent lr converging in probability to η0 gives an executed output converging in probability to the limit output at η0; and if the limit output minus y changes sign between ξ − h and ξ + h (h > 0), then with probability → 1 the executed output hits y inside (ξ − h, ξ + h), so the executed argmin set on any [a, b] ⊇ [ξ − h, ξ + h] meets that interval. act need not be bounded.
+    Used by: learning-rate-transfer theory for one executed network, every activation with `LimitRegular` (`lr_transfer_activations`); no rule computes from it. -/
+def lr_limit_transfer_identity : Prop :=
+  ∀ (act dact dl : ℝ → ℝ), LearningRateTransfer.LimitRegular act dact → Programs.GenX.Lip dl →
+  ∀ (y : ℝ) (T t : ℕ), t ≤ T →
+    (∀ a b : ℝ, a ≤ b → ∃ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ, (∀ n, Measurable (eta n)) ∧
+      ∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss act dact dl T t y n Ws) a b
+        (eta n Ws)) ∧
+    (∀ (ηn : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ) (η0 : ℝ),
+      Programs.CvP (Programs.matsLaw (Programs.GenX.tK T + 1)) ηn η0 →
+      Programs.CvP (Programs.matsLaw (Programs.GenX.tK T + 1))
+        (fun n Ws => LearningRateTransfer.executedOutput act dact dl T t n Ws (ηn n Ws))
+        (LearningRateTransfer.limitingOutput act dact dl T t η0)) ∧
+    ∀ ξ h a b : ℝ, 0 < h → a ≤ ξ - h → ξ + h ≤ b →
+      (LearningRateTransfer.limitingOutput act dact dl T t (ξ - h) - y) *
+        (LearningRateTransfer.limitingOutput act dact dl T t (ξ + h) - y) < 0 →
+      Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ¬ ∃ ζ ∈ Ioo (ξ - h) (ξ + h),
+        LearningRateTransfer.executedOutput act dact dl T t n Ws ζ = y}) atTop (𝓝 0) ∧
+      Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | Disjoint (Ioo (ξ - h) (ξ + h))
+        (LearningRateTransfer.argminSet (LearningRateTransfer.executedSquaredLoss act dact dl T t y n Ws) a b)})
+        atTop (𝓝 0)
 
-/-- Same network (single training input (1, 0)), any T and t ≤ T. If the limit output minus the target changes sign between ξ − h and ξ + h (h > 0), then with probability → 1 the executed output hits the target inside (ξ − h, ξ + h), so the executed argmin set on any [a, b] ⊇ [ξ − h, ξ + h] meets that interval. Only convergence at the two endpoints is used. The sign hypothesis is witnessed only at T = t = 1 (0 < y < 1/240, bracket [1/2, 2]); for T ≥ 2 no instance is formalised.
+/-- For the executed Gaussian-initialised two-hidden-layer MLP of `Programs.GenX` (activation act, backward factor dact, any map; SGD has dact = act') trained by T SGD steps (lr η·n on raw U, W, v) on the single input (1, 0) with loss derivative dl, read at step t ≤ T; the evaluation loss is (output − y)²/2, if moreover act is bounded (`UniformRegular`): for every y, [a, b] (a ≤ b), T and t ≤ T the limit loss's argmin set on [a, b] is nonempty and every argmin selector of the executed loss is within any δ > 0 of it with probability → 1 as the width grows (one-sided, not Hausdorff). No uniqueness hypothesis. Boundedness of act is read only by the executed outputs' equicontinuity in η.
+    Used by: learning-rate-transfer theory for one executed network, every activation with `UniformRegular` (`lr_transfer_activations`); no rule computes from it. -/
+def lr_argmin_set_transfer_identity : Prop :=
+  ∀ (act dact dl : ℝ → ℝ), LearningRateTransfer.UniformRegular act dact → Programs.GenX.Lip dl →
+  ∀ (y a b : ℝ) (T t : ℕ), a ≤ b → t ≤ T →
+    (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss act dact dl T t y) a b).Nonempty ∧
+    ∀ eta : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ,
+      (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.executedSquaredLoss act dact dl T t y n Ws) a b
+        (eta n Ws)) →
+      ∀ δ > 0, Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
+        (LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss act dact dl T t y) a b)})
+        atTop (𝓝 0)
+
+/-- tanh, sigmoid and sin as executed (`Ops.tanhAct`, `Ops.sigmoid`, `Ops.Scalar.sin`), each with its executed backward `Ops.<act>Vjp 1` as dact, are `UniformRegular`; SiLU, exact GELU and the identity (unbounded) are `LimitRegular`; in each case dact is the derivative of act, so GenX's training is SGD. The squared loss's derivative f ↦ f − y is Lipschitz. Not covered: activations whose executed backward jumps (relu, relu6, leaky relu, abs, hardsigmoid, hardswish, softplus and sqrt_softplus at their threshold, bounded_decay at its float32 cap), gelu_tanh (unproved) and exp (Lipschitz only on a bounded range).
+    Used by: the activations `lr_limit_transfer` and `lr_argmin_set_transfer` cover (tests/test_learning_rate_transfer_instance.py checks the engine's SGD rules and executed steps against GenX for each); no rule computes from it. -/
+def lr_transfer_activations_identity : Prop :=
+  (LearningRateTransfer.UniformRegular (fun x : ℝ => Ops.tanhAct x) (fun x : ℝ => Ops.tanhVjp 1 x) ∧ ∀ x : ℝ, HasDerivAt (fun x : ℝ => Ops.tanhAct x) ((fun x : ℝ => Ops.tanhVjp 1 x) x) x) ∧
+  (LearningRateTransfer.UniformRegular (fun x : ℝ => Ops.sigmoid x) (fun x : ℝ => Ops.sigmoidVjp 1 x) ∧ ∀ x : ℝ, HasDerivAt (fun x : ℝ => Ops.sigmoid x) ((fun x : ℝ => Ops.sigmoidVjp 1 x) x) x) ∧
+  (LearningRateTransfer.UniformRegular (fun x : ℝ => Ops.Scalar.sin x) (fun x : ℝ => Ops.sinVjp 1 x) ∧ ∀ x : ℝ, HasDerivAt (fun x : ℝ => Ops.Scalar.sin x) ((fun x : ℝ => Ops.sinVjp 1 x) x) x) ∧
+  (LearningRateTransfer.LimitRegular (fun x : ℝ => Ops.silu x) (fun x : ℝ => Ops.siluVjp 1 x) ∧ ∀ x : ℝ, HasDerivAt (fun x : ℝ => Ops.silu x) ((fun x : ℝ => Ops.siluVjp 1 x) x) x) ∧
+  (LearningRateTransfer.LimitRegular (fun x : ℝ => Ops.gelu x) (fun x : ℝ => Ops.geluVjp 1 x) ∧ ∀ x : ℝ, HasDerivAt (fun x : ℝ => Ops.gelu x) ((fun x : ℝ => Ops.geluVjp 1 x) x) x) ∧
+  (LearningRateTransfer.LimitRegular (fun x : ℝ => x) (fun _ : ℝ => (1 : ℝ)) ∧ ∀ x : ℝ, HasDerivAt (fun x : ℝ => x) ((fun _ : ℝ => (1 : ℝ)) x) x) ∧
+  ∀ y : ℝ, Programs.GenX.Lip (fun f : ℝ => f - y)
+
+/-- The sign-change hypothesis of `lr_limit_transfer`'s crossing conclusion holds for the tanh MLP at T = t = 1, 0 < y < 1/240, bracket [1/2, 2]; for T ≥ 2 no instance is formalised.
     Used by: learning-rate-transfer theory for the executed μP tanh MLP only: no rule computes from it, and tests/test_learning_rate_transfer_instance.py checks the engine's exponents for this network, not these statements. -/
-def tanh_crossing_zero_stability_identity : Prop :=
-  (∀ (y ξ h a b : ℝ) (T t : ℕ), 0 < h → a ≤ ξ - h → ξ + h ≤ b → t ≤ T →
-    (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ - h) - y) * (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t (ξ + h) - y) < 0 →
-    Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ¬ ∃ ζ ∈ Ioo (ξ - h) (ξ + h),
-      LearningRateTransfer.executedOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t n Ws ζ = y}) atTop (𝓝 0) ∧
-    Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | Disjoint (Ioo (ξ - h) (ξ + h))
-      (LearningRateTransfer.argminSet (LearningRateTransfer.executedSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) T t y n Ws) a b)}) atTop (𝓝 0)) ∧
+def tanh_one_step_sign_change_identity : Prop :=
   ∀ y : ℝ, 0 < y → y < 1 / 240 →
     (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 (1 / 2) - y) * (LearningRateTransfer.limitingOutput Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 2 - y) < 0
 
@@ -171,27 +200,36 @@ def tanh_one_step_noncollapse_identity : Prop :=
       LearningRateTransfer.argminSet (LearningRateTransfer.limitingSquaredLoss Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) 1 1 y) 0 b ⊆
         Icc (1 / (LearningRateTransfer.Instance.K + 40 * |y|)) (1 / (LearningRateTransfer.Instance.K - 60 * |y|))
 
-/-- T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP tanh MLP, all three groups at one shared lr η; the loss is the post-step loss on the training input, minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every argmin, and with K = χ + qβ (q = E tanh(Z)², χ = E tanh(√q Z)², β = E tanh'(√q Z)²), for n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPTanh.rateConst`. The content is the rate n η̂_min = 1/K + O_P(n^-1/2); D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ 1/2), D_3(0) ≈ 1.4e8; D_T grows like T²·4^T, so for T ≥ 4 only at impractical width
-    Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks a torch twin of `SPTanh.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr). -/
-def sp_tanh_min_argmin_rate_identity : Prop :=
+/-- T ≥ 1 squared-loss SGD steps (any target y, input (1, 0)) of the executed Gaussian-initialised SP MLP with activation φ with derivative d, |φ| ≤ 1, 0 ≤ d ≤ 1, d 1-Lipschitz and a countable zero set (`SPNet.Regular`), all three groups at one shared lr η; the loss is the post-step loss on the training input, minimised over [0, η̄]. The smallest minimiser `minArgmin` is a measurable argmin below every argmin, and with K = χ + qβ (q = E φ(Z)², χ = E φ(√q Z)², β = E d(√q Z)², K > 0), for n ≥ 2/(K η̄) and δ > 0, P(|n η̂_min − 1/K| > δ) ≤ D_T(y)/(n min(Kδ, 1/2)²), D_T = `SPNet.rateConst`. The content is the rate n η̂_min = 1/K + O_P(n^-1/2); for tanh D_1(0) ≈ 3.2e5 (nontrivial from n ≈ 1.3e6 when Kδ ≥ 1/2), D_3(0) ≈ 1.4e8; D_T grows like T²·4^T, so for T ≥ 4 only at impractical width
+    Used by: the SP contrast to the engine's μP rules on the same MLP graph (tests/test_learning_rate_transfer_sp.py checks a torch twin of `SPNet.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr, for each `sp_activations` activation). -/
+def sp_min_argmin_rate_identity : Prop :=
+  ∀ (φ d : ℝ → ℝ), LearningRateTransfer.SPNet.Regular φ d →
   ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar → ∀ n : ℕ,
-    Measurable (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar) ∧
-    (∀ Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar
-      (LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar Ws)) ∧
-    (∀ Ws η, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar η →
-      LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n) 0 ηbar Ws ≤ η) ∧
-    (2 / (LearningRateTransfer.SPTanh.K * ηbar) ≤ n → ∀ δ : ℝ, 0 < δ →
-      Programs.matsLaw 3 n {Ws | δ < |n * LearningRateTransfer.minArgmin (LearningRateTransfer.SPTanh.genxLoss y T n)
-        0 ηbar Ws - 1 / LearningRateTransfer.SPTanh.K|}
-        ≤ ENNReal.ofReal (LearningRateTransfer.SPTanh.rateConst T y
-          / (n * min (LearningRateTransfer.SPTanh.K * δ) (1 / 2) ^ 2)))
+    Measurable (LearningRateTransfer.minArgmin (LearningRateTransfer.SPNet.genxLoss φ d y T n) 0 ηbar) ∧
+    (∀ Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPNet.genxLoss φ d y T n Ws) 0 ηbar
+      (LearningRateTransfer.minArgmin (LearningRateTransfer.SPNet.genxLoss φ d y T n) 0 ηbar Ws)) ∧
+    (∀ Ws η, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPNet.genxLoss φ d y T n Ws) 0 ηbar η →
+      LearningRateTransfer.minArgmin (LearningRateTransfer.SPNet.genxLoss φ d y T n) 0 ηbar Ws ≤ η) ∧
+    0 < LearningRateTransfer.SPNet.K φ d ∧
+    (2 / (LearningRateTransfer.SPNet.K φ d * ηbar) ≤ n → ∀ δ : ℝ, 0 < δ →
+      Programs.matsLaw 3 n {Ws | δ < |n * LearningRateTransfer.minArgmin (LearningRateTransfer.SPNet.genxLoss φ d y T n)
+        0 ηbar Ws - 1 / LearningRateTransfer.SPNet.K φ d|}
+        ≤ ENNReal.ofReal (LearningRateTransfer.SPNet.rateConst φ d T y
+          / (n * min (LearningRateTransfer.SPNet.K φ d * δ) (1 / 2) ^ 2)))
 
-/-- For the same executed SP tanh MLP (T ≥ 1 steps, any target, loss minimised over [0, η̄]), it is false that every measurable argmin selector converges in probability to one η* > 0: the smallest minimiser converges to 0. Whether some other selector (e.g. the largest minimiser) has a positive limit is not decided here
-    Used by: the SP contrast to the engine's μP rules on the same tanh MLP graph (tests/test_learning_rate_transfer_sp_tanh.py checks a torch twin of `SPTanh.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr). -/
-def sp_tanh_no_uniform_transfer_identity : Prop :=
+/-- For the same executed SP MLP (activation φ with derivative d, |φ| ≤ 1, 0 ≤ d ≤ 1, d 1-Lipschitz and a countable zero set (`SPNet.Regular`), T ≥ 1 steps, any target, loss minimised over [0, η̄]), it is false that every measurable argmin selector converges in probability to one η* > 0: the smallest minimiser converges to 0. Whether some other selector (e.g. the largest minimiser) has a positive limit is not decided here
+    Used by: the SP contrast to the engine's μP rules on the same MLP graph (tests/test_learning_rate_transfer_sp.py checks a torch twin of `SPNet.genxStep` on the engine's W_in / W_h1 init, fan-in W_out, one shared SGD lr, for each `sp_activations` activation). -/
+def sp_no_uniform_transfer_identity : Prop :=
+  ∀ (φ d : ℝ → ℝ), LearningRateTransfer.SPNet.Regular φ d →
   ∀ T : ℕ, 1 ≤ T → ∀ y ηbar : ℝ, 0 < ηbar →
     ¬ ∃ ηStar > 0, ∀ eta : ∀ n, (Programs.Idx 3 n → ℝ) → ℝ, (∀ n, Measurable (eta n)) →
-      (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPTanh.genxLoss y T n Ws) 0 ηbar (eta n Ws)) →
+      (∀ n Ws, LearningRateTransfer.IsArgminOn (LearningRateTransfer.SPNet.genxLoss φ d y T n Ws) 0 ηbar (eta n Ws)) →
       Programs.CvP (fun n => Programs.matsLaw 3 n) eta ηStar
+
+/-- tanh and sigmoid as executed (`Ops.tanhAct`, `Ops.sigmoid`), each with its executed backward `Ops.<act>Vjp 1`, are `SPNet.Regular`. sin is not (cos changes sign), nor is any unbounded activation.
+    Used by: the activations `sp_min_argmin_rate` and `sp_no_uniform_transfer` cover; no rule computes from it. -/
+def sp_activations_identity : Prop :=
+  LearningRateTransfer.SPNet.Regular (fun x : ℝ => Ops.tanhAct x) (fun x : ℝ => Ops.tanhVjp 1 x) ∧
+  LearningRateTransfer.SPNet.Regular (fun x : ℝ => Ops.sigmoid x) (fun x : ℝ => Ops.sigmoidVjp 1 x)
 
 end TensorEngine
