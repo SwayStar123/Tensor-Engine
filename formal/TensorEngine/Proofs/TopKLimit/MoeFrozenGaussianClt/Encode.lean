@@ -3,7 +3,6 @@ import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.Programs.Initial.Law
 import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.Programs.UpdateMap
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 
 /-! Compile the held-selection logits under a regular update map to mean readouts on a common Gaussian tape. -/

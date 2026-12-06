@@ -4,7 +4,6 @@
    (as the release models; the per-block router of `Blocks.moeTopSpec` is a different layer), executed with
    `Ops.route`, trained by an abstract update map (`MoeOpt`) with the selection held in the backward pass (torch's autograd). -/
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
-import TensorEngine.Ops.Updates
 import TensorEngine.OpsReal.Route
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Limits.PLn

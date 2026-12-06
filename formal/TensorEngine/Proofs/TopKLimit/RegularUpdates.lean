@@ -1,7 +1,6 @@
 /- Assemble the regular update maps of a one-layer MoE. -/
 import TensorEngine.Generated.TopKLimit
 import TensorEngine.Proofs.Programs.UpdateMap.Instances
-import TensorEngine.Proofs.TopKLimit.Defs
 
 noncomputable section
 

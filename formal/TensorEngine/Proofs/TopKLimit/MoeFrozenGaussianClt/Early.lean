@@ -2,11 +2,10 @@ import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.Programs.UpdateMap
 import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
-import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Stream
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.StepData
+import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Stream
 
 /-! Identify the first two coarse centers and initial contrast variances for SGD with arbitrary held selections. -/
 open MeasureTheory ProbabilityTheory Filter Topology

@@ -1,13 +1,7 @@
 /- Regularity and forms of the standard update maps at the μP rates. -/
 import Mathlib.Analysis.Calculus.Deriv.Abs
-import Mathlib.Analysis.InnerProductSpace.Calculus
-import Mathlib.Analysis.InnerProductSpace.PiL2
-import Mathlib.Analysis.SpecialFunctions.Sqrt
-import TensorEngine.OpsReal.Updates
 import TensorEngine.Proofs.AdamSde.Tie
 import TensorEngine.Proofs.Programs.Adam.AdamMap
-import TensorEngine.Proofs.Programs.Adam.Defs
-import TensorEngine.Proofs.Programs.Training.Defs
 import TensorEngine.Proofs.Programs.UpdateMap
 
 noncomputable section
