@@ -43,6 +43,18 @@ def test_a_fixed_count_claim_is_credited_only_where_no_read_grew_its_count(monke
     assert not verification.credited("other", frozenset())
 
 
+def test_a_fixed_count_credit_needs_the_terms_moments_stated(mlp, monkeypatch):
+    """A derivation that states no `SUM_TERM_MOMENTS` credits no `FIXED_COUNT` claim, whatever its grown record."""
+    from tensor_engine.assumptions import SUM_TERM_MOMENTS
+    monkeypatch.setattr(verification, "BRIDGES", {})
+    monkeypatch.setattr(verification, "FIXED_COUNT", ("c",))
+    bare = _bare(mlp[0].source, {"c"})
+    bare.regimes_grown = frozenset()
+    assert verification.verified(bare).uncredited == ("c",)
+    bare.stated = (SUM_TERM_MOMENTS,)
+    assert verification.verified(bare).uncredited == ()
+
+
 def test_a_regime_read_at_a_growing_count_is_recorded_and_the_terms_moments_bind_at_every_count():
     """`regimes_grown` holds a regime claim exactly where a read of it grew its count (`Claim._read_regime`); the read
     states its regime only there and the terms' moments at both (`read_under`)."""
@@ -87,10 +99,24 @@ def test_a_replayed_rule_call_logs_its_computed_claims_in_another_block():
     assert EQUICORRELATED_SUM.name in replayed
 
 
+def test_a_replayed_rule_call_logs_its_grown_reads_in_another_block():
+    """`rule_memo` replays a recorded call's reads at a growing count (`Logs.grown`) into the block it is replayed in."""
+    from tensor_engine import Mono, rule_memo
+    from tensor_engine.claims import CONTRACT_BACKWARD_KEYS as claim
+    from tensor_engine.claims.core import regimes_grown
+    inputs = {name: Mono.of(width=1) for term in claim.terms for name, _ in term}
+    with rule_memo.scope():
+        rule_memo.once(("test",), (), lambda: claim.exponent(**inputs))
+        with regimes_grown() as replayed:
+            rule_memo.once(("test",), (), lambda: None)
+    assert replayed == {claim.name}
+
+
 def test_the_record_does_not_depend_on_what_ran_before(mlp):
     """A process-wide cache that swallowed a read would charge a later derivation with fewer claims."""
     derive_for(M.transformer(), ADAM)
-    assert derive_for(M.mlp(2), SGD).claims_read == mlp[0].claims_read
+    again = derive_for(M.mlp(2), SGD)
+    assert (again.claims_read, again.regimes_grown) == (mlp[0].claims_read, mlp[0].regimes_grown)
 
 
 def test_a_claim_without_a_credit_record_is_uncredited(mlp, monkeypatch):

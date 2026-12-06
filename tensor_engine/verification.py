@@ -16,6 +16,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from .assumptions import SUM_TERM_MOMENTS
 from .checks import Passed
 from .claims.credit import BRIDGES, FIXED_COUNT
 
@@ -57,7 +58,8 @@ class Verification:
 
 def credited(claim: str, grown: frozenset[str] | None) -> bool:
     """Whether Lean proves what the engine computes from ``claim`` where the reads rested on the regimes of the claims
-    ``grown`` (`claims.core.regimes_grown`; None: not recorded)."""
+    ``grown`` (`claims.core.regimes_grown`; None: not recorded). Per derivation: one growing read uncredits it for every
+    coefficient."""
     return BRIDGES.get(claim) in CREDITED or (claim in FIXED_COUNT and grown is not None and claim not in grown)
 
 
@@ -74,10 +76,11 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = (), grown: Iterab
     from .primitives import of
     graph = d.source if d.source is not None else d.graph
     claims = d.claims_read | set(rendered)
-    regimes = None if d.regimes_grown is None else d.regimes_grown | set(grown)
+    stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
+    # a fixed-count credit rests on the terms' moments: none where they are not stated
+    regimes = None if d.regimes_grown is None or SUM_TERM_MOMENTS.name not in stated else d.regimes_grown | set(grown)
     uncredited = (*sorted(c for c in claims if not credited(c, regimes)),
                   *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
-    stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
     issues = tuple(str(issue) for issue in d.unresolved)
     level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
     return Verification(level, uncredited, stated, issues)

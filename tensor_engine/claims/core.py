@@ -468,8 +468,8 @@ class Claim:
         sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
-        if self.lean_fixed_count is not None and self.over is None:
-            raise ValueError(f"claim {self.name}: a fixed-count reading needs the count its regime is over")
+        if self.lean_fixed_count is not None and (self.over is None or self.regime is None):
+            raise ValueError(f"claim {self.name}: a fixed-count reading needs a regime and the count it is over")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 
@@ -527,12 +527,18 @@ class Claim:
             raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
                              "read `exponent`")
         count = None if self.over is None or inputs is None else inputs[self.over]
-        if growing(count):
-            log_grown((self.name,))
+        self._log_grown(count)
         read_under(self.regime, over=count)
+
+    def _log_grown(self, count: Mono | None) -> None:
+        """Log a fixed-count claim's read in `regimes_grown` unless its count does not grow (None: no count; inside a
+        sweep it is not compared, so logged)."""
+        if self.lean_fixed_count is not None and (count is None or sweeping() or growing(count)):
+            log_grown((self.name,))
 
     def value(self, name: str) -> Fraction:
         _computed(self)
+        self._log_grown(None)
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.value(self, name)
         return dict(self.constants)[name]
@@ -542,6 +548,7 @@ class Claim:
             raise ValueError(f"claim {self.name} has no executable reading")
         result = self.evaluator(dict(self.constants), **inputs)
         _computed(self)
+        self._log_grown(None)
         return result
 
     @property
