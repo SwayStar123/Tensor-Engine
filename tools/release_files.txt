@@ -1313,7 +1313,6 @@ formal/TensorEngine/Proofs/LearningRateTransfer/Expansion/Horizon.lean
 formal/TensorEngine/Proofs/LearningRateTransfer/Expansion/Limit.lean
 formal/TensorEngine/Proofs/LearningRateTransfer/Expansion/Persist.lean
 formal/TensorEngine/Proofs/LearningRateTransfer/Expansion/Taylor.lean
-formal/TensorEngine/Proofs/LearningRateTransfer/FiniteWidth.lean
 formal/TensorEngine/Proofs/LearningRateTransfer/FrozenKernel.lean
 formal/TensorEngine/Proofs/LearningRateTransfer/Init.lean
 formal/TensorEngine/Proofs/LearningRateTransfer/InitUI.lean

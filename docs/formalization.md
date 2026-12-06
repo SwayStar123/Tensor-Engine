@@ -350,7 +350,7 @@ Statement review (what each says; what it does not):
   quadrature over the data `tools/order_one_cert/two_step_cert.py` writes to `TwoStep/Cert/`).
 - [x] **Proved in Lean:** the one-step output has an explicit width-independent learning-rate Lipschitz bound
   on an initialization event whose probability tends to one (operator norm ≤ 8, readout mean square ≤ 2;
-  `executed_lipschitz_of_initialGood`). `tanh_executed_random_lr_limit` covers arbitrary T and sample-dependent η_n
+  `executed_lipschitz_of_initialGood`). `lr_limit_transfer` covers, for every `LimitRegular` activation, arbitrary T and sample-dependent η_n
   converging in probability to a deterministic η₀, without independence or pivot assumptions; this does not imply
   compact-uniform convergence.
 - [x] **Proved in Lean:** Gaussian hidden weights with zero readout (`mlpG`, one step, not the T-step `tState`
