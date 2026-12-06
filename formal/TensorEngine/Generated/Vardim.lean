@@ -13,6 +13,7 @@ import TensorEngine.Proofs.VardimRate.Unbalanced
 import TensorEngine.Proofs.VardimEpsFree.NormWitness
 import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness
+import TensorEngine.Proofs.VardimRate.BorelWitness
 open MeasureTheory
 open Filter
 open Topology
@@ -768,5 +769,74 @@ def vardim_shared_innovations_rate_identity : Prop :=
     ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → VardimReal.Forward.sharedLaw T {E | ∃ n : C → ℕ, N ≤ VardimReal.minDim n ∧
       ε ≤ |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
         S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((N : ℝ≥0∞)⁻¹) ^ s
+
+/-- Forward moment-free NETSOR programs at variable widths with constant initial vectors (TP1 [L:3771] without its Gaussian inputs, which vardim_borel_gaussian_forward_rate adds): every gate σ_k φ_k is Borel and either polynomially bounded, |f(u)| ≤ A(1 + ‖u‖)^p (class 𝒫, TP3's hypothesis), or controlled, |f(u)| ≤ A e^{B‖u‖^β} with 0 < β < 2 (class 𝒞, TP1 `defn:controlled` [L:479] with exponent 2 − ε; ε ≥ 2 is the bounded case, covered); the test ψ is Borel and in the same class. Borel measurability, implicit in TP1, is a hypothesis; no continuity. For every ε > 0 there is K with P(|(1/n_c) Σ_i ψ(Z_i) − ℓ| ≥ ε) ≤ K (min n)⁻² at every positive width profile n, with no ratio or balance condition. ℓ = E ψ(Z_c), Z ~ N(0, Σ) the ratio-free Gaussian limit of TP1's recursion `eqn:extendedMuSigmaCDC` [L:3806] (`realLimit` at unit ratios; P76's regression limit law is identified with it for Borel gates). Versus TP1 [L:3771] the mode is weaker: an order-2 tail at every profile, not almost-sure convergence as all dimensions grow. TP1's almost-sure mode is false in general under its product coupling (tp1 §9a#13, vardim_slow_min_not_as); almost-sure convergence follows only on schedules with Σ (min n)⁻² < ∞ (vardim_borel_as_of_summable). The order is 2, not every order as for the pseudo-Lipschitz vardim_forward_rate, because P76 Lemma 4.1 controls twelfth moments. K is not explicit.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_forward_rate_identity : Prop :=
+  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    S.Forward T → (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ → ∀ ε > (0 : ℝ),
+      VardimReal.ProfileBound 2 fun n => VardimReal.law S n
+        {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - S.realLimit (fun _ => 1) c ψ|}) ∧
+  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    S.Forward T → (∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ → ∀ ε > (0 : ℝ),
+      VardimReal.ProfileBound 2 fun n => VardimReal.law S n
+        {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - S.realLimit (fun _ => 1) c ψ|})
+
+/-- For the programs and tests of vardim_borel_forward_rate (class 𝒫 or 𝒞) and a width schedule with Σ_m (min n_m)⁻² < ∞, the class average converges almost surely to TP1's limit under every coupling of the Gaussian matrix draws (Borel–Cantelli on the order-2 tail). Schedules with a divergent sum are not covered: there TP1's almost-sure mode fails in general under its product coupling (tp1 §9a#13).
+    Used by: No rule consumes this claim. -/
+def vardim_borel_as_of_summable_identity : Prop :=
+  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    S.Forward T → (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ 2) ≠ ∞ →
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
+    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+    ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
+      atTop (𝓝 (S.realLimit (fun _ => 1) c ψ))) ∧
+  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    S.Forward T → (∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ →
+    ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ 2) ≠ ∞ →
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
+    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+    ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
+      atTop (𝓝 (S.realLimit (fun _ => 1) c ψ)))
+
+/-- vardim_borel_forward_rate with TP1's Gaussian input vectors [L:3763]: per class the rows are i.i.d. N(μ^c, Σ^c), any mean and covariance (singular allowed), read by the gates and the test through the affine decoder. Gates σ_k φ_k and ψ are Borel and in class 𝒫 or in class 𝒞 [L:479]. The limit is E ψ(Z), Z the Gaussian inputs followed by the G-vars, TP1's N(μ^𝒞, Σ^𝒞) [L:3806] at unit ratios. Versus TP1 [L:3771] the mode is weaker: an order-2 tail at every profile, not almost-sure convergence as all dimensions grow. TP1's almost-sure mode is false in general under its product coupling (tp1 §9a#13, vardim_slow_min_not_as); almost-sure convergence follows only on schedules with Σ (min n)⁻² < ∞ (vardim_borel_as_of_summable). The order is 2, not every order as for the pseudo-Lipschitz vardim_forward_rate, because P76 Lemma 4.1 controls twelfth moments. K is not explicit.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_gaussian_forward_rate_identity : Prop :=
+  (∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
+    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ}, S.Forward T →
+    (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, Programs.Measurable.PolyBounded fun u => S.σ k * φ k u) →
+    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ → ∀ ε > (0 : ℝ),
+      VardimReal.ProfileBound 2 fun n => I.inputLaw S n
+        {q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|}) ∧
+  (∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
+    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ}, S.Forward T →
+    (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, Programs.Measurable.Controlled fun u => S.σ k * φ k u) →
+    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ → ∀ ε > (0 : ℝ),
+      VardimReal.ProfileBound 2 fun n => I.inputLaw S n
+        {q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|})
+
+/-- A program outside the pseudo-Lipschitz theorems: x⁰ = 1 on the tested class, g⁰ = A x⁰ on the hidden class, g¹ = B 1{g⁰ > 0} back on the tested class, with the step gate not pseudo-Lipschitz. The class average of 1{g¹ > 1} is within ε of P(N(0, 1/2) > 1) = 1 − Φ(√2) except with probability ≤ K (min n)⁻² at every positive profile, and converges almost surely to it under every coupling of the widths (m + 1, (m + 1)²) for the tested and hidden classes.
+    Used by: Non-vacuity witness for vardim_borel_forward_rate and vardim_borel_as_of_summable; no rule consumes it.. -/
+def vardim_borel_step_witness_identity : Prop :=
+  VardimRate.stepSpec.inputClass 0 = false ∧ VardimRate.stepSpec.outputClass 0 = true ∧ VardimRate.stepSpec.inputClass 1 = true ∧
+    VardimRate.stepSpec.outputClass 1 = false ∧ VardimRate.stepSpec.mat 0 ≠ VardimRate.stepSpec.mat 1 ∧ (∀ k, VardimRate.stepSpec.tr k = false ∧ VardimRate.stepSpec.σ k = 1) ∧
+    VardimRate.stepSpec.φ = (fun k _ => VardimRate.stepGate k) ∧
+    VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
+    (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧
+    (∀ ε > (0 : ℝ), VardimReal.ProfileBound 2 fun n => VardimReal.law VardimRate.stepSpec n {W | ε ≤
+      |VardimReal.empiricalAverage VardimRate.stepSpec n (VardimReal.execute VardimRate.stepSpec n W 2) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) - (1 - Ops.normCdf (Real.sqrt 2))|}) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) → ℝ),
+      (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)) →
+      ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)
+        (VardimReal.execute VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) (W m ω) 2) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0)) atTop (𝓝 (1 - Ops.normCdf (Real.sqrt 2)))
 
 end TensorEngine

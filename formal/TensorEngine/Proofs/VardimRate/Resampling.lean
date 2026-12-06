@@ -4,7 +4,7 @@ import TensorEngine.Proofs.Programs.Measurable.RegressionForm
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.TransposeBounds.Chronology
 import TensorEngine.Proofs.VardimRate.Defs
-import TensorEngine.Proofs.VardimReal.RealRowLip
+import TensorEngine.Proofs.VardimReal.RealRecursion
 
 open MeasureTheory Finset
 

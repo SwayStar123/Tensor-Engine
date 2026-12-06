@@ -5,7 +5,8 @@
    their population values, `blockGram`, `blockCross`), {P L_F ≤ μL_F + 1}, {P H_F ≤ μH_F + 1} over the test's window
    and {m ≥ N_F} ((5.30)), the scales σ_i = s_n√(1 − ℓ_i) lie in [s_*/2, 2s_*] and
    ‖a_n − a_*‖ + |σ_i − s_*| ≤ η/L̄ ((5.32)–(5.33)), so the window average of |K_i − F_*(u_i)| is ≤ η by (4.14)
-   ((5.34)); the new-coordinate tests are in L¹² with window-average twelfth moment ≤ H̄ (4.13). This event has rate m⁻² ((5.31), `exists_param_event`). -/
+   ((5.34)); the new-coordinate tests are in L¹² with window-average twelfth moment ≤ H̄ (4.13). This event has rate
+   m⁻² ((5.31), `exists_param_event`). -/
 import TensorEngine.Proofs.Programs.Measurable.EventSucc
 import TensorEngine.Proofs.Programs.Measurable.ParamError
 

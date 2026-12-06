@@ -3,6 +3,7 @@ import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.VardimRate.Resampling
 import TensorEngine.Proofs.VardimReal.L2Tendsto
+import TensorEngine.Proofs.VardimReal.RealRowLip
 
 open MeasureTheory
 

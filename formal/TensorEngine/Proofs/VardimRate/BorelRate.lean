@@ -6,7 +6,7 @@
    (`rowWeighted_paddedInput`). With windows n_c (and N), rate width min n, no opposite-class uses, this is a design
    (`vardimDesign`), so every class-c average of a Borel test of the class converges at rate (min n)⁻² to its mean
    under the regression law μ_T (`borel_class_rate`). -/
-import TensorEngine.Proofs.Programs.Measurable.Master
+import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.VardimRate.Forward
 
 open MeasureTheory Finset

@@ -4,7 +4,7 @@
    average over the first r_z(o_a) rows ((1/N) Σ_i w_a(i)² g_i = winAvg; opposite-class pairs unweighted), and
    averaging windows m_z ≤ r_z(o) ≤ N_z. The induction proves every window average of a test at rate m_z⁻²
    (`Design.Rate`); the square design (width n, unit weights, one window) is P76's setting (`squareDesign`). -/
-import TensorEngine.Proofs.Programs.Measurable.ACZero
+import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 
 open Finset MeasureTheory

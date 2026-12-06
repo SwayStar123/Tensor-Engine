@@ -7,10 +7,8 @@
    strong induction: entry (a, b) of Σ_k is E[X_a X_b] under N(0, Σ_max(a,b)), the stage's coefficients vanish for
    a forward program), and E_μ_T ψ_c = E_(Z ~ N(0, Σ_T)) ψ(Z_c) = `S.realLimit (fun _ => 1) c ψ`
    (`integral_limLaw_eq_realLimit`). No continuity of φ or ψ is used. -/
-import TensorEngine.Proofs.Gaussian.Basic
 import TensorEngine.Proofs.TPCor.GaussianInnovation
 import TensorEngine.Proofs.VardimRate.BorelRate
-import TensorEngine.Proofs.VardimReal.RealRecursionLaw
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped RealInnerProductSpace

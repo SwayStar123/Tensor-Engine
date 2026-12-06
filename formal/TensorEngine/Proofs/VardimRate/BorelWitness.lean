@@ -1,13 +1,12 @@
 /- A step-nonlinearity witness of the Borel VarDim theorem at widths (m, m²) (gaps G5a, G9; target (a)).
 
    x⁰ = 1 on the width-m class, g⁰ = A x⁰ on the width-m² class, x¹ = 1{g⁰ > 0}, g¹ = B x¹ back on the width-m
-   class. The step is Borel and bounded, not pseudo-Lipschitz, so only the Borel theorem applies: the class average
-   of 1{g¹ > 1} converges at rate (min n)⁻² to P(N(0, 1/2) > 1) = 1 − Φ(√2) (`step_forward_rate`), and almost
-   surely on every coupling of the widths (m + 1, (m + 1)²) since Σ_m (m + 1)⁻² < ∞ (`step_as`). -/
+   class. The step is Borel and bounded, not pseudo-Lipschitz (`stepGate_not_pl`), so only the Borel theorem
+   applies: the class average of 1{g¹ > 1} converges at rate (min n)⁻² to P(N(0, 1/2) > 1) = 1 − Φ(√2)
+   (`step_forward_rate`), and almost surely on every coupling of the widths (m + 1, (m + 1)²) since
+   Σ_m (m + 1)⁻² < ∞ (`step_as`). -/
 import TensorEngine.Proofs.Gelu.Cdf
-import TensorEngine.Proofs.Programs.Rate.Ideal
 import TensorEngine.Proofs.VardimRate.Borel
-import TensorEngine.Proofs.VardimReal.RealRecursionStep
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology
@@ -51,6 +50,22 @@ lemma polyBounded_step (a : ℝ) {k : ℕ} (i : Fin k) : PolyBounded fun u : Fin
 
 lemma step_sq (a x : ℝ) : ((if a < x then (1 : ℝ) else 0) * if a < x then 1 else 0) = if a < x then 1 else 0 := by
   split_ifs <;> norm_num
+
+/-- The step gate is not pseudo-Lipschitz (not even continuous), so the PL theorems do not apply. -/
+theorem stepGate_not_pl : ¬ ∃ L p, Limits.PseudoLipschitz (stepGate 1) L p := by
+  rintro ⟨L, p, h⟩
+  have hc : IsClosed {t : ℝ | 1 / 2 ≤ stepGate 1 fun _ => t} :=
+    isClosed_le continuous_const (h.continuous.comp (continuous_pi fun _ => continuous_id))
+  have e : {t : ℝ | 1 / 2 ≤ stepGate 1 fun _ => t} = Set.Ioi 0 := by
+    ext t
+    simp only [stepGate, Set.mem_setOf_eq, Set.mem_Ioi]
+    split_ifs with ht <;> norm_num [ht]
+  rw [e] at hc
+  have h0 : (0 : ℝ) ∈ closure (Set.Ioi 0) := by
+    rw [closure_Ioi]
+    exact Set.mem_Ici.2 le_rfl
+  rw [hc.closure_eq] at h0
+  exact lt_irrefl (0 : ℝ) (Set.mem_Ioi.1 h0)
 
 theorem step_measProgram : Forward.MeasProgram stepSpec 2 := by
   refine ⟨fun _ _ _ _ _ => rfl, fun k hk => ?_⟩

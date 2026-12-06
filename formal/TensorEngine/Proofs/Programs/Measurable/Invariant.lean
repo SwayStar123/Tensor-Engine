@@ -5,6 +5,7 @@
    and the C/m_z² rate for every window average of every Borel test of the rows in a class T ((5.3); polynomially
    bounded for Theorem A, controlled for Theorem B). The empty prefix satisfies it with Ω_z = everything
    (`prefixInvariant_zero`). -/
+import TensorEngine.Proofs.Programs.Measurable.ACZero
 import TensorEngine.Proofs.Programs.Measurable.Design
 
 open MeasureTheory ProbabilityTheory
