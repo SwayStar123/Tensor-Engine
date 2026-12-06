@@ -3,11 +3,10 @@ import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.StepData
 
-/-! Identification of the first two coarse keys. No conditioning on reaching a prefix: the
-selected sets below are arbitrary *deterministic* sets, and can even be empty. We only compare
-logits at order one; the comparison at time 1 need not be correct on the CLT scale. -/
+/-! Identify the first two coarse centers and initial contrast variances for arbitrary held selections. -/
 open MeasureTheory ProbabilityTheory Filter Topology
 noncomputable section
 
@@ -24,14 +23,12 @@ private abbrev key (act : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (b : Fin B
 def memberRead (act : ℝ → ℝ) (x : Fin 2 → ℝ) {n : ℕ} (θ : MoeW N n) (e : Fin N) :=
   (∑ i, wv θ i * moeU act θ x e i) / n
 
-/-- Stream preactivation update profile with gate, loss derivative, data and dact(h1)
-factored out. Both transposes use the corresponding *forward* matrix. -/
+/-- Ungated expert contribution to the stream preactivation update. -/
 def expertBack (act dact : ℝ → ℝ) (x : Fin 2 → ℝ) {n : ℕ} (θ : MoeW N n) (e : Fin N) :=
   Ops.linearT (1 / Real.sqrt n) (wW θ e) fun j =>
     Ops.linearT (1 / Real.sqrt n) (wW2 θ e) (wv θ) j * dact (moeH2 act θ x e j)
 
-/-- Initialization bounds sufficient for one-step comparison: these are ungated profiles, so
-the bounds do not assert moments of reciprocals of random gate denominators. -/
+/-- Moment bounds for the initialization profiles used in the one-step comparison. -/
 structure InitBounds (act dact : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (N : ℕ) : Prop where
   pre (p : ℕ) (b : Fin B) : Programs.Tight (EarlyLaw N) fun n θ =>
     (∑ i, |moeH1 θ (xs b) i| ^ p) / n
@@ -140,46 +137,52 @@ private lemma InitMoments.map [∀ n, IsProbabilityMeasure (P n)]
       simp only [measure_univ, mul_one, ENNReal.coe_mul, ENNReal.coe_add, ENNReal.coe_one]
       exact mul_le_mul_right (add_le_add (le_refl 1) (hC n hn i)) _
 
-private lemma c11_growth {g dg : ℝ → ℝ} (h : C11W g dg) :
-    ∃ A : ℝ, 0 ≤ A ∧ ∃ r : ℕ, ∀ x, |g x| ≤ A * (1 + |x|) ^ r := by
-  obtain ⟨hd, L, r, hL⟩ := h
-  have hb (x : ℝ) : 1 ≤ 1 + |x| := le_add_of_nonneg_right (abs_nonneg _)
-  have extend (x A : ℝ) (hA : 0 ≤ A) (p : ℕ) :
-      A * (1 + |x|) ^ p * |x| ≤ A * (1 + |x|) ^ (p + 1) := by
-    rw [pow_succ, ← mul_assoc]
-    exact mul_le_mul_of_nonneg_left (by linarith) (by positivity)
-  have hder (x : ℝ) : |dg x| ≤ (|L| + |dg 0|) * (1 + |x|) ^ (r + 1) := by
-    have hh := hL x 0
-    simp only [abs_zero, add_zero, sub_zero] at hh
+/-- A polynomial derivative bound gives a polynomially weighted mean-value bound. -/
+private lemma c11_pl {act dact : ℝ → ℝ} (ha : C11W act dact) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∃ p : ℕ, Limits.PLn act C p := by
+  obtain ⟨L, p, hL⟩ := ha.2
+  refine ⟨|dact 0| + |L|, by positivity, p + 1, fun x y => ?_⟩
+  simp only [Real.norm_eq_abs]
+  let R := |x| + |y|
+  have hx : x ∈ Set.Icc (-R) R := by
+    apply abs_le.mp
+    dsimp [R]
+    linarith [abs_nonneg y]
+  have hy : y ∈ Set.Icc (-R) R := by
+    apply abs_le.mp
+    dsimp [R]
+    linarith [abs_nonneg x]
+  have hder (z : ℝ) (hz : z ∈ Set.Icc (-R) R) :
+      ‖deriv act z‖ ≤ (|dact 0| + |L|) * (1 + R) ^ (p + 1) := by
+    have hz' : |z| ≤ R := abs_le.mpr hz
+    have hR : 0 ≤ R := by
+      dsimp [R]
+      positivity
+    rw [(ha.1 z).deriv, Real.norm_eq_abs]
+    have h := abs_add_le (dact z - dact 0) (dact 0)
+    rw [sub_add_cancel] at h
+    have hstep : |dact z - dact 0| ≤ |L| * (1 + R) ^ p * (1 + R) := by
+      refine (hL z 0).trans ?_
+      simp only [abs_zero, add_zero, sub_zero]
+      gcongr
+      · exact le_abs_self L
+      · linarith
+    have hpow : 1 ≤ (1 + R) ^ (p + 1) := one_le_pow₀ (by linarith)
+    rw [pow_succ] at hpow ⊢
     calc
-      |dg x| ≤ |dg x - dg 0| + |dg 0| := by
-        simpa only [sub_add_cancel] using abs_add_le (dg x - dg 0) (dg 0)
-      _ ≤ |L| * (1 + |x|) ^ r * |x| + |dg 0| :=
-        add_le_add (hh.trans (mul_le_mul_of_nonneg_right
-          (mul_le_mul_of_nonneg_right (le_abs_self L) (by positivity)) (abs_nonneg _))) le_rfl
+      _ ≤ |L| * (1 + R) ^ p * (1 + R) + |dact 0| := h.trans (add_le_add_left hstep _)
       _ ≤ _ := by
         rw [add_mul]
-        exact add_le_add (extend x _ (abs_nonneg _) _)
-          (le_mul_of_one_le_right (abs_nonneg _) (one_le_pow₀ (hb x)))
-  refine ⟨|L| + |dg 0| + |g 0|, by positivity, r + 1 + 1, fun x => ?_⟩
-  let D := (|L| + |dg 0|) * (1 + |x|) ^ (r + 1)
-  have hx : x ∈ Set.Icc (-|x|) |x| := ⟨neg_abs_le x, le_abs_self x⟩
-  have h0 : (0 : ℝ) ∈ Set.Icc (-|x|) |x| :=
-    ⟨neg_nonpos.mpr (abs_nonneg _), abs_nonneg _⟩
-  have hdiff := (convex_Icc (-|x|) |x|).norm_image_sub_le_of_norm_deriv_le
-    (f := g) (C := D) (fun y _ => (hd y).differentiableAt) (fun y hy => by
-      rw [(hd y).deriv, Real.norm_eq_abs]
-      refine (hder y).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
-      exact pow_le_pow_left₀ (by positivity) (add_le_add (le_refl 1) (abs_le.mpr hy)) _) h0 hx
-  rw [Real.norm_eq_abs, Real.norm_eq_abs, sub_zero] at hdiff
-  calc
-    |g x| ≤ |g x - g 0| + |g 0| := by
-      simpa only [sub_add_cancel] using abs_add_le (g x - g 0) (g 0)
-    _ ≤ D * |x| + |g 0| := add_le_add hdiff le_rfl
-    _ ≤ _ := by
-      rw [add_mul]
-      exact add_le_add (extend x _ (by positivity) _)
-        (le_mul_of_one_le_right (abs_nonneg _) (one_le_pow₀ (hb x)))
+        nlinarith [mul_le_mul_of_nonneg_left hpow (abs_nonneg (dact 0))]
+  simpa only [Real.norm_eq_abs, R, add_assoc] using
+    (convex_Icc (-R) R).norm_image_sub_le_of_norm_deriv_le
+      (fun z _ => (ha.1 z).differentiableAt) hder hy hx
+
+private lemma c11_growth {g dg : ℝ → ℝ} (h : C11W g dg) :
+    ∃ A : ℝ, 0 ≤ A ∧ ∃ r : ℕ, ∀ x, |g x| ≤ A * (1 + |x|) ^ r := by
+  obtain ⟨C, _, p, hpl⟩ := c11_pl h
+  exact ⟨|g 0| + |C|, by positivity, p + 1,
+    fun x => by simpa only [Real.norm_eq_abs] using hpl.growth x⟩
 
 private def stdMoment (p : ℕ) := ∫⁻ z, moment p z ∂gaussianReal 0 1
 
@@ -472,8 +475,7 @@ private lemma init_router {act dact : ℝ → ℝ} (ha : C11W act dact)
   rw [mul_comm (1 / (n : ℝ)), ← div_eq_mul_one_div, ← div_eq_mul_one_div, div_div,
     Real.mul_self_sqrt (Nat.cast_nonneg _)]
 
-/-- All fixed initialization moments are bounded, including for the reused transpose.
-The scalar reads vanish because their independent Gaussian rows use an extra width scaling. -/
+/-- All fixed initialization moments are bounded, including the reused transpose. -/
 theorem init_bounds {act dact ddact : ℝ → ℝ} (ha : C11W act dact) (hd : C11W dact ddact)
     (xs : Fin B → Fin 2 → ℝ) : InitBounds act dact xs N := by
   let _ (n : ℕ) : IsProbabilityMeasure (moeLaw N n) := by
@@ -521,8 +523,7 @@ private lemma moeOut_eq_sum_memberRead {n : ℕ} (S : Finset (Fin N)) (θ : MoeW
     rw [Finset.sum_mul, Finset.sum_mul, Finset.mul_sum]
     exact Finset.sum_congr rfl fun i _ => by ring
 
-/-- P420 astra §2, freeze the step-0 coefficients (S; P422 scalar localization).
-Every r and logit vanishes; on a nonempty set D → |S|φ(0) > 0. Off S both terms are zero. -/
+/-- The first-step gate coefficients converge to their values at zero logits. -/
 theorem coeffs_at_zero (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (h : InitBounds act dact xs N) (S : Fin B → Finset (Fin N)) : FirstCoeffs act φ dφ dl xs S := by
   intro b e
@@ -570,8 +571,7 @@ theorem coeffs_at_zero (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, 
     · simpa only [moeGate, ite_eq_right he, mul_zero] using
         Programs.CvP.const (μ := EarlyLaw N) 0
 
-/-- The gate-independent comparison stream: throw out Q, take score identically 1 and
-score derivative zero, and clamp the loss derivative at f=0 before making the first step. -/
+/-- The comparison stream removes the router and uses unit scores and initial loss derivatives. -/
 def ungatedH (act dact : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
     (S : Fin B → Finset (Fin N)) (b : Fin B) (n : ℕ) (θ : MoeW N n) :=
   let θ₀ : MoeW N n := (wU θ, 0, wW θ, wW2 θ, wv θ)
@@ -594,9 +594,7 @@ private theorem expertBack_scaled {n : ℕ} (c : ℝ) (θ : MoeW N n) (S : Finse
     rw [moeDelta2, Ops.linearT_smul, mul_assoc]
   rw [hδ, Ops.linearT_smul, expertBack]
 
-/-- P420 astra §2, unroll the first batch step (S; SGD only).
-The expert profile carries χg and the router profile χD. The factor n in the step
-cancels the readout scale; θ, including the matrices in expertBack, is pre-update. -/
+/-- Expand the first SGD step in terms of initialization profiles. -/
 theorem first_profiles {n : ℕ} (hn : 0 < n) (θ : MoeW N n) (S : Fin B → Finset (Fin N))
     (x : Fin 2 → ℝ) :
     let c := 1 / (n : ℝ)
@@ -651,47 +649,6 @@ theorem first_profiles {n : ℕ} (hn : 0 < n) (θ : MoeW N n) (S : Fin B → Fin
     intro b _
     rw [← mul_assoc, mul_left_comm (n : ℝ), hc, mul_one]
 
-/-- A polynomial derivative bound gives a polynomially weighted mean-value bound. -/
-private theorem activation_diff_bound (ha : C11W act dact) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∃ p : ℕ, ∀ x y,
-      |act x - act y| ≤ C * (1 + |x| + |y|) ^ p * |x - y| := by
-  obtain ⟨L, p, hL⟩ := ha.2
-  refine ⟨|dact 0| + |L|, by positivity, p + 1, fun x y => ?_⟩
-  let R := |x| + |y|
-  have hx : x ∈ Set.Icc (-R) R := by
-    apply abs_le.mp
-    dsimp [R]
-    linarith [abs_nonneg y]
-  have hy : y ∈ Set.Icc (-R) R := by
-    apply abs_le.mp
-    dsimp [R]
-    linarith [abs_nonneg x]
-  have hder (z : ℝ) (hz : z ∈ Set.Icc (-R) R) :
-      ‖deriv act z‖ ≤ (|dact 0| + |L|) * (1 + R) ^ (p + 1) := by
-    have hz' : |z| ≤ R := abs_le.mpr hz
-    have hR : 0 ≤ R := by
-      dsimp [R]
-      positivity
-    rw [(ha.1 z).deriv, Real.norm_eq_abs]
-    have h := abs_add_le (dact z - dact 0) (dact 0)
-    rw [sub_add_cancel] at h
-    have hstep : |dact z - dact 0| ≤ |L| * (1 + R) ^ p * (1 + R) := by
-      refine (hL z 0).trans ?_
-      simp only [abs_zero, add_zero, sub_zero]
-      gcongr
-      · exact le_abs_self L
-      · linarith
-    have hpow : 1 ≤ (1 + R) ^ (p + 1) := one_le_pow₀ (by linarith)
-    rw [pow_succ] at hpow ⊢
-    calc
-      _ ≤ |L| * (1 + R) ^ p * (1 + R) + |dact 0| := h.trans (add_le_add_left hstep _)
-      _ ≤ _ := by
-        rw [add_mul]
-        nlinarith [mul_le_mul_of_nonneg_left hpow (abs_nonneg (dact 0))]
-  simpa only [Real.norm_eq_abs, R, add_assoc] using
-    (convex_Icc (-R) R).norm_image_sub_le_of_norm_deriv_le
-      (fun z _ => (ha.1 z).differentiableAt) hder hy hx
-
 /-- Jensen on the finite profile index, with a constant profile for the unit term. -/
 private theorem tight_profile_envelope {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {P : ∀ n, Measure (Ω n)} {I : Type*} [Fintype I] (v : I → ∀ n, Ω n → Fin n → ℝ)
@@ -735,9 +692,7 @@ private theorem abs_profile_sum_le {I : Type*} [Fintype I] (a w : I → ℝ) :
       linarith
     _ = _ := by rw [Finset.sum_mul]
 
-/-- P420 astra §2, coarse scalar restoration (M; P422 scalar localization).
-In a finite linear combination of profiles with tight empirical moments, one can freeze the
-scalar coefficients before applying the activation in mean square. No independence is assumed. -/
+/-- Tight profiles turn small coefficient changes into small activation changes. -/
 theorem mixture_stability {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (P : ∀ n, Measure (Ω n))
     {I : Type*} [Fintype I] (v : I → ∀ n, Ω n → Fin n → ℝ) (c : I → ∀ n, Ω n → ℝ) (d : I → ℝ)
     (hd : ∀ j, Programs.CvP P (c j) (d j))
@@ -747,7 +702,7 @@ theorem mixture_stability {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (
     Programs.Tight P (fun n ω => (∑ i, (y n ω i)^2) / n) ∧
     Programs.CvP P (fun n ω => (∑ i, (act (∑ j, c j n ω * v j n ω i) - y n ω i)^2) / n) 0 := by
   classical
-  obtain ⟨C, hC, p, hact⟩ := activation_diff_bound ha
+  obtain ⟨C, hC, p, hact⟩ := c11_pl ha
   let V (n : ℕ) (ω : Ω n) (i : Fin n) := 1 + ∑ j, |v j n ω i|
   let Δ (n : ℕ) (ω : Ω n) := ∑ j, |c j n ω - d j|
   let D : ℝ := 1 + ∑ j, |d j|
@@ -925,9 +880,7 @@ private theorem read_zero_of_sq_le_mul {X Y Z : ∀ n, MoeW N n → ℝ}
   rw [sub_zero, mul_comm]
   exact (hsq.trans (h n θ)).trans (le_abs_self _)
 
-/-- P420 astra §2, first SGD step (M; P422: restore on the same matrices). Use first_profiles for
-both trajectories, at the same θ except for Q. Use mixture_stability on the
-two preactivations and Cauchy–Schwarz on the first Q update (oₚ(1) in normalized row norm). -/
+/-- At coarse scale the first-step logit agrees with the router-free proxy. -/
 theorem first_read_comparison (hs : MoeSmooth act dact ddact φ dφ ddφ)
     (h : InitBounds act dact xs N) (S : Fin B → Finset (Fin N)) (hc : FirstCoeffs act φ dφ dl xs S)
     (b : Fin B) (e : Fin N) :
@@ -1088,14 +1041,14 @@ theorem first_read_comparison (hs : MoeSmooth act dact ddact φ dφ ddφ)
 private theorem measurable_ungatedH (ha : Continuous act) (hd : Continuous dact)
     (S : Fin B → Finset (Fin N)) (b : Fin B) (n : ℕ) (i : Fin n) :
     Measurable (fun θ : MoeW N n => ungatedH act dact η dl xs S b n θ i) := by
-  simp only [ungatedH, moeH, moeH1, moeSgdStep, moeBatchGrad, moeGrad, moeDeltaH, moeDelta2,
-    moeH2, moeGate, moeDLogit, wU, wQ, wW, wW2, wv, Ops.linear_apply, Ops.linearT_apply,
-    zero_div, zero_mul]
-  fun_prop
+  unfold ungatedH
+  exact (measurable_moeH ha.measurable (xs b) i).comp
+    ((measurable_moeSgdStep ha.measurable hd.measurable measurable_const measurable_const
+      (fun _ => measurable_const) (1 / (n : ℝ)) η xs S).comp (by
+        simp only [wU, wW, wW2, wv]
+        fun_prop))
 
-/-- P420 sol §2, held-out Gaussian row (S; P423: exclude Q on every token).
-Given the proxy stream, the proxy read has variance ms(h)/n. Tightness suffices at coarse
-scale; no positivity or deterministic trained Gram limit is needed. -/
+/-- The held-out router row sends the proxy readout to zero in probability. -/
 theorem proxy_read_zero (hs : C11W act dact) (hd : C11W dact ddact) (S : Fin B → Finset (Fin N))
     (b : Fin B) (e : Fin N) (hb : Programs.Tight (EarlyLaw N) (fun n θ =>
       (∑ i, (ungatedH act dact η dl xs S b n θ i)^2) / n)) :
@@ -1132,8 +1085,7 @@ local instance : IsProbabilityMeasure (gaussLaw R) := by
   unfold gaussLaw
   infer_instance
 
-/-- P420 sol §1, coarse identification (S; no repair). Project InLawTo to one key; tightness
-at √n scale forces its unscaled center, as in CLT.cvpDist_of_sqrt_tendstoInDistribution. -/
+/-- Root-n fluctuations force convergence to the coarse center. -/
 theorem coarse_from_fine (hc : MoeGaussianCLT act dact φ dφ η dl xs a R) (i : EIdx T B N) :
     Programs.CvP (EarlyLaw N) (fun _ θ => frozenLogit act dact φ dφ η dl xs θ i)
       (a i.1 i.2.1 i.2.2.1 i.2.2.2) := by
@@ -1197,34 +1149,41 @@ private lemma init_stream_gram (ha : C11W act dact) (b : Fin B) :
     simpa only [streamKer, pow_two, L] using Programs.CvP.pi_mean (Programs.stdPi 2) hsq
   exact hlln.congr he
 
+/-- Subtracting two Gaussian rows gives the Gaussian law of their difference. -/
+private lemma gaussLaw_map_contrast {I : Type*} [Fintype I] (R : I → I → ℝ) (i j : I) :
+    (gaussLaw R).map (fun x => x i - x j) = gaussianReal 0 (contrastVar R i j).toNNReal := by
+  unfold gaussLaw
+  rw [Measure.map_map (by fun_prop) (by fun_prop)]
+  have he : (fun x => x i - x j) ∘ (fun (ξ : I → ℝ) k => ∑ l, R k l * ξ l) =
+      fun ξ => ∑ l, ξ l * (R i l - R j l) := by
+    funext ξ
+    simp only [Function.comp_apply, mul_sub, ← Finset.sum_sub_distrib, mul_comm]
+  rw [he]
+  exact Programs.Stab.map_sum_gaussian (fun l => R i l - R j l)
+
 /-- Distinct singleton-token Gaussian rows have contrast variance twice the row variance. -/
 private lemma gaussField_singleton_contrast (k : ℝ) (hk : 0 ≤ k) (e f : Fin N) (hef : e ≠ f) :
     (gaussField N (fun _ _ : Fin 1 => Real.sqrt k)).map (fun x => x e 0 - x f 0) =
       gaussianReal 0 (2 * k).toNNReal := by
-  classical
-  unfold gaussField
-  rw [Measure.map_map (by fun_prop) (by fun_prop)]
-  let c (a : Fin N × Fin 1) : ℝ :=
-    (if a.1 = e then Real.sqrt k else 0) - (if a.1 = f then Real.sqrt k else 0)
-  have hc : (fun x => x e 0 - x f 0) ∘
-      (fun (ξ : Fin N × Fin 1 → ℝ) e (j : Fin 1) => ∑ l : Fin 1, Real.sqrt k * ξ (e, l)) =
-        fun ξ => ∑ a, ξ a * c a := by
-    funext ξ
-    simp [c, Fintype.sum_prod_type, mul_sub, Finset.sum_sub_distrib, mul_comm]
-  rw [hc, Programs.stdG, Programs.Stab.map_sum_gaussian]
-  have hc2 (i : Fin N) :
-      c (i, 0) ^ 2 = (if i = e then k else 0) + (if i = f then k else 0) := by
-    by_cases he : i = e
+  rw [gaussField_eq_map_gaussLaw, Measure.map_map (by fun_prop) (by fun_prop)]
+  change (gaussLaw (fun (a b : Fin N × Fin 1) => if a.1 = b.1 then Real.sqrt k else 0)).map
+    (fun x => x (e, 0) - x (f, 0)) = _
+  rw [gaussLaw_map_contrast]
+  congr 2
+  unfold contrastVar
+  rw [Fintype.sum_prod_type]
+  have hs (i : Fin N) :
+      ((if e = i then Real.sqrt k else 0) - (if f = i then Real.sqrt k else 0)) ^ 2 =
+        (if e = i then k else 0) + (if f = i then k else 0) := by
+    by_cases he : e = i
     · subst i
-      simp [c, hef, Real.sq_sqrt hk]
-    · by_cases hf : i = f
-      · simp [c, hf, hef.symm, Real.sq_sqrt hk]
-      · simp [c, he, hf]
-  simp [Fintype.sum_prod_type, hc2, Finset.sum_add_distrib, two_mul]
+      simp [hef.symm, Real.sq_sqrt hk]
+    · by_cases hf : f = i
+      · simp [he, hf, Real.sq_sqrt hk]
+      · simp [he, hf]
+  simp [hs, Finset.sum_add_distrib, two_mul]
 
-/-- P420 sol §2, held-out readout at initialization (M; no repair). Take the iid-row LLN
-for the stream Gram and project fresh_readout_clt_identity_holds at two distinct members;
-the variance is twice the stream diagonal, including the singular zero-diagonal case. -/
+/-- The initial contrast has variance twice the stream diagonal, including zero. -/
 theorem init_diff_law (ha : C11W act dact) (b : Fin B) (e f : Fin N) (hef : e ≠ f) :
     InLawTo (EarlyLaw N) (fun n θ => Real.sqrt n * (key act xs b e n θ - key act xs b f n θ))
       (gaussianReal 0 (2 * streamKer act xs b b).toNNReal) := by
@@ -1291,21 +1250,7 @@ theorem init_diff_law (ha : C11W act dact) (b : Fin B) (e f : Fin N) (hef : e �
     rw [(hp n).map_eq] at htransport
     simpa only [Function.comp_apply, he] using htransport
 
-/-- Subtracting two Gaussian rows gives the Gaussian law of their difference. -/
-private lemma gaussLaw_map_contrast (i j : EIdx T B N) :
-    (gaussLaw R).map (fun x => x i - x j) = gaussianReal 0 (contrastVar R i j).toNNReal := by
-  unfold gaussLaw
-  rw [Measure.map_map (by fun_prop) (by fun_prop)]
-  have he : (fun x => x i - x j) ∘ (fun (ξ : EIdx T B N → ℝ) k => ∑ l, R k l * ξ l) =
-      fun ξ => ∑ l, ξ l * (R i l - R j l) := by
-    funext ξ
-    simp only [Function.comp_apply, mul_sub, ← Finset.sum_sub_distrib, mul_comm]
-  rw [he]
-  exact Programs.Stab.map_sum_gaussian (fun l => R i l - R j l)
-
-/-- P420 astra §4, equality of Gaussian contrast laws (S; no repair). For zero init centers
-project the joint law onto e−f. Uniqueness and map_row_gaussian identify variance without
-invoking uniform integrability or using gaussian_contrast_null backwards. -/
+/-- Uniqueness of the projected Gaussian law identifies the initial contrast variance. -/
 theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ η dl xs a R)
     (hz : ∀ A b e, a A 0 b e = 0) (A : Hist (T+1) B N) (b : Fin B) (e f : Fin N) (v : ℝ)
     (hv : 0 ≤ v) (hdiff : InLawTo (EarlyLaw N)
@@ -1324,7 +1269,7 @@ theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ η dl xs a R
     simp [C, i, j, fluctField, frozenLogit, moeSgdFrozen, hz, key, mul_sub]
   simp only [hinit] at hproj
   have he := tendstoInDistribution_unique _ hproj (inLawTo_iff_tendstoInDistribution.mp hdiff)
-  rw [Measure.map_id, show C ∘ id = C from rfl, gaussLaw_map_contrast i j] at he
+  rw [Measure.map_id, show C ∘ id = C from rfl, gaussLaw_map_contrast R i j] at he
   have hvar := congrArg NNReal.toReal (gaussianReal_ext_iff.mp he).2
   rwa [Real.coe_toNNReal _ (by
     unfold contrastVar
@@ -1332,9 +1277,7 @@ theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ η dl xs a R
 
 end Identification
 
-/-- P420 astra §2/§4, identify B6's side conditions (S; no rank or reachability repair
-is needed here). Use uniqueness in probability twice and read off the variance from the
-projected Gaussian law, not from limits of unbounded second-moment tests. -/
+/-- Identify the first two centers and the initialization contrast variances. -/
 theorem early_identification (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (hc : MoeGaussianCLT act dact φ dφ η dl xs a R) :
     (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T+1) A b e, a A ⟨1,h⟩ b e = 0) ∧

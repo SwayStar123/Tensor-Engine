@@ -3,8 +3,9 @@ import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.Programs.Initial.Law
 import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.TopKLimit.Defs
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
+
+/-! Compile the held-selection SGD logits to mean readouts on a common Gaussian tape. -/
 
 open MeasureTheory Filter Topology
 noncomputable section
@@ -16,104 +17,9 @@ abbrev Col (N : ℕ) := ∀ n, MoeW N n → Vec n
 
 def mean {N} (x : Col N) (n) (w : MoeW N n) := (∑ i, x n w i) / n
 
-/-- Scalar-only primitives: e.g. a gate evaluated on a vector of *logits*, not 1/D on a
-free denominator (the latter would be singular at zero). -/
+/-- Local C¹,¹ regularity for functions of stored moments. -/
 def ScalarSmooth {k} (f : Vec k → ℝ) : Prop :=
   Differentiable ℝ f ∧ ∀ s, ∃ δ > 0, ∃ L : ℝ, ∀ x ∈ Metric.ball s δ, ∀ y ∈ Metric.ball s δ, ‖fderiv ℝ f x - fderiv ℝ f y‖ ≤ L * ‖x-y‖
-
-/-- On a fixed scalar neighborhood, values, derivatives, and their Lipschitz bounds
-grow at most polynomially in the row radius. -/
-lemma Regular.row_envelope {f : Slot} (hf : Regular f) (k : ℕ) (s : Vec k) :
-    ∃ δ > 0, ∃ C ≥ (0 : ℝ), ∃ p : ℕ,
-      ∀ (R : ℝ), 0 ≤ R → ∀ x y : Vec k × Vec k,
-        ‖x.1 - s‖ < δ → ‖y.1 - s‖ < δ → ‖x.2‖ ≤ R → ‖y.2‖ ≤ R →
-        DifferentiableAt ℝ (Function.uncurry (f k)) x ∧
-        ‖Function.uncurry (f k) x‖ ≤ C * (1 + R)^p ∧
-        ‖fderiv ℝ (Function.uncurry (f k)) x‖ ≤ C * (1 + R)^p ∧
-        ‖Function.uncurry (f k) x - Function.uncurry (f k) y‖ ≤ C * (1 + R)^p * ‖x - y‖ ∧
-        ‖fderiv ℝ (Function.uncurry (f k)) x - fderiv ℝ (Function.uncurry (f k)) y‖ ≤
-          C * (1 + R)^p * ‖x - y‖ := by
-  obtain ⟨δ, hδ, C, p, h⟩ := hf k s
-  let a : Vec k × Vec k := (s, 0)
-  let F := Function.uncurry (f k)
-  let D := fderiv ℝ F
-  let A := |C| * (2 : ℝ)^p
-  let K := ‖D a‖ + A
-  have hA : 0 ≤ A := by
-    dsimp [A]
-    positivity
-  have hK : 0 ≤ K := add_nonneg (norm_nonneg _) hA
-  refine ⟨min δ 1, lt_min hδ zero_lt_one, ‖F a‖ + K, add_nonneg (norm_nonneg _) hK,
-    p + 2, ?_⟩
-  intro R hR x y hx hy hxR hyR
-  let S := Metric.ball s (min δ 1) ×ˢ Metric.closedBall (0 : Vec k) R
-  have hmem (z : Vec k × Vec k) : z ∈ S ↔ ‖z.1 - s‖ < min δ 1 ∧ ‖z.2‖ ≤ R := by
-    simp [S, Set.mem_prod, Metric.mem_ball, Metric.mem_closedBall, dist_eq_norm]
-  have ha : a ∈ S := (hmem a).2 (by simpa [a] using And.intro (lt_min hδ zero_lt_one) hR)
-  have hxs : x ∈ S := (hmem x).2 ⟨hx, hxR⟩
-  have hys : y ∈ S := (hmem y).2 ⟨hy, hyR⟩
-  have hbase : 1 ≤ 1 + R := by linarith
-  have hdist (z : Vec k × Vec k) (hz : z ∈ S) : ‖z - a‖ ≤ 1 + R := by
-    obtain ⟨hzs, hzR⟩ := (hmem z).1 hz
-    change max ‖z.1 - s‖ ‖z.2 - 0‖ ≤ 1 + R
-    rw [sub_zero]
-    exact max_le ((lt_of_lt_of_le hzs (min_le_right _ _)).le.trans hbase) (by linarith)
-  have hscalar (z : Vec k × Vec k) (hz : z ∈ S) : ‖z.1 - s‖ < δ :=
-    lt_of_lt_of_le ((hmem z).1 hz).1 (min_le_left _ _)
-  have hd (z : Vec k × Vec k) (hz : z ∈ S) : DifferentiableAt ℝ F z :=
-    (h z z (hscalar z hz) (hscalar z hz)).1
-  have hdiff (u v : Vec k × Vec k) (hu : u ∈ S) (hv : v ∈ S) :
-      ‖D u - D v‖ ≤ A * (1 + R)^p * ‖u - v‖ := by
-    obtain ⟨_, huR⟩ := (hmem u).1 hu
-    obtain ⟨_, hvR⟩ := (hmem v).1 hv
-    have hb : 1 + ‖u.2‖ + ‖v.2‖ ≤ 2 * (1 + R) := by linarith
-    calc
-      _ ≤ C * (1 + ‖u.2‖ + ‖v.2‖)^p * ‖u - v‖ :=
-        (h u v (hscalar u hu) (hscalar v hv)).2
-      _ ≤ |C| * (2 * (1 + R))^p * ‖u - v‖ := by
-        gcongr
-        exact le_abs_self C
-      _ = _ := by
-        dsimp only [A]
-        rw [mul_pow]
-        ac_rfl
-  have hD (z : Vec k × Vec k) (hz : z ∈ S) : ‖D z‖ ≤ K * (1 + R)^(p + 1) := by
-    have hpow : 1 ≤ (1 + R)^(p + 1) := one_le_pow₀ hbase
-    calc
-      ‖D z‖ ≤ ‖D a‖ + ‖D z - D a‖ := norm_le_norm_add_norm_sub' _ _
-      _ ≤ ‖D a‖ + A * (1 + R)^p * (1 + R) := by
-        gcongr
-        exact (hdiff z a hz ha).trans
-          (mul_le_mul_of_nonneg_left (hdist z hz) (by positivity))
-      _ = ‖D a‖ + A * (1 + R)^(p + 1) := by rw [pow_succ, mul_assoc]
-      _ ≤ K * (1 + R)^(p + 1) := by
-        change _ ≤ (‖D a‖ + A) * _
-        rw [add_mul]
-        exact add_le_add_left (le_mul_of_one_le_right (norm_nonneg _) hpow) _
-  have hS : Convex ℝ S := (convex_ball _ _).prod (convex_closedBall _ _)
-  have hF (u v : Vec k × Vec k) (hu : u ∈ S) (hv : v ∈ S) :
-      ‖F u - F v‖ ≤ K * (1 + R)^(p + 1) * ‖u - v‖ :=
-    hS.norm_image_sub_le_of_norm_fderiv_le hd hD hv hu
-  have hvalue : ‖F x‖ ≤ (‖F a‖ + K) * (1 + R)^(p + 2) := calc
-    ‖F x‖ ≤ ‖F a‖ + ‖F x - F a‖ := norm_le_norm_add_norm_sub' _ _
-    _ ≤ ‖F a‖ + K * (1 + R)^(p + 1) * (1 + R) :=
-      add_le_add_right ((hF x a hxs ha).trans
-        (mul_le_mul_of_nonneg_left (hdist x hxs) (by positivity))) _
-    _ = ‖F a‖ + K * (1 + R)^(p + 2) := by rw [mul_assoc, ← pow_succ]
-    _ ≤ (‖F a‖ + K) * (1 + R)^(p + 2) := by
-      rw [add_mul (‖F a‖) K]
-      exact add_le_add_left (le_mul_of_one_le_right (norm_nonneg _) (one_le_pow₀ hbase)) _
-  have hmajor : K * (1 + R)^(p + 1) ≤ (‖F a‖ + K) * (1 + R)^(p + 2) := by
-    gcongr
-    · exact le_add_of_nonneg_left (norm_nonneg _)
-    · omega
-  refine ⟨hd x hxs, hvalue, (hD x hxs).trans hmajor,
-    (hF x y hxs hys).trans (mul_le_mul_of_nonneg_right hmajor (norm_nonneg _)), ?_⟩
-  refine (hdiff x y hxs hys).trans (mul_le_mul_of_nonneg_right ?_ (norm_nonneg _))
-  refine le_trans ?_ hmajor
-  gcongr
-  · exact le_add_of_nonneg_left (norm_nonneg _)
-  · omega
 
 private lemma norm_smul_sub_smul_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {a b : ℝ} {u v : E} {A B d : ℝ}
@@ -176,8 +82,7 @@ private lemma C11W.deriv_envelope {g dg : ℝ → ℝ} (hg : C11W g dg) :
     · exact le_add_of_nonneg_left (norm_nonneg _)
     · exact Nat.le_succ p
 
-/-- P420 Astra §2, regularity of tape expressions [M]. Composition uses polynomial
-growth of the inner row and its derivative, obtained by anchoring at row zero on the scalar ball. -/
+/-- Weighted smooth scalar maps preserve slot regularity. -/
 lemma regular_map {f : Slot} (hf : Regular f) {g dg : ℝ → ℝ} (hg : C11W g dg) :
     Regular (fun k s z => g (f k s z)) := by
   intro k s
@@ -253,8 +158,7 @@ lemma regular_map {f : Slot} (hf : Regular f) {g dg : ℝ → ℝ} (hg : C11W g 
       rw [pow_add, pow_add]
       ring
 
-/-- P420 Astra §2, product and sum rule [S]. Polynomial envelopes absorb the two values
-and derivatives on the same local scalar ball; this is also the backward-product rule. -/
+/-- Slot regularity is closed under addition and multiplication. -/
 lemma regular_arithmetic {f g : Slot} (hf : Regular f) (hg : Regular g) :
     Regular (fun k s z => f k s z * g k s z) ∧ Regular (fun k s z => f k s z + g k s z) := by
   constructor
@@ -311,8 +215,7 @@ lemma regular_arithmetic {f g : Slot} (hf : Regular f) (hg : Regular g) :
       · exact le_abs_self Cg
       · exact Nat.le_add_left q p
 
-/-- P420 Astra §2, scalar localization [S]. A scalar function of stored moments,
-broadcast to every row, needs *no* global polynomial growth in those moments. -/
+/-- A smooth function of stored moments needs no row bounds. -/
 lemma regular_scalar (f : (k : ℕ) → Vec k → ℝ) (hf : ∀ k, ScalarSmooth (f k)) :
     Regular (fun k s _ => f k s) := by
   intro k s
@@ -343,8 +246,7 @@ lemma regular_scalar (f : (k : ℕ) → Vec k → ℝ) (hf : ∀ k, ScalarSmooth
           mul_le_mul_of_nonneg_right (le_max_left _ _) (norm_nonneg _)
         _ ≤ _ := mul_le_mul_of_nonneg_left (norm_fst_le (x - y)) (le_max_right _ _)
 
-/-- Syntax by denotation; in particular a statistic instruction can only use *averages*
-as scalar arguments. Each matrix constructor refers to a named matrix of the common draw. -/
+/-- Columns built from seed columns, matrix actions, row operations and empirical means. -/
 inductive Writable (N : ℕ) : Col N → Prop where
   | const (a : ℝ) : Writable N (fun _ _ _ => a)
   | input (l : Fin 2) : Writable N (fun _ w i => wU w i l)
@@ -364,8 +266,7 @@ inductive Writable (N : ℕ) : Col N → Prop where
         let A := if second then wW2 w e else wW w e
         (if tr then Ops.linearT else Ops.linear) (1 / Real.sqrt n) A (x n w))
 
-/-- Compilability of a trained state. Square weights only occur by their action in
-either orientation; demanding writable *entries* would not justify a NETSOR encoding. -/
+/-- The trained state has writable vector columns and square-matrix actions. -/
 def Represents {N} (θ : ∀ n, MoeW N n → MoeW N n) : Prop :=
   (∀ l, Writable N (fun n w i => wU (θ n w) i l)) ∧
   (∀ e, Writable N (fun n w => wQ (θ n w) e)) ∧
@@ -375,34 +276,47 @@ def Represents {N} (θ : ∀ n, MoeW N n → MoeW N n) : Prop :=
         let A := if second then wW2 (θ n w) e else wW (θ n w) e
         (if tr then Ops.linearT else Ops.linear) (1 / Real.sqrt n) A (x n w))
 
-/-- Astra §2, common initialization [S]. The untrained state has writable seed
-columns and Gaussian matrix actions directly by the constructors. -/
+/-- The initial state is writable using seed columns and physical matrix actions. -/
 lemma init_represents (N) : Represents (N := N) (fun _ w => w) := by
   exact ⟨Writable.input, Writable.router, Writable.readout,
     fun second tr e _ hx => Writable.query second tr e hx⟩
+
+private lemma c11_derivative_locallyLipschitz {g dg : ℝ → ℝ} (h : C11W g dg) :
+    LocallyLipschitz dg := by
+  obtain ⟨L, p, hL⟩ := h.2
+  intro s
+  refine ⟨⟨|L| * (1 + (|s| + 1) + (|s| + 1))^p, by positivity⟩,
+    Metric.ball s 1, Metric.ball_mem_nhds s zero_lt_one,
+    LipschitzOnWith.of_dist_le_mul fun x hx y hy => ?_⟩
+  have bound (z : ℝ) (hz : z ∈ Metric.ball s 1) : |z| ≤ |s| + 1 := by
+    have hz' : |z - s| < 1 := by simpa [Metric.mem_ball, Real.dist_eq] using hz
+    calc
+      |z| = |s + (z - s)| := by ring_nf
+      _ ≤ |s| + |z - s| := abs_add_le _ _
+      _ ≤ _ := by linarith
+  simp only [Real.dist_eq]
+  refine (hL x y).trans (mul_le_mul_of_nonneg_right ?_ (abs_nonneg _))
+  change L * (1 + |x| + |y|)^p ≤ |L| * (1 + (|s| + 1) + (|s| + 1))^p
+  gcongr
+  · exact le_abs_self L
+  · exact bound x hx
+  · exact bound y hy
+
+private lemma scalarSmooth_of_derivative {f : Vec N → ℝ} {D : Vec N → Vec N →L[ℝ] ℝ}
+    (hd : ∀ z, HasFDerivAt f (D z) z) (hD : LocallyLipschitz D) : ScalarSmooth f := by
+  have heq : fderiv ℝ f = D := funext fun z => (hd z).fderiv
+  refine ⟨fun z => (hd z).differentiableAt, fun s => ?_⟩
+  obtain ⟨K, u, hu, hK⟩ := hD s
+  obtain ⟨r, hr, hru⟩ := Metric.mem_nhds_iff.mp hu
+  rw [heq]
+  refine ⟨r, hr, K, fun x hx y hy => ?_⟩
+  simpa only [dist_eq_norm] using hK.dist_le_mul x (hru hx) y (hru hy)
 
 /-- A weighted scalar derivative is locally Lipschitz after coordinate projection. -/
 private lemma C11W.coord_smooth {N : ℕ} {g dg : ℝ → ℝ} (hg : C11W g dg) (j : Fin N) :
     ContDiff ℝ 1 (fun x : Vec N => g (x j)) ∧
       LocallyLipschitz (fderiv ℝ (fun x : Vec N => g (x j))) := by
-  obtain ⟨A, hA, q, hbound⟩ := C11W.deriv_envelope hg
-  have hdg : LocallyLipschitz dg := by
-    intro t
-    let T := 1 + ‖t‖
-    have hT : 0 ≤ T := by
-      dsimp [T]
-      positivity
-    have hb (u : ℝ) (hu : u ∈ Metric.ball t 1) : ‖u‖ ≤ T := by
-      calc
-        ‖u‖ ≤ ‖u - t‖ + ‖t‖ := norm_le_norm_sub_add _ _
-        _ ≤ T := add_le_add ((by simpa [Metric.mem_ball, dist_eq_norm] using hu :
-          ‖u - t‖ < 1).le) le_rfl
-    let K : NNReal := ⟨A * (1 + T + T)^q, by positivity⟩
-    refine ⟨K, Metric.ball t 1, Metric.ball_mem_nhds t zero_lt_one, ?_⟩
-    apply LipschitzOnWith.of_dist_le_mul
-    intro u hu v hv
-    change dist (dg u) (dg v) ≤ (A * (1 + T + T)^q) * dist u v
-    simpa only [dist_eq_norm] using (hbound T hT u v (hb u hu) (hb v hv)).2
+  have hdg := c11_derivative_locallyLipschitz hg
   have hderiv : deriv g = dg := funext fun t => (hg.1 t).deriv
   have hc : ContDiff ℝ 1 g := contDiff_one_iff_deriv.mpr
     ⟨fun t => (hg.1 t).differentiableAt, by simpa only [hderiv] using hdg.continuous⟩
@@ -423,8 +337,38 @@ private lemma locallyLipschitz_smul {X E : Type*} [PseudoMetricSpace X]
   have hc : ContDiff ℝ 1 (fun p : ℝ × E => p.1 • p.2) := contDiff_smul
   exact hc.locallyLipschitz.comp (ha.prodMk hb)
 
-/-- Astra §2, scalar regularity [M]. Both gate and gate-gradient prefactors are locally
-C¹,¹ as functions of logits; outside S (including S empty) no reciprocal is needed. -/
+private lemma score_sum_smooth {N : ℕ} {φ dφ : ℝ → ℝ} (h : C11W φ dφ)
+    (S : Finset (Fin N)) :
+    ContDiff ℝ 1 (fun x : Vec N => ∑ j ∈ S, φ (x j)) ∧
+      LocallyLipschitz (fderiv ℝ (fun x : Vec N => ∑ j ∈ S, φ (x j))) := by
+  refine ⟨ContDiff.sum fun j _ => (C11W.coord_smooth h j).1, ?_⟩
+  have hsum : fderiv ℝ (fun x : Vec N => ∑ j ∈ S, φ (x j)) =
+      fun x => ∑ j ∈ S, fderiv ℝ (fun z : Vec N => φ (z j)) x := by
+    funext x
+    exact fderiv_fun_sum fun j _ => (C11W.coord_smooth h j).1.differentiable one_ne_zero x
+  rw [hsum]
+  clear hsum
+  induction S using Finset.cons_induction with
+  | empty =>
+    simpa only [Finset.sum_empty] using (LocallyLipschitz.const (α := Vec N)
+      (0 : Vec N →L[ℝ] ℝ))
+  | cons j S hj ih =>
+    simpa only [Finset.sum_cons] using (C11W.coord_smooth h j).2.add ih
+
+private lemma inverse_smooth {N : ℕ} {D : Vec N → ℝ} (hDc : ContDiff ℝ 1 D)
+    (hDl : LocallyLipschitz (fderiv ℝ D)) (hD : ∀ x, D x ≠ 0) :
+    ContDiff ℝ 1 (fun x => (D x)⁻¹) ∧
+      LocallyLipschitz (fderiv ℝ (fun x => (D x)⁻¹)) := by
+  refine ⟨hDc.inv hD, ?_⟩
+  have hdf (x : Vec N) :
+      fderiv ℝ (fun x => (D x)⁻¹) x = -(D x ^ 2)⁻¹ • fderiv ℝ D x :=
+    ((hasDerivAt_inv (hD x)).comp_hasFDerivAt x
+      (hDc.differentiable one_ne_zero x).hasFDerivAt).fderiv
+  rw [show fderiv ℝ (fun x => (D x)⁻¹) = _ from funext hdf]
+  exact locallyLipschitz_smul
+    (((hDc.pow 2).inv (fun x => pow_ne_zero _ (hD x))).neg.locallyLipschitz) hDl
+
+/-- The gate and gate-gradient prefactors are locally C¹,¹ in the logits. -/
 lemma gate_regular {N} {φ dφ ddφ : ℝ → ℝ} (h : C11W φ dφ) (h' : C11W dφ ddφ)
     (hp : ∀ z, 0 < φ z) (S : Finset (Fin N)) (e : Fin N) (grad : Bool) :
     ScalarSmooth (fun x : Vec N => if e ∈ S then
@@ -439,27 +383,9 @@ lemma gate_regular {N} {φ dφ ddφ : ℝ → ℝ} (h : C11W φ dφ) (h' : C11W 
       cases grad
       · exact C11W.coord_smooth h e
       · exact C11W.coord_smooth h' e
-    have hDc : ContDiff ℝ 1 D := ContDiff.sum fun j _ => (C11W.coord_smooth h j).1
-    have hDl : LocallyLipschitz (fderiv ℝ D) := by
-      have hsum : fderiv ℝ D = fun x => ∑ j ∈ S, fderiv ℝ (fun z : Vec N => φ (z j)) x := by
-        funext x
-        exact fderiv_fun_sum fun j _ => (C11W.coord_smooth h j).1.differentiable one_ne_zero x
-      rw [hsum]
-      clear hsum he hD hDc D
-      induction S using Finset.cons_induction with
-      | empty =>
-        simpa only [Finset.sum_empty] using (LocallyLipschitz.const (α := Vec N)
-          (0 : Vec N →L[ℝ] ℝ))
-      | cons j S hj ih =>
-        simpa only [Finset.sum_cons] using (C11W.coord_smooth h j).2.add ih
+    obtain ⟨hDc, hDl⟩ := score_sum_smooth h S
     let I (x : Vec N) := (D x)⁻¹
-    have hI : ContDiff ℝ 1 I := hDc.inv hD
-    have hdf (x : Vec N) : fderiv ℝ I x = -(D x ^ 2)⁻¹ • fderiv ℝ D x :=
-      ((hasDerivAt_inv (hD x)).comp_hasFDerivAt x
-        (hDc.differentiable one_ne_zero x).hasFDerivAt).fderiv
-    have hIl : LocallyLipschitz (fderiv ℝ I) := by
-      rw [show fderiv ℝ I = _ from funext hdf]
-      exact locallyLipschitz_smul (((hDc.pow 2).inv (fun x => pow_ne_zero _ (hD x))).neg.locallyLipschitz) hDl
+    obtain ⟨hI, hIl⟩ := inverse_smooth hDc hDl hD
     change ScalarSmooth (fun x => F x / D x)
     simp only [div_eq_mul_inv]
     change ScalarSmooth (fun x => F x * I x)
@@ -467,19 +393,15 @@ lemma gate_regular {N} {φ dφ ddφ : ℝ → ℝ} (h : C11W φ dφ) (h' : C11W 
         fun x => F x • fderiv ℝ I x + I x • fderiv ℝ F x := by
       funext x
       exact fderiv_fun_mul (hF.1.differentiable one_ne_zero x) (hI.differentiable one_ne_zero x)
-    refine ⟨(hF.1.mul hI).differentiable one_ne_zero, ?_⟩
+    have hd := (hF.1.mul hI).differentiable one_ne_zero
+    apply scalarSmooth_of_derivative (fun x => (hd x).hasFDerivAt)
     rw [hprod]
-    have hl := (locallyLipschitz_smul hF.1.locallyLipschitz hIl).add (locallyLipschitz_smul hI.locallyLipschitz hF.2)
-    intro s
-    obtain ⟨K, U, hU, hK⟩ := hl s
-    obtain ⟨δ, hδ, hsub⟩ := Metric.mem_nhds_iff.mp hU
-    refine ⟨δ, hδ, K, fun x hx y hy => ?_⟩
-    simpa only [dist_eq_norm] using hK.dist_le_mul x (hsub hx) y (hsub hy)
+    exact (locallyLipschitz_smul hF.1.locallyLipschitz hIl).add
+      (locallyLipschitz_smul hI.locallyLipschitz hF.2)
   · simp only [ite_eq_right he, ScalarSmooth, differentiable_const, true_and]
     exact fun _ => ⟨1, zero_lt_one, 0, by simp⟩
 
-/-- Astra §2 last display [S]. Acting with a sum of normalized outer products uses
-only row columns and empirical inner products. Transposition exchanges d and h. -/
+/-- Apply normalized outer products using empirical inner products. -/
 lemma outer_action {n B : ℕ} (d h : Fin B → Vec n) (x : Vec n) (c : Fin B → ℝ) (tr : Bool) :
     (if tr then Ops.linearT else Ops.linear) 1
         (fun i j => (∑ b, c b * d b i * h b j) / n) x =
@@ -494,8 +416,7 @@ lemma outer_action {n B : ℕ} (d h : Fin B → Vec n) (x : Vec n) (c : Fin B �
 
 variable {N B T : ℕ} {act dact ddact φ dφ ddφ : ℝ → ℝ} {dl ddl : Fin B → ℝ → ℝ}
 
-/-- The factor vectors in the two normalized SGD updates, prior to summing over tokens.
-The loss derivative is already included in δ2 and in the W2 output-side factor. -/
+/-- The two factor columns of each normalized SGD update. -/
 def gradFactors {N n} (act dact φ : ℝ → ℝ) (S : Finset (Fin N)) (x : Fin 2 → ℝ)
     (dl : ℝ → ℝ) (w : MoeW N n) (second : Bool) (e : Fin N) : Vec n × Vec n :=
   let c := 1 / (n:ℝ)
@@ -551,8 +472,7 @@ private lemma writable_gate (hs : MoeSmooth act dact ddact φ dφ ddφ)
     rw [mean, moeLogit, div_eq_mul_inv, one_div, mul_comm]
   simpa only [hlogit, moeGate, Bool.false_eq_true, ite_false] using hstat
 
-/-- Astra §2, forward/backward columns [M]. Both gradient factors are writable:
-gate_regular on averages only, pointwise forward activation and derivative, same W2 transpose. -/
+/-- The forward and backward gradient factors are writable. -/
 lemma factors_writable (hs : MoeSmooth act dact ddact φ dφ ddφ) {l l' : ℝ → ℝ}
     (hl : C11W l l') {θ : ∀ n, MoeW N n → MoeW N n} (hw : Represents θ)
     (S : Finset (Fin N)) (x : Fin 2 → ℝ) (second : Bool) (e : Fin N) :
@@ -585,80 +505,16 @@ private lemma writable_sub {x y : Col N} (hx : Writable N x) (hy : Writable N y)
     Writable N (fun n w i => x n w i - y n w i) := by
   simpa only [neg_one_mul, sub_eq_add_neg] using hx.add ((Writable.const (-1)).mul hy)
 
-private lemma c11_derivative_locallyLipschitz {g dg : ℝ → ℝ} (h : C11W g dg) :
-    LocallyLipschitz dg := by
-  obtain ⟨L, p, hL⟩ := h.2
-  intro s
-  refine ⟨⟨|L| * (1 + (|s| + 1) + (|s| + 1))^p, by positivity⟩,
-    Metric.ball s 1, Metric.ball_mem_nhds s zero_lt_one,
-    LipschitzOnWith.of_dist_le_mul fun x hx y hy => ?_⟩
-  have bound (z : ℝ) (hz : z ∈ Metric.ball s 1) : |z| ≤ |s| + 1 := by
-    have hz' : |z - s| < 1 := by simpa [Metric.mem_ball, Real.dist_eq] using hz
-    calc
-      |z| = |s + (z - s)| := by ring_nf
-      _ ≤ |s| + |z - s| := abs_add_le _ _
-      _ ≤ _ := by linarith
-  simp only [Real.dist_eq]
-  refine (hL x y).trans (mul_le_mul_of_nonneg_right ?_ (abs_nonneg _))
-  change L * (1 + |x| + |y|)^p ≤ |L| * (1 + (|s| + 1) + (|s| + 1))^p
-  gcongr
-  · exact le_abs_self L
-  · exact bound x hx
-  · exact bound y hy
-
-private lemma scalarSmooth_of_derivative {f : Vec N → ℝ} {D : Vec N → Vec N →L[ℝ] ℝ}
-    (hd : ∀ z, HasFDerivAt f (D z) z) (hD : LocallyLipschitz D) : ScalarSmooth f := by
-  have heq : fderiv ℝ f = D := funext fun z => (hd z).fderiv
-  refine ⟨fun z => (hd z).differentiableAt, fun s => ?_⟩
-  obtain ⟨K, u, hu, hK⟩ := hD s
-  obtain ⟨r, hr, hru⟩ := Metric.mem_nhds_iff.mp hu
-  rw [heq]
-  refine ⟨r, hr, K, fun x hx y hy => ?_⟩
-  simpa only [dist_eq_norm] using hK.dist_le_mul x (hru hx) y (hru hy)
-
-private lemma scalarSmooth_inv {f : Vec N → ℝ} {D : Vec N → Vec N →L[ℝ] ℝ}
-    (hd : ∀ z, HasFDerivAt f (D z) z) (hD : LocallyLipschitz D) (hnz : ∀ z, f z ≠ 0) :
-    ScalarSmooth (fun z => (f z)⁻¹) := by
-  have hc : LocallyLipschitz (fun z => -(f z ^ 2)⁻¹) := by as_aux_lemma =>
-    have hC : ContDiff ℝ 1 f :=
-      contDiff_one_iff_hasFDerivAt.mpr ⟨D, hD.continuous, hd⟩
-    have hpow : ContDiff ℝ 1 (fun z => f z ^ 2) := hC.pow 2
-    have hcip : ContDiff ℝ 1 (fun z => (f z ^ 2)⁻¹) :=
-      hpow.inv (fun z => pow_ne_zero 2 (hnz z))
-    exact hcip.neg.locallyLipschitz
-  have hdf (z : Vec N) : HasFDerivAt (fun z => (f z)⁻¹) ((-(f z ^ 2)⁻¹) • D z) z := by as_aux_lemma =>
-    exact (hasDerivAt_inv (hnz z)).comp_hasFDerivAt z (hd z)
-  have hlip : LocallyLipschitz (fun z => (-(f z ^ 2)⁻¹) • D z) := by as_aux_lemma =>
-    have hsmul : LocallyLipschitz (fun q : ℝ × (Vec N →L[ℝ] ℝ) => q.1 • q.2) :=
-      (contDiff_fst.smul (𝕜 := ℝ) (𝕜' := ℝ) (n := 1) contDiff_snd).locallyLipschitz
-    simpa only [Function.comp_def] using hsmul.comp (hc.prodMk hD)
-  exact scalarSmooth_of_derivative (f := fun z => (f z)⁻¹)
-    (D := fun z => (-(f z ^ 2)⁻¹) • D z) hdf hlip
-
-/-- The gate denominator is inverted only on the scalar logits, where it is positive. -/
+/-- Invert the positive score sum on a nonempty selection. -/
 private lemma reciprocal_score_sum {φ dφ : ℝ → ℝ} (h : C11W φ dφ) (hp : ∀ z, 0 < φ z)
     (S : Finset (Fin N)) (hS : S.Nonempty) :
     ScalarSmooth (fun z : Vec N => (∑ e ∈ S, φ (z e))⁻¹) := by
-  let D (z : Vec N) := ∑ e ∈ S, φ (z e)
-  let P (e : Fin N) : Vec N →L[ℝ] ℝ := ContinuousLinearMap.proj e
-  have hD (z : Vec N) :
-      HasFDerivAt D (∑ e ∈ S, dφ (z e) • P e) z :=
-    HasFDerivAt.fun_sum fun e _ => (h.1 (z e)).comp_hasFDerivAt z (P e).hasFDerivAt
-  have hder : LocallyLipschitz (fun z : Vec N => ∑ e ∈ S, dφ (z e) • P e) := by
-    have he (e : Fin N) : LocallyLipschitz (fun z : Vec N => dφ (z e) • P e) := by
-      exact ((ContinuousLinearMap.smulRight (ContinuousLinearMap.id ℝ ℝ) (P e)).lipschitzWith.locallyLipschitz).comp
-        ((c11_derivative_locallyLipschitz h).comp (P e).lipschitzWith.locallyLipschitz)
-    classical
-    clear hS hD D
-    induction S using Finset.induction_on with
-    | empty => simpa only [Finset.sum_empty] using LocallyLipschitz.const (α := Vec N) (0 : Vec N →L[ℝ] ℝ)
-    | @insert e s he' ih =>
-      simp only [Finset.sum_insert he']
-      exact (he e).add ih
-  exact scalarSmooth_inv hD hder fun z => (Finset.sum_pos (fun e _ => hp (z e)) hS).ne'
+  obtain ⟨hc, hl⟩ := score_sum_smooth h S
+  obtain ⟨hi, hli⟩ := inverse_smooth hc hl (fun z => (Finset.sum_pos (fun e _ => hp (z e)) hS).ne')
+  exact scalarSmooth_of_derivative
+    (fun z => (hi.differentiable one_ne_zero z).hasFDerivAt) hli
 
-/-- Astra §2, vector SGD update [M]. The rescaled U, Q and v increments are finite sums
-of products of writable columns. In δh use the *trained* transpose action from Represents. -/
+/-- The vector SGD increments are finite sums of products of writable columns. -/
 lemma vector_step (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (η : ℝ) (xs : Fin B → Fin 2 → ℝ) (S : Fin B → Finset (Fin N))
     {θ : ∀ n, MoeW N n → MoeW N n} (hw : Represents θ) :
@@ -799,8 +655,7 @@ private lemma normalized_outer_step {n B : ℕ} (A : Fin n → Vec n) (x : Vec n
     simp_rw [mul_assoc (x _), hpoint, mul_sub, Finset.sum_sub_distrib, mul_left_comm (x _) η]
     rw [Finset.mul_sum]
 
-/-- Astra §2, trained-network bridge [M]. Substitute the held-gate forward/backward
-columns into moeBatchGrad; outer_action absorbs η n/(n√n) and the query's 1/√n. -/
+/-- A held-selection SGD step preserves writable columns and matrix actions. -/
 lemma step_represents (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (η : ℝ) (xs : Fin B → Fin 2 → ℝ) (S : Fin B → Finset (Fin N))
     {θ : ∀ n, MoeW N n → MoeW N n} (hw : Represents θ) :
@@ -838,8 +693,7 @@ lemma step_represents (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C
   · exact normalized_outer_step A (x n w) (fun b => (f b n w).1) (fun b => (f b n w).2) η false
   · exact normalized_outer_step A (x n w) (fun b => (f b n w).1) (fun b => (f b n w).2) η true
 
-/-- Astra §2, output test [S]. The logit is a single empirical product (no routing
-test). Induct separately with step_represents, retaining the common free variable w. -/
+/-- Each frozen logit is the mean of a writable column. -/
 lemma logit_columns (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (η : ℝ) (xs : Fin B → Fin 2 → ℝ) :
     ∃ x : Key T B N → Col N, (∀ a, Writable N (x a)) ∧ ∀ i n w,
@@ -914,8 +768,7 @@ private lemma stdG_prod {I J X Y : Type} [Fintype I] [Fintype J]
       (stdG (I ⊕ J)) (μ.prod ν) :=
   (hf.prod hg).comp (measurePreserving_sumPiEquivProdPi (fun _ : I ⊕ J => ProbabilityTheory.gaussianReal 0 1))
 
-/-- Astra §2, law of the concatenation [M]. Reindex IV.map_encSplit with identity
-row covariance into U,Q,W,W2,v; at n=0 all the columns and matrices are empty. -/
+/-- Unpacking the physical draw gives the MoE initialization law. -/
 lemma unpack_law (N n : ℕ) : (matsLaw (MatCount N) n).map unpack = moeLaw N n := by
   have hsplit : MeasurePreserving (IV.splitLin (M := N+N) (d := 2+N+1) (n := n))
       (matsLaw (MatCount N) n) (stdG ((Fin n × Fin (2+N+1)) ⊕ Idx (N+N) n)) :=
@@ -944,19 +797,10 @@ def Physical.draw (p : Physical N) {n : ℕ} (w : Idx (MatCount N) n → ℝ) : 
 def Physical.row (p : Physical N) (n : ℕ) (w : Idx (MatCount N) n → ℝ) (i : Fin n) : Vec p.K :=
   GenX.gvarsT p.mat p.tr (GenX.xM (fun _ => 1) p.φ p.ψ) n p.K (p.draw w) i
 
-/-- Embedding the useful slots preserves both kinds of register. No equality in law in
-this invariant: the two computations read precisely the same unreindexed physical draw. -/
+/-- A slot embedding preserves moments and row registers on the same draw. -/
 def Preserves (p q : Physical N) (ι : Fin p.K → Fin q.K) : Prop :=
   ∀ n w j, q.toTape.live n (q.draw w) (ι j) = p.toTape.live n (p.draw w) j ∧
     ∀ i, q.row n w i (ι j) = p.row n w i j
-
-/-- Coordinate selection is contractive in the row and scalar sup norms. -/
-private def selectCLM {k a : ℕ} (e : Fin a → Fin k) : Vec k →L[ℝ] Vec a :=
-  ContinuousLinearMap.pi fun i => ContinuousLinearMap.proj (e i)
-
-private lemma norm_selectCLM {k a : ℕ} (e : Fin a → Fin k) (v : Vec k) :
-    ‖selectCLM e v‖ ≤ ‖v‖ :=
-  (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun i => norm_le_pi_norm v (e i)
 
 /-- Pulling a primitive back by separate scalar and row selections preserves its bounds. -/
 private lemma regular_select {f : Slot} (hf : Regular f) {k a : ℕ}
@@ -1161,8 +1005,7 @@ private lemma joined_preserves (a : Fin m) : Preserves (p a) (joined p) (joinInd
 
 end Join
 
-/-- Astra §2, concatenate queries [M]. Reindex each subprogram to read just its earlier
-local slots, never shifting a matrix label. gvarsT and momF induction gives Preserves. -/
+/-- Join tapes on one draw by reindexing each block’s prefix. -/
 lemma join_tapes {I : Type} [Fintype I] (p : I → Physical N) :
     ∃ (q : Physical N) (ι : (a : I) → Fin (p a).K → Fin q.K), ∀ a, Preserves (p a) q (ι a) := by
   let e := Fintype.equivFin I
@@ -1407,8 +1250,7 @@ private lemma lower_arithmetic {x y : Col N} (hx : Lowered x) (hy : Lowered y) (
   · exact recordMean q ha fun n w i => congrArg₂ (· + ·) ((h 0).2 n w i) ((h 1).2 n w i)
   · exact recordMean q hm fun n w i => congrArg₂ (· * ·) ((h 0).2 n w i) ((h 1).2 n w i)
 
-/-- Astra §2, compile one expression [M]. The strengthened induction returns a regular
-row decoder as well as a mean slot: combine child tapes by join_tapes, then append the node. -/
+/-- Compile a writable column to a tape with a decoder and a stored mean. -/
 lemma lower_one (x : Col N) (hx : Writable N x) :
     ∃ (p : Physical N) (j : Fin p.K) (decode : Slot), Regular decode ∧
       (∀ n w i, decode p.K (p.toTape.live n (p.draw w)) (p.row n w i) = x n (unpack w) i) ∧
@@ -1456,8 +1298,7 @@ lemma lower_one (x : Col N) (hx : Writable N x) :
     have h := appendQuery p l tr hd hx n w i
     cases second <;> cases tr <;> exact h
 
-/-- Astra §2, postorder lowering [S]. Apply lower_one to each logit column, then join_tapes.
-Read the recorded mean slots; the base slots in lower_one are IV.gvarsT_enc_init. -/
+/-- Compile a family of writable columns on one shared tape. -/
 lemma lower_columns {I : Type} [Fintype I] (x : I → Col N) (hx : ∀ i, Writable N (x i)) :
     ∃ (p : Tape) (out : I → Fin p.K) (h : p.M = MatCount N),
       ∀ n w i, p.live n w (out i) = mean (x i) n (packDraw p h n w) := by
@@ -1482,8 +1323,7 @@ private lemma measurable_unpack (N n : ℕ) :
   unfold unpack blk
   fun_prop
 
-/-- Astra §2, finite transcript compiler [S]. Postorder all expression trees, reserving
-moment slots for averages and the same physical labels for every query on every branch. -/
+/-- Compile and read the named means without changing the initialization law. -/
 lemma compile_columns {I : Type} [Fintype I] (x : I → Col N) (hx : ∀ i, Writable N (x i)) :
     ∃ (p : Tape) (out : I → Fin p.K) (pack : ∀ n, p.Draw n → MoeW N n),
       (∀ n, Measurable (pack n)) ∧ (∀ n, (p.law n).map (pack n) = moeLaw N n) ∧
@@ -1501,8 +1341,7 @@ lemma compile_columns {I : Type} [Fintype I] (x : I → Col N) (hx : ∀ i, Writ
     exact unpack_law N n
 
 open scoped MatrixOrder in
-/-- Astra §2 eq. (7), output projection [M]. Select the named moments, push through
-the init-law equality, and take a square PSD factor on I even if the readout is rectangular. -/
+/-- Project onto the named moments, allowing a rectangular Gaussian factor. -/
 lemma project_field {I : Type} [Fintype I] (p : Tape) (out : I → Fin p.K)
     (pack : ∀ n, p.Draw n → MoeW N n) (hm : ∀ n, Measurable (pack n))
     (hp : ∀ n, (p.law n).map (pack n) = moeLaw N n)
@@ -1545,82 +1384,7 @@ lemma project_field {I : Type} [Fintype I] (p : Tape) (out : I → Fin p.K)
 private lemma C11W.measurable {g dg : ℝ → ℝ} (hg : C11W g dg) : Measurable g :=
   (show Continuous g from continuous_iff_continuousAt.2 fun z => (hg.1 z).continuousAt).measurable
 
-private lemma measurable_moeH1 (x : Fin 2 → ℝ) (i : Fin n) :
-    Measurable (fun θ : MoeW N n => moeH1 θ x i) := by
-  simp only [moeH1, Ops.linear_apply, wU]
-  fun_prop
-
-private lemma measurable_moeLogit (ha : Measurable act) (cR : ℝ) (x : Fin 2 → ℝ)
-    (e : Fin N) : Measurable (fun θ : MoeW N n => moeLogit act cR θ x e) := by
-  have hh1 (i : Fin n) := measurable_moeH1 (N := N) x i
-  simp only [moeLogit, moeH, wQ]
-  fun_prop
-
-/-- A held-selection SGD step is Borel coordinatewise. -/
-private lemma measurable_moeSgdStep (hs : MoeSmooth act dact ddact φ dφ ddφ)
-    (hl : ∀ b, C11W (dl b) (ddl b)) (cR η : ℝ) (xs : Fin B → Fin 2 → ℝ)
-    (S : Fin B → Finset (Fin N)) :
-    Measurable (moeSgdStep act dact φ dφ cR η dl xs S : MoeW N n → MoeW N n) := by
-  have ha := C11W.measurable hs.act_c11
-  have hda := C11W.measurable hs.dact_c11
-  have hφ := C11W.measurable hs.φ_c11
-  have hdφ := C11W.measurable hs.dφ_c11
-  have hdl (b : Fin B) := C11W.measurable (hl b)
-  have hlogit (b : Fin B) (e : Fin N) :=
-    measurable_moeLogit (n := n) ha cR (xs b) e
-  have hh1 (b : Fin B) (i : Fin n) := measurable_moeH1 (N := N) (xs b) i
-  have hh (b : Fin B) (i : Fin n) : Measurable (fun θ : MoeW N n => moeH act θ (xs b) i) :=
-    ha.comp (hh1 b i)
-  have hh2 (b : Fin B) (e : Fin N) (i : Fin n) :
-      Measurable (fun θ : MoeW N n => moeH2 act θ (xs b) e i) := by
-    simp only [moeH2, Ops.linear_apply, wW]
-    fun_prop
-  have hu (b : Fin B) (e : Fin N) (i : Fin n) :
-      Measurable (fun θ : MoeW N n => moeU act θ (xs b) e i) := by
-    simp only [moeU, Ops.linear_apply, wW2]
-    fun_prop
-  have hgate (b : Fin B) (e : Fin N) :
-      Measurable (fun θ : MoeW N n => moeGate act φ cR (S b) θ (xs b) e) := by
-    by_cases he : e ∈ S b
-    · simp only [moeGate, ite_eq_left he]
-      fun_prop
-    · simp only [moeGate, ite_eq_right he]
-      exact measurable_const
-  have hy (b : Fin B) (i : Fin n) :
-      Measurable (fun θ : MoeW N n => moeY act φ cR (S b) θ (xs b) i) := by
-    simp only [moeY]
-    fun_prop
-  have hout (b : Fin B) :
-      Measurable (fun θ : MoeW N n => moeOut act φ cR (S b) θ (xs b)) := by
-    simp only [moeOut, Ops.linear_apply, wv]
-    fun_prop
-  have hdlogit (b : Fin B) (e : Fin N) :
-      Measurable (fun θ : MoeW N n => moeDLogit act φ dφ cR (S b) θ (xs b) e) := by
-    by_cases he : e ∈ S b
-    · simp only [moeDLogit, ite_eq_left he, wv]
-      fun_prop
-    · simp only [moeDLogit, ite_eq_right he]
-      exact measurable_const
-  have hδ2 (b : Fin B) (e : Fin N) (i : Fin n) :
-      Measurable (fun θ : MoeW N n => moeDelta2 act dact φ cR (S b) θ (xs b)
-        (dl b (moeOut act φ cR (S b) θ (xs b))) e i) := by
-    simp only [moeDelta2, Ops.linearT_apply, wW2, wv]
-    fun_prop
-  have hδh (b : Fin B) (i : Fin n) :
-      Measurable (fun θ : MoeW N n => moeDeltaH act dact φ dφ cR (S b) θ (xs b)
-        (dl b (moeOut act φ cR (S b) θ (xs b))) i) := by
-    simp only [moeDeltaH, Ops.linearT_apply, wQ, wW]
-    fun_prop
-  change Measurable (fun θ : MoeW N n => moeSgdStep act dact φ dφ cR η dl xs S θ)
-  simp only [moeSgdStep, moeBatchGrad, moeGrad, wU, wQ, wW, wW2, wv]
-  repeat' apply Measurable.prodMk
-  all_goals
-    simp only [measurable_pi_iff]
-    intros
-    fun_prop
-
-/-- Astra §2, measurability [S]. Frozen selections are constants; all primitives are
-Borel, including Lean's totalized division on an empty set. -/
+/-- The frozen logit field is Borel for every width. -/
 lemma measurable_field (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (η : ℝ) (xs : Fin B → Fin 2 → ℝ) (n : ℕ) :
     Measurable (fun (w : MoeW N n) (i : Key T B N) => frozenLogit act dact φ dφ η dl xs w i) := by
@@ -1631,7 +1395,9 @@ lemma measurable_field (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, 
     induction t with
     | zero => exact measurable_id
     | succ t ih =>
-      exact (measurable_moeSgdStep hs hl (1 / (n : ℝ)) η xs
+      exact (measurable_moeSgdStep (C11W.measurable hs.act_c11) (C11W.measurable hs.dact_c11)
+        (C11W.measurable hs.φ_c11) (C11W.measurable hs.dφ_c11)
+        (fun b => C11W.measurable (hl b)) (1 / (n : ℝ)) η xs
         (fun b => if h : t < T + 1 then i.1 ⟨t, h⟩ b else ∅)).comp ih
   exact (measurable_moeLogit (C11W.measurable hs.act_c11) (1 / (n : ℝ)) (xs i.2.2.1) i.2.2.2).comp
     (hrun i.2.1)

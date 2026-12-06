@@ -1,22 +1,14 @@
 import Mathlib.Analysis.Calculus.FDeriv.Measurable
 import Mathlib.Analysis.Normed.Operator.Prod
 import Mathlib.MeasureTheory.SpecificCodomains.Pi
-import Mathlib.Tactic.DeriveFintype
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.IidVector
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.TopKLimit.Defs
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Probability
 
-/-!
-Scalar-*clamped* program on the common iid innovation array. Instead of differentiating an
-unrolled V-statistic in pinned rows, keep the finite-dimensional conditioning coefficients as
-state. Then P420 astra (5) is just the plug-in expansion of ONE empirical average per stage.
-The state includes the empirical projection onto previously revealed transpose directions.
-The population and sample use exactly the same GenX slots and matrix labels.
--/
+/-! Joint CLT for a clamped tape via empirical averages on one innovation array. -/
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped MatrixOrder Matrix.Norms.L2Operator
@@ -31,7 +23,7 @@ abbrev rowLaw (d n : ℕ) := Limits.weightLaw n d
 def avg {V : Type} [NormedAddCommGroup V] [NormedSpace ℝ V] {d n : ℕ}
     (f : Vec d → V) (E : Rows d n) : V := (n : ℝ)⁻¹ • ∑ i, f (E i)
 
-/-- A *same-array* expansion; not merely a CLT for each coordinate. -/
+/-- A joint influence expansion on the same innovation array. -/
 def HasInfluence {V : Type} [NormedAddCommGroup V] [NormedSpace ℝ V] [MeasurableSpace V]
     (d : ℕ) (X : ∀ n, Rows d n → V) (x : V) (u : Vec d → V) : Prop :=
   (∀ n, Measurable (X n)) ∧ Measurable u ∧ MemLp u 2 (stdPi d) ∧
@@ -48,8 +40,7 @@ variable {d : ℕ} {V H : Type} [NormedAddCommGroup V] [NormedSpace ℝ V]
   [NormedAddCommGroup H] [NormedSpace ℝ H] [MeasurableSpace H] [BorelSpace H]
   [FiniteDimensional ℝ H]
 
-/-- At the center x only, uniform in the probe row z (but with polynomial envelope in z).
-The derivative includes every occurrence of the old conditioning parameters in the row map. -/
+/-- Taylor expansion in the parameters with a polynomial envelope in the innovation. -/
 def ProbeTaylor (f : V → Vec d → H) (x : V) : Prop :=
   Measurable (Function.uncurry f) ∧ ∃ D : Vec d → V →L[ℝ] H, Measurable D ∧
     ∃ C : ℝ, ∃ q : ℕ, ∃ r > 0, ∀ z,
@@ -203,8 +194,7 @@ private lemma probe_hasFDerivAt {f : V → H} {x : V} {D : V →L[ℝ] H} {B r :
   rw [pow_two, ← mul_assoc]
   exact mul_le_mul_of_nonneg_right hc (norm_nonneg _)
 
-/-- P420 astra (5)-(6) [M; P423 fixed probe]. Append a row average at the *random* old parameters.
-Its influence is the centered fixed probe plus the expected parameter derivative times the old influence. -/
+/-- Append an empirical average evaluated at the random old parameters (P420 astra (5)). -/
 lemma append_average {X : ∀ n, Rows d n → V} {x : V} {u : Vec d → V}
     (hu : HasInfluence d X x u) {f : V → Vec d → H} (hf : ProbeTaylor f x) :
     HasInfluence d (fun n E => (X n E, avg (f (X n E)) E))
@@ -357,8 +347,7 @@ lemma append_average {X : ∀ n, Rows d n → V} {x : V} {u : Vec d → V}
         ring
       _ ≤ _ := by linarith [show 0 ≤ err n E from mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _)]
 
-/-- P420 astra (6) [M; P422 positive-pivot localization]. Postcompose in a smooth chart;
-a different measurable implementation on events of vanishing probability has the same expansion. -/
+/-- Postcompose an influence expansion with a differentiable chart. -/
 lemma apply_chart {X : ∀ n, Rows d n → V} {x : V} (hx : Linearized d X x)
     {g : V → H} (hg : DifferentiableAt ℝ g x) {Y : ∀ n, Rows d n → H}
     (hm : ∀ n, Measurable (Y n))
@@ -437,80 +426,29 @@ def seedPrefix {d : ℕ} (k : ℕ) (z : Vec d) : Vec k := fun i => eg z i
 def coeff (k n : ℕ) (E : Rows p.K n) : GenX.ParG k :=
   GenX.thetaHatG p.mat p.tr (fun _ => 1) (F p) (S p) p.K k (fun i => seedPrefix k (E i))
 
-/-- The mask is indexed by the very population pivot of `exact_of_momentFree`, not an
-independently specified matrix inverse or pivot guessed from the live MoE. -/
+/-- The population Cholesky pivot of the clamped program. -/
 def pivot (u : ℕ) : ℝ :=
   cholRec (cls p.mat p.tr) (GenX.gramG p.mat p.tr (fun _ => 1) (F p) u (center p u)) u u
 
-/-- Bound the derivative on a fixed-scalar slice before applying the mean value inequality. -/
-private lemma regular_row_pl (f : Slot) (hf : Regular f) (a : ℕ) (s : Vec a) :
-    ∃ L q, Limits.PseudoLipschitz (f a s) L q := by
-  obtain ⟨δ, hδ, C, q, h⟩ := hf a s
-  let g := Function.uncurry (f a)
-  let A := ‖fderiv ℝ g (s, (0 : Vec a))‖
-  refine ⟨A + |C|, q + 1, fun x y => ?_⟩
-  let R := ‖x‖ + ‖y‖
-  let B := (A + |C|) * (1 + R) ^ (q + 1)
-  let D := ({s} : Set (Vec a)) ×ˢ Metric.closedBall (0 : Vec a) R
-  have hD : Convex ℝ D := (convex_singleton s).prod (convex_closedBall _ _)
-  have hdiff : ∀ z ∈ D, DifferentiableAt ℝ g z := by
-    rintro ⟨t, v⟩ ⟨ht, _⟩
-    have ht' : t = s := ht
-    subst t
-    exact (h (s, v) (s, v) (by simpa) (by simpa)).1
-  have hbound : ∀ z ∈ D, ‖fderiv ℝ g z‖ ≤ B := by
-    rintro ⟨t, v⟩ ⟨ht, hv⟩
-    have ht' : t = s := ht
-    subst t
-    have hvR : ‖v‖ ≤ R := by simpa using hv
-    have hd : ‖fderiv ℝ g (s, v) - fderiv ℝ g (s, 0)‖ ≤ C * (1 + ‖v‖) ^ q * ‖v‖ := by
-      simpa [g, Prod.norm_def, max_eq_right (norm_nonneg v)] using
-        (h (s, v) (s, 0) (by simpa) (by simpa)).2
-    have hR : 0 ≤ R := add_nonneg (norm_nonneg _) (norm_nonneg _)
-    have hpow : 1 ≤ (1 + R) ^ (q + 1) := one_le_pow₀ (by linarith)
-    calc
-      ‖fderiv ℝ g (s, v)‖ ≤ ‖fderiv ℝ g (s, v) - fderiv ℝ g (s, 0)‖ + A :=
-        (norm_le_norm_add_norm_sub' _ _).trans_eq (add_comm _ _)
-      _ ≤ C * (1 + ‖v‖) ^ q * ‖v‖ + A := add_le_add_left hd A
-      _ ≤ |C| * (1 + R) ^ q * (1 + R) + A := by
-        gcongr
-        · exact le_abs_self C
-        · linarith
-      _ ≤ B := by
-        dsimp [B]
-        rw [mul_assoc, ← pow_succ, add_comm A |C|, add_mul]
-        exact add_le_add_right (le_mul_of_one_le_right (norm_nonneg (fderiv ℝ g (s, 0))) hpow) _
-  have hx : (s, x) ∈ D := ⟨rfl, by simp [R]⟩
-  have hy : (s, y) ∈ D := ⟨rfl, by simp [R]⟩
-  simpa [g, B, R, Real.norm_eq_abs, Prod.norm_def, max_eq_right (norm_nonneg (x - y)),
-    add_assoc] using hD.norm_image_sub_le_of_norm_fderiv_le hdiff hbound hy hx
-
-private lemma regular_clamp_pl (f : Slot) (hf : Regular f) : GenX.JointPL (p.clamp f p.star) := by
+/-- Clamping makes each slot pseudo-Lipschitz in the row alone. -/
+lemma jointPL (f : Slot) (hf : Regular f) : GenX.JointPL (p.clamp f p.star) := by
   unfold Tape.clamp
-  simpa only [ite_eq_left trivial] using
-    (GenX.jointPL_of_pl (P := fun _ => True) (g := fun a =>
-      f a (fun i => if h : i.val < p.K then p.star ⟨i.val, h⟩ else 0))
-      (fun a _ => regular_row_pl f hf a _))
+  exact GenX.jointPL_of_pl (P := fun _ => True) (g := fun a =>
+    f a (fun i => if h : i.val < p.K then p.star ⟨i.val, h⟩ else 0))
+    (fun a _ => hf.row_pl a _)
 
-/-- P420 astra §2 [S; P422]. C11 with polynomial weight gives pseudo-Lipschitz rows at each
-fixed scalar argument. The clamped map ignores its first vector, including on padding slots. -/
-lemma jointPL (f : Slot) (hf : Regular f) : GenX.JointPL (p.clamp f p.star) :=
-  regular_clamp_pl p f hf
-
-/-- P420 astra (4) [S; P422 zero-pivot identification]. At the clamped program's own `thetaStarG`,
-a zero Cholesky diagonal forces the corresponding executed residual to vanish for *every* draw.
-Use `exact_of_momentFree` and `empPivot_eq_zero_of_rel`; this includes last uses of a matrix. -/
+/-- A zero population pivot forces the executed residual to vanish on every draw. -/
 lemma discarded_exact {u : ℕ} (hu : u < p.K) (h0 : pivot p u = 0)
     (n : ℕ) (W : p.Draw n) :
     GenX.empPivot p.mat p.tr (fun _ => 1) (F p) (S p) n u W = 0 := by
-  have hφ := regular_clamp_pl p p.φ p.regφ
-  have hψ := regular_clamp_pl p p.ψ p.regψ
+  have hφ := jointPL p p.φ p.regφ
+  have hψ := jointPL p p.ψ p.regψ
   have hMF : GenX.MomentFree (F p) := fun _ _ _ _ => rfl
   obtain ⟨β, hβ⟩ := GenX.exact_of_momentFree p.mat p.tr (fun _ => 1) hφ hψ
     (GenX.degMomentFree_of_momentFree p.mat p.tr (fun _ => 1) (F p) (S p) hMF p.K) u hu h0
   exact GenX.empPivot_eq_zero_of_rel p.mat p.tr (fun _ => 1) (F p) (S p) W β (hβ n W)
 
-/-- All raw averages needed for a GenX parameter row, including *both* transpose corrections. -/
+/-- Raw averages for a parameter row, including both transpose corrections. -/
 inductive Probe (k : ℕ)
   | gram (a b : Fin (k+1))
   | noise (t : Fin k)
@@ -969,8 +907,7 @@ private lemma reg_taylor {d : ℕ} {V H : Type} [NormedAddCommGroup V] [NormedSp
       _ = P.eval r * ‖h‖^2 := by ring
       _ ≤ _ := mul_le_mul_of_nonneg_right hbig (by positivity)
 
-/-- P420 astra (4)-(6) [M; P423 fixed-probe qualification]. With seeds fixed, expand all row
-products jointly in θ, including the direction row in the projection. No "moving L is constant" rule. -/
+/-- The probe vector admits a weighted parameter Taylor expansion. -/
 lemma probes_regular {k : ℕ} (hk : k < p.K) : ProbeTaylor (probes p k) (center p k) := by
   clear hk
   exact reg_taylor (reg_probes p k) _
@@ -982,70 +919,13 @@ def gramOf {k : ℕ} (b : Probe k → ℝ) (i j : ℕ) : ℝ :=
 def MaskOK (k : ℕ) (b : Probe k → ℝ) : Prop :=
   ∀ u ≤ k, pivot p u = 0 → cholRec (cls p.mat p.tr) (gramOf b) u u = 0
 
-/-- A fixed scalar slice has polynomially weighted Lipschitz increments. -/
-private lemma clampJointPL (f : Slot) (hf : Regular f) : GenX.JointPL (p.clamp f p.star) := by
-  intro a
-  let s : Vec a := fun i => if h : i.val < p.K then p.star ⟨i.val, h⟩ else 0
-  let g := Function.uncurry (f a)
-  obtain ⟨δ, hδ, C, q, hreg⟩ := hf a s
-  refine ⟨‖fderiv ℝ g (s, 0)‖ + |C|, q + 1, fun v w => ?_⟩
-  let r (z : Vec (a + a)) : Vec a := fun i => z (Fin.natAdd a i)
-  have hr (z : Vec (a + a)) : ‖r z‖ ≤ ‖z‖ :=
-    (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => norm_le_pi_norm z (Fin.natAdd a i)
-  let R := ‖v‖ + ‖w‖
-  let B : Set (Vec a × Vec a) := {s} ×ˢ Metric.closedBall 0 R
-  let L := (‖fderiv ℝ g (s, 0)‖ + |C|) * (1 + R) ^ (q + 1)
-  have hR : 0 ≤ R := by positivity
-  have hb (z : Vec (a + a)) (hz : ‖z‖ ≤ R) : (s, r z) ∈ B :=
-    ⟨rfl, by simpa [Metric.mem_closedBall, dist_zero_right] using (hr z).trans hz⟩
-  have hs (x : Vec a × Vec a) (hx : x ∈ B) : x.1 = s := hx.1
-  have hnear (x : Vec a × Vec a) (hx : x ∈ B) : ‖x.1 - s‖ < δ := by
-    simpa [hs x hx] using hδ
-  have hnorm (x : Vec a × Vec a) (hx : x ∈ B) : ‖x.2‖ ≤ R := by
-    have h := hx.2
-    simpa [Metric.mem_closedBall, dist_zero_right] using h
-  have hder (x : Vec a × Vec a) (hx : x ∈ B) : ‖fderiv ℝ g x‖ ≤ L := by
-    have hd := (hreg x (s, 0) (hnear x hx) (by simpa using hδ)).2
-    have he : ‖x - (s, 0)‖ = ‖x.2‖ := by
-      simp [Prod.norm_def, hs x hx]
-    change ‖fderiv ℝ g x - fderiv ℝ g (s, 0)‖ ≤ _ at hd
-    simp only [norm_zero, add_zero, he] at hd
-    have hpow : 1 ≤ (1 + R) ^ (q + 1) := one_le_pow₀ (by linarith)
-    calc
-      ‖fderiv ℝ g x‖ ≤ ‖fderiv ℝ g x - fderiv ℝ g (s, 0)‖ + ‖fderiv ℝ g (s, 0)‖ :=
-        norm_le_norm_sub_add _ _
-      _ ≤ |C| * (1 + R)^q * (1 + R) + ‖fderiv ℝ g (s, 0)‖ := by
-        gcongr
-        exact hd.trans (by
-          gcongr
-          · exact le_abs_self C
-          · exact hnorm x hx
-          · linarith [hnorm x hx])
-      _ ≤ L := by
-        dsimp [L]
-        rw [pow_succ, add_mul]
-        rw [pow_succ] at hpow
-        linarith [mul_le_mul_of_nonneg_left hpow (norm_nonneg (fderiv ℝ g (s, 0)))]
-  have hm := Convex.norm_image_sub_le_of_norm_fderiv_le (f := g) (s := B)
-    (fun x hx => (hreg x x (hnear x hx) (hnear x hx)).1) hder
-    ((convex_singleton s).prod (convex_closedBall 0 R))
-    (hb w (by dsimp [R]; linarith [norm_nonneg v])) (hb v (by dsimp [R]; linarith [norm_nonneg w]))
-  rw [add_assoc 1 ‖v‖ ‖w‖]
-  change |g (s, r v) - g (s, r w)| ≤ L * ‖v - w‖
-  rw [← Real.norm_eq_abs]
-  refine hm.trans (mul_le_mul_of_nonneg_left ?_ (by dsimp [L]; positivity))
-  change max ‖s - s‖ ‖r v - r w‖ ≤ ‖v - w‖
-  rw [sub_self, norm_zero, max_eq_right (norm_nonneg _)]
-  exact hr (v - w)
-
 private lemma seedPrefix_eq_restrict {d k : ℕ} (h : k ≤ d) (z : Vec d) :
     seedPrefix k z = fun i => z (Fin.castLE h i) := by
   funext i
   rw [seedPrefix, eg, dite_eq_left (i.isLt.trans_le h)]
   rfl
 
-/-- P420 astra (4) [M; P422]. Identify the raw Gram at the resampled empirical parameters with
-the executed input Gram in law (`rowPivot_measure`); the deterministic frozen mask is valid a.s. -/
+/-- The empirical Gram respects the population zero-pivot mask almost surely. -/
 lemma mask_ae {k : ℕ} (hk : k < p.K)
     (hz : ∀ u < p.K, pivot p u = 0 → ∀ n (W : p.Draw n),
       GenX.empPivot p.mat p.tr (fun _ => 1) (F p) (S p) n u W = 0) (n : ℕ) :
@@ -1056,8 +936,8 @@ lemma mask_ae {k : ℕ} (hk : k < p.K)
     exact ⟨measurable_restrict_castLE hk.le, stdPi_map_castLE p.K k hk.le⟩
   have hR : MeasurePreserving R (rowLaw p.K n) (rowLaw k n) :=
     measurePreserving_pi (fun _ : Fin n => stdPi p.K) (fun _ => stdPi k) (fun _ => hrow)
-  have hφ := clampJointPL p p.φ p.regφ
-  have hψ := clampJointPL p p.ψ p.regψ
+  have hφ := jointPL p p.φ p.regφ
+  have hψ := jointPL p p.ψ p.regψ
   have hzero (u : ℕ) (hu : u ≤ k) (h0 : pivot p u = 0) :
       ∀ᵐ E ∂rowLaw p.K n, cholRec (cls p.mat p.tr)
         (gramOf (avg (probes p k (coeff p k n E)) E)) u u = 0 := by
@@ -1097,8 +977,8 @@ def HasCholChart (k : ℕ) : Prop :=
 private lemma probes_integrable {k : ℕ} (hk : k ≤ p.K) (θ : GenX.ParG k) :
     ∀ c, Integrable (fun z => probes p k θ z c) (stdPi p.K) := by
   let st (t : GenX.ParG k) (z : Vec p.K) := GenX.stG p.mat p.tr (fun _ => 1) (F p) k t (seedPrefix k z)
-  have hφ := clampJointPL p p.φ p.regφ
-  have hψ := clampJointPL p p.ψ p.regψ
+  have hφ := jointPL p p.φ p.regφ
+  have hψ := jointPL p p.ψ p.regψ
   have hnorm (z : Vec p.K) : ‖seedPrefix k z‖ ≤ ‖z‖ := by
     rw [seedPrefix_eq_restrict hk]
     exact (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => norm_le_pi_norm z (Fin.castLE hk i)
@@ -1135,7 +1015,7 @@ private lemma probes_integrable {k : ℕ} (hk : k ≤ p.K) (θ : GenX.ParG k) :
 /-- The diagonal at the population probes is the pivot at its own stage. -/
 private lemma popStats_diag {k u : ℕ} (hk : k ≤ p.K) (hu : u ≤ k) :
     cholRec (cls p.mat p.tr) (gramOf (popStats p k)) u u = pivot p u := by
-  have hφ := clampJointPL p p.φ p.regφ
+  have hφ := jointPL p p.φ p.regφ
   unfold pivot
   refine cholRec_congr (cls p.mat p.tr) u (fun a b ha hb => ?_) u
   have ha' : a < k + 1 := Nat.lt_succ_of_le (ha.trans hu)
@@ -1195,8 +1075,7 @@ private lemma maskedChol_eq {k : ℕ} {b : Probe k → ℝ} (hb : MaskOK p k b) 
           exact Finset.sum_congr rfl fun t _ => by rw [hj t t.isLt]
       · rw [cholRec_gt _ _ h, maskedChol, dite_eq_right (not_lt_of_ge h.le), ite_eq_right h.ne', ite_self]
 
-/-- P420 astra (4) [M; P422]. Smooth extension of the Cholesky table at the population probes.
-Force a discarded diagonal and its column to constant zero; sqrt and inverse on retained pivots are smooth. -/
+/-- Extend the Cholesky computation smoothly by holding discarded columns at zero. -/
 lemma chol_chart {k : ℕ} (hk : k < p.K) :
     HasCholChart p k := by
   have hp := fun u hu => popStats_diag p hk.le (u := u) hu
@@ -1355,7 +1234,7 @@ private lemma pop_chol {k : ℕ} (hk : k < p.K) (t : ℕ) :
       cholRec (cls p.mat p.tr) (GenX.gramG p.mat p.tr (fun _ => 1) (F p) k (center p k)) k t := by
   refine cholRec_congr (cls p.mat p.tr) k (fun a b ha hb => ?_) t
   rw [gramOf, dite_eq_left (Nat.lt_succ_of_le ha), dite_eq_left (Nat.lt_succ_of_le hb), popStats_apply p hk]
-  have hφ := regular_clamp_pl p p.φ p.regφ
+  have hφ := jointPL p p.φ p.regφ
   exact integral_seedPrefix p hk.le
     ((GenX.locPL_inp_zGM p.mat p.tr (fun _ => 1) (F p) hφ (center p k) a).continuous_at₀.mul
       (GenX.locPL_inp_zGM p.mat p.tr (fun _ => 1) (F p) hφ (center p k) b).continuous_at₀)
@@ -1366,8 +1245,8 @@ private lemma chartRow_pop {k : ℕ} (hk : k < p.K) {L : Fin (k+1) → Fin (k+1)
     chartRow p L (popStats p k) =
       GenX.newRowStar p.mat p.tr (fun _ => 1) (F p) (S p) p.K k (center p k) := by
   let θ := center p k
-  have hφ := regular_clamp_pl p p.φ p.regφ
-  have hψ := regular_clamp_pl p p.ψ p.regψ
+  have hφ := jointPL p p.φ p.regφ
+  have hψ := jointPL p p.ψ p.regψ
   have hS := GenX.locPL_stGM p.mat p.tr (fun _ => 1) (F p) hφ k θ
   have hx a := GenX.locPL_inp_zGM p.mat p.tr (fun _ => 1) (F p) hφ θ a
   have ha (t : ℕ) := GenX.locPL_aRowM p.mat p.tr (P := id)
@@ -1446,8 +1325,7 @@ private lemma chartRow_sample {k n : ℕ} (θ : GenX.ParG k) (E : Rows p.K n)
   · simp [chartRow, GenX.newRowHat, seedPrefix_init, hav, probes]
     rfl
 
-/-- P420 astra (3)-(4) [M; P422/P423]. Assemble newRowHat from its raw means and masked Cholesky;
-a zero reciprocal slot must itself be masked. Equality uses concentration near the center and exact zero pivots. -/
+/-- Assemble the next parameter row from the raw means and masked Cholesky table. -/
 lemma next_chart {k : ℕ} (hk : k < p.K)
     (hi : Linearized p.K (statsPair p k) (center p k, popStats p k))
     (hm : ∀ n, ∀ᵐ E ∂rowLaw p.K n, MaskOK p k (statsPair p k n E).2)
@@ -1564,7 +1442,7 @@ private lemma measurable_seedRowHat {k n : ℕ} {θ : Rows p.K n → GenX.ParG k
       rfl
     · simp [GenX.newRowHat, ht]
 
-/-- P420 astra (3) [S; unrestricted ranks]. The padded empirical coefficient recursion is measurable. -/
+/-- The empirical coefficient recursion is measurable for all ranks. -/
 lemma coeff_measurable (k n : ℕ) : Measurable (coeff p k n) := by
   induction k with
   | zero => exact measurable_pi_iff.2 fun i => Fin.elim0 i
@@ -1580,8 +1458,7 @@ lemma coeff_measurable (k n : ℕ) : Measurable (coeff p k n) := by
       · simpa only [GenX.growP, Fin.snoc_castSucc] using
           measurable_pi_iff.1 (measurable_pi_iff.1 (measurable_pi_iff.1 ih i) j) q
 
-/-- P420 astra (3)-(6) [S; P422, P423]. Append the joint raw means, then apply
-the masked coefficient chart to form growP θ (newRowHat ...), including the projection slot. -/
+/-- Extend the coefficient expansion by one stage. -/
 theorem coeff_succ {k : ℕ} (hk : k < p.K)
     (hi : Linearized p.K (coeff p k) (center p k)) :
     Linearized p.K (coeff p (k+1)) (center p (k+1)) := by
@@ -1593,8 +1470,7 @@ theorem coeff_succ {k : ℕ} (hk : k < p.K)
   rw [← h0]
   exact apply_chart ha hG (coeff_measurable p (k+1)) he
 
-/-- P420 astra (6) [S; neither repair]. The stage-zero parameter table is the unique empty array.
-Its influence and same-array error are identically zero at every width. -/
+/-- The stage-zero coefficient table is empty. -/
 lemma coeff_zero : Linearized p.K (coeff p 0) (center p 0) := by
   have hc : ∀ n E, coeff p 0 n E = 0 := fun _ _ => Subsingleton.elim _ _
   have hx : center p 0 = 0 := Subsingleton.elim _ _
@@ -1605,8 +1481,7 @@ lemma coeff_zero : Linearized p.K (coeff p 0) (center p 0) := by
       mul_zero, abs_zero, hε.not_ge, Set.ofPred_false, measure_empty]
     exact tendsto_const_nhds
 
-/-- P420 astra (6) [S; P422/P423 handled by step]. Empty coefficient table then induct on the
-*common* clamped tape, with earlier zero pivots identified before linearizing the next slot. -/
+/-- The coefficient table has a joint influence expansion at every stage. -/
 theorem coeff_expansion (k : ℕ) (hk : k ≤ p.K) :
     Linearized p.K (coeff p k) (center p k) := by
   induction k with
@@ -1619,14 +1494,14 @@ def stored (n : ℕ) (E : Rows p.K n) : Vec p.K :=
 private abbrev clampedInput : GenX.InMap := GenX.xM (fun _ => 1) (F p) (S p)
 
 private lemma meas_clampedInput : GenX.Meas (clampedInput p) :=
-  GenX.meas_xM (fun _ => 1) (regular_clamp_pl p p.φ p.regφ) (regular_clamp_pl p p.ψ p.regψ)
+  GenX.meas_xM (fun _ => 1) (jointPL p p.φ p.regφ) (jointPL p p.ψ p.regψ)
 
 private def readMoments {n : ℕ} (G : Rows p.K n) : Vec p.K :=
   fun j => GenX.momF (S p) G j
 
 private lemma measurable_readMoments (n : ℕ) :
     Measurable (readMoments p (n := n)) :=
-  measurable_pi_iff.2 fun j => GenX.measurable_momF (regular_clamp_pl p p.ψ p.regψ) j
+  measurable_pi_iff.2 fun j => GenX.measurable_momF (jointPL p p.ψ p.regψ) j
 
 private lemma stored_eq_readMoments (n : ℕ) :
     stored p n = readMoments p ∘ GenX.resGen p.mat p.tr (clampedInput p) p.K := by
@@ -1637,8 +1512,7 @@ private lemma stored_eq_readMoments (n : ℕ) :
   rw [he]
   exact (GenX.momF_resGenM p.mat p.tr (fun _ => 1) (F p) (S p) p.K E j.isLt).symm
 
-/-- P420 astra (3) [S; P422 identification]. Read the stored diagonal using `momF_resGenM`:
-`fibreG` / `resampleGen_joint` give the law for the *whole* clamped tape, not just its individual slots. -/
+/-- The resampled diagonal readout has the executed clamped readout law. -/
 lemma fixed_law (n : ℕ) : (p.law n).map (p.fixed n) =
     (rowLaw p.K n).map (stored p n) := by
   have hg := GenX.measurable_gvarsTM p.mat p.tr (fun _ => 1) (φ := F p) (ψ := S p)
@@ -1651,8 +1525,7 @@ lemma fixed_law (n : ℕ) : (p.law n).map (p.fixed n) =
     ← Measure.map_map (measurable_readMoments p n) hs,
     GenX.resampleGen_law p.mat p.tr (clampedInput p) (meas_clampedInput p)]
 
-/-- P420 astra §2 [S; P422 identification]. Clamping both inputs and tests to momStar leaves
-population parameters unchanged through K (`thetaStarG_congr_at`, `pg_star4_eq`). -/
+/-- Clamping at the population moments leaves the readout center unchanged. -/
 lemma fixed_center (j : Fin p.K) : GenX.pg (center p p.K) 4 j j = p.star j := by
   unfold center
   rw [GenX.thetaStarG_congr_at p.mat p.tr (fun _ => 1) (φ := p.φ) (ψ := p.ψ) p.K p.K]
@@ -1666,8 +1539,7 @@ lemma fixed_center (j : Fin p.K) : GenX.pg (center p p.K) 4 j j = p.star j := by
       exact GenX.pg_star4_eq p.mat p.tr (fun _ => 1) p.φ p.ψ b.isLt
     exact ⟨congrArg (fun s => p.φ a s z) h, congrArg (fun s => p.ψ a s z) h⟩
 
-/-- P420 astra (6) [S; both repairs upstream]. Extract the stored moments by a fixed linear
-projection on the *same* expansion, with their centers identified via the clamped population recursion. -/
+/-- Read the moment expansion by taking the diagonal of the coefficient table. -/
 lemma stored_expansion (hc : Linearized p.K (coeff p p.K) (center p p.K))
     (hm : ∀ j : Fin p.K, GenX.pg (center p p.K) 4 j j = p.star j) :
     Linearized p.K (stored p) p.star := by
@@ -1711,8 +1583,7 @@ private lemma map_multivariateGaussian_factor {j : ℕ} (R : Matrix (Fin j) (Fin
     Measure.map_map (by fun_prop) (hm.comp (by fun_prop))]
   rfl
 
-/-- P420 astra (2) [M; neither repair]. Express the joint iid influence limit in ordinary Pi
-coordinates and gaussLaw's square-factor convention; use iid_joint_clt and testCov_posSemidef. -/
+/-- The iid vector CLT in Pi coordinates with a square Gaussian factor. -/
 lemma iid_gauss {d j : ℕ} (u : Vec d → Vec j) (hm : Measurable u)
     (h₂ : MemLp u 2 (stdPi d)) (h₀ : (∫ z, u z ∂stdPi d) = 0) :
     ∃ R : Fin j → Fin j → ℝ,
@@ -1751,8 +1622,36 @@ lemma iid_gauss {d j : ℕ} (u : Vec d → Vec j) (hm : Measurable u)
   rw [← hfl]
   exact hd
 
-/-- P420 astra (2) [M; neither repair]. Slutsky on the common iid array (not an independent copy);
-convert the bounded-continuous tests to varying-space convergence in distribution and back. -/
+/-- A measurable approximation with vanishing norm error has the same limit in law. -/
+lemma converges_of_norm_error {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)]
+    {Ξ : Type*} [MeasurableSpace Ξ] {ν : Measure Ξ} [IsProbabilityMeasure ν]
+    {j : ℕ} {X Y : ∀ n, Ω n → Vec j} {Z : Ξ → Vec j}
+    (hx : TendstoInDistribution X atTop Z P ν) (hy : ∀ n, Measurable (Y n))
+    (he : CvP P (fun n w => ‖Y n w - X n w‖) 0) :
+    TendstoInDistribution Y atTop Z P ν := by
+  let E (n : ℕ) (w : Ω n) := Y n w - X n w
+  have hm (n : ℕ) : AEMeasurable (E n) (P n) :=
+    (hy n).aemeasurable.sub (hx.forall_aemeasurable n)
+  let E' (n : ℕ) := (hm n).mk (E n)
+  have he' : CLT.CvPDist P E' 0 := by
+    intro ε hε
+    refine (he ε hε).congr' (Eventually.of_forall fun n => ?_)
+    apply measure_congr
+    filter_upwards [(hm n).ae_eq_mk] with w hw
+    change E n w = E' n w at hw
+    change (ε ≤ |‖E n w‖ - 0|) = (ε ≤ dist (E' n w) 0)
+    rw [← hw, dist_zero_right, sub_zero, abs_norm]
+  have hs := CLT.varying_continuous_comp_prodMk_cvpDist (g := fun z : Vec j × Vec j => z.2 + z.1)
+    hx (fun n => (hm n).measurable_mk) he' (by fun_prop)
+  refine (by simpa only [zero_add] using hs : TendstoInDistribution
+    (fun n w => E' n w + X n w) atTop Z P ν).congr (fun n => ?_) EventuallyEq.rfl
+  filter_upwards [(hm n).ae_eq_mk] with w hw
+  change E n w = E' n w at hw
+  rw [← hw]
+  exact sub_add_cancel _ _
+
+/-- Replace the iid fluctuation by its same-array approximation. -/
 lemma iid_slutsky {d j : ℕ} {u : Vec d → Vec j} {X : ∀ n, Rows d n → Vec j} {x : Vec j}
     {R : Fin j → Fin j → ℝ} (hm : ∀ n, Measurable (X n))
     (he : CvP (rowLaw d) (fun n E => Real.sqrt n * ‖X n E - x - avg u E‖) 0)
@@ -1765,29 +1664,12 @@ lemma iid_slutsky {d j : ℕ} {u : Vec d → Vec j} {X : ∀ n, Rows d n → Vec
     infer_instance
   have hU : TendstoInDistribution U atTop id (rowLaw d) (gaussLaw R) :=
     (inLawTo_iff_tendstoInDistribution (P := rowLaw d) (X := U)).mp hu
-  let U' (n : ℕ) := (hU.forall_aemeasurable n).mk (U n)
-  have hue (n : ℕ) : U n =ᵐ[rowLaw d n] U' n := (hU.forall_aemeasurable n).ae_eq_mk
-  have hU' : TendstoInDistribution U' atTop id (rowLaw d) (gaussLaw R) :=
-    hU.congr hue EventuallyEq.rfl
-  let D (n : ℕ) (E : Rows d n) := Y n E - U' n E
-  have hDm (n : ℕ) : Measurable (D n) :=
-    (((hm n).sub_const x).const_smul (Real.sqrt n)).sub (hU.forall_aemeasurable n).measurable_mk
-  have hD : CLT.CvPDist (rowLaw d) D 0 := by
-    intro ε hε
-    refine (he ε hε).congr' (Eventually.of_forall fun n => ?_)
-    apply measure_congr
-    filter_upwards [hue n] with E hE
-    have hnorm : ‖Y n E - U n E‖ = Real.sqrt n * ‖X n E - x - avg u E‖ := by
-      simp only [Y, U, ← smul_sub, norm_smul, Real.norm_eq_abs, abs_of_nonneg (Real.sqrt_nonneg _)]
-    simp only [D, dist_zero_right, ← hE, hnorm, sub_zero,
-      abs_of_nonneg (mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg (X n E - x - avg u E)))]
-  have hs := CLT.varying_continuous_comp_prodMk_cvpDist
-    (g := fun z : Vec j × Vec j => z.2 + z.1) hU' hDm hD (by fun_prop)
-  simp only [D, sub_add_cancel, zero_add, id_eq] at hs
-  exact (inLawTo_iff_tendstoInDistribution (P := rowLaw d) (X := Y)).mpr hs
+  apply (inLawTo_iff_tendstoInDistribution (P := rowLaw d) (X := Y)).mpr
+  refine converges_of_norm_error (Y := Y) hU (fun n => ((hm n).sub_const x).const_smul (Real.sqrt n)) ?_
+  simpa only [Y, U, ← smul_sub, norm_smul, Real.norm_eq_abs,
+    abs_of_nonneg (Real.sqrt_nonneg _)] using he
 
-/-- P420 astra (2),(6) [S; neither repair]. Joint CLT from a same-array expansion.
-Apply the iid CLT just once, to all coordinates of the *one* vector influence. -/
+/-- A single vector CLT for the joint influence expansion. -/
 theorem linearized_clt {d j : ℕ} {X : ∀ n, Rows d n → Vec j} {x : Vec j}
     (hx : Linearized d X x) :
     ∃ R : Fin j → Fin j → ℝ,
@@ -1796,8 +1678,7 @@ theorem linearized_clt {d j : ℕ} {X : ∀ n, Rows d n → Vec j} {x : Vec j}
   obtain ⟨R, hu⟩ := iid_gauss u hum h₂ h₀
   exact ⟨R, iid_slutsky hm he hu⟩
 
-/-- P420 astra (3) [S; P422]. Move the joint root-n limit from iid rows to original matrices,
-using measurability of the clamped program, exact pushforward and a deterministic affine recentering. -/
+/-- Transfer the joint fluctuation law from innovations to executed matrices. -/
 lemma transport_fixed {R : Fin p.K → Fin p.K → ℝ}
     (hμ : ∀ n, (p.law n).map (p.fixed n) = (rowLaw p.K n).map (stored p n))
     (hR : InLawTo (rowLaw p.K) (fun n E => Real.sqrt n • (stored p n E - p.star)) (gaussLaw R)) :
@@ -1825,8 +1706,7 @@ lemma transport_fixed {R : Fin p.K → Fin p.K → ℝ}
 
 end Clamp
 
-/-- P420 astra §2 (2) [S; P422 and P423]. Joint centered Gaussian CLT, with all scalar arguments
-clamped. Live scalar restoration is separate and must use the original matrices for tangent queries. -/
+/-- Joint Gaussian CLT for the tape clamped at its population moments. -/
 theorem fixed_clt (p : Tape) : ∃ R, InLawTo p.law (p.fine p.fixed) (gaussLaw R) := by
   obtain ⟨R, hR⟩ := Clamp.linearized_clt (Clamp.stored_expansion p
     (Clamp.coeff_expansion p p.K le_rfl) (Clamp.fixed_center p))

@@ -2,7 +2,7 @@
    fluctuation field to the executed history, applied to B6's field. -/
 import TensorEngine.Proofs.TopKLimit.NoReachableSplitIff
 import TensorEngine.Proofs.TopKLimit.RouteLexHistoryTransfer
-import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Plan
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt
 
 open MeasureTheory Filter Topology
 
