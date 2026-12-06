@@ -282,12 +282,14 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     if all(x == WHOLE for x in xs) and not per_block:
         return WHOLE
     adds = not per_block and not of(op).forward_zero(op, [True] * len(xs), op.param and op.param.name in zero)
-    if (odd and not adds) or (      # (a term added identically in every block is not odd under the block's draws)
+    rule = exact_own_gains(op)
+    # (a term an exact rule adds identically in every block is not odd under the block's draws; a nonlinear op's
+    # parity is its whole output's)
+    if (odd and not (adds and rule is not None)) or (
             op.param is not None and "param" in of(op).linear_inputs(op)
             and (op.param.name in zero or op.param.name in draws)):
         return ZERO_MEAN                # (a zero parameter's product is zero)
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
-    rule = exact_own_gains(op)
     if rule is None:                    # a nonlinear map keeps a mean over the draws (relu's is positive): the bound
         why = differs or (f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the blocks is not "
                           "derived")
