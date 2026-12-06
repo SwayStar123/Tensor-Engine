@@ -171,7 +171,9 @@ stand (p15 (4.7)); off it (A below σ D^-1/2, or a fixed force) every class is r
 ## Open (task 79)
 
 - Formalise what the fixed-memory rules state: p16's nondegeneracy, the fast-state diffusion limit, polar PD (p9 Thm 10).
-- Quintic Muon under a stated isotropic innovation law (χ > 0 by equivariance and Stein; not built).
+- Quintic Muon under a stated isotropic innovation law: χ = jI, j > 0, is in Lean (`MuonSusceptibility`, Stein as a
+  hypothesis); the engine does not read it yet. P440 also gives Q ≻ 0 under every nondegenerate Gaussian Σ and the
+  mixed Lion clock's (B/D)^1/2 (findings 2026-12-06).
 - A declarable mixed clock (Lion β1 fixed, β2 slow): measured (B/D)^1/2, no memory class expresses it.
 - Leading filter signs set by base betas that are not given (MARS-Lion at a1 = a2 < 1): refused between fixed and the
   run; a fixed filter states a nonzero long-run covariance instead.

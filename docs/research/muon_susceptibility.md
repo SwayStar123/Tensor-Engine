@@ -52,6 +52,8 @@ This is the quintic (3.4445, −4.775, 2.0315) with Frobenius normalisation, K s
 ## Engine consequences (to adjudicate)
 - **The refusal is correct only for the shipped map.** The engine's refusal to derive a fixed-memory Muon SDE rule is
   right for Newton–Schulz, not for exact polar. Exact polar (or P_ε) has χ > 0 always, so it is derivable.
+  Under isotropic noise the shipped NS map has χ = jI, j > 0 (Lean `MuonSusceptibility`, Stein as a hypothesis), and
+  P440 gives a positive long-run covariance under every nondegenerate Gaussian Σ (findings 2026-12-06).
 - **Batch and duration rules depend on the map.** A Muon SDE / batch rule must use the executed map's susceptibility
   scaling: NS gives Θ(1/n) and polar Θ(n^{-1/2}), and for ABᵀ the k vs m regime matters. The engine currently treats
   NS as polar for width rules. That is fine for deterministic μP width exponents, but not for noise-response rules.

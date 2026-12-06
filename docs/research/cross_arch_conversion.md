@@ -76,8 +76,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
 - *Per primitive (dense Llama, GDN, KDA).* **Holds:** embedding (selected initial rows, fixed vocab), residual
   stream, RoPE, short convolution (bilinear), SiLU / sigmoid / SwiGLU, the delta scan per head (a polynomial in
   $q,k,v,\beta,\alpha$ over $P$ steps on a fixed $d_k\times d_v$ state), causal softmax attention with $H\propto n$ at
-  fixed $d_{\rm head}$ (a smooth bounded-derivative map of the head particle; the physics-level $\mathcal H\to\infty$
-  result is SGD only, `docs/papers/multihead_limits.md:9,12,110-112`), RMSNorm over a growing dim with $\mathring m>0$
+  fixed $d_{\rm head}$ (the head index is a width-$H$ tensor program's coordinate with $d_{\rm head}$ channels, an
+  ordinary width limit for update maps acting through finite Gram moments or entrywise: P440, sketch, findings
+  2026-12-06; the physics-level result is SGD only, `docs/papers/multihead_limits.md:9,12,110-112`), RMSNorm over a growing dim with $\mathring m>0$
   ($x/\sqrt{m+\epsilon}$ parameter-controlled there for any $\epsilon\ge0$, `docs/papers/tp3.md:64-66,180`), SGD, Muon's quintic
   (after division by $\|G\|_F>0$). **Holds, stated:** Adam with $\epsilon>0$ (covered, `docs/papers/tp4b.md:142`), sign
   ($\{G_{ij}=0\}$ null; expected, unproved, `:152`); the exact polar factor (a full-rank limit Gram); `bounded_decay`
