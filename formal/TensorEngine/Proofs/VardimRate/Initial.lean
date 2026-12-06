@@ -424,6 +424,45 @@ theorem decode_execution {T : ℕ} (hf : S.Forward T) (n : C → ℕ) (W : WIdx 
     · change execute A n W (I.d + k + 1) (Fin.natAdd I.d b).castSucc = G (k + 1) b.castSucc
       simpa only [G, execute, executeWithInputs, Fin.snoc_castSucc] using hs b
 
+lemma measurable_decode (c : C) (k : ℕ) : Measurable fun u : Fin (I.d + k) → ℝ => I.decode c u k :=
+  measurable_pi_iff.2 fun r => by
+    obtain ⟨_, _, hpl⟩ := (IV.plx_encRow_self (I.classMean c) (I.classLoading c) k r).pl
+    exact hpl.continuous.measurable
+
+lemma measurable_encodedTest {T : ℕ} (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Measurable ψ) :
+    Measurable (I.encodedTest c ψ) :=
+  hψ.comp (I.measurable_decode c T)
+
+theorem encoded_forward {T : ℕ} (hf : S.Forward T) : (I.encoded S φ).Forward (I.d + T) := by
+  intro a ha
+  change IV.encTr S.tr I.d a = false
+  by_cases h : a < I.d
+  · exact if_pos h
+  · rw [IV.encTr, if_neg h]
+    exact hf (a - I.d) (by omega)
+
+/-- A gate class containing the constants and closed under the affine decoders contains every encoded gate. -/
+theorem encoded_gate_mem {T : ℕ} {Pr : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (h1 : ∀ k, Pr k fun _ => 1)
+    (hdec : ∀ (c : C) (k : ℕ) {f : (Fin (I.d + k) → ℝ) → ℝ}, Pr (I.d + k) f → Pr (I.d + k) fun u => f (I.decode c u k))
+    (hφ : ∀ k < T, Pr (I.d + k) fun u => S.σ k * φ k u) :
+    ∀ a < I.d + T, Pr a fun u => (I.encoded S φ).σ a * (I.encoded S φ).φ a 0 u := by
+  intro a ha
+  by_cases h : I.d ≤ a
+  · obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le h
+    have hk := hdec (S.inputClass k) k (hφ k (by omega))
+    simp only [encoded, IV.encSig, if_neg (show ¬ I.d + k < I.d by omega), if_pos (Nat.le_add_right I.d k)]
+    have hsub := Nat.add_sub_cancel_left (n := I.d) (m := k)
+    generalize I.d + k - I.d = b at hsub ⊢
+    subst b
+    exact hk
+  · simpa only [encoded, IV.encSig, if_pos (not_le.1 h), if_neg h, one_mul] using h1 a
+
+/-- The encoded program of Borel gates is a measurable moment-free program. -/
+theorem encoded_measProgram {T : ℕ} (hφm : ∀ k < T, Measurable fun u => S.σ k * φ k u) :
+    Forward.MeasProgram (I.encoded S φ) (I.d + T) :=
+  ⟨fun _ _ _ _ _ => rfl, I.encoded_gate_mem S φ (Pr := fun _ f => Measurable f) (fun _ => measurable_const)
+    (fun c k _ hf => hf.comp (I.measurable_decode c k)) hφm⟩
+
 /-- The affine decoder preserves the PL gate and test assumptions on the finite tape. -/
 theorem encoded_regular {T : ℕ} (hf : S.Forward T)
     (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
@@ -431,38 +470,20 @@ theorem encoded_regular {T : ℕ} (hf : S.Forward T)
     (I.encoded S φ).Forward (I.d + T) ∧ (∃ L p, PLProgram (I.encoded S φ) (I.d + T) L p) ∧
       ∃ L p, Limits.PseudoLipschitz (I.encodedTest c ψ) L p := by
   classical
-  refine ⟨?_, ?_, IV.pl_test_enc (I.classMean c) (I.classLoading c) hψ⟩
-  · intro a ha
-    change IV.encTr S.tr I.d a = false
-    by_cases h : a < I.d
-    · exact if_pos h
-    · rw [IV.encTr, if_neg h]
-      exact hf (a - I.d) (by omega)
-  · -- Each suffix gate reads the affine decoder for its own input class.
-    have hgate (a : ℕ) (ha : a < I.d + T) : ∃ L p, Limits.PseudoLipschitz
-        (fun u => (I.encoded S φ).σ a * (I.encoded S φ).φ a 0 u) L p := by
-      by_cases h : I.d ≤ a
-      · obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le h
-        obtain ⟨L, p, hk⟩ := hφ k (by omega)
-        simp only [encoded, IV.encSig, if_neg (show ¬ I.d + k < I.d by omega),
-          if_pos (Nat.le_add_right I.d k)]
-        have hsub := Nat.add_sub_cancel_left (n := I.d) (m := k)
-        generalize I.d + k - I.d = b at hsub ⊢
-        subst b
-        exact IV.pl_test_enc (I.classMean (S.inputClass k)) (I.classLoading (S.inputClass k)) hk
-      · refine ⟨0, 0, ?_⟩
-        intro u v
-        simp only [encoded, if_neg h, sub_self, abs_zero, zero_mul, le_refl]
-    -- The sum of absolute constants and maximum degree also cover an empty tape.
-    choose L p hpl using fun a : Fin (I.d + T) => hgate a a.isLt
-    refine ⟨∑ a, |L a|, Finset.univ.sup p, ⟨Finset.sum_nonneg (fun _ _ => abs_nonneg _),
-      fun _ _ _ _ _ => rfl, ?_⟩⟩
-    intro a ha
-    -- Use the same finite instruction index in the sum and the supremum.
-    let t : Fin (I.d + T) := ⟨a, ha⟩
-    exact (hpl t).mono
-      (Finset.single_le_sum (f := fun b => |L b|) (fun _ _ => abs_nonneg _) (Finset.mem_univ t))
-      (Finset.le_sup (f := p) (Finset.mem_univ t))
+  refine ⟨I.encoded_forward S φ hf, ?_, IV.pl_test_enc (I.classMean c) (I.classLoading c) hψ⟩
+  -- Each suffix gate reads the affine decoder for its own input class.
+  have hgate := I.encoded_gate_mem S φ (Pr := fun _ f => ∃ L p, Limits.PseudoLipschitz f L p)
+    (fun _ => ⟨0, 0, fun u v => by simp⟩) (fun c k _ ⟨_, _, hf⟩ => IV.pl_test_enc _ _ hf) hφ
+  -- The sum of absolute constants and maximum degree also cover an empty tape.
+  choose L p hpl using fun a : Fin (I.d + T) => hgate a a.isLt
+  refine ⟨∑ a, |L a|, Finset.univ.sup p, ⟨Finset.sum_nonneg (fun _ _ => abs_nonneg _),
+    fun _ _ _ _ _ => rfl, ?_⟩⟩
+  intro a ha
+  -- Use the same finite instruction index in the sum and the supremum.
+  let t : Fin (I.d + T) := ⟨a, ha⟩
+  exact (hpl t).mono
+    (Finset.single_le_sum (f := fun b => |L b|) (fun _ _ => abs_nonneg _) (Finset.mem_univ t))
+    (Finset.le_sup (f := p) (Finset.mem_univ t))
 
 private lemma measurable_input_split (n : C → ℕ) : Measurable (I.split S φ n) := by
   let A := I.encoded S φ
@@ -499,9 +520,8 @@ private lemma measurable_input_row (n : C → ℕ) {k : ℕ}
     · simp only [if_neg hj]
       exact measurable_const
 
-private lemma measurable_inputAverage {T : ℕ}
-    (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
-    (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Continuous ψ) (n : C → ℕ) :
+private lemma measurable_inputAverage {T : ℕ} (hφ : ∀ k < T, Measurable fun u => S.σ k * φ k u)
+    (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Measurable ψ) (n : C → ℕ) :
     Measurable (I.inputAverage S φ n c ψ) := by
   let Q := I.Rows n × (WIdx S n → ℝ)
   let G (k : ℕ) (q : Q) := I.executeWithInputs S φ n q.1 q.2 k
@@ -513,11 +533,10 @@ private lemma measurable_inputAverage {T : ℕ}
     | succ k ih =>
       intro hk j r
       have hkT := Nat.lt_of_succ_le hk
-      obtain ⟨_, _, hgate⟩ := hφ k hkT
       let b := S.source (S.mat k)
       have hx (v : Fin (n b)) : Measurable fun q : Q =>
           S.σ k * φ k (Fin.append (q.1 b v) (history S b (G k q) v)) :=
-        hgate.continuous.measurable.comp (measurable_input_row I S n (G := G k) (ih hkT.le) b v)
+        (hφ k hkT).comp (measurable_input_row I S n (G := G k) (ih hkT.le) b v)
       refine Fin.lastCases ?_ (fun j => ?_) j
       · simp only [G, executeWithInputs, Fin.snoc_last]
         by_cases hr : r < n (S.target (S.mat k))
@@ -528,13 +547,12 @@ private lemma measurable_inputAverage {T : ℕ}
           exact measurable_const
       · simpa only [G, executeWithInputs, Fin.snoc_castSucc] using ih hkT.le j r
   unfold inputAverage
-  exact (Finset.measurable_sum _ fun i _ => hψ.measurable.comp
+  exact (Finset.measurable_sum _ fun i _ => hψ.comp
     (measurable_input_row I S n (G := G T) (hG T le_rfl) c i)).div_const _
 
 /-- R2: at each positive profile the native average has the law of the encoded executed average. -/
-theorem inputAverage_law {T : ℕ} (hf : S.Forward T)
-    (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
-    (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Continuous ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) :
+theorem inputAverage_law {T : ℕ} (hf : S.Forward T) (hφ : ∀ k < T, Measurable fun u => S.σ k * φ k u)
+    (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Measurable ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) :
     (I.inputLaw S n).map (I.inputAverage S φ n c ψ) = (law (I.encoded S φ) n).map fun W =>
       empiricalAverage (I.encoded S φ) n (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) := by
   rw [← I.split_law S φ n hn, Measure.map_map (measurable_inputAverage I S φ hφ c hψ n)
@@ -545,19 +563,24 @@ theorem inputAverage_law {T : ℕ} (hf : S.Forward T)
     congrArg ψ (I.decode_execution S φ hf n W c i).symm)
 
 /-- Equality of the native and encoded deviation probabilities at each positive profile. -/
-theorem input_deviation_eq {T : ℕ} (hf : S.Forward T)
-    (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
-    (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
+theorem input_deviation_eq {T : ℕ} (hf : S.Forward T) (hφ : ∀ k < T, Measurable fun u => S.σ k * φ k u)
+    (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Measurable ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
     I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - a|} =
       law (I.encoded S φ) n {W | ε ≤ |empiricalAverage (I.encoded S φ) n
         (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) - a|} := by
-  obtain ⟨_, ⟨_, _, P⟩, _, _, hψ'⟩ := I.encoded_regular S φ hf hφ c ψ hψ
   have hB : MeasurableSet {x : ℝ | ε ≤ |x - a|} := measurableSet_le measurable_const (measurable_id.sub_const a).abs
   -- Both events are preimages of one measurable set under the two equal-law averages.
-  have h := congrArg (· {x : ℝ | ε ≤ |x - a|}) (I.inputAverage_law S φ hf hφ c hψ.continuous n hn)
-  rwa [Measure.map_apply (measurable_inputAverage I S φ hφ c hψ.continuous n) hB,
-    Measure.map_apply (continuous_empiricalAverage _ P hψ'.continuous c).measurable hB] at h
+  have h := congrArg (· {x : ℝ | ε ≤ |x - a|}) (I.inputAverage_law S φ hf hφ c hψ n hn)
+  have he : Measurable fun W => empiricalAverage (I.encoded S φ) n (execute (I.encoded S φ) n W (I.d + T)) c
+      (I.encodedTest c ψ) := (Forward.measurable_empiricalAverage_history _ n c (I.measurable_encodedTest c hψ)).comp
+    (Forward.measurable_execute _ (I.encoded_measProgram S φ hφ) n le_rfl)
+  rwa [Measure.map_apply (measurable_inputAverage I S φ hφ c hψ n) hB, Measure.map_apply he hB] at h
+
+omit [DecidableEq C] in
+lemma measurable_gates {T : ℕ} (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p) :
+    ∀ k < T, Measurable fun u => S.σ k * φ k u := fun k hk =>
+  let ⟨_, _, h⟩ := hφ k hk
+  h.continuous.measurable
 
 variable [Nonempty C] {T : ℕ} (hf : S.Forward T)
   (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
@@ -575,7 +598,7 @@ theorem forward_rate (ε : ℝ) (hε : 0 < ε) (s : ℕ) :
   -- Evaluate the profile predicate at n and transfer its probability to the encoded law.
   calc
     I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - a|} =
-        _ := I.input_deviation_eq S φ (T := T) hf hφ c ψ hψ n hn ε a
+        _ := I.input_deviation_eq S φ hf (I.measurable_gates S φ hφ) c hψ.continuous.measurable n hn ε a
     _ ≤ (K : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := hK n hn
 
 include hf hφ hψ in

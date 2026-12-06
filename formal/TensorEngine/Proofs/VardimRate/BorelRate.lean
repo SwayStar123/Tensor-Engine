@@ -31,16 +31,17 @@ lemma rowWeighted_paddedInput (hf : S.Forward T) (n : C → ℕ) :
   refine ⟨fun k G a i => ?_, fun a b hab => ?_⟩
   · unfold GenX.xin inp paddedInput padWeight
     by_cases ha : a ≤ k
-    · simp only [dif_pos ha, one_mul]
+    · simp only [ha, ↓reduceDIte, one_mul]
       by_cases haT : a < T
       · have hc : S.inputClass a = S.source (S.mat a) := by simp [Spec.inputClass, hf a haT]
         rw [hc]
         split_ifs <;> simp
       · simp [rowGate, haT]
-    · simp [dif_neg ha]
+    · simp [ha]
   · funext i
     simp only [padWeight, (cls_false_iff S.mat).1 hab]
 
+omit [DecidableEq C] in
 /-- (1/N) Σ_i w_a(i)² g_i is the average of g over the first n_s rows. -/
 lemma padWeight_sq {n : C → ℕ} (hn : ∀ c, 0 < n c) (a : ℕ) (g : Fin (outerWidth n) → ℝ) :
     (outerWidth n : ℝ)⁻¹ * ∑ i : Fin (outerWidth n), padWeight S n a i ^ 2 * g i
@@ -58,13 +59,16 @@ lemma padWeight_sq {n : C → ℕ} (hn : ∀ c, 0 < n c) (a : ℕ) (g : Fin (out
   congr 1
   field_simp
 
+omit [DecidableEq C] in
 lemma le_outerWidth (n : C → ℕ) (c : C) : n c ≤ outerWidth n := le_sup (mem_univ c)
 
 variable [Nonempty C]
 
+omit [DecidableEq C] in
 lemma minDim_pos {n : C → ℕ} (hn : ∀ c, 0 < n c) : 0 < minDim n :=
   (lt_inf'_iff _).2 fun c _ => hn c
 
+omit [DecidableEq C] in
 lemma minDim_le (n : C → ℕ) (c : C) : minDim n ≤ n c := inf'_le _ (mem_univ c)
 
 /-- **The VarDim design**: profiles n > 0, width max n, class windows n_c (none: the full width), rate width min n. -/
@@ -104,7 +108,7 @@ lemma empiricalAverage_crop (n : C → ℕ) {k : ℕ} (G : Seeds n k) (c : C) (�
   · have hi : (i : ℕ) < n (S.outputClass t) := by simpa only [ht] using i.isLt
     simp only [history, if_pos ht, cropHistory, dif_pos hi]
     exact congrArg (fun r => G r t) (Fin.ext rfl)
-  · simp only [history, if_neg ht]
+  · simp only [history, ht, ↓reduceIte]
 
 omit [Fintype C] [Nonempty C] in
 lemma measurable_classTest {k : ℕ} (c : C) {ψ : (Fin k → ℝ) → ℝ} (hψ : Measurable ψ) :

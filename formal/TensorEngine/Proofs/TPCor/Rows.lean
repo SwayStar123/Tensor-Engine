@@ -64,42 +64,45 @@ theorem decode_measurable (k : ℕ) :
   obtain ⟨_, _, hpl⟩ := (IV.plx_encRow_self P.μ (CFC.sqrt P.S) k i).pl
   exact hpl.continuous.measurable
 
-/-- The inverse encoding is affine, including when the seed covariance is singular. -/
-private theorem decode_growth (k : ℕ) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ u : Fin (d + k) → ℝ,
-      ‖IV.encRow P.μ (CFC.sqrt P.S) u k‖ ≤ C * (1 + ‖u‖) := by
-  let A := CFC.sqrt P.S
-  let B : ℝ := ∑ i : Fin d, ∑ j : Fin d, |A i j|
-  have hB : 0 ≤ B := by
-    dsimp [B]
-    positivity
-  refine ⟨‖P.μ‖ + B + 1, by positivity, fun u => ?_⟩
-  let ξ (i : Fin d) := u (Fin.castAdd k i)
-  let g (i : Fin k) := u (Fin.natAdd d i)
-  have hsplit : Fin.append ξ g = u := by
-    funext i
-    refine Fin.addCases (fun j => ?_) (fun j => ?_) i
-    · exact Fin.append_left ξ g j
-    · exact Fin.append_right ξ g j
-  have hrow : IV.encRow P.μ A u k = Fin.append (P.μ + A *ᵥ ξ) g :=
-    (congrArg (fun w => IV.encRow P.μ A w k) hsplit.symm).trans (IV.encRow_append P.μ A ξ g)
-  have hξ : ‖ξ‖ ≤ ‖u‖ :=
-    (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => norm_le_pi_norm u _
-  have hg : ‖g‖ ≤ ‖u‖ :=
-    (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => norm_le_pi_norm u _
-  have hlin : ‖A *ᵥ ξ‖ ≤ B * ‖ξ‖ := Programs.norm_mv_le A ξ
-  change ‖IV.encRow P.μ A u k‖ ≤ _
-  rw [hrow]
-  calc
-    ‖Fin.append (P.μ + A *ᵥ ξ) g‖ ≤ ‖P.μ + A *ᵥ ξ‖ + ‖g‖ := Programs.norm_append_le _ _
-    _ ≤ (‖P.μ‖ + B * ‖u‖) + ‖u‖ :=
-      add_le_add ((norm_add_le _ _).trans
-        (add_le_add le_rfl (hlin.trans (mul_le_mul_of_nonneg_left hξ hB)))) hg
-    _ ≤ (‖P.μ‖ + B + 1) * (1 + ‖u‖) := by
-      nlinarith [norm_nonneg P.μ, norm_nonneg u, mul_nonneg (norm_nonneg P.μ) (norm_nonneg u)]
+/-- The affine input decoding has a uniform linear growth bound. -/
+lemma encRow_one_add_norm_bound (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ) (j : ℕ) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ u : Fin (d + j) → ℝ, 1 + ‖IV.encRow μ A u j‖ ≤ C * (1 + ‖u‖) := by
+  let B : ℝ := ∑ i : Fin d, ∑ l : Fin d, |A i l|
+  have hB : 0 ≤ B := Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun l _ => abs_nonneg (A i l)
+  refine ⟨2 + ‖μ‖ + B, by linarith only [norm_nonneg μ, hB], fun u => ?_⟩
+  have hr : 0 ≤ ‖u‖ := norm_nonneg u
+  have heg (s : ℕ) : ‖eg u s‖ ≤ ‖u‖ := by
+    unfold eg
+    split_ifs
+    · exact norm_le_pi_norm u _
+    · rw [norm_zero]
+      exact hr
+  let v : Fin d → ℝ := fun l => eg u l
+  have hv : ‖v‖ ≤ ‖u‖ := (pi_norm_le_iff_of_nonneg hr).2 fun l => heg l
+  have hmv : ‖mv A v‖ ≤ B * ‖u‖ := (norm_mv_le A v).trans (mul_le_mul_of_nonneg_left hv hB)
+  have hdecode : ‖IV.encRow μ A u j‖ ≤ ‖μ‖ + B * ‖u‖ + ‖u‖ := by
+    have hBr : 0 ≤ B * ‖u‖ := mul_nonneg hB hr
+    refine (pi_norm_le_iff_of_nonneg (add_nonneg (add_nonneg (norm_nonneg μ) hBr) hr)).2 fun i => ?_
+    by_cases hi : (i : ℕ) < d
+    · rw [IV.encRow, dif_pos hi]
+      change ‖μ ⟨i, hi⟩ + mv A v ⟨i, hi⟩‖ ≤ _
+      calc
+        ‖μ ⟨i, hi⟩ + mv A v ⟨i, hi⟩‖ ≤ ‖μ ⟨i, hi⟩‖ + ‖mv A v ⟨i, hi⟩‖ := norm_add_le _ _
+        _ ≤ ‖μ‖ + B * ‖u‖ :=
+          add_le_add (norm_le_pi_norm μ _) ((norm_le_pi_norm (mv A v) _).trans hmv)
+        _ ≤ ‖μ‖ + B * ‖u‖ + ‖u‖ := le_add_of_nonneg_right hr
+    · rw [IV.encRow, dif_neg hi]
+      exact (heg i).trans (le_add_of_nonneg_left (add_nonneg (norm_nonneg μ) hBr))
+  nlinarith only [hdecode, hB, hr, mul_nonneg (norm_nonneg μ) hr]
+
+/-- The affine input decoding grows at most linearly, including when the seed covariance is singular. -/
+lemma encRow_growth (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ) (j : ℕ) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ u : Fin (d + j) → ℝ, ‖IV.encRow μ A u j‖ ≤ C * (1 + ‖u‖) :=
+  let ⟨C, hC, h⟩ := encRow_one_add_norm_bound μ A j
+  ⟨C, hC, fun u => (le_add_of_nonneg_left zero_le_one).trans (h u)⟩
 
 /-- A linear growth bound on the argument preserves the subquadratic exponent. -/
-private theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
+theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
     (hf : Programs.Measurable.Controlled f) {C : ℝ} (hC : 0 ≤ C)
     (hr : ∀ u, ‖r u‖ ≤ C * (1 + ‖u‖)) :
     Programs.Measurable.Controlled (fun u => f (r u)) := by
@@ -150,11 +153,11 @@ private theorem encoded_controlled {k : ℕ} (hφ : ∀ j < k, Programs.Measurab
     have e := funext (IV.encPhiP_add P.φ P.μ (CFC.sqrt P.S) a)
     change Programs.Measurable.Controlled (IV.encPhiP P.μ (CFC.sqrt P.S) P.φ (d + a))
     rw [e]
-    obtain ⟨C, hC, hrow⟩ := P.decode_growth a
+    obtain ⟨C, hC, hrow⟩ := encRow_growth P.μ (CFC.sqrt P.S) a
     exact controlled_comp_of_growth (hφ a (by omega)) hC hrow
 
 /-- A linear growth bound on the argument preserves polynomial growth. -/
-private theorem polynomial_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
+theorem polynomial_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
     (hf : Programs.Measurable.PolyBounded f) {C : ℝ} (hC : 0 ≤ C)
     (hr : ∀ u, ‖r u‖ ≤ C * (1 + ‖u‖)) :
     Programs.Measurable.PolyBounded (fun u => f (r u)) := by
@@ -329,7 +332,7 @@ theorem controlled_test_rate {k : ℕ} (htr : ∀ j < k, P.tr j = false)
     · have e : prefixGate (d + k) P.encGate j = fun _ => 0 := funext fun u => if_neg hj
       rw [e]
       exact Programs.Measurable.controlled_const (k := j) 0
-  obtain ⟨C, hC, hrow⟩ := P.decode_growth k
+  obtain ⟨C, hC, hrow⟩ := encRow_growth P.μ (CFC.sqrt P.S) k
   exact P.testRate_of_prefix (tr' := fun _ => false) hm htr' fun ε hε =>
     Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale)
       (fun _ _ _ => rfl) (prefixGate_measurable P.encGate_measurable) hφ'
@@ -444,37 +447,6 @@ theorem polynomial_controlled {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : Prog
       mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (add_nonneg zero_le_one (norm_nonneg u)) hexp p) hA
     _ = A * Real.exp ((p : ℝ) * ‖u‖) := by rw [Real.exp_nat_mul]
 
-/-- The affine input decoding has a uniform linear growth bound. -/
-private lemma encRow_one_add_norm_bound (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ) (j : ℕ) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ u : Fin (d + j) → ℝ, 1 + ‖IV.encRow μ A u j‖ ≤ C * (1 + ‖u‖) := by
-  let B : ℝ := ∑ i : Fin d, ∑ l : Fin d, |A i l|
-  have hB : 0 ≤ B := Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun l _ => abs_nonneg (A i l)
-  refine ⟨2 + ‖μ‖ + B, by linarith only [norm_nonneg μ, hB], fun u => ?_⟩
-  have hr : 0 ≤ ‖u‖ := norm_nonneg u
-  have heg (s : ℕ) : ‖eg u s‖ ≤ ‖u‖ := by
-    unfold eg
-    split_ifs
-    · exact norm_le_pi_norm u _
-    · rw [norm_zero]
-      exact hr
-  let v : Fin d → ℝ := fun l => eg u l
-  have hv : ‖v‖ ≤ ‖u‖ := (pi_norm_le_iff_of_nonneg hr).2 fun l => heg l
-  have hmv : ‖mv A v‖ ≤ B * ‖u‖ := (norm_mv_le A v).trans (mul_le_mul_of_nonneg_left hv hB)
-  have hdecode : ‖IV.encRow μ A u j‖ ≤ ‖μ‖ + B * ‖u‖ + ‖u‖ := by
-    have hBr : 0 ≤ B * ‖u‖ := mul_nonneg hB hr
-    refine (pi_norm_le_iff_of_nonneg (add_nonneg (add_nonneg (norm_nonneg μ) hBr) hr)).2 fun i => ?_
-    by_cases hi : (i : ℕ) < d
-    · rw [IV.encRow, dif_pos hi]
-      change ‖μ ⟨i, hi⟩ + mv A v ⟨i, hi⟩‖ ≤ _
-      calc
-        ‖μ ⟨i, hi⟩ + mv A v ⟨i, hi⟩‖ ≤ ‖μ ⟨i, hi⟩‖ + ‖mv A v ⟨i, hi⟩‖ := norm_add_le _ _
-        _ ≤ ‖μ‖ + B * ‖u‖ :=
-          add_le_add (norm_le_pi_norm μ _) ((norm_le_pi_norm (mv A v) _).trans hmv)
-        _ ≤ ‖μ‖ + B * ‖u‖ + ‖u‖ := le_add_of_nonneg_right hr
-    · rw [IV.encRow, dif_neg hi]
-      exact (heg i).trans (le_add_of_nonneg_left (add_nonneg (norm_nonneg μ) hBr))
-  nlinarith only [hdecode, hB, hr, mul_nonneg (norm_nonneg μ) hr]
-
 theorem encoded_polynomial {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j)) :
     ∀ j < d + k, Programs.Measurable.PolyBounded (P.encGate j) := by
   intro j hj
@@ -506,7 +478,7 @@ theorem polynomial_test_rate {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Pol
     · have e : prefixGate (d + k) P.encGate j = fun _ => 0 := funext fun u => if_neg hj
       rw [e]
       exact Programs.Measurable.PolyBounded.const (k := j) 0
-  obtain ⟨C, hC, hrow⟩ := P.decode_growth k
+  obtain ⟨C, hC, hrow⟩ := encRow_growth P.μ (CFC.sqrt P.S) k
   exact P.testRate_of_prefix (tr' := P.encTr) hm (fun _ _ => rfl) fun ε hε =>
     Programs.Measurable.netsor_measurable_master_rate (mat := P.encMat) (tr := P.encTr) (σ := P.encScale)
       (prefixGate_measurable P.encGate_measurable) hφ'

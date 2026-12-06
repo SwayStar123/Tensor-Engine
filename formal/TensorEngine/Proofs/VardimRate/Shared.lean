@@ -149,7 +149,7 @@ theorem shared_innovations_as (hf : S.Forward T)
     have hshared : Measurable (Forward.sharedHistory A n) :=
       (Forward.measurable_cropped_resampled A P.toMeas n).comp (Forward.restrictSeeds_measurePreserving n).measurable
     -- Push the exact history law of the coupling through the continuous class average.
-    rw [I.inputAverage_law S φ hf hφ c hψ.continuous n hn]
+    rw [I.inputAverage_law S φ hf (I.measurable_gates S φ hφ) c hψ.continuous.measurable n hn]
     calc
       _ = ((Forward.sharedLaw (I.d + T)).map (Forward.sharedHistory A n)).map
             fun H => empiricalAverage A n H c (I.encodedTest c ψ) := (Measure.map_map havg.measurable hshared).symm
