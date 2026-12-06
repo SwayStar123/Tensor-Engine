@@ -499,6 +499,52 @@ def gradFactors {N n} (act dact φ : ℝ → ℝ) (S : Finset (Fin N)) (x : Fin 
   else
     (moeDelta2 act dact φ c S w x χ e, moeH act w x)
 
+/-- Finite sums use only the zero and addition constructors. -/
+private lemma writable_sum {I : Type*} (S : Finset I) (x : I → Col N)
+    (hx : ∀ a ∈ S, Writable N (x a)) :
+    Writable N (fun n w i => ∑ a ∈ S, x a n w i) := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => simpa only [Finset.sum_empty] using (Writable.const (N := N) 0)
+  | @insert a S ha ih =>
+    simp only [Finset.sum_insert ha]
+    exact (hx a (Finset.mem_insert_self _ _)).add
+      (ih fun b hb => hx b (Finset.mem_insert_of_mem hb))
+
+/-- A one-coordinate statistic broadcasts the empirical mean. -/
+private lemma writable_mean {x : Col N} (hx : Writable N x) :
+    Writable N (fun n w _ => mean x n w) := by
+  let P : Vec 1 →L[ℝ] ℝ := ContinuousLinearMap.proj (0 : Fin 1)
+  have hP : ScalarSmooth (fun s : Vec 1 => P s) := by
+    refine ⟨P.differentiable, fun s => ⟨1, zero_lt_one, 0, ?_⟩⟩
+    intro x _ y _
+    simp [P.fderiv]
+  exact Writable.stat (fun s => P s) hP (x := fun _ => x) (fun _ => hx)
+
+/-- The input pre-activation is a sum of the trained input columns. -/
+private lemma writable_h1 {θ : ∀ n, MoeW N n → MoeW N n} (hw : Represents θ)
+    (x : Fin 2 → ℝ) : Writable N (fun n w => moeH1 (θ n w) x) := by
+  have hh1 : (fun n w => moeH1 (θ n w) x) =
+      (fun n w i => ∑ a, wU (θ n w) i a * x a) := by
+    funext n w i
+    simp only [moeH1, Ops.linear_apply, mul_one]
+  rw [hh1]
+  exact writable_sum Finset.univ _ fun a _ => (hw.1 a).mul (Writable.const (x a))
+
+/-- Gates operate on empirical router products, not on row values. -/
+private lemma writable_gate (hs : MoeSmooth act dact ddact φ dφ ddφ)
+    {θ : ∀ n, MoeW N n → MoeW N n} (hw : Represents θ)
+    (S : Finset (Fin N)) (x : Fin 2 → ℝ)
+    (hh : Writable N (fun n w => moeH act (θ n w) x)) (e : Fin N) :
+    Writable N (fun n w _ => moeGate act φ (1 / (n : ℝ)) S (θ n w) x e) := by
+  have hstat := Writable.stat _ (gate_regular hs.φ_c11 hs.dφ_c11 hs.φ_pos S e false)
+    (fun a => (hw.2.1 a).mul hh)
+  have hlogit (n) (w : MoeW N n) (a : Fin N) :
+      mean (fun n w i => wQ (θ n w) a i * moeH act (θ n w) x i) n w =
+        moeLogit act (1 / (n : ℝ)) (θ n w) x a := by
+    rw [mean, moeLogit, div_eq_mul_inv, one_div, mul_comm]
+  simpa only [hlogit, moeGate, Bool.false_eq_true, ite_false] using hstat
+
 /-- Astra §2, forward/backward columns [M]. Both gradient factors are writable:
 gate_regular on averages only, pointwise forward activation and derivative, same W2 transpose. -/
 lemma factors_writable (hs : MoeSmooth act dact ddact φ dφ ddφ) {l l' : ℝ → ℝ}
@@ -506,7 +552,28 @@ lemma factors_writable (hs : MoeSmooth act dact ddact φ dφ ddφ) {l l' : ℝ �
     (S : Finset (Fin N)) (x : Fin 2 → ℝ) (second : Bool) (e : Fin N) :
     Writable N (fun n w => (gradFactors act dact φ S x l (θ n w) second e).1) ∧
     Writable N (fun n w => (gradFactors act dact φ S x l (θ n w) second e).2) := by
-  sorry
+  have hh : Writable N (fun n w => moeH act (θ n w) x) :=
+    (writable_h1 hw x).scaleMap hs.act_c11
+  have hh2 (a : Fin N) : Writable N (fun n w => moeH2 act (θ n w) x a) :=
+    hw.2.2.2 false false a _ hh
+  have ha (a : Fin N) : Writable N (fun n w i => act (moeH2 act (θ n w) x a i)) :=
+    (hh2 a).scaleMap hs.act_c11
+  have hu (a : Fin N) : Writable N (fun n w => moeU act (θ n w) x a) :=
+    hw.2.2.2 true false a _ (ha a)
+  have hg (a : Fin N) := writable_gate hs hw S x hh a
+  have hy : Writable N (fun n w => moeY act φ (1 / (n : ℝ)) S (θ n w) x) :=
+    writable_sum S _ fun a _ => (hg a).mul (hu a)
+  have hout (n) (w : MoeW N n) :
+      mean (fun n w i => wv (θ n w) i * moeY act φ (1 / (n : ℝ)) S (θ n w) x i) n w =
+        moeOut act φ (1 / (n : ℝ)) S (θ n w) x := by
+    rw [mean, moeOut, Ops.linear_apply, div_eq_mul_inv, one_div]
+  have hχ : Writable N (fun n w _ => l (moeOut act φ (1 / (n : ℝ)) S (θ n w) x)) := by
+    simpa only [hout] using (writable_mean (hw.2.2.1.mul hy)).scaleMap hl
+  have hv := (hχ.mul (hg e)).mul hw.2.2.1
+  cases second with
+  | true => exact ⟨hv, ha e⟩
+  | false =>
+    exact ⟨(hw.2.2.2 true true e _ hv).mul ((hh2 e).scaleMap hs.dact_c11), hh⟩
 
 /-- Astra §2, vector SGD update [M]. The rescaled U, Q and v increments are finite sums
 of products of writable columns. In δh use the *trained* transpose action from Represents. -/
