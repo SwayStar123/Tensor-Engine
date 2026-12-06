@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .exponents import ONE, Mono, is_mono
-from .graph import Dim, Graph
+from .graph import Dim, Graph, exact_count
 from .lipschitz import layout_of
 
 
@@ -21,6 +21,20 @@ class CountAnalysis:
 
     def positive(self, count) -> tuple[Mono, ...] | None:
         return self._read(count, True)
+
+    def nonempty(self, count) -> tuple[Mono, ...] | None:
+        """The attained scale of a count known to be at least one (an executed pick succeeded on it): its certified
+        positive scale, else an O(1) bound's, else that of a forward tail slice of a positive source from int start
+        s >= 0, since E - s >= 1 gives E - s >= E / (s + 1)."""
+        if (scale := self.positive(count)) is not None:
+            return scale
+        if self.raw(count) == (ONE,):
+            return (ONE,)
+        if isinstance(count, tuple) and count[0] == "slice":
+            source, start, stop, step = count[1:]
+            if _is_int(start) and start >= 0 and stop is None and step in (None, 1):
+                return self.positive(source)
+        return None
 
     def _read(self, count, positive: bool) -> tuple[Mono, ...] | None:
         key = (positive, id(count))
@@ -151,6 +165,8 @@ def positive_count_scale(graph: Graph, count, analysis: CountAnalysis | None = N
             return None
         return (tuple(dict.fromkeys(term for scale in scales for term in scale)) if kind == "add"
                 else _count_product(scales))
+    if kind == "floordiv" and exact_count(args[1], graph.position_extents) == 1:     # x // 1 is x
+        return analysis.positive(args[0])
     if kind == "slice":
         source, start, stop, step = args
         if (start is None and stop is None

@@ -2779,17 +2779,19 @@ def upstream_ops(tensors: list[Tensor], within: set[int] | None = None) -> list[
     return found
 
 
-def _reading_params(graph: Graph, sites) -> set[str]:
-    """The parameters whose coefficients read an attained row at its (key, op) sites: a backward row's result reaches
-    those upstream of the op's inputs and, in a repeated block, of the block's output (the earlier layers); a forward
-    or delta row's value, those upstream of anything computed from its output (a branch joined downstream reads it
-    too)."""
+def _reading_params(d: Derivation, sites) -> set[str]:
+    """The parameters whose coefficients read an attained row at its (key, op) sites, each on the rows it sits on
+    (`_entry_rows`: none where it reads no live change): a backward row's result reaches those upstream of the inputs
+    it names and, in a repeated block, of the block's output (the earlier layers); a forward, delta or parameter row's
+    value, those upstream of anything computed from its output (a branch joined downstream reads it too)."""
     from .roles import blocks                       # (roles imports the primitives, as this module does)
-    names: set[str] = set()
+    graph, names = d.graph, set()
     for key, op in sites:
+        if not (rows := _entry_rows(d, key, op)):
+            continue
         if key[1] == "backward":
             fed = [b.output for b in blocks(graph).values() if any(o is op for o in b.ops)]
-            names |= upstream_params([*op.inputs, *fed])
+            names |= upstream_params([*(graph.tensors[name] for _, name in rows), *fed])
         else:
             names |= upstream_params(graph.downstream_tensors([op.output]))
     return names
@@ -6177,7 +6179,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.stated += _buffers_attained(derivation, divided)
     for statement, sites in structure.charged().items():
         derivation.stated += () if statement in derivation.stated else (statement,)
-        for name in sorted(_reading_params(graph, sites) & derivation.params.keys()):
+        for name in sorted(_reading_params(derivation, sites) & derivation.params.keys()):
             derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + (statement,)))
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})

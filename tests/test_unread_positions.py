@@ -6,6 +6,7 @@ engine's inits; read through the mean over positions it carries none (blind wave
 import itertools
 import math
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -22,7 +23,7 @@ from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, NONE, SOME, TOP, In
                                       transfer)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.rope import rotary
-from tensor_engine.validate import SMALL_SIZES, UPPER_ONLY_EPS, Check, _unrefused, module_conformance
+from tensor_engine.validate import SMALL_SIZES, UPPER_ONLY_DAMPED, Check, _unrefused, module_conformance
 from tests import bands
 
 pytestmark = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
@@ -468,8 +469,9 @@ def test_a_placed_reading_through_an_upper_only_path_is_not_a_lower_bound():
 
 
 class Split(nn.Module):
-    """p reaches the loss on two paths of one order: a clamped slice of a concat (attained, not placed: at these
-    lengths it reads q's last position) and zero-init r (placed, only bounded above)."""
+    """p reaches the loss on two paths of one order: a clamped slice of a positions concat (not placed: at these
+    lengths it reads q's last position; not attained: its slices are not derived, `concat.alike_slices`) and zero-init
+    r (placed, only bounded above)."""
 
     def __init__(self, width):
         super().__init__()
@@ -484,10 +486,11 @@ class Split(nn.Module):
 
 def test_a_lower_bound_is_read_on_paths_both_placed_and_attained():
     """Neither of p's paths is both placed and attained, so its gradient is only bounded above, with no lower end: in
-    torch it is exactly zero at init (each sweep alone reached the full order and once read it exact)."""
+    torch it is exactly zero at init. No attained path reaches its order, so withholding the unplaced read changes
+    nothing and attainment alone is the cause."""
     traced = trace(Split, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"}, axes={"width": (32, 64)})
     r = derive_for(traced.graph, ADAM, init={"r.weight": "zero"}).params["p.weight"].reading
-    assert r.bound is Bounds.UPPER and r.lower is None and Cause.UNPLACED in r.causes
+    assert r.bound is Bounds.UPPER and r.lower is None and r.causes == {Cause.UNATTAINED}
     model = Split(32).double()
     nn.init.zeros_(model.r.weight)
     model(torch.randn(4, 5, FEATURES, dtype=torch.float64)).sum().backward()
@@ -495,8 +498,8 @@ def test_a_lower_bound_is_read_on_paths_both_placed_and_attained():
 
 
 class Mixed(nn.Module):
-    """p's leading path (n^-1) is a clamped concat slice (not placed) through softplus (an unattained claim), its other
-    (n^-3) placed and attained; r's own gradient is attained."""
+    """p's leading path (n^-1) is a clamped positions concat slice (neither placed nor attained) through softplus (an
+    unattained claim), its other (n^-3) placed and attained; r's own gradient is attained."""
 
     def __init__(self, width):
         super().__init__()
@@ -524,7 +527,8 @@ def test_a_gradient_both_unattained_and_unplaced_names_both_causes():
     (finding,) = [f for f in lint(traced, derivation=d) if f.kind == "one_sided"]
     assert finding.params == ("p.bias", "p.weight")
     assert finding.reason.startswith("no attained backward path reaches the order of their gradients (cut at act "
-                                     "'softplus'); no path both placed and attained reaches that of their gradients:")
+                                     "'softplus', concat 'cat'); no path both placed and attained reaches that of "
+                                     "their gradients:")
     rules = _unrefused(parameterize(d, ADAM))
     result = module_conformance(Mixed, example, traced, d, rules, ADAM, ratios={"width": (1, 2, 4)}, seeds=2)
     rows = {c.name: c.undetermined for c in result["width"] if isinstance(c, Check) and c.quantity == "damped"}
@@ -548,7 +552,7 @@ def test_a_damped_row_opens_exactly_where_its_run_reads_a_short_state(sized):
     rows = {c.name: c.undetermined for c in result["width"] if isinstance(c, Check) and c.quantity == "damped"}
     short = f"{EPS_UPPER_READING.name} at scale=init"
     assert {name for name, why in rows.items()
-            if why is not None and why.startswith(UPPER_ONLY_EPS) and short in why} == {
+            if why is not None and why.startswith(UPPER_ONLY_DAMPED) and short in why} == {
         "p.weight", "p.bias", "q.weight", "q.bias"}
     assert rows["r.weight"] is None and rows["s.weight"] is None
 
@@ -754,8 +758,11 @@ def test_a_feature_concat_records_its_joined_axis_once_even_where_its_dim_repeat
     prim = of(op)
     assert op.attrs["joined"] == 1 and attr_axes(prim, op, None, "axis") == (1,)
     assert [relation[1:3] for relation in _placed(prim, op)] == [(n, h1), (n, h2)]
-    xs = [torch.zeros(2, 3, 2), torch.ones(2, 3, 1)]
-    assert torch.equal(prim.run(op, xs, None, None), torch.cat(xs, dim=2))
+    xs, checked = [torch.zeros(2, 1, 3, 2), torch.ones(2, 1, 3, 1)], []     # (batch, 1, n, h): the recorded layout
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, guard_shape_counts=True,
+                          check_extent=lambda *read: checked.append(read[1:]))
+    assert torch.equal(prim.run(op, xs, None, ctx), torch.cat(xs, dim=3))
+    assert checked == [("h1", h1, 2), ("h2", h2, 1)]      # each part's extent along the one joined axis
 
 
 class ScanJoined(nn.Module):

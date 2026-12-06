@@ -2231,12 +2231,6 @@ def _held_located(c: Crossover, held: Mapping[str, float]) -> Crossover:
     return c.unlocated() if any(b.size.axes & moved for b in c.located_by) else c
 
 
-def _held_over(d: Derivation, on_branch: frozenset[str]) -> Derivation:
-    """``d`` with each underived location of a divisor ``on_branch`` (`Executed.on_branch`) read as outside the
-    measured sizes, where its derived exponent holds (`_held`)."""
-    return _relocated(d, lambda c: _held(c, on_branch))
-
-
 def _held(c: Crossover, on_branch: frozenset[str]) -> Crossover:
     """``c`` read as outside the measured sizes where it is an underived location of a divisor ``on_branch``."""
     if c.claim == FLOORED_DIVISOR and c.crossover is None and c.tensor in on_branch and not c.premised:
