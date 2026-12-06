@@ -1470,6 +1470,23 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
             "aligned members"} <= names
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_routers_first_step_waits_on_alignment_only_under_a_step_growing_with_its_gradient(optimizer):
+    """`ROUTER_MAXIMALITY`'s step-0 reading (claims.MOE_ROUTER_FIRST_STEP_TIE, P430): at init the router's gradient
+    is a fresh readout, below its aligned one. SGD's lr is sized at the aligned reading, so its Theta(1) step waits on
+    `attainment step undetermined`; Adam's eps sits at the init reading, so its first step attains it. The members'
+    output weights and the embedding, whose gradients read no contrast, wait on nothing."""
+    d, _ = _moe_derived("sqrt_softplus", optimizer)
+    init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale="init"),
+                             d.evaluated_factors).params["W_router"].grad
+    assert init.strictly_below(d.params["W_router"].grad)
+    waiting, stated = onset.alignment_params(d, optimizer)
+    assert stated.name == "attainment step undetermined"
+    assert ("W_router" in waiting) is (optimizer is SGD) and not {"W_down", "embed"} & waiting
+    if optimizer is ADAM:
+        assert d.params["W_router"].eps_gradient == init
+
+
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
 def test_a_route_selecting_every_member_has_no_flip_term(every):
     """k = N at every size has no selection boundary: the change has no flip term (`route.FLIP`, the held reading's

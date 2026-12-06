@@ -1639,7 +1639,14 @@ ROUTE_MARGIN = Stated(
 ROUTER_MAXIMALITY = Stated(
     "router's own maximality",
     "a trained parameter upstream of a route's scores is sized by its own output's Theta(1) step (the per-parameter "
-    "maximal update), a convention: the routed output's maximality alone does not force it (p22 Theorem 13)")
+    "maximal update), a convention: the routed output's maximality alone does not force it (p22 Theorem 13). The "
+    "step is read at the aligned (training) gate gradient, the stable side: at init the gate gradient is a fresh "
+    "readout of the selected members' contrast, n^-1/2 below it (P430, conditional on its tangent Grams). So a step "
+    "growing with its gradient (SGD) moves the scores n^-1/2 at step 0 and Theta(1) only once that contrast aligns "
+    "(`attainment step undetermined`, which onset states there; one step's alignment can cancel, P430 eq. 8); a "
+    "normalised step with eps at the init reading (`solve.size_eps`) takes it at step 0. On one layer, one SGD step "
+    "and one Adam step with eps not shrinking with the init gradient leave the scores o(1) "
+    "(claims.MOE_ROUTER_FIRST_STEP_TIE)")
 
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
