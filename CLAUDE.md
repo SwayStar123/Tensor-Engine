@@ -48,6 +48,11 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **Assumptions are explicit** (`assumptions.py`, `Derivation.stated`), derived from structure where possible.
 - **Formal work verifies the engine.** Each proof says what engine computation or assumption it verifies; a theorem
   about a separate model counts only as far as that model is tied to the shipped code.
+- **Verified core, single source.** Soundness-critical decision procedures (bound kinds, read analysis, draw
+  independence, hidden keys, and every new one) are written once in executable Lean (`formal/TensorEngine/Core/`) with
+  soundness proofs, compiled into the native library the engine calls (`tensor_engine/core.py`, `tools/build_core.py`).
+  No Python twin. Without the compiled core the engine takes a conservative path, sound by construction, and states
+  that the core was unavailable. The Lean-model-vs-torch boundary stays covered by differential tests.
 - **Lean, readable code.** No dead code, duplication, unneeded abstraction, or `;`-chained lines. One concept per module.
   Tests must test what they claim (no count-only asserts, no tolerances loosened to pass, no silent opt-outs).
 - **Short docs.** Docstrings do not restate signatures; comments are one line where possible; todo / done / findings /
@@ -76,6 +81,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
     watch` from this checkout, longest timeout, re-arm on expiry). Each line is one task done, failed or asking a
     question: act on it. Never wait on or poll agents one by one.
   - `pool_send` for follow-ups and answers, `pool_stop` for a runaway, `pool_done` once a task is merged or abandoned.
+  - A local pool agent never ends its turn while its own background job or subagent runs: a finished turn never wakes.
   - Prompts are self-contained, state the binding rules (this file), ask for the real pytest summary line, and forbid
     regenerating the execution golden (it is regenerated on the Windows reference machine). Never trust an agent's
     test claims: merge only on raw logs.
@@ -105,6 +111,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
   overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only concern is breakage
   or compatibility are discarded. New Lean theorems also get the adversarial statement review (`docs/cloud_tasks.md`,
   "Statement quality bar").
+  Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
+  later becomes a failing test or a corrected statement.
 - **Claude** leads, verifies (suites, goldens, probes, all in the cloud), adjudicates review findings, and runs the
   Windows execution golden here. Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
