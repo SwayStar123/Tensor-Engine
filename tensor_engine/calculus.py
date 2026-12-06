@@ -52,10 +52,9 @@ from .grades import Expression, Formed, Grade, Homogeneity, Norm, RowScaling, St
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter, Part, total
 from .newton_schulz import Orthogonaliser
-from .symbolic_betas import Gaps
-from .ratio_form import RatioClaims, RatioForm, ResponseScope, executes_adam_update, ratio_claims
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
+from .ratio_form import RatioClaims, RatioForm, ResponseScope, executes_adam_update, ratio_claims
 from .symbolic_betas import Gaps, NotEvaluated
 from .unit_ball import UnitBall
 from .working_precision import working_dtype
