@@ -31,6 +31,7 @@ import TensorEngine.Axioms.Dropout
 import TensorEngine.Axioms.BatchLimit
 import TensorEngine.Axioms.AdamBatch
 import TensorEngine.Axioms.MuonBatch
+import TensorEngine.Axioms.SpanBatch
 import TensorEngine.Axioms.AdamRelu
 import TensorEngine.Axioms.AttentionAdam
 import TensorEngine.Axioms.NormLimit
@@ -98,6 +99,7 @@ import TensorEngine.Axioms.HyperFeedback
 import TensorEngine.Axioms.HyperDepth
 import TensorEngine.Axioms.Readouts
 import TensorEngine.Axioms.Decay
+import TensorEngine.Axioms.MuonSusceptibility
 import TensorEngine.Axioms.RouteFlips
 import TensorEngine.Axioms.FilterKernels
 import TensorEngine.Axioms.FilterWitnesses

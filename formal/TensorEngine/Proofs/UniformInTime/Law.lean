@@ -171,15 +171,15 @@ theorem initial_rows (η y : ℝ) (T : ℕ) (Ws : Idx (tK T + 1) n → ℝ) (i :
   constructor
   · change eg (tG Real.tanh D (fun f => f - y) η T Ws i) 0 = _
     rw [eg, dite_eq_left (by omega)]
-    dsimp only [tG]
+    dsimp only [tG, filterG]
     rw [show (⟨0, by omega⟩ : Fin (tK T)) = Fin.castLE hK (0 : Fin 2) from rfl, h0]
-    simp [gvarsT, Fin.snoc, tTr, GenX.xin, xM, tPhi, hmat0,
+    simp [gvarsT, Fin.snoc, tTr, GenX.xin, xM, tPhi, filterPhi, hmat0,
       TensorEngine.Ops.linear_apply, blk, div_eq_mul_inv, mul_comm]
   · change eg (tG Real.tanh D (fun f => f - y) η T Ws i) 1 = _
     rw [eg, dite_eq_left (by omega)]
-    dsimp only [tG]
+    dsimp only [tG, filterG]
     rw [show (⟨1, by omega⟩ : Fin (tK T)) = Fin.castLE hK (1 : Fin 2) from rfl, h1]
-    simp [gvarsT, Fin.snoc, tTr, GenX.xin, xM, tPhi, hmat1,
+    simp [gvarsT, Fin.snoc, tTr, GenX.xin, xM, tPhi, filterPhi, hmat1,
       TensorEngine.Ops.linear_apply, blk, div_eq_mul_inv, mul_comm]
 
 /-- The initialization is exactly the weights read by tState at time zero. -/

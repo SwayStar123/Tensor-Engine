@@ -54,35 +54,37 @@ section Backward
 
 variable {act dact dl : ℝ → ℝ} {B : ℝ}
     (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl)
-    (η : ℝ) (T : ℕ)
+    (T : ℕ) (U W V : HistoryLinear)
 
 /-- The backward field as a function of the program's moments and row. -/
 def backwardRow {k : ℕ} (t : ℕ) (m u : Fin k → ℝ) : ℝ :=
-  eg u (bIdx T t) - η * ∑ s : Fin t, eg m (qIdx T s t) *
-    act (h1F act dact η T (eg u) (eg m) s)
+  W.retention t * eg u (bIdx T t) + ∑ s : Fin t, W.weight t s * (eg m (qIdx T s t) *
+    act (filterH1 act dact T U W (eg u) (eg m) s))
 
 include ha hd hB in
 lemma msStab_backwardRow {k : ℕ} (m0 : Fin k → ℝ) (t : ℕ) :
-    MsStab (backwardRow (act := act) (dact := dact) η T t) m0 :=
-  msStab_sub (msStab_eg _) (msStab_smulc η (msStab_finset_sum univ fun s _ =>
-    msStab_smul (c := fun m : Fin k → ℝ => eg m (qIdx T s t))
-      (continuous_eg _).continuousAt (msStab_comp ha (msStab_h1F ha hd hB η T m0 s))))
+    MsStab (backwardRow (act := act) (dact := dact) T U W t) m0 :=
+  msStab_add (msStab_smulc _ (msStab_eg _)) (msStab_finset_sum univ fun s _ =>
+    msStab_smulc _ (msStab_smul (c := fun m : Fin k → ℝ => eg m (qIdx T s t))
+      (continuous_eg _).continuousAt
+      (msStab_comp ha (msStab_filterH1 ha hd hB T _ _ (U.continuousAt_const m0) (W.continuousAt_const m0)
+        eg (fun j => (continuous_eg j).continuousAt) s))))
 
 lemma backwardRow_eq_dx1 {n t : ℕ} (ht : t < T) (Ws : Idx (tK T + 1) n → ℝ) (i : Fin n) :
-    backwardRow (act := act) (dact := dact) η T t
-      (fun c : Fin (tK T) => tMo act dact dl η T Ws c) (tG act dact dl η T Ws i) =
-      netDx1 act dact dl (tState act dact dl η T Ws t).2.1
-        (tState act dact dl η T Ws t).1 (tState act dact dl η T Ws t).2.2 ![1, 0] i := by
-  rw [tInv_dx1 ht (tInv_all t ht.le)]
+    backwardRow (act := act) (dact := dact) T U W t
+      (fun c : Fin (tK T) => filterMo act dact dl T U W V Ws c) (filterG act dact dl T U W V Ws i) =
+      netDx1 act dact dl (filterState act dact dl T U W V Ws t).2.1
+        (filterState act dact dl T U W V Ws t).1 (filterState act dact dl T U W V Ws t).2.2 ![1, 0] i := by
+  rw [filterState_dx1 act dact dl T U W V Ws ht]
   unfold backwardRow
-  congr 2
+  congr 1
   apply sum_congr rfl
   intro s _
   have hq : qIdx T s t < tK T :=
     (qIdx_lt_bIdx (s.isLt.trans ht)).trans (bIdx_lt_tK T ht.le)
   rw [eg_mom _ hq]
-  congr 2
-  apply h1F_congr2 _ _ _ _ s (s.isLt.trans ht).le
+  congr 3
+  apply filterH1_congr _ _ _ _ s (s.isLt.trans ht).le
   · intro j hj
     rfl
   · intro b hb
@@ -90,25 +92,53 @@ lemma backwardRow_eq_dx1 {n t : ℕ} (ht : t < T) (Ws : Idx (tK T + 1) n → ℝ
       (fIdx_lt_tK T (s.isLt.trans ht).le))
 
 include ha hd hB hl in
-/-- At every fixed learning rate, the actual T-step backward field has vanishing
-    empirical squared tails. Gaussian initialization discharges all probabilistic premises. -/
-theorem tState_dx1_empUI {t : ℕ} (ht : t < T) :
+/-- Pointwise empirical uniform integrability of the backward field. -/
+theorem filterState_dx1_empUI {t : ℕ} (ht : t < T) :
+    EmpUI (fun n (Ws : Idx (tK T + 1) n → ℝ) =>
+      netDx1 act dact dl (filterState act dact dl T U W V Ws t).2.1
+        (filterState act dact dl T U W V Ws t).1 (filterState act dact dl T U W V Ws t).2.2 ![1, 0]) := by
+  let φ := filterPhi act dact dl T U W V
+  let ψ := filterPsi act dact dl T U W V
+  let m k (c : Fin k) := momStar (tMat T) (tTr T) (fun _ => 1) φ ψ (tK T) c
+  have h := executed_stable_empUI (tMat T) (tTr T) (fun _ => 1)
+    (fun k _ => msStab_filterPhi_fixed ha hd hB hl.continuous T U W V (m k))
+    (fun k _ => avgStab_filterPsi_fixed ha hd hB hl.continuous T U W V (m k))
+    (msStab_backwardRow ha hd hB T U W (m (tK T)) t)
+  change EmpUI (fun n Ws i => backwardRow (act := act) (dact := dact) T U W t
+    (fun c : Fin (tK T) => filterMo act dact dl T U W V Ws c) (filterG act dact dl T U W V Ws i)) at h
+  simpa only [backwardRow_eq_dx1 T U W V ht] using h
+
+include ha hd hB hl in
+theorem filterState_readout_empUI {t : ℕ} (ht : t ≤ T) :
+    EmpUI (fun n (Ws : Idx (tK T + 1) n → ℝ) =>
+      (filterState act dact dl T U W V Ws t).2.2) := by
+  let φ := filterPhi act dact dl T U W V
+  let ψ := filterPsi act dact dl T U W V
+  let m k (c : Fin k) := momStar (tMat T) (tTr T) (fun _ => 1) φ ψ (tK T) c
+  have h := executed_stable_empUI (tMat T) (tTr T) (fun _ => 1)
+    (fun k _ => msStab_filterPhi_fixed ha hd hB hl.continuous T U W V (m k))
+    (fun k _ => avgStab_filterPsi_fixed ha hd hB hl.continuous T U W V (m k))
+    (msStab_filterV (k := tK T) ha hd hB hl.continuous T _ _
+      (W.continuousAt_const (m (tK T))) (V.continuousAt_const (m (tK T)))
+      eg (fun j => (continuous_eg j).continuousAt) t)
+  have he (n : ℕ) (Ws : Idx (tK T + 1) n → ℝ) (i : Fin n) :
+      filterV act dact dl T W V (filterRow act dact dl T U W V Ws i)
+        (eg fun c : Fin (tK T) => filterMo act dact dl T U W V Ws c) t =
+      (filterState act dact dl T U W V Ws t).2.2 i :=
+    (filterH2_congr (act := act) (dact := dact) (dl := dl) (W := W) (V := V)
+      _ _ _ _ t ht (fun _ _ => rfl) (fun b hb => eg_mom _ (hb.trans (fIdx_lt_tK T ht)))).2
+  change EmpUI (fun n Ws i => filterV act dact dl T W V (filterRow act dact dl T U W V Ws i)
+    (eg fun c : Fin (tK T) => filterMo act dact dl T U W V Ws c) t) at h
+  simpa only [he] using h
+
+include ha hd hB hl in
+/-- Pointwise empirical uniform integrability of the SGD backward field. -/
+theorem tState_dx1_empUI (η : ℝ) {t : ℕ} (ht : t < T) :
     EmpUI (fun n (Ws : Idx (tK T + 1) n → ℝ) =>
       netDx1 act dact dl (tState act dact dl η T Ws t).2.1
         (tState act dact dl η T Ws t).1 (tState act dact dl η T Ws t).2.2 ![1, 0]) := by
-  have h := executed_stable_empUI (tMat T) (tTr T) (fun _ => 1)
-    (fun k _ => msStab_tPhi ha hd hB hl.continuous η T
-      (fun c : Fin k => momStar (tMat T) (tTr T) (fun _ => 1)
-        (tPhi act dact dl η T) (tPsi act dact dl η T) (tK T) c))
-    (fun k _ => avgStab_tPsi ha hd hB hl.continuous η T
-      (fun c : Fin k => momStar (tMat T) (tTr T) (fun _ => 1)
-        (tPhi act dact dl η T) (tPsi act dact dl η T) (tK T) c))
-    (msStab_backwardRow ha hd hB η T
-      (fun c : Fin (tK T) => momStar (tMat T) (tTr T) (fun _ => 1)
-        (tPhi act dact dl η T) (tPsi act dact dl η T) (tK T) c) t)
-  change EmpUI (fun n Ws i => backwardRow (act := act) (dact := dact) η T t
-    (fun c : Fin (tK T) => tMo act dact dl η T Ws c) (tG act dact dl η T Ws i)) at h
-  simpa only [backwardRow_eq_dx1 η T ht] using h
+  simpa only [sgd_filterState_eq ht.le] using filterState_dx1_empUI ha hd hB hl T
+    (sgdLinear η) (sgdLinear η) (sgdLinear η) ht
 
 end Backward
 

@@ -41,14 +41,15 @@ class Cfg:
     """`BatchLimit.Cfg` and its derived layout (Defs.lean): d, B batch inputs X[:B], E evaluation inputs X[B:], T steps,
     labels y_b for the per-example logistic losses (``linear_loss``: ℓ' ≡ 1 instead, the loss of `wit2Cfg`)."""
 
-    def __init__(self, X, labels, E, T, eta=ETA, linear_loss=False):
+    def __init__(self, X, labels, E, T, eta=ETA, linear_loss=False, span=False):
+        self.span = span
         self.linear_loss = linear_loss
         self.X = [list(map(float, x)) for x in X]
         self.d, self.B, self.E, self.T, self.eta = len(self.X[0]), len(self.X) - E, E, T, eta
         self.y = list(labels) + [0.0] * E            # dl b for b >= B: 0 (never read; evaluation inputs have no transposed use)
         self.P, self.o = self.B + E, self.d + 1
         self.N = T * self.P
-        self.bsz = 2 * self.N + 3
+        self.bsz = (4 if span else 2) * self.N + 3
         self.nb = self.N + self.P
         self.K = self.o + self.bsz * self.nb
 
@@ -63,7 +64,7 @@ class Cfg:
         return self.P * (s // self.P)
 
     def wt(self, b):
-        return 1.0 / self.B if b < self.B else 0.0
+        return 1.0 / self.B if self.span or b < self.B else 0.0
 
     def gram(self, a, b):
         return sum(p * q for p, q in zip(self.X[a], self.X[b]))
@@ -85,11 +86,11 @@ class Cfg:
 
     def is_w(self, k):
         return k >= self.o and (self.pos(k) == self.N or (self.pos(k) == 2 * self.N + 2 and self.step(k) < self.N
-                                                           and self.step(k) % self.P < self.B))
+                                                           and (self.span or self.step(k) % self.P < self.B)))
 
     def tr(self, k):
         return (k >= self.o and self.pos(k) == 2 * self.N + 2 and self.step(k) < self.N
-                and self.step(k) % self.P < self.B)
+                and (self.span or self.step(k) % self.P < self.B))
 
     def mat(self, k):
         return 0 if self.is_w(k) else k + 1
@@ -149,7 +150,7 @@ def _prog(cfg, lib, kind="tanh"):
     def inputs(g, m, k, n, lib_):
         if k >= c.o and c.pos(k) == c.N:
             return tanh(h1(g, m, c.step(k)))
-        if k >= c.o and c.pos(k) == 2 * c.N + 2 and c.step(k) < c.N and c.step(k) % c.P < c.B:
+        if k >= c.o and c.pos(k) == 2 * c.N + 2 and c.step(k) < c.N and (c.span or c.step(k) % c.P < c.B):
             return d2(g, m, c.step(k))
         return torch.ones(n, dtype=D) if lib_ is torch else np.ones(n)
 
@@ -157,12 +158,17 @@ def _prog(cfg, lib, kind="tanh"):
         if b < c.o:
             return None
         p, s = c.pos(b), c.step(b)
-        if p < c.N and p < c.cut(s):
+        last = s if c.span else c.cut(s) - 1
+        if p < c.N and p <= last:
             return tanh(h1(g, m, p)) * tanh(h1(g, m, s))
         if p == c.N + 1:
             return vv(g, m, s) * tanh(h2(g, m, s))
-        if c.N + 2 <= p < 2 * c.N + 2 and p - (c.N + 2) < c.cut(s):
+        if c.N + 2 <= p < 2 * c.N + 2 and p - (c.N + 2) <= last:
             return d2(g, m, p - (c.N + 2)) * d2(g, m, s)
+        if c.span and 2 * c.N + 3 <= p < 3 * c.N + 3 and p - (2 * c.N + 3) <= s:
+            return d2(g, m, p - (2 * c.N + 3)) * tanh(h1(g, m, s))
+        if c.span and 3 * c.N + 3 <= p < 4 * c.N + 3 and p - (3 * c.N + 3) <= s:
+            return tanh(h1(g, m, p - (3 * c.N + 3))) * d2(g, m, s)
         return None
     mat = tuple(c.mat(k) for k in range(c.K))
     tr = tuple(c.tr(k) for k in range(c.K))
@@ -250,10 +256,9 @@ def test_claims_statements():
     for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
         ident, text = claim.lean_identity, claim.statement
         assert "NonDegenerate" not in ident and "Function.Injective" not in ident and "≠ 0" not in ident
-        assert "Lip c.act" in ident and "Lip c.dact" in ident and "|c.dact x| ≤ B" in ident
-        assert "NOT assumed" in text and "fixed number of steps T" in text and "no rate" in text
-        assert "relu is excluded" in text
-    assert "`batch_mlp_t_steps_network_law`" in BATCH_MLP_T_STEPS_EXECUTED_FREE.statement
+        assert "Lip c.act" in ident and "Lip c.dact" in ident and "|c.dact x| ≤ Bd" in ident
+        assert "Restated over SpanBatch" in text and "zero loss derivative" in text
+    assert "PseudoLipschitz" not in BATCH_MLP_T_STEPS_FREE.lean_identity
     assert "evaluation" in BATCH_MLP_T_STEPS_EXECUTED.statement
     # the relu theorems are conditional on KO only; ND enters only the every-degree conclusion
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity
@@ -269,7 +274,7 @@ def test_claims_statements():
     assert "relu'(0) = 0" in BATCH_MLP_GRADIENT.statement and "does NOT apply" in BATCH_MLP_GRADIENT.statement
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity
     assert "Lip c.act" not in ident and "pwFun c.tPhiE = c.tPhi" in ident
-    assert BATCH_MLP_TRAINED_AVERAGES.terms == () and "Lipschitz φ" in BATCH_MLP_TRAINED_AVERAGES.statement
+    assert BATCH_MLP_TRAINED_AVERAGES.terms == () and "Lipschitz tests" in BATCH_MLP_TRAINED_AVERAGES.statement
     # KinksOK from nonzero inputs and freshness: the limits without KinksOK; the zero-input failure is syntactic
     ko = BATCH_RELU_KINKS_OK
     imp, zero, nd = ko.lean_identity.strip().split(") ∧\n  (")          # the three conjuncts of the claim
@@ -298,10 +303,10 @@ def test_claims_statements():
     assert "BatchLimit.wit2Cfg.act = Ops.relu" in ident and "∃ j : Fin BatchLimit.wit2Cfg.d" in ident
     assert "Programs.GenX.Lip φ" in BATCH_RELU_TRAINED_AVERAGES_FRESH.lean_identity
     ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
-    assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident
+    assert "b < c.P" in ident and "c.spanOutputStar t b" in ident
     # the weighted claim: the exact identity for every aggregation, the limit at the class σ b, the tanh instance
     ident = BATCH_MLP_TANH_WEIGHTED.lean_identity
-    assert "Programs.Agg c.B B σ s dl c.dl" in ident and "s b * c.momLim (c.outIdx (t * c.P + σ b))" in ident
+    assert "Programs.Agg c.B B σ s dl c.dl" in ident and "s b * c.spanOutputStar t (σ b)" in ident
     assert "s b * ys b = κ (σ b)" in ident and "fun b j => s b * X (σ b) j" in ident
     assert "(B' : ℝ) * mult u / B" in ident and "NonDegenerate" not in ident
 
@@ -466,10 +471,10 @@ def test_engine_sgd_rules_are_this_network():
 
 # ----- the limit --------------------------------------------------------------------------------------------------
 
-def _limit_case():
+def _limit_case(span=False):
     # d = 2, two batch inputs (not parallel: the Gram matrix is nonsingular here; the Lean theorem does not need it)
     # and one evaluation input; T = 1 step, labels (+1, −1), a large step so that the output moves by Θ(1)
-    return Cfg([[1.0, 0.0], [0.6, 0.8], [-0.3, 0.9]], labels=[1.0, -1.0], E=1, T=1, eta=2.0)
+    return Cfg([[1.0, 0.0], [0.6, 0.8], [-0.3, 0.9]], labels=[1.0, -1.0], E=1, T=1, eta=2.0, span=span)
 
 
 def _stats(cfg, g, m, fns, lib):
@@ -480,9 +485,12 @@ def _stats(cfg, g, m, fns, lib):
     relu = (lambda x: x.clamp(min=0)) if lib is torch else (lambda x: np.maximum(x, 0))
     ab = torch.abs if lib is torch else np.abs
     ms = [float((g[cfg.f_idx(s)] ** 2).mean()) for s in (0, 3, 4)] + [float((g[cfg.b_idx(s)] ** 2).mean()) for s in (0, 1)]
+    if cfg.span:
+        ms = [m[cfg.p_idx(0, 0)], m[cfg.p_idx(0, 3)], m[cfg.q_idx(0, 0)],
+              m[cfg.o + 2 * cfg.N + 3 + cfg.bsz * 3]]
     trained = ([float(relu(h1(g, m, s)).mean()) for s in (3, 4, 5)] + [float(relu(h2(g, m, s)).mean()) for s in (3, 4, 5)]
                + [float(ab(vv(g, m, 3)).mean())])
-    return ([m[cfg.out_idx(s)] for s in range(cfg.nb)] + ms + [float((g[cfg.f_idx(0)] * g[cfg.f_idx(3)]).mean())]
+    return ([m[cfg.out_idx(s)] for s in range(cfg.nb)] + ms + ([] if cfg.span else [float((g[cfg.f_idx(0)] * g[cfg.f_idx(3)]).mean())])
             + trained)
 
 
@@ -506,7 +514,14 @@ def test_batch_limit_numeric():
     f_(tP+b) on the batch inputs and on the evaluation input, before and after the batch step, second-moment averages of
     the program's G-vars, and averages of relu / |.| of the trained first layer, second layer and readout weights approach
     the limit row map's values (Monte Carlo over `zG K θ*`), the error shrinking with the width (~ n^-1/2)."""
-    _, target, errs, _ = _limit_errors(_limit_case(), "tanh")
+    cfg = _limit_case(span=True)
+    g, m, W, _ = _run(cfg, 20, torch.Generator().manual_seed(7))
+    params = (torch.stack(g[:cfg.d], dim=1), W, g[cfg.d])
+    for t in range(cfg.T + 1):
+        expected = torch.as_tensor([m[cfg.out_idx(t * cfg.P + b)] for b in range(cfg.P)], dtype=D)
+        torch.testing.assert_close(_outputs(cfg, *params), expected, atol=1e-12, rtol=0)
+        params = _lean_step(cfg, *params)
+    _, target, errs, _ = _limit_errors(cfg, "tanh")
     assert np.max(np.abs(target[3:6] - target[:3])) > 0.15               # one batch step moves the outputs by Θ(1)
     assert np.all(errs[-1] < 0.15), (errs, target)
     assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)

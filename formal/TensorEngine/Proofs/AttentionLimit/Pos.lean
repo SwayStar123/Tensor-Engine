@@ -23,14 +23,14 @@ lemma mem_oppBefore_fo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
     a ∈ oppBefore (numbering S d T) (attnSpec x η dl) (Tag.fo t p) ↔ ∃ t' p', a = Tag.bo t' p' ∧ t'.val < t.val := by
   simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
     cls_idx_opp_iff]
-  cases a <;> simp [attnSpec, attnUse, Tag.rk, Tag.enc] <;> omega
+  cases a <;> simp [attnSpec, attnSpecWith, attnUse, Tag.rk, Tag.enc] <;> omega
 
 /-- Before a transposed output use, the opposite class consists of forward uses through that block. -/
 lemma mem_oppBefore_bo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
     a ∈ oppBefore (numbering S d T) (attnSpec x η dl) (Tag.bo t p) ↔ ∃ t' p', a = Tag.fo t' p' ∧ t'.val ≤ t.val := by
   simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
     cls_idx_opp_iff]
-  cases a <;> simp [attnSpec, attnUse, Tag.rk, Tag.enc] <;> omega
+  cases a <;> simp [attnSpec, attnSpecWith, attnUse, Tag.rk, Tag.enc] <;> omega
 
 /-- W_Q, W_K, W_V are never used transposed. -/
 lemma oppBefore_fwd (a : Tag S d T) (h : attnUse a = some (0, false) ∨ attnUse a = some (1, false) ∨
@@ -39,7 +39,7 @@ lemma oppBefore_fwd (a : Tag S d T) (h : attnUse a = some (0, false) ∨ attnUse
   simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, Finset.notMem_empty, iff_false,
     cls_idx_opp_iff]
   rintro ⟨-, w, dir, ha, hb⟩
-  rcases h with h | h | h <;> simp only [attnSpec] at ha <;> rw [h] at ha <;> cases ha <;> cases b <;> simp [attnSpec, attnUse] at hb
+  rcases h with h | h | h <;> simp only [attnSpec, attnSpecWith] at ha <;> rw [h] at ha <;> cases ha <;> cases b <;> simp [attnSpec, attnSpecWith, attnUse] at hb
 
 end Families
 

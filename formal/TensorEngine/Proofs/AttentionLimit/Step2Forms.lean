@@ -40,27 +40,38 @@ variable (ht : t.val = 0)
 include ht
 
 lemma g0_Q (p : Fin S) : (sdF η dl m t).Q p = bs (Tag.fq p) := by
-  rw [sdF_eq]; simp [locOf, qF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, qFWith, sum_fin_zero' t ht]
 lemma g0_K (p : Fin S) : (sdF η dl m t).K p = bs (Tag.fk p) := by
-  rw [sdF_eq]; simp [locOf, kF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, kFWith, sum_fin_zero' t ht]
 lemma g0_V (p : Fin S) : (sdF η dl m t).V p = bs (Tag.fv p) := by
-  rw [sdF_eq]; simp [locOf, vvF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, vvFWith, sum_fin_zero' t ht]
 lemma g0_A (p : Fin S) : (sdF η dl m t).A p = ∑ q, pw m t p q • bs (Tag.fv q) := by
-  rw [sdF_eq]; simp [locOf, aF, vvF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, aFWith, vvFWith, sum_fin_zero' t ht]
 lemma g0_Y (p : Fin S) : (sdF η dl m t).Y p = bs (Tag.fo t p) := by
-  rw [sdF_eq]; simp [locOf, yF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, yFWith, sum_fin_zero' t ht]
 lemma g0_v : (sdF η dl m t).v = bs Tag.rd := by
-  rw [sdF_eq]; simp [locOf, rdF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, rdFWith, sum_fin_zero' t ht]
 lemma g0_gy (p : Fin S) : (sdF η dl m t).gy p = dl p (m (Tag.fm t p)) • bs (Tag.rd : Tag S d T) := by
-  rw [sdF_eq]; simp [locOf, gyF, rdF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, gyFWith, rdFWith, sum_fin_zero' t ht]
 lemma g0_gA (p : Fin S) : (sdF η dl m t).gA p = bs (Tag.bo t p) := by
-  rw [sdF_eq]; simp [locOf, gAF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, gAFWith, sum_fin_zero' t ht]
 lemma g0_gV (q : Fin S) : (sdF η dl m t).gV q = ∑ p, pw m t p q • bs (Tag.bo t p) := by
-  rw [sdF_eq]; simp [locOf, gVF, gAF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, gVFWith, gAFWith, sum_fin_zero' t ht]
 lemma g0_gQ (p : Fin S) : (sdF η dl m t).gQ p = ∑ q, dSF m t p q • bs (Tag.fk q) := by
-  rw [sdF_eq]; simp [locOf, gQF, kF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, gQFWith, kFWith, sum_fin_zero' t ht]
 lemma g0_gK (q : Fin S) : (sdF η dl m t).gK q = ∑ p, dSF m t p q • bs (Tag.fq p) := by
-  rw [sdF_eq]; simp [locOf, gKF, qF, sum_fin_zero' t ht]
+  unfold sdF
+  rw [sdF_eqWith]; simp [locOfWith, Training.uniform, filterForm_sgd, gKFWith, qFWith, sum_fin_zero' t ht]
 
 end B0
 
@@ -70,36 +81,47 @@ include ht ht'
 
 lemma g1_Q (p : Fin S) :
     (sdF η dl m t).Q p = bs (Tag.fq p) - η • ∑ p', m (Tag.gh p' p) • (sdF η dl m t').gQ p' := by
-  rw [sdF_eq]; simp only [locOf, qF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, qFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 lemma g1_K (p : Fin S) :
     (sdF η dl m t).K p = bs (Tag.fk p) - η • ∑ p', m (Tag.gh p' p) • (sdF η dl m t').gK p' := by
-  rw [sdF_eq]; simp only [locOf, kF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, kFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 lemma g1_V (p : Fin S) :
     (sdF η dl m t).V p = bs (Tag.fv p) - η • ∑ p', m (Tag.gh p' p) • (sdF η dl m t').gV p' := by
-  rw [sdF_eq]; simp only [locOf, vvF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, vvFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 lemma g1_A (p : Fin S) : (sdF η dl m t).A p = ∑ q, pw m t p q • (sdF η dl m t).V q := by
-  rw [sdF_eq]; simp only [locOf, aF, vvF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, aFWith, vvFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 lemma g1_Y (p : Fin S) :
     (sdF η dl m t).Y p
       = bs (Tag.fo t p) - η • ∑ p', m (Tag.aa t t' p' p) • (sdF η dl m t').gy p' := by
-  rw [sdF_eq]; simp only [locOf, yF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, yFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 lemma g1_v :
     (sdF η dl m t).v
       = bs (Tag.rd : Tag S d T) - η • ∑ p', dl p' (m (Tag.fm t' p')) • (sdF η dl m t').Y p' := by
-  rw [sdF_eq]; simp only [locOf, rdF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, rdFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 omit ht ht' in
 lemma g1_gy (p : Fin S) : (sdF η dl m t).gy p = dl p (m (Tag.fm t p)) • (sdF η dl m t).v := by
-  rw [sdF_eq]; simp only [locOf, gyF]
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, gyFWith]
 lemma g1_gA (p : Fin S) :
     (sdF η dl m t).gA p
       = bs (Tag.bo t p) - η • ∑ p', m (Tag.yy t t' p' p) • (sdF η dl m t').A p' := by
-  rw [sdF_eq]; simp only [locOf, gAF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, gAFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 lemma g1_gV (q : Fin S) : (sdF η dl m t).gV q = ∑ p, pw m t p q • (sdF η dl m t).gA p := by
-  rw [sdF_eq]; simp only [locOf, gVF, gAF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, gVFWith, gAFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 lemma g1_gQ (p : Fin S) : (sdF η dl m t).gQ p = ∑ q, dSF m t p q • (sdF η dl m t).K q := by
-  rw [sdF_eq]; simp only [locOf, gQF, kF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, gQFWith, kFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 lemma g1_gK (q : Fin S) : (sdF η dl m t).gK q = ∑ p, dSF m t p q • (sdF η dl m t).Q p := by
-  rw [sdF_eq]; simp only [locOf, gKF, qF, sum_fin_one' t ht, stp_one' t t' ht ht']
+  unfold sdF
+  rw [sdF_eqWith]; simp only [locOfWith, Training.uniform, filterForm_sgd, gKFWith, qFWith, sum_fin_one' t ht, stp_one' t t' ht ht']
 
 end B1
 
@@ -161,16 +183,18 @@ lemma sum_fin_two_val {M : Type*} [AddCommMonoid M] (f : Fin (2 : Fin (2 + 1)).v
 lemma sd2_Q (p : Fin S) :
     (sdF η dl m 2).Q p = bs (Tag.fq p)
       - η • (∑ p', m (Tag.gh p' p) • (sdF η dl m 0).gQ p' + ∑ p', m (Tag.gh p' p) • (sdF η dl m 1).gQ p') := by
-  rw [sdF_eq]
-  simp only [locOf, qF]
+  unfold sdF
+  rw [sdF_eqWith]
+  simp only [locOfWith, Training.uniform, filterForm_sgd, qFWith]
   rw [sum_fin_two_val]
   rfl
 
 lemma sd2_K (p : Fin S) :
     (sdF η dl m 2).K p = bs (Tag.fk p)
       - η • (∑ p', m (Tag.gh p' p) • (sdF η dl m 0).gK p' + ∑ p', m (Tag.gh p' p) • (sdF η dl m 1).gK p') := by
-  rw [sdF_eq]
-  simp only [locOf, kF]
+  unfold sdF
+  rw [sdF_eqWith]
+  simp only [locOfWith, Training.uniform, filterForm_sgd, kFWith]
   rw [sum_fin_two_val]
   rfl
 

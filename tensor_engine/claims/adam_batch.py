@@ -32,7 +32,7 @@ _NET = ("Network (`Programs.AdamBatch`, `Cfg d` = (B > 0, act, act', per-sample 
         "U : n × d, W : n × n, v : n; executed `Ops.linear` / `Ops.linearT`), trained on the fixed batch "
         "x_0, ..., x_(B−1) by T steps of the shipped Adam (`calculus.Elementwise.execute`, update `Training.adamUpd`) "
         "on the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) with the μP lr / eps of this gauge: lr η, eps ε/n on U "
-        "and v; lr η/√n, eps ε/(n√n) on W (`AdamBatch.step`, `run`). The gradients are the batch means `gradU/W/V` of "
+        "and v; lr η/√n, eps ε/(n√n) on W (`AdamBatch.step`, `run`). The gradients are the batch means `BatchLimit.meanGradU/W/V` of "
         "the per-sample backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n), the derivatives of L when "
         "act', ℓ'_b are derivatives (`adam_batch_gradient`). Lean reads x/0 as 0: it is torch's update only when "
         "1 − β₁^t ≠ 0 ≠ 1 − β₂^t (e.g. 0 ≤ β₁ < 1, 0 < β₂ < 1).")
@@ -44,10 +44,10 @@ ADAM_BATCH_GRADIENT = Claim(
                "ℓ'_b (b ∈ ℕ), at every width n, input dimension d, batch size B and weight value, the partial "
                "derivative of the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) (`batchLoss`; f the executed forward "
                "pass `BatchLimit.netOut`, built from `Ops.linear`) with respect to a coordinate of v, W or U is the batch mean "
-               "`gradV`, `gradW`, `gradU` of the per-sample backward maps: ∂L/∂v_i = (1/B) Σ_b ℓ'_b(f_b) act(h2_(b,i))/n, "
+               "`BatchLimit.meanGradV`, `BatchLimit.meanGradW`, `BatchLimit.meanGradU` of the per-sample backward maps: ∂L/∂v_i = (1/B) Σ_b ℓ'_b(f_b) act(h2_(b,i))/n, "
                "∂L/∂W_ij = (1/B) Σ_b δh2_(b,i) act(h1_(b,j))/(n √n), ∂L/∂U_ij = (1/B) Σ_b δx1_(b,i) act'(h1_(b,i)) x_(b,j)/n "
                "(δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = `Ops.linearT (1/√n) W δh2_b`). This is the chain rule through "
-               "the executed ops (per-sample: `BatchLimit.netGradV/W/U_hasDerivAt`, of which `gradV/W/U` are the batch "
+               "the executed ops (per-sample: `BatchLimit.netGradV/W/U_hasDerivAt`, of which `meanGradV/W/U` are the batch "
                "means), then the sum over the batch."),
     terms=(),
     lean_identity=lean_ns("""
@@ -55,11 +55,11 @@ ADAM_BATCH_GRADIENT = Claim(
   (∀ x, HasDerivAt act (dact x) x) → (∀ b f, HasDerivAt (ℓ b) (dl b f) f) →
   ∀ (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ),
     (∀ i : Fin n, HasDerivAt (fun t => §batchLoss (act := act) B xs ℓ W U (fun k => v k + if k = i then t else 0))
-      (§gradV act B xs dl W U v i) 0) ∧
+      (BatchLimit.meanGradV act B xs dl W U v i) 0) ∧
     (∀ i j : Fin n, HasDerivAt (fun t => §batchLoss (act := act) B xs ℓ
-        (fun k l => W k l + if k = i ∧ l = j then t else 0) U v) (§gradW act dact B xs dl W U v i j) 0) ∧
+        (fun k l => W k l + if k = i ∧ l = j then t else 0) U v) (BatchLimit.meanGradW act dact B xs dl W U v i j) 0) ∧
     (∀ (i : Fin n) (j : Fin d), HasDerivAt (fun t => §batchLoss (act := act) B xs ℓ W
-        (fun k l => U k l + if k = i ∧ l = j then t else 0) v) (§gradU act dact B xs dl W U v i j) 0)
+        (fun k l => U k l + if k = i ∧ l = j then t else 0) v) (BatchLimit.meanGradU act dact B xs dl W U v i j) 0)
 """),
 )
 

@@ -1,15 +1,16 @@
-/- The batch program's inputs are mean-square stable and its moment averages are stable at every moment vector, when
-   act is Lipschitz, act' is bounded and Lipschitz, and each ℓ'_b is continuous (the hypotheses of the stable master
-   theorem `netsorGenM_master_frozen`). Port of `Degenerate/FrozenMlp.lean` (T-step, one input). -/
+/- Limit identification for the network-law claim on the original batch layout. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.BatchLimit.PL
+import TensorEngine.Proofs.BatchLimit.ReluObs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
+
+open MeasureTheory Finset Filter Topology
 
 noncomputable section
 
 namespace TensorEngine.BatchLimit
 
 open TensorEngine.Programs
+open TensorEngine.Programs.GenX (momStar momF master_frozen_avg netsorGenM_master_frozen)
 open TensorEngine.Programs.GenX (Lip MsStab AvgStab msStab_eg msStab_comp_bdd msStab_smul msStab_sub
   msStab_add msStab_smulc msStab_finset_sum msStab_comp msStab_congr msStab_const avgStab_mul avgStab_congr
   avgStab_const_zero)
@@ -107,6 +108,77 @@ theorem avgStab_tPsi {k : ℕ} (m0 : Fin k → ℝ) : AvgStab (c.tPsi k) m0 := b
       (msStab_d2F ha hd hB hl m0 (c.stepOf k)))
       fun m u => by simp only [tPsi, if_neg h1, if_neg h2, if_pos h3]
   · exact avgStab_congr avgStab_const_zero fun m u => by simp only [tPsi, if_neg h1, if_neg h2, if_neg h3]
+
+end Cfg
+
+namespace Cfg
+
+variable {c : Cfg}
+
+/-- The smooth network-law claim still names the limit constants of the original layout. -/
+theorem exec_out_limit_free {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB : ∀ x, |c.dact x| ≤ B)
+    (hl : ∀ b, Lip (c.dl b)) {t : ℕ} (ht : t ≤ c.T) {b : ℕ} (hb : b < c.P) :
+    ∀ ε > 0, Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |netOut c.act
+        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
+      - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0) := by
+  apply out_of_moments _ ht hb
+  exact (netsorGenM_master_frozen c.tMat c.tTr (fun _ => 1) (K := c.K)
+    (fun k _ => msStab_tPhi ha hd hB (fun b => (hl b).continuous) _)
+    (fun j _ => avgStab_tPsi ha hd hB (fun b => (hl b).continuous) _)).2
+
+lemma avgStab_phi_Q {B : ℝ} {φ : ℝ → ℝ} (hφ : Lip φ) (Q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ)
+    (hQ : ∀ m0 : Fin c.K → ℝ, MsStab (fun (m u : Fin c.K → ℝ) => Q (eg u) (eg m)) m0)
+    (m0 : Fin c.K → ℝ) : AvgStab (fun (m u : Fin c.K → ℝ) => φ (Q (eg u) (eg m))) m0 :=
+  avgStab_congr (avgStab_mul (msStab_comp hφ (hQ _)) (msStab_const 1)) fun m u => mul_one _
+
+/-- The generic average theorem for the batch program: Lipschitz φ of a mean-square stable quantity Q of the row and the
+    moments. -/
+theorem avg_limit_gen {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB : ∀ x, |c.dact x| ≤ B)
+    (hl : ∀ b, Lip (c.dl b)) {φ : ℝ → ℝ} (hφ : Lip φ) (Q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ)
+    (hQ : ∀ m0 : Fin c.K → ℝ, MsStab (fun (m u : Fin c.K → ℝ) => Q (eg u) (eg m)) m0) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (Q (c.tRw Ws i)
+        (eg fun b : Fin c.K => momF c.tPsi (c.tG Ws) b))) / n
+      - ∫ ξ, φ (Q (eg (c.zRow ξ)) c.mStar) ∂(stdPi c.K)|}) atTop (𝓝 0) := by
+  have hφS : ∀ k < c.K, MsStab (c.tPhi k) (fun b : Fin k => momStar c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K b) :=
+    fun k _ => msStab_tPhi ha hd hB (fun b => (hl b).continuous) _
+  have hψS : ∀ b ≤ c.K, AvgStab (c.tPsi b)
+      (fun a : Fin b => momStar c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K a) :=
+    fun b _ => avgStab_tPsi ha hd hB (fun b => (hl b).continuous) _
+  have hF := avgStab_phi_Q (c := c) (B := B) hφ Q hQ
+    (fun b : Fin c.K => momStar c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K b)
+  exact master_frozen_avg c.tMat c.tTr (fun _ => 1) hφS hψS
+    (F := fun (m u : Fin c.K → ℝ) => φ (Q (eg u) (eg m))) hF
+
+/-- **The empirical distribution of the trained first layer, second layer and readout weights of the EXECUTED network
+    on a fixed input after t ≤ T batch SGD steps converges**: for every Lipschitz φ, the average over the n coordinates
+    of φ(h1), φ(h2), φ(v) converges in probability to the Gaussian expectation of φ of the limit expression
+    (`h1F`, `h2F`, `vF` evaluated on the limit row `zRow` and the limit moments `mStar`). -/
+theorem trained_avg_limit_free {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB : ∀ x, |c.dact x| ≤ B)
+    (hl : ∀ b, Lip (c.dl b)) {t : ℕ} (ht : t ≤ c.T) {b : ℕ} (hb : b < c.P) {φ : ℝ → ℝ} (hφ : Lip φ) :
+    (∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (netH1 (c.tState Ws t).1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h1F (eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(stdPi c.K)|}) atTop (𝓝 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (netH2 c.act (c.tState Ws t).2.1
+        (c.tState Ws t).1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h2F (eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(stdPi c.K)|}) atTop (𝓝 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+      - ∫ ξ, φ (c.vF (eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(stdPi c.K)|}) atTop (𝓝 0)) := by
+  have hs : t * c.P + b < c.nb := c.sub_lt_nb ht hb
+  have hO := fun n (Ws : Idx (c.K + 1) n → ℝ) => c.tState_out Ws ht hb
+  refine ⟨?_, ?_, ?_⟩
+  · have h := avg_limit_gen ha hd hB hl hφ (fun u m => c.h1F u m (t * c.P + b))
+      (fun m0 => msStab_h1F ha hd hB m0 (t * c.P + b))
+    exact trained_congr (X := fun n Ws i => netH1 (c.tState Ws t).1 (c.inp b) i)
+      (Q := fun u m => c.h1F u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.1 i) (fun n Ws i => h1F_tMo_eq Ws hs i) h
+  · have h := avg_limit_gen ha hd hB hl hφ (fun u m => c.h2F u m (t * c.P + b))
+      (fun m0 => msStab_h2F ha hd hB (fun b => (hl b).continuous) m0 (t * c.P + b))
+    exact trained_congr (X := fun n Ws i => netH2 c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)
+      (Q := fun u m => c.h2F u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.2.1 i) (fun n Ws i => h2F_tMo_eq Ws hs i) h
+  · have h := avg_limit_gen ha hd hB hl hφ (fun u m => c.vF u m (t * c.P + b))
+      (fun m0 => msStab_vF ha hd hB (fun b => (hl b).continuous) m0 (t * c.P + b))
+    exact trained_congr (X := fun n Ws i => (c.tState Ws t).2.2 i) (Q := fun u m => c.vF u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.2.2 i) (fun n Ws i => vF_tMo_eq Ws hs i) h
 
 end Cfg
 

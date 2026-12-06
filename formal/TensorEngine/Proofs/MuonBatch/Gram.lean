@@ -104,7 +104,7 @@ lemma muPsi_q {r s : ℕ} (hrs : r ≤ s) (hr : r < C.lay.S) (m u : Fin (C.lay.q
       = d2B C μ ks nz act dact dl η lam (eg u) (eg m) r * d2B C μ ks nz act dact dl η lam (eg u) (eg m) s := by
   have hp : C.lay.posOf (C.lay.qIdx r s) = C.lay.S + 2 + r := C.lay.posOf_eq (pos2_lt_bsz hr)
   have hst : C.lay.stepOf (C.lay.qIdx r s) = s := C.lay.stepOf_eq (pos2_lt_bsz hr)
-  unfold muPsi
+  unfold muPsi SpanBatch.psi
   rw [hp, hst, if_neg (by omega), if_neg (by omega), if_pos ⟨C.lay.e_le_qIdx r s, by omega, by omega, by omega⟩,
     show C.lay.S + 2 + r - (C.lay.S + 2) = r by omega]
 
@@ -113,7 +113,7 @@ lemma muPsi_p {r s : ℕ} (hrs : r ≤ s) (hr : r < C.lay.S) (m u : Fin (C.lay.p
       = act (h1B C μ ks nz act dact η lam (eg u) (eg m) r) * act (h1B C μ ks nz act dact η lam (eg u) (eg m) s) := by
   have hp : C.lay.posOf (C.lay.pIdx r s) = r := C.lay.posOf_eq (pos_lt_bsz hr)
   have hst : C.lay.stepOf (C.lay.pIdx r s) = s := C.lay.stepOf_eq (pos_lt_bsz hr)
-  unfold muPsi
+  unfold muPsi SpanBatch.psi
   rw [hp, hst, if_pos ⟨C.lay.e_le_pIdx r s, hr, hrs⟩]
 
 variable (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hnz : Lip nz)

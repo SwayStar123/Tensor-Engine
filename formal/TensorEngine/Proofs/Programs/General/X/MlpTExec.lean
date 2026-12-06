@@ -1,11 +1,5 @@
-/- The T-step program of `MlpTDefs.lean` IS T executed SGD steps (induction on the one-step identification).
-
-   Executed network (`MlpDefs.lean`, section Net): input x0 = (1, 0), weights U : n x 2 (only the first column
-   enters, h1 = U x0), W : n x n, v : n; one SGD step = (`netStepU`, `netStepW`, `netStepV`) with learning rate η n
-   (gradients = derivatives of the loss: `netGrad*_hasDerivAt`). Starting from the program's arrays as weights
-   (U = [g0, 0], W = W_0, v = g1), after t ≤ T executed steps (`tState`): the first layer is h1_t (`h1F`), the
-   readout weights are v_t (`vF`), W_t acts as W_0 − η Σ_(s<t) δh2_s act(h1_s)ᵀ/√n, the second layer is h2_t (`h2F`)
-   and the output is the program moment f_t (`tState_out`). Every width, every weight value. -/
+/- Causal reads and execution for the fixed-horizon GenX filter program. The reconstructed weights
+   obey the update maps exactly, including their μP width factors. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MlpT
 
@@ -19,7 +13,7 @@ namespace TensorEngine.Programs.GenX
 
 section Congr
 
-variable {act dact dl : ℝ → ℝ} {η : ℝ} {T : ℕ}
+variable {act dact dl : ℝ → ℝ} {U W V : HistoryLinear} {T : ℕ}
 
 /-- The start of block t. -/
 abbrev bS (T t : ℕ) : ℕ := 2 + bsz T * t
@@ -34,60 +28,63 @@ lemma pIdx_lt_fIdx {r t : ℕ} (hr : r < T) : pIdx T r t < fIdx T t := by unfold
 lemma outIdx_lt_fIdx {r t : ℕ} (h : r < t) : outIdx T r < fIdx T t := by
   have := bsz_mul_lt T h; unfold outIdx fIdx; unfold bsz at this ⊢; omega
 
-lemma h1F_congr2 (u u' m m' : ℕ → ℝ) :
+lemma filterH1_congr (u u' m m' : ℕ → ℝ) :
     ∀ t ≤ T, (∀ i < bS T t, u i = u' i) → (∀ b < bS T t, m b = m' b) →
-      h1F act dact η T u m t = h1F act dact η T u' m' t := by
+      filterH1 act dact T U W u m t = filterH1 act dact T U W u' m' t := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
   intro htT hu hm
   cases t with
-  | zero => rw [h1F_zero, h1F_zero]; exact hu 0 (by unfold bS; omega)
+  | zero =>
+    rw [filterH1, filterH1]
+    exact hu 0 (by unfold bS; omega)
   | succ t =>
-      have hu' : ∀ i < bS T t, u i = u' i := fun i hi => hu i (lt_of_lt_of_le hi (bS_le_bS (Nat.le_succ t)))
-      have hm' : ∀ b < bS T t, m b = m' b := fun b hb => hm b (lt_of_lt_of_le hb (bS_le_bS (Nat.le_succ t)))
-      have hr : ∀ r : Fin t, h1F act dact η T u m r = h1F act dact η T u' m' r := fun r =>
-        ih r (Nat.lt_succ_of_lt r.isLt) (by have := r.isLt; omega)
-          (fun i hi => hu i (lt_of_lt_of_le hi (bS_le_bS (by omega))))
-          (fun b hb => hm b (lt_of_lt_of_le hb (bS_le_bS (by omega))))
-      have hsum : (∑ r : Fin t, m (qIdx T r t) * act (h1F act dact η T u m r))
-          = ∑ r : Fin t, m' (qIdx T r t) * act (h1F act dact η T u' m' r) :=
-        Finset.sum_congr rfl fun r _ => by
-          rw [hr r, hm _ ((qIdx_lt_bIdx (by omega)).trans (bIdx_lt_bS (Nat.lt_succ_self t)))]
-      rw [h1F_succ, h1F_succ, ih t (Nat.lt_succ_self t) (by omega) hu' hm', hsum,
-        hu _ (bIdx_lt_bS (Nat.lt_succ_self t))]
+    have hrec (s : ℕ) (hs : s ≤ t) :
+        filterH1 act dact T U W u m s = filterH1 act dact T U W u' m' s :=
+      ih s (by omega) (by omega)
+        (fun i hi => hu i (hi.trans_le (bS_le_bS (by omega))))
+        (fun b hb => hm b (hb.trans_le (bS_le_bS (by omega))))
+    rw [filterH1, filterH1, hrec t le_rfl]
+    congr 1
+    funext s
+    have hs : (s : ℕ) ≤ t := Nat.lt_succ_iff.mp s.isLt
+    have hb := bIdx_lt_bS (T := T) s.isLt
+    rw [hrec s hs, hu _ hb]
+    congr 2
+    exact Finset.sum_congr rfl fun r _ => by
+      rw [hrec r (r.isLt.le.trans hs), hm _ ((qIdx_lt_bIdx (by omega)).trans hb)]
 
-lemma h2F_congr2 (u u' m m' : ℕ → ℝ) :
+lemma filterH2_congr (u u' m m' : ℕ → ℝ) :
     ∀ t ≤ T, (∀ i ≤ fIdx T t, u i = u' i) → (∀ b < fIdx T t, m b = m' b) →
-      h2F act dact dl η T u m t = h2F act dact dl η T u' m' t ∧
-        vF act dact dl η T u m t = vF act dact dl η T u' m' t := by
+      filterH2 act dact dl T W V u m t = filterH2 act dact dl T W V u' m' t ∧
+        filterV act dact dl T W V u m t = filterV act dact dl T W V u' m' t := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
   intro htT hu hm
-  have ih' : ∀ r < t, h2F act dact dl η T u m r = h2F act dact dl η T u' m' r ∧
-      vF act dact dl η T u m r = vF act dact dl η T u' m' r := fun r hr =>
+  have ih' : ∀ r < t, filterH2 act dact dl T W V u m r = filterH2 act dact dl T W V u' m' r ∧
+      filterV act dact dl T W V u m r = filterV act dact dl T W V u' m' r := fun r hr =>
     ih r hr (by omega) (fun i hi => hu i (hi.trans (fIdx_lt_fIdx T hr).le))
       (fun b hb => hm b (hb.trans (fIdx_lt_fIdx T hr)))
-  have h1 : u 1 = u' 1 := hu 1 (one_lt_fIdx T t).le
-  have hv : vF act dact dl η T u m t = vF act dact dl η T u' m' t := by
-    unfold vF
-    rw [h1]
-    congr 2
-    refine Finset.sum_congr rfl fun s _ => ?_
-    rw [(ih' s s.isLt).1, hm _ (outIdx_lt_fIdx s.isLt)]
+  have hv : filterV act dact dl T W V u m t = filterV act dact dl T W V u' m' t := by
+    unfold filterV
+    rw [hu 1 (one_lt_fIdx T t).le]
+    congr 1
+    exact Finset.sum_congr rfl fun s _ => by rw [(ih' s s.isLt).1, hm _ (outIdx_lt_fIdx s.isLt)]
   refine ⟨?_, hv⟩
-  rw [h2F_eq, h2F_eq, hu _ le_rfl]
-  congr 2
+  rw [filterH2_eq, filterH2_eq, hu _ le_rfl]
+  congr 1
   refine Finset.sum_congr rfl fun r _ => ?_
-  unfold d2F
+  unfold filterD2
   rw [hm _ (pIdx_lt_fIdx (by omega)), hm _ (outIdx_lt_fIdx r.isLt), (ih' r r.isLt).1, (ih' r r.isLt).2]
 
-lemma d2F_congr2 (u u' m m' : ℕ → ℝ) {t : ℕ} (htT : t ≤ T) (hu : ∀ i ≤ fIdx T t, u i = u' i)
+lemma filterD2_congr (u u' m m' : ℕ → ℝ) {t : ℕ} (htT : t ≤ T) (hu : ∀ i ≤ fIdx T t, u i = u' i)
     (hm : ∀ b ≤ outIdx T t, m b = m' b) :
-    d2F act dact dl η T u m t = d2F act dact dl η T u' m' t := by
-  have h := h2F_congr2 (act := act) (dact := dact) (dl := dl) (η := η) u u' m m' t htT hu (fun b hb => hm b (hb.trans (fIdx_lt_outIdx T t)).le)
-  unfold d2F
+    filterD2 act dact dl T W V u m t = filterD2 act dact dl T W V u' m' t := by
+  have h := filterH2_congr (act := act) (dact := dact) (dl := dl) (W := W) (V := V)
+    u u' m m' t htT hu (fun b hb => hm b (hb.trans (fIdx_lt_outIdx T t)).le)
+  unfold filterD2
   rw [hm _ le_rfl, h.1, h.2]
 
 end Congr
@@ -96,7 +93,7 @@ end Congr
 
 section Prog
 
-variable (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
+variable (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : HistoryLinear) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
 
 lemma eg_castLE {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i < k) :
     eg (fun c : Fin k => w (Fin.castLE h c)) i = eg w i := by
@@ -107,54 +104,57 @@ lemma eg_mom {k : ℕ} (f : ℕ → ℝ) {b : ℕ} (hb : b < k) : eg (fun c : Fi
   simp only [eg, dif_pos hb]
 
 /-- The input of instruction k of the program, read from the full array. -/
-lemma tG_col {k : ℕ} (hk : k < tK T) (i : Fin n) :
-    tG act dact dl η T Ws i ⟨k, hk⟩
+lemma filterG_col {k : ℕ} (hk : k < tK T) (i : Fin n) :
+    filterG act dact dl T U W V Ws i ⟨k, hk⟩
       = (if tTr T k then Ops.linearT (1 / Real.sqrt n) (blk Ws (tMat T k))
-            (fun j => tPhi act dact dl η T k (fun b : Fin k => tMo act dact dl η T Ws b)
-              (fun c => tG act dact dl η T Ws j (Fin.castLE hk.le c)))
+            (fun j => filterPhi act dact dl T U W V k (fun b : Fin k => filterMo act dact dl T U W V Ws b)
+              (fun c => filterG act dact dl T U W V Ws j (Fin.castLE hk.le c)))
           else Ops.linear (1 / Real.sqrt n) (blk Ws (tMat T k))
-            (fun j => tPhi act dact dl η T k (fun b : Fin k => tMo act dact dl η T Ws b)
-              (fun c => tG act dact dl η T Ws j (Fin.castLE hk.le c)))) i := by
-  unfold tG
+            (fun j => filterPhi act dact dl T U W V k (fun b : Fin k => filterMo act dact dl T U W V Ws b)
+              (fun c => filterG act dact dl T U W V Ws j (Fin.castLE hk.le c)))) i := by
+  unfold filterG
   rw [gvarsT_col (tMat T) (tTr T) _ Ws hk i]
-  have hx : xin (xM (fun _ => 1) (tPhi act dact dl η T) (tPsi act dact dl η T))
-      (gvarsT (tMat T) (tTr T) (xM (fun _ => 1) (tPhi act dact dl η T) (tPsi act dact dl η T)) n k Ws) k
-      = fun j => tPhi act dact dl η T k (fun b : Fin k => tMo act dact dl η T Ws b)
-          (fun c => tG act dact dl η T Ws j (Fin.castLE hk.le c)) := by
+  have hx : xin (xM (fun _ => 1) (filterPhi act dact dl T U W V) (filterPsi act dact dl T U W V))
+      (gvarsT (tMat T) (tTr T) (xM (fun _ => 1) (filterPhi act dact dl T U W V) (filterPsi act dact dl T U W V)) n k Ws) k
+      = fun j => filterPhi act dact dl T U W V k (fun b : Fin k => filterMo act dact dl T U W V Ws b)
+          (fun c => filterG act dact dl T U W V Ws j (Fin.castLE hk.le c)) := by
     funext j
     rw [xin_xM_gvarsT (tMat T) (tTr T) Ws _ _ _ hk.le j, one_mul]
   rw [hx]
 
 /-- (P1) The forward use at step t ≤ T: g^(fIdx t) = W_0 act(h1_t)/√n. -/
-lemma tG_fIdx {t : ℕ} (htT : t ≤ T) (i : Fin n) :
-    tRw act dact dl η T Ws i (fIdx T t)
-      = (∑ j, blk Ws 0 i j * act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) t))
+lemma filterG_fIdx {t : ℕ} (htT : t ≤ T) (i : Fin n) :
+    filterRow act dact dl T U W V Ws i (fIdx T t)
+      = (∑ j, blk Ws 0 i j * act (filterH1 act dact T U W (filterRow act dact dl T U W V Ws j) (filterMo act dact dl T U W V Ws) t))
         * (1 / Real.sqrt n) := by
   have hk := fIdx_lt_tK T htT
   simp only [eg, dif_pos hk]
-  rw [tG_col act dact dl η T Ws hk i, tTr_fIdx, tMat_fIdx]
+  rw [filterG_col act dact dl T U W V Ws hk i, tTr_fIdx, tMat_fIdx]
   simp only [Bool.false_eq_true, if_false, Ops.linear_apply]
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  rw [tPhi_fIdx]
+  unfold filterPhi
+  rw [if_pos ⟨two_le_fIdx T t, posOf_fIdx T t⟩, stepOf_fIdx]
   congr 2
-  exact h1F_congr2 _ _ _ _ t htT (fun i hi => eg_castLE _ _ (lt_of_lt_of_le hi (bS_le_fIdx t)))
+  exact filterH1_congr _ _ _ _ t htT (fun i hi => eg_castLE _ _ (lt_of_lt_of_le hi (bS_le_fIdx t)))
     (fun b hb => eg_mom _ (lt_of_lt_of_le hb (bS_le_fIdx t)))
 
 /-- (P2) The transposed use at step t < T: g^(bIdx t) = W_0ᵀ δh2_t/√n. -/
-lemma tG_bIdx {t : ℕ} (htT : t < T) (i : Fin n) :
-    tRw act dact dl η T Ws i (bIdx T t)
-      = (∑ l, d2F act dact dl η T (tRw act dact dl η T Ws l) (tMo act dact dl η T Ws) t * blk Ws 0 l i)
+lemma filterG_bIdx {t : ℕ} (htT : t < T) (i : Fin n) :
+    filterRow act dact dl T U W V Ws i (bIdx T t)
+      = (∑ l, filterD2 act dact dl T W V (filterRow act dact dl T U W V Ws l) (filterMo act dact dl T U W V Ws) t * blk Ws 0 l i)
         * (1 / Real.sqrt n) := by
   have hk := bIdx_lt_tK T htT.le
   simp only [eg, dif_pos hk]
-  rw [tG_col act dact dl η T Ws hk i, tTr_bIdx T htT, tMat_bIdx T htT]
+  rw [filterG_col act dact dl T U W V Ws hk i, tTr_bIdx T htT, tMat_bIdx T htT]
   simp only [if_true, Ops.linearT_apply]
   congr 1
   refine Finset.sum_congr rfl fun l _ => ?_
-  rw [tPhi_bIdx act dact dl η T htT]
+  unfold filterPhi
+  rw [if_neg (by rw [posOf_bIdx]; omega), if_pos ⟨two_le_bIdx T t, posOf_bIdx T t, by rwa [stepOf_bIdx]⟩,
+    stepOf_bIdx]
   congr 1
-  exact d2F_congr2 _ _ _ _ htT.le
+  exact filterD2_congr _ _ _ _ htT.le
     (fun i hi => eg_castLE _ _ (lt_of_le_of_lt hi (fIdx_lt_bIdx T t)))
     (fun b hb => eg_mom _ (lt_of_le_of_lt hb (outIdx_lt_bIdx T t)))
 
@@ -164,225 +164,275 @@ lemma idx_lt_tK {p t : ℕ} (hp : p < bsz T) (ht : t ≤ T) : 2 + (p + bsz T * t
   unfold tK
   omega
 
-lemma tMo_eq {b : ℕ} (hb : b < tK T) :
-    tMo act dact dl η T Ws b = (∑ i, tPsi act dact dl η T b (fun c : Fin b => tMo act dact dl η T Ws c)
-      (fun c => tG act dact dl η T Ws i (Fin.castLE hb.le c))) / n := by
+lemma filterMo_eq {b : ℕ} (hb : b < tK T) :
+    filterMo act dact dl T U W V Ws b = (∑ i, filterPsi act dact dl T U W V b (fun c : Fin b => filterMo act dact dl T U W V Ws c)
+      (fun c => filterG act dact dl T U W V Ws i (Fin.castLE hb.le c))) / n := by
   show momF _ _ b = _
   rw [momF_eq, dif_pos hb.le]
 
 /-- (P3) The output moment f_t = ⟨v_t, act(h2_t)⟩_n (t ≤ T). -/
-lemma tMo_out {t : ℕ} (htT : t ≤ T) :
-    tMo act dact dl η T Ws (outIdx T t)
-      = (∑ i, vF act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t
-          * act (h2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t)) / n := by
+lemma filterMo_out {t : ℕ} (htT : t ≤ T) :
+    filterMo act dact dl T U W V Ws (outIdx T t)
+      = (∑ i, filterV act dact dl T W V (filterRow act dact dl T U W V Ws i) (filterMo act dact dl T U W V Ws) t
+          * act (filterH2 act dact dl T W V (filterRow act dact dl T U W V Ws i) (filterMo act dact dl T U W V Ws) t)) / n := by
   have hk : outIdx T t < tK T := idx_lt_tK T (by unfold bsz; omega) htT
-  rw [tMo_eq act dact dl η T Ws hk]
+  rw [filterMo_eq act dact dl T U W V Ws hk]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
-  unfold tPsi
+  unfold filterPsi
   rw [posOf_outIdx, stepOf_outIdx, if_neg (by omega), if_pos ⟨by unfold outIdx; omega, rfl⟩]
-  have h := h2F_congr2 (act := act) (dact := dact) (dl := dl) (η := η)
-    (eg fun c : Fin (outIdx T t) => tG act dact dl η T Ws i (Fin.castLE hk.le c)) (tRw act dact dl η T Ws i)
-    (eg fun c : Fin (outIdx T t) => tMo act dact dl η T Ws c) (tMo act dact dl η T Ws) t htT
+  have h := filterH2_congr (act := act) (dact := dact) (dl := dl) (W := W) (V := V)
+    (eg fun c : Fin (outIdx T t) => filterG act dact dl T U W V Ws i (Fin.castLE hk.le c)) (filterRow act dact dl T U W V Ws i)
+    (eg fun c : Fin (outIdx T t) => filterMo act dact dl T U W V Ws c) (filterMo act dact dl T U W V Ws) t htT
     (fun j hj => eg_castLE _ _ (lt_of_le_of_lt hj (fIdx_lt_outIdx T t)))
     (fun b hb => eg_mom _ (hb.trans (fIdx_lt_outIdx T t)))
   rw [h.1, h.2]
 
 /-- (P4) The moment ⟨act(h1_r), act(h1_t)⟩_n (r < t ≤ T). -/
-lemma tMo_p {r t : ℕ} (hrt : r < t) (htT : t ≤ T) :
-    tMo act dact dl η T Ws (pIdx T r t)
-      = (∑ i, act (h1F act dact η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) r)
-          * act (h1F act dact η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t)) / n := by
+lemma filterMo_p {r t : ℕ} (hrt : r < t) (htT : t ≤ T) :
+    filterMo act dact dl T U W V Ws (pIdx T r t)
+      = (∑ i, act (filterH1 act dact T U W (filterRow act dact dl T U W V Ws i) (filterMo act dact dl T U W V Ws) r)
+          * act (filterH1 act dact T U W (filterRow act dact dl T U W V Ws i) (filterMo act dact dl T U W V Ws) t)) / n := by
   have hrT : r < T := lt_of_lt_of_le hrt htT
   have hk : pIdx T r t < tK T := idx_lt_tK T (by unfold bsz; omega) htT
-  rw [tMo_eq act dact dl η T Ws hk]
+  rw [filterMo_eq act dact dl T U W V Ws hk]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   have hp : posOf T (pIdx T r t) = r := posOf_eq T (by unfold bsz; omega)
   have hs : stepOf T (pIdx T r t) = t := stepOf_eq T (by unfold bsz; omega)
-  unfold tPsi
+  unfold filterPsi
   rw [hp, hs, if_pos ⟨by unfold pIdx; omega, hrT, hrt⟩]
   have hbt : bS T t ≤ pIdx T r t := by unfold bS pIdx; omega
-  have hr := h1F_congr2 (act := act) (dact := dact) (η := η)
-    (eg fun c : Fin (pIdx T r t) => tG act dact dl η T Ws i (Fin.castLE hk.le c)) (tRw act dact dl η T Ws i)
-    (eg fun c : Fin (pIdx T r t) => tMo act dact dl η T Ws c) (tMo act dact dl η T Ws) r hrT.le
+  have hr := filterH1_congr (act := act) (dact := dact) (U := U) (W := W)
+    (eg fun c : Fin (pIdx T r t) => filterG act dact dl T U W V Ws i (Fin.castLE hk.le c)) (filterRow act dact dl T U W V Ws i)
+    (eg fun c : Fin (pIdx T r t) => filterMo act dact dl T U W V Ws c) (filterMo act dact dl T U W V Ws) r hrT.le
     (fun j hj => eg_castLE _ _ (lt_of_lt_of_le hj ((bS_le_bS hrt.le).trans hbt)))
     (fun b hb => eg_mom _ (lt_of_lt_of_le hb ((bS_le_bS hrt.le).trans hbt)))
-  have ht := h1F_congr2 (act := act) (dact := dact) (η := η)
-    (eg fun c : Fin (pIdx T r t) => tG act dact dl η T Ws i (Fin.castLE hk.le c)) (tRw act dact dl η T Ws i)
-    (eg fun c : Fin (pIdx T r t) => tMo act dact dl η T Ws c) (tMo act dact dl η T Ws) t htT
+  have ht := filterH1_congr (act := act) (dact := dact) (U := U) (W := W)
+    (eg fun c : Fin (pIdx T r t) => filterG act dact dl T U W V Ws i (Fin.castLE hk.le c)) (filterRow act dact dl T U W V Ws i)
+    (eg fun c : Fin (pIdx T r t) => filterMo act dact dl T U W V Ws c) (filterMo act dact dl T U W V Ws) t htT
     (fun j hj => eg_castLE _ _ (lt_of_lt_of_le hj hbt))
     (fun b hb => eg_mom _ (lt_of_lt_of_le hb hbt))
   rw [hr, ht]
 
 /-- (P5) The moment ⟨δh2_r, δh2_t⟩_n (r < t ≤ T). -/
-lemma tMo_q {r t : ℕ} (hrt : r < t) (htT : t ≤ T) :
-    tMo act dact dl η T Ws (qIdx T r t)
-      = (∑ i, d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) r
-          * d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t) / n := by
+lemma filterMo_q {r t : ℕ} (hrt : r < t) (htT : t ≤ T) :
+    filterMo act dact dl T U W V Ws (qIdx T r t)
+      = (∑ i, filterD2 act dact dl T W V (filterRow act dact dl T U W V Ws i) (filterMo act dact dl T U W V Ws) r
+          * filterD2 act dact dl T W V (filterRow act dact dl T U W V Ws i) (filterMo act dact dl T U W V Ws) t) / n := by
   have hrT : r < T := lt_of_lt_of_le hrt htT
   have hk : qIdx T r t < tK T := idx_lt_tK T (by unfold bsz; omega) htT
-  rw [tMo_eq act dact dl η T Ws hk]
+  rw [filterMo_eq act dact dl T U W V Ws hk]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   have hp : posOf T (qIdx T r t) = T + 2 + r := posOf_eq T (by unfold bsz; omega)
   have hs : stepOf T (qIdx T r t) = t := stepOf_eq T (by unfold bsz; omega)
-  unfold tPsi
+  unfold filterPsi
   rw [hp, hs, if_neg (by omega), if_neg (by omega),
     if_pos ⟨by unfold qIdx; omega, by omega, by omega, by omega⟩, show T + 2 + r - (T + 2) = r by omega]
   have hft : fIdx T t < qIdx T r t := by unfold fIdx qIdx; omega
   have hot : outIdx T t < qIdx T r t := by unfold outIdx qIdx; omega
   have hfr : fIdx T r < fIdx T t := fIdx_lt_fIdx T hrt
   have hor : outIdx T r < fIdx T t := outIdx_lt_fIdx hrt
-  rw [d2F_congr2 (eg fun c : Fin (qIdx T r t) => tG act dact dl η T Ws i (Fin.castLE hk.le c))
-      (tRw act dact dl η T Ws i) (eg fun c : Fin (qIdx T r t) => tMo act dact dl η T Ws c)
-      (tMo act dact dl η T Ws) hrT.le
+  rw [filterD2_congr (eg fun c : Fin (qIdx T r t) => filterG act dact dl T U W V Ws i (Fin.castLE hk.le c))
+      (filterRow act dact dl T U W V Ws i) (eg fun c : Fin (qIdx T r t) => filterMo act dact dl T U W V Ws c)
+      (filterMo act dact dl T U W V Ws) hrT.le
       (fun j hj => eg_castLE _ _ (lt_of_le_of_lt hj (hfr.trans hft)))
       (fun b hb => eg_mom _ (lt_of_le_of_lt hb (hor.trans hft))),
-    d2F_congr2 (eg fun c : Fin (qIdx T r t) => tG act dact dl η T Ws i (Fin.castLE hk.le c))
-      (tRw act dact dl η T Ws i) (eg fun c : Fin (qIdx T r t) => tMo act dact dl η T Ws c)
-      (tMo act dact dl η T Ws) htT
+    filterD2_congr (eg fun c : Fin (qIdx T r t) => filterG act dact dl T U W V Ws i (Fin.castLE hk.le c))
+      (filterRow act dact dl T U W V Ws i) (eg fun c : Fin (qIdx T r t) => filterMo act dact dl T U W V Ws c)
+      (filterMo act dact dl T U W V Ws) htT
       (fun j hj => eg_castLE _ _ (lt_of_le_of_lt hj hft))
       (fun b hb => eg_mom _ (lt_of_le_of_lt hb hot))]
 
 end Prog
 
-/-! ### T executed SGD steps -/
+/-! ### Realization by update maps -/
 
 section Exec
 
-variable (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
+variable (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : HistoryLinear) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
 
-/-- The invariant after t executed steps. -/
-def tInv (t : ℕ) : Prop :=
-  (∀ i, netH1 (tState act dact dl η T Ws t).1 ![1, 0] i
-      = h1F act dact η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t) ∧
-  (∀ i, (tState act dact dl η T Ws t).2.2 i
-      = vF act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t) ∧
-  (∀ (x : Fin n → ℝ) i, (∑ j, (tState act dact dl η T Ws t).2.1 i j * x j) * (1 / Real.sqrt n)
-      = (∑ j, blk Ws 0 i j * x j) * (1 / Real.sqrt n)
-        - η * ∑ s : Fin t, ((∑ j, act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) s)
-            * x j) / n) * d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) s) ∧
-  (∀ (y : Fin n → ℝ) j, (∑ l, y l * (tState act dact dl η T Ws t).2.1 l j) * (1 / Real.sqrt n)
-      = (∑ l, y l * blk Ws 0 l j) * (1 / Real.sqrt n)
-        - η * ∑ s : Fin t, ((∑ l, d2F act dact dl η T (tRw act dact dl η T Ws l) (tMo act dact dl η T Ws) s
-            * y l) / n) * act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) s))
+local notation "rH₁" => fun t i => filterH1 act dact T U W (filterRow act dact dl T U W V Ws i)
+  (filterMo act dact dl T U W V Ws) t
+local notation "rH₂" => fun t i => filterH2 act dact dl T W V (filterRow act dact dl T U W V Ws i)
+  (filterMo act dact dl T U W V Ws) t
+local notation "rV" => fun t i => filterV act dact dl T W V (filterRow act dact dl T U W V Ws i)
+  (filterMo act dact dl T U W V Ws) t
+local notation "rD" => fun t i => filterD2 act dact dl T W V (filterRow act dact dl T U W V Ws i)
+  (filterMo act dact dl T U W V Ws) t
 
-lemma tInv_zero : tInv act dact dl η T Ws 0 := by
-  refine ⟨fun i => ?_, fun i => by simp [tState, vF], fun x i => by simp [tState], fun y j => by simp [tState]⟩
-  rw [netH1_apply, h1F_zero]
-  simp [tState, Fin.sum_univ_two]
+/-- Weights reconstructed from the rows of the fixed-horizon program. -/
+def filterState (t : ℕ) : NetState n :=
+  (fun i => ![rH₁ t i, 0],
+    fun i j => W.retention t * blk Ws 0 i j +
+      (∑ s : Fin t, W.weight t s * (rD s i * act (rH₁ s j))) / Real.sqrt n,
+    rV t)
 
-variable {act dact dl η T Ws}
+lemma filterState_h1 (t : ℕ) (i : Fin n) :
+    netH1 (filterState act dact dl T U W V Ws t).1 ![1, 0] i = rH₁ t i := by
+  simp [netH1_apply, filterState, Fin.sum_univ_two]
 
-/-- What the network computes at step t, given the invariant. -/
-lemma tInv_h2 {t : ℕ} (htT : t ≤ T) (hI : tInv act dact dl η T Ws t) (i : Fin n) :
-    netH2 act (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1 ![1, 0] i
-      = h2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t := by
-  obtain ⟨h1, -, h3, -⟩ := hI
-  rw [netH2_apply]
-  simp_rw [h1]
-  rw [h3, h2F_eq, ← tG_fIdx act dact dl η T Ws htT i]
-  congr 2
-  refine Finset.sum_congr rfl fun s _ => ?_
-  rw [tMo_p act dact dl η T Ws s.isLt htT]
-
-lemma tInv_out {t : ℕ} (htT : t ≤ T) (hI : tInv act dact dl η T Ws t) :
-    netOut act (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-        (tState act dact dl η T Ws t).2.2 ![1, 0] = tMo act dact dl η T Ws (outIdx T t) := by
-  rw [netOut_apply, tMo_out act dact dl η T Ws htT, mul_one_div]
+private theorem linear_history (t : ℕ) (A : Fin n → Fin n → ℝ) (d x : Fin t → Fin n → ℝ)
+    (z : Fin n → ℝ) (i : Fin n) :
+    (∑ j, (W.retention t * A i j + (∑ s : Fin t, W.weight t s * (d s i * x s j)) / Real.sqrt n) * z j)
+      * (1 / Real.sqrt n) =
+    W.retention t * ((∑ j, A i j * z j) * (1 / Real.sqrt n)) +
+      ∑ s : Fin t, W.weight t s * (((∑ j, x s j * z j) / n) * d s i) := by
+  have eq (j : Fin n) :
+      (W.retention t * A i j + (∑ s : Fin t, W.weight t s * (d s i * x s j)) / Real.sqrt n) * z j *
+        (1 / Real.sqrt n) =
+      W.retention t * (A i j * z j * (1 / Real.sqrt n)) +
+        ∑ s : Fin t, (W.weight t s * d s i / n) * (x s j * z j) := by
+    rw [add_mul, add_mul]
+    congr 1
+    · ring
+    · calc
+        _ = (∑ s : Fin t, W.weight t s * (d s i * x s j)) * z j *
+            ((1 / Real.sqrt n) * (1 / Real.sqrt n)) := by ring
+        _ = _ := by
+          rw [inv_sqrt_mul_inv_sqrt n, Finset.sum_mul, Finset.sum_mul]
+          exact Finset.sum_congr rfl fun s _ => by ring
+  rw [Finset.sum_mul]
+  simp_rw [eq, Finset.sum_add_distrib]
+  rw [← Finset.mul_sum, ← Finset.sum_mul]
   congr 1
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [hI.2.1 i, tInv_h2 htT hI i]
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro s _
+  rw [← Finset.mul_sum]
+  ring
 
-lemma tInv_delta2 {t : ℕ} (htT : t ≤ T) (hI : tInv act dact dl η T Ws t) (i : Fin n) :
-    netDelta2 act dact dl (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-        (tState act dact dl η T Ws t).2.2 ![1, 0] i
-      = d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t := by
-  unfold netDelta2 d2F
-  rw [tInv_out htT hI, hI.2.1 i, tInv_h2 htT hI i]
+lemma filterState_linear (t : ℕ) (z : Fin n → ℝ) (i : Fin n) :
+    Ops.linear (1 / Real.sqrt n) (filterState act dact dl T U W V Ws t).2.1 z i =
+      W.retention t * Ops.linear (1 / Real.sqrt n) (blk Ws 0) z i +
+      ∑ s : Fin t, W.weight t s * (((∑ j, act (rH₁ s j) * z j) / n) * rD s i) := by
+  simpa only [Ops.linear_apply, filterState] using
+    linear_history W t (blk Ws 0) (fun s i => rD s i) (fun s j => act (rH₁ s j)) z i
 
-lemma tInv_dx1 {t : ℕ} (htT : t < T) (hI : tInv act dact dl η T Ws t) (i : Fin n) :
-    netDx1 act dact dl (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-        (tState act dact dl η T Ws t).2.2 ![1, 0] i
-      = tRw act dact dl η T Ws i (bIdx T t) - η * ∑ s : Fin t, tMo act dact dl η T Ws (qIdx T s t)
-          * act (h1F act dact η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) s) := by
-  rw [netDx1_apply]
-  simp_rw [tInv_delta2 htT.le hI]
-  rw [hI.2.2.2, tG_bIdx act dact dl η T Ws htT i]
-  congr 2
-  refine Finset.sum_congr rfl fun s _ => ?_
-  rw [tMo_q act dact dl η T Ws s.isLt htT.le]
+lemma filterState_linearT (t : ℕ) (z : Fin n → ℝ) (i : Fin n) :
+    Ops.linearT (1 / Real.sqrt n) (filterState act dact dl T U W V Ws t).2.1 z i =
+      W.retention t * Ops.linearT (1 / Real.sqrt n) (blk Ws 0) z i +
+      ∑ s : Fin t, W.weight t s * (((∑ j, rD s j * z j) / n) * act (rH₁ s i)) := by
+  simpa only [Ops.linearT_apply, filterState, mul_comm]
+    using linear_history W t (fun i j => blk Ws 0 j i) (fun s i => act (rH₁ s i)) (fun s j => rD s j) z i
 
-/-- One executed step preserves the invariant. -/
-theorem tInv_succ {t : ℕ} (htT : t < T) (hI : tInv act dact dl η T Ws t) : tInv act dact dl η T Ws (t + 1) := by
-  have hr := inv_sqrt_mul_inv_sqrt n
-  refine ⟨fun i => ?_, fun i => ?_, fun x i => ?_, fun y j => ?_⟩
-  · have hn := n_ne_zero_of i
-    show netH1 (netStepU act dact dl η (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-      (tState act dact dl η T Ws t).2.2 ![1, 0]) ![1, 0] i = _
-    have h0 : netH1 (tState act dact dl η T Ws t).1 ![1, 0] i = (tState act dact dl η T Ws t).1 i 0 := by
-      simp [netH1_apply, Fin.sum_univ_two]
-    rw [h1F_succ, ← hI.1 i, ← tInv_dx1 htT hI i]
-    simp only [netH1_apply, netStepU, netGradU, Fin.sum_univ_two, h0]
-    simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_fin_one]
-    rw [← h0]
-    field_simp
-    ring
-  · have hn := n_ne_zero_of i
-    show netStepV act dl η (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-      (tState act dact dl η T Ws t).2.2 ![1, 0] i = _
-    unfold netStepV netGradV
-    rw [hI.2.1 i, tInv_out htT.le hI, tInv_h2 htT.le hI i]
-    unfold vF
-    rw [Fin.sum_univ_castSucc]
-    simp only [Fin.coe_castSucc, Fin.val_last]
-    field_simp
-    ring
-  · have hn := n_ne_zero_of i
-    show (∑ j, netStepW act dact dl η (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-      (tState act dact dl η T Ws t).2.2 ![1, 0] i j * x j) * (1 / Real.sqrt n) = _
-    unfold netStepW netGradW
-    simp_rw [tInv_delta2 htT.le hI i, hI.1]
-    have hsplit : (∑ j, ((tState act dact dl η T Ws t).2.1 i j - η * n * (1 / (n : ℝ)
-          * d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t
-          * act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) t) * (1 / Real.sqrt n))) * x j)
-        = (∑ j, (tState act dact dl η T Ws t).2.1 i j * x j)
-          - (η * n * (1 / (n : ℝ)) * d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t
-              * (1 / Real.sqrt n)) * ∑ j, act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) t)
-                * x j := by
-      rw [Finset.mul_sum, ← Finset.sum_sub_distrib]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    rw [hsplit, sub_mul, hI.2.2.1 x i, Fin.sum_univ_castSucc]
-    simp only [Fin.coe_castSucc, Fin.val_last]
-    set S := ∑ j, act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) t) * x j
-    set D := d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t
-    have hn1 : (n : ℝ) * (1 / (n : ℝ)) = 1 := by field_simp
-    linear_combination (-(η * D * S * (1 / Real.sqrt n * (1 / Real.sqrt n)))) * hn1 + (-(η * D * S)) * hr
-  · have hn := n_ne_zero_of j
-    show (∑ l, y l * netStepW act dact dl η (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-      (tState act dact dl η T Ws t).2.2 ![1, 0] l j) * (1 / Real.sqrt n) = _
-    unfold netStepW netGradW
-    simp_rw [tInv_delta2 htT.le hI, hI.1]
-    have hsplit : (∑ l, y l * ((tState act dact dl η T Ws t).2.1 l j - η * n * (1 / (n : ℝ)
-          * d2F act dact dl η T (tRw act dact dl η T Ws l) (tMo act dact dl η T Ws) t
-          * act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) t) * (1 / Real.sqrt n))))
-        = (∑ l, y l * (tState act dact dl η T Ws t).2.1 l j)
-          - (η * n * (1 / (n : ℝ)) * act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) t)
-              * (1 / Real.sqrt n)) * ∑ l, d2F act dact dl η T (tRw act dact dl η T Ws l) (tMo act dact dl η T Ws) t
-                * y l := by
-      rw [Finset.mul_sum, ← Finset.sum_sub_distrib]
-      exact Finset.sum_congr rfl fun l _ => by ring
-    rw [hsplit, sub_mul, hI.2.2.2 y j, Fin.sum_univ_castSucc]
-    simp only [Fin.coe_castSucc, Fin.val_last]
-    set S := ∑ l, d2F act dact dl η T (tRw act dact dl η T Ws l) (tMo act dact dl η T Ws) t * y l
-    set A := act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) t)
-    have hn1 : (n : ℝ) * (1 / (n : ℝ)) = 1 := by field_simp
-    linear_combination (-(η * A * S * (1 / Real.sqrt n * (1 / Real.sqrt n)))) * hn1 + (-(η * A * S)) * hr
+lemma filterState_h2 {t : ℕ} (ht : t ≤ T) (i : Fin n) :
+    netH2 act (filterState act dact dl T U W V Ws t).2.1
+      (filterState act dact dl T U W V Ws t).1 ![1, 0] i = rH₂ t i := by
+  unfold netH2
+  simp_rw [filterState_h1]
+  rw [filterState_linear, filterH2_eq, filterG_fIdx act dact dl T U W V Ws ht i, Ops.linear_apply]
+  congr 1
+  apply Finset.sum_congr rfl
+  intro s _
+  rw [filterMo_p act dact dl T U W V Ws s.isLt ht]
 
-theorem tInv_all : ∀ t ≤ T, tInv act dact dl η T Ws t
-  | 0, _ => tInv_zero act dact dl η T Ws
-  | t + 1, h => tInv_succ (Nat.lt_of_succ_le h) (tInv_all t (Nat.le_of_succ_le h))
+/-- The visible finite-width output is exactly its program moment. -/
+theorem filterState_out {t : ℕ} (ht : t ≤ T) :
+    netOut act (filterState act dact dl T U W V Ws t).2.1 (filterState act dact dl T U W V Ws t).1
+      (filterState act dact dl T U W V Ws t).2.2 ![1, 0] =
+      filterMo act dact dl T U W V Ws (outIdx T t) := by
+  rw [netOut_apply, filterMo_out act dact dl T U W V Ws ht, mul_one_div]
+  simp_rw [filterState_h2 act dact dl T U W V Ws ht] <;> rfl
+
+lemma filterState_delta {t : ℕ} (ht : t ≤ T) (i : Fin n) :
+    netDelta2 act dact dl (filterState act dact dl T U W V Ws t).2.1
+      (filterState act dact dl T U W V Ws t).1 (filterState act dact dl T U W V Ws t).2.2 ![1, 0] i =
+      rD t i := by
+  unfold netDelta2 filterD2
+  rw [filterState_out act dact dl T U W V Ws ht, filterState_h2 act dact dl T U W V Ws ht] <;> rfl
+
+lemma filterState_dx1 {t : ℕ} (ht : t < T) (i : Fin n) :
+    netDx1 act dact dl (filterState act dact dl T U W V Ws t).2.1
+      (filterState act dact dl T U W V Ws t).1 (filterState act dact dl T U W V Ws t).2.2 ![1, 0] i =
+      W.retention t * filterRow act dact dl T U W V Ws i (bIdx T t) +
+      ∑ s : Fin t, W.weight t s *
+        (filterMo act dact dl T U W V Ws (qIdx T s t) * act (rH₁ s i)) := by
+  unfold netDx1
+  let st := filterState act dact dl T U W V Ws t
+  have hd : netDelta2 act dact dl st.2.1 st.1 st.2.2 ![1, 0] = rD t :=
+    funext (filterState_delta act dact dl T U W V Ws ht.le)
+  change Ops.linearT _ st.2.1 (netDelta2 act dact dl st.2.1 st.1 st.2.2 ![1, 0]) i = _
+  rw [hd]
+  dsimp only [st]
+  rw [filterState_linearT, filterG_bIdx act dact dl T U W V Ws ht i, Ops.linearT_apply]
+  congr 1
+  apply Finset.sum_congr rfl
+  intro s _
+  rw [filterMo_q act dact dl T U W V Ws s.isLt ht.le]
+
+lemma filterState_zero :
+    filterState act dact dl T U W V Ws 0 =
+      (fun i => ![filterRow act dact dl T U W V Ws i 0, 0], blk Ws 0,
+        fun i => filterRow act dact dl T U W V Ws i 1) := by
+  simp [filterState, filterH1, filterV, HistoryLinear.retention]
+
+/-- The reconstructed trajectory takes the specified map step on its coherent gradients. -/
+theorem filterState_succ {t : ℕ} (ht : t < T) :
+    filterState act dact dl T U W V Ws (t + 1) =
+      historyStep act dact dl U.entry W.matrix V.entry t
+        (fun s => filterState act dact dl T U W V Ws s) := by
+  have hs (s : Fin (t + 1)) : (s : ℕ) < T := s.isLt.trans_le (Nat.succ_le_of_lt ht)
+  have hdx (s : Fin (t + 1)) :=
+    filterState_dx1 act dact dl T U W V Ws (hs s)
+  have hd (s : Fin (t + 1)) :=
+    filterState_delta act dact dl T U W V Ws (hs s).le
+  have hh (s : Fin (t + 1)) :=
+    filterState_h2 act dact dl T U W V Ws (hs s).le
+  have ho (s : Fin (t + 1)) :=
+    filterState_out act dact dl T U W V Ws (hs s).le
+  apply Prod.ext
+  · funext i j
+    fin_cases j
+    · change (filterState act dact dl T U W V Ws (t + 1)).1 i 0 =
+        (historyStep act dact dl U.entry W.matrix V.entry t
+          (fun s => filterState act dact dl T U W V Ws s)).1 i 0
+      simp only [historyStep, hdx, filterState_h1]
+      simp only [filterState, Matrix.cons_val_zero, mul_one]
+      rw [filterH1]
+    · simp [historyStep, filterState, HistoryLinear.entry]
+  · apply Prod.ext
+    · funext i j
+      simp only [historyStep, hd, filterState_h1]
+      simp only [filterState]
+      exact (W.matrix_composed t (blk Ws 0)
+        (fun s i j => rD s i * act (rH₁ s j)) i j).symm
+    · funext i
+      simp only [historyStep, ho, hh]
+      simp only [filterState, filterV]
+      exact (V.entry_composed t _ _).symm
+
+end Exec
+
+/-! ### SGD specialization -/
+
+section SGD
+
+variable {act dact dl : ℝ → ℝ} {η : ℝ} {T n : ℕ} {Ws : Idx (tK T + 1) n → ℝ}
+
+theorem sgd_filterState_eq {t : ℕ} (ht : t ≤ T) :
+    filterState act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws t =
+      tState act dact dl η T Ws t := by
+  induction t with
+  | zero => rw [filterState_zero]; rfl
+  | succ t ih =>
+    rw [filterState_succ _ _ _ _ _ _ _ _ (by omega), sgdLinear_entry, sgdLinear_matrix]
+    simp only [historyStep, sgdEnt, Fin.val_last, ih (by omega : t ≤ T)]
+    apply Prod.ext
+    · funext i j
+      have hn := n_ne_zero_of i
+      simp only [tState, netStepU, netGradU]
+      field_simp
+    · apply Prod.ext
+      · funext i j
+        have hn := n_ne_zero_of i
+        simp only [tState, netStepW, netGradW, sgdMat, Fin.val_last, ih (by omega : t ≤ T)]
+        field_simp
+      · funext i
+        have hn := n_ne_zero_of i
+        simp only [tState, netStepV, netGradV]
+        field_simp
 
 /-- **The T-step program is T executed SGD steps**: after t ≤ T steps the executed network's output on the training
     input is the program moment f_t, its first and second layers are h1_t and h2_t, its readout weights are v_t. -/
@@ -396,10 +446,11 @@ theorem tState_out {t : ℕ} (htT : t ≤ T) :
       = h2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t) ∧
     (∀ i, (tState act dact dl η T Ws t).2.2 i
       = vF act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t) := by
-  have hI := tInv_all (act := act) (dact := dact) (dl := dl) (η := η) (Ws := Ws) t htT
-  exact ⟨tInv_out htT hI, hI.1, tInv_h2 htT hI, hI.2.1⟩
+  rw [← sgd_filterState_eq htT]
+  exact ⟨filterState_out act dact dl T _ _ _ Ws htT, filterState_h1 act dact dl T _ _ _ Ws t,
+    filterState_h2 act dact dl T _ _ _ Ws htT, fun _ => rfl⟩
 
-end Exec
+end SGD
 
 /-! ### The executed outputs along training converge -/
 

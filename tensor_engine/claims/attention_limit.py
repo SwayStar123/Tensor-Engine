@@ -495,7 +495,34 @@ ATTENTION_ADAM_FIRST_STEP = Claim(
 )
 
 
-CLAIMS: tuple[Claim, ...] = (ATTENTION_T_STEPS_EXECUTED, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_LIMIT,
+ATTENTION_FILTER_LIMIT = Claim(
+    name="attention_filter_limit",
+    used_by="the fixed-embedding single-head limit with linear gradient-history updates",
+    statement=("For fixed tokens and training horizon, the output, scores and gradient at the attention probabilities "
+               "of a causal softmax head converge in probability. Its matrix updates are diagonal span forms with "
+               "constant coefficients, its readout uses a linear entry filter, and the loss derivatives are Lipschitz. "
+               "The token embeddings are fixed. Heavy ball with decoupled weight decay is an instance."),
+    terms=(),
+    lean_identity="""
+∀ {S d T : ℕ} (x : Fin S → Fin d → ℝ) (upd : Programs.Training) (dl : Fin S → ℝ → ℝ),
+  (∀ p, Programs.GenX.Lip (dl p)) →
+  ∀ (t : Fin (T + 1)) (p q : Fin S),
+    Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S d T) 4) n)
+      (fun _ Ws => Programs.AttnNet.nF (Programs.AttnNet.exStWith x upd dl Ws t.val)
+        (Programs.AttnNet.HtokWith x upd dl Ws) p)
+      (Programs.AttnNet.attnMomStarWith T x upd dl ((Programs.AttnNet.numbering S d T).idx (Programs.AttnNet.Tag.fm t p))) ∧
+    Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S d T) 4) n)
+      (fun _ Ws => Programs.AttnNet.nSc (Programs.AttnNet.exStWith x upd dl Ws t.val)
+        (Programs.AttnNet.HtokWith x upd dl Ws) p q)
+      (Programs.AttnNet.attnMomStarWith T x upd dl ((Programs.AttnNet.numbering S d T).idx (Programs.AttnNet.Tag.sc t p q))) ∧
+    Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S d T) 4) n)
+      (fun _ Ws => Programs.AttnNet.bPm dl (Programs.AttnNet.exStWith x upd dl Ws t.val)
+        (Programs.AttnNet.HtokWith x upd dl Ws) p q)
+      (Programs.AttnNet.attnMomStarWith T x upd dl ((Programs.AttnNet.numbering S d T).idx (Programs.AttnNet.Tag.dp t p q)))
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (ATTENTION_FILTER_LIMIT, ATTENTION_T_STEPS_EXECUTED, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_LIMIT,
                              ATTENTION_T_STEPS_LIMIT, ATTENTION_INIT_UNIFORM, ATTENTION_STEP2_CLOSED_FORM,
                              ATTENTION_STEP2_LIMIT_GENERAL, ATTENTION_STEP2_TOKENS, ATTENTION_STEP2_LIMIT,
                              ATTENTION_STEP2_GENERAL_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP)

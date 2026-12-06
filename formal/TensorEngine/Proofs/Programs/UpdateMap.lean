@@ -15,6 +15,15 @@ noncomputable section
 
 namespace TensorEngine.Programs
 
+/-- A causal update cannot distinguish gradient oracles that agree at every state. -/
+theorem causal_run_eq {S G : Type*} (step : ℕ → S → G → S) {g g' : S → G} {r r' : ℕ → S}
+    (hg : ∀ x, g x = g' x) (h0 : r 0 = r' 0)
+    (hr : ∀ t, r (t + 1) = step t (r t) (g (r t)))
+    (hr' : ∀ t, r' (t + 1) = step t (r' t) (g' (r' t))) (t : ℕ) : r t = r' t := by
+  induction t with
+  | zero => exact h0
+  | succ t ih => rw [hr, hr', ih, hg]
+
 /-- An entry update: the entry after step `t` from its current value and its coherent gradient history `g 0..g t`. -/
 abbrev EntMap := (t : ℕ) → ℝ → (Fin (t + 1) → ℝ) → ℝ
 

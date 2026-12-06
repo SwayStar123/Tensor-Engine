@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-06 — Fixed-memory rules and the head limit over the step map (P440)
+
+P440 (astra xhigh, sol; refereed: `results/pro_answers/P440-referee.md`) asked for both as one theorem over a step map.
+- **No χ / degree / lowest-chaos classification exists.** Two counterexamples: an angular harmonic on a gap clock
+  (astra) and a telescoping difference of two EMAs (sol). What holds instead, for constant Gaussian Σ: the weak-force
+  limit is the zero-force limit reweighted by an exact Girsanov density, with no corrector drift. That proves
+  `FAST_STATE_DIFFUSION_LIMIT` there (sketch level). With a moving Σ an O(1) noise-induced drift appears, so the
+  O(h^1/2) correction-drift sketch in `research/optimizer_calculus.md` is false. The lr exponent survives in both
+  cases.
+- **A shared filter's drift response is C = (Σ w_j) E[T(R) Rᵀ] S₀⁻¹ L.** Its sign is set by the DC gain, not by the
+  leading tap (MARS-Lion's test).
+- **Two refusals have proofs that they can be derived.** Fixed-memory NS Muon and Lion with β1 fixed / β2 slow both
+  get η ∝ (B/D)^1/2. For NS Muon, Lean (area `MuonSusceptibility`) shows that under isotropic noise J = jI with j > 0,
+  taking Gaussian Stein as a hypothesis. astra: Q ≻ 0 under every nondegenerate Gaussian Σ, with descent certified
+  only isotropically. The engine is unchanged.
+- **Heads.** At fixed head dimension the head index is the coordinate index of a width-H tensor program with N
+  channels, so H → ∞ is an ordinary width limit, not a variable-dimension particle limit (astra, sketch; sol leaves it
+  open). It covers SGD, heavy ball, decay, entrywise Adam (ε > 0) and NS Muon at finite steps. Exact polar needs a
+  rank gap. Sign and Lion are only qualitative: heads stay exchangeable but not independent. Unformalised.
+
 ## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 
 A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Where the rule drops the rest at a crossover

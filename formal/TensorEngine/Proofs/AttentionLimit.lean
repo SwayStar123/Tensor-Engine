@@ -22,7 +22,7 @@ namespace TensorEngine
 theorem attention_t_steps_executed_identity_holds : attention_t_steps_executed_identity := by
   intro S d T x η dl n Ws t
   exact ⟨Programs.AttnNet.inv_all t, fun p q => ⟨Programs.AttnNet.exec_out t p, Programs.AttnNet.exec_score t p q,
-    Programs.AttnNet.exec_attn t p q, Programs.AttnNet.bwd_Pm (Programs.AttnNet.inv_all t) p q⟩⟩
+    Programs.AttnNet.exec_attn t p q, Programs.AttnNet.bwd_Pm (Programs.AttnNet.inv_allWith t) p q⟩⟩
 
 theorem attention_backward_is_gradient_identity_holds : attention_backward_is_gradient_identity := by
   intro S n ℓ dl hℓ W D H
@@ -85,5 +85,10 @@ theorem attention_adam_first_step_identity_holds : attention_adam_first_step_ide
     exact Rules.Actions.row_sign hb1 hb2 a ha b gs hg
   · intro hε n a b gs hg
     exact Rules.Actions.row_small hε hb1 hb2 a b gs hg
+
+theorem attention_filter_limit_identity_holds : attention_filter_limit_identity := by
+  intro S d T x upd dl hl t p q
+  exact ⟨Programs.AttnNet.attn_exec_out_limitWith hl t p, Programs.AttnNet.attn_exec_score_limitWith hl t p q,
+    Programs.AttnNet.attn_exec_dP_limitWith hl t p q⟩
 
 end TensorEngine

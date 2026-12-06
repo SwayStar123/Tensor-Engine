@@ -4,8 +4,8 @@ infinite-width limit, tensor_engine/claims/muon_batch.py.
 No engine rule computes from these claims (no exponent reading). The tests check the proved statements numerically,
 float64 on CPU:
   * `muon_batch_gradient`: torch autograd of the batch-mean loss with distinct per-sample losses (labels y_b, weights
-    w_b) equals the Lean backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n, batch means `bGradW`,
-    `bGradU`, `bGradV`);
+    w_b) equals the Lean backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n, batch means `meanGradW`,
+    `meanGradU`, `meanGradV`);
   * `muon_batch_executed`: the NETSOR⊤+ program (a transcription of `Programs.GenX.MuonBatch.muPhi` / `muPsi`, run with
     the executed op `torch_ops.linear`) gives the outputs on every training input of T training steps of the shipped
     `EngineOptimizer` (direction "muon" on W with lr λ√n, eps ε0/√n, Nesterov momentum μ; "sgd" on U and v with lr η n)
@@ -48,9 +48,9 @@ XS = np.array([[1.0, 0.3, -0.2], [-0.4, 0.9, 0.5]])          # B = 2 inputs in R
 
 def _batch_layout(T, B, d):
     """The instruction layout of `Programs.GenX.MuonBatch.Lay` (Layout.lean): e = d + 1 initial instructions,
-    S = T B training columns, S + B blocks of 2S + 3."""
+    S = T B training columns, S + B blocks of 4S + 3."""
     e, S = d + 1, T * B
-    nb, bsz = S + B, 2 * S + 3
+    nb, bsz = S + B, 4 * S + 3
     return dict(e=e, S=S, nb=nb, bsz=bsz, K=e + bsz * nb, f=lambda t: e + S + bsz * t,
                 b=lambda t: e + 2 * S + 2 + bsz * t, out=lambda t: e + S + 1 + bsz * t,
                 p=lambda r, t: e + r + bsz * t, q=lambda r, t: e + S + 2 + r + bsz * t,
@@ -144,6 +144,10 @@ def _prog_batch(T=T_B, B=B_B, X=XS):
             return vt(g, m, st, lib) * act(h2(g, m, st, lib))
         if S + 2 <= ps < 2 * S + 2 and ps - (S + 2) <= st:
             return d2(g, m, ps - (S + 2), lib) * d2(g, m, st, lib)
+        if 2 * S + 3 <= ps < 3 * S + 3 and ps - (2 * S + 3) <= st:
+            return d2(g, m, ps - (2 * S + 3), lib) * act(h1(g, m, st, lib))
+        if 3 * S + 3 <= ps < 4 * S + 3 and ps - (3 * S + 3) <= st:
+            return act(h1(g, m, ps - (3 * S + 3), lib)) * d2(g, m, st, lib)
         return None
     return (mat, tr, (1.0,) * K, inputs, moments), dict(lay=lay, grams=grams, core=core, B=B, d=d)
 
@@ -208,7 +212,7 @@ def _stats(prog, fns, g, m, T=T_B, B=B_B):
 def test_claims_statements():
     for claim in (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_PIVOTS, MUON_BATCH_WITNESS):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
-    assert "Programs.GenX.MuonBatch.bGradW C act dact dl W U v i j" in MUON_BATCH_GRADIENT.lean_identity
+    assert "BatchLimit.meanGradW act dact C.B C.x dl W U v i j" in MUON_BATCH_GRADIENT.lean_identity
     assert "Programs.GenX.MuonBatch.muState" in MUON_BATCH_EXECUTED.lean_identity
     ident = MUON_BATCH_LIMIT.lean_identity
     # the limit: no input, pivot or injectivity condition; τ*_w > 0 only as the ε0 = 0 alternative; degree-1 tests

@@ -18,6 +18,7 @@ namespace TensorEngine
 #print axioms sp_min_argmin_rate_identity_holds
 #print axioms sp_no_uniform_transfer_identity_holds
 #print axioms sp_activations_identity_holds
+#print axioms heavy_ball_random_lr_limit_identity_holds
 #print axioms LearningRateTransfer.executed_random_lr_limit
 #print axioms LearningRateTransfer.SP.gaussian_sp_argmin_selection_contrast
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate

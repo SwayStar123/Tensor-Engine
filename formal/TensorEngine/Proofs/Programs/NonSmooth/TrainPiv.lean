@@ -64,7 +64,7 @@ lemma measurable_v_row (hl : Lip dl) (a t : ℕ) :
 lemma vF_succ (u m : ℕ → ℝ) (t : ℕ) :
     vF Ops.relu heav dl η T u m (t + 1)
       = vF Ops.relu heav dl η T u m t - η * (dl (m (outIdx T t)) * Ops.relu (h2F Ops.relu heav dl η T u m t)) := by
-  unfold vF
+  simp only [vF_eq]
   rw [Fin.sum_univ_castSucc]
   simp only [Fin.coe_castSucc, Fin.val_last]
   ring
@@ -179,7 +179,7 @@ lemma pos_v {a : ℕ} (ha : 1 < a) : ∀ t, (∀ r < t, fIdx T r < a ∧ tPiv Op
           (tMom Ops.relu heav dl η T a) 0 ≠ 0}} = {x : ℝ | x ≠ 0} := by
         ext x
         simp only [Set.mem_setOf_eq]
-        unfold vF
+        simp only [vF_eq]
         simp only [Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
         rw [tRow_first Ops.relu heav dl η T (by norm_num) ha]
         simp [j]
@@ -403,7 +403,7 @@ theorem relu_t_pivots : ∀ t < T, tPiv Ops.relu heav dl η T (fIdx T t) ∧ tPi
     ext x
     simp only [Set.mem_setOf_eq]
     rw [resStar_update _ _ _ _ _ j hj, hinp, hinp]
-    unfold d2F
+    simp only [d2F_eq]
     rw [hVu, h2F_shift (tRow Ops.relu heav dl η T u ξ) (tRow Ops.relu heav dl η T u (Function.update ξ j x)) _ t
       (L * (x - ξ j)) (fun i hi => (tRow_update_lt Ops.relu heav dl η T ξ j x hi).symm)
       (tRow_update_self Ops.relu heav dl η T ξ j x)]

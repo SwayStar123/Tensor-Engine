@@ -10,6 +10,8 @@ open MeasureTheory Filter Topology Finset
 
 noncomputable section
 
+open TensorEngine.BatchLimit (meanGradU meanGradW meanGradV batchMean)
+
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 open TensorEngine.Programs.GenX.Muon (muonStep nzExec measurable_orthogonalise)
@@ -22,7 +24,7 @@ def muRunD (θ : (Fin n → Fin C.d → ℝ) × (Fin n → Fin n → ℝ) × (Fi
   | 0 => (θ.1, θ.2.1, θ.2.2, fun _ _ => 0)
   | t + 1 =>
       let S := muRunD θ t
-      let G := bGradW C act dact dl S.2.1 S.1 S.2.2.1
+      let G := meanGradW act dact C.B C.x dl S.2.1 S.1 S.2.2.1
       (bStepU C act dact dl η S.2.1 S.1 S.2.2.1, (muonStep μ ks lam ε0 S.2.1 G S.2.2.2).1,
        bStepV C act dl η S.2.1 S.1 S.2.2.1, (muonStep μ ks lam ε0 S.2.1 G S.2.2.2).2)
 
@@ -54,20 +56,20 @@ lemma measurable_muRunD (ha : Continuous act) (hd : Continuous dact) (hl : ∀ b
     have hv := ih.snd.snd.fst
     have hM := ih.snd.snd.snd
     have hG : Measurable fun θ : (Fin n → Fin C.d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
-        bGradW C act dact dl (muRunD C μ ks act dact dl η lam ε0 θ t).2.1 (muRunD C μ ks act dact dl η lam ε0 θ t).1
+        meanGradW act dact C.B C.x dl (muRunD C μ ks act dact dl η lam ε0 θ t).2.1 (muRunD C μ ks act dact dl η lam ε0 θ t).1
           (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 := by
-      unfold bGradW
+      unfold meanGradW batchMean
       simp only [BatchLimit.netGradW, BatchLimit.netDelta2, BatchLimit.netOut, BatchLimit.netH2, BatchLimit.netH1,
         Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
       fun_prop
     have hO := ho.comp (show Measurable fun θ : (Fin n → Fin C.d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
-        fun i' j' => bGradW C act dact dl (muRunD C μ ks act dact dl η lam ε0 θ t).2.1
+        fun i' j' => meanGradW act dact C.B C.x dl (muRunD C μ ks act dact dl η lam ε0 θ t).2.1
           (muRunD C μ ks act dact dl η lam ε0 θ t).1 (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 i' j' +
-          μ * (μ * (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.2 i' j' + bGradW C act dact dl
+          μ * (μ * (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.2 i' j' + meanGradW act dact C.B C.x dl
             (muRunD C μ ks act dact dl η lam ε0 θ t).2.1 (muRunD C μ ks act dact dl η lam ε0 θ t).1
             (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 i' j') by fun_prop)
     simp only [muRunD, muonStep]
-    unfold bStepU bStepV bGradU bGradV
+    unfold bStepU bStepV meanGradU meanGradV batchMean
     simp only [BatchLimit.netGradU, BatchLimit.netGradV, BatchLimit.netDx1, BatchLimit.netDelta2, BatchLimit.netOut,
       BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum]
     fun_prop

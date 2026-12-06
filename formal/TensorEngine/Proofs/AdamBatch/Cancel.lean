@@ -199,11 +199,11 @@ theorem dedup_tanh_agg {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → �
   β₁ := rfl
   β₂ := rfl
   ε := rfl
-  agg := ⟨hmap, fun u _ f => by
-    simp only [aggTanhCfg, tanhCfg, GenX.ylogistic_smul]⟩
-  act_s := fun b hb z => GenX.tanh_sign (hsgn b hb) z
-  dact_s := fun b hb h0 z => GenX.dtanh_sign (hsgn b hb) h0 z
-  xs := fun _ _ => rfl
+  batch :=
+    { agg := ⟨hmap, fun u _ f => by simp only [aggTanhCfg, tanhCfg, GenX.ylogistic_smul]⟩
+      act_s := fun b hb => GenX.tanh_sign (hsgn b hb)
+      dact_s := fun b hb => GenX.dtanh_sign (hsgn b hb)
+      xs := fun _ _ => rfl }
 
 omit hc in
 lemma reg_aggTanhCfg {B B' : ℕ} (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) {η β₁ β₂ ε : ℝ}

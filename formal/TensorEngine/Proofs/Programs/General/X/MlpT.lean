@@ -140,20 +140,6 @@ section RowFns
 
 variable {act dact dl : ℝ → ℝ} {η : ℝ} {T : ℕ}
 
-lemma h1F_succ (u m : ℕ → ℝ) (t : ℕ) :
-    h1F act dact η T u m (t + 1) = h1F act dact η T u m t
-      - η * (u (bIdx T t) - η * ∑ r : Fin t, m (qIdx T r t) * act (h1F act dact η T u m r))
-        * dact (h1F act dact η T u m t) := by
-  rw [h1F]
-
-lemma h1F_zero (u m : ℕ → ℝ) : h1F act dact η T u m 0 = u 0 := by rw [h1F]
-
-lemma h2F_eq (u m : ℕ → ℝ) (t : ℕ) :
-    h2F act dact dl η T u m t = u (fIdx T t)
-      - η * ∑ r : Fin t, m (pIdx T r t) * d2F act dact dl η T u m r := by
-  rw [h2F]
-  rfl
-
 /-- h1_r for r ≤ s reads the G-vars below bIdx s only. -/
 lemma h1F_congr (u u' m : ℕ → ℝ) (s : ℕ) (h : ∀ i, i < bIdx T s → u i = u' i) :
     ∀ r ≤ s, h1F act dact η T u m r = h1F act dact η T u' m r := by
@@ -192,7 +178,7 @@ lemma h2F_congr (u u' m : ℕ → ℝ) (s : ℕ) (h : ∀ i, i < fIdx T s → u 
   have hsum : (∑ q : Fin r, m (pIdx T q r) * d2F act dact dl η T u m q)
       = ∑ q : Fin r, m (pIdx T q r) * d2F act dact dl η T u' m q := by
     refine Finset.sum_congr rfl fun q _ => ?_
-    unfold d2F vF
+    simp only [d2F_eq, vF_eq]
     have hin : (∑ s : Fin q, dl (m (outIdx T s)) * act (h2F act dact dl η T u m s))
         = ∑ s : Fin q, dl (m (outIdx T s)) * act (h2F act dact dl η T u' m s) :=
       Finset.sum_congr rfl fun s' _ => by
@@ -204,7 +190,7 @@ lemma h2F_congr (u u' m : ℕ → ℝ) (s : ℕ) (h : ∀ i, i < fIdx T s → u 
 lemma vF_congr (u u' m : ℕ → ℝ) (s : ℕ) (h : ∀ i, i < fIdx T s → u i = u' i) :
     ∀ r ≤ s, vF act dact dl η T u m r = vF act dact dl η T u' m r := by
   intro r hr
-  unfold vF
+  simp only [vF_eq]
   have hin : (∑ q : Fin r, dl (m (outIdx T q)) * act (h2F act dact dl η T u m q))
       = ∑ q : Fin r, dl (m (outIdx T q)) * act (h2F act dact dl η T u' m q) :=
     Finset.sum_congr rfl fun q _ => by rw [h2F_congr u u' m s h q (lt_of_lt_of_le q.isLt hr)]
@@ -213,7 +199,7 @@ lemma vF_congr (u u' m : ℕ → ℝ) (s : ℕ) (h : ∀ i, i < fIdx T s → u i
 lemma d2F_congr (u u' m : ℕ → ℝ) (s : ℕ) (h : ∀ i, i < fIdx T s → u i = u' i) :
     ∀ r < s, d2F act dact dl η T u m r = d2F act dact dl η T u' m r := by
   intro r hr
-  unfold d2F
+  simp only [d2F_eq]
   rw [h2F_congr u u' m s h r hr, vF_congr u u' m s h r hr.le]
 
 /-- Shifting the G-var of the forward use at step s shifts h2_s by δ. -/
@@ -276,7 +262,7 @@ lemma plx_h2F {a : ℕ} : ∀ t, Plx fun v : Fin (a + a) → ℝ =>
                       (eg fun b : Fin a => v (Fin.castAdd a b)) s))
               * dact (h2F act dact dl η T (eg fun c : Fin a => v (Fin.natAdd a c))
                 (eg fun b : Fin a => v (Fin.castAdd a b)) r)) :=
-    funext fun v => by rw [h2F]
+    funext fun v => by rw [h2F_unroll]
   rw [he]
   exact (plx_eg_right _).sub ((plx_const η).mul (plx_sum _ fun r => (plx_eg_left _).mul
     ((((plx_eg_left _).comp hl).mul ((plx_eg_right 1).sub ((plx_const η).mul (plx_sum _ fun s =>
@@ -285,14 +271,14 @@ lemma plx_h2F {a : ℕ} : ∀ t, Plx fun v : Fin (a + a) → ℝ =>
 include hl in
 lemma plx_vF {a : ℕ} (t : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
     vF act dact dl η T (eg fun c : Fin a => v (Fin.natAdd a c)) (eg fun b : Fin a => v (Fin.castAdd a b)) t := by
-  unfold vF
+  simp only [vF_eq]
   exact (plx_eg_right 1).sub ((plx_const η).mul (plx_sum _ fun s =>
     ((plx_eg_left _).comp hl).mul ((plx_h2F ha hd hl s).comp ha)))
 
 include hl in
 lemma plx_d2F {a : ℕ} (t : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
     d2F act dact dl η T (eg fun c : Fin a => v (Fin.natAdd a c)) (eg fun b : Fin a => v (Fin.castAdd a b)) t := by
-  unfold d2F
+  simp only [d2F_eq]
   exact (((plx_eg_left _).comp hl).mul (plx_vF ha hd hl t)).mul ((plx_h2F ha hd hl t).comp hd)
 
 include hl
@@ -300,7 +286,7 @@ include hl
 lemma jointPL_tPhi : JointPL (tPhi act dact dl η T) := by
   intro a
   apply Plx.pl
-  unfold tPhi
+  unfold tPhi filterPhi
   by_cases h1 : 2 ≤ a ∧ posOf T a = T
   · simp only [if_pos h1]
     exact (plx_h1F ha hd _).comp ha
@@ -313,7 +299,7 @@ lemma jointPL_tPhi : JointPL (tPhi act dact dl η T) := by
 lemma jointPL_tPsi : JointPL (tPsi act dact dl η T) := by
   intro a
   apply Plx.pl
-  unfold tPsi
+  unfold tPsi filterPsi
   by_cases h1 : 2 ≤ a ∧ posOf T a < T ∧ posOf T a < stepOf T a
   · simp only [if_pos h1]
     exact ((plx_h1F ha hd _).comp ha).mul ((plx_h1F ha hd _).comp ha)
@@ -361,12 +347,12 @@ lemma t_inp (u : ℕ) (ξ : Fin u → ℝ) :
 
 lemma tPhi_fIdx (t : ℕ) (m u : Fin (fIdx T t) → ℝ) :
     tPhi act dact dl η T (fIdx T t) m u = act (h1F act dact η T (eg u) (eg m) t) := by
-  unfold tPhi
+  unfold tPhi filterPhi
   rw [if_pos ⟨two_le_fIdx T t, posOf_fIdx T t⟩, stepOf_fIdx]
 
 lemma tPhi_bIdx {t : ℕ} (ht : t < T) (m u : Fin (bIdx T t) → ℝ) :
     tPhi act dact dl η T (bIdx T t) m u = d2F act dact dl η T (eg u) (eg m) t := by
-  unfold tPhi
+  unfold tPhi filterPhi
   rw [if_neg (by rw [posOf_bIdx]; omega), if_pos ⟨two_le_bIdx T t, posOf_bIdx T t, by rw [stepOf_bIdx]; exact ht⟩,
     stepOf_bIdx]
 
@@ -404,7 +390,7 @@ lemma tMat_one : tMat T 1 = ⟨2, by have := tK_ge T; omega⟩ := by
   omega
 
 lemma tPhi_lt_two {k : ℕ} (hk : k < 2) (m u : Fin k → ℝ) : tPhi act dact dl η T k m u = 1 := by
-  unfold tPhi
+  unfold tPhi filterPhi
   rw [if_neg (fun h => by omega), if_neg (fun h => by omega)]
 
 lemma gramG_t_one {k : ℕ} (hk : k < 2) :
@@ -616,7 +602,7 @@ theorem t_pivots : ∀ t < T, tPiv act dact dl η T (fIdx T t) ∧ tPiv act dact
     rw [tRow_first act dact dl η T (by norm_num) (show 1 < u by rw [hu]; unfold bIdx; omega)]
     simp [hξ0]
   have hv0 : vF act dact dl η T (tRow act dact dl η T u ξ0) mo t ≠ 0 := by
-    unfold vF
+    simp only [vF_eq]
     rw [hone]
     have hb : |η * ∑ s : Fin t, dl (mo (outIdx T s)) * act (h2F act dact dl η T (tRow act dact dl η T u ξ0) mo s)|
         ≤ |η| * ∑ s : Fin t, |dl (mo (outIdx T s))| * B := by

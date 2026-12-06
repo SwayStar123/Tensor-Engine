@@ -711,14 +711,14 @@ private lemma step_represents (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : 
   have ent (a : Fin 3) {x : Col N} {g : Fin (t + 1) → Col N}
       (hx : Writable N x) (hG : ∀ s, Writable N (g s)) :
       Writable N (fun n w i => o.ent a t (x n w i) (fun s => g s n w i)) := by
-    have h := Writable.rowMap _ (ho.ent_c11 a t) (x := Fin.cons x g) (Fin.cases hx hG)
+    have h := Writable.rowMap _ (ho.ent a t) (x := Fin.cons x g) (Fin.cases hx hG)
     simpa only [Fin.cons_zero, Fin.cons_succ] using h
   let θt := θ (Fin.last t)
   have ht := hw (Fin.last t)
   refine ⟨fun l => ent 0 (ht.1 l) (fun s => (hg s).1 l),
     fun e => ent 1 (ht.2.1 e) (fun s => (hg s).2.1 e),
     ent 2 ht.2.2.1 (fun s => (hg s).2.2), fun second tr e x hx => ?_⟩
-  obtain ⟨c, K, hK, hspan⟩ := ho.mat_span second t
+  obtain ⟨⟨c, K, hspan⟩, hK⟩ := ho.mat second t
   let f (p : Factor t B) (n : ℕ) (w : MoeW N n) :=
     gradFactors act dact φ (S p.1 p.2) (xs p.2) (dl p.2) (θ p.1 n w) second e
   let d : Factor t B → Col N := fun p n w => (f p n w).1
@@ -747,7 +747,7 @@ private lemma step_represents (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : 
        if second then wW2 w' e else wW w' e) =
       fun i j => c * A i j + (∑ p, ∑ q, K p q (factorGram D H) * D p i * H q j) / Real.sqrt n := by
     have hG (s : Fin (t + 1)) :
-        (if second then wW2 (G s n w) e else wW (G s n w) e) = fun i j => ∑ b, D (s,b) i * H (s,b) j :=
+        (if second then wW2 (G s n w) e else wW (G s n w) e) = outerHist D H s :=
       cohGrad_factors xs (S s) (θ s n w) second e
     have hm := hspan n A D H
     cases second

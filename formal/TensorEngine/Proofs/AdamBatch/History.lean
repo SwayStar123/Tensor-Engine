@@ -5,6 +5,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
 
+open TensorEngine.BatchLimit (meanGradU meanGradV meanGradW)
+
 variable {n d : ℕ}
 
 /-- The trainable arrays without optimizer state. -/
@@ -17,9 +19,9 @@ def Net.weights (S : Net n d) : Weights n d := ⟨S.U, S.W, S.v⟩
 
 /-- Gradients in the coherent scale read by the update maps. -/
 def coherentGrad (c : Cfg d) (S : Weights n d) : Weights n d :=
-  ⟨fun i j => n * gradU c.act c.dact c.B c.xs c.dl S.W S.U S.v i j,
-   fun i j => (n * Real.sqrt n) * gradW c.act c.dact c.B c.xs c.dl S.W S.U S.v i j,
-   fun i => n * gradV c.act c.B c.xs c.dl S.W S.U S.v i⟩
+  ⟨fun i j => n * meanGradU c.act c.dact c.B c.xs c.dl S.W S.U S.v i j,
+   fun i j => (n * Real.sqrt n) * meanGradW c.act c.dact c.B c.xs c.dl S.W S.U S.v i j,
+   fun i => n * meanGradV c.act c.B c.xs c.dl S.W S.U S.v i⟩
 
 /-- One step reads the coherent histories of the three parameter groups. -/
 def historyStep (fU fv : EntMap) (fW : MatMap) (t : ℕ) (S : Weights n d)
@@ -50,7 +52,7 @@ theorem run_eq_history (c : Cfg d) (S : Net n d)
       have hC : (0 : ℝ) < n := Nat.cast_pos.2 (Fin.pos i)
       exact AdamMlp.entryStep c.ad c.η hC (fun s => (run c S s).U i j) (fun s => (run c S s).mU i j)
         (fun s => (run c S s).wU i j)
-        (fun s => gradU c.act c.dact c.B c.xs c.dl (run c S s).W (run c S s).U (run c S s).v i j)
+        (fun s => meanGradU c.act c.dact c.B c.xs c.dl (run c S s).W (run c S s).U (run c S s).v i j)
         (fun s => (coherentGrad c (run c S s).weights).U i j)
         (by simp [run, hmU]) (by simp [run, hwU]) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
         (fun _ => (mul_div_cancel_left₀ _ hC.ne').symm) r
@@ -59,7 +61,7 @@ theorem run_eq_history (c : Cfg d) (S : Net n d)
       have hC := mul_pos hp (Real.sqrt_pos.2 hp)
       exact AdamMlp.entryStep c.ad (c.η / Real.sqrt n) hC (fun s => (run c S s).W i j)
         (fun s => (run c S s).mW i j) (fun s => (run c S s).wW i j)
-        (fun s => gradW c.act c.dact c.B c.xs c.dl (run c S s).W (run c S s).U (run c S s).v i j)
+        (fun s => meanGradW c.act c.dact c.B c.xs c.dl (run c S s).W (run c S s).U (run c S s).v i j)
         (fun s => (coherentGrad c (run c S s).weights).W i j)
         (by simp [run, hmW]) (by simp [run, hwW]) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
         (fun _ => (mul_div_cancel_left₀ _ hC.ne').symm) r
@@ -67,7 +69,7 @@ theorem run_eq_history (c : Cfg d) (S : Net n d)
       have hC : (0 : ℝ) < n := Nat.cast_pos.2 (Fin.pos i)
       exact AdamMlp.entryStep c.ad c.η hC (fun s => (run c S s).v i) (fun s => (run c S s).mv i)
         (fun s => (run c S s).wv i)
-        (fun s => gradV c.act c.B c.xs c.dl (run c S s).W (run c S s).U (run c S s).v i)
+        (fun s => meanGradV c.act c.B c.xs c.dl (run c S s).W (run c S s).U (run c S s).v i)
         (fun s => (coherentGrad c (run c S s).weights).v i)
         (by simp [run, hmv]) (by simp [run, hwv]) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
         (fun _ => (mul_div_cancel_left₀ _ hC.ne').symm) r

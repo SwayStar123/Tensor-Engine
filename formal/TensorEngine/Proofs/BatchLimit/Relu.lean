@@ -5,7 +5,7 @@
    batch and evaluation input converge. Under nondegenerate pivots (`NonDegenerateG`) averages of EVERY degree
    converge (`relu_limit_of_pivots`, the rank-stable piecewise master theorem). -/
 import TensorEngine.Proofs.BatchLimit.ReluKinks
-import TensorEngine.Proofs.BatchLimit.Trained
+import TensorEngine.Proofs.BatchLimit.ReluObs
 
 open Filter Topology
 

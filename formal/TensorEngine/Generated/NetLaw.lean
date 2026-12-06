@@ -11,7 +11,7 @@ import TensorEngine.Proofs.NormAdam.Eps0
 import TensorEngine.Proofs.AdamRelu.Cfg
 import TensorEngine.Proofs.BatchLimit.ReluDefs
 import TensorEngine.Proofs.BatchLimit.ReluFresh
-import TensorEngine.Proofs.BatchLimit.Trained
+import TensorEngine.Proofs.BatchLimit.ReluObs
 
 namespace TensorEngine
 
@@ -224,8 +224,8 @@ def adam_relu_t_steps_network_law_identity : Prop :=
         Filter.atTop (nhds 0))) ∧
   (Programs.GenX.Lip Programs.GenX.dlogistic ∧ ∀ f, Programs.GenX.dlogistic f ≠ 0)
 
-/-- The conclusions of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` under the iid NETWORK law: U (n × d), W (n × n), v (n) independent with iid N(0, 1) entries (`GenX.netLawD`), trained by t ≤ T executed batch SGD steps (`BatchLimit.Cfg.netRun`: `stepU/W/V` from any weights). Same hypotheses (act, act' Lipschitz, act' bounded, every ℓ'_b Lipschitz; no pivot or rank condition; non-vacuity: `batch_mlp_tanh_logistic`). Then on every batch or evaluation input b < B + E the output converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits. Proof: the program's initial G-vars are the normalised row sums of d + 1 distinct blocks, which with block 0 are exactly iid N(0, 1) (`GenX.matsLaw_map_blockNetworkD`, by `Blocks.map_sel_sum_var` on disjoint coordinate sets), so `Cfg.tState` is `netRun` from that read-off (`Cfg.tState_zero`, `tState_eq_netRun`).
-    Used by: the limits of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` (batch SGD, any batch size B and input dimension d) for the network's own iid-Gaussian initialization. -/
+/-- Executed batch SGD converges under the iid network law: independent U, W and v with iid N(0, 1) entries (`GenX.netLawD`). This identity retains the original layout's limit formulas. The network is trained by t ≤ T executed batch SGD steps (`BatchLimit.Cfg.netRun`: `stepU/W/V` from any weights). Same hypotheses (act, act' Lipschitz, act' bounded, every ℓ'_b Lipschitz; no pivot or rank condition; non-vacuity: `batch_mlp_tanh_logistic`). Then on every batch or evaluation input b < B + E the output converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits. Proof: the program's initial G-vars are the normalised row sums of d + 1 distinct blocks, which with block 0 are exactly iid N(0, 1) (`GenX.matsLaw_map_blockNetworkD`, by `Blocks.map_sel_sum_var` on disjoint coordinate sets), so `Cfg.tState` is `netRun` from that read-off (`Cfg.tState_zero`, `tState_eq_netRun`).
+    Used by: the original batch-layout limit constants under the network's own iid-Gaussian initialization. -/
 def batch_mlp_t_steps_network_law_identity : Prop :=
   ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
     (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →

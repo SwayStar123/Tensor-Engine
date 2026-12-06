@@ -6,6 +6,7 @@
    never 0 and not constant), although σ > 0 everywhere. -/
 import TensorEngine.Proofs.Coefficients.ActSups
 import TensorEngine.Proofs.NormAdam.Pivots
+import TensorEngine.Proofs.Programs.General.X.MlpTanh
 
 noncomputable section
 

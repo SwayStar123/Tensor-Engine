@@ -1,8 +1,8 @@
 /- The explicit regularity constants of the T-step μP SGD program (`Programs.GenX.tPhi`, `tPsi`, `Defs.lean`'s `tPhiC`,
    `tPsiC`): h1_t, h2_t, v_t and δh2_t are `QPL` in the moments (the parameter) and the row, with the recursions
    `tH1`, `tH2`, `tV`, `tD2`. Template: `plx_h1F`, `plx_h2F`, `plx_vF`, `plx_d2F`, `jointPL_tPhi`, `jointPL_tPsi`. -/
+import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 import TensorEngine.Proofs.RatesGeneral.RegQ
-import TensorEngine.Proofs.Programs.General.X.MlpT
 
 noncomputable section
 
@@ -106,14 +106,14 @@ lemma qpl_vF {x : QC} (hx : 0 ≤ x.L) {r : ℕ} (hr : r ≤ T)
       (qMul (qLip κ (qPar Θ)) (qLip κ x)) := fun s =>
     ((qpl_read _ hm).comp_lip1 hl hl0).mul ((h s s.isLt).comp_lip1 ha ha0)
   have hsum := (QPL.finset_sum hterm).mono (qSum_le_qSum hr hc0)
-  unfold vF
+  simp only [vF_eq]
   exact (QPL.eg 1).sub (hsum.smul η)
 
 lemma qpl_d2F {x : QC} (hx : 0 ≤ x.L) {r : ℕ} (hr : r ≤ T)
     (h : ∀ s ≤ r, QPL (fun (m u : Fin a → ℝ) => h2F act dact dl η T (eg u) (eg m) s) m₀ x) :
     QPL (fun (m u : Fin a → ℝ) => d2F act dact dl η T (eg u) (eg m) r) m₀
       (qMul (qMul (qLip κ (qPar Θ)) (tV κ η Θ T x)) (qBdd κ x)) := by
-  unfold d2F
+  simp only [d2F_eq]
   exact (((qpl_read _ hm).comp_lip1 hl hl0).mul
     (qpl_vF ha ha0 hm hl hl0 hx hr fun s hs => h s hs.le)).mul ((h r le_rfl).comp_bdd hd hdb)
 
@@ -164,7 +164,7 @@ include ha ha0 hd hdb hl hl0
 
 theorem phiReg_tPhi (Θ : ℝ) : PhiReg (tPhi act dact dl η T) (fun _ => tPhiC κ η Θ T) Θ (tK T) := by
   intro a haK m₀ hm
-  unfold tPhi
+  unfold tPhi filterPhi
   by_cases h1 : 2 ≤ a ∧ posOf T a = T
   · simp only [h1, and_self, ↓reduceIte]
     exact (((qpl_h1F ha ha0 hd hdb hm (T + 1) le_rfl _ (stepOf_le_succ haK)).comp_lip1 ha ha0)).mono
@@ -196,7 +196,7 @@ theorem phiReg_tPsi (Θ : ℝ) : PhiReg (tPsi act dact dl η T) (fun _ => tPsiC 
   have hL : 0 ≤ (tPsiC κ η Θ T).L :=
     ((((hA 0 (by omega)).mul (hA 0 (by omega))).L_nonneg).trans (le_qMax_left _ _).1)
   have hs1 := stepOf_le_succ haK
-  unfold tPsi
+  unfold tPsi filterPsi
   by_cases h1 : 2 ≤ a ∧ posOf T a < T ∧ posOf T a < stepOf T a
   · simp only [h1, and_self, ↓reduceIte]
     exact ((hA _ (by omega)).mul (hA _ (by omega))).mono (le_qMax_left _ _)

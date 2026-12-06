@@ -1,7 +1,7 @@
 /- The executed batch Adam run IS the executed program (exact, every width, every weight value).
 
    Starting from the program's arrays as weights (`init`: U = [g_0, ..., g_(d−1)], W = W_0, v = g_d, moments 0), after
-   t ≤ T executed Adam steps (`run`, batch-mean gradients `gradU/W/V`): the first layer is U_t = `hh t`, the readout
+   t ≤ T executed Adam steps (`run`, batch-mean gradients `meanGradU/W/V`): the first layer is U_t = `hh t`, the readout
    weights are v_t, the hidden matrix acts as
      W_t x/√n = W_0 x/√n − η (1/n) Σ_j (Σ_(s<t) qW_ij(s)) x_j          (and its transpose),
    the Adam moments of every entry are the EMAs of its (scaled) batch-mean gradient history, and for every sample
@@ -19,6 +19,8 @@ open Finset
 set_option linter.deprecated false
 
 noncomputable section
+
+open TensorEngine.BatchLimit (meanGradU meanGradW meanGradV batchMean_range)
 
 namespace TensorEngine.Programs.AdamBatch
 
@@ -165,115 +167,11 @@ lemma sum_range_div_mul {α : Type*} (S : Finset α) (f : α → ℝ) (a B : ℝ
 
 /-- The actual gradients agree with the program histories at this step. -/
 def GradAt (t : ℕ) : Prop :=
-  (∀ i (j : Fin d), gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+  (∀ i (j : Fin d), meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
     = gUh c T Ws i j t / n) ∧
-  (∀ i, gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i = gVh c T Ws i t / n) ∧
-  (∀ i j, gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
+  (∀ i, meanGradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i = gVh c T Ws i t / n) ∧
+  (∀ i j, meanGradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
     = pWh c T Ws i j t / (n * Real.sqrt n))
 
 lemma gradients {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : GradAt (c := c) (T := T) (Ws := Ws) t := by
-  have hgU : ∀ i (j : Fin d), gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
-      = gUh c T Ws i j t / n := by
-    intro i j
-    simp only [gradU, BatchLimit.netGradU]
-    have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
-    have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
-        * c.dact (BatchLimit.netH1 (Sx t).U (c.xs b) i) * c.xs b j
-        = 1 / (n : ℝ) * (d1 c (Aa i) (Zz i) t b * c.dact (h1of c (hh c (Aa i) (Zz i) t) b) * c.xs b j) := by
-      intro b hb
-      have hbB := mem_range.1 hb
-      rw [inv_dx1 ht.le hbB hI i, inv_h1 hI b i]
-      unfold h1
-      ring
-    rw [Finset.sum_congr rfl hs, sum_range_div_mul]
-    field_simp
-  have hgV : ∀ i, gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i = gVh c T Ws i t / n := by
-    intro i
-    simp only [gradV, BatchLimit.netGradV]
-    have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
-    have hs : ∀ b ∈ range c.B, c.dl b (BatchLimit.netOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)) * (1 / (n : ℝ))
-        * c.act (BatchLimit.netH2 c.act (Sx t).W (Sx t).U (c.xs b) i)
-        = 1 / (n : ℝ) * (c.dl b (Zz i (eO c.B t b)) * c.act (h2 c (Aa i) (Zz i) t b)) := by
-      intro b hb
-      have hbB := mem_range.1 hb
-      rw [inv_out ht.le hbB hI, inv_h2 ht.le hbB hI i, aZ_out c T Ws i hbB]
-      ring
-    rw [Finset.sum_congr rfl hs, sum_range_div_mul]
-    unfold gVh gV
-    field_simp
-  have hgW : ∀ i j, gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
-      = pWh c T Ws i j t / (n * Real.sqrt n) := by
-    intro i j
-    simp only [gradW, BatchLimit.netGradW]
-    have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
-    have hsn : Real.sqrt n ≠ 0 := (sqrt_n_pos i).ne'
-    have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
-        * c.act (BatchLimit.netH1 (Sx t).U (c.xs b) j) * (1 / Real.sqrt n)
-        = 1 / ((n : ℝ) * Real.sqrt n) * (dd c (Aa i) (Zz i) t b * x1 c (Aa j) (Zz j) t b) := by
-      intro b hb
-      have hbB := mem_range.1 hb
-      rw [inv_delta2 ht.le hbB hI i, inv_h1 hI b j]
-      unfold x1
-      field_simp
-    rw [Finset.sum_congr rfl hs, sum_range_div_mul]
-    unfold pWh
-    field_simp
-  exact ⟨hgU, hgV, hgW⟩
-
-private lemma hh_history (i : Fin n) (j : Fin d) (t : ℕ) :
-    hh c (Aa i) (Zz i) t j = (Sx 0).U i j - c.η * ∑ s : Fin t,
-      AdamMlp.adS c.ad (fun r : Fin (s + 1) => gUh c T Ws i j r) := by
-  induction t with
-  | zero => simp [hh_zero, run, init]
-  | succ t ih =>
-    rw [hh_succ, ih, Fin.sum_univ_castSucc]
-    simp only [Fin.val_castSucc, Fin.val_last, AdamMlp.uCarry_adam, AdamMlp.uDir_adam]
-    change _ - c.η * AdamMlp.adS c.ad (fun r : Fin (t + 1) => gUh c T Ws i j r) = _
-    ring
-
-private theorem inv_of_grad {t : ℕ} (h : ∀ r < t, GradAt (c := c) (T := T) (Ws := Ws) r) : Inv c T Ws t := by
-  have hW : ∀ i j, (Sx t).W i j = blk Ws 0 i j - c.η / Real.sqrt n * ∑ s : Fin t, qW c Aa Zz i j s := by
-    intro i j
-    exact AdamMlp.entryWeight c.ad (c.η / Real.sqrt n) (mul_pos (n_pos i) (sqrt_n_pos i))
-      (fun r => (Sx r).W i j) (fun r => (Sx r).mW i j) (fun r => (Sx r).wW i j)
-      (fun r => gradW c.act c.dact c.B c.xs c.dl (Sx r).W (Sx r).U (Sx r).v i j) (fun r => pWh c T Ws i j r)
-      rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun r hr => (h r hr).2.2 i j)
-  refine ⟨fun i j => ?_, fun i => ?_, act_of_entry c.η hW, actT_of_entry c.η hW⟩
-  · rw [hh_history i j t]
-    exact AdamMlp.entryWeight c.ad c.η (n_pos i)
-      (fun r => (Sx r).U i j) (fun r => (Sx r).mU i j) (fun r => (Sx r).wU i j)
-      (fun r => gradU c.act c.dact c.B c.xs c.dl (Sx r).W (Sx r).U (Sx r).v i j) (fun r => gUh c T Ws i j r)
-      rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun r hr => (h r hr).1 i j)
-  · unfold vv
-    exact AdamMlp.entryWeight c.ad c.η (n_pos i)
-      (fun r => (Sx r).v i) (fun r => (Sx r).mv i) (fun r => (Sx r).wv i)
-      (fun r => gradV c.act c.B c.xs c.dl (Sx r).W (Sx r).U (Sx r).v i) (fun r => gVh c T Ws i r)
-      rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun r hr => (h r hr).2.1 i)
-
-theorem inv_all : ∀ t ≤ T, Inv c T Ws t := by
-  intro t
-  induction t using Nat.strong_induction_on with
-  | _ t ih =>
-    intro ht
-    exact inv_of_grad (fun r hr => gradients (hr.trans_le ht) (ih r hr (hr.le.trans ht)))
-
-/-- **T executed batch Adam steps are the executed program.** After t ≤ T steps, for every sample b < B: the
-    output on x_b is the event f_(t,b) = (1/n) Σ_l v_t,l act(h2_(t,b),l), the first and second layers are h1_(t,b)
-    and h2_(t,b), the backprop signals at h2 and at act(h1) are δh2_(t,b) and δx1_(t,b); the first-layer weights
-    are `hh t` and the readout weights v_t; every one read from the rows and events of the executed program. -/
-theorem run_identity {t : ℕ} (ht : t ≤ T) :
-    (∀ i (j : Fin d), (Sx t).U i j = hh c (Aa i) (Zz i) t j) ∧ (∀ i, (Sx t).v i = vv c (Aa i) (Zz i) t) ∧
-    ∀ b < c.B,
-      BatchLimit.netOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)
-        = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t b)) / n ∧
-      (∀ i, BatchLimit.netH1 (Sx t).U (c.xs b) i = h1 c (Aa i) (Zz i) t b) ∧
-      (∀ i, BatchLimit.netH2 c.act (Sx t).W (Sx t).U (c.xs b) i = h2 c (Aa i) (Zz i) t b) ∧
-      (∀ i, BatchLimit.netDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i = dd c (Aa i) (Zz i) t b) ∧
-      (∀ j, BatchLimit.netDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) j = d1 c (Aa j) (Zz j) t b) := by
-  have hI := inv_all (c := c) (Ws := Ws) t ht
-  exact ⟨hI.1, hI.2.1, fun b hb => ⟨inv_out ht hb hI, inv_h1 hI b, inv_h2 ht hb hI, inv_delta2 ht hb hI,
-    inv_dx1 ht hb hI⟩⟩
-
-end Run
-
-end TensorEngine.Programs.AdamBatch
+  have hgU : ∀ i (j : Fin d), meanGradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
