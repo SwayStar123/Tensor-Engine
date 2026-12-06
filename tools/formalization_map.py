@@ -248,7 +248,15 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated inputs": "conditional modelling assumption, not proved — a read's uses' inputs are uncorrelated with "
                            "equal variance (input Gram the identity), so P_eff counts its uses; repeated ids, a shared "
                            "mean or mixing across positions break it",
-    "P_eff undeclared": "input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
+    "normalised mixture read": "conditional modelling assumption, not proved — a softmax mixture's query read by one "
+                               "normaliser above its eps, in the conditional Gaussian sign model (`effective_positions"
+                               ".mixture`), brackets its P_eff in [1, U (S - 1)]; tied queries, several readers or its "
+                               "own row have no law",
+    "isotropic action cotangents": "conditional modelling assumption, not proved — the cotangent projected on a "
+                                   "mixture's action range is angularly isotropic given the action, giving the "
+                                   "bracket's P_eff <= U (S - 1) end; a cotangent concentrated on weakly acting uses "
+                                   "exceeds it",
+    "P_eff undeclared":"input-law premise, stated — no P_eff is declared for a sign read (`finite_width.declare`), "
                         "so its step-one sign-coherence crossover is unlocated and the rows resting on its update "
                         "are undetermined",
     "run within its declared steps": "run-shape premise, stated, not checkable from a schedule — at most D/B "
@@ -713,7 +721,10 @@ ASSUMPTION_DISPOSITIONS = {
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
     "floored divisor base branch": "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
+    "sinkhorn logits within the retention bound": "checked on the executed logits of the base build (`validate.sinkhorn_logit_range`) — it places a downstream crossover location only, never an exponent",
+    "pool output at its premised base value": "checked on the executed pooled output of the base build (`validate.pool_output_floor`) — it places a downstream crossover location only, never an exponent",
     "upstream floored rows above eps": "checked on the executed rows of the floored norms it names (`validate.upstream_floor_rows`) — it places a downstream crossover location only, never an exponent",
+    "divisor rows above eps at the build": "checked at init on the divisor's own rows at the build it confirms (`validate.divisor_rows`) — it places only that build on the eps-free branch where no crossover location is derived, never an exponent",
     "floored divisor attenuation attained at init": "conditional modelling assumption — the eps-aware rule's output scale is an upper bound under every row law; attained only where a share of rows keeps its moment of its mean's order",
     "floored divisor attenuation attained in training": "conditional modelling assumption — the same row-law premise on every training step's rows",
     "floored divisor gradient at its mean moment at init": "conditional modelling assumption — the backward through a floored divisor is read at the mean moment; the rows' joint law of cotangent and moment is not derived",
@@ -2205,27 +2216,29 @@ def grid_shares() -> dict[str, dict[str, float]]:
 def release_rules() -> dict[str, dict]:
     """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), rendered as the engine arm renders
     them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama and its
-    GDN / KDA hybrids at the proxy (as their predictions trace them), and the DeepSeek-V4.1 replica along its trace
-    axes. Expensive (minutes, gigabytes)."""
+    GDN / KDA hybrids at the proxy (as their predictions trace them), and each release replica (`tests.coverage_replica
+    .MODELS`, at its reduced form) along its trace axes. Expensive (minutes, gigabytes)."""
     import torch
     from experiments.demos.predictions import TRACE_SEQ, proxy_config
     from experiments.demos.plan import VARIANTS
-    from experiments.models.frontier import REPLICAS
+    from experiments.models.frontier import REDUCED
     from experiments.release import arms
     from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
     from tensor_engine.objectives import CROSS_ENTROPY
     from tensor_engine.verification import failed
+    from tests.coverage_replica import MODELS
     from tests.known_misses import RELEASE_MODELS, model_misses
     out = {}
     for variant in VARIANTS:
         out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ))[2]
         arms._cached_engine.cache_clear()        # a proxy trace holds gigabytes: one at a time
-    rep = REPLICAS["deepseek_v41"]
-    torch.manual_seed(0)
-    traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                   axes=rep.trace_axes, objective=CROSS_ENTROPY)     # its logits' loss, as `arms.derived` declares
-    d = derive_for(traced.graph, ADAM)
-    out["deepseek_v41"] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))   # as the demos
+    for model in MODELS:
+        rep = REDUCED[model]
+        torch.manual_seed(0)
+        traced = trace(rep.build, lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
+                       axes=rep.trace_axes, objective=CROSS_ENTROPY)     # its logits' loss, as `arms.derived` declares
+        d = derive_for(traced.graph, ADAM)
+        out[model] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))   # as the demos
     if set(out) != set(RELEASE_MODELS):
         raise SystemExit(f"release models {sorted(out)} are not the known-miss list's {RELEASE_MODELS}")
     return {model: failed(rules, model_misses(model)) for model, rules in out.items()}

@@ -25,6 +25,7 @@ from experiments import verdicts
 from .arms import TUNED_ROLES
 from .config import RunConfig
 from .data import manifest_identity
+from . import premises
 
 GPUS_PER_NODE = 4    # JUPITER booster node
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
@@ -467,8 +468,46 @@ def trace_base(config):
     return {axis: values[0] for axis, values in config["trace_axes"].items()}
 
 
+PREMISE = "premise"     # a run read for its step-0 premise evidence at a build another engine run needs
+
+
+def premise_runs(config):
+    """The runs whose step-0 premise readings ``config``'s engine run needs besides its own (`premises.evidence`): at
+    the trace's base build on ``config``'s batch, at the tuned reference's on the reference's batch (the windows each
+    build's coefficients were set on) and at the base build on that batch too (off the base build a base value's
+    premise needs it), where one is not its own. Each is ``config`` at that build, one step long, split into forwards
+    as ``config`` reads that batch (`premises.split`); named by its evidence (`run_name`); an SP or μP run reads none."""
+    if config["arm"] in ("sp", "mup"):
+        return []
+    axes = list(config["trace_axes"])
+    base, tuned = trace_base(config), {axis: config["reference"][axis] for axis in axes}
+    own, tuned_batch = ({axis: config[axis] for axis in axes}, config["batch_seqs"]), config["reference"]["batch_seqs"]
+    reads = []
+    for read in ((base, config["batch_seqs"]), (tuned, tuned_batch), (base, tuned_batch)):
+        if read != own and read not in reads:
+            reads.append(read)
+    world = config["nodes"] * config["ranks_per_node"]
+    runs = [{**config, **build, "stage": PREMISE, "batch_seqs": batch,
+             "micro_seqs": premises.split(world, config["micro_seqs"], batch)["micro"]} for build, batch in reads]
+    return [{**run, **premise_contract(run)} for run in runs]
+
+
+def premise_contract(config) -> dict:
+    """The controls a premise run fixes, outside its evidence (`_identity`): one step of its batch, no evaluation, no
+    bench's controls."""
+    return {"tokens": config["batch_seqs"] * config["seq"], "stop_at_step": None, "eval_every": 0, "bench": False,
+            "planned_stage": None}
+
+
+def premise_breaches(config) -> dict:
+    """The controls premise run ``config`` sets otherwise than `premise_contract` (a default as `RunConfig` reads it)."""
+    values = {**_DEFAULTS, **config}
+    return {key: values[key] for key, value in premise_contract(values).items() if values[key] != value}
+
+
 EXECUTION = ("name", "recipe", "micro_seqs", "compile", "act_ckpt", "ckpt_minutes")
-"""Config fields that say how a run executes, not what it trains or evaluates: outside its evidence recipe."""
+"""Config fields that say how a run executes, not what it trains or evaluates: outside its evidence recipe (but a
+premise run's, whose evidence is read as it executes: `_identity`)."""
 VERIFIED = ("data_identity",)    # outside the evidence recipe too: every reader's loader drops a run of other data
 
 
@@ -488,16 +527,33 @@ def _content(config, dropped):
     return hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()
 
 
+def _identity(config, dropped):
+    """`_content` of ``config`` but ``dropped``; a premise run's, what its reading is evidence about alone (as
+    `premises.evidence` matches records: `premises.read_as` on the release's GPUs, its data, its traced sizes, batch
+    and split, `premises.builds`), so the runs of a grid or a scan reading alike are one."""
+    content = _content(config, dropped)
+    if config["stage"] != PREMISE:
+        return content
+    cfg = RunConfig(**{**config, "name": PREMISE})    # named by this
+    world = cfg.nodes * cfg.ranks_per_node
+    read = {"read": premises.read_as(cfg, "cuda", world), "data_identity": config.get("data_identity", ""),
+            "built": {axis: config[axis] for axis in config["trace_axes"]},
+            "split": (cfg.batch_seqs, world, cfg.micro_seqs)}
+    kept = {key: value for key, value in read.items() if key not in dropped}
+    return hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()
+
+
 def run_name(config):
     """A run's name and directory: its stage and the hash of its whole content (all but its name and recipe stamp, the
-    data's identity and the topology included), so a completed run, its checkpoint and its resume are bound to exactly
-    this config."""
-    return f"{config['stage']}-{_content(config, ('name', 'recipe'))}"
+    data's identity and the topology included; a premise run's evidence, `_identity`), so a completed run, its
+    checkpoint and its resume are bound to exactly this config."""
+    return f"{config['stage']}-{_identity(config, ('name', 'recipe'))}"
 
 
 def recipe_id(config):
-    """The canonical id of ``config``'s evidence: `_content` but `EXECUTION` and `VERIFIED`; readers take runs by it."""
-    return _content(config, EXECUTION + VERIFIED)
+    """The canonical id of ``config``'s evidence: `_identity` but `EXECUTION` and `VERIFIED`; readers take runs by
+    it."""
+    return _identity(config, EXECUTION + VERIFIED)
 
 
 POINT = ("log2_lr", "seed")    # a curve's points differ in these alone
@@ -993,7 +1049,8 @@ def compute_table():
 
 PHASES = ("tiny", "gpuresume", "grid", "extend", "seeds", *(f"w-seeds-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))),
           *(f"kappa-seeds-{look}" for look in range(1, len(verdicts.LOOKS) + 1)), "target", "target-seeds", "parity",
-          "requeue", "smoke", "bench", "xroles", "xfinal", "xtransfer", "xtransfer-seeds", "xtarget")    # `generate`'s
+          "requeue", "smoke", "bench", "xroles", "xfinal", "xtransfer", "xtransfer-seeds", "xtarget",
+          "premises")    # `generate`'s
 
 
 def generate(variant, stage, phase, results):
@@ -1002,23 +1059,52 @@ def generate(variant, stage, phase, results):
     and named by their content (`run_name`)."""
     root = Path(results).parent
     rows = [row for row in current(_results(results), root) if in_variant(variant, row)]
-    configs = at_root(root, variant, phase, phase_configs(variant, stage, phase, rows))
-    if any(c["stage"] in CALIBRATED_STAGES for c in configs):
-        calibration_path, shapes = calibration(root)
-        if shapes is None and calibration_path.exists():    # absent: the estimates (no launch takes them)
-            raise ValueError(f"{calibration_path} is stale (its benchmark runs changed): rerun collect --stage 1b")
-        for c in configs:
-            if shapes is not None and c["stage"] in CALIBRATED_STAGES:
-                if (key := shape_key(c)) not in shapes:
-                    raise ValueError(f"{calibration_path} lacks shape {key} required by {c['stage']} "
-                                     f"{c['arch']} d{c['width']} L{c['depth']}")
-                c["micro_seqs"] = shapes[key]
+    configs = (premise_configs(root, variant, stage, rows) if phase == "premises"
+               else calibrated(root, at_root(root, variant, phase, phase_configs(variant, stage, phase, rows))))
     if phase == "xtransfer-seeds" and not configs:    # the source does not qualify, as in xtarget
         print("xtransfer-seeds: no runs, the retuned grid diverged at every point", file=sys.stderr)
     configs = [stamped(c, root) for c in configs]
     if len({c["name"] for c in configs}) != len(configs):
         raise ValueError(f"duplicate run in {phase}")
     return configs
+
+
+def calibrated(root, configs):
+    """``configs`` at the micro-batches stage 1b calibrated under the release ``root`` (`calibration`; absent: the
+    estimates, which no launch takes), a `CALIBRATED_STAGES` run's."""
+    if not any(c["stage"] in CALIBRATED_STAGES for c in configs):
+        return configs
+    calibration_path, shapes = calibration(root)
+    if shapes is None and calibration_path.exists():
+        raise ValueError(f"{calibration_path} is stale (its benchmark runs changed): rerun collect --stage 1b")
+    if shapes is None:
+        return configs
+    found = []
+    for c in configs:
+        if c["stage"] in CALIBRATED_STAGES:
+            if (key := shape_key(c)) not in shapes:
+                raise ValueError(f"{calibration_path} lacks shape {key} required by {c['stage']} "
+                                 f"{c['arch']} d{c['width']} L{c['depth']}")
+            c = {**c, "micro_seqs": shapes[key]}
+        found.append(c)
+    return found
+
+
+def trained_configs(root, variant, stage, rows):
+    """The runs ``stage`` registers now as they train under the release ``root``: a diagnostic stage's as its phases
+    list them (`diagnostic_phase`: shrunk at a dry root), any other's calibrated (`calibrated`)."""
+    if stage in DIAGNOSTIC_PHASES:
+        return [c for phase in DIAGNOSTIC_PHASES[stage] for c in diagnostic_phase(root, phase)]
+    return calibrated(root, stage_configs(variant, stage, rows))
+
+
+def premise_configs(root, variant, stage, rows):
+    """The premise runs (`premise_runs`) of the runs ``stage`` trains (`trained_configs`), one per evidence: the first
+    run reading it."""
+    named = {}
+    for run in (run for config in trained_configs(root, variant, stage, rows) for run in premise_runs(config)):
+        named.setdefault(run_name(run), run)
+    return list(named.values())
 
 
 def stamped(config, root):
@@ -1310,6 +1396,18 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
     return configs
 
 
+def stage_configs(variant, stage, rows):
+    """Every config ``stage`` registers now: a diagnostic stage's phases' (`diagnostic_phase`'s, unstamped), T / X /
+    XT's (`registered_configs`), a W / L / D / P curve's phases' (each once derivable)."""
+    if stage == "bench":
+        return [c for v in BENCH_VARIANTS for c in phase_configs(v, "1b", "bench", [])]
+    if stage in DIAGNOSTIC_PHASES:
+        return [c for phase in DIAGNOSTIC_PHASES[stage] for c in phase_configs("small", "smoke", phase, [])]
+    if stage in REGISTERED_PHASES:
+        return registered_configs(variant, stage, rows)
+    return [c for phase in CURVE_PHASES for c in derivable(lambda: phase_configs(variant, stage, phase, rows))]
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--compute-table", action="store_true", help="print PROTOCOL.md's Compute table and exit")
@@ -1328,28 +1426,41 @@ def main(argv=None):
     ).resolve()
     from . import gates    # the gate table imports this module
     calibration_path, shapes = calibration(root)
+    authorize = gates.authorizer(root)
+    lists = []    # each stage's (stage, directory, [(file, config, the config its file keeps)]), all checked first
     for stage in a.stage:
         configs = generate(a.variant, stage, a.phase, root / "runs")
-        if refusal := next(filter(None, map(gates.authorizer(root), configs)), None):
+        if refusal := next(filter(None, map(authorize, configs)), None):
             sys.exit(f"no {stage} {a.phase} task list: {refusal}")
+        out = root / "configs" / a.variant / stage
+        runs = []
         for c in configs:
             calibrated = shapes is not None and c["stage"] in CALIBRATED_STAGES
             print(f"{c['name']}: micro_seqs={c['micro_seqs']} ({calibration_path if calibrated else 'estimate'})")
-        out = root / "configs" / a.variant / stage
+            path = out / f"{c['name']}.json"
+            try:    # a premise run's file: whichever run reading its evidence came first
+                kept = json.loads(path.read_text()) if path.exists() else c
+                same = kept == c or kept["name"] == run_name(kept) == c["name"] and kept["recipe"] == recipe_id(kept)
+            except (ValueError, KeyError, TypeError):
+                same = False
+            if not same:
+                raise RuntimeError(f"refusing to overwrite different config: {path}")
+            if kept != c and (refusal := authorize(kept)):    # the file the task list runs, not ``c``
+                sys.exit(f"no {stage} {a.phase} task list: {path}: {refusal}")
+            runs.append((path, c, kept))
+        lists.append((stage, out, runs))
+    for stage, out, runs in lists:
         out.mkdir(parents=True, exist_ok=True)
         groups = {}
-        for c in configs:
-            path = out / f"{c['name']}.json"
-            content = json.dumps(c, indent=2) + "\n"
-            if path.exists() and path.read_text() != content:
-                raise RuntimeError(f"refusing to overwrite different config: {path}")
-            path.write_text(content)
-            groups.setdefault(c["nodes"], []).append(str(path.resolve()))
+        for path, c, kept in runs:
+            if not path.exists():
+                path.write_text(json.dumps(c, indent=2) + "\n")
+            groups.setdefault(kept["nodes"], []).append(str(path.resolve()))
         for nodes, paths in groups.items():
             (out.parent / f"{stage}-{a.phase}-n{nodes}.list").write_text(
                 "\n".join(paths) + "\n"
             )
-        print(f"wrote {len(configs)} runs")
+        print(f"wrote {len(runs)} runs")
 
 
 if __name__ == "__main__":

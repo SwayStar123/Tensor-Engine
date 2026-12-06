@@ -25,6 +25,9 @@ for arch in llama deepseek; do    # gate 1a.1: the registered looks (coord_chain
 done
 count=$(awk 'NF && $1 !~ /^#/' "$list" | wc -l)
 elements=$(( (count + 3) / 4 ))
+premise_jobs small "" smoke    # the base and reference builds' runs the engine runs read first
+after_premises=()
+[[ -z $premise_ids ]] || after_premises=(--dependency=afterany:"$premise_ids")
 if $dry; then
     echo "stage1a: $count tasks in $elements array elements"
 else
@@ -32,7 +35,7 @@ else
     readarray -t arrays <<<"$arrays"
     for array in "${arrays[@]}"; do
         read -r _ _ offset size throttle <<<"$array"
-        job=$(sbatch --parsable --account="${ACCOUNT:?}" --array="0-$((size - 1))$throttle" \
+        job=$(sbatch --parsable --account="${ACCOUNT:?}" "${after_premises[@]}" --array="0-$((size - 1))$throttle" \
             experiments/release/slurm/pack.sbatch "$list" 4 "$offset")
         echo "stage1a: $job"
     done
