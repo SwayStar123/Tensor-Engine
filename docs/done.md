@@ -2290,3 +2290,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **B6 in Lean (2026-12-06).** The one-layer top-k MoE's frozen-history router logits have a joint centred Gaussian
+  n^-1/2 fluctuation limit at every horizon under SGD with weighted C^{1,1} maps (`moe_frozen_gaussian_clt`, P420 as
+  refereed by P422 / P423; init contrast variance exactly 2 streamKer). B5 now consumes it: under no reachable split
+  the executed selection history converges in law, with the CLT no longer a hypothesis. 55-lemma plan, all audited
+  true before proof work; the two research lemmas (`input_rate`, `probes_regular`) included.
