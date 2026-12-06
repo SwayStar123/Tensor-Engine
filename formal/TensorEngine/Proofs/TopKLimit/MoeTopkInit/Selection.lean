@@ -43,12 +43,6 @@ def initReadout (act : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (θ : MoeW N 
     Fin N → Fin B → ℝ :=
   fun e b => (1 / Real.sqrt n) * ∑ i, wQ θ e i * moeH act θ (xs b) i
 
-lemma continuous_initReadout {act : ℝ → ℝ} (hact : Continuous act) (xs : Fin B → Fin 2 → ℝ) :
-    Continuous (fun θ : MoeW N n => initReadout act xs θ) := by
-  have hH b : Continuous (fun θ : MoeW N n => moeH act θ (xs b)) := continuous_moeH hact _
-  unfold initReadout wQ
-  fun_prop
-
 lemma moeLogit_eq_initReadout {act : ℝ → ℝ} (xs : Fin B → Fin 2 → ℝ)
     (θ : MoeW N n) (hn : 0 < n) (c : ℝ) (e : Fin N) (b : Fin B) :
     moeLogit act c θ (xs b) e = (Real.sqrt n * c) * initReadout act xs θ e b := by

@@ -7,6 +7,8 @@ noncomputable section
 
 namespace TensorEngine.TopKLimit.FirstStepTie
 
+open Programs
+
 instance (N n : ℕ) : IsProbabilityMeasure (moeLaw N n) := by
   unfold moeLaw
   infer_instance
@@ -14,18 +16,18 @@ instance (N n : ℕ) : IsProbabilityMeasure (moeLaw N n) := by
 abbrev Mat (n : ℕ) := Fin n → Fin n → ℝ
 abbrev Input (n : ℕ) := Fin n → Fin 2 → ℝ
 
-def expertLaw (n : ℕ) : Measure (Input n × Mat n × Mat n × (Fin n → ℝ)) :=
+def expertSliceLaw (n : ℕ) : Measure (Input n × Mat n × Mat n × (Fin n → ℝ)) :=
   (Limits.weightLaw n 2).prod
     ((Limits.weightLaw n n).prod ((Limits.weightLaw n n).prod (Programs.stdPi n)))
 
-instance (n : ℕ) : IsProbabilityMeasure (expertLaw n) := by
-  unfold expertLaw
+instance (n : ℕ) : IsProbabilityMeasure (expertSliceLaw n) := by
+  unfold expertSliceLaw
   infer_instance
 
 theorem expert_proj_preserving {N n : ℕ} (e : Fin N) :
     MeasurePreserving (fun θ : MoeW N n => (wU θ, wW θ e, wW2 θ e, wv θ))
-      (moeLaw N n) (expertLaw n) := by
-  unfold moeLaw expertLaw
+      (moeLaw N n) (expertSliceLaw n) := by
+  unfold moeLaw expertSliceLaw
   exact (MeasurePreserving.id (Limits.weightLaw n 2)).prod <| ((
     (measurePreserving_eval (fun _ : Fin N => Limits.weightLaw n n) e).prod
       ((measurePreserving_eval (fun _ : Fin N => Limits.weightLaw n n) e).prod
@@ -139,7 +141,6 @@ theorem input_tight {N : ℕ} {act : ℝ → ℝ} {L : NNReal} (hL : LipschitzWi
     unfold moeH moeH1
     fun_prop
   refine Eventually.of_forall fun n => ?_
-  simp only [abs_of_nonneg (energy_nonneg _)]
   change (∫⁻ θ, ENNReal.ofReal (energy (fun i => act (Ops.linear 1 (wU θ) x i)))
     ∂moeLaw N n) ≤ _
   have hp : MeasurePreserving (@wU N n) (moeLaw N n) (Limits.weightLaw n 2) := by
@@ -173,7 +174,7 @@ theorem readout_small {N : ℕ} {act : ℝ → ℝ} {L : NNReal} (hL : Lipschitz
   rw [(expert_proj_preserving (n := n) e).lintegral_comp (f :=
     fun p => ENNReal.ofReal (((1 / (n : ℝ)) *
       ∑ i, p.2.2.2 i * z p.1 p.2.1 p.2.2.1 i) ^ 2)) (by dsimp [z, a, h]; fun_prop)]
-  unfold expertLaw
+  unfold expertSliceLaw
   rw [lintegral_prod _ (by dsimp [z, a, h]; fun_prop)]
   have hm (U : Input n) :
       Measurable (fun p : Mat n × Mat n × (Fin n → ℝ) =>

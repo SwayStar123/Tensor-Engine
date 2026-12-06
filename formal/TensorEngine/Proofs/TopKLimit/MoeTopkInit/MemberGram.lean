@@ -18,13 +18,6 @@ variable {N B n : ℕ}
 private abbrev ExpertW (N n : ℕ) := Fin N → Fin n → Fin n → ℝ
 private abbrev PastW (N n : ℕ) := (Fin n → Fin 2 → ℝ) × ExpertW N n
 
-private def expertLaw (N n : ℕ) : Measure (ExpertW N n) :=
-  Measure.pi fun _ : Fin N => Limits.weightLaw n n
-
-private instance : IsProbabilityMeasure (expertLaw N n) := by
-  unfold expertLaw
-  infer_instance
-
 private def pastLaw (N n : ℕ) : Measure (PastW N n) :=
   (Limits.weightLaw n 2).prod (expertLaw N n)
 

@@ -8,6 +8,8 @@ noncomputable section
 
 namespace TensorEngine.TopKLimit.FirstStepTie
 
+open Programs
+
 /-- Empirical mean square. -/
 def energy {n : ℕ} (a : Fin n → ℝ) : ℝ := (∑ i, a i ^ 2) / (n : ℝ)
 
@@ -118,12 +120,14 @@ theorem independent_router_small {α : ℕ → Type*} [∀ n, MeasurableSpace (�
       (fun n p => Ops.linear (1 / (n : ℝ)) p.2 (a n p.1) e) 0 := by
   apply small_of_truncations (T := fun n p => energy (a n p.1))
   intro δ hδ
-  obtain ⟨M, hM, htail⟩ := (tight_measurePreserving (P := fun n => (μ n).prod (Limits.weightLaw m n))
+  have ht := (tight_measurePreserving (P := fun n => (μ n).prod (Limits.weightLaw m n))
     (Q := μ) (f := fun _ p => p.1) (fun _ => measurePreserving_fst)
-    (fun n => measurable_energy.comp (ha n))).mpr h δ hδ
+    (fun n => measurable_energy.comp (ha n))).mpr h
+  obtain ⟨M, hM, htail⟩ := tight_pos_cutoff ht hδ
   let a' (n : ℕ) (x : α n) := if energy (a n x) < M then a n x else 0
   have ha' (n : ℕ) : Measurable (a' n) :=
     Measurable.ite (measurableSet_lt (measurable_energy.comp (ha n)) measurable_const) (ha n) measurable_const
+  simp only [abs_of_nonneg (energy_nonneg _)]
   refine ⟨M, htail, (fun n p => Ops.linear (1 / (n : ℝ)) p.2 (a' n p.1) e), ?_, ?_⟩
   · apply small_of_sqMoment (C := M) (fun _ => by fun_prop)
     filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
@@ -140,7 +144,6 @@ theorem independent_router_small {α : ℕ → Type*} [∀ n, MeasurableSpace (�
           simpa [energy] using hM.le
       _ = _ := by simp
   · intro n p hp
-    have hh := (le_abs_self _).trans_lt hp
-    simp [a', hh]
+    simp [a', hp]
 
 end TensorEngine.TopKLimit.FirstStepTie

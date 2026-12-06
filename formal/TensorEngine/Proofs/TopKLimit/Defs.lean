@@ -95,10 +95,18 @@ def wW2 {n : ℕ} (θ : MoeW N n) : Fin N → Fin n → Fin n → ℝ := θ.2.2.
 /-- The readout `v`. -/
 def wv {n : ℕ} (θ : MoeW N n) : Fin n → ℝ := θ.2.2.2.2
 
+/-- The iid weights of one projection matrix per expert. -/
+def expertLaw (N n : ℕ) : Measure (Fin N → Fin n → Fin n → ℝ) :=
+  Measure.pi fun _ : Fin N => Limits.weightLaw n n
+
+instance (N n : ℕ) : IsProbabilityMeasure (expertLaw N n) := by
+  unfold expertLaw Limits.weightLaw
+  infer_instance
+
 /-- Every entry iid N(0, 1). -/
 def moeLaw (N n : ℕ) : Measure (MoeW N n) :=
-  (Limits.weightLaw n 2).prod ((Limits.weightLaw N n).prod ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod
-    ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod (Programs.stdPi n))))
+  (Limits.weightLaw n 2).prod ((Limits.weightLaw N n).prod ((expertLaw N n).prod
+    ((expertLaw N n).prod (Programs.stdPi n))))
 
 section Moe
 

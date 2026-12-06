@@ -14,8 +14,8 @@ variable {B N : ℕ}
 private lemma map_input_router (N n : ℕ) :
     (moeLaw N n).map (fun θ => (wU θ, wQ θ)) =
       (Limits.weightLaw n 2).prod (Limits.weightLaw N n) := by
-  let τ := (Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod
-    ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod (Programs.stdPi n))
+  let τ := (expertLaw N n).prod
+    ((expertLaw N n).prod (Programs.stdPi n))
   have : IsProbabilityMeasure τ := by
     dsimp [τ]
     infer_instance

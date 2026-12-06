@@ -8,6 +8,8 @@ noncomputable section
 
 namespace TensorEngine.TopKLimit.FirstStepTie
 
+open Programs
+
 /-- Backpropagation at a single member, with its scalar loss/gate coefficient removed. -/
 def backward {N n : ℕ} (act dact : ℝ → ℝ) (θ : MoeW N n) (x : Fin 2 → ℝ) (e : Fin N) :
     Fin n → ℝ :=
@@ -63,7 +65,7 @@ theorem backward_squared_bound {N n : ℕ} {act dact : ℝ → ℝ} (ha : Measur
   rw [(expert_proj_preserving (n := n) e).lintegral_comp (f :=
     fun p => ENNReal.ofReal (((1 / Real.sqrt n) *
       ∑ i, p.2.2.2 i * z p.1 p.2.1 p.2.2.1 i) ^ 2)) (by dsimp [z, a]; fun_prop)]
-  unfold expertLaw
+  unfold expertSliceLaw
   rw [lintegral_prod _ (by dsimp [z, a]; fun_prop)]
   have hm (U : Input n) :
       Measurable (fun p : Mat n × Mat n × (Fin n → ℝ) =>
@@ -106,7 +108,7 @@ theorem backward_tight {N : ℕ} {act dact : ℝ → ℝ} (ha : Measurable act)
   apply tight_of_moment (C := C ^ 2) (fun n => measurable_energy.comp (hm n))
   filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
   have hne : (n : ℝ≥0∞) ≠ 0 := by exact_mod_cast hn.ne'
-  simp only [Function.comp_apply, abs_of_nonneg (energy_nonneg _)]
+  simp only [Function.comp_apply]
   rw [lintegral_energy (hm n)]
   refine (ENNReal.div_le_div_right (Finset.sum_le_sum
     fun j _ => backward_squared_bound ha hd hC x e j) _).trans_eq ?_

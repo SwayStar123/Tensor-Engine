@@ -7,6 +7,8 @@ noncomputable section
 
 namespace TensorEngine.TopKLimit.FirstStepTie
 
+open Programs
+
 variable {B N : ℕ}
 
 /-- At fixed selections, replace each gate by its value at tied logits and each loss
@@ -61,7 +63,7 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
         (v := fun j => V b j l) Finset.univ (fun j _ => tight_const _) (fun j _ => hV b j l)
     simpa only [one_mul, T, V, U₀, u0Grad] using
       tight_rms_combination (v := T) Finset.univ (c := fun _ _ _ => 1)
-        (fun _ _ => tight_const 1) (fun b _ => hT b)
+        (fun _ _ => by simpa only [abs_one] using tight_const 1) (fun b _ => hT b)
   have hUs (l : Fin 2) :
       Programs.CvP (moeLaw N) (fun n θ => rms (fun i => U₁ n θ i l - U₀ n θ i l)) 0 := by
     have hu (n) (θ : MoeW N n) (i : Fin n) :
@@ -94,11 +96,11 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
   have hh_diff : Programs.CvP (moeLaw N) (fun n θ => rms (fun i => h₁ n θ i - h₀ n θ i)) 0 := by
     have hs (l : Fin 2) : Programs.CvP (moeLaw N)
         (fun n θ => |x l| * rms (fun i => U₁ n θ i l - U₀ n θ i l)) 0 := by
-      simpa only [mul_comm] using small_mul_tight (hUs l) (tight_const |x l|)
+      simpa only [mul_comm] using small_mul_tight (hUs l) (tight_const |x l|) (fun _ _ => abs_nonneg _)
     have hh := small_sum Finset.univ (fun l _ => hs l)
     apply small_mono (show Programs.CvP (moeLaw N)
       (fun n θ => ((L : ℝ) * K) * ∑ l, |x l| * rms (fun i => U₁ n θ i l - U₀ n θ i l)) 0 from
-        by simpa only [mul_comm] using small_mul_tight hh (tight_const ((L : ℝ) * K)))
+        by simpa only [mul_comm] using small_mul_tight hh (tight_const ((L : ℝ) * K)) (fun _ _ => by positivity))
     exact .of_forall fun n θ => by
       rw [abs_of_nonneg (rms_nonneg _)]
       exact (rms_streamStep_sub hL hρ _ _ _ _).trans (le_abs_self _)
@@ -109,26 +111,23 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
       simp [streamStep, hρ0, moeH, moeH1, Ops.linear_apply]
     have hb (l : Fin 2) : Tight (moeLaw N)
         (fun n θ => |x l| * rms (fun i => U₀ n θ i l)) :=
-      tight_mul (tight_const _) (hUt l)
-    apply Tight.mono (tight_add (tight_rms (input_tight hL x))
-      (tight_mul (tight_const ((L : ℝ) * K)) (tight_sum Finset.univ (fun l _ => hb l))))
+      (hUt l).const_mul (abs_nonneg _)
+    refine Tight.mono ?_ ((tight_rms (input_tight hL x)).add
+      ((Tight.sum Finset.univ (fun l _ => hb l)).const_mul (a := (L : ℝ) * K) (by positivity)))
     refine .of_forall fun n θ => ?_
     have he : h₀ n θ = fun i => moeH act θ x i + (h₀ n θ i - moeH act θ x i) := by
       funext i; ring
-    rw [abs_of_nonneg (rms_nonneg _), he]
+    rw [he]
     apply (rms_add_le _ _).trans
-    apply le_trans (b := rms (moeH act θ x) + ((L : ℝ) * K) * ∑ l, |x l| * rms (fun i => U₀ n θ i l))
-      _ (le_abs_self _)
     apply add_le_add (le_refl _)
     simpa only [hd₀, Pi.zero_apply, sub_zero, h₀] using
       rms_streamStep_sub hL hρ (wU θ) (U₀ n θ) 0 x
   have hh₁ : Tight (moeLaw N) (fun n θ => rms (h₁ n θ)) := by
-    apply Tight.mono (tight_add hh₀ (small_tight hh_diff))
+    refine Tight.mono ?_ (hh₀.add (small_tight hh_diff))
     refine .of_forall fun n θ => ?_
     have he : h₁ n θ = fun i => h₀ n θ i + (h₁ n θ i - h₀ n θ i) := by funext i; ring
-    rw [abs_of_nonneg (rms_nonneg _)]
     nth_rw 1 [he]
-    exact (rms_add_le _ _).trans (le_abs_self _)
+    exact rms_add_le _ _
   let a (n) (p : Core N n) := h₀ n (p.1, 0, p.2)
   have ha₀ (n) : Measurable (a n) := by
     have hUg : Measurable (fun p : Core N n => u0Grad act dact dl xs S (p.1, 0, p.2)) := by
@@ -146,7 +145,7 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
       (Real.mul_self_sqrt (energy_nonneg _)).symm
     try simp only [Function.comp_apply]
     simp_rw [ha_eq, he]
-    exact tight_mul hh₀ hh₀
+    exact hh₀.mul hh₀ fun _ _ => rms_nonneg _
   have hmain : Programs.CvP (moeLaw N) (fun n θ =>
       (1 / (n : ℝ)) * ∑ i, wQ θ e i * h₀ n θ i) 0 := by
     have hs := independent_router_small (coreLaw N) ha₀ ha_tight e
@@ -163,12 +162,17 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
       (1 / (n : ℝ)) * ∑ i, wQ θ e i * (h₁ n θ i - h₀ n θ i)) 0 := by
     apply small_mono (show Programs.CvP (moeLaw N)
       (fun n θ => rms (wQ θ e) * rms (fun i => h₁ n θ i - h₀ n θ i)) 0 from
-        by simpa only [mul_comm] using small_mul_tight hh_diff (router_row_tight e))
-    exact .of_forall fun n θ => (abs_average_mul_le_absolute _ _).trans (le_abs_self _)
+        by simpa only [mul_comm] using small_mul_tight hh_diff (router_row_tight e) (fun _ _ => rms_nonneg _))
+    exact .of_forall fun n θ => by
+      rw [one_div, ← div_eq_inv_mul]
+      exact (abs_average_mul_le _ _).trans (le_abs_self _)
   have hrow : Programs.CvP (moeLaw N) (fun n θ =>
       (1 / (n : ℝ)) * ∑ i, (-ρ (Q₁ n θ i)) * h₁ n θ i) 0 := by
-    apply small_mono (small_mul_tight hQs (tight_mul (tight_const (K : ℝ)) hh₁))
-    refine .of_forall fun n θ => (abs_average_mul_le_absolute _ _).trans ?_
+    apply small_mono (small_mul_tight hQs (hh₁.const_mul K.coe_nonneg)
+      (fun _ _ => mul_nonneg K.coe_nonneg (rms_nonneg _)))
+    refine .of_forall fun n θ => ?_
+    rw [one_div, ← div_eq_inv_mul]
+    refine (abs_average_mul_le _ _).trans ?_
     have hr : rms (fun i => -ρ (Q₁ n θ i)) ≤ (K : ℝ) * rms (Q₁ n θ) := by
       have hneg : (fun i => -ρ (Q₁ n θ i)) = fun i => (-1 : ℝ) * ρ (Q₁ n θ i) := by
         funext i; simp

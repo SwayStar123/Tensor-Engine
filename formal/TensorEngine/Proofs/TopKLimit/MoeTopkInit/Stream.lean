@@ -70,17 +70,4 @@ theorem streamGram_input_inProb {act : ℝ → ℝ} {L : NNReal} (hact : Lipschi
   simpa only [Programs.CvP, Programs.stdPi, Limits.weightLaw, ψ, div_eq_inv_mul, one_mul, mul_one, streamKer] using
     Programs.CvP.pi_mean (Programs.stdPi 2) hψ
 
-/-- The first Gaussian matrix has iid rows, so its activated Gram obeys the weak LLN. -/
-theorem streamGram_inProb {act : ℝ → ℝ} {L : NNReal} (hact : LipschitzWith L act)
-    (xs : Fin B → Fin 2 → ℝ) (b b' : Fin B) :
-    Programs.CvP (moeLaw N)
-      (fun n θ => (1 / (n : ℝ)) * ∑ i, moeH act θ (xs b) i * moeH act θ (xs b') i)
-      (streamKer act xs b b') := by
-  have ht := Programs.CvP.transport (μ' := moeLaw N) (f := fun _ θ => wU θ)
-    (fun _ => measurable_fst) (fun n => by
-      unfold wU moeLaw
-      rw [Measure.map_fst_prod, measure_univ, one_smul]) (streamGram_input_inProb hact xs b b')
-  exact Programs.CvP.congr (fun n θ => by
-    simp [moeH, moeH1, Ops.linear]) ht
-
 end TensorEngine.TopKLimit

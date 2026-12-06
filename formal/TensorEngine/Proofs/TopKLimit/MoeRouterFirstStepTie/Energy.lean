@@ -6,6 +6,8 @@ noncomputable section
 
 namespace TensorEngine.TopKLimit.FirstStepTie
 
+open Programs
+
 /-- Root-mean-square size of a width-indexed vector. -/
 def rms {n : ℕ} (a : Fin n → ℝ) : ℝ := Real.sqrt (energy a)
 
@@ -24,11 +26,6 @@ theorem rms_smul {n : ℕ} (c : ℝ) (a : Fin n → ℝ) :
     rms (fun i => c * a i) = |c| * rms a := by
   simp only [rms, energy, mul_pow, ← Finset.mul_sum, mul_div_assoc,
     Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq_eq_abs]
-
-theorem rms_const {n : ℕ} (c : ℝ) (hn : 0 < n) :
-    rms (fun _ : Fin n => c) = |c| := by
-  have hnR : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
-  simp [rms, energy, mul_div_cancel_left₀ _ hnR, Real.sqrt_sq_eq_abs]
 
 theorem abs_average_mul_le {n : ℕ} (a b : Fin n → ℝ) :
     |(∑ i, a i * b i) / (n : ℝ)| ≤ rms a * rms b := by
@@ -70,10 +67,9 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measur
 
 theorem tight_rms {a : ∀ n, Ω n → Fin n → ℝ} (h : Tight P (fun n x => energy (a n x))) :
     Tight P (fun n x => rms (a n x)) := by
-  apply Tight.mono (tight_add (tight_const 1) h)
+  refine Tight.mono ?_ ((tight_const 1).add h)
   exact .of_forall fun n x => by
     have hh := energy_nonneg (a n x)
-    rw [abs_of_nonneg (rms_nonneg _), abs_of_nonneg (by linarith : 0 ≤ 1 + energy (a n x))]
     have hs := Real.sq_sqrt hh
     dsimp [rms]
     nlinarith [sq_nonneg (Real.sqrt (energy (a n x)) - 1)]

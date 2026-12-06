@@ -69,9 +69,4 @@ theorem rms_step_row {n : ℕ} {ρ : ℝ → ℝ} {K : NNReal} (hρ : LipschitzW
       simpa only [Real.dist_eq, hρ0, sub_zero] using hρ.dist_le_mul (g i) 0
     _ = _ := by rw [rms_smul, abs_of_nonneg K.coe_nonneg]
 
-theorem abs_average_mul_le_absolute {n : ℕ} (a b : Fin n → ℝ) :
-    |(1 / (n : ℝ)) * ∑ i, a i * b i| ≤ rms a * rms b := by
-  rw [one_div, ← div_eq_inv_mul]
-  exact abs_average_mul_le _ _
-
 end TensorEngine.TopKLimit.FirstStepTie

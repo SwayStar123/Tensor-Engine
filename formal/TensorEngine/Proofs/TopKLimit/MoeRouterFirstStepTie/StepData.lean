@@ -9,6 +9,8 @@ noncomputable section
 
 namespace TensorEngine.TopKLimit.FirstStepTie
 
+open Programs
+
 variable {B N n : ℕ}
 
 theorem rms_combination_le {ι : Type*} (s : Finset ι) (c : ι → ℝ) (v : ι → Fin n → ℝ) :
@@ -22,7 +24,7 @@ theorem small_rms_combination {ι : Type*} (s : Finset ι)
     (hc : ∀ j ∈ s, Programs.CvP P (c j) 0) (hv : ∀ j ∈ s, Tight P (fun n x => rms (v j n x))) :
     Programs.CvP P (fun n x => rms (fun i => ∑ j ∈ s, c j n x * v j n x i)) 0 := by
   have hh (j) (hj : j ∈ s) : Programs.CvP P (fun n x => |c j n x| * rms (v j n x)) 0 :=
-    small_mul_tight (small_mono (hc j hj) (.of_forall fun _ _ => by rw [abs_abs])) (hv j hj)
+    small_mul_tight (small_mono (hc j hj) (.of_forall fun _ _ => by rw [abs_abs])) (hv j hj) (fun _ _ => rms_nonneg _)
   apply small_mono (small_sum s hh)
   refine .of_forall fun n x => ?_
   rw [abs_of_nonneg (rms_nonneg _), abs_of_nonneg (Finset.sum_nonneg fun _ _ =>
@@ -31,22 +33,17 @@ theorem small_rms_combination {ι : Type*} (s : Finset ι)
 
 theorem tight_rms_combination {ι : Type*} (s : Finset ι)
     {c : ι → ∀ n, Ω n → ℝ} {v : ι → ∀ n, Ω n → Fin n → ℝ}
-    (hc : ∀ j ∈ s, Tight P (c j)) (hv : ∀ j ∈ s, Tight P (fun n x => rms (v j n x))) :
+    (hc : ∀ j ∈ s, Tight P (fun n x => |c j n x|)) (hv : ∀ j ∈ s, Tight P (fun n x => rms (v j n x))) :
     Tight P (fun n x => rms (fun i => ∑ j ∈ s, c j n x * v j n x i)) := by
   have hh (j) (hj : j ∈ s) : Tight P (fun n x => |c j n x| * rms (v j n x)) :=
-    tight_mul ((hc j hj).mono (.of_forall fun _ _ => by rw [abs_abs])) (hv j hj)
-  apply Tight.mono (tight_sum s hh)
-  refine .of_forall fun n x => ?_
-  rw [abs_of_nonneg (rms_nonneg _), abs_of_nonneg (Finset.sum_nonneg fun _ _ =>
-    mul_nonneg (abs_nonneg _) (rms_nonneg _))]
-  exact rms_combination_le _ _ _
+    (hc j hj).mul (hv j hj) fun _ _ => rms_nonneg _
+  exact Tight.mono (.of_forall fun _ _ => rms_combination_le _ _ _) (Tight.sum s hh)
 
 theorem router_row_tight (e : Fin N) : Tight (moeLaw N) (fun n θ => rms (wQ θ e)) := by
   apply tight_rms
   apply tight_of_moment (C := 1) (fun _ => by fun_prop)
   filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
   have hnE : (n : ℝ≥0∞) ≠ 0 := by exact_mod_cast hn.ne'
-  simp_rw [abs_of_nonneg (energy_nonneg _)]
   rw [lintegral_energy (by fun_prop)]
   have he (i : Fin n) : (∫⁻ θ, ENNReal.ofReal (wQ θ e i ^ 2) ∂moeLaw N n) = 1 := by
     have hQ' : MeasurePreserving (@wQ N n) (moeLaw N n) (Limits.weightLaw N n) :=
@@ -63,14 +60,13 @@ theorem router_row_tight (e : Fin N) : Tight (moeLaw N) (fun n θ => rms (wQ θ 
 theorem tight_rms_bdd_mul {a b : ∀ n, Ω n → Fin n → ℝ} {C : ℝ} (hC : 0 ≤ C)
     (hb : ∀ n x i, |b n x i| ≤ C) (ha : Tight P (fun n x => rms (a n x))) :
     Tight P (fun n x => rms (fun i => a n x i * b n x i)) := by
-  apply Tight.mono (tight_mul (tight_const C) ha)
+  refine Tight.mono ?_ (ha.const_mul hC)
   exact .of_forall fun n x => by
     have hh := rms_mono (a := fun i => a n x i * b n x i) (b := fun i => C * a n x i)
       (fun i => by
         rw [abs_mul, abs_mul, abs_of_nonneg hC, mul_comm C]
         exact mul_le_mul_of_nonneg_left (hb n x i) (abs_nonneg _))
-    simpa only [rms_smul, abs_of_nonneg (rms_nonneg _), abs_of_nonneg hC,
-      abs_of_nonneg (mul_nonneg hC (rms_nonneg _))] using hh
+    simpa only [rms_smul, abs_of_nonneg hC] using hh
 
 -- All coefficients refer to the same frozen selection tuple.
 variable (act dact φ dφ : ℝ → ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
@@ -130,8 +126,8 @@ abbrev Core (N n : ℕ) :=
   Input n × (Fin N → Mat n) × (Fin N → Mat n) × (Fin n → ℝ)
 
 def coreLaw (N n : ℕ) : Measure (Core N n) :=
-  (Limits.weightLaw n 2).prod ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod
-      ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod (Programs.stdPi n)))
+  (Limits.weightLaw n 2).prod ((expertLaw N n).prod
+      ((expertLaw N n).prod (Programs.stdPi n)))
 
 instance (N n : ℕ) : IsProbabilityMeasure (coreLaw N n) := by
   unfold coreLaw
@@ -142,8 +138,8 @@ theorem router_last_preserving (N n : ℕ) :
       (moeLaw N n) ((coreLaw N n).prod (Limits.weightLaw N n)) := by
   let U := Limits.weightLaw n 2
   let Q := Limits.weightLaw N n
-  let C := (Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod
-      ((Measure.pi fun _ : Fin N => Limits.weightLaw n n).prod (Programs.stdPi n))
+  let C := (expertLaw N n).prod
+      ((expertLaw N n).prod (Programs.stdPi n))
   change MeasurePreserving (fun θ : MoeW N n => ((θ.1, θ.2.2), θ.2.1))
     (U.prod (Q.prod C)) ((U.prod C).prod Q)
   exact ((measurePreserving_prodAssoc U C Q).symm MeasurableEquiv.prodAssoc).comp
