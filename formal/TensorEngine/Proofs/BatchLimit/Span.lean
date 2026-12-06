@@ -3,7 +3,6 @@ import TensorEngine.Proofs.BatchLimit.Prog
 import TensorEngine.Proofs.Programs.Restrict
 import TensorEngine.Proofs.SpanBatch.Limit
 import TensorEngine.Proofs.SpanBatch.Trained
-import TensorEngine.Proofs.Programs.UpdateMap.LinearFilter
 
 open Finset Filter Topology
 

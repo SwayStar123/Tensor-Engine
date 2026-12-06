@@ -25,9 +25,6 @@ lemma plF_bs (b : Tag S d T) : PlF fun _ : Tag S d T → ℝ => bs b := plF_cons
 lemma PlF.add {F G : (Tag S d T → ℝ) → LF S d T} (hF : PlF F) (hG : PlF G) : PlF fun w => F w + G w :=
   fun a => (hF a).add (hG a)
 
-lemma PlF.sub {F G : (Tag S d T → ℝ) → LF S d T} (hF : PlF F) (hG : PlF G) : PlF fun w => F w - G w :=
-  fun a => (hF a).sub (hG a)
-
 lemma PlF.smul {c : (Tag S d T → ℝ) → ℝ} {F : (Tag S d T → ℝ) → LF S d T} (hc : PlT (numbering S d T) c)
     (hF : PlF F) : PlF fun w => c w • F w := fun a => by
   have := hc.mul (hF a)
@@ -72,7 +69,7 @@ lemma PlF.congr {F G : (Tag S d T → ℝ) → LF S d T} (h : ∀ w, F w = G w) 
 private lemma PlF.filter (u : LinearFilter) (t : ℕ) {F : (Tag S d T → ℝ) → LF S d T}
     {G : Fin t → (Tag S d T → ℝ) → LF S d T} (hF : PlF F) (hG : ∀ r, PlF (G r)) :
     PlF fun m => filterForm u t (F m) (fun r => G r m) :=
-  PlF.sub (PlF.smul (plT_const _) hF)
+  PlF.add (PlF.smul (plT_const _) hF)
     (PlF.sum _ fun r _ => PlF.smul (plT_const _) (hG r))
 
 lemma plLoc_of_hist (hl : ∀ p, GenX.Lip (dl p)) (t : Fin (T + 1)) (hist : ∀ r : Fin t.val, PlHist d upd dl (stp t r)) :

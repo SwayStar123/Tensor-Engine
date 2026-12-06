@@ -3,7 +3,7 @@
    with the logistic loss satisfies the activation hypotheses (round 2's `tanh_logistic_hyps`, `tanh_logistic_T_hyps`);
    for its RidgeSep branch, d = 1 and the inputs x_b = (b + 1) for every B (`depCfg`). -/
 import TensorEngine.Proofs.AdamBatch.Ridge
-import TensorEngine.Proofs.MuonBatch.Defs
+import TensorEngine.Proofs.SpanBatch.Cfg
 
 set_option linter.deprecated false
 

@@ -1,7 +1,7 @@
 /- Observables of the original layout used by the ReLU claims. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.BatchLimit.InvStep
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

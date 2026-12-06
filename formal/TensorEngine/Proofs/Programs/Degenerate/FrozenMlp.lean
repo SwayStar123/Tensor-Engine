@@ -106,9 +106,9 @@ end OneStep
 section Filters
 
 variable {a k : ℕ} (T : ℕ) {p : Fin a → ℝ}
-    (U W V : (Fin a → ℝ) → HistoryLinear)
-    (hU : HistoryLinear.ContinuousAt U p) (hW : HistoryLinear.ContinuousAt W p)
-    (hV : HistoryLinear.ContinuousAt V p)
+    (U W V : (Fin a → ℝ) → LinearFilter)
+    (hU : LinearFilter.ContinuousAt U p) (hW : LinearFilter.ContinuousAt W p)
+    (hV : LinearFilter.ContinuousAt V p)
     (m : (Fin a → ℝ) → ℕ → ℝ) (hm : ∀ j, ContinuousAt (fun q => m q j) p)
 
 include ha hd hB hU hW hm in
@@ -122,15 +122,15 @@ lemma msStab_filterH1 : ∀ t,
   | succ t =>
     let x := fun s q (u : Fin k → ℝ) => filterH1 act dact T (U q) (W q) (eg u) (m q) s
     have hback (s : Fin (t + 1)) : MsStab (fun q u =>
-        (W q).retention s * eg u (bIdx T s) +
+        (W q).base s * eg u (bIdx T s) +
           ∑ r : Fin s, (W q).weight s r * (m q (qIdx T r s) * act (x r q u))) p :=
-      msStab_add (msStab_smul (hW.retention s) (msStab_eg _))
+      msStab_add (msStab_smul (hW.base s) (msStab_eg _))
         (msStab_finset_sum _ fun r _ =>
           msStab_smul (hW.weight s r) (msStab_smul (hm _) (msStab_comp ha (ih r (r.isLt.trans s.isLt)))))
-    refine msStab_congr (msStab_add (msStab_smul (hU.c t) (ih t (Nat.lt_succ_self t)))
+    refine msStab_congr (msStab_add (msStab_smul (hU.decay t) (ih t (Nat.lt_succ_self t)))
       (msStab_finset_sum (univ : Finset (Fin (t + 1))) fun s _ =>
-        msStab_smul (hU.k t s) (msStab_comp_bdd hd hB (ih s s.isLt) (hback s)))) fun q u => ?_
-    rw [filterH1, HistoryLinear.entry]
+        msStab_smul (hU.tap t s) (msStab_comp_bdd hd hB (ih s s.isLt) (hback s)))) fun q u => ?_
+    rw [filterH1, LinearFilter.ent]
     congr 1
     exact Finset.sum_congr rfl fun s _ => by simp only [x]; ring
 
@@ -142,7 +142,7 @@ lemma msStab_filterH2 : ∀ t,
   | _ t ih =>
   have hv (r : Fin t) : MsStab (fun q (u : Fin k → ℝ) => filterV act dact dl T (W q) (V q) (eg u) (m q) r) p := by
     unfold filterV
-    exact msStab_add (msStab_smul (hV.retention r) (msStab_eg 1))
+    exact msStab_add (msStab_smul (hV.base r) (msStab_eg 1))
       (msStab_finset_sum univ fun s _ => msStab_smul (hV.weight r s)
         (msStab_smul (hl.continuousAt.comp (hm (outIdx T s))) (msStab_comp ha (ih s (s.isLt.trans r.isLt)))))
   have hd2 (r : Fin t) : MsStab (fun q (u : Fin k → ℝ) => filterD2 act dact dl T (W q) (V q) (eg u) (m q) r) p := by
@@ -151,7 +151,7 @@ lemma msStab_filterH2 : ∀ t,
     unfold filterD2
     simp only [Function.comp_apply]
     ring
-  refine msStab_congr (msStab_add (msStab_smul (hW.retention t) (msStab_eg (k := k) (fIdx T t)))
+  refine msStab_congr (msStab_add (msStab_smul (hW.base t) (msStab_eg (k := k) (fIdx T t)))
     (msStab_finset_sum (univ : Finset (Fin t)) fun r _ => msStab_smul (hW.weight t r)
       (msStab_smul (hm (pIdx T r t)) (hd2 r)))) fun q u => ?_
   rw [filterH2_eq] <;> rfl
@@ -160,7 +160,7 @@ include ha hd hB hl hW hV hm in
 lemma msStab_filterV (t : ℕ) :
     MsStab (fun q (u : Fin k → ℝ) => filterV act dact dl T (W q) (V q) (eg u) (m q) t) p := by
   unfold filterV
-  exact msStab_add (msStab_smul (hV.retention t) (msStab_eg 1))
+  exact msStab_add (msStab_smul (hV.base t) (msStab_eg 1))
     (msStab_finset_sum univ fun s _ => msStab_smul (hV.weight t s)
       (msStab_smul (hl.continuousAt.comp (hm (outIdx T s)))
         (msStab_comp ha (msStab_filterH2 ha hd hB hl T W V hW hV m hm s))))
@@ -180,9 +180,9 @@ end Filters
 section FilterProgram
 
 variable {a k : ℕ} (T : ℕ) {p : Fin a → ℝ}
-    (U W V : (Fin a → ℝ) → HistoryLinear)
-    (hU : HistoryLinear.ContinuousAt U p) (hW : HistoryLinear.ContinuousAt W p)
-    (hV : HistoryLinear.ContinuousAt V p)
+    (U W V : (Fin a → ℝ) → LinearFilter)
+    (hU : LinearFilter.ContinuousAt U p) (hW : LinearFilter.ContinuousAt W p)
+    (hV : LinearFilter.ContinuousAt V p)
     (m : (Fin a → ℝ) → Fin k → ℝ) (hm : ContinuousAt m p)
 
 include ha hd hB hl hU hW hV hm
@@ -220,7 +220,7 @@ end FilterProgram
 
 section FixedFilters
 
-variable (T : ℕ) (U W V : HistoryLinear) {k : ℕ} (m : Fin k → ℝ)
+variable (T : ℕ) (U W V : LinearFilter) {k : ℕ} (m : Fin k → ℝ)
 
 include ha hd hB hl in
 theorem msStab_filterPhi_fixed : MsStab (filterPhi act dact dl T U W V k) m :=
@@ -235,12 +235,12 @@ theorem avgStab_filterPsi_fixed : AvgStab (filterPsi act dact dl T U W V k) m :=
 include ha hd hB hl in
 theorem msStab_tPhi (η : ℝ) (T : ℕ) {k : ℕ} (m : Fin k → ℝ) :
     MsStab (tPhi act dact dl η T k) m :=
-  msStab_filterPhi_fixed ha hd hB hl T (sgdLinear η) (sgdLinear η) (sgdLinear η) m
+  msStab_filterPhi_fixed ha hd hB hl T (LinearFilter.sgd η) (LinearFilter.sgd η) (LinearFilter.sgd η) m
 
 include ha hd hB hl in
 theorem avgStab_tPsi (η : ℝ) (T : ℕ) {k : ℕ} (m : Fin k → ℝ) :
     AvgStab (tPsi act dact dl η T k) m :=
-  avgStab_filterPsi_fixed ha hd hB hl T (sgdLinear η) (sgdLinear η) (sgdLinear η) m
+  avgStab_filterPsi_fixed ha hd hB hl T (LinearFilter.sgd η) (LinearFilter.sgd η) (LinearFilter.sgd η) m
 
 end FixedFilters
 

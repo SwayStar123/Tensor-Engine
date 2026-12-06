@@ -1,8 +1,8 @@
-import Mathlib.Algebra.Polynomial.AlgebraMap
 import Mathlib.Analysis.Matrix.PosDef
 import Mathlib.Analysis.Matrix.MeasurableSpace
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import TensorEngine.OpsReal.Updates
+import TensorEngine.Ops.Updates
+import TensorEngine.OpsReal
 
 open Matrix MeasureTheory Polynomial
 

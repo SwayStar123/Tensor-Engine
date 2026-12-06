@@ -5,7 +5,7 @@
    (`GenX.netsorGenM_master_frozen_lt`; the moment map at the horizon is read by no instruction). Degree-1 tests and
    every moment; no clip, so no condition on the limit when ε0 > 0. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.MuonBatch.Final
+import TensorEngine.Proofs.MuonBatch.Limit
 import TensorEngine.Proofs.MuonBatch.Stab
 import TensorEngine.Proofs.SpanBatch.FrozenLimit
 

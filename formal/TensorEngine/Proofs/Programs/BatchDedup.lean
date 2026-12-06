@@ -1,7 +1,6 @@
 /- Exact signed-batch deduplication for the executed MLP, independent of the optimizer or its limit theorem. -/
 import TensorEngine.Proofs.BatchLimit.Sample
 import TensorEngine.Proofs.Programs.Signs
-import TensorEngine.Proofs.Programs.UpdateMap
 
 noncomputable section
 

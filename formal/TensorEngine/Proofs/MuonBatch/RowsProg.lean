@@ -1,5 +1,5 @@
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.MuonBatch.Rows
+import TensorEngine.Proofs.MuonBatch.Defs
 import TensorEngine.Proofs.SpanBatch.RowsProg
 
 set_option linter.deprecated false

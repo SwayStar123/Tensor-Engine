@@ -6,7 +6,6 @@
    executed program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Limit
-import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.MuonBatch.Pivots
 
 set_option linter.deprecated false

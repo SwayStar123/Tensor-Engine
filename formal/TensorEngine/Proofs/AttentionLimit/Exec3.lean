@@ -1,6 +1,5 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AttentionLimit.Exec1
-import TensorEngine.Proofs.AttentionLimit.Outer
 import TensorEngine.Proofs.AttentionLimit.Net
 
 open Finset
@@ -25,32 +24,32 @@ variable (t : Fin (T + 1)) (i : Fin n)
 lemma evA_Q (p : Fin S) :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).Q p) i
       = upd.matrix.base t.val * rwAWith x upd dl Ws i ((numbering S d T).idx (Tag.fq p))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.gh p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.gh p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gQ p') i := by
   unfold sdAWith
   rw [sdF_QWith]
   unfold qFWith filterForm
-  simp only [bs, evG_sub, evG_smul, evG_sum, evG_single]
+  simp only [bs, evG_add, evG_smul, evG_sum, evG_single]
 
 lemma evA_K (p : Fin S) :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).K p) i
       = upd.matrix.base t.val * rwAWith x upd dl Ws i ((numbering S d T).idx (Tag.fk p))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.gh p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.gh p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gK p') i := by
   unfold sdAWith
   rw [sdF_KWith]
   unfold kFWith filterForm
-  simp only [bs, evG_sub, evG_smul, evG_sum, evG_single]
+  simp only [bs, evG_add, evG_smul, evG_sum, evG_single]
 
 lemma evA_V (p : Fin S) :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).V p) i
       = upd.matrix.base t.val * rwAWith x upd dl Ws i ((numbering S d T).idx (Tag.fv p))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.gh p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.gh p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gV p') i := by
   unfold sdAWith
   rw [sdF_VWith]
   unfold vvFWith filterForm
-  simp only [bs, evG_sub, evG_smul, evG_sum, evG_single]
+  simp only [bs, evG_add, evG_smul, evG_sum, evG_single]
 
 lemma evA_A (p : Fin S) :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).A p) i
@@ -65,22 +64,22 @@ lemma evA_A (p : Fin S) :
 lemma evA_Y (p : Fin S) :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).Y p) i
       = upd.matrix.base t.val * rwAWith x upd dl Ws i ((numbering S d T).idx (Tag.fo t p))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.aa t (stp t r) p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.aa t (stp t r) p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gy p') i := by
   unfold sdAWith
   rw [sdF_YWith]
   unfold yFWith filterForm
-  simp only [bs, evG_sub, evG_smul, evG_sum, evG_single]
+  simp only [bs, evG_add, evG_smul, evG_sum, evG_single]
 
 lemma evA_v :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).v) i
       = upd.readout.base t.val * rwAWith x upd dl Ws i ((numbering S d T).idx Tag.rd)
-        - ∑ r : Fin t.val, upd.readout.weight t.val r * ∑ p' : Fin S, dl p' (mtAWith x upd dl Ws (Tag.fm (stp t r) p'))
+        + ∑ r : Fin t.val, upd.readout.weight t.val r * ∑ p' : Fin S, dl p' (mtAWith x upd dl Ws (Tag.fm (stp t r) p'))
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).Y p') i := by
   unfold sdAWith
   rw [sdF_vWith]
   unfold rdFWith filterForm
-  simp only [bs, evG_sub, evG_smul, evG_sum, evG_single]
+  simp only [bs, evG_add, evG_smul, evG_sum, evG_single]
 
 lemma evA_gy (p : Fin S) :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gy p) i
@@ -93,12 +92,12 @@ lemma evA_gy (p : Fin S) :
 lemma evA_gA (p : Fin S) :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gA p) i
       = upd.matrix.base t.val * rwAWith x upd dl Ws i ((numbering S d T).idx (Tag.bo t p))
-        - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.yy t (stp t r) p' p)
+        + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, mtAWith x upd dl Ws (Tag.yy t (stp t r) p' p)
             * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).A p') i := by
   unfold sdAWith
   rw [sdF_gAWith]
   unfold gAFWith filterForm
-  simp only [bs, evG_sub, evG_smul, evG_sum, evG_single]
+  simp only [bs, evG_add, evG_smul, evG_sum, evG_single]
 
 lemma evA_gV (q : Fin S) :
     evAWith x upd dl Ws ((sdAWith x upd dl Ws t).gV q) i
@@ -158,16 +157,16 @@ decreasing_by exact r.isLt
 def InvWith (t : Fin (T + 1)) : Prop :=
   (∀ i, (exStWith x upd dl Ws t.val).v i = evAWith x upd dl Ws ((sdAWith x upd dl Ws t).v) i) ∧
   (∀ i j, (exStWith x upd dl Ws t.val).WQ i j = upd.matrix.base t.val * wsMat Ws 0 i j
-    - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gQ p') i
+    + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gQ p') i
         * HtokWith x upd dl Ws p' j * (1 / Real.sqrt n)) ∧
   (∀ i j, (exStWith x upd dl Ws t.val).WK i j = upd.matrix.base t.val * wsMat Ws 1 i j
-    - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gK p') i
+    + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gK p') i
         * HtokWith x upd dl Ws p' j * (1 / Real.sqrt n)) ∧
   (∀ i j, (exStWith x upd dl Ws t.val).WV i j = upd.matrix.base t.val * wsMat Ws 2 i j
-    - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gV p') i
+    + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gV p') i
         * HtokWith x upd dl Ws p' j * (1 / Real.sqrt n)) ∧
   (∀ i j, (exStWith x upd dl Ws t.val).WO i j = upd.matrix.base t.val * wsMat Ws 3 i j
-    - ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gy p') i
+    + ∑ r : Fin t.val, upd.matrix.weight t.val r * ∑ p' : Fin S, evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).gy p') i
         * evAWith x upd dl Ws ((sdAWith x upd dl Ws (stp t r)).A p') j * (1 / Real.sqrt n))
 
 lemma inv_zeroWith (t : Fin (T + 1)) (ht : t.val = 0) : InvWith x upd dl Ws t := by

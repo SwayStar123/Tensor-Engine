@@ -13,15 +13,15 @@ lemma continuous_trainingParamMom {k : ℕ} : Continuous (@trainingParamMom k) :
 
 variable {act dact dl : ℝ → ℝ} {B : ℝ} {k T : ℕ}
     (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Continuous dl)
-    (U W V : ℝ → HistoryLinear) (p : Fin (k + 1) → ℝ)
-    (hU : HistoryLinear.ContinuousAt U (p 0)) (hW : HistoryLinear.ContinuousAt W (p 0))
-    (hV : HistoryLinear.ContinuousAt V (p 0))
+    (U W V : ℝ → LinearFilter) (p : Fin (k + 1) → ℝ)
+    (hU : LinearFilter.ContinuousAt U (p 0)) (hW : LinearFilter.ContinuousAt W (p 0))
+    (hV : LinearFilter.ContinuousAt V (p 0))
 
-private theorem rate_continuousAt {F : ℝ → HistoryLinear}
-    (hF : HistoryLinear.ContinuousAt F (p 0)) :
-    HistoryLinear.ContinuousAt (fun q : Fin (k + 1) → ℝ => F (q 0)) p := by
+private theorem rate_continuousAt {F : ℝ → LinearFilter}
+    (hF : LinearFilter.ContinuousAt F (p 0)) :
+    LinearFilter.ContinuousAt (fun q : Fin (k + 1) → ℝ => F (q 0)) p := by
   have hproj : ContinuousAt (fun q : Fin (k + 1) → ℝ => q 0) p := (continuous_apply 0).continuousAt
-  exact ⟨fun t => (hF.c t).comp' (f := fun q : Fin (k + 1) → ℝ => q 0) (x := p) hproj, fun t s => (hF.k t s).comp' (f := fun q : Fin (k + 1) → ℝ => q 0) (x := p) hproj⟩
+  exact ⟨fun t => (hF.decay t).comp' (f := fun q : Fin (k + 1) → ℝ => q 0) (x := p) hproj, fun t s => (hF.tap t s).comp' (f := fun q : Fin (k + 1) → ℝ => q 0) (x := p) hproj⟩
 
 include ha hd hB hl hU hW hV
 

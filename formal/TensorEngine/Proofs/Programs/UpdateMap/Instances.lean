@@ -276,39 +276,21 @@ private lemma adam_window_c11 {m : ℕ} (a c : Fin m → ℝ) (hc : ∀ i, 0 < c
     rw [hP, Real.norm_eq_abs, sq_abs, mul_pow, Real.sq_sqrt (hc i).le]
   simpa only [hA, hn] using c11_comp_linear P (radial_c11 A hε)
 
-private lemma clm_c11 {m : ℕ} (A : (Fin m → ℝ) →L[ℝ] ℝ) : C11Wn A :=
-  ⟨A.differentiable, 0, 0, fun x y => by simp [A.fderiv]⟩
-
-private lemma const_locC11 {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (a : ℝ) :
-    LocC11 (fun _ : E => a) :=
-  ⟨differentiable_const _, fun _ => ⟨1, zero_lt_one, 0, fun _ _ _ _ => by simp⟩⟩
-
 theorem sgdEnt_regular (η : ℝ) : (sgdEnt η).Regular := by
-  intro t
-  let A : (Fin (t + 2) → ℝ) →L[ℝ] ℝ :=
-    ContinuousLinearMap.proj 0 - η • ContinuousLinearMap.proj (Fin.last t).succ
-  exact clm_c11 A
+  rw [← LinearFilter.ent_sgd]
+  exact (LinearFilter.sgd η).ent_regular
 
 theorem heavyBallEnt_regular (η β wd : ℝ) : (heavyBallEnt η β wd).Regular := by
-  intro t
-  let A : (Fin (t + 2) → ℝ) →L[ℝ] ℝ :=
-    (1 - η * wd) • ContinuousLinearMap.proj 0 -
-      η • ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) • ContinuousLinearMap.proj s.succ
-  have he : (A : (Fin (t + 2) → ℝ) → ℝ) =
-      fun x => heavyBallEnt η β wd t (x 0) (fun s => x s.succ) := by
-    funext x
-    simp [A, heavyBallEnt, sum_apply, smul_eq_mul]
-  change C11Wn _
-  rw [← he]
-  exact clm_c11 A
+  rw [← LinearFilter.ent_heavyBall]
+  exact (LinearFilter.heavyBall η β wd).ent_regular
 
 theorem sgdMat_regular (η : ℝ) (B : ℕ) : (sgdMat η).Regular B := by
   rw [← LinearFilter.mat_sgd]
-  exact fun t => ⟨(LinearFilter.sgd η).span B t, fun _ _ => const_locC11 _⟩
+  exact (LinearFilter.sgd η).mat_regular B
 
 theorem heavyBallMat_regular (η β wd : ℝ) (B : ℕ) : (heavyBallMat η β wd).Regular B := by
   rw [← LinearFilter.mat_heavyBall]
-  exact fun t => ⟨(LinearFilter.heavyBall η β wd).span B t, fun _ _ => const_locC11 _⟩
+  exact (LinearFilter.heavyBall η β wd).mat_regular B
 
 /-- Stabilized Adam is weighted C¹,¹ jointly in the entry and its history. -/
 theorem adamEnt_regular (η β1 : ℝ) {β2 ε : ℝ} (hε : 0 < ε) (hb0 : 0 < β2) (hb1 : β2 < 1) :

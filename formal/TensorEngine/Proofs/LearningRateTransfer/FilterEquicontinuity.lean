@@ -128,7 +128,7 @@ private theorem Control.lip (hF : Control (I := I) F) {g : ℝ → ℝ} {κ : �
 
 section Trajectory
 
-variable {act dact dl : ℝ → ℝ} {T : ℕ} (U W V : ℝ → HistoryLinear)
+variable {act dact dl : ℝ → ℝ} {T : ℕ} (U W V : ℝ → LinearFilter)
 
 local notation "State" => Idx (tK T + 1)
 
@@ -169,20 +169,20 @@ private lemma netH1_input {n : ℕ} (u : Fin n → Fin 2 → ℝ) (i : Fin n) :
   simp [netH1_apply, Fin.sum_univ_two]
 
 private lemma first_step {t n : ℕ} (ht : t < T) (Ws : State n → ℝ) (η : ℝ) (i : Fin n) :
-    F (t + 1) n Ws η i = (U η).c t * F t n Ws η i +
-      ∑ s : Fin (t + 1), (U η).k t s * (X s n Ws η i * dact (F s n Ws η i)) := by
+    F (t + 1) n Ws η i = (U η).decay t * F t n Ws η i +
+      ∑ s : Fin (t + 1), (U η).tap t s * (X s n Ws η i * dact (F s n Ws η i)) := by
   simp only [first, state, netH1_input]
   rw [filterState_succ _ _ _ _ _ _ _ _ ht]
-  simp only [historyStep, HistoryLinear.entry, Matrix.cons_val_zero, mul_one, netH1_input] <;> rfl
+  simp only [historyStep, LinearFilter.ent, Matrix.cons_val_zero, mul_one, netH1_input] <;> rfl
 
 private lemma last_step {t n : ℕ} (ht : t < T) (Ws : State n → ℝ) (η : ℝ) (i : Fin n) :
-    R (t + 1) n Ws η i = (V η).c t * R t n Ws η i +
-      ∑ s : Fin (t + 1), (V η).k t s * (dl (O s n Ws η) * act (H s n Ws η i)) := by
+    R (t + 1) n Ws η i = (V η).decay t * R t n Ws η i +
+      ∑ s : Fin (t + 1), (V η).tap t s * (dl (O s n Ws η) * act (H s n Ws η i)) := by
   unfold last state
   rw [filterState_succ _ _ _ _ _ _ _ _ ht] <;> rfl
 
 private lemma second_history {t n : ℕ} (ht : t ≤ T) (Ws : State n → ℝ) (η : ℝ) (i : Fin n) :
-    H t n Ws η i = (W η).retention t *
+    H t n Ws η i = (W η).base t *
       Ops.linear (1 / Real.sqrt n) (blk Ws 0) (fun j => act (F t n Ws η j)) i +
       ∑ s : Fin t, (W η).weight t s *
         (((∑ j, act (F s n Ws η j) * act (F t n Ws η j)) / n) * D s n Ws η i) := by
@@ -194,7 +194,7 @@ private lemma second_history {t n : ℕ} (ht : t ≤ T) (Ws : State n → ℝ) (
     simp only [delta, state, filterState_delta act dact dl T (U η) (W η) (V η) Ws (s.isLt.le.trans ht)]
 
 private lemma back_history {t n : ℕ} (ht : t ≤ T) (Ws : State n → ℝ) (η : ℝ) (i : Fin n) :
-    X t n Ws η i = (W η).retention t * Ops.linearT (1 / Real.sqrt n) (blk Ws 0) (D t n Ws η) i +
+    X t n Ws η i = (W η).base t * Ops.linearT (1 / Real.sqrt n) (blk Ws 0) (D t n Ws η) i +
       ∑ s : Fin t, (W η).weight t s * (((∑ j, D s n Ws η j * D t n Ws η j) / n) * act (F s n Ws η i)) := by
   unfold back state netDx1
   rw [filterState_linearT]
@@ -218,8 +218,8 @@ theorem regular {I : Set ℝ} (hI : IsCompact I) {κ : ℝ} (hκ : 0 ≤ κ)
     (hd : ∀ x y, |dact x - dact y| ≤ κ * |x - y|)
     (hl : ∀ x y, |dl x - dl y| ≤ κ * |x - y|)
     (hab : ∀ x, |act x| ≤ κ) (hdb : ∀ x, |dact x| ≤ κ)
-    (hU : ∀ η, HistoryLinear.ContinuousAt U η) (hW : ∀ η, HistoryLinear.ContinuousAt W η)
-    (hV : ∀ η, HistoryLinear.ContinuousAt V η) :
+    (hU : ∀ η, LinearFilter.ContinuousAt U η) (hW : ∀ η, LinearFilter.ContinuousAt W η)
+    (hV : ∀ η, LinearFilter.ContinuousAt V η) :
     ∀ t ≤ T, Regular (act := act) (dact := dact) (dl := dl) (T := T) U W V I t := by
   have coeff (c : ℝ → ℝ) (h : ∀ η, ContinuousAt c η) :=
     Control.rate (M := tK T + 1) hI (continuous_iff_continuousAt.mpr h).continuousOn
@@ -255,21 +255,21 @@ theorem regular {I : Set ℝ} (hI : IsCompact I) {κ : ℝ} (hκ : 0 ≤ κ)
           uniformEmpUI_of_msEquicont hI (prev s).back.equicont (fun η _ =>
             filterState_dx1_empUI haL hdL hdb hlL T (U η) (W η) (V η) (s.isLt.trans_le ht))
         have hu (s : Fin (t + 1)) : Control (I := I) (fun n Ws η i =>
-            (U η).k t s * (X s n Ws η i * dact (F s n Ws η i))) :=
-          (coeff _ (fun η => (hU η).k t s)).scalar_mul
+            (U η).tap t s * (X s n Ws η i * dact (F s n Ws η i))) :=
+          (coeff _ (fun η => (hU η).tap t s)).scalar_mul
             ((prev s).back.mul_bdd ((prev s).first.equicont.lipschitz hκ hd) (backUI s) hκ
               (fun _ _ _ _ _ => hdb _))
         have hv (s : Fin (t + 1)) : Control (I := I) (fun n Ws η i =>
-            (V η).k t s * (dl (O s n Ws η) * act (H s n Ws η i))) :=
-          (coeff _ (fun η => (hV η).k t s)).scalar_mul
+            (V η).tap t s * (dl (O s n Ws η) * act (H s n Ws η i))) :=
+          (coeff _ (fun η => (hV η).tap t s)).scalar_mul
             (((prev s).out.lip hκ hl).scalar_mul (Control.lip_bdd (prev s).second hκ ha hab))
-        exact ⟨(((coeff _ (fun η => (hU η).c t)).scalar_mul (ih t (by omega) ht'.le).first).add
+        exact ⟨(((coeff _ (fun η => (hU η).decay t)).scalar_mul (ih t (by omega) ht'.le).first).add
             (Control.sum _ hu)).congr (fun _ Ws η => funext fun i => (first_step U W V ht' Ws η i).symm),
-          (((coeff _ (fun η => (hV η).c t)).scalar_mul (ih t (by omega) ht'.le).last).add
+          (((coeff _ (fun η => (hV η).decay t)).scalar_mul (ih t (by omega) ht'.le).last).add
             (Control.sum _ hv)).congr (fun _ Ws η => funext fun i => (last_step U W V ht' Ws η i).symm)⟩
     have hact := Control.lip_bdd hfr.1.equicont hκ ha hab
     have past (s : Fin t) := ih s s.isLt (s.isLt.le.trans ht)
-    have hC := coeff _ (fun η => (hW η).retention t)
+    have hC := coeff _ (fun η => (hW η).base t)
     have hterm (s : Fin t) : Control (I := I) (fun n Ws η i =>
         (W η).weight t s * (((∑ j, act (F s n Ws η j) * act (F t n Ws η j)) / n) * D s n Ws η i)) :=
       (coeff _ (fun η => (hW η).weight t s)).scalar_mul

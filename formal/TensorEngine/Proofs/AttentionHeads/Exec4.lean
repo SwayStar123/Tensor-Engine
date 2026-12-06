@@ -1,6 +1,5 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AttentionHeads.Exec3
-import TensorEngine.Proofs.AttentionLimit.Outer
 
 open Finset
 
@@ -9,7 +8,7 @@ noncomputable section
 namespace TensorEngine.Programs.Heads
 
 open GenX
-open Programs.AttnNet (nMat n_ne_zero mul_mul_inv_n scaled_mat)
+open Programs.AttnNet (nMat n_ne_zero mul_mul_inv_n)
 
 variable {H S d T : ℕ} {x : Fin S → Fin d → ℝ} {upd : Training} {dl : Fin S → ℝ → ℝ} {n : ℕ}
   {Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ}
@@ -86,7 +85,7 @@ theorem inv_succWith (t : Fin (T + 1)) (ht : t.val < T)
           evAWith x upd dl Ws (ytot (sdAWith x upd dl Ws (rt r)) p) i)
   · show (exStWith x upd dl Ws (t.val + 1)).WZ k hd i j = _
     rw [exStWith]
-    simp only [trainStep, scaled_mat]
+    simp only [trainStep, LinearFilter.mat_apply]
     change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WZ k hd i j)
       (fun r => n * Real.sqrt n * gWZ dl k hd (W r) x i j * (1 / Real.sqrt n)) = _
     simp only [hz]
@@ -96,7 +95,7 @@ theorem inv_succWith (t : Fin (T + 1)) (ht : t.val < T)
           HtkWith x upd dl Ws (rt r) p j * (1 / Real.sqrt n))
   · show (exStWith x upd dl Ws (t.val + 1)).WO hd i j = _
     rw [exStWith]
-    simp only [trainStep, scaled_mat]
+    simp only [trainStep, LinearFilter.mat_apply]
     change upd.matrix.ent t.val ((exStWith x upd dl Ws t.val).WO hd i j)
       (fun r => n * Real.sqrt n * gWO dl hd (W r) x i j * (1 / Real.sqrt n)) = _
     simp only [ho]

@@ -25,12 +25,13 @@ namespace AttnNet
 /-- Apply an unrolled filter to the initial form and the earlier gradient forms. -/
 def filterForm {α : Type*} [AddCommGroup α] [Module ℝ α] (u : LinearFilter)
     (t : ℕ) (init : α) (grad : Fin t → α) : α :=
-  u.base t • init - ∑ r, u.weight t r • grad r
+  u.base t • init + ∑ r, u.weight t r • grad r
 
 @[simp] theorem filterForm_sgd {α : Type*} [AddCommGroup α] [Module ℝ α] (η : ℝ)
     (t : ℕ) (init : α) (grad : Fin t → α) :
     filterForm (.sgd η) t init grad = init - η • ∑ r, grad r := by
-  simp [filterForm, Finset.smul_sum]
+  simp only [filterForm, LinearFilter.base_sgd, LinearFilter.weight_sgd, one_smul]
+  rw [← Finset.smul_sum, neg_smul, ← sub_eq_add_neg]
 
 end AttnNet
 end TensorEngine.Programs

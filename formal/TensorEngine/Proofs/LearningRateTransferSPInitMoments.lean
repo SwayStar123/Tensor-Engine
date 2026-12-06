@@ -21,17 +21,17 @@ def initV {n : ℕ} (Ws : Idx 13 n → ℝ) : Fin n → ℝ :=
 
 lemma initU_eq_row {n : ℕ} (Ws : Idx 13 n → ℝ) (i : Fin n) :
     initU Ws i = tG lAct lDact (lDl 1) 1 1 Ws i (0 : Fin 12) := by
-  have h := filterG_col lAct lDact (lDl 1) 1 (sgdLinear 1) (sgdLinear 1) (sgdLinear 1) Ws (by norm_num [tK, bsz] : 0 < tK 1) i
+  have h := filterG_col lAct lDact (lDl 1) 1 (LinearFilter.sgd 1) (LinearFilter.sgd 1) (LinearFilter.sgd 1) Ws (by norm_num [tK, bsz] : 0 < tK 1) i
   simpa [initU, gaussianColumn, tMat, tTr, isW, posOf, stepOf, tPhi, filterPhi, bsz, tK] using h.symm
 
 lemma initReadout_eq_row {n : ℕ} (Ws : Idx 13 n → ℝ) (i : Fin n) :
     gaussianColumn Ws 2 i = tG lAct lDact (lDl 1) 1 1 Ws i (1 : Fin 12) := by
-  have h := filterG_col lAct lDact (lDl 1) 1 (sgdLinear 1) (sgdLinear 1) (sgdLinear 1) Ws (by norm_num [tK, bsz] : 1 < tK 1) i
+  have h := filterG_col lAct lDact (lDl 1) 1 (LinearFilter.sgd 1) (LinearFilter.sgd 1) (LinearFilter.sgd 1) Ws (by norm_num [tK, bsz] : 1 < tK 1) i
   simpa [gaussianColumn, tMat, tTr, isW, posOf, stepOf, tPhi, filterPhi, bsz, tK] using h.symm
 
 lemma init_forward_eq_row {n : ℕ} (Ws : Idx 13 n → ℝ) (i : Fin n) :
     forward (initA Ws) (initU Ws) i = tG lAct lDact (lDl 1) 1 1 Ws i (3 : Fin 12) := by
-  have h := filterG_fIdx lAct lDact (lDl 1) 1 (sgdLinear 1) (sgdLinear 1) (sgdLinear 1) Ws (t := 0) (by omega) i
+  have h := filterG_fIdx lAct lDact (lDl 1) 1 (LinearFilter.sgd 1) (LinearFilter.sgd 1) (LinearFilter.sgd 1) Ws (t := 0) (by omega) i
   simp only [h1F_zero, lAct] at h
   have hrow0 (j : Fin n) : tRw lAct lDact (lDl 1) 1 1 Ws j 0 = initU Ws j := by
     rw [initU_eq_row]

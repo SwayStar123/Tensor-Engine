@@ -3,7 +3,7 @@
    and ℓ differentiable with derivative ℓ' (the per-sample theorems are `BatchLimit.netGrad*_hasDerivAt`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.BatchLimit.Grad
-import TensorEngine.Proofs.MuonBatch.Defs
+import TensorEngine.Proofs.SpanBatch.Cfg
 
 set_option linter.deprecated false
 

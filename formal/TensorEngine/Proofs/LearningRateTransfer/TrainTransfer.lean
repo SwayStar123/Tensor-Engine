@@ -35,7 +35,7 @@ section FilterTransfer
 
 variable {act dact dl : ℝ → ℝ} {B : ℝ} {T t : ℕ} {I : Set ℝ}
     (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl) (ht : t ≤ T)
-    (U W V : ℝ → HistoryLinear)
+    (U W V : ℝ → LinearFilter)
 
 include ha hd hB hl ht in
 /-- Fixed-horizon coefficient families with a common stochastic modulus transfer uniformly on compact sets. -/
@@ -63,9 +63,9 @@ variable {act dact dl : ℝ → ℝ} {κ : ℝ} {T t : ℕ} {I : Set ℝ}
     (hd : ∀ x z, |dact x - dact z| ≤ κ * |x - z|)
     (hl : ∀ x z, |dl x - dl z| ≤ κ * |x - z|)
     (hab : ∀ x, |act x| ≤ κ) (hdb : ∀ x, |dact x| ≤ κ)
-    (ht : t ≤ T) (U W V : ℝ → HistoryLinear)
-    (hU : ∀ η, HistoryLinear.ContinuousAt U η) (hW : ∀ η, HistoryLinear.ContinuousAt W η)
-    (hV : ∀ η, HistoryLinear.ContinuousAt V η)
+    (ht : t ≤ T) (U W V : ℝ → LinearFilter)
+    (hU : ∀ η, LinearFilter.ContinuousAt U η) (hW : ∀ η, LinearFilter.ContinuousAt W η)
+    (hV : ∀ η, LinearFilter.ContinuousAt V η)
 
 include hκ ha hd hl hab hdb ht hU hW hV
 
@@ -117,7 +117,7 @@ include hκ ha hd hl hab hdb hl0 ht
 theorem executed_probEquicont (a b : ℝ) :
     ProbEquicont (Icc a b) (executedOutput act dact dl T t) := by
   simpa only [filterOutput_sgd ht] using filter_probEquicont hκ ha hd hl hab hdb ht
-    sgdLinear sgdLinear sgdLinear sgdLinear_continuousAt sgdLinear_continuousAt sgdLinear_continuousAt
+    LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd_continuousAt LinearFilter.sgd_continuousAt LinearFilter.sgd_continuousAt
     (isCompact_Icc (a := a) (b := b))
 
 /-- Uniform convergence on any compact learning-rate interval for every fixed
@@ -127,7 +127,7 @@ theorem executed_uniform_output (a b : ℝ) :
       ε ≤ |executedOutput act dact dl T t n Ws η - limitingOutput act dact dl T t η|})
       atTop (𝓝 0) := by
   simpa only [filterOutput_sgd ht, filterLimit_sgd] using filter_uniform_output hκ ha hd hl hab hdb ht
-    sgdLinear sgdLinear sgdLinear sgdLinear_continuousAt sgdLinear_continuousAt sgdLinear_continuousAt
+    LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd_continuousAt LinearFilter.sgd_continuousAt LinearFilter.sgd_continuousAt
     (isCompact_Icc (a := a) (b := b))
 
 /-- Continuity of the deterministic TP limit is derived from executed-network bounds. -/
@@ -136,7 +136,7 @@ theorem limitingOutput_continuousOn (a b : ℝ) :
   have hm := executed_probEquicont hκ ha hd hl hab hdb hl0 ht a b
   rw [← filterOutput_sgd ht] at hm
   simpa only [filterLimit_sgd] using filterLimit_continuousOn ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ ht
-    sgdLinear sgdLinear sgdLinear hm
+    LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd hm
 
 end General
 
@@ -200,7 +200,7 @@ theorem executed_squared_argmin_set_transfer (y a b : ℝ)
   unfold executedSquaredLoss at harg
   unfold limitingSquaredLoss
   have h := filter_squared_argmin_set_transfer hκ ha hd hl hab hdb ht
-    sgdLinear sgdLinear sgdLinear sgdLinear_continuousAt sgdLinear_continuousAt sgdLinear_continuousAt
+    LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd LinearFilter.sgd_continuousAt LinearFilter.sgd_continuousAt LinearFilter.sgd_continuousAt
     y a b eta (by simpa only [filterOutput_sgd ht] using harg)
   simpa only [filterLimit_sgd] using h
 
@@ -237,14 +237,14 @@ theorem heavyBall_uniform_output {act dact dl : ℝ → ℝ} {T t : ℕ} (ht : t
     (ha : Lip act) (hd : Lip dact) (hl : Lip dl)
     (hab : ∃ A, ∀ x, |act x| ≤ A) (hdb : ∃ B, ∀ x, |dact x| ≤ B)
     (β wd : ℝ) {I : Set ℝ} (hI : IsCompact I) :
-    let L := fun η => heavyBallLinear η β wd
+    let L := fun η => LinearFilter.heavyBall η β wd
     ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ∃ η ∈ I,
       ε ≤ |filterOutput act dact dl T t L L L n Ws η - filterLimit act dact dl T t L L L η|})
       atTop (𝓝 0) := by
   obtain ⟨κ, hκ, ha', hd', hl', hab', hdb', _⟩ := exists_uniform_constants ha hd hl hab hdb
   exact filter_uniform_output hκ ha' hd' hl' hab' hdb' ht _ _ _
-    (heavyBallLinear_continuousAt β wd) (heavyBallLinear_continuousAt β wd)
-    (heavyBallLinear_continuousAt β wd) hI
+    (LinearFilter.heavyBall_continuousAt β wd) (LinearFilter.heavyBall_continuousAt β wd)
+    (LinearFilter.heavyBall_continuousAt β wd) hI
 
 /-- Common regularity constant for the tanh instance. -/
 lemma tanh_regular (y : ℝ) : ∃ κ : ℝ, 0 ≤ κ ∧
