@@ -2313,33 +2313,34 @@ def conditional_mean(t: Tensor, *given: Tensor) -> float | None:
     return rule.conditional_mean(t.producer, given) if isinstance(rule, ConditionalMean) else None
 
 
-def starts_constant(op: Op) -> bool:
+def starts_constant(op: Op, at: Op | None = None) -> bool:
     """Whether op's parameter, with no traced law, starts at a constant (``constant_param``): decided by the use it is
-    initialised at (`Param.init_use`), which a tied use of another kind does not change."""
+    initialised at (``at``, default `Param.init_use`), which a tied use of another kind does not change."""
     from . import of
-    use = op.param.init_use
+    use = at or op.param.init_use
     return of(op if use is None else use).constant_param
 
 
-def sign_symmetric_draw(op: Op) -> bool:
+def sign_symmetric_draw(op: Op, at: Op | None = None) -> bool:
     """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
     zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
     `Traced.init_`) or, with no traced law, its initialising primitive's `draw` (every engine law is sign symmetric)
-    rather than its `constant_start` (`starts_constant`)."""
+    rather than its `constant_start` (`starts_constant` at ``at``)."""
     p = op.param
     return (p.pretrained is None and not p.zero_init
-            and (p.init_law == "normal" if p.init_law is not None else not starts_constant(op)))
+            and (p.init_law == "normal" if p.init_law is not None else not starts_constant(op, at)))
 
 
-def unknown_value(op: Op) -> str | None:
+def unknown_value(op: Op, at: Op | None = None) -> str | None:
     """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
-    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
+    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones). ``at``: the use the copy is
+    drawn at (default `Param.init_use`)."""
     p = op.param
     if p.pretrained is not None:
         return "pretrained value"
-    if p.zero_init or p.init_law == "const" or (p.init_law is None and starts_constant(op)):
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and starts_constant(op, at)):
         return None
-    return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
+    return "random draw" if sign_symmetric_draw(op, at) else f"{p.init_law} init"
 
 
 def refuse_unknown_gain(op: Op) -> None:
@@ -2759,9 +2760,11 @@ def key_axis(t) -> bool | None:
     """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
     (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
     whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
-    positions, *dims)). Two undetermined layouts are not told apart (`Residual.run` runs them alike)."""
+    positions, *dims); a tensor reading itself through a cycle). Two undetermined layouts are not told apart
+    (`Residual.run` runs them alike)."""
     from . import of
     found: dict = {}
+    visiting: set = set()
     stack = [t]
     while stack:
         x = stack[-1]
@@ -2773,7 +2776,10 @@ def key_axis(t) -> bool | None:
             found[x] = False if layout is None or len(layout) == 2 + len(x.dims) else None
         elif of(op).contracts_pairs:
             found[x] = True
-        elif pending := [y for y in op.inputs if y not in found]:
+        elif (pending := [y for y in op.inputs if y not in found]) and x in visiting:
+            found[x] = None                     # an input reaches it again: a cycle
+        elif pending:
+            visiting.add(x)
             stack.extend(pending)
             continue
         else:

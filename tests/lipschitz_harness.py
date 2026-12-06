@@ -22,14 +22,17 @@ SEQ = 5
 HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6) and RoPE needs an even head_dim
 
 
-def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None, rules=None):
+def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None, rules=None,
+          seq: int = SEQ):
     """A float64 `GraphModel` (every growing base dim 6 unless given, a fixed one its exact extent; ``blocks`` base
-    blocks per stream) at the axes' ``ratios`` (default 1: the base shape), derived under Adam (or ``derivation``)."""
+    blocks per stream; ``seq`` positions at the reference build) at the axes' ``ratios`` (default 1: the base shape),
+    derived under Adam (or ``derivation``)."""
     d = derivation or derive(graph)
     streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
     sizes = {name: 6 if dim.extent is None else dim.extent for name, dim in graph.dims.items()}
     shape = Shape(sizes | dict(base or {}),
-                  {axis: 1.0 for axis in graph.scaling_axes} | dict(ratios or {}), dict.fromkeys(streams, blocks))
+                  {axis: 1.0 for axis in graph.scaling_axes} | dict(ratios or {}), dict.fromkeys(streams, blocks),
+                  base_seq=seq)
     torch.manual_seed(seed)
     return GraphModel(graph, d, parameterize(d, ADAM) if rules is None else rules, shape).double()
 

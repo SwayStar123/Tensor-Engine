@@ -541,7 +541,7 @@ class Made:
 
 def graph_case(graph, base=None, seq: int = SEQ, evaluating: bool = False):
     def make():
-        model = build(graph(), base).train(not evaluating)
+        model = build(graph(), base, seq=seq).train(not evaluating)
         torch.manual_seed(0)
         inputs = draw_inputs(model, 2, seq)
         _, recorded = model(None, record=True, inputs=inputs)

@@ -704,6 +704,7 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
     if keys is not None:
         memory, count = g.input("memory", width, encoding="dense"), ("input", "memory", 1)
         g.position_extents[("memory", 1)] = (keys, Mono())
+        memory.layout = ("batch", count, width)     # its own positions, not the queries' (as the frontend records)
     if zero_slot:
         if window is not None:
             raise ValueError("a zero slot is appended to unwindowed keys only")

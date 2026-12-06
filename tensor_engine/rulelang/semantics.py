@@ -449,7 +449,9 @@ def _eval_OnTestedInput(node, env) -> list:
             fan_in = _one(evaluate(node.fan_in, env), "fan_in")
             positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
         routed = node.routed is not None and holds(node.routed, env)
-        read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
+        # the reading sums its own window over fan_in: the terms' moments at every count
+        read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed),
+                   over=fan_in)
         return evaluate(node.e, env)
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
     read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))

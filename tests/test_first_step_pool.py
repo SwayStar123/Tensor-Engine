@@ -452,8 +452,9 @@ def test_shared_pool_refuses_a_shared_output_gradient():
 def test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances():
     graph = pool_graph(shared=True, zero_logits=True)
     logits = graph.loss_inputs.pop()
-    selected = graph.slice(logits, logits.dims, "strided", position_index=(1, slice(0, None, 2)))
-    graph.loss(selected, CROSS_ENTROPY)    # independent gradients on the kept rows, zero gradients on the dropped rows
+    # the first pooled row: a strided slice keeps a rounded quotient of rows, whose scatter ratio is undetermined
+    selected = graph.slice(logits, logits.dims, "first", position_index=(1, 0))
+    graph.loss(selected, CROSS_ENTROPY)    # an independent gradient on the kept row, zero gradients on the dropped rows
     with pytest.raises(UnsupportedFirstStepError, match="requires equal per-row output gradient variances"):
         predict(graph, SGD, BASE, {}, BATCH, SEQ)
 
