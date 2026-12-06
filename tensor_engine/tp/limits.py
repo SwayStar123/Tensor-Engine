@@ -244,11 +244,10 @@ class AdamEntrywise(LimitRule):
         exp = h.lr.exp + h.mult.exp
         out = Series()
         for shift, psi in (steps or {}).items():
-            sources = adam.sources[shift]
-            read = {e for source in sources for e in source if e is not None}
+            exponents = {e for source in adam.sources[shift] for e in source if e is not None}
             out.add_term(exp + shift, psi * (-h.lr.coef * h.mult.coef),
-                         functools.reduce(par_merge, (adam.parity[e] for e in read)), adam.origin(shift, origins),
-                         dependencies=Families().union(*(deps[e] for e in read)))
+                         functools.reduce(par_merge, (adam.parity[e] for e in exponents)), adam.origin(shift, origins),
+                         dependencies=Families().union(*(deps[e] for e in exponents)))
         return self.floored(out, exp, *adam.reads)
 
 

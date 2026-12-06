@@ -53,7 +53,7 @@ class Hyper:
 
 def leading_common(pairs: list[tuple[Series, Series]]):
     """Factors of the largest nonzero gradient order, the products' floor and their decided orders below that one
-    ({order: (D, X, parity of D X^T, dependencies, origin)}, `below_floor`), or None for identically zero products.
+    ({order: (D, X, D's parity, X's, dependencies, origin)}, `below_floor`), or None for identically zero products.
 
     A small residue can hide a nonzero asymptotic leading term: descend only after an exact cancellation certificate
     for the stored factors. Cancellation beyond the complete product window, or onto the factors' floors, is refused."""
@@ -98,7 +98,8 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         products = [(td, tx) for td, tx in products if _meets(td, tx)]
         if e < best and products and (floor is None or e > floor.order):
             below[e] = (torch.cat([td.coef for td, _ in products], 1), torch.cat([tx.coef for _, tx in products], 1),
-                        functools.reduce(par_merge, (par_mul(td.parity, tx.parity) for td, tx in products)),
+                        functools.reduce(par_merge, (td.parity for td, _ in products)),
+                        functools.reduce(par_merge, (tx.parity for _, tx in products)),
                         Families().union(*(td.dependencies | tx.dependencies for td, tx in products)),
                         sum_origin(*(product_origin(td.origin, tx.origin) for td, tx in products)))
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
@@ -110,7 +111,7 @@ def below_floor(below: dict) -> Floor | None:
     """The unread part of a step reading `leading_common`'s lead alone: its orders ``below``."""
     if not below:
         return None
-    return Floor(max(below), functools.reduce(par_merge, (parity for _, _, parity, _, _ in below.values())))
+    return Floor(max(below), functools.reduce(par_merge, (par_mul(pd, px) for _, _, pd, px, _, _ in below.values())))
 
 
 def _meets(td, tx) -> bool:
@@ -450,7 +451,9 @@ class AdamRunning:
             if second is not None:
                 missed.append(Floor(2 * second - e, functools.reduce(par_merge, (self.parity[o] for o in [e, *lower]))))
             self.reads.append((merged(*missed), highest(e, None if eps is None else eps.exp), self.parity[e]))
-        if not self.reads and self.unknown is not None:      # no entry reads an order
+        # an entry no exponent leads takes the others' floors, its unknown part read at their scales (an open gap: a
+        # floor's support rarely says where it vanishes); with none, the unknown part is the whole step
+        if not self.reads and self.unknown is not None:
             self.reads.append((self.unknown, None if eps is None else eps.exp, None))
         # a sum within rounding of its parts is an exact cancellation (a first step's first order, sign-like, is zero)
         return {shift: torch.where(array.abs() > ROUNDING * size[shift], array, 0.0)
@@ -529,14 +532,14 @@ class AdamPairs:
         if factors is not None:
             d, x, e_d, e_x, pd, px, dd, dx, origin, floor, below = factors
             e = e_d + e_x
-            for o, (d_o, x_o, parity, dependencies, gradient) in ({e: (d, x, par_mul(pd, px), dd | dx, origin)}
-                                                                  | below).items():
-                cols[o], rows[o], parities[o] = d_o @ x_o[self.cols].T, d_o[self.rows] @ x_o.T, parity
+            for o, (d_o, x_o, pd_o, px_o, dependencies, gradient) in ({e: (d, x, pd, px, dd | dx, origin)}
+                                                                       | below).items():
+                cols[o], rows[o], parities[o] = d_o @ x_o[self.cols].T, d_o[self.rows] @ x_o.T, par_mul(pd_o, px_o)
+                self.par_d = pd_o if self.par_d is None else par_merge(self.par_d, pd_o)
+                self.par_x = px_o if self.par_x is None else par_merge(self.par_x, px_o)
                 self.dependencies |= dependencies
                 known = self.gradient_origins.get(o)
                 self.gradient_origins[o] = gradient if known is None else sum_origin(known, gradient)
-            self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
-            self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
             self.live = True
         _add_into(self.total_cols, self.on_cols.push(cols, floor, parities), scale)
         self.last_rows = self.on_rows.push(rows, floor, parities)
