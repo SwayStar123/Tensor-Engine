@@ -197,8 +197,10 @@ def render(rule, coefficient: str, ratios: Mapping[str, float | Fraction], what:
     (`exponents.joint`). ``strict``: refused (`OpenBranchConstants`) where that is not one point."""
     found = _rendered(rule, coefficient, ratios, what, builds or Builds(ratios), lr)
     if strict and found.stated:
+        low, high = found.bounds(ratios)
         raise OpenBranchConstants(f"{what} = {getattr(rule, coefficient)}: it moves within [{found.low}, "
-                                  f"{found.high}] at {dict(ratios)}, which the theory leaves open")
+                                  f"{found.high}] ({low:.6g} to {high:.6g}) at {dict(ratios)}, which the theory "
+                                  "leaves open")
     return found
 
 

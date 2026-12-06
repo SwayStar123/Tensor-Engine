@@ -305,7 +305,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     attended = g.attend(g.softmax(scores, "probs", mask="none"), values, "attended")
     g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM, init_independent_of=("depth",))
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}, base_seq=3))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
     assert logits[0].shape == (2, 3, 3)
     with pytest.raises(DerivationError, match="concat.*several parts carrying signal: their uses' cross-part"):

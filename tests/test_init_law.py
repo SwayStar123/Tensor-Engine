@@ -227,8 +227,8 @@ def _module_checks(init_law, seeds, edit=lambda rules: rules):
     d = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
                                          seeds=seeds, init_law=init_law)
-    stepped = {(q, name) for q in ("step", "own", "update", "eps", "decay", "signal", "init") for name in d.params
-               if name in traced.graph.params}
+    stepped = {(q, name) for q in ("step", "own", "update", "eps", "decay", "signal", "init", validate.RENDERED)
+               for name in d.params if name in traced.graph.params}
     assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")} | stepped  # and input
     return checks["width"]
 
