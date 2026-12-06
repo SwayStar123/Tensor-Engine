@@ -12,6 +12,7 @@ from .core import Claim, claim_exports
 AREA = "LrTransfer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.LearningRateTransfer.Expansion.Horizon",
                                  "TensorEngine.Proofs.LearningRateTransfer.FrozenKernel",
+                                 "TensorEngine.OpsReal.Gelu",
                                  "TensorEngine.Proofs.LearningRateTransfer.Regular",
                                  "TensorEngine.Proofs.LearningRateTransfer.SPNet.Rate")
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "Set", "Filter", "Topology")
