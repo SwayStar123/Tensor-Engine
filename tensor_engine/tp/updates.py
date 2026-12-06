@@ -22,7 +22,6 @@ eps) invariant to the scale of G, so only G's leading order enters (its largest 
 from __future__ import annotations
 
 import functools
-import itertools
 import math
 import sys
 from collections.abc import Callable
@@ -53,8 +52,8 @@ class Hyper:
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):
-    """Factors of the largest nonzero gradient order and the products' unread part (their floor and their orders below
-    that one), or None for identically zero products.
+    """Factors of the largest nonzero gradient order, the products' floor and their decided orders below that one
+    ({order: (D, X, parity of D X^T, dependencies)}, `below_floor`), or None for identically zero products.
 
     A small residue can hide a nonzero asymptotic leading term: descend only after an exact cancellation certificate
     for the stored factors. Cancellation beyond the complete product window, or onto the factors' floors, is refused."""
@@ -94,14 +93,23 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         dd |= td.dependencies
         dx |= tx.dependencies
         origins.append(product_origin(td.origin, tx.origin))
-    lower = {e: [par_mul(td.parity, tx.parity) for td, tx in products if _meets(td, tx)]
-             for e, products in orders.items() if e < best}
-    lower = {e: parities for e, parities in lower.items() if parities}
-    if lower:
-        floor = merged(floor, Floor(max(lower), functools.reduce(par_merge, itertools.chain(*lower.values()))))
+    below = {}
+    for e, products in orders.items():
+        products = [(td, tx) for td, tx in products if _meets(td, tx)]
+        if e < best and products and (floor is None or e > floor.order):
+            below[e] = (torch.cat([td.coef for td, _ in products], 1), torch.cat([tx.coef for _, tx in products], 1),
+                        functools.reduce(par_merge, (par_mul(td.parity, tx.parity) for td, tx in products)),
+                        Families().union(*(td.dependencies | tx.dependencies for td, tx in products)))
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
     # put it all on D
-    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins), floor
+    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins), floor, below
+
+
+def below_floor(below: dict) -> Floor | None:
+    """The unread part of a step reading `leading_common`'s lead alone: its orders ``below``."""
+    if not below:
+        return None
+    return Floor(max(below), functools.reduce(par_merge, (parity for _, _, parity, _ in below.values())))
 
 
 def _meets(td, tx) -> bool:
@@ -361,27 +369,28 @@ def adam_direction(gs: list[torch.Tensor | None], exps: list, betas, eps: Scalar
 
 
 class AdamRunning:
-    """Adam's normalised step on a stream of gradients, each its arrays by exponent: psi_t = bias-corrected
-    m / (sqrt(v) + eps) as {order shift: array}, the step being psi = sum r^shift array. Entrywise, so each entry reads its
-    own leading order L, the largest exponent nonzero there so far (the EMAs of the larger ones are zero there): its step
-    is m_L / sqrt(v_L), O(1) whatever L. eps of exponent L adds to the denominator; a smaller one is negligible; a larger
-    one dominates it and the step is SGD-like with the damping as its learning rate, psi = m / eps - m sqrt(v) / eps^2 + ...
-    in powers of sqrt(v) / eps, whose orders (L minus eps's, per power) are kept down to ``window`` below the first. This
-    is the asymptotic regime even when a small damping coefficient puts its crossover at a very large finite width (one
-    beyond REACH is recorded, `take_unreached`). The EMAs are the state, so a step costs O(entries) whatever the number of
-    steps before it. An entry reads nothing below its L: ``reads`` lists, per L leading some entry, (what those entries
-    do not read, L, the parity of L's arrays), and (the unknown part, None, None) if it reaches an entry that reads
-    nothing, each with its denominator's order (`limits.LimitRule.floor`); ``levels`` the exponents leading some entry."""
+    """Adam's normalised step on a stream of gradients, each its arrays by exponent: psi_t = bias-corrected m F(sqrt(v)),
+    F(u) = 1 / (u + eps), as {order shift: array} (psi = sum r^shift array); the EMAs are the state, so a step costs
+    O(entries) whatever the number of steps before it. Entrywise: each entry has its own leading exponent L, the largest
+    nonzero there so far (the larger ones' EMAs vanish there), and steps O(1) whatever L, m_L F(sqrt(v_L)). An eps of
+    exponent L adds to u; a larger one dominates it, and F is the SGD-like series 1 / eps - u / eps^2 + ... in powers of
+    sqrt(v) / eps, kept down to ``window`` below its first order (the asymptotic regime even where a small damping
+    coefficient puts the crossover at a very large width; one beyond REACH is recorded, `take_unreached`). The lower
+    exponents o (and a smaller eps) enter at first order, m_o F + m_L F' w_Lo / sqrt(v_L) with w_Lo the EMA of g_L g_o.
+    ``reads`` lists, per L leading some entry, (what its entries' steps miss: the gradients' unknown part, the second
+    order 2 o - L of the largest such o, F's truncation; the order of F's argument; L's parity) (`limits.LimitRule.floor`);
+    ``sources`` the exponents each order shift reads."""
 
     def __init__(self, betas, eps: Scalar | None, window: Fraction | None = None):
         self.betas, self.eps, self.window = betas, eps, kept_window() if window is None else window
         self.t = 0
         self.m: dict = {}           # per exponent: the EMA of its arrays
         self.v: dict = {}           # per exponent: the EMA of their squares
+        self.w: dict = {}           # per pair of exponents (larger first): the EMA of their arrays' products
         self.parity: dict = {}      # per exponent: its arrays' parity
         self.unknown: Floor | None = None
         self.reads: list = []
-        self.levels: list = []
+        self.sources: dict = {}
 
     def push(self, gs: dict, unknown: Floor | None = None, parities: dict | None = None) -> dict | None:
         """``gs``: this step's gradient arrays by exponent; ``unknown``: its unread part; ``parities``: the arrays'."""
@@ -390,56 +399,75 @@ class AdamRunning:
         for e in self.m:
             self.m[e].mul_(b1)      # in place: the EMAs are this object's own
             self.v[e].mul_(b2)
+        for w in self.w.values():
+            w.mul_(b2)
         for e, g in gs.items():
             parity = Parity.of((parities or {}).get(e, {}))
             if e in self.m:
                 self.parity[e] = par_merge(self.parity[e], parity)
             else:
+                self.w.update({(max(e, o), min(e, o)): torch.zeros_like(g) for o in self.m})
                 self.m[e], self.v[e], self.parity[e] = torch.zeros_like(g), torch.zeros_like(g), parity
             self.m[e].add_((1 - b1) * g)
             self.v[e].add_((1 - b2) * g * g)
+        for (a, b), w in self.w.items():
+            if a in gs and b in gs:
+                w.add_((1 - b2) * gs[a] * gs[b])
         self.unknown = merged(self.unknown, unknown)
         if not self.m:
             return None
-        damping = None if self.eps is None else self.eps.exp
+        c1, c2 = 1 - b1 ** self.t, 1 - b2 ** self.t
+        eps = self.eps
         orders = sorted(self.m, reverse=True)
         free = torch.ones_like(self.v[orders[0]], dtype=torch.bool)       # the entries no exponent leads yet
-        step, self.reads, self.levels = {}, [], []
+        step, self.reads, self.sources = {}, [], {}
         for i, e in enumerate(orders):
             here = free & (self.v[e] > 0)
             if not bool(here.any()):
                 continue
             free &= ~here
-            m_hat = torch.where(here, self.m[e], 0.0) / (1 - b1 ** self.t)
-            v_hat = torch.where(here, self.v[e], 0.0) / (1 - b2 ** self.t)
-            for shift, psi in self._lead_step(m_hat, v_hat, e).items():
-                step[shift] = step[shift] + psi if shift in step else psi
-            below = [o for o in orders[i + 1:] if bool((here & (self.v[o] > 0)).any())]
-            missed = Floor(below[0], functools.reduce(par_merge, (self.parity[o] for o in below))) if below else None
-            self.reads.append((merged(self.unknown, missed), highest(e, damping), self.parity[e]))
-            self.levels.append(e)
-        unknown = self.unknown
-        if unknown is not None and bool((free if unknown.support is None else free & unknown.support).any()):
-            self.reads.append((unknown, damping, None))
-        return step or {Fraction(0): torch.zeros_like(free, dtype=self.v[orders[0]].dtype)}
+            root = torch.where(here, self.v[e] / c2, 0.0).sqrt()
+            f, df, truncated = self._denominator(root, here, e)
+            lead = torch.where(here, self.m[e] / c1, 0.0)
+            terms = [(e + k, lead * a, {e}) for k, a in f.items()]
+            lower = [o for o in orders[i + 1:] if bool((here & (self.v[o] > 0)).any())]
+            for o in lower:
+                cross = lead * torch.where(here, self.w[e, o] / c2 / torch.where(here, root, 1.0), 0.0)
+                terms += [(o + k, torch.where(here, self.m[o] / c1, 0.0) * a, {e, o}) for k, a in f.items()]
+                terms += [(e + o + k, cross * a, {e, o}) for k, a in df.items()]
+            small = eps is not None and eps.exp < e         # an eps below L: a first-order term too
+            if small:
+                terms += [(e + eps.exp + k, lead * eps.coef * a, {e}) for k, a in df.items()]
+            for shift, array, sources in terms:
+                array = representable(array, f"Adam's step at r^{shift}")
+                step[shift] = step[shift] + array if shift in step else array
+                self.sources[shift] = self.sources.get(shift, set()) | sources
+            missed = [self.unknown, None if truncated is None else Floor(truncated, self.parity[e])]
+            second = highest(*lower[:1], eps.exp if small else None)
+            if second is not None:
+                missed.append(Floor(2 * second - e, functools.reduce(par_merge, (self.parity[o] for o in [e, *lower]))))
+            self.reads.append((merged(*missed), highest(e, None if eps is None else eps.exp), self.parity[e]))
+        if not self.reads and self.unknown is not None:      # no entry reads an order
+            self.reads.append((self.unknown, None if eps is None else eps.exp, None))
+        return step or None
 
-    def _lead_step(self, m_hat: torch.Tensor, v_hat: torch.Tensor, e) -> dict:
-        """The step of the entries led by exponent ``e`` (``m_hat``, ``v_hat`` zero elsewhere)."""
+    def _denominator(self, root: torch.Tensor, here: torch.Tensor, e) -> tuple[dict, dict, Fraction | None]:
+        """F and F' at u = root r^e on the entries ``here`` (zero elsewhere: ``root`` is), each as {order: array}, and the
+        input order whose response is F's truncation (None: exact)."""
         eps = self.eps
         if eps is not None and eps.exp > e:
-            gap = e - eps.exp
-            step, root, j = {}, v_hat.sqrt(), 0
-            reach = crossover(float(root.max()) / eps.coef, 1 / float(-gap)) if root.numel() else 0.0  # sqrt(v) = eps
+            gap, x = e - eps.exp, root / eps.coef
+            reach = crossover(float(x.max()), 1 / float(-gap)) if x.numel() else 0.0      # sqrt(v) = eps
             if reach > REACH:
                 UNREACHED.append(reach)
-            while j == 0 or j * -gap <= self.window:
-                step[(j + 1) * gap] = representable((-1) ** j * (m_hat / eps.coef) * (root / eps.coef) ** j,
-                                                    f"Adam's damped step at r^{(j + 1) * gap}")
-                j += 1
-            return step
-        eps_c = eps.coef if eps is not None and eps.exp == e else 0.0
-        den = v_hat.sqrt_().add_(eps_c)
-        return {Fraction(0): torch.where(den > 0, m_hat.div_(den), 0.0)}
+            terms = 1
+            while terms * -gap <= self.window:
+                terms += 1
+            f = {-eps.exp + j * gap: (-1) ** j * x ** j / eps.coef for j in range(terms)}
+            df = {-2 * eps.exp + (j - 1) * gap: (-1) ** j * j * x ** (j - 1) / eps.coef ** 2 for j in range(1, terms)}
+            return f, df, eps.exp + (terms + 1) * gap
+        den = torch.where(here, root, 1.0) + (eps.coef if eps is not None and eps.exp == e else 0.0)
+        return {-e: torch.where(here, 1 / den, 0.0)}, {-2 * e: torch.where(here, -1 / den ** 2, 0.0)}, None
 
 
 def _add_into(total: dict, step: dict | None, scale: float) -> None:
@@ -488,22 +516,22 @@ class AdamPairs:
 
     def add_step(self, factors) -> None:
         scale = -self.hyper.lr.coef * self.hyper.mult.coef
-        if factors is None:
-            g_cols = g_rows = e = floor = parity = None
-        else:
-            d, x, e_d, e_x, pd, px, dd, dx, origin, floor = factors
-            e, parity = e_d + e_x, {e_d + e_x: par_mul(pd, px)}
-            g_cols, g_rows = d @ x[self.cols].T, d[self.rows] @ x.T
+        cols, rows, floor, parities = {}, {}, None, {}
+        if factors is not None:
+            d, x, e_d, e_x, pd, px, dd, dx, origin, floor, below = factors
+            e = e_d + e_x
+            for o, (d_o, x_o, parity, dependencies) in ({e: (d, x, par_mul(pd, px), dd | dx)} | below).items():
+                cols[o], rows[o], parities[o] = d_o @ x_o[self.cols].T, d_o[self.rows] @ x_o.T, parity
+                self.dependencies |= dependencies
             self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
             self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
-            self.dependencies |= dd | dx
             if self.gradient_top is None or e > self.gradient_top:
                 self.gradient_top, self.gradient_origin = e, origin
             elif e == self.gradient_top:
                 self.gradient_origin = sum_origin(self.gradient_origin, origin)
             self.live = True
-        _add_into(self.total_cols, self.on_cols.push({} if e is None else {e: g_cols}, floor, parity), scale)
-        self.last_rows = self.on_rows.push({} if e is None else {e: g_rows}, floor, parity)
+        _add_into(self.total_cols, self.on_cols.push(cols, floor, parities), scale)
+        self.last_rows = self.on_rows.push(rows, floor, parities)
         _add_into(self.total_rows, self.last_rows, scale)
         for shift in self.last_rows or {}:
             current = self.gradient_origin

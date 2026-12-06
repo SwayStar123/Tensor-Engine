@@ -294,6 +294,31 @@ def test_adam_steps_each_entry_at_its_own_leading_order():
     assert update.floor.order == Fraction(-1, 2)
 
 
+def test_adam_reads_the_lower_orders_at_first_order():
+    """Two steps of gradients A_t + r^-1/2 B_t: the executed Adam step at width ratio r differs from `AdamRunning`'s lead
+    and first-order terms by its second order, O(r^-1) (the floor it reports): 100 times smaller per 100 times r, where
+    the lead alone misses by O(r^-1/2)."""
+    from tensor_engine.tp.updates import AdamRunning
+    gen = torch.Generator().manual_seed(0)
+    a, b = (torch.randn(2, 6, generator=gen, dtype=torch.float64) for _ in range(2))
+    (b1, b2), half = (0.9, 0.99), Fraction(-1, 2)
+    adam = AdamRunning((b1, b2), None)
+    for t in range(2):
+        step = adam.push({Fraction(0): a[t], half: b[t]})
+    assert [(missed.order, scale) for missed, scale, _ in adam.reads] == [(Fraction(-1), 0)]
+
+    def executed(r):
+        m = v = 0
+        for t in range(2):
+            g = a[t] + r ** -0.5 * b[t]
+            m, v = b1 * m + (1 - b1) * g, b2 * v + (1 - b2) * g * g
+        return m / (1 - b1 ** 2) / (v / (1 - b2 ** 2)).sqrt()
+
+    misses = [float((executed(r) - step[0] - r ** -0.5 * step[half]).abs().max()) for r in (1e4, 1e6)]
+    assert misses[1] < misses[0] / 50
+    assert float((executed(1e6) - step[0]).abs().max()) > 10 * misses[1]
+
+
 def test_orthogonal_floors_the_orders_below_its_lead():
     """Muon reads its filtered gradient's lead alone: the r^-1/2 order below it floors the step half an order down,
     never read as absent."""
@@ -305,11 +330,12 @@ def test_orthogonal_floors_the_orders_below_its_lead():
 
 
 def test_leading_common_reports_the_product_orders_below_its_read():
-    """The products' r^-1/2 order below the read r^0 one is part of what a leading-order step does not read."""
-    from tensor_engine.tp.updates import leading_common
+    """The products' r^-1/2 order below the read r^0 one is reported, the unread part of a step reading the lead alone."""
+    from tensor_engine.tp.updates import below_floor, leading_common
     d, x = torch.ones(4, 1, dtype=torch.float64), torch.ones(3, 1, dtype=torch.float64)
-    factors = leading_common([(Series.of(d) + Series.of(d, Fraction(-1, 2)), Series.of(x))])
-    assert factors[2] == 0 and factors[9].order == Fraction(-1, 2)
+    factors = leading_common([(Series.of(d) + Series.of(2 * d, Fraction(-1, 2)), Series.of(x))])
+    assert factors[2] == 0 and factors[9] is None and below_floor(factors[10]).order == Fraction(-1, 2)
+    torch.testing.assert_close(factors[10][Fraction(-1, 2)][0] @ factors[10][Fraction(-1, 2)][1].T, 2 * d @ x.T)
 
 
 def test_zdot_standard_error_is_unavailable_for_one_coordinate():

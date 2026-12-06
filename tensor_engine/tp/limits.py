@@ -15,7 +15,7 @@ from fractions import Fraction
 import torch
 
 from .series import Families, Floor, Scalar, Series, floor_of, merged, par_merge, par_mul, sum_origin
-from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core, response
+from .updates import AdamPairs, AdamRunning, FiniteRank, below_floor, leading_common, muon_core, response
 
 
 def _filtered(history: list[Series], filt) -> Series:
@@ -124,8 +124,9 @@ class Orthogonal(LimitRule):
         if not live:
             return []
         top = max(f[2] + f[3] for _, f in live)
-        # a past step of a lower order is unread, as are the read ones' unread parts (`leading_common`)
-        missed = [merged(f[9], Floor(f[2] + f[3], par_mul(f[4], f[5]))) for _, f in live if f[2] + f[3] < top]
+        # it reads the top order alone: a past step of a lower order is unread, as are the read ones' lower orders
+        missed = [Floor(f[2] + f[3], par_mul(f[4], f[5])) for _, f in live if f[2] + f[3] < top]
+        missed += [merged(f[9], below_floor(f[10])) for _, f in live]
         live = [(s, f) for s, f in live if f[2] + f[3] == top]
         ds = torch.cat([f[0] for _, f in live], 1)
         xs = torch.cat([f[1] for _, f in live], 1)
@@ -135,7 +136,7 @@ class Orthogonal(LimitRule):
         dd = Families().union(*(f[6] for _, f in live))
         dx = Families().union(*(f[7] for _, f in live))
         origin = sum_origin(*(f[8] for _, f in live))
-        floor = self.floor(e_d, (merged(*missed, *(f[9] for _, f in live)), top, pd))      # on D
+        floor = self.floor(e_d, (merged(*missed), top, pd))      # on D
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
             return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin, floor)
         cores = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, m.grow_in, m.grow_out, _stored_eps(h),
@@ -229,7 +230,8 @@ class AdamEntrywise(LimitRule):
         return {"adam": None, "dependencies": {}, "origin": {}}
 
     def explicit_step(self, model, key, node, g, t, h, state):
-        """Each entry reads its own leading order (`updates.AdamRunning`, which lists what its entries do not read)."""
+        """Each entry reads its own leading order, and the lower ones at first order (`updates.AdamRunning`, which lists
+        what its entries' steps miss)."""
         if state["adam"] is None:
             state["adam"] = AdamRunning(h.betas, _stored_eps(h))
         adam, deps, origins = state["adam"], state["dependencies"], state["origin"]
@@ -241,12 +243,12 @@ class AdamEntrywise(LimitRule):
                           {e: term.parity for e, term in read.items()})
         exp = h.lr.exp + h.mult.exp
         out = Series()
-        if adam.levels:
-            parity = functools.reduce(par_merge, (adam.parity[e] for e in adam.levels))
-            origin = sum_origin(*(origins[e] for e in adam.levels))
-            dependencies = Families().union(*(deps[e] for e in adam.levels))
-            for shift, psi in steps.items():
-                out.add_term(exp + shift, psi * (-h.lr.coef * h.mult.coef), parity, origin, dependencies=dependencies)
+        for shift, psi in (steps or {}).items():
+            sources = adam.sources[shift]
+            out.add_term(exp + shift, psi * (-h.lr.coef * h.mult.coef),
+                         functools.reduce(par_merge, (adam.parity[e] for e in sources)),
+                         sum_origin(*(origins[e] for e in sources)),
+                         dependencies=Families().union(*(deps[e] for e in sources)))
         return self.floored(out, exp, *adam.reads)
 
 
