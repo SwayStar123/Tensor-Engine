@@ -16,9 +16,6 @@ abbrev Col (N : ℕ) := ∀ n, MoeW N n → Vec n
 
 def mean {N} (x : Col N) (n) (w : MoeW N n) := (∑ i, x n w i) / n
 
-/-- Local C¹,¹ regularity for functions of stored moments. -/
-abbrev ScalarSmooth {k} (f : Vec k → ℝ) : Prop := LocC11 f
-
 private lemma norm_smul_sub_smul_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {a b : ℝ} {u v : E} {A B d : ℝ}
     (hb : ‖b‖ ≤ A) (hu : ‖u‖ ≤ B) (hab : ‖a - b‖ ≤ A * d)
@@ -37,46 +34,6 @@ private lemma norm_smul_sub_smul_le {E : Type*} [NormedAddCommGroup E] [NormedSp
       simp only [norm_smul]
       gcongr
     _ = _ := by ring
-
-/-- A weighted derivative has a common bound for its size and its Lipschitz constant on balls. -/
-private lemma C11Wn.fderiv_envelope {m} {g : Vec m → ℝ} (hg : C11Wn g) :
-    ∃ A ≥ (0 : ℝ), ∃ q : ℕ, ∀ T ≥ (0 : ℝ), ∀ u v : Vec m, ‖u‖ ≤ T → ‖v‖ ≤ T →
-      ‖fderiv ℝ g u‖ ≤ A * (1 + T + T)^q ∧
-      ‖fderiv ℝ g u - fderiv ℝ g v‖ ≤ A * (1 + T + T)^q * ‖u - v‖ := by
-  obtain ⟨_, L, p, hL⟩ := hg
-  let A := ‖fderiv ℝ g 0‖ + max L 0
-  have hA : 0 ≤ A := by
-    dsimp [A]
-    positivity
-  refine ⟨A, hA, p + 1, fun T hT u v hu hv => ?_⟩
-  let r := 1 + T + T
-  have hr : 1 ≤ r := by
-    dsimp [r]
-    linarith
-  have hdiff (w : Vec m) (hw : ‖w‖ ≤ T) :
-      ‖fderiv ℝ g u - fderiv ℝ g w‖ ≤ max L 0 * r^p * ‖u - w‖ :=
-    (hL u w).trans (by
-      have hb : 1 + ‖u‖ + ‖w‖ ≤ r := add_le_add (add_le_add le_rfl hu) hw
-      gcongr
-      exact le_max_left _ _)
-  constructor
-  · calc
-      _ ≤ ‖fderiv ℝ g u - fderiv ℝ g 0‖ + ‖fderiv ℝ g 0‖ := norm_le_norm_sub_add _ _
-      _ ≤ max L 0 * r^p * ‖u‖ + ‖fderiv ℝ g 0‖ := by
-        simpa using add_le_add_right (hdiff 0 (by simpa using hT)) ‖fderiv ℝ g 0‖
-      _ ≤ A * r^(p + 1) := by
-        rw [show A = ‖fderiv ℝ g 0‖ + max L 0 from rfl, add_comm ‖fderiv ℝ g 0‖, add_mul]
-        apply add_le_add
-        · rw [pow_succ, ← mul_assoc]
-          gcongr
-          exact hu.trans (by
-            dsimp [r]
-            linarith)
-        · exact le_mul_of_one_le_right (norm_nonneg _) (one_le_pow₀ hr)
-  · refine (hdiff v hv).trans ?_
-    gcongr
-    · exact le_add_of_nonneg_left (norm_nonneg _)
-    · exact Nat.le_succ p
 
 /-- A finite family of slots has a common envelope in the supremum norm. -/
 private lemma slot_family_envelope {m} {f : Fin m → Slot} (hf : ∀ a, Regular (f a))
@@ -139,7 +96,7 @@ lemma regular_map {m} {f : Fin m → Slot} (hf : ∀ a, Regular (f a)) {g : Vec 
     Regular (fun k s z => g (fun a => f a k s z)) := by
   intro k s
   obtain ⟨δ, hδ, C, hC, p, hf⟩ := slot_family_envelope hf k s
-  obtain ⟨A, hA, q, hdg⟩ := C11Wn.fderiv_envelope hg
+  obtain ⟨A, hA, q, hdg⟩ := weighted_norm_envelope hg.2
   let K := A * (1 + C + C)^q
   refine ⟨δ, hδ, 2 * (K * C) * (1 + C), p * q + (p + p), ?_⟩
   intro x y hx hy
@@ -263,7 +220,7 @@ lemma regular_arithmetic {f g : Slot} (hf : Regular f) (hg : Regular g) :
       · exact Nat.le_add_left q p
 
 /-- A smooth function of stored moments needs no row bounds. -/
-lemma regular_scalar (f : (k : ℕ) → Vec k → ℝ) (hf : ∀ k, ScalarSmooth (f k)) :
+lemma regular_scalar (f : (k : ℕ) → Vec k → ℝ) (hf : ∀ k, LocC11 (f k)) :
     Regular (fun k s _ => f k s) := by
   intro k s
   obtain ⟨hd, h⟩ := hf k
@@ -306,7 +263,7 @@ inductive Writable (N : ℕ) : Col N → Prop where
       Writable N (fun n w i => x n w i + y n w i)
   | mul {x y} (hx : Writable N x) (hy : Writable N y) :
       Writable N (fun n w i => x n w i * y n w i)
-  | stat {k} (f : Vec k → ℝ) (hf : ScalarSmooth f) {x : Fin k → Col N}
+  | stat {k} (f : Vec k → ℝ) (hf : LocC11 f) {x : Fin k → Col N}
       (hx : ∀ a, Writable N (x a)) :
       Writable N (fun n w _ => f (fun a => mean (x a) n w))
   | query (second tr : Bool) (e : Fin N) {x} (hx : Writable N x) :
@@ -370,8 +327,8 @@ private lemma c11_derivative_locallyLipschitz {g dg : ℝ → ℝ} (h : C11W g d
   rw [dist_eq_norm, dist_eq_norm]
   exact (hLip R (by positivity) x y (bound x hx) (bound y hy)).2
 
-private lemma scalarSmooth_of_derivative {f : Vec N → ℝ} {D : Vec N → Vec N →L[ℝ] ℝ}
-    (hd : ∀ z, HasFDerivAt f (D z) z) (hD : LocallyLipschitz D) : ScalarSmooth f := by
+private lemma locC11_of_derivative {f : Vec N → ℝ} {D : Vec N → Vec N →L[ℝ] ℝ}
+    (hd : ∀ z, HasFDerivAt f (D z) z) (hD : LocallyLipschitz D) : LocC11 f := by
   have heq : fderiv ℝ f = D := funext fun z => (hd z).fderiv
   refine ⟨fun z => (hd z).differentiableAt, fun s => ?_⟩
   obtain ⟨K, u, hu, hK⟩ := hD s
@@ -477,7 +434,7 @@ private lemma writable_sum {I : Type*} (S : Finset I) {x : I → Col N}
 private lemma writable_mean {x : Col N} (hx : Writable N x) :
     Writable N (fun n w _ => mean x n w) := by
   let P : Vec 1 →L[ℝ] ℝ := ContinuousLinearMap.proj (0 : Fin 1)
-  have hP : ScalarSmooth (fun s : Vec 1 => P s) := by
+  have hP : LocC11 (fun s : Vec 1 => P s) := by
     refine ⟨P.differentiable, fun s => ⟨1, zero_lt_one, 0, ?_⟩⟩
     intro x _ y _
     simp [P.fderiv]
@@ -496,10 +453,10 @@ private lemma writable_h1 {θ : ∀ n, MoeW N n → MoeW N n} (hw : Represents �
 /-- Invert the positive score sum on a nonempty selection. -/
 private lemma reciprocal_score_sum {φ dφ : ℝ → ℝ} (h : C11W φ dφ) (hp : ∀ z, 0 < φ z)
     (S : Finset (Fin N)) (hS : S.Nonempty) :
-    ScalarSmooth (fun z : Vec N => (∑ e ∈ S, φ (z e))⁻¹) := by
+    LocC11 (fun z : Vec N => (∑ e ∈ S, φ (z e))⁻¹) := by
   obtain ⟨hc, hl⟩ := score_sum_smooth h S
   obtain ⟨hi, hli⟩ := inverse_smooth hc hl (fun z => (Finset.sum_pos (fun e _ => hp (z e)) hS).ne')
-  exact scalarSmooth_of_derivative
+  exact locC11_of_derivative
     (fun z => (hi.differentiable one_ne_zero z).hasFDerivAt) hli
 
 /-- Router logits are empirical means. -/
@@ -681,8 +638,8 @@ private lemma normalized_outer_step {I : Type*} [Fintype I] {n : ℕ} (A : Fin n
     rw [Finset.mul_sum]
 
 /-- Pull a locally smooth scalar statistic back through a continuous linear map. -/
-private lemma scalarSmooth_comp {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    {k : ℕ} {f : E → ℝ} (hf : LocC11 f) (P : Vec k →L[ℝ] E) : ScalarSmooth (f ∘ P) := by
+private lemma locC11_comp {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {k : ℕ} {f : E → ℝ} (hf : LocC11 f) (P : Vec k →L[ℝ] E) : LocC11 (f ∘ P) := by
   refine ⟨hf.1.comp P.differentiable, fun s => ?_⟩
   obtain ⟨δ, hδ, L, hL⟩ := hf.2 (P s)
   let C := max ‖P‖ 1
@@ -723,7 +680,7 @@ private lemma gram_writable {t : ℕ} {d h : Factor t B → Col N}
     cases a with
     | inl a => exact hd a
     | inr a => exact hh a
-  have hw := Writable.stat (K ∘ P) (scalarSmooth_comp hK P)
+  have hw := Writable.stat (K ∘ P) (locC11_comp hK P)
     (x := fun a => fun n w i => f (e.symm a).1 n w i * f (e.symm a).2 n w i)
     (fun a => (hf (e.symm a).1).mul (hf (e.symm a).2))
   convert hw using 1

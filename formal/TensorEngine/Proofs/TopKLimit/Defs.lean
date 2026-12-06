@@ -263,11 +263,6 @@ def moeSgdRun (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → 
       let θt := moeSgdRun η dl xs bias θ t
       moeSgdStep act dact φ dφ cR η dl xs (fun b => moeSel act φ k cR (bias b) θt (xs b)) θt
 
-/-- The executed selection history of the SGD run over steps `0..T`. -/
-def moeSgdHist (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (bias : Fin B → Option (Fin N → ℝ))
-    (θ : MoeW N n) : Hist (T + 1) B N :=
-  fun t b => moeSel act φ k cR (bias b) (moeSgdRun act dact φ dφ k cR η dl xs bias θ t) (xs b)
-
 /-! Adam (torch's, with bias correction), entrywise on each tensor's rescaled gradient: the gradients of U, Q, v
 times `n` and of W, W2 times `n √n` (Θ(1) per entry for a gradient aligned with the weights' inputs), learning rates
 `η` on U, Q, v and `η / √n` on W, W2. A fixed ε therefore sits at that coherent scale, above the router's first
@@ -517,13 +512,14 @@ def NoReachableSplit (k : ℕ) (a : Hist T B N → Fin T → Fin B → Fin N →
 def C11W (g dg : ℝ → ℝ) : Prop :=
   (∀ z, HasDerivAt g (dg z) z) ∧ ∃ L : ℝ, ∃ p : ℕ, ∀ x y, |dg x - dg y| ≤ L * (1 + |x| + |y|) ^ p * |x - y|
 
-/-- The derivative and its Lipschitz constant on a scalar ball have a common envelope. -/
-lemma C11W.deriv_envelope {g dg : ℝ → ℝ} (hg : C11W g dg) :
-    ∃ A ≥ (0 : ℝ), ∃ q : ℕ, ∀ T ≥ (0 : ℝ), ∀ u v : ℝ, ‖u‖ ≤ T → ‖v‖ ≤ T →
-      ‖dg u‖ ≤ A * (1 + T + T)^q ∧
-      ‖dg u - dg v‖ ≤ A * (1 + T + T)^q * ‖u - v‖ := by
-  obtain ⟨_, L, p, hL⟩ := hg
-  let A := ‖dg 0‖ + max L 0
+/-- A polynomially weighted Lipschitz map has a common size and Lipschitz envelope on balls. -/
+lemma weighted_norm_envelope {E H : Type*} [NormedAddCommGroup E] [NormedAddCommGroup H]
+    {F : E → H} (h : ∃ L : ℝ, ∃ p : ℕ, ∀ x y, ‖F x - F y‖ ≤ L * (1 + ‖x‖ + ‖y‖)^p * ‖x - y‖) :
+    ∃ A ≥ (0 : ℝ), ∃ q : ℕ, ∀ T ≥ (0 : ℝ), ∀ u v : E, ‖u‖ ≤ T → ‖v‖ ≤ T →
+      ‖F u‖ ≤ A * (1 + T + T)^q ∧
+      ‖F u - F v‖ ≤ A * (1 + T + T)^q * ‖u - v‖ := by
+  obtain ⟨L, p, hL⟩ := h
+  let A := ‖F 0‖ + max L 0
   have hA : 0 ≤ A := add_nonneg (norm_nonneg _) (le_max_right _ _)
   refine ⟨A, hA, p + 1, ?_⟩
   intro T hT u v hu hv
@@ -531,20 +527,19 @@ lemma C11W.deriv_envelope {g dg : ℝ → ℝ} (hg : C11W g dg) :
   have hr : 1 ≤ r := by
     dsimp [r]
     linarith
-  have hdiff (w : ℝ) (hw : ‖w‖ ≤ T) :
-      ‖dg u - dg w‖ ≤ max L 0 * r^p * ‖u - w‖ := by
+  have hdiff (w : E) (hw : ‖w‖ ≤ T) :
+      ‖F u - F w‖ ≤ max L 0 * r^p * ‖u - w‖ := by
     refine (hL u w).trans ?_
     have hbase : 1 + ‖u‖ + ‖w‖ ≤ r := add_le_add (add_le_add le_rfl hu) hw
-    rw [← Real.norm_eq_abs u, ← Real.norm_eq_abs w, ← Real.norm_eq_abs (u - w)]
     gcongr
     exact le_max_left _ _
   constructor
   · have hpow : 1 ≤ r^(p + 1) := one_le_pow₀ hr
     calc
-      ‖dg u‖ ≤ ‖dg u - dg 0‖ + ‖dg 0‖ := norm_le_norm_sub_add _ _
-      _ ≤ max L 0 * r^p * ‖u - 0‖ + ‖dg 0‖ :=
+      ‖F u‖ ≤ ‖F u - F 0‖ + ‖F 0‖ := norm_le_norm_sub_add _ _
+      _ ≤ max L 0 * r^p * ‖u - 0‖ + ‖F 0‖ :=
         add_le_add (hdiff 0 (by simpa using hT)) le_rfl
-      _ ≤ max L 0 * r^(p + 1) + ‖dg 0‖ * r^(p + 1) := by
+      _ ≤ max L 0 * r^(p + 1) + ‖F 0‖ * r^(p + 1) := by
         rw [pow_succ r p, ← mul_assoc, sub_zero]
         have hur : ‖u‖ ≤ r := hu.trans (by
           dsimp [r]
@@ -558,6 +553,13 @@ lemma C11W.deriv_envelope {g dg : ℝ → ℝ} (hg : C11W g dg) :
     gcongr
     · exact le_add_of_nonneg_left (norm_nonneg _)
     · exact Nat.le_succ p
+
+/-- The derivative and its Lipschitz constant on a scalar ball have a common envelope. -/
+lemma C11W.deriv_envelope {g dg : ℝ → ℝ} (hg : C11W g dg) :
+    ∃ A ≥ (0 : ℝ), ∃ q : ℕ, ∀ T ≥ (0 : ℝ), ∀ u v : ℝ, ‖u‖ ≤ T → ‖v‖ ≤ T →
+      ‖dg u‖ ≤ A * (1 + T + T)^q ∧
+      ‖dg u - dg v‖ ≤ A * (1 + T + T)^q * ‖u - v‖ := by
+  exact weighted_norm_envelope (F := dg) (by simpa only [Real.norm_eq_abs] using hg.2)
 
 /-- A polynomial derivative bound gives a polynomially weighted mean-value bound. -/
 lemma C11W.pl {act dact : ℝ → ℝ} (ha : C11W act dact) :
