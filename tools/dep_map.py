@@ -300,6 +300,8 @@ class Recorder:
                 sys.monitoring.restart_events()
             seconds = time.perf_counter() - start
             outcome = dep_map_derive.outcome_digest(raised, value, args, kwargs)
+            if os.environ.get("DEP_MAP_DUMP") and blob is not None:
+                Path(f"/tmp/dbg/out_{key[:10]}.pkl").write_bytes(dep_map_derive.encode((raised, value, args, kwargs)))
             record = self.derives.setdefault(key, {"call": f"{module}:{name}", "outcome": outcome, "functions": set(),
                                                    "seconds": round(seconds, 3), "replayable": True})
             record["functions"] |= functions
