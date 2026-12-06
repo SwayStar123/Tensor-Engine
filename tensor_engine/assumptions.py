@@ -1673,7 +1673,7 @@ TWO_SCALE_SELECTION = Stated(
     "Lemma 5.5; not decided from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral "
     "ball, a matrix sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict coarse cutoff where a trained row ties; a "
     "selection bias equal across the members. Its lr -> 0 limit differs (Propositions 17-18)",
-    consequence=("route_two_scale", "route_lex_history_transfer", "moe_topk_sgd_two_scale"))
+    consequence=("route_two_scale", "route_lex_history_transfer", "moe_topk_two_scale"))
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",

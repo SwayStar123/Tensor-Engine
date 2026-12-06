@@ -5,6 +5,7 @@
    `Ops.route`, trained by SGD or Adam with the selection held in the backward pass (torch's autograd). -/
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 import TensorEngine.OpsReal.Route
+import TensorEngine.OpsReal.Updates
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.Gauss
@@ -312,6 +313,124 @@ def moeAdamRun (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B �
 
 end Moe
 
+/-! ### A general update map
+
+Coherent units: the batch gradient of U, Q, v times `n`, of W, W2 times `n √n` (Θ(1) per entry for a gradient
+aligned with the weights' inputs, `moeCohGrad`). An optimizer `MoeOpt` maps the current weights and the coherent
+gradient history `G 0, …, G t` to the weights after step `t`: entry by entry on the vector-like blocks U, Q, v (`ent`,
+width-free), per member on the n × n blocks W, W2 (`mat`). Its state is the gradient history; a recursive state
+(momentum, Adam's moments) is a function of it. SGD is `moeSgdOpt`. -/
+
+/-- A first-order optimizer on the one-layer MoE. -/
+structure MoeOpt where
+  /-- Block `c` (0: U, 1: Q, 2: v) entry after step `t`, from its current value and its coherent gradient history. -/
+  ent : Fin 3 → (t : ℕ) → ℝ → (Fin (t + 1) → ℝ) → ℝ
+  /-- A member's W (`false`) or W2 (`true`) after step `t` at width `n`, from the current matrix and the coherent
+      gradient history. -/
+  mat : Bool → (n t : ℕ) → (Fin n → Fin n → ℝ) → (Fin (t + 1) → Fin n → Fin n → ℝ) → Fin n → Fin n → ℝ
+
+/-- `F` is differentiable with a polynomially weighted Lipschitz derivative (a weighted C^{1,1} bound). -/
+def C11Wn {k : ℕ} (F : (Fin k → ℝ) → ℝ) : Prop :=
+  Differentiable ℝ F ∧
+    ∃ L : ℝ, ∃ p : ℕ, ∀ x y, ‖fderiv ℝ F x - fderiv ℝ F y‖ ≤ L * (1 + ‖x‖ + ‖y‖) ^ p * ‖x - y‖
+
+/-- Differentiable with a locally Lipschitz derivative. -/
+def LocC11 {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (f : E → ℝ) : Prop :=
+  Differentiable ℝ f ∧ ∀ s, ∃ δ > 0, ∃ L : ℝ, ∀ x ∈ Metric.ball s δ, ∀ y ∈ Metric.ball s δ,
+    ‖fderiv ℝ f x - fderiv ℝ f y‖ ≤ L * ‖x - y‖
+
+/-- The factors of a gradient history up to step `t`: (step, token). -/
+abbrev Factor (t B : ℕ) := Fin (t + 1) × Fin B
+
+/-- The empirical Gram moments `(1/n) Σ_i f_i f'_i` of left factors `d` (`inl`) and right factors `h` (`inr`). -/
+def factorGram {t B n : ℕ} (d h : Factor t B → Fin n → ℝ) :
+    Factor t B ⊕ Factor t B → Factor t B ⊕ Factor t B → ℝ :=
+  fun a b => (∑ i, Sum.elim d h a i * Sum.elim d h b i) / n
+
+/-- The regularity R the fluctuation CLT needs of an update map. On U, Q, v the entry map is weighted C^{1,1}
+    jointly in the current entry and the gradient history. On W, W2, for a history of `B` outer products per step,
+    the new matrix is a fixed multiple of the current one plus `1/√n` times a combination of the factors' outer
+    products whose coefficients are locally C^{1,1} functions of the factors' Gram moments: the step stays in the
+    factors' span (linear filters, decoupled decay, matrix polynomials). An entrywise nonlinear map of an n × n
+    gradient (Adam's, a sign) is not of this form. -/
+structure MoeOpt.Regular (o : MoeOpt) (B : ℕ) : Prop where
+  ent_c11 : ∀ c t, C11Wn fun x : Fin (t + 2) → ℝ => o.ent c t (x 0) fun s => x s.succ
+  mat_span : ∀ second t, ∃ (c : ℝ) (K : Factor t B → Factor t B →
+      (Factor t B ⊕ Factor t B → Factor t B ⊕ Factor t B → ℝ) → ℝ), (∀ p q, LocC11 (K p q)) ∧
+    ∀ n (W : Fin n → Fin n → ℝ) (d h : Factor t B → Fin n → ℝ),
+      o.mat second n t W (fun s i j => ∑ b, d (s, b) i * h (s, b) j) =
+        fun i j => c * W i j + (∑ p, ∑ q, K p q (factorGram d h) * d p i * h q j) / Real.sqrt n
+
+/-- SGD at the μP rates (`moeSgdStep`): an entry moves by `-η` times its coherent gradient, an n × n block by
+    `-η / √n` times it. -/
+def moeSgdOpt (η : ℝ) : MoeOpt where
+  ent _ t w g := w - η * g (Fin.last t)
+  mat _ n t W G := fun i j => W i j - η / Real.sqrt n * G (Fin.last t) i j
+
+/-- Heavy-ball momentum (torch's SGD, dampening 0) with decoupled weight decay `wd`, at the μP rates. -/
+def moeHeavyBallOpt (η β wd : ℝ) : MoeOpt where
+  ent _ t w g := (1 - η * wd) * w - η * ∑ s, β ^ (t - (s : ℕ)) * g s
+  mat _ n t W G := fun i j => (1 - η * wd) * W i j - η / Real.sqrt n * ∑ s, β ^ (t - (s : ℕ)) * G s i j
+
+/-- torch's Adam (`Ops.adamUpdate`: bias-corrected, `ε` fixed in coherent units) on U, Q, v, and `m`'s rule on
+    W, W2 (Adam's own step there is entrywise in an n × n gradient, not regular). -/
+def moeAdamVecOpt (η β1 β2 ε : ℝ) (m : MoeOpt) : MoeOpt where
+  ent _ t w g := w - η * Ops.adamUpdate β1 β2 ε
+    (fun j => if h : 0 < j ∧ j ≤ t + 1 then g ⟨j - 1, by omega⟩ else 0) (t + 1)
+  mat := m.mat
+
+section Opt
+
+variable (act dact φ dφ : ℝ → ℝ) (k : ℕ) (cR : ℝ) {n : ℕ}
+
+/-- The coherent batch gradient. -/
+def moeCohGrad (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (sel : Fin B → Finset (Fin N)) (θ : MoeW N n) :
+    MoeW N n :=
+  let g := moeBatchGrad act dact φ dφ cR dl xs sel θ
+  (fun j l => n * wU g j l, fun e i => n * wQ g e i, fun e i j => n * Real.sqrt n * wW g e i j,
+   fun e i j => n * Real.sqrt n * wW2 g e i j, fun i => n * wv g i)
+
+/-- One step of `o` at step count `t` on the coherent gradient history `G`. -/
+def MoeOpt.step (o : MoeOpt) (t : ℕ) (θ : MoeW N n) (G : Fin (t + 1) → MoeW N n) : MoeW N n :=
+  (fun j l => o.ent 0 t (wU θ j l) fun s => wU (G s) j l,
+   fun e i => o.ent 1 t (wQ θ e i) fun s => wQ (G s) e i,
+   fun e => o.mat false n t (wW θ e) fun s => wW (G s) e,
+   fun e => o.mat true n t (wW2 θ e) fun s => wW2 (G s) e,
+   fun i => o.ent 2 t (wv θ i) fun s => wv (G s) i)
+
+/-- The weights at steps `0, …, t` (`moeOptPath … t s` for `s ≤ t`) of the run of `o` whose step `s` routes
+    token `b` by `S s θ_s b`. -/
+def moeOptPath (o : MoeOpt) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (S : ℕ → MoeW N n → Fin B → Finset (Fin N)) (θ : MoeW N n) : ℕ → ℕ → MoeW N n
+  | 0 => fun _ => θ
+  | t + 1 => fun s =>
+      let P := moeOptPath o dl xs S θ t
+      if s ≤ t then P s
+      else o.step t (P t) fun r => moeCohGrad act dact φ dφ cR dl xs (S (r : ℕ) (P r)) (P r)
+
+/-- The weights after `t` steps. -/
+def moeOptAt (o : MoeOpt) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (S : ℕ → MoeW N n → Fin B → Finset (Fin N)) (θ : MoeW N n) (t : ℕ) : MoeW N n :=
+  moeOptPath act dact φ dφ cR o dl xs S θ t t
+
+/-- `o` along a frozen selection history `A` (step `t` uses `A t`). -/
+def moeOptFrozen (o : MoeOpt) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (A : Hist (T + 1) B N)
+    (θ : MoeW N n) (t : ℕ) : MoeW N n :=
+  moeOptAt act dact φ dφ cR o dl xs (fun s _ b => if h : s < T + 1 then A ⟨s, h⟩ b else ∅) θ t
+
+/-- The executed run of `o`: every step routes by the executed selection of its current weights, with a per-token
+    selection-only bias. -/
+def moeOptRun (o : MoeOpt) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (bias : Fin B → Option (Fin N → ℝ))
+    (θ : MoeW N n) (t : ℕ) : MoeW N n :=
+  moeOptAt act dact φ dφ cR o dl xs (fun _ w b => moeSel act φ k cR (bias b) w (xs b)) θ t
+
+/-- The executed selection history of `o` over steps `0..T`. -/
+def moeOptHist (o : MoeOpt) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (bias : Fin B → Option (Fin N → ℝ))
+    (θ : MoeW N n) : Hist (T + 1) B N :=
+  fun t b => moeSel act φ k cR (bias b) (moeOptRun act dact φ dφ k cR o dl xs bias θ t) (xs b)
+
+end Opt
+
 /-! ### Objects of the claims (`tensor_engine/claims/topk_limit.py`) -/
 
 /-- Every selected key beats every unselected one by at least `δ`. -/
@@ -359,16 +478,16 @@ def routedGram (φ : ℝ → ℝ) (k : ℕ) (c0 : ℝ) (V : Fin B → Fin B → 
   let w := fun b e => φ (c0 * G e b) / ∑ e' ∈ S b, φ (c0 * G e' b)
   V b b' * ∑ e ∈ S b ∩ S b', w b e * w b' e
 
-/-- The frozen-history logits of the SGD run at decision `(A, t, b, e)`. -/
-def frozenLogit (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) {n : ℕ}
+/-- The frozen-history logits of the run of `o` at decision `(A, t, b, e)`. -/
+def frozenLogit (act dact φ dφ : ℝ → ℝ) (o : MoeOpt) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) {n : ℕ}
     (θ : MoeW N n) (i : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N) : ℝ :=
-  moeLogit act (1 / (n : ℝ)) (moeSgdFrozen act dact φ dφ (1 / (n : ℝ)) η dl xs i.1 θ i.2.1) (xs i.2.2.1) i.2.2.2
+  moeLogit act (1 / (n : ℝ)) (moeOptFrozen act dact φ dφ (1 / (n : ℝ)) o dl xs i.1 θ i.2.1) (xs i.2.2.1) i.2.2.2
 
-/-- The n^-1/2 fluctuation field of the frozen-history logits about coarse limits `a`. -/
-def fluctField (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+/-- The n^-1/2 fluctuation field of the frozen-history logits of `o` about coarse limits `a`. -/
+def fluctField (act dact φ dφ : ℝ → ℝ) (o : MoeOpt) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
     (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ) (n : ℕ) (θ : MoeW N n) :
     Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ :=
-  fun i => Real.sqrt n * (frozenLogit act dact φ dφ η dl xs θ i - a i.1 i.2.1 i.2.2.1 i.2.2.2)
+  fun i => Real.sqrt n * (frozenLogit act dact φ dφ o dl xs θ i - a i.1 i.2.1 i.2.2.1 i.2.2.2)
 
 /-- The variance `E (x_i − x_i')²` of a contrast under `gaussLaw R`. -/
 def contrastVar {I : Type*} [Fintype I] (R : I → I → ℝ) (i i' : I) : ℝ := ∑ j, (R i j - R i' j) ^ 2
@@ -479,10 +598,10 @@ structure MoeSmooth (act dact ddact φ dφ ddφ : ℝ → ℝ) : Prop where
 
 /-- The frozen-history logits' fluctuation field about coarse keys `a` converges in law to the centred Gaussian of
     covariance `R Rᵀ`, jointly over every frozen history, step, token and member. -/
-def MoeGaussianCLT (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+def MoeGaussianCLT (act dact φ dφ : ℝ → ℝ) (o : MoeOpt) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
     (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
     (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ) :
     Prop :=
-  InLawTo (fun n => moeLaw N n) (fluctField act dact φ dφ η dl xs a) (gaussLaw R)
+  InLawTo (fun n => moeLaw N n) (fluctField act dact φ dφ o dl xs a) (gaussLaw R)
 
 end TensorEngine.TopKLimit
