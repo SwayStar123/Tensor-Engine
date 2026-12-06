@@ -5,10 +5,10 @@ namespace TensorEngine.Solver.PrenormTanhHalfSgd
 
 open TensorEngine.Solver
 
-/-- LP over these rows. Axis search2Leaf0: 73 rows, 31 variables, 0 steps. -/
+/-- LP over these rows. Axis search2Leaf0: 69 rows, 31 variables, 3 steps. -/
 def search2Leaf0 : Certificate where
   names := ["Ashared[W]", "Ashared[v]", "Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "M[ln:prop_grown:1]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  baseRowCount := 73
+  baseRowCount := 69
   rows := [
     ⟨[(13, (-1)), (28, 1)], 0⟩,  -- 0: term of F[U]
     ⟨[(13, 1)], 0⟩,  -- 1: U is O(1) at init
@@ -41,20 +41,20 @@ def search2Leaf0 : Certificate where
     ⟨[(3, 1)], 0⟩,  -- 28: a changes by O(1) per step
     ⟨[(7, (-1)), (8, 1)], 0⟩,  -- 29: term of Dprop_grown[a]
     ⟨[(7, 1)], 0⟩,  -- 30: a changes by O(1) per step
-    ⟨[(14, (-1)), (15, 1), (29, 1)], 0⟩,  -- 31: term of F[W]
+    ⟨[(14, (-1)), (15, 1), (29, 1)], (-1/2)⟩,  -- 31: term of F[W]
     ⟨[(14, 1)], 0⟩,  -- 32: W is O(1) at init
-    ⟨[(11, (-1)), (15, 1), (26, 1)], 0⟩,  -- 33: term of Dshared[W]
+    ⟨[(11, (-1)), (15, 1), (26, 1)], (-1)⟩,  -- 33: term of Dshared[W]
     ⟨[(11, 1)], 0⟩,  -- 34: W changes by O(1) per step
-    ⟨[(2, (-1)), (3, 1), (29, 1)], 0⟩,  -- 35: term of Dprop[W]
-    ⟨[(2, (-1)), (7, 1), (29, 1)], 0⟩,  -- 36: term of Dprop[W]
+    ⟨[(2, (-1)), (3, 1), (29, 1)], (-1/2)⟩,  -- 35: term of Dprop[W]
+    ⟨[(2, (-1)), (7, 1), (29, 1)], (-1/2)⟩,  -- 36: term of Dprop[W]
     ⟨[(2, 1)], 0⟩,  -- 37: W changes by O(1) per step
-    ⟨[(6, (-1)), (7, 1), (26, 1)], 0⟩,  -- 38: term of Dprop_grown[W]
-    ⟨[(3, 1), (6, (-1)), (26, 1)], 0⟩,  -- 39: term of Dprop_grown[W]
+    ⟨[(6, (-1)), (7, 1), (26, 1)], (-1)⟩,  -- 38: term of Dprop_grown[W]
+    ⟨[(3, 1), (6, (-1)), (26, 1)], (-1)⟩,  -- 39: term of Dprop_grown[W]
     ⟨[(6, 1)], 0⟩,  -- 40: W changes by O(1) per step
-    ⟨[(0, (-1)), (15, 1), (26, 1)], 0⟩,  -- 41: term of Ashared[W]
+    ⟨[(0, (-1)), (15, 1), (26, 1)], (-1)⟩,  -- 41: term of Ashared[W]
     ⟨[(0, 1)], 0⟩,  -- 42: W's attained change is O(1) per step
     ⟨[(14, 1), (28, (-1))], 0⟩,  -- 43: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(28, (-1)), (29, 1)], 0⟩,  -- 44: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(28, (-1)), (29, 1)], (-1/2)⟩,  -- 44: branches of res summed over depth stay within the stream's scale at init
     ⟨[(17, (-1)), (18, 1)], 0⟩,  -- 45: term of F[res]
     ⟨[(17, 1)], 0⟩,  -- 46: res is O(1) at init
     ⟨[(6, 1), (23, (-1))], (-1/2)⟩,  -- 47: per-block grown-map action through res must be at most L^-1 relative to its incoming stream change
@@ -66,29 +66,27 @@ def search2Leaf0 : Certificate where
     ⟨[(11, 1), (23, (-1))], (-1/2)⟩,  -- 53: grown-map change of stream stream
     ⟨[(24, 1)], 0⟩,  -- 54: stream stream's init-map change is O(1) per step
     ⟨[(23, 1)], 0⟩,  -- 55: stream stream's grown-map change is O(1) per step
-    ⟨[(17, 1), (19, (-1)), (30, 1)], 0⟩,  -- 56: term of F[v]
+    ⟨[(17, 1), (19, (-1)), (30, 1)], (-1/2)⟩,  -- 56: term of F[v]
     ⟨[(19, 1)], 0⟩,  -- 57: v is O(1) at init
-    ⟨[(12, (-1)), (17, 1), (27, 1)], 0⟩,  -- 58: term of Dshared[v]
+    ⟨[(12, (-1)), (17, 1), (27, 1)], (-1)⟩,  -- 58: term of Dshared[v]
     ⟨[(12, 1)], 0⟩,  -- 59: v changes by O(1) per step
-    ⟨[(5, (-1)), (24, 1), (30, 1)], 0⟩,  -- 60: term of Dprop[v]
-    ⟨[(5, (-1)), (23, 1), (30, 1)], 0⟩,  -- 61: term of Dprop[v]
+    ⟨[(5, (-1)), (24, 1), (30, 1)], (-1)⟩,  -- 60: term of Dprop[v]
+    ⟨[(5, (-1)), (23, 1), (30, 1)], (-1)⟩,  -- 61: term of Dprop[v]
     ⟨[(5, 1)], 0⟩,  -- 62: v changes by O(1) per step
-    ⟨[(9, (-1)), (23, 1), (27, 1)], 0⟩,  -- 63: term of Dprop_grown[v]
-    ⟨[(9, (-1)), (24, 1), (27, 1)], 0⟩,  -- 64: term of Dprop_grown[v]
+    ⟨[(9, (-1)), (23, 1), (27, 1)], (-1)⟩,  -- 63: term of Dprop_grown[v]
+    ⟨[(9, (-1)), (24, 1), (27, 1)], (-1)⟩,  -- 64: term of Dprop_grown[v]
     ⟨[(9, 1)], 0⟩,  -- 65: v changes by O(1) per step
-    ⟨[(1, (-1)), (17, 1), (27, 1)], 0⟩,  -- 66: term of Ashared[v]
+    ⟨[(1, (-1)), (17, 1), (27, 1)], (-1)⟩,  -- 66: term of Ashared[v]
     ⟨[(1, 1)], 0⟩,  -- 67: v's attained change is O(1) per step
-    ⟨[(29, (-1))], 0⟩,  -- 68: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(25, (-1)), (28, 1)], 0⟩,  -- 69: U's own change is not below its init scale
-    ⟨[(22, (-1))], 0⟩,  -- 70: ln's own change is not below its init scale
-    ⟨[(26, (-1)), (29, 1)], 0⟩,  -- 71: W's own change is not below its init scale
-    ⟨[(27, (-1)), (30, 1)], 0⟩  -- 72: v's own change is not below its init scale
+    ⟨[(29, (-1))], (1/2)⟩  -- 68: residual op 'res' has imposed scale on input 1 (parameter 'W')
   ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  pins := [28, 29, 30]
+  point := [0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-3/2), (-1), 0, (-1/2), (-1)]
   steps := [
+    ⟨25, [(2, 1), (6, 1), (8, 1)]⟩,  -- max mu[U] = 0
+    ⟨26, [(8, 1), (9, 1), (23, 1), (33, 1), (53, 1)]⟩,  -- max mu[W] = -3/2
+    ⟨27, [(0, 1), (4, 1), (45, 1), (66, 1), (67, 1)]⟩  -- max mu[v] = -1
   ]
-  infeasible := [(8, 2), (9, 2), (23, 2), (33, 2), (53, 2), (68, 2), (71, 2)]
 
 namespace search2Leaf0.col
 
@@ -131,13 +129,13 @@ set_option maxRecDepth 100000 in
 theorem search2Leaf0.col_idxOf : [search2Leaf0.col.«Ashared[W]», search2Leaf0.col.«Ashared[v]», search2Leaf0.col.«Dprop[W]», search2Leaf0.col.«Dprop[a]», search2Leaf0.col.«Dprop[ln]», search2Leaf0.col.«Dprop[v]», search2Leaf0.col.«Dprop_grown[W]», search2Leaf0.col.«Dprop_grown[a]», search2Leaf0.col.«Dprop_grown[ln]», search2Leaf0.col.«Dprop_grown[v]», search2Leaf0.col.«Dshared[U]», search2Leaf0.col.«Dshared[W]», search2Leaf0.col.«Dshared[v]», search2Leaf0.col.«F[U]», search2Leaf0.col.«F[W]», search2Leaf0.col.«F[a]», search2Leaf0.col.«F[ln]», search2Leaf0.col.«F[res]», search2Leaf0.col.«F[stream]», search2Leaf0.col.«F[v]», search2Leaf0.col.«M[ln:prop]», search2Leaf0.col.«M[ln:prop_grown]», search2Leaf0.col.«M[ln:prop_grown:1]», search2Leaf0.col.«S[stream]», search2Leaf0.col.«Sprop[stream]», search2Leaf0.col.«mu[U]», search2Leaf0.col.«mu[W]», search2Leaf0.col.«mu[v]», search2Leaf0.col.«sigma[U]», search2Leaf0.col.«sigma[W]», search2Leaf0.col.«sigma[v]»] = ["Ashared[W]", "Ashared[v]", "Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "M[ln:prop_grown:1]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"].map search2Leaf0.names.idxOf := by decide +kernel
 
 def search2 : SearchCertificate where
-  rows := [⟨[(13, (-1)), (28, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(10, (-1)), (25, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(13, 1), (18, (-1))], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(10, 1), (23, (-1))], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(20, 1), (24, (-1)), (28, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(21, 1), (23, (-1)), (28, 1)], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(22, 1), (25, (-1)), (28, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(4, (-1)), (20, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(8, (-1)), (21, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (4, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (8, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(14, (-1)), (15, 1), (29, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, (-1)), (15, 1), (26, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(2, (-1)), (3, 1), (29, 1)], 0⟩, ⟨[(2, (-1)), (7, 1), (29, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (7, 1), (26, 1)], 0⟩, ⟨[(3, 1), (6, (-1)), (26, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, (-1)), (15, 1), (26, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(14, 1), (28, (-1))], 0⟩, ⟨[(28, (-1)), (29, 1)], 0⟩, ⟨[(17, (-1)), (18, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(6, 1), (23, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(2, 1), (24, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(6, 1), (23, (-1))], (-1/2)⟩, ⟨[(11, 1), (23, (-1))], (-1/2)⟩, ⟨[(24, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(17, 1), (19, (-1)), (30, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(12, (-1)), (17, 1), (27, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(5, (-1)), (24, 1), (30, 1)], 0⟩, ⟨[(5, (-1)), (23, 1), (30, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(9, (-1)), (23, 1), (27, 1)], 0⟩, ⟨[(9, (-1)), (24, 1), (27, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(1, (-1)), (17, 1), (27, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(29, (-1))], 0⟩, ⟨[(25, (-1)), (28, 1)], 0⟩, ⟨[(22, (-1))], 0⟩, ⟨[(26, (-1)), (29, 1)], 0⟩, ⟨[(27, (-1)), (30, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [28, 25, 29, 26, 30, 27]
+  rows := [⟨[(13, (-1)), (28, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(10, (-1)), (25, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(13, 1), (18, (-1))], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(10, 1), (23, (-1))], 0⟩, ⟨[(24, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(20, 1), (24, (-1)), (28, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(21, 1), (23, (-1)), (28, 1)], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(22, 1), (25, (-1)), (28, 1)], 0⟩, ⟨[(22, 1)], 0⟩, ⟨[(4, (-1)), (20, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(8, (-1)), (21, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (4, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (8, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(14, (-1)), (15, 1), (29, 1)], (-1/2)⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, (-1)), (15, 1), (26, 1)], (-1)⟩, ⟨[(11, 1)], 0⟩, ⟨[(2, (-1)), (3, 1), (29, 1)], (-1/2)⟩, ⟨[(2, (-1)), (7, 1), (29, 1)], (-1/2)⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (7, 1), (26, 1)], (-1)⟩, ⟨[(3, 1), (6, (-1)), (26, 1)], (-1)⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, (-1)), (15, 1), (26, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(14, 1), (28, (-1))], 0⟩, ⟨[(28, (-1)), (29, 1)], (-1/2)⟩, ⟨[(17, (-1)), (18, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(6, 1), (23, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(2, 1), (24, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(6, 1), (23, (-1))], (-1/2)⟩, ⟨[(11, 1), (23, (-1))], (-1/2)⟩, ⟨[(24, 1)], 0⟩, ⟨[(23, 1)], 0⟩, ⟨[(17, 1), (19, (-1)), (30, 1)], (-1/2)⟩, ⟨[(19, 1)], 0⟩, ⟨[(12, (-1)), (17, 1), (27, 1)], (-1)⟩, ⟨[(12, 1)], 0⟩, ⟨[(5, (-1)), (24, 1), (30, 1)], (-1)⟩, ⟨[(5, (-1)), (23, 1), (30, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(9, (-1)), (23, 1), (27, 1)], (-1)⟩, ⟨[(9, (-1)), (24, 1), (27, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(1, (-1)), (17, 1), (27, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(29, (-1))], (1/2)⟩]
+  pins := [28, 29, 30]
+  pinValues := [(28, 0), (29, (-1/2)), (30, (-1))]
+  objectives := [25, 26, 27]
   disjunctions := [[⟨[(20, (-1)), (24, 1), (28, (-1))], 0⟩, ⟨[(20, (-1))], 0⟩], [⟨[(21, (-1)), (23, 1), (28, (-1))], 0⟩, ⟨[(21, (-1))], 0⟩], [⟨[(22, (-1)), (25, 1), (28, (-1))], 0⟩, ⟨[(22, (-1))], 0⟩]]
   tree := SearchTree.leaf search2Leaf0
-  result := none
+  result := some [0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-3/2), (-1), 0, (-1/2), (-1)]
 
 set_option maxRecDepth 100000 in
 theorem search2_check : searchCheck search2 = true := by decide +kernel
