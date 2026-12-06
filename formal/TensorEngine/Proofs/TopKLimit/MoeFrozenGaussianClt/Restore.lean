@@ -83,7 +83,70 @@ Apply the augmented master theorem to arbitrarily high fixed powers; the largest
 and tangent entries cost at most an arbitrarily small power of n, jointly. -/
 lemma tangent_max {p : Tape} {d : Dual p} (hd : Encodes d)
     {Z : Vec d.K → Vec d.K} (hg : GenX.Good d.run Z p.law) : SlowMax p := by
-  sorry
+  intro δ hδ
+  obtain ⟨q, hq⟩ := exists_nat_ge (1 / δ)
+  let m := q + 1
+  have hm : m ≠ 0 := Nat.succ_ne_zero q
+  have hexp : -δ * (m : ℝ) ≤ -1 := by
+    have := (div_le_iff₀ hδ).mp hq
+    dsimp [m]
+    push_cast
+    nlinarith
+  let f (z : Vec d.K) := (1 + ‖z‖) ^ m
+  let avg (n : ℕ) (W : p.Draw n) := (∑ i, f (d.run n W i)) / n
+  have ht : Tight p.law avg :=
+    Stab.bddInProb_of_tendsto _ (hg.2 f _ _ (Limits.pseudoLipschitz_one_add_norm_pow q))
+  have hslow : Tight p.law (fun n W => (n : ℝ) ^ (-δ) * ‖d.run n W‖) := by
+    intro ε hε
+    obtain ⟨B, hB⟩ := ht ε hε
+    refine ⟨max 1 B, ?_⟩
+    filter_upwards [hB, eventually_ge_atTop (1 : ℕ)] with n htail hn
+    refine (measure_mono ?_).trans htail
+    intro W hbad
+    change B < avg n W
+    by_contra! hcap
+    have hN : (1 : ℝ) ≤ n := by exact_mod_cast hn
+    have hscale : 0 ≤ (n : ℝ) ^ (-δ) := by positivity
+    have hcoord (i : Fin n) : (n : ℝ) ^ (-δ) * ‖d.run n W i‖ ≤ max 1 B := by
+      have hpow : ((n : ℝ) ^ (-δ) * ‖d.run n W i‖) ^ m ≤ avg n W := by
+        rw [mul_pow, ← Real.rpow_mul_natCast (Nat.cast_nonneg n)]
+        calc
+          _ ≤ (n : ℝ) ^ (-1 : ℝ) * ∑ l, f (d.run n W l) := by
+            apply mul_le_mul (Real.rpow_le_rpow_of_exponent_le hN hexp) _
+              (by positivity) (by positivity)
+            refine le_trans ?_ (Finset.single_le_sum (f := fun l => f (d.run n W l))
+              (fun l _ => by
+                dsimp [f]
+                positivity) (Finset.mem_univ i))
+            dsimp [f]
+            gcongr
+            linarith
+          _ = _ := by simp [avg, Real.rpow_neg_one, div_eq_mul_inv, mul_comm]
+      exact (pow_le_pow_iff_left₀ (by positivity) (by positivity) hm).mp
+        (hpow.trans (hcap.trans ((le_max_right _ _).trans
+          (le_self_pow₀ (le_max_left 1 B) hm))))
+    have hle : (n : ℝ) ^ (-δ) * ‖d.run n W‖ ≤ max 1 B := by
+      rw [← Real.norm_of_nonneg hscale, ← norm_smul]
+      apply (pi_norm_le_iff_of_nonneg (by positivity)).mpr fun i => ?_
+      simpa only [Pi.smul_apply, norm_smul, Real.norm_of_nonneg hscale] using hcoord i
+    exact (not_lt_of_ge hle) hbad
+  apply Tight.mono _ (hslow.const_mul (a := 2) (by norm_num))
+  refine Eventually.of_forall fun n W => ?_
+  have hrows : ‖rows p n W p.star‖ ≤ ‖d.run n W‖ := by
+    apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun i => ?_
+    apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun j => ?_
+    rw [← hd.1 n W i j]
+    exact (norm_le_pi_norm _ _).trans (norm_le_pi_norm _ _)
+  have hslopes :
+      ‖(fun (i : Fin n) (j a : Fin p.K) =>
+        coordinateD (fun s => rows p n W s i j) p.star a)‖ ≤ ‖d.run n W‖ := by
+    apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun i => ?_
+    apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun j => ?_
+    apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).mpr fun a => ?_
+    rw [← hd.2.1 n W i j a]
+    exact (norm_le_pi_norm _ _).trans (norm_le_pi_norm _ _)
+  rw [mul_left_comm]
+  exact mul_le_mul_of_nonneg_left (by linarith) (by positivity)
 
 def RootTight (p : Tape) (h : Param p) : Prop :=
   Tight p.law (fun n W => Real.sqrt n * ‖h n W‖)
@@ -585,12 +648,104 @@ lemma input_rate {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p h)
       exact Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith)
     _ = C := mul_one _
 
+/-- The selected matrix in the query's orientation and normalization. -/
+private def queryMatrix (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) :
+    Matrix (Fin n) (Fin n) ℝ :=
+  Matrix.of fun i l =>
+    (if p.tr j then blk W (p.mat j) l i else blk W (p.mat j) i l) / Real.sqrt n
+
+/-- The clamped query applies the same normalized matrix at every parameter. -/
+private lemma ansCol_mulVec (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) (s : Vec p.K) :
+    ansCol p j n W s =
+      (queryMatrix p j n W).mulVec (inputCol p j n W s) := by
+  let X : GenX.InMap := fun {k} => GenX.xM (n := k) (fun _ => 1) (p.clamp p.φ s) (p.clamp p.ψ s)
+  have hprior (a : Fin j.val) : a.val < p.K := a.isLt.trans j.isLt
+  have hx : GenX.xin X (GenX.gvarsT p.mat p.tr X n j.val W) j.val = inputCol p j n W s := by
+    funext i
+    rw [← GenX.xin_gvarsT_stage p.mat p.tr X (le_refl j.val) j.isLt.le W,
+      GenX.xin_xM _ _ _ _ j.isLt.le]
+    simp [Tape.clamp, inputCol, rows, X, hprior, Fin.castLE]
+  funext i
+  change GenX.gvarsT p.mat p.tr X n p.K W i j = _
+  rw [GenX.gvarsT_colD p.mat p.tr X j.isLt W i, hx]
+  unfold queryMatrix
+  cases p.tr j <;> simp only [Bool.false_eq_true, ite_false, ite_true, Matrix.mulVec,
+    dotProduct, Matrix.of_apply, Ops.linear_apply, Ops.linearT_apply, Finset.sum_mul] <;>
+    exact Finset.sum_congr rfl fun _ _ => by ring
+
+/-- A fixed linear query acts on the entire Taylor remainder. -/
+private lemma matrix_jet (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) (s v : Vec p.K) :
+    (fun i => jetError (fun t => ansCol p j n W t i) s v) =
+      (queryMatrix p j n W).mulVec
+          (fun i => jetError (fun t => inputCol p j n W t i) s v) := by
+  let F := inputCol p j n W
+  let A := queryMatrix p j n W
+  let L : Vec n →L[ℝ] Vec n := A.mulVecLin.toContinuousLinearMap
+  have hF (i : Fin n) : DifferentiableAt ℝ (fun t => F t i) s := by
+    have hu : DifferentiableAt ℝ (fun t : Vec p.K => fun a : Fin j.val => t (prior j a)) s :=
+      differentiableAt_pi.mpr fun a => differentiableAt_apply (prior j a) s
+    have hz : DifferentiableAt ℝ (fun t => fun a : Fin j.val => rows p n W t i (prior j a)) s :=
+      differentiableAt_pi.mpr fun a => row_diff p n W i (prior j a) s
+    exact (slot_diff p.regφ _ _).comp s (hu.prodMk hz)
+  have hjet (G : Vec p.K → Vec n)
+      (hG : ∀ i, DifferentiableAt ℝ (fun t => G t i) s) :
+      (fun i => jetError (fun t => G t i) s v) = G (s + v) - G s - fderiv ℝ G s v := by
+    rw [fderiv_pi hG]
+    funext i
+    simp [jetError, deriv_basis]
+  have hA : ansCol p j n W = L ∘ F := funext (ansCol_mulVec p j n W)
+  have hLF : DifferentiableAt ℝ (L ∘ F) s :=
+    L.differentiableAt.comp s (differentiableAt_pi.mpr hF)
+  have hLF' := differentiableAt_pi.mp hLF
+  rw [hA, hjet (L ∘ F) hLF', hjet F hF,
+    fderiv_comp s L.differentiableAt (differentiableAt_pi.mpr hF), L.fderiv]
+  change L (F (s + v)) - L (F s) - L (fderiv ℝ F s v) = L _
+  simp only [map_sub]
+
 /-- P420 Astra §2, matrix Taylor induction (S); P422 never skips a live zero pivot.
 The remainder of a linear query is the very same initial matrix (or transpose) on the input
 remainder; apply Stab.opNormBoundC_eight, also for the transposed normalized matrix. -/
 lemma matrix_rate {p : Tape} {h : Param p} (j : Fin p.K)
     (hin : ColumnRate p h (inputCol p j)) : ColumnRate p h (ansCol p j) := by
-  sorry
+  intro δ hδ ε hε
+  obtain ⟨B, hB⟩ := (hin δ hδ).const_mul (a := 8) (by norm_num)
+    (ε / 2) (ENNReal.half_pos hε.ne')
+  have hop := ENNReal.tendsto_nhds_zero.1 (Stab.opNormBoundC_eight p.M (p.mat j))
+    (ε / 2) (ENNReal.half_pos hε.ne')
+  refine ⟨B, ?_⟩
+  filter_upwards [hB, hop] with n hn hop
+  refine (measure_mono (t := _ ∪ _) ?_).trans
+    ((measure_union_le _ _).trans ((add_le_add hn hop).trans (ENNReal.add_halves ε).le))
+  intro W hbad
+  by_contra hgood
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, not_not] at hgood
+  obtain ⟨hin, hW⟩ := hgood
+  let x := fun i => jetError (fun t => inputCol p j n W t i) p.star (h n W)
+  let A := queryMatrix p j n W
+  have hnorm : Stab.OpNormLe A 8 := by
+    change Stab.OpNormLe (fun i l => blk W (p.mat j) i l / Real.sqrt n) 8 at hW
+    cases hb : p.tr j
+    · simp only [A, queryMatrix, hb, Bool.false_eq_true, ite_false]
+      exact hW
+    · simp only [A, queryMatrix, hb, ite_true]
+      exact Stab.opNormLe_transpose hW
+  have hms : Stab.ms (A.mulVec x) ≤ 8 ^ 2 * Stab.ms x := by
+    unfold Stab.ms
+    rw [mul_div_assoc']
+    exact div_le_div_of_nonneg_right (hnorm x) (Nat.cast_nonneg n)
+  have hrms : rms (A.mulVec x) ≤ 8 * rms x := by
+    calc
+      _ ≤ Real.sqrt (8 ^ 2 * Stab.ms x) := Real.sqrt_le_sqrt hms
+      _ = _ := by rw [Real.sqrt_mul (by positivity), Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 8)]
+  change B < (n : ℝ) ^ (1 - δ) *
+    rms (fun i => jetError (fun t => ansCol p j n W t i) p.star (h n W)) at hbad
+  rw [matrix_jet] at hbad
+  change _ < (n : ℝ) ^ (1 - δ) * rms (A.mulVec x) at hbad
+  change 8 * ((n : ℝ) ^ (1 - δ) * rms x) ≤ B at hin
+  exact hbad.not_ge (calc
+    _ ≤ (n : ℝ) ^ (1 - δ) * (8 * rms x) := mul_le_mul_of_nonneg_left hrms (by positivity)
+    _ = _ := mul_left_comm ..
+    _ ≤ B := hin)
 
 /-- P420 Astra §2, averaged Taylor remainder (M); initialization-dependent h is allowed.
 Use weighted Taylor on ψ with all column remainders and average the result via Cauchy–Schwarz.
