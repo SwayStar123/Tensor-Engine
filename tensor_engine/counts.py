@@ -200,11 +200,18 @@ def is_batch_axis(entry) -> bool:
 def position_axis(layout: tuple | None, dims) -> int | None:
     """The index of a physical layout's position axis: its first entry past the example axis (leading, elsewhere, or
     none: TBF, TF; 1 in the canonical (batch, positions, features) layout an unrecorded one is); None where that entry
-    is one of the feature ``dims``."""
+    is one of the feature ``dims``, or where examples are joined into an entry other than an example axis."""
     if layout is None:
         return 1
-    k = 1 if layout and is_batch_axis(layout[0]) else 0
+    example = next((k for k, entry in enumerate(layout) if is_batch_axis(entry)), None)
+    if example is None and any(map(_has_batch, layout)):
+        return None
+    k = 1 if example == 0 else 0
     return k if k < len(layout) and not any(layout[k] is d for d in dims) else None
+
+
+def _has_batch(entry) -> bool:
+    return entry == "batch" or isinstance(entry, tuple) and any(map(_has_batch, entry))
 
 
 class Positions(NamedTuple):
