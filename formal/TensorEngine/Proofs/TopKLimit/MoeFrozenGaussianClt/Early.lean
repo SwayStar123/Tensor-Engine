@@ -3,6 +3,7 @@ import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Tight
+import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Stability.Tail
 
 /-! Identification of the first two coarse keys. No conditioning on reaching a prefix: the
@@ -880,6 +881,78 @@ theorem mixture_stability {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (
           exact hb.trans_lt (hle.trans_lt htK))
     · exact (measure_union_le _ _).trans ((add_le_add hn hm).trans (ENNReal.add_halves δ).le)
 
+/-- Polynomial growth preserves tight empirical moments. -/
+private theorem tight_moments_map {X : ∀ n, MoeW N n → Fin n → ℝ} {g dg : ℝ → ℝ}
+    (hX : ∀ p : ℕ, Programs.Tight (EarlyLaw N) fun n θ => (∑ i, |X n θ i| ^ p) / n)
+    (hg : C11W g dg) (p : ℕ) :
+    Programs.Tight (EarlyLaw N) (fun n θ => (∑ i, |g (X n θ i)| ^ p) / n) := by
+  obtain ⟨A, hA, r, hr⟩ := c11_growth hg
+  let K : ℝ := A ^ p * 2 ^ (r * p)
+  refine Programs.Tight.mono (Eventually.of_forall fun n θ => ?_)
+    (((Programs.tight_const 1).add (hX (r * p))).const_mul (a := K) (by
+      dsimp [K]
+      positivity))
+  calc
+    _ ≤ (∑ i, K * (1 + |X n θ i| ^ (r * p))) / n := by
+      refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
+      refine (pow_le_pow_left₀ (abs_nonneg _) (hr _) p).trans ?_
+      dsimp only [K]
+      rw [mul_pow, ← pow_mul, mul_assoc]
+      exact mul_le_mul_of_nonneg_left (one_add_abs_pow_le _ _) (by positivity)
+    _ ≤ _ := by
+      rw [← Finset.mul_sum, mul_div_assoc, Finset.sum_add_distrib, add_div]
+      simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
+      gcongr
+      exact div_self_le_one _
+
+/-- Constant scaling preserves tight empirical moments. -/
+private theorem tight_moment_const_mul {X : ∀ n, MoeW N n → Fin n → ℝ} {p : ℕ}
+    (hX : Programs.Tight (EarlyLaw N) fun n θ => (∑ i, |X n θ i| ^ p) / n) (k : ℝ) :
+    Programs.Tight (EarlyLaw N) (fun n θ => (∑ i, |k * X n θ i| ^ p) / n) := by
+  simpa only [abs_mul, mul_pow, ← Finset.mul_sum, mul_div_assoc] using
+    hX.const_mul (a := |k| ^ p) (by positivity)
+
+/-- Tight doubled moments control the empirical moment of a product. -/
+private theorem tight_moment_mul {X Y : ∀ n, MoeW N n → Fin n → ℝ} {p : ℕ}
+    (hX : Programs.Tight (EarlyLaw N) fun n θ => (∑ i, |X n θ i| ^ (p * 2)) / n)
+    (hY : Programs.Tight (EarlyLaw N) fun n θ => (∑ i, |Y n θ i| ^ (p * 2)) / n) :
+    Programs.Tight (EarlyLaw N) (fun n θ => (∑ i, |X n θ i * Y n θ i| ^ p) / n) := by
+  refine Programs.Tight.mono (Eventually.of_forall fun n θ => ?_) (hX.add hY)
+  rw [← add_div, ← Finset.sum_add_distrib]
+  refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
+  rw [abs_mul, mul_pow, pow_mul, pow_mul]
+  nlinarith [sq_nonneg (|X n θ i| ^ p - |Y n θ i| ^ p)]
+
+/-- A tight-times-small bound on a square forces the variable to vanish in probability. -/
+private theorem read_zero_of_sq_le_mul {X Y Z : ∀ n, MoeW N n → ℝ}
+    (hY : Programs.Tight (EarlyLaw N) Y) (hZ : InProbTo (EarlyLaw N) Z 0)
+    (hY₀ : ∀ n θ, 0 ≤ Y n θ) (h : ∀ n θ, X n θ ^ 2 ≤ Y n θ * Z n θ) :
+    Programs.CvP (EarlyLaw N) X 0 := by
+  intro ε hε
+  simp only [sub_zero]
+  apply ENNReal.tendsto_nhds_zero.2
+  intro δ hδ
+  have hd := ENNReal.half_pos hδ.ne'
+  obtain ⟨K, hK⟩ := hY (δ / 2) hd
+  let M := max K 1
+  have hM : 0 < M := zero_lt_one.trans_le (le_max_right _ _)
+  have ht := ENNReal.tendsto_nhds_zero.1 (hZ (ε ^ 2 / M) (by positivity)) _ hd
+  filter_upwards [hK, ht] with n hn hs
+  refine (measure_mono (t := {θ | K < Y n θ} ∪ {θ | ε ^ 2 / M ≤ |Z n θ - 0|}) ?_).trans
+    ((measure_union_le _ _).trans ((add_le_add hn hs).trans (ENNReal.add_halves δ).le))
+  intro θ hθ
+  by_contra hb
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, sub_zero, not_le] at hb
+  have hεX : ε ≤ |X n θ| := hθ
+  have hsquare := pow_le_pow_left₀ hε.le hεX 2
+  rw [sq_abs] at hsquare
+  have hlt : Y n θ * Z n θ < ε ^ 2 := calc
+    _ ≤ Y n θ * |Z n θ| := mul_le_mul_of_nonneg_left (le_abs_self _) (hY₀ n θ)
+    _ ≤ M * |Z n θ| := mul_le_mul_of_nonneg_right (hb.1.trans (le_max_left _ _)) (abs_nonneg _)
+    _ < M * (ε ^ 2 / M) := mul_lt_mul_of_pos_left hb.2 hM
+    _ = ε ^ 2 := by rw [mul_div_cancel₀ _ hM.ne']
+  exact hlt.not_ge (hsquare.trans (h n θ))
+
 /-- P420 astra §2, first SGD step (M; P422: restore on the same matrices). Use first_profiles for
 both trajectories, at the same θ except for Q. Use mixture_stability on the
 two preactivations and Cauchy–Schwarz on the first Q update (oₚ(1) in normalized row norm). -/
@@ -889,7 +962,155 @@ theorem first_read_comparison (hs : MoeSmooth act dact ddact φ dφ ddφ)
     Programs.Tight (EarlyLaw N) (fun n θ => (∑ i, (ungatedH act dact η dl xs S b n θ i)^2) / n) ∧
     InProbClose (EarlyLaw N) (fun n θ => key act xs b e n
       (moeSgdStep act dact φ dφ (1 / (n : ℝ)) η dl xs S θ)) (proxyRead act dact η dl xs S b e) := by
-  sorry
+  classical
+  let step (n : ℕ) (θ : MoeW N n) := moeSgdStep act dact φ dφ (1 / (n : ℝ)) η dl xs S θ
+  let H (n : ℕ) (θ : MoeW N n) := moeH act (step n θ) (xs b)
+  let Hbar := ungatedH act dact η dl xs S b
+  let Q (n : ℕ) (θ : MoeW N n) := wQ θ e
+  let Q' (n : ℕ) (θ : MoeW N n) := wQ (step n θ) e
+  let α (j : Fin B × Fin N) (n : ℕ) (θ : MoeW N n) :=
+    dl j.1 (moeOut act φ (1 / (n : ℝ)) (S j.1) θ (xs j.1)) *
+      moeDLogit act φ dφ (1 / (n : ℝ)) (S j.1) θ (xs j.1) j.2
+  let β (j : Fin B × Fin N) (n : ℕ) (θ : MoeW N n) :=
+    dl j.1 (moeOut act φ (1 / (n : ℝ)) (S j.1) θ (xs j.1)) *
+      moeGate act φ (1 / (n : ℝ)) (S j.1) θ (xs j.1) j.2
+  let βbar (j : Fin B × Fin N) := if j.2 ∈ S j.1 then dl j.1 0 / (S j.1).card else 0
+  let k (a : Fin B) := -η * ∑ l, xs a l * xs b l
+  let D (a : Fin B) (n : ℕ) (θ : MoeW N n) (i : Fin n) := dact (moeH1 θ (xs a) i)
+  have hvD (a : Fin B) (p : ℕ) : Programs.Tight (EarlyLaw N)
+      (fun n θ => (∑ i, |D a n θ i| ^ p) / n) :=
+    tight_moments_map (fun q => h.pre q a) hs.dact_c11 p
+  -- The base preactivation, followed by the router and expert profiles.
+  let J := Option ((Fin B × Fin N) ⊕ (Fin B × Fin N))
+  let v : J → ∀ n, MoeW N n → Fin n → ℝ
+    | none => fun _ θ i => moeH1 θ (xs b) i
+    | some (.inl j) => fun n θ i => k j.1 * (D j.1 n θ i * wQ θ j.2 i)
+    | some (.inr j) => fun n θ i => k j.1 * (D j.1 n θ i * expertBack act dact (xs j.1) θ j.2 i)
+  let c : J → ∀ n, MoeW N n → ℝ
+    | none => fun _ _ => 1
+    | some (.inl j) => α j
+    | some (.inr j) => β j
+  let d : J → ℝ
+    | none => 1
+    | some (.inl _) => 0
+    | some (.inr j) => βbar j
+  have hcd (j : J) : InProbTo (EarlyLaw N) (c j) (d j) := by
+    rcases j with _ | (j | j)
+    · exact Programs.CvP.const 1
+    · exact (hc j.1 j.2).1
+    · exact (hc j.1 j.2).2
+  have hv (j : J) (p : ℕ) : Programs.Tight (EarlyLaw N) (fun n θ => (∑ i, |v j n θ i| ^ p) / n) := by
+    rcases j with _ | (j | j)
+    · exact h.pre p b
+    · exact tight_moment_const_mul (tight_moment_mul (hvD j.1 _) (h.rowQ _ j.2)) (k j.1)
+    · exact tight_moment_const_mul (tight_moment_mul (hvD j.1 _) (h.back _ j.1 j.2)) (k j.1)
+  have hprof {n : ℕ} (hn : 0 < n) (θ : MoeW N n) :=
+    first_profiles (act := act) (dact := dact) (φ := φ) (dφ := dφ) (η := η)
+      (dl := dl) (xs := xs) hn θ S (xs b)
+  have hH (n : ℕ) (θ : MoeW N n) (i : Fin n) : H n θ i = act (∑ j, c j n θ * v j n θ i) := by
+    obtain rfl | hn := Nat.eq_zero_or_pos n
+    · exact i.elim0
+    change act (moeH1 (step n θ) (xs b) i) = _
+    apply congrArg act
+    rw [(hprof hn θ).1 i]
+    rw [Fintype.sum_option, sub_eq_add_neg, ← neg_mul]
+    simp only [Fintype.sum_sum_type, Fintype.sum_prod_type, c, v, one_mul]
+    simp only [Finset.mul_sum, ← Finset.sum_add_distrib]
+    apply congrArg (fun z : ℝ => moeH1 θ (xs b) i + z)
+    apply Finset.sum_congr rfl
+    intro a _
+    apply Finset.sum_congr rfl
+    intro f _
+    dsimp only [k, D, α, β]
+    ring
+  have hHbar (n : ℕ) (θ : MoeW N n) (i : Fin n) : Hbar n θ i = act (∑ j, d j * v j n θ i) := by
+    obtain rfl | hn := Nat.eq_zero_or_pos n
+    · exact i.elim0
+    let θ₀ : MoeW N n := (wU θ, 0, wW θ, wW2 θ, wv θ)
+    have hβ (a : Fin B) (f : Fin N) :
+        dl a 0 * moeGate act (fun _ => 1) (1 / (n : ℝ)) (S a) θ₀ (xs a) f = βbar (a, f) := by
+      by_cases hf : f ∈ S a
+      · simp [moeGate, βbar, hf, div_eq_mul_inv]
+      · simp [moeGate, βbar, hf]
+    change act (moeH1 (moeSgdStep act dact (fun _ => 1) (fun _ => 0) (1 / (n : ℝ))
+      η (fun a _ => dl a 0) xs S θ₀) (xs b) i) = _
+    apply congrArg act
+    rw [(first_profiles (η := η) (xs := xs) (dl := fun a _ => dl a 0) (act := act)
+      (dact := dact) (φ := fun _ => 1) (dφ := fun _ => 0) hn θ₀ S (xs b)).1 i]
+    simp only [moeDLogit, zero_div, zero_mul, ite_self, hβ, mul_zero, zero_add]
+    change moeH1 θ (xs b) i - η * (∑ a, (∑ l, xs a l * xs b l) * D a n θ i *
+      ∑ f, βbar (a, f) * expertBack act dact (xs a) θ f i) = _
+    rw [Fintype.sum_option, sub_eq_add_neg, ← neg_mul]
+    simp only [Fintype.sum_sum_type, Fintype.sum_prod_type, d, v, one_mul,
+      zero_mul, Finset.sum_const_zero, zero_add, Finset.mul_sum]
+    apply congrArg (fun z : ℝ => moeH1 θ (xs b) i + z)
+    apply Finset.sum_congr rfl
+    intro a _
+    apply Finset.sum_congr rfl
+    intro f _
+    dsimp only [k]
+    ring
+  obtain ⟨hbar, hdiff⟩ := mixture_stability (EarlyLaw N) v c d hcd hv hs.act_c11
+  have hbar' : Programs.Tight (EarlyLaw N) (fun n θ => Programs.Stab.ms (Hbar n θ)) := by
+    simpa only [Programs.Stab.ms, hHbar] using hbar
+  have hdiff' : InProbTo (EarlyLaw N) (fun n θ => Programs.Stab.ms (H n θ - Hbar n θ)) 0 := by
+    simpa only [Programs.Stab.ms, Pi.sub_apply, hH, hHbar] using hdiff
+  refine ⟨hbar', ?_⟩
+  have hdiffT : Programs.Tight (EarlyLaw N) (fun n θ => Programs.Stab.ms (H n θ - Hbar n θ)) := by
+    intro δ hδ
+    refine ⟨1, (ENNReal.tendsto_nhds_zero.1 (hdiff' 1 zero_lt_one) δ hδ).mono fun n hn => ?_⟩
+    exact (measure_mono fun θ (hθ : 1 < Programs.Stab.ms (H n θ - Hbar n θ)) =>
+      show 1 ≤ |Programs.Stab.ms (H n θ - Hbar n θ) - 0| by
+        rw [sub_zero]
+        exact hθ.le.trans (le_abs_self _)).trans hn
+  have hHT : Programs.Tight (EarlyLaw N) (fun n θ => Programs.Stab.ms (H n θ)) := by
+    refine Programs.Tight.mono (Eventually.of_forall fun n θ => ?_)
+      ((hdiffT.const_mul (a := 2) zero_le_two).add (hbar'.const_mul (a := 2) zero_le_two))
+    simpa only [sub_add_cancel] using Programs.Stab.ms_add_le (H n θ - Hbar n θ) (Hbar n θ)
+  let u (a : Fin B) (n : ℕ) (θ : MoeW N n) (i : Fin n) := -η * moeH act θ (xs a) i
+  have hu (a : Fin B) (p : ℕ) : Programs.Tight (EarlyLaw N) (fun n θ => (∑ i, |u a n θ i| ^ p) / n) :=
+    tight_moment_const_mul (tight_moments_map (fun q => h.pre q a) hs.act_c11 p) (-η)
+  have hid : C11W (fun z : ℝ => z) (fun _ => 1) := by
+    refine ⟨fun z => hasDerivAt_id z, 0, 0, ?_⟩
+    simp
+  have hQ (n : ℕ) (θ : MoeW N n) (i : Fin n) :
+      Q' n θ i - Q n θ i = ∑ a, α (a, e) n θ * u a n θ i := by
+    obtain rfl | hn := Nat.eq_zero_or_pos n
+    · exact i.elim0
+    change wQ (step n θ) e i - wQ θ e i = _
+    rw [(hprof hn θ).2 e i, sub_sub_cancel_left, ← neg_mul, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro a _
+    exact mul_left_comm _ _ _
+  -- The router update is itself a mixture, with identity activation and zero frozen coefficients.
+  have hQdiff : InProbTo (EarlyLaw N) (fun n θ => Programs.Stab.ms (Q' n θ - Q n θ)) 0 := by
+    have := (mixture_stability (EarlyLaw N) u (fun a => α (a, e)) (fun _ => 0)
+      (fun a => (hc a e).1) hu hid).2
+    simpa only [Programs.Stab.ms, Pi.sub_apply, hQ, zero_mul, Finset.sum_const_zero, sub_zero] using this
+  have hQT : Programs.Tight (EarlyLaw N) (fun n θ => Programs.Stab.ms (Q n θ)) := by
+    simpa only [Programs.Stab.ms, Q, sq_abs] using h.rowQ 2 e
+  let A (n : ℕ) (θ : MoeW N n) := (∑ i, (Q' n θ i - Q n θ i) * H n θ i) / n
+  let E (n : ℕ) (θ : MoeW N n) := (∑ i, Q n θ i * (H n θ i - Hbar n θ i)) / n
+  have hA : Programs.CvP (EarlyLaw N) A 0 :=
+    read_zero_of_sq_le_mul hHT hQdiff (fun n θ => Programs.Stab.ms_nonneg (H n θ)) fun n θ => by
+      rw [mul_comm]
+      exact Programs.Stab.avg_mul_sq_le (Q' n θ - Q n θ) (H n θ)
+  have hE : Programs.CvP (EarlyLaw N) E 0 :=
+    read_zero_of_sq_le_mul hQT hdiff' (fun n θ => Programs.Stab.ms_nonneg (Q n θ)) fun n θ =>
+      Programs.Stab.avg_mul_sq_le (Q n θ) (H n θ - Hbar n θ)
+  have hclose : Programs.CvP (EarlyLaw N) (fun n θ => key act xs b e n (step n θ) -
+      proxyRead act dact η dl xs S b e n θ) 0 := by
+    refine Programs.CvP.congr (fun n θ => ?_) (by simpa only [add_zero] using hA.add hE)
+    change A n θ + E n θ = (1 / (n : ℝ)) * (∑ i, Q' n θ i * H n θ i) -
+      (∑ i, Q n θ i * Hbar n θ i) / n
+    dsimp only [A, E]
+    rw [one_div_mul_eq_div, ← add_div, ← sub_div, ← Finset.sum_add_distrib, ← Finset.sum_sub_distrib]
+    congr 1
+    apply Finset.sum_congr rfl
+    intro i _
+    ring
+  intro ε hε
+  simpa only [sub_zero] using hclose ε hε
 
 /-- The clamped step has measurable coordinates, even without regularity of the loss. -/
 private theorem measurable_ungatedH (ha : Continuous act) (hd : Continuous dact)
