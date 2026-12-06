@@ -4,7 +4,7 @@ import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Restore
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Early
 
 namespace TensorEngine
-open TopKLimit TopKLimit.B6
+open TopKLimit TopKLimit.FrozenClt
 
 /-- Joint frozen-logit CLT with the first centers and contrasts identified. -/
 theorem moe_frozen_gaussian_clt_identity_holds : moe_frozen_gaussian_clt_identity := by

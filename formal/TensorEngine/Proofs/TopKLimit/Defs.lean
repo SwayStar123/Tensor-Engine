@@ -6,6 +6,7 @@
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 import TensorEngine.OpsReal.Route
 import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.Gauss
 
 open MeasureTheory Filter Topology
@@ -84,6 +85,11 @@ theorem inLawTo_iff_tendstoInDistribution {E : Type*} [TopologicalSpace E] [Meas
 def gaussLaw {I : Type*} [Fintype I] (R : I → I → ℝ) : Measure (I → ℝ) :=
   (Programs.stdG I).map fun ξ i => ∑ j, R i j * ξ j
 
+instance gaussLaw_isProbability {I : Type*} [Fintype I] (R : I → I → ℝ) :
+    IsProbabilityMeasure (gaussLaw R) := by
+  unfold gaussLaw
+  infer_instance
+
 /-- The centred Gaussian field over `Fin N × I` with covariance `δ_ee' (R Rᵀ)_jj'`: `N` independent copies of a
     Gaussian vector over `I` with covariance `R Rᵀ`. -/
 def gaussField {I : Type*} [Fintype I] (N : ℕ) (R : I → I → ℝ) : Measure (Fin N → I → ℝ) :=
@@ -132,6 +138,10 @@ def wW2 {n : ℕ} (θ : MoeW N n) : Fin N → Fin n → Fin n → ℝ := θ.2.2.
 /-- The readout `v`. -/
 def wv {n : ℕ} (θ : MoeW N n) : Fin n → ℝ := θ.2.2.2.2
 
+instance weightLaw_isProbability (m d : ℕ) : IsProbabilityMeasure (Limits.weightLaw m d) := by
+  unfold Limits.weightLaw
+  infer_instance
+
 /-- The iid weights of one projection matrix per expert. -/
 def expertLaw (N n : ℕ) : Measure (Fin N → Fin n → Fin n → ℝ) :=
   Measure.pi fun _ : Fin N => Limits.weightLaw n n
@@ -144,6 +154,10 @@ instance (N n : ℕ) : IsProbabilityMeasure (expertLaw N n) := by
 def moeLaw (N n : ℕ) : Measure (MoeW N n) :=
   (Limits.weightLaw n 2).prod ((Limits.weightLaw N n).prod ((expertLaw N n).prod
     ((expertLaw N n).prod (Programs.stdPi n))))
+
+instance moeLaw_isProbability (N n : ℕ) : IsProbabilityMeasure (moeLaw N n) := by
+  unfold moeLaw Programs.stdPi
+  infer_instance
 
 section Moe
 
@@ -382,6 +396,81 @@ def NoReachableSplit (k : ℕ) (a : Hist T B N → Fin T → Fin B → Fin N →
 /-- `g` is C¹ with derivative `dg`, and `dg` is Lipschitz with a polynomial weight (a weighted C^{1,1} bound). -/
 def C11W (g dg : ℝ → ℝ) : Prop :=
   (∀ z, HasDerivAt g (dg z) z) ∧ ∃ L : ℝ, ∃ p : ℕ, ∀ x y, |dg x - dg y| ≤ L * (1 + |x| + |y|) ^ p * |x - y|
+
+/-- The derivative and its Lipschitz constant on a scalar ball have a common envelope. -/
+lemma C11W.deriv_envelope {g dg : ℝ → ℝ} (hg : C11W g dg) :
+    ∃ A ≥ (0 : ℝ), ∃ q : ℕ, ∀ T ≥ (0 : ℝ), ∀ u v : ℝ, ‖u‖ ≤ T → ‖v‖ ≤ T →
+      ‖dg u‖ ≤ A * (1 + T + T)^q ∧
+      ‖dg u - dg v‖ ≤ A * (1 + T + T)^q * ‖u - v‖ := by
+  obtain ⟨_, L, p, hL⟩ := hg
+  let A := ‖dg 0‖ + max L 0
+  have hA : 0 ≤ A := add_nonneg (norm_nonneg _) (le_max_right _ _)
+  refine ⟨A, hA, p + 1, ?_⟩
+  intro T hT u v hu hv
+  let r := 1 + T + T
+  have hr : 1 ≤ r := by
+    dsimp [r]
+    linarith
+  have hdiff (w : ℝ) (hw : ‖w‖ ≤ T) :
+      ‖dg u - dg w‖ ≤ max L 0 * r^p * ‖u - w‖ := by
+    refine (hL u w).trans ?_
+    have hbase : 1 + ‖u‖ + ‖w‖ ≤ r := add_le_add (add_le_add le_rfl hu) hw
+    rw [← Real.norm_eq_abs u, ← Real.norm_eq_abs w, ← Real.norm_eq_abs (u - w)]
+    gcongr
+    exact le_max_left _ _
+  constructor
+  · have hpow : 1 ≤ r^(p + 1) := one_le_pow₀ hr
+    calc
+      ‖dg u‖ ≤ ‖dg u - dg 0‖ + ‖dg 0‖ := norm_le_norm_sub_add _ _
+      _ ≤ max L 0 * r^p * ‖u - 0‖ + ‖dg 0‖ :=
+        add_le_add (hdiff 0 (by simpa using hT)) le_rfl
+      _ ≤ max L 0 * r^(p + 1) + ‖dg 0‖ * r^(p + 1) := by
+        rw [pow_succ r p, ← mul_assoc, sub_zero]
+        have hur : ‖u‖ ≤ r := hu.trans (by
+          dsimp [r]
+          linarith)
+        exact add_le_add (mul_le_mul_of_nonneg_left hur (by positivity))
+          (le_mul_of_one_le_right (norm_nonneg _) hpow)
+      _ = A * r^(p + 1) := by
+        dsimp [A]
+        ring
+  · refine (hdiff v hv).trans ?_
+    gcongr
+    · exact le_add_of_nonneg_left (norm_nonneg _)
+    · exact Nat.le_succ p
+
+/-- A polynomial derivative bound gives a polynomially weighted mean-value bound. -/
+lemma C11W.pl {act dact : ℝ → ℝ} (ha : C11W act dact) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∃ p : ℕ, Limits.PLn act C p := by
+  obtain ⟨A, hA, q, h⟩ := ha.deriv_envelope
+  refine ⟨A * 2 ^ q, by positivity, q, fun x y => ?_⟩
+  let R := ‖x‖ + ‖y‖
+  have hx : x ∈ Metric.closedBall (0 : ℝ) R := by
+    simpa [R] using le_add_of_nonneg_right (norm_nonneg y)
+  have hy : y ∈ Metric.closedBall (0 : ℝ) R := by
+    simpa [R] using le_add_of_nonneg_left (norm_nonneg x)
+  have hder (z : ℝ) (hz : z ∈ Metric.closedBall (0 : ℝ) R) :
+      ‖deriv act z‖ ≤ (A * 2 ^ q) * (1 + R) ^ q := by
+    have hz' : ‖z‖ ≤ R := by simpa using hz
+    rw [(ha.1 z).deriv, mul_assoc, ← mul_pow]
+    refine (h R (by positivity) z z hz' hz').1.trans ?_
+    gcongr
+    linarith
+  simpa only [Real.norm_eq_abs, R, add_assoc] using
+    (convex_closedBall (0 : ℝ) R).norm_image_sub_le_of_norm_deriv_le
+      (fun z _ => (ha.1 z).differentiableAt) hder hy hx
+
+lemma C11W.growth {g dg : ℝ → ℝ} (h : C11W g dg) :
+    ∃ A : ℝ, 0 ≤ A ∧ ∃ r : ℕ, ∀ x, |g x| ≤ A * (1 + |x|) ^ r := by
+  obtain ⟨C, _, p, hpl⟩ := C11W.pl h
+  exact ⟨|g 0| + |C|, by positivity, p + 1,
+    fun x => by simpa only [Real.norm_eq_abs] using hpl.growth x⟩
+
+lemma C11W.continuous {g dg : ℝ → ℝ} (hg : C11W g dg) : Continuous g :=
+  continuous_iff_continuousAt.mpr fun x => (hg.1 x).continuousAt
+
+lemma C11W.measurable {g dg : ℝ → ℝ} (hg : C11W g dg) : Measurable g :=
+  hg.continuous.measurable
 
 /-- The smoothness of the frozen-field CLT (P422 §2, P423 item 1): weighted C^{1,1} activation, scores and their
     derivatives (both maps weighted C^{2,1}), with positive scores. -/

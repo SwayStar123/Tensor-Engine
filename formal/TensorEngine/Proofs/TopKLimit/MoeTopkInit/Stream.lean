@@ -12,14 +12,6 @@ namespace TensorEngine.TopKLimit
 
 variable {B N n d : ℕ}
 
-instance weightLaw_isProbability (m d : ℕ) : IsProbabilityMeasure (Limits.weightLaw m d) := by
-  unfold Limits.weightLaw
-  infer_instance
-
-instance moeLaw_isProbability (N n : ℕ) : IsProbabilityMeasure (moeLaw N n) := by
-  unfold moeLaw
-  infer_instance
-
 private instance : ENNReal.HolderTriple 4 4 2 := ⟨by
   rw [show (4 : ENNReal) = 2 * 2 by norm_num, ENNReal.mul_inv (by simp) (by simp), ← two_mul,
     ← mul_assoc, ENNReal.mul_inv_cancel (by simp) (by simp), one_mul]⟩
@@ -57,6 +49,18 @@ lemma continuous_moeH {act : ℝ → ℝ} (hact : Continuous act) (x : Fin 2 →
   simp only [Ops.dot_eq, mul_one]
   fun_prop
 
+/-- The iid-row LLN needs only a square-integrable Gram integrand. -/
+theorem streamGram_input_inProb_of_memLp {act : ℝ → ℝ}
+    (xs : Fin B → Fin 2 → ℝ) (b b' : Fin B)
+    (hψ : MemLp (fun z : Fin 2 → ℝ => act (∑ l, z l * xs b l) * act (∑ l, z l * xs b' l))
+      2 (Programs.stdPi 2)) :
+    Programs.CvP (fun n => Limits.weightLaw n 2)
+      (fun n U => (1 / (n : ℝ)) * ∑ i,
+        act (∑ l, U i l * xs b l) * act (∑ l, U i l * xs b' l))
+      (streamKer act xs b b') := by
+  simpa only [Programs.CvP, Programs.stdPi, Limits.weightLaw, div_eq_inv_mul, one_mul, mul_one, streamKer] using
+    Programs.CvP.pi_mean (Programs.stdPi 2) hψ
+
 /-- The stream Gram as a statistic of the first Gaussian matrix alone. -/
 theorem streamGram_input_inProb {act : ℝ → ℝ} {L : NNReal} (hact : LipschitzWith L act)
     (xs : Fin B → Fin 2 → ℝ) (b b' : Fin B) :
@@ -64,10 +68,7 @@ theorem streamGram_input_inProb {act : ℝ → ℝ} {L : NNReal} (hact : Lipschi
       (fun n U => (1 / (n : ℝ)) * ∑ i,
         act (∑ l, U i l * xs b l) * act (∑ l, U i l * xs b' l))
       (streamKer act xs b b') := by
-  let ψ (z : Fin 2 → ℝ) := act (∑ l, z l * xs b l) * act (∑ l, z l * xs b' l)
-  have hψ : MemLp ψ 2 (Programs.stdPi 2) :=
-    (memLp_four_act_read hact (xs b)).mul (memLp_four_act_read hact (xs b'))
-  simpa only [Programs.CvP, Programs.stdPi, Limits.weightLaw, ψ, div_eq_inv_mul, one_mul, mul_one, streamKer] using
-    Programs.CvP.pi_mean (Programs.stdPi 2) hψ
+  exact streamGram_input_inProb_of_memLp xs b b'
+    ((memLp_four_act_read hact (xs b)).mul (memLp_four_act_read hact (xs b')))
 
 end TensorEngine.TopKLimit

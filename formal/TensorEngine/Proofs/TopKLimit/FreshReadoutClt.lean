@@ -11,13 +11,6 @@ namespace TensorEngine
 
 open TopKLimit Blocks Programs
 
-private lemma matrixGaussian {α β : Type*} [Fintype α] [Fintype β] [DecidableEq α] [DecidableEq β]
-    (A : Matrix β α ℝ) :
-    (stdG α).map (fun q => WithLp.toLp 2 (A *ᵥ q)) =
-      multivariateGaussian 0 (A * A.transpose) := by
-  change (stdG α).map (matCLM A ∘ WithLp.toLp 2) = _
-  rw [← Measure.map_map (matCLM A).continuous.measurable (by fun_prop), stdG_map_toLp, rows_gauss]
-
 private lemma empiricalBlockGram {N M n : ℕ} (H : Fin M → Fin n → ℝ) :
     bdMat (ι := Fin N) (fun j i => H j i / Real.sqrt n) *
         (bdMat (ι := Fin N) (fun j i => H j i / Real.sqrt n)).transpose =
@@ -226,7 +219,7 @@ theorem fresh_readout_clt_identity_holds : fresh_readout_clt_identity := by
           exact ae_of_all _ fun q => by simp only [u, L, hrow]
         _ = ∫ z, ψ z ∂(stdG (Fin N × Fin n)).map L :=
           (integral_map hLm.aemeasurable hψ.aestronglyMeasurable).symm
-        _ = _ := by rw [show (stdG (Fin N × Fin n)).map L = _ from matrixGaussian (A n ω)]; rfl
+        _ = _ := by rw [show (stdG (Fin N × Fin n)).map L = _ from Blocks.stdG_map_matrix_toLp (A n ω)]; rfl
     -- At the limiting covariance the readout has the law of the specified factor R.
     have hchar₀ : charFun (law : Measure J) t =
         charFun (multivariateGaussian 0 K') (WithLp.ofLp t).1 * ∫ y, phase y ∂μY := by
@@ -240,7 +233,7 @@ theorem fresh_readout_clt_identity_holds : fresh_readout_clt_identity := by
         show ν = (gaussField N R).prod μY from rfl,
         ← Measure.map_prod_map _ _ hp₁ hp₂, charFun_prod]
       have hgauss : (gaussField N R).map p₁ = multivariateGaussian 0 K' := by
-        rw [gaussField_eq_map_gaussLaw, Measure.map_map hp₁ (by fun_prop), ← matrixGaussian B]
+        rw [gaussField_eq_map_gaussLaw, Measure.map_map hp₁ (by fun_prop), ← Blocks.stdG_map_matrix_toLp B]
         unfold gaussLaw
         exact Measure.map_map (hp₁.comp (by fun_prop)) (by fun_prop)
       let χ (z : F) := Complex.exp ((⟪z, (WithLp.ofLp t).2⟫ : ℝ) * Complex.I)

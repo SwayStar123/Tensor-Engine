@@ -90,12 +90,6 @@ theorem moe_topk_sgd_two_scale_of_clt (act dact φ dφ : ℝ → ℝ) (hφ : Str
       (Real.tendsto_sqrt_atTop.comp tendsto_natCast_atTop_atTop)).congr' ?_
     filter_upwards [hevent] with n hn
     simp [δ, hn, Function.comp_def]
-  have (n : ℕ) : IsProbabilityMeasure (moeLaw N n) := by
-    unfold moeLaw
-    infer_instance
-  have : IsProbabilityMeasure (gaussLaw R) := by
-    unfold gaussLaw
-    infer_instance
   have hs := (no_reachable_split_iff_identity_holds k hk a R).mp hsplit
   -- Only the history part of the transfer is needed, so take a constant readout.
   have hL (A : Hist (T + 1) B N) :

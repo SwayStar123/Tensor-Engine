@@ -7,10 +7,11 @@ import TensorEngine.Proofs.TopKLimit.Defs
 open MeasureTheory Filter Topology
 noncomputable section
 
-namespace TensorEngine.TopKLimit.B6
+namespace TensorEngine.TopKLimit.FrozenClt
 open Programs
 
 abbrev Vec (k : ℕ) := Fin k → ℝ
+abbrev Key (T B N : ℕ) := Hist (T+1) B N × Fin (T+1) × Fin B × Fin N
 abbrev Slot := (k : ℕ) → Vec k → Vec k → ℝ
 
 /-- Local scalar regularity with polynomial bounds in the row radius. -/
@@ -28,6 +29,21 @@ def selectCLM {k a : ℕ} (e : Fin a → Fin k) : Vec k →L[ℝ] Vec a :=
 lemma norm_selectCLM {k a : ℕ} (e : Fin a → Fin k) (v : Vec k) :
     ‖selectCLM e v‖ ≤ ‖v‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun i => norm_le_pi_norm v (e i)
+
+/-- A derivative bound along a segment controls the remainder after subtracting the base derivative. -/
+lemma norm_taylor_le {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    [NormedAddCommGroup F] [NormedSpace ℝ F] {f : E → F} {D : E → E →L[ℝ] F} {x y : E} {C : ℝ}
+    (hd : ∀ z ∈ segment ℝ x y, HasFDerivAt f (D z) z)
+    (hC : ∀ z ∈ segment ℝ x y, ‖D z - D x‖ ≤ C * ‖y - x‖) :
+    ‖f y - f x - D x (y - x)‖ ≤ C * ‖y - x‖ ^ 2 := by
+  have h := (convex_segment x y).norm_image_sub_le_of_norm_hasFDerivWithin_le
+    (fun z hz => ((hd z hz).sub (D x).hasFDerivAt).hasFDerivWithinAt)
+    hC (left_mem_segment ℝ x y) (right_mem_segment ℝ x y)
+  have he : f y - f x - D x (y - x) = (f y - D x y) - (f x - D x x) := by
+    rw [map_sub]
+    abel
+  rw [he, pow_two, ← mul_assoc]
+  exact h
 
 /-- Polynomial bounds for values and derivatives on a fixed scalar neighborhood. -/
 lemma Regular.row_envelope {f : Slot} (hf : Regular f) (k : ℕ) (s : Vec k) :
@@ -121,6 +137,14 @@ lemma Regular.row_envelope {f : Slot} (hf : Regular f) (k : ℕ) (s : Vec k) :
   gcongr
   · exact le_add_of_nonneg_left (norm_nonneg _)
   · omega
+
+/-- Polynomial derivative growth at a fixed scalar prefix. -/
+lemma Regular.slot_growth {f : Slot} (hf : Regular f) (k : ℕ) (u : Vec k) :
+    ∃ B ≥ 0, ∃ b : ℕ, ∀ z : Vec k,
+      ‖fderiv ℝ (Function.uncurry (f k)) (u, z)‖ ≤ B * (1 + ‖z‖) ^ b := by
+  obtain ⟨δ, hδ, B, hB, b, h⟩ := hf.row_envelope k u
+  have hu : ‖u - u‖ < δ := by simpa using hδ
+  exact ⟨B, hB, b, fun z => (h ‖z‖ (norm_nonneg z) (u, z) (u, z) hu hu le_rfl le_rfl).2.2.1⟩
 
 /-- Fixed scalar parameters leave a pseudo-Lipschitz row function. -/
 lemma Regular.row_pl {f : Slot} (hf : Regular f) (k : ℕ) (s : Vec k) :
@@ -238,4 +262,4 @@ lemma measurable_moeSgdStep (ha : Measurable act) (hda : Measurable dact)
 
 end Measurability
 
-end TensorEngine.TopKLimit.B6
+end TensorEngine.TopKLimit.FrozenClt

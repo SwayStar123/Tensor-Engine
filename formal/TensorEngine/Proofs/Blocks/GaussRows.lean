@@ -65,6 +65,14 @@ theorem rows_gauss (A : Matrix β α ℝ) :
 
 lemma stdG_map_toLp : (stdG α).map (WithLp.toLp 2) = stdGaussian (EuclideanSpace ℝ α) := map_pi_eq_stdGaussian
 
+/-- Apply a matrix to iid standard Gaussian coordinates. -/
+lemma stdG_map_matrix_toLp {α β : Type*} [Fintype α] [Fintype β] [DecidableEq α] [DecidableEq β]
+    (A : Matrix β α ℝ) :
+    (stdG α).map (fun q => WithLp.toLp 2 (A *ᵥ q)) =
+      multivariateGaussian 0 (A * A.transpose) := by
+  change (stdG α).map (matCLM A ∘ WithLp.toLp 2) = _
+  rw [← Measure.map_map (matCLM A).continuous.measurable (by fun_prop), stdG_map_toLp, rows_gauss]
+
 /-- **Two matrices with the same A Aᵀ push the iid N(0, 1) vector to the same law.** -/
 theorem map_rows_eq {γ : Type*} [Fintype γ] [DecidableEq γ] (A : Matrix β α ℝ) (B : Matrix β γ ℝ)
     (h : A * A.transpose = B * B.transpose) :

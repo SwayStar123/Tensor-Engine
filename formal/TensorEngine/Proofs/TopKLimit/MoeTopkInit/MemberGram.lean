@@ -54,12 +54,6 @@ private lemma map_input_expert (e : Fin N) :
   rw [← Measure.map_prod_map _ _ measurable_id (measurable_pi_apply e), Measure.map_id]
   exact congrArg ((Limits.weightLaw n 2).prod) (measurePreserving_eval _ e).map_eq
 
-private lemma stdG_curry {I J : Type*} [Fintype I] [Fintype J] :
-    (stdG (I × J)).map (MeasurableEquiv.curry I J ℝ) =
-      Measure.pi (fun _ : I => stdG J) := by
-  simpa only [Measure.infinitePi_eq_pi, stdG] using
-    (Measure.infinitePi_map_curry (fun (_ : I) (_ : J) => gaussianReal 0 1))
-
 /-- Turn fresh output-row noise into the original expert-major organization of the weights. -/
 private def expertLayout (z : Fin n → (Fin N × Fin n → ℝ)) : ExpertW N n :=
   fun e i j => z i (e, j)
@@ -79,11 +73,11 @@ private lemma map_expertLayout (N n : ℕ) :
     measurable_pi_iff.mpr fun i => c.measurable.comp (measurable_pi_apply i)
   have hfun : expertLayout ∘ a =
       ((fun p : Fin N → Fin n × Fin n → ℝ => fun i => c (p i)) ∘ b) ∘ reindex := rfl
-  rw [← stdG_curry, Measure.map_map hm a.measurable, hfun,
+  rw [← (stdG_curry _ _).map_eq, Measure.map_map hm a.measurable, hfun,
     ← Measure.map_map (hcm.comp b.measurable) reindex.measurable, hr,
-    ← Measure.map_map hcm b.measurable, stdG_curry,
+    ← Measure.map_map hcm b.measurable, (stdG_curry _ _).map_eq,
     Measure.pi_map_pi (fun _ => c.measurable.aemeasurable)]
-  simp_rw [show (stdG (Fin n × Fin n)).map c = Limits.weightLaw n n from stdG_curry]
+  simp_rw [show (stdG (Fin n × Fin n)).map c = Limits.weightLaw n n from (stdG_curry _ _).map_eq]
   rfl
 
 private def inputProj (act : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (U : Fin n → Fin 2 → ℝ) :

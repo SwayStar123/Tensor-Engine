@@ -10,10 +10,6 @@ namespace TensorEngine.TopKLimit.FirstStepTie
 
 open Programs
 
-instance (N n : ℕ) : IsProbabilityMeasure (moeLaw N n) := by
-  unfold moeLaw
-  infer_instance
-
 abbrev Mat (n : ℕ) := Fin n → Fin n → ℝ
 abbrev Input (n : ℕ) := Fin n → Fin 2 → ℝ
 
