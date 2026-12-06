@@ -270,16 +270,25 @@ UNCHECKED_EXTENTS = {
     *((kind, "input", "not derived") for kind in ("linear", "position_reduce", "reshape", "spatial_pool",
                                                     "spatial_transform", "unfold")),
 }
+# further ones on a graph with a top-k key mask only: its scores and selector are not known to lie along one layout
+# (`index_maps._together`), so its output and what is computed from it derive none
+UNCHECKED_BEHIND_A_SELECTION = {
+    ("keymask", "output", "not derived"),
+    *((kind, side, "not derived") for kind in ("attend", "concat", "softmax") for side in ("input", "output")),
+}
 
 
 def test_the_extents_not_compared_with_execution_are_the_listed_ones():
-    unchecked = set()
+    unchecked, selected = set(), set()
     for site, _ in results():
         out = site.run()
+        topk = any(op.kind == "keymask" and op.attrs["mode"] == "topk" for op in site.model.graph.ops)
         for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]:
             if (why := soundness.unchecked_extent(site, t, x)) is not None:
-                unchecked.add((site.op.kind, "output" if t is site.op.output else "input", why))
+                entry = (site.op.kind, "output" if t is site.op.output else "input", why)
+                (selected if topk and entry not in UNCHECKED_EXTENTS else unchecked).add(entry)
     assert unchecked == UNCHECKED_EXTENTS
+    assert selected == UNCHECKED_BEHIND_A_SELECTION
 
 
 def test_the_skipped_probes_are_the_listed_ones():

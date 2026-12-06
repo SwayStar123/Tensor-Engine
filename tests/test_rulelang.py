@@ -240,6 +240,8 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how):
     assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
     with pytest.raises(TypeError, match="not an UpdateGains"):
         OnTestedInput(Input(0))
+    with pytest.raises(TypeError, match="positions without fan_in"):     # an `UpdateGains` reads its own positions
+        OnTestedInput(gains, positions=ONE_)
 
 
 def test_activation_gains_state_the_alignment_over_a_growing_count_only():

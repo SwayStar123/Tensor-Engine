@@ -517,16 +517,16 @@ def _eval_UpdateGains(node, env) -> list:
 
 
 def _eval_OnTestedInput(node, env) -> list:
-    routed, fan_in, positions = _python_only(node, env, lambda: (
-        node.routed is not None and holds(node.routed, env),
-        None if node.fan_in is None else _one(evaluate(node.fan_in, env), "fan_in"),
+    routed = _python_only(node, env, lambda: node.routed is not None and holds(node.routed, env))
+    if node.fan_in is None:
+        fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
+        read_under(*rules.tested_use_stated(how, positions, fan_in, routed))
+        return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
+    fan_in, positions = _python_only(node, env, lambda: (
+        _one(evaluate(node.fan_in, env), "fan_in"),
         ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")))
-    if fan_in is not None:
-        read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
-        return evaluate(node.e, env)
-    fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
-    read_under(*rules.tested_use_stated(how, positions, fan_in, routed))
-    return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
+    read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
+    return evaluate(node.e, env)
 
 
 def _eval_SumGains(node, env) -> list:

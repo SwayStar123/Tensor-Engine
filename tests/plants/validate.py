@@ -3,6 +3,7 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
@@ -13,7 +14,7 @@ from unittest import mock
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, derive_for, parameterize, validate, verification
+from tensor_engine import ADAM, SGD, derive_for, exponents, parameterize, validate, verification
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
 from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.exponents import Mono
@@ -34,6 +35,7 @@ from tests import test_gradient_checks as gradient, test_norm_eps_dominance as e
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
+from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, held, reading, watchdog
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
@@ -306,7 +308,43 @@ def _single(bias: bool = False) -> Graph:
     return g
 
 
+def _unplaced(ratios_of):
+    """`validate._unplaced` on the rows `_narrow`'s reads (declared so the default sweep crosses three meetings) are
+    crossed at the sweep ``ratios_of`` picks: the default (meetings inside it) or the second sweep `_past_sweep`
+    plans."""
+    from tests.test_conformance_coverage import _crossed, _narrow_declared
+    traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
+    rows = _crossed(d, validate.DEFAULT_RATIOS)
+    sweep = validate._past_sweep(rows, "width", validate.DEFAULT_RATIOS, traced.bases["width"], {}, None)
+    return validate._unplaced(_crossed(d, ratios_of(sweep)))
+
+
+def _read_ahead(*names: str, fork_fails: int = 0, lock=None):
+    """`_own_rows` over ``names`` in two workers (`tests.test_own_rows.reading`), fork ``fork_fails`` failing, ``lock``
+    held by another thread throughout (a half-second budget)."""
+    with (watchdog(120), reading([]), failing_fork(fork_fails) if fork_fails else nullcontext(),
+          held(lock) if lock else nullcontext()):
+        return validate._own_rows(list(names), budget=0.5 if lock else None)
+
+
+OWN_ROWS = {"tensor_engine.validate:_own_rows": (
+                Plant(lambda: _read_ahead("a", "raises", "c"), lambda: _read_ahead("a", "b", "c"), raises=ValueError),
+                Plant(lambda: _read_ahead("a", "b", "c", fork_fails=2), lambda: _read_ahead("a", "b", "c"),
+                      raises=OSError),
+                Plant(lambda: validate._own_rows(["a", "b"], budget=math.inf), lambda: _read_ahead("a", "b"),
+                      raises=ValueError),
+                Plant(lambda: _read_ahead("a", "b", lock=validate._FORKING), lambda: _read_ahead("a", "b"),
+                      raises=TimeoutError),
+                Plant(lambda: _read_ahead("a", "b", lock=exponents._EMPTY_CONES_LOCK), lambda: _read_ahead("a", "b"),
+                      raises=TimeoutError))}
+
+
 PLANTS = {
+    "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
+                                              lambda: _unplaced(lambda sweep: sweep.ratios)),
+    "tensor_engine.validate:_decoded": Plant(
+        lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", Unrebuilt(1, 2)))), "a"),
+        lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", 1))), "a"), raises=validate.Undecoded),
     "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
                                                   lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
     "tensor_engine.validate:gate": Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
@@ -434,11 +472,11 @@ PLANTS = {
         Plant(lambda: _follows_one(replace(NOTED, stated=()), NOTED), lambda: _follows_one(NOTED, NOTED)),
         Plant(lambda: _follows_one(replace(MISSED, misses=("param V: off", *MISSED.misses)), MISSED),
               lambda: _follows_one(replace(MISSED, misses=(*MISSED.misses, "param V: off")), MISSED))),
-}
+} | (OWN_ROWS if FORKS else {})
 
 NOT_CHECKS = {
     "tensor_engine.validate:CheckReading.__deepcopy__": "a read-only reading's copy is itself",
     "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
     "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",
     "tensor_engine.verification:credited": "a claim's credit lookup (`claims.credit.BRIDGES`)",
-}
+} | ({} if FORKS else dict.fromkeys(OWN_ROWS, "without fork no row is read ahead: nothing is re-raised or unpickled"))

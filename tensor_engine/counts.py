@@ -2,6 +2,7 @@
 attained count, for `solve._use_sum_stated`; and each tensor's position count (`position_counts`)."""
 from __future__ import annotations
 
+from itertools import takewhile
 from typing import NamedTuple
 
 from .exponents import ONE, Mono, is_mono
@@ -192,19 +193,43 @@ def layout_lead(t) -> tuple | None:
     return ("mul", *lead)
 
 
-def arrangement(t, keyed: dict) -> tuple | None:
-    """``t``'s executed axes, for telling whether tensors lie along the same ones: its layout (`lipschitz.layout_of`;
-    the default one is (batch, positions, *dims)) with the example axis, an only position axis (the same axis at any
-    count) and each run of feature dims (a kernel's own to read) as placeholders. None where they are not known: a
-    layout not placing every feature dim, or a default one that has or may have a key axis (`base.key_axis`, its
-    memo ``keyed``): a contraction's operands lay its scores out."""
+def executed_layout(t, keyed: dict) -> tuple | None:
+    """``t``'s executed axes: its layout (`lipschitz.layout_of`), the default (batch, positions, *dims) where it
+    records none. None where they are not known: a layout that does not place every feature dim (`layout_lead`: an
+    input's, handed on by a producer that changes them), or a default one that has or may have a key axis
+    (`base.key_axis`, its memo ``keyed``): a contraction's operands lay its scores out."""
     from .primitives.base import key_axis
     layout = layout_of(t)
+    if layout is not None:
+        return None if layout_lead(t) is None else tuple(layout)
+    return ("batch", None, *t.dims) if key_axis(t, keyed) is False else None
+
+
+def proved_axes(t, keyed: dict) -> tuple[tuple, bool] | None:
+    """The trailing axes of ``t``'s `executed_layout` that are its own, and whether they are all of its axes: every
+    axis of the default layout, a recorded one, or one handed on only by producers keeping their inputs' positions
+    (`index_maps.position_map`); of any other handed-on layout, whose position axes are its input's (a selection
+    shortens or removes one), the trailing feature dims. None where no layout is known."""
+    from .index_maps import position_map
+    layout = executed_layout(t, keyed)
     if layout is None:
-        if key_axis(t, keyed) is not False:
-            return None
-        layout = ("batch", None, *t.dims)
-    elif layout_lead(t) is None:
+        return None
+    if layout_of(t) is None:
+        return layout, True
+    at = t
+    while at.physical_layout is None:
+        if not position_map(at.producer).keeps:
+            return tuple(takewhile(t.dims.__contains__, reversed(layout)))[::-1], False
+        at = at.producer.inputs[0]
+    return layout, True
+
+
+def arrangement(t, keyed: dict) -> tuple | None:
+    """``t``'s `executed_layout`, for telling whether tensors lie along the same axes: the example axis, an only
+    position axis (the same axis at any count) and each run of feature dims (a kernel's own to read) as
+    placeholders. None where it is not known."""
+    layout = executed_layout(t, keyed)
+    if layout is None:
         return None
     axes, positions, features = [], [], list(t.dims)
     for entry in layout:

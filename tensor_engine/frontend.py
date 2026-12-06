@@ -757,6 +757,8 @@ class Traced:
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
     # engine tensor -> the executed axis of each torch axis of the value its FX node (or stack stream) records
     executed_layouts: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    # engine tensor -> the dim the trace tracked along each torch axis of that value (None: a batch or position axis)
+    axis_dims: dict[str, tuple] = field(default_factory=dict)
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
     use_names: dict[str, str] = field(default_factory=dict)  # a linear use's output -> the torch name it reads
@@ -2835,9 +2837,10 @@ def _fingerprint(states: list) -> bytes:
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
-                    leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
+                    leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace (`_fx_trace`) with einsums lowered to matmuls."""
-    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
+    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules,
+                                       stack_traces=stack_traces), inputs)
 
 
 @dataclass
@@ -3259,9 +3262,10 @@ class _UntracedForward(torch.fx.proxy.TraceError):
 
 
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
-              leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
+              leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it; ``m``'s state as it
-    was (`_state_restored`), the graph module holding what the traced forward made and the graph reads."""
+    was (`_state_restored`), the graph module holding what the traced forward made and the graph reads.
+    ``stack_traces``: each node records the stack making its call (Dynamo's always do)."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):     # a torch.nn module without a rule: traced through its forward
             return path in leaf_modules or super().is_leaf_module(module, path) and _module_rule(module) is not None
@@ -3281,6 +3285,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
             return AugmentedProxy(node, self)
 
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
+    tracer.record_stack_traces = stack_traces
     symbolic_error = None
     if not use_export:
         generators = _global_generators()        # not a user torch.Generator or CUDA's
@@ -8612,10 +8617,12 @@ class _Builder:
         return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
 
     def record_layout(self, x: Value) -> None:
-        """`Traced.executed_layouts` of ``x``'s tensor, where each torch axis is one executed axis."""
+        """`Traced.executed_layouts` and `Traced.axis_dims` of ``x``'s tensor, where each torch axis is one executed
+        axis."""
         roles = [axis.role for axis in x.axes]
         if list(x.part_roles()) == roles and sorted(x.physical_axes or x.storage_axes) == sorted(roles):
             self.traced.executed_layouts[x.tensor.name] = tuple(self.executed_axes(None, x))
+            self.traced.axis_dims[x.tensor.name] = tuple(axis.dim if axis.role == "feat" else None for axis in x.axes)
 
     @staticmethod
     def executed_axes(n, x: Value) -> list[int]:

@@ -1686,9 +1686,30 @@ def test_swapped_weight_operands_do_not_correspond():
     """Same ops and targets in the same order, the weight edges exchanged: one tensor's reading would sit on another."""
     plain, swapped = (torch.fx.symbolic_trace(_Chained(swap)) for swap in (False, True))
     base = _node_layout(plain, {})[1]
-    _corresponds(plain, {}, base, "plain")
+    _corresponds(_node_layout(plain, {})[1], base, "plain")
     with pytest.raises(UnsupportedMeasurementError, match="do not correspond"):
-        _corresponds(swapped, {}, base, "swapped")
+        _corresponds(_node_layout(swapped, {})[1], base, "swapped")
+
+
+class _Heads(nn.Module):
+    """``lin(x)`` with two axes swapped and back (``axes``: the transposes' literal arguments) before ``out``."""
+
+    def __init__(self, width, axes=(1, 2)):
+        super().__init__()
+        self.lin, self.out, self.width, self.axes = nn.Linear(width, width), nn.Linear(width, width), width, axes
+
+    def forward(self, x):
+        return self.out(self.lin(x).transpose(*self.axes).relu().transpose(*self.axes))
+
+
+def test_a_build_transposing_other_axes_is_refused_before_any_node_is_read_there():
+    """Codex's case: node signatures hold no literal argument, so a build transposing other axes would correspond.
+    Every build compared is set up by `Traced.init_`, whose forward check holds each literal to the probes' law: the
+    other axes are refused there, even where the function is the same."""
+    traced = trace(_Heads, lambda m: (torch.randn(2, 3, m.width),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    traced.check_forward(_Heads(32), {"width": 32})
+    with pytest.raises(FrontendError, match="not the traced graph"):
+        traced.check_forward(_Heads(32, (0, 1)), {"width": 32})
 
 
 class _Residual(nn.Module):
@@ -1719,7 +1740,7 @@ def test_stacks_correspond_across_depths_and_a_rewired_first_block_refuses():
     before); a first block wired differently from the rest refuses."""
     stacks = {"blocks": frozenset()}
     base = _node_layout(torch.fx.symbolic_trace(_Stack(1)), stacks)[1]
-    _corresponds(torch.fx.symbolic_trace(_Stack(3)), stacks, base, "depth 3")
+    _corresponds(_node_layout(torch.fx.symbolic_trace(_Stack(3)), stacks)[1], base, "depth 3")
     with pytest.raises(UnsupportedMeasurementError, match="operand edges"):
         _node_layout(torch.fx.symbolic_trace(_Stack(3, first_doubled=True)), stacks)
 
@@ -1747,9 +1768,9 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
         def step(self, closure=None):
             return None
 
-    def spy(gm, stacks, base, what):
+    def spy(found, base, what):
         checked.append(what)
-        return corresponds(gm, stacks, base, what)
+        return corresponds(found, base, what)
 
     monkeypatch.setattr(validate, "EngineOptimizer", Frozen)
     monkeypatch.setattr(validate, "_corresponds", spy)

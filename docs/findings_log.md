@@ -112,14 +112,19 @@ stated as `no local concentration`. Executed counterexamples (shipped ops under 
   gradient T^2, two-term reading T. Uniform weights (1, T, T, T) over values (1, T, 1, D): values' gradient T,
   reading 1. Any operand with derived positions beyond its contracted axis is refused, a shared later axis included
   (no extent is tracked per later axis); underived, the fallback can be low even for uniform operands.
-- The same through an op that hands a layout on. A buffer (1, 1, T, 1) added to keys (1, T, 1, D) executed as keys
-  (1, T, T, D) under the keys' own layout, both readings whole; keys summed from (1, T, 1, D) and (1, 1, T, D) were
-  read at the T positions each summand has. An offset's or scale's table beyond its input is refused where it is
-  executed (as at trace and in the limit); an op keeping several inputs' positions derives their count only where
-  they are known to lie along the same axes (`index_maps._together`: `counts.arrangement`s equal from the last axis
-  back, an only position axis being the same axis at any count; scores, which their operands lay out, merge with no
-  tensor, other scores included). Weights merged with another tensor (a mask (1, T, T, T)) have no derived pairs:
-  no aligned claim, the premise stated.
+- The same through an op that hands a layout on. A buffer (1, 1, T, 1) added to keys (1, T, 1, D) executed as keys (1,
+  T, T, D) under the keys' own layout, both readings whole; keys summed from (1, T, 1, D) and (1, 1, T, D) were read at
+  the T positions each summand has. An offset's or scale's table recorded with more axes than its input, or an extent
+  neither one nor its axis's exact one, is refused at derive; containment is else stated (`fixed table within its
+  input`) and a table beyond its input refused where it is executed (as at trace and in the limit). An op keeping
+  several inputs' positions derives their extent only where they are known to lie along the same axes
+  (`index_maps._together`: `counts.arrangement`s equal from the last axis back, an only position axis being the same
+  axis at any count; scores, which their operands lay out, merge with no tensor, other scores included), else nothing,
+  the sequence's included: single-key scores (1, T, 1) plus an input (1, T) are (1, T, T), and as attention values their
+  weights' gradient is T against the aligned reading 1. A top-k key mask's output (scores with a selector) and what is
+  computed from it lose their derived extent with it (withheld; the kernel fills the scores, so deriving a pairwise
+  layout would restore it). Weights merged with another tensor (a mask (1, T, T, T)) have no derived pairs: no aligned
+  claim, the premise stated.
 - On a `Graph.along` ray: a tokens joined with a / b prefix positions have t + t^2 positions on a = t, b = 1 / t
   against the declared t (keys' gradient short by n + 1); keys that shrink at build and grow on the ray are the
   square causal case. `along` and the start of a derivation retake every record on the graph's own scales
@@ -131,6 +136,422 @@ axis, slices not growing, `whole_pairs` for position sums: the counts are the op
 every consumer of the scores is such a normaliser). With K_eff one outside them, the rule reads the
 two-term claim, as on master, and the derivation states `no local concentration`.
 (`tests/test_claims_attention.py`)
+## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
+
+A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Where the rule drops the rest at a crossover
+placed only by a unit constant, the rest may lead at the measured sizes (transformer head: own change flat at 0.016,
+whole change 0.11 -> 0.06 over widths 1-8x). Reading such a row as an upper bound floored at the dropped term (#573,
+#583) is not sound: with terms t_i ~ n^e_i and pairwise correlations rho_ij, the slope of the total is
+sum rho_ij t_i t_j (e_i + e_j) / 2 / |total|^2, guaranteed a mean of the exponents only when every rho_ij t_i t_j >= 0
+and rho is constant over the window. Own 1, rest 2 r^-1/2, rho falling from 1 to 0 over one doubling gives slope -0.79
+against the floor's -0.5. The measured energy share cannot test the premise: |1 - 4.1 r^-1/2| cancels, stays above the
+own row at r = 1, 2, 4 and falls at -0.71, -0.85 past the floor. A selector reading the data it then judges is
+uncalibrated. Open: derive how the own/rest correlation scales with width,
+or measure the rest per seed (whole minus own change on one draw) and judge the two terms separately. Until then the
+listings stay (grouped and transformer heads, depth_read's head, DUAL's grouped W_o cap, the ffn-axis crossed caps), as
+does the router's (#572, O21).
+
+## 2026-12-02 — Own rows: the per-row budget's basis
+
+`validate.OWN_ROW_BUDGET` bounds a forked own-row worker. It is 12,000 s: the longest own row timed in a release part
+times a margin of 4.
+
+- **The row:** DeepSeek-V4.1 experts' `enc.0.moe.body.w_down`, at 14c3733 on a 4-core 16 GB VM. Its worker was
+  SIGKILLed, and the row was then read serially in the parent, with no worker alive, in 2,994 s. The resume store
+  (R2 `perf-ae65z5/p1-14c3733/resume/`) received it at 07:18:39 and 08:08:33.
+- **What else was seen:** the other serial read, `enc.0.attn.body.sink`, took about 25 min. Rows read in workers
+  cannot be timed one by one from that store. Whole own-row phases took 960–2,782 s per axis.
+- **What the margin covers:** VM variance and a worker's share of the cores. Measurement on identical code took 8,280 s
+  and 10,756 s for DeepSeek depth on two VMs (c543fc2, 14c3733), about 30 %.
+- **Why one torch thread does not matter:** own rows are symbolic. Llama dense's 39 own rows, read serially under torch
+  dispatch and function modes, dispatched 0 torch ops (68.6 s). DeepSeek's are extrapolated from that: they run the same
+  code path, but were not checked.
+- **The startup wait reuses the row budget:** the fork lock and each fork's engine locks are waited for within it. It
+  has no basis of its own: those locks guard short critical sections, and no hold time was measured.
+- **Open:** a user model whose correct own row takes longer fails with a timeout. `module_conformance`, `conformance`
+  and `compare` take `own_row_budget=` to declare another budget.
+## 2026-12-02 — A Sinkhorn premise is checked on the stream values it places, not its logits alone
+
+Codex on #549: the chained bound assumes an upstream write's centring at init; a run whose logits lie within H*
+can still collapse the second stream's copy mean (the planted run: logits unchanged, the stream 1e3 below its
+premised value). `validate.sinkhorn_logit_range` now also reads each premise-introducing stream tensor's executed RMS
+(and its copy mean's) against its premised value (`_premised_values`); a Sinkhorn holds only where both do.
+
+## 2026-12-02 — A pool's premise is checked on its executed output, not its inputs' RMS
+
+Codex on #548: slots (1, 1), (1, -1), value row (0, 1), logit row (1, 0) give values +1, -1 at equal logits; both
+inputs keep their RMS floors, the pooled output is 0. claims.POOLED_BASE_LOWER bounds a population moment over the
+maps' Gaussian draws, which no sampled input statistic certifies for the executed weights. `validate.pool_output_floor`
+reads the executed RMS of the tensor introducing the premise against its premised value (`_premised_values`). A
+location clipped to an upstream premised end now records those premises on its crossover (`solve._eps_crossovers`),
+so its JSON export carries them (conservatively: every location over an upstream premised base names them).
+## 2026-12-02 — A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)
+
+PR #519's DeepSeek-V4.1 experts rerun reads the routers' eps rows at -0.589 / -0.607 (se 0.010) against -1/2, the
+experts' at -0.50. A candidate cause: for a top-k route over scores phi(s) with normalised weights the logits' gradient
+is a_i = 1[i selected] phi'(s_i) (u_i - <w, u>) / Sum_sel phi. The rules read its support (exposure k / N: -1/2). The
+selected logits are the top k of N and climb the logit law's tail like sigma sqrt(2 ln(N / k)), so E Sum a^2 also moves
+through phi' / phi there, the normaliser and the selected weights' spread: a factor proposed below any power of N,
+checked at N = 4 .. 16 only (Gaussian logits, fixed k, the normalised maps below) whose slope correction vanishes with
+sigma (the factor need not). By quadrature over i.i.d. Gaussian logits at their predicted RMS (tokens independent) and
+an i.i.d. members' cotangent, on the shipped score map and route with autograd
+(`experiments/route_selection_gradient.py`; `route.moe_block`, N = 4 .. 16 at k = 2, 128 seeds;
+`tests/test_route_selection_gradient.py`, plants). The law is the measurement's estimator: the mean over groups of one
+seed's 32 tokens of the log-slope, so no Jensen term separates them; it differs from the slope of log E by at most
+0.0015 per row (0.011 on the router along granularity):
+
+| scores | router: law | measured | members: law | measured W_gate / W_up / W_down |
+| --- | --- | --- | --- | --- |
+| sqrt-softplus | -0.669 | -0.666 ± 0.019 | -0.505 | -0.509 / -0.503 / -0.505 (± 0.006-0.008) |
+| sqrt-softplus, logits x 0.1 | -0.515 | -0.511 ± 0.019 | -0.500 | -0.506 / -0.501 / -0.502 (± 0.006-0.008) |
+| exp | -0.450 | -0.447 ± 0.020 | -0.523 | -0.521 / -0.515 / -0.516 (± 0.006-0.008) |
+| sigmoid | -0.938 | -0.935 ± 0.021 | -0.508 | -0.510 / -0.505 / -0.506 (± 0.006-0.008) |
+| softmax, unnormalised | -0.814 | -0.785 ± 0.018 | -0.989 | -0.963 / -0.963 / -0.962 (± 0.008-0.010) |
+
+The law's quadrature se is about 0.001 per router row; the maps share their draws, so a contrast between maps is read on
+paired groups (sigmoid less sqrt-softplus -0.269, se 0.0005; the groups correlate 0.94). The measured rows are the rerun
+of this script (seeds fixed).
+
+- The replica's rows (sqrt-softplus, N = 4 .. 16 at k = 2) are reproduced only at a measured logit RMS: the law gives
+  -0.601 / -0.590 at logit RMS 0.62 / 0.56 (`--router sqrt_softplus --init 0.62` / `0.56`: the `moe_block`'s predicted
+  RMS is 1, so `--init` is the RMS) against #519's -0.589 / -0.607 (se 0.010), but 0.62 / 0.56 are the replica's
+  measured init logit RMS at width 64. At the `moe_block`'s RMS 1 the law gives -0.669, 6-8 SE from #519's rows.
+  The engine predicts no init RMS on the replica (`UserModule.predicted_rms` refuses: its mHC mix reads stream entries
+  that share `embed.weight` as uncorrelated), so the law's logit scale is not derived there, and the replica was not
+  rerun here: whether this is the cause is open until that scale is.
+- Not a sharp softmax: exp, a softmax over the selected members, moves the router above -1/2. Not an exposure
+  conversion: the members' rows meet their own law near -1/2. At vanishing logits the law is the rules' exponent.
+- The members' second moment E Sum_sel w^2 from the same draws is their gradients' factor (`_SELECTED`): the
+  unnormalised softmax's -0.99 against the rules' -3/2, measured -0.96.
+- 16 seeds leave the router row's standard error at about 0.05; 128 are used.
+- Open: the unnormalised softmax's members sit 0.026-0.028 above the law (W_gate and W_down outside their bands, W_up,
+  with the largest SE, inside); granularity (k / N fixed: router -0.764 ± 0.016 for -0.819, 3.4 SE, members' W_down
+  -0.959 ± 0.007 for -0.997, 5 SE); correlated positions; the members' cotangent's dependence on N; past step one. Not
+  yet an engine rule (todo O1).
+## 2026-12-02 — The replica router's width slope is its own step plus its input's change through the init weight
+
+The DeepSeek-V4.1 replica's decoder router use changed like n^(-0.43 ± 0.02) against 0 (todo O21; conformance,
+2026-11-23). The row does not refute the rule: most of it is a term without the router's lr, so a two-sided reading of
+that row at 0 tests the lr poorly (below). Whether the own step meets the rule is not settled: at the declared P_eff it
+misses by 2.6-8.9 SE, and the count that fits is a post-hoc approximation. The law was derived before measuring;
+`experiments/router_change_terms.py`, 8 seeds, widths 64 .. 256, selections held:
+
+- **Law.** ds = dW x + W0 dx + dW dx. The own step dW x is the sign action (`finite_width.SignAction`): coherent part
+  n^0, the row's exponent, incoherent part n^-1/2, meeting at pi P_eff / 2 - 1. W0 dx is the init logits (n^-1/2 by
+  the init rule) times the input's relative change: it carries the router's init, not its lr.
+- **Measured** (enc.0, enc.1, dec.0, dec.1): own -0.243 ± 0.013, -0.259 ± 0.011, -0.257 ± 0.018, -0.232 ± 0.008; W0 dx
+  -0.434 ± 0.037, -0.526 ± 0.019, -0.527 ± 0.039, -0.508 ± 0.018, at 0.45, 1.23, 2.06, 2.84 times the own term at the
+  base; total -0.283 ± 0.014, -0.396 ± 0.016, -0.447 ± 0.040, -0.459 ± 0.018. kappa = rms(W0 dx) rms(x) / (rms(s)
+  rms(dx)) is 0.96 .. 1.01 and dx is flat (± 0.02): W0 dx's second moment is consistent with a dx random against W0
+  (agreement of second moments, not independence). Predicted and missed: W0 dx at -0.75 (dx was expected to fall).
+- **Own term.** At the declared P_eff = 128 the law gives -0.303; measured -0.23 .. -0.26, a miss of 2.6-8.9 SE (enc.0
+  4.6, enc.1 4.0, dec.0 2.6, dec.1 8.9) that stands. A post-hoc approximation, chosen after seeing it: count the
+  repeated token ids as shared inputs (V = 256 ids over P = 128 positions), P_eff = P / (1 + (P - 1) / V) = 85.6, at
+  which the law gives -0.255 and the base amplitude 9.70e-3 (measured 9.70e-3; the P_eff the law needs for the measured
+  own terms is 80 .. 94 over the routers and widths, dec.0's 84.5 / 84.6 / 86.2). That count is a lookup's: two
+  occurrences of one token reach the router after attention with different contexts, so their inputs are not equal and
+  the router's P_eff is not established by it (derived separately, task b7785f41). `finite_width.counted` declares 128
+  under `uncorrelated inputs`; `effective_positions.collisions` counts ids for a direct lookup read only.
+- **Not O30's cause, at the scope tested.** With dx held as measured, the own term is where the scores' backward and the
+  top-k order statistic enter; a changed backward could also move upstream gradients and so dx, which is not isolated
+  here. At the routers' init x 0.1 (`--init 0.1`) it does not move (-0.255, -0.265, -0.252, -0.237) and the total falls
+  to it (-0.256, -0.268, -0.260, -0.257). The excess is linear in the init logits.
+- **Planted fault** (`--plant q`: the routers' lr x ratio^q). Every router planted, the own term moves by q exactly and
+  the total by less: dec.0 -0.447 to -0.195 ± 0.036 (q = 1/2) and -0.561 ± 0.041 (q = -1/2). An upstream router's step
+  reaches a later router's dx through its selected weights, so W0 dx's sensitivity was measured, not assumed (the lr
+  plants change step sizes with every backward pass fixed: they isolate W0 dx from the routers' lr, not from their
+  backward): at q = 1/2 on every router W0 dx moves +0.006 on enc.1, dec.0 and dec.1 (same seeds; enc.0, with no router
+  upstream, 0.000), against seed SEs of 0.02-0.04. Planted on dec.0 alone (`--planted`, q = ±1/2, backward fixed): its
+  own term moves by ±0.500, its W0 dx stays -0.527 ± 0.039 (base -0.527) both ways, its total reads -0.197 ± 0.036 /
+  -0.559 ± 0.041 (q = +1/2 / -1/2); dec.1's W0 dx reads -0.505 / -0.508 (base -0.508). Every router planted at q = -1/2
+  was not rerun for W0 dx. A two-sided reading at 0 with the 0.25 allowance fails the derived lr and passes one wrong by
+  n^1/2.
+- **Past the declared meetings** (`--seeds 4 --ratios 8 12 16`; ratio 32 does not fit 16 GB). Held out by width only:
+  its seeds 0 .. 3 are the 8-seed sweep's, and its predictions rest on an assumed W0 dx slope that missed on three
+  routers (below). Predicted before this run, with P_eff 85.6 and W0 dx's base values taken from the 64 .. 256 data and
+  W0 dx assumed to keep falling like n^-1/2: own -0.08, totals -0.10, -0.17, -0.29, -0.35. Measured: own -0.131 ± 0.070,
+  -0.105 ± 0.025, -0.100 ± 0.047, -0.098 ± 0.024 (steeper, each within 1 SE; at width 512 6.0e-3 .. 6.3e-3 for the law's
+  6.2e-3); totals -0.145 ± 0.077, -0.198 ± 0.021, -0.239 ± 0.032, -0.339 ± 0.065 (within 1.6 SE). The assumption missed
+  on enc.0, enc.1 and dec.0: W0 dx reads -0.22, -0.37, -0.35 (dec.1 -0.53) because dx rises (+0.32, +0.12, +0.08; dec.1
+  +0.06). The decoder rows still sit at or past the allowance below 0 while their own steps are within it.
+- **Gate.** The present gate reads neither row on the replica at widths 64 .. 256 (both cross declared meetings) and
+  credits the router's lr through its update row (-1.00 ± 0.000, 8 seeds).
+- **Check, prototyped and not landed** (`validate.dropped_term_led` at 3f6ea117e, branch
+  `claude/softmax-router-width-slope-bi8zak-floor`): such a row read as an upper bound floored at its dropped term
+  where its own row is decided, two-sided and carries too little of the row's energy. There its planted lr and init
+  faults each fail another row (`tests/test_unit_crossover_bound.py`), and at least 12 conformance tests fail: it
+  bounds rows they hand-list as `depth_read.HEAD_CHANGE` deviations, which `expect` then refuses as derived, or pin
+  two-sided. Landing it is reworking those (todo O21).
+- **Open.** W0 dx's base amplitude (the input's relative change: 0.008 at enc.0 to 0.047 at dec.1) and its width
+  dependence, so its crossover with the coherent own term (near 12x the base for dec.0: a rough extrapolation from
+  measured amplitudes, not reproduced here); the collision count through a stream (dec.1's own slope sits 2.9 SE off
+  it); Muon (on paper the polar step's meeting sits at n = P_eff; not measured by this script); dec.0's own reading does
+  not evaluate (`Unsettled`).
+## 2026-12-02 — DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output
+
+- **Pool (`Pool.base_value`, claims.POOLED_BASE_LOWER).** Values and logits fresh Gaussian maps of one input:
+  E out^2 >= (s_v / s_z) (E (rho N - log n)_+)^2 / n at the logits' RMS rho over the slots each output pools from its
+  block (Cauchy-Schwarz on the logit row's projection, Gibbs' S >= z_k - log n, Jensen). It holds for zero-mean blocks
+  (alternating h, -h; rank-one zero-sum rows) executed through the shipped op, but grows with rho and is not linear in
+  the logit map's constant (nn.Linear's default 1/sqrt 3 would overstate it 2.6x at n = 2): it is read in its
+  constant-free form V f(Z_0) / (Z_0 n) at half the values' and logits' base RMS, premised on the executed ones keeping
+  that over the pooled slots (`validate.pool_logit_scale`; margins ~2 at unit constants). Logits of another input break
+  it (output 0 executed): refused.
+- **A stream started from another's output.** STREAM_MEAN_RETENTION's block lemma passes on E S <= n (n - 1)
+  E||mean||^2, so exact copies are only its base case: the output of a stream whose every update keeps a premised share
+  holds it (`stream.spread_bounded`). A start outside it (an exactly doubly stochastic stream with a copy-centred write)
+  executes a spread ratio of 798 against 12, and gets no base. #531's `chained` control is now a positive test.
+- **Premises.** A location clipped to an upstream divisor's end rests on that divisor's premises too; a Sinkhorn under
+  several premises is checked against the tightest; measured runs read a location on a premise they do not read
+  (Sinkhorn, pool) as underived, held over where its divisor stayed on its branch.
+- **Effect.** c_norm, kv_global_norm and dec.0 kv_norm are located at ~46.6x the base width (kv_global and dec at
+  c_norm's end), enc.0 kv_norm at 4.2e6x; with every premise confirmed no rule refuses at x8, x16, x32. The release
+  harness confirms none, so `build` still refuses a width target there.
+
+## 2026-12-01 — A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser
+
+Two blind derivations and an external one (Codex) agree (todo O31). The rows behind a read's normaliser see
+J Delta q, J the uses' stacked Jacobians of rank at most S - 1 each, and the query's gradient is their adjoint,
+G = J^T c. In the conditional Gaussian sign model (given the cotangents c and the action's Gram H = J J^T, the keys'
+coordinates i.i.d. Gaussian over the features) 1/P_eff = E[c^T H^2 c / (tr H c^T H c)]: P_eff >= 1 always, and
+P_eff <= rank H <= U (S - 1) where the cotangent's direction in the action's range is isotropic given the action,
+whatever the keys' correlation (across sources or uses), the sources' RMS and the weights.
+- **Equal to U (S - 1)** for uncorrelated keys of equal RMS at a zero query; lower for keys shared across uses (token
+  collisions, a per-source mean, attention), unequal RMS or a random query, down to 1 (all uses alike: S - 1).
+- **The earlier counts were of other actions.** U S and 2 / (1 - rho) are the raw logits' counts, which no row reads:
+  behind the normaliser two sources give U at every rho.
+- **The premise, stated** (`ISOTROPIC_ACTION_COTANGENTS`): E[z z^T / |z|^2 | H, z != 0] = I_r / r for the cotangent's
+  projection z on the action's range; a jointly spherical cotangent independent of the action's context suffices.
+  Equal variance at every use does not (the first two statements of it were too weak). Two executed negative controls
+  exceed the bound: a loss masked to a use of near-collinear sources (count ~80 times U (S - 1)), and two uses at
+  equal cotangent variances, the weakly acting one hit with chance 0.99 (count 59 .. 86 against 2). Not checked on
+  the user's module.
+- **Matched action only.** The law is of the action whose Jacobians' adjoint makes the gradient: one query copy read
+  by one normaliser. A depth-tied query (its gradient sums the copies: the joint rank is the copies' sum), several
+  readers (different Jacobians), a read another op reads before its normaliser and the read's own row (which keeps
+  what the normaliser drops: 80 against 32, simulated) have no law and stay undetermined.
+- **Depth.** A copy in block l mixes its own sources: P_eff <= U (S_l - 1), nothing at one source (the first block's
+  first read). The bound moves with the uses and the stack's depth, so a law records the build it was read at and a
+  verdict at another build is refused. `DELTA`'s positions (depth^0) are not this count: at fixed uses they are an
+  upper exponent for the coherence multiplier (with P_eff growing as S, the normalised action grows as t^1/2 where
+  width and sources both grow as t, the depth^0 reading as t); they neither place the meeting nor order the copies'
+  gains. The rule is unchanged.
+- **Engine.** `effective_positions.mixture` (the bracket), `Primitive.positions_law` (`DepthRead`: the sources its
+  last copy mixes at the build, `most_sources`), `finite_width.counted(d, ratios)` (sign reads' counts at the held
+  axes, caps checked there), `EffectivePositions.built` / `Crossover.held` (builds holding another ratio read the
+  location unknown, `validate._held_located`). The meeting's span is from fan-in pi / 2 - 1 to pi U (S - 1) / 2 - 1: a
+  build is after it from the upper end, never before it.
+- **Executed** (`tests/test_depth_read_coherence_executed.py`: a traced stack, the engine's first Adam step at the sign
+  limit, 16 uses of 3 sources, 40 seeds, widths 16 .. 512). On unit-RMS sources, an odd activation and distinct ids
+  the count extrapolated in 1/N is 1 / (0.03148 +- 0.00102) against the derived 32 (1 / 0.03125); 48 = U S is
+  rejected at 10 standard errors (the band is 12% of the count). With repeated ids and SiLU it is 9.3, below the upper
+  end. The coherent term exceeds the own term at every width the derivation calls after. The measured meeting, fan-in
+  27, sits inside the span (0.57 .. 49.3), below its upper end by a finite-N term (relative O(S / N), measured, its
+  coefficient not derived). On the exact premises five seed blocks read 0.0310 .. 0.0328.
+- **Kimi K3** (reduced replica, depth held at 2, 128 uses per step). The reads' upper ends are 128 (a block's first
+  read: 2 sources at its last copy) and 256 (3 sources), their meetings at most 3.13x and 6.27x the base width,
+  beside the dense reads' 6.25x: the second sweep stays 8x, 16x, 32x. Of the 140 derivation rows resting on the
+  reads' unlocated meetings 135 are placed, the loss inputs' (which every parameter's step and decay changes read)
+  among them; the 5 reads' own rows stay undetermined, so only the five queries' own-change rows still cross one
+  (59 of the 60 parameters' did). The gate's own count needs its run. Measured on the replica at its
+  own init (6 seeds; the engine's init is refused off the base depth, O25): at 8x every moving copy's A^2 / own is
+  2.8 .. 4.9 (after its meeting), its count 83 .. 183 below its upper end; at 4x `q_out`'s is 1.86 (not yet after:
+  4x is inside its span).
+
+## 2026-12-01 — A width target applies where its own build shows each divisor on its branch
+
+Kimi K3's width targets all refused: its Gated-MLA KV-latent norm (RMS over a fixed rank 16 behind the pre-norm;
+input moment falling as n^-1) has an eps crossover along width with no location (no base value through the stream).
+A location is not needed to apply a target: the build itself is the evidence. `validate.divisor_rows` reads, at the
+sizes a model executes, every row of each eps-free floored divisor with a crossover against the larger of its traced
+and executed eps (each seed's instance, refused by the frontend where its eps is not the traced one), named with that
+build, and `PastCrossover.excludes` keeps only that build on the branch, only where no location is derived (an
+init-only reading, stated: `assumptions.DIVISOR_ROWS_AT_BUILD`);
+`UserModule(scale=...)` runs the user's module at the target build for it. On the reduced K3 replica (and V4.1's) no
+rule refuses at 2x and 4x its width (the release gate's width-target test). Measured there (8 seeds, the engine's
+init, widths 64 .. 1024): the KV input's mean square 0.324 .. 0.0202, slope -1.00 (the derived order), 1.7e5 ..
+2.7e6 times eps 1.2e-7. Not taken: a location from the
+pre-norm's upper bound (gain c, premised c / sqrt 2): base values read init constants at their CLT or unit value
+while a traced module executes its own (kaiming uniform: 1/3 of the variance) and a unit gauge the CLT gain, so such
+a location sits past the executed crossover (~4.2e6x against ~2.7e6x here; todo O26 (c)).
+
+## 2026-12-01 — A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared
+
+On Kimi K3's reduced replica (8 seeds) the release gate failed no cell but lost coverage on 400 rows of 53 of its 60
+parameters; 394 (embedding, KDA, MLA, MoE and norm rows' step and decay changes) rest on the Block AttnRes
+pseudo-queries' sign-coherence crossovers, unlocated (P_eff undeclared). Counting the query's gradient terms (uses x
+sources) as its P_eff was refuted in review: the softmax's cotangents are centred over the sources (U (S - 1) terms
+for independent keys), correlated keys can raise it past the terms (2 / (1 - rho) for two), an earlier read mixes
+fewer sources and the first block's one (an exactly zero query gradient). So no P_eff is counted for it and its
+meeting stays undeclared (todo O31); what changed: the trace records the read's uses, its update's fan-in is the
+features (`DepthRead.update_fan_in`, so a declared P_eff places its meeting at (pi P_eff / 2 - 1) / N_base), and a
+claim argument read by counts of different base values is unknown (`crossover._read`), never the first match. The
+other 6 lost rows are the routed `w_out`s' own and step changes, straddling the dense meetings at 6.25x (todo O21).
+## 2026-12-01 — A sharp softmax's own-step change factor agrees with a conditional model along the width
+
+An empirical comparison, not a derivation of the 2026-11-28 miss (`joint_router`'s `delta p` along the width, Adam
+-0.49, Muon -0.47 against 0). Model (`tests/softmax_change_audit.py`, test code only): one step of the logits' weight
+alone, logits Gaussian at their predicted RMS, the logits' gradient the softmax's backward of a weights' cotangent
+independent of p, the transform executed on the drawn gradient; F = N rms(dp) / rms(ds) by fixed-seed quadrature (400
+draws). The router's readout R p under cross-entropy makes that cotangent depend on p, so the premise does not hold
+there.
+Measured with that weight stepped alone on the shipped path, 24 seeds, ratios (1, 2, 4):
+
+| own step alone | model slope (quadrature SE) | measured | apart |
+| --- | --- | --- | --- |
+| Adam, width | -0.333 (0.002) | -0.324 ± 0.015 | 0.6 SE |
+| Muon, width | -0.462 (0.003) | -0.424 ± 0.023 | 1.6 SE |
+| Adam, ray (historical) | +0.299 (0.004) | +0.317 ± 0.017 | 1.0 SE |
+| Muon, ray (historical) | +0.432 (0.006) | +0.482 ± 0.030 | 1.6 SE |
+
+- Ray rows: an earlier head; the model now refuses the ray (`provenance` classifies init laws along the width only).
+- The model with the logits' gradient independent of p fails the audit (a slow plant).
+- No gate reads the model. The whole step's gap is unexplained: Adam -0.49 against the own step's -0.33; the rows keep
+  their bound, and Muon's joint-ray miss stays listed.
+## 2026-12-01 — An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound
+
+Todo O26a. Y_k = sum_j M_jk X_j + s c_k b; the mean reads M's row sums, which the executed Sinkhorn leaves inexact.
+- **Row sums (claims.SINKHORN_ROW_DEFECT).** |Z| <= H: softmax + eps cross ratios <= exp(4 H), so Birkhoff's contraction
+  (cited, not formalised) is q = tanh(H); each step's + eps moves its scaling by at most log(1 + eps / m),
+  m = 1 / (4 exp(8 H)); D_0 <= 4 H q. Row sums lie within delta of 1.
+- **Retention (claims.STREAM_MEAN_RETENTION).** M^T = (alpha / n) J + N, ||P M^T P|| <= tau; ||r - r_bar 1|| <=
+  sqrt(n) delta; E S <= K E||mean||^2 is invariant and a block keeps rho of E||mean||^2. At phi = delta x / (1 - delta),
+  theta = e / (tau x) (proved in Lean): rho = (1 - delta - delta x)^2 where tau + e / x <= that root, x = sqrt(K / n),
+  K = n (n - 1) for every mixing so blocks compose. The invariant needs exact copies at the start and every update of
+  the stream a premised share (a per-copy residual write or a tanh write under exact mixing breaks it).
+- **Premise.** H* = the largest H with prod rho^L >= 1/2 over the base blocks, at most the edge of the invariant's
+  condition (0.545 at n = 4, eps 1e-6, 20 iterations, L <= 100; 0.32 at L = 1000); the stream's base is sqrt(1/2) its
+  start's, `PREMISED` (`Base.premises`), placing crossovers only. It is about the base build's base value, so
+  `validate.sinkhorn_logit_range` confirms it on the base build only. Premised readings propagate through any base
+  rule (`premised_base`); the derivation goldens are unchanged.
+- **DeepSeek-V4.1.** The encoder's kv norm is located (2^22 x width, under the Sinkhorn and floor-rows premises). The
+  global-kv norm's own location (2^22) is cut to unknown by c_norm's (its compressor pool has no base rule); the
+  decoder's stream starts from the encoder's output, not exact copies, so its norms get no base. Executed |Z|
+  0.004-0.024 against H* 0.545.
+## 2026-12-01 — A gate whose row slice the loss ignores at a block's copies changes by propagation alone there
+
+Todo O21 (DeepSeek-V4.1's enc.0.attn alpha_pre lr cell). In the first block the streams are exact copies, so the read
+gate's rows of the fused coefficient projection hc.fn get an identically zero gradient (the normalised read's
+<g, x> vanishes), as its alpha_pre and base_pre do (`onset.null_blocks`). Those rows take no step there (Adam, sign,
+polar and preconditioned steps map a zero row to a zero step at step one; decay and whole-matrix manifolds do not), so
+the gate chain's change at block 0 is the input's change through the rows' init weights (n^-1/2), not the typical
+layer's (measured -0.47 there, own-step share 0.00).
+- `onset.null_changes` derives it per row slice (`parts.row_slices`: slices reading each row exactly once): a block
+  tensor whose every block parameter's own step is null at a block, given whether a parameter's zero rows take no
+  step; depth-tied and outside-used parameters step on every block's gradient and never count.
+- Conformance (`_module_measure`) pools those change rows over the live blocks and checks each row slice they rest on
+  to cancel in float64 at the null block (`_cancellations`).
+- The replica's chain (getitem_2, mul, base_pre, sigmoid, add_1, mix) reads block 1, where the plant (alpha's lr x
+  width^1/2) moves the gate's change -0.44 -> -0.06; block 0 is blind to it (-0.47 -> -0.41). The cell stays a miss:
+  block 1 carries alpha_post's alpha0 crossover.
+## 2026-12-01 — A scalar gate on a width readout steps at n^0: the first step reads the readout at init, not trained
+
+Todo O21, alpha_post. General: u = alpha m, m = W x a readout from width n (W init n^-1 so m_0 ~ n^-1/2, lr n^-1 so
+W's step moves m by Theta(1)), alpha a scalar (Adam). Maximality is over the trajectory, not step one.
+- **Derivation.** In training m_t = W_0 x_t + (W_t - W_0) x_t, both Theta(1) (W_0 dx: the hidden change returns
+  through the readout aligned with it; dW x: W's maximal step). Under coherent Adam steps alpha_t - alpha_0 ~ t lr, so
+  u_t = alpha_t m_t stays Theta(1) only for lr <= n^0: n^0 is alpha's largest stable lr, and at m's trained scale its
+  step moves u by Theta(1) (maximal). At step one m is at its init n^-1/2, so alpha's own step moves u by n^-1/2: a
+  first-step reading, as muP's zero-init readout's. lr n^1/2 is no abc image: alpha ~ n^1/2 after a step makes
+  alpha W_0 an SP readout (alpha_t W_0 dx ~ n^1/2); the image raises alpha's init and lowers W's init and lr together.
+- **Discriminating measurement** (`experiments/mhc_gate_terms.py --steps 30`, one batch (learnable), 4 seeds, widths
+  x1..8, the 8 post gates; open lr envelopes executed by the script's `W_DOWN_MEETING` intervention, clean and planted
+  alike; run before the script read each gate's own lr, alpha_pre's, equal to alpha_post's: every alpha is lr 1e-3
+  n^0): sign coherence from the cumulative |alpha_T - alpha_0| / (T lr) = 0.83 .. 1.06 (seed means, every width; the
+  last step's |dalpha| / lr, 0.91 .. 1.24, shows only that Adam is undamped); m grown to RMS 1.0 .. 1.3, slopes -0.04 ..
+  -0.20 (init: 0.6, -0.5). Shipped: alpha_T - alpha_0 slope -0.03 .. +0.08, RMS(u_T) -0.18 .. 0.00. Planted alpha
+  lr x width^1/2: +0.47 .. +0.58 and +0.24 .. +0.43 (u grows with width).
+- **Scope.** alpha_post's lr n^0 is right under the premises above: a fixed horizon, m trained to Theta(1) without
+  cancellation, alpha's cumulative movement Theta(t lr) (sign-coherent steps; with cancellation alpha could take a
+  larger lr, and the conclusion does not cover that). Nothing here bears on alpha_pre, the router or the base_res rows.
+- **The first-step check misreads.** Its alpha_post cells (-0.36 .. -0.43 against 0) compare the use's step-one
+  change with the trained-scale exponent: m_0 dalpha is -1/2 there (measured -0.51), and the total crosses with
+  alpha0 dm at a ratio alpha0 = 0.01 sets. The plant lr x width^1/2 improves step one, so it is the multi-step
+  check's fault; a step-one term-wise check's is lr x width^-1/2. Earlier evidence: a 200-step memorised batch
+  (dalpha 2e-5 .. 2e-4 of lr 1e-3: no longer coherent) and fresh random batches (no signal: m stays at init; that
+  run split its last step on the previous step's batch) discriminate nothing.
+
+## 2026-12-01 — PR #501's base_res and enc_collapse rows: doubly centred mixing cotangents, and float32 rounding
+
+PR #501's unexplained rows (dec.0.attn / dec.0.moe.hc.base_res update, enc_collapse.fn.weight eps), todo O21(b).
+`experiments/mhc_mixing_gradient.py` (engine init and rules, one backward, 3 seeds, widths x1..8; slopes mean ± SE):
+- **Spreads.** The streams' spread from copies D_j = X_j - mean X and the output gradient's spread across targets dg_k
+  fall like n^-1/2 relative to X and g (D/X -0.44 .. -0.55, dg/g -0.47 .. -0.55; block 0's D is exactly 0), at alpha0
+  = 0.01 and 1 alike (alpha0 sets their size, not their slope).
+- **Mixing logits, executed.** The matrix cotangent G_t = dL/dM_t splits into its doubly centred part cc_t = <dg_k, D_j>
+  and a part constant along rows or columns; pulled back through each token's own Sinkhorn Jacobian (autograd) the
+  latter vanishes (float64, init logits, one seed x1: at most 3e-22 per entry against cotangents 3e-4 .. 6e-4; the
+  output's row and column sums are fixed to that precision there; not shown for trained logits). Run in float64
+  (`--float64`, 3 seeds x1..8) base_res's gradient is J^T cc alone (cos 1.00, rest 2.4e-19 .. 3.8e-19), slopes -1.41 ..
+  -1.65; in float32 J^T cc reads -1.35 .. -1.57 at alpha0 = 0.01, -1.36 .. -1.64 at alpha0 = 1. Summing cc over tokens
+  first gives the same slopes (within 0.06): at init the per-token Jacobian is near 1/n on the centred part.
+- **float32.** cc_t's size relative to G_t is about the product of the two relative spreads, (D/X)(dg/g) with D/X 2.5e-4
+  .. 7.5e-4 and dg/g 3.8e-4 .. 2.4e-3 at alpha0 = 0.01: near float32's resolution (not measured directly). The probe
+  forms G in float64 from the executed values and splits the executed gradient minus J^T cc exactly into the row /
+  column constant part's pull-back, the executed float32 cotangent's rounding (its value minus G) pulled back, and the
+  float32 pull-back's own rounding (3 seeds x1..8). At alpha0 = 0.01 the remainder is the cotangent's rounding (equal to
+  it within 0.2% of the executed gradient); the pull-back's own rounding is at most 1.3e-3 and the constant part at most
+  7e-10 of the gradient. Its share at the base: enc.1.attn, dec.0.attn, dec.1.attn, dec.1.moe 5.0 .. 8.3%; enc.0.moe,
+  enc.1.moe, dec.0.moe 26 .. 48%; so dec.0.moe reads -0.62 ± 0.02 (J^T cc -1.46), enc.0.moe -1.05 (-1.55), enc.1.moe
+  -0.83 (-1.35). At alpha0 = 1 the remainder is at most 1.2e-3 and every row reads J^T cc. #501's dec.0.moe row (-0.83)
+  pooled dec.0 (own -0.49 ± 0.07, 8 seeds x1..4) with dec.1 (-0.85, 5x the amplitude).
+- **Collapse read.** enc_collapse's and the final collapse's fn.weight gradients come from <g_y, D_k> (the share from
+  <g_y, mean X> is 1e-3 at the base, slope -1.15 .. -1.6): -1.04 ± 0.04 / -0.98 ± 0.06 (alpha0 = 1: -0.99, -0.97),
+  measured, not derived.
+- The engine reads both gradients L^-1 (width-flat): it reads the mixing's gradient over one spread
+  (`HyperResidual.copy_backward`) and the stream's spread at the generic size. Deriving cc's exponent and the
+  collapse's from the spreads (n^-1/2 each, the gates' logits' init spread) is todo O21(b); the float32 share is a
+  precision floor, not an exponent.
+
+## 2026-12-01 — An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values
+
+Todo O26a. DeepSeek-V4.1's kv / c / global-kv norms stay unlocated: the derivation below needs a mixing no executed
+Sinkhorn is.
+- **Stream (`HyperResidual.keeps_stream_moment`).** Engine coordinates Y_k = sum_j M_jk X_j + s c_k b. With every row
+  and column sum of M one, mean(Y) = mean(X) + s c_bar b; at init b is odd in a fresh draw X, M and c are not computed
+  from (`centred_write`, which now takes every tensor a write must be centred against, and sums of centred terms), so
+  E ms(mean Y) = E ms(mean X) + s^2 E[c_bar^2 ms(b)], and Jensen gives ms(vec Y) >= ms(mean Y): from a copy start
+  (`Base.mean_over`) the stream is at least the start's. The executed Sinkhorn is not doubly stochastic: with eps > 0
+  every final column sum (over sources) is below one at any iteration count, and the row sums the mean reads are
+  inexact (individual ones can exceed one); the forward rule bounds only eps L's exponent. So the rule applies only
+  where the mixing's producer declares exactness (`MixingBound.doubly_stochastic`), which none does: derived for no
+  executed model yet.
+- **Read (`Mix.base_value`).** y = sum_k a_k X_k with E[a_k | X] = c for every k (`conditional_mean`): E[y | X] =
+  c n mean X, so RMS(y) >= |c| n RMS(mean X), exact (conditional Jensen). An odd fresh read through a known gain and a
+  zero-initialised bias is symmetric given X; sigmoid(z) + sigmoid(-z) = 1 (`Activation.reflection`) gives c = 1/2.
+- **Provenance.** `mean_over` is kept only through maps applied alike to every copy (not a map's own dims, not a
+  drawn gain's); a parameter read through a value-changing map or pretrained is no zero, odd or linear source.
+- A floored norm after an input bounded below only is at most its gain.
+- Reviews: the theory review made the read exact; the #524 review (Codex, agy) refuted the stream's mean
+  preservation for the executed Sinkhorn, the pool's bounds and the target-build premise check, all removed.
+## 2026-12-01 — The replica's mHC gate misses split: alpha0 sets alpha_post's crossover, alpha's own lr is open
+
+Todo O21. `experiments/mhc_gate_terms.py` splits each gate use u = alpha m's one-step change exactly, du = alpha0 dm +
+m dalpha + dalpha dm, and dm into fn's own step on the gate's rows and the input's change (engine rules, Adam, base lr
+1e-3; 4 seeds, widths x1, 2, 4, 8; slopes over x1..8, mean ± SE). Rules: fn init / lr n^-1, so m ~ n^-1/2 (measured
+-0.49 .. -0.51); alpha lr n^0, so |dalpha| = lr.
+- **alpha_post (4 cells):** m dalpha (-0.51 ± 0.02) is 1.1 .. 1.8x alpha0 dm at the base at alpha0 = 0.01 (totals
+  -0.36 .. -0.41); at alpha0 = 1 the use is alpha0 dm alone (-0.20 .. -0.30: fn's own step, still short of its
+  coherent asymptote). Planted fault, every alpha's lr x width^1/2: totals -0.04 .. -0.12, m dalpha -0.01 .. -0.02.
+  The row reads alpha's lr, and the plant lands nearer the derived 0 than the rule does: alpha's own maximal lr
+  would be n^1/2 (its own change m dalpha is n^-1/2 at lr n^0). Whether stability caps it at n^0 (alpha grows
+  against fn's maximal step) is not derived here: a coefficient may be wrong.
+- **alpha_pre, enc.0.attn:** fn's own step on the pre rows is null (2e-7 against dm 5.6e-4, both alpha0): the first
+  block's streams are exact copies. dm is the input's change, n^-1/2 (-0.48). A derivation over-statement:
+  `onset.first_block_null` finds whole parameters, not a parameter's rows.
+- **alpha_pre, enc.0.moe / dec.0.moe:** both terms comparable (m dalpha 3.3e-4 against alpha0 dm 0.85e-4 / 3.6e-4),
+  totals -0.39 / -0.40; dalpha is 0.57 .. 0.61 of lr (alpha_pre's own step part-damped). Not separated further.
+- **Router (dec.0.moe):** at alpha0 = 0.01, total -0.29 ± 0.04 (own -0.23 ± 0.01, input -0.30 ± 0.04; 4 seeds,
+  x1..8, seed-mean slopes; the script's line prints the slope of seed means, -0.30 / -0.23 / -0.31), not the
+  listed -0.43 (conformance's reading): not reproduced, not diagnosed. Re-measured (`mhc_gate_terms.py --seeds 8
+  --ratios 1 2 4`, every router): dec.0 -0.33 ± 0.08, dec.1 -0.34 ± 0.05 (own -0.26 / -0.23, input -0.34 / -0.35),
+  enc.0 -0.30, enc.1 -0.28; the same to two digits with the routed W_down on its coherent branch at every ratio
+  (`--meeting 0`), so that branch's jump is not the cause. Still against derived 0, still undiagnosed.
+- **PR #501's misses:** dec.0.attn.hc.base_res and enc_collapse.fn.weight step with grad / eps 3.7e-3, 7.3e-3 (RMS
+  against the group's eps), update slopes -0.90, -2.04 (#501: -0.92; damped -0.97, -1.00): their steps are
+  eps-dominated, their gradients falling faster than the engine reads them (-1.41, -1.05). dec.0.moe.hc.base_res
+  (grad / eps 4.7e-4, update -0.17) does not reproduce #501's -0.83. Superseded by the entry "PR #501's base_res and
+  enc_collapse rows" above (why the gradients fall faster; dec.0.moe pooled with dec.1).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
@@ -171,6 +592,7 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
 - **A builder that ignores its first argument** (the same model at every width) is not detected.
+
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
 The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's

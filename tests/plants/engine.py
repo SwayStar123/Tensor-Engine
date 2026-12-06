@@ -14,7 +14,7 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
                            finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import BACKWARD_ALIGNMENT, EPS_DAMPED_ONSET, Checked
@@ -35,6 +35,7 @@ from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import own_counts, per_entry_support
+from tensor_engine.primitives.depth_read import _whole
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
@@ -52,8 +53,8 @@ from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_causal_rows import _shaped
-from tests.test_claims_attention import (_executed, _one_key_attention, _op, _rectangular, _sequence_attention, _tabled,
-                                         _thin_attention)
+from tests.test_claims_attention import (_executed, _multiplied, _one_key_attention, _op, _rectangular,
+                                         _sequence_attention, _tabled, _thin_attention)
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
@@ -704,6 +705,13 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.offset:within": Plant(
         lambda: _executed(_thin_attention(keys=_tabled((1, 1, "T", 1))), 5),
         lambda: _executed(_thin_attention(keys=_tabled((1, "T", 1, 1))), 5), raises=UnsupportedMeasurementError),
+    # a buffer declared, and a table recorded, with more axes than the keys it is added to or multiplies; a recorded
+    # extent of 5 on the keys' axis of one entry
+    "tensor_engine.primitives.offset:table_within": tuple(
+        Plant(lambda beyond=beyond: derive_for(_thin_attention(keys=beyond), SGD),
+              lambda within=within: derive_for(_thin_attention(keys=within), SGD), raises=DerivationError)
+        for beyond, within in ((_tabled((1,) * 5), _tabled((1,) * 4)), (_multiplied((1,) * 5), _multiplied((1,) * 4)),
+                               (_multiplied((1, 1, 5, 1)), _multiplied((1,) * 4)))),
     # a count Lean never reads that needs an attribute the reading does not
     "tensor_engine.rulelang.semantics:_python_only": Plant(
         lambda: _stated_over(Need(Attr("support"), "support")), lambda: _stated_over(ONE_), raises=RuntimeError),
@@ -941,16 +949,16 @@ def _moving_w_down(width: int):
                                                "W_down.lr")
 
 
-def _counted_reads(exposures: tuple | None) -> dict:
-    """A traced MoE's counted reads (`finite_width.counted`) with its down experts' uses at ``exposures`` (None: its
-    own)."""
+def _counted_reads(exposures: tuple | None, ratios: dict | None = None) -> dict:
+    """A traced MoE's counted reads (`finite_width.counted`, at the build ``ratios``) with its down experts' uses at
+    ``exposures`` (None: its own)."""
     from tests.test_frontend_moe import _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     if exposures is not None:
         result = d.params["down"]
-        routed = tuple(Share(None, Fraction(e)) for e in exposures)
+        routed = tuple(Share(ONE, Fraction(e)) for e in exposures)
         d = replace(d, params={**d.params, "down": replace(result, geometry=replace(result.geometry, routed=routed))})
-    return finite_width.counted(d)
+    return finite_width.counted(d, ratios)
 
 
 def _unlocated(positions) -> str | None:
@@ -964,15 +972,24 @@ def _unlocated(positions) -> str | None:
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
-                # fault: the down experts' uses at two exposures (one read, one P_eff); clean: their own
-                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
+                # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
+                # the graph; clean: their own, at the base
+                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,),
+                                                             [(("1/2", "1/4"),), (None, {"deph": 2})], DerivationError),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),
                     lambda: _unlocated(effective_positions.declared(16.0, "a plant's declared P_eff"))),
                 # a routed read of 128 positions at exposure 1/2, then no position, exposure 0, above 1
                 "tensor_engine.effective_positions:routed": guards(effective_positions.routed, (128, 0.5),
-                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)])}
+                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)]),
+                # a mixture of 16 uses of 3 sources, then one source (no gradient), no use
+                "tensor_engine.effective_positions:mixture": guards(effective_positions.mixture, (16, 3),
+                                                                    [(16, 1), (0, 3)]),
+                # a build's whole count, then half a block, none
+                "tensor_engine.primitives.depth_read:_whole": guards(_whole, (2.0, "blocks"),
+                                                                     [(1.5, "blocks"), (0.0, "blocks")],
+                                                                     DerivationError)}
 
 PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
 

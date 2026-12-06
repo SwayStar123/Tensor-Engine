@@ -12,8 +12,7 @@ import pytest
 from tensor_engine import Mono, _parametric_affine, exponents, fixpoint
 from tensor_engine._parametric_affine import WorkBudgetExceeded, _strict_witness_uncached
 from tensor_engine.exponents import _groups, mono_max, mono_min, ray_label
-from tensor_engine.fixpoint import _Cells, _least_candidate, _piece
-from tensor_engine.lp import Inexact
+from tensor_engine.fixpoint import _Cells, _least_candidate, _Margin, _piece
 
 AXES = ["a", "b", "c", "d"]
 
@@ -56,7 +55,8 @@ def test_the_split_finds_the_cells_one_lp_per_sign_finds(seed, monkeypatch):
     forms = _forms(rng, axes, rng.randint(3, 7))
     forms += [f - g for f, g in zip(forms, forms[1:])]      # differences: hyperplanes through common faces
     lps = []
-    monkeypatch.setattr(fixpoint, "_strict_witness", lambda rows: lps.append(rows) or _strict_witness_uncached(rows))
+    add = fixpoint._Margin.add
+    monkeypatch.setattr(fixpoint._Margin, "add", lambda self, rows: lps.append(rows) or add(self, rows))
     cells = _cells(axes, forms)
     reference, reference_lps = _three_lp_cells(cells)
     assert cells.signs == reference and len(reference) > 1
@@ -78,6 +78,38 @@ def test_a_certificate_support_is_itself_empty(seed):
             assert _strict_witness_uncached([rows[i] for i in sorted(support)])[0] is None
         else:
             assert not support
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_the_cells_exact_lp_decides_as_highs_with_certified_supports(seed):
+    """`_Margin` on random parts (keys added a few at a time to a copy, as `_Cells` splits): it has a point exactly
+    where `_strict_witness_uncached` (HiGHS, exactly repaired) has one, its point satisfies every row (strict ones
+    strictly), and the support it returns for none has no point either."""
+    rng = random.Random(seed)
+    found = set()
+    for _ in range(40):
+        d = rng.randint(1, 5)
+        simplex = [(tuple(-Fraction(i == j) for j in range(d)), Fraction(0), False) for i in range(d)]
+        simplex += [(tuple(Fraction(1) for _ in range(d)), Fraction(1), False),
+                    (tuple(Fraction(-1) for _ in range(d)), Fraction(-1), False)]
+        margin, rows = None, []
+        for _ in range(rng.randint(1, 4)):
+            added = []
+            for _ in range(rng.randint(1, 3)):
+                key = tuple(Fraction(rng.randint(-3, 3), rng.choice([1, 2])) for _ in range(d))
+                added += _Cells._rows(key, rng.choice([-1, 0, 1]))
+            margin = (_Margin(d) if margin is None else margin).copy()
+            point, support = margin.add([(fixpoint._integral(row)[0], row[2]) for row in added])
+            rows += added
+            assert (point is None) == (_strict_witness_uncached(simplex + rows)[0] is None)
+            found.add(point is None)
+            if point is None:
+                assert _strict_witness_uncached(simplex + [rows[i] for i in support])[0] is None
+                break
+            for form, bound, strict in simplex + rows:
+                value = sum(a * x for a, x in zip(form, point))
+                assert value < bound if strict else value <= bound
+    assert found == {True, False}
 
 
 def _per_cell(cells: _Cells, sign, candidates, groups):
@@ -133,6 +165,32 @@ def test_the_first_jump_is_the_double_loops(seed):
     for values in (random_values, largest):
         assert cells.jump(values) == _first_jump(cells, values)
     assert _first_jump(cells, random_values) is not None and _first_jump(cells, largest) is None
+
+
+def _face(face: tuple[int, ...], cell: tuple[int, ...]) -> bool:
+    return all(f in (c, 0) for f, c in zip(face, cell))
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_the_jump_check_at_each_cell_is_the_direct_one(seed):
+    """`_Cells.jumps_at` (its walk pruned to the values differing on the last cell, `_Cells._differing`) after each
+    cell found, with random values: whether a found cell's value differs from the last's on a face of both, by the
+    definition over every pair."""
+    rng = random.Random(seed)
+    axes = AXES[:rng.randint(2, 4)]
+    picks = _forms(rng, axes, 3)
+    forms = picks + [a - b for a in picks for b in picks] + _forms(rng, axes, 2)
+    cells, values, fired = _Cells(axes, forms), [], set()
+    while cells.more():
+        values.append(rng.choice(picks))
+        last, face = len(values) - 1, cells.signs[-1]
+        direct = (any(_face(face, cells.signs[i]) and cells._differ(values[i], values[last], face)
+                      for i in range(last))
+                  or any(_face(cells.signs[j], face) and cells._differ(values[last], values[j], cells.signs[j])
+                         for j in range(last)))
+        assert cells.jumps_at(values) == direct
+        fired.add(direct)
+    assert fired == {True, False}
 
 
 def _outcome(run):
@@ -211,22 +269,23 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
 EDGE_JUMP = 4
 
 
-@pytest.mark.parametrize("refusal", ["work budget", "huge coefficient"])
-def test_an_edge_jump_settles_exactly_where_the_cells_refuse(refusal, monkeypatch):
-    """The edge rule is exact (rational points, no LP), so it also settles equations the cell search refuses: with no
-    LP work left (`WorkBudgetExceeded`), or with a coefficient of 10^400 the float LP cannot round back (`Inexact`).
-    The cells refuse; the edges give the `_Parametric`."""
-    if refusal == "work budget":
-        scale, refused = _equation(EDGE_JUMP), WorkBudgetExceeded
-        monkeypatch.setattr(_parametric_affine, "_work_budget", ContextVar("budget", default=[0, 0]))
-    else:
-        scale, refused = _equation(EDGE_JUMP, 10 ** 400), Inexact
+@pytest.mark.parametrize("stretch", [1, 10 ** 400], ids=["small", "huge coefficient"])
+def test_an_edge_jump_settles_exactly_where_the_cells_refuse(stretch, monkeypatch):
+    """The edge rule is exact (rational points, no LP), so it also settles equations the cell search refuses with no
+    LP work left (`WorkBudgetExceeded`): the edges give the `_Parametric`. The cells' LPs are exact integer pivots, so
+    a coefficient of 10^400 (no float rounds it back) is settled alike by the cells."""
+    scale = _equation(EDGE_JUMP, stretch)
 
     def run():
         fixpoint._by_cells("x", scale, frozenset({"x", "y"}), [])
+    with monkeypatch.context() as cells:
+        cells.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
+        with pytest.raises(fixpoint._Parametric, match="as parameters, is \\+oo or jumps"):
+            run()
+    monkeypatch.setattr(_parametric_affine, "_work_budget", ContextVar("budget", default=[0, 0]))
     with pytest.raises(fixpoint._Parametric, match="as parameters, is \\+oo or jumps"):
         run()
     with monkeypatch.context() as cells:
         cells.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
-        with pytest.raises(refused):
+        with pytest.raises(WorkBudgetExceeded):
             run()

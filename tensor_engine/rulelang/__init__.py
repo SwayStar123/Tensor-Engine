@@ -298,6 +298,8 @@ class OnTestedInput(Expr):
     def __post_init__(self):
         if self.fan_in is None and not isinstance(self.e, UpdateGains):
             raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains, and no fan_in")
+        if self.fan_in is None and self.positions is not None:
+            raise TypeError("OnTestedInput: positions without fan_in (an UpdateGains reads its own)")
         _erased(self)
 
 
