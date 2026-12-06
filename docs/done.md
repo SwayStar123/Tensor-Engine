@@ -2292,3 +2292,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **R3 G10 (task 136).** TP4b Thm 2.6.10 for Def 2.6.1's syntax (`nexort_master_theorem`); Lean's ket satisfies
   Def 2.6.5's clauses (`nexort_ket_clauses`); one `stepValue` / `stepKernel` and row API in `OuterAS/Primitive`.
+- **TP4b ket law (task 136, G10, 2026-12-06).** Def 2.6.5's clauses fix the kets' joint law on any probability space, with the eqn:dotket bridge (`nexort_ket_law`); `nexort_master_theorem` converges to the c̊ of any kets satisfying them (`KetLimit`, `ketLimit_iff`).
