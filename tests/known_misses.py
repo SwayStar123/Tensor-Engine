@@ -51,9 +51,10 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-_ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
-          "lead)")
-_ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
+_ALPHA = ("its own change m dalpha reads m = fn(x) at its init size (n^-1/2, measured -0.46 .. -0.53 at widths 64 .. 1024) and "
+          "leads alpha_0 dm at alpha_0 = 0.01 at the widths run; the amplitudes are not derived")
+_ROUTER = ("W0 dx (n^-0.48, 1.7x the own change at width 256) leads the derived Theta(1) own change at the widths run; "
+           "their meeting rests on base constants (P431), the own change follows the finite-width sign law")
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
@@ -630,16 +631,17 @@ MISSES: tuple[Miss, ...] = (
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
            "findings 2026-11-19 'Pool's shared input at random logits'")
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
-    # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
-    # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
+    # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, read from
+    # the run past W_down's meeting, widths 256 .. 1024); measured: the use's whole first-step change's slope, derived:
+    # the engine's exponent
     *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
            model="deepseek_v41")
       for name, measured, cause in (
-          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA), ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA),
-          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA), ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA),
-          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA),
-          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
-          ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
+          ("enc.0.attn.hc.alpha_pre", "-0.41 ± 0.039", _ALPHA), ("enc.0.attn.hc.alpha_post", "-0.25 ± 0.015", _ALPHA),
+          ("enc.0.moe.hc.alpha_pre", "-0.43 ± 0.025", _ALPHA), ("enc.0.moe.hc.alpha_post", "-0.33 ± 0.019", _ALPHA),
+          ("dec.0.attn.hc.alpha_post", "-0.25 ± 0.017", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.48 ± 0.023", _ALPHA),
+          ("dec.0.moe.hc.alpha_post", "-0.28 ± 0.015", _ALPHA),
+          ("dec.0.moe.body.router.weight", "-0.35 ± 0.012", _ROUTER))),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
          _GQA_SCORE, "todo P0.10.2 'Coverage'"),

@@ -265,15 +265,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
-    n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
-    mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
-    crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`). The router cell is
-    no step-0 transient. With free selection the shipped bridge measures -0.25 (findings 2026-12-06): find which part
-    of the coverage harness gives -0.43.
-    Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
-    width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
-    (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
+  - **O21 The replica's lr misses along width (findings 2026-11-23, 2026-12-06 'O21's router cell').** Each of the
+    eight listed cells reads its use's whole first step past W_down's meeting (widths 256 .. 1024).
+    - There an n^-1/2 term with a base-constant amplitude leads:
+      - for the decoder router, W0 dx (n^-0.48, 1.7x the own change at 256), giving -0.35;
+      - for the mHC alphas, m dα at m's init size, beside α₀ dm at α₀ = 0.01, giving -0.25 .. -0.48.
+    - The limit exponent 0 holds (P431). The router's own change follows the finite-width sign law.
+    - Open:
+      - (a) The router's sign-coherence meeting (3.1x, `finite_width.declare`) is located by its own action's law. It
+        is carried to every row it reaches (`crossover_reach`), the whole-step delta included, but there W0 dx also
+        feeds the dropped side. So on that row the location is only a lower bound, ≈ 6.5x early here. Derive the
+        row's meeting (its count part is P_eff, its O(1) ratio is not derived), or read it as unlocated there.
+      - (b) P431 finds W0 dx's flat branch (`propagation_split`, max(E^-1/2 k^-1, n^-1/2)) unjustified as a graph law:
+        it needs the router to carry a non-vanishing share of the upstream gradient.
+      - (c) The SGD own change, -0.66 at 64 .. 256: the self and cross-position terms meet at n ≈ P (iid model: -0.75).
+    - Every sign read's P_eff is now declared (`finite_width.counted`). The dense meetings sit at 0.78-6.25x the base
+      width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
+      (lead v41-conformance-cost). Until then the release gate fails on each listed cell, "coverage lost".
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
