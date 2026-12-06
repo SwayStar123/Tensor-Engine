@@ -206,29 +206,28 @@ NO_REACHABLE_SPLIT_IFF = Claim(
 MOE_TOPK_SGD_TWO_SCALE = Claim(
     name="moe_topk_sgd_two_scale",
     used_by="primitives.route (`TWO_SCALE_SELECTION`'s consequence on the single-router layer)",
-    statement=("B5, the executed selection of the single-router layer under its Gaussian fluctuation CLT. If the "
-               "frozen-history logits of the unbiased SGD run (`frozenLogit`) have coarse keys a whose n^-1/2 "
-               "fluctuation field (`fluctField`) converges in law to `gaussLaw R` (`MoeGaussianCLT`, proved on paper "
-               "for weighted C^{1,1} maps: `moe_frozen_gaussian_clt`), and no L^2 class is split on a reachable "
-               "prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history "
-               "converges in law to the lexicographic history of (a, R). The field's regularity is "
-               "`MoeGaussianCLT`'s; only the scores' strict monotonicity is assumed beside it. The split hypothesis is "
+    statement=("B5, the executed selection of the single-router layer under SGD at every horizon. For weighted C^{1,1} "
+               "activation, scores, their derivatives and loss derivatives (`MoeSmooth`, `C11W`), the frozen-history "
+               "logits of the unbiased SGD run (`frozenLogit`) have deterministic coarse keys a and a centred Gaussian "
+               "n^-1/2 fluctuation field `gaussLaw R` (`MoeGaussianCLT`, by `moe_frozen_gaussian_clt`); if no L^2 class "
+               "is split on a reachable prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed "
+               "selection history converges in law to the lexicographic history of (a, R). The split hypothesis is "
                "needed for this law (a split class makes `lexHist` fall back to the empty set): the cutoff need not be "
                "strict even under a valid Gaussian CLT (P420 astra §5, confirmed by P422: T = 6, all maps smooth, the "
                "cutoff splits two members equal at both scales). Without C^{1,1} smoothness the CLT itself fails "
                "(P420 sol §3, confirmed by P423: T = 2, a Lipschitz loss derivative with an oscillating cusp gives two "
                "subsequential limits). " + MODEL + "as `moe_topk_init`."),
     terms=(),
-    conditional_on=("frozen-field Gaussian CLT", "no reachable split of an L^2 class"),
+    conditional_on=("no reachable split of an L^2 class",),
     lean_identity="""
-∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hφ : StrictMono φ) (k : ℕ) (hk : k ≤ N)
-  (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
-  (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
-  (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
-  MoeGaussianCLT act dact φ dφ η dl xs a R → NoReachableSplit k a R →
-  ∀ H, Tendsto (fun n => moeLaw N n
-    {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
-    atTop (𝓝 (gaussLaw R {x | lexHist k a x = H}))
+∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (k : ℕ) (hk : k ≤ N)
+  (η : ℝ) (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ),
+  ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+    (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+    MoeGaussianCLT act dact φ dφ η dl xs a R ∧
+    (NoReachableSplit k a R → ∀ H, Tendsto (fun n => moeLaw N n
+      {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
+      atTop (𝓝 (gaussLaw R {x | lexHist k a x = H})))
 """,
 )
 

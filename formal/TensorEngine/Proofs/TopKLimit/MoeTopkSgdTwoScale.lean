@@ -1,6 +1,8 @@
-/- Proof of `moe_topk_sgd_two_scale_identity` (`tensor_engine/claims/topk_limit.py`). -/
+/- Proof of `moe_topk_sgd_two_scale_identity` (`tensor_engine/claims/topk_limit.py`): the transfer from a Gaussian
+   fluctuation field to the executed history, applied to B6's field. -/
 import TensorEngine.Proofs.TopKLimit.RouteLexHistoryTransfer
 import TensorEngine.Proofs.TopKLimit.NoReachableSplitIff
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory Filter Topology
@@ -64,8 +66,16 @@ private theorem histRec_frozenLogit
   funext t b
   exact aux (T + 1) t t.isLt b
 
-theorem moe_topk_sgd_two_scale_identity_holds : moe_topk_sgd_two_scale_identity := by
-  intro T B N act dact φ dφ hφ k hk η dl xs a R hCLT hsplit H
+/-- The executed SGD history converges in law to the lexicographic history of any Gaussian fluctuation field of the
+    frozen logits whose L² classes are never split on a reachable prefix. -/
+theorem moe_topk_sgd_two_scale_of_clt (act dact φ dφ : ℝ → ℝ) (hφ : StrictMono φ) (k : ℕ) (hk : k ≤ N)
+    (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+    (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ)
+    (hCLT : MoeGaussianCLT act dact φ dφ η dl xs a R) (hsplit : NoReachableSplit k a R) (H : Hist (T + 1) B N) :
+    Tendsto (fun n => moeLaw N n
+      {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
+      atTop (𝓝 (gaussLaw R {x | lexHist k a x = H})) := by
   -- Only the eventual positive widths need to recover the original logits.
   let δ (n : ℕ) : ℝ := if n = 0 then 1 else (Real.sqrt n)⁻¹
   have sqrt_pos_of_ne_zero (n : ℕ) (hn : n ≠ 0) : 0 < Real.sqrt (n : ℝ) :=
@@ -106,5 +116,13 @@ theorem moe_topk_sgd_two_scale_identity_holds : moe_topk_sgd_two_scale_identity 
   congr 1
   ext θ
   simp only [Set.mem_ofPred_eq, hkey, histRec_frozenLogit act dact φ dφ hφ]
+
+/-- B5: B6's Gaussian field, then the transfer above. -/
+theorem moe_topk_sgd_two_scale_identity_holds : moe_topk_sgd_two_scale_identity := by
+  intro T B N act dact ddact φ dφ ddφ hsm k hk η dl ddl hdl xs
+  obtain ⟨a, R, hCLT, -⟩ :=
+    moe_frozen_gaussian_clt_identity_holds (T := T) (N := N) act dact ddact φ dφ ddφ hsm η dl ddl hdl xs
+  exact ⟨a, R, hCLT, fun hsplit H => moe_topk_sgd_two_scale_of_clt act dact φ dφ hsm.φ_mono k hk η dl xs a R hCLT
+    hsplit H⟩
 
 end TensorEngine
