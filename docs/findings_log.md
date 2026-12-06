@@ -22,17 +22,19 @@ The engine reads all of this already. On DeepSeek-V4.1, Kimi K3 and `moe_block`:
   undetermined`);
 - under Adam its ε sits at the init reading (`eps below the trained gradient`), and the router waits on nothing.
 
-What was wrong was only `ROUTER_MAXIMALITY`'s statement, which named no reading, and #607's entry, which read B4 as
-contradicting it. The statement now names its reading. B4's `used_by` links it and the ε sizing, and the MSSP ε
-disagreement cites B4. No coefficient moved: the four router dumps (both models × Adam, SGD) are identical on the
-head and on master.
+What was wrong was only `ROUTER_MAXIMALITY`'s statement, which named no reading, so the 2026-12-05 entry read B4 as
+contradicting it. The statement now names its reading. No coefficient moved: the rendered rules and stated names of
+both models under Adam and SGD are identical on the head and on master.
 
 O21 is not explained by this. A sign step does not read the gradient's magnitude, so the n^-1/2 factor cancels. The
 isotropic Gaussian benchmark gives -0.303 at P = 128, at step 0 and at an aligned step alike: the engine's crossover,
 and none of the extra -0.13. Measured on the DeepSeek replica, under its Adam rules and the shipped bridge, with free
 selection, 8 seeds, widths 64 .. 256, depth 1: the decoder router's own change has slope -0.26 ± 0.02, -0.26 ± 0.02
 and -0.25 ± 0.02 at steps 1, 2 and 3. So the slope is no step-0 transient. The benchmark evaluated on the executed
-inputs and gate gradients gives -0.32 ± 0.01. This run does not reproduce the cell's -0.43. DEPTH2
+inputs and gate gradients gives -0.32 ± 0.01. With the stacks held at 2 blocks, as the coverage holds them, it is -0.25 ± 0.01 at step 1 and -0.26 ± 0.01 at
+step 3, with a benchmark of -0.31 ± 0.01. So this run does not reproduce the cell's -0.43. It differs from the
+coverage harness in its free selection (the coverage holds the selection), its undeclared P_eff and its unextended
+ratios. Which of these gives -0.43 is open.
 
 Under SGD (base lr 1) the own change's slope is -0.61 ± 0.04 at step 1 and -0.50 ± 0.04 at step 3, against the init
 reading's -1/2. Its alignment builds over steps, not in one, and the step-1 excess is open.

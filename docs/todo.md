@@ -268,7 +268,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
-    crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
+    crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`). The router cell is
+    no step-0 transient. With free selection the shipped bridge measures -0.25 (findings 2026-12-06): find which part
+    of the coverage harness gives -0.43.
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then.
