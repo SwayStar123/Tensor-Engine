@@ -49,8 +49,8 @@ def sharedHistory (n : C → ℕ) (E : ℕ → Fin T → ℝ) : Fin T → ℕ �
 /-- At each positive profile the coupled history has the exact program law. -/
 theorem sharedHistory_law (P : PLProgram S T L p) (hf : S.Forward T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (sharedLaw T).map (sharedHistory S n) = (law S n).map (fun W => execute S n W T) := by
-  rw [resampled_law S P hf le_rfl n hn, ← (restrictSeeds_measurePreserving n).map_eq,
-    Measure.map_map (measurable_cropped_resampled S P n) (restrictSeeds_measurePreserving n).measurable]
+  rw [resampled_law S P.toMeas hf le_rfl n hn, ← (restrictSeeds_measurePreserving n).map_eq,
+    Measure.map_map (measurable_cropped_resampled S P.toMeas n) (restrictSeeds_measurePreserving n).measurable]
   rfl
 
 omit [Nonempty C] in
@@ -147,7 +147,7 @@ theorem shared_innovations_as (hf : S.Forward T)
       measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i => (continuous_execute A n P.momentFree
         (fun k hk => (P.pl k hk).continuous) (I.d + T) le_rfl t i).measurable
     have hshared : Measurable (Forward.sharedHistory A n) :=
-      (Forward.measurable_cropped_resampled A P n).comp (Forward.restrictSeeds_measurePreserving n).measurable
+      (Forward.measurable_cropped_resampled A P.toMeas n).comp (Forward.restrictSeeds_measurePreserving n).measurable
     -- Push the exact history law of the coupling through the continuous class average.
     rw [I.inputAverage_law S φ hf hφ c hψ.continuous n hn]
     calc

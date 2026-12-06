@@ -25,6 +25,15 @@ abbrev Seeds (n : C → ℕ) (T : ℕ) := Fin (outerWidth n) → Fin T → ℝ
 
 variable (S : Spec C)
 
+/-- Moment-free with Borel inputs before the horizon T: what the resampling identity uses. -/
+structure MeasProgram (T : ℕ) : Prop where
+  momentFree : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u
+  measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u
+
+theorem _root_.TensorEngine.VardimReal.PLProgram.toMeas {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
+    (P : PLProgram S T L p) : MeasProgram S T :=
+  ⟨P.momentFree, fun k hk => (P.pl k hk).continuous.measurable⟩
+
 /-- Extract the actual rectangular arrays from independent square Gaussian matrices. -/
 def cropWeights (n : C → ℕ) (W : Idx S.M (outerWidth n) → ℝ) : WIdx S n → ℝ :=
   crop S (N := fun _ => outerWidth n) (fun c => Finset.le_sup (mem_univ c)) (fun a => W (a.1, a.2))
@@ -61,7 +70,7 @@ def paddedInput (T : ℕ) (n : C → ℕ) : GenX.InMap :=
   fun {q} k G i => if i.val < n (S.inputClass k) then
     (Real.sqrt q / Real.sqrt (n (S.inputClass k))) * rowGate S T k (G i) else 0
 
-private theorem xin_paddedInput {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
+private theorem xin_paddedInput {T k : ℕ} (P : MeasProgram S T)
     (hk : k < T) (n : C → ℕ) (G : Seeds n k) (j : Fin (outerWidth n)) :
     GenX.xin (paddedInput S T n) G k j =
       if j.val < n (S.inputClass k) then
@@ -85,7 +94,7 @@ private theorem xin_paddedInput {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S
     · simp only [history, if_neg hc]
   · simp only [if_neg hj]
 
-private theorem crop_linear {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
+private theorem crop_linear {T k : ℕ} (P : MeasProgram S T)
     (hk : k < T) (htr : S.tr k = false) (n : C → ℕ) (hn : ∀ c, 0 < n c)
     (W : Idx S.M (outerWidth n) → ℝ) (G : Seeds n k) (i : Fin (n (S.target (S.mat k)))) :
     Ops.linear (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k))
@@ -115,7 +124,7 @@ private theorem crop_linear {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L
       rw [← hscale]
       ring
 
-theorem crop_execution {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
+theorem crop_execution {T k : ℕ} (P : MeasProgram S T)
     (hf : S.Forward T) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c)
     (W : Idx S.M (outerWidth n) → ℝ) :
     cropHistory S n (GenX.gvarsT S.mat (fun _ => false) (paddedInput S T n) (outerWidth n) k W) =
@@ -162,25 +171,65 @@ def prefixRows {T : ℕ} (k : ℕ) {n : C → ℕ} (E : Seeds n T) : Seeds n k :
 def resampled (n : C → ℕ) (T k : ℕ) (E : Seeds n T) : Seeds n k :=
   GenX.resGen S.mat (fun _ => false) (paddedInput S T n) k (prefixRows (n := n) k E)
 
-private lemma measurable_paddedInput {T : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
-    (n : C → ℕ) : GenX.Meas (paddedInput S T n) := by
+theorem measurable_rowGate {T : ℕ} (P : MeasProgram S T) (a : ℕ) : Measurable (rowGate S T a) := by
+  unfold rowGate Spec.rowInput
+  by_cases ha : a < T
+  · simp only [if_pos ha]
+    refine (P.measurable a ha).comp (measurable_pi_iff.2 fun t => ?_)
+    split_ifs
+    exacts [measurable_pi_apply _, measurable_const, measurable_const]
+  · simp only [if_neg ha]
+    exact measurable_const
+
+theorem measurable_paddedInput {T : ℕ} (P : MeasProgram S T) (n : C → ℕ) : GenX.Meas (paddedInput S T n) := by
   intro q a
-  -- The horizon cutoff makes every row gate measurable, including those after the program.
-  have hgate : Measurable (rowGate S T a) := by
-    unfold rowGate
-    by_cases ha : a < T
-    · simpa only [if_pos ha] using (S.rowInput_pseudoLipschitz P ha a).continuous.measurable
-    · simp only [if_neg ha]
-      exact measurable_const
   refine measurable_pi_iff.2 fun i => ?_
   by_cases hi : i.val < n (S.inputClass a)
   · simp only [paddedInput, if_pos hi]
-    exact (hgate.comp (measurable_pi_apply i)).const_mul _
+    exact ((measurable_rowGate S P a).comp (measurable_pi_apply i)).const_mul _
   · simp only [paddedInput, if_neg hi]
     exact measurable_const
 
+/-- A moment-free program with Borel inputs executes measurably in the seed. -/
+theorem measurable_execute {T : ℕ} (P : MeasProgram S T) (n : C → ℕ) {k : ℕ} (hk : k ≤ T) :
+    Measurable fun W : WIdx S n → ℝ => execute S n W k := by
+  have e : (fun W => execute S n W k) = fun W => execute (S.normalize T) n W k :=
+    funext fun W => (execute_normalize S P.momentFree n W k hk).symm
+  rw [e]
+  clear e hk
+  induction k with
+  | zero => exact measurable_const
+  | succ k ih =>
+    have hH : ∀ (t : Fin k) i, Measurable fun W : WIdx S n → ℝ => execute (S.normalize T) n W k t i :=
+      fun t i => (measurable_pi_apply i).comp ((measurable_pi_apply t).comp ih)
+    have hI : ∀ i, Measurable fun W : WIdx S n → ℝ => input (S.normalize T) n (execute (S.normalize T) n W k) i := by
+      intro i
+      simp only [input, Spec.normalize]
+      split_ifs with hk
+      · refine measurable_const.mul ((P.measurable k hk).comp (measurable_pi_iff.2 fun t => ?_))
+        unfold history
+        split_ifs
+        exacts [hH t i, measurable_const]
+      · exact measurable_const.mul measurable_const
+    refine measurable_pi_iff.2 fun j => measurable_pi_iff.2 fun i => ?_
+    refine Fin.lastCases ?_ (fun j => ?_) j
+    · simp only [execute, Fin.snoc_last]
+      unfold next
+      split_ifs
+      all_goals unfold Programs.eg
+      all_goals split_ifs
+      all_goals first | exact measurable_const | skip
+      all_goals simp only [Ops.linear_apply, Ops.linearT_apply]
+      all_goals apply Measurable.mul _ measurable_const
+      all_goals apply Finset.measurable_sum
+      all_goals intro q _
+      all_goals first
+        | exact (hI _).mul (measurable_pi_apply _)
+        | exact (measurable_pi_apply _).mul (hI _)
+    · simpa only [execute, Fin.snoc_castSucc] using hH j i
+
 /-- P72 Lemma 6, (21) specialized to forward queries, including singular empirical histories. -/
-theorem resampled_law {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
+theorem resampled_law {T k : ℕ} (P : MeasProgram S T)
     (hf : S.Forward T) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (law S n).map (fun W => execute S n W k) =
       (Limits.weightLaw (outerWidth n) T).map (fun E => cropHistory S n (resampled S n T k E)) := by
@@ -192,9 +241,7 @@ theorem resampled_law {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
   have hg : Measurable g := ClipMom.measurable_gvarsT (mat := S.mat) (tr := fun _ => false) hX k
   have hr : Measurable r := GenX.measurable_resGen S.mat (fun _ => false) X hX k
   have hw : Measurable (cropWeights S n) := measurable_pi_iff.2 fun _ => measurable_pi_apply _
-  have hexec : Measurable (fun W => execute S n W k) :=
-    measurable_pi_iff.2 fun t => measurable_pi_iff.2 fun i =>
-      (continuous_execute S n P.momentFree (fun a ha => (P.pl a ha).continuous) k hk t i).measurable
+  have hexec : Measurable (fun W => execute S n W k) := measurable_execute S P n hk
   have hc : Measurable (cropHistory S n (k := k)) := by
     refine measurable_pi_iff.2 fun t => measurable_pi_iff.2 fun i => ?_
     by_cases hi : i < n (S.outputClass t)

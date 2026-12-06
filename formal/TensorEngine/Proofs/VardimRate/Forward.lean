@@ -182,24 +182,9 @@ theorem classTest_pl (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.Pseudo
   gcongr
   exacts [hm u, hm v, hm _]
 
-theorem measurable_cropped_resampled (P : PLProgram S T L p) (n : C → ℕ) :
+theorem measurable_cropped_resampled (P : MeasProgram S T) (n : C → ℕ) :
     Measurable (fun E : Seeds n T => cropHistory S n (resampled S n T T E)) := by
-  have hX : GenX.Meas (paddedInput S T n) := by
-    intro q k
-    -- The row gate is continuous before the horizon and zero afterwards.
-    have hgate : Measurable (rowGate S T k) := by
-      change Measurable (fun u : Fin k → ℝ => if k < T then S.rowInput u k else 0)
-      by_cases hk : k < T
-      · simpa only [if_pos hk] using (S.rowInput_pseudoLipschitz P hk k).continuous.measurable
-      · simpa only [if_neg hk] using
-          (measurable_const : Measurable (fun _ : Fin k → ℝ => (0 : ℝ)))
-    refine measurable_pi_iff.mpr fun i => ?_
-    -- The coordinate determines whether the input is scaled or padded with zero.
-    by_cases hi : i.val < n (S.inputClass k)
-    · simp only [paddedInput, ite_eq_left hi]
-      exact (hgate.comp (measurable_pi_apply i)).const_mul _
-    · simp only [paddedInput, ite_eq_right hi]
-      exact measurable_const
+  have hX := measurable_paddedInput S P n
   -- Restrict the innovations to the prefix expected by the resampling map.
   have hpref : Measurable (prefixRows (T := T) (n := n) T) :=
     measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun t =>
@@ -236,6 +221,17 @@ theorem empiricalAverage_crop_resampled (n : C → ℕ) (E : Seeds n T) (c : C) 
   · simp only [history, if_neg ht]
 
 omit [Fintype C] [Nonempty C] in
+/-- The class average of a Borel test is measurable in the history. -/
+theorem measurable_empiricalAverage_history (n : C → ℕ) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Measurable ψ) :
+    Measurable fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ := by
+  unfold empiricalAverage
+  refine (Finset.measurable_sum _ fun i _ => hψ.comp (measurable_pi_iff.2 fun t => ?_)).div_const _
+  unfold history
+  split_ifs
+  · exact (measurable_pi_apply (i : ℕ)).comp (measurable_pi_apply t)
+  · exact measurable_const
+
+omit [Fintype C] [Nonempty C] in
 /-- The class average is continuous in the history because its mask is fixed. -/
 theorem continuous_empiricalAverage_history (n : C → ℕ) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Continuous ψ) :
     Continuous fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ := by
@@ -247,20 +243,17 @@ theorem continuous_empiricalAverage_history (n : C → ℕ) (c : C) {ψ : (Fin T
   · exact continuous_const
 
 /-- P72 (21)–(22) give the deviation event of the executed row test at every profile. -/
-theorem executed_deviation_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
-    (ψ : (Fin T → ℝ) → ℝ) (hψ : Continuous ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
+theorem executed_deviation_eq (P : MeasProgram S T) (hf : S.Forward T) (c : C)
+    (ψ : (Fin T → ℝ) → ℝ) (hψ : Measurable ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
     law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - a|} =
       Limits.weightLaw (outerWidth n) T {E |
         ε ≤ ‖linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E - a‖} := by
   let B : Set (Fin T → ℕ → ℝ) := {H | ε ≤ |empiricalAverage S n H c ψ - a|}
   have hB : MeasurableSet B := measurableSet_le measurable_const
-    ((continuous_empiricalAverage_history S n c hψ).measurable.sub_const a).abs
-  have hexec : Measurable (fun W => execute S n W T) :=
-    measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i =>
-      (continuous_execute S n P.momentFree (fun k hk => (P.pl k hk).continuous) T le_rfl t i).measurable
+    ((measurable_empiricalAverage_history S n c hψ).sub_const a).abs
   -- Evaluate the common history law on the deviation set and identify its seed preimage.
   change law S n ((fun W => execute S n W T) ⁻¹' B) = _
-  rw [← Measure.map_apply hexec hB, resampled_law S P hf le_rfl n hn,
+  rw [← Measure.map_apply (measurable_execute S P n le_rfl) hB, resampled_law S P hf le_rfl n hn,
     Measure.map_apply (measurable_cropped_resampled S P n) hB]
   simp only [B, Set.preimage_ofPred_eq, empiricalAverage_crop_resampled, Real.norm_eq_abs]
 
@@ -279,7 +272,7 @@ theorem executed_reference_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : 
     law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - referenceMean S c ψ|} =
         Limits.weightLaw (outerWidth n) T {E |
           ε ≤ ‖linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E - referenceMean S c ψ‖} :=
-      executed_deviation_eq S P hf c ψ hψ.continuous n hn ε (referenceMean S c ψ)
+      executed_deviation_eq S P.toMeas hf c ψ hψ.continuous.measurable n hn ε (referenceMean S c ψ)
     _ ≤ (K : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := hK n hn
 
 /-- Identify the unit-ratio limit on the diagonal sequence of widths. -/
