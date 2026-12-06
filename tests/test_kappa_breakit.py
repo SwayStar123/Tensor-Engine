@@ -1,14 +1,17 @@
 """Break-it regressions for `tp.kappa`'s normaliser tail (`norm._tail_guard`, `Primitive.vanishing_order`).
 
 Each case is a normaliser over a fixed statistic of 8 entries whose input vanishes with order <= 4 (measured on the
-executed model: P(||x|| <= rho) ~ rho^k, `test_vanishing_order.order`) behind a producer that is not the delta rule
+executed model: P(||x|| <= rho) ~ rho^k, `order`) behind a producer that is not the delta rule
 (a gated product, a sum, a reshape, an act): the order is derived along the producers, so at eps 0 (eps-free in the
 limit) the gradient through the normaliser is refused; at a positive eps (kept by the limit at order 0) it is read
 under `FIXED_EPS_PARTICLES`. The control (a plain projection, Gaussian over 8 entries) stays stated only."""
 
-from tensor_engine.objectives import CROSS_ENTROPY
+import math
+
 import pytest
 import torch
+
+from tensor_engine.objectives import CROSS_ENTROPY
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
@@ -17,12 +20,19 @@ from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import first_steps
 from tensor_engine.tp.program import LimitModel
 
-from .test_vanishing_order import order
 from .tp_checks import data
 from .tp_kappa_helpers import PROBE, _model, refused
 
 BASE = {"in": 16, "d": 16, "heads": 4, "dk": 8, "dv": 8, "dv2": 8, "hv": 32, "out": 8}
 ROWS = 100_000
+
+
+def order(norms: torch.Tensor, quantile: float, shrink: float) -> tuple[float, float]:
+    """(k, its standard error) from the counts below rho and rho / shrink, rho the norms' ``quantile`` (so the outer
+    count is fixed and the inner one binomial: Var log = 1 / inner - 1 / outer)."""
+    rho = norms.quantile(quantile).item()
+    near, nearer = (norms <= rho).sum().item(), (norms <= rho / shrink).sum().item()
+    return math.log(near / nearer) / math.log(shrink), math.sqrt(1 / nearer - 1 / near) / math.log(shrink)
 
 
 def _stages(variant: str):
