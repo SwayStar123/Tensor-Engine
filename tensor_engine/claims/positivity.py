@@ -23,7 +23,7 @@ from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_D
 from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONCAT_PART_ENERGY,
                            CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS,
                            REPEATED_SELECTION, SELECTION_ENERGY, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE,
-                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
+                           SYMMETRIC_ACT_INPUT, UNIFORM_IDS, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -1219,7 +1219,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'param_activation', 'linear_lookup_rows', 0, 'factor+x0'):
         ('upper_only: a row\'s share of the uses holding its id is reached only when those uses carry aligned '
          'gradients (the training reading); linear_lookup_rows proves the bound'),
-    ('linear', 'param_activation', 'linear_lookup_rows', 1, 'factor+x0'): 'exact',
+    ('linear', 'param_activation', 'linear_lookup_rows', 1, 'factor+x0'):
+        f'conditional: linear_lookup_rows given {UNIFORM_IDS.name}',
     # ----- mul -----
     ('mul', 'forward', 'mul_forward', 0, 'x0+x1'): 'lower: mul_lower_glu',
     ('mul', 'delta', 'mul_delta', 0, 'dx0+x1'): TIES_CONDITIONAL,

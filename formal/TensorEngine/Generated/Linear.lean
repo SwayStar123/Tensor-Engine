@@ -112,7 +112,7 @@ def linear_lookup_scaling : Prop :=
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ (-f / 2)) ^ 2))
       = (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ (0 : ℝ) * (N ^ (0 : ℝ)) ^ 2))
 
-/-- The executed weight VJP (`Ops.linearWeightVjp`) of a lookup read by U uses of one example, use u with one-hot input e_{id u} and output gradient g_u, under the mean loss (gradient g_u / U at use u): table entry (i, t) is k (sum over the c_t uses holding id t of g_u i) / U, so a row no use holds gets an exact zero and, with every use's ms(g_u) <= B (ms = mean square over the m outputs), ms(row t) <= (c_t / U)^2 k^2 B: the row's gradient is at most the share c_t / U of one use's (k g_u). The counts sum to U; a read row's share is in [1/U, 1]; injective ids (a position index within an example) give share <= 1/U. Exponent reading (`read_share`): a share bounded by C N^share (the encoding's law, `param_geometry.LookupLaw`) or by the one-use floor C N^-uses is bounded by C N^max(share, -uses); the floor is sound because a read row has c_t / U >= 1/U (above). Deterministic except which bound the share obeys: a token id's c_t / U <= C max(1/V, 1/U) is the stated UNIFORM_IDS for a typical row (Zipf ids break it; at U ~ V the largest row carries a log factor, balls into bins); a position index's share is 1/U by the injective case.
+/-- The executed weight VJP (`Ops.linearWeightVjp`) of a lookup read by U uses of one example, use u with one-hot input e_{id u} and output gradient g_u, under the mean loss (gradient g_u / U at use u): table entry (i, t) is k (sum over the c_t uses holding id t of g_u i) / U, so a row no use holds gets an exact zero and, with every use's ms(g_u) <= B (ms = mean square over the m outputs), ms(row t) <= (c_t / U)^2 k^2 B: the row's gradient is at most the share c_t / U of one use's (k g_u). The counts sum to U; a read row's share is in [1/U, 1]; injective ids (a position index within an example) give share <= 1/U. Exponent reading (`read_share`): a share bounded by C N^share (the encoding's law, `param_geometry.LookupLaw`) or by the one-use floor C N^-uses is bounded by C N^max(share, -uses); the floor is sound because a read row has c_t / U >= 1/U (above). Deterministic except which bound the share obeys: a token id's c_t / U <= C max(1/V, 1/U) is the stated UNIFORM_IDS for a typical row (Zipf ids break it; at U ~ V the largest row carries a log factor, balls into bins); a position index's share is 1/U by the injective case. A row held by one use is exactly that use's share: ms(row t) = (1/U)^2 k^2 ms(g_u), so the floor is attained where typical rows are read once (`uniform ids` at uses <= size); rows read c_t >= 2 times can cancel below it.
     Used by: rulelang.vocabulary.read_share (a lookup row's mean-loss gradient over one use's: the `read_share` the lookup's `PARAM_ACTIVATION` adds).
     Read by (generated): rulelang.vocabulary.read_share. -/
 def linear_lookup_rows_identity : Prop :=
@@ -127,7 +127,11 @@ def linear_lookup_rows_identity : Prop :=
       ((c t : ℝ) / (U : ℝ)) ^ 2 * (k ^ 2 * B)) ∧
     (∑ t, c t) = U ∧
     (∀ t, 0 < c t → 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
-    (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
+    (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ)) ∧
+    ∀ (t : Fin V) (u : Fin U), (∀ u', ids u' = t ↔ u' = u) →
+      (∑ i, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
+        (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) =
+      (1 / (U : ℝ)) ^ 2 * (k ^ 2 * ((∑ i, g u i ^ 2) / (m : ℝ)))
 
 /-- Exponent reading of `linear_lookup_rows_identity` (coefficients generated from the engine). -/
 def linear_lookup_rows_scaling : Prop :=

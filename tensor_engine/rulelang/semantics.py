@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
+from ..claims.core import Bounds, effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -626,3 +626,29 @@ def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
         raise AssertionError(f"{op.kind} has no parameter")
     env = _Env(rs, "param_activation", op, xs, [], None, None, None, lambda: a, lambda: factor)
     return _one(evaluate(rs.param_activation, env), "param_activation")
+
+
+def _claims_read(e: Expr, bound: dict, seen: frozenset = frozenset()):
+    """The claims ``e`` reads, through the `Let` bindings its `Ref`s name (``bound``: every value bound to a name)."""
+    for node in walk(e):
+        if isinstance(node, Claim):
+            yield node
+        elif isinstance(node, Ref) and node.name not in seen:
+            for value in bound.get(node.name, ()):
+                yield from _claims_read(value, bound, seen | {node.name})
+
+
+def check_requirement_sides(rule_sets) -> list[str]:
+    """The claims a `Require` of ``rule_sets`` reads, itself or through a `Let`, whose Lean proves only a lower bound:
+    a requirement bounds its terms from above, so it reads their upper side (empty: every requirement reads a proved
+    side)."""
+    found = []
+    for rs in rule_sets:
+        bound: dict[str, list] = {}
+        for node in walk(rs):
+            if isinstance(node, Let):
+                bound.setdefault(node.name, []).append(node.value)
+        found += [f"{rs.name}: requirement '{node.why}' reads {read.name}, a lower bound"
+                  for node in walk(rs) if isinstance(node, Require) for read in _claims_read(node.e, bound)
+                  if getattr(claims_package, read.name).bounds is Bounds.LOWER]
+    return found

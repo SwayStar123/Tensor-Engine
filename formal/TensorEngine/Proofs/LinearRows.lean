@@ -30,7 +30,7 @@ theorem linear_lookup_rows_identity_holds : linear_lookup_rows_identity := by
   have hcU : ∀ t, c t ≤ U := fun t => by
     rw [hc t]
     simpa using Finset.card_filter_le (Finset.univ : Finset (Fin U)) (fun u => ids u = t)
-  refine ⟨hrow, fun hB t => ?_, ?_, fun t ht => ?_, fun hinj t => ?_⟩
+  refine ⟨hrow, fun hB t => ?_, ?_, fun t ht => ?_, fun hinj t => ?_, fun t u hu => ?_⟩
   · set S := Finset.univ.filter (fun u => ids u = t)
     have hS : (S.card : ℝ) = c t := by rw [hc t]
     simp only [hrow]
@@ -76,6 +76,17 @@ theorem linear_lookup_rows_identity_holds : linear_lookup_rows_identity := by
       simp only [Finset.mem_filter] at ha hb
       rw [ha.2, hb.2]
     exact div_le_div_of_nonneg_right (by exact_mod_cast h1) (Nat.cast_nonneg _)
+
+  · have hfiber : Finset.univ.filter (fun u' => ids u' = t) = {u} := by
+      ext u'
+      simpa using hu u'
+    simp only [hrow, hfiber, Finset.sum_singleton]
+    calc
+      _ = ((1 : ℝ) / U) ^ 2 * k ^ 2 * (∑ i, g u i ^ 2) / m := by
+        rw [Finset.mul_sum]
+        congr 1
+        exact Finset.sum_congr rfl fun i _ => by ring
+      _ = _ := by ring
 
 theorem linear_lookup_rows_scaling_holds : linear_lookup_rows_scaling := by
   intro N s u C ρ hN hρ h

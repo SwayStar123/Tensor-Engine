@@ -141,6 +141,22 @@ def act_bounded_decay_backward_lower_scaling : Prop :=
     ∫ ω, (X ω) ^ 2 ≤ (N ^ ξ) ^ 2 →
     75 * Real.exp (-10) / 484 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 
+/-- The executed decay gate (`Ops.boundedDecay`: min(exp(-5 sigmoid x), 1 - 2^-24)) has slope at least c = 5 e^-5 / 11 between any two points of [-2, 2] (there it is below its cap, exp(-5 sigmoid) >= e^-5 and sigmoid (1 - sigmoid) >= 1/11; mean value theorem), so a change d of an input x whose entries with x_i and x_i + d_i in [-2, 2] carry a fraction f of sum d_i^2 has ms(change) >= c^2 f ms(d). Deterministic, no input law. Exponent reading: at a fixed f > 0 (`attained gate change`), with ms(d) = N^(2 delta), the change's mean square is >= c^2 f N^(2 delta): the rule's [dx] is attained (the matching upper bound is `act_lipschitz`). Entries in range have |d_i| <= 4, so a fixed f > 0 holds only at delta <= 0: a bounded gate's change does not grow.
+    Used by: ATTAINS (act delta, bounded_decay: the [dx] term of `act_lipschitz` is attained given `attained gate change`). -/
+def act_bounded_decay_change_lower_identity : Prop :=
+  ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)) (f : ℝ),
+    (∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) → f * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2 →
+    (5 * Real.exp (-5) / 11) ^ 2 * f * Ops.meanSquare n d
+      ≤ Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
+
+/-- Exponent reading of `act_bounded_decay_change_lower_identity` (coefficients generated from the engine). -/
+def act_bounded_decay_change_lower_scaling : Prop :=
+  ∀ (N δ f : ℝ), 0 < N → ∀ (n : ℕ) (x d : Fin n → ℝ) (S : Finset (Fin n)),
+    (∀ i ∈ S, -2 ≤ x i ∧ x i ≤ 2 ∧ -2 ≤ x i + d i ∧ x i + d i ≤ 2) → f * ∑ i, d i ^ 2 ≤ ∑ i ∈ S, d i ^ 2 →
+    Ops.meanSquare n d = (N ^ δ) ^ 2 →
+    (5 * Real.exp (-5) / 11) ^ 2 * f * (N ^ ((1 : ℝ) * δ)) ^ 2
+      ≤ Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
+
 /-- ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6)) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/2, b = 1/48, hi = 1/2: pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2. Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = 1: the rule's [x] is attained with constant 23/48. For x > 0 relu6 saturates, which the requirement excludes.
     Used by: ATTAINS (act forward, relu6: the [x] term of its forward rule is attained, for x <= 0). -/
 def act_relu6_lower_identity : Prop :=

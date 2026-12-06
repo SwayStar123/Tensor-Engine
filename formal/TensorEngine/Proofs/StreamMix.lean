@@ -12,14 +12,13 @@ import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Inv
 import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.StreamMix
-import TensorEngine.OpsReal.HyperResidual
-import TensorEngine.OpsReal.Sinkhorn
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.StreamMixDepth
+import TensorEngine.Proofs.SinkhornSensitivity.UniformMain
 
 open MeasureTheory ProbabilityTheory
 
@@ -158,7 +157,15 @@ theorem weighted_sum_vjp_scaling_holds : weighted_sum_vjp_scaling := by
 
 /-! ### sinkhorn_step_derivative -/
 
-theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_identity := by
+private theorem sinkhorn_step_derivative_one_step :
+    (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
+        0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →
+        HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
+          ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
+      ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
+        (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k ≤ 1 →
+        ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
+          ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 ≤ ymax ^ 2 * (2 * (1 + n * ymax) * ∑ i, w i ^ 2) := by
   refine ⟨fun n ε t₀ x w i hε hx hγ => ?_, fun n ymax y w hy0 hymax hsum => ?_⟩
   · have hden0 : (∑ k, x t₀ k) + ε ≠ 0 :=
       (add_pos_of_pos_of_nonneg (Finset.sum_pos (fun k _ => hx k) ⟨i, Finset.mem_univ i⟩) hε).ne'
@@ -169,7 +176,10 @@ theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_ident
   · set m := ∑ k, y k * w k with hm
     have hm2 : m ^ 2 ≤ ymax * ∑ k, w k ^ 2 := by
       have h1 := weighted_mean_sq_le y w hy0
-      rw [hsum, one_mul] at h1
+      have hmass : (∑ k, y k) * (∑ k, y k * w k ^ 2) ≤ ∑ k, y k * w k ^ 2 := by
+        simpa only [one_mul] using mul_le_mul_of_nonneg_right hsum
+          (Finset.sum_nonneg fun k _ => mul_nonneg (hy0 k) (sq_nonneg _))
+      have hj := h1.trans hmass
       have h2 : ∑ k, y k * w k ^ 2 ≤ ∑ k, ymax * w k ^ 2 :=
         Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_right (hymax k) (sq_nonneg _)
       rw [← Finset.mul_sum] at h2
@@ -329,11 +339,6 @@ def PostColumnInvariant {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n �
   (∀ i j, B i j = x i * A i j * y j) ∧
   (∀ i k, x i ≤ qx * x k) ∧ (∀ j l, y j ≤ qy * y l) ∧
   ∀ i, m ≤ ∑ j, B i j
-
-/-- Adding the same nonnegative floor preserves every multiplicative comparison whose factor is at least one. -/
-lemma add_floor_ratio {a b ε ρ : ℝ} (hε : 0 ≤ ε) (hρ : 1 ≤ ρ) (hab : a ≤ ρ * b) :
-    a + ε ≤ ρ * (b + ε) := by
-  nlinarith [mul_nonneg hε (sub_nonneg.mpr hρ)]
 
 /-- Symmetric multiplicative comparison of two positive matrices. -/
 def EntryRatio {n : ℕ} (q : ℝ) (A B : Fin n → Fin n → ℝ) : Prop :=
@@ -550,13 +555,6 @@ lemma ratio_softmax {n : ℕ} (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
     exact hm
   · exact hu
 
-/-- Softmax-plus-ε entries are positive. -/
-lemma sinkhornSoftmax_pos {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (Z : Fin n → Fin n → ℝ) (i j : Fin n) :
-    0 < sinkhornSoftmax ε Z i j := by
-  simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-  exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
-    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
-
 /-- The initial column normalization followed by `r` complete rounds carries a
     logit perturbation to the pre-final executed iterate. -/
 lemma ratio_prefinal {n : ℕ} (r : ℕ) (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
@@ -616,37 +614,6 @@ lemma ratio_column_sums {n : ℕ} (d : ℝ) (A B : Fin n → Fin n → ℝ)
     have hfactor : 1 - Real.exp (-d) ≤ Real.exp d - 1 := by
       nlinarith [Real.exp_pos (-d), Real.exp_pos d]
     nlinarith [mul_le_mul_of_nonneg_right hfactor hsumA]
-
-/-- Bounded logits give the within-row ratio used by the executed Sinkhorn invariant. -/
-lemma sinkhornSoftmax_row_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
-    ∀ i j l, sinkhornSoftmax ε Z i l ≤ Real.exp (2 * H) * sinkhornSoftmax ε Z i j := by
-  intro i j l
-  have hH : 0 ≤ H := (abs_nonneg (Z i j)).trans (hZ i j)
-  have hden : 0 < ∑ k, Real.exp (Z i k - maxFin n (Z i)) :=
-    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩
-  have hdiff : Z i l - maxFin n (Z i) ≤ 2 * H + (Z i j - maxFin n (Z i)) := by
-    have hzl := (le_abs_self (Z i l)).trans (hZ i l)
-    have hzj := (neg_le_of_abs_le (hZ i j))
-    linarith
-  have hexp : Real.exp (Z i l - maxFin n (Z i)) ≤
-      Real.exp (2 * H) * Real.exp (Z i j - maxFin n (Z i)) := by
-    rw [← Real.exp_add]
-    exact Real.exp_le_exp.mpr hdiff
-  have hraw : Real.exp (Z i l - maxFin n (Z i)) /
-        (∑ k, Real.exp (Z i k - maxFin n (Z i))) ≤
-      Real.exp (2 * H) * (Real.exp (Z i j - maxFin n (Z i)) /
-        (∑ k, Real.exp (Z i k - maxFin n (Z i)))) := by
-    calc
-      _ ≤ (Real.exp (2 * H) * Real.exp (Z i j - maxFin n (Z i))) /
-          (∑ k, Real.exp (Z i k - maxFin n (Z i))) :=
-        div_le_div_of_nonneg_right hexp hden.le
-      _ = _ := by ring
-  have hfactor : 1 ≤ Real.exp (2 * H) := by
-    rw [← Real.exp_zero]
-    exact Real.exp_le_exp.mpr (by linarith)
-  simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-  exact add_floor_ratio hε hfactor hraw
 
 /-- Bounded logits also control entries across different rows; the two factors of
     `exp (2H)` come from the selected logits and from their row normalizers. -/
@@ -1034,19 +1001,6 @@ lemma exponential_row_col_invariant {n : ℕ} (A B : Fin n → Fin n → ℝ)
     field_simp
     norm_num
   · exact hInv
-
-/-- Softmax plus its additive floor has row mass `1 + n ε`. -/
-lemma sinkhornSoftmax_row_sum {n : ℕ} (ε : ℝ) (Z : Fin n → Fin n → ℝ) (i : Fin n) :
-    ∑ j, sinkhornSoftmax ε Z i j = 1 + n * ε := by
-  have hden : 0 < ∑ k, Real.exp (Z i k - maxFin n (Z i)) :=
-    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨i, Finset.mem_univ i⟩
-  have happly : ∀ j, sinkhornSoftmax ε Z i j =
-      Real.exp (Z i j - maxFin n (Z i)) / ∑ k, Real.exp (Z i k - maxFin n (Z i)) + ε := by
-    intro j
-    simp [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-  simp_rw [happly]
-  rw [Finset.sum_add_distrib, ← Finset.sum_div, div_self hden.ne']
-  simp
 
 /-- Bounded logits give every column of softmax-plus-floor mass at least
     `exp (-2H)`. -/
@@ -1709,13 +1663,317 @@ theorem sinkhorn_eps_step_hasDerivAt {n : ℕ} (ε t₀ : ℝ) (hε : 0 ≤ ε) 
     exact div_pos (hX i j) (add_pos_of_pos_of_nonneg
       (Finset.sum_pos (fun b _ => hX i b) ⟨j, Finset.mem_univ j⟩) hε)
   · simpa only [Ops.sinkhornRows_apply] using
-      sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t => Γ t i) (W i) j hε (hX i) (hΓ i)
+      sinkhorn_step_derivative_one_step.1 n ε t₀ (fun t => Γ t i) (W i) j hε (hX i) (hΓ i)
   · rw [Ops.sinkhornCols_apply]
     exact div_pos (hX i j) (add_pos_of_pos_of_nonneg
       (Finset.sum_pos (fun a _ => hX a j) ⟨i, Finset.mem_univ i⟩) hε)
   · simpa only [Ops.sinkhornCols_apply] using
-      sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t a => Γ t a j) (fun a => W a j) i hε
+      sinkhorn_step_derivative_one_step.1 n ε t₀ (fun t a => Γ t a j) (fun a => W a j) i hε
         (fun a => hX a j) (fun a => hΓ a j)
+
+section ExecutedDerivative
+
+open Ops
+
+private abbrev MixMat (n : ℕ) := Fin n → Fin n → ℝ
+private abbrev MixIndex (n : ℕ) := Fin n × Fin n
+private abbrev MixJac (n : ℕ) := MixIndex n → MixIndex n → ℝ
+
+private noncomputable def mixSq {n : ℕ} (W : MixMat n) : ℝ := ∑ i, ∑ j, W i j ^ 2
+
+private lemma mixSq_nonneg {n : ℕ} (W : MixMat n) : 0 ≤ mixSq W :=
+  Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _
+
+private noncomputable def mixAct {n : ℕ} (J : MixJac n) (W : MixMat n) : MixMat n :=
+  fun i j => ∑ b : MixIndex n, J (i, j) b * W b.1 b.2
+
+private noncomputable def mixScale {n : ℕ} (S : MixMat n) (J : MixJac n) : MixJac n :=
+  fun q b => S q.1 q.2 * J q b
+
+private lemma mixAct_scale {n : ℕ} (S : MixMat n) (J : MixJac n) (W : MixMat n) (i j : Fin n) :
+    mixAct (mixScale S J) W i j = S i j * mixAct J W i j := by
+  simp only [mixAct, mixScale, Finset.mul_sum, mul_assoc]
+
+/-- Row and column centerings share the same coefficient update, with different fibers. -/
+private noncomputable def mixCenter {n : ℕ} (f : MixIndex n → Fin n → MixIndex n)
+    (Y : MixMat n) (J : MixJac n) : MixJac n :=
+  fun q b => J q b - ∑ k, Y (f q k).1 (f q k).2 * J (f q k) b
+
+private lemma mixAct_center {n : ℕ} (f : MixIndex n → Fin n → MixIndex n)
+    (Y : MixMat n) (J : MixJac n) (W : MixMat n) (i j : Fin n) :
+    mixAct (mixCenter f Y J) W i j = mixAct J W i j -
+      ∑ k, Y (f (i, j) k).1 (f (i, j) k).2 * mixAct J W (f (i, j) k).1 (f (i, j) k).2 := by
+  simp only [mixAct, mixCenter, sub_mul, Finset.sum_sub_distrib, Finset.sum_mul, Finset.mul_sum]
+  congr 1
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun b _ => by
+    simp only [mul_assoc, Prod.eta]
+
+private def rowFiber {n : ℕ} (q : MixIndex n) (k : Fin n) : MixIndex n := (q.1, k)
+private def colFiber {n : ℕ} (q : MixIndex n) (k : Fin n) : MixIndex n := (k, q.2)
+
+private lemma mixSq_scale {n : ℕ} (S W : MixMat n) (b : ℝ)
+    (hS : ∀ i j, 0 ≤ S i j) (hb : ∀ i j, S i j ≤ b) :
+    mixSq (fun i j => S i j * W i j) ≤ b ^ 2 * mixSq W := by
+  simp only [mixSq, Finset.mul_sum]
+  refine Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => ?_
+  rw [mul_pow]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (hS i j) (hb i j) 2) (sq_nonneg _)
+
+private lemma mixSq_center_rows {n : ℕ} (hn : (0 : ℝ) < n) (B : ℝ)
+    (Y W : MixMat n) (hY : ∀ i j, 0 ≤ Y i j) (hB : ∀ i j, Y i j ≤ B / n)
+    (hs : ∀ i, ∑ j, Y i j ≤ 1) :
+    mixSq (fun i j => W i j - ∑ k, Y i k * W i k) ≤ 2 * (1 + B) * mixSq W := by
+  simp only [mixSq, Finset.mul_sum]
+  refine Finset.sum_le_sum fun i _ => ?_
+  rw [← Finset.mul_sum]
+  simpa only [mul_div_cancel₀ B hn.ne'] using
+    (sinkhorn_step_derivative_one_step.2 n (B / n) (Y i) (W i) (hY i) (hB i) (hs i)).1
+
+private lemma mixSq_center_cols {n : ℕ} (hn : (0 : ℝ) < n) (B : ℝ)
+    (Y W : MixMat n) (hY : ∀ i j, 0 ≤ Y i j) (hB : ∀ i j, Y i j ≤ B / n)
+    (hs : ∀ j, ∑ i, Y i j ≤ 1) :
+    mixSq (fun i j => W i j - ∑ k, Y k j * W k j) ≤ 2 * (1 + B) * mixSq W := by
+  have h := mixSq_center_rows hn B (fun j i => Y i j) (fun j i => W i j)
+    (fun j i => hY i j) (fun j i => hB i j) hs
+  unfold mixSq at h ⊢
+  rw [Finset.sum_comm, Finset.sum_comm (f := fun i j => W i j ^ 2)]
+  exact h
+
+/-- Derivatives relative to the value matrix at zero, with a squared gain bound. -/
+private def MixLogJac {n : ℕ} (Γ : MixMat n → ℝ → MixMat n) (X : MixMat n) (g : ℝ) : Prop :=
+  ∃ J : MixJac n, (∀ D i j, HasDerivAt (fun t => Γ D t i j) (X i j * mixAct J D i j) 0) ∧
+    ∀ D, mixSq (mixAct J D) ≤ g * mixSq D
+
+private lemma mixLogJac_rows {n : ℕ} (hn : (0 : ℝ) < n) (ε B g : ℝ) (hε : 0 ≤ ε) (hB : 0 ≤ B)
+    (Γ : MixMat n → ℝ → MixMat n) (X : MixMat n) (h0 : ∀ D, Γ D 0 = X)
+    (hX : ∀ i j, 0 < X i j) (h : MixLogJac Γ X g)
+    (hY : ∀ i j, sinkhornRows ε X i j ≤ B / n) :
+    MixLogJac (fun D t => sinkhornRows ε (Γ D t)) (sinkhornRows ε X) (2 * (1 + B) * g) := by
+  obtain ⟨J, hJ, hgain⟩ := h
+  let Y := sinkhornRows ε X
+  have hd : ∀ D, _ := fun D => (sinkhorn_eps_step_hasDerivAt ε 0 hε (Γ D) (mixAct J D)
+    (by simpa only [h0 D] using hX) (by simpa only [h0 D] using hJ D)).1
+  have hpos : ∀ i j, 0 ≤ Y i j := fun i j => by
+    simpa only [Y, h0 (0 : MixMat n)] using (hd 0 i j).1.le
+  refine ⟨mixCenter rowFiber Y J, fun D i j => ?_, fun D => ?_⟩
+  · have hs := (hd D i j).2
+    rw [h0 D] at hs
+    simpa only [mixAct_center, rowFiber, Y, sinkhornRows_apply, Finset.sum_div, div_mul_eq_mul_div₀]
+      using hs
+  · rw [funext fun i => funext fun j => mixAct_center rowFiber Y J D i j]
+    refine (mixSq_center_rows hn B Y (mixAct J D) hpos hY (fun i => ?_)).trans ?_
+    · have hp := Finset.sum_pos (fun j _ => hX i j) ⟨i, Finset.mem_univ i⟩
+      simp only [Y, sinkhornRows_apply, ← Finset.sum_div]
+      exact (div_le_one (by linarith)).mpr (by linarith)
+    · rw [mul_assoc (2 * (1 + B)) g]
+      exact mul_le_mul_of_nonneg_left (hgain D) (show 0 ≤ 2 * (1 + B) by positivity)
+
+private lemma mixLogJac_cols {n : ℕ} (hn : (0 : ℝ) < n) (ε B g : ℝ) (hε : 0 ≤ ε) (hB : 0 ≤ B)
+    (Γ : MixMat n → ℝ → MixMat n) (X : MixMat n) (h0 : ∀ D, Γ D 0 = X)
+    (hX : ∀ i j, 0 < X i j) (h : MixLogJac Γ X g)
+    (hY : ∀ i j, sinkhornCols ε X i j ≤ B / n) :
+    MixLogJac (fun D t => sinkhornCols ε (Γ D t)) (sinkhornCols ε X) (2 * (1 + B) * g) := by
+  obtain ⟨J, hJ, hgain⟩ := h
+  let Y := sinkhornCols ε X
+  have hd : ∀ D, _ := fun D => (sinkhorn_eps_step_hasDerivAt ε 0 hε (Γ D) (mixAct J D)
+    (by simpa only [h0 D] using hX) (by simpa only [h0 D] using hJ D)).2
+  have hpos : ∀ i j, 0 ≤ Y i j := fun i j => by
+    simpa only [Y, h0 (0 : MixMat n)] using (hd 0 i j).1.le
+  refine ⟨mixCenter colFiber Y J, fun D i j => ?_, fun D => ?_⟩
+  · have hs := (hd D i j).2
+    rw [h0 D] at hs
+    simpa only [mixAct_center, colFiber, Y, sinkhornCols_apply, Finset.sum_div, div_mul_eq_mul_div₀]
+      using hs
+  · rw [funext fun i => funext fun j => mixAct_center colFiber Y J D i j]
+    refine (mixSq_center_cols hn B Y (mixAct J D) hpos hY (fun j => ?_)).trans ?_
+    · have hp := Finset.sum_pos (fun i _ => hX i j) ⟨j, Finset.mem_univ j⟩
+      simp only [Y, sinkhornCols_apply, ← Finset.sum_div]
+      exact (div_le_one (by linarith)).mpr (by linarith)
+    · rw [mul_assoc (2 * (1 + B)) g]
+      exact mul_le_mul_of_nonneg_left (hgain D) (show 0 ≤ 2 * (1 + B) by positivity)
+
+/-- Cancel the stabilizing maximum before differentiating. -/
+private lemma sinkhornSoftmax_unshift {n : ℕ} (ε : ℝ) (Z : MixMat n) (i j : Fin n) :
+    sinkhornSoftmax ε Z i j = Real.exp (Z i j) / (∑ k, Real.exp (Z i k)) + ε := by
+  simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+  change Real.exp (Z i j - maxFin n (Z i)) / (∑ k, Real.exp (Z i k - maxFin n (Z i))) + ε = _
+  simp_rw [Real.exp_sub]
+  rw [← Finset.sum_div]
+  field_simp
+
+private lemma mixLogJac_softmax {n : ℕ} (hn : (0 : ℝ) < n) (ε B H : ℝ) (Z : MixMat n)
+    (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) (hB : Real.exp (2 * H) ≤ B) :
+    MixLogJac (fun D t => sinkhornSoftmax ε (fun i j => Z i j + t * D i j))
+      (sinkhornSoftmax ε Z) (2 * (1 + B)) := by
+  let P := sinkhornSoftmax 0 Z
+  let S : MixMat n := fun i j => P i j / (P i j + ε)
+  let I : MixJac n := fun a b => if b = a then 1 else 0
+  have hI (D : MixMat n) (i j : Fin n) : mixAct I D i j = D i j := by
+    simp [mixAct, I, ite_mul]
+  have hP : ∀ i j, 0 < P i j := sinkhornSoftmax_pos 0 le_rfl Z
+  have hsum (i : Fin n) : ∑ j, P i j = 1 := by simp [P, sinkhornSoftmax_row_sum]
+  have hupper (i j : Fin n) : P i j ≤ B / n := by
+    have hs : (n : ℝ) * P i j ≤ Real.exp (2 * H) * ∑ k, P i k := by
+      rw [Finset.mul_sum]
+      simpa using Finset.sum_le_sum (s := Finset.univ) fun k _ =>
+        sinkhornSoftmax_row_ratio 0 H Z le_rfl hZ i k j
+    rw [hsum, mul_one] at hs
+    exact (le_div_iff₀ hn).mpr (by simpa only [mul_comm] using hs.trans hB)
+  have hS (i j : Fin n) : 0 ≤ S i j := div_nonneg (hP i j).le (by linarith [hP i j])
+  have hS' (i j : Fin n) : S i j ≤ 1 :=
+    (div_le_one (by linarith [hP i j])).mpr (by linarith)
+  refine ⟨mixScale S (mixCenter rowFiber P I), fun D i j => ?_, fun D => ?_⟩
+  · let x : ℝ → Fin n → ℝ := fun t k => Real.exp (Z i k + t * D i k)
+    have hx (k : Fin n) : HasDerivAt (fun t => x t k) (x 0 k * D i k) 0 := by
+      simpa [x, mul_comm] using (((hasDerivAt_id (0 : ℝ)).mul_const (D i k)).const_add (Z i k)).exp
+    have hd := (sinkhorn_step_derivative_one_step.1 n 0 0 x (D i) j le_rfl
+      (fun _ => Real.exp_pos _) hx).add_const ε
+    simp only [sinkhornSoftmax_unshift] at ⊢
+    rw [mixAct_scale, mixAct_center]
+    simp only [rowFiber, hI, S, P, sinkhornSoftmax_unshift, add_zero, x, zero_mul] at hd ⊢
+    rw [show (∑ k, Real.exp (Z i k) / (∑ l, Real.exp (Z i l)) * D i k) =
+        (∑ k, Real.exp (Z i k) * D i k) / (∑ l, Real.exp (Z i l)) by
+      rw [Finset.sum_div]
+      exact Finset.sum_congr rfl fun k _ => div_mul_eq_mul_div₀ ..]
+    have hden : 0 < ∑ k, Real.exp (Z i k) :=
+      Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩
+    have hne : Real.exp (Z i j) / (∑ l, Real.exp (Z i l)) + ε ≠ 0 :=
+      (add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) hden) hε).ne'
+    rw [← mul_assoc, mul_div_cancel₀ _ hne]
+    exact hd
+  · rw [funext fun i => funext fun j => mixAct_scale S (mixCenter rowFiber P I) D i j]
+    simp only [mixAct_center, rowFiber, hI]
+    exact (mixSq_scale S _ 1 hS hS').trans (by
+      simpa only [one_pow, one_mul] using
+        mixSq_center_rows hn B P D (fun i j => (hP i j).le) hupper (fun i => (hsum i).le))
+
+/-- The row denominator is bounded below by the executed invariant's row mass. -/
+private lemma sinkhorn_row_step_upper {n : ℕ} (T : ℕ) (ε H : ℝ) (Z : MixMat n) (hn : 1 ≤ n)
+    (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) (i j : Fin n) :
+    sinkhornRows ε (sinkhorn T ε Z) i j ≤ 8 * Real.exp (16 * H) / n := by
+  obtain ⟨_, _, hInv, _⟩ := sinkhorn_exponential_output T ε H Z hn hZ hε hsmall
+  have hm := hInv.2.2.2.2.2 i
+  have hden : 1 / (4 * Real.exp (8 * H)) ≤ (∑ k, sinkhorn T ε Z i k) + ε := by linarith
+  rw [sinkhornRows_apply]
+  calc
+    _ ≤ (2 * Real.exp (8 * H) / n) / (1 / (4 * Real.exp (8 * H))) :=
+      div_le_div₀ (by positivity) (sinkhorn_entries_uniform T ε H Z hn hZ hε hsmall i j).2
+        (by positivity) hden
+    _ = _ := by
+      rw [show Real.exp (16 * H) = Real.exp (8 * H) * Real.exp (8 * H) by
+        rw [← Real.exp_add]
+        congr 1
+        ring]
+      rw [div_div_eq_mul_div]
+      ring
+
+private lemma mixSq_transpose {n : ℕ} (J : MixJac n) (g : ℝ)
+    (h : ∀ D, mixSq (mixAct J D) ≤ g * mixSq D) (G : MixMat n) :
+    mixSq (mixAct (fun a b => J b a) G) ≤ g * mixSq G := by
+  let V := mixAct (fun a b => J b a) G
+  have hpair : (∑ a : MixIndex n, V a.1 a.2 ^ 2) =
+      ∑ b : MixIndex n, G b.1 b.2 * mixAct J V b.1 b.2 := by
+    calc
+      _ = ∑ a : MixIndex n, ∑ b : MixIndex n, V a.1 a.2 * (J b a * G b.1 b.2) := by
+        refine Finset.sum_congr rfl fun a _ => ?_
+        rw [← Finset.mul_sum, pow_two]
+        rfl
+      _ = _ := by
+        rw [Finset.sum_comm]
+        simp only [mixAct, Finset.mul_sum, Prod.eta]
+        exact Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun a _ => by ring
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun b : MixIndex n => G b.1 b.2)
+    (fun b : MixIndex n => mixAct J V b.1 b.2)
+  rw [← hpair] at hcs
+  simp only [Fintype.sum_prod_type] at hcs
+  change mixSq V ^ 2 ≤ mixSq G * mixSq (mixAct J V) at hcs
+  change mixSq V ≤ g * mixSq G
+  by_cases hv : mixSq V = 0
+  · rw [hv]
+    exact (mixSq_nonneg _).trans (h G)
+  · have hp : 0 < mixSq V := lt_of_le_of_ne (mixSq_nonneg _) (Ne.symm hv)
+    apply le_of_mul_le_mul_right _ hp
+    calc
+      mixSq V * mixSq V = mixSq V ^ 2 := (pow_two _).symm
+      _ ≤ mixSq G * mixSq (mixAct J V) := hcs
+      _ ≤ mixSq G * (g * mixSq V) := mul_le_mul_of_nonneg_left (h V) (mixSq_nonneg _)
+      _ = _ := by ring
+
+set_option maxHeartbeats 600000 in
+theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_identity := by
+  intro n T ε H Z hn hT hε hZ hsmall
+  dsimp only
+  let B := 8 * Real.exp (16 * H)
+  let F := 2 * (1 + B)
+  let U := 2 * Real.exp (8 * H) / n
+  let Γ (r : ℕ) (D : MixMat n) (t : ℝ) := sinkhorn (r + 1) ε (fun i j => Z i j + t * D i j)
+  let X (r : ℕ) := sinkhorn (r + 1) ε Z
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  have hH := (abs_nonneg (Z ⟨0, hn⟩ ⟨0, hn⟩)).trans (hZ ⟨0, hn⟩ ⟨0, hn⟩)
+  have hB : 0 ≤ B := by positivity
+  have hu : U ≤ B / n := by
+    dsimp [U, B]
+    have he := Real.exp_le_exp.mpr (show 8 * H ≤ 16 * H by linarith)
+    exact div_le_div_of_nonneg_right (by linarith [Real.exp_pos (16 * H)]) hn'.le
+  have hupper (r : ℕ) (i j : Fin n) : X r i j ≤ U :=
+    (sinkhorn_entries_uniform (r + 1) ε H Z hn hZ hε hsmall i j).2
+  have h0 (r : ℕ) (D : MixMat n) : Γ r D 0 = X r := by simp [Γ, X]
+  have hnext (r : ℕ) (A : MixMat n) :
+      sinkhorn (r + 2) ε A = sinkhornCols ε (sinkhornRows ε (sinkhorn (r + 1) ε A)) := by
+    simp only [sinkhorn, show r + 2 - 1 = r + 1 by omega, show r + 1 - 1 = r by omega]
+    exact sinkhornRounds_succ_last ε r _
+  have hlog (r : ℕ) : MixLogJac (Γ r) (X r) (F ^ (2 * (r + 1))) := by
+    induction r with
+    | zero =>
+      have he := Real.exp_le_exp.mpr (show 2 * H ≤ 16 * H by linarith)
+      have hs := mixLogJac_softmax hn' ε B H Z hε hZ (by
+        dsimp [B]
+        linarith [Real.exp_pos (16 * H)])
+      have hc := mixLogJac_cols hn' ε B F hε hB
+        (fun D t => sinkhornSoftmax ε (fun i j => Z i j + t * D i j)) (sinkhornSoftmax ε Z)
+        (fun D => by simp) (sinkhornSoftmax_pos ε hε Z) hs
+        (fun i j => (hupper 0 i j).trans hu)
+      simpa only [Γ, X, sinkhorn, Nat.zero_add, Nat.reduceSub, sinkhornRounds,
+        Nat.reduceMul, pow_two] using hc
+    | succ r ih =>
+      have hr := mixLogJac_rows hn' ε B _ hε hB (Γ r) (X r) (h0 r)
+        (sinkhorn_exec_defect ε hε (r + 1) Z).1 ih
+        (sinkhorn_row_step_upper (r + 1) ε H Z hn hε hZ hsmall)
+      have hc := mixLogJac_cols hn' ε B _ hε hB
+        (fun D t => sinkhornRows ε (Γ r D t)) (sinkhornRows ε (X r))
+        (fun D => congrArg (sinkhornRows ε) (h0 r D))
+        (rows_step ε hε (X r) (sinkhorn_exec_defect ε hε (r + 1) Z).1).1 hr
+        (fun i j => by rw [← hnext]; exact (hupper (r + 1) i j).trans hu)
+      have hfactor : F ^ (2 * (r + 1 + 1)) = F * (F * F ^ (2 * (r + 1))) := by
+        rw [show 2 * (r + 1 + 1) = 2 * (r + 1) + 2 by omega, pow_add, pow_two F]
+        ring
+      rw [hfactor]
+      simpa only [Γ, X, hnext r] using hc
+  obtain ⟨r, rfl⟩ : ∃ r, T = r + 1 := ⟨T - 1, by omega⟩
+  obtain ⟨J, hJ, hg⟩ := hlog r
+  let K := mixScale (X r) J
+  have hf (D : MixMat n) : mixSq (mixAct K D) ≤
+      (2 * Real.exp (8 * H) * F ^ (r + 1) / n) ^ 2 * mixSq D := by
+    calc
+      _ ≤ U ^ 2 * mixSq (mixAct J D) := by
+        change mixSq (mixAct (mixScale (X r) J) D) ≤ _
+        rw [funext fun i => funext fun j => mixAct_scale (X r) J D i j]
+        exact mixSq_scale (X r) _ U
+          (fun i j => ((sinkhorn_exec_defect ε hε (r + 1) Z).1 i j).le) (hupper r)
+      _ ≤ U ^ 2 * (F ^ (2 * (r + 1)) * mixSq D) :=
+        mul_le_mul_of_nonneg_left (hg D) (sq_nonneg _)
+      _ = _ := by
+        have hUF : U * F ^ (r + 1) = 2 * Real.exp (8 * H) * F ^ (r + 1) / n :=
+          div_mul_eq_mul_div₀ _ _ _
+        rw [Nat.mul_comm 2 (r + 1), pow_mul, ← mul_assoc, ← mul_pow, hUF]
+  refine ⟨fun i j a b => K (i, j) (a, b), fun D i j => ?_, fun D => ?_, fun G => ?_⟩
+  · simpa only [Γ, K, mixScale, mixAct, Fintype.sum_prod_type, Finset.mul_sum, mul_assoc]
+      using hJ D i j
+  · simpa only [mixSq, mixAct, Fintype.sum_prod_type, F, B] using hf D
+  · simpa only [mixSq, mixAct, Fintype.sum_prod_type, F, B] using mixSq_transpose K _ hf G
+
+end ExecutedDerivative
 
 /-- One row of `sinkhorn_step_weighted_contraction`. -/
 private lemma row_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (x w : Fin n → ℝ)
@@ -1920,7 +2178,13 @@ theorem fixed_sum_annihilation_scaling_holds : fixed_sum_annihilation_scaling :=
 
 /-! ### hyper_stream_deviation -/
 
-theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity := by
+private theorem hyper_stream_static_contraction :
+    ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+        0 ≤ delta → 0 ≤ R → (∀ j k, delta ≤ M j k) →
+        (∀ k, 1 - etaHi ≤ ∑ j, M j k) → (∀ k, ∑ j, M j k ≤ 1 - etaLo) →
+        (∀ j r, |v j r - m r| ≤ R) →
+        ∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
+          ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r| := by
   intro n d M delta etaLo etaHi R v m _hdelta hR hM hlo hhi hv k r
   have hsum : ∑ j, (M j k - delta) = ∑ j, M j k - n * delta := by
     rw [Finset.sum_sub_distrib]; simp
@@ -1946,6 +2210,27 @@ theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity 
   calc _ ≤ |∑ j, (M j k - delta) * (v j r - m r)| + |(∑ j, M j k - (1 - etaLo)) * m r| := abs_add_le _ _
     _ ≤ (∑ j, M j k - n * delta) * R + (etaHi - etaLo) * |m r| := add_le_add hdev hmean
     _ ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r| := by nlinarith [hhi k]
+
+/-- Reduces the executed deviation bound to the uniform column derivative estimate. -/
+theorem hyper_stream_deviation_of_column_sensitivity
+    (hsens : sinkhorn_column_sensitivity_column_sum_sensitivity) : hyper_stream_deviation_identity := by
+  have hmean (n d : ℕ) (M M' : Fin n → Fin n → ℝ) (m : Fin d → ℝ) (k : Fin n) (r : Fin d) :
+      ∑ j, (M' j k - M j k) * m r = ((∑ j, M' j k) - ∑ j, M j k) * m r := by
+    rw [← Finset.sum_mul, Finset.sum_sub_distrib]
+  refine ⟨hyper_stream_static_contraction, hmean, ?_⟩
+  intro n d T ε H v Z Z' m hn hT hε hε' hZ hZ' hv M M' ρ k r
+  rw [hmean, abs_mul]
+  obtain hzero | hpos := hε.eq_or_lt
+  · have hc : ∀ A : Fin n → Fin n → ℝ, (∑ j, Ops.sinkhorn T ε A j k) = 1 :=
+      fun A => (sinkhorn_exec_defect ε hε T A).2.2 hzero.symm k
+    change |(∑ j, Ops.sinkhorn T ε Z' j k) - ∑ j, Ops.sinkhorn T ε Z j k| * |m r| ≤ _
+    rw [hc, hc, ← hzero]
+    simp
+  · exact mul_le_mul_of_nonneg_right
+      (hyper_column_segment_bound hsens ε H v Z Z' hn hT hpos hε' hZ hZ' hv k) (abs_nonneg _)
+
+theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity :=
+  hyper_stream_deviation_of_column_sensitivity SinkhornSensitivity.sinkhorn_column_sensitivity_uniform
 
 theorem hyper_stream_deviation_scaling_holds : hyper_stream_deviation_scaling := by
   intro N e c μ hN
@@ -1990,22 +2275,9 @@ lemma hyper_depth_share (L : ℕ) (c α s : ℝ) (hL : 1 ≤ L) :
   ring
 
 theorem hyper_depth_bound_identity_holds : hyper_depth_bound_identity := by
-  refine ⟨fun L c α s hL hα => ?_, fun c α s M hα hcs => ?_⟩
-  · rw [hyper_depth_share L c α s hL]
-    have h1 : (L : ℝ) ^ (1 - 2 * α) ≤ 1 :=
-      Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hL) (by linarith)
-    have h2 : 0 ≤ c ^ 2 * s ^ 2 := by positivity
-    nlinarith
-  · have hcs2 : 0 < c ^ 2 * s ^ 2 := by
-      rw [← mul_pow]; exact lt_of_le_of_ne (sq_nonneg _) (Ne.symm (pow_ne_zero 2 hcs))
-    have ht := (tendsto_rpow_atTop (show (0 : ℝ) < 1 - 2 * α by linarith)).comp tendsto_natCast_atTop_atTop
-    obtain ⟨L0, hL0⟩ := Filter.eventually_atTop.mp (ht.eventually_gt_atTop (M / (c ^ 2 * s ^ 2)))
-    refine ⟨max L0 1, fun L hL => ?_⟩
-    rw [hyper_depth_share L c α s (le_of_max_le_right hL)]
-    have h := hL0 L (le_of_max_le_left hL)
-    simp only [Function.comp] at h
-    rw [div_lt_iff₀ hcs2] at h
-    linarith
+  apply hyper_depth_bound_of_singleton
+  rw [sinkhorn_one_uniform]
+  norm_num
 
 theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
   intro N D φ ω β ς hN

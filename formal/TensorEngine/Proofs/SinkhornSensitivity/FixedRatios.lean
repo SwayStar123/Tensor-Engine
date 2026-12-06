@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.StreamMix
+import TensorEngine.Proofs.SinkhornSoftmax
 /-! Ratio bounds for the balanced Sinkhorn fixed point. -/
 
 namespace TensorEngine.SinkhornSensitivity

@@ -3,7 +3,7 @@ every claim, a line counts for the best bridge of the roots that use it, and eve
 attributed to an area. Nothing here reads `docs/formalization_map.md`: an integration train writes it (`--write`), and
 the release checks it current (`--check`)."""
 from tensor_engine import claim_readers
-from tensor_engine.claims import AREAS
+from tensor_engine.claims import ACT_BOUNDED_DECAY_CHANGE_LOWER, AREAS, RMS_NORM_BACKWARD
 from tensor_engine.claims.core import Bounds
 from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
@@ -307,11 +307,20 @@ D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
              for n in ("c_referenced", "c_irreducible", "c_checked")]
     fakes += [SimpleNamespace(name="r_open", regime=Stated("open regime", "s"), identity_under=None),
               SimpleNamespace(name="r_referenced", regime=Stated("referenced regime", "s", references=("p",)),
-                              identity_under=None)]
-    assert fm._stated_conditions(fm._sites(visitor.calls), fakes) == {
+                              identity_under=None),
+              SimpleNamespace(name="a_cited", regime=None, identity_under=None)]
+    # a conditional attainment row's premises condition the claim it cites, whatever the Stateds' consequence
+    attained = fm.attained_premises({("op", "delta", "x", 0, "r"): ("conditional", "a_cited given p1; p2"),
+                                     ("op", "delta", "x", 1, "r"): ("lower", "a_cited"),
+                                     ("op", "delta", "y", 0, "r"): ("upper_only", "why given nothing")})
+    assert attained == {"a_cited": ("p1", "p2")}
+    assert fm._stated_conditions(fm._sites(visitor.calls), fakes, attained) == {
         "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",),
-        "r_open": ("open regime",), "r_referenced": ("referenced regime",)}
+        "r_open": ("open regime",), "r_referenced": ("referenced regime",), "a_cited": ("p1", "p2")}
     # in the engine: named by a Stated's consequence (decay equilibrium, grown-map near identity); by a regime
+    # by a conditional attainment row: the norm backward given its radial share, the gate change given its range
+    assert "bounded radial share" in fm.conditions(RMS_NORM_BACKWARD)
+    assert "attained gate change" in fm.conditions(ACT_BOUNDED_DECAY_CHANGE_LOWER)
     for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
         assert fm.conditions(claim), claim.name
         assert fm._demoted(replace(claim, bounds=Bounds.EXACT), "rule", NO_TOTAL) == fm.CONDITIONAL, claim.name

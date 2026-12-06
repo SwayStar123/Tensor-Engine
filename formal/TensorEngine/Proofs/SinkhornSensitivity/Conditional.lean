@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.Proofs.SinkhornSensitivity.Oscillation
-import TensorEngine.Proofs.StreamMix
+import TensorEngine.Proofs.SinkhornSoftmax
 /-! Cross ratios and conditional total-variation bounds for potential states. -/
 
 namespace TensorEngine.SinkhornSensitivity

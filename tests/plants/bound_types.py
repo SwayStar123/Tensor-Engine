@@ -4,9 +4,12 @@ and slot parse, the certificates' column constants, and the consumer-sum witness
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from functools import cache
 from types import SimpleNamespace
+from unittest import mock
 
+import tensor_engine.claims as claims
 from tensor_engine import ADAM, Assumptions, derive_for
 from tensor_engine.assumptions import Cause, GradientScale
 from tensor_engine.bound_types import SIZING, Divisors, Lowered, lower, unmet
@@ -19,6 +22,8 @@ from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Affine, Mono
 from tensor_engine.grad_reading import GradReading
+from tensor_engine.rulelang.lean import rule_sets
+from tensor_engine.rulelang.semantics import check_requirement_sides
 from tensor_engine.model_zoo.models import gated_residual, hourglass, mlp
 from tensor_engine.onset import _step_order, orders, zero_at_init
 from tensor_engine.param_geometry import param_geometry
@@ -94,6 +99,12 @@ def _falling_step(knee: bool):
                        r.eps_gradient if knee else None)
 
 
+def _requirement_sides(claim: str, bounds):
+    """`check_requirement_sides` over the registry, with ``claim`` declared ``bounds`` (no side-declaring terms kind)."""
+    with mock.patch.object(claims, claim, replace(getattr(claims, claim), bounds=bounds, terms_kind=None)):
+        return check_requirement_sides(rule_sets())
+
+
 PLANTS = {
     # eps sized where a state the run reads has only upper readings (a lower one, placed reads, sizes it); a run
     # reads its gradient scale, init when measured before any step (`run_scales`), and each onset step it takes
@@ -104,6 +115,12 @@ PLANTS = {
         Plant(lambda: upper_only_eps(SHORT, {INIT}, 2), lambda: upper_only_eps(SHORT, {INIT}, 1)),
         Plant(lambda: upper_only_eps(_sized(UPPER_INIT), run_scales(TRAINING, True), 1),
               lambda: upper_only_eps(_sized(UPPER_INIT), run_scales(TRAINING, False), 1))),
+    # a stability requirement reading a lower bound: directly (residual_depth_bound as first declared) and through a
+    # Let (the multi-stream residual's mixing term)
+    "tensor_engine.rulelang.semantics:check_requirement_sides": tuple(
+        Plant(lambda c=claim: _requirement_sides(c, Bounds.LOWER), lambda c=claim: _requirement_sides(c, Bounds.UPPER),
+              fired=bool, silent=lambda found: found == [])
+        for claim in ("RESIDUAL_DEPTH_BOUND", "HYPER_STREAM_DEVIATION")),
     "tensor_engine.bound_types:Divisors.__setitem__": guards(
         _stored, (lower([ONE], "divisor x"),), ((Affine(ONE),), (lower([ONE, Mono.of(width=1)], "divisor x"),)),
         DerivationError),

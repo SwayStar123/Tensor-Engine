@@ -1596,6 +1596,7 @@ DECAY_STEP_STATIONARITY = Stated(
     "at a constant lr over the decay's memory 1 / (1 - a), and 0 < lr wd < 1 at the base constants "
     "(`weight_decay_equilibrium`, `decay_tangent_momentum`). U is a fixed-point self-consistency, not an input: "
     "scale-invariant gradients scale like 1 / R, so a linear step's U depends on the radius it sets.",
+    consequence=("weight_decay_equilibrium",),
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
@@ -1906,7 +1907,7 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
     "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
-                 "sink_softmax_normalisation"),
+                 "sink_softmax_normalisation", "block_softmax_derivative", "convex_mean_plus_noise"),
     special_cases=("softmax_uniform_init",))
 # the block softmaxes' spread premises (the pool and feature_softmax primitives): the weight bound every row of the op
 # rests on (`solve._premises_by_rule`), and the derivative's, its conditional reading's (`positivity.READINGS`)
@@ -2292,8 +2293,7 @@ ATTAINED_GATE_CHANGE = Stated(
     "a decay gate's change exp(-5 sigmoid(x + dx)) - exp(-5 sigmoid(x)) reaches its Lipschitz bound (|dx| / 4 times "
     "5, claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
     "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11 "
-    "(act_bounded_decay_backward_lower's bound; mean value theorem)",
-    consequence=("act_lipschitz",))
+    "(act_bounded_decay_change_lower)")
 
 ATTAINED_GATE_GRADIENT = Stated(
     "attained gate gradient",
@@ -2332,7 +2332,8 @@ BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "before transposed, P39 (unverified; Lean proves only the algebraic core `radial_share_bound`, given "
     "orthogonalities the limit is not shown to supply) bounds the share by 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; "
     "a consumer's backward built from its own forward output (a loss on W y) can make it Theta(1), not ~1/n "
-    "(measured: tests/test_transpose_bounds.py, width 512)")
+    "(measured: tests/test_transpose_bounds.py, width 512)",
+    consequence=("rms_norm_backward", "l2_norm_backward"))
 FIRST_STEP_ROW_SPACE = Stated(
     "first step row space",
     "a first step running another rank than its rules read acts on the measured inputs with the update's gain at that "
@@ -2420,7 +2421,8 @@ UNIFORM_IDS = Stated(
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
     "bounds the safe size from above only for a K that is attained",
-    check="uniform_ids")
+    check="uniform_ids",
+    consequence=("linear_lookup_rows",))
 
 WINDOW_IDS = Stated(
     "window ids",
