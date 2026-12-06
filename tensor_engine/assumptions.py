@@ -1838,7 +1838,8 @@ BOUNDARY_AVOIDANCE = Stated(
     "init: a ranking zero or identical across the members at any query (the first block's included) is refused "
     "(`DegenerateInit`; with a selection bias, while the bias is equal across members). Where two-scale selection is "
     "stated, the unformalised criterion would decide this, so it stays stated beside it (without a selection bias, "
-    "its replacement is recorded failed in `Derivation.decided`)")
+    "its replacement is recorded failed in `Derivation.decided`)",
+    consequence=("route_history_transfer",))
 
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
@@ -1859,7 +1860,7 @@ TWO_SCALE_SELECTION = Stated(
     "from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral ball, a matrix sphere's "
     "tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a selection bias equal "
     "across the members. Its lr -> 0 limit differs (p34 Propositions 17-18)",
-    consequence=("route_two_scale",))
+    consequence=("route_two_scale", "route_lex_history_transfer", "moe_topk_sgd_two_scale"))
 
 ORDERED_SCORE_RANGE = Stated(
     "ordered score range",

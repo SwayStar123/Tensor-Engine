@@ -735,6 +735,7 @@ before they are relied on.
 - [eps sized from upper-only readings: fused mHC projections' mixing slices, AttnRes queries](findings_log.md#2026-12-05--eps-sized-from-upper-only-readings-fused-mhc-projections-mixing-slices-attnres-queries)
 - [A read is certain over a closed count class from a derived length L0, possible at every length](findings_log.md#2026-12-05--a-read-is-certain-over-a-closed-count-class-from-a-derived-length-l0-possible-at-every-length)
 - [A matrix's own update is witnessed beside its upper-only propagated change](findings_log.md#2026-12-05--a-matrixs-own-update-is-witnessed-beside-its-upper-only-propagated-change)
+- [The one-layer router's first-step logits vanish in probability](findings_log.md#2026-12-05--the-one-layer-routers-first-step-logits-vanish-in-probability)
 - [An open lr or eps renders at the safe end of its interval; a declared count sets no coefficient](findings_log.md#2026-12-04--an-open-lr-or-eps-renders-at-the-safe-end-of-its-interval-a-declared-count-sets-no-coefficient)
 - [mHC mixing and collapse eps: upper-only updates, a listed collapse miss](findings_log.md#2026-12-04--mhc-mixing-and-collapse-eps-upper-only-updates-a-listed-collapse-miss)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)
