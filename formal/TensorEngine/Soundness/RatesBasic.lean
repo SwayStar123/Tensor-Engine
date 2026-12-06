@@ -3,7 +3,6 @@
    (`not_tight_of_growth`). -/
 import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Soundness.Defs
-import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

@@ -2358,3 +2358,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `test_conformance.py`), credited claims numerics, primcheck controls and tool tests; the 14 replica files became a
   per-change replica derivation golden (9 shards, 0.5 h). `pytest.mark.on_change(paths)` tests run under
   `--changed-since` only when touched. Per change 8.9 h (golden included), on change 5.1 h, release-only 0.85 h.
+- **B6 in Lean (2026-12-06).** The one-layer top-k MoE's frozen-history router logits have a joint centred Gaussian
+  n^-1/2 fluctuation limit at every horizon under SGD with weighted C^{1,1} maps (`moe_frozen_gaussian_clt`, P420 as
+  refereed by P422 / P423; init contrast variance exactly 2 streamKer). B5 now consumes it: under no reachable split
+  the executed selection history converges in law, with the CLT no longer a hypothesis. 55-lemma plan, all audited
+  true before proof work; the two research lemmas (`input_rate`, `probes_regular`) included.
+- **B5 / B6 for any regular update (2026-12-06).** The one-layer router limit no longer hard-codes SGD: Lean proves
+  the frozen-field CLT and the executed-history limit for any update map with regularity R (`MoeOpt.Regular`: weighted
+  C^{1,1} entry maps of the coherent gradient history on U, Q, v; Gram-smooth span steps on W, W2). Instances: SGD,
+  heavy ball with decoupled decay, Adam on U, Q, v at a coherent eps; matrix Adam is proved not R, and at the engine's
+  onset-sized router eps the first frozen Adam router step is random (`moe_router_onset_eps`, P432). R sits in the
+  calculus (`Transform.regularity`, `Optimizer.regular_update`); `TWO_SCALE_SELECTION` is decided on the theorem's
+  layer where every update is R.

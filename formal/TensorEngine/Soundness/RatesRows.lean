@@ -1,6 +1,5 @@
 /- Random functions over iid rows: `cvP_sup_randFun` (equicontinuous random functions converge in the weighted sup
    norm). -/
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Tight
 
 open MeasureTheory ProbabilityTheory Filter Topology

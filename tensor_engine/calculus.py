@@ -198,6 +198,34 @@ class Optimizer:
         manifold = self.manifold_for(param, geometry)
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
 
+    def regular_update(self, r: ParamResult, eps_gradient: Scale | None) -> tuple[bool | None, str]:
+        """Whether ``r``'s update map is one Lean proves R (`moe_regular_updates`), its eps sized at ``eps_gradient``
+        (None: no size derived), and why; None: undecided."""
+        transform = self.transform_for(r.param, r.geometry)
+        name = f"{r.param.name} ({transform.name})"
+        if self.manifold_for(r.param, r.geometry) is not None:
+            return None, f"{name}: a manifold's retraction is not among R's instances"
+        if self.gradient_coupled_l2_for(r.param, r.geometry):
+            return None, f"{name}: gradient-coupled L2 is not among R's instances (decoupled decay is)"
+        regularity = transform.regularity
+        if regularity is None:
+            return None, f"{name}: its step is not among R's instances"
+        if regularity is Regularity.NONE:
+            return False, f"{name}: its step is not C^{{1,1}} in the gradient"
+        if regularity is Regularity.SPAN:
+            return True, f"{name}: heavy ball, a fixed linear filter of the gradients"
+        if both_fans_grow(r.param, r.geometry):
+            return False, f"{name}: an entrywise map of a gradient both of whose fans grow leaves its factors' span"
+        if eps_gradient is None:
+            return None, f"{name}: its eps size is not derived"
+        if not eps_gradient.le(r.grad):
+            return None, f"{name}: eps sized at {eps_gradient}, above its trained gradient {r.grad}: not an instance"
+        if not r.grad.le(eps_gradient):
+            return False, (f"{name}: eps sized at {eps_gradient}, below its trained gradient {r.grad}: outside R "
+                           "(width-dependent eps); `moe_router_onset_eps` shows the first router step random on its "
+                           "model")
+        return True, f"{name}: Adam's per-entry map at eps on its trained gradient, given 0 < beta2 < 1 (group betas)"
+
     def homogeneity_for(self, param, geometry: ParamGeometry) -> Homogeneity | None:
         """How this parameter's executed step scales (`Transform.homogeneity`); None on a manifold (its radius is fixed)
         or under gradient-coupled L2 (the weight joins the gradient)."""
@@ -348,6 +376,15 @@ class RowBlocks(Choice):
     RATIO = "ratio"                 # each slice moves by its gradient ratio to the largest slice
     THRESHOLD = "threshold"         # rows a power below the mean row RMS take no step in the limit
     EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
+
+
+class Regularity(Choice):
+    """How a transform's step meets the regular-update hypothesis R (`MoeOpt.Regular`, claim `moe_regular_updates`)."""
+    SPAN = "span"               # a fixed linear filter; proved for heavy ball (decoupled decay), on every parameter
+    # Adam's per-entry map at eps > 0, 0 < beta2 < 1: proved on a parameter whose fans do not both grow, eps at its
+    # trained gradient
+    ENTRYWISE = "entrywise"
+    NONE = "none"               # outside R
 
 
 class MemoryClass(Choice):
@@ -619,6 +656,8 @@ class Transform:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
+
+    regularity: Regularity | None = None    # how its step meets R (`Regularity`); None: undeclared
 
     @property
     def keeps_sign(self) -> bool:
@@ -1060,6 +1099,7 @@ class Identity(Transform):
     executable = True
     entrywise = True
     linear = True               # heavy ball: a fixed linear filter of the gradients
+    regularity = Regularity.SPAN    # executed as torch's heavy ball (dampening 0, not Nesterov): `moeHeavyBallOpt`
     plain_step = True
     stock = "SGD"
     step_form = StepForm.SGD
@@ -1363,6 +1403,13 @@ class Elementwise(Transform):
     @property
     def monotonicity(self):
         return None if self.damped else SIGN_MONOTONICITY     # the Adam family's is not declared
+
+    @property
+    def regularity(self):
+        # a sign is discontinuous at 0; x / (sqrt(v) + eps) per entry is C^{1,1} at eps > 0; other estimators undeclared
+        if not self.damped:
+            return Regularity.NONE
+        return Regularity.ENTRYWISE if self.entrywise and self.power == 1 else None
 
     @property
     def row_blocks(self):

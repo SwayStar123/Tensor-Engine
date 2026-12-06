@@ -1,7 +1,6 @@
+import TensorEngine.Proofs.Programs.Muon.Limit
 import TensorEngine.Proofs.VardimEpsFree.Localization
 import TensorEngine.Proofs.VardimEpsFree.Vectors
-import TensorEngine.Proofs.Programs.Muon.Limit
-import TensorEngine.Proofs.Programs.Univ.Layered.Tail
 
 open MeasureTheory Filter Topology Finset
 
@@ -81,7 +80,8 @@ structure FixedRatioFeedbackLimit (S : Spec C) (T : ℕ) (ρ : C → ℝ) (n : �
 variable [Fintype C] {S : Spec C} {ρ : C → ℝ} {r L : ℝ} {p : ℕ} {ν : ℕ → ℕ} {n : ℕ → C → ℕ}
 
 /-- P71 Thm 2 gives PL-test convergence in probability for the Gaussian `Spec` with G9a's frozen limit.
-    See TP III `setup:netsortVarDim` [A:311] and [A:366–379]. Identification with `defn:ZVarDim` [A:321] is open in G3. -/
+    See TP III `setup:netsortVarDim` [A:311] and [A:366–379].
+    Identification with `defn:ZVarDim` [A:321] is open in G3. -/
 theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alpha ρ) r L p)
     (hρ : ∀ c, 0 < ρ c) (hν : Tendsto ν atTop atTop)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) :
@@ -137,7 +137,7 @@ theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alp
       projected_outMoment_cvp (T := T) (n := n) P hρ hν hn b hb
     exact GenX.Muon.cvp_of_eq_on (E := fun m => staysInMomentBox Q T α r (n m)) hm hexit
       (fun m W hW => (heq m W hW).2 b hb)
-  · have h (c : C) := Programs.Univ.cvp_tight
+  · have h (c : C) := cvp_tight
       (havg c _ (Limits.pseudoLipschitz_one_add_norm_pow (k := T + T) ⌈q⌉₊))
     have hle (m : ℕ) (W : WIdx S (n m) → ℝ) := empiricalAbsPower_le_stackedAverage S (n m) W ⟨k, hk⟩ hq
     exact ⟨Tight.mono (Eventually.of_forall fun m W => (hle m W).1) (h (S.outputClass k)),

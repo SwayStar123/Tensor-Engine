@@ -1,6 +1,7 @@
 /- Universality of the master theorem for layered programs (task 41): `netsor_layered_univ`. For iid standardised
-   entries with every absolute moment finite, every layered NETSOR program (matrix reuse, any batch) with pseudo-Lipschitz nonlinearities has
-   the same limit as under Gaussian entries, for pseudo-Lipschitz test functions of every degree.
+   entries with every absolute moment finite, every layered NETSOR program (matrix reuse, any batch) with
+   pseudo-Lipschitz nonlinearities has the same limit as under Gaussian entries, for pseudo-Lipschitz tests of every
+   degree.
 
    Strong induction on the number of instructions K. The last block (the uses of the last matrix m) is split off
    (`exists_block`, `Decomp`): given the statement for the K0 earlier instructions, `step_smooth` (conditional LLN over
@@ -53,7 +54,8 @@ theorem smooth_level (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x
 
 
 lemma pow_add_le {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (q : ℕ) : (x + y) ^ q ≤ 2 ^ q * (x ^ q + y ^ q) :=
-  (add_pow_le hx hy q).trans (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) (Nat.sub_le q 1)) (by positivity))
+  (add_pow_le hx hy q).trans
+    (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) (Nat.sub_le q 1)) (by positivity))
 
 lemma pow_one_add_norm_append_le {K0 B : ℕ} (r : Fin K0 → ℝ) (s : Fin B → ℝ) (q : ℕ) :
     (1 + ‖Fin.append r s‖) ^ q ≤ 2 ^ q * ((1 + ‖r‖) ^ q + (1 + ‖s‖) ^ q) := by
@@ -154,7 +156,8 @@ lemma exists_block {K : ℕ} (hK : 0 < K) (hL : Layered mat φ K)
   · exact lt_of_le_of_ne (hmono s (K - 1) (by omega) (by omega)) (Nat.find_min hex hs)
 
 /-- **The induction.** -/
-theorem univ_prefix (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) :
+theorem univ_prefix (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ)
+    (hφ : ∀ k, ∃ L p, PseudoLipschitz (φ k) L p) :
     ∀ K, Layered mat φ K → (∀ s k, s ≤ k → k < K → mat s ≤ mat k) → PrefixCvP mat σ φ μ K := by
   intro K
   induction K using Nat.strong_induction_on with
@@ -203,7 +206,8 @@ theorem univ_prefix (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x|
 
 /-- **Universality of the master theorem for layered programs.** The induction `univ_prefix` covers programs sorted
     by matrix; `univConclusion_of_sorted` removes the sorting. -/
-theorem netsor_layered_univ (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ) {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ)
+theorem netsor_layered_univ (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| ^ k) μ)
+    {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ)
     (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ) (hL : Layered mat φ K)
     (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p)
     (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hψ : PseudoLipschitz ψ L p) (ε : ℝ) (hε : 0 < ε) :

@@ -153,32 +153,6 @@ private theorem tight_program_readout {K : ℕ} (j : ℕ) :
 
 end
 
-/-- Weak convergence controls the tails outside sufficiently large bounded intervals. -/
-private theorem tight_of_logit_law {s : Statistic k d} {law : ProbabilityMeasure (Input d → ℝ)}
-    {g : (Input d → ℝ) → ℝ} (h : TendstoInDistribution s atTop g (drawLaw k d) law) :
-    Tight (drawLaw k d) (fun n z => |s n z|) := by
-  intro δ hδ
-  let E (j : ℕ) : Set ℝ := {x | (j : ℝ) ≤ |x|}
-  have hclosed (j : ℕ) : IsClosed (E j) := isClosed_le continuous_const continuous_abs
-  have hanti : Antitone E := fun i j hij x hx =>
-    (Nat.cast_le.mpr hij : (i : ℝ) ≤ j).trans hx
-  have hEmpty : (⋂ j, E j) = ∅ := by
-    ext x
-    simp only [Set.mem_iInter, E, Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false]
-    intro hx
-    obtain ⟨j, hj⟩ := exists_nat_gt |x|
-    exact (not_le_of_gt hj) (hx j)
-  have htail := tendsto_measure_iInter_atTop (μ := (law : Measure (Input d → ℝ)).map g)
-    (fun j => (hclosed j).measurableSet.nullMeasurableSet) hanti
-  rw [hEmpty, measure_empty] at htail
-  obtain ⟨j, hj⟩ := ((htail ⟨0, measure_ne_top _ _⟩).eventually (gt_mem_nhds hδ)).exists
-  have hls := ProbabilityMeasure.limsup_measure_closed_le_of_tendsto h.tendsto (hclosed j)
-  have hev : ∀ᶠ n in atTop, (drawLaw k d n).map (s n) (E j) < δ :=
-    eventually_lt_of_limsup_lt (hls.trans_lt hj)
-  refine ⟨j, hev.mono fun n hn => ?_⟩
-  rw [Measure.map_apply_of_aemeasurable (h.forall_aemeasurable n) (hclosed j).measurableSet] at hn
-  exact (measure_mono (fun z (hz : (j : ℝ) < |s n z|) => hz.le)).trans hn.le
-
 /-- A positive width exponent gives a vanishing deterministic scale. -/
 private theorem widthScale_tendsto {e : ℝ} (he : 0 < e) :
     Tendsto (fun n => widthScale n e) atTop (𝓝 0) :=
@@ -199,8 +173,8 @@ private theorem tight_register (N : Network k d) (hφ : Smooth N.act) (hi : N.pa
         fun _ hn _ => hn.le
   | initial ξ =>
     obtain ⟨law, h, _⟩ := initial_law N hφ hi
-    exact tight_of_logit_law ((h 1 (fun _ => ξ)).continuous_comp
-      (g := fun v : Fin 1 → ℝ => v 0) (continuous_apply 0))
+    exact tight_of_tendstoInDistribution ((h 1 (fun _ => ξ)).continuous_comp
+      (g := fun v : Fin 1 → ℝ => v 0) (continuous_apply 0)) continuous_abs
 
 /-- A represented statistic has tight marginals, including on the critical readout face. -/
 theorem represented_tight (N : Network k d) (hφ : Smooth N.act) (hi : N.param.InitStable)
@@ -325,7 +299,8 @@ private theorem secondLimit_of_fourth {s : Statistic k d} {law : ProbabilityMeas
   let I (n : ℕ) := ∫ z, s n z ^ 2 ∂drawLaw k d n
   let J (n : ℕ) := ∫ z, f (s n z) ∂drawLaw k d n
   have hfint (n : ℕ) : Integrable (fun z => f (s n z)) (drawLaw k d n) :=
-    (integrable_const R).mono' ((f.continuous.measurable.comp_aemeasurable (h.forall_aemeasurable n)).aestronglyMeasurable)
+    (integrable_const R).mono'
+      (f.continuous.measurable.comp_aemeasurable (h.forall_aemeasurable n)).aestronglyMeasurable
       (ae_of_all _ fun z => by
         change ‖min ((s n z) ^ 2) R‖ ≤ R
         rw [Real.norm_eq_abs, abs_of_nonneg (le_min (sq_nonneg _) hR.le)]

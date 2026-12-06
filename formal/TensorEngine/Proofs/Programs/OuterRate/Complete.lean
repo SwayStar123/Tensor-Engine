@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Rate.Ideal
 import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.Programs.Univ.Markov
 

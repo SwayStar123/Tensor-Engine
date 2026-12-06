@@ -5,6 +5,7 @@
    W_w0 v is a standard Gaussian vector independent of (W_w0 (I − v vᵀ), the other matrices). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.ProductMeasure
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
@@ -19,6 +20,14 @@ namespace TensorEngine.Programs
 
 /-- The iid N(0, 1) family indexed by a finite type. -/
 def stdG (A : Type*) [Fintype A] : Measure (A → ℝ) := Measure.pi fun _ => gaussianReal 0 1
+
+/-- Currying a flat iid Gaussian array preserves the product law. -/
+lemma stdG_curry (I J : Type*) [Fintype I] [Fintype J] :
+    MeasurePreserving (MeasurableEquiv.curry I J ℝ) (stdG (I × J))
+      (Measure.pi fun _ : I => stdG J) := by
+  refine ⟨(MeasurableEquiv.curry I J ℝ).measurable, ?_⟩
+  simpa only [stdG, Measure.infinitePi_eq_pi] using
+    Measure.infinitePi_map_curry (fun (_ : I) (_ : J) => ProbabilityTheory.gaussianReal 0 1)
 
 variable {A : Type*} [Fintype A]
 
