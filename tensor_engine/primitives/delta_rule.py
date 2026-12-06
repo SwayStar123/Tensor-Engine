@@ -32,8 +32,8 @@ from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, SUM_TERM_MOMENTS, TRAINED_GAIN_READING,
+                           Coherence, JointLaw, Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -581,8 +581,9 @@ class DeltaRule(Primitive):
                      ("key-channel gradient", key_size, key_channels),
                      ("decay gradient", key_size + value_size, scalar and slots.get("decay")))
         state = backward_sum("state gradient", memory, d)
-        if backward_coherence(d)[0] == Coherence.ALIGNED and claim_registry.core.growing(memory):
-            state = replace(state, assumes=state.assumes + (TRAINED_MEMORY,))     # as `_read_sum`
+        if backward_coherence(d)[0] == Coherence.ALIGNED:       # as `_read_sum`
+            regime = TRAINED_MEMORY if claim_registry.core.growing(memory) else SUM_TERM_MOMENTS
+            state = replace(state, assumes=state.assumes + (regime,))
         return sums + (state,) + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
 
     def capture_law(self, op, laws, scales):
@@ -1000,7 +1001,7 @@ def _read_sum(what: str, length: Mono | None, init: Coherence, op, d, trained: t
     if d.delta.get(op.output.name) is None:
         return Accumulation(what, length, gain, (UNCORRELATED_SCORES,), forward=True)
     change = rules.aligned_gain(length, rules.activation_alignment(op, d.assumptions))
-    aligned = (ACTIVATION_ALIGNMENT, *trained) if claim_registry.core.growing(length) else ()
+    aligned = (ACTIVATION_ALIGNMENT, *trained) if claim_registry.core.growing(length) else (SUM_TERM_MOMENTS,)
     return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned),
                         forward=True)
 

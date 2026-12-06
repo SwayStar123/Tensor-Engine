@@ -30,7 +30,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    ("bound", "lower": the rules read it as that bound) keeps its bridge.
 7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
    undischarged `Stated` naming it in ``consequence`` or serving as its regime: `conditions`) or a degenerate
-   witness.
+   witness. One conditional only on its counted regime and the terms' moments, with a fixed-count theorem, is
+   credited on a derivation no read of which grew the count (`fixed_count`).
 8. ``undeclared``: would take an engine bridge, but declares no ``bounds`` and its Lean statements do not show it
    total (below).
 9. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
@@ -95,6 +96,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import claim_readers
+from tensor_engine.assumptions import SUM_TERM_MOMENTS
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
 from tensor_engine.claims.attainment import attains_table
@@ -588,6 +590,7 @@ ASSUMPTION_DISPOSITIONS = {
     "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent",
     "uncancelled entrywise paths": "conditional modelling assumption — entrywise paths of one tensor that meet again and that no primitive's exact expansion resolves are read at their max, an upper bound where they cancel",
     "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init attains its Cauchy-Schwarz bound only with a nonvanishing cross moment and a growing effective count",
+    "sum term moments": "conditional modelling assumption — the per-term part of every counted premise, stated at every count: product moments within constants of the factors' (and, attained, no cancellation); the fixed-count theorems (`*_fixed_count`) prove the readings from it, independence gives it with constant 1",
     "weighted product moment bound": "conditional upper reading — the mixed second moment is bounded at the product of operand scales; entrywise weight control at its read scale suffices",
     "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
     "own-row readout": "approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as uncorrelated with them (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity",
@@ -1267,6 +1270,19 @@ def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[s
     return "research"
 
 
+def _one_sided(claim) -> bool:
+    """Read as exact (its terms_kind declares no side), proved on one side only."""
+    return claim.one_sided and TERMS_BOUNDS.get(claim.terms_kind) is not claim.bounds
+
+
+def fixed_count(claim) -> bool:
+    """Whether a claim the engine computes from, conditional on its counted regime and the terms' moments alone, is
+    credited where no read grew the count (`verification.credited`): Lean proves its reading there from the terms'
+    moments every counted read states (`Claim.lean_fixed_count`, `claims.core.read_under`)."""
+    return (claim.lean_fixed_count is not None and not _one_sided(claim)
+            and set(conditions(claim)) <= {claim.regime.name, SUM_TERM_MOMENTS.name})
+
+
 def _demoted(claim, bridge: str, total: frozenset[str]) -> str:
     if bridge not in ENGINE:
         return bridge
@@ -1274,8 +1290,8 @@ def _demoted(claim, bridge: str, total: frozenset[str]) -> str:
         return UNDECLARED
     if conditions(claim):
         return CONDITIONAL
-    if claim.one_sided and TERMS_BOUNDS.get(claim.terms_kind) is not claim.bounds:
-        return ONE_SIDED            # read as exact (its terms_kind declares no side), proved on one side only
+    if _one_sided(claim):
+        return ONE_SIDED
     return bridge
 
 
@@ -1630,7 +1646,8 @@ def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
 
 def statement_key(claim) -> str:
     """A hash of the claim's Lean statements: what Lean's totality verdict (`total_claims`) is about."""
-    texts = (claim.lean_identity, claim.lean_scaling or "", *claim.facts.values())
+    texts = (claim.lean_identity, claim.lean_scaling or "", *claim.facts.values(),
+             *(() if claim.lean_fixed_count is None else (claim.lean_fixed_count,)))
     return hashlib.sha256("\n".join(claim._fill(t) for t in texts).encode()).hexdigest()[:16]
 
 
@@ -1644,12 +1661,15 @@ def credit_text(total: dict[str, str]) -> str:
     bridges = {c.name: claim_category(c, area, readers[c.name], mentions.get(c.name, ()), total=frozenset(current))
                for area, module in AREAS.items() for c in module.CLAIMS
                if {_top(r) for r in readers.get(c.name, ())} - set(VALIDATION_MODULES)}
+    fixed = [name for name, bridge in sorted(bridges.items()) if bridge == CONDITIONAL and fixed_count(CLAIMS[name])]
     return "\n".join([
         '"""Generated by `python -m tools.formalization_map --credit` (`tests/test_claim_credit.py` fails when stale): '
         'by claim',
         f'the engine computes from, its bridge (`tools/formalization_map.py`); {" and ".join(CREDITED)} are '
         'Lean-credited."""',
         "BRIDGES = {", *(f"    {name!r}: {bridge!r}," for name, bridge in sorted(bridges.items())), "}",
+        "# the conditional claims credited on a derivation no read of which grew their regime's count (`fixed_count`)",
+        "FIXED_COUNT = (", *(f"    {name!r}," for name in fixed), ")",
         "# the claims a train's Lean run found total (`formalization_map.total_claims`), with their statements' key",
         "TOTAL = {", *(f"    {name!r}: {key!r}," for name, key in current.items()), "}", ""])
 

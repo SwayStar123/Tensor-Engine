@@ -264,7 +264,13 @@ LINEAR_BACKWARD_ALIGNED = Claim(
                "assumption, not derived) the sum is coherent: (linearT k W g)_j = k c x_j sum_i g_i^2. With "
                "m = N^f outputs, g of RMS N^g and c x_j of scale N^u (so W's entries c g_i x_j have scale "
                "grown = u + g), the gradient's exponent is grown + f + g + factor: the update action with the "
-               "fans swapped (fan_out replaces fan_in)."),
+               "fans swapped (fan_out replaces fan_in). At a fan-out that does not grow "
+               "(`linear_backward_aligned_fixed_count`), for any jointly distributed a and g (x fixed): "
+               "E[(linearT k W g)_j^2] <= k^2 x_j^2 m sum_i E[a_i^2 g_i^2] (Cauchy-Schwarz, any fan-out), so the "
+               "terms' moments (`sum term moments`: E[a_i^2 g_i^2] <= C E[a_i^2] E[g_i^2]) give the upper reading at "
+               "constant m, and read as attained (E[a_i^2 g_i^2] >= c2 E[a_i^2] E[g_i^2], the sum not cancelling: "
+               "E[(sum_i a_i g_i)^2] >= c1 sum_i E[a_i^2 g_i^2]) the lower one. Without noncancellation it fails at "
+               "any fan-out: a orthogonal to g gives zero."),
     terms=((("grown", F(1)), ("fan_out", F(1)), ("g", F(1)), ("factor", F(1))),),
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (a g : Fin m → ℝ) (x : Fin n → ℝ) (c : ℝ) (j : Fin n),
@@ -275,6 +281,20 @@ LINEAR_BACKWARD_ALIGNED = Claim(
 ∀ (N f γ υ κ : ℝ), 0 < N →
   N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))
     = N ^ ({c0_grown} * (υ + γ) + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)
+""",
+    lean_fixed_count=PROBABILITY + """
+  (m n : ℕ) (k C c₁ c₂ : ℝ) (a g : Fin m → Ω → ℝ) (x : Fin n → ℝ) (j : Fin n),
+  (∀ i, Integrable (fun ω => (a i ω * g i ω) ^ 2)) →
+  ∫ ω, (Ops.linearT k (fun i j' => a i ω * x j') (fun i => g i ω) j) ^ 2
+      ≤ k ^ 2 * x j ^ 2 * (m * ∑ i, ∫ ω, (a i ω * g i ω) ^ 2) ∧
+    ((∀ i, ∫ ω, (a i ω * g i ω) ^ 2 ≤ C * ((∫ ω, a i ω ^ 2) * ∫ ω, g i ω ^ 2)) →
+      ∫ ω, (Ops.linearT k (fun i j' => a i ω * x j') (fun i => g i ω) j) ^ 2
+        ≤ k ^ 2 * x j ^ 2 * (m * C * ∑ i, (∫ ω, a i ω ^ 2) * ∫ ω, g i ω ^ 2)) ∧
+    (0 ≤ c₁ → 0 ≤ c₂ →
+      c₁ * ∑ i, ∫ ω, (a i ω * g i ω) ^ 2 ≤ ∫ ω, (∑ i, a i ω * g i ω) ^ 2 →
+      (∀ i, c₂ * ((∫ ω, a i ω ^ 2) * ∫ ω, g i ω ^ 2) ≤ ∫ ω, (a i ω * g i ω) ^ 2) →
+      k ^ 2 * x j ^ 2 * (c₁ * c₂ * ∑ i, (∫ ω, a i ω ^ 2) * ∫ ω, g i ω ^ 2)
+        ≤ ∫ ω, (Ops.linearT k (fun i j' => a i ω * x j') (fun i => g i ω) j) ^ 2)
 """,
     regime=BACKWARD_ALIGNMENT,
     over="fan_out",

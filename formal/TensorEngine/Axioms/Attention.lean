@@ -16,8 +16,10 @@ namespace TensorEngine
 #print axioms contract_self_diagonal_scaling_holds
 #print axioms contract_backward_keys_identity_holds
 #print axioms contract_backward_keys_scaling_holds
+#print axioms contract_backward_keys_fixed_count_holds
 #print axioms contract_backward_queries_identity_holds
 #print axioms contract_backward_queries_scaling_holds
+#print axioms contract_backward_queries_fixed_count_holds
 #print axioms softmax_uniform_init_identity_holds
 #print axioms softmax_uniform_init_scaling_holds
 #print axioms softmax_derivative_identity_holds
@@ -38,6 +40,8 @@ namespace TensorEngine
 #print axioms contract_backward_queries_independent
 #print axioms attend_backward_values_independent
 #print axioms attend_backward_probs_independent
+#print axioms contract_backward_keys_fixed_count_independent
+#print axioms contract_backward_queries_fixed_count_independent
 #print axioms contract_init_forward_unconditional
 #print axioms rope_isotropy
 #print axioms rope_trace

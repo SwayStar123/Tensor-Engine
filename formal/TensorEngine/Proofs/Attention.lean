@@ -16,6 +16,7 @@ import TensorEngine.Proofs.AttentionBasic
 import TensorEngine.Proofs.AttnCalc.Softmax
 import TensorEngine.Proofs.AttnCalc2.SelfContract
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.FixedCount
 import TensorEngine.Proofs.AttnCond.Gaussian
 import TensorEngine.Proofs.AttnCond.Norm
 import TensorEngine.Proofs.AttnCond.Rope
@@ -118,6 +119,17 @@ theorem contract_backward_keys_identity_holds : contract_backward_keys_identity 
   rw [h, e1, e2]
   ring
 
+theorem contract_backward_keys_fixed_count_holds : contract_backward_keys_fixed_count := by
+  intro Ω _ _ Tq Tk d factor C c₁ c₂ dS b q c hint
+  have h (ω : Ω) :
+      contractBackA factor (fun q' k => dS q' k ω) (fun k c' => b k c' ω) q c =
+        factor * ∑ k, dS q k ω * b k c ω := by
+    rw [contractBackA_apply, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun k _ => by ring
+  simpa only [h, mul_pow, integral_const_mul] using
+    fixedCount_moment_bounds (fun k => dS q k) (fun k => b k c) (factor ^ 2) C c₁ c₂
+      (sq_nonneg factor) hint
+
 theorem contract_backward_queries_scaling_holds : contract_backward_queries_scaling := by
   intro N t γ κ μ σ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, mul_add]
@@ -137,6 +149,17 @@ theorem contract_backward_queries_identity_holds : contract_backward_queries_ide
   simp only [contractBackB_apply]
   rw [h, e1, e2]
   ring
+
+theorem contract_backward_queries_fixed_count_holds : contract_backward_queries_fixed_count := by
+  intro Ω _ _ Tq Tk d factor C c₁ c₂ dS a k c hint
+  have h (ω : Ω) :
+      contractBackB factor (fun q k' => dS q k' ω) (fun q c' => a q c' ω) k c =
+        factor * ∑ q, dS q k ω * a q c ω := by
+    rw [contractBackB_apply, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun q _ => by ring
+  simpa only [h, mul_pow, integral_const_mul] using
+    fixedCount_moment_bounds (fun q => dS q k) (fun q => a q c) (factor ^ 2) C c₁ c₂
+      (sq_nonneg factor) hint
 
 theorem softmax_uniform_init_scaling_holds : softmax_uniform_init_scaling := by
   intro N t hN
@@ -238,6 +261,21 @@ theorem attend_backward_probs_identity_holds : attend_backward_probs_identity :=
   refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
   simp only [attendBackP_apply]
   exact weighted_mean_plus_noise_uncorr (fun c => g q c) (fun c => μ k c) s (ξ k) hL2 horth hmean hvar
+
+theorem contract_backward_keys_fixed_count_independent {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)] (dS b : Ω → ℝ)
+    (hind : IndepFun dS b) (hdS : MemLp dS 2) (hb : MemLp b 2) :
+    ∫ ω, (dS ω * b ω) ^ 2 = (∫ ω, dS ω ^ 2) * ∫ ω, b ω ^ 2 := by
+  have hsq : Measurable (fun x : ℝ => x ^ 2) := by fun_prop
+  simpa only [Function.comp_apply, mul_pow] using
+    (hind.comp hsq hsq).integral_fun_mul_eq_mul_integral
+      (hdS.aestronglyMeasurable.pow 2) (hb.aestronglyMeasurable.pow 2)
+
+theorem contract_backward_queries_fixed_count_independent {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)] (dS b : Ω → ℝ)
+    (hind : IndepFun dS b) (hdS : MemLp dS 2) (hb : MemLp b 2) :
+    ∫ ω, (dS ω * b ω) ^ 2 = (∫ ω, dS ω ^ 2) * ∫ ω, b ω ^ 2 :=
+  contract_backward_keys_fixed_count_independent dS b hind hdS hb
 
 /-! ### The round-1 (independent) statements, as corollaries of the uncorrelated ones -/
 
