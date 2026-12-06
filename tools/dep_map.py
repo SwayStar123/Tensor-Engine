@@ -201,13 +201,13 @@ class Watched(types.ModuleType):
         except AttributeError:
             if reader and os.environ.get("DEP_MAP_DEBUG"):
                 import traceback
-                print("MISS", name, "".join(traceback.format_stack(limit=12)), file=sys.stderr)
+                open("/tmp/dbg/trace.txt", "a").write("MISS " + name + "".join(traceback.format_stack(limit=12)))
             if reader:
                 recorder.found["namespaces"].add(recorder.file(types.ModuleType.__getattribute__(self, "__file__")))
             raise
         if reader and name == "__dict__" and os.environ.get("DEP_MAP_DEBUG"):
             import traceback
-            print("NAMESPACE", name, "".join(traceback.format_stack(limit=12)), file=sys.stderr)
+            open("/tmp/dbg/trace.txt", "a").write("NAMESPACE " + name + "".join(traceback.format_stack(limit=12)))
         if reader:
             file = recorder.file(types.ModuleType.__getattribute__(self, "__file__"))
             recorder.found["namespaces" if name == "__dict__" else "names"].add(
@@ -218,7 +218,7 @@ class Watched(types.ModuleType):
         recorder = RECORDER
         if recorder is not None and recorder.inside is None and recorder.reader() and os.environ.get("DEP_MAP_DEBUG"):
             import traceback
-            print("DIR", "".join(traceback.format_stack(limit=12)), file=sys.stderr)
+            open("/tmp/dbg/trace.txt", "a").write("DIR " + "".join(traceback.format_stack(limit=12)))
         if recorder is not None and recorder.inside is None and recorder.reader():
             recorder.found["namespaces"].add(recorder.file(self.__file__))
         return types.ModuleType.__dir__(self)
