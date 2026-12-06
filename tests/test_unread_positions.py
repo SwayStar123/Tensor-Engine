@@ -13,14 +13,16 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import core
-from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve, trace
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, lint, parameterize, solve, trace
+from tensor_engine.assumptions import CAUSE_TEXTS, EPS_UPPER_READING, Cause
+from tensor_engine.claims.core import Bounds
 from tensor_engine.graph import count_value
 from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, NONE, SOME, TOP, Input, Map, Reads, _Bound, _Count,
                                       _eventually, _reads_at, _seed, certified_from, exactly, join, pulled, reads,
                                       transfer)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.rope import rotary
-from tensor_engine.validate import SMALL_SIZES
+from tensor_engine.validate import SMALL_SIZES, UPPER_ONLY_EPS, Check, _unrefused, module_conformance
 from tests import bands
 
 pytestmark = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
@@ -434,6 +436,121 @@ def test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient(own):
             points.append((width, model.p.weight.grad.square().mean().sqrt().item()))
     eps, measured = rules["p.weight"].eps, slope(points)
     assert eps is not None and float(eps.get("width")) < measured + TOLERANCE, (eps, measured)
+
+
+class GatedHeads(nn.Module):
+    """TwoHeads whose own reads pass n^(-3/2) through zero-init r and s (each head's placed path only bounded above)
+    besides n^-2 p[:, 1] and q[:, 1]."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.p = nn.Linear(FEATURES, width)
+        self.q = nn.Linear(FEATURES, width)
+        self.r = nn.Linear(width, width, bias=False)
+        self.s = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        p, q = self.p(x), self.q(x)
+        own = self.width ** -1.5 * (self.r(p[:, 0]) + self.s(q[:, 0])) + self.width ** -2.0 * (p[:, 1] + q[:, 1])
+        return (torch.cat([p, q], dim=1)[:, :16][:, -1] + own).sum(-1)
+
+
+def test_a_placed_reading_through_an_upper_only_path_is_not_a_lower_bound():
+    """The placed reads' gradient (the unplaced one withheld) is typed on that sweep's own attained paths: led by the
+    zero-init path, it is only bounded above, so the gradient scales the eps is sized at are short."""
+    traced = trace(GatedHeads, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM, init={"r.weight": "zero", "s.weight": "zero"})
+    r = d.params["p.weight"]
+    assert r.reading.bound is Bounds.UPPER and r.reading.lower is None and Cause.UNPLACED in r.reading.causes
+    assert {s.scale for s in r.eps_short} >= {"init", "training"}
+    assert EPS_UPPER_READING in d.param_stated["p.weight"]
+
+
+class Split(nn.Module):
+    """p reaches the loss on two paths of one order: a clamped slice of a concat (attained, not placed: at these
+    lengths it reads q's last position) and zero-init r (placed, only bounded above)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.p = nn.Linear(FEATURES, width)
+        self.q = nn.Linear(FEATURES, width)
+        self.r = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        p, q = self.p(x), self.q(x)
+        return (torch.cat([p, q], dim=1)[:, :16][:, -1] + self.r(p[:, 0])).sum(-1)
+
+
+def test_a_lower_bound_is_read_on_paths_both_placed_and_attained():
+    """Neither of p's paths is both placed and attained, so its gradient is only bounded above, with no lower end: in
+    torch it is exactly zero at init (each sweep alone reached the full order and once read it exact)."""
+    traced = trace(Split, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"}, axes={"width": (32, 64)})
+    r = derive_for(traced.graph, ADAM, init={"r.weight": "zero"}).params["p.weight"].reading
+    assert r.bound is Bounds.UPPER and r.lower is None and Cause.UNPLACED in r.causes
+    model = Split(32).double()
+    nn.init.zeros_(model.r.weight)
+    model(torch.randn(4, 5, FEATURES, dtype=torch.float64)).sum().backward()
+    assert not model.p.weight.grad.any()
+
+
+class Mixed(nn.Module):
+    """p's leading path (n^-1) is a clamped concat slice (not placed) through softplus (an unattained claim), its other
+    (n^-3) placed and attained; r's own gradient is attained."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.p = nn.Linear(FEATURES, width)
+        self.q = nn.Linear(FEATURES, width)
+        self.r = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        p, q = self.p(x), self.q(x)
+        lead = self.r(F.softplus(torch.cat([q, p], dim=1)[:, :16][:, -1]))
+        return (self.width ** -1.5 * lead + self.width ** -3.0 * p[:, 1]).sum(-1)
+
+
+def test_a_gradient_both_unattained_and_unplaced_names_both_causes():
+    """p's reading is an upper bound for both causes (`assumptions.Cause`), its lower end the placed attained n^-3.
+    Lint names both, though every parameter of the group is moved by the unplaced read, and p's damped rows name the
+    unattained claim and both causes, none replaced by another; r's are determined."""
+    example = lambda m: (torch.randn(4, 5, FEATURES),)
+    traced = trace(Mixed, example, None, {"x": "BTF"}, axes={"width": (32, 64)})
+    d = derive_for(traced.graph, ADAM)
+    p, r = d.params["p.weight"].reading, d.params["r.weight"].reading
+    assert p.causes == {Cause.UNATTAINED, Cause.UNPLACED} and p.lower == Mono.of(width=-3)
+    assert r.bound is Bounds.EXACT
+    (finding,) = [f for f in lint(traced, derivation=d) if f.kind == "one_sided"]
+    assert finding.params == ("p.bias", "p.weight")
+    assert finding.reason.startswith("no attained backward path reaches the order of their gradients (cut at act "
+                                     "'softplus'); no path both placed and attained reaches that of their gradients:")
+    rules = _unrefused(parameterize(d, ADAM))
+    result = module_conformance(Mixed, example, traced, d, rules, ADAM, ratios={"width": (1, 2, 4)}, seeds=2)
+    rows = {c.name: c.undetermined for c in result["width"] if isinstance(c, Check) and c.quantity == "damped"}
+    claim = "it rests on the unattained `act_softplus_backward`"
+    for name in ("p.weight", "p.bias"):
+        assert all(why in rows[name] for why in (claim, CAUSE_TEXTS[Cause.UNATTAINED], CAUSE_TEXTS[Cause.UNPLACED]))
+    assert rows["r.weight"] is None
+
+
+@pytest.mark.parametrize("sized", [True, False], ids=["sized", "unsized"])
+def test_a_damped_row_opens_exactly_where_its_run_reads_a_short_state(sized):
+    """The production path (`module_conformance`): at init, step 1, GatedHeads' heads read their eps states only by
+    upper bounds (`ParamResult.eps_short`), so their damped rows open and name those states; r's and s's are clean and
+    determined. A derivation passed unsized (`derive`) is read as the rules render it (`eps_sized_for`)."""
+    example = lambda m: (torch.randn(4, 5, FEATURES),)
+    init = {"r.weight": "zero", "s.weight": "zero"}
+    traced = trace(GatedHeads, example, None, {"x": "BTF"}, axes={"width": (32, 64)})
+    rules = _unrefused(parameterize(derive_for(traced.graph, ADAM, init=init), ADAM))
+    d = derive_for(traced.graph, ADAM, init=init) if sized else derive(traced.graph, init=init)
+    result = module_conformance(GatedHeads, example, traced, d, rules, ADAM, ratios={"width": (1, 2, 4)}, seeds=2)
+    rows = {c.name: c.undetermined for c in result["width"] if isinstance(c, Check) and c.quantity == "damped"}
+    short = f"{EPS_UPPER_READING.name} at scale=init"
+    assert {name for name, why in rows.items()
+            if why is not None and why.startswith(UPPER_ONLY_EPS) and short in why} == {
+        "p.weight", "p.bias", "q.weight", "q.bias"}
+    assert rows["r.weight"] is None and rows["s.weight"] is None
 
 
 def test_an_identity_read_is_sound_through_a_broadcast():

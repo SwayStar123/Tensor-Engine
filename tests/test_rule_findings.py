@@ -202,7 +202,7 @@ def _incoherent_step(d, name: str, optimizer, axis: str) -> dict:
     (`Optimizer.noise_powers`) from the gradient its lr is sized at (`Optimizer.step_gradient`)."""
     r = d.params[name]
     e = optimizer.noise_powers(r.param, r.geometry)[0]
-    mu = d.scales[name].mu + (orders(d, optimizer).at("grad", name, 1) - optimizer.step_gradient(r)) * e
+    mu = d.scales[name].mu + (orders(d, optimizer).at("grad", name, 1).gradient - optimizer.step_gradient(r)) * e
     return predicted(d, {**alone(d, name), name: replace(d.scales[name], mu=mu, grown=mu)}, axis)
 
 

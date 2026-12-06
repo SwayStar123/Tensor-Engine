@@ -98,7 +98,7 @@ def predictions(d, optimizer, rules, steps: int, ratio: float) -> dict[str, list
         r, row = d.params[name], []
         quantities = []
         for k in range(steps):
-            g = grads[min(k, len(grads) - 1)].get(name)    # the recurrence stops at its fixed point
+            g = grads[min(k, len(grads) - 1)][name].gradient if name in grads[0] else None   # stops at its fixed point
             quantities.append(None if g is None else optimizer.eps(dataclasses.replace(r, eps_gradient=g), alpha(r)))
             known = [q.at(RAY) for q in quantities if q is not None]
             row.append(None if not known else float(rule.eps.at(RAY) - max(known)))

@@ -715,6 +715,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [a gradient reading is an interval: lower ends from paths both placed and attained](findings_log.md#2026-12-05--a-gradient-reading-is-an-interval-lower-ends-from-paths-both-placed-and-attained)
+- [eps sized from upper-only readings: fused mHC projections' mixing slices, AttnRes queries](findings_log.md#2026-12-05--eps-sized-from-upper-only-readings-fused-mhc-projections-mixing-slices-attnres-queries)
 - [A read is certain over a closed count class from a derived length L0, possible at every length](findings_log.md#2026-12-05--a-read-is-certain-over-a-closed-count-class-from-a-derived-length-l0-possible-at-every-length)
 - [An open lr or eps renders at the safe end of its interval; a declared count sets no coefficient](findings_log.md#2026-12-04--an-open-lr-or-eps-renders-at-the-safe-end-of-its-interval-a-declared-count-sets-no-coefficient)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)

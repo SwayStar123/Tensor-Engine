@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
-from enum import StrEnum
+from enum import Enum, StrEnum
 from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
@@ -431,19 +431,53 @@ UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._atta
                       "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
                       "bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the "
                       "attained part's envelope is incomparable with it (read unattained)")
+class Cause(Enum):
+    """Why a gradient reading (`grad_reading.GradReading`) is only an upper bound."""
+    UNATTAINED = "unattained"   # no attained path reaches its order (`solve._attained_by_order`)
+    UNPLACED = "unplaced"       # no path both placed and attained reaches it (`solve.unproven_edges`)
+    UNSETTLED = "unsettled"     # its attained sweep did not settle
+    BOUNDED = "bounded"         # built from a change read only as a bound (`step_damping`)
+
+
+CAUSE_TEXTS = {
+    Cause.UNATTAINED: UNREACHED_GRADIENT,
+    Cause.UNPLACED: ("no path both placed and attained reaches its order: a read that may send nothing (not placed: "
+                     "`solve.unproven_edges`) moves it, or its attained paths pass such a read"),
+    Cause.UNSETTLED: "the sweep its attainment is read off did not settle",
+    Cause.BOUNDED: "it is built from a change read only as a bound (`step_damping`)",
+}
+
+
+def upper_gradient(causes) -> str:
+    """Why a reading with these causes is only an upper bound, each cause named."""
+    return "; and ".join(CAUSE_TEXTS[c] for c in Cause if c in causes)
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
-    """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
+    """Coefficients read from a gradient that is only an upper bound (`ParamResult.reading`, by order:
     `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
     structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
+    why = "; or ".join(CAUSE_TEXTS[c] for c in (Cause.UNATTAINED, Cause.UNPLACED, Cause.UNSETTLED))
     return Stated(ONE_SIDED,
-                  f"For these parameters' gradients {UNREACHED_GRADIENT}, so they "
+                  f"For these parameters' gradients {why}, so they "
                   f"are upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient "
                   "is below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
                   "(coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. The solve "
                   "counts such an update as meeting its desideratum where the graph's structure alone attains it.")
+
+
+SEEDED_COUPLING = "seeded coupling attained"
+
+
+def seeded_coupling_attained(param: str, proxy) -> Stated:
+    """The seeded escape's premise where the factor x grows with, ``param``, has a gradient only bounded above with no
+    lower end (`seeded.blocks`); ``proxy``: x's exponent read at its upper end."""
+    return Stated(SEEDED_COUPLING,
+                  f"The seeded pair's coupling x grows with {param}'s gradient, which is only bounded above with no "
+                  f"lower end, so its proxy x ~ {proxy} bounds it from above only. Assumed attained: x >= c {proxy} "
+                  "for an O(1) c > 0, the lower bound the curvature block's dominance, the decay's and the escape "
+                  "read (`seeded.blocks`).")
 
 
 def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
@@ -968,6 +1002,15 @@ EPS_DAMPED_ONSET = Stated(
     "step still damped lowers another's gradient below its eps. There the derived update is reached only once the "
     "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
     "Tensor Programs limit)")
+
+EPS_UPPER_READING = Stated(
+    "eps on an upper-only reading",
+    "a step's eps is sized at the smallest gradient reading of its run (`solve.size_eps`), which needs, at each state "
+    "the run reads (`solve.EpsState`: a gradient scale, a copy, a row slice, an onset step of either bracket, the "
+    "damped recurrence's too), that state's own reading the gradient never falls below: attained or a lower bound "
+    "(`bound_types.SIZING`). Stated where some state is read only by upper bounds (`grad_reading.GradReading`: no "
+    "path both placed and attained reaches its order, `assumptions.Cause`): there the gradient may fall below eps, "
+    "which then damps the step below its derived update by an amount the derivation does not size")
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",

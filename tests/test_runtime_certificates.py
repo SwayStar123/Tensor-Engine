@@ -14,6 +14,7 @@ from tensor_engine.rules_data import export_rules, load_rules
 import tensor_engine.solve as solver
 
 from tensor_engine.model_zoo.models import mlp, mlp_with_positions
+from tensor_engine.grad_reading import mapped
 
 
 def test_derivation_exposes_exact_certificates():
@@ -105,7 +106,7 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
 
     def corrupt(graph, d, refuse=False):
         d = original(graph, d, refuse)
-        d.params["W_in"].grad = d.params["W_in"].grad + Mono.of(width=1)
+        d.params["W_in"].reading = mapped(d.params["W_in"].reading, lambda g: g + Mono.of(width=1))
         return d
 
     monkeypatch.setattr(solver, "_at_returned_rules", corrupt)

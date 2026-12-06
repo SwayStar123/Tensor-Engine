@@ -123,7 +123,7 @@ def _eps_run(exponent: int):
     compared = V.gradient_reading(d, GradientScale.INIT, True)[0].params
     slope = V.engine_slope(rules[NAME].multiplier + compared[NAME].grad, "width", DEFAULT_RATIOS)
     return V._eps_checks(d, rules, ADAM, "width", DEFAULT_RATIOS, [Check("param", NAME, slope, slope, 0.01, 8)],
-                         compared)
+                         compared, V.run_scales(GradientScale.INIT, True), 1)
 
 
 @cache

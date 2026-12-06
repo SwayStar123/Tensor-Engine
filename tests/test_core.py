@@ -9,6 +9,8 @@ from itertools import product
 import pytest
 
 from tensor_engine import ADAM, core, derive_for, index_maps, rule_memo, solve
+from tensor_engine.assumptions import EPS_UPPER_READING, Cause
+from tensor_engine.claims.core import Bounds
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -180,7 +182,8 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 
 @needs_core
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
+    """The MLP keeps its init, step and gradient scales, but its gradients through unproven reads are upper bounds that
+    eps is sized on short (`EPS_UPPER_READING`)."""
     graph = GRAPHS["mlp2_relu"]()
     with rule_memo.scope(fresh=True):
         verified = derive_for(graph, ADAM)
@@ -191,16 +194,16 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
         fallback = derive_for(graph, ADAM)
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     assert set(verified.stated) <= set(fallback.stated)
-    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}
+    assert EPS_UPPER_READING.name in {s.name for s in fallback.stated} - {s.name for s in verified.stated}
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()
     lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
     for name, p in verified.params.items():
         f = fallback.params[name]
         assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
-        assert f.proven_grad is None, name
+        assert f.reading.lower is None, name
         if name in lost:
-            assert p.eps_gradient is not None and f.eps_gradient is None, name
-            assert not p.unproven and f.unproven, name
+            assert p.reading.bound is Bounds.EXACT and not p.eps_short, name
+            assert f.reading.bound is Bounds.UPPER and Cause.UNPLACED in f.reading.causes and f.eps_short, name
         else:
-            assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
+            assert (f.eps_gradient, f.reading, f.eps_short) == (p.eps_gradient, p.reading, p.eps_short), name

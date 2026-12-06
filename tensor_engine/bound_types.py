@@ -1,20 +1,25 @@
 """Bound types: a rule's result split into the part its claim readings witness (a lower bound, `lo`) and the part that
 rests on an upper-only reading (`attainment.Unattained.terms`), by re-running the rule with each such claim term tagged
-by a fresh axis (`claims.core.shifted`); and a derived quantity's type per axis (`quantity_types`), read by `bounds`."""
+by a fresh axis (`claims.core.shifted`); a derived quantity's type per axis (`quantity_types`), read by `bounds`; and
+what a consumer needs of its readings' kinds (`unmet`: eps sizing needs `SIZING`; a desideratum or divisor holds a
+`Lowered`)."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, MutableMapping
+from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from .assumptions import UNREACHED_GRADIENT
+from .assumptions import UNREACHED_GRADIENT, upper_gradient
 from .claims.attainment import Unattained
-from .claims.core import shifted
+from .claims.core import Bounds, shifted
 from .errors import DerivationError, TermCount
 from .exponents import Affine, Mono, axes_carried, carries_axis, mono_max, mono_min, representation, without_axes
 from .graph import Op
 
 UPPER_MARK = "?upper"      # the axis prefix an upper-only claim term's reading is tagged with
+# what a consumer sizing a coefficient at the smallest of its readings needs (eps): a reading the quantity never falls
+# below, attained or a lower bound (`unmet`)
+SIZING = frozenset({Bounds.EXACT, Bounds.LOWER})
 
 
 def _scale(term):
@@ -266,7 +271,7 @@ def _depth_sums(d):
 def _gradients(d, quantities):
     from .rules import gradient_common
     from .solve import unattained_paths
-    weak, tensors = d.unattained_grads
+    tensors = d.unattained_grads[1]
     if "grad" in quantities and tensors:
         from .onset import gradient_reach
         from .primitives.base import backward_cuts
@@ -283,10 +288,11 @@ def _gradients(d, quantities):
             counts = _independence_counts(d, readers.get(name, ()), uncounted, frozenset(zero))
             yield ("grad", name), QuantityType(d.grad.get(name), None, UNREACHED_GRADIENT, discounted=tuple(
                 gradient_common(count, d.assumptions) for count in counts))
-    if "param" in quantities:
-        for name in sorted(weak):
-            r = d.params.get(name)
-            yield ("param", name), QuantityType(None if r is None else r.grad, None, UNREACHED_GRADIENT)
+    if "param" in quantities:       # its reading's own kind and causes (`ParamResult.reading`)
+        for name, r in sorted(d.params.items()):
+            if r.reading.bound is Bounds.UPPER:
+                yield ("param", name), QuantityType(r.reading.gradient, r.reading.lower,
+                                                    upper_gradient(r.reading.causes))
 
 
 def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]], zero: frozenset[str]) -> tuple[Mono, ...]:
@@ -329,3 +335,8 @@ def _unattained_counts(graph, op: Op, i: int, zero: frozenset[str]) -> tuple[Mon
                 return ()
             counts += [rulelang.semantics.quantity(e, op, item=item) for arg, e in node.args if arg in claim.counts]
     return tuple(counts)
+
+
+def unmet(states: Mapping[object, Collection[Bounds]], need: frozenset[Bounds]) -> list:
+    """The states (key -> the kinds of its readings, `Bounds`) none of whose readings ``need`` admits."""
+    return [state for state, kinds in states.items() if not need & set(kinds)]

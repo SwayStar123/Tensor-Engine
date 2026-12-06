@@ -452,6 +452,38 @@ to keep its `delta` +1/2 fault caught; its experts runs miss it, as on master. K
 `route/experts/delta` (Adam +0.27) is explained: executed at e^-1/2 it measures -0.22, inside [-0.5, 0]. For `q_out`
 eps (a max) the safe end is not the width limit's branch.
 
+## 2026-12-05 — a gradient reading is an interval: lower ends from paths both placed and attained
+
+Round 3 of #595 found a reading's kind lost or mixed between computation and use: a placed sweep and an attained one
+each reaching the full order made an EXACT reading with no path both placed and attained (in torch that gradient is 0 at
+init); an exact aggregate filed under an upper-only copy's state; a falling step read at a gradient's upper end. A
+reading is now an interval (`grad_reading.GradReading`: upper end, lower end read on paths both placed and attained,
+causes), the only form downstream of `_typed_grads`, with its combinators in one module. Each copy's eps states hold its
+own reading; a step takes its sup over the interval (unbounded, refused, where it falls toward no lower end); seeded
+dominance reads x's lower end, else states `seeded coupling attained` (no DeepSeek V4.1 or Kimi K3 parameter: neither
+has a symmetric pair); flush onsets and the LOW range row need a lower end. DeepSeek V4.1: 15 parameters whose eps was
+unsized (`eps-damped onset`: an unplaced read's "placed reads alone" gradient of None read as exactly zero) are sized
+at their upper end and stated short (`eps on an upper-only reading`, 54 to 69); K3 unchanged (9).
+
+## 2026-12-05 — eps sized from upper-only readings: fused mHC projections' mixing slices, AttnRes queries
+
+eps is sized at the smallest gradient reading of its run (`solve.size_eps`); that needs, at each state read (scale,
+layer, row slice, onset step), a reading the gradient never falls below. Readings carried no bound kind, so a state read
+only by upper bounds sized eps silently: the shape of DeepSeek-V4.1's mHC eps error (#587). Each reading is now a
+`GradReading` whose kind `_typed_grads` computes on the sweep, path set and graph that produced it (an earliest layer at
+its own state, the placed reads on the sweep withholding the others, each onset step and split graph at its own);
+`bound_types.unmet(.., SIZING)` states `EPS_UPPER_READING` where a state has none (`ParamResult.eps_short`). validate
+reads the derivation sized as the rules render it and leaves a damped or eps row open only where the run reads such a
+state (`validate.upper_only_eps`). An eps read at an upper-only gradient leaves its damping open: `_damps_nothing` runs
+the damped recurrence, whose later steps rest on `EPS_UPPER_READING`, and `step_damping` carries the bound. Newly covered
+beyond `one-sided gradient coefficients` (which reads only a parameter's own gradient): the fused mHC projection
+`hc.fn.weight` (its whole gradient attained, its mixing slices upper-only; 4 on DeepSeek-V4.1), and zero-init AttnRes
+depth-read queries, whose representative init gradient rests on the unattained `propagation_split` (9 on Kimi K3:
+`layers.*.q_mixer`, `q_moe`, `q_out`; the grid's attnres `read_*`); their earliest layers read attained at their own
+state. Dense Llama: none. A parameter's own kind (`ParamResult.grad_bound`) now also counts a gradient moved by an
+unplaced read, so lint and one-sided coefficients report those (a concat whose reads the solver does not place).
+No exponent changed in the derivation goldens.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

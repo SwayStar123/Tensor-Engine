@@ -54,7 +54,7 @@ def width(m):
 
 def first_gradient(d, name: str):
     """``name``'s gradient at step 1 (the init state's), in onset's recurrence."""
-    return orders(d, SGD).at("grad", name, 1)
+    return orders(d, SGD).at("grad", name, 1).gradient
 
 
 def test_init_gradient_above_the_training_gradient_sizes_the_sgd_lr():

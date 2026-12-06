@@ -2370,3 +2370,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   checks rounded feature crops. Concat's scale rules use finite whole-tensor counts and account for broadcast gradient sums.
   The routed cross term reads the declared alignment's gain over the executed top count.
   Use-sum noncancellation is stated on every stepped parameter: a fixed count cancels as a growing one can.
+- **Typed eps readings (2026-12-05).** Each gradient reading is a `solve.GradReading` typed where it is computed
+  (`_typed_grads`: earliest layers, placed reads, onset steps at their own state); eps sizing needs an attained or
+  lower reading at every state (`bound_types.SIZING`, `unmet`), else states `EPS_UPPER_READING` (validate, on the
+  derivation as sized for the rules, leaves the damped row undetermined); an upper reading leaves eps damping open.
+  Catches the pre-#587 mHC case; planted faults in `tests/plants/bound_types.py`.
+- **Gradient readings as intervals (2026-12-05).** `grad_reading.GradReading` (upper end, lower end on paths both
+  placed and attained, causes) is the only reading downstream of `_typed_grads`; per-copy eps states, the damped
+  recheck's short states, a step's sup over the interval, seeded dominance on lower ends (`seeded coupling attained`),
+  flush and LOW rows on lower ends, lint and validate naming every cause. Regressions fail on e6bf032e2.

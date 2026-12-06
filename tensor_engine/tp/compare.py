@@ -519,7 +519,9 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
     alternatives: dict[str, Orders] = {}
 
     def detected(key, k: int) -> bool:      # a mean told at (or above) the engine's order of the sum at step k
-        sum_order = own.at(*_summed(key[1]), k)
+        quantity, name = _summed(key[1])
+        sum_order = own.at(quantity, name, k)
+        sum_order = sum_order.gradient if quantity == "grad" else sum_order     # a reading by its upper end
         return key in told and (sum_order is None or told[key] >= scalar_exp(sum_order, ratios))
     for r in rows:
         if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):

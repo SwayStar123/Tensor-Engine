@@ -35,7 +35,8 @@ OPTIMIZERS = {"sgd": SGD, "adam": ADAM}
 
 
 def predicted(d, optimizer, rules, steps: int) -> dict[str, list[tuple[float, float]]]:
-    """Per trained parameter and step: the (lower, upper) bracket of its stored change's width exponent."""
+    """Per trained parameter and step: the (lower, upper) bracket of its stored change's width exponent, read off the
+    lower bracket's lower end (-inf where it has none) and the upper one's upper end."""
     run = orders(d, optimizer, damping=False)
     out = {}
     for name, r in d.params.items():
@@ -43,8 +44,8 @@ def predicted(d, optimizer, rules, steps: int) -> dict[str, list[tuple[float, fl
             continue
         e = optimizer.noise_powers(r.param, r.geometry)[0]
         base = r.mu - rules[name].multiplier
-        out[name] = [tuple(float((base + (g - optimizer.step_gradient(r)) * e).at(RAY))
-                           for g in (run.lower.at("grad", name, k), run.at("grad", name, k)))
+        out[name] = [tuple(-math.inf if g is None else float((base + (g - optimizer.step_gradient(r)) * e).at(RAY))
+                           for g in (run.lower.at("grad", name, k).lo, run.at("grad", name, k).gradient))
                      for k in range(1, steps + 1)]
     return out
 

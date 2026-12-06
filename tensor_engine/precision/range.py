@@ -21,6 +21,7 @@ from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import MomentStatistic, Optimizer
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, Scale, is_mono
+from ..grad_reading import GradReading
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
@@ -239,9 +240,9 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         moments = (*moments, *dense, *premises)
         schedule = (*schedule, *premises)
         stated += [*dense, *premises]
-        grads = {Regime.TRAINED: (r.grad, (rests.stated,) if name in rests.params else ())}
+        grads = {Regime.TRAINED: (r.reading.gradient, (rests.stated,) if name in rests.params else ())}
         grads |= {regime: (g, () if isinstance(run, Undetermined) or regime is Regime.INIT else run.stated)
-                  for regime, g in _transient(name, r.grad, run).items()}
+                  for regime, g in _transient(name, r.reading, run).items()}
         stated += [s for _, extra in grads.values() for s in extra]
         statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
         eps = None
@@ -274,19 +275,26 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     return tuple(out), tuple(dict.fromkeys(stated))
 
 
-def _transient(name: str, trained: Scale, run: Orders | Undetermined) -> dict[Regime, Scale | Undetermined]:
-    """A parameter's gradient rows beside its trained one: at init (onset's step 1) where it differs, and the largest
-    and smallest reading of every step of both brackets where neither of those two is it (the peak a gradient-linear
-    lr is sized at, `ParamResult.grad_peak`, among them); all undetermined where the recurrence is."""
+def _transient(name: str, trained: GradReading, run: Orders | Undetermined) -> dict[Regime, Scale | Undetermined]:
+    """A parameter's gradient rows beside its trained one: at init (onset's step 1) where it differs; the largest
+    upper end of every reading of both brackets (the peak a gradient-linear lr is sized at, `ParamResult.grad_peak`,
+    among them) and the smallest lower end where neither of those two is it, undetermined where a reading has no lower
+    end (`grad_reading.GradReading`: an upper one is no low-water gradient); all undetermined where the recurrence
+    is."""
     if isinstance(run, Undetermined):
         return dict.fromkeys((Regime.INIT, Regime.PEAK, Regime.LOW), run)
     first = run.grad[0].get(name)
-    known = [g for g in (trained, first) if g is not None]
-    readings = known + [g for out in (run, run.lower) for step in out.grad if (g := step.get(name)) is not None]
-    rows = {} if first is None or first == trained else {Regime.INIT: first}
-    for regime, extreme in ((Regime.PEAK, lambda a, b: a.max(b)), (Regime.LOW, lambda a, b: a.min(b))):
-        if (value := reduce(extreme, readings)) not in known:
-            rows[regime] = value
+    known = [r for r in (trained, first) if r is not None and r.gradient is not None]
+    readings = known + [r for out in (run, run.lower) for step in out.grad
+                        if (r := step.get(name)) is not None and r.gradient is not None]
+    rows = {} if first is None or first.gradient is None or first == trained else {Regime.INIT: first.gradient}
+    if (peak := reduce(lambda a, b: a.max(b), (r.gradient for r in readings))) not in [r.gradient for r in known]:
+        rows[Regime.PEAK] = peak
+    if any(r.lo is None for r in readings):
+        rows[Regime.LOW] = Undetermined(f"{name}: a reading of its gradient has no lower end (only bounded above): "
+                                        "its low-water gradient is not derived")
+    elif (low := reduce(lambda a, b: a.min(b), (r.lo for r in readings))) not in [*rows.values(), trained.gradient]:
+        rows[Regime.LOW] = low
     return rows
 
 

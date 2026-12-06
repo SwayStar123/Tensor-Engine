@@ -8,7 +8,7 @@ the graph holds at their base value (`Traced.unscaled`), reads that vanish along
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
 parameters whose data exposure vanishes with scale (`starved`: routed experts), coefficients read from a gradient that
-is only an upper bound (`one_sided`: `Derivation.unattained_grads`), the saturated Gaussian bases of a given limit run
+is only an upper bound (`one_sided`: `ParamResult.reading`), the saturated Gaussian bases of a given limit run
 (`rank_saturation`), coefficients held below their maximum
 (`Derivation.issues`, carried as `NotMaximal`: a row slice under its parameter's one rule, a peak-sized step, a crossed
 fan's held init, a concat part's over-read gradient), rescalings of parameters the loss is invariant to, which nothing
@@ -22,15 +22,16 @@ precision analyses' findings (`precision.lint`).
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import fields, replace
 
 import torch
 
 from . import solve
-from .assumptions import (EXACT_CANCELLATION, ONE_SIDED, Assumptions, NotDerived, NotMaximal,
+from .assumptions import (EXACT_CANCELLATION, ONE_SIDED, Assumptions, Cause, NotDerived, NotMaximal,
                           one_sided_gradient_coefficients)
 from .calculus import ADAM
+from .claims.core import Bounds
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
@@ -78,7 +79,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     whole |= {p for f in unstepped for p in f.params}     # no step, no drift: nothing to say of them but that
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
-              *_one_sided(derivation, optimizer),
+              *_one_sided(derivation, optimizer, whole),
               *_rank_saturated(limit),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
@@ -606,14 +607,14 @@ ONE_SIDED_SCALING = {       # the clause each gradient-read coefficient adds to 
     "to the gradient) is off with it", "eps": "eps is above the gradient it tracks"}
 
 
-def _one_sided(derivation, optimizer) -> list[Finding]:
-    """Parameters whose gradient is only an upper bound (`Derivation.unattained_grads`), grouped by the coefficients
-    read from it (`solve.gradient_coefficients`), naming the cut backward edges (`Derivation.unattained_cuts`) on their
-    paths to the loss."""
+def _one_sided(derivation, optimizer, dead: Collection[str]) -> list[Finding]:
+    """Parameters whose gradient is only an upper bound (`ParamResult.reading`), grouped by the coefficients read from
+    it (`solve.gradient_coefficients`), naming each cause (`assumptions.Cause`) with the parameters it holds for, and
+    the cut backward edges (`Derivation.unattained_cuts`) on their paths to the loss; none of ``dead`` (dead whole)."""
     d = derivation
     geometry = {n: r.geometry for n, r in d.params.items()}
     groups: dict[tuple, list[str]] = {}
-    for name in sorted(d.unattained_grads[0]):
+    for name in sorted(n for n, r in d.params.items() if r.reading.bound is Bounds.UPPER and n not in dead):
         if coefficients := solve.gradient_coefficients(d, optimizer, geometry, name):
             groups.setdefault(coefficients, []).append(name)
     ops = {op.output.name: op for op in d.graph.ops}
@@ -628,15 +629,25 @@ def _one_sided(derivation, optimizer) -> list[Finding]:
         where = (f"cut at {', '.join(cuts)}" if cuts else
                  "no single cut edge: the attained paths are of lower order than the bounded ones")
         stated = next((s for n in names for s in d.param_stated.get(n, ()) if s.name == ONE_SIDED), None)
+        texts = {Cause.UNATTAINED: f"no attained backward path reaches the order of {{}} ({where})",
+                 Cause.UNPLACED: "no path both placed and attained reaches that of {}: a read that may send nothing "
+                                 "(not placed: `solve.unproven_edges`) moves it, or its attained paths pass one",
+                 Cause.UNSETTLED: "the sweep reading the attainment of {} did not settle",
+                 Cause.BOUNDED: "the gradients of {} rest on a change read only as a bound (`step_damping`)"}
+        why = []
+        for cause, text in texts.items():
+            held = [n for n in names if cause in d.params[n].reading.causes]
+            if held:
+                why.append(text.format("their gradients" if len(held) == len(names) else ", ".join(held)))
         found.append(Finding(
             "one_sided", tuple(names),
-            f"no attained backward path reaches their gradients' order ({where}): the gradient is an upper bound and "
-            f"their {', '.join(coefficients)} are read from it",
+            f"{'; '.join(why)}: the gradient is an upper bound and their {', '.join(coefficients)} are read from it",
             "where a gradient falls below its bound (a reading along an axis may be no bound at all), "
             + ", ".join(ONE_SIDED_SCALING[c] for c in coefficients),
             "none needed where the bound is attained (a coordinate check of these gradients, `validate`, shows it); "
             "else make the path's backward attained at the cut: an op whose claim is a lower bound there "
-            "(`claims.attainment`), or a nonzero init for a zero-init weight on it",
+            "(`claims.attainment`), or a nonzero init for a zero-init weight on it; for an unplaced one, a read the "
+            "position analysis places (`index_maps`)",
             (stated or one_sided_gradient_coefficients(dict.fromkeys(names, coefficients)),)))
     return found
 

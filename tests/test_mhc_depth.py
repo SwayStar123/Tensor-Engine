@@ -10,7 +10,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, parameterize, parts
-from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficients
+from tensor_engine.assumptions import EPS_UPPER_READING, GradientScale, NotDerived, one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.calculus import MUON, Assignment, Chain
 from tensor_engine.claims import positivity
@@ -23,10 +23,11 @@ from tensor_engine.parameterization import Rule
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.provenance import scoped, zero_set
-from tensor_engine.solve import derive_for, upstream_params
+from tensor_engine.solve import derive_for, eps_sized_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.update_norms import Balanced
-from tensor_engine.validate import _unrefused, module_conformance
+from tensor_engine.validate import _unrefused, module_conformance, upper_only_eps
+from tensor_engine.grad_reading import mapped
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.deepseek import STREAMS, Collapse, Sublayer
@@ -142,7 +143,7 @@ def lowered(d, names, shift: Mono):
     `solve.size_eps`), all read through the same backward."""
     def moved(scale):
         return None if scale is None else scale + shift
-    return replace(d, params={name: replace(p, grad=p.grad + shift, grad_peak=moved(p.grad_peak),
+    return replace(d, params={name: replace(p, reading=mapped(p.reading, moved), grad_peak=moved(p.grad_peak),
                                             eps_gradient=moved(p.eps_gradient)) if name in names else p
                               for name, p in d.params.items()})
 
@@ -269,6 +270,27 @@ def assert_mhc_row_steps(d, optimizer, projections, issues):
     else:
         assert [issue.params for issue in issues] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and expected in issue for issue in issues)
+
+
+def test_eps_sized_on_upper_only_readings_is_stated(fused_mhc):
+    """eps is sized at the smallest gradient reading of its run, which needs at each state it reads an attained or lower
+    reading (`bound_types.SIZING`). The mixing-only parameters' readings are all upper bounds, and so are the fused
+    projection's mixing slice's, though its whole gradient is attained (so `one-sided gradient coefficients` misses
+    it): both state `EPS_UPPER_READING`; a parameter no unattained backward cut reaches (`Derivation.unattained_cuts`)
+    does not. The projection's short states include the init scale, so a conformance run's damped row of it is open
+    (`validate.upper_only_eps`). Sizing them again for Adam from an SGD derivation (`eps_sized_for`) states the same."""
+    d = derive_for(fused_mhc, ADAM)
+    stated = {name for name, s in d.param_stated.items() if EPS_UPPER_READING in s}
+    (fused,) = mhc_projections(d.graph)
+    assert fused not in upper_gradients(d)
+    assert upper_only_eps(d.params[fused], {GradientScale.INIT}, 1) is not None
+    ops = {op.output.name: op for op in d.graph.ops}
+    reached = upstream_params([ops[o].inputs[i] for o, i in d.unattained_cuts])
+    assert behind_sinkhorns(d.graph) | {fused} <= stated <= reached < set(d.params)
+    resized = eps_sized_for(derive_for(fused_mhc, SGD), ADAM)
+    assert {name for name, s in resized.param_stated.items() if EPS_UPPER_READING in s} == stated
+    short = {name: r.eps_short for name, r in d.params.items()}
+    assert {name: r.eps_short for name, r in resized.params.items()} == short
 
 
 @pytest.fixture

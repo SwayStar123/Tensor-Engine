@@ -67,5 +67,5 @@ def test_closed_forms_are_the_engines(printed, k, act, opt):
         assert scale == exponent(x), (name, kind, x, scale)
     for name, g in zip(names, printed["grad", k], strict=True):
         r = d.params[name]
-        assert r.grad == opt.step_gradient(r) == orders(d, opt).at("grad", name, 1) == exponent(g), (name, g, r)
+        assert r.grad == opt.step_gradient(r) == orders(d, opt).at("grad", name, 1).gradient == exponent(g), (name, g, r)
         assert (r.grad_peak is None) == (opt is te.ADAM), (name, r.grad_peak)

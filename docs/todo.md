@@ -746,6 +746,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Deviation parts' roles.** A derived Vi / Vt row's symbols show the deviation parts it reads unnamed (`?Vt[W@n]`):
     `attainment.symbols` has no role for a part the run passes as an operand's x or dx (the cites are right).
+  - **Eps readings typed per state (2026-12-05).** eps sizing needs an attained or lower reading at every state it reads
+    (`bound_types.SIZING`), else `EPS_UPPER_READING` (`ParamResult.eps_short`; validate opens the rows a run reads them
+    at). Open: `one-sided gradient coefficients` still names eps beside it; `parts.row_block_steps` and the
+    peak-sized step check (`solve.peak_sized_step`) still read a reading's upper end; the earliest layer's floor seeds
+    moved by an unplaced read have no test model (no Graph primitive places an unproven read inside a depth-read block).
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
     undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
     strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).

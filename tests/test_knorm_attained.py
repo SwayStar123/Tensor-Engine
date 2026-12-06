@@ -69,8 +69,8 @@ def test_the_k_norm_gains_common_part_is_attained_after_one_sgd_step():
     same gate (power), and at init the coherent part is not told from zero at any width."""
     d = derive_for(deep_transformer(**CASES["untied"]), SGD)
     (part,) = [p for p in common_parts(d) if GAIN in p.params]
-    with_mean = 2 * float(orders(d, SGD, True).at("grad", GAIN, 2).get("width"))
-    without = 2 * float(orders(d, SGD, True, reading=part.without).at("grad", GAIN, 2).get("width"))
+    with_mean = 2 * float(orders(d, SGD, True).at("grad", GAIN, 2).gradient.get("width"))
+    without = 2 * float(orders(d, SGD, True, reading=part.without).at("grad", GAIN, 2).gradient.get("width"))
     assert without < with_mean - 2 * SMALL_SIZES
 
     after = measured(1)

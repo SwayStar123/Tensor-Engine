@@ -17,8 +17,8 @@ from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO,
                            step_damping)
 from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
-                                      NESTED_BUILT_SHARE, Propagation, nested_share)
-from tensor_engine.errors import UnsupportedMeasurementError
+                                      NESTED_BUILT_SHARE, Cause, Propagation, nested_share)
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
 from tensor_engine.onset import _step_order, orders, untrained
@@ -26,7 +26,9 @@ from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RAT
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
-from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
+from tensor_engine.claims.core import Bounds
+from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, damping
+from tensor_engine.grad_reading import exact, largest, upper
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from .tp_models import attention_graph, mlp_zero_readout
@@ -261,8 +263,8 @@ def test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step(optimiz
     r = _report(attention_graph(scale_heads=False), optimizer)
     assert r.damped == {}
     for p in ("W_q", "W_k"):
-        assert r.steps[p][0].grad == r.retained[p] == r.derivation.params[p].eps_gradient
-        assert r.retained[p].strictly_below(r.training[p])
+        assert r.steps[p][0].grad == r.retained[p].gradient == r.derivation.params[p].eps_gradient
+        assert r.retained[p].gradient.strictly_below(r.training[p].gradient)
 
 
 def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
@@ -270,17 +272,38 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
     peak, so W_r's and embed's delayed steps fall n^1/2 short; Shampoo's falling step (degree -1) is sized by the
     training gradient, so they are full."""
+    g = _zero_readout()
+    for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
+        r = _report(g, optimizer)
+        assert (r.retained["W_r"], r.training["W_r"].gradient) == (None, ONE)
+        assert optimizer.step_gradient(r.derivation.params["W_r"]) == (HALF if optimizer is SGD else ONE)
+        for p in ("embed", "W_r"):
+            assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
+
+
+def _zero_readout():
     g = Graph()
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
     g.loss(g.linear(y, vocab, "unembed", zero_init=True))
-    for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
-        r = _report(g, optimizer)
-        assert (r.retained["W_r"], r.training["W_r"]) == (None, ONE)
-        assert optimizer.step_gradient(r.derivation.params["W_r"]) == (HALF if optimizer is SGD else ONE)
-        for p in ("embed", "W_r"):
-            assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
+    return g
+
+
+def test_a_falling_step_at_an_upper_only_gradient_takes_its_sup_over_the_interval():
+    """Behind a zero-init readout W_r's step-2 gradient is only bounded above (n^1/2, no lower end), above its eps
+    (1). Shampoo2's matrix step falls with the gradient above eps and rises below it, so over (0, n^1/2] it is largest
+    at eps: the recurrence reads that sup, not the step at the upper end (n^1/2 smaller)."""
+    d = derive_for(_zero_readout(), SHAMPOO2)
+    run, r = orders(d, SHAMPOO2), d.params["W_r"]
+    g, knee = run.at("grad", "W_r", 2), r.eps_gradient
+    assert g.bound is Bounds.UPPER and g.lower is None and not g.gradient.le(knee)
+    geometry, sized = param_geometry(d.graph)["W_r"], SHAMPOO2.step_gradient(r)
+    sup = _step_order(SHAMPOO2, r.param, geometry, r.mu, exact(knee), sized, knee)
+    assert run.at("update", "W_r", 2) == sup
+    assert sup - _step_order(SHAMPOO2, r.param, geometry, r.mu, exact(g.gradient), sized, knee) == g.gradient - knee
+    with pytest.raises(DerivationError, match="unbounded"):      # no knee: falling toward no lower end, unbounded
+        _step_order(SHAMPOO2, r.param, geometry, r.mu, g, sized, None)
 
 
 def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not_enlarged():
@@ -296,7 +319,7 @@ def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not
     for optimizer in (ADAM, SGD):
         d = derive_for(graph, optimizer)
         assert FALLING_STEP not in d.stated and not any(FALLING_STEP in s for s in d.param_stated.values())
-    assert r.training["W_q"] - r.retained["W_q"] == HALF
+    assert r.training["W_q"].gradient - r.retained["W_q"].gradient == HALF
     assert r.steps["W_q"][0].deficit == HALF and r.update("W_q", 1).value == r.derivation.params["W_q"].mu - HALF
     assert r.retained["W_v"] == r.training["W_v"] and r.steps["W_v"][0].deficit == ONE
 
@@ -336,7 +359,7 @@ def test_a_growing_damped_step_is_continuous_at_its_eps():
     mu, training, eps_at = Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=Fraction(-3, 2))
 
     def step(g, at):
-        return _step_order(optimizer, p, geometry, mu, g, training, at)
+        return _step_order(optimizer, p, geometry, mu, exact(g), training, at)
     assert step(eps_at, eps_at) == step(eps_at, None)
     g = Mono.of(width=-2)
     assert step(g, eps_at) == step(eps_at, None) + (g - eps_at) * damped
@@ -432,12 +455,14 @@ def test_bias_corrected_second_moment_bounds_and_exact_recurrence(beta2, history
 
 
 def test_structural_zeros_stay_the_onsets():
-    """Zero readout: the hidden layers' first gradient is exactly zero; from step 2 it is built, at its full size."""
+    """Zero readout: the hidden layers' first gradient is exactly zero; from step 2 it is built, at its full size, a
+    bound as its training reading is (read through the zero-init readout: `ParamResult.reading`)."""
     r = _report(mlp_zero_readout(), ADAM)
     assert r.damped == {}
     assert [s.deficit for s in r.steps["W_h1"]] == [None, ONE, ONE]
     assert r.steps["W_h1"][1].built
-    assert r.steps["W_h1"][1].status == "exact"
+    assert r.steps["W_h1"][1].status == "upper_bound"
+    assert r.derivation.params["W_h1"].reading.bound is Bounds.UPPER
     assert r.change[0]["h1"] is None and r.change[1]["h1"] is not None
 
 
@@ -464,8 +489,8 @@ def test_qk_norm_gains_take_the_full_first_step(tied):
     r = _report(deep_transformer(tied=tied), ADAM)
     assert r.damped == {}
     for gain in ("q_norm", "k_norm"):
-        assert r.retained[gain] == r.derivation.params[gain].eps_gradient
-        assert r.retained[gain].le(r.training[gain]) and r.retained[gain] != r.training[gain]
+        assert r.retained[gain].gradient == r.derivation.params[gain].eps_gradient
+        assert r.retained[gain].gradient.le(r.training[gain].gradient) and r.retained[gain] != r.training[gain]
 
 
 def test_a_gradient_built_only_by_damped_changes_stays_damped():
@@ -524,8 +549,8 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     calls, real = [], provenance._init_provenance
     monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
     assert provenance.zero_params(graph, init) != provenance.zero_params(graph, {})
-    orders(d, ADAM, reading=d.assumptions)
-    assert calls == [provenance.zero_params(graph, init)]
+    orders(d, ADAM, reading=d.assumptions)       # its eps damping open (upper readings): free, then damped
+    assert calls == [provenance.zero_params(graph, init)] * 2
 
 
 def _never_settling(monkeypatch):
@@ -599,22 +624,26 @@ def test_orders_and_damping_read_at_shares_below_one_state_the_nested_premise():
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():
     """Retained n^-1 exact, built bounded above by L^-1: their max is neither (the built term sets it where n > L), so
-    the gradient is a bound; a built bound below or equal to the retained term leaves it exact."""
-    retained, bounded = Mono.of(width=-1), Estimate(Mono.of(depth=-1), "upper_bound")
+    the gradient is a bound; a built bound below or equal to the retained term leaves it exact; a retained reading only
+    bounded above (`grad_reading.GradReading`) keeps its bound, an exact built term below it its lower end."""
+    retained, bounded = exact(Mono.of(width=-1)), upper(Mono.of(depth=-1), {Cause.BOUNDED})
     g, leads = _gradient(retained, bounded)
-    assert g == Estimate(retained.max(bounded.value), "upper_bound") and leads
-    assert g.value not in (retained, bounded.value)
-    assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (Estimate(retained, "exact"), False)
-    assert _gradient(retained, Estimate(retained, "upper_bound")) == (Estimate(retained, "exact"), False)
+    assert g == upper(retained.gradient.max(bounded.gradient), {Cause.BOUNDED}, retained.gradient) and leads
+    assert g.gradient not in (retained.gradient, bounded.gradient)
+    assert _gradient(retained, upper(Mono.of(width=-2), {Cause.BOUNDED})) == (retained, False)
+    assert _gradient(retained, upper(retained.gradient, {Cause.BOUNDED})) == (retained, False)
     assert _gradient(None, bounded) == (bounded, True)
+    only = upper(retained.gradient, {Cause.UNATTAINED})
+    assert _gradient(only, None) == (only, False)
+    assert _gradient(only, exact(Mono.of(width=-2))) == (upper(only.gradient, only.causes, Mono.of(width=-2)), False)
 
 
 def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():
-    """A later exact gradient below a peak an upper-bound step set takes the peak's status; one above it, its own."""
-    bounded = Estimate(Mono.of(width=Fraction(1, 2)), "upper_bound")
-    assert _peak(bounded, Estimate(ONE, "exact")) == bounded
-    assert _peak(bounded, Estimate(Mono.of(width=1), "exact")) == Estimate(Mono.of(width=1), "exact")
-    assert _peak(None, Estimate(ONE, "exact")) == Estimate(ONE, "exact")
+    """The running peak is the readings' `largest`: a later exact gradient below a peak an upper-bound step set keeps
+    the peak's bound, raising its lower end; one above it is exact."""
+    bounded = upper(Mono.of(width=Fraction(1, 2)), {Cause.BOUNDED})
+    assert largest([bounded, exact(ONE)]) == upper(bounded.gradient, bounded.causes, ONE)
+    assert largest([bounded, exact(Mono.of(width=1))]) == exact(Mono.of(width=1))
 
 
 def test_undamped_steps_reproduce_the_derivation():
@@ -657,4 +686,4 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
     assert {c.status for c in r.change[0].values() if c is not None} == {"exact"}
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
     step = r.steps["W_q"][2]
-    assert not step.built and step.grad == r.retained["W_q"] and r.update("W_q", 3).status == "exact"
+    assert not step.built and step.grad == r.retained["W_q"].gradient and r.update("W_q", 3).status == "exact"

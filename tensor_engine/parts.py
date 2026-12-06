@@ -250,19 +250,19 @@ def _by_slice(slices: Slices, at: solve.Derivation) -> dict[str, Mono | None]:
 
 
 def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None):
-    """Each sliced parameter's slices' gradient readings on the split graph (at ``gradient_scale`` if given): each
-    slice's representative layer's then each differing earliest one's (`solve.ParamResult.layer_grads`), none where no
-    gradient reaches it; and ``regimes(params)``: the backward regimes the slices of ``params`` rest on
-    (`_split_regimes`)."""
+    """Each sliced parameter's slices' gradient readings on the split graph (at ``gradient_scale`` if given), typed
+    there (`grad_reading.GradReading`): each slice's by copy (`solve.ParamResult.layers`, else its own), none where no
+    gradient reaches it; and ``regimes(params)``: the backward regimes
+    the slices of ``params`` rest on (`_split_regimes`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}, None
     evaluated = _split_evaluation(d, slices, gradient_scale)
-    found: dict[str, list[tuple]] = {}
+    found: dict[str, list[dict]] = {}
     for name, part in slices.parts.items():
         if part.param in d.params:
             r = evaluated.params.get(name)
-            layers = () if r is None or r.grad is None else r.layer_grads or (r.grad,)
+            layers = {} if r is None or r.grad is None else solve.param_copies(r)
             found.setdefault(part.param, []).append(layers)
     return found, partial(_split_regimes, slices, evaluated)
 
@@ -278,7 +278,7 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:
     """Each sliced parameter's slices' gradients at every step of the undamped onset recurrence on the split graph
     (`onset.orders`, both brackets), as `solve.EpsReading`s, a step before a slice's onset left out. Refused
     (`solve.DerivationError`) where the split graph's evaluation or either recurrence is, or one is cut before its fixed
-    point."""
+    point; each typed at its step (`solve.step_readings`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}
@@ -290,14 +290,7 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:
     found: dict[str, list] = {}
     for name, part in slices.parts.items():
         if part.param in d.params:
-            found.setdefault(part.param, []).extend(
-                solve.EpsReading(step[name], step=k, bracket=bracket, slice=part.reader)
-                for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
-                for k, step in enumerate(steps, 1) if step.get(name) is not None)
-            found[part.param].extend(       # each step's layers' readings (`onset.Orders.layer_grad`)
-                solve.EpsReading(g, step=k, bracket=bracket, slice=part.reader, earliest=j > 0)
-                for bracket, steps in (("aligned", run.layer_grad), ("lower", run.lower.layer_grad))
-                for k, step in enumerate(steps, 1) for j, g in enumerate(step.get(name, ())))
+            found.setdefault(part.param, []).extend(solve.step_readings(run, name, part.reader))
     return found
 
 

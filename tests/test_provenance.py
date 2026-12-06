@@ -11,8 +11,10 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
-from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, Coherence, GradientScale, Propagation, name_fields
+from tensor_engine.assumptions import (EPS_UPPER_READING, LOSS_INVARIANT_PARAMETER, BroadcastMean, Coherence,
+                                      GradientScale, Propagation, name_fields)
 from tensor_engine.exponents import ONE
+from tensor_engine.grad_reading import exact
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
@@ -850,10 +852,17 @@ def test_muon_hidden_updates_are_finite_rank():
 
 
 def states_transient_and_gradient_regimes(orders, derivation) -> bool:
-    """The recurrence reports transient/alignment premises and the gradient regimes at both scales."""
+    """The recurrence reports transient/alignment premises and the gradient regimes at both scales, and the upper-only
+    eps premise where it leaves damping open, only at parameters whose eps the derivation reads from above
+    (`eps_short`)."""
     expected = {TRANSIENT_PROPAGATION}
     if orders.trained_alignment:
         expected.add(TRAINED_ALIGNMENT)
+    opened = set().union(*orders.open)
+    if not all(derivation.params[p].eps_short for p in opened):
+        return False
+    if opened:
+        expected.add(EPS_UPPER_READING)
     for scale in (GradientScale.INIT, GradientScale.TRAINING):
         regimes = provenance.backward_regimes(derivation.graph, replace(derivation.assumptions, gradient_scale=scale),
                                                derivation.scales)
@@ -872,13 +881,16 @@ def test_rank_bottleneck_onset_from_the_graph():
     d = derive_for(g, ADAM)
     sign = orders(d, ADAM, damping=False)
     assert states_transient_and_gradient_regimes(sign, d)
-    # Adam's eps sits at each adapter's smallest reading (`solve.size_eps`): damping changes no step
-    assert orders(d, ADAM) is sign
+    # the A factors' gradients are read only from above (their B factors start at zero), so their damping is open, not
+    # shown inert: the damped recurrence states that and steps as the undamped one
+    damped = orders(d, ADAM)
+    assert set().union(*damped.open) == {"W_up_A", "W_down_A"} and states_transient_and_gradient_regimes(damped, d)
+    assert (damped.update, damped.lower.update) == (sign.update, sign.lower.update)
     f = first_steps(g, orders=sign)
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
     assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
     assert sign.first("grad", "W_up_B") == 3
-    assert sign.at("grad", "W_up_B", 1) == sign.steady["grad"]["W_up_B"] - n(width="1/2")
+    assert sign.at("grad", "W_up_B", 1).gradient == sign.steady["grad"]["W_up_B"] - n(width="1/2")
     adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
     for opt, damping in ((SGD, True),):
         d = derive_for(g, opt)
@@ -895,7 +907,7 @@ def test_rank_bottleneck_onset_from_the_graph():
                 "W_down_A": n(width="-3/2"), "W_down_B": n(width="-1/2"),
             }
         for state in o.grad[-2:]:
-            assert {p: state[p] for p in adapters} == {
+            assert {p: state[p].gradient for p in adapters} == {
                 "W_up_A": n(width="-1/2", depth="-1"), "W_up_B": n(width="-3/2", depth="-1"),
                 "W_down_A": n(width="-1/2", depth="-1"), "W_down_B": n(width="-3/2", depth="-1"),
             }
@@ -932,7 +944,8 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         if calls > 1:       # past the start's training state
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
-                grads[param] = update - derivation.scales[param].mu + training[param].max(at_init[param])
+                grads[param] = exact(update - derivation.scales[param].mu
+                                     + training[param].gradient.max(at_init[param].gradient))
         return change, tensor_grad, grads, read
 
     monkeypatch.setattr(module, "state", deficient_state)
@@ -1150,7 +1163,7 @@ def test_step_one_reads_a_zero_bias_on_every_axis(opt):
     shift = twin.forward["h1"] - d.forward["h1"]
     assert shift.get("depth") < 0 and shift.get("width") < 0
     o = orders(d, opt)
-    assert o.at("grad", "W_out", 1) == o.steady["grad"]["W_out"] + shift
+    assert o.at("grad", "W_out", 1).gradient == o.steady["grad"]["W_out"] + shift
 
 
 def test_a_zero_parameter_limit_drops_vanishing_groups_and_refuses_rising_ones():
@@ -1209,7 +1222,7 @@ def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
             grown = scales[p].grown
             steady = d.scales[p].mu
             target = steady - Mono.of(width=1) if grown is None else (grown + steady) / 2
-            grads[p] = target - d.scales[p].mu + training[p].max(at_init[p])
+            grads[p] = exact(target - d.scales[p].mu + training[p].gradient.max(at_init[p].gradient))
         return change, tensor_grad, grads, read
 
     monkeypatch.setattr(onset_module, "state", increasing_state)
