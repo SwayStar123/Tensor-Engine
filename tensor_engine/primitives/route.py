@@ -276,7 +276,7 @@ def _irregular(d, optimizer) -> list[str]:
     `solve.size_eps` gives it."""
     from ..solve import eps_sizes
     sizes = eps_sizes(d, optimizer)
-    verdicts = (optimizer.regular_update(r, sizes.get(name, r.grad)) for name, r in d.params.items()
+    verdicts = (optimizer.regular_update(r, sizes.get(name)) for name, r in d.params.items()
                 if r.mu is not None)
     return [reason for regular, reason in verdicts if regular is not True]
 
