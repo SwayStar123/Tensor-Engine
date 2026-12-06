@@ -1,4 +1,5 @@
 import copy
+import gc
 import json
 import math
 import os
@@ -6,10 +7,12 @@ import re
 from dataclasses import replace
 from functools import cache
 from typing import NamedTuple
+from contextlib import nullcontext
 from datetime import timedelta
 from fractions import Fraction
 from pathlib import Path
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -18,6 +21,7 @@ import numpy as np
 import pytest
 import torch
 import torch.distributed.checkpoint
+from torch.distributed._composable import checkpoint
 from torch.distributed.tensor import DTensor
 import torch.nn.functional as F
 from torch.nn.utils import parametrize
@@ -25,7 +29,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import MIXERS, Llama
-from experiments.release import arms, gates, sweep, train
+from experiments.release import arms, gates, premises, sweep, train
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
@@ -40,8 +44,9 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import NotMaximal
+from tensor_engine.assumptions import PREMISE_CHECKS, NotMaximal
 from tensor_engine.errors import DerivationError
+from tensor_engine.observed import observed
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
 from tests.known_misses import listed
@@ -189,7 +194,7 @@ def _fsdp_save_and_load(rank, port, directory):
     assert all(parameter not in optimizer.state for parameter in model.unused.parameters())
     _save(Path(directory), model, optimizer, 1, 2.0, 5, rank, 2)
     restored, restored_optimizer = _sharded_branches()
-    assert _load(Path(directory), restored, restored_optimizer, rank, 2) == (1, 2.0, 5)
+    assert _load(Path(directory), restored, restored_optimizer, rank, 2) == (1, 2.0, 5, None)
     assert all(parameter not in restored_optimizer.state for parameter in restored.unused.parameters())
     local = lambda value: value.to_local() if isinstance(value, DTensor) else value    # Adam's step is not sharded
     for before, after in zip(model.used.parameters(), restored.used.parameters()):
@@ -205,20 +210,47 @@ def test_fsdp_checkpoint_preserves_absent_optimizer_state(tmp_path):
     torch.multiprocessing.spawn(_fsdp_save_and_load, args=(_free_port(), str(tmp_path)), nprocs=2)
 
 
-def _train_two_processes(root, config):
+def _train_two_processes(root, config, seconds=90):
     context = torch.multiprocessing.spawn(
         _distributed_train,
         args=(2, _free_port(), str(root), str(config)),
         nprocs=2,
         join=False,
     )
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline and not context.join(timeout=1):
         pass
     if any(process.is_alive() for process in context.processes):
         for process in context.processes:
             process.terminate()
-        pytest.fail(f"{config} on CPU/gloo did not complete within 90 seconds")
+            process.join()
+        pytest.fail(f"{config} on two ranks did not complete within {seconds} seconds")
+
+
+class _Running:
+    """A spawned rank that runs until terminated."""
+
+    def __init__(self):
+        self.alive = True
+
+    def is_alive(self):
+        return self.alive
+
+    def terminate(self):
+        self.alive = False
+
+    def join(self, timeout=None):
+        return None
+
+
+def test_a_two_rank_run_past_its_deadline_fails_naming_no_backend(tmp_path, monkeypatch):
+    """The deadline message serves the gloo and the NCCL tests alike, and both ranks are stopped."""
+    ranks = [_Running(), _Running()]
+    context = type("Context", (), {"processes": ranks, "join": lambda self, timeout=None: False})()
+    monkeypatch.setattr(torch.multiprocessing, "spawn", lambda *args, **kwargs: context)
+    with pytest.raises(pytest.fail.Exception, match=r"run\.json on two ranks did not complete within 0 seconds"):
+        _train_two_processes(tmp_path, tmp_path / "run.json", seconds=0)
+    assert not any(rank.is_alive() for rank in ranks)
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
@@ -903,7 +935,7 @@ def test_checkpoint_preserves_absent_optimizer_state_and_rejects_incomplete(tmp_
     _save(tmp_path, model, optimizer, 1, 2.0, 5, 0, 1)
     restored = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.Linear(4, 2))
     restored_optimizer = torch.optim.AdamW(restored.parameters())
-    assert _load(tmp_path, restored, restored_optimizer, 0, 1) == (1, 2.0, 5)
+    assert _load(tmp_path, restored, restored_optimizer, 0, 1) == (1, 2.0, 5, None)
     assert restored[1].weight not in restored_optimizer.state
     torch.testing.assert_close(restored[0].weight, model[0].weight)
     for before, after in zip(model[0].parameters(), restored[0].parameters()):
@@ -921,7 +953,7 @@ def test_checkpoint_falls_back_to_previous_complete_checkpoint(tmp_path):
     _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1)
     _save(tmp_path, model, optimizer, 2, 2.0, 0, 0, 1)
     (tmp_path / "step_2" / "rng_0.pt").unlink()
-    assert _load(tmp_path, model, optimizer, 0, 1) == (1, 1.0, 0)
+    assert _load(tmp_path, model, optimizer, 0, 1) == (1, 1.0, 0, None)
 
 
 def test_a_skipped_unusable_checkpoint_is_reported_with_its_reason(tmp_path, capsys):
@@ -1639,9 +1671,9 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     """DeepSeek-V4.1 traced at 4 and 8 experts (base 4) with its reference at 8, as the release sweep's is: each routed
     eps rests on its selection's tail (`route.SelectionTail`), which the reference (P k / N = 128) and a 4-expert
     target (256) both lie in over the reference run's steps, so it admits the expert-count transfer. At the width
-    target the routed rules are refused only by the mHC norms' underived ends (the refusal test below); at the
-    reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the target leaves the
-    region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
+    target the routed rules are refused only by the mHC norms' premised ends, given no evidence (the premise test
+    below); at the reference's width their eps groups render as the rule moves them; at 64 experts (P k / N = 32) the
+    target leaves the region and is refused, as is any move with the run's steps undeclared. At the release sweep's proxy counts
     (128 x 1024 positions per step, top 2 of 8 experts, its T = D / B steps) c = 32768 clears the bound's
     8 ln(N T / eta)."""
     from tensor_engine.exponents import joint
@@ -1682,15 +1714,253 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
         assert tail.refusal(reference, target, Run(Fraction(proxy["tokens"], positions), arms.EXECUTED)) is None
 
 
-def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_derived(tmp_path):
-    """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream, whose base value needs the hyper-residual
-    updates' moments (`keeps_stream_moment`, todo O26): their eps-free ends are underived, so a width target past the
-    base build refuses rather than apply a coefficient whose branch is not established there."""
-    cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
-    _, _, rules = arms.engine(cfg)
-    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None and p.tail is None}
-    assert all(p.fields == ("eps",) for rule in rules.values() for p in rule.past_crossover if p.tail is not None)
-    assert norms == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
-                     "dec.0.attn.body.kv_norm.weight"}
-    with pytest.raises(DerivationError, match="undetermined past crossover at width an underived ratio"):
-        build(cfg)
+def _deepseek_run(root, name, **changes):
+    """Train a tiny DeepSeek-V4.1 engine run (the trace's base width 64 unless ``changes`` say); its config."""
+    cfg, path = _tiny_config(root, name, "deepseek", **changes)
+    assert train_main(path) == 0
+    return cfg
+
+
+@pytest.mark.parametrize("check", [None, "no base run", *PREMISE_CHECKS])
+def test_deepseek_applies_its_width_target_once_its_own_runs_confirm_its_premises(tmp_path, monkeypatch, check):
+    """DeepSeek-V4.1's kv, c and global kv norms read the mHC streams and the compressor pool: each eps-free end is
+    located under its premises (`PastCrossover.premise`). A run reads every premise check they name on its own first
+    forwards at init, step 0's micro-batches as trained (`premises`), and records them with its provenance; at 2x the
+    base width a base value's premise also needs the base build's run's reading (the sweep's base run, same seed and
+    code): with it the target applies; without it the run refuses before its first step; one check's reading refuted
+    at the target (``check``, planted on its real reading) refuses it, naming its sites."""
+    from tensor_engine import validate
+    from tensor_engine.validate import CheckReading
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-target", "deepseek", width=128)
+    traced, _, rules = arms.engine(cfg)
+    ends = [p for rule in rules.values() for p in rule.past_crossover if p.tail is None]
+    assert {p.tensor for p in ends} == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight",
+                                        "kv_global_norm.weight", "dec.0.attn.body.kv_norm.weight"}
+    assert all(p.at is not None and p.premise for p in ends)
+    sites = {s for p in ends for s in p.premise}
+    if check == "no base run":
+        with pytest.raises(DerivationError, match="located under the premises of"):
+            train_main(path)
+        assert not _records(tmp_path, cfg.name, "train")
+        logged = _records(tmp_path, cfg.name, "premises")
+        assert len(logged) == 1 and not sites <= set(logged[0]["confirmed"])
+        return
+    base = _deepseek_run(tmp_path, "deepseek-base")
+    if check is not None:
+        real, refuted = validate.PREMISE_READINGS[check], []
+
+        def planted(model, **options):
+            reading = real[0](model, **options)
+            refuted.extend(reading.margins)
+            return CheckReading({site: (0.0,) for site in reading.margins}, reading.unmeasured, reading.partial)
+        monkeypatch.setitem(validate.PREMISE_READINGS, check, (planted, real[1]))
+        with pytest.raises(DerivationError, match="located under the premises of") as error:
+            train_main(path)
+        assert refuted and any(site in str(error.value) for site in refuted), (refuted, error.value)
+        assert not _records(tmp_path, cfg.name, "train")
+        return
+    assert train_main(path) == 0
+    for run in (base, cfg):
+        logged = _records(tmp_path, run.name, "premises")
+        assert len(logged) == 1 and sites <= set(logged[0]["confirmed"])
+        assert logged[0]["builds"]["reference"]["batch"] != run.batch_seqs and not logged[0]["reference_confirmed"]
+        assert "step 0's 2 micro-batches of 4 windows" in logged[0]["windows"]
+        model = arms.run_model(run)
+        arms.initialize(run, model)
+        assert logged[0]["init_digest"] == premises.init_digest(model)     # the run's own draw
+
+
+def test_the_premises_are_read_on_the_trained_forward(tmp_path, monkeypatch):
+    """The trainer's sparse MoE executor matches the traced dense path in float64 only (BF16 rounding makes them
+    differ): a run reads its premises on the forward it trains on, so a routed output going non-finite outside float64
+    refuses the run before its first step, where reading the traced reference path would have passed it."""
+    from experiments.models import deepseek
+    real = deepseek.sparse_swiglu_route
+
+    def drifting(x, *args, **kwargs):
+        out = real(x, *args, **kwargs)
+        return out if x.dtype == torch.float64 else out * math.nan
+    monkeypatch.setattr(deepseek, "sparse_swiglu_route", drifting)
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    with pytest.raises(DerivationError, match="premise") as error:
+        _deepseek_run(tmp_path, "deepseek-drift")
+    assert "non-finite" in str(error.value) or "located under the premises of" in str(error.value), error.value
+    assert not _records(tmp_path, "deepseek-drift", "train")
+    assert not list((tmp_path / "runs" / "deepseek-drift").glob("ckpt/step_*"))
+
+
+@pytest.mark.parametrize("unread", [False, True])
+def test_a_premise_run_fails_loudly_where_it_reads_no_value(tmp_path, monkeypatch, unread):
+    """A premise run is evidence for other runs: one leaving a site unread (on a GPU, FSDP's forward on DTensors, say)
+    fails, its record kept, rather than finishing with nothing the runs waiting on it can use."""
+    from tensor_engine import validate
+    from tensor_engine.validate import CheckReading
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-premise", "deepseek", stage=sweep.PREMISE, tokens=8 * 128)
+    if unread:
+        real = validate.PREMISE_READINGS["pool_output_floor"]
+
+        def planted(model, **options):
+            reading = real[0](model, **options)
+            return CheckReading({}, {**reading.unmeasured, **{site: "planted" for site in reading.margins}})
+        monkeypatch.setitem(validate.PREMISE_READINGS, "pool_output_floor", (planted, real[1]))
+        with pytest.raises(DerivationError, match="the premise run read no value at .*planted"):
+            train_main(path)
+    else:
+        assert train_main(path) == 0
+    [logged] = _records(tmp_path, cfg.name, "premises")
+    assert bool(logged["unread"]) == unread and (tmp_path / "runs" / cfg.name / premises.RECORD).exists()
+    assert (tmp_path / "runs" / cfg.name / "final.json").exists() != unread
+
+
+@pytest.mark.skipif(torch.cuda.device_count() < 2, reason="the release path: two CUDA ranks")
+def test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast(tmp_path, monkeypatch):
+    """The release premise path, as the DeepSeek runs train (DDP over NCCL, BF16 autocast, activation checkpointing):
+    every premise site is read, and the run finishes."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-cuda", "deepseek", stage=sweep.PREMISE, ranks_per_node=2,
+                             act_ckpt=True, tokens=8 * 128)
+    _train_two_processes(tmp_path, path, seconds=900)
+    [logged] = _records(tmp_path, cfg.name, "premises")
+    assert not logged["unread"] and "BF16 autocast" in logged["windows"], logged
+    assert (tmp_path / "runs" / cfg.name / "final.json").exists()
+
+
+@pytest.mark.skipif(not os.environ.get("RELEASE_COST_PROBE") or not torch.cuda.is_available(),
+                    reason="opt-in (RELEASE_COST_PROBE=1, a GPU): the release micro-batch, ~18.4 GiB for its logits")
+def test_the_observers_step0_cost_at_the_release_micro_batch(capsys):
+    """Prints an estimate of the observer's step-0 cost: one unwrapped micro-batch at the release size, without and
+    with the observer."""
+    release = RunConfig(**{**sweep.base_config("small", "W", "deepseek", "engine", 512, 4, -10.0, 1), "name": "cost"})
+    for observe in (False, True):
+        seconds, peak = _step0_cost(release, torch.device("cuda", 0), observe)
+        with capsys.disabled():
+            print(f"step 0, {release.micro_seqs} x {release.seq} tokens, observed={observe}: {seconds:.2f} s, "
+                  f"peak {peak / 2**30:.2f} GiB allocated")
+
+
+def _step0_cost(cfg, device, observe):
+    """(seconds, CUDA peak bytes allocated) of one step-0 micro-batch's forward, loss and backward of a fresh ``cfg``
+    model as `train` runs it (unwrapped), observed and read or not, after one unobserved warm-up of the same."""
+    gc.collect()
+    torch.cuda.empty_cache()
+    model = arms.run_model(cfg)
+    arms.initialize(cfg, model)
+    model.to(device)
+    inputs, targets = (torch.randint(cfg.vocab, (cfg.micro_seqs, cfg.seq), device=device) for _ in range(2))
+    reader = premises.reader(cfg, model, device, inputs) if observe else None
+    if cfg.act_ckpt:
+        for block in model.blocks if cfg.arch == "llama" else [*model.enc, *model.dec]:
+            checkpoint(block)
+
+    def step(read):
+        with arms.autocast(device), observed(reader.found) if read else nullcontext() as forward:
+            logits = model(inputs)
+            loss, terms = train.training_loss(model, logits, targets)
+            loss = loss + sum(terms, logits.new_zeros(()))
+        loss.backward()
+        if read:
+            reader.read(forward)
+        model.zero_grad(set_to_none=True)
+
+    step(False)
+    torch.cuda.synchronize(device)
+    torch.cuda.reset_peak_memory_stats(device)
+    start = time.perf_counter()
+    step(observe)
+    torch.cuda.synchronize(device)
+    return time.perf_counter() - start, torch.cuda.max_memory_allocated(device)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
+def test_a_two_rank_fsdp_premise_run_fails_loudly(tmp_path, monkeypatch):
+    """FSDP2 delivers operands through ``view_as`` by its hooks and frees and regrows its parameters' storages in the
+    forward (``untyped_storage``, `observed.EXPOSURES`), so the observer reads no value: a premise run on two gloo ranks
+    of the trainer's own FSDP wrapping fails loudly, its record saying why."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-fsdp", "deepseek", stage=sweep.PREMISE, parallel="fsdp",
+                             ranks_per_node=2, tokens=8 * 128)
+    with pytest.raises(torch.multiprocessing.ProcessRaisedException, match="the premise run read no value"):
+        _train_two_processes(tmp_path, path, seconds=900)    # the premise read takes ~400 s per rank on CPU
+    [logged] = _records(tmp_path, cfg.name, "premises")
+    assert logged["unread"] and all("hooks delivered other operands" in why or "exposed memory" in why
+                                    for why in logged["unread"].values()), logged["unread"]
+    assert not (tmp_path / "runs" / cfg.name / "final.json").exists()
+
+
+def test_no_release_run_with_premise_sites_is_sharded(tmp_path):
+    """Premises are read on unsharded forwards alone (FSDP2's exposes storage: above): every release run of DeepSeek,
+    whose locations rest on premises, is replicated (DDP), and Llama's rest on none."""
+    for variant in sweep.PROTOCOL["variants"]:
+        for stage in ("W", "L", "P", "T", "XT"):
+            for width, depth in sweep._shape(stage, "deepseek", variant):
+                config = sweep.base_config(variant, stage, "deepseek", "engine", width, depth, -8, 0)
+                assert config["parallel"] == "ddp", (variant, stage, width, depth)
+    assert not arms.premised(arms.engine(_tiny_config(tmp_path, "llama-sites", "llama")[0])[1])
+
+
+@pytest.mark.parametrize("seed", [7, 8])
+def test_a_resume_carries_only_its_own_draws_evidence(tmp_path, monkeypatch, seed):
+    """A checkpoint carries its run's init read with its provenance (seed, code, init digest): a run of the same draw
+    resumes from it at 2x the base width; one at another seed (whose draw the evidence is not about) refuses before
+    training on it."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    monkeypatch.setattr(train, "_prune", lambda run, final: None)    # its final checkpoint is resumed below
+    _write_data(tmp_path)
+    _deepseek_run(tmp_path, "deepseek-base")
+    _deepseek_run(tmp_path, "deepseek-first", width=128)
+    cfg, path = _tiny_config(tmp_path, f"deepseek-resumed-{seed}", "deepseek", width=128, seed=seed)
+    first, resumed = tmp_path / "runs" / "deepseek-first", tmp_path / "runs" / cfg.name
+    shutil.copytree(first / "ckpt", resumed / "ckpt")
+    shutil.copy(first / "log.jsonl", resumed / "log.jsonl")
+    if seed == 7:
+        assert train_main(path) == 0
+        return
+    with pytest.raises(DerivationError, match="carries no premise evidence of this run's draw"):
+        train_main(path)
+
+
+@pytest.mark.parametrize("held", ["both", "target only", "reference only", "neither"])
+def test_the_premise_gate_refuses_where_the_draw_and_groups_would(tmp_path, held):
+    """`premises.require_premises` makes the branch checks of the draw (`arms._draw`) and the groups
+    (`arms.make_groups`) at the run's confirmed sets: it refuses exactly where either of them would (the reference
+    here is the base build, which needs no evidence; the target off it does)."""
+    cfg = _tiny_config(tmp_path, f"deepseek-gate-{held}", "deepseek", width=128)[0]
+    every = arms.premised(arms.engine(cfg)[1])
+    confirmed = every if held in ("both", "target only") else frozenset()
+    reference = every if held in ("both", "reference only") else frozenset()
+    model = arms.construct(cfg)
+    try:
+        info = arms._draw(cfg, model, confirmed)
+        arms.make_groups(cfg, model, {**info, "reference_confirmed": reference})
+    except DerivationError:
+        built = False
+    else:
+        built = True
+    assert built == (held in ("both", "target only"))
+    info = arms.initialize(cfg, arms.construct(cfg))
+    if built:
+        premises.require_premises(cfg, info, confirmed, reference)
+    else:
+        with pytest.raises(DerivationError, match="located under the premises of"):
+            premises.require_premises(cfg, info, confirmed, reference)
+
+
+@pytest.mark.parametrize("arm", ["sp", "engine"])
+def test_a_four_window_run_of_one_batch_trains(tmp_path, monkeypatch, arm):
+    """A run needing every one of its four windows reads no window past them: SP reads no premise; Llama's engine arm
+    has no location resting on one, so it reads and records none."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=4)
+    cfg, path = _tiny_config(tmp_path, f"four-windows-{arm}", "llama", arm, batch_seqs=4, micro_seqs=4,
+                             tokens=4 * 128, eval_tokens=128, final_eval_tokens=128)
+    assert train_main(path) == 0
+    assert _records(tmp_path, cfg.name, "train")
+    assert not _records(tmp_path, cfg.name, "premises")
+    assert not (tmp_path / "runs" / cfg.name / "premises.json").exists()

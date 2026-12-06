@@ -3,7 +3,9 @@ so unions and tests cost word operations instead of a walk over every key (`prov
 A mask means something only against the registry that made it: never persist a raw mask (pickle by keys)."""
 from __future__ import annotations
 
-import threading
+from .fork_locks import fork_held
+
+_LOCK = fork_held()     # every registry's first registration of a key
 
 
 class Registry:
@@ -14,12 +16,11 @@ class Registry:
         self.keys: list = []
         self.mark = mark
         self.marked = 0
-        self._lock = threading.Lock()
 
     def bit(self, key) -> int:
         bit = self.bits.get(key)
         if bit is None:
-            with self._lock:
+            with _LOCK:
                 bit = self.bits.get(key)
                 if bit is None:
                     bit = len(self.keys)

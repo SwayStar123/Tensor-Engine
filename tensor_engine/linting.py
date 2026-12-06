@@ -447,7 +447,8 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
     (every axis in ``ratios`` scaled at once) in fan-in: before the meeting the derived lr exponent does not hold.
     Silent without a target (``ratios`` empty: `lint`'s ``scale`` unset), even where the base end alone would report;
     a target whose every ratio is 1 reports the base ends. A meeting whose counts (its P_eff bound) move along another
-    scaled axis is placed at the base only: the target end is then at most "may"."""
+    scaled axis is placed at the base only: the target end is then at most "may". A law's meeting is placed at the
+    build its counts were read at (`Crossover.held`): an end at another build is unplaced, at most "may" too."""
     if not ratios:
         return []
     reads = {}
@@ -463,32 +464,39 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
         high = math.inf if c.crossover is None else c.crossover
         if c.span:
             low, high = c.span
-        moved = {a for b in c.base for a in b.size.axes if ratios.get(a, 1) != 1 and a != c.axis}
-        read = reads.setdefault(c.tensor, (op, count, [], set()))
+        # the meeting is read in fan-in terms, at the target over every axis: only its other counts can move it (the
+        # claim's fan-in count is `fan_in`'s, of the same size); a law's build decides the axes it names
+        held = dict(c.held)
+        moved = {a for b in c.located_by if b.size != count.size for a in b.size.axes
+                 if a not in held and ratios.get(a, 1) != 1 and a != c.axis}
+        off = ({"base"} if any(r != 1 for r in held.values()) else set()) | (
+            {"target"} if any(ratios.get(a, 1) != r for a, r in held.items()) else set())
+        read = reads.setdefault(c.tensor, (op, count, [], set(), set()))
         read[2].append((c, count.base * low ** rate, count.base * high ** rate))
         read[3].update(moved)
+        read[4].update(off)
     found = []
-    for op, count, meetings, moved in reads.values():
+    for op, count, meetings, moved, off in reads.values():
         target = count.base * math.exp(count.size.at({a: math.log(r) for a, r in ratios.items()}))
         low, high = min(m[1] for m in meetings), max(m[2] for m in meetings)
         ends = {"base": count.base, "target": target}
-        sure = [end for end, n in ends.items() if n < low]
-        maybe = [end for end, n in ends.items() if low <= n < high or end == "target" and moved and end not in sure]
-        if moved and "target" in sure:
-            sure.remove("target")
-            maybe.append("target")
+        unplaced = off | ({"target"} if moved else set())       # never cleared, never surely before
+        sure = [end for end, n in ends.items() if n < low and end not in unplaced]
+        maybe = [end for end, n in ends.items() if end in unplaced or low <= n < high]
         if sure or maybe:
             scaled = ", ".join(f"{a} {ratios.get(a, 1):g}x" for a in sorted(count.size.axes))
-            found.append(_finite_width_finding(op.param.name, count, meetings, target, scaled, sure, maybe, moved))
+            found.append(_finite_width_finding(op.param.name, count, meetings, target, scaled, sure, maybe, moved,
+                                               off))
     return found
 
 
 def _finite_width_finding(param: str, count, meetings, target: float, scaled: str, sure: list[str],
-                          maybe: list[str], moved: set[str]) -> Finding:
+                          maybe: list[str], moved: set[str], off: set[str]) -> Finding:
     """One read's finding: ``sure`` names the ends (base, target) that lie before the meeting, ``maybe`` those that
     may; ``meetings`` its (crossover, fan-in low, fan-in high) per scaled axis, whose span is the band; ``moved`` the
-    other scaled axes its counts move along."""
+    other scaled axes its counts move along; ``off`` the ends not at the build its law's meeting was read at."""
     c = meetings[0][0]
+    built = ", ".join(sorted({f"{a} {r:g}x" for m in meetings for a, r in m[0].held}))
     axes = ", ".join(m[0].axis for m in meetings)
     bound = (f", at most: P_eff <= {next(b for b in c.base if b.input == SignAction.reads).base:g}"
              if c.conservative and c.span is None else
@@ -513,7 +521,9 @@ def _finite_width_finding(param: str, count, meetings, target: float, scaled: st
         f"{param} lr{where}: its update's coherent term overtakes its own term {meeting}; "
         f"fan-in {count.base:g} at the base and {target:g} at the target ({scaled} the base): "
         f"{' and '.join(verdict)}" + (f" (its counts move along {', '.join(sorted(moved))} too: the meeting is placed "
-                                      "at the base only)" if moved else ""),
+                                      "at the base only)" if moved else "")
+        + (f" (its meeting was read at {built}, not at the {' or the '.join(sorted(off))}'s build: unplaced there)"
+           if off else ""),
         f"the derived lr exponent in {axes} holds from the meeting on; before it the step is a finite-size "
         f"departure from it{step_one}",
         "tune the base at or past the meeting (base fan-in at least the meeting's); or declare the input law "
