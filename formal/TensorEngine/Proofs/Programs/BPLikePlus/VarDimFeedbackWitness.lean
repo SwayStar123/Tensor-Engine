@@ -30,7 +30,7 @@ theorem bplike : seeds.BPLike rd := by
   · intro k hk hd
     interval_cases k <;> decide
 
-/-- At target/source ratio r: θ → 2, forward variance 2, transpose variance 18 r, and class-0 energy 18 r. -/
+/-- The population values of the witness at target/source ratio r. -/
 theorem population (r : ℝ) (hr : 0 < r) :
     let ρ : Fin 2 → ℝ := ![1, r]
     seeds.Covariance ρ ∧ seeds.encoded.alpha ρ 2 = 2 ∧ seeds.rowCov ρ 1 2 2 = 2 ∧
@@ -121,9 +121,7 @@ theorem minDim_widths (m : ℕ) : minDim (widths m) = m + 1 := by
   · exact le_rfl
   · exact Nat.le_mul_of_pos_right _ (by omega)
 
-/-- **Gaussian initial vectors with feedback beyond proportional widths.** On `widths`, whose ratio n_1 / n_0
-    alternates between 1 and 2, the class-0 energy of the transposed output g₁ = Wᵀ((1 + θ) v g₀), with θ the
-    executed mean of x² and x ~ N(1, 1), tracks its moving limit 18 (1 + m mod 2) a.s. under every coupling. -/
+/-- On `widths` the class-0 energy of g₁ = Wᵀ((1 + θ) v g₀) tracks 18 (1 + m mod 2) a.s., any coupling. -/
 theorem initial_alternating_as {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω)
     (q : ∀ m, Ω → seeds.Sample (widths m)) (hq : ∀ m, Measurable (q m))
     (hlaw : ∀ m, Pr.map (q m) = seeds.sampleLaw (widths m)) :

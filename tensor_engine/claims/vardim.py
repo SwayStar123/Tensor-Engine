@@ -1175,14 +1175,14 @@ VARDIM_FEEDBACK_INITIAL_BALANCED_RATE = Claim(
     name="vardim_feedback_initial_balanced_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "vardim_feedback_balanced_rate with Gaussian initial vectors: iid rows N(mu^c, Sigma^c) per class (any "
-        "PSD Sigma^c, singular allowed) sampled jointly with the weights (VardimReal.ClassSeeds). A class average of "
-        "a jointly pseudo-Lipschitz test of the computed moments and the class row deviates from the decoded "
-        "frozen limit at the profile's own ratios with probability O((min n)^-s) at every order s, uniformly on "
-        "each balanced box. The limit is TP3's Z (class_zdot_identification), and TP2's N(mu^c, Sigma^c) under "
-        "BP parity (vardim_feedback_initial_bplike_law). Against TP3 [A:366-379] with setup [A:311] and TP2 "
+        "vardim_feedback_balanced_rate with Gaussian initial vectors: iid rows N(mu^c, Sigma^c) per class, any "
+        "PSD Sigma^c, sampled jointly with the weights (VardimReal.ClassSeeds). A class average of a jointly "
+        "pseudo-Lipschitz test of the moments and the class row deviates from the decoded frozen class-row limit "
+        "at the profile's own ratios with probability O((min n)^-s) at every order s, uniformly on each balanced "
+        "box. The limit is TP3's Z when E.body.MomentPL T (class_zdot_identification) and TP2's N(mu^c, Sigma^c) "
+        "under BP parity (vardim_feedback_initial_bplike_law). Against TP3 [A:366-379] (setup [A:311]) and TP2 "
         "[F:577-636]: stronger, no rank stability or ratio convergence, a rate; weaker, pseudo-Lipschitz, bounded "
-        "ratios, no program C-var initial scalars, in probability; different, the limit moves with the ratios."
+        "ratios, one class row, no program C-var initial scalars, in probability; different, a moving limit."
     ),
     terms=(),
     lean_identity="""
@@ -1201,12 +1201,11 @@ VARDIM_FEEDBACK_INITIAL_AS_OF_SUMMABLE = Claim(
     name="vardim_feedback_initial_as_of_summable",
     used_by="No rule consumes this claim",
     statement=(
-        "On any balanced schedule with one summable inverse power of the minimum width, the class averages of "
-        "vardim_feedback_initial_balanced_rate track their moving limits almost surely under every coupling of the "
-        "joint samples, even when the ratios oscillate; so do tests jointly pseudo-Lipschitz in external "
-        "parameters Theta_m -> Theta_0 a.s. (TP2's Theta, read by the test only). Against TP3 [A:366-379] and TP2 "
-        "[F:577-636]: as vardim_feedback_initial_balanced_rate, a.s. instead of a rate, given that summability "
-        "(vardim_slow_min_not_as: some summability is needed under the product coupling)."
+        "As vardim_feedback_initial_balanced_rate (same differences), but almost sure under every coupling on "
+        "balanced schedules with summable (min n)^-s, even with oscillating ratios; also for tests jointly "
+        "pseudo-Lipschitz in external Theta_m -> Theta_0 a.s. (TP2's Theta). Some summability is needed "
+        "(vardim_slow_min_not_as). The limit is the decoded frozen class row: TP3's Z when E.body.MomentPL T, "
+        "N(mu^c, Sigma^c) under BP parity."
     ),
     terms=(),
     lean_identity="""
@@ -1232,11 +1231,10 @@ VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES = Claim(
     name="vardim_feedback_initial_as_balanced_profiles",
     used_by="No rule consumes this claim",
     statement=(
-        "With one joint sample per balanced profile under any joint law, almost surely every profile of large "
-        "enough minimum width has its class average within any tolerance of its moving decoded limit (P72 Prop 19 "
-        "form). Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, rank-free, any coupling, uniform over the "
-        "box; weaker, pseudo-Lipschitz, balanced profiles, no parameters or initial scalars; different, a moving "
-        "limit."
+        "As vardim_feedback_initial_balanced_rate (same differences), with one joint sample per balanced profile "
+        "under any joint law: almost surely every profile of large minimum width is within any tolerance of its "
+        "limit (P72 Prop 19 form); no external parameters. The limit is the decoded frozen class row: TP3's Z "
+        "when E.body.MomentPL T, N(mu^c, Sigma^c) under BP parity."
     ),
     terms=(),
     lean_identity="""
@@ -1257,13 +1255,12 @@ VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO = Claim(
     name="vardim_feedback_initial_as_of_ratio",
     used_by="No rule consumes this claim",
     statement=(
-        "If n_c / w converges to rho_c > 0 for every class and w^-s is summable for some s (no proportional "
-        "schedule, no monotonicity), class averages of jointly pseudo-Lipschitz tests of the computed moments and a "
-        "class row with Gaussian initial vectors converge almost surely, under every coupling of the joint samples, "
-        "to the decoded frozen limit at rho; so do tests jointly pseudo-Lipschitz in external parameters "
-        "Theta_m -> Theta_0 a.s. Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, rank-free, no proportional "
-        "schedule, any coupling given summable w^-s; weaker, pseudo-Lipschitz, no program C-var initial scalars; "
-        "different, the limit is the decoded frozen class row (Z, or N(mu^c, Sigma^c) under BP parity)."
+        "With n_c / w -> rho_c > 0 and summable w^-s in place of a balanced box (no proportional schedule), class "
+        "averages converge almost surely under every coupling to the decoded frozen class row at rho, also for "
+        "tests jointly pseudo-Lipschitz in external Theta_m -> Theta_0 a.s.; the limit is TP3's Z when "
+        "E.body.MomentPL T, N(mu^c, Sigma^c) under BP parity. Differences as in "
+        "vardim_feedback_initial_balanced_rate, except that the ratios converge, the limit is fixed and the "
+        "conclusion is almost sure given that summability."
     ),
     terms=(),
     lean_identity="""
@@ -1289,10 +1286,9 @@ VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW = Claim(
     name="vardim_feedback_initial_bplike_law",
     used_by="No rule consumes this claim",
     statement=(
-        "At every positive ratio vector, under executed BP parity (E.BPLike), the decoded frozen limit of the "
-        "vardim_feedback_initial_* claims is the expectation under TP2's class Gaussian N(mu^c, Sigma^c) with the "
-        "extended covariance (eqn:extendedMuSigmaCDC, E.Covariance), as in cdc_bplike_plus_master_as; no terminal "
-        "moment hypothesis."
+        "At each positive ratio, under executed BP parity, the decoded frozen limit of vardim_feedback_initial_* "
+        "is the expectation under TP2's N(mu^c, Sigma^c) with the extended covariance (E.Covariance), as in "
+        "cdc_bplike_plus_master_as, without the terminal-moment hypothesis."
     ),
     terms=(),
     lean_identity="""
@@ -1309,11 +1305,10 @@ VARDIM_FEEDBACK_INITIAL_WITNESS = Claim(
     name="vardim_feedback_initial_witness",
     used_by="Nondegenerate witness for vardim_feedback_initial_as_of_summable; no rule consumes it.",
     statement=(
-        "vardim_feedback_initial_as_of_summable applies with genuine moment feedback and a non-degenerate Gaussian "
-        "input on a schedule whose ratio does not converge: for the program of cdc_bplike_plus_witness (x ~ N(1,1), "
-        "v ~ N(0,1), g0 = W x, theta = mean(x^2), g1 = W^T((1 + theta) v g0)) on widths n_0 = m + 1, n_1 "
-        "alternating between m + 1 and 2 (m + 1), the class-0 energy mean(g1^2) tracks 18 (1 + m mod 2) almost "
-        "surely under every coupling."
+        "vardim_feedback_initial_as_of_summable is not vacuous: for cdc_bplike_plus_witness's program (x ~ "
+        "N(1,1), v ~ N(0,1), theta = mean(x^2) fed back, g1 = W^T((1 + theta) v W x)) on widths n_0 = m + 1, n_1 "
+        "alternating between m + 1 and 2 (m + 1), mean(g1^2) on class 0 tracks 18 (1 + m mod 2) a.s. under every "
+        "coupling."
     ),
     terms=(),
     lean_identity="""

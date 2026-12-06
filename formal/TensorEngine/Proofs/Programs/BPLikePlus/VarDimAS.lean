@@ -121,8 +121,8 @@ private theorem average_sub_le (N : C → ℕ) (q : E.Sample N) (c : C)
   exact div_le_div_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans
     (Finset.sum_le_sum fun i _ => h _ _)) (Nat.cast_nonneg _)
 
-/-- External parameters Θ_m → Θ₀ a.s.: tests jointly PL in Θ follow the frozen test Θ₀ whenever every jointly PL
-    test tracks a bounded target ℓ_m a.s. -/
+omit [Fintype C] in
+/-- Tests PL in external Θ_m → Θ₀ a.s. follow the frozen Θ₀ test when PL tests track bounded targets a.s. -/
 theorem ClassSeeds.ae_tendsto_param {n : ℕ → C → ℕ} {Ω : Type*} [MeasurableSpace Ω] {Pr : Measure Ω}
     (q : ∀ m, Ω → E.Sample (n m)) (c : C) (ℓ : ℕ → ((Fin T → ℝ) → (Fin T → ℝ) → ℝ) → ℝ)
     (hℓ : ∀ f, JointRowPL f → IsBoundedUnder (· ≤ ·) atTop (fun m => ‖ℓ m f‖))

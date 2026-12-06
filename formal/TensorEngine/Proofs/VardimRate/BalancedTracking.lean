@@ -104,6 +104,15 @@ theorem vardim_feedback_as_balanced_profiles (P : FeedbackPLProgram S T L p) (hf
   refine ((Measure.le_map_apply (hW n).aemeasurable {w | ε ≤ error n.val w}).trans_eq (by rw [hlaw n])).trans ?_
   simpa only [ofReal_mul_zpow_neg hK hpos, ENNReal.ofReal_natCast] using htail n.val n.property
 
+/-- Finitely many early terms do not affect summability. -/
+theorem tsum_ne_top_of_eventually_le {a b : ℕ → ℝ≥0∞} (ha : ∀ m, a m ≠ ∞) (hab : ∀ᶠ m in atTop, a m ≤ b m)
+    (hb : ∑' m, b m ≠ ∞) : ∑' m, a m ≠ ∞ := by
+  obtain ⟨N, hN⟩ := eventually_atTop.1 hab
+  rw [← ENNReal.summable.sum_add_tsum_nat_add' (k := N)]
+  refine ENNReal.add_ne_top.2 ⟨ENNReal.sum_ne_top.2 fun m _ => ha m, ?_⟩
+  exact ne_top_of_le_ne_top hb ((ENNReal.tsum_le_tsum fun m => hN (m + N) (Nat.le_add_left N m)).trans
+    (ENNReal.tsum_comp_le_tsum_of_injective (add_left_injective N) _))
+
 /-- Along ratios `n_c / w → ρ_c > 0`, deviations from the limit at ρ are eventually `O(w^(-s))` at every order. -/
 theorem feedback_ratio_tail (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
@@ -152,13 +161,9 @@ theorem vardim_feedback_complete_of_ratio (P : FeedbackPLProgram S T L p) (hf : 
     (hs : (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε) :
     (∑' m, law S (n m) {W | ε ≤ |classAverage S T c (n m) f W - S.classRowLimit T ρ c f|}) ≠ ⊤ := by
   obtain ⟨K, hK, htail⟩ := feedback_ratio_tail S P hf c hρ n hn hε s
-  obtain ⟨N, hN⟩ := eventually_atTop.1 htail
-  -- The finitely many early profiles do not affect summability.
-  rw [← ENNReal.summable.sum_add_tsum_nat_add' (k := N)]
-  refine ENNReal.add_ne_top.2 ⟨ENNReal.sum_ne_top.2 fun m _ => measure_ne_top _ _, ?_⟩
-  exact tsum_ne_top_of_mul_bound hK
-    (ne_top_of_le_ne_top hs (ENNReal.tsum_comp_le_tsum_of_injective (add_left_injective N) _))
-    fun m => hN (m + N) (Nat.le_add_left N m)
+  refine tsum_ne_top_of_eventually_le (fun m => measure_ne_top _ _) htail ?_
+  rw [ENNReal.tsum_mul_left]
+  exact ENNReal.mul_ne_top hK hs
 
 /-- A3a for feedback programs: under every coupling, a.s. convergence to the limit at ρ along those schedules. -/
 theorem vardim_feedback_as_of_ratio (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)

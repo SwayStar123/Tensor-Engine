@@ -1,6 +1,5 @@
-/- Gaussian initial vectors with moment feedback beyond proportional schedules. A `ClassSeeds` program executes as the
-   constant-input program `E.encoded` read through the seed decoding (`average_sample`), so the rank-free feedback
-   tracking theorems transfer through the joint Gaussian sample law (`gaussian_class_inputs`). -/
+/- Gaussian initial vectors with feedback beyond proportional schedules: a `ClassSeeds` program runs as the
+   constant-input `E.encoded`, so the feedback tracking theorems transfer through `gaussian_class_inputs`. -/
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimAS
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -16,11 +15,10 @@ variable {C : Type} [DecidableEq C] [Fintype C] {S : Spec C} {D T : ℕ} (E : Cl
 
 namespace ClassSeeds
 
-/-- The encoded program's register-and-row test that reads the class row through the seed decoding. -/
 def rowTest (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) (v : Fin (T + T) → ℝ) : ℝ :=
   f (fun b => v (Fin.castAdd T b)) (E.decode c fun j => v (Fin.natAdd T j))
 
-/-- The decoded frozen limit at ratios ρ, which `class_zdot_identification` identifies with TP3's Z. -/
+/-- The decoded frozen class-row limit at ρ; TP3's Z when `E.body.MomentPL T` (`class_zdot_identification`). -/
 def rowLimit (ρ : C → ℝ) (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) : ℝ :=
   ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T)
 
@@ -79,19 +77,9 @@ theorem rowLimit_bplike (P : FeedbackPLProgram E.body T L p) {ρ : C → ℝ} (h
 
 end ClassSeeds
 
-private theorem tsum_ne_top_of_eventuallyEq {a b : ℕ → ℝ≥0∞} (ha : ∀ m, a m ≠ ∞) (hab : a =ᶠ[atTop] b)
-    (hb : ∑' m, b m ≠ ∞) : ∑' m, a m ≠ ∞ := by
-  obtain ⟨N, hN⟩ := eventually_atTop.1 hab
-  -- The finitely many early terms do not affect summability.
-  rw [← ENNReal.summable.sum_add_tsum_nat_add' (k := N)]
-  refine ENNReal.add_ne_top.2 ⟨ENNReal.sum_ne_top.2 fun m _ => ha m, ?_⟩
-  rw [tsum_congr fun m => hN (m + N) (Nat.le_add_left N m)]
-  exact ne_top_of_le_ne_top hb (ENNReal.tsum_comp_le_tsum_of_injective (add_left_injective N) _)
-
 variable [Nonempty C] {R : ℝ}
 
-/-- `vardim_feedback_balanced_rate` with Gaussian initial vectors: every-order tails to the moving decoded limit,
-    uniformly over a balanced box. -/
+/-- `vardim_feedback_balanced_rate` with Gaussian initial vectors. -/
 theorem vardim_feedback_initial_balanced_rate (P : FeedbackPLProgram E.body T L p) (c : C)
     {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ} (hf : JointRowPL f) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, Balanced n R (minDim n) →
@@ -104,8 +92,7 @@ theorem vardim_feedback_initial_balanced_rate (P : FeedbackPLProgram E.body T L 
   rw [E.sampleLaw_deviation P hn.pos c hf, ← E.classRowLimit_rowTest]
   exact h n hn
 
-/-- `vardim_feedback_as_of_summable` with Gaussian initial vectors, and tests jointly PL in a.s. convergent
-    external parameters. -/
+/-- `vardim_feedback_as_of_summable` with Gaussian initial vectors and external parameters. -/
 theorem vardim_feedback_initial_as_of_summable (P : FeedbackPLProgram E.body T L p) (c : C) (n : ℕ → C → ℕ)
     (hbox : ∀ m, Balanced (n m) R (minDim (n m))) {s : ℕ} (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m))
@@ -133,8 +120,7 @@ theorem vardim_feedback_initial_as_of_summable (P : FeedbackPLProgram E.body T L
   obtain ⟨B, hB⟩ := E.rowLimit_bounded P c hf R
   exact isBoundedUnder_of ⟨B, fun m => hB (n m) (hbox m)⟩
 
-/-- `vardim_feedback_as_balanced_profiles` with Gaussian initial vectors: one draw per balanced profile, any joint
-    law. -/
+/-- `vardim_feedback_as_balanced_profiles` with Gaussian initial vectors. -/
 theorem vardim_feedback_initial_as_balanced_profiles (P : FeedbackPLProgram E.body T L p) (hR : 1 ≤ R) (c : C)
     {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ} (hf : JointRowPL f) {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω)
     (q : ∀ n : {n : C → ℕ // Balanced n R (minDim n)}, Ω → E.Sample n.val)
@@ -149,8 +135,7 @@ theorem vardim_feedback_initial_as_balanced_profiles (P : FeedbackPLProgram E.bo
   refine ((Measure.le_map_apply (hq n).aemeasurable {x | ε ≤ error n.val x}).trans_eq (by rw [hlaw n])).trans ?_
   simpa only [ofReal_mul_zpow_neg hK hpos, ENNReal.ofReal_natCast] using htail n.val n.property
 
-/-- `vardim_feedback_as_of_ratio` with Gaussian initial vectors, and tests jointly PL in a.s. convergent external
-    parameters. -/
+/-- `vardim_feedback_as_of_ratio` with Gaussian initial vectors and external parameters. -/
 theorem vardim_feedback_initial_as_of_ratio (P : FeedbackPLProgram E.body T L p) (c : C) {ρ : C → ℝ}
     (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ} (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c)))
     {s : ℕ} (hs : (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞)
@@ -168,10 +153,11 @@ theorem vardim_feedback_initial_as_of_ratio (P : FeedbackPLProgram E.body T L p)
       Tendsto (fun m => E.average (n m) (q m ω) c f) atTop (𝓝 (E.rowLimit ρ c f)) := by
     obtain ⟨Lg, pg, hg⟩ := E.decode_test c f hf
     refine ProgramsAS.ae_tendsto_of_summable (X := fun m x => E.average (n m) x c f)
-      (fun ε hε => tsum_ne_top_of_eventuallyEq (fun m => measure_ne_top _ _) ?_
+      (fun ε hε => tsum_ne_top_of_eventually_le (fun m => measure_ne_top _ _) ?_
         (vardim_feedback_complete_of_ratio (f := E.rowTest c f) E.encoded PE hg c hρ n hn hs hε)) Pr q hq hlaw
     -- Every class is nonempty from some width on, and only then do the two sample laws match.
     filter_upwards [hev] with m hm
+    refine le_of_eq ?_
     rw [E.sampleLaw_deviation P hm.1.pos c hf, E.classRowLimit_rowTest]
   refine ⟨has, fun Θ Θ₀ hΘ f hf => ?_⟩
   -- The target does not move, so it is bounded.
