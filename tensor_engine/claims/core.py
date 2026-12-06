@@ -11,7 +11,7 @@ from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Stated
-from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
+from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, is_one, sweeping
 
 F = Fraction
 
@@ -531,15 +531,9 @@ class Claim:
         read_under(self.regime, over=count)
 
     def _log_grown(self, count: Mono | None) -> None:
-        """Log a fixed-count claim's read in `regimes_grown` unless its count does not grow (None: no count). Inside a
-        sweep its representation decides, unread (`exponents.swept`): only a constant `Mono` does not grow."""
-        if self.lean_fixed_count is None:
-            return
-        if sweeping():
-            grows = count is None or type(count) is not Mono or bool(count._powers)
-        else:
-            grows = count is None or growing(count)
-        if grows:
+        """Log a fixed-count claim's read in `regimes_grown` unless its count is constant by representation (unread, so
+        inside a sweep too: `exponents.is_one`); None: no count."""
+        if self.lean_fixed_count is not None and (count is None or not is_one(count)):
             log_grown((self.name,))
 
     def value(self, name: str) -> Fraction:

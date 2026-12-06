@@ -22,7 +22,7 @@ from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
-                                       TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
+                                       SUM_TERM_MOMENTS, TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
@@ -776,13 +776,13 @@ HAND = {
         ("window", ONE, ONE, (TAP_INDEPENDENCE,) + TR), ("window gradient", ONE, ONE, TR),
         ("weight gradient", B, B / 2, STRUCTURAL)]),
     "delta_rule": ("delta_rule", delta_rule_graph, "o", "training", [
-        ("memory", ONE, ONE, (UNCORRELATED_SCORES,) + TR),
+        ("memory", ONE, ONE, (UNCORRELATED_SCORES,) + TR + (SUM_TERM_MOMENTS,)),
         ("read", W, W, (UNCORRELATED_SCORES,) + TR + (ACTIVATION_ALIGNMENT,)),
         ("erasure", W, W, (UNCORRELATED_SCORES,) + TR + (ACTIVATION_ALIGNMENT,)),
-        ("state gradient", ONE, ONE, TR),
+        ("state gradient", ONE, ONE, TR + (SUM_TERM_MOMENTS,)),
         ("value-channel gradient", W, W, TR), ("key-channel gradient", W, W, TR)]),
     "delta_rule-init": ("delta_rule", delta_rule_graph, "o", "init", [
-        ("memory", ONE, ONE, (UNCORRELATED_SCORES,) + TR),
+        ("memory", ONE, ONE, (UNCORRELATED_SCORES,) + TR + (SUM_TERM_MOMENTS,)),
         ("read", W, W, (UNCORRELATED_SCORES,) + TR + (ACTIVATION_ALIGNMENT,)),
         ("erasure", W, W, (UNCORRELATED_SCORES,) + TR + (ACTIVATION_ALIGNMENT,)),
         ("state gradient", ONE, ONE, STRUCTURAL),
