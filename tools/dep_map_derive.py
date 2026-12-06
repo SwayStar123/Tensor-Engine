@@ -134,9 +134,19 @@ class Pristine:
         self.seen: dict[str, dict] = {}
         self.environ = self.variables()
         self.pending = False    # an engine module was still being imported at the last note
+        self.noting = False     # (a snapshot's own imports note nothing)
 
     def note(self) -> list[str]:
         """Snapshot each engine module whose import finished since the last note; their names."""
+        if self.noting:
+            return []
+        self.noting = True
+        try:
+            return self._note()
+        finally:
+            self.noting = False
+
+    def _note(self) -> list[str]:
         new, self.pending = [], False
         for name, module in list(sys.modules.items()):
             if name in self.seen or not (name == ENGINE or name.startswith(ENGINE + ".")) or module is None:

@@ -270,7 +270,9 @@ class Recorder:
         if len(sys.modules) == self.module_count and not self.pristine.pending:
             return
         self.module_count = len(sys.modules)
-        for name in self.pristine.note():
+        with self.unrecorded():     # reading a module's source to snapshot it is the recorder's, not the test's
+            new = self.pristine.note()
+        for name in new:
             module = sys.modules[name]
             bounded = [function for owner, function in dep_map_derive.BOUNDARIES if owner == name]
             for function in bounded:
