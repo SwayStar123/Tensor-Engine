@@ -11,7 +11,10 @@ from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TopKLimit"
 LEAN_DOC_WIDTH = 120
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Plumbing", "TensorEngine.Proofs.TopKLimit.Defs")
+LEAN_IMPORTS: tuple[str, ...] = (
+    "Mathlib.Analysis.SpecialFunctions.Sigmoid", "TensorEngine.Proofs.Programs.Plumbing",
+    "TensorEngine.Proofs.TopKLimit.Defs",
+)
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology", "TensorEngine.TopKLimit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -160,6 +163,24 @@ MOE_ROUTER_FIRST_STEP_TIE = Claim(
 """,
 )
 
+MOE_ROUTER_ONSET_EPS = Claim(
+    name="moe_router_onset_eps",
+    used_by="primitives.route (scope of B6's deterministic coarse keys)",
+    statement=("P432: with Adam eps at the engine's onset scale, kappa / sqrt(n) in coherent units, a "
+               "one-token top-2 MoE with three members, constant activation and sigmoid scores has a "
+               "random first-step router logit, refuting deterministic coarse keys at that scale."),
+    terms=(),
+    lean_identity="""
+∀ (η κ β1 β2 : ℝ) (hη : 0 < η) (hκ : 0 < κ)
+  (hβ1 : 0 ≤ β1 ∧ β1 < 1) (hβ2 : 0 ≤ β2 ∧ β2 < 1) (xs : Fin 1 → Fin 2 → ℝ),
+  ∃ e : Fin 3, ∀ c : ℝ, ¬ Programs.CvP (moeLaw 3)
+    (fun n θ => moeLogit (fun _ => 1) (1 / (n : ℝ))
+      (moeAdamRun (fun _ => 1) (fun _ => 0) Real.sigmoid
+        (fun z => Real.sigmoid z * (1 - Real.sigmoid z)) 2 (1 / (n : ℝ)) η β1 β2
+        (κ / Real.sqrt n) (fun _ _ => 1) xs (fun _ => none) θ 1).1 (xs 0) e) c
+""",
+)
+
 GAUSSIAN_CONTRAST_NULL = Claim(
     name="gaussian_contrast_null",
     used_by="primitives.route (`BOUNDARY_AVOIDANCE` in the two-scale regime: a fine tie between members whose "
@@ -289,7 +310,8 @@ MOE_REGULAR_UPDATES = Claim(
 )
 
 CLAIMS = (ROUTE_HISTORY_TRANSFER, ROUTE_LEX_HISTORY_TRANSFER, FRESH_READOUT_CLT, GAUSSIAN_CONTRAST_NULL,
-          NO_REACHABLE_SPLIT_IFF, MOE_TOPK_INIT, MOE_ROUTER_FIRST_STEP_TIE, MOE_TOPK_TWO_SCALE,
+          NO_REACHABLE_SPLIT_IFF, MOE_TOPK_INIT, MOE_ROUTER_FIRST_STEP_TIE, MOE_ROUTER_ONSET_EPS,
+          MOE_TOPK_TWO_SCALE,
           MOE_FROZEN_GAUSSIAN_CLT, MOE_SGD_COARSE_KEYS, MOE_REGULAR_UPDATES)
 
 __all__ = claim_exports(globals())
