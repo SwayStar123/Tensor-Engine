@@ -233,4 +233,16 @@ def sp_activations_identity : Prop :=
   LearningRateTransfer.SPNet.Regular (fun x : ℝ => Ops.tanhAct x) (fun x : ℝ => Ops.tanhVjp 1 x) ∧
   LearningRateTransfer.SPNet.Regular (fun x : ℝ => Ops.sigmoid x) (fun x : ℝ => Ops.sigmoidVjp 1 x)
 
+/-- In the fixed-horizon GenX MLP, with Lipschitz activation, bounded Lipschitz backward map, and Lipschitz loss derivative, an initialization-dependent rate converging in probability to η₀ gives the deterministic output limit at η₀. The optimizer is heavy ball, with fixed momentum and decoupled weight-decay constants. No compact-uniform modulus is asserted.
+    Used by: stability of the engine's μP learning-rate scaling under heavy-ball momentum and decoupled weight decay. -/
+def heavy_ball_random_lr_limit_identity : Prop :=
+  ∀ (act dact dl : ℝ → ℝ), LearningRateTransfer.LimitRegular act dact → Programs.GenX.Lip dl →
+  ∀ (β wd : ℝ) (T t : ℕ), t ≤ T →
+  ∀ (ηn : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ) (η0 : ℝ),
+    Programs.CvP (Programs.matsLaw (Programs.GenX.tK T + 1)) ηn η0 →
+    let L := fun η => Programs.heavyBallLinear η β wd
+    Programs.CvP (Programs.matsLaw (Programs.GenX.tK T + 1))
+      (fun n Ws => LearningRateTransfer.filterOutput act dact dl T t L L L n Ws (ηn n Ws))
+      (LearningRateTransfer.filterLimit act dact dl T t L L L η0)
+
 end TensorEngine

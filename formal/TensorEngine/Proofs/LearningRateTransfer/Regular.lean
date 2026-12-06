@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.LearningRateTransfer.Crossing
-import TensorEngine.Proofs.LearningRateTransfer.RandomLrTrain
 
 open MeasureTheory Set Filter Topology
 

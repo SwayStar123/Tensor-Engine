@@ -8,6 +8,7 @@
    The pivots are those that `NonDegenerateG` provides (uses of W used again later), plus the last forward use of W
    (a hypothesis, needed only for the moments ⟨δh2_r, δh2_T⟩ of the last block). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Programs.General.X.MlpT
 import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

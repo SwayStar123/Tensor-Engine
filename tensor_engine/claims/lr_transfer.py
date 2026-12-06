@@ -441,9 +441,29 @@ SP_ACTIVATIONS = Claim(
                                      for _, fwd, bwd in SP_REGULAR_ACTIVATIONS) + "\n",
 )
 
+HEAVY_BALL_RANDOM_LR_LIMIT = Claim(
+    name="heavy_ball_random_lr_limit",
+    used_by="stability of the engine's μP learning-rate scaling under heavy-ball momentum and decoupled weight decay",
+    statement=("In the fixed-horizon GenX MLP, with Lipschitz activation, bounded Lipschitz backward map, and "
+               "Lipschitz loss derivative, an initialization-dependent rate converging in probability to η₀ gives "
+               "the deterministic output limit at η₀. The optimizer is heavy ball, with fixed momentum and "
+               "decoupled weight-decay constants. No compact-uniform modulus is asserted."),
+    terms=(),
+    lean_identity="""
+∀ (act dact dl : ℝ → ℝ), LearningRateTransfer.LimitRegular act dact → Programs.GenX.Lip dl →
+∀ (β wd : ℝ) (T t : ℕ), t ≤ T →
+∀ (ηn : ∀ n, (Programs.Idx (Programs.GenX.tK T + 1) n → ℝ) → ℝ) (η0 : ℝ),
+  Programs.CvP (Programs.matsLaw (Programs.GenX.tK T + 1)) ηn η0 →
+  let L := fun η => Programs.heavyBallLinear η β wd
+  Programs.CvP (Programs.matsLaw (Programs.GenX.tK T + 1))
+    (fun n Ws => LearningRateTransfer.filterOutput act dact dl T t L L L n Ws (ηn n Ws))
+    (LearningRateTransfer.filterLimit act dact dl T t L L L η0)
+""",
+)
+
 CLAIMS = (TANH_ONE_STEP_LR_TRANSFER, TANH_ONE_STEP_LR_TRANSFER_ORDER_ONE, TANH_LR_TRANSFER_ORDER_ONE_EVERY_HORIZON,
           TANH_TWO_STEP_ORDER_ONE_DISPLACEMENT, LR_LIMIT_TRANSFER, LR_ARGMIN_SET_TRANSFER,
           LR_TRANSFER_ACTIVATIONS_CLAIM, TANH_ONE_STEP_SIGN_CHANGE,
           TANH_HORIZON_NONCOLLAPSE, TANH_ONE_STEP_NONCOLLAPSE, SP_MIN_ARGMIN_RATE, SP_NO_UNIFORM_TRANSFER,
-          SP_ACTIVATIONS)
+          SP_ACTIVATIONS, HEAVY_BALL_RANDOM_LR_LIMIT)
 __all__ = claim_exports(globals())
