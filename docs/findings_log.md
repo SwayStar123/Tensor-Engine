@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-06 — The engine's router ε (γ = 1/2) is a convention the desiderata do not force; γ = 0 is the one with a limit theorem
+
+Two independent research answers (P441, astra xhigh and sol; refereed, not formalised) agree. Write ε = κ n^-γ against a
+parameter's trained gradient, its onset gradient n^-c below it (the router: c = 1/2). Every γ is stable (Adam's step is
+bounded). TP4's maximality ("for some routine and t >= 1") admits every γ >= 0. Only the engine's extra rule (`size_eps`:
+ε at the smallest reading, "damps no step") picks γ = c, buying an order-one first router step. That step is a
+√n-amplified init fluctuation, order one only in law, not TP4's almost-sure Θ(1). Its cost: at γ = c, ε amplifies a
+gradient of order δ² (δ = n^-1/2) to a step of order δ, so the limit reads the next-order structure of small gradients.
+Both answers build an executed history with two subsequential laws at decision 2-3, under R (a Gram-smooth matrix
+coefficient oscillating like z² sin(log log 1/|z|)), with MSE or cross-entropy loss: analyticity of the loss does not
+help. A loss-only oscillation (P437 astra) is excluded exactly by a nonzero asymptotic coefficient dl(z* + z) ~ a z^p at
+each reached zero; regular variation does not suffice. At γ = 0 the step stays δ²: B6/B5 hold for every R update. So
+"existence of a limit" selects γ = 0 (router ε κ n^-1 raw instead of κ n^-3/2). Onset maximality selects γ = c. No
+coefficient changed: the owner decides; the rule is general (every gapped parameter's ε), not router-specific. Open: an
+all-horizon theorem at γ = c for the natural family (fixed heavy ball, tanh / SiLU, sigmoid, analytic loss). P437 sol's
+decision-3 newcomer tie does resolve: the two saturated momentum steps are equal at finite width, so the original router
+seeds decide at √n scale; Lean's `route_multiscale_history_transfer` (finite-depth per-comparison scales with an
+exact-zero pattern) takes that form.
+
 ## 2026-12-06 — Random router keys transfer; at the engine's router ε their all-horizon limit is conditional
 
 Lean proves the selection transfer for random coarse keys: if per-pair scaled key differences converge jointly in law
