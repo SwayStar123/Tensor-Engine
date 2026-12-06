@@ -173,10 +173,13 @@ def test_optimizers_outside_the_paper_follow_their_transform_against_adam():
 
 
 def test_normalising_is_the_executed_steps_gradient_degree():
-    """A rule's degree in the gradient is its executed step's."""
-    fans = n(1), n(1)
+    """A hidden matrix's rule has its executed step's degree in the gradient."""
+    graph = mlp()
+    w, geometry = graph.params["W_h1"], param_geometry(graph)["W_h1"]
     for o in (SGD, SHAMPOO2, ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI):
-        assert o.transform.entry(Mono.of(gradient=1), *fans).get("gradient") == gradient_degree(o.transform, *fans), o
+        transform = o.transform_for(w, geometry)
+        degree = transform.entry(Mono.of(gradient=1), w.fan_in, w.fan_out).get("gradient")
+        assert degree == gradient_degree(transform, w.fan_in, w.fan_out), o.name
 
 
 def test_full_rank_shampoo_and_soap_are_orthogonalisation():

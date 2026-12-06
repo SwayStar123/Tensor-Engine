@@ -1,5 +1,5 @@
 """A transform's step exponents read off its execution, independent of its rule (`Transform.entry`, ``eps``): on
-Gaussian float64 gradients of a matrix with n^fan_out rows and n^fan_in columns at two widths, the entry RMS of the first
+float64 gradients of a matrix with n^fan_out rows and n^fan_in columns at two widths, the entry RMS of the first
 step and the size of what it adds eps to (`damped.recording`), each with its degree in the gradient, measured by scaling
 the gradient by an exact power of two. Exponents are snapped to the quarter grid every rule's exponents lie on, the
 measurement asserted within an eighth of it."""
@@ -25,12 +25,12 @@ def _snapped(value: float) -> Fraction:
 
 
 def _gradient(n: int, fan_in: Fraction, fan_out: Fraction) -> torch.Tensor:
+    """A gradient of unit entry RMS with a flat spectrum over its full rank (the rules' `FLAT_SPECTRUM` reading)."""
     rows, cols = (round(n ** float(k)) if k else FIXED for k in (fan_out, fan_in))
-    return torch.randn(rows, cols, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
-
-
-def _rms(transform, g) -> float:
-    return transform.execute(g, {}, 1, BETAS, 0.0).pow(2).mean().sqrt().item()
+    tall = torch.randn(max(rows, cols), min(rows, cols), generator=torch.Generator().manual_seed(0),
+                       dtype=torch.float64)
+    flat = torch.linalg.qr(tall).Q * math.sqrt(max(rows, cols))
+    return flat if rows >= cols else flat.T
 
 
 def _damped(transform, g) -> list[float]:
@@ -38,6 +38,12 @@ def _damped(transform, g) -> list[float]:
     with recording() as found:
         transform.execute(g, {}, 1, BETAS, 1e-300)
     return [sizes.size() for _, sizes in found.events]
+
+
+def _rms(transform, g) -> float:
+    """The step's entry RMS at eps 1e-8 times what it is added to (at eps = 0 a rotated step divides by zero)."""
+    eps = 1e-8 * min(_damped(transform, g), default=0.0)
+    return transform.execute(g, {}, 1, BETAS, eps).pow(2).mean().sqrt().item()
 
 
 def _exponent(values) -> Fraction:
