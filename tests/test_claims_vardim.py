@@ -51,6 +51,9 @@ def test_registered_claims_and_generated_statements_are_current():
         "localize_moment_feedback", "local_feedback_master_real_ratios", "rms_norm_layer_norm_real_ratios",
         "uniform_tight_empirical_abs_power",
         "cdc_bplike_plus_master_real_ratios", "cdc_bplike_plus_witness",
+        "vardim_feedback_initial_balanced_rate", "vardim_feedback_initial_as_of_summable",
+        "vardim_feedback_initial_as_balanced_profiles", "vardim_feedback_initial_as_of_ratio",
+        "vardim_feedback_initial_bplike_law", "vardim_feedback_initial_witness",
     }
 
 

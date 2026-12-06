@@ -4,8 +4,6 @@ import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
-import TensorEngine.Proofs.CLT.GaussianMoments
-import TensorEngine.Proofs.Programs.BPLikePlus.VarDimMaster
 
 namespace TensorEngine
 

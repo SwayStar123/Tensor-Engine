@@ -6,15 +6,11 @@ import TensorEngine.Proofs.Blocks.CDCWitness
 import TensorEngine.Proofs.Blocks.CDCRecursionWitness
 import TensorEngine.Proofs.Blocks.CDCNonlinearWitness
 import TensorEngine.Proofs.Blocks.CDCBackpropStacked
-import TensorEngine.Proofs.VardimPL.PlusWitness
 import TensorEngine.Proofs.Blocks.CDCFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
 import TensorEngine.Proofs.VardimRate.SlowMinTwoLayer
 import TensorEngine.Proofs.VardimRate.Unbalanced
 import TensorEngine.Proofs.VardimEpsFree.NormWitness
-import TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance
-import TensorEngine.Proofs.Programs.BPLikePlus.ClassTests
-import TensorEngine.Proofs.Programs.BPLikePlus.VarDimWitness
 import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness
 open MeasureTheory

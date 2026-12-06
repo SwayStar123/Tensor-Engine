@@ -2,7 +2,6 @@
    constant-input program `E.encoded` read through the seed decoding (`average_sample`), so the rank-free feedback
    tracking theorems transfer through the joint Gaussian sample law (`gaussian_class_inputs`). -/
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimAS
-import TensorEngine.Proofs.VardimRate.BalancedTracking
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal
