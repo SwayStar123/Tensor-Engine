@@ -413,7 +413,10 @@ def _coord_result(drop: bool = False, row: dict | None = None, **changes) -> dic
 
 COORD_PASS_FAULTS = ({"drop": True}, {"passed": False}, {"conformance_failures": ["a check off"]},
                      {"conformance_underpowered": ["a check underpowered"]},
-                     {"arch": "llama"}, {"row": {"passed": False}},
+                     {"arch": "llama"},
+                     {"gated": {arm: [] if arm == "engine" else [(coord.REGISTERED, q, "t") for q in coord.QUANTITIES]
+                                for arm in coord.ARMS}},
+                     {"row": {"passed": False}},
                      {"row": {"passed": False, "reported": True, "arm": "engine"}})
 
 
@@ -1136,7 +1139,8 @@ PLANTS = {
     "experiments.release.coord:decide": (
         Plant(lambda: _decide(gated={"engine": []}), lambda: _decide(), fired=_verdict_of("FAIL"),
               silent=_verdict_of("PASS")),
-        Plant(lambda: _decide(missing=[("engine", coord.REGISTERED, "delta", "t")]), lambda: _decide(), fired=_verdict_of("FAIL"),
+        Plant(lambda: _decide(missing=[("engine", coord.REGISTERED, "delta", "t")]), lambda: _decide(),
+              fired=_verdict_of("FAIL"),
               silent=_verdict_of("PASS")),
         Plant(lambda: _decide(_decided(undetermined="structural", passed=False)),
               lambda: _decide(_decided(undetermined="structural", passed=False, reported=True)),

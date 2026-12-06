@@ -311,11 +311,14 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     conformance is checked against move a module's exponent by a multiple of ½ (a √fan_in or a √count misplaced),
     which 0.4 fails with 0.1 left for finite width. Derived finite-width terms for the uncrossed rows and for
     module_conformance would replace 0.15 and 0.4; nothing derives 0.3, which names the alternative.
-  - **Not tested by Gate 1a.1** (Llama engine arm; planted-fault power test, CPU, each shipped coefficient of each
-    group and of all groups moved by (n/128)^±½, seeds 1..n_k at the registered looks, the owner's criterion; change
-    log 2026-12-05). Every other ±½ fault fails a decided row by look 4 (n 32).
+  - **Not tested by Gate 1a.1** (Llama; the change log's 2026-12-05 power test, an unshipped CPU
+    study whose numbers are not reproduced by any shipped tool: each shipped coefficient of the engine arm, of each
+    group and of all groups, moved by (n/128)^±½, judged by `coord`'s rows, at seeds 1..n_k of the registered looks
+    under the owner's criterion, the sp and μP arms' clean rows counted in each look's level). Every ±½ fault not
+    listed here fails a decided row by look 4 (n 32), weight decay + of all groups and of the embedding included (the
+    stream row's lack of fit).
     - Uncovered: a −½ fault that only shrinks its own term of a read another path also moves, so the read's slope moves
-      by less than SLOPE_TOLERANCE (own-read slope, clean within 0.01 of 0): lr of W_2 (−0.147, se 0.004, look 4) and
+      by less than SLOPE_TOLERANCE (own-read slope; the clean run's −0.04 for the head's, within 0.01 of 0 else): lr of W_2 (−0.147, se 0.004, look 4) and
       the head (−0.141, look 4), of W_o (−0.11) and the gains (−0.11); init of W_v (−0.11), W_o (−0.13), W_2 (−0.11)
       (look 0, se ≤ 0.011); init of W_3 (−0.168, se 0.004, look 4; PENDING). Two-sided rows fit no law, so a slope
       inside the band fails at no look.
@@ -324,10 +327,9 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     - Not exercised, by the loss criterion (upper 95% bound of |paired mean change of the final training loss| below
       0.1 of the clean run's seed spread at every width, 7 selector seeds): every ε fault (largest bound 6.3e-6 against
       ≥ 1.4e-3); weight decay ± of W_q, W_k, W_v, W_o, W_1, W_2, W_3 and − of the embedding, head and gains (largest
-      1.0e-3 against 1.5e-3).
+      bound 1.0e-3, W_v + at 4096, against its threshold 1.47e-3).
     - Uncovered, exercised: weight decay − of all groups (1.48e-3 against 1.47e-3 at 4096), + of the head (3.6e-3) and
-      the gains (5.6e-3); no row moves by more than 0.007. Weight decay + of all groups and of the embedding fail the
-      stream row's lack of fit (the embedding's is below the loss threshold too: 1.40e-3 against 1.47e-3).
+      the gains (5.6e-3); no row moves by more than 0.007.
 - **Gate 2.1, transfer regret** (`verdicts.regret_bound` / `regret_look` / `bounds_power`, walked by
   `analyze.regret_walk`, decided by `gates.DECIDERS["2.1"]`; change log 2026-11-24).
   - **Rival set.** At each target width, the lrs of seed 1's finite block there (`sweep.finite_block`: the
@@ -1728,6 +1730,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   The power test reports a multiplier on a parameter whose own read the loss is invariant to rescaling
   (`onset.loss_scale_invariant`: W_q and W_k before the qk-norm, resting on the norm floor) as not exercised, the
   forward being invariant to it. Its not-exercised criterion (ε, weight decay), registered after seeing the power
-  test's losses: a fault is not exercised iff at every registered width the upper 95% bound of |the paired mean change
-  of the final training loss| (fault against clean, same seed) is below 0.1 of the clean final loss's seed-to-seed
-  spread; at or above it, a fault no decided row catches is uncovered. The coefficients left uncovered or not exercised are listed under "Not tested by Gate 1a.1".
+  test's losses and applied to those same losses: a fault is not exercised iff at every registered width the upper
+  95% bound of |the paired mean change of the final training loss| (fault against clean, same seed) is below 0.1 of
+  the clean final loss's seed-to-seed spread; at or above it, a fault no decided row catches is uncovered. The
+  coefficients left uncovered or not exercised are listed under "Not tested by Gate 1a.1".

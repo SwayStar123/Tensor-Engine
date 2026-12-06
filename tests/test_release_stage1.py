@@ -354,7 +354,8 @@ def test_decide_continues_on_a_seed_limited_undetermined_row_and_fails_a_structu
     undetermined by its structure fails at once."""
     gated = {"engine": ["x"]}
     limited = _seed_row("the low-side law is unidentifiable: 4 seeds leave the covariance singular", True)
-    reason = "engine registered delta x: undetermined (the low-side law is unidentifiable: 4 seeds leave the covariance singular)"
+    reason = ("engine registered delta x: undetermined (the low-side law is unidentifiable: 4 seeds leave the covariance"
+              " singular)")
     assert coord.decide([limited], gated, [], None, False) == ("continue", [reason])
     assert coord.decide([limited], gated, [], None, True) == ("FAIL", [f"underpowered at the cap: {reason}"])
     structural = _seed_row("the derivation's delta exponent is None", False)

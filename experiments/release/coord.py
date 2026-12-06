@@ -186,8 +186,9 @@ def design_gates(arch, name, traced) -> dict[str, tuple[str, ...]]:
     """{tensor: quantities} the design ``name`` gates on its trace: the registered design both quantities of every
     stack's stream and loss input, a probe what its ``gates`` say."""
     registered = registered_reads(traced)
-    probe = probes(arch).get(name)
-    return dict.fromkeys(registered, QUANTITIES) if probe is None else probe.gates(traced.graph, registered)
+    if name == REGISTERED:
+        return dict.fromkeys(registered, QUANTITIES)
+    return probes(arch)[name].gates(traced.graph, registered)
 
 
 def selector_seeds(widths) -> range:
