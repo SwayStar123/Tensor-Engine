@@ -14,7 +14,8 @@ AREA = "Outer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
                                  "TensorEngine.Proofs.Programs.OuterNG.Rademacher",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
-                                 "TensorEngine.Proofs.Programs.OuterRate.Witness")
+                                 "TensorEngine.Proofs.Programs.OuterRate.Witness",
+                                 "TensorEngine.Proofs.Programs.UpdateMap.Outer")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.OuterAS.copy_values",
@@ -757,6 +758,31 @@ GAUSSIAN_QUANTIZATION_FLOOR = Claim(
 """,
 )
 
+ENTRY_FORM_OUTER_LLN = Claim(
+    name="entry_form_outer_lln",
+    used_by="The nonlinear outer averages of entrywise optimizer updates at the matrix μP rate",
+    statement=("An entry-form update W ← c W + U(history)/√n with bounded Lipschitz U has outer kernel "
+               "Q(u,w) = Σ_(s<t) c^(t−1−s) U_s(P(u,w)_(≤s)) × w_coord. If the pairing P satisfies "
+               "the bilinear norm bounds and the rows obey the degree-one pseudo-Lipschitz LLN, the empirical "
+               "outer average is mean-square close in probability to the conditional expectation of Q."),
+    terms=(),
+    lean_identity="""
+∀ {F : Programs.MatMap} (a : F.EntryForm), Programs.BddLip a.U → ∀ {K t M : ℕ}
+  (P : (Fin K → ℝ) → (Fin K → ℝ) → Fin t → ℝ),
+  (∀ u u' w, ‖P u w - P u' w‖ ≤ ‖u - u'‖ * ‖w‖) →
+  (∀ u w w', ‖P u w - P u w'‖ ≤ ‖u‖ * ‖w - w'‖) →
+  ∀ (coord : Fin K) {Ω : Type} [MeasurableSpace Ω] (ν : Measure Ω) (Φ : Ω → Fin K → ℝ),
+  AEMeasurable Φ ν → Integrable (fun ξ => (1 + ‖Φ ξ‖) ^ 2) ν →
+  ∀ (R : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin K → ℝ),
+  (∀ (f : (Fin K → ℝ) → ℝ) (Lf : ℝ), Limits.PseudoLipschitz f Lf 1 → ∀ ε : ℝ, 0 < ε →
+    Tendsto (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (R n Ws i)) / n - ∫ ξ, f (Φ ξ) ∂ν|})
+      atTop (nhds 0)) →
+  Programs.Stab.MsToZero (fun n Ws i =>
+    (∑ j, Programs.Outer.entryKernel a P coord (R n Ws i) (R n Ws j)) / n -
+      Programs.Outer.outerLim ν Φ (Programs.Outer.entryKernel a P coord) (R n Ws i))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS,
     NEXORT_DETERMINISTIC, NEXORT_TIGHT_MOMENTS, NEXORT_IN_PROBABILITY, NEXORT_COMPLETE,
@@ -768,7 +794,7 @@ CLAIMS: tuple[Claim, ...] = (
     NONGAUSSIAN_SCALAR_RATE, RADEMACHER_FEEDBACK_WITNESS,
     GAUSSIAN_EMPIRICAL_PROBABILITY, GAUSSIAN_EMPIRICAL_COMPLETE, GAUSSIAN_EMPIRICAL_AE,
     NONGAUSSIAN_EMPIRICAL_PROBABILITY, NONGAUSSIAN_EMPIRICAL_COMPLETE, NONGAUSSIAN_EMPIRICAL_AE,
-    COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE, GAUSSIAN_QUANTIZATION_FLOOR,
+    COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE, GAUSSIAN_QUANTIZATION_FLOOR, ENTRY_FORM_OUTER_LLN,
 )
 
 __all__ = claim_exports(globals())

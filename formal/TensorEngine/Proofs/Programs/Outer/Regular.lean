@@ -141,65 +141,61 @@ lemma norm_prod_sub_le' {t : ℕ} (a b : Fin t → Fin K) (u w w' : Fin K → �
     rw [← Pi.sub_apply]; exact norm_le_pi_norm (w - w') (b s)
   exact mul_le_mul (norm_le_pi_norm u (a s)) h1 (norm_nonneg _) (norm_nonneg _)
 
-/-- **Adam's update acting on a vector is a regular outer nonlinearity.** For U : ℝ^t → ℝ bounded by B_U and
-    L_U-Lipschitz (sup norm; L_U ≥ 0) — the shipped Adam map m̂/(√v̂ + ε) of the t per-step gradient entries is
-    such a map for fixed t when 0 < β2 < 1 and ε > 0 (Lipschitz constant of order 1/ε; the condition β1² < β2
-    only matters for constants uniform in t) — and coordinate selections a, b : Fin t → Fin K, c : Fin K,
-    Q(u, w) = U((u_(a s) · w_(b s))_s) · w_c is `Regular` with constants B_U, L_U. (Forward use: u carries the
-    backward signals a_i = (δ_i^(1..t)), w the layer inputs b_j = (x_j^(1..t)) and the vector v_j = w_c; the
-    transposed use is the same with a and b exchanged, the product being commutative.) -/
-lemma elementwise_form_regular {t : ℕ} (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ LU)
-    (hUB : ∀ x, |U x| ≤ BU) (hUL : ∀ x y, |U x - U y| ≤ LU * ‖x - y‖)
-    (a b : Fin t → Fin K) (c : Fin K) :
-    Regular (fun u w => U (fun s => u (a s) * w (b s)) * w c) BU LU := by
+/-- A bounded Lipschitz map of a paired history gives a regular outer form. -/
+lemma regular_of_pair (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ LU) (hUB : ∀ x, |U x| ≤ BU)
+    (hUL : ∀ x y, |U x - U y| ≤ LU * ‖x - y‖) (P : (Fin K → ℝ) → (Fin K → ℝ) → Fin t → ℝ)
+    (hP1 : ∀ u u' w, ‖P u w - P u' w‖ ≤ ‖u - u'‖ * ‖w‖) (hP2 : ∀ u w w', ‖P u w - P u w'‖ ≤ ‖u‖ * ‖w - w'‖)
+    (cc : Fin K) : Regular (fun u w => U (P u w) * w cc) BU LU := by
   have hBU : 0 ≤ BU := (abs_nonneg _).trans (hUB 0)
-  have hwc : ∀ w : Fin K → ℝ, |w c| ≤ ‖w‖ := fun w => by
-    rw [← Real.norm_eq_abs]; exact norm_le_pi_norm w c
+  have hwc : ∀ w : Fin K → ℝ, |w cc| ≤ ‖w‖ := fun w => by
+    rw [← Real.norm_eq_abs]; exact norm_le_pi_norm w cc
   have hw2 : ∀ w : Fin K → ℝ, ‖w‖ ≤ (1 + ‖w‖) ^ 2 := fun w => by nlinarith [norm_nonneg w]
   refine ⟨fun u w => ?_, fun u u' w => ?_, fun u => ⟨LU * ‖u‖ + BU, fun w w' => ?_⟩⟩
   · rw [abs_mul]
-    calc |U _| * |w c| ≤ BU * ‖w‖ := mul_le_mul (hUB _) (hwc w) (abs_nonneg _) hBU
+    calc |U _| * |w cc| ≤ BU * ‖w‖ := mul_le_mul (hUB _) (hwc w) (abs_nonneg _) hBU
       _ ≤ BU * (1 + ‖w‖) ^ 2 := mul_le_mul_of_nonneg_left (hw2 w) hBU
   · rw [← sub_mul, abs_mul]
-    have h1 := hUL (fun s => u (a s) * w (b s)) (fun s => u' (a s) * w (b s))
-    have h2 := norm_prod_sub_le a b u u' w
+    have h1 := hUL (P u w) (P u' w)
+    have h2 := hP1 u u' w
     have hn := norm_nonneg w
     have hd := norm_nonneg (u - u')
-    calc |U _ - U _| * |w c| ≤ (LU * (‖u - u'‖ * ‖w‖)) * ‖w‖ :=
+    calc |U _ - U _| * |w cc| ≤ (LU * (‖u - u'‖ * ‖w‖)) * ‖w‖ :=
           mul_le_mul (h1.trans (mul_le_mul_of_nonneg_left h2 hLU)) (hwc w) (abs_nonneg _) (by positivity)
       _ = LU * ‖u - u'‖ * (‖w‖ * ‖w‖) := by ring
       _ ≤ LU * ‖u - u'‖ * (1 + ‖w‖) ^ 2 := by
           apply mul_le_mul_of_nonneg_left _ (by positivity); nlinarith
-  · show |U (fun s => u (a s) * w (b s)) * w c - U (fun s => u (a s) * w' (b s)) * w' c|
-      ≤ (LU * ‖u‖ + BU) * (1 + ‖w‖ + ‖w'‖) ^ 1 * ‖w - w'‖
-    have h1 := hUL (fun s => u (a s) * w (b s)) (fun s => u (a s) * w' (b s))
-    have h2 := norm_prod_sub_le' a b u w w'
-    have hc : |w c - w' c| ≤ ‖w - w'‖ := by
-      rw [← Real.norm_eq_abs, ← Pi.sub_apply]; exact norm_le_pi_norm (w - w') c
-    have hsplit : U (fun s => u (a s) * w (b s)) * w c - U (fun s => u (a s) * w' (b s)) * w' c
-        = (U (fun s => u (a s) * w (b s)) - U (fun s => u (a s) * w' (b s))) * w c
-          + U (fun s => u (a s) * w' (b s)) * (w c - w' c) := by ring
+  · show |U (P u w) * w cc - U (P u w') * w' cc| ≤ (LU * ‖u‖ + BU) * (1 + ‖w‖ + ‖w'‖) ^ 1 * ‖w - w'‖
+    have h1 := hUL (P u w) (P u w')
+    have h2 := hP2 u w w'
+    have hc : |w cc - w' cc| ≤ ‖w - w'‖ := by
+      rw [← Real.norm_eq_abs, ← Pi.sub_apply]; exact norm_le_pi_norm (w - w') cc
+    have hsplit : U (P u w) * w cc - U (P u w') * w' cc
+        = (U (P u w) - U (P u w')) * w cc + U (P u w') * (w cc - w' cc) := by ring
     have hnu := norm_nonneg u
     have hnw := norm_nonneg w
     have hnw' := norm_nonneg w'
     have hd := norm_nonneg (w - w')
-    have hA : |(U (fun s => u (a s) * w (b s)) - U (fun s => u (a s) * w' (b s))) * w c|
-        ≤ LU * ‖u‖ * ‖w - w'‖ * ‖w‖ := by
+    have hA : |(U (P u w) - U (P u w')) * w cc| ≤ LU * ‖u‖ * ‖w - w'‖ * ‖w‖ := by
       rw [abs_mul]
       calc _ ≤ (LU * (‖u‖ * ‖w - w'‖)) * ‖w‖ :=
             mul_le_mul (h1.trans (mul_le_mul_of_nonneg_left h2 hLU)) (hwc w) (abs_nonneg _) (by positivity)
         _ = LU * ‖u‖ * ‖w - w'‖ * ‖w‖ := by ring
-    have hB' : |U (fun s => u (a s) * w' (b s)) * (w c - w' c)| ≤ BU * ‖w - w'‖ := by
+    have hB' : |U (P u w') * (w cc - w' cc)| ≤ BU * ‖w - w'‖ := by
       rw [abs_mul]; exact mul_le_mul (hUB _) hc (abs_nonneg _) hBU
     rw [hsplit, pow_one]
     have hLnu : 0 ≤ LU * ‖u‖ := mul_nonneg hLU hnu
-    calc _ ≤ |(U (fun s => u (a s) * w (b s)) - U (fun s => u (a s) * w' (b s))) * w c|
-          + |U (fun s => u (a s) * w' (b s)) * (w c - w' c)| := abs_add_le _ _
+    calc _ ≤ |(U (P u w) - U (P u w')) * w cc| + |U (P u w') * (w cc - w' cc)| := abs_add_le _ _
       _ ≤ LU * ‖u‖ * ‖w - w'‖ * ‖w‖ + BU * ‖w - w'‖ := add_le_add hA hB'
       _ ≤ (LU * ‖u‖ + BU) * (1 + ‖w‖ + ‖w'‖) * ‖w - w'‖ := by
           nlinarith [mul_nonneg hLnu hd, mul_nonneg (mul_nonneg hLnu hd) hnw',
             mul_nonneg (mul_nonneg hBU hd) hnw, mul_nonneg (mul_nonneg hBU hd) hnw']
 
+/-- Product-coordinate histories are a contractive pairing. -/
+lemma elementwise_form_regular {t : ℕ} (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ LU)
+    (hUB : ∀ x, |U x| ≤ BU) (hUL : ∀ x y, |U x - U y| ≤ LU * ‖x - y‖)
+    (a b : Fin t → Fin K) (c : Fin K) :
+    Regular (fun u w => U (fun s => u (a s) * w (b s)) * w c) BU LU :=
+  regular_of_pair U hLU hUB hUL _ (norm_prod_sub_le a b) (norm_prod_sub_le' a b) c
 
 /-- The transposed use of Adam's update, (ΔWᵀ v)_j = (1/n) Σ_i U(a_i ⊙ b_j) v_i: outer row u carries b_j, the
     summed row w carries a_i and v_i. Q(u, w) = U((w_(a s) · u_(b s))_s) · w_c is `Regular` with constants

@@ -9,7 +9,7 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
-import TensorEngine.Proofs.Programs.InProb.Outer
+import TensorEngine.Proofs.Programs.UpdateMap.Outer
 
 open MeasureTheory Finset
 
@@ -20,90 +20,6 @@ namespace TensorEngine.Programs.AdamBatch
 open GenX Limits
 
 variable {d : ℕ}
-
-/-! ### Regularity of Uf ∘ (a bilinear-type pairing) -/
-
-section Pair
-
-variable {K t : ℕ}
-
-/-- **Adam-type outer forms are regular.** For U : ℝ^t → ℝ bounded and Lipschitz and a pairing P of two rows with
-    ‖P(u, w) − P(u', w)‖ ≤ ‖u − u'‖ ‖w‖ and ‖P(u, w) − P(u, w')‖ ≤ ‖u‖ ‖w − w'‖, Q(u, w) = U(P(u, w)) w_c is
-    `Outer.Regular` (the batch generalisation of `Outer.elementwise_form_regular`). -/
-lemma regular_of_pair (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ LU) (hUB : ∀ x, |U x| ≤ BU)
-    (hUL : ∀ x y, |U x - U y| ≤ LU * ‖x - y‖) (P : (Fin K → ℝ) → (Fin K → ℝ) → Fin t → ℝ)
-    (hP1 : ∀ u u' w, ‖P u w - P u' w‖ ≤ ‖u - u'‖ * ‖w‖) (hP2 : ∀ u w w', ‖P u w - P u w'‖ ≤ ‖u‖ * ‖w - w'‖)
-    (cc : Fin K) : Outer.Regular (fun u w => U (P u w) * w cc) BU LU := by
-  have hBU : 0 ≤ BU := (abs_nonneg _).trans (hUB 0)
-  have hwc : ∀ w : Fin K → ℝ, |w cc| ≤ ‖w‖ := fun w => by
-    rw [← Real.norm_eq_abs]; exact norm_le_pi_norm w cc
-  have hw2 : ∀ w : Fin K → ℝ, ‖w‖ ≤ (1 + ‖w‖) ^ 2 := fun w => by nlinarith [norm_nonneg w]
-  refine ⟨fun u w => ?_, fun u u' w => ?_, fun u => ⟨LU * ‖u‖ + BU, fun w w' => ?_⟩⟩
-  · rw [abs_mul]
-    calc |U _| * |w cc| ≤ BU * ‖w‖ := mul_le_mul (hUB _) (hwc w) (abs_nonneg _) hBU
-      _ ≤ BU * (1 + ‖w‖) ^ 2 := mul_le_mul_of_nonneg_left (hw2 w) hBU
-  · rw [← sub_mul, abs_mul]
-    have h1 := hUL (P u w) (P u' w)
-    have h2 := hP1 u u' w
-    have hn := norm_nonneg w
-    have hd := norm_nonneg (u - u')
-    calc |U _ - U _| * |w cc| ≤ (LU * (‖u - u'‖ * ‖w‖)) * ‖w‖ :=
-          mul_le_mul (h1.trans (mul_le_mul_of_nonneg_left h2 hLU)) (hwc w) (abs_nonneg _) (by positivity)
-      _ = LU * ‖u - u'‖ * (‖w‖ * ‖w‖) := by ring
-      _ ≤ LU * ‖u - u'‖ * (1 + ‖w‖) ^ 2 := by
-          apply mul_le_mul_of_nonneg_left _ (by positivity); nlinarith
-  · show |U (P u w) * w cc - U (P u w') * w' cc| ≤ (LU * ‖u‖ + BU) * (1 + ‖w‖ + ‖w'‖) ^ 1 * ‖w - w'‖
-    have h1 := hUL (P u w) (P u w')
-    have h2 := hP2 u w w'
-    have hc : |w cc - w' cc| ≤ ‖w - w'‖ := by
-      rw [← Real.norm_eq_abs, ← Pi.sub_apply]; exact norm_le_pi_norm (w - w') cc
-    have hsplit : U (P u w) * w cc - U (P u w') * w' cc
-        = (U (P u w) - U (P u w')) * w cc + U (P u w') * (w cc - w' cc) := by ring
-    have hnu := norm_nonneg u
-    have hnw := norm_nonneg w
-    have hnw' := norm_nonneg w'
-    have hd := norm_nonneg (w - w')
-    have hA : |(U (P u w) - U (P u w')) * w cc| ≤ LU * ‖u‖ * ‖w - w'‖ * ‖w‖ := by
-      rw [abs_mul]
-      calc _ ≤ (LU * (‖u‖ * ‖w - w'‖)) * ‖w‖ :=
-            mul_le_mul (h1.trans (mul_le_mul_of_nonneg_left h2 hLU)) (hwc w) (abs_nonneg _) (by positivity)
-        _ = LU * ‖u‖ * ‖w - w'‖ * ‖w‖ := by ring
-    have hB' : |U (P u w') * (w cc - w' cc)| ≤ BU * ‖w - w'‖ := by
-      rw [abs_mul]; exact mul_le_mul (hUB _) hc (abs_nonneg _) hBU
-    rw [hsplit, pow_one]
-    have hLnu : 0 ≤ LU * ‖u‖ := mul_nonneg hLU hnu
-    calc _ ≤ |(U (P u w) - U (P u w')) * w cc| + |U (P u w') * (w cc - w' cc)| := abs_add_le _ _
-      _ ≤ LU * ‖u‖ * ‖w - w'‖ * ‖w‖ + BU * ‖w - w'‖ := add_le_add hA hB'
-      _ ≤ (LU * ‖u‖ + BU) * (1 + ‖w‖ + ‖w'‖) * ‖w - w'‖ := by
-          nlinarith [mul_nonneg hLnu hd, mul_nonneg (mul_nonneg hLnu hd) hnw',
-            mul_nonneg (mul_nonneg hBU hd) hnw, mul_nonneg (mul_nonneg hBU hd) hnw']
-
-/-- The Lipschitz-type bound `InProb.OuterLipT` of the same forms. -/
-lemma lipT_of_pair (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ LU) (hBU : 0 ≤ BU) (hUB : ∀ x, |U x| ≤ BU)
-    (hUL : ∀ x y, |U x - U y| ≤ LU * ‖x - y‖) (P : (Fin K → ℝ) → (Fin K → ℝ) → Fin t → ℝ)
-    (hP1 : ∀ u u' w, ‖P u w - P u' w‖ ≤ ‖u - u'‖ * ‖w‖) (hP2 : ∀ u w w', ‖P u w - P u w'‖ ≤ ‖u‖ * ‖w - w'‖)
-    (cc : Fin K) : InProb.OuterLipT (fun u w => U (P u w) * w cc) LU BU := by
-  intro u u' w w'
-  have hwc : |w cc| ≤ ‖w‖ := by rw [← Real.norm_eq_abs]; exact norm_le_pi_norm w cc
-  have hdc : |w cc - w' cc| ≤ ‖w - w'‖ := by
-    rw [← Real.norm_eq_abs, ← Pi.sub_apply]; exact norm_le_pi_norm (w - w') cc
-  have hsplit : U (P u w) * w cc - U (P u' w') * w' cc
-      = (U (P u w) - U (P u' w')) * w cc + U (P u' w') * (w cc - w' cc) := by ring
-  have hP : ‖P u w - P u' w'‖ ≤ ‖u - u'‖ * ‖w‖ + ‖u'‖ * ‖w - w'‖ := by
-    have h3 := norm_sub_le_norm_sub_add_norm_sub (P u w) (P u' w) (P u' w')
-    have := hP1 u u' w
-    have := hP2 u' w w'
-    linarith
-  have h1 := (hUL _ _).trans (mul_le_mul_of_nonneg_left hP hLU)
-  rw [hsplit]
-  refine (abs_add_le _ _).trans ?_
-  rw [abs_mul, abs_mul]
-  have hn := norm_nonneg w
-  calc _ ≤ LU * (‖u - u'‖ * ‖w‖ + ‖u'‖ * ‖w - w'‖) * ‖w‖ + BU * ‖w - w'‖ :=
-        add_le_add (mul_le_mul h1 hwc (abs_nonneg _) (by positivity)) (mul_le_mul (hUB _) hdc (abs_nonneg _) hBU)
-    _ = _ := by ring
-
-end Pair
 
 /-! ### Rows and outer nonlinearities of the batch program -/
 
@@ -187,25 +103,34 @@ section RegSec
 variable (hc : RegA c)
 include hc
 
+private lemma batchKernel_regular (t : ℕ) (a b : Fin t → Fin c.B → Fin (t * c.B + t * c.B + 1)) :
+    ∃ B L : ℝ, 0 ≤ B ∧ 0 ≤ L ∧
+      Outer.Regular (fun u w => AdamMlp.Uf c.ad t (pairP c.B t a b u w) * w (iC c.B t)) B L ∧
+      InProb.OuterLipT (fun u w => AdamMlp.Uf c.ad t (pairP c.B t a b u w) * w (iC c.B t)) L B := by
+  have h := Outer.entryKernel_regular (adamMat_entryForm (-1) c.ad.β₁ c.ad.β₂ c.ad.ε)
+    (adamMat_entryForm_bddLip (-1) c.ad.β₁ hc.ad.εpos hc.ad.β₂pos hc.ad.β₂lt) (pairP c.B t a b)
+    (pairP_sub_left c.Bpos t a b) (pairP_sub_right c.Bpos t a b) (iC c.B t)
+  have he : Outer.entryKernel (adamMat_entryForm (-1) c.ad.β₁ c.ad.β₂ c.ad.ε) (pairP c.B t a b) (iC c.B t) =
+      fun u w => AdamMlp.Uf c.ad t (pairP c.B t a b u w) * w (iC c.B t) := by
+    funext u w
+    simp only [Outer.entryKernel, AdamMlp.adamDirection_accum c.ad, AdamMlp.Uf]
+  rwa [he] at h
+
 lemma regular_QF (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
-  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
-  exact ⟨B, L, hL0, regular_of_pair _ hL0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
+  obtain ⟨B, L, -, hL, hQ, -⟩ := batchKernel_regular hc t (iA c.B t) (iB c.B t)
+  exact ⟨B, L, hL, hQ⟩
 
 lemma regular_QG (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QG c t) B L := by
-  obtain ⟨B, -, hB⟩ := AdamMlp.Uf_bound hc.ad t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
-  exact ⟨B, L, hL0, regular_of_pair _ hL0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
+  obtain ⟨B, L, -, hL, hQ, -⟩ := batchKernel_regular hc t (iB c.B t) (iA c.B t)
+  exact ⟨B, L, hL, hQ⟩
 
 lemma QF_lipT (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (QF c t) L B := by
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
-  exact ⟨L, B, hL0, hB0, lipT_of_pair _ hL0 hB0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
+  obtain ⟨B, L, hB, hL, -, hQ⟩ := batchKernel_regular hc t (iA c.B t) (iB c.B t)
+  exact ⟨L, B, hL, hB, hQ⟩
 
 lemma QG_lipT (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (QG c t) L B := by
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.ad t
-  obtain ⟨L, hL0, hL⟩ := AdamMlp.Uf_lip hc.ad t
-  exact ⟨L, B, hL0, hB0, lipT_of_pair _ hL0 hB0 hB hL _ (pairP_sub_left c.Bpos t _ _) (pairP_sub_right c.Bpos t _ _) _⟩
+  obtain ⟨B, L, hB, hL, -, hQ⟩ := batchKernel_regular hc t (iB c.B t) (iA c.B t)
+  exact ⟨L, B, hL, hB, hQ⟩
 
 end RegSec
 

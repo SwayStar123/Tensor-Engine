@@ -106,4 +106,7 @@ theorem complete_order_iff_subpower_envelope_identity_holds : complete_order_iff
 theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor_identity :=
   @Programs.OuterNG.gaussian_quantization_floor
 
+theorem entry_form_outer_lln_identity_holds : entry_form_outer_lln_identity :=
+  @Programs.Outer.entryKernel_lln
+
 end TensorEngine

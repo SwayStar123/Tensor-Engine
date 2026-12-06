@@ -72,6 +72,12 @@ structure MatMap.EntryForm (F : MatMap) where
   U : (t : ℕ) → (Fin (t + 1) → ℝ) → ℝ
   eq : ∀ n t (W : Fin n → Fin n → ℝ) G, F n t W G = fun i j => c * W i j + U t (fun s => G s i j) / Real.sqrt n
 
+/-- An entry update with a history-dependent increment. -/
+structure EntMap.EntryForm (f : EntMap) where
+  c : ℝ
+  U : (t : ℕ) → (Fin (t + 1) → ℝ) → ℝ
+  eq : ∀ t w g, f t w g = c * w + U t g
+
 /-- A history map that is bounded and Lipschitz at every history length (Adam's with ε > 0, 0 < β₂ < 1). -/
 def BddLip (U : (t : ℕ) → (Fin (t + 1) → ℝ) → ℝ) : Prop :=
   ∀ t, ∃ C L : ℝ, (∀ g, |U t g| ≤ C) ∧ ∀ g g', |U t g - U t g'| ≤ L * ‖g - g'‖
@@ -98,6 +104,12 @@ def adamHist (β1 β2 ε : ℝ) (t : ℕ) (g : Fin (t + 1) → ℝ) : ℝ :=
 
 /-- Bias-corrected Adam on one entry. -/
 def adamEnt (η β1 β2 ε : ℝ) : EntMap := fun t w g => w - η * adamHist β1 β2 ε t g
+
+/-- Adam on a vector entry is in entry form. -/
+def adamEnt_entryForm (η β1 β2 ε : ℝ) : (adamEnt η β1 β2 ε).EntryForm where
+  c := 1
+  U t g := -η * adamHist β1 β2 ε t g
+  eq t w g := by simp only [adamEnt]; ring
 
 /-- Bias-corrected entrywise Adam on an n × n matrix. -/
 def adamMat (η β1 β2 ε : ℝ) : MatMap :=

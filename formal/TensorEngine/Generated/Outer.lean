@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Programs.OuterAS.Counterexample
 import TensorEngine.Proofs.Programs.OuterNG.Rademacher
 import TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg
 import TensorEngine.Proofs.Programs.OuterRate.Witness
+import TensorEngine.Proofs.Programs.UpdateMap.Outer
 open MeasureTheory
 open Filter
 open Topology
@@ -379,5 +380,22 @@ def gaussian_quantization_floor_identity : Prop :=
   ∀ {d n : ℕ}, 0 < d → 0 < n → ∀ (A : Fin n → Fin d → ℝ) {q : ℝ}, 1 ≤ q →
       ENNReal.ofReal ((1 / 4 : ℝ) * (n : ℝ) ^ (-(1 / (d : ℝ)))) ≤
         Programs.OuterNG.wasserstein q (Programs.OuterNG.empiricalLaw A) (Programs.stdPi d)
+
+/-- An entry-form update W ← c W + U(history)/√n with bounded Lipschitz U has outer kernel Q(u,w) = Σ_(s<t) c^(t−1−s) U_s(P(u,w)_(≤s)) × w_coord. If the pairing P satisfies the bilinear norm bounds and the rows obey the degree-one pseudo-Lipschitz LLN, the empirical outer average is mean-square close in probability to the conditional expectation of Q.
+    Used by: The nonlinear outer averages of entrywise optimizer updates at the matrix μP rate. -/
+def entry_form_outer_lln_identity : Prop :=
+  ∀ {F : Programs.MatMap} (a : F.EntryForm), Programs.BddLip a.U → ∀ {K t M : ℕ}
+    (P : (Fin K → ℝ) → (Fin K → ℝ) → Fin t → ℝ),
+    (∀ u u' w, ‖P u w - P u' w‖ ≤ ‖u - u'‖ * ‖w‖) →
+    (∀ u w w', ‖P u w - P u w'‖ ≤ ‖u‖ * ‖w - w'‖) →
+    ∀ (coord : Fin K) {Ω : Type} [MeasurableSpace Ω] (ν : Measure Ω) (Φ : Ω → Fin K → ℝ),
+    AEMeasurable Φ ν → Integrable (fun ξ => (1 + ‖Φ ξ‖) ^ 2) ν →
+    ∀ (R : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin K → ℝ),
+    (∀ (f : (Fin K → ℝ) → ℝ) (Lf : ℝ), Limits.PseudoLipschitz f Lf 1 → ∀ ε : ℝ, 0 < ε →
+      Tendsto (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (R n Ws i)) / n - ∫ ξ, f (Φ ξ) ∂ν|})
+        atTop (nhds 0)) →
+    Programs.Stab.MsToZero (fun n Ws i =>
+      (∑ j, Programs.Outer.entryKernel a P coord (R n Ws i) (R n Ws j)) / n -
+        Programs.Outer.outerLim ν Φ (Programs.Outer.entryKernel a P coord) (R n Ws i))
 
 end TensorEngine

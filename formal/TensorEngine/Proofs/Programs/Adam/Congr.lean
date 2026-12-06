@@ -29,13 +29,7 @@ lemma h1_succ (u z : ℕ → ℝ) (t : ℕ) :
 
 lemma execZ_unfold {n : ℕ} (A : Fin n → ℕ → ℝ) (e : ℕ) :
     execZ c A e = evExec c A (fun i e' => if e' < e then execZ c A e' i else 0) e := by
-  rw [execZ]
-  simp only [dite_eq_ite]
-
-lemma idealZ_unfold (Fs Gs : OuterFns) (u m : ℕ → ℝ) (e : ℕ) :
-    idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (fun e' => if e' < e then idealZ c Fs Gs u m e' else 0) e := by
-  rw [idealZ]
-  simp only [dite_eq_ite]
+  simpa only [execZ, ite_apply, Pi.zero_apply] using GenX.events_unfold (fun A z => evExec c A (fun i b => z b i)) A e
 
 /-! ### Row functions -/
 
@@ -164,19 +158,17 @@ lemma evExec_congr (A A' Z Z' : Fin n → ℕ → ℝ) (e : ℕ) (hA : ∀ l, �
 /-- Event e of the executed program reads the columns below e + 2 only. -/
 lemma execZ_congr (A A' : Fin n → ℕ → ℝ) :
     ∀ e, (∀ l, ∀ b < e + 2, A l b = A' l b) → execZ c A e = execZ c A' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hA
-  rw [execZ_unfold, execZ_unfold]
-  refine evExec_congr _ _ _ _ e hA fun l e' he => ?_
-  rw [if_pos he, if_pos he, ih e' he fun l b hb => hA l b (by omega)]
+  intro e hA
+  exact GenX.events_congr (ev := (fun A z => evExec c A (fun i b => z b i)))
+    (R := fun e => ∀ l b, b < e + 2 → A l b = A' l b)
+    (fun h hA l b hb => hA l b (by omega))
+    (fun e z z' hA hZ => evExec_congr _ _ _ _ e hA fun l b hb => congrFun (hZ b hb) l) e hA
 
 /-- The executed events in terms of the full event array. -/
 lemma execZ_eq (A : Fin n → ℕ → ℝ) (e : ℕ) :
     execZ c A e = evExec c A (fun i e' => execZ c A e' i) e := by
-  rw [execZ_unfold]
-  exact evExec_congr _ _ _ _ e (fun _ _ _ => rfl) fun l e' he => by rw [if_pos he]
+  exact GenX.events_eq (ev := (fun A z => evExec c A (fun i b => z b i))) (p := A) e
+    (fun z z' hZ => evExec_congr _ _ _ _ e (fun _ _ _ => rfl) fun l b hb => congrFun (hZ b hb) l)
 
 end Events
 
@@ -209,18 +201,16 @@ lemma evIdeal_congr (u u' m m' z z' : ℕ → ℝ) (e : ℕ) (hu : ∀ b < e + 2
 lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
     ∀ e, (∀ b < e + 2, u b = u' b) → (∀ b < e + 3, m b = m' b) →
       idealZ c Fs Gs u m e = idealZ c Fs Gs u' m' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hu hm
-  rw [idealZ_unfold, idealZ_unfold]
-  refine evIdeal_congr Fs Gs _ _ _ _ _ _ e hu hm fun e' he => ?_
-  rw [if_pos he, if_pos he, ih e' he (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))]
+  intro j hu hm
+  exact GenX.events_congr (ev := (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => evIdeal c Fs Gs p.1 p.2)) (p := (u, m)) (q := (u', m'))
+    (R := fun j => (∀ b < j + 2, u b = u' b) ∧ (∀ b, b < j + 3 → m b = m' b))
+    (fun h ⟨hu, hm⟩ => ⟨fun b hb => hu b (by omega), fun b hb => hm b (by omega)⟩)
+    (fun j z z' ⟨hu, hm⟩ hZ => evIdeal_congr Fs Gs _ _ _ _ _ _ j hu hm hZ) j ⟨hu, hm⟩
 
 lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) :
     idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (idealZ c Fs Gs u m) e := by
-  rw [idealZ_unfold]
-  exact evIdeal_congr Fs Gs _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => by rw [if_pos he]
+  exact GenX.events_eq (ev := (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => evIdeal c Fs Gs p.1 p.2)) (p := (u, m)) e
+    (fun z z' hZ => evIdeal_congr Fs Gs _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) hZ)
 
 end Ideal
 

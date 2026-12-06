@@ -22,6 +22,7 @@
    * the ideal program (`idealPhi`, `idealPsi`): a NETSOR⊤+ program (`GenX.xM`) whose forward / transposed outer
      terms are deterministic functions Fs_(t,b)(δh2 history) and Gs_(t,b)(x1 history) of the row (the limits of the
      outer averages, `Consistent`), and whose output events are its moments. -/
+import TensorEngine.Proofs.Programs.General.X.Events
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.Net
 import TensorEngine.Proofs.Programs.Adam.Defs
@@ -164,14 +165,11 @@ def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) (i : Fin n) : ℝ :=
 
 /-- The executed events (each reads the earlier ones only). -/
 def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
-  evExec c A (fun i e' => if h : e' < e then execZ A e' i else 0) e
-termination_by e
-decreasing_by exact h
+  GenX.events (fun A z => evExec c A (fun i b => z b i)) A e
 
 /-- The executed program's input map: instruction a reads the rows of the array of the first a G-vars and the
     events computed from that array. -/
-def Xexec : InMap := fun {_} a G j =>
-  phiRow c a (eg (G j)) (fun e => execZ c (fun i => eg (G i)) e j)
+def Xexec : InMap := GenX.eventInput (fun {_} => evExec c) (phiRow c)
 
 end Exec
 
@@ -198,9 +196,7 @@ def evIdeal (u m z : ℕ → ℝ) (e : ℕ) : ℝ :=
 
 /-- The ideal events of a row. -/
 def idealZ (u m : ℕ → ℝ) (e : ℕ) : ℝ :=
-  evIdeal c Fs Gs u m (fun e' => if h : e' < e then idealZ u m e' else 0) e
-termination_by e
-decreasing_by exact h
+  GenX.events (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => evIdeal c Fs Gs p.1 p.2) (u, m) e
 
 /-- The ideal program's inputs (NETSOR⊤+: moments m, row u). -/
 def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>

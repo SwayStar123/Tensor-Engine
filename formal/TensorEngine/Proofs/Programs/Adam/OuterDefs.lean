@@ -7,6 +7,7 @@
    bounded and Lipschitz), so both are `Outer.Regular` (`regular_QF`, `regular_QG`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.IdealPL
+import TensorEngine.Proofs.Programs.Adam.History
 import TensorEngine.Proofs.Programs.Outer.Regular
 
 open MeasureTheory Finset
@@ -27,23 +28,12 @@ def Uf (t : ℕ) (p : Fin t → ℝ) : ℝ := ∑ s : Fin t, adS c (fun r : Fin 
 variable {c}
 
 lemma Uf_bound (hc : RegA c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ p : Fin t → ℝ, |Uf c t p| ≤ B := by
-  choose B hB0 hB using fun s : ℕ => adS_bound hc.β₂pos hc.β₂lt hc.εpos (c := c) (s + 1)
-  refine ⟨∑ s : Fin t, B s, sum_nonneg fun s _ => hB0 s, fun p => ?_⟩
-  exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => hB s _)
-
-lemma norm_restrict_le {t : ℕ} (s : Fin t) (p p' : Fin t → ℝ) :
-    ‖(fun r : Fin (s + 1) => p ⟨r, by omega⟩) - (fun r : Fin (s + 1) => p' ⟨r, by omega⟩)‖ ≤ ‖p - p'‖ := by
-  refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun r => ?_
-  rw [Pi.sub_apply, ← Pi.sub_apply p p']
-  exact norm_le_pi_norm (p - p') _
+  obtain ⟨B, -, hB0, -, hB, -⟩ := (adS_bddLip (c := c) hc.β₂pos hc.β₂lt hc.εpos).accumulate 1 t
+  exact ⟨B, hB0, fun p => by simpa only [historyAccum_one, Uf] using hB p⟩
 
 lemma Uf_lip (hc : RegA c) (t : ℕ) : ∃ L, 0 ≤ L ∧ ∀ p p' : Fin t → ℝ, |Uf c t p - Uf c t p'| ≤ L * ‖p - p'‖ := by
-  choose L hL0 hL using fun s : ℕ => adS_lip hc.β₂pos hc.β₂lt hc.εpos (c := c) (s + 1)
-  refine ⟨∑ s : Fin t, L s, sum_nonneg fun s _ => hL0 s, fun p p' => ?_⟩
-  unfold Uf
-  rw [← sum_sub_distrib, sum_mul]
-  refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => ?_)
-  exact (hL s _ _).trans (mul_le_mul_of_nonneg_left (norm_restrict_le s p p') (hL0 s))
+  obtain ⟨-, L, -, hL0, -, hL⟩ := (adS_bddLip (c := c) hc.β₂pos hc.β₂lt hc.εpos).accumulate 1 t
+  exact ⟨L, hL0, fun p q => by simpa only [historyAccum_one, Uf] using hL p q⟩
 
 /-! ### Rows and outer nonlinearities -/
 

@@ -38,6 +38,7 @@ namespace TensorEngine
 #print axioms nongaussian_empirical_ae_identity_holds
 #print axioms complete_order_iff_subpower_envelope_identity_holds
 #print axioms gaussian_quantization_floor_identity_holds
+#print axioms entry_form_outer_lln_identity_holds
 #print axioms Programs.OuterAS.copy_values
 #print axioms Programs.OuterAS.complete_inputs_of_all_programs
 #print axioms Programs.OuterAS.nexort_as_init_not_complete
