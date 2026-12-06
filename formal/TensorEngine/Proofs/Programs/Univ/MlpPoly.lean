@@ -56,8 +56,9 @@ theorem polySmooth_h2F (t : ℕ) : PolySmooth fun x => h2F act dact dl η T (ug 
     exact (hu _).sub ((PolySmooth.sum _ fun r _ => (polySmooth_const _).mul
       (((hinner r).const_mul _).mul (hd.comp_real (ih r r.isLt)))).const_mul η)
 
-theorem polySmooth_vF (t : ℕ) : PolySmooth fun x => vF act dact dl η T (ug x) mo t :=
-  (hu 1).sub ((PolySmooth.sum _ fun (s : Fin t) _ => (polySmooth_const _).mul
+theorem polySmooth_vF (t : ℕ) : PolySmooth fun x => vF act dact dl η T (ug x) mo t := by
+  simp_rw [vF_eq]
+  exact (hu 1).sub ((PolySmooth.sum _ fun (s : Fin t) _ => (polySmooth_const _).mul
     (ha.comp_real (polySmooth_h2F dl η T ha hd hu mo s))).const_mul η)
 
 theorem polySmooth_d2F (t : ℕ) : PolySmooth fun x => d2F act dact dl η T (ug x) mo t :=

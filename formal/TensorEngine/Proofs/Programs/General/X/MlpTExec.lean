@@ -434,42 +434,6 @@ theorem sgd_filterState_eq {t : ℕ} (ht : t ≤ T) :
         simp only [tState, netStepV, netGradV]
         field_simp
 
-variable (act dact dl η T Ws)
-
-/-- The invariant after t executed steps. -/
-def tInv (t : ℕ) : Prop :=
-  (∀ i, netH1 (tState act dact dl η T Ws t).1 ![1, 0] i
-      = h1F act dact η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t) ∧
-  (∀ i, (tState act dact dl η T Ws t).2.2 i
-      = vF act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t) ∧
-  (∀ (x : Fin n → ℝ) i, (∑ j, (tState act dact dl η T Ws t).2.1 i j * x j) * (1 / Real.sqrt n)
-      = (∑ j, blk Ws 0 i j * x j) * (1 / Real.sqrt n)
-        - η * ∑ s : Fin t, ((∑ j, act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) s)
-            * x j) / n) * d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) s) ∧
-  (∀ (y : Fin n → ℝ) j, (∑ l, y l * (tState act dact dl η T Ws t).2.1 l j) * (1 / Real.sqrt n)
-      = (∑ l, y l * blk Ws 0 l j) * (1 / Real.sqrt n)
-        - η * ∑ s : Fin t, ((∑ l, d2F act dact dl η T (tRw act dact dl η T Ws l) (tMo act dact dl η T Ws) s
-            * y l) / n) * act (h1F act dact η T (tRw act dact dl η T Ws j) (tMo act dact dl η T Ws) s))
-
-variable {act dact dl η T Ws}
-
-theorem tInv_all (t : ℕ) (ht : t ≤ T) : tInv act dact dl η T Ws t := by
-  unfold tInv
-  rw [← sgd_filterState_eq ht]
-  refine ⟨filterState_h1 act dact dl T _ _ _ Ws t, fun _ => rfl, fun x i => ?_, fun y j => ?_⟩
-  · simpa only [Ops.linear_apply, sgdLinear_retention, one_mul, sgdLinear_weight, Finset.mul_sum, ← Finset.sum_neg_distrib,
-      neg_mul, sub_eq_add_neg] using filterState_linear act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws t x i
-  · simpa only [Ops.linearT_apply, sgdLinear_retention, one_mul, sgdLinear_weight, Finset.mul_sum, ← Finset.sum_neg_distrib,
-      neg_mul, sub_eq_add_neg, mul_comm] using
-      filterState_linearT act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws t y j
-
-lemma tInv_delta2 {t : ℕ} (htT : t ≤ T) (i : Fin n) :
-    netDelta2 act dact dl (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-        (tState act dact dl η T Ws t).2.2 ![1, 0] i
-      = d2F act dact dl η T (tRw act dact dl η T Ws i) (tMo act dact dl η T Ws) t := by
-  rw [← sgd_filterState_eq htT]
-  exact filterState_delta act dact dl T _ _ _ Ws htT i
-
 /-- **The T-step program is T executed SGD steps**: after t ≤ T steps the executed network's output on the training
     input is the program moment f_t, its first and second layers are h1_t and h2_t, its readout weights are v_t. -/
 theorem tState_out {t : ℕ} (htT : t ≤ T) :

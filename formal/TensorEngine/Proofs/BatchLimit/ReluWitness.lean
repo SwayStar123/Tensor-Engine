@@ -977,7 +977,7 @@ lemma cfg1_h1F (u m : ℕ → ℝ) : ∀ s, (cfg1 dl η T).h1F u m s = GenX.h1F 
 lemma cfg1_vF (u m : ℕ → ℝ) (s : ℕ) (h : ∀ q < s, (cfg1 dl η T).h2F u m q = GenX.h2F Ops.relu heav dl η T u m q) :
     (cfg1 dl η T).vF u m s = GenX.vF Ops.relu heav dl η T u m s := by
   rw [Cfg.vF_range, cfg1_cut]
-  unfold GenX.vF
+  rw [GenX.vF_eq]
   rw [← Fin.sum_univ_eq_sum_range (fun q => (cfg1 dl η T).wt ((cfg1 dl η T).ex q) *
     ((cfg1 dl η T).dl ((cfg1 dl η T).ex q) (m ((cfg1 dl η T).outIdx q)) * (cfg1 dl η T).act ((cfg1 dl η T).h2F u m q))) s]
   have hq : ∀ q : Fin s, (cfg1 dl η T).wt ((cfg1 dl η T).ex q) *

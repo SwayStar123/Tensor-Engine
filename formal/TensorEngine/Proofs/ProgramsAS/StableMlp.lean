@@ -10,7 +10,7 @@ namespace TensorEngine.ProgramsAS
 
 open TensorEngine.Programs (eg)
 open TensorEngine.Programs.GenX (Lip mlpPhi mlpPsi hbarNew h1F h2F vF d2F tPhi tPsi stepOf posOf bIdx qIdx pIdx
-  outIdx fIdx)
+  outIdx fIdx h1F_zero h1F_succ h2F_unroll vF_eq d2F_eq filterPhi filterPsi)
 
 variable {act dact dl : ℝ → ℝ} {B : ℝ}
 variable (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl)
@@ -140,7 +140,7 @@ lemma stableLipAt_d2F (t : ℕ) : StableLipAt 0
     (fun (m : Fin k → ℝ) (u : Fin k → ℝ) => d2F act dact dl η T (eg u) (eg m) t) m0 :=
   stableLipAt_congr (stableLipAt_coef_mul (momLipAt_lip_eg hl _)
     (stableLipAt_comp_bdd_mul hd hB (stableLipAt_h2F ha hd hB hl η T m0 t) (stableLipAt_vF ha hd hB hl η T m0 t)))
-    fun m u => by conv_rhs => rw [d2F, filterD2]
+    fun m u => by conv_rhs => rw [d2F_eq]
                   ring
 
 include ha hd hB hl in

@@ -1,5 +1,5 @@
 /- Compact-uniform learning-rate transfer for the executed fixed-T nonlinear GenX network. -/
-import TensorEngine.Proofs.LearningRateTransfer.TrainEquicontinuity
+import TensorEngine.Proofs.LearningRateTransfer.FilterEquicontinuity
 import TensorEngine.Proofs.LearningRateTransfer.RandomLrTrain
 import TensorEngine.Proofs.LearningRateTransfer.Uniform
 import TensorEngine.Proofs.LearningRateTransfer.UniformEquicontinuity
@@ -14,6 +14,24 @@ namespace TensorEngine.LearningRateTransfer
 
 open Programs Programs.GenX
 
+private theorem uniform_half_square {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    (μ : ∀ n, Measure (Ω n)) (F : ∀ n, Ω n → ℝ → ℝ) (f : ℝ → ℝ) {I : Set ℝ}
+    (hI : IsCompact I) (hc : ContinuousOn f I) (y : ℝ)
+    (hu : ∀ ε > 0, Tendsto (fun n => μ n {Ws | ∃ η ∈ I, ε ≤ |F n Ws η - f η|}) atTop (𝓝 0)) :
+    ∀ ε > 0, Tendsto (fun n => μ n {Ws | ∃ η ∈ I,
+      ε ≤ |(F n Ws η - y) ^ 2 / 2 - (f η - y) ^ 2 / 2|}) atTop (𝓝 0) := by
+  obtain ⟨B, hB⟩ := (hI.image_of_continuousOn (hc.sub continuousOn_const).abs).bddAbove
+  have hb (η : ℝ) (hη : η ∈ I) : |f η - y| ≤ max 0 B :=
+    (hB (mem_image_of_mem _ hη)).trans (le_max_right _ _)
+  have hs := uniform_square_loss_of_uniform μ F f I y (max 0 B) (le_max_left _ _) hb hu
+  intro ε hε
+  apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hs (2 * ε) (by positivity))
+    (fun _ => zero_le) (fun n => measure_mono ?_)
+  rintro Ws ⟨η, hη, hbad⟩
+  refine ⟨η, hη, ?_⟩
+  simp only [← sub_div, abs_div, abs_two] at hbad
+  linarith
+
 section FilterTransfer
 
 variable {act dact dl : ℝ → ℝ} {B : ℝ} {T t : ℕ} {I : Set ℝ}
@@ -22,7 +40,7 @@ variable {act dact dl : ℝ → ℝ} {B : ℝ} {T t : ℕ} {I : Set ℝ}
 
 include ha hd hB hl ht in
 /-- Fixed-horizon coefficient families with a common stochastic modulus transfer uniformly on compact sets. -/
-theorem filter_uniform_output (hI : IsCompact I)
+theorem filter_uniform_output_of_modulus (hI : IsCompact I)
     (hmod : ProbEquicont I (filterOutput act dact dl T t U W V)) :
     ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ∃ η ∈ I,
       ε ≤ |filterOutput act dact dl T t U W V n Ws η - filterLimit act dact dl T t U W V η|})
@@ -37,6 +55,51 @@ theorem filterLimit_continuousOn (hmod : ProbEquicont I (filterOutput act dact d
     (fun η _ => filterState_out_limit_free ha hd hB hl (U η) (W η) (V η) ht) hmod
 
 end FilterTransfer
+
+section FilterModulus
+
+variable {act dact dl : ℝ → ℝ} {κ : ℝ} {T t : ℕ} {I : Set ℝ}
+    (hκ : 0 ≤ κ)
+    (ha : ∀ x z, |act x - act z| ≤ κ * |x - z|)
+    (hd : ∀ x z, |dact x - dact z| ≤ κ * |x - z|)
+    (hl : ∀ x z, |dl x - dl z| ≤ κ * |x - z|)
+    (hab : ∀ x, |act x| ≤ κ) (hdb : ∀ x, |dact x| ≤ κ)
+    (ht : t ≤ T) (U W V : ℝ → HistoryLinear)
+    (hU : ∀ η, HistoryLinear.ContinuousAt U η) (hW : ∀ η, HistoryLinear.ContinuousAt W η)
+    (hV : ∀ η, HistoryLinear.ContinuousAt V η)
+
+include hκ ha hd hl hab hdb ht hU hW hV
+
+/-- Continuity of the filter coefficients suffices for a compact stochastic modulus. -/
+theorem filter_probEquicont (hI : IsCompact I) :
+    ProbEquicont I (filterOutput act dact dl T t U W V) :=
+  probEquicont_of_msEquicont_const
+    ((FilterEquicont.regular U W V hI hκ ha hd hl hab hdb hU hW hV t ht).out.equicont)
+
+/-- Uniform output convergence for continuous families of linear history maps. -/
+theorem filter_uniform_output (hI : IsCompact I) :
+    ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ∃ η ∈ I,
+      ε ≤ |filterOutput act dact dl T t U W V n Ws η - filterLimit act dact dl T t U W V η|})
+      atTop (𝓝 0) :=
+  filter_uniform_output_of_modulus ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ ht U W V hI
+    (filter_probEquicont hκ ha hd hl hab hdb ht U W V hU hW hV hI)
+
+/-- Compact squared-loss argmins approach the limit argmin set for any continuous filter family. -/
+theorem filter_squared_argmin_set_transfer (y a b : ℝ)
+    (eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ)
+    (harg : ∀ n Ws, IsArgminOn
+      (fun η => (filterOutput act dact dl T t U W V n Ws η - y) ^ 2 / 2) a b (eta n Ws)) :
+    ∀ δ > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
+      (argminSet (fun η => (filterLimit act dact dl T t U W V η - y) ^ 2 / 2) a b)})
+      atTop (𝓝 0) := by
+  have hc := filterLimit_continuousOn ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ ht U W V
+    (filter_probEquicont hκ ha hd hl hab hdb ht U W V hU hW hV (isCompact_Icc (a := a) (b := b)))
+  have hu := filter_uniform_output hκ ha hd hl hab hdb ht U W V hU hW hV (isCompact_Icc (a := a) (b := b))
+  exact argmin_set_converges_of_uniform (matsLaw (tK T + 1)) _ _ a b eta
+    (((hc.sub continuousOn_const).pow 2).div_const 2) harg
+    (uniform_half_square (matsLaw (tK T + 1)) _ _ isCompact_Icc hc y hu)
+
+end FilterModulus
 
 section General
 
@@ -54,15 +117,9 @@ include hκ ha hd hl hab hdb hl0 ht
     All simultaneous moment and tail bounds are discharged from Gaussian initialization. -/
 theorem executed_probEquicont (a b : ℝ) :
     ProbEquicont (Icc a b) (executedOutput act dact dl T t) := by
-  have hbound : ∀ η ∈ Icc a b, |η| ≤ max |a| |b| := by
-    intro η hη
-    apply abs_le.mpr
-    constructor
-    · linarith [neg_abs_le a, le_max_left |a| |b|, hη.1]
-    · exact hη.2.trans ((le_abs_self b).trans (le_max_right _ _))
-  exact probEquicont_of_msEquicont_const
-    ((TrainEquicont.tState_regular isCompact_Icc hκ
-      ((abs_nonneg a).trans (le_max_left _ _)) ha hd hl hab hdb hl0 hbound t ht).out)
+  simpa only [filterOutput_sgd ht] using filter_probEquicont hκ ha hd hl hab hdb ht
+    sgdLinear sgdLinear sgdLinear sgdLinear_continuousAt sgdLinear_continuousAt sgdLinear_continuousAt
+    (isCompact_Icc (a := a) (b := b))
 
 /-- Uniform convergence on any compact learning-rate interval for every fixed
     number of executed updates. There is no pivot, uniform-error, or modulus premise. -/
@@ -70,10 +127,9 @@ theorem executed_uniform_output (a b : ℝ) :
     ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ∃ η ∈ Icc a b,
       ε ≤ |executedOutput act dact dl T t n Ws η - limitingOutput act dact dl T t η|})
       atTop (𝓝 0) := by
-  have hm := executed_probEquicont hκ ha hd hl hab hdb hl0 ht a b
-  rw [← filterOutput_sgd ht] at hm
-  simpa only [filterOutput_sgd ht, filterLimit_sgd] using filter_uniform_output ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ ht
-    sgdLinear sgdLinear sgdLinear isCompact_Icc hm
+  simpa only [filterOutput_sgd ht, filterLimit_sgd] using filter_uniform_output hκ ha hd hl hab hdb ht
+    sgdLinear sgdLinear sgdLinear sgdLinear_continuousAt sgdLinear_continuousAt sgdLinear_continuousAt
+    (isCompact_Icc (a := a) (b := b))
 
 /-- Continuity of the deterministic TP limit is derived from executed-network bounds. -/
 theorem limitingOutput_continuousOn (a b : ℝ) :
@@ -117,23 +173,9 @@ theorem executed_uniform_squared_loss (y a b : ℝ) :
     ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ∃ η ∈ Icc a b,
       ε ≤ |executedSquaredLoss act dact dl T t y n Ws η - limitingSquaredLoss act dact dl T t y η|})
       atTop (𝓝 0) := by
-  have hc := limitingOutput_continuousOn hκ ha hd hl hab hdb hl0 ht a b
-  have hu := executed_uniform_output hκ ha hd hl hab hdb hl0 ht a b
-  obtain ⟨B, hB⟩ := (isCompact_Icc.image_of_continuousOn
-    (hc.sub continuousOn_const).abs).bddAbove
-  have hbound : ∀ η ∈ Icc a b, |limitingOutput act dact dl T t η - y| ≤ max 0 B := by
-    intro η hη
-    exact (hB (mem_image_of_mem _ hη)).trans (le_max_right _ _)
-  have hs := uniform_square_loss_of_uniform (matsLaw (tK T + 1))
-    (executedOutput act dact dl T t) (limitingOutput act dact dl T t)
-    (Icc a b) y (max 0 B) (le_max_left _ _) hbound hu
-  intro ε hε
-  apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hs (2 * ε) (by positivity))
-    (fun _ => zero_le) (fun n => measure_mono ?_)
-  rintro Ws ⟨η, hη, hbad⟩
-  refine ⟨η, hη, ?_⟩
-  simp only [executedSquaredLoss, limitingSquaredLoss, ← sub_div, abs_div, abs_two] at hbad
-  linarith
+  exact uniform_half_square (matsLaw (tK T + 1)) _ _ isCompact_Icc
+    (limitingOutput_continuousOn hκ ha hd hl hab hdb hl0 ht a b) y
+    (executed_uniform_output hκ ha hd hl hab hdb hl0 ht a b)
 
 /-- Every selected compact minimizer converges to the unique minimizer of the
     limiting loss. The outer-probability conclusion also covers measurable selectors. -/
@@ -155,10 +197,13 @@ theorem executed_squared_argmin_set_transfer (y a b : ℝ)
     (eta : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ)
     (harg : ∀ n Ws, IsArgminOn (executedSquaredLoss act dact dl T t y n Ws) a b (eta n Ws)) :
     ∀ δ > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | δ ≤ Metric.infDist (eta n Ws)
-      (argminSet (limitingSquaredLoss act dact dl T t y) a b)}) atTop (𝓝 0) :=
-  argmin_set_converges_of_uniform (matsLaw (tK T + 1)) _ _ a b eta
-    (limitingSquaredLoss_continuousOn hκ ha hd hl hab hdb hl0 ht y a b) harg
-    (executed_uniform_squared_loss hκ ha hd hl hab hdb hl0 ht y a b)
+      (argminSet (limitingSquaredLoss act dact dl T t y) a b)}) atTop (𝓝 0) := by
+  unfold executedSquaredLoss at harg
+  unfold limitingSquaredLoss
+  have h := filter_squared_argmin_set_transfer hκ ha hd hl hab hdb ht
+    sgdLinear sgdLinear sgdLinear sgdLinear_continuousAt sgdLinear_continuousAt sgdLinear_continuousAt
+    y a b eta (by simpa only [filterOutput_sgd ht] using harg)
+  simpa only [filterLimit_sgd] using h
 
 end Squared
 
@@ -187,6 +232,20 @@ lemma exists_uniform_constants {act dact dl : ℝ → ℝ}
   exact ⟨κ, hKa.trans hak, weaken Ka hak act ha, weaken Kd hdk dact hd, weaken Kl hlk dl hl,
     fun x => (hab x).trans (by simp [κ, le_max_iff]),
     fun x => (hdb x).trans (by simp [κ, le_max_iff]), by simp [κ, le_max_iff]⟩
+
+/-- The compact-uniform theorem applies to heavy ball with decoupled weight decay. -/
+theorem heavyBall_uniform_output {act dact dl : ℝ → ℝ} {T t : ℕ} (ht : t ≤ T)
+    (ha : Lip act) (hd : Lip dact) (hl : Lip dl)
+    (hab : ∃ A, ∀ x, |act x| ≤ A) (hdb : ∃ B, ∀ x, |dact x| ≤ B)
+    (β wd : ℝ) {I : Set ℝ} (hI : IsCompact I) :
+    let L := fun η => heavyBallLinear η β wd
+    ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ∃ η ∈ I,
+      ε ≤ |filterOutput act dact dl T t L L L n Ws η - filterLimit act dact dl T t L L L η|})
+      atTop (𝓝 0) := by
+  obtain ⟨κ, hκ, ha', hd', hl', hab', hdb', _⟩ := exists_uniform_constants ha hd hl hab hdb
+  exact filter_uniform_output hκ ha' hd' hl' hab' hdb' ht _ _ _
+    (heavyBallLinear_continuousAt β wd) (heavyBallLinear_continuousAt β wd)
+    (heavyBallLinear_continuousAt β wd) hI
 
 /-- Common regularity constant for the tanh instance. -/
 lemma tanh_regular (y : ℝ) : ∃ κ : ℝ, 0 ≤ κ ∧
@@ -233,3 +292,6 @@ end TensorEngine.LearningRateTransfer
 #print axioms TensorEngine.LearningRateTransfer.executed_squared_argmin_set_transfer
 #print axioms TensorEngine.LearningRateTransfer.tanh_uniform_squared_loss
 #print axioms TensorEngine.LearningRateTransfer.tanh_argmin_transfer
+
+#print axioms TensorEngine.LearningRateTransfer.filter_squared_argmin_set_transfer
+#print axioms TensorEngine.LearningRateTransfer.heavyBall_uniform_output
