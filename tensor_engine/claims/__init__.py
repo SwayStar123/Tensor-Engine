@@ -62,6 +62,7 @@ from . import position_pairing
 # frontier architectures
 from . import compression, routing, streammix, update_norms
 from . import decay
+from . import muon_susceptibility
 # input capture
 from . import capture
 from . import post_filter
@@ -218,6 +219,7 @@ from .readouts import *  # noqa: F401,F403
 from .route_flips import *  # noqa: F401,F403
 from .gate_level import *  # noqa: F401,F403
 from .decay import *  # noqa: F401,F403
+from .muon_susceptibility import *  # noqa: F401,F403
 from .filter_kernels import *  # noqa: F401,F403
 from .filter_witnesses import *  # noqa: F401,F403
 from .filter_states import *  # noqa: F401,F403
@@ -252,7 +254,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
-                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
+                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay, muon_susceptibility,
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, fixpoint_rules,
