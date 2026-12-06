@@ -2876,11 +2876,10 @@ def _class_part(name: str, d: Derivation, scales: Mapping, assumptions: Mapping,
     """Class ``name``'s part of every change row: ``d`` read at ``scales`` with every other class not stepping (at a
     ``first`` step also at its init, without its grown part, unless it is zero there), or why that reading does not
     evaluate."""
-    def frozen(s):
-        return replace(s, mu=None, grown=None) if first and s.sigma is not None else replace(s, mu=None)
+    frozen = {other: replace(s, mu=None, grown=None) if first and s.sigma is not None else replace(s, mu=None)
+              for other, s in scales.items() if other != name}
     try:
-        return reading(d, {other: s if other == name else frozen(s) for other, s in scales.items()},
-                       **assumptions).delta
+        return reading(d, {**scales, **frozen}, **assumptions).delta
     except UNSOLVED as error:
         return f"{type(error).__name__}: {error}"
 
