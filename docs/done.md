@@ -2405,3 +2405,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   HyperP rows, 2 hybrid lines). Executed on a matrix quadratic through the shipped optimizer, with planted faults: the
   noise side's optimal-lr slope and the mean side's convergence along doubling steps; the mean side's optimal-lr slope
   is a listed miss (findings 2026-12-01).
+- **mHC and collapse eps along width (2026-12-04).** An eps sized on a possible cancellation remainder
+  (`UPPER_ONLY_EPS`: a `Claim.cancels` claim or coherent copy sum its gradient's order needs, on a live path) makes its
+  update row an upper bound, an excess undetermined, and its eps cell not exercised; the mixing's `base_res` updates
+  pass one-sided, eps as on master. `validate.rendered_eps` checks every seed's built optimizer's eps against the
+  rendered rule. `enc_collapse.fn.weight`'s damped row is a listed miss, pinned to that row (findings 2026-12-04).

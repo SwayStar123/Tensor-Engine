@@ -727,6 +727,7 @@ before they are relied on.
 - [A read is certain over a closed count class from a derived length L0, possible at every length](findings_log.md#2026-12-05--a-read-is-certain-over-a-closed-count-class-from-a-derived-length-l0-possible-at-every-length)
 - [A matrix's own update is witnessed beside its upper-only propagated change](findings_log.md#2026-12-05--a-matrixs-own-update-is-witnessed-beside-its-upper-only-propagated-change)
 - [An open lr or eps renders at the safe end of its interval; a declared count sets no coefficient](findings_log.md#2026-12-04--an-open-lr-or-eps-renders-at-the-safe-end-of-its-interval-a-declared-count-sets-no-coefficient)
+- [mHC mixing and collapse eps: upper-only updates, a listed collapse miss](findings_log.md#2026-12-04--mhc-mixing-and-collapse-eps-upper-only-updates-a-listed-collapse-miss)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)
 - [The replica router's width slope is its own step plus its input's change through the init weight](findings_log.md#2026-12-02--the-replica-routers-width-slope-is-its-own-step-plus-its-inputs-change-through-the-init-weight)
 - [A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)](findings_log.md#2026-12-02--a-routed-routers-gradient-carries-the-selections-order-statistic-proposed-below-any-power-of-n-checked-at-n--4--16)

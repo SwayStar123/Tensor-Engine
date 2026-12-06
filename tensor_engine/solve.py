@@ -92,8 +92,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE,
                           PEAK_STEP_ONSET, RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR,
                           SGD_PEAK, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
-                          UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
-                          ZERO_PRODUCTS, Beta,
+                          UNREACHED_PARAMETER, UPPER_ONLY_EPS, USE_EFFECTIVE_POSITIONS, USE_POSITIONS,
+                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -400,6 +400,9 @@ class Derivation(DesiderataReport):
     # the (op output name, input index) edges whose backward is cut by an unattained claim, a coherent copy sum or a
     # weight zero at init (`unattained_paths`)
     unattained_cuts: frozenset[tuple[str, int]] = frozenset()
+    # by parameter of ``unattained_grads``, its cancelling reasons whose live paths reach its gradient's order
+    # (`_cancelling_at_order`)
+    cancelling: dict[str, tuple[str, ...]] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, name) -> the violations of forward and change rules (`Violation.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
@@ -1278,6 +1281,32 @@ def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
+class CopySumReason(str):
+    """A coherent copy sum's `unattained_paths` reason: its copies' gradients, of one order, can cancel."""
+
+
+def _cancels(reason: str) -> bool:
+    """Whether an `unattained_paths` reason's shortfall may be a cancellation remainder: a claim whose upper reading
+    sums equal-order terms that can cancel (`Claim.cancels`), or a coherent copy sum. Every other reason names a
+    claim."""
+    from .claims import CLAIMS
+    return isinstance(reason, CopySumReason) or bool(CLAIMS[reason].cancels)
+
+
+def cancelling_reasons(d: Derivation, name: str) -> tuple[str, ...]:
+    """``name``'s `unattained_reasons` that may leave a cancellation remainder (`_cancels`) and contribute to its
+    gradient: on a live backward path, at the order its gradient is bounded at (`Derivation.cancelling`)."""
+    return d.cancelling.get(name, ())
+
+
+def eps_remainders(d: Derivation, optimizer, geometry) -> frozenset[str]:
+    """The trainable parameters whose eps is sized on a possible cancellation remainder (`UPPER_ONLY_EPS`): an
+    upper-only gradient with `cancelling_reasons`, damped by an eps (``geometry``: each parameter's)."""
+    params = d.graph.params
+    return frozenset(name for name in d.unattained_grads[0] if params[name].trainable
+                     and optimizer.has_eps(params[name], geometry[name]) and cancelling_reasons(d, name))
+
+
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     """The parameters and tensors whose gradient is only an upper bound by the graph's structure, so that a parameter's
     update (`Param.mu`) is not attained at its scale: no attained path reaches them (`unattained_paths`). The solve
@@ -1352,7 +1381,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
         claimed = _claimed(unattained, op, used, "backward")
         typed = frozenset(claimed)
-        copies = (f"a coherent copy sum at {op.output.name}",) if summed else ()
+        copies = (CopySumReason(f"a coherent copy sum at {op.output.name}"),) if summed else ()
         cut = typed | (frozenset(range(len(op.inputs))) if summed and p is None else frozenset())
         other = unattained.inputs(op, [claim for claim in used if not claim.unattained], "backward") | (
             cut if summed else frozenset())
@@ -1499,21 +1528,54 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
                             lower=Lowering(typing, paths.typed_edges), **sweep)
     for why, kind in scratch.unreached.items():       # no attainment is read off an unsettled sweep
         ctx.unsettle(f"attained gradients: {why}", kind)
-
-    def reaches(part, whole) -> bool:       # a representation mismatch of equal scales, or no limit, errs unattained
-        if limit_axes:
-            try:
-                part, whole = (in_limit(v, limit_axes) for v in (part, whole))
-            except NoLimit:
-                return False
-        return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scratch, seen, lower=Lowering(typing, paths.typed_uses))
     counted = cut - paths.typed_uses
     params = {name for name, by in uses.items()
-              if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in counted),
-                             mono_max(by.values()))}
-    tensors = {t for t in graph.tensors.values() if not reaches(attained.get(t), grad.get(t))}
+              if not _reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in counted),
+                              mono_max(by.values()), limit_axes)}
+    tensors = {t for t in graph.tensors.values() if not _reaches(attained.get(t), grad.get(t), limit_axes)}
     return set(weak) | params, set(unattained) | tensors
+
+
+def _reaches(part, whole, limit_axes: frozenset[str]) -> bool:
+    """Whether ``part`` reaches ``whole``'s order in the limit of ``limit_axes`` (`_attained_by_order`'s); a
+    representation mismatch of equal scales, or no limit, errs unreached."""
+    if limit_axes:
+        try:
+            part, whole = (in_limit(v, limit_axes) for v in (part, whole))
+        except NoLimit:
+            return False
+    return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
+
+
+def _cancelling_at_order(graph: Graph, uses: dict, acts: dict, scales: dict, ctx, symmetry, zero: set[str],
+                         seen: dict, limit_axes: frozenset[str], weak: set[str]) -> dict[str, tuple[str, ...]]:
+    """`Derivation.cancelling`: by parameter of ``weak``, the cancelling reasons (`_cancels`) its gradient's order
+    needs:
+    with the edges and uses a reason cuts dropped, every other path whole, its gradient falls below its order
+    (`_reaches`). A reason on no live backward path (a stopped gradient) or below the order bounded drops nothing it
+    reaches. One whose paths tie another path's order is not needed, so its rows stay two-sided: checked, not read as
+    a remainder."""
+    paths = unattained_paths(graph, ctx.assumptions, zero)
+    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
+    scratch.deviations = ctx.deviations
+
+    def lowered(dropped: set) -> set[str]:      # the parameters of ``weak`` that ``dropped``'s cuts bring below order
+        grad, _ = _backward(graph, acts, scales, scratch, symmetry=symmetry, drop=frozenset(dropped))
+        own = _param_uses(graph, grad, acts, scratch, seen)
+        return {name for name in weak & uses.keys()
+                if not _reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in dropped),
+                                mono_max(uses[name].values()), limit_axes)}
+    cuts = {reason: {key for key, why in paths.why.items() if reason in why}
+            for reason in dict.fromkeys(r for why in paths.why.values() for r in why if _cancels(r))}
+    found: dict[str, tuple[str, ...]] = {}
+    if cuts and lowered(set().union(*cuts.values())):      # dropping fewer cuts lowers no more
+        for reason, dropped in cuts.items():
+            for name in lowered(dropped):
+                found[name] = (*found.get(name, ()), reason)
+    for why, kind in scratch.unreached.items():
+        ctx.unsettle(f"cancelling reasons: {why}", kind)
+    return found
 
 
 def _attained_run(unattained: Unattained, op: Op, run: Callable[[], dict]) -> tuple[Typed | None, dict | None]:
@@ -4202,6 +4264,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         r = d.params.get(name)
         if r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient):
             by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
+    for name in eps_remainders(d, optimizer, geometry):
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + (UPPER_ONLY_EPS,)))
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
@@ -7880,6 +7944,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         crossovers[key] = _union(crossovers.get(key, ()), found)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
     typed, weak, unread = _typed_grads(graph, grad, uses, acts, scales, ctx, symmetry, seen, limit_axes)
+    cancelling = _cancelling_at_order(graph, uses, acts, scales, ctx, symmetry, zero, seen, limit_axes, weak[0])
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
@@ -7917,7 +7982,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    attained_own=ctx.attained_own,
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
-                   unattained_cuts=_cut_edges(graph, assumptions, zero),
+                   unattained_cuts=_cut_edges(graph, assumptions, zero), cancelling=cancelling,
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,

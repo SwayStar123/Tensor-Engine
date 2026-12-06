@@ -144,8 +144,9 @@ RECORDS = {
            "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings"},
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
-        "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
-        "assumed", "own_fractions", "write_means", "buffered_means", "coupled", "floated_inits", "held_inits",
+        "attained_own", "unattained_grads", "unattained_cuts", "cancelling", "issues", "unsound", "violations",
+        "crossovers", "rises", "assumed", "own_fractions", "write_means", "buffered_means", "coupled", "floated_inits",
+        "held_inits",
         "held_check", "held_maximal", "joint_optimality_unchecked", "capped_shares", "under_read", "built_changes",
         "stated", "param_stated", "decided", "attained_forward", "gradient_sized", "claims_read",
         "capture", "pretraining", "noise", "deviation", "streams", "grown_operators", "gradient_uses", "tensor_layers",

@@ -33,7 +33,7 @@ from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
-from tensor_engine.validate import (UPPER_ONLY_EPS, Check, Deviation, conformance, expect, expected_quantities, gate,
+from tensor_engine.validate import (UPPER_ONLY_DAMPED, Check, Deviation, conformance, expect, expected_quantities, gate,
                                     measured, off, powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
@@ -783,6 +783,8 @@ def test_mlp_width_exp_of_a_nonpositive_input(opt):
     assert below == {name for i in range(2) for name in (f"W{i}", f"b{i}")}
     assert set(undetermined) == {("damped", name) for name in below if opt is ADAM}, undetermined
     assert all("rests on the unattained `act_softplus_backward`" in why for why in undetermined.values())
+    # a derivative bound is no cancellation (`UPPER_ONLY_EPS`): the updates below it stay two-sided
+    assert {c.name: c.side for c in checks if c.quantity == "update" and c.name in below} == dict.fromkeys(below)
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
@@ -2365,7 +2367,7 @@ def test_routed_experts_run_in_the_fast_tier():
     # a damped row is open where it crosses, or where its eps is sized on an upper-only gradient (`validate._checks`)
     open_damped = {(c.quantity, c.name): c.undetermined for c in checks
                    if c.undetermined is not None and c.quantity == "damped"}
-    assert selected <= open_damped.keys() and all(key in selected or why.startswith(UPPER_ONLY_EPS)
+    assert selected <= open_damped.keys() and all(key in selected or why.startswith(UPPER_ONLY_DAMPED)
                                                   for key, why in open_damped.items())
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
         crossed | unverified | open_damped.keys()

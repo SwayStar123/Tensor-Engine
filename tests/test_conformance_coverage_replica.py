@@ -2,8 +2,8 @@
 frontier replicas, `tests.coverage_replica.MODELS`), release tier: one test per parameter (a coverage read takes up to
 ~25 min), each on its model's one width conformance at 8 seeds (`replica_conformance`), on the derivation with every
 sign read's P_eff declared (`tests.coverage_replica.declared`). With the first test they assert exactly the model's
-listed failed cells (`tests.known_misses`, group "<model> replica width coverage"): an unlisted failure fails the gate,
-and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why (`_gate`, `Cell.lost`;
+listed failed cells (`tests.known_misses`, group "<model> replica width coverage"; a cell pinned to a row fails by that
+row alone, `_unpinned`): an unlisted failure fails the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why (`_gate`, `Cell.lost`;
 a planted miss shows the gate fires). An lr whose branches move apart along width (`open_lrs`) executes the safe
 end of its interval; the rows its update acts on read against that interval (`Check.spread`), its update row its
 rule's lr."""
@@ -17,12 +17,12 @@ import torch
 from tensor_engine import ADAM, finite_width, parameterize
 from tensor_engine.assumptions import PLACED, SAFE_END
 from tensor_engine.coefficient_interval import render
-from tensor_engine.coverage import coverage
+from tensor_engine.coverage import ON_USES, READS, _merged_rows, _outcome, coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, ISOTROPIC_ACTION_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import joint
 from tensor_engine.sde import Undetermined
-from tensor_engine.validate import DEFAULT_RATIOS, Check, PastSweep, Unresolved
+from tensor_engine.validate import DEFAULT_RATIOS, Check, PastSweep, Unresolved, param_uses
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DEPTH, DIGEST, MODELS, declared, derived, measured
 from tests.known_misses import listed, replica_group
@@ -32,8 +32,9 @@ PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters: 
 CASES = [(model, index) for model in MODELS for index in range(PARAMETERS[model])]
 
 
-def _listed(model: str) -> set:
-    return set(listed(replica_group(model)))
+def _listed(model: str) -> dict:
+    """The model's listed cells: cell -> the row it fails by, and on which side (or None)."""
+    return listed(replica_group(model))
 
 
 def _held(model: str) -> dict:
@@ -73,7 +74,8 @@ def _past_every_meeting(model: str, result) -> str:
 
 
 def _gate(model: str, name: str, cells, result) -> list[str]:
-    """Why ``name``'s width cells break the gate: a listed cell missing or not failing, an unlisted failure, or a cell
+    """Why ``name``'s width cells break the gate: a listed cell missing, not failing, or failing other than by the row
+    it is pinned to (`_unpinned`), an unlisted failure, or a cell
     not failing as listed with a row measured but not read in either sweep (`Cell.lost`: its coverage lost, so no
     crossover, open coefficient or roundoff drop hides a row). A status the derivation sets (unchecked, refused, a
     coefficient the theory leaves open or a rule it does not derive for the run) or an underpowered row passes. Lost
@@ -87,11 +89,31 @@ def _gate(model: str, name: str, cells, result) -> list[str]:
                 f"{_past_every_meeting(model, result)}"
                 for kind, check in cell.lost]
         if cell.status is Outcome.FAILED:
-            problems += lost if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
+            problems += ([*_unpinned(model, name, coefficient, result), *lost] if listed_cell
+                         else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost])
         else:
             problems += lost or ([f"listed miss {name} {coefficient} does not fail ({cell.status.name}): "
                                   f"{cell.reason}"] if listed_cell else [])
     return problems
+
+
+def _unpinned(model: str, name: str, coefficient: str, result) -> list[str]:
+    """Why a failing listed cell pinned to a row (`Miss.value`: its quantity, and the side it fails on) does not fail as
+    pinned: of the rows coverage judges it by, either sweep's (`coverage._merged_rows`), no such row failing on that
+    side of its bound, or another failing."""
+    if (pin := _listed(model)[name, coefficient]) is None:
+        return []
+    quantity, side = pin
+    uses = [op.output.name for op in param_uses(derived(model)[1].graph, name)]
+    keys = [(q, y) for q in READS[coefficient] for y in (uses if q in ON_USES else [name])]
+    past = ({(c.quantity, c.name): c for c in result.past["width"]["width"]}, None) if "width" in result.past else None
+    found, _, _ = _merged_rows(keys, {(c.quantity, c.name): c for c in result["width"]}, None, past, result.level)
+    failing = [c for _, c, _ in found if _outcome(c, result.level) is Outcome.FAILED]
+    pinned = [c for c in failing if c.quantity == quantity and isinstance(c, Check)
+              and (c.measured < c.engine) == (side == "below")]
+    cell = f"listed miss {name} {coefficient}"
+    return ([] if pinned else [f"{cell} does not fail by its {quantity} row {side} its bound"]) + [
+        f"{cell} also fails by its {c.quantity} row" for c in failing if c not in pinned]
 
 
 def _sweep_gate(model: str, result) -> list[str]:
@@ -105,17 +127,18 @@ def _sweep_gate(model: str, result) -> list[str]:
 def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover(monkeypatch):
     """The gate fails a listed cell (planted) absent or not failing, an unlisted failure, and an unlisted cell losing a
     row of either sweep (`Cell.lost`, by kind, not by text); theory-open, unchecked, underpowered and refused cells
-    pass."""
+    pass; a listed cell pinned to a row fails it unless it fails by that row alone."""
     import sys
     from types import SimpleNamespace
     from tensor_engine.coverage import READS, Cell
     from tensor_engine.sde import Undetermined
-    from tensor_engine.validate import ModuleConformance, param_uses
+    from tensor_engine.validate import ModuleConformance
     run = SimpleNamespace(ratios={"width": DEFAULT_RATIOS}, past={}, sweeps={})
     model = MODELS[0]
     _, derivation, rules = derived(model)
     listed_name, listed_coefficient = next(iter(rules)), "lr"
-    monkeypatch.setattr(sys.modules[__name__], "_listed", lambda m: {(listed_name, listed_coefficient)})
+    real = _listed
+    monkeypatch.setattr(sys.modules[__name__], "_listed", lambda m: {(listed_name, listed_coefficient): None})
     gate = functools.partial(_gate, model)
     assert f"listed cell {listed_name} {listed_coefficient} is not covered" in gate(listed_name, {listed_name: {}}, run)
     unlisted = next(name for name, rule in rules.items() if name not in {n for n, _ in _listed(model)}
@@ -166,6 +189,24 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
         f"listed miss {listed_name} {listed_coefficient} does not fail (ONSET): "]
     passing = {"one_minus_beta1": Outcome.UNCHECKED, "lr": Outcome.UNDERPOWERED, "eps": Outcome.REFUSED}
     assert gate(unlisted, {unlisted: {c: {"width": Cell(status, "why")} for c, status in passing.items()}}, run) == []
+    # a listed cell pinned to a row fails as listed only by that row, resolved and failing on the pinned side, and by
+    # no other row reading it, in either sweep
+    pinned_model, (pinned, coefficient), (quantity, side) = next(
+        (m, key, pin) for m in MODELS for key, pin in real(m).items() if pin is not None)
+    assert side == "below"
+    monkeypatch.setattr(sys.modules[__name__], "_listed", real)
+    row = Check(quantity, pinned, 0.0, -1.0, 0.01, 8)
+    other = dataclasses.replace(row, quantity="eps")
+    edits = ({"measured": 1.0}, {"quantity": "eps"}, {"undetermined": "open"})     # above, another row, unresolved
+    for rows, beyond, fails in (([row], [], False), ([row, other], [], True), ([row], [other], True),
+                                *(([dataclasses.replace(row, **edit)], [], True) for edit in edits)):
+        sweep, later = ModuleConformance(), ModuleConformance()
+        sweep["width"], later["width"], sweep.level = rows, beyond, 0.01
+        sweep.past["width"] = later
+        problems = _gate(pinned_model, pinned, {pinned: {coefficient: {"width": Cell(Outcome.FAILED, "fails")}}},
+                         sweep)
+        assert bool(problems) == fails and all(f"listed miss {pinned} {coefficient}" in p for p in problems), (
+            rows, problems)
 
 
 class _Crossing:

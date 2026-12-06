@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass, replace
 
-from .assumptions import GradientScale
+from .assumptions import UPPER_ONLY_EPS, GradientScale
 from .calculus import step_degree
 from .exponents import Mono
 from .parameterization import COEFFICIENTS
@@ -26,7 +26,7 @@ from .readings import reading
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
 # (the first displacement, "update", is made effective by the multiplier: the lr and multiplier cells share it)
 READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param", "update"),
-         "lr": ("delta", "own", "step", "signal", "update"), "eps": ("eps", "damped", "signal"),
+         "lr": ("delta", "own", "step", "signal", "update"), "eps": ("eps", "damped", "signal", "built"),
          "weight_decay": ("decay", "signal"), "one_minus_beta1": (), "one_minus_beta2": ()}
 ON_USES = frozenset({"forward", "delta"})
 # the parameter scales a coefficient moves (`rules.ParamScales`; a step's grown part moves with it)
@@ -35,6 +35,7 @@ MOVES = {"init_std": ("sigma",), "lr": ("mu", "grown"), "multiplier": ("sigma", 
 CONSISTENCY = {
     "init": "its executed init scale is the derived one (its effect on its uses is not isolated)",
     "eps": "the emitted eps follows the optimizer's eps law at the measured gradient",
+    "built": "the optimizer built executes the rendered eps at every ratio (`validate.rendered_eps`)",
     "decay": "the first step's decay is within the whole step's change (the equilibrium radius the rule sizes it at "
              "is not measured)",
     "step": "its own step is within the whole step's change"}
@@ -44,6 +45,9 @@ ALTERNATIVE = 0.5
 UNREAD = {"one_minus_beta1": "no check reads the moment clocks (a measured run's first steps are bias-corrected)",
           "one_minus_beta2": "no check reads the moment clocks (a measured run's first steps are bias-corrected)"}
 STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")     # observed at the first step only (`Cell.regime`)
+COVERED = {Outcome.CONSISTENT, Outcome.BOUNDED, Outcome.ONSET, Outcome.PASSED}     # what credits a cell
+UNEXERCISED = (f"its eps rests on `{UPPER_ONLY_EPS.name}`: rows check its execution, none its derived exponent "
+               "(#586 credits the structural worst case)")
 INIT, FIRST_STEP = "init", "first step"     # the regime a coefficient's checks observe (`Cell.regime`)
 TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first step (a gradient law that holds there and "
                      "fails once the gradient grows is not seen)")
@@ -297,6 +301,9 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     if lost and sweep is not None and (sweep.refused or sweep.unplaced):   # why the rows stay lost
                         note = "; ".join(filter(None, (note, f"second sweep {sweep}")))
                     cell = replace(cell, reason="; ".join(filter(None, (note, *executed, cell.reason))), lost=lost)
+                    if coefficient == "eps" and UPPER_ONLY_EPS in rule.assumes and cell.status in COVERED:
+                        cell = replace(cell, status=Outcome.UNCHECKED,
+                                       reason="; ".join(filter(None, (f"not exercised: {UNEXERCISED}", cell.reason))))
                     cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
                         Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime,
                         lost)

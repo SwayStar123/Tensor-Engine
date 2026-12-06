@@ -27,6 +27,7 @@ WEIGHTED_SUM_COHERENT = Claim(
                "and values are independent, an upper bound for bounded weights) and s = N^factor: size + weight + x "
                "+ factor (a law-of-large-numbers sum). An upper bound for every joint law; attained by equal terms."),
     terms=((("size", F(1)), ("weight", F(1)), ("x", F(1)), ("factor", F(1))),),
+    cancels="its n terms are of one order and attain it only when equal; unequal ones can cancel",
     lean_identity="""
 ∀ (n : ℕ) (s : ℝ) (w x : Fin n → ℝ),
   (s * ∑ i, w i * x i) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, (w i * x i) ^ 2) ∧
@@ -84,6 +85,7 @@ COEFFICIENT_GRADIENT = Claim(
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)), ("factor", F(1)))),
     counts=("count",),                  # the coherent term is a Cauchy-Schwarz bound: no constants
     terms_kind="bound",
+    cancels="its mean term sums count products g_c mu_c of one order, attained only aligned; they can cancel",
     unattained=("the mean term is Cauchy-Schwarz's bound, attained only where g aligns with the vector's mean, and g "
                 "is not independent of the vector for a multi-stream mixing M: <M, dM> = <X', g'> - c . dc exactly "
                 "(X' = M^T X + c b), and where every other later reader of the stream is degree 0 in it (a norm at "
@@ -156,6 +158,7 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
+    cancels="the cotangent's gauge parts, of its own order, are annihilated: what passes may be their remainder",
     unattained=("two-sided only on the cotangent's part S-weighted orthogonal to the gauge matrices a 1^T + 1 b^T "
                 "(findings 2026-11-19); gauge parts pass only through the sums' defects, eps (sigma^2 + eps)^(K-1) "
                 "per nonconstant balanced mode for a copy stream's whole mixing gradient, with a crossover eps ~ "

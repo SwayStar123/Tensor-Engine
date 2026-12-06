@@ -362,6 +362,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     lost): 394 rows rested on its pseudo-queries' meetings, now placed at most 6.27x (O31; the reads' own rows stay
     undetermined), 6 on the dense meetings (6.25x): both inside the 8x .. 32x sweep, whose run is owed (findings
     2026-12-01).
+    The decoder `base_res` eps misses are settled (findings 2026-12-04). Open: a Sinkhorn / mixing backward in the
+    model code that keeps the mixing gradient's remainder R ~ n^-3/2 instead of losing it to float32 cancellation;
+    the mixing's trained exponent (n^0 or n^-1 by stream symmetry); and `enc_collapse.fn.weight`'s damped row (listed
+    miss). Opportunity: derive that the mHC streams differ, a lower bound on their copy deviation (`copies.py`'s is an
+    upper reading); the collapse weights' centered gradient (`Mix.copy_backward`) would then floor.
   - **O31 A depth read's P_eff: its premise unchecked, no lower end (2026-12-01).** Derived: 1 <= P_eff <= uses x
     (sources - 1) on the rows behind its one normaliser, in the conditional Gaussian sign model, at the build its
     counts were read at (findings 2026-12-01). Open: (a) `ISOTROPIC_ACTION_COTANGENTS` (the cotangent's direction in

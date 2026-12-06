@@ -625,6 +625,38 @@ base is the noise's (a filter lifting it to its mean's side is refused) and asse
 - **Literature** (`tests/references.py`). Scion's 1/sqrt(n) agrees in the batch power and SCG's beta ~ 1/K for
   quintic Muon; HyperP's MuonH (B^0.558, T^-0.32) and nuGPT (T^-1/3) differ from the asserted gamma_D = -1/2.
 
+## 2026-12-04 — mHC mixing and collapse eps: upper-only updates, a listed collapse miss
+
+Replica misses along width: the decoder `base_res` updates (-0.93 / -0.85 against 0) and `enc_collapse.fn.weight`'s
+damped row (-0.97 against 0).
+- **Mixing.** G_jk = <g_k, X_j> = A + B_j + C_k + R_jk. Proved (row-shift invariance, permutation equivariance): at
+  copy-constant logits the Sinkhorn backward kills every gauge part except the column-constant part's eps leak. Assumed
+  (CLT): R ~ n^-3/2 against the un-cancelled U ~ n^-1/2. Float64 slopes (ratios 1-16): `base_res` -1.56 / -1.55 /
+  -1.51, `alpha_res` -1.84 .. -2.32; float32 flattens at 8-32x (-0.80 / -0.59), its floor u U.
+  - eps stays at U. The engine bounds the gradient only above, so eps may damp (`UPPER_ONLY_EPS`) and the update row
+    is upper-only. Sizing eps at R, or predicting a damped regime from a gauge-free pass, is unsound: real leaks
+    survive at eps = 0 (unbalanced streams), and eps below u U steps on rounding (miniature +0.72).
+  - Scope: only where the gradient may be a cancellation remainder (an unattained sum of equal-order terms,
+    `Claim.cancels`, or a coherent copy sum) that its order needs on a live backward path (`Derivation.cancelling`: a
+    Sinkhorn behind a stop-gradient is none); softplus' derivative bound attenuates without cancelling and stays
+    two-sided. The norms stay two-sided too: a one-entry statistic's backward is an exact zero only at eps = 0; at
+    eps > 0 RMSNorm leaves eps / (x^2 + eps)^(3/2), of the bound's order at O(1) x and eps (a constant factor), and a
+    two-sided row sees, not hides, an x scaling along the axis.
+  - A pointwise bound does not bound a slope (|g| / eps = 1 - 0.99 / n: +2.7), and nothing derives a remainder's |g|
+    against its eps, so whether its damping crosses is unresolved: an excess over the bound is undetermined, not a
+    failure. An eps outgrowing a derived gradient states `UNCROSSED_DAMPING`. These rows cannot see a wrong derived eps
+    exponent: such eps cells are not exercised. Every seed's built optimizer's eps is checked against the rendered rule
+    at every ratio.
+- **`enc_collapse.fn.weight`.** No read placed: its zero lower bound bounds nothing, so eps falls back (n^0 here) and
+  the damped row reads -0.97 against 0. Its other reading is radial-aware already: behind a norm the collapse
+  weights get only the centered gradient <g, X_s - mean X> (`Mix.copy_backward`), first order in the streams' copy
+  deviation, zero for identical streams. A blind derivation agrees for fn.weight, base and alpha alike (fn's input
+  dependence moves p, not the factor |e|). The deviation is an upper reading (`COPY_DEVIATION`), so no floor: listed
+  miss until the streams are derived to differ.
+- **Measured.** Replica (8 seeds, ratios 1/2/4): `base_res` updates -0.93 / -0.85 / -0.92 / -0.56 pass upper-only
+  (at most 0); `enc_collapse.fn.weight`'s damped row -0.97 ± 0.086 against 0 (listed).
+- **Open.** A Sinkhorn / mixing backward keeping R (model code); a lower bound on the streams' deviation (todo O21).
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

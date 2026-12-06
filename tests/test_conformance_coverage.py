@@ -16,15 +16,16 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine import calculus, coefficient_interval, finite_width, validate
-from tensor_engine.assumptions import PLACED, SAFE_END
+from tensor_engine.assumptions import PLACED, SAFE_END, UPPER_ONLY_EPS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.effective_positions import declared, routed
+from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
-                                    TRAINING_READING, UNREAD, _cell, _merged_rows, _outcome, _Shifts, coverage, identified)
-from tensor_engine.errors import OpenBranchConstants
-from tensor_engine.frontend import canonical_graph, trace
+                                    TRAINING_READING, UNEXERCISED, UNREAD, _cell, _merged_rows, _outcome, _Shifts,
+                                    coverage, identified)
+from tensor_engine.frontend import Traced, canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.codegen import generate
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
@@ -33,8 +34,8 @@ from tensor_engine.parameterization import COEFFICIENTS, coefficient_premises, f
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_model import param_groups as graph_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Deviation, Executed,
-                                    Finding, HeldSelection, _HeldObjective, _eps_checks, _gradient_signal,
+from tensor_engine.validate import (DEPARTURE, ERROR_RATE, RENDERED, SIGNAL_FLOOR, SMALL_SIZES, Check, Deviation,
+                                    Executed, Finding, HeldSelection, _HeldObjective, _eps_checks, _gradient_signal,
                                     _node_positions, _rows_reached, _transfer_spread, engine_slope, fired,
                                     module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
@@ -542,6 +543,95 @@ def test_the_damped_row_decides_the_eps_cell_and_the_rules_recorded_conformance(
     assert recorded.level is Level.CONFORMANCE_FAILED and ("width", Outcome.FAILED, cell.reason) in recorded.conformance
     cell, recorded = verdict(replace(damped, unmeasured="unmeasured: unit 0 at roundoff at ratio 2"))
     assert cell.status is Outcome.UNDETERMINED and ("width", Outcome.UNDETERMINED, cell.reason) in recorded.conformance
+
+
+@cache
+def _mlp_result():
+    traced, derivation, rules = _mlp()
+    return module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=MLP_SEEDS)
+
+
+@pytest.mark.parametrize("fault", [lambda scale, base: (scale / base) ** 0.5, lambda scale, base: 2.0],
+                         ids=["exponent", "level"])
+def test_the_built_eps_is_the_rendered_one_and_a_rendering_fault_fails_the_eps_cell(monkeypatch, fault):
+    """Each eps the module's optimizer builds is read against its rendered rule at every ratio (`rendered_eps`): it
+    passes as built, and an optimizer whose fc2 eps is rendered half a power or a factor 2 off fails it and the eps
+    cell."""
+    traced, derivation, rules = _mlp()
+    with_eps = {name for name, rule in rules.items() if rule.eps is not None}
+    built = {c.name: c for c in _mlp_result()["width"] if c.quantity == RENDERED}
+    assert built.keys() == with_eps and all(c.failed is None for c in built.values()), built
+    groups = Traced.param_groups
+
+    def misrendered(self, model, rules, scale, *args, **kwargs):
+        found = groups(self, model, rules, scale, *args, **kwargs)
+        for group in found:
+            if self.engine_name(group["name"]) == "fc2.weight":
+                group["eps"] *= fault(scale["width"], self.bases["width"])
+        return found
+    monkeypatch.setattr(Traced, "param_groups", misrendered)
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=2)
+    (fault,) = [c for c in result["width"] if (c.quantity, c.name) == (RENDERED, "fc2.weight")]
+    assert fault.failed is not None
+    assert coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"].status is Outcome.FAILED
+
+
+@pytest.mark.parametrize("faulted", [(0, 1), (1,)], ids=["every seed", "a later seed"])
+def test_the_built_eps_is_read_from_every_seeds_optimizer(monkeypatch, faulted):
+    """The built row reads each seed's optimizer's own groups, which `EngineOptimizer` copies from those it is given: a
+    factor 2 planted in the optimizer's copy of fc2's eps fails it, at every seed's build or only a later seed's."""
+    traced, derivation, rules = _mlp()
+    init, built = EngineOptimizer.__init__, []
+
+    def planted(self, groups, *args, **kwargs):
+        init(self, groups, *args, **kwargs)
+        if kwargs.get("record_damping"):        # each seed's measured build (`_module_measured`), two per ratio
+            for group in self.param_groups if len(built) % 2 in faulted else ():
+                if traced.engine_name(group["name"]) == "fc2.weight":
+                    group["eps"] *= 2
+            built.append(self)
+    monkeypatch.setattr(EngineOptimizer, "__init__", planted)
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=2)
+    assert len(built) == 2 * len(validate.DEFAULT_RATIOS), built
+    rows = {c.name: c for c in result["width"] if c.quantity == RENDERED}
+    assert rows["fc2.weight"].failed is not None and rows["fc1.weight"].failed is None, rows
+
+
+def test_an_eps_left_open_at_one_build_executes_its_base_value_there_alone(monkeypatch):
+    """A build whose eps render is refused executes its base value (`_executed_rules`), which the built row expects of
+    that build alone: fc2's eps left open at width ratio 2 only is rendered at ratio 4 again, and the row passes."""
+    traced, derivation, rules = _mlp()
+    render, builds = validate.render, []
+
+    def open_at_two(rule, coefficient, ratios, what, *args, **kwargs):
+        if what == "fc2.weight.eps" and ratios["width"] == 2:
+            raise OpenBranchConstants(f"{what}: left open at width ratio 2")
+        return render(rule, coefficient, ratios, what, *args, **kwargs)
+    built = validate._built
+    monkeypatch.setattr(validate, "render", open_at_two)
+    monkeypatch.setattr(validate, "_built", lambda *args: builds.append(built(*args)) or builds[-1])
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=2)
+    assert {(b.moves["width"], b.open) for b in builds} == {
+        (1, frozenset()), (2, frozenset({"fc2.weight"})), (4, frozenset())}, builds
+    assert all(b.eps["fc2.weight"] == (b.base,) for b in builds if b.open)
+    (row,) = [c for c in result["width"] if (c.quantity, c.name) == (RENDERED, "fc2.weight")]
+    assert row.failed is None, row
+
+
+def test_an_eps_sized_on_a_cancellation_remainder_is_not_exercised():
+    """An eps cell whose rule states `UPPER_ONLY_EPS` shows as not exercised (a wrong exponent passes its one-sided
+    rows), not as covered; a failing row still fails it."""
+    traced, derivation, rules = _mlp()
+    result = _mlp_result()
+    name = "fc2.weight"
+    stated = {**rules, name: replace(rules[name], assumes=(*rules[name].assumes, UPPER_ONLY_EPS))}
+    assert coverage(derivation, rules, result, traced.build_axes)[name]["eps"]["width"].status is not Outcome.UNCHECKED
+    cell = coverage(derivation, stated, result, traced.build_axes)[name]["eps"]["width"]
+    assert cell.status is Outcome.UNCHECKED and cell.reason.startswith(f"not exercised: {UNEXERCISED}"), cell
+    (damped,) = [c for c in result["width"] if (c.quantity, c.name) == ("damped", name)]
+    edited = copy(result)
+    edited["width"] = [replace(c, measured=c.engine + 2 * SMALL_SIZES) if c is damped else c for c in result["width"]]
+    assert coverage(derivation, stated, edited, traced.build_axes)[name]["eps"]["width"].status is Outcome.FAILED
 
 
 # ----- power: underpowered means short of `POWER` against `DEPARTURE` beyond the allowance ---------------------------

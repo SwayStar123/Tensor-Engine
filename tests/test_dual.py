@@ -17,7 +17,7 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import UPPER_ONLY_EPS, Deviation, conformance, expect, off, stale
+from tensor_engine.validate import UPPER_ONLY_DAMPED, Deviation, conformance, expect, off, stale
 from tests import references as ref
 from tests.known_misses import listed
 from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
@@ -347,7 +347,7 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
         assert {key for key in open_rows if key[0] != "damped"} == exempt
         # a damped row is open where its step crosses, or where its eps is sized on an upper-only gradient (`_checks`)
         crossed = damped_crossed(d, DUAL, axis, ratios)
-        assert crossed <= open_rows.keys() and all(key in crossed or why.startswith(UPPER_ONLY_EPS)
+        assert crossed <= open_rows.keys() and all(key in crossed or why.startswith(UPPER_ONLY_DAMPED)
                                                    for key, why in open_rows.items() if key[0] == "damped")
         assert off([c for c in runs[-1] if c.undetermined is None], case.allowance) == []
         if exempt:
