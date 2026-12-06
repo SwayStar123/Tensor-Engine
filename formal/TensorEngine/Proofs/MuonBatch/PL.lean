@@ -78,7 +78,7 @@ lemma plx_h2B {a : ℕ} : ∀ p, Plx fun v : Fin (a + a) → ℝ =>
                       (eg fun b : Fin a => v (Fin.castAdd a b)) q))
               * dact (h2B C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
                 (eg fun b : Fin a => v (Fin.castAdd a b)) s)) :=
-    funext fun v => by rw [h2B]
+    funext fun v => by rw [h2B_eq]
   rw [he]
   refine (plx_eg_right _).sub ((plx_const lam).mul (plx_sum _ fun w => plx_sum _ fun s => ?_))
   have hs : (s : ℕ) < p := col_lt''' w.isLt s.isLt
@@ -91,7 +91,7 @@ include hl in
 lemma plx_vB {a : ℕ} (p : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
     vB C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
       (eg fun b : Fin a => v (Fin.castAdd a b)) p := by
-  unfold vB
+  unfold vB SpanBatch.readout
   exact (plx_eg_right _).sub ((plx_const _).mul (plx_sum _ fun q =>
     ((plx_eg_left _).comp (hl _)).mul ((plx_h2B ha hd hl hnz q).comp ha)))
 
@@ -99,7 +99,7 @@ include hl in
 lemma plx_d2B {a : ℕ} (p : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
     d2B C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
       (eg fun b : Fin a => v (Fin.castAdd a b)) p := by
-  unfold d2B
+  unfold d2B SpanBatch.delta
   exact (((plx_eg_left _).comp (hl _)).mul (plx_vB ha hd hl hnz p)).mul ((plx_h2B ha hd hl hnz p).comp hd)
 
 include hl
@@ -120,7 +120,7 @@ lemma jointPL_muPhi : JointPL (muPhi C μ ks nz act dact dl η lam) := by
 lemma jointPL_muPsi : JointPL (muPsi C μ ks nz act dact dl η lam) := by
   intro a
   apply Plx.pl
-  unfold muPsi
+  unfold muPsi SpanBatch.psi
   by_cases h1 : C.lay.e ≤ a ∧ C.lay.posOf a < C.lay.S ∧ C.lay.posOf a ≤ C.lay.stepOf a
   · simp only [if_pos h1]
     exact ((plx_h1B ha hd hnz _).comp ha).mul ((plx_h1B ha hd hnz _).comp ha)
@@ -131,8 +131,16 @@ lemma jointPL_muPsi : JointPL (muPsi C μ ks nz act dact dl η lam) := by
           ∧ C.lay.posOf a - (C.lay.S + 2) ≤ C.lay.stepOf a
       · simp only [if_neg h1, if_neg h2, if_pos h3]
         exact (plx_d2B ha hd hl hnz _).mul (plx_d2B ha hd hl hnz _)
-      · simp only [if_neg h1, if_neg h2, if_neg h3]
-        exact plx_const 0
+      · by_cases h4 : C.lay.e ≤ a ∧ 2 * C.lay.S + 3 ≤ C.lay.posOf a ∧ C.lay.posOf a < 3 * C.lay.S + 3
+            ∧ C.lay.posOf a - (2 * C.lay.S + 3) ≤ C.lay.stepOf a
+        · simp only [if_neg h1, if_neg h2, if_neg h3, if_pos h4]
+          exact (plx_d2B ha hd hl hnz _).mul ((plx_h1B ha hd hnz _).comp ha)
+        · by_cases h5 : C.lay.e ≤ a ∧ 3 * C.lay.S + 3 ≤ C.lay.posOf a ∧ C.lay.posOf a < 4 * C.lay.S + 3
+              ∧ C.lay.posOf a - (3 * C.lay.S + 3) ≤ C.lay.stepOf a
+          · simp only [if_neg h1, if_neg h2, if_neg h3, if_neg h4, if_pos h5]
+            exact ((plx_h1B ha hd hnz _).comp ha).mul (plx_d2B ha hd hl hnz _)
+          · simp only [if_neg h1, if_neg h2, if_neg h3, if_neg h4, if_neg h5]
+            exact plx_const 0
 
 end PL
 

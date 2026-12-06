@@ -59,10 +59,10 @@ _NETWORK = (
 
 _PROGRAM = (
     "The program (`muPhi`, `muPsi`; layout `Cfg.lay` = `Lay` with e = d + 1 initial instructions, S = T B training "
-    "columns and S + B blocks of 2S + 3 instructions: `Lay.fIdx`, `Lay.bIdx`, `Lay.pIdx`, `Lay.qIdx`, `Lay.outIdx`, "
+    "columns and S + B blocks of 4S + 3 instructions: `Lay.fIdx`, `Lay.bIdx`, `Lay.pIdx`, `Lay.qIdx`, `Lay.outIdx`, "
     "`Lay.tMat`, `Lay.tTr`, `Lay.tK`): pseudo-column p = t B + b is the sample b of step t; W_0 is used forward on "
     "x_p = act(h1_p) (every block) and transposed on δ_p = δh2_p = ℓ'_(p mod B)(f_p) v act'(h2_p) (p < S); the moments are "
-    "⟨x_r, x_p⟩_n and ⟨δ_r, δ_p⟩_n for r ≤ p (r < S) and the outputs f_p; the core R_w = `coreB` of step w is "
+    "⟨x_r, x_p⟩_n and ⟨δ_r, δ_p⟩_n for r ≤ p (r < S) along with mixed Gram moments and the outputs f_p; the core R_w = `coreB` of step w is "
     "`coreIter ks nz` of the moment Gram matrices P̂_w = (⟨δ_r, δ_s⟩_n), Q̂_w = (⟨x_r, x_s⟩_n) (r, s < N_w = (w + 1) B) "
     "and the Nesterov coefficients C_w = diag((1/B)(1 + μ) on the columns of step w, (1/B) μ^(w − step + 1) before) "
     "(`nestB`), with normalisation map nz; then h2_p = W_0 x_p/√n − λ Σ_(w<t) Σ_(s<N_w) (Σ_(r<N_w) R_w[s,r] ⟨x_r, x_p⟩_n) δ_s "
@@ -105,7 +105,7 @@ MUON_BATCH_EXECUTED = Claim(
                "`nzExec ε0` (τ ↦ 1/(√τ + ε0)), after t ≤ T executed steps and for every training input x_b (b < B): the "
                "output is the program moment f_(tB+b) (`muMo … (outIdx (tB + b))`), the first layer on x_b is h1_(tB+b), the "
                "second layer is h2_(tB+b), the readout weights are v_t (`vB … (tB)`), all evaluated on the program's "
-               "G-vars (`muRw`) and moments (`muMo`). The proof's invariant (`muInv`) also gives the buffer "
+               "G-vars (`muRw`) and moments (`muMo`). The history bridge (`muState_eq_span`) also gives the buffer "
                "M_t = Σ_(s<t) μ^(t−1−s) G_s and W_t x/√n = W_0 x/√n − λ Σ_(w<t) A_w R_w B_wᵀ x/n (by "
                "`muon_orthogonalise_core` of round 3 with K = (w + 1) B columns and the Gram matrices equal to the "
                "program's moments). The iid N(0, 1) network initialization: `muon_batch_network_law`. Division by 0 "

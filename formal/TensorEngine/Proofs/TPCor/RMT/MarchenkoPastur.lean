@@ -1,6 +1,6 @@
 import Mathlib.Algebra.Polynomial.Derivative
 import Mathlib.RingTheory.PowerSeries.Basic
-import TensorEngine.Proofs.MuonBatch.Sums
+import TensorEngine.Proofs.SpanBatch.Sums
 import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.ArctanDeriv
 import Mathlib.MeasureTheory.Function.JacobianOneDim

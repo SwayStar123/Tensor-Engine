@@ -46,6 +46,7 @@ from . import topk_limit
 # round 4
 from . import (adam_batch, adam_relu, attention_adam, attention_limit, batch_limit, erf_bridge, muon_batch, norm_adam, norm_limit,
                rates_pair, residual_limit, stable_degree, training_noatom)
+from . import span_batch
 from . import rule_bundles, trained_rules, update_actions
 # round 5
 from . import attention_heads, prenorm_limit, trained_attention, trained_deep
@@ -153,6 +154,7 @@ from .attention_limit import *  # noqa: F401,F403
 from .batch_limit import *  # noqa: F401,F403
 from .erf_bridge import *  # noqa: F401,F403
 from .muon_batch import *  # noqa: F401,F403
+from .span_batch import *  # noqa: F401,F403
 from .norm_limit import *  # noqa: F401,F403
 from .norm_adam import *  # noqa: F401,F403
 from .rates_pair import *  # noqa: F401,F403
@@ -239,7 +241,7 @@ from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports,
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
                              composition, steps, gaussian, limits, programs, rulecheck, positivity, act_lower, pairing,
                              coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout,
-                             batch_limit, adam_batch, muon_batch, adam_relu, attention_adam, norm_limit, norm_adam, residual_limit,
+                             batch_limit, adam_batch, muon_batch, span_batch, adam_relu, attention_adam, norm_limit, norm_adam, residual_limit,
                              attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
                              update_actions, trained_rules, rule_bundles,
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,

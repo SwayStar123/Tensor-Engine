@@ -2,9 +2,10 @@
    instructions and of blocks).
 
    Instructions 0 .. e − 1 are the initial G-vars (the d columns of U, then the readout v; e = d + 1), followed by
-   `nb` blocks of `bsz = 2S + 3` instructions: block p (pseudo-column p, the p-th pair (step, batch element)) hosts
+   `nb` blocks of `bsz = 4S + 3` instructions: block p (pseudo-column p, the p-th pair (step, batch element)) hosts
    the moments ⟨x_r, x_p⟩ at positions r < S, W forward on x_p at position S (`fIdx`), the output f_p at S + 1
    (`outIdx`), the moments ⟨δ_r, δ_p⟩ at S + 2 + r, and W transposed on δ_p at 2S + 2 (`bIdx`, only for p < S).
+   The final 2S positions host the mixed Gram blocks in both orders.
    S is the number of training columns (T steps of B samples: S = T B), nb = S + B blocks (the last B blocks are
    evaluation forward uses only). Every instruction that is not a use of W has its own fresh matrix. -/
 import TensorEngine.Proofs.Programs.General.X.Algebra
@@ -27,7 +28,7 @@ namespace Lay
 variable (L : Lay)
 
 /-- Block size. -/
-def bsz : ℕ := 2 * L.S + 3
+def bsz : ℕ := 4 * L.S + 3
 /-- The start of block t. -/
 def bS (t : ℕ) : ℕ := L.e + L.bsz * t
 /-- W forward on x_t. -/
@@ -40,6 +41,15 @@ def pIdx (r t : ℕ) : ℕ := L.e + (r + L.bsz * t)
 def qIdx (r t : ℕ) : ℕ := L.e + (L.S + 2 + r + L.bsz * t)
 /-- W transposed on δ_t. -/
 def bIdx (t : ℕ) : ℕ := L.e + (2 * L.S + 2 + L.bsz * t)
+/-- A mixed moment with the earlier column's left or right factor first. -/
+def mixPos (right : Bool) (r : ℕ) : ℕ := 2 * L.S + 3 + (if right then L.S else 0) + r
+
+/-- Host of a mixed moment. -/
+def mixIdx (right : Bool) (r t : ℕ) : ℕ := L.e + (L.mixPos right r + L.bsz * t)
+
+lemma mixPos_lt_bsz (right : Bool) {r : ℕ} (hr : r < L.S) : L.mixPos right r < L.bsz := by
+  cases right <;> simp [mixPos, bsz] <;> omega
+
 /-- The number of instructions. -/
 def tK : ℕ := L.e + L.bsz * L.nb
 /-- Block coordinates of an instruction k ≥ e: block and position. -/
@@ -77,10 +87,10 @@ lemma decode {k : ℕ} (hk : L.e ≤ k) : k = L.e + (L.posOf k + L.bsz * L.stepO
 
 lemma posOf_lt (k : ℕ) : L.posOf k < L.bsz := Nat.mod_lt _ L.bsz_pos
 
-lemma bsz_mul_succ (t : ℕ) : L.bsz * (t + 1) = L.bsz * t + (2 * L.S + 3) := by
-  rw [Nat.mul_succ]; rfl
+lemma bsz_mul_succ (t : ℕ) : L.bsz * (t + 1) = L.bsz * t + L.bsz := by
+  rw [Nat.mul_succ]
 
-lemma bsz_mul_lt {s t : ℕ} (h : s < t) : L.bsz * s + (2 * L.S + 3) ≤ L.bsz * t := by
+lemma bsz_mul_lt {s t : ℕ} (h : s < t) : L.bsz * s + L.bsz ≤ L.bsz * t := by
   have := Nat.mul_le_mul_left L.bsz (Nat.succ_le_of_lt h)
   rw [bsz_mul_succ] at this
   exact this
@@ -96,13 +106,13 @@ lemma fIdx_lt_bIdx (t : ℕ) : L.fIdx t < L.bIdx t := by unfold fIdx bIdx; omega
 lemma outIdx_lt_bIdx (t : ℕ) : L.outIdx t < L.bIdx t := by unfold outIdx bIdx; omega
 lemma fIdx_lt_outIdx (t : ℕ) : L.fIdx t < L.outIdx t := by unfold fIdx outIdx; omega
 lemma bIdx_lt_fIdx_succ (t : ℕ) : L.bIdx t < L.fIdx (t + 1) := by
-  unfold bIdx fIdx; rw [bsz_mul_succ]; omega
+  unfold bIdx fIdx; rw [bsz_mul_succ]; unfold bsz; omega
 lemma bIdx_lt_fIdx {s t : ℕ} (h : s < t) : L.bIdx s < L.fIdx t := by
-  have := L.bsz_mul_lt h; unfold bIdx fIdx; omega
+  have := L.bsz_mul_lt h; unfold bIdx fIdx; unfold bsz at this ⊢; omega
 lemma fIdx_lt_fIdx {s t : ℕ} (h : s < t) : L.fIdx s < L.fIdx t := by
-  have := L.bsz_mul_lt h; unfold fIdx; omega
+  have := L.bsz_mul_lt h; unfold fIdx; unfold bsz at this ⊢; omega
 lemma bIdx_lt_bIdx {s t : ℕ} (h : s < t) : L.bIdx s < L.bIdx t := by
-  have := L.bsz_mul_lt h; unfold bIdx; omega
+  have := L.bsz_mul_lt h; unfold bIdx; unfold bsz at this ⊢; omega
 lemma fIdx_lt_bIdx_of_le {s t : ℕ} (h : s ≤ t) : L.fIdx s < L.bIdx t := by
   rcases h.lt_or_eq with h | rfl
   · exact (L.fIdx_lt_fIdx h).trans (L.fIdx_lt_bIdx t)
@@ -129,11 +139,11 @@ lemma e_le_qIdx (r t : ℕ) : L.e ≤ L.qIdx r t := by unfold qIdx; omega
 lemma e_le_outIdx (t : ℕ) : L.e ≤ L.outIdx t := by unfold outIdx; omega
 
 lemma fIdx_lt_tK {t : ℕ} (h : t < L.nb) : L.fIdx t < L.tK := by
-  have : L.bsz * t + (2 * L.S + 3) ≤ L.bsz * L.nb := by
+  have : L.bsz * t + L.bsz ≤ L.bsz * L.nb := by
     have := L.bsz_mul_lt h; exact this
   unfold fIdx tK; unfold bsz at this ⊢; omega
 lemma bIdx_lt_tK {t : ℕ} (h : t < L.nb) : L.bIdx t < L.tK := by
-  have : L.bsz * t + (2 * L.S + 3) ≤ L.bsz * L.nb := by
+  have : L.bsz * t + L.bsz ≤ L.bsz * L.nb := by
     have := L.bsz_mul_lt h; exact this
   unfold bIdx tK; unfold bsz at this ⊢; omega
 lemma idx_lt_tK {p t : ℕ} (hp : p < L.bsz) (ht : t < L.nb) : L.e + (p + L.bsz * t) < L.tK := by

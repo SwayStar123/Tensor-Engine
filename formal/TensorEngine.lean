@@ -31,6 +31,7 @@ import TensorEngine.Axioms.Dropout
 import TensorEngine.Axioms.BatchLimit
 import TensorEngine.Axioms.AdamBatch
 import TensorEngine.Axioms.MuonBatch
+import TensorEngine.Axioms.SpanBatch
 import TensorEngine.Axioms.AdamRelu
 import TensorEngine.Axioms.AttentionAdam
 import TensorEngine.Axioms.NormLimit

@@ -1,4 +1,4 @@
-/- The infinite-width limit of T executed batch Muon training steps (`ExecFinal.lean`).
+/- The infinite-width limit of T executed batch Muon training steps (`SpanExec.lean`).
 
    As in round 3 (`Muon/Limit.lean`): the executed normalisation 1/(√τ + ε0) is not Lipschitz in the moment τ near
    τ = 0, so the NETSOR⊤+ master theorem is applied to the CLIPPED program (normalisation 1/(√(max τ κ) + ε0),
@@ -6,7 +6,7 @@
    moment τ̂_w (w < T) is ≥ κ; if the limits satisfy τ*_w > κ, that event has probability → 1, so the executed
    program converges to the clipped program's limit (`muon_exec_limit`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.MuonBatch.ExecFinal
+import TensorEngine.Proofs.MuonBatch.SpanExec
 import TensorEngine.Proofs.MuonBatch.PL
 import TensorEngine.Proofs.Programs.Muon.Limit
 
@@ -66,7 +66,7 @@ lemma h2B_nz (u m : ℕ → ℝ) : ∀ p, (∀ w < p / C.B, coreB C μ ks nz m w
       vB C μ ks nz act dact dl η lam u m s = vB C μ ks nz' act dact dl η lam u m s :=
     fun s hs => ih s hs fun w hw => hc w (lt_of_lt_of_le hw (Nat.div_le_div_right hs.le))
   have hv : vB C μ ks nz act dact dl η lam u m p = vB C μ ks nz' act dact dl η lam u m p := by
-    unfold vB
+    unfold vB SpanBatch.readout
     congr 2
     refine Finset.sum_congr rfl fun q _ => ?_
     have hq : (q : ℕ) < p := lt_of_lt_of_le q.isLt (Nat.div_mul_le_self p C.B)
@@ -77,12 +77,12 @@ lemma h2B_nz (u m : ℕ → ℝ) : ∀ p, (∀ w < p / C.B, coreB C μ ks nz m w
   refine Finset.sum_congr rfl fun w _ => Finset.sum_congr rfl fun s _ => ?_
   have hw := w.isLt
   have hsp : (s : ℕ) < p := col_lt''' w.isLt s.isLt
-  unfold d2B
+  unfold d2B SpanBatch.delta
   rw [hc w hw, (ih' s hsp).1, (ih' s hsp).2]
 
 lemma d2B_nz (u m : ℕ → ℝ) (p : ℕ) (hc : ∀ w < p / C.B, coreB C μ ks nz m w = coreB C μ ks nz' m w) :
     d2B C μ ks nz act dact dl η lam u m p = d2B C μ ks nz' act dact dl η lam u m p := by
-  unfold d2B
+  unfold d2B SpanBatch.delta
   rw [(h2B_nz nz nz' u m p hc).1, (h2B_nz nz nz' u m p hc).2]
 
 lemma muPhi_nz (k : ℕ) (m u : Fin k → ℝ)
@@ -97,13 +97,17 @@ lemma muPhi_nz (k : ℕ) (m u : Fin k → ℝ)
 lemma muPsi_nz (k : ℕ) (m u : Fin k → ℝ)
     (hc : ∀ w < C.lay.stepOf k / C.B, coreB C μ ks nz (eg m) w = coreB C μ ks nz' (eg m) w) :
     muPsi C μ ks nz act dact dl η lam k m u = muPsi C μ ks nz' act dact dl η lam k m u := by
-  unfold muPsi
-  split_ifs with h1 h2 h3
+  unfold muPsi SpanBatch.psi
+  split_ifs with h1 h2 h3 h4 h5
   · rw [h1B_nz nz nz' _ _ _ hc, h1B_nz nz nz' _ _ _ fun w hw => hc w (lt_of_lt_of_le hw
       (Nat.div_le_div_right h1.2.2))]
   · rw [(h2B_nz nz nz' _ _ _ hc).1, (h2B_nz nz nz' _ _ _ hc).2]
   · rw [d2B_nz nz nz' _ _ _ hc, d2B_nz nz nz' _ _ _ fun w hw => hc w (lt_of_lt_of_le hw
       (Nat.div_le_div_right h3.2.2.2))]
+  · rw [h1B_nz nz nz' _ _ _ hc, d2B_nz nz nz' _ _ _ fun w hw => hc w (lt_of_lt_of_le hw
+      (Nat.div_le_div_right h4.2.2.2))]
+  · rw [d2B_nz nz nz' _ _ _ hc, h1B_nz nz nz' _ _ _ fun w hw => hc w (lt_of_lt_of_le hw
+      (Nat.div_le_div_right h5.2.2.2))]
   · rfl
 
 end NzCongr

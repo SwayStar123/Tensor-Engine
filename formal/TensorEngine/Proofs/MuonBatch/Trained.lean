@@ -73,14 +73,14 @@ theorem trained_avg_limit {t : ℕ} (ht : t ≤ C.T) {b : ℕ} (hb : b < C.B) (k
       (fun c : Fin C.lay.tK => momStar C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzExec ε0) act dact dl η lam)
         (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK c) := by
     fin_cases k
-    · exact msStab_h1B ha hd hdB hnz _ ((le_of_eq hp).trans ht)
-    · exact msStab_h2B ha hd hdB hnz hlc _ ((le_of_eq hp).trans ht)
-    · exact msStab_vB ha hd hdB hnz hlc _ ((le_of_eq hq).trans ht)
+    · exact SpanBatch.msStab_h1 ha hd hdB (core_cont hnz) _ ((le_of_eq hp).trans ht)
+    · exact SpanBatch.msStab_h2 ha hd hdB (core_cont hnz) hlc _ ((le_of_eq hp).trans ht)
+    · exact SpanBatch.msStab_readout ha hd hdB (core_cont hnz) hlc _ ((le_of_eq hq).trans ht)
   have h := master_frozen_avg_lt C.lay.tMat C.lay.tTr (fun _ => 1) (K := C.lay.tK)
-    (fun k hk => msStab_muPhi (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hdB hlc
-      (nz_cont_stage hε hτ hB hk))
-    (fun b hb => avgStab_muPsi (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hdB hlc
-      (nz_cont_stage hε hτ hB hb))
+    (fun k hk => SpanBatch.msStab_phi (C := C) (c := fun _ => 1) (K := coreB C μ ks (nzExec ε0)) (η := η) (lam := lam) ha hd hdB hlc
+      (core_cont (nz_cont_stage hε hτ hB hk)))
+    (fun b hb => SpanBatch.avgStab_psi (C := C) (c := fun _ => 1) (K := coreB C μ ks (nzExec ε0)) (η := η) (lam := lam) ha hd hdB hlc
+      (core_cont (nz_cont_stage hε hτ hB hb)))
     (F := fun m u => φ (trainB C μ ks act dact dl η lam (nzExec ε0) k t b (eg u) (eg m)))
     (avgStab_congr (avgStab_mul (msStab_comp hφ hQ) (msStab_const 1)) fun _ _ => mul_one _)
   intro ε hε'
@@ -101,7 +101,7 @@ theorem trained_avg_limit {t : ℕ} (ht : t ≤ C.T) {b : ℕ} (hb : b < C.B) (k
       (eg fun c : Fin C.lay.tK => muMo C μ ks (nzExec ε0) act dact dl η lam Ws c)))
       = ∑ i, φ (trainQ C μ ks act dact dl η lam ε0 Ws k t b i) := fun n Ws => by
     obtain ⟨-, h1, h2, hv⟩ := muState_out (C := C) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl)
-      (η := η) (lam := lam) (ε0 := ε0) (Ws := Ws) hB ht hb
+      (η := η) (lam := lam) (ε0 := ε0) (Ws := Ws) ht hb
     refine Finset.sum_congr rfl fun i _ => congrArg φ ?_
     have hrow : trainQ C μ ks act dact dl η lam ε0 Ws k t b i
         = trainB C μ ks act dact dl η lam (nzExec ε0) k t b (muRw C μ ks (nzExec ε0) act dact dl η lam Ws i)
