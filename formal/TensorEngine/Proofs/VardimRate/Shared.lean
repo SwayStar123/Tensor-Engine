@@ -72,47 +72,54 @@ theorem ae_shared_zero_pivot (P : PLProgram S T L p) (hf : S.Forward T) :
     exact hE k u hk hu
   · exact ae_of_all _ fun E h => absurd h hn
 
-omit [DecidableEq C] in
-/-- P72 Lemma 5 pathwise: on the strong-law event every random coefficient path carries the class average. -/
-theorem shared_linearAverage_tendsto {E : ℕ → Fin T → ℝ}
-    (hU : ∀ k ≤ T, ∀ (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
-      Tendsto (prefixAverage k g E) atTop (𝓝 (∫ ξ, g ξ ∂stdPi k)))
-    {k : ℕ} (hk : k ≤ T) (c : C) {f : (Fin k → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf)
-    {Λ : (C → ℕ) → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ} (hΛ : Tendsto Λ (profileAtTop C) (𝓝 A₀)) :
-    Tendsto (fun n => linearAverage n c f (Λ n) (restrictSeeds n E)) (profileAtTop C)
-      (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) := by
-  obtain ⟨w, Lw, q, hw, hrow⟩ := linear_test_envelope A₀ hf
-  have hw' : Tendsto (fun n => rowAverage n c w (restrictSeeds n E)) (profileAtTop C)
-      (𝓝 (∫ ξ, w ξ ∂stdPi k)) := (hU k hk w Lw q hw).comp (tendsto_apply_profileAtTop c)
-  have hf' : Tendsto (fun n => rowAverage n c (fun u => f (mv A₀ u)) (restrictSeeds n E)) (profileAtTop C)
-      (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) :=
-    (hU k hk _ _ _ (PseudoLipschitz.comp_mv hf A₀)).comp (tendsto_apply_profileAtTop c)
-  exact linearAverage_tendsto (ι := C → ℕ) (Λ := Λ) c (fun n => n) (fun n => restrictSeeds n E) hrow hΛ hw' hf'
+section Generic
 
-/-- P72 Prop 20, factor step: on one test-free good set the factors converge on the whole lattice. -/
-theorem shared_factor_tendsto (P : PLProgram S T L p) (hf : S.Forward T) {E : ℕ → Fin T → ℝ}
-    (hU : ∀ k ≤ T, ∀ (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
-      Tendsto (prefixAverage k g E) atTop (𝓝 (∫ ξ, g ξ ∂stdPi k)))
-    (hZ : ∀ n : C → ℕ, (∀ c, 0 < n c) → ∀ k ≤ T, ∀ u < k,
-      cholRec S.mat (refGram S T k) u u = 0 → cholRec S.mat (sampleGram S n T k (restrictSeeds n E)) u u = 0) :
-    ∀ k ≤ T, Tendsto (fun n => sampleFactor S n T k (restrictSeeds n E)) (profileAtTop C) (𝓝 (refFactor S T k)) := by
-  intro k
-  induction k with
-  | zero => exact fun _ => tendsto_const_nhds.congr fun _ => Subsingleton.elim _ _
-  | succ k ih =>
-    intro hk
-    have hlt : k < T := hk
-    have hA := ih hlt.le
-    refine sampleFactor_succ_tendsto S (ι := C → ℕ) (fun n => n) (fun n => restrictSeeds n E) hA fun t => ?_
-    refine cholRec_tendsto S.mat k (fun n => sampleGram S n T k (restrictSeeds n E)) (refGram S T k)
-      (fun a ha b hb hm => ?_) (fun u hu _ h0 => ?_) t
-    · -- Each Gram entry is a class average along the converging factors.
+variable {ι : Type*} {l : Filter ι} (n : ι → C → ℕ) (E : (z : ι) → Seeds (n z) T)
+
+omit [Nonempty C] [DecidableEq C] in
+/-- P72 Lemma 5 along any filter on which every fixed PL class average converges. -/
+theorem linearAverage_tendsto_of
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
+      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+    {k : ℕ} (hk : k ≤ T) (c : C) {f : (Fin k → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf)
+    {Λ : ι → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ} (hΛ : Tendsto Λ l (𝓝 A₀)) :
+    Tendsto (fun z => linearAverage (n z) c f (Λ z) (E z)) l (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) := by
+  obtain ⟨w, Lw, q, hw, hrow⟩ := linear_test_envelope A₀ hf
+  exact linearAverage_tendsto (Λ := Λ) c n E hrow hΛ (hfix k hk c w Lw q hw)
+    (hfix k hk c _ _ _ (PseudoLipschitz.comp_mv hf A₀))
+
+/-- P72 Prop 20 along any filter with fixed PL averages, eventual positivity and exact zero pivots. -/
+theorem empiricalAverage_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
+      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+    (hpos : ∀ᶠ z in l, ∀ c, 0 < n z c)
+    (hzero : ∀ k ≤ T, ∀ u < k, cholRec S.mat (refGram S T k) u u = 0 →
+      ∀ᶠ z in l, cholRec S.mat (sampleGram S (n z) T k (E z)) u u = 0)
+    (c : C) {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
+    Tendsto (fun z => empiricalAverage S (n z) (cropHistory S (n z) (resampled S (n z) T T (E z))) c ψ) l
+      (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
+  -- The coefficient factors converge stage by stage.
+  have hfac : ∀ k ≤ T, Tendsto (fun z => sampleFactor S (n z) T k (E z)) l (𝓝 (refFactor S T k)) := by
+    intro k
+    induction k with
+    | zero => exact fun _ => tendsto_const_nhds.congr fun _ => Subsingleton.elim _ _
+    | succ k ih =>
+      intro hk
+      have hlt : k < T := hk
+      have hA := ih hlt.le
+      refine sampleFactor_succ_tendsto S n E hA fun t => ?_
+      refine cholRec_tendsto S.mat k (fun z => sampleGram S (n z) T k (E z)) (refGram S T k)
+        (fun a ha b hb hm => ?_) (fun u hu _ h0 => hzero k hlt.le u hu h0) t
+      -- Each Gram entry is a class average along the converging factors.
       obtain ⟨Lf, pf, hpl⟩ := gramTest_pl S P k a b
-      refine (shared_linearAverage_tendsto hU hlt.le (S.inputClass a) hpl hA).congr' ?_
-      filter_upwards [eventually_pos_profileAtTop] with n hn
-      exact (sampleGram_eq_linearAverage S hf hlt ha hb hm n hn _).symm
-    · filter_upwards [eventually_pos_profileAtTop] with n hn
-      exact hZ n hn k hlt.le u hu h0
+      refine (linearAverage_tendsto_of n E hfix hlt.le (S.inputClass a) hpl hA).congr' ?_
+      filter_upwards [hpos] with z hz
+      exact (sampleGram_eq_linearAverage S hf hlt ha hb hm (n z) hz _).symm
+  rw [forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => one_pos)]
+  simp only [empiricalAverage_crop_resampled]
+  exact linearAverage_tendsto_of n E hfix le_rfl c (classTest_pl S c ψ hψ) (hfac T le_rfl)
+
+end Generic
 
 end Forward
 
@@ -128,10 +135,14 @@ theorem vardim_shared_innovations_as (P : PLProgram S T L p) (hf : S.Forward T) 
   refine ⟨Forward.sharedHistory_law S P hf, ?_⟩
   filter_upwards [Forward.ae_prefixAverage_pl (T := T), Forward.ae_shared_zero_pivot S P hf] with E hU hZ
   rintro c ψ ⟨Lψ, pψ, hψ⟩
-  rw [← tendsto_profileAtTop_iff, forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => one_pos)]
-  simp only [Forward.sharedHistory, Forward.empiricalAverage_crop_resampled]
-  exact Forward.shared_linearAverage_tendsto hU le_rfl c (Forward.classTest_pl S c ψ hψ)
-    (Forward.shared_factor_tendsto S P hf hU hZ T le_rfl)
+  rw [← tendsto_profileAtTop_iff]
+  -- On this one test-free event, every class average along every profile reads the strong-law limits.
+  refine Forward.empiricalAverage_tendsto_of S (l := profileAtTop C) (fun n => n)
+    (fun n => Forward.restrictSeeds n E) P hf (fun k hk c g L p hg => ?_) eventually_pos_profileAtTop
+    (fun k hk u hu h0 => ?_) c hψ
+  · exact (hU k hk g L p hg).comp (tendsto_apply_profileAtTop c)
+  · filter_upwards [eventually_pos_profileAtTop] with n hn
+    exact hZ n hn k hk u hu h0
 
 namespace GaussianInputs
 
