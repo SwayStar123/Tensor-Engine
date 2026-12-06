@@ -88,10 +88,79 @@ def encode_plain(value) -> bytes | None:
         return None
 
 
+class Undigestable(Exception):
+    pass
+
+
+class _Structure:
+    """A digest of what a value holds, blind to which equal parts are one object (an earlier call's interned values
+    share differently): atoms by value; dicts, lists and tuples in order; sets by their sorted items' digests; a
+    function or class by its name (a `Placeholder` as its function); an object by its class and state (its
+    `__reduce_ex__`'s when its class defines one, else its attributes and slots); a cycle by its depth on the path."""
+
+    def __init__(self):
+        self.done: dict[int, bytes] = {}
+        self.path: dict[int, int] = {}
+        self.kept = []      # (the values digested stay alive: their ids are not reused during the walk)
+
+    def __call__(self, value) -> bytes:
+        key = id(value)
+        if key in self.done:
+            return self.done[key]
+        if key in self.path:
+            return b"cycle %d" % (len(self.path) - self.path[key])
+        self.path[key] = len(self.path)
+        try:
+            found = hashlib.sha256(self._parts(value)).digest()
+        finally:
+            del self.path[key]
+        self.done[key] = found
+        self.kept.append(value)
+        return found
+
+    def _parts(self, value) -> bytes:
+        cls = type(value)
+        if cls in (int, float, complex, bool, type(None), str, bytes):
+            return f"{cls.__name__}:{value!r}".encode()
+        if cls in (list, tuple):
+            return cls.__name__.encode() + b"".join(map(self, value))
+        if cls is dict:
+            return b"dict" + b"".join(self(k) + self(v) for k, v in value.items())
+        if cls in (set, frozenset):
+            return cls.__name__.encode() + b"".join(sorted(map(self, value)))
+        if isinstance(value, Placeholder):
+            return f"function:{value.module}.{value.qualname}".encode()
+        if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType, types.MethodType,
+                              types.ModuleType)):
+            name = value.__name__ if isinstance(value, types.ModuleType) else value.__qualname__
+            owner = self(value.__self__) if isinstance(value, types.MethodType) else b""
+            return f"named:{getattr(value, '__module__', '')}.{name}".encode() + owner
+        head = f"{cls.__module__}.{cls.__qualname__}".encode()
+        if cls.__reduce_ex__ is not object.__reduce_ex__ or cls.__reduce__ is not object.__reduce__:
+            try:
+                reduced = value.__reduce_ex__(4)
+            except Exception as error:
+                raise Undigestable(f"{head!r}: {error}") from None
+            return head + self(reduced if isinstance(reduced, tuple) else (reduced,))
+        state = vars(value) if hasattr(value, "__dict__") else {}
+        slots = [name for klass in cls.__mro__ for name in getattr(klass, "__slots__", ())
+                 if isinstance(name, str) and name not in ("__dict__", "__weakref__")]
+        return head + self(dict(state)) + self(tuple(getattr(value, name, Undigestable) for name in slots))
+
+
 def outcome_digest(raised: bool, value, args, kwargs) -> str | None:
-    """The digest of a call's outcome: its result or exception, and the arguments as it left them."""
-    data = encode((raised, value, args, kwargs))
-    return None if data is None else hashlib.sha256(data).hexdigest()
+    """The `_Structure` digest of a call's outcome: its result or exception, and the arguments as it left them; None
+    when a part has no digest."""
+    if raised:
+        value = (type(value), value.args, dict(vars(value)))
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(limit, 200_000))     # a long chain of objects (a graph's ops) is walked depth first
+    try:
+        return _Structure()((raised, value, args, kwargs)).hex()
+    except (Undigestable, RecursionError):
+        return None
+    finally:
+        sys.setrecursionlimit(limit)
 
 
 def resolve(module: str, name: str):
