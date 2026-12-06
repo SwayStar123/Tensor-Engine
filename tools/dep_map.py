@@ -90,6 +90,7 @@ OWN = "tools/dep_map.py"
 OWN_FILES = (OWN, "tools/dep_map_derive.py")
 ENGINE = "tensor_engine/"
 RECORDER = None     # the process's `Recorder`, which `Watched` reports to
+RECORDING = "DEP_MAP_RECORDING"     # set in a recording's process (conftest then shares no derivation)
 TEST_FILE = re.compile(r"tests/test_\w+\.py")
 LEAN = frozenset({"lake", "lean"})
 SPAWNS = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn"})
@@ -946,6 +947,7 @@ class Inventory:
 
 def child(out: str, file: str, basetemp: str):
     config = suite_config(file)     # before recording: its `git` is no test's
+    os.environ[RECORDING] = "1"
     recorder, inventory = Recorder(), Inventory()
     flagged = list(filter(None, os.environ.get(PREIMPORT, "").split(",")))
     status = pytest.main([file, "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: this child's file

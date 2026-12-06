@@ -55,7 +55,7 @@ import pytest
 import torch
 from packaging.requirements import Requirement
 
-from tests import cached, disk_cache, prebuild
+from tests import cached, derive_cache, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
 from tools import dep_map, test_select
@@ -539,6 +539,8 @@ def pytest_configure(config):
         config.stash[prebuild.RUN_NONCE] = uuid.uuid4().hex
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
     prebuild.guard()
+    if dep_map.RECORDING not in os.environ:     # a recording keys each call itself (`tools/dep_map_derive.py`)
+        derive_cache.install()
     config.pluginmanager.register(UnsureFiles(), "unsure files")
     if not config.option.collectonly:
         config.pluginmanager.register(Prebuild(config), "prebuild")

@@ -14,6 +14,8 @@ A function a pickle cannot name (a lambda, a local function) is pickled as a `Pl
 calls one gives no digest, so its file is selected. Digests rest on a fixed PYTHONHASHSEED (a set pickles in its
 iteration order).
 """
+import ast
+import functools
 import hashlib
 import importlib
 import io
@@ -24,6 +26,7 @@ import resource
 import sys
 import time
 import types
+from pathlib import Path
 
 BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"))
 ENGINE = "tensor_engine"
@@ -114,6 +117,15 @@ def call(blob: bytes) -> str:
     return outcome_digest(raised, value, args, kwargs) or UNKNOWN
 
 
+@functools.cache
+def own_globals(file: str | None) -> frozenset[str]:
+    """The names a module's functions declare ``global``."""
+    if file is None or not file.endswith(".py"):
+        return frozenset()
+    tree = ast.parse(Path(file).read_text(encoding="utf-8"))
+    return frozenset(name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names)
+
+
 class Pristine:
     """The engine's module and class bindings as imported and the suite's steering variables (`variables`): a call
     made after a test rebound or set one (a monkeypatch) is not a function of its input alone."""
@@ -139,8 +151,12 @@ class Pristine:
 
     @staticmethod
     def bindings(module) -> dict:
-        found = {}
+        """Each binding's identity, the module's class attributes' too, but the names its own code declares global
+        (its state: a counter, a lazily bound import)."""
+        found, managed = {}, own_globals(getattr(module, "__file__", None))
         for key, value in list(vars(module).items()):
+            if key in managed:
+                continue
             found[key] = id(value)
             if isinstance(value, type) and value.__module__ == module.__name__:
                 found.update({(key, attribute): id(item) for attribute, item in list(vars(value).items())})
@@ -153,8 +169,6 @@ class Pristine:
 
     def intact(self) -> bool:
         if self.variables() != self.environ:
-            if os.environ.get("DEP_MAP_DEBUG"):
-                open("/tmp/dbg/trace.txt", "a").write(f"ENV {set(self.variables().items()) ^ set(self.environ.items())}\n")
             return False
         for name, before in self.seen.items():
             module = sys.modules.get(name)
@@ -162,8 +176,6 @@ class Pristine:
                 return False
             now = self.bindings(module)
             if any(now.get(key) != value for key, value in before.items()):
-                if os.environ.get("DEP_MAP_DEBUG"):
-                    open("/tmp/dbg/trace.txt", "a").write(f"BOUND {name} {[k for k, v in before.items() if now.get(k) != v][:5]}\n")
                 return False
         return True
 
