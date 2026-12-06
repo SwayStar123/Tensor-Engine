@@ -33,6 +33,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
 from tests import bands
+from tests.carried_premises import assert_equal_but_carried
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -1470,12 +1471,14 @@ def _relu_feed(relu: bool):
 def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_selects():
     """Break-it A2. A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
     value passes through it (7.07e-5, the executed RMS), so the norm reads the floor-bound branch its moment (~5e-9)
-    is on, as without the ReLU, and the measured slopes are the derived ones (not the eps-free reading's -1)."""
-    d = derive_for(_relu_feed(True), ADAM)
+    is on, as without the ReLU (its rule stating the ReLU's premises too), and the measured slopes are the derived ones
+    (not the eps-free reading's -1)."""
+    d, bare = derive_for(_relu_feed(True), ADAM), derive_for(_relu_feed(False), ADAM)
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
     assert base[:2] == (pytest.approx(1e-4 * 0.5 ** 0.5), EXACT) and floor_bound(op)
-    assert parameterize(d, ADAM)["norm"] == parameterize(derive_for(_relu_feed(False), ADAM), ADAM)["norm"]
+    assert_equal_but_carried({"norm": parameterize(d, ADAM)["norm"]}, {"norm": parameterize(bare, ADAM)["norm"]},
+                             d, bare)
     assert _within(base, _executed_squares(d, op.inputs[0].name))
     assert not _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
 

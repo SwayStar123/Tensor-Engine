@@ -4022,7 +4022,16 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     out.param_stated = {name: tuple(s for s in items if s not in sized) for name, items in d.param_stated.items()}
     out.stated = tuple(s for s in d.stated if s not in sized)
     _size_all_eps(out, optimizer)
+    # a premise stated again keeps its place: a sizing that agrees with ``d``'s states its premises in ``d``'s order
+    out.param_stated = {name: _in_order(d.param_stated.get(name, ()), items)
+                        for name, items in out.param_stated.items()}
+    out.stated = _in_order(d.stated, out.stated)
     return out
+
+
+def _in_order(old: tuple, new: tuple) -> tuple:
+    """``new``, those also in ``old`` in ``old``'s order first."""
+    return _union(tuple(s for s in old if s in new), new)
 
 
 OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")   # what `_for` sets per parameter
@@ -4511,8 +4520,10 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
                 f"readers of {op.output.name} building that part's slice at the whole gradient"))
             decisions.append((Decision.BOUNDED, f"{op.output.name}: {t.name}'s slice read above its built one "
                                                 "(NotMaximal)"))
-    if concats and not undecided:
+    if concats and not undecided:      # decided: off the rules too (`_export_premises` put it on those reading it)
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
+        d.param_stated = {name: tuple(s for s in items if s is not INPUT_PROPORTIONAL_UPDATE)
+                          for name, items in d.param_stated.items()}
         for outcome, reason in decisions:
             decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
 
@@ -7114,7 +7125,9 @@ def _own_copy(d: Derivation) -> Derivation:
             return [copied(v, depth - 1) for v in value]
         if isinstance(value, dict):
             return {k: copied(v, depth - 1) for k, v in value.items()}
-        return replace(value) if isinstance(value, ParamResult) else value
+        if isinstance(value, ParamResult):      # with its own containers, one level (`ParamResult.layers`)
+            return replace(value, **{f.name: copied(getattr(value, f.name), 1) for f in fields(value) if f.init})
+        return value
     return replace(d, **{f.name: copied(getattr(d, f.name), _OWN_DEPTH) for f in fields(d) if f.init})
 
 

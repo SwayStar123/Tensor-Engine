@@ -337,11 +337,13 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
-              position_index=None) -> Tensor:
-        """Select fractional feature ranges or positions, then regroup into the output dimensions."""
+              position_index=None, physical_index=None) -> Tensor:
+        """Select fractional feature ranges or positions (or one entry of a physical axis), then regroup into the output
+        dimensions."""
         attrs = {} if select is None else {"select": dict(select)}
-        if position_index is not None:
-            attrs["position_index"] = position_index
+        for key, index in (("position_index", position_index), ("physical_index", physical_index)):
+            if index is not None:
+                attrs[key] = index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------

@@ -683,15 +683,18 @@ def test_primitive_capture_laws_by_branch():
     assert law("pool", [D, F], assumptions=joint) is D
     assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]
 
+    # a concat reads its executed part counts off its graph (`concat.concat_counts`): two equal fixed parts
+    g = Graph()
+    part = g.dim("part")
+    cat = g.concat([g.input(name, part, encoding="dense") for name in ("x0", "x1")], (g.dim("cat"),), "cat").producer
     big, small = Mono(), Mono.of(width=-1)
-    assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": big}) is M
-    assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is D
-    assert law("concat", [M, D], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is M
+    assert of(cat).capture_law(cat, [D, M], Scales({"x0": big, "x1": big})) is M
+    assert of(cat).capture_law(cat, [D, M], Scales({"x0": big, "x1": small})) is D
+    assert of(cat).capture_law(cat, [M, D], Scales({"x0": big, "x1": small})) is M
     envelope = mono_max([Mono.of(width=1), Mono.of(depth=1)])           # piecewise: no single power law
-    assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is D
+    assert of(cat).capture_law(cat, [D, M], Scales({"x0": envelope, "x1": small})) is D
     # the input selection squares the envelope scale like the law does: 2*max(w, d) leads 2*w, while the raw max(w, d)
     # would cross 2*w
-    cat = SimpleNamespace(kind="concat", inputs=[tensor("x0"), tensor("x1")], attrs={})
     assert of(cat).capture_inputs(cat, [D, M], {"x0": envelope, "x1": Mono.of(width=1)}) == (0,)
 
 
