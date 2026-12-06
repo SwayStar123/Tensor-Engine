@@ -260,7 +260,8 @@ def Represents {N} (θ : ∀ n, MoeW N n → MoeW N n) : Prop :=
 /-- Astra §2, common initialization [S]. The untrained state has writable seed
 columns and Gaussian matrix actions directly by the constructors. -/
 lemma init_represents (N) : Represents (N := N) (fun _ w => w) := by
-  sorry
+  exact ⟨Writable.input, Writable.router, Writable.readout,
+    fun second tr e _ hx => Writable.query second tr e hx⟩
 
 /-- Astra §2, scalar regularity [M]. Both gate and gate-gradient prefactors are locally
 C¹,¹ as functions of logits; outside S (including S empty) no reciprocal is needed. -/
@@ -330,7 +331,26 @@ lemma logit_columns (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11
     (η : ℝ) (xs : Fin B → Fin 2 → ℝ) :
     ∃ x : Key T B N → Col N, (∀ a, Writable N (x a)) ∧ ∀ i n w,
       mean (x i) n w = frozenLogit act dact φ dφ η dl xs w i := by
-  sorry
+  let θ (A : Hist (T + 1) B N) (t n : ℕ) (w : MoeW N n) :=
+    moeSgdFrozen act dact φ dφ (1 / (n : ℝ)) η dl xs A w t
+  have hθ (A : Hist (T + 1) B N) (t : ℕ) : Represents (θ A t) := by
+    induction t with
+    | zero => exact init_represents N
+    | succ t ih =>
+      exact step_represents hs hl η xs (fun b => if h : t < T + 1 then A ⟨t, h⟩ b else ∅) ih
+  let θi (i : Key T B N) := θ i.1 i.2.1.val
+  refine ⟨fun i n w j => wQ (θi i n w) i.2.2.2 j * moeH act (θi i n w) (xs i.2.2.1) j,
+    ?_, ?_⟩
+  · intro i
+    have hw : Represents (θi i) := hθ i.1 i.2.1.val
+    have hh1 : Writable N (fun n w j => moeH1 (θi i n w) (xs i.2.2.1) j) := by
+      simpa only [moeH1, Ops.linear_apply, mul_one, Fin.sum_univ_two] using
+        (Writable.add (Writable.mul (hw.1 0) (Writable.const (xs i.2.2.1 0)))
+          (Writable.mul (hw.1 1) (Writable.const (xs i.2.2.1 1))))
+    exact Writable.mul (hw.2.1 i.2.2.2) (Writable.scaleMap hs.act_c11 hh1)
+  · intro i n w
+    simp only [mean, frozenLogit, θi, θ, moeLogit, div_eq_mul_inv, one_mul]
+    exact mul_comm _ _
 
 /-- Fixed ordering for physical labels: W_e,W2_e then the dummy matrices for U,Q,v. -/
 abbrev MatCount (N : ℕ) := (N+N) + (2+N+1)
