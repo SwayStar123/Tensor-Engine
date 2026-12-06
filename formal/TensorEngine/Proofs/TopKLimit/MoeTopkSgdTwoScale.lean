@@ -2,6 +2,7 @@
    fluctuation field to the executed history, applied to B6's field. -/
 import TensorEngine.Proofs.TopKLimit.NoReachableSplitIff
 import TensorEngine.Proofs.TopKLimit.RouteLexHistoryTransfer
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt
 
 open MeasureTheory Filter Topology
 
@@ -115,8 +116,12 @@ theorem moe_topk_sgd_two_scale_of_clt (act dact φ dφ : ℝ → ℝ) (hφ : Str
   ext θ
   simp only [Set.mem_ofPred_eq, hkey, histRec_frozenLogit act dact φ dφ hφ]
 
-/-- B5: transfer the executed history under the joint CLT and the split criterion. -/
-theorem moe_topk_sgd_two_scale_identity_holds : moe_topk_sgd_two_scale_identity :=
-  moe_topk_sgd_two_scale_of_clt
+/-- B5: B6's Gaussian field, then the transfer above. -/
+theorem moe_topk_sgd_two_scale_identity_holds : moe_topk_sgd_two_scale_identity := by
+  intro T B N act dact ddact φ dφ ddφ hsm k hk η dl ddl hdl xs
+  obtain ⟨a, R, hCLT, -⟩ :=
+    moe_frozen_gaussian_clt_identity_holds (T := T) (N := N) act dact ddact φ dφ ddφ hsm η dl ddl hdl xs
+  exact ⟨a, R, hCLT, fun hsplit H => moe_topk_sgd_two_scale_of_clt act dact φ dφ hsm.φ_mono k hk η dl xs a R hCLT
+    hsplit H⟩
 
 end TensorEngine
