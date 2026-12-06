@@ -788,8 +788,10 @@ ASSUMPTION_DISPOSITIONS = {
                      "`Assumptions.route_margin_exponent`, default 1) at the ranking tensor; Lean proves the flip "
                      "probability's power bracket and its exponent reading (claims.ROUTE_FLIP), not the margin's law "
                      "(p22 Lemmas 8-9, unverified)"),
-    "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
-                                "output's maximality does not force it (p22 Theorem 13)"),
+    "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step at the aligned "
+                                "gate gradient; the routed output's maximality does not force it (p22 Theorem 13); "
+                                "its step-0 shortfall under SGD or an eps not shrinking with the init gradient is "
+                                "proved o(1) on one layer (claims.MOE_ROUTER_FIRST_STEP_TIE)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
                            "margin (p22 Theorem 14, at init only; Counterexamples A and B); neither established nor "
                            "refuted in general: task 95 measured the tie on the engine's own router (task 86's "
