@@ -730,6 +730,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The experts' grown-map refutation was an unrealisable ray; AttnRes's norm reads are scale-free, stated](findings_log.md#2026-12-06--the-experts-grown-map-refutation-was-an-unrealisable-ray-attnress-norm-reads-are-scale-free-stated)
 - [a gradient reading is an interval: lower ends from paths both placed and attained](findings_log.md#2026-12-05--a-gradient-reading-is-an-interval-lower-ends-from-paths-both-placed-and-attained)
 - [eps sized from upper-only readings: fused mHC projections' mixing slices, AttnRes queries](findings_log.md#2026-12-05--eps-sized-from-upper-only-readings-fused-mhc-projections-mixing-slices-attnres-queries)
 - [A read is certain over a closed count class from a derived length L0, possible at every length](findings_log.md#2026-12-05--a-read-is-certain-over-a-closed-count-class-from-a-derived-length-l0-possible-at-every-length)

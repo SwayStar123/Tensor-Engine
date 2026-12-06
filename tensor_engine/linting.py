@@ -241,7 +241,7 @@ def _conflicts(derivation) -> list[Finding]:
 def _vanishing(graph, derivation) -> list[Finding]:
     found = []
     for read, ray in derivation.regimes().items():
-        if ray in (None, "unknown"):
+        if ray in (None, "unknown") or read.scale_free:      # a scale-free read's floor is stated, not a fault
             continue
         params = (read.tensor,) if read.parameter else nearest_params(graph, read.tensor)
         if read.ratio:      # a diagnostic: the tensor's init part against its trained part (e.g. head collapse)

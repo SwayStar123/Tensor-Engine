@@ -103,9 +103,9 @@ def test_attnres_derives_the_coefficients_of_its_prenorm_twin():
         assert (stack[name].init_std, stack[name].lr) == (stream[name].init_std, stream[name].lr), name
 
 
-def test_the_reads_fade_along_depth_and_their_norms_report_it():
-    """At a fixed embedding the reads are the state over n, L^-1: each norm after one reads a fading input, reported
-    degenerate along depth (`regimes`: a norm's eps is its only O(1) scale), with its eps crossover stated; the
+def test_the_reads_fade_along_depth_and_their_norms_state_it():
+    """At a fixed embedding the reads are the state over n, L^-1: each norm after one reads a fading input along depth
+    (`regimes`), scale-free above its eps (`Read.scale_free`), so its eps crossover is stated, not an issue; the
     pre-norm twin's stream does not fade."""
     stack, stream = _derived(True), _derived(False)
     reads = {op.output.name: op for op in stack.graph.ops if op.kind == "depth_read"}
@@ -113,9 +113,10 @@ def test_the_reads_fade_along_depth_and_their_norms_report_it():
         (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=stack_depth(op.inputs[0]))
         assert stack.forward[name] == stack.forward[op.inputs[0].name] + weight, name
     norms = {op.output.name for op in stack.graph.ops if op.kind == "norm" and op.inputs[0].name in reads}
-    faded = {r.op for r, ray in stack.regimes().items() if ray == {"depth": 1}}
-    assert faded == norms and norms <= {op for op, axis in stack.eps_crossovers() if axis == "depth"}
-    assert stack.unresolved == stack.degenerate_issues() and len(stack.unresolved) == len(norms)
+    faded = {r: ray for r, ray in stack.regimes().items() if ray == {"depth": 1}}
+    assert {r.op for r in faded} == norms and all(r.scale_free for r in faded)
+    assert norms <= {op for op, axis in stack.eps_crossovers() if axis == "depth"}
+    assert not stack.unresolved
     assert not stream.unresolved
 
 

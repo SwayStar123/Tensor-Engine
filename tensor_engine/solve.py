@@ -1992,6 +1992,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             partial[out] = dict(NO_CHANGE)
         required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
                     for read in primitives.of(op).regime_reads(op) if read.desideratum}
+        scale_free = {(op.inputs[read.input_index], read.what) for read in primitives.of(op).regime_reads(op)
+                      if read.divisor and not read.saturates and not read.desideratum and read.input_index is not None}
         for t, what, saturates, gain in dict.fromkeys(ctx.reads):
             if isinstance(t, str):        # the op's own parameter: its init scale and its update
                 sigma, mu, grown = live[t].sigma, live[t].mu, live[t].grown
@@ -2021,7 +2023,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             why = f"{t.name} is Theta(1) in training (read by {out.name})"
             read = Read(out.name, op.kind, t.name, what, saturates, gain, lower(forward_scale, why),
                         None if t.name in absorbed else lower(change_scale, why), desideratum=(t, what) in required,
-                        change_seen=not absorbed.get(t.name), change_open=bool(change_scale) and t.name in absorbed)
+                        change_seen=not absorbed.get(t.name), change_open=bool(change_scale) and t.name in absorbed,
+                        scale_free=(t, what) in scale_free)
             reads.append(read)
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:

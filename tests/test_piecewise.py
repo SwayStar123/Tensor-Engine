@@ -412,11 +412,13 @@ def test_random_writes_stay_within_the_streams_init_scale(optimizer):
 
 def test_a_stream_whose_start_does_not_change_is_read_at_its_init_scale():
     """Control: the start frozen at a given vanishing init (nothing upstream trains) has no first-step change, so the
-    stream is read at its init scale and the blocks' writer keeps the cap, its read reported degenerate."""
+    stream is read at its init scale and the blocks' writer keeps the cap, its norm's read vanishing (scale-free above
+    its floor: no issue)."""
     d = derive_for(readout_into_stack(frozen=True), ADAM, init={"merge": Mono.of(outer=-1)})
     assert d.assumptions.grown_starts == () and d.delta["merge"] is None
     assert d.params["mid.down"].mu == Mono.of(inner=-1, outer="-1/2")
-    assert any(issue.startswith("degenerate: norm mid.norm reads its input mid") for issue in d.issues)
+    assert any(r.op == "mid.norm" and r.scale_free and isinstance(ray, dict) for r, ray in d.regimes().items())
+    assert not any(issue.startswith("degenerate: norm") for issue in d.issues)
 
 
 def test_evaluate_derives_the_grown_starts_of_a_parameterization():

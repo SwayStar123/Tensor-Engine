@@ -39,6 +39,9 @@ class Read:
     desideratum: bool = False   # not saturating, yet a nondegeneracy desideratum (`RegimeRead.desideratum`)
     change_seen: bool = True    # False: the op ignores all of the input's change (`absorption`)
     change_open: bool = False   # the op may ignore part of the input's change: not known attained, still read
+    # a non-saturating divisor read that is no desideratum (a norm's input): the op is scale-free (above its floor, if
+    # any), so a vanishing read only nears that floor, which `floored divisor base branch` and its crossover carry
+    scale_free: bool = False
 
     @property
     def attained(self) -> bool:
@@ -190,7 +193,8 @@ class DesiderataReport:
                 if r.enforced and ray not in (None, "unknown")}
 
     def degenerate_issues(self) -> list[str]:
-        """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does."""
+        """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does (not a
+        `Read.scale_free` one)."""
         return self._regime_messages(diagnostic=False)
 
     def diagnostic_issues(self) -> list[str]:
@@ -201,7 +205,8 @@ class DesiderataReport:
         return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "
                 f"{'its trained scale' if r.ratio else 'its own O(1) scale'} on the ray {ray_label(ray)}: the read "
                 f"({'init / trained' if r.ratio else 'trained: init scale or change'}) {self._read(r)} vanishes there"
-                for r, ray in self.regimes().items() if r.diagnostic is diagnostic and ray not in (None, "unknown")]
+                for r, ray in self.regimes().items()
+                if r.diagnostic is diagnostic and not r.scale_free and ray not in (None, "unknown")]
 
     def read_set(self) -> ReadSet:
         """Its `reads` and `exempt`, or where it holds none (an evaluation `solve.evaluate` did not return) those read
