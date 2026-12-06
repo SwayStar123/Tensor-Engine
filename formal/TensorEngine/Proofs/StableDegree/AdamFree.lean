@@ -34,7 +34,7 @@ lemma initCols_eq (c : AdamMlp.Cfg) (T : ℕ) (n : ℕ) (Ws : Idx (AdamMlp.K T +
   have h2 : 2 ≤ AdamMlp.K T := by unfold AdamMlp.K; omega
   have hcongr := gvarsT_congr_X (AdamMlp.aMat T) AdamMlp.aTr (AdamMlp.Xexec c)
     (GenX.xM (fun _ => 1) (fun _ _ _ => 1) (fun _ _ _ => 0)) n Ws 2 (fun k hk G j => by
-      interval_cases k <;> simp [AdamMlp.Xexec, AdamMlp.phiRow, GenX.xM])
+      interval_cases k <;> simp [AdamMlp.Xexec, GenX.eventInput, AdamMlp.phiRow, GenX.xM])
   rw [← hcongr, ← GenX.gvarsT_restrictD (AdamMlp.aMat T) AdamMlp.aTr (AdamMlp.Xexec c) h2 Ws]
   funext i j
   simp only [initCols, AdamMlp.aA, eg, AdamMlp.aG]
