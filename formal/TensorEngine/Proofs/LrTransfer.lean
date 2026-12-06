@@ -23,6 +23,11 @@ theorem tanh_lr_transfer_order_one_every_horizon_identity_holds : tanh_lr_transf
 theorem lr_limit_transfer_identity_holds : lr_limit_transfer_identity :=
   LearningRateTransfer.lr_limit_transfer
 
+theorem heavy_ball_random_lr_limit_identity_holds : heavy_ball_random_lr_limit_identity := by
+  intro act dact dl h hd β wd T t ht ηn η0 hη
+  obtain ⟨B, hB⟩ := h.bdd_dact
+  exact LearningRateTransfer.heavyBall_random_lr_limit h.lip_act h.lip_dact hB hd β wd ht ηn η0 hη
+
 theorem lr_argmin_set_transfer_identity_holds : lr_argmin_set_transfer_identity :=
   LearningRateTransfer.lr_argmin_set_transfer
 

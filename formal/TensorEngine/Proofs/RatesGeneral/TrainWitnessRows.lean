@@ -166,7 +166,7 @@ lemma tPhi_3 (m u : Fin 3 → ℝ) : Ph y η 3 m u = eg u 0 :=
 
 lemma tPhi_6 (m u : Fin 6 → ℝ) : Ph y η 6 m u = (eg m 4 - y) * eg u 1 :=
   (tPhi_bIdx lAct lDact (lDl y) η 1 (by norm_num : 0 < 1) m u).trans
-    (by simp [d2F, vF, lDl, lDact, outIdx, bsz]; rfl)
+    (by simp [d2F, filterD2, vF_eq, lDl, lDact, outIdx, bsz]; rfl)
 
 lemma tPhi_8 (m u : Fin 8 → ℝ) : Ph y η 8 m u = eg u 0 - η * eg u 6 :=
   (tPhi_fIdx lAct lDact (lDl y) η 1 1 m u).trans
@@ -174,20 +174,20 @@ lemma tPhi_8 (m u : Fin 8 → ℝ) : Ph y η 8 m u = eg u 0 - η * eg u 6 :=
 
 lemma tPhi_other {k : ℕ} (hk : k < 12) (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) (m u : Fin k → ℝ) :
     Ph y η k m u = 1 := by
-  interval_cases k <;> simp_all [tPhi, posOf, stepOf, bsz]
+  interval_cases k <;> simp_all [tPhi, filterPhi, posOf, stepOf, bsz]
 
-lemma vF_zero (u m : ℕ → ℝ) : vF lAct lDact (lDl y) η 1 u m 0 = u 1 := by simp [vF]
+lemma vF_zero (u m : ℕ → ℝ) : vF lAct lDact (lDl y) η 1 u m 0 = u 1 := by simp [vF_eq]
 
 lemma h2F_zero (u m : ℕ → ℝ) : h2F lAct lDact (lDl y) η 1 u m 0 = u 3 := by
   rw [h2F_eq]
   simp [fIdx, bsz]
 
 lemma d2F_zero (u m : ℕ → ℝ) : d2F lAct lDact (lDl y) η 1 u m 0 = (m 4 - y) * u 1 := by
-  simp [d2F, vF_zero, lDl, lDact, outIdx, bsz]
+  simp [d2F, filterD2, vF_zero, lDl, lDact, outIdx, bsz]
 
 lemma vF_one (u m : ℕ → ℝ) :
     vF lAct lDact (lDl y) η 1 u m 1 = u 1 - η * ((m 4 - y) * u 3) := by
-  simp [vF, h2F_zero, lDl, lAct, outIdx, bsz]
+  simp [vF_eq, h2F_zero, lDl, lAct, outIdx, bsz]
 
 lemma h2F_one (u m : ℕ → ℝ) :
     h2F lAct lDact (lDl y) η 1 u m 1 = u 8 - η * (m 7 * ((m 4 - y) * u 1)) := by
@@ -196,25 +196,25 @@ lemma h2F_one (u m : ℕ → ℝ) :
 
 lemma d2F_one (u m : ℕ → ℝ) :
     d2F lAct lDact (lDl y) η 1 u m 1 = (m 9 - y) * (u 1 - η * ((m 4 - y) * u 3)) := by
-  simp [d2F, vF_one, lDl, lDact, outIdx, bsz]
+  simp [d2F, filterD2, vF_one, lDl, lDact, outIdx, bsz]
 
 lemma tPsi_4 (m u : Fin 4 → ℝ) : Ps y η 4 m u = eg u 1 * eg u 3 := by
-  simp [tPsi, posOf, stepOf, bsz, vF_zero, h2F_zero, lAct]
+  simp [tPsi, filterPsi, posOf, stepOf, bsz, vF_zero, h2F_zero, lAct]
 
 lemma tPsi_7 (m u : Fin 7 → ℝ) : Ps y η 7 m u = eg u 0 * (eg u 0 - η * eg u 6) := by
-  simp [tPsi, posOf, stepOf, bsz, h1F_succ, h1F_zero, lAct, lDact, bIdx]
+  simp [tPsi, filterPsi, posOf, stepOf, bsz, h1F_succ, h1F_zero, lAct, lDact, bIdx]
 
 lemma tPsi_9 (m u : Fin 9 → ℝ) : Ps y η 9 m u
     = (eg u 1 - η * ((eg m 4 - y) * eg u 3)) * (eg u 8 - η * (eg m 7 * ((eg m 4 - y) * eg u 1))) := by
-  simp [tPsi, posOf, stepOf, bsz, vF_one, h2F_one, lAct]
+  simp [tPsi, filterPsi, posOf, stepOf, bsz, vF_one, h2F_one, lAct]
 
 lemma tPsi_10 (m u : Fin 10 → ℝ) : Ps y η 10 m u
     = ((eg m 4 - y) * eg u 1) * ((eg m 9 - y) * (eg u 1 - η * ((eg m 4 - y) * eg u 3))) := by
-  simp [tPsi, posOf, stepOf, bsz, d2F_zero, d2F_one]
+  simp [tPsi, filterPsi, posOf, stepOf, bsz, d2F_zero, d2F_one]
 
 lemma tPsi_zero {k : ℕ} (hk : k < 12) (h4 : k ≠ 4) (h7 : k ≠ 7) (h9 : k ≠ 9) (h10 : k ≠ 10)
     (m u : Fin k → ℝ) : Ps y η k m u = 0 := by
-  interval_cases k <;> simp_all [tPsi, posOf, stepOf, bsz]
+  interval_cases k <;> simp_all [tPsi, filterPsi, posOf, stepOf, bsz]
 
 end Inputs
 

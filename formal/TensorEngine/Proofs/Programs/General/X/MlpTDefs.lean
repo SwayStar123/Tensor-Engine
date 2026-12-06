@@ -1,21 +1,12 @@
-/- NETSOR⊤+ program of T μP SGD steps of an MLP with an n x n hidden matrix W (definitions; statements in
-   `MlpT.lean`).
+/- Fixed-horizon GenX MLP for linear entry filters and diagonal matrix span maps.
 
-   Network x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained on one input ξ (|ξ| = 1) for T SGD steps with learning rate η n on
-   U, W and v. With W_t = W_0 − η Σ_(s<t) δh2_s x1_sᵀ/√n, U_t ξ = U_0 ξ − η Σ_(s<t) δh1_s and
-   v_t = v_0 − η Σ_(s<t) ℓ'(f_s) act(h2_s), every quantity is a function of the G-vars of W_0 (forward on x1_t,
-   transposed on δh2_t) and of scalar moments:
-     h1_0 = g_0 (= U_0 ξ),   v = g_1,
-     x1_t = act(h1_t),   h2_t = (W_0 x1_t/√n) − η Σ_(r<t) ⟨x1_r, x1_t⟩_n δh2_r,   f_t = ⟨v_t, act(h2_t)⟩_n,
-     δh2_t = ℓ'(f_t) v_t act'(h2_t),   δx1_t = (W_0ᵀ δh2_t/√n) − η Σ_(r<t) ⟨δh2_r, δh2_t⟩_n x1_r,
-     h1_(t+1) = h1_t − η δx1_t act'(h1_t).
-   Layout: instructions 0 (A 1: h1_0) and 1 (C 1: v), then T + 1 blocks of `bsz T = 2T + 3` instructions; block t
-   starts at 2 + t·bsz: positions r < T host the moments ⟨x1_r, x1_t⟩ (r < t), T is W forward on x1_t (`fIdx`), T + 1
-   hosts f_t (`outIdx`), T + 2 + r host ⟨δh2_r, δh2_t⟩ (r < t), 2T + 2 is W transposed on δh2_t (`bIdx`, t < T).
-   Every instruction that is not a use of W has its own fresh matrix with the constant input 1 (a placeholder: a
-   moment of stage b is visible only to the inputs of later stages). -/
+   Block t stores the overlaps of the current right factors with the previous right factors, the forward use
+   of W₀, the output moment, the left-factor overlaps, and the transposed use of W₀. The two initial rows
+   are the input and readout weights. Retention and accumulated history coefficients account for W − W₀
+   without introducing new random matrix uses. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
+import TensorEngine.Proofs.Programs.UpdateLinear
 
 noncomputable section
 
@@ -46,28 +37,81 @@ def bIdx (t : ℕ) : ℕ := 2 + (2 * T + 2 + bsz T * t)
 /-- The number of instructions. -/
 def tK : ℕ := 2 + bsz T * (T + 1)
 
-/-- h1_t from the G-vars (by index, `u`) and the moments (by index, `m`). -/
-def h1F (u m : ℕ → ℝ) : ℕ → ℝ
+/-- The first layer from the initialized matrix products and the past moments. -/
+def filterH1 (U W : HistoryLinear) (u m : ℕ → ℝ) : ℕ → ℝ
   | 0 => u 0
-  | t + 1 => h1F u m t
-      - η * (u (bIdx T t) - η * ∑ r : Fin t, m (qIdx T r t) * act (h1F u m r)) * dact (h1F u m t)
+  | t + 1 => U.entry t (filterH1 U W u m t) fun s =>
+    (W.retention s * u (bIdx T s) + ∑ r : Fin s, W.weight s r *
+      (m (qIdx T r s) * act (filterH1 U W u m r))) * dact (filterH1 U W u m s)
 termination_by t => t
-decreasing_by all_goals first | exact Nat.lt_succ_self _ | exact Nat.lt_succ_of_lt (Fin.isLt _)
+decreasing_by all_goals first | exact Nat.lt_succ_self _ | exact s.isLt | exact r.isLt.trans s.isLt
 
-/-- h2_t from the G-vars and the moments (with v_r = v_0 − η Σ_(s<r) ℓ'(f_s) act(h2_s) inside δh2_r). -/
-def h2F (u m : ℕ → ℝ) (t : ℕ) : ℝ :=
-  u (fIdx T t) - η * ∑ r : Fin t, m (pIdx T r t) * (dl (m (outIdx T r))
-      * (u 1 - η * ∑ s : Fin r, dl (m (outIdx T s)) * act (h2F u m s)) * dact (h2F u m r))
+/-- The second layer from the initialized matrix products and the past moments. -/
+def filterH2 (W V : HistoryLinear) (u m : ℕ → ℝ) (t : ℕ) : ℝ :=
+  W.retention t * u (fIdx T t) + ∑ r : Fin t, W.weight t r * (m (pIdx T r t) * (dl (m (outIdx T r))
+      * (V.retention r * u 1 + ∑ s : Fin r, V.weight r s * (dl (m (outIdx T s)) * act (filterH2 W V u m s)))
+      * dact (filterH2 W V u m r)))
 termination_by t
 decreasing_by all_goals first | exact r.isLt | exact (Fin.isLt _).trans r.isLt
 
-/-- The readout weights at step t: v_t = v_0 − η Σ_(s<t) ℓ'(f_s) act(h2_s). -/
-def vF (u m : ℕ → ℝ) (t : ℕ) : ℝ :=
-  u 1 - η * ∑ s : Fin t, dl (m (outIdx T s)) * act (h2F act dact dl η T u m s)
+/-- Readout weights from the row and its past outputs. -/
+def filterV (W V : HistoryLinear) (u m : ℕ → ℝ) (t : ℕ) : ℝ :=
+  V.retention t * u 1 + ∑ s : Fin t, V.weight t s *
+    (dl (m (outIdx T s)) * act (filterH2 act dact dl T W V u m s))
 
-/-- δh2_t = ℓ'(f_t) v_t act'(h2_t). -/
-def d2F (u m : ℕ → ℝ) (t : ℕ) : ℝ :=
-  dl (m (outIdx T t)) * vF act dact dl η T u m t * dact (h2F act dact dl η T u m t)
+/-- The left factor of the coherent hidden-matrix gradient. -/
+def filterD2 (W V : HistoryLinear) (u m : ℕ → ℝ) (t : ℕ) : ℝ :=
+  dl (m (outIdx T t)) * filterV act dact dl T W V u m t * dact (filterH2 act dact dl T W V u m t)
+
+lemma filterH2_eq {act dact dl T} {W V : HistoryLinear} (u m : ℕ → ℝ) (t : ℕ) :
+    filterH2 act dact dl T W V u m t = W.retention t * u (fIdx T t) +
+      ∑ r : Fin t, W.weight t r * (m (pIdx T r t) * filterD2 act dact dl T W V u m r) := by
+  conv_lhs => rw [filterH2]
+  rfl
+
+abbrev h1F (act dact : ℝ → ℝ) (η : ℝ) (T : ℕ) := filterH1 act dact T (sgdLinear η) (sgdLinear η)
+abbrev h2F (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) := filterH2 act dact dl T (sgdLinear η) (sgdLinear η)
+abbrev vF (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) := filterV act dact dl T (sgdLinear η) (sgdLinear η)
+abbrev d2F (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) := filterD2 act dact dl T (sgdLinear η) (sgdLinear η)
+
+section SgdRows
+
+variable {act dact dl η T}
+
+lemma h1F_succ (u m : ℕ → ℝ) (t : ℕ) :
+    h1F act dact η T u m (t + 1) = h1F act dact η T u m t
+      - η * (u (bIdx T t) - η * ∑ r : Fin t, m (qIdx T r t) * act (h1F act dact η T u m r))
+        * dact (h1F act dact η T u m t) := by
+  rw [h1F, filterH1, sgdLinear_entry, sgdEnt]
+  simp only [sgdLinear_retention, one_mul, Fin.val_last, sgdLinear_weight, ← Finset.mul_sum]
+  ring
+
+lemma h1F_zero (u m : ℕ → ℝ) : h1F act dact η T u m 0 = u 0 := by rw [h1F, filterH1]
+
+lemma vF_eq (u m : ℕ → ℝ) (t : ℕ) :
+    vF act dact dl η T u m t = u 1 - η * ∑ s : Fin t,
+      dl (m (outIdx T s)) * act (h2F act dact dl η T u m s) := by
+  simp only [vF, filterV, sgdLinear_retention, one_mul, sgdLinear_weight, ← Finset.mul_sum]
+  ring
+
+lemma d2F_eq (u m : ℕ → ℝ) (t : ℕ) :
+    d2F act dact dl η T u m t = dl (m (outIdx T t)) *
+      vF act dact dl η T u m t * dact (h2F act dact dl η T u m t) := rfl
+
+lemma h2F_unroll (u m : ℕ → ℝ) (t : ℕ) :
+    h2F act dact dl η T u m t = u (fIdx T t) - η * ∑ r : Fin t, m (pIdx T r t)
+      * (dl (m (outIdx T r)) * (u 1 - η * ∑ s : Fin r, dl (m (outIdx T s)) * act (h2F act dact dl η T u m s))
+        * dact (h2F act dact dl η T u m r)) := by
+  conv_lhs => rw [h2F, filterH2]
+  simp only [sgdLinear_retention, one_mul, sgdLinear_weight, sub_eq_add_neg, Finset.mul_sum, ← Finset.sum_neg_distrib, neg_mul]
+
+lemma h2F_eq (u m : ℕ → ℝ) (t : ℕ) :
+    h2F act dact dl η T u m t = u (fIdx T t)
+      - η * ∑ r : Fin t, m (pIdx T r t) * d2F act dact dl η T u m r := by
+  rw [h2F_unroll]
+  simp only [d2F, filterD2, vF_eq]
+
+end SgdRows
 
 /-- Block coordinates of an instruction k ≥ 2: step and position. -/
 def stepOf (k : ℕ) : ℕ := (k - 2) / bsz T
@@ -85,38 +129,60 @@ def tMat (k : ℕ) : Fin (tK T + 1) := if isW T k then 0 else ⟨min (k + 1) (tK
 def tTr (k : ℕ) : Bool := decide (2 ≤ k ∧ posOf T k = 2 * T + 2 ∧ stepOf T k < T)
 
 /-- Inputs: x^(fIdx t) = act(h1_t), x^(bIdx t) = δh2_t, constant 1 otherwise. -/
-def tPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
-  if 2 ≤ k ∧ posOf T k = T then act (h1F act dact η T (eg u) (eg m) (stepOf T k))
-  else if 2 ≤ k ∧ posOf T k = 2 * T + 2 ∧ stepOf T k < T then d2F act dact dl η T (eg u) (eg m) (stepOf T k)
+def filterPhi (U W V : HistoryLinear) : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
+  if 2 ≤ k ∧ posOf T k = T then act (filterH1 act dact T U W (eg u) (eg m) (stepOf T k))
+  else if 2 ≤ k ∧ posOf T k = 2 * T + 2 ∧ stepOf T k < T then filterD2 act dact dl T W V (eg u) (eg m) (stepOf T k)
   else 1
 
 /-- Moments: ⟨x1_r, x1_t⟩ (r < t), f_t = ⟨v_t, act(h2_t)⟩, ⟨δh2_r, δh2_t⟩ (r < t), 0 otherwise. -/
-def tPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
+def filterPsi (U W V : HistoryLinear) : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
   if 2 ≤ k ∧ posOf T k < T ∧ posOf T k < stepOf T k then
-    act (h1F act dact η T (eg u) (eg m) (posOf T k)) * act (h1F act dact η T (eg u) (eg m) (stepOf T k))
+    act (filterH1 act dact T U W (eg u) (eg m) (posOf T k)) * act (filterH1 act dact T U W (eg u) (eg m) (stepOf T k))
   else if 2 ≤ k ∧ posOf T k = T + 1 then
-    vF act dact dl η T (eg u) (eg m) (stepOf T k) * act (h2F act dact dl η T (eg u) (eg m) (stepOf T k))
+    filterV act dact dl T W V (eg u) (eg m) (stepOf T k) * act (filterH2 act dact dl T W V (eg u) (eg m) (stepOf T k))
   else if 2 ≤ k ∧ T + 2 ≤ posOf T k ∧ posOf T k < 2 * T + 2 ∧ posOf T k - (T + 2) < stepOf T k then
-    d2F act dact dl η T (eg u) (eg m) (posOf T k - (T + 2)) * d2F act dact dl η T (eg u) (eg m) (stepOf T k)
+    filterD2 act dact dl T W V (eg u) (eg m) (posOf T k - (T + 2)) * filterD2 act dact dl T W V (eg u) (eg m) (stepOf T k)
   else 0
+
+abbrev tPhi (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) := filterPhi act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η)
+abbrev tPsi (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) := filterPsi act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η)
 
 end MlpT
 
 /-! ### The program's arrays and the executed T-step training (statements in `MlpTExec.lean`) -/
+
+/-- The trainable arrays of the finite-width network. -/
+abbrev NetState (n : ℕ) := (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)
+
+/-- The update maps act on the gradients with their μP width factors removed. -/
+def historyStep (act dact dl : ℝ → ℝ) (U : EntMap) (W : MatMap) (V : EntMap)
+    {n : ℕ} (t : ℕ) (state : ℕ → NetState n) : NetState n :=
+  let u := fun s => (state s).1
+  let w := fun s => (state s).2.1
+  let v := fun s => (state s).2.2
+  let x : Fin 2 → ℝ := ![1, 0]
+  (fun i j => U t (u t i j) fun s => netDx1 act dact dl (w s) (u s) (v s) x i *
+      dact (netH1 (u s) x i) * x j,
+    W n t (w t) fun s i j => netDelta2 act dact dl (w s) (u s) (v s) x i * act (netH1 (u s) x j),
+    fun i => V t (v t i) fun s => dl (netOut act (w s) (u s) (v s) x) * act (netH2 act (w s) (u s) x i))
 
 section Exec
 
 variable (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ)
 
 /-- The G-vars of the T-step program at width n. -/
-abbrev tG : Fin n → Fin (tK T) → ℝ :=
-  gvarsT (tMat T) (tTr T) (xM (fun _ => 1) (tPhi act dact dl η T) (tPsi act dact dl η T)) n (tK T) Ws
+abbrev filterG (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : HistoryLinear) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) : Fin n → Fin (tK T) → ℝ :=
+  gvarsT (tMat T) (tTr T) (xM (fun _ => 1) (filterPhi act dact dl T U W V) (filterPsi act dact dl T U W V)) n (tK T) Ws
 
 /-- The empirical moments of the T-step program, by index. -/
-abbrev tMo : ℕ → ℝ := fun b => momF (tPsi act dact dl η T) (tG act dact dl η T Ws) b
+abbrev filterMo (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : HistoryLinear) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) : ℕ → ℝ := fun b => momF (filterPsi act dact dl T U W V) (filterG act dact dl T U W V Ws) b
 
 /-- The row of the full array, by index. -/
-abbrev tRw (j : Fin n) : ℕ → ℝ := eg (tG act dact dl η T Ws j)
+abbrev filterRow (act dact dl : ℝ → ℝ) (T : ℕ) (U W V : HistoryLinear) {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) (j : Fin n) : ℕ → ℝ := eg (filterG act dact dl T U W V Ws j)
+
+abbrev tG := filterG act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws
+abbrev tMo := filterMo act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws
+abbrev tRw := filterRow act dact dl T (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws
 
 /-- The executed network's weights after t SGD steps on x0 = (1, 0), starting from the program's arrays:
     U = [g0, 0], W = W_0 (matrix 0), v = g1. -/
