@@ -2847,7 +2847,7 @@ def _own_rows(names: list[str], *args, budget: float | None = None, row: Callabl
     return found
 
 
-def _own_at(name: str, own_rows: dict, *args, row: Callable | None = None):
+def _own_at(name: str, own_rows: dict, *args, row: Callable | None = None) -> tuple | dict | str:
     """Row ``name``'s ``row`` (default `_own_row`): read ahead (`_own_rows`), its logs replayed here, else read here."""
     if (found := own_rows.get(name)) is None:
         return (row or _own_row)(name, *args)
