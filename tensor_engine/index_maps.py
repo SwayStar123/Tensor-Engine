@@ -68,10 +68,11 @@ def exactly(index: frozenset | None) -> Reads:
 
 # ----- the relations an op's `index_map` states -----------------------------------------------------------------------
 # Output position p reads (on a pairwise tensor, its query's): "identity" p; "prefix" p and those before it;
-# "across", "all" every one; "permute", "gather", "regroup" one (a bijection; untracked; an axis order); ("pick", k);
-# ("slice", s); ("part", i) a positions concat's part; ("reduce", n) every one, n kept; ("table", supports) the
-# positions its row's support holds (a fixed table's nonzero entries per output position); ("window", covers) some, every
-# input position in some window where covers; ("block", dim) a pool's blocks; "top" not known. KEEPS keep its positions.
+# "across", "all" every one; "permute", "gather" (("gather", n): n output positions), "regroup" one (a bijection;
+# untracked; an axis order); ("pick", k); ("slice", s); ("part", i) a positions concat's part; ("reduce", n) every one,
+# n kept; ("table", supports) the positions its row's support holds (a fixed table's nonzero entries per output
+# position); ("window", covers) some, every input position in some window where covers; ("block", dim) a pool's blocks;
+# "top" not known. KEEPS keep its positions.
 KEEPS = frozenset({"identity", "prefix", "across", "permute"})
 FUNCTIONAL = frozenset({"identity", "permute", "gather", "regroup", "pick", "slice", "part"})     # one input position
 # the other lead axes (keys, a second position axis): the same, "part" joined, "reduce" read whole and dropped, "all"
@@ -213,14 +214,16 @@ def _source(graph: Graph, t: Tensor, analysis) -> Extent:
 
 
 def _input_axis(graph: Graph, t: Tensor):
-    """A graph input's position axis extent: its layout's after the batch's (a traced one its runtime extent, which a run
-    may change; one rewritten to its scale, a position reduction's, the recorded axis it is); None where it has none
-    there."""
+    """A graph input's position axis extent: its layout's (`counts.position_axis`; a traced one its runtime extent,
+    which a run may change; one rewritten to its scale, a position reduction's, the recorded axis it is); None where it
+    has none."""
+    from .counts import position_axis
     from .exponents import is_mono
     layout = t.physical_layout
-    if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
+    if layout is None or (k := position_axis(layout, t.dims)) is None:
         return None
-    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in graph.position_extents else layout[1]
+    entry = layout[k]
+    return ("input", t.name, k) if is_mono(entry) and (t.name, k) in graph.position_extents else entry
 
 
 def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
@@ -262,14 +265,16 @@ def _shared(graph: Graph, expr):
 def _recorded_axis(t: Tensor):
     """The position axis extent ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a bare
     number or scale there may be a size the trace saw, not an extent at every shape); None where it states none."""
+    from .counts import position_axis
     layout = t.physical_layout
-    entry = layout[1] if layout is not None and len(layout) >= 2 and layout[0] == "batch" else None
-    return entry if isinstance(entry, tuple) else None
+    k = None if layout is None else position_axis(layout, t.dims)
+    return None if k is None or not isinstance(layout[k], tuple) else layout[k]
 
 
 def _related(m: IndexMap, ins: list[Extent]) -> tuple:
     """(axis, count, sequence) the relations give: a positions concat's parts' sum, a pool's blocks, a slice's kept
-    positions, a reduction's kept ones, else the inputs' it keeps (broadcast where it keeps every input's; one's)."""
+    positions, a reduction's kept ones, a table's rows, a literal gather's, else the inputs' it keeps (broadcast where
+    it keeps every input's; one's)."""
     from .counts import POSITION_FREE, broadcast, largest_count
     axes, counts = [e.axis for e in ins], [e.count for e in ins]
     kinds = [x.kind for x in m.inputs]
@@ -286,6 +291,8 @@ def _related(m: IndexMap, ins: list[Extent]) -> tuple:
         return m.inputs[0].positions[1], None, False
     if kinds == ["table"]:
         return len(m.inputs[0].positions[1]), None, False
+    if kinds == ["gather"] and isinstance(m.inputs[0].positions, tuple):
+        return m.inputs[0].positions[1], None, False
     if kinds == ["slice"]:
         index = m.inputs[0].positions[1]
         bounds = (index.start, index.stop, index.step)

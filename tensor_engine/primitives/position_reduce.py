@@ -7,6 +7,7 @@ from typing import Literal, get_args
 from .. import provenance
 from ..assumptions import Stated
 from ..capture import averaged
+from ..counts import position_axis
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import SUMMED, Dim, count_value
@@ -64,8 +65,9 @@ class PositionReduce(Primitive):
 
     def index_map(self, op):
         # the reduced axes read whole; the output keeps one position of each (keepdim), a table's rows, or none
-        layout, attrs = op.inputs[0].physical_layout, op.attrs
-        if 1 not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
+        x, attrs = op.inputs[0], op.attrs
+        layout = x.physical_layout
+        if position_axis(layout, x.dims) not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
             return IndexMap((Map(keys="reduce"),), None)
         if attrs["operation"] == "table":     # row i reads the positions its nonzero entries weight
             return IndexMap((Map(("table", tuple(frozenset(j for j, entry in enumerate(row) if entry)

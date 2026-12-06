@@ -21,6 +21,7 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Absent, Fail, Flag, If, Or, Var, claim, present
+from ..counts import position_axis
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Moments, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes,
@@ -41,6 +42,11 @@ def _selection_rule(read, value):
 def _crops(attrs) -> dict:
     """The feature crops {axis: (lo, hi)}: none where the builder recorded no ``select`` (`Reshape.slice`)."""
     return attrs["select"] if "select" in attrs else {}
+
+
+def _literal(index) -> bool:
+    """Whether a position index is a nonempty list of integer positions (its length the gathered extent)."""
+    return isinstance(index, (list, tuple)) and bool(index) and all(type(i) is int for i in index)
 
 
 def _single(axis) -> bool:
@@ -246,16 +252,17 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return (0,) if axis == 2 and isinstance(index, Integral) and laid_out_pairwise(op.inputs[0]) else ()
 
     def index_map(self, op):
-        # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
-        # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):
-        # each output slot holds entries of one input slot; any other regroup keeps every entry somewhere; a feature
-        # select reads each selected dim's kept fraction
+        # a selection on the position axis (`position_axis`): an integer removes the axis, a slice keeps the positions
+        # it picks; on another lead axis, an unbind or an axis order over a known layout (its slot axes stay the
+        # input's slot axes): each output slot holds entries of one input slot; any other regroup keeps every entry
+        # somewhere; a feature select reads each selected dim's kept fraction
         attrs, x = op.attrs, op.inputs[0]
         axis, index = _selected(op)
         ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
-        if axis == 1:       # an integer picks one, a slice keeps the positions it picks, a list gathers
+        if axis is not None and axis == position_axis(x.physical_layout, x.dims):
+            # an integer picks one, a slice keeps the positions it picks, a list gathers (its length the output's)
             relation = Map(("pick", index) if isinstance(index, Integral) else ("slice", index)
-                           if isinstance(index, slice) else "gather")
+                           if isinstance(index, slice) else ("gather", len(index)) if _literal(index) else "gather")
         elif _keeps_positions(op):
             relation = Map()
         elif isinstance(axis, int) and axis >= 2:
