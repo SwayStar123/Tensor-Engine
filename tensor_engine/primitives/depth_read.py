@@ -40,6 +40,7 @@ from .. import certified, provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
 from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
@@ -245,11 +246,35 @@ class DepthRead(Primitive):
         return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
 
     def base_counts(self, op, graph):
+        """The keys' gradient read's fans (over the sources, into the features: `KEYS`) and the query's update's fan-in
+        (its logits sum the features: `DELTA`, `update_fan_in`). No positions count: the query's sign read's P_eff is
+        not its use count's (`positions_law`)."""
         blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
         return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
                           None if blocks is None else blocks + 1),
                 BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
-                          linear._base_size(op.output.dims)))
+                          linear._base_size(op.output.dims)),
+                self.update_fan_in(op, graph))
+
+    def update_fan_in(self, op, graph):
+        """The query's update moves each logit q . u_s, a sum over the features (`DELTA`)."""
+        return BaseCount("fan_in", "the query's features", semantics.quantity(FEATURES, op),
+                         linear._base_size(op.output.dims))
+
+    def positions_law(self, op, graph, ratios):
+        """`effective_positions.mixture` over the query's uses per step and `most_sources` at the build ``ratios``,
+        which it records (the bound moves with the uses and the stack's depth): its copies share one lr, and each row
+        behind them pools copies whose counts lie in the bracket. None where a count is unknown at the base or no copy
+        mixes two sources (one source: a zero gradient, no update). Not `DELTA`'s positions (depth^0): at fixed uses
+        those are an upper exponent for the coherence multiplier, and neither place the meeting nor order the
+        copies' gains."""
+        from ..effective_positions import mixture       # cycle: effective_positions imports the primitives
+        uses, sources = graph.base_uses.get(op.output.name), most_sources(op, graph, ratios)
+        if uses is None or sources is None or sources < 2:
+            return None
+        size = op.attrs.get("uses", ONE)
+        built = tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in size.axes | stack_depth(op.inputs[0]).axes))
+        return mixture(_whole(uses * size.factor(ratios), f"{op.output.name}'s uses"), sources, built)
 
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]
@@ -276,11 +301,13 @@ class DepthRead(Primitive):
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
-                   zero_init: bool = True, positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
+                   zero_init: bool = True, positions: Mono | None = None, uses: Mono | None = None,
+                   base_uses: int | None = None) -> Tensor:
         """A learned softmax mixture over the entries of the depth ``stack`` (and the in-block ``partial`` sum, one more
         source). ``query``: the pseudo-query's parameter name (default ``name``); ``zero_init``: start it at zero
         (exactly uniform weights at init, as AttnRes requires). ``positions``: P_eff of the query's gradient (default:
-        the graph's ``positions``). ``uses`` is its hard per-step outer-product count (default: the graph's)."""
+        the graph's ``positions``). ``uses`` is its hard per-step outer-product count (default: the graph's);
+        ``base_uses``: as `Linear.linear`'s."""
         try:
             start = stack_start(stack)
         except ValueError as error:
@@ -293,7 +320,7 @@ class DepthRead(Primitive):
         inputs = (stack,) if partial is None else (stack, partial)
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
                          **declared_positions(graph, stack, positions),
-                         uses=graph._parameter_uses(stack, stack.dims, uses, name))
+                         uses=graph._parameter_uses(stack, stack.dims, uses, name, base_uses))
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])  # a mixture of the stack's sources
@@ -403,13 +430,39 @@ class DepthRead(Primitive):
             raise FrontendError(f"{node.name}: depth_read's query {query.param} is used twice")
         builder.record_param(query.param, builder.params[0][query.param])
         feature_axes = tuple(i for i, axis in enumerate(stack.axes[:2] + stack.axes[3:]) if axis.role == "feat")
+        counts = builder.use_counts(node.name, feature_axis=feature_axes)
         t = builder.g.depth_read(stack.tensor, node.name, partial=None if partial is None else partial.tensor,
                                  query=query.param, zero_init=builder.is_zero(query.param),
-                                 uses=builder.parameter_uses(node.name, feature_axis=feature_axes))
+                                 uses=builder.factor(*counts), base_uses=counts[0])
         return Value(t, stack.axes[:2] + stack.axes[3:])
 
     def conformance_case(self):
         return attnres_case(axes=("width",))
+
+
+def _whole(count: float, what: str) -> int:
+    """``count`` as the whole number a build has of ``what``; refused otherwise (a ratio no build realises)."""
+    if count < 1 or not math.isclose(count, round(count), rel_tol=1e-9):
+        raise DerivationError(f"{what} at the build: {count:g} is no positive whole count")
+    return round(count)
+
+
+def most_sources(op, graph: Graph, ratios) -> int | None:
+    """The sources the read ``op``'s copy in its stack's last block mixes at the build ``ratios`` (to the base's), its
+    most: the start, the entries pushed before it ((blocks - 1) x the block's pushes, plus the pushes its stack input
+    is behind in the block: all of them for a read after the blocks) and its partial sum. None: the stack's base depth
+    is unknown."""
+    from . import of
+    start = stack_start(op.inputs[0])
+    base = graph.base_depths.get(start.output.name)
+    if base is None:
+        return None
+    blocks = _whole(base * stack_depth(op.inputs[0]).factor(ratios), f"{start.output.name}'s blocks")
+    behind, stack = 0, op.inputs[0]
+    while stack.producer is not start:
+        behind, stack = behind + 1, stack.producer.inputs[0]
+    pushes = sum(1 for o in graph.ops if of(o).stream_role == "update" and stack_start(o.output) is start)
+    return 1 + (blocks - 1) * pushes + behind + (len(op.inputs) - 1)
 
 
 def source_keys(values, features: tuple, eps: float = KEY_EPS):

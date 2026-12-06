@@ -71,9 +71,9 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, measurable, parts,
                primitives, rule_memo, rules)
-from .crossover import Crossover, Rise
-from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
-                              backward_cuts, loss_key_count, pairwise_contractions,
+from .crossover import BaseCount, Crossover, Rise
+from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
+                              premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, retake, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -92,7 +92,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
-                          beside, consumer_sum_noncancellation, entry_name, floor_rows_above_eps, held, joint_rule,
+                          beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
@@ -560,7 +560,8 @@ class Derivation(DesiderataReport):
                       tolerance: float | None = None) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
         (`crossovers_along`, `Crossover.crossed_by` at slope ``tolerance``): there the row's derived exponent does not
-        hold, so it bounds nothing over them."""
+        hold, so it bounds nothing over them. A law's location is its build's (`Crossover.held`): the measurement is
+        taken to hold that build (`validate._held_located` reads it unknown at another)."""
         lowest, widest = min(ratios), max(ratios)
         along = {key: tuple(c for c in found if c.crossed_by(lowest, widest, tolerance))
                  for key, found in self.crossovers_along(axis, step=step).items()}
@@ -1140,8 +1141,8 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     return Pruning(tuple(desiderata), tuple(current), tuple(steps))
 
 
-def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
-    """An upper-bound variable for max(terms), itself required to be <= 1."""
+def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str, kind: str = "term"):
+    """An upper-bound variable for max(terms), itself required to be <= 1; ``kind``: its term rows' `RowSource`."""
     if not terms:
         return None
     v = Affine.var(var)
@@ -1152,7 +1153,7 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
         ctx.frozen_terms.add(var)
     for term in terms:
         ctx.term_rows[len(ctx.rows)] = var          # the index of the one row `le` appends next
-        ctx.le(term - v, ONE, f"term of {var}", RowSource("term", var))
+        ctx.le(term - v, ONE, f"term of {var}", RowSource(kind, var))
     ctx.le(v, ONE, target_why, RowSource("bound", var))
     return v
 
@@ -2179,7 +2180,7 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     moved = [v for v in change[out].values() if v is not None]
     if out.name not in flow.derived:
         ctx.deviation_parts[(out, axis)] = (fwd[out], _bound_var(ctx, moved, Var("Vt", f"{out.name}@{axis}"),
-                                                                 f"{out.name}'s trained deviation is O(1)"))
+                                                                 f"{out.name}'s trained deviation is O(1)", "own"))
         return trained[out]
     operands = rules.operands(op)
     parts = [ctx.deviation_parts.get((t, axis), (None, None)) for t in operands]
@@ -2638,7 +2639,8 @@ def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> se
 
 class RowSource(NamedTuple):
     """What an LP row bounds, recorded where `build` emits it: ``kind`` "term" (a term of the upper-bound variable
-    ``var``), "stream" (a term of the residual stream change ``var``) or "bound" (``var`` <= 1)."""
+    ``var``), "own" (a term of ``var`` that is its tensor's own change: its definition), "stream" (a term of the
+    residual stream change ``var``) or "bound" (``var`` <= 1)."""
     kind: str
     var: Var
 
@@ -8250,31 +8252,45 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     (`parameterization.PastCrossover`)."""
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
+    premised: dict[Tensor, dict[str, tuple[Stated, ...]]] = {}  # by axis, the premises those readings rest on
+    moments: dict[Tensor, tuple[BaseCount, ...]] = {}     # the upstream divisors' moments that region is read from
     for op in graph.ops:
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
+        inherited = {axis: tuple(dict.fromkeys(s for t in op.inputs for s in premised.get(t, {}).get(axis, ())))
+                     for axis in {axis for t in op.inputs for axis in premised.get(t, {})}}
+        premised[op.output] = inherited
+        upstream_moments = tuple(dict.fromkeys(m for t in op.inputs for m in moments.get(t, ())))
+        moments[op.output] = upstream_moments
         primitive = primitives.of(op)
-        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
-        if found is None:
-            continue
-        moment, eps, side = found
+        if primitive.eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is None:
+            continue        # no floored divisor (whatever its bases): no base value read
+        moment, eps, side = primitive.eps_moment(op, [fwd[t] for t in op.inputs],
+                                                 [declared_base(t, graph) for t in op.inputs])
         bound = floor_bound(op)
         sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
         premise = ()
-        if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
-            premised = [None if b is None else b.premised() for b in (declared_base(t, graph) for t in op.inputs)]
-            lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], premised)
+        if side not in sides:       # no bound on the side read: a lower one under its inputs' premises
+            lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [premised_base(t, graph) for t in op.inputs])
             if lower[2] in sides:
                 eps, side = lower[1], lower[2]
-                premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
+                found = lower_premises(op, graph)
+                assert found, f"{op.output.name}: a premised reading reaches its side resting on no premise"
+                premise = tuple(lower_premise(check, op.output.name, sorted(p for p in found if p.check == check))
+                                for check in sorted({p.check for p in found}))
         known = side in sides
+        # its location reads its moment and, through the region, its upstream divisors' moments
+        moment_count = BaseCount("moment", f"{op.output.name}'s eps moment", moment, None)
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
+            at = _inside(_meets(eps, order, holds == "above") if known else None, upstream.get(axis, WHOLE), holds)
+            # a location read over its upstream divisors' region rests on their premises too
+            rests = premise if at is None else tuple(dict.fromkeys(premise + inherited.get(axis, ())))
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
-                             _inside(_meets(eps, order, holds == "above") if known else None, upstream.get(axis, WHOLE), holds), 1,
-                             None, under, False, premise, holds=holds)
+                             at, 1, None, under, False, rests, holds=holds,
+                             others=(moment_count, *upstream_moments))
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)
@@ -8284,6 +8300,9 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         if records:
             out["forward", op.output.name] = tuple(records)
             supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
+            premised[op.output] = {**inherited, **{c.axis: tuple(dict.fromkeys(inherited.get(c.axis, ()) + c.under))
+                                                   for c in records if c.premised}}
+            moments[op.output] = (*upstream_moments, moment_count)
     return out
 
 
@@ -8328,8 +8347,9 @@ def _intersected(found: list[dict[str, Interval]]) -> dict[str, Interval]:
 def _meets(eps: float | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
     """The ratio r with r^order = eps (eps over the moment's base value; None: unknown), rounded up or toward 0
     (`certified.bound`: past the float range a branch end the largest float, an onset inf); an eps of 0 is met at no
-    positive ratio (inf for a falling moment, 0 for a growing one)."""
-    if eps is None:
+    positive ratio (inf for a falling moment, 0 for a growing one). A non-finite one (a base value whose square
+    underflows) places none: None."""
+    if eps is None or not math.isfinite(eps):  # boundary: float — an underflowed moment's ratio
         return None
     if eps == 0:
         return math.inf if order < 0 else 0.0  # boundary: float — a saturated crossover ratio

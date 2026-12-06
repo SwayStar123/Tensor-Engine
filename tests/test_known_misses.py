@@ -3,15 +3,18 @@ is read by the test that measures it."""
 import re
 from pathlib import Path
 
-from tests.known_misses import MISSES, RELEASE_MODELS, listed
+from tests.coverage_replica import MODELS
+from tests.known_misses import MISSES, RELEASE_MODELS, listed, replica_group
 
 TESTS = Path(__file__).parent
 
 
 def test_every_group_is_read_by_a_test():
     """An entry no test reads would be tolerated without being measured."""
-    read = {m for path in TESTS.glob("*.py") if path.name != "known_misses.py"
-            for m in re.findall(r'listed\("([^"]+)"\)', path.read_text(encoding="utf-8"))}
+    sources = [path.read_text(encoding="utf-8") for path in TESTS.glob("*.py") if path.name != "known_misses.py"]
+    read = {m for text in sources for m in re.findall(r'listed\("([^"]+)"\)', text)}
+    if any("listed(replica_group(model))" in text for text in sources):    # each release replica's, by its gate
+        read |= {replica_group(model) for model in MODELS}
     assert {m.group for m in MISSES} <= read
 
 
