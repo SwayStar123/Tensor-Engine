@@ -2373,22 +2373,23 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
                  else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
     first, grads = _evidenced(first, executed), _evidenced(grads, executed)
-    derived = _evidenced(d, executed)
+    original, derived = d, _evidenced(d, executed)     # ``original`` keeps the class parts' readings across calls
     d = held_reading(derived)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
 
-    def read(optimizer, through: int) -> tuple:
+    def read(optimizer, through: int, parts: bool) -> tuple:
         """(change rows, their delta-kind unsoundness and crossings, why unread, the rows its eps damping crosses:
-        `first_step_eps_crossed`, the rows whose class parts meet where base constants put them: `class_meetings`):
-        step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
+        `first_step_eps_crossed`, with ``parts`` the rows whose class parts meet where base constants put them:
+        `class_meetings`): step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
         reading, why, eps_damped, met = d, None, {}, {}
         try:
             if optimizer is not None:
                 reading = _evidenced(first_step_reading(derived, optimizer)[1], executed)    # re-derived
                 eps_damped = first_step_eps_crossed(derived, optimizer, axis, ratios)
-            met = class_meetings(derived, axis, ratios, optimizer)
+            if parts:
+                met = class_meetings(original, axis, ratios, optimizer)
         except UNSOLVED as error:
             what = "first step's change does" if optimizer is not None else "class parts do"
             why = f"its {what} not evaluate: {type(error).__name__}: {error}"
@@ -2397,7 +2398,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                  if k[0] == "delta"}, why, eps_damped, met)
 
     # the change rows measured through ``step``, and the class probes' (step 1 in every run)
-    readings = {False: read(executed.stepped, step), True: read(executed.probed, 1)}
+    readings = {False: read(executed.stepped, step, True), True: read(executed.probed, 1, False)}
     changes = readings[False][0]
     sources = ((first, ("forward",)), (grads, ("grad", "param")))
     unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
