@@ -251,8 +251,10 @@ def test_clt_provenance_survives_the_lora_program():
                              {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}, base_lr=0.02,
                              base_eps=None, virtual=16, sample=32).train(TOKENS[:4], TARGETS[:4], 3)
     delta = stack_trace.values[3][("W_up_B", 1)] - stack_trace.values[2][("W_up_B", 1)]
-    assert delta.terms[delta.lead - Fraction(1, 2)].origin is Origin.CLT
-    assert rms_truncation(delta, (4,)).retained_orders == (delta.lead, delta.lead - Fraction(1, 2))
+    # Adam's first-order response to its gradients' mixed r^-1/2 orders (`AdamRunning`) joins the CLT order
+    assert delta.terms[delta.lead - Fraction(1, 2)].origin is Origin.MIXED
+    with pytest.raises(SubleadingUndefined, match="mixed algebraic and CLT origin"):
+        rms_truncation(delta, (4,))
 
 
 @pytest.mark.slow
@@ -283,7 +285,8 @@ def second_moments():
     """{(tensor, step): (limit's squares over seeds, finite width's)} of RMS^2: the limit with its sampled fixed-dimension
     Gaussian against explicit width-512 training."""
     g, d, rules = _block()
-    steps, out = 3, {}
+    # A's third step is undetermined: entries its r^0 gradient misses are led by an r^-1/2 order at its floor
+    steps, out = 2, {}
     for seed in range(20):
         trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=64, sample=256, seed=seed) \
             .train(TOKENS, TARGETS, steps)
@@ -301,7 +304,7 @@ def second_moments():
 def test_the_sampled_fluctuation_matches_finite_width(second_moments, name):
     """Second moments of A's output, the adapter's output B(A x) and the block's output, averaged over seeds (a rank-8 x
     8-example Gaussian is shared by every coordinate, so the seeds are what average): within 4 standard errors."""
-    for t in (1, 2, 3):
+    for t in (1, 2):
         a, b = second_moments[(name, t)]
         sem = (a.var() / len(a) + b.var() / len(b)) ** 0.5
         assert abs(a.mean() - b.mean()) < 4 * sem + 0.03 * b.mean(), (name, t, a.mean(), b.mean(), sem)
