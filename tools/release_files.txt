@@ -1250,6 +1250,7 @@ formal/TensorEngine/Proofs/ErfBridge/Total.lean
 formal/TensorEngine/Proofs/FilterKernels.lean
 formal/TensorEngine/Proofs/FilterStates.lean
 formal/TensorEngine/Proofs/FilterWitnesses.lean
+formal/TensorEngine/Proofs/FixedCount.lean
 formal/TensorEngine/Proofs/Fixpoint.lean
 formal/TensorEngine/Proofs/Fixpoint/Defs.lean
 formal/TensorEngine/Proofs/GateLevel.lean
