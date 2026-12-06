@@ -2,6 +2,7 @@ import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Tight
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 /-! Identification of the first two coarse keys. No conditioning on reaching a prefix: the
 selected sets below are arbitrary *deterministic* sets, and can even be empty. We only compare
@@ -133,12 +134,57 @@ theorem proxy_read_zero (hs : C11W act dact) (hd : C11W dact ddact) (S : Fin B �
 variable {a : Hist (T+1) B N → Fin (T+1) → Fin B → Fin N → ℝ}
 variable {R : EIdx T B N → EIdx T B N → ℝ}
 
+section Identification
+
+local instance (n : ℕ) : IsProbabilityMeasure (EarlyLaw N n) := by
+  unfold EarlyLaw moeLaw Limits.weightLaw Programs.stdPi
+  infer_instance
+
+local instance : IsProbabilityMeasure (gaussLaw R) := by
+  unfold gaussLaw
+  infer_instance
+
+/-- Translate bounded continuous tests to Mathlib’s weak convergence. -/
+private lemma inLawTo_distribution {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {E : Type*} [TopologicalSpace E] [MeasurableSpace E] [OpensMeasurableSpace E]
+    {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)]
+    {X : ∀ n, Ω n → E} {ν : Measure E} [IsProbabilityMeasure ν]
+    (h : InLawTo P X ν) : TendstoInDistribution X atTop id P ν :=
+  (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ h.1 aemeasurable_id).2
+    (fun g => h.2 g g.continuous ⟨‖g‖, fun x => (Real.norm_eq_abs _).symm.trans_le (g.norm_coe_le_norm x)⟩)
+
 /-- P420 sol §1, coarse identification (S; no repair). Project InLawTo to one key; tightness
 at √n scale forces its unscaled center, as in CLT.cvpDist_of_sqrt_tendstoInDistribution. -/
 theorem coarse_from_fine (hc : MoeGaussianCLT act dact φ dφ η dl xs a R) (i : EIdx T B N) :
     InProbTo (EarlyLaw N) (fun _ θ => frozenLogit act dact φ dφ η dl xs θ i)
       (a i.1 i.2.1 i.2.2.1 i.2.2.2) := by
-  sorry
+  let c := a i.1 i.2.1 i.2.2.1 i.2.2.2
+  let F := fluctField act dact φ dφ η dl xs a
+  have hd := (inLawTo_distribution hc).continuous_comp (continuous_apply i)
+  -- The CLT supplies a.e. measurability, so use a measurable version before rescaling.
+  let Y n := (hd.forall_aemeasurable n).mk (fun θ => F n θ i)
+  let U (n : ℕ) (θ : MoeW N n) := Y n θ / Real.sqrt n + c
+  have hUm (n : ℕ) : Measurable (U n) :=
+    ((hd.forall_aemeasurable n).measurable_mk.div_const _).add_const _
+  have hY (n : ℕ) : (fun θ => F n θ i) =ᵐ[EarlyLaw N n] Y n :=
+    (hd.forall_aemeasurable n).ae_eq_mk
+  have hU : TendstoInDistribution (fun (n : ℕ) θ => Real.sqrt n • (U n θ - c))
+      atTop (fun x => x i) (EarlyLaw N) (gaussLaw R) := by
+    refine hd.congr (fun n => ?_) EventuallyEq.rfl
+    by_cases hn : n = 0
+    · subst n
+      exact Eventually.of_forall fun θ => by simp [fluctField]
+    · have hs : Real.sqrt (n : ℝ) ≠ 0 := by positivity
+      filter_upwards [hY n] with θ hθ
+      change F n θ i = Real.sqrt n * (U n θ - c)
+      rw [hθ]
+      simp [U, hs, mul_div_cancel₀]
+  apply Programs.CvP.congr_ae (X := U)
+  · filter_upwards [eventually_gt_atTop 0] with n hn
+    have hs : Real.sqrt (n : ℝ) ≠ 0 := by positivity
+    filter_upwards [hY n] with θ hθ
+    simp [U, ← hθ, F, fluctField, c, hs]
+  · exact CLT.cvp_iff_cvpDist.mpr (CLT.cvpDist_of_sqrt_tendstoInDistribution hUm hU)
 
 /-- P420 sol §2, held-out readout at initialization (M; no repair). Take the iid-row LLN
 for the stream Gram and project fresh_readout_clt_identity_holds at two distinct members;
@@ -147,6 +193,18 @@ theorem init_diff_law (ha : C11W act dact) (b : Fin B) (e f : Fin N) (hef : e �
     InLawTo (EarlyLaw N) (fun n θ => Real.sqrt n * (key act xs b e n θ - key act xs b f n θ))
       (gaussianReal 0 (2 * streamKer act xs b b).toNNReal) := by
   sorry
+
+/-- Subtracting two Gaussian rows gives the Gaussian law of their difference. -/
+private lemma gaussLaw_map_contrast (i j : EIdx T B N) :
+    (gaussLaw R).map (fun x => x i - x j) = gaussianReal 0 (contrastVar R i j).toNNReal := by
+  unfold gaussLaw
+  rw [Measure.map_map (by fun_prop) (by fun_prop)]
+  have he : (fun x => x i - x j) ∘ (fun (ξ : EIdx T B N → ℝ) k => ∑ l, R k l * ξ l) =
+      fun ξ => ∑ l, ξ l * (R i l - R j l) := by
+    funext ξ
+    simp only [Function.comp_apply, mul_sub, ← Finset.sum_sub_distrib, mul_comm]
+  rw [he]
+  exact Programs.Stab.map_sum_gaussian (fun l => R i l - R j l)
 
 /-- P420 astra §4, equality of Gaussian contrast laws (S; no repair). For zero init centers
 project the joint law onto e−f. Uniqueness and map_row_gaussian identify variance without
@@ -157,7 +215,25 @@ theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ η dl xs a R
       (fun n θ => Real.sqrt n * (key act xs b e n θ - key act xs b f n θ))
       (gaussianReal 0 v.toNNReal)) :
     contrastVar R (A,0,b,e) (A,0,b,f) = v := by
-  sorry
+  let i : EIdx T B N := (A, 0, b, e)
+  let j : EIdx T B N := (A, 0, b, f)
+  let C : (EIdx T B N → ℝ) → ℝ := fun x => x i - x j
+  have hC : Continuous C := (continuous_apply i).sub (continuous_apply j)
+  have hproj := (inLawTo_distribution hc).continuous_comp hC
+  have hinit (n : ℕ) :
+      C ∘ fluctField act dact φ dφ η dl xs a n =
+        fun θ => Real.sqrt n * (key act xs b e n θ - key act xs b f n θ) := by
+    funext θ
+    simp [C, i, j, fluctField, frozenLogit, moeSgdFrozen, hz, key, mul_sub]
+  simp only [hinit] at hproj
+  have he := tendstoInDistribution_unique _ hproj (inLawTo_distribution hdiff)
+  rw [Measure.map_id, show C ∘ id = C from rfl, gaussLaw_map_contrast i j] at he
+  have hvar := congrArg NNReal.toReal (gaussianReal_ext_iff.mp he).2
+  rwa [Real.coe_toNNReal _ (by
+    unfold contrastVar
+    positivity), Real.coe_toNNReal _ hv] at hvar
+
+end Identification
 
 /-- P420 astra §2/§4, identify B6's side conditions (S; no rank or reachability repair
 is needed here). Use uniqueness in probability twice and read off the variance from the
