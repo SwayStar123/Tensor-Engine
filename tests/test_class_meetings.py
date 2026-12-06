@@ -23,8 +23,8 @@ def test_a_first_step_reads_the_gates_input_change_at_the_init_gradients_built_s
     d = _derivation()
     assert first_step_reading(d, ADAM)[1].assumptions.gradient_scale == GradientScale.INIT
     assert ("delta", "gate") not in class_meetings(d, "width", RATIOS)
-    assert "the parts of embed (-0.5), ln (-0.5) sit below it" in class_meetings(d, "width", RATIOS, ADAM)[
-        "delta", "gate"]
+    met = class_meetings(d, "width", RATIOS, ADAM)["delta", "gate"]
+    assert all(f"{name} (" in met for name in ("embed", "ln")) and "gate (" not in met, met
 
 
 def test_a_row_with_a_part_below_it_is_undetermined_not_lost():

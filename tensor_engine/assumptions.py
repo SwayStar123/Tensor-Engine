@@ -545,10 +545,8 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]], scale: GradientScale
     """The coherence condition of the readouts read with the coherent gain (`provenance.coherent_readouts`: parameter ->
     why a term's sign can flip): at every base constant for those with no reason, generically for the others. At the
     training gradient ``scale`` also what their built share rests on."""
-    trained = (" Its built part's share (`provenance.derive_propagation`) is read at the training gradient scale, whose "
-               "backward sums through W^T training correlates, so W's use keeps a share of the upstream gradient that "
-               "does not vanish with width; at init those sums are CLT and the share may be smaller, which a first "
-               "step reads (`validate.FIRST_STEP_GRADIENT`).") if scale == GradientScale.TRAINING else ""
+    trained = (" Its built share rests on training correlating the backward sums through W^T; a first step reads the "
+               "init share (`validate.FIRST_STEP_GRADIENT`).") if scale == GradientScale.TRAINING else ""
 
     def condition(names):
         return (f"The derivation reads the init weight W of {', '.join(names)} acting on its input's change dx with "

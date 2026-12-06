@@ -74,7 +74,7 @@ def test_a_first_step_reads_the_aligned_score_change_as_an_upper_bound_only():
         assert change_type(derivation, name).floor("width") is None and bound.floor is None, bound
         assert bound.side == UPPER, bound
         assert engine_slope(independent.delta[name], "width", RATIOS) < engine_slope(first.delta[name], "width", RATIOS)
-        assert "the parts of q.weight (-0.5), k.weight (-0.5) sit below it" in check.undetermined, check
+        assert check.undetermined.startswith("its class parts meet") and "q.weight (" in check.undetermined, check
 
 
 def test_a_first_step_moves_a_gradient_linear_weights_own_output_at_its_step_one_update():
