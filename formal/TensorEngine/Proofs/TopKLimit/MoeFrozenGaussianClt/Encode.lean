@@ -845,20 +845,301 @@ lemma join_tapes {I : Type} [Fintype I] (p : I → Physical N) :
   exact ⟨joined r, fun a j => joinIndex r (e a) (Fin.cast (congrArg (fun t => t.K) (h a).symm) j),
     fun a => transport _ _ _ (h a) _ (joined_preserves r (e a))⟩
 
+private lemma regular_const (c : ℝ) : Regular (fun _ _ _ => c) := by
+  intro k s
+  exact ⟨1, zero_lt_one, 0, 0, fun x y _ _ => by simp [Function.uncurry_def]⟩
+
+/-- A single arity of a slot; all other arities are unused. -/
+private def atArity (a : ℕ) (f : Vec a → Vec a → ℝ) : Slot := fun k s z =>
+  if h : k = a then f (fun i => s (Fin.cast h.symm i)) (fun i => z (Fin.cast h.symm i))
+  else 0
+
+@[simp] private lemma atArity_self (a : ℕ) (f : Vec a → Vec a → ℝ) (s z : Vec a) :
+    atArity a f a s z = f s z := by simp [atArity]
+
+/-- Pull a decoder back to a tape with more registers. -/
+private def pullSlot {k a : ℕ} (e : Fin a → Fin k) (f : Slot) : Slot :=
+  atArity k fun s z => f a (fun i => s (e i)) (fun i => z (e i))
+
+private lemma regular_pullSlot {k a : ℕ} (e : Fin a → Fin k) {f : Slot} (hf : Regular f) :
+    Regular (pullSlot e f) := by
+  intro b s
+  by_cases hb : b = k
+  · subst b
+    simpa only [pullSlot, Function.uncurry_def, atArity_self] using regular_select hf e s
+  · simpa only [pullSlot, atArity, dite_eq_right hb, Function.uncurry_def] using regular_const 0 b s
+
+private def lastRow : Slot := fun k _ z =>
+  if h : 0 < k then z ⟨k - 1, by omega⟩ else 0
+
+private lemma regular_lastRow : Regular lastRow := by
+  intro k s
+  by_cases hk : 0 < k
+  · simp only [lastRow, dite_eq_left hk, Function.uncurry_def]
+    let L : (Vec k × Vec k) →L[ℝ] ℝ :=
+      (ContinuousLinearMap.proj (⟨k - 1, by omega⟩ : Fin k)).comp
+        (ContinuousLinearMap.snd ℝ (Vec k) (Vec k))
+    refine ⟨1, zero_lt_one, 0, 0, fun x y _ _ => ?_⟩
+    change DifferentiableAt ℝ L x ∧ ‖fderiv ℝ L x - fderiv ℝ L y‖ ≤ _
+    simp [L.differentiableAt, L.fderiv]
+  · simpa only [lastRow, dite_eq_right hk, Function.uncurry_def] using regular_const 0 k s
+
+private lemma lastRow_succ (k : ℕ) (s z : Vec (k + 1)) :
+    lastRow (k + 1) s z = z (Fin.last k) := by
+  rw [lastRow, dite_eq_left (Nat.succ_pos k)]
+  rfl
+
+private def dummyLabel (N : ℕ) : Fin (MatCount N) :=
+  Fin.natAdd (N+N) 0
+
+private def emptyTape (N : ℕ) : Physical N where
+  M := MatCount N
+  K := 0
+  mat := fun _ => dummyLabel N
+  tr := fun _ => false
+  φ := fun _ _ _ => 0
+  ψ := fun _ _ _ => 0
+  regφ := regular_const 0
+  regψ := regular_const 0
+  labels := rfl
+
+/-- Append a simultaneous matrix action and moment, without changing earlier instructions. -/
+private def appendStage (p : Physical N) (l : Fin (MatCount N)) (tr : Bool)
+    (f g : Slot) (hf : Regular f) (hg : Regular g) : Physical N where
+  M := p.M
+  K := p.K + 1
+  mat k := if k = p.K then Fin.cast p.labels.symm l else p.mat k
+  tr k := if k = p.K then tr else p.tr k
+  φ k := if k = p.K then f k else p.φ k
+  ψ k := if k = p.K then g k else p.ψ k
+  regφ := fun k s => by
+    by_cases h : k = p.K
+    · simpa only [ite_eq_left h] using hf k s
+    · simpa only [ite_eq_right h] using p.regφ k s
+  regψ := fun k s => by
+    by_cases h : k = p.K
+    · simpa only [ite_eq_left h] using hg k s
+    · simpa only [ite_eq_right h] using p.regψ k s
+  labels := p.labels
+
+private lemma append_preserves (p : Physical N) (l : Fin (MatCount N)) (tr : Bool)
+    (f g : Slot) (hf : Regular f) (hg : Regular g) :
+    Preserves p (appendStage p l tr f g hf hg) Fin.castSucc := by
+  let q := appendStage p l tr f g hf hg
+  intro n w j
+  have wf : WellFounded (fun b j : Fin p.K => b < j) :=
+    (measure (fun j : Fin p.K => j.val)).wf
+  induction j using wf.induction with
+  | h j ih =>
+    let t : Fin q.K := j.castSucc
+    have hm : (fun c : Fin (j : ℕ) => GenX.momF q.ψ (q.row n w) c) =
+        fun c : Fin (j : ℕ) => GenX.momF p.ψ (p.row n w) c := by
+      funext c
+      exact (ih ⟨c, c.isLt.trans j.isLt⟩ c.isLt).1
+    have hr (i : Fin n) :
+        (fun c : Fin (j : ℕ) => q.row n w i (Fin.castLE t.isLt.le c)) =
+          fun c : Fin (j : ℕ) => p.row n w i (Fin.castLE j.isLt.le c) := by
+      funext c
+      exact (ih ⟨c, c.isLt.trans j.isLt⟩ c.isLt).2 i
+    have ht : (j : ℕ) ≤ q.K := t.isLt.le
+    have hne : (j : ℕ) ≠ p.K := j.isLt.ne
+    constructor
+    · change GenX.momF q.ψ (q.row n w) j = GenX.momF p.ψ (p.row n w) j
+      rw [GenX.momF_eq q.ψ, GenX.momF_eq p.ψ, dite_eq_left ht, dite_eq_left j.isLt.le]
+      congr 1
+      refine Finset.sum_congr rfl fun i _ => ?_
+      change (if (j : ℕ) = p.K then g j else p.ψ j) _ _ = _
+      rw [ite_eq_right hne, hm, hr i]
+    · have hx : GenX.xin (GenX.xM (fun _ => 1) q.φ q.ψ) (q.row n w) t =
+          GenX.xin (GenX.xM (fun _ => 1) p.φ p.ψ) (p.row n w) j := by
+        funext i
+        change GenX.xin (GenX.xM (fun _ => 1) q.φ q.ψ) (q.row n w) j i = _
+        rw [GenX.xin_xM _ _ _ _ ht i, GenX.xin_xM _ _ _ _ j.isLt.le i]
+        change 1 * (if (j : ℕ) = p.K then f j else p.φ j) _ _ = _
+        rw [ite_eq_right hne, hm, hr i]
+      intro i
+      change q.row n w i t = p.row n w i j
+      rw [physical_row_eq q n w t i, physical_row_eq p n w j i]
+      have htr : q.tr t = p.tr j := ite_eq_right hne
+      have hmat : q.mat t = p.mat j := ite_eq_right hne
+      rw [htr, hmat, hx]
+      rfl
+
+private def Decodes (p : Physical N) (f : Slot) (x : Col N) : Prop :=
+  ∀ n w i, f p.K (p.toTape.live n (p.draw w)) (p.row n w i) = x n (unpack w) i
+
+private abbrev Lowered (x : Col N) : Prop :=
+  ∃ (p : Physical N) (j : Fin p.K) (f : Slot), Regular f ∧ Decodes p f x ∧
+    ∀ n w, p.toTape.live n (p.draw w) j = mean x n (unpack w)
+
+private lemma decodes_pull {p q : Physical N} {e : Fin p.K → Fin q.K} (he : Preserves p q e)
+    {f : Slot} {x : Col N} (hx : Decodes p f x) : Decodes q (pullSlot e f) x := by
+  intro n w i
+  simp only [pullSlot, atArity_self]
+  have hs : (fun j => q.toTape.live n (q.draw w) (e j)) = p.toTape.live n (p.draw w) :=
+    funext fun j => (he n w j).1
+  have hz : (fun j => q.row n w i (e j)) = p.row n w i :=
+    funext fun j => (he n w j).2 i
+  rw [hs, hz]
+  exact hx n w i
+
+/-- Store the average one stage after all registers used by the decoder are available. -/
+private lemma recordMean (p : Physical N) {f : Slot} (hf : Regular f) {x : Col N}
+    (hx : Decodes p f x) : Lowered x := by
+  let q := appendStage p (dummyLabel N) false (fun _ _ _ => 0) f (regular_const 0) hf
+  have he : Preserves p q Fin.castSucc := append_preserves p _ _ _ _ _ _
+  refine ⟨q, Fin.last p.K, pullSlot Fin.castSucc f, regular_pullSlot _ hf, decodes_pull he hx, ?_⟩
+  intro n w
+  change GenX.momF q.ψ (q.row n w) p.K = _
+  have hK : p.K ≤ q.K := Nat.le_succ p.K
+  rw [GenX.momF_eq, dite_eq_left hK, mean]
+  congr 1
+  refine Finset.sum_congr rfl fun i _ => ?_
+  change (if p.K = p.K then f p.K else p.ψ p.K)
+    (fun c => q.toTape.live n (q.draw w) c.castSucc)
+    (fun c => q.row n w i c.castSucc) = _
+  rw [ite_eq_left rfl, funext (fun c => (he n w c).1), funext (fun c => (he n w c).2 i)]
+  exact hx n w i
+
+/-- The newly appended row uses the original physical matrix on the decoded input. -/
+private lemma appendQuery (p : Physical N) (l : Fin (MatCount N)) (tr : Bool)
+    {f : Slot} (hf : Regular f) {x : Col N} (hx : Decodes p f x) :
+    let q := appendStage p l tr f (fun _ _ _ => 0) hf (regular_const 0)
+    ∀ n w i, lastRow q.K (q.toTape.live n (q.draw w)) (q.row n w i) =
+      (if tr then Ops.linearT (1 / Real.sqrt n) (blk w l) (x n (unpack w))
+        else Ops.linear (1 / Real.sqrt n) (blk w l) (x n (unpack w))) i := by
+  let q := appendStage p l tr f (fun _ _ _ => 0) hf (regular_const 0)
+  have he : Preserves p q Fin.castSucc := append_preserves p _ _ _ _ _ _
+  dsimp only
+  intro n w i
+  refine (lastRow_succ p.K (q.toTape.live n (q.draw w)) (q.row n w i)).trans ?_
+  refine (physical_row_eq q n w (Fin.last p.K) i).trans ?_
+  have htr : q.tr p.K = tr := ite_eq_left rfl
+  have hmat : q.mat p.K = Fin.cast p.labels.symm l := ite_eq_left rfl
+  have hW : blk (q.draw w) (q.mat p.K) = blk w l := by
+    rw [hmat]
+    funext a b
+    change w (Fin.cast p.labels (Fin.cast p.labels.symm l), a, b) = w (l, a, b)
+    simp
+  have hin : GenX.xin (GenX.xM (fun _ => 1) q.φ q.ψ) (q.row n w) p.K =
+      x n (unpack w) := by
+    funext a
+    have hK : p.K ≤ q.K := Nat.le_succ p.K
+    rw [GenX.xin_xM _ _ _ _ hK a, one_mul]
+    change (if p.K = p.K then f p.K else p.φ p.K)
+      (fun c => q.toTape.live n (q.draw w) c.castSucc)
+      (fun c => q.row n w a c.castSucc) = _
+    rw [ite_eq_left rfl, funext (fun c => (he n w c).1), funext (fun c => (he n w c).2 a)]
+    exact hx n w a
+  let input := GenX.xin (GenX.xM (fun _ => 1) q.φ q.ψ) (q.row n w) p.K
+  change (if q.tr p.K then Ops.linearT _ (blk (q.draw w) (q.mat p.K)) input
+      else Ops.linear _ (blk (q.draw w) (q.mat p.K)) input) i = _
+  dsimp only [input]
+  rw [htr, hW, hin]
+
+/-- A seed is a forward action of its dummy matrix on the all-ones vector. -/
+private lemma lower_seed (c : Fin (2+N+1)) {x : Col N}
+    (hx : ∀ n (w : Idx (MatCount N) n → ℝ) i, IV.xiOf w i c = x n (unpack w) i) :
+    Lowered x := by
+  let p := emptyTape N
+  let l := Fin.natAdd (N+N) c
+  let q := appendStage p l false (fun _ _ _ => 1) (fun _ _ _ => 0)
+    (regular_const 1) (regular_const 0)
+  refine recordMean q regular_lastRow ?_
+  intro n w i
+  exact (appendQuery p l false (regular_const 1)
+    (x := fun _ _ _ => 1) (fun _ _ _ => rfl) n w i).trans (hx n w i)
+
+/-- Join a family and expose its decoders and mean indices on the common tape. -/
+private lemma collectLowered {I : Type} [Fintype I] (x : I → Col N)
+    (hx : ∀ a, Lowered (x a)) :
+    ∃ (q : Physical N) (j : I → Fin q.K) (f : I → Slot),
+      (∀ a, Regular (f a) ∧ Decodes q (f a) (x a)) ∧
+      ∀ a n w, q.toTape.live n (q.draw w) (j a) = mean (x a) n (unpack w) := by
+  choose p j f h using hx
+  obtain ⟨q, e, he⟩ := join_tapes p
+  refine ⟨q, fun a => e a (j a), fun a => pullSlot (e a) (f a), ?_, ?_⟩
+  · exact fun a => ⟨regular_pullSlot _ (h a).1, decodes_pull (he a) (h a).2.1⟩
+  · exact fun a n w => ((he a n w (j a)).1).trans ((h a).2.2 n w)
+
+private lemma lower_arithmetic {x y : Col N} (hx : Lowered x) (hy : Lowered y) (mul : Bool) :
+    Lowered (fun n w i => if mul then x n w i * y n w i else x n w i + y n w i) := by
+  let cols : Fin 2 → Col N := ![x, y]
+  have hc : ∀ a, Lowered (cols a) := by
+    intro a
+    fin_cases a
+    · exact hx
+    · exact hy
+  obtain ⟨q, _, f, h, _⟩ := collectLowered cols hc
+  obtain ⟨hm, ha⟩ := regular_arithmetic (h 0).1 (h 1).1
+  cases mul
+  · exact recordMean q ha fun n w i => congrArg₂ (· + ·) ((h 0).2 n w i) ((h 1).2 n w i)
+  · exact recordMean q hm fun n w i => congrArg₂ (· * ·) ((h 0).2 n w i) ((h 1).2 n w i)
+
 /-- Astra §2, compile one expression [M]. The strengthened induction returns a regular
 row decoder as well as a mean slot: combine child tapes by join_tapes, then append the node. -/
 lemma lower_one (x : Col N) (hx : Writable N x) :
     ∃ (p : Physical N) (j : Fin p.K) (decode : Slot), Regular decode ∧
       (∀ n w i, decode p.K (p.toTape.live n (p.draw w)) (p.row n w i) = x n (unpack w) i) ∧
       ∀ n w, p.toTape.live n (p.draw w) j = mean x n (unpack w) := by
-  sorry
+  change Lowered x
+  induction hx with
+  | const a =>
+    exact recordMean (emptyTape N) (regular_const a) (fun _ _ _ => rfl)
+  | input l =>
+    exact lower_seed ⟨l, by omega⟩ (fun _ _ _ => rfl)
+  | router e =>
+    exact lower_seed ⟨2 + (e : ℕ), by omega⟩ (fun _ _ _ => rfl)
+  | readout =>
+    exact lower_seed (Fin.last (2+N)) (fun _ _ _ => rfl)
+  | scaleMap hg _ ih =>
+    obtain ⟨p, _, d, hd, hx, _⟩ := ih
+    refine recordMean p (regular_map hd hg) ?_
+    intro n w i
+    exact congrArg _ (hx n w i)
+  | add _ _ ihx ihy => exact lower_arithmetic ihx ihy false
+  | mul _ _ ihx ihy => exact lower_arithmetic ihx ihy true
+  | @stat k f hf x _ ih =>
+    obtain ⟨q, j, _, _, hm⟩ := collectLowered x ih
+    let d := atArity k (fun s _ => f s)
+    have hd : Regular d := by
+      refine regular_scalar (fun a s => d a s 0) ?_
+      intro a
+      by_cases ha : a = k
+      · subst a
+        simpa only [d, atArity_self] using hf
+      · simp only [d, atArity, dite_eq_right ha]
+        refine ⟨differentiable_const 0, fun s => ⟨1, zero_lt_one, 0, ?_⟩⟩
+        intro u hu v hv
+        simp
+    refine recordMean q (regular_pullSlot j hd) ?_
+    intro n w i
+    simp only [pullSlot, atArity_self, d, hm]
+  | query second tr e _ ih =>
+    obtain ⟨p, _, d, hd, hx, _⟩ := ih
+    let l : Fin (MatCount N) :=
+      Fin.castAdd (2+N+1) (if second then Fin.natAdd N e else Fin.castAdd N e)
+    let q := appendStage p l tr d (fun _ _ _ => 0) hd (regular_const 0)
+    refine recordMean q regular_lastRow ?_
+    intro n w i
+    have h := appendQuery p l tr hd hx n w i
+    cases second <;> cases tr <;> exact h
 
 /-- Astra §2, postorder lowering [S]. Apply lower_one to each logit column, then join_tapes.
 Read the recorded mean slots; the base slots in lower_one are IV.gvarsT_enc_init. -/
 lemma lower_columns {I : Type} [Fintype I] (x : I → Col N) (hx : ∀ i, Writable N (x i)) :
     ∃ (p : Tape) (out : I → Fin p.K) (h : p.M = MatCount N),
       ∀ n w i, p.live n w (out i) = mean (x i) n (packDraw p h n w) := by
-  sorry
+  obtain ⟨q, out, _, _, hm⟩ := collectLowered x (fun i => lower_one (x i) (hx i))
+  refine ⟨q.toTape, out, q.labels, ?_⟩
+  intro n w i
+  let v : Idx (MatCount N) n → ℝ := fun a => w (Fin.cast q.labels.symm a.1, a.2)
+  have he : q.draw v = w := by
+    funext a
+    change w (Fin.cast q.labels.symm (Fin.cast q.labels a.1), a.2) = w a
+    simp
+  have h := hm i n v
+  rwa [he] at h
 
 /-- Astra §2, finite transcript compiler [S]. Postorder all expression trees, reserving
 moment slots for averages and the same physical labels for every query on every branch. -/
