@@ -172,6 +172,7 @@ lemma muInv_gradW {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η
   unfold meanGradW batchMean BatchLimit.netGradW
   congr 1
   refine Finset.sum_congr rfl fun a _ => ?_
+  dsimp only
   rw [muInv_delta2 htT hI a.isLt i, hI.1 a a.isLt j]
 
 end Exec
