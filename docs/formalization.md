@@ -1169,10 +1169,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     coupling of [L:4104] (stated there for equal dimensions), even with one draw per strictly increasing tested width (`vardim_slow_min_not_as`).
     The forward PL conclusion holds in probability and a.s. under shared innovations (P72 Prop 20).
     `vardim_unbalanced_transpose_not_prob` shows why TP3 [A:311] requires ratio control (CE 21).
-  - **Rank-free a.s. feedback.** Proportional schedules (`classAverage_complete`, `vardim_modes`: complete, the
-    w = m case of `feedback_ratio_tail`, so P72 Thm 15's pivot hypothesis is not needed there); balanced boxes at every order, summable schedules, one draw per
-    profile and ratio schedules with summable w⁻ˢ (`vardim_feedback_*`; the moment-free `vardim_balanced_*` are their
-    `dropMoments` case).
+  - **Rank-free a.s. feedback.** Proportional schedules (`classAverage_complete`, `vardim_modes`: complete, the w = m
+    case of `feedback_ratio_tail`, so P72 Thm 15's pivot hypothesis is not needed there); balanced boxes at every order,
+    summable schedules, one draw per profile and ratio schedules with summable w⁻ˢ (`vardim_feedback_*`; the moment-free
+    `vardim_balanced_*` are their `dropMoments` case).
   - **Open.** Non-PL VarDim, Gaussian initial rows with transposes or feedback beyond proportional schedules, and
     shared innovations on the full profile lattice (P72 Prop 20).
   - **G6.** `vardim_modes` and `vardim_moment_free_modes` give a.s. for PL programs on positive proportional
