@@ -2132,6 +2132,7 @@ formal/TensorEngine/Proofs/ProgramsModes/Models.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowLimits.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowModel.lean
 formal/TensorEngine/Proofs/ProgramsModes/VarDim.lean
+formal/TensorEngine/Proofs/ProgramsModes/VarDimModes.lean
 formal/TensorEngine/Proofs/ProgramsModes/WidthConditioning.lean
 formal/TensorEngine/Proofs/Rates.lean
 formal/TensorEngine/Proofs/Rates/Chol.lean
@@ -3044,6 +3045,7 @@ formal/TensorEngine/Proofs/VardimPL/Clip.lean
 formal/TensorEngine/Proofs/VardimPL/ClipError.lean
 formal/TensorEngine/Proofs/VardimPL/Defs.lean
 formal/TensorEngine/Proofs/VardimPL/Energy.lean
+formal/TensorEngine/Proofs/VardimPL/FeedbackContinuity.lean
 formal/TensorEngine/Proofs/VardimPL/FeedbackStep.lean
 formal/TensorEngine/Proofs/VardimPL/FeedbackWitness.lean
 formal/TensorEngine/Proofs/VardimPL/FrozenGap.lean

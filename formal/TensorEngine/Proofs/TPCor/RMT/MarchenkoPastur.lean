@@ -5,7 +5,7 @@ import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.ArctanDeriv
 import Mathlib.MeasureTheory.Function.JacobianOneDim
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import TensorEngine.Proofs.ProgramsModes.VarDim
+import TensorEngine.Proofs.ProgramsModes.VarDimModes
 import TensorEngine.Proofs.TPCor.RMT.Semicircle
 import TensorEngine.Proofs.VardimRate.Initial
 

@@ -660,7 +660,7 @@ theorem Spec.realLimit_pl_stability {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
   exact Spec.Stable.realLimit_tendsto ⟨P, Ps, hφ, hρs, hρ, hlim, hB, hb, hb₀⟩ c hψs hψb hψ
 
 omit [DecidableEq C] in
-/-- A map of the ratios is continuous at a positive ρ₀ once it converges along every positive sequence ρs → ρ₀. -/
+/-- A map of the ratios is continuous at a positive ρ₀ if it converges along all positive sequences ρs → ρ₀. -/
 theorem continuousAt_of_pos_seq [Fintype C] {F : (C → ℝ) → ℝ} {ρ₀ : C → ℝ} (hρ₀ : ∀ c, 0 < ρ₀ c)
     (h : ∀ ρs : ℕ → C → ℝ, (∀ j c, 0 < ρs j c) → Tendsto ρs atTop (𝓝 ρ₀) →
       Tendsto (fun j => F (ρs j)) atTop (𝓝 (F ρ₀))) :

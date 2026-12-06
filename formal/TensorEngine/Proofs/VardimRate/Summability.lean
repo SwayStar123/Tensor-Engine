@@ -12,6 +12,12 @@ namespace TensorEngine.VardimReal
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : Spec C)
 variable {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
 
+/-- The rate `K ν^(-s)` in the extended reals. -/
+theorem ofReal_mul_zpow_neg {K ν : ℝ} (hK : 0 ≤ K) (hν : 0 < ν) (s : ℕ) :
+    ENNReal.ofReal (K * ν ^ (-(s : ℤ))) = ENNReal.ofReal K * ((ENNReal.ofReal ν)⁻¹) ^ s := by
+  rw [ENNReal.ofReal_mul hK, zpow_neg, zpow_natCast, ← inv_pow, ENNReal.ofReal_pow (inv_nonneg.mpr hν.le),
+    ENNReal.ofReal_inv_of_pos hν]
+
 /-- P72 Theorem 1(3), complete convergence along the schedule correcting TP1 [L:3811]. -/
 theorem vardim_complete_of_summable (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
@@ -123,8 +129,8 @@ theorem ae_uniform_of_balanced_tails {R : ℝ} (hR : 1 ≤ R) {Ω : Type*} [Meas
     (error : {n : C → ℕ // Balanced n R (minDim n)} → Ω → ℝ)
     (h : ∀ ε > (0 : ℝ), ∃ K : ℝ≥0∞, K ≠ ∞ ∧
       ∀ n, μ {ω | ε ≤ error n ω} ≤ K * ((minDim n.val : ℝ≥0∞)⁻¹) ^ (Fintype.card C + 1)) :
-    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // Balanced n R (minDim n)}, N ≤ minDim n.val →
-      error n ω < ε := by
+    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // Balanced n R (minDim n)},
+      N ≤ minDim n.val → error n ω < ε := by
   classical
   let B := {n : C → ℕ // Balanced n R (minDim n)}
   let height (n : B) := minDim n.val
@@ -149,8 +155,9 @@ theorem vardim_as_balanced_profiles (P : PLProgram S T L p) (hf : S.Forward T) (
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     (W : ∀ n : {n : C → ℕ // Balanced n R (minDim n)}, Ω → WIdx S n.val → ℝ)
     (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = law S n.val) :
-    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // Balanced n R (minDim n)}, N ≤ minDim n.val →
-      |empiricalAverage S n.val (execute S n.val (W n ω) T) c ψ - S.realLimit (fun _ => 1) c ψ| < ε := by
+    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // Balanced n R (minDim n)},
+      N ≤ minDim n.val →
+        |empiricalAverage S n.val (execute S n.val (W n ω) T) c ψ - S.realLimit (fun _ => 1) c ψ| < ε := by
   let error (n : C → ℕ) (w : WIdx S n → ℝ) :=
     |empiricalAverage S n (execute S n w T) c ψ - S.realLimit (fun _ => 1) c ψ|
   refine ae_uniform_of_balanced_tails hR μ (fun n ω => error n.val (W n ω)) fun ε hε => ?_
@@ -161,6 +168,7 @@ theorem vardim_as_balanced_profiles (P : PLProgram S T L p) (hf : S.Forward T) (
 
 #print axioms vardim_complete_of_summable
 #print axioms vardim_as_of_summable
+#print axioms ofReal_mul_zpow_neg
 #print axioms ae_uniform_of_balanced_tails
 #print axioms vardim_as_balanced_profiles
 

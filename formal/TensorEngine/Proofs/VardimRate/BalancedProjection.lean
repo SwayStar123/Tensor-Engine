@@ -103,7 +103,8 @@ theorem projectedWeights_mem (R : ℝ) (W : WIdx S n → ℝ) :
   (spectralProjection_minimizes S n R (WithLp.toLp 2 W)).1
 
 /-- The projection fixes seeds that already satisfy the operator bound. -/
-theorem projectedWeights_eq {R : ℝ} {W : WIdx S n → ℝ} (hW : W ∈ operatorEvent S n (Kstar R ((S.M : ℝ) + 1))) :
+theorem projectedWeights_eq {R : ℝ} {W : WIdx S n → ℝ}
+    (hW : W ∈ operatorEvent S n (Kstar R ((S.M : ℝ) + 1))) :
     projectedWeights S n R W = W :=
   congrArg (fun x : EuclideanSpace ℝ (WIdx S n) => WithLp.ofLp x) ((spectralProjection_retraction S n R).2 hW)
 

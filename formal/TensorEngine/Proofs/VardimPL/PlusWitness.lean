@@ -2,7 +2,9 @@
    twice, reads moment 1 (the class mean fourth power of u_0, a moment map of degree 3 and of no lower degree; limit
    α_1 = 3 tanh⁴ 1 at every ratio) and feeds it alone through a fresh Bᵀ. Its class-false Z_2 is
    N(0, 9 (ρ_true / ρ_false) tanh⁸ 1): the energy and the fourth moment (a degree-3 test) depend on the ratio, so
-   (ρ_false, ρ_true) = (√2, 1) and (1, 1) give different limits. -/
+   (ρ_false, ρ_true) = (√2, 1) and (1, 1) give different limits. On `altWidths`, whose ratio alternates between 1
+   and 2, the energy tracks its moving limit a.s. (`feedbackSpec_alternating_as`). The ratio enters only through the
+   transposed matrix: the feedback scalar α_1 does not depend on it. -/
 import TensorEngine.Proofs.VardimRate.BalancedTracking
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -170,9 +172,9 @@ theorem moment_feedback_real_ratio_instance (ρ : Bool → ℝ) (hρ : ∀ c, 0 
     CvP (fun m => law feedbackSpec (n m))
       (fun m W => empiricalAverage feedbackSpec (n m) (execute feedbackSpec (n m) W 3) false fun u => u 2 ^ 2)
       (9 * (ρ true / ρ false) * Real.tanh 1 ^ 8) ∧
-    ∀ r : ℕ, 1 ≤ r → Tendsto (fun m => ∫ W, |empiricalAverage feedbackSpec (n m) (execute feedbackSpec (n m) W 3)
-      false (fun u => u 2 ^ 4) - 243 * (ρ true / ρ false) ^ 2 * Real.tanh 1 ^ 16| ^ r ∂law feedbackSpec (n m))
-      atTop (𝓝 0) := by
+    ∀ r : ℕ, 1 ≤ r → Tendsto (fun m => ∫ W,
+      |empiricalAverage feedbackSpec (n m) (execute feedbackSpec (n m) W 3) false (fun u => u 2 ^ 4) -
+        243 * (ρ true / ρ false) ^ 2 * Real.tanh 1 ^ 16| ^ r ∂law feedbackSpec (n m)) atTop (𝓝 0) := by
   set v := 9 * (ρ true / ρ false) * Real.tanh 1 ^ 8
   have hv : 0 ≤ v := mul_nonneg (mul_nonneg (by norm_num) (div_pos (hρ true) (hρ false)).le) (by positivity)
   have hσ : ρ true / ρ false * feedbackSpec.alpha ρ 1 ^ 2 = v := by
@@ -185,7 +187,8 @@ theorem moment_feedback_real_ratio_instance (ρ : Bool → ℝ) (hρ : ∀ c, 0 
     (pseudoLipschitz_mul_coord 2 2).sq n hn
   have h2 : (fun u : Fin 3 → ℝ => u 2 ^ 2) = fun u => u 2 * u 2 := funext fun u => sq _
   have h4 : (fun u : Fin 3 → ℝ => u 2 ^ 4) = fun u => (u 2 * u 2) ^ 2 := funext fun u => by ring
-  have hlE : (feedbackSpec.freeze (feedbackSpec.alpha ρ)).realLimit ρ false (fun u : Fin 3 → ℝ => u 2 * u 2) = v :=
+  have hlE :
+      (feedbackSpec.freeze (feedbackSpec.alpha ρ)).realLimit ρ false (fun u : Fin 3 → ℝ => u 2 * u 2) = v :=
     feedbackSpec_energy_limit ρ hρ
   have hlF : (feedbackSpec.freeze (feedbackSpec.alpha ρ)).realLimit ρ false
       (fun u : Fin 3 → ℝ => (u 2 * u 2) ^ 2) = 3 * v ^ 2 := by
@@ -243,7 +246,7 @@ theorem feedbackSpec_alternating_as {Ω : Type*} [MeasurableSpace Ω] (μ : Meas
     simpa only [minDim_altWidths, Nat.cast_add_one, one_div, ENNReal.inv_pow] using
       Rate.tsum_inv_sq_ne_top ENNReal.one_ne_top
   have hf := pseudoLipschitz_comp_natAdd (pseudoLipschitz_mul_coord (2 : Fin 3) 2) zero_le_one
-  filter_upwards [vardim_feedback_as_of_summable feedbackSpec (feedbackSpec_feedback 3) hf (by norm_num) false
+  filter_upwards [vardim_feedback_as_of_summable feedbackSpec (feedbackSpec_feedback 3) hf false
     altWidths hbal hs μ W hW hlaw] with ω h
   refine h.congr fun m => congrArg₂ (· - ·) rfl ?_
   have hmin : (minDim (altWidths m) : ℝ) = m + 1 := by rw [minDim_altWidths, Nat.cast_add_one]

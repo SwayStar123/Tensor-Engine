@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BlockDepthTwo.EventMean
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
+import TensorEngine.Proofs.ProgramsModes.ClassRows
 import TensorEngine.Proofs.ProgramsModes.VarDim
 import TensorEngine.Proofs.VardimRate.BalancedProjection
 
@@ -79,7 +80,8 @@ open ProgramsModes
 variable {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ}
 
 /-- The clipped program and test (moment reads included) averaged at the projected seed. -/
-def projectedClassAverage (c : C) (N : C → ℕ) (R U : ℝ) (f : (Fin (T + T) → ℝ) → ℝ) (W : WIdx S N → ℝ) : ℝ :=
+def projectedClassAverage (c : C) (N : C → ℕ) (R U : ℝ) (f : (Fin (T + T) → ℝ) → ℝ)
+    (W : WIdx S N → ℝ) : ℝ :=
   classAverage (S.clipped U) T c N (clipTest U f) (projectedWeights S N R W)
 
 /-- The surrogate is globally Lipschitz with constant `O((1 + U)^e / √ν)` throughout the box. -/

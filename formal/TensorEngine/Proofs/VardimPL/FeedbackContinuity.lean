@@ -2,6 +2,7 @@
    (α, ρ) (`Spec.realLimit_pl_stability` with the frozen nonlinearities), so the limit scalars `Spec.alpha` and the
    class-row limit `Spec.classRowLimit` are continuous at every positive ρ, and invariant under scaling ρ. The
    correction coefficients themselves can jump where a reverse Gram matrix changes rank; the law does not. -/
+import TensorEngine.Proofs.ProgramsModes.Models
 import TensorEngine.Proofs.VardimPL.LawStability
 import TensorEngine.Proofs.VardimPL.Transfer
 
@@ -16,6 +17,11 @@ variable {C : Type} [DecidableEq C] (S : Spec C)
 /-- E f(α, Z_ρ) for the class-c row of the program frozen at its limit scalars α = `S.alpha ρ`. -/
 def Spec.classRowLimit (T : ℕ) (ρ : C → ℝ) (c : C) (f : (Fin (T + T) → ℝ) → ℝ) : ℝ :=
   (S.freeze (S.alpha ρ)).realLimit ρ c fun u : Fin T → ℝ => f (Fin.append (fun b : Fin T => S.alpha ρ b) u)
+
+/-- The class-row limit is the expectation of the class-row model at ρ, whatever the schedule. -/
+theorem classRowModel_expectation (T : ℕ) (c : C) (ρ : C → ℝ) (n : ℕ → C → ℕ)
+    (f : (Fin (T + T) → ℝ) → ℝ) :
+    (ProgramsModes.classRowModel S T c ρ n).expectation f = S.classRowLimit T ρ c f := rfl
 
 variable {S} {T : ℕ} {L : ℝ} {p : ℕ}
 
@@ -41,7 +47,8 @@ theorem FeedbackPLProgram.freeze_realLimit_tendsto (P : FeedbackPLProgram S T L 
   have hsum (β : ℕ → ℝ) (hβ : ∀ t : Fin T, |β t| ≤ a t) : ∑ b ∈ range T, |β b| ≤ A := by
     rw [← Fin.sum_univ_eq_sum_range (fun b => |β b|) T]
     exact sum_le_sum fun t _ => hβ t
-  have hfreeze (β : ℕ → ℝ) (hβ : ∀ t : Fin T, |β t| ≤ a t) : PLProgram (S.freeze β) T (L * (1 + 2 * A) ^ p) p :=
+  have hfreeze (β : ℕ → ℝ) (hβ : ∀ t : Fin T, |β t| ≤ a t) :
+      PLProgram (S.freeze β) T (L * (1 + 2 * A) ^ p) p :=
     (P.freeze_pl β).mono_const (by
       unfold freezeConst
       have := P.L_nonneg
@@ -96,7 +103,8 @@ theorem FeedbackPLProgram.classRowLimit_continuousAt [Fintype C] (P : FeedbackPL
     {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf) (c : C)
     {ρ₀ : C → ℝ} (hρ₀ : ∀ c, 0 < ρ₀ c) : ContinuousAt (fun ρ => S.classRowLimit T ρ c f) ρ₀ :=
   continuousAt_of_pos_seq hρ₀ fun _ hρs hu => P.freeze_realLimit_tendsto (g := fun μ u => f (Fin.append μ u))
-    (by simpa only [Fin.append_castAdd_natAdd] using hf) (fun t ht => P.alpha_tendsto hρs hρ₀ hu t ht) hρs hρ₀ hu c
+    (by simpa only [Fin.append_castAdd_natAdd] using hf) (fun t ht => P.alpha_tendsto hρs hρ₀ hu t ht)
+    hρs hρ₀ hu c
 
 variable (S)
 
@@ -116,7 +124,8 @@ theorem Spec.alpha_smul {κ : ℝ} (hκ : κ ≠ 0) (ρ : C → ℝ) (b : ℕ) :
     rw [hβ, hμ]
 
 /-- Only the ratios of ρ enter the class-row limit. -/
-theorem Spec.classRowLimit_smul {κ : ℝ} (hκ : κ ≠ 0) (ρ : C → ℝ) (c : C) (f : (Fin (T + T) → ℝ) → ℝ) :
+theorem Spec.classRowLimit_smul {κ : ℝ} (hκ : κ ≠ 0) (ρ : C → ℝ) (c : C)
+    (f : (Fin (T + T) → ℝ) → ℝ) :
     S.classRowLimit T (fun c => κ * ρ c) c f = S.classRowLimit T ρ c f := by
   unfold Spec.classRowLimit
   rw [funext (S.alpha_smul hκ ρ), Spec.realLimit_smul _ ρ hκ]
@@ -126,5 +135,6 @@ theorem Spec.classRowLimit_smul {κ : ℝ} (hκ : κ ≠ 0) (ρ : C → ℝ) (c 
 #print axioms FeedbackPLProgram.classRowLimit_continuousAt
 #print axioms Spec.alpha_smul
 #print axioms Spec.classRowLimit_smul
+#print axioms classRowModel_expectation
 
 end TensorEngine.VardimReal
