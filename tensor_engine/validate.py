@@ -2862,42 +2862,43 @@ OWN_SUPPRESSION = 8
 UNSOLVED = (*REFUSALS, ValueError)
 
 
-def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = None, **assumptions) -> Derivation:
-    """``d`` read (with ``assumptions`` changed, `reading`) with every class but ``name`` stepping and growing
-    `OWN_SUPPRESSION` powers of ``axis`` below its own (``scales``, default the derivation's), so no change reaches
-    ``name``'s inputs."""
+def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = None) -> Derivation:
+    """``d`` read with every class but ``name`` stepping and growing `OWN_SUPPRESSION` powers of ``axis`` below its
+    own (``scales``, default the derivation's), so no change reaches ``name``'s inputs."""
     scales = d.scales if scales is None else scales
     low = Mono.of(**{axis: -OWN_SUPPRESSION})
     return reading(d, {other: s if other == name else replace(s, **{
         part: None if getattr(s, part) is None else getattr(s, part) + low for part in ("mu", "grown")})
-        for other, s in scales.items()}, **assumptions)
+        for other, s in scales.items()})
 
 
-def _class_part(name: str, d: Derivation, axis: str, scales: Mapping, assumptions: Mapping) -> dict | str:
-    """Class ``name``'s part of every change row (`_own_reading`), or why it does not evaluate."""
+def _class_part(name: str, d: Derivation, scales: Mapping, assumptions: Mapping, first: bool) -> dict | str:
+    """Class ``name``'s part of every change row: ``d`` read at ``scales`` with every other class not stepping (at a
+    ``first`` step also at its init: no grown part), or why that reading does not evaluate."""
+    frozen = {"mu": None, "grown": None} if first else {"mu": None}
     try:
-        return _own_reading(d, name, axis, scales, **assumptions).delta
+        return reading(d, {other: s if other == name else replace(s, **frozen) for other, s in scales.items()},
+                       **assumptions).delta
     except UNSOLVED as error:
         return f"{type(error).__name__}: {error}"
 
 
 def class_meetings(d: Derivation, axis: str, ratios, optimizer=None, budget: float | None = None) -> dict:
     """By change row of ``d``'s reading (its first step's under ``optimizer``, else `held_reading`), why it has no
-    exponent over ``ratios``: to first order in the steps a change sums one part per stepped class (read alone,
-    `_own_reading`, in forked workers of ``budget`` s per class, `_own_rows`); a part strictly below the row meets the
-    leading ones where their classes' base constants put them, which the theory leaves open. A part `OWN_SUPPRESSION`
-    powers or more below is not told apart from the suppressed classes' and is not read; a class whose reading fails
-    leaves every change row downstream of its uses unread."""
+    exponent over ``ratios``: to first order in the steps a change sums one part per stepped class (`_class_part`, in
+    forked workers of ``budget`` s per class, `_own_rows`); a part strictly below the row meets the leading ones where
+    their classes' base constants put them, which the theory leaves open. A class whose reading fails leaves every
+    change row downstream of its uses unread."""
     if optimizer is None:
         scales, whole, assumptions = d.scales, held_reading(d), {}
     else:
         (scales, whole), assumptions = first_step_reading(d, optimizer), FIRST_STEP_GRADIENT
-    key = ("class parts", optimizer, axis, tuple(assumptions.items()))
+    key = ("class parts", optimizer, tuple(assumptions.items()))
     if key not in d.orders_memo:
         names = [name for name, s in scales.items() if s.mu is not None]
-        ahead = _own_rows(names, d, axis, scales, assumptions, budget=budget, row=_class_part)
-        d.orders_memo[key] = {name: _own_at(name, ahead, d, axis, scales, assumptions, row=_class_part)
-                              for name in names}
+        args = (d, scales, assumptions, optimizer is not None)
+        ahead = _own_rows(names, *args, budget=budget, row=_class_part)
+        d.orders_memo[key] = {name: _own_at(name, ahead, *args, row=_class_part) for name in names}
     parts, met = d.orders_memo[key], {}
     unread = {name: {t.name for t in d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])}
               for name, part in parts.items() if isinstance(part, str)}
@@ -2906,8 +2907,7 @@ def class_meetings(d: Derivation, axis: str, ratios, optimizer=None, budget: flo
             continue
         top = engine_slope(change, axis, ratios)
         below = [f"{name} ({slope:+.3g})" for name, part in parts.items() if not isinstance(part, str)
-                 and part.get(t) is not None
-                 and top - OWN_SUPPRESSION < (slope := engine_slope(part[t], axis, ratios)) < top - SLOPE_ROUNDING]
+                 and part.get(t) is not None and (slope := engine_slope(part[t], axis, ratios)) < top - SLOPE_ROUNDING]
         failed = [f"{name} ({parts[name]})" for name, reached in unread.items() if t in reached]
         why = []
         if below:
