@@ -129,38 +129,9 @@ lemma coeff_at_moments (C : Cfg) (μ : ℝ) (ks : ℕ) (lam ε0 : ℝ) (m : ℕ 
 
 /-- The generic program's span equation for the executed Muon map. -/
 theorem muon_readsSpan :
-    ReadsSpan C (fun _ => 1) (muCore C μ ks (nzExec ε0)) act dact dl η lam (muonMat C.B μ ks lam ε0) := by
-  intro n Ws t ht
-  dsimp only
-  intro W i j
-  let R := muRw C μ ks (nzExec ε0) act dact dl η lam Ws
-  let M := muMo C μ ks (nzExec ε0) act dact dl η lam Ws
-  let D : Factor t C.B → Fin n → ℝ := left (c := fun _ => 1) (K := coreB C μ ks (nzExec ε0))
-    (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) Ws
-  let H : Factor t C.B → Fin n → ℝ := right (c := fun _ => 1) (K := coreB C μ ks (nzExec ε0))
-    (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) Ws
-  have hh : outerHist D H =
-      (fun s i j => ∑ a : Fin C.B, d2B C μ ks (nzExec ε0) act dact dl η lam (R i) M (s.val * C.B + a)
-        * act (h1B C μ ks (nzExec ε0) act dact η lam (R j) M (s.val * C.B + a))) := by
-    funext s i j
-    simp only [outerHist, D, H, left, right, factor_col, Prod.fst, Prod.snd, R, M, h1B, d2B]
-  rw [← hh, (muonMat_spanForm C.B μ ks lam ε0 t).eq n W D H]
-  have hg : readGram C M t = factorGram D H := realized_gram Ws (core_causal C μ ks (nzExec ε0)) ht
-  simp only [muonMat_spanForm, one_mul]
-  have hs : (∑ p : Factor t C.B, ∑ q : Factor t C.B,
-      (muonMat_spanForm C.B μ ks lam ε0 t).K p q (factorGram D H) * D p i * H q j) =
-      -lam * ∑ p : Fin ((t + 1) * C.B), ∑ q : Fin ((t + 1) * C.B),
-        coreB C μ ks (nzExec ε0) M t p q * d2B C μ ks (nzExec ε0) act dact dl η lam (R i) M p
-          * act (h1B C μ ks (nzExec ε0) act dact η lam (R j) M q) := by
-    rw [sum_flat]
-    simp_rw [← hg, coeff_at_moments, Equiv.apply_symm_apply, mul_assoc (-lam), ← Finset.mul_sum]
-    congr 1
-    refine Finset.sum_congr rfl fun p _ => Finset.sum_congr rfl fun q _ => ?_
-    simp only [D, H, left, right, Equiv.apply_symm_apply, h1B, d2B, R, M]
-  change W i j + (∑ p, ∑ q, (muonMat_spanForm C.B μ ks lam ε0 t).K p q (factorGram D H) * D p i * H q j)
-    / Real.sqrt n = _
-  rw [hs]
-  ring
+    ReadsSpan C (fun _ => 1) (muCore C μ ks (nzExec ε0)) act dact dl η lam (muonMat C.B μ ks lam ε0) :=
+  readsSpan_of_core C (muonMat_spanForm C.B μ ks lam ε0) _ (core_causal C μ ks (nzExec ε0))
+    (coeff_at_moments C μ ks lam ε0)
 
 end Batch
 

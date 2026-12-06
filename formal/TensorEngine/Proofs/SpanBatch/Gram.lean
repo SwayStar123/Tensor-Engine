@@ -146,39 +146,46 @@ theorem realized_gram (hca : Causal C K) {t : ℕ} (ht : t < C.T) :
 
 end Realization
 
-variable {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η : ℝ}
+variable {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
-/-- The batch program's core implements the span map on its coherent gradients. -/
-theorem readsSpan_of_form :
-    ReadsSpan C (fun t => (form t).c) (spanCore C form) act dact dl η (-1) F := by
+/-- Interpret a span form with the program's flattened core and scalar step multiplier. -/
+theorem readsSpan_of_core (K : Core C.B) (hca : Causal C K)
+    (hcoeff : ∀ m t (p q : Factor t C.B),
+      (form t).K p q (readGram C m t) = -lam * K m t (finProdFinEquiv p) (finProdFinEquiv q)) :
+    ReadsSpan C (fun t => (form t).c) K act dact dl η lam F := by
   intro n Ws t ht
   dsimp only
   intro W i j
   let c := fun t => (form t).c
-  let R := row C c (spanCore C form) act dact dl η (-1) Ws
-  let M := moments C c (spanCore C form) act dact dl η (-1) Ws
-  let D : Factor t C.B → Fin n → ℝ := left (c := c) (K := spanCore C form)
-    (act := act) (dact := dact) (dl := dl) (η := η) (lam := -1) Ws
-  let H : Factor t C.B → Fin n → ℝ := right (c := c) (K := spanCore C form)
-    (act := act) (dact := dact) (dl := dl) (η := η) (lam := -1) Ws
+  let R := row C c K act dact dl η lam Ws
+  let M := moments C c K act dact dl η lam Ws
+  let D : Factor t C.B → Fin n → ℝ := left (c := c) (K := K)
+    (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) Ws
+  let H : Factor t C.B → Fin n → ℝ := right (c := c) (K := K)
+    (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) Ws
   have hh : outerHist D H =
-      (fun s i j => ∑ a : Fin C.B,
-        delta C c (spanCore C form) act dact dl η (-1) (R i) M (s.val * C.B + a)
-          * act (h1 C c (spanCore C form) act dact η (-1) (R j) M (s.val * C.B + a))) := by
+      (fun s i j => ∑ a : Fin C.B, delta C c K act dact dl η lam (R i) M (s.val * C.B + a)
+        * act (h1 C c K act dact η lam (R j) M (s.val * C.B + a))) := by
     funext s i j
-    simp only [outerHist, D, H, left, right, factor_col, Prod.fst, Prod.snd, R, M]
-  rw [← hh]
-  rw [(form t).eq n W D H]
+    simp only [outerHist, D, H, left, right, factor_col, R, M]
+  rw [← hh, (form t).eq n W D H]
   dsimp only
-  have hg : readGram C M t = factorGram D H := realized_gram Ws (spanCore_causal C form) ht
-  have he : (∑ p, ∑ q, (form t).K p q (factorGram D H) * D p i * H q j) =
-      ∑ p : Fin ((t + 1) * C.B), ∑ q : Fin ((t + 1) * C.B), spanCore C form M t p q *
-        delta C c (spanCore C form) act dact dl η (-1) (R i) M p *
-        act (h1 C c (spanCore C form) act dact η (-1) (R j) M q) := by
+  have hg : readGram C M t = factorGram D H := realized_gram Ws hca ht
+  have hs : (∑ p : Factor t C.B, ∑ q : Factor t C.B,
+      (form t).K p q (factorGram D H) * D p i * H q j) =
+      -lam * ∑ p : Fin ((t + 1) * C.B), ∑ q : Fin ((t + 1) * C.B),
+        K M t p q * delta C c K act dact dl η lam (R i) M p * act (h1 C c K act dact η lam (R j) M q) := by
     rw [sum_flat]
-    simp only [spanCore, hg, D, H, left, right, Equiv.apply_symm_apply]
-    simp only [R, M]
-  rw [he]
+    simp_rw [← hg, hcoeff, Equiv.apply_symm_apply, mul_assoc (-lam), ← Finset.mul_sum]
+    congr 1
+    refine Finset.sum_congr rfl fun p _ => Finset.sum_congr rfl fun q _ => ?_
+    simp only [D, H, left, right, Equiv.apply_symm_apply, R, M]
+  rw [hs]
   ring
+
+theorem readsSpan_of_form :
+    ReadsSpan C (fun t => (form t).c) (spanCore C form) act dact dl η (-1) F :=
+  readsSpan_of_core C form _ (spanCore_causal C form) fun m t p q => by
+    simp only [spanCore, Equiv.symm_apply_apply, neg_neg, one_mul]
 
 end TensorEngine.Programs.GenX.SpanBatch
