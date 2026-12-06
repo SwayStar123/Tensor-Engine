@@ -34,10 +34,12 @@ executable bit; the checkout is reached by its own path. Known limit: a module's
 """
 import argparse
 import ast
+import base64
 import builtins
 import collections
 import concurrent.futures
 import contextlib
+import functools
 import gzip
 import hashlib
 import importlib
@@ -45,6 +47,7 @@ import importlib.metadata
 import importlib.util
 import json
 import os
+import pickle
 import platform
 import random
 import re
@@ -69,19 +72,22 @@ sys.path.insert(0, str(ROOT))   # this checkout, as `python -m pytest` from it s
 # pytest's own config reader (its version is in `environment`)
 from _pytest.config.findpaths import load_config_dict_from_file  # noqa: E402
 from tests.child_process import cores  # noqa: E402
-from tools import test_select  # noqa: E402
+from tools import code_units, dep_map_derive, test_select  # noqa: E402
 
 # pytest's configuration files, in the order it looks for them (`locate_config`)
 CONFIGS = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
 # a change to these selects every test file: the map's recorder and reader, the pins, pytest's configuration, and the
 # suite's configuration with what it reaches only in a train (xdist, `--shard`, `--select-from-map`), not in a recording
 EVERYTHING = frozenset({  # test-select: paths compared, not run
-    "tools/dep_map.py", "tools/test_select.py", "tests/requirements-corpus.txt", *CONFIGS, "tests/conftest.py",
-    "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
+    "tools/dep_map.py", "tools/dep_map_derive.py", "tools/code_units.py", "tools/test_select.py",
+    "tests/requirements-corpus.txt", *CONFIGS, "tests/conftest.py", "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
 MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything
 STAT = os.stat     # unrecorded
 MACHINERY = tuple(str(Path(module.__file__).parent) + os.sep for module in (pytest, pluggy, _pytest))
 OWN = "tools/dep_map.py"
+OWN_FILES = (OWN, "tools/dep_map_derive.py")
+ENGINE = "tensor_engine/"
+RECORDER = None     # the process's `Recorder`, which `Watched` reports to
 TEST_FILE = re.compile(r"tests/test_\w+\.py")
 LEAN = frozenset({"lake", "lean"})
 SPAWNS = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "pty.spawn"})
@@ -179,16 +185,51 @@ def repository_file(path) -> str | None:
         else None
 
 
+class Watched(types.ModuleType):
+    """An engine module whose reads from code outside the engine the recorder sees (outside a boundary call): a name
+    read (its binding is the file's), a missing name or the namespace (`__dict__`, `dir`: the whole module is)."""
+
+    def __getattribute__(self, name):
+        recorder = RECORDER
+        if (name.startswith("__") and name != "__dict__") or recorder is None or recorder.inside is not None:
+            return types.ModuleType.__getattribute__(self, name)
+        reader = recorder.reader()
+        try:
+            value = types.ModuleType.__getattribute__(self, name)
+        except AttributeError:
+            if reader:
+                recorder.found["namespaces"].add(recorder.file(types.ModuleType.__getattribute__(self, "__file__")))
+            raise
+        if reader:
+            file = recorder.file(types.ModuleType.__getattribute__(self, "__file__"))
+            recorder.found["namespaces" if name == "__dict__" else "names"].add(
+                file if name == "__dict__" else f"{file}:{name}")
+        return value
+
+    def __dir__(self):
+        recorder = RECORDER
+        if recorder is not None and recorder.inside is None and recorder.reader():
+            recorder.found["namespaces"].add(recorder.file(self.__file__))
+        return types.ModuleType.__dir__(self)
+
+
 class Recorder:
     """Records what this process does in the repository, from its start until `part`."""
 
     def __init__(self):
+        global RECORDER
+        RECORDER = self
         self.files: dict[str, str | None] = {}
         self.found = collections.defaultdict(set)
         self.specs: dict[str, str] = {}     # a repository name's first `find_spec` answer (`located`)
         self.building = False
         self.recording = True
         self.running = False    # pytest's own reads, probes and listings before its test loop decide collection
+        self.inside = None      # in a boundary call: the engine code it runs (`dep_map_derive`)
+        self.derives: dict[str, dict] = {}
+        self.blobs: dict[str, bytes] = {}
+        self.pristine = dep_map_derive.Pristine()
+        self.module_count = 0
         self.tops = {PurePosixPath(path).parts[0].removesuffix(".py")  # tracked top-level names (namespace ones too)
                      for path in git(ROOT, "ls-files").splitlines()}  # test-select: names only, before recording
         for module in list(sys.modules.values()):     # imported before recording (by this script): their `<module>` ran
@@ -209,6 +250,75 @@ class Recorder:
             self.patch(os, name, self.probing)
         import multiprocessing.util
         self.patch(multiprocessing.util, "spawnv_passfds", self.spawning)
+        self.imported()
+
+    def imported(self):
+        """After an import: each engine module finished since is snapshot (`Pristine`) and watched (`Watched`), and a
+        boundary function's module gets its boundary."""
+        if len(sys.modules) == self.module_count and not self.pristine.pending:
+            return
+        self.module_count = len(sys.modules)
+        for name in self.pristine.note():
+            module = sys.modules[name]
+            bounded = [function for owner, function in dep_map_derive.BOUNDARIES if owner == name]
+            for function in bounded:
+                self.patch(module, function, self.boundary)
+            if bounded:     # the boundaries are the bindings as imported
+                self.pristine.seen[name] = self.pristine.bindings(module)
+            if type(module) is types.ModuleType:
+                module.__class__ = Watched
+
+    def boundary(self, original):
+        """A boundary function, recorded per call (`dep_map_derive`): its code is the call's, not the file's."""
+        module, name = original.__module__, original.__name__
+
+        @functools.wraps(original)
+        def call(*args, **kwargs):
+            if self.inside is not None or not self.recording:
+                return original(*args, **kwargs)
+            self.imported()
+            intact = self.pristine.intact()
+            blob = dep_map_derive.encode((module, name, args, kwargs))
+            key = hashlib.sha256(blob).hexdigest() if blob is not None else f"{module}:{name} unpicklable"
+            functions = self.inside = set()
+            sys.monitoring.restart_events()     # each code object reports again, now as the call's
+            start = time.perf_counter()
+            try:
+                value, raised = original(*args, **kwargs), False
+            except Exception as error:
+                value, raised = error, True
+            except BaseException:   # (a test's end) unrecorded: its code is the file's
+                self.found["functions"].update(functions)
+                raise
+            finally:
+                self.inside = None
+                sys.monitoring.restart_events()
+            seconds = time.perf_counter() - start
+            outcome = dep_map_derive.outcome_digest(raised, value, args, kwargs)
+            record = self.derives.setdefault(key, {"call": f"{module}:{name}", "outcome": outcome, "functions": set(),
+                                                   "seconds": round(seconds, 3), "replayable": True})
+            record["functions"] |= functions
+            record["replayable"] &= intact and blob is not None and outcome is not None and record["outcome"] == outcome
+            if blob is not None:
+                self.blobs[key] = blob
+            if raised:
+                raise value
+            return value
+        return call
+
+    def reader(self) -> bool:
+        """Whether the repository code nearest on the stack (past the standard library, third-party packages and this
+        script, and a package's lazy `__getattr__` reading for its caller) is outside the engine: a test's or tool's read,
+        not the engine's own (its imports, its code)."""
+        if not self.recording:
+            return False
+        frame = sys._getframe(2)
+        while frame is not None:
+            file = self.file(frame.f_code.co_filename)
+            if file is not None and file not in OWN_FILES and frame.f_code.co_qualname != "__getattr__":
+                return not file.startswith(ENGINE)
+            frame = frame.f_back
+        return False
 
     def patch(self, owner, name, wrap):
         setattr(owner, name, wrap(getattr(owner, name)))
@@ -228,13 +338,15 @@ class Recorder:
         return "" if full == str(ROOT) else self.file(full)
 
     def started(self, code, offset, *thrown):
-        if (file := self.file(code.co_filename)) is not None and file != OWN and self.recording:
-            self.found["functions"].add(f"{file}:{code.co_qualname}")
+        if (file := self.file(code.co_filename)) not in (None, *OWN_FILES) and self.recording:
+            inside = self.inside is not None and file.startswith(ENGINE)
+            (self.inside if inside else self.found["functions"]).add(f"{file}:{code.co_qualname}")
         return None if thrown else sys.monitoring.DISABLE      # a throw cannot be disabled
 
     def touched(self, name, fromlist=()):
         """After an import or `find_spec` of ``name``, also one that raised: a repository module of such a name, added
         later, would be found; one under a name that is not loaded (`missed`), too."""
+        self.imported()
         top = name.partition(".")[0]
         names = [name, *(f"{name}.{item}" for item in fromlist or ())] if top in self.tops else [top]
         self.found["imports"].update(names)
@@ -415,10 +527,11 @@ class Recorder:
         sys.monitoring.set_events(self.tool, 0)
         self.recording = False
         found = {kind: sorted(values) for kind, values in self.found.items()
-                 if kind in ("functions", "imports", "missed", "written", "trees", "everything")}
+                 if kind in ("functions", "imports", "missed", "written", "trees", "everything", "names", "namespaces")}
         for kind in ("opened", "probed", "listed"):
             found[kind] = {file: digest(ROOT / file, kind) for file in sorted(self.found[kind])}
-        return {"status": status, **found, "specs": dict(sorted(self.specs.items()))}
+        derives = {key: {**record, "functions": sorted(record["functions"])} for key, record in self.derives.items()}
+        return {"status": status, **found, "specs": dict(sorted(self.specs.items())), "derives": derives}
 
 
 def located(spec) -> str:
@@ -455,15 +568,35 @@ def code_differs(old: str, new: str) -> bool:
         return True
 
 
+def starred(root: Path) -> set[str]:
+    """The repository modules some repository file star-imports (`code_units.units`)."""
+    found = set()
+    for path in (root / package for package in test_select.PACKAGES):
+        for file in path.rglob("*.py"):  # test-select: parsed, not run
+            text = file.read_text(encoding="utf-8")
+            if "import *" not in text:
+                continue
+            rel = file.relative_to(root).as_posix()
+            package = test_select.module_name(rel).split(".")[:None if file.stem == "__init__" else -1]
+            for node in ast.walk(ast.parse(text)):
+                if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names):
+                    base = package[:len(package) - node.level + 1] if node.level else []
+                    found.add(".".join([*base, *([node.module] if node.module else [])]))
+    return found
+
+
 class Change:
-    """The change from a commit to the working tree, as the map rule reads it."""
+    """The change from a commit to the working tree, as the map rule reads it: an engine module by its units
+    (`code_units`), any other by its syntax tree."""
 
     def __init__(self, commit: str, root: Path, probed: list[str]):
         self.root, self.paths = root, test_select.changed_since(commit, root)
         self.specs = subcommand(root, "resolve", json.dumps(probed)) if probed else {}    # the probed names' answers
         self.modules, self.added = set(), set()     # see `hit`
+        self.engine, self.skeletons, self.units, self.sources = set(), set(), set(), {}
         existed = set(git(root, "ls-tree", "-r", "--name-only", commit).split("\n"))
         self.moved = {path for path in self.paths if path not in existed or not (root / path).exists()}
+        star = starred(root) if any(path.startswith(ENGINE) for path in self.paths) else set()
         for path in sorted(p for p in self.paths if p.endswith(".py")):
             old = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=root, capture_output=True, text=True,
                                  encoding="utf-8")
@@ -471,8 +604,25 @@ class Change:
             if old.returncode and now.exists():
                 self.added.add(test_select.module_name(path))
                 continue
-            if not now.exists() or code_differs(old.stdout, now.read_text(encoding="utf-8")):
+            new = now.read_text(encoding="utf-8") if now.exists() else None
+            if new is not None and not code_differs(old.stdout, new):
+                continue
+            if not path.startswith(ENGINE):
                 self.modules.add(path)
+                continue
+            self.engine.add(path)
+            self.sources[path] = (old.stdout, new)
+            starred_ = test_select.module_name(path) in star
+            try:
+                before = code_units.units(old.stdout, starred_)
+                after = code_units.units(new, starred_) if new is not None else (None, {})
+            except SyntaxError:
+                self.skeletons.add(path)
+                continue
+            if before[0] != after[0]:
+                self.skeletons.add(path)
+            self.units |= {f"{path}:{unit}" for unit in before[1].keys() | after[1].keys()
+                           if before[1].get(unit) != after[1].get(unit)}
         self.seen = {}
 
     def digest(self, path: str, kind: str) -> str:
@@ -480,8 +630,29 @@ class Change:
             self.seen[path, kind] = digest(self.root / path, kind)
         return self.seen[path, kind]
 
+    def ran(self, entries) -> str | None:
+        """The first recorded code (``file:qualname``) the change touched: its unit changed, or for a module's body
+        its skeleton."""
+        for entry in entries:
+            file, _, qualname = entry.partition(":")
+            if file in self.engine and (f"{file}:{code_units.unit_of(qualname)}" in self.units
+                                        or (code_units.unit_of(qualname) is None and file in self.skeletons)):
+                return entry
+        return None
+
+    def rebound(self, entry: str) -> bool:
+        """Whether the change moved the binding of a name read (``file:name``)."""
+        file, _, name = entry.partition(":")
+        if file not in self.engine:
+            return False
+        old, new = self.sources[file]
+        try:
+            return new is None or code_units.binding(old, name) != code_units.binding(new, name)
+        except SyntaxError:
+            return True
+
     def hit(self, record: dict) -> str | None:
-        """Why a test file's record meets the change, or None."""
+        """Why a test file's record meets the change, or None; its replayable boundary calls are `replays`'."""
         if record.get("everything"):
             return record["everything"][0]
         for tree in record.get("trees", ()):
@@ -503,7 +674,21 @@ class Change:
                     if entry.endswith(":<module>")}
         if hit := sorted(self.modules & imported):     # a definition reaches a test unrun too (`inspect`, `__code__`)
             return f"imports {hit[0]}, changed or removed"
+        if entry := self.ran(record.get("functions", ())):
+            return f"runs {entry}, changed"
+        if hit := next(filter(self.rebound, record.get("names", ())), None):
+            return f"reads {hit}, changed"
+        if hit := sorted(self.engine & set(record.get("namespaces", ()))):
+            return f"reads the namespace of {hit[0]}"
+        for derive in record.get("derives", {}).values():
+            if not derive["replayable"] and (entry := self.ran(derive["functions"])):
+                return f"{derive['call']} (not replayable) runs {entry}, changed"
         return None
+
+    def replays(self, record: dict) -> list[str]:
+        """The replayable boundary calls of a file whose code the change touched."""
+        return [key for key, derive in record.get("derives", {}).items()
+                if derive["replayable"] and self.ran(derive["functions"])]
 
 
 def map_select(dep_map: dict, workers: int, root: Path = ROOT, sample: bool = False) -> dict[str, str]:
@@ -546,7 +731,29 @@ def map_select(dep_map: dict, workers: int, root: Path = ROOT, sample: bool = Fa
             selected[test] = f"exited {record['status']} at the map's commit"
         elif reason := change.hit(record):
             selected[test] = reason
+    pending: dict[str, list[str]] = {}
+    for test in tests:
+        if test not in selected and test in files:
+            for key in change.replays(files[test]):
+                pending.setdefault(key, []).append(test)
+    calls = dep_map.get("calls", {})
+    replayed = dep_map_derive.replay({key: (base64.b64decode(calls[key]["blob"]), calls[key]["seconds"],
+                                            calls[key]["peak"]) for key in pending if key in calls},
+                                     cores(), memory_budget(), {"PYTHONHASHSEED": dep_map["hash_seed"]})
+    for key, readers in pending.items():
+        for test in readers:
+            derive = files[test]["derives"][key]
+            if replayed.get(key, (dep_map_derive.UNKNOWN,))[0] != derive["outcome"]:
+                selected.setdefault(test, f"{derive['call']}'s outcome moved (call {key[:12]})")
     return selected
+
+
+def memory_budget() -> float:
+    """GiB the replays may hold at once: Linux MemTotal less 1.5 GiB (8 elsewhere)."""
+    if sys.platform != "linux":
+        return 8.0
+    with open("/proc/meminfo") as lines:
+        return next(int(line.split()[1]) / 2**20 for line in lines if line.startswith("MemTotal:")) - 1.5
 
 
 def deep(value, seen: dict, defined) -> int:
@@ -733,6 +940,7 @@ def child(out: str, file: str, basetemp: str):
     if not status and (undecided := sorted(set(inventory.items) - inventory.decided)):
         sys.exit(f"dep_map record: {file} passed without running {undecided[:3]} (no call phase)")
     Path(out).write_text(json.dumps(recorder.part(int(status)) | {"items": inventory.items}))
+    Path(f"{out}.calls").write_bytes(pickle.dumps(recorder.blobs))
 
 
 def plain_items(file: str, env: dict) -> list[str]:
@@ -779,8 +987,12 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
         files = weighted_parts(test_files(), count)[index - 1]
     sample = files is not None and part is None
     files = files or test_files()
+    seed = os.environ.get("PYTHONHASHSEED", "")
+    if not seed.isdigit():
+        sys.exit("dep_map record: needs a fixed PYTHONHASHSEED (a boundary call's outcome digest pickles sets)")
     env = thread_env(workers)
     found = subcommand(ROOT, "collection", env=env)
+    blobs: dict[str, bytes] = {}
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
         def run(file):
             work = Path(tempfile.mkdtemp(prefix=file.replace("/", "_"), dir=scratch))
@@ -794,6 +1006,7 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
             if not out_part.exists():
                 raise RuntimeError(f"recording {file} failed:\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
             recorded_ = json.loads(out_part.read_text())
+            blobs.update(pickle.loads(Path(f"{out_part}.calls").read_bytes()))
             items, plain = recorded_.pop("items"), plain_items(file, {**env, "DISK_CACHE_ROOT": str(work / "plain")})
             if items != plain:
                 raise RuntimeError(f"recording {file}: its items {items} are not its plain collection's {plain}")
@@ -802,25 +1015,44 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
             recorded = dict(pool.map(run, files))
         again = written_or_seen(recorded)
         recorded |= dict(map(run, again))
+    calls = verified_calls(recorded, blobs, seed)
     if git(ROOT, "status", "--porcelain") != status:
         sys.exit(f"dep_map record: the tests changed the tree, no map written:\n{git(ROOT, 'status', '--porcelain')}")
     head = {"commit": git(ROOT, "rev-parse", "HEAD").strip(), "environment": environment(workers), "collection": found,
-            "files": recorded}
+            "hash_seed": seed, "files": recorded, "calls": calls}
     write_map(out, head | ({"part": part} if part else {}) | ({"sample": True} if sample else {}))
     failing = sorted(file for file, found_ in recorded.items() if found_["status"])
     print(f"collection pass {found['seconds']} s, import side effects: {found['flagged']}")
     print(f"recorded {len(recorded)} test files; not passing (always selected): {failing}; again alone: {again}")
 
 
+def verified_calls(recorded: dict, blobs: dict[str, bytes], seed: str) -> dict:
+    """Replay every replayable boundary call of the files' records in a fresh fork at this commit: one whose digest it
+    does not reproduce becomes unreplayable in every record; key -> (base64 blob, seconds, peak GiB) of the others."""
+    keys = {key for record in recorded.values() for key, derive in record.get("derives", {}).items()
+            if derive["replayable"]}
+    replayed = dep_map_derive.replay({key: (blobs[key], 0.0, 0.0) for key in keys}, cores(), memory_budget(),
+                                     {"PYTHONHASHSEED": seed})
+    for record in recorded.values():
+        for key, derive in record.get("derives", {}).items():
+            derive["replayable"] &= replayed.get(key, (dep_map_derive.UNKNOWN,))[0] == derive["outcome"]
+    kept = {key for record in recorded.values() for key, derive in record.get("derives", {}).items()
+            if derive["replayable"]}
+    return {key: {"blob": base64.b64encode(blobs[key]).decode(), "seconds": replayed[key][1],
+                  "peak": replayed[key][2]} for key in sorted(kept)}
+
+
 def merge(maps: list[dict], root: Path = ROOT) -> dict:
     """The parts `record --part I/K` wrote, at one commit, into the whole map; refuses missing or mixed parts."""
-    heads = {(m["commit"], m["environment"], json.dumps(m["collection"]["flagged"], sort_keys=True)) for m in maps}
+    heads = {(m["commit"], m["environment"], m["hash_seed"], json.dumps(m["collection"]["flagged"], sort_keys=True))
+             for m in maps}
     if len(heads) != 1:
         raise ValueError("the parts differ in commit, environment or the collection's import side effects")
     if sorted(m.get("part", "") for m in maps) != sorted(f"{i}/{len(maps)}" for i in range(1, len(maps) + 1)):
         raise ValueError(f"not the parts 1/K ... K/K of one recording: {[m.get('part') for m in maps]}")
-    merged = {key: maps[0][key] for key in ("commit", "environment", "collection")}
+    merged = {key: maps[0][key] for key in ("commit", "environment", "collection", "hash_seed")}
     merged["files"] = {file: found for m in maps for file, found in sorted(m["files"].items())}
+    merged["calls"] = {key: call for m in maps for key, call in sorted(m["calls"].items())}
     return merged
 
 
