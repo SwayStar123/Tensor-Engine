@@ -1,7 +1,6 @@
 /- Proof of `moe_topk_sgd_two_scale_identity` (`tensor_engine/claims/topk_limit.py`). -/
-import TensorEngine.Proofs.TopKLimit.RouteLexHistoryTransfer
 import TensorEngine.Proofs.TopKLimit.NoReachableSplitIff
-import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.TopKLimit.RouteLexHistoryTransfer
 
 open MeasureTheory Filter Topology
 

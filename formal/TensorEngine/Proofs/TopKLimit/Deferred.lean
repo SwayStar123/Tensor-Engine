@@ -2,6 +2,7 @@
    selection noise frozen over training (they model noisy top-k routing, which the release models do not use), and
    B6, the frozen-field CLT (paper proof P420; decomposed on branch `topk-b6plan`). Statements
    only: no claim, no proof. -/
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.TopKLimit.Defs
 
 open MeasureTheory Filter Topology

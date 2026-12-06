@@ -5,10 +5,9 @@
    `Ops.route`, trained by SGD or Adam with the selection held in the backward pass (torch's autograd). -/
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 import TensorEngine.OpsReal.Route
-import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Programs.Plumbing -- Programs.CvP in Generated.TopKLimit
 
 open MeasureTheory Filter Topology
 

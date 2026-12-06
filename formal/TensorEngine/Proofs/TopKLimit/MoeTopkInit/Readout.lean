@@ -1,7 +1,8 @@
 /- Transfer of the fresh router readout limit to selection events. -/
 import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
-import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Selection
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Law
+import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Selection
+import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Stream
 
 open MeasureTheory Filter Topology Set
 

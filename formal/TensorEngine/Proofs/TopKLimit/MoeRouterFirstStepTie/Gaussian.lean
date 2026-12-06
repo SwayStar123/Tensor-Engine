@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Probability
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Probability
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal

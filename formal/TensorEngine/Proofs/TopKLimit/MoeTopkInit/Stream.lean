@@ -1,7 +1,7 @@
 /- The empirical Gram entering the router and the expert layers. -/
-import TensorEngine.Proofs.TopKLimit.Defs
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.TopKLimit.Defs
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

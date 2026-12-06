@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Comparison
+import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Optimizer
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.StepData
 
 open MeasureTheory ProbabilityTheory Filter Topology

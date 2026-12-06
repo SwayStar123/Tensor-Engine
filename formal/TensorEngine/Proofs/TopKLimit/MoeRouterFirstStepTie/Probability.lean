@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.TopKLimit.Defs
-import TensorEngine.Proofs.Programs.Tight
-import TensorEngine.Proofs.Limits.Gaussian
 import Mathlib.MeasureTheory.Integral.Lebesgue.Markov
+import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Programs.Tight
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal

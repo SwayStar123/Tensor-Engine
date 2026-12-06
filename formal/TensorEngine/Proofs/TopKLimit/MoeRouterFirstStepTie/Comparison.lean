@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Energy
-import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Optimizer
 
 open MeasureTheory Filter Topology
 

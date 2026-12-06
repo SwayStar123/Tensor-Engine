@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Initial
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Energy
+import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Initial
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal

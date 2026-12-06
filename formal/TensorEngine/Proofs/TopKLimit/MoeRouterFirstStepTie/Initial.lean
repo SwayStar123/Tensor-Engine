@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.TopKLimit.Defs
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Gaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology

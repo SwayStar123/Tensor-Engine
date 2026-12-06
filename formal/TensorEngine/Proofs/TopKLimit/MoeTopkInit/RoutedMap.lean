@@ -1,7 +1,6 @@
 /- The continuous-mapping step for the routed Gram, away from router ties. -/
-import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Law
-import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Selection
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit.RoutedGram
+import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Selection
 
 open MeasureTheory Filter Topology Set
 

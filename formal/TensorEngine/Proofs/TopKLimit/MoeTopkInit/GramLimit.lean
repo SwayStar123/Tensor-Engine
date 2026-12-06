@@ -1,6 +1,5 @@
 /- Slutsky and the almost-everywhere continuous routed-Gram map. -/
 import TensorEngine.Proofs.CLT.VectorDelta
-import TensorEngine.Proofs.CLT.JointGaussian
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Readout
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit.RoutedMap
 

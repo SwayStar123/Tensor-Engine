@@ -1,5 +1,4 @@
 /- Proof of `moe_topk_init_identity` (`tensor_engine/claims/topk_limit.py`). -/
-import TensorEngine.Generated.TopKLimit
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit.GramLimit
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit.MemberGram
 

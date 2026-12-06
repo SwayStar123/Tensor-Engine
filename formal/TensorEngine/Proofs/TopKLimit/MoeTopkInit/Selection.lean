@@ -1,7 +1,7 @@
 /- Top-k decisions are locally constant wherever the cutoff is strict. -/
 import Mathlib.MeasureTheory.Measure.Portmanteau
 import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Stream
+import TensorEngine.Proofs.TopKLimit.Defs
 
 open MeasureTheory ProbabilityTheory Filter Topology Set
 
