@@ -765,21 +765,20 @@ NEXORT_MASTER_THEOREM = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "TP4b Thm 2.6.10 [TP4b:1219-1239] for programs in Def 2.6.1's syntax [TP4b:1020-1046] "
-        "(`Programs.OuterNG.Nexort`, ψ reading all current vectors and scalars: tp4b 9a#7), run by `Nexort.exec` "
-        "on draws of Setup 2.6.3 or 2.6.4 [TP4b:1058-1090] under any coupling of the widths, with initial scalars "
-        "θ → c₀ a.s. (c₀ = 0 is the paper's case), and c̊ defined by Def 2.6.5 [TP4b:1097-1130]: "
-        "`(N.hist _).KetLimit c₀ v` says each Avg entry of v is E of its slot under some hats and kets, on any "
-        "probability space in `Type`, satisfying the clauses (`nexort_ket_law`: Dot read as Rem 2.6.6's "
-        "normal equations, which eqn:dotket's E ∂ coefficients solve under a differentiable PL unwinding, so "
-        "eqn:dotket systems without such an unwinding are not covered; Init implied by Hat and OuterNonlin) of its "
-        "compiled prefix `Nexort.prog` at the earlier entries. The clauses are stated on the compiled program "
-        "(equal to Def 2.6.1's "
-        "execution by `Nexort.compile_exec`): Def 2.6.1's vectors plus a constant-one register per initial vector "
-        "and a copying register per MatMul. Such a v exists (it is `(N.hist _).limit c₀`), and for every such v: "
-        "in both setups the scalars converge to v a.s., and an a.s. Õ(n^-1/2) initial error (Def 1.2.5 "
-        "[TP4b:433]) gives the same for the scalars (Gaussian: θ a.e. measurable). Setup 2.6.4 needs only "
-        "polynomially smooth ψ; with a.e.-measurable initial scalars of uniform moments every scalar converges in "
-        "each real L^p, p ≥ 1, and is in L^p at positive widths."
+        "(`Programs.OuterNG.Nexort`, ψ reading all current vectors and scalars: tp4b 9a#7), run by `Nexort.exec` on "
+        "draws of Setup 2.6.3 or 2.6.4 [TP4b:1058-1090] under any coupling of the widths, with initial scalars θ → "
+        "c₀ a.s. (c₀ = 0 is the paper's case), and c̊ defined by Def 2.6.5 [TP4b:1097-1130]: `(N.hist "
+        "_).KetLimit c₀ v` says each Avg entry of v is E of its slot under some hats and kets, on any probability "
+        "space in `Type`, satisfying the clauses (`nexort_ket_law`: Dot read as Rem 2.6.6's normal equations, which "
+        "eqn:dotket's E ∂ coefficients solve under a differentiable PL unwinding, so eqn:dotket systems without "
+        "such an unwinding are not covered; Init implied by Hat and OuterNonlin) of its compiled prefix `Nexort.prog` "
+        "at the earlier entries. The clauses are stated on the compiled program (equal to Def 2.6.1's execution by "
+        "`Nexort.compile_exec`): Def 2.6.1's vectors plus a constant-one register per initial vector and a copying "
+        "register per MatMul. Such a v exists (it is `(N.hist _).limit c₀`), and for every such v: in both setups "
+        "the scalars converge to v a.s., and an a.s. Õ(n^-1/2) initial error (Def 1.2.5 [TP4b:433]) gives the same "
+        "for the scalars (Gaussian: θ a.e. measurable). Setup 2.6.4 needs only polynomially smooth ψ; with "
+        "a.e.-measurable initial scalars of uniform moments every scalar converges in each real L^p, p ≥ 1, and is "
+        "in L^p at positive widths."
     ),
     terms=(),
     lean_identity=f"""
@@ -812,12 +811,11 @@ NEXORT_KET_CLAUSES = Claim(
         "ẑ = zHat ξ is centred Gaussian, E ẑ_i ẑ_j = [same symbol] E x̃^i x̃^j, independent across symbols "
         "(Wᵀ distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot (Rem 2.6.6 [TP4b:1147-1170]): line k's normal "
         "equations are solvable, and every solution gives Z_k = ẑ_k + Σ_t a_t x̃^t. A differentiable PL unwinding "
-        "x̃^k = Φ(ẑ_<k) exists for order-0 differentiable kernels, and there `nexort_ket_law`'s bridge gives "
-        "eqn:dotket; otherwise Dot rests on the normal equations. Init: an input line has x̃ = 1 and "
-        "Z = ẑ ~ N(0, 1). OuterNonlin: stage "
-        "kets are consistent and H_k is `Outer.vlim` of ψ_k. Avg holds by definition (`ketAvg`). These are the "
-        "pointwise forms on Lean's latent space; `nexort_ket_law` states the clauses on any "
-        "probability space and proves that they fix the kets' law."
+        "x̃^k = Φ(ẑ_<k) exists for order-0 differentiable kernels, so there `nexort_ket_law`'s bridge makes "
+        "eqn:dotket's coefficients solve the normal equations; otherwise Dot rests on the normal equations. Init: an "
+        "input line has x̃ = 1 and Z = ẑ ~ N(0, 1). OuterNonlin: stage kets are consistent and H_k is `Outer.vlim` "
+        "of ψ_k. Avg holds by definition (`ketAvg`). These are the pointwise forms on Lean's latent space; "
+        "`nexort_ket_law` states the clauses on any probability space and proves that they fix the kets' law."
     ),
     terms=(),
     lean_identity="""
@@ -834,24 +832,23 @@ NEXORT_KET_LAW = Claim(
     name="nexort_ket_law",
     used_by="No rule consumes this claim; `nexort_master_theorem` reads its clauses through `KetLimit`",
     statement=(
-        "TP4b Def 2.6.5 [TP4b:1097-1130] fixes the kets' law, for every primitive NE⊗OR⊤ program P, scalar tuple c "
-        "and horizon K. `P.KetClauses c μ zh Z H` states the clauses for random hats ẑ, G-var kets Z and register "
-        "kets H of the lines < K on any probability space, x̃^k = σ_k H_k being the vector line k multiplies. "
-        "Hat (eqn:hatketcovar): ẑ is jointly Gaussian and centred, E ẑ_i ẑ_j = [same symbol] E x̃^i x̃^j (Wᵀ a "
-        "symbol distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot: some solution a of Rem 2.6.6's normal equations "
-        "[TP4b:1147-1170] gives Z_k = ẑ_k + Σ_t a_t x̃^t a.s. OuterNonlin: H_k = f(row_k) a.s., "
-        "f(y) = ∫ ψ_k(y, w) dν^⊗r, ν the law of row_k = (Z_<k, H_<k). Avg: c̊ = E f(Z, H). Lean's ket "
-        "(ξ ~ N(0, I_K), ẑ = zHat ξ) satisfies the clauses, and any solution has the joint law of "
+        "TP4b Def 2.6.5 [TP4b:1097-1130] fixes the kets' law, for every primitive NE⊗OR⊤ program P, scalar tuple "
+        "c and horizon K. `P.KetClauses c μ zh Z H` states the clauses for random hats ẑ, G-var kets Z and "
+        "register kets H of the lines < K on any probability space, x̃^k = σ_k H_k being the vector line k "
+        "multiplies. Hat (eqn:hatketcovar): ẑ is jointly Gaussian and centred, E ẑ_i ẑ_j = [same symbol] E "
+        "x̃^i x̃^j (Wᵀ a symbol distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot: some solution a of Rem "
+        "2.6.6's normal equations [TP4b:1147-1170] gives Z_k = ẑ_k + Σ_t a_t x̃^t a.s. OuterNonlin: H_k = "
+        "f(row_k) a.s., f(y) = ∫ ψ_k(y, w) dν^⊗r, ν the law of row_k = (Z_<k, H_<k). Avg: c̊ = E f(Z, H). "
+        "Lean's ket (ξ ~ N(0, I_K), ẑ = zHat ξ) satisfies the clauses, and any solution has the joint law of "
         "(zHat ξ, `P.encoded.ketRow c K K ξ`), so every Avg of a measurable f equals Lean's `ketAvg f c`. If line "
-        "k's x̃ is a.s. Φ(ẑ_<k) with Φ differentiable and PL, eqn:dotket's coefficients a_t = E ∂Φ/∂ẑ_t solve the "
-        "normal equations (Stein's lemma), so an eqn:dotket system with such an unwinding satisfies Dot. "
+        "k's x̃ is a.s. Φ(ẑ_<k) with Φ differentiable and PL, eqn:dotket's coefficients a_t = E ∂Φ/∂ẑ_t "
+        "solve the normal equations (Stein's lemma), so an eqn:dotket system with such an unwinding satisfies Dot. "
         "Differences from the paper: Dot is read as Rem 2.6.6's normal equations with x the vectors multiplied by "
         "Wᵀ before line k (line k computing Wx), any solution accepted, and eqn:dotket systems are covered only "
-        "through that form: those without a differentiable PL unwinding are not covered. Init is not a clause: in "
-        "the compiled encoding an initial vector is the hat line of a "
-        "constant-one register with its own symbol, so Hat and OuterNonlin give x̃ = 1 and Z = ẑ ~ N(0, 1). The iid "
-        "copies are a product measure; c is any tuple (the paper's initial c̊ = 0 is one case); no measurability or "
-        "moment hypothesis is put on Z or H."
+        "through that form: those without a differentiable PL unwinding are not covered. Init is not a clause: in the "
+        "compiled encoding an initial vector is the hat line of a constant-one register with its own symbol, so Hat "
+        "and OuterNonlin give x̃ = 1 and Z = ẑ ~ N(0, 1). The iid copies are a product measure; c is any tuple "
+        "(the paper's initial c̊ = 0 is one case); no measurability or moment hypothesis is put on Z or H."
     ),
     terms=(),
     lean_identity="""
@@ -863,11 +860,14 @@ NEXORT_KET_LAW = Claim(
       P.KetClauses c μ zh Z H →
         μ.map (fun ω => (zh ω, Fin.append (Z ω) (H ω))) =
           (Programs.stdPi K).map (fun ξ => (zHat ξ, P.encoded.ketRow c K K ξ)) ∧
-        ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f → ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c) ∧
+        ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f →
+          ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c) ∧
   ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (zh Z H : Ω → Fin K → ℝ),
-    P.HatClauses μ zh H → ∀ (k : Fin K) (Φ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p →
-      Differentiable ℝ Φ → (∀ᵐ ω ∂μ, P.xt (H ω) k = Φ fun j => zh ω (j.castLE k.isLt.le)) →
-      P.KetDotSum μ zh Z H k (fun t => ∫ ω, fderiv ℝ Φ (fun j => zh ω (j.castLE k.isLt.le)) (Pi.single t 1) ∂μ) →
+    P.HatClauses μ zh H → ∀ (k : Fin K) (Φ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ),
+      Limits.PseudoLipschitz Φ L p → Differentiable ℝ Φ →
+      (∀ᵐ ω ∂μ, P.xt (H ω) k = Φ fun j => zh ω (j.castLE k.isLt.le)) →
+      P.KetDotSum μ zh Z H k
+        (fun t => ∫ ω, fderiv ℝ Φ (fun j => zh ω (j.castLE k.isLt.le)) (Pi.single t 1) ∂μ) →
       P.DotClause μ zh Z H k
 """,
 )

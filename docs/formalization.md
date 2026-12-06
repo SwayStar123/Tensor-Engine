@@ -1172,12 +1172,11 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   `nexort_master_theorem` states Thm 2.6.10 for Def 2.6.1's syntax (`Nexort`, run by `Nexort.exec` and compiled to
   a `ScalarHistory` by `compile_exec`). `nexort_ket_clauses`: Lean's ket (`Outer.ket`) satisfies Def 2.6.5's Hat,
   Dot, Init and OuterNonlin clauses [TP4b:1097-1130], Dot as Rem 2.6.6's normal equations, with a differentiable PL
-  unwinding for order-0 differentiable kernels; Avg defines c̊. `nexort_ket_law`: on any
-  probability space the clauses fix the kets' joint law and every Avg (induction over lines), and eqn:dotket's
-  coefficients solve the normal equations under a differentiable PL unwinding (Dot is read as the normal equations;
-  eqn:dotket systems without such an unwinding are not covered); `nexort_master_theorem` converges to the c̊ of any
-  such kets (`KetLimit`). Both setups give a.s. convergence and the conditional a.s. root
-  rate on the supplied space; the Gaussian rate recentres `nexort_scalar_rate_as` at each Avg's limit. Setup
+  unwinding for order-0 differentiable kernels; Avg defines c̊. `nexort_ket_law`: on any probability space the
+  clauses fix the kets' joint law and every Avg (induction over lines), and eqn:dotket's coefficients solve the
+  normal equations under a differentiable PL unwinding (Dot is read as the normal equations; eqn:dotket systems
+  without such an unwinding are not covered); `nexort_master_theorem` converges to the c̊ of any such kets
+  (`KetLimit`). Both setups give a.s. convergence and the conditional a.s. root rate on the supplied space; the Gaussian rate recentres `nexort_scalar_rate_as` at each Avg's limit. Setup
   2.6.4 adds every finite real L^p for p ≥ 1 under uniform initial moments. The Rademacher witness feeds
   back Avg(1 + g²) → 2 into a reuse of its matrix and changes the limit from s² to 9s². `gaussian_feedback_rate_witness` runs the same program on
   Gaussian matrices and gets the a.s. root rate around 9s².

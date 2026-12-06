@@ -402,7 +402,7 @@ def nexort_master_theorem_identity : Prop :=
           ∀ i : Fin b, (∀ n, 0 < n → MemLp (fun ω => (N.exec (X n ω) (θ n ω)).2 i) (ENNReal.ofReal p) μ) ∧
             Tendsto (fun n => eLpNorm (fun ω => (N.exec (X n ω) (θ n ω)).2 i - v i) (ENNReal.ofReal p) μ) atTop (𝓝 0)))
 
-/-- For every primitive NE⊗OR⊤ program P, scalars c and horizon K, the ket row `P.encoded.ketRow c K K ξ`, ξ ~ N(0, I_K), satisfies each clause of TP4b Def 2.6.5 [TP4b:1097-1130]. Hat (eqn:hatketcovar): some linear ẑ = zHat ξ is centred Gaussian, E ẑ_i ẑ_j = [same symbol] E x̃^i x̃^j, independent across symbols (Wᵀ distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot (Rem 2.6.6 [TP4b:1147-1170]): line k's normal equations are solvable, and every solution gives Z_k = ẑ_k + Σ_t a_t x̃^t. A differentiable PL unwinding x̃^k = Φ(ẑ_<k) exists for order-0 differentiable kernels, and there `nexort_ket_law`'s bridge gives eqn:dotket; otherwise Dot rests on the normal equations. Init: an input line has x̃ = 1 and Z = ẑ ~ N(0, 1). OuterNonlin: stage kets are consistent and H_k is `Outer.vlim` of ψ_k. Avg holds by definition (`ketAvg`). These are the pointwise forms on Lean's latent space; `nexort_ket_law` states the clauses on any probability space and proves that they fix the kets' law.
+/-- For every primitive NE⊗OR⊤ program P, scalars c and horizon K, the ket row `P.encoded.ketRow c K K ξ`, ξ ~ N(0, I_K), satisfies each clause of TP4b Def 2.6.5 [TP4b:1097-1130]. Hat (eqn:hatketcovar): some linear ẑ = zHat ξ is centred Gaussian, E ẑ_i ẑ_j = [same symbol] E x̃^i x̃^j, independent across symbols (Wᵀ distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot (Rem 2.6.6 [TP4b:1147-1170]): line k's normal equations are solvable, and every solution gives Z_k = ẑ_k + Σ_t a_t x̃^t. A differentiable PL unwinding x̃^k = Φ(ẑ_<k) exists for order-0 differentiable kernels, so there `nexort_ket_law`'s bridge makes eqn:dotket's coefficients solve the normal equations; otherwise Dot rests on the normal equations. Init: an input line has x̃ = 1 and Z = ẑ ~ N(0, 1). OuterNonlin: stage kets are consistent and H_k is `Outer.vlim` of ψ_k. Avg holds by definition (`ketAvg`). These are the pointwise forms on Lean's latent space; `nexort_ket_law` states the clauses on any probability space and proves that they fix the kets' law.
     Used by: No rule consumes this claim; the c̊ of `nexort_ae`, `nexort_feedback_rate_as` and `nongaussian_master` averages this ket (`ketAvg` at `H.limit c₀`). -/
 def nexort_ket_clauses_identity : Prop :=
   ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ),
@@ -423,11 +423,14 @@ def nexort_ket_law_identity : Prop :=
         P.KetClauses c μ zh Z H →
           μ.map (fun ω => (zh ω, Fin.append (Z ω) (H ω))) =
             (Programs.stdPi K).map (fun ξ => (zHat ξ, P.encoded.ketRow c K K ξ)) ∧
-          ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f → ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c) ∧
+          ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f →
+            ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (zh Z H : Ω → Fin K → ℝ),
-      P.HatClauses μ zh H → ∀ (k : Fin K) (Φ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p →
-        Differentiable ℝ Φ → (∀ᵐ ω ∂μ, P.xt (H ω) k = Φ fun j => zh ω (j.castLE k.isLt.le)) →
-        P.KetDotSum μ zh Z H k (fun t => ∫ ω, fderiv ℝ Φ (fun j => zh ω (j.castLE k.isLt.le)) (Pi.single t 1) ∂μ) →
+      P.HatClauses μ zh H → ∀ (k : Fin K) (Φ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ),
+        Limits.PseudoLipschitz Φ L p → Differentiable ℝ Φ →
+        (∀ᵐ ω ∂μ, P.xt (H ω) k = Φ fun j => zh ω (j.castLE k.isLt.le)) →
+        P.KetDotSum μ zh Z H k
+          (fun t => ∫ ω, fderiv ℝ Φ (fun j => zh ω (j.castLE k.isLt.le)) (Pi.single t 1) ∂μ) →
         P.DotClause μ zh Z H k
 
 end TensorEngine
