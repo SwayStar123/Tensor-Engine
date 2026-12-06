@@ -97,17 +97,17 @@ def moe_router_first_step_tie_identity : Prop :=
         (fun n θ => moeLogit act (1 / (n : ℝ))
           (moeAdamRun act dact φ dφ k (1 / (n : ℝ)) η β1 β2 ε dl xs (fun _ => none) θ 1).1 (xs b') e) 0
 
-/-- B5, the executed unbiased SGD selection history of the single-router layer under its Gaussian fluctuation CLT. If the frozen-history logits' n^-1/2 fluctuation field about coarse keys a converges in law to `gaussLaw R` (`MoeGaussianCLT`), the scores are strictly increasing and no L^2 class is split on a reachable prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed history converges in law to the lexicographic history of (a, R). The CLT and the split condition are premises (paper status and counterexamples: docs/research/topk_moe_limit.md). The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
+/-- B5, the executed unbiased SGD selection history of the single-router layer at every horizon. For weighted C^{1,1} maps (`MoeSmooth`, `C11W`) the frozen-history logits have B6's coarse keys a and Gaussian fluctuation field `gaussLaw R` (`moe_frozen_gaussian_clt`); if no L^2 class is split on a reachable prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed history converges in law to the lexicographic history of (a, R). The split condition is a premise (counterexamples: docs/research/topk_moe_limit.md). The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence on the single-router layer). -/
 def moe_topk_sgd_two_scale_identity : Prop :=
-  ∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hφ : StrictMono φ) (k : ℕ) (hk : k ≤ N)
-    (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
-    (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
-    (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
-    MoeGaussianCLT act dact φ dφ η dl xs a R → NoReachableSplit k a R →
-    ∀ H, Tendsto (fun n => moeLaw N n
-      {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
-      atTop (𝓝 (gaussLaw R {x | lexHist k a x = H}))
+  ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (k : ℕ) (hk : k ≤ N)
+    (η : ℝ) (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ),
+    ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+      (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+      MoeGaussianCLT act dact φ dφ η dl xs a R ∧
+      (NoReachableSplit k a R → ∀ H, Tendsto (fun n => moeLaw N n
+        {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
+        atTop (𝓝 (gaussLaw R {x | lexHist k a x = H})))
 
 /-- B6, the frozen-field CLT of the single-router layer (P420, refereed by P422 §2 and P423 §1). Under SGD at the muP rates over T steps with weighted C^{1,1} maps (`MoeSmooth`, `C11W`), the frozen-history logits' n^-1/2 fluctuation field about deterministic coarse keys a converges in law, jointly over every frozen history, step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`; singular covariances allowed). The coarse keys vanish at steps 0 and 1 for every frozen first selection, and distinct members' init contrasts have variance exactly twice the stream kernel's diagonal. Fixed-eps Adam is not covered. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
     Used by: primitives.route (`TWO_SCALE_SELECTION`: the fine field of the single-router layer at every horizon). -/
