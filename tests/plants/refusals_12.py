@@ -65,7 +65,7 @@ def _layout_agrees(*acts) -> bool:
 
 
 def _corresponds(base: tuple, built: tuple) -> None:
-    V._corresponds(_gm(*built), STACKS, V._node_layout(_gm(*base), STACKS)[1], "the plant's build")
+    V._corresponds(V._node_layout(_gm(*built), STACKS)[1], V._node_layout(_gm(*base), STACKS)[1], "the plant's build")
 
 
 KEY = ("param", "W")
@@ -79,6 +79,11 @@ def _cancelled(dtype: torch.dtype, residue: float, rerun=raiser(RuntimeError("a 
         return V._cancellations({(*KEY, 0): residue}, (0,), ("width", (1.0, 2.0), 1), rerun, None)
     finally:
         torch.set_default_dtype(before)
+
+
+def _unchecked_rerun():
+    """A float64 rerun that records no cancellation (its slice gradient lost)."""
+    return SimpleNamespace(nulls=V.NullCheck())
 
 
 @cache
@@ -207,7 +212,7 @@ PLANTS = {
         lambda by_block, null: V._live_blocks(KEY, by_block, {KEY: null}, {}), ({0: 1.0, 1: 4.0}, (True, False)),
         [({0: math.nan, 1: 4.0}, (True, False)), ({0: 1.0, 1: 4.0}, (True, True))], (U, ValueError)),
     "tensor_engine.validate:_cancellations": guards(_cancelled, (torch.float64, 0.0), {
-        (torch.float64, 1.0): ValueError, (torch.float32, 1.0): U}),
+        (torch.float64, 1.0): ValueError, (torch.float32, 1.0): U, (torch.float32, 1.0, _unchecked_rerun): U}),
     "tensor_engine.validate:_init_unread": (
         Plant(lambda: _init_unread("ghost"), lambda: _init_unread("W_in")),
         Plant(lambda: _init_unread("W_out"), lambda: _init_unread("W_in")),

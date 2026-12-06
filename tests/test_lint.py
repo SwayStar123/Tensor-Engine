@@ -5,6 +5,7 @@ import os
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
 import dataclasses
+import math
 from fractions import Fraction
 
 import pytest
@@ -1431,15 +1432,20 @@ def test_a_fan_in_over_two_axes_is_read_at_the_joint_target():
                                   "the base and the target may lie before it")
 
 
-def test_a_meeting_whose_count_moves_along_another_scaled_axis_leaves_the_target_at_most_possible():
-    """The meeting scales with P_eff, bounded by the uses count: where that count moves along another axis of the
-    target (here positions, planted on the recorded crossover), the meeting is placed at the base only, so a target
-    past it on width alone is no longer cleared."""
+@pytest.mark.parametrize("where", ["base", "others"])
+def test_a_meeting_whose_count_moves_along_another_scaled_axis_leaves_the_target_at_most_possible(where):
+    """The meeting scales with P_eff, bounded by the uses count: where a count it is located from moves along another
+    axis of the target (here positions, planted on the recorded crossover, as a fixed count or as one of its others),
+    the meeting is placed at the base only, so a target past it on width alone is no longer cleared. Its fan-in moving
+    is read at the target (`test_a_fan_in_over_two_axes_is_read_at_the_joint_target`)."""
     traced = _mlp_trace(256)
     derivation = derive_for(traced.graph, ADAM)
     moves = Mono.of(positions=1)
 
     def moved(c):
+        if where == "others":
+            return dataclasses.replace(c, others=c.others + tuple(dataclasses.replace(b, size=moves) for b in c.base
+                                                                  if b.input == "positions"))
         return dataclasses.replace(c, base=tuple(dataclasses.replace(b, size=moves) if b.input == "positions" else b
                                                  for b in c.base))
 
@@ -1478,6 +1484,35 @@ def test_an_omitted_axis_is_read_at_its_base():
                                     "target may lie before it (its counts move along seq too: the meeting is placed "
                                     "at the base only)")
     assert _finite_width(traced, scale={"seq": 16, "width": 8}) == _finite_width(traced, scale={"width": 8})
+
+
+def test_a_law_read_at_another_build_leaves_an_end_unplaced():
+    """A law counted at twice the base sequence (`finite_width.counted`: its uses, so its meeting, are that build's)
+    places only ends at that build: a target far past its meeting on width alone, still at the base sequence, is not
+    cleared and the base is not surely before it (both may be: unplaced); a target at the law's sequence is cleared,
+    the base stays unplaced; the same counts read at the base place both ends."""
+    traced = _seq_trace()
+    d = derive_for(traced.graph, ADAM)
+    seq, width = traced.bases["seq"], traced.bases["width"]
+
+    def declared(ratios):
+        found = finite_width.declare(d, ADAM, finite_width.counted(d, ratios), damping=0.0)
+        (meeting,) = {c.crossover for cs in found.crossovers.values() for c in cs
+                      if c.span is not None and c.axis == "width" and c.crossover is not None}
+        return found, meeting
+    held, meeting = declared({"seq": 2})
+    far = width * 4 * math.ceil(meeting)       # a width well past the meeting read at twice the sequence
+    assert {c.held for cs in held.crossovers.values() for c in cs if c.span is not None} == {(("seq", 2.0),)}
+    (off,) = _finite_width(traced, derivation=held, scale={"width": far})
+    assert off.reason.endswith("the base and the target may lie before it (its meeting was read at seq 2x, not at "
+                               "the base or the target's build: unplaced there)")
+    (on,) = _finite_width(traced, derivation=held, scale={"width": far, "seq": 2 * seq})
+    assert on.reason.endswith("the base may lie before it (its meeting was read at seq 2x, not at the base's build: "
+                              "unplaced there)")
+    at_base, low = declared({})
+    assert low < meeting
+    (placed,) = _finite_width(traced, derivation=at_base, scale={"width": far})
+    assert placed.reason.endswith("the base lies before it")
 
 
 def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
