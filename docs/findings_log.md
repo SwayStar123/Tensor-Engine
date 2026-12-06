@@ -19,6 +19,8 @@ The coverage harness and #608's direct script read different rows. On one box, a
 
 - **Where the cell is read.** W_down's lr is open at widths 64 .. 256. The base sweep executes it at its base value and
   leaves the whole-step rows unread, so the gate reads the cell from the past sweep (ratios 4, 8, 16).
+  - Those ratios straddle W_q_b's 6.25x meeting, so the row is unread there too. The gate reports the cell ONSET with
+    its coverage lost, as it does for all eight listed cells. -0.35 is the value a run past 6.25x would judge.
   - The listed -0.43 (2026-11-24, widths 64 .. 256, before that lr was open) is not reproducible at this commit.
 - **The own change sits near the engine's finite-width sign law** √(1 + h/n), with h = πP/2 − 1 and P = 128. The law
   predicts -0.30 and -0.14; measured: -0.26 (4σ off) and -0.13.

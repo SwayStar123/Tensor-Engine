@@ -630,9 +630,9 @@ MISSES: tuple[Miss, ...] = (
            "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
            "findings 2026-11-19 'Pool's shared input at random logits'")
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
-    # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, read from
-    # the run past W_down's meeting, widths 256 .. 1024); measured: the use's whole first-step change's slope, derived:
-    # the engine's exponent
+    # tests/test_conformance_coverage_replica.py: the replica's lr cells that fail once read past every meeting (8 seeds;
+    # measured in the run past W_down's meeting, widths 256 .. 1024, where they straddle the 6.25x dense meetings, so
+    # the gate reports their coverage lost); measured: the use's whole first-step change's slope, derived: 0
     *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
            model="deepseek_v41")
       for name, measured, cause in (

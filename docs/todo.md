@@ -266,7 +266,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
   - **O21 The replica's lr misses along width (findings 2026-11-23, 2026-12-06 'O21's router cell').** The eight listed
-    cells read their uses' whole first step past W_down's meeting (widths 256 .. 1024), where an n^-1/2 term leads.
+    cells' rows are their uses' whole first step, measured past W_down's meeting (widths 256 .. 1024), where an n^-1/2
+    term leads. They straddle the 6.25x dense meetings there, so the gate reports them "coverage lost".
     - Decoder router: W0 dx (n^-0.48, 1.7x the own change at 256) gives -0.35. Exponent 0 is compatible under P431's
       noncancellation assumption.
     - mHC alphas: m dα at m's init size; α₀ dm being the smaller term is a hypothesis.
