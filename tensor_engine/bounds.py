@@ -136,13 +136,13 @@ def _independent(d, ops: tuple[str, ...]):
     """``d`` read with ``ops``' activation sums contracting independently, every other as ``d`` reads it
     (`readings.reading`), memoised on ``d``. A refusal is returned, not raised."""
     key = ("independent activations", ops, d.assumptions)
-    if key not in d.orders_memo:
+    if key not in d.memo.orders:
         alignments = dict(d.assumptions.activation_alignments) | dict.fromkeys(ops, Coherence.INDEPENDENT)
         try:
-            d.orders_memo[key] = reading(d, d.scales, activation_alignments=tuple(sorted(alignments.items())))
+            d.memo.orders[key] = reading(d, d.scales, activation_alignments=tuple(sorted(alignments.items())))
         except (*REFUSALS, ValueError) as error:
-            d.orders_memo[key] = error
-    return d.orders_memo[key]
+            d.memo.orders[key] = error
+    return d.memo.orders[key]
 
 
 def _unbuilt_alignment(d, axis: str, optimizer, source) -> dict[tuple[str, str], Bound]:

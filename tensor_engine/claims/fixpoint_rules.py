@@ -39,6 +39,14 @@ _BEKIC = """
   ∀ y : β → α, (∀ z, (F (y z, z)).1 ≤ y z) → ∀ z, (F (y z, z)).2 ≤ z →
     F (y z, z) ≤ (y z, z) ∧ (x w, w) ≤ (y z, z)"""
 
+_SWEEP_PHASE = """
+∀ (σ ι : Type) [DecidableEq σ] [DecidableEq ι] (sweep : σ → σ) (support : σ → Finset ι) (K : ℕ)
+    (leaves : Finset ι), (∀ t, support t ⊆ leaves) → ∀ s : σ,
+  (∀ fuel, K * ((leaves \\ support s).card + 1) + 1 ≤ fuel →
+    ∃ r, Fixpoint.sweepPhase sweep support K fuel 0 (support s) s = some r ∧ Fixpoint.PhaseResult sweep support K s r) ∧
+  ∃ r, Fixpoint.sweepPhase sweep support K (K * (leaves.card + 1) + 1) 0 (support s) s = some r ∧
+    Fixpoint.PhaseResult sweep support K s r"""
+
 FIXPOINT_LEAST_CANDIDATE = Claim(
     name="fixpoint_least_candidate",
     bounds=Bounds.EXACT,
@@ -63,6 +71,18 @@ FIXPOINT_BEKIC = Claim(
     facts={"variable_elimination": _BEKIC},
 )
 
-CLAIMS = (FIXPOINT_LEAST_CANDIDATE, FIXPOINT_BEKIC)
+FIXPOINT_SWEEP_PHASE = Claim(
+    name="fixpoint_sweep_phase",
+    used_by="`solve._Sweeps` (the sweep phase of `solve.least_swept` and of `solve._sweep`'s rounds)",
+    statement=("The sweep phase of the stream loop ends for every sweep map, monotone or not: with n leaves it makes "
+               "at most K (n + 1) + 1 loop iterations (n: the leaves the start state did not reach; a sweep reaching "
+               "a leaf no earlier state had resets the count, K counted sweeps go to the exact solve). It returns a "
+               "fixed point of the sweep, or an iterate whose last K sweeps reached no new leaf."),
+    terms=(),
+    lean_identity=_SWEEP_PHASE,
+    facts={"sweep_phase_terminates": _SWEEP_PHASE},
+)
+
+CLAIMS = (FIXPOINT_LEAST_CANDIDATE, FIXPOINT_BEKIC, FIXPOINT_SWEEP_PHASE)
 
 __all__ = claim_exports(globals())

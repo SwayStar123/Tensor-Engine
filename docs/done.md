@@ -1,4 +1,12 @@
 # Done
+- **Stream fixed points without caps (O14, 2026-12-01).** `MAX_STREAM_ITERATIONS`, `PROBE_SWEEPS`, the 4x free-pass
+  budget and the constant-growth extrapolation are deleted. Every stream loop (changes, gradients, noise, copy
+  deviations, their rounds with the streams as one joint system, the probes' sweeps) sweeps `SOLVE_AFTER` counted
+  times and then takes `fixpoint`'s exact answer: the least fixed point, a derived divergence or jump, or a refusal
+  (not monotone, not extractable) that unsettles the evaluation where master swept on (`solve.least_swept`). The
+  sweep phase ends within `SOLVE_AFTER` (n + 1) sweeps for any map on n leaves (Lean `sweep_phase_terminates`). Goldens and replica derivations
+  byte-identical; DeepSeek-V4 / Adam (full replica, one cloud core): derivation 223 -> 217 CPU-s, `step_damping` (10
+  steps) 403 -> 398 CPU-s, i.e. unchanged: no real graph reached a cap. Open: todo O14.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
@@ -2266,6 +2274,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **Stream fixed points, review fixes (2026-12-02).** A mutual wait is solved exactly by enforcement iteration
+  (`fixpoint._enforced`: one reading, then at most one per waiting group on a ray); the changes' loop counts as
+  `_Sweeps` does; copy rounds that do not settle are solved with the whole round as the sweep, on no premise
+  (`JOINT_ROUNDS` is gone); a round without a result has no next round; a crossover probe is hopped only on a derived
+  divergence (`solve.Unreached`); the Lean sweep phase is compared by an exe (`sweepphasecheck`; findings 2026-12-02).
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the

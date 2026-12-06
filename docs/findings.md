@@ -457,7 +457,7 @@ before they are relied on.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
-    step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
+    step past the first is gated untrimmed). A copy deviation with no fixed point, or one the exact solve refuses, unsettles the derivation. The
     fuzzer's calibration band is 0.18 (master's calibration, Linux and Windows alike); on train v43 the bands re-select at 0.49 and over 0.54, open (findings log 2026-11-22)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
@@ -727,6 +727,7 @@ before they are relied on.
 - [A Sinkhorn premise is checked on the stream values it places, not its logits alone](findings_log.md#2026-12-02--a-sinkhorn-premise-is-checked-on-the-stream-values-it-places-not-its-logits-alone)
 - [A pool's premise is checked on its executed output, not its inputs' RMS](findings_log.md#2026-12-02--a-pools-premise-is-checked-on-its-executed-output-not-its-inputs-rms)
 - [DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output](findings_log.md#2026-12-02--deepseek-v41s-mhc-read-norms-are-located-the-compressor-pools-lower-base-a-stream-started-from-anothers-output)
+- [Mutual waits are decided by enforcement; a refused probe is not a divergence](findings_log.md#2026-12-02--mutual-waits-are-decided-by-enforcement-a-refused-probe-is-not-a-divergence)
 - [A sharp softmax's own-step change factor agrees with a conditional model along the width](findings_log.md#2026-12-01--a-sharp-softmaxs-own-step-change-factor-agrees-with-a-conditional-model-along-the-width)
 - [An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound](findings_log.md#2026-12-01--an-executed-sinkhorn-mhc-stream-keeps-half-its-starts-mean-square-under-a-checked-logit-bound)
 - [A gate whose row slice the loss ignores at a block's copies changes by propagation alone there](findings_log.md#2026-12-01--a-gate-whose-row-slice-the-loss-ignores-at-a-blocks-copies-changes-by-propagation-alone-there)
@@ -737,6 +738,7 @@ before they are relied on.
 - [A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser](findings_log.md#2026-12-01--a-depth-reads-p_eff-lies-between-1-and-uses-x-sources---1-behind-its-normaliser)
 - [A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared](findings_log.md#2026-12-01--a-depth-reads-pseudo-query-has-no-derived-p_eff-its-sign-meeting-stays-undeclared)
 - [A width target applies where its own build shows each divisor on its branch](findings_log.md#2026-12-01--a-width-target-applies-where-its-own-build-shows-each-divisor-on-its-branch)
+- [Stream loops solved, not capped: the caps were never reached, a counter could loop, mHC's deviation map is not extractable](findings_log.md#2026-12-01--stream-loops-solved-not-capped-the-caps-were-never-reached-a-counter-could-loop-mhcs-deviation-map-is-not-extractable)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)

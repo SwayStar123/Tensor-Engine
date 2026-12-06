@@ -23,13 +23,24 @@ forms^dimension). It is a scale iff finite and continuous, continuous iff the ca
 cell C (C's signs or 0); then it is Ovchinnikov's max over cells C of the min of the candidates >= f_C on C, checked on
 every cell. Else it is derived, `Diverges` (+oo on a cell) or `Jumps` (a face where they differ), when the rays are the
 only parameters. With other variables as parameters only +oo at their least value 0 is decided (the map rises with them:
-`Diverges`); the rest waits for the other variables' elimination (Bekić's lemma holds in any order), and is `Unsolved`
-where every remaining equation waits. With no +oo cell any jump makes it wait: one met on the simplex's edges (exact
-points, no LP) decides that before any cell is found, identically wherever the cell search returns, and exactly in some
-cases it refuses (its LP work budget spent). Inside `bounded` a jump, or the first equation where every one waits,
-raises lower to each undecided group's threshold instead: lower then lies in its set on every ray, a pre-fixed point
-above the least one (a sound upper bound, over-read on the rays where the group would constrain nothing). A divergence
-after substituting a bound is the bound's, not the system's: `Unsolved`."""
+`Diverges`); the rest waits for the other variables' elimination (Bekić's lemma holds in any order). With no +oo cell
+any jump makes it wait: one met on the simplex's edges (exact points, no LP) decides that before any cell is found,
+identically wherever the cell search returns, and exactly in some cases it refuses (its LP work budget spent).
+
+Where every remaining equation waits (`_enforced`), enforcement iteration decides them together, ray by ray. A
+group of v's equation with a piece of slope a >= 1 in v waits: that piece's excess over v, c + (a - 1) v + (the
+other variables' terms), rises with every variable, so where it exceeds v at a state it does at every state above.
+Read the system with the waiting groups of a set N enforced (those pieces removed) and the other waiting groups
+dropped, and let u be the least fixed point of that reading. While every group of N is violated by its slope >= 1
+pieces at the least fixed point w*, w* is a pre-fixed point of the reading, so u <= w*; a dropped group violated
+at u is then violated at w* by those pieces, and joins N; with none violated u is a pre-fixed point of the system,
+so u = w*. From N empty that is one reading and at most one more per waiting group; a reading with no finite u on
+the ray has w* = +oo there (`Diverges`).
+
+Inside `bounded` a jump, or the first equation where every one waits and `_enforced` decides nothing, raises lower
+to each undecided group's threshold instead: lower then lies in its set on every ray, a pre-fixed point above the
+least one (a sound upper bound, over-read on the rays where the group would constrain nothing). A divergence after
+substituting a bound is the bound's, not the system's: `Unsolved`."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -44,7 +55,8 @@ from ._parametric_affine import _charge_work, mutable_lp_state_active
 from .checks import Fired
 from .claims import FIXPOINT_BEKIC, FIXPOINT_LEAST_CANDIDATE
 from .errors import DerivationError, ScaleTooComplex
-from .exponents import ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
+from .exponents import (_POWERS, ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min,
+                        ray_label)
 
 
 class Unsolved(DerivationError):
@@ -77,8 +89,8 @@ class _Parametric(Unsolved):
 
 
 class Diverges(DerivationError):
-    """Derived: the system has no finite fixed point on the rays of a cell (``ray`` one of them): no pre-fixed point of
-    a variable's equation there."""
+    """Derived: the system has no finite fixed point on ``ray`` (`_by_cells`: on its cell's rays, no pre-fixed point
+    of a variable's equation there)."""
 
     def __init__(self, why: str, ray: dict[str, Fraction]):
         super().__init__(why)
@@ -173,10 +185,10 @@ def _stream_solve(system: dict[str, Scale], floor: dict) -> dict[str, Scale]:
 def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     """The least fixed point of ``system`` (variable -> its scale), each value free of the variables. Raises `Diverges`
     or `Jumps` where derived; `Unsolved` where an equation is not monotone, can be negative (no floor: not a self-map of
-    w >= 0), or waits on parameters every other equation waits on too; `ScaleTooComplex` past the monomial cap. Inside
-    `bounded`, a pre-fixed point of the system above the least one where a jump or a wait is bounded: each variable's
-    bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one, and a
-    divergence after a bound is refused (it may be the bound's); a refused solve leaves no bound recorded."""
+    w >= 0), or the equations wait on each other and `_enforced` refuses them; `ScaleTooComplex` past the monomial cap.
+    Inside `bounded`, a pre-fixed point of the system above the least one where a jump or a wait is bounded: each
+    variable's bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are
+    one, and a divergence after a bound is refused (it may be the bound's); a refused solve leaves no bound recorded."""
     check_monotone(system)
     raised = bounds()
     bound_start = len(raised or ())
@@ -193,29 +205,147 @@ def _eliminated(system: dict[str, Scale], raised: list | None, bound_start: int)
     solved, remaining = [], dict(system)
     while remaining:
         variables, eliminated = frozenset(remaining), [w for w, _ in solved]
-        after_bound = raised[-1] if raised is not None and len(raised) > bound_start else None
-        undecided = []      # Bekić permits eliminating parameter-dependent equations later
-        for v in remaining:
-            try:
-                closed = _least(v, remaining[v], variables, eliminated, after_bound=after_bound)
-                break
-            except _Parametric as error:
-                undecided.append(error)
-        else:
-            if raised is None:
-                raise Unsolved(str(undecided[0]))
-            v = next(iter(remaining))       # every equation waits: inside `bounded` the first is bounded
-            closed = _least(v, remaining[v], variables, eliminated, wait=False, after_bound=after_bound)
-        del remaining[v]
+        try:
+            for v in remaining:     # Bekić permits eliminating parameter-dependent equations later
+                try:
+                    closed = {v: _least(v, remaining[v], variables, eliminated)}
+                    break
+                except _Parametric:
+                    continue
+            else:       # each equation waits on the others
+                try:
+                    with _exactly():
+                        closed = _enforced(remaining, eliminated)
+                except (Unsolved, Jumps):
+                    if raised is None:
+                        raise
+                    v = next(iter(remaining))       # inside `bounded` the first equation is bounded instead
+                    closed = {v: _least(v, remaining[v], variables, eliminated, wait=False)}
+        except Diverges as error:      # after a bound, a divergence of the bounded substitution, not of the system
+            if raised is not None and len(raised) > bound_start:
+                raise Unsolved(f"after a bounded substitution (the last: {raised[-1]}): {error}") from None
+            raise
         if "variable_elimination" in FIXPOINT_BEKIC.facts:      # Bekić's lemma, Lean `fixpoint_bekic`
-            remaining = {w: substituted(scale, {v: closed}) for w, scale in remaining.items()}
+            remaining = {w: substituted(scale, closed) for w, scale in remaining.items() if w not in closed}
         else:
             raise Unsolved("variable elimination rests on `claims.FIXPOINT_BEKIC`")
-        solved.append((v, closed))
+        solved += closed.items()
     values: dict[str, Scale] = {}
     for v, closed in reversed(solved):
         values[v] = substituted(closed, values)
     return {v: values[v] for v in system}
+
+
+@contextmanager
+def _exactly():
+    """Inside the block every solve is exact, whatever `bounded` block is open."""
+    token = _BOUNDED.set(None)
+    try:
+        yield
+    finally:
+        _BOUNDED.reset(token)
+
+
+def _enforced(system: dict[str, Scale], eliminated: list[str]) -> dict[str, Scale]:
+    """The least fixed point of a system each equation of which waits on the others (the rays its only parameters),
+    by enforcement iteration (the module docstring), exact: one reading, then one per round that enforces a group,
+    each solved by `least_fixed_point` on fewer waiting variables (its first equation is decided). The rounds run on
+    a ray of each cell of the arrangement of the forms their comparisons read, refined until it holds them all; the
+    cells' values are joined as `_by_cells`' are (`Jumps`). `Diverges` where a reading has no finite solution on its
+    ray; `Unsolved` where it has no scale on every ray otherwise."""
+    after = f" (after substituting {', '.join(eliminated)})" if eliminated else ""
+    kept: dict[str, list[Scale]] = {v: [ONE] for v in system}       # ONE: v >= 0, the variables' range
+    waits = []      # (v, a group of v's equation with a piece of slope >= 1 in v)
+    for v, scale in system.items():
+        for g in _groups(scale):
+            if any(m.get(v) >= 1 for m in g):
+                waits.append((v, g))
+            else:
+                kept[v].append(mono_min(g))
+    solutions: dict[frozenset[int], dict | Exception | None] = {}
+
+    def reduced(enforced: frozenset[int]) -> dict[str, Scale] | None:
+        """``system`` with the waiting groups of ``enforced`` read without their pieces of slope >= 1 and the other
+        waiting groups dropped; None where an enforced group has no other piece (no pre-fixed point)."""
+        groups = {v: list(scales) for v, scales in kept.items()}
+        for v, g in (waits[i] for i in sorted(enforced)):
+            groups[v].append(mono_min(m for m in g if m.get(v) < 1))
+        return None if any(None in scales for scales in groups.values()) else {
+            v: mono_max(scales) for v, scales in groups.items()}
+
+    def solution(enforced: frozenset[int]):
+        """`reduced`'s least fixed point on every ray, or the exception that refuses or derives none, or None."""
+        if enforced not in solutions:
+            try:
+                solutions[enforced] = (at := reduced(enforced)) and least_fixed_point(at)
+            except (Unsolved, Diverges, Jumps) as error:
+                solutions[enforced] = error
+        return solutions[enforced]
+
+    def rounds(ray: dict[str, Fraction]) -> tuple[list[frozenset[int]], dict | Exception | None]:
+        """(the sets enforced on ``ray`` in turn, the last one's `solution`: a dict where no dropped group is
+        violated at it)."""
+        trail = [frozenset()]
+        while isinstance(u := solution(trail[-1]), dict):
+            at = {w: u[w].at(ray) for w in system}
+            violated = {i for i, (v, g) in enumerate(waits) if i not in trail[-1] and at[v] < min(
+                m.at(ray) + sum(m.get(w) * at[w] for w in system) for m in g)}
+            if not violated:
+                break
+            trail.append(trail[-1] | violated)
+        return trail, u
+
+    axes = sorted(set().union(*(m.axes for scale in system.values() for m in _monomials(scale))) - set(system))
+    forms: set[Mono] = set()
+    while True:
+        cells, found, read = _Cells(axes, sorted(forms, key=_POWERS)), [], []
+        while cells.more():
+            ray = cells.ray(len(cells.signs) - 1) if axes else {}
+            trail, u = rounds(ray)
+            if not isinstance(u, dict):
+                with message():
+                    names = ", ".join(system)
+                    groups = ", ".join(f"{waits[i][0]}'s {_min(waits[i][1])}" for i in sorted(trail[-1]))
+                    where = f"on the ray {ray_label(ray)}, with the group(s) {groups} enforced (their pieces of "
+                    where += "slope >= 1 exceed their variables there)"
+                    if u is None or _diverges_on(reduced(trail[-1]), ray):
+                        raise Diverges(f"{names}{after} have no finite least solution {where}: "
+                                       f"{'a group so read has no piece left' if u is None else u}", ray)
+                    raise Unsolved(f"the mutual wait of {names}{after} is not decided {where}: the system so read "
+                                   f"has no scale on every ray ({u})")
+            found.append(u)
+            for enforced in trail:      # the monomials each comparison of a round reads, and the solution's
+                at = solution(enforced)
+                read += [_monomials(substituted(mono_min(g), at)) + _monomials(at[v])
+                         for i, (v, g) in enumerate(waits) if i not in enforced]
+            read += [_monomials(u[v]) for v in system]
+        new = _differences(read)
+        if all(map(cells.known, new)):
+            values = {v: [cells.at(sign, u[v]) for sign, u in zip(cells.signs, found)] for v in system}
+            new = _differences(values.values())
+            if all(map(cells.known, new)):
+                break
+        forms |= new
+    together = f" (solved with {', '.join(system)} together){after}"
+    out = {v: _joined(cells, values[v], v, system[v], together) for v in system}
+    for v, scale in system.items():
+        applied = substituted(scale, out)
+        if not (applied.le(out[v]) and out[v].le(applied)):
+            with message():
+                raise RuntimeError(f"the enforced solution {out} is no fixed point of {v} = {scale}")
+    return out
+
+
+def _diverges_on(system: dict[str, Scale], ray: dict[str, Fraction]) -> bool:
+    """Whether ``system`` has no finite least fixed point on ``ray``: solved there, its constants read along it."""
+    def on_ray(m: Mono) -> Mono:
+        return Mono.from_dict({":ray": m.at(ray), **{w: m.get(w) for w in system}})
+    try:
+        least_fixed_point({v: mono_max(mono_min(map(on_ray, g)) for g in _groups(scale))
+                           for v, scale in system.items()})
+    except Diverges:
+        return True
+    return False
 
 
 def check_monotone(system: dict[str, Scale]) -> None:
@@ -240,8 +370,7 @@ def _split(m: Mono, v: str) -> tuple[Fraction, Mono]:
     return a, m - Mono.of(**{v: a}) if a else m
 
 
-def _least(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str], *, wait: bool = True,
-           after_bound: str | None = None) -> Scale:
+def _least(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str], *, wait: bool = True) -> Scale:
     """The least v with scale(v) <= v, the other ``variables`` as parameters (the module docstring's rule); ``wait``
     False: inside `bounded`, a wait on the parameters is bounded too."""
     decided, undecided = [ONE], []     # ONE: v >= 0, the variables' range (the map's floor keeps it there)
@@ -277,10 +406,6 @@ def _least(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str
     except _Parametric:
         if raised is None or wait:
             raise
-    except Diverges as error:      # after a bound, a divergence of the bounded substitution, not of the system
-        if after_bound is not None:
-            raise Unsolved(f"after a bounded substitution (the last: {after_bound}): {error}") from None
-        raise
     except Jumps:
         if raised is None:
             raise
@@ -343,6 +468,12 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
                     "every group's set (the groups' sets do not meet)")
             raise Diverges(f"{v} = {scale}{after} has no finite least solution: on rays such as "
                            f"{ray_label(ray)} no value of {v} >= 0 is in {sets}", ray)
+    return _joined(cells, values, v, scale, after)
+
+
+def _joined(cells: "_Cells", values: list[Mono], v: str, scale: Scale, after: str) -> Scale:
+    """The scale that is ``values`` (a monomial per cell, the cells all found, the values' differences among their
+    forms) on the cells, the least solution of ``v`` = ``scale``; `Jumps` where two differ on a face."""
     if (jump := cells.jump(values)) is not None:
         cell, face = jump
         rays = cells.ray(cell), cells.ray(face)
@@ -358,6 +489,11 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
             with message():
                 raise RuntimeError(f"Ovchinnikov's envelope {solution} of {v}'s cells is not {value} on a cell")
     return solution
+
+
+def _differences(lists) -> set[Mono]:
+    """The differences of the monomials of each list of ``lists``, each pair once."""
+    return {a - b for monomials in lists for i, a in enumerate(monomials) for b in monomials[:i]}
 
 
 def _min(group) -> str:
@@ -647,6 +783,11 @@ class _Cells:
             node[None] = True
             return None
         return point, (margin, len(sign))
+
+    def known(self, f: Mono) -> bool:
+        """Whether ``f`` is zero or its key one of the arrangement's: its sign is one per cell."""
+        key, _ = self._key(f)
+        return key is None or key in self.keys
 
     def index(self, f: Mono, side: int = 1) -> tuple[int, int]:
         """(the index of ``f``'s key, the sign of ``f`` times ``side`` where the key is positive), for `signed`."""

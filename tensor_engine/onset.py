@@ -28,7 +28,7 @@ from . import copies as copy_sets, provenance, roles, rule_memo, rules
 from .claims.core import Bounds
 from .assumptions import (CROSS_ENTROPY_SHIFT, EPS_UPPER_READING, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, joint_rule)
-from .errors import ScaleTooComplex
+from .errors import NoLimit, ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
@@ -37,12 +37,9 @@ from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .grad_reading import GradReading, at_least, exact, mapped, response_points
+from .zero_limit import at_rate_zero, in_limit, vanishing
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError, InvalidState,
                     Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
-
-
-class NoLimit(DerivationError):
-    """A state's forward has no limit as a parameter still zero vanishes (`_vanishing`)."""
 
 
 class DegenerateInit(DerivationError):
@@ -963,31 +960,6 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     return True
 
 
-def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
-    """(``v``'s limit as every axis in ``zetas`` grows faster than every other, None where it vanishes; ``v`` with those
-    axes at rate 0). A max of mins: a min group vanishes with any monomial falling in some zeta and loses its monomials
-    rising in one; a group of rising monomials alone, or a monomial falling in one zeta and rising in another, has no
-    limit (refused)."""
-    groups, terms = [], v.groups if is_envelope(v) else ((v,),)
-    for g in terms:
-        signs = [{z: m.get(z) for z in zetas if m.get(z)} for m in g]
-        if any(min(e.values()) < 0 < max(e.values()) for e in signs if e):
-            raise NoLimit(f"onset: {v} divides one parameter still zero by another: no limit")
-        if any(e and min(e.values()) < 0 for e in signs):
-            continue
-        kept = [m for m, e in zip(g, signs) if not e]
-        if not kept:
-            raise NoLimit(f"onset: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
-        groups.append(kept)
-    return (normal(groups) if groups else None), _at_rate_zero(v, zetas)
-
-
-def _at_rate_zero(v: Scale, zetas: set[str]) -> Scale:
-    """``v`` with the axes in ``zetas`` at rate 0."""
-    return normal([[Mono.from_dict({a: q for a, q in m.powers if a not in zetas}) for m in g]
-                   for g in (v.groups if is_envelope(v) else ((v,),))])
-
-
 def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
     """Whether a requirement's ``excess`` is above 1 as every axis in ``zetas`` grows faster than every other: a min
     group vanishes with a monomial falling in each zeta it reads and drops every other monomial reading one (an
@@ -1007,7 +979,7 @@ def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
 def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: dict | None = None,
                 checked: bool = True) -> dict[str, Scale]:
     """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero (`_zeroed`), and every
-    ``live`` tensor (nonzero at the state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's
+    ``live`` tensor (nonzero at the state) is the limit zeta -> infinity of its forward (`vanishing`; a rule's
     comparison is read on every ray, the zetas' included; requirements are read in that limit too). A tensor still zero
     keeps its forward at the steady grown parts (zeta at rate 0), the bound the steady forward reads it at, where its
     requirements must hold as well: its own gradient and change rows are masked by its onset; a rule multiplying by it
@@ -1017,12 +989,12 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: 
     at, axes = _zeroed(derivation, now, zero)
     forward, violations = forward_scales(derivation, at, a, held)
     failed = [v.issue for v in violations if _exceeds_in_limit(v.excess, axes)
-              or v.tensor not in live and not _at_rate_zero(v.excess, axes).le(ONE)]
+              or v.tensor not in live and not at_rate_zero(v.excess, axes).le(ONE)]
     if failed and checked:
         raise InvalidState("invalid forward state: " + "; ".join(failed))
     out = {}
     for t, v in forward.items():
-        limit, bound = _vanishing(v, axes)
+        limit, bound = vanishing(v, axes)
         if t in live and limit is None:
             raise NoLimit(f"onset: {t} is nonzero at the state but its forward vanishes with {sorted(zero)}")
         out[t] = limit if t in live else bound
@@ -1051,10 +1023,10 @@ def init_forward(derivation) -> dict[str, Scale | None]:
 
 def init_reading(derivation, gradient_scale=GradientScale.INIT):
     """``derivation``'s forward, gradient and parameter-gradient rows under ``gradient_scale`` with each
-    `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`_vanishing`; None where it
-    vanishes), their attainment too. Unlike `init_forward` it keeps the trained parameters' grown parts and the
-    derivation's requirement verdicts: it reads the derivation's claims at init, not the literal init state. Raises
-    `NoLimit` where a row has none."""
+    `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`zero_limit.vanishing`; None
+    where it vanishes), their attainment and crossovers too (`solve._crossovers`). Unlike `init_forward` it keeps the
+    trained parameters' grown parts and the derivation's requirement verdicts: it reads the derivation's claims at
+    init, not the literal init state. Raises `NoLimit` where a row or claim reading it provides has none."""
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     if not zero and a == derivation.assumptions:
@@ -1062,11 +1034,11 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     at, axes = _zeroed(derivation, derivation.scales, zero)
 
     def limit(v):
-        return None if v is None else _vanishing(v, axes)[0]
+        return in_limit(v, axes)
 
     with provenance.scoped(provenance.zero_set(derivation)):
-        e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
-    return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
+        e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit_axes=axes)
+    return replace(e, limit_axes=axes, forward={t: limit(v) for t, v in e.forward.items()},
                    grad={t: limit(v) for t, v in e.grad.items()},
                    tensor_layers={t: tuple(map(limit, found)) for t, found in e.tensor_layers.items()},
                    params={p: replace(r, reading=mapped(r.reading, limit),
@@ -1074,12 +1046,12 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
                            for p, r in e.params.items()})
 
 
-def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str]]:
+def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, frozenset[str]]:
     """``now`` with each parameter in ``zero`` exactly zero, which no exponent is: its steady grown part times zeta^-1
     on a fresh axis of its own; and those axes."""
     zetas = {p: f"zero[{p}]" for p in zero}
     return ({p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
-             for p, s in now.items()}, set(zetas.values()))
+             for p, s in now.items()}, frozenset(zetas.values()))
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict[str, Scale] | None = None) -> Orders:
@@ -1092,7 +1064,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`) and
     the nested-share premise of those below 1. The
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
-    memoised on the derivation (`Derivation.orders_memo`)."""
+    memoised on the derivation (`Memo.orders`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
             derivation.evaluated_factors, optimizer, reading)
     if peak is None:
@@ -1102,7 +1074,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
                 if derivation.assumptions.gradient_scale is not GradientScale.TRAINING
                 or all(r.grad_peak is not None for r in linear.values()) else peak_gradients(derivation, optimizer))
     sized = tuple(sorted(peak.items()))
-    key, memo = (*map(id, read), damping, _eps_key(derivation, optimizer, damping), sized), derivation.orders_memo
+    key, memo = (*map(id, read), damping, _eps_key(derivation, optimizer, damping), sized), derivation.memo.orders
     if key not in memo:
         free = None
         if damping:     # the undamped recurrence, as memoised if read already (not memoised here)

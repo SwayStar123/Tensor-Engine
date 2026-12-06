@@ -12,14 +12,16 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
+from typing import NamedTuple
 
 import numpy as np
 
 from . import certified
 from .assumptions import PREMISE_CHECKS, Stated
-from .errors import DerivationError
+from .errors import DerivationError, NoLimit
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
+from .zero_limit import in_limit
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
 UNIT_CROSSOVER_CONSTANT = Stated(
@@ -111,6 +113,11 @@ class Crossover:
                 raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
                                  "no unit argument or bounded count, its crossover its span's upper end (None: "
                                  "undetermined), with a constant where determined, conservative unless exact")
+
+    @property
+    def probed(self) -> tuple:
+        """What a probe of it reads (`solve._probed_reach`): its rule's claim and terms along its axis."""
+        return self.tensor, self.quantity, self.axis, self.claim, self.leading, self.dropped
 
     @property
     def exact(self) -> bool:
@@ -250,14 +257,18 @@ CROSSOVER_PROBE = Stated(
     "A crossover's reach (`Derivation.crossover_reach`) is read off the derivation's sweep with the claim's value "
     "probed down and up by 1/1024 of its gap and down by the whole gap: a row's response is taken monotone between "
     "the probes and linear over the small ones, so their signs give its direction and their common slope its "
-    "coefficient; a raised sweep that does not settle is hopped (`CYCLE_RATE`), or, where its rows do not grow "
-    "periodically, read for its sign only. Where the two small probes move a row by different amounts (a breakpoint), "
-    "the coefficient is not derived.")
+    "coefficient; a raised sweep derived to diverge is hopped (`CYCLE_RATE`). Where the two small probes move a row "
+    "by different amounts (a breakpoint), the coefficient is not derived.")
 CYCLE_RATE = Stated(
     "crossover cycle rate",
-    "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
-    "grows by mu per hop, recorded by convention as its coefficient. The row sums its passes through the cycle "
-    "(`PATH_MIX`), whose law reads the gaps, not mu.")
+    "A raised probe lifting a cycle of gain 1 has no fixed point (derived: `fixpoint.Diverges`); hopped from the "
+    "unprobed one, a row on the cycle grows by mu per hop, recorded by convention as its coefficient. The row sums its "
+    "passes through the cycle (`PATH_MIX`), whose law reads the gaps, not mu.")
+CYCLE_PERSISTS = Stated(
+    "crossover cycle persists",
+    "A raised probe's reading off the last hops of a finite trail (a growing row's growth per hop, `CYCLE_RATE`; a "
+    "settled row's slope) persists for every later hop, and every reach read with it rests on that: not certified, "
+    "because the hop's map is not extractable on a free count of periods (`solve._certified_rates`).")
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_i, each reading every crossover k reaching the row (a tie's "
@@ -283,13 +294,15 @@ class Reach:
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
     mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived.
     ``tied``: only one small probe moves it, so a part not reading the claim ties with one reading it. ``cycle``: the
-    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass."""
+    coefficient is a gain-1 cycle's growth per hop (`CYCLE_RATE`), the claim coefficient of one pass; ``sampled``: its
+    raised probe's reading is read off the hops, not certified (`CYCLE_PERSISTS`)."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
     why: str | None = None
     tied: bool = False
     cycle: bool = False
+    sampled: bool = False
 
     def __post_init__(self):
         if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
@@ -313,6 +326,13 @@ class Reach:
             raise ValueError(f"a tied or cyclic reach's row is a path mix, not one power law (PATH_MIX): {self}")
         c = self.crossover
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
+
+
+class Reached(NamedTuple):
+    """A derivation's reach along an axis (`solve._reach`): by forward or change row, the crossovers moving its slope;
+    and what its probes rest on (`CROSSOVER_PROBE`, `CYCLE_RATE`, `CYCLE_PERSISTS`)."""
+    rows: dict[tuple[str, str], tuple[Reach, ...]]
+    stated: tuple[Stated, ...]
 
 
 MAX_TERMS = 12      # `slope_shift`'s box over a joined law has 2^terms vertices
@@ -358,37 +378,38 @@ def slope_shift(reached: Iterable[Reach], ratios, x) -> tuple[float, float] | No
 
 
 def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
-          axis: str = "t") -> Callable:
+          axis: str = "t", limit_axes: frozenset[str] = frozenset()) -> Callable:
     """`claims.core.shifted`'s shift of op ``tensor``'s ``quantity`` rule's readings that carry a crossover in
     ``carried`` ((claim, leading, dropped) exponents) along ``axis`` (the ray they are evaluated on,
     `provenance.along_ray`): ``share`` > 0 caps every term at the top rate minus ``share`` of the gap (the claim's
     value lowered, as its dropped term lowers its local slope at a finite size), < 0 raises the top terms by -``share``
-    of it. ``counts``: the rule's primitive's base counts."""
+    of it. ``counts``: the rule's primitive's base counts. In the limit of ``limit_axes`` (`onset.init_reading`) the
+    claim is its live terms (`crossovers`), and only they move."""
     ray = {axis: Fraction(1)}
 
     def shifted(claim, inputs, terms):
-        kinds = {(c.claim, c.leading, c.dropped)
-                 for c in crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts)} & carried
+        found = crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts, limit_axes)
+        kinds = {(c.claim, c.leading, c.dropped) for c in found if c.axis == axis} & carried
         if not kinds:
             return terms
-        rates = [term.at(ray) for term in terms]
-        top = max(rates)
+        rates = [None if v is None else v.at(ray) for v in (in_limit(term, limit_axes) for term in terms)]
+        top = max(rate for rate in rates if rate is not None)
         gap = min(leading - dropped for _, leading, dropped in kinds)
         if share < 0:
-            return [term + Mono.of(**{axis: -share * gap}) if rate == top else term for term, rate in zip(terms, rates)]
+            return [term + Mono.of(**{axis: -share * gap}) if rate == top else term
+                    for term, rate in zip(terms, rates)]
         cap = top - share * gap
-        return [term + Mono.of(**{axis: cap - rate}) if rate > cap else term for term, rate in zip(terms, rates)]
+        return [term + Mono.of(**{axis: cap - rate}) if rate is not None and rate > cap else term
+                for term, rate in zip(terms, rates)]
     return shifted
 
 
-def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False) -> Reach | None:
+def reach(target: Crossover, base, lowered, raised, far) -> Reach | None:
     """How ``target`` reaches a row of slope ``base``, which reads ``lowered`` / ``raised`` with the claim's value moved
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
     moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only: ``tied``,
     `PATH_MIX`); where both move by different amounts (a breakpoint: the row carries both sides' terms, which one law
-    does not describe), it is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor
-    its hops grow periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is
-    not derived."""
+    does not describe), it is not derived."""
     if base is None or None in (lowered, raised, far):
         if (base, lowered, raised, far) == (None,) * 4:
             return None
@@ -397,9 +418,7 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     down, up = (base - lowered) / step, (raised - base) / step
     if down == up == far - base == 0:
         return None
-    why = (f"the raised probe's sweep does not settle and its hops do not grow periodically, so its response {up} "
-           "gives the sign only" if diverging
-           else f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
+    why = (f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
            if down and up and down != up else None)
     coefficient = None if why else down or up
     tied = coefficient is not None and (down == 0) != (up == 0)
@@ -586,25 +605,28 @@ def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:
     return tuple(dict.fromkeys(s for c in found for s in c.stated))
 
 
-def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...]) -> list[Crossover]:
+def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...],
+               limit_axes: frozenset[str] = frozenset()) -> list[Crossover]:
     """The crossovers of the claim readings ``reads`` (`claims.core.claim_reads`) a rule made, ``counts`` its
     primitive's base counts. A dropped term k and a leading one j along an axis cross at a base size when a count fixed
     along the axis, of base value other than 1 (or unknown), has different coefficients in the two; of several leading
     terms, the earliest crossover is kept (each alone bounds the dropped term's share). A claim's count its primitive
-    gives no base for has an unknown one."""
+    gives no base for has an unknown one. In the limit of ``limit_axes`` (`onset.init_reading`) the claim is its live
+    terms there (`_live`), read along the other axes."""
     out = []
     for claim, inputs in reads:
-        if len(claim.terms) < 2:
-            continue
         inputs = dict(inputs)
-        for axis in sorted({a for value in inputs.values() for a in value.axes}):
+        live = _live(tensor, claim, inputs, limit_axes)
+        if len(live) < 2:
+            continue
+        for axis in sorted({a for value in inputs.values() for a in value.axes} - limit_axes):
             ray = {axis: Fraction(1)}
-            rates = [sum((c * inputs[name].at(ray) for name, c in term), Fraction(0)) for term in claim.terms]
-            top = max(rates)
-            for k, rate in enumerate(rates):
+            rates = {i: _rate(claim.terms[i], inputs, ray) if v is None else v.at(ray) for i, v in live.items()}
+            top = max(rates.values())
+            for k, rate in rates.items():
                 if rate == top:
                     continue
-                found = [p for j, r in enumerate(rates) if r == top
+                found = [p for j, r in rates.items() if r == top
                          if (p := _pair(claim, inputs, ray, j, k, top - rate, counts)) is not None]
                 if found:
                     *located, others = min(found, key=lambda p: math.inf if p[1] is None else p[1])
@@ -612,6 +634,28 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
                                          under=(claim.identity_under,) if claim.identity_under else (),
                                          others=others))
     return list(dict.fromkeys(out))
+
+
+def _rate(term, inputs: dict, ray: dict) -> Fraction:
+    """A claim term's exponent along ``ray``."""
+    return sum((c * inputs[name].at(ray) for name, c in term if c), Fraction(0))
+
+
+def _live(tensor: str, claim, inputs: dict, limit_axes: frozenset[str]) -> dict:
+    """{index: its limit} of ``claim``'s terms that do not vanish in the limit of ``limit_axes`` (`zero_limit.in_limit`;
+    every term, at None, without one); a term with no limit there is refused (`NoLimit`)."""
+    if not limit_axes:
+        return dict.fromkeys(range(len(claim.terms)))
+    live = {}
+    for i, term in enumerate(claim.terms):
+        try:
+            v = in_limit(sum((inputs[name] * c for name, c in term if c), Mono()), limit_axes)
+        except NoLimit as error:
+            raise NoLimit(f"{tensor}: {claim.name}'s term {i} has no limit as a zero-init parameter vanishes "
+                          f"({error})") from error
+        if v is not None:
+            live[i] = v
+    return live
 
 
 def _end(c, high: bool) -> Fraction:

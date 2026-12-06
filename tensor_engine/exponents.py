@@ -96,18 +96,18 @@ def free(axes: Iterable[str]):
         _FREE.reset(token)
 
 
-_FREE_BUDGET: ContextVar[bool] = ContextVar("free_budget", default=False)
+_UNCAPPED: ContextVar[bool] = ContextVar("uncapped", default=False)
 
 
 @contextmanager
-def free_budget():
-    """Scales formed inside take a `free` block's budget (`MAX_MONOMIALS`): the solve of the map such a block computed
-    (`solve._least_fixed_point`), whose scales are as large."""
-    token = _FREE_BUDGET.set(True)
+def uncapped():
+    """Scales formed inside are held to no cap, as a `free` block's are (`MAX_MONOMIALS`): the solve of the map such a
+    block computed (`solve._least_fixed_point`), whose scales are maps as large."""
+    token = _UNCAPPED.set(True)
     try:
         yield
     finally:
-        _FREE_BUDGET.reset(token)
+        _UNCAPPED.reset(token)
 
 
 @dataclass
@@ -201,18 +201,18 @@ _BUDGET: ContextVar[int | None] = ContextVar("budget", default=None)
 
 
 def scale_context_key() -> tuple:
-    """Key `_BUDGET`, `_FREE_BUDGET`, `_SWEPT`, `_FREE`, `_EXACT`, `_MESSAGE`, and `_STEPS`' active budget message.
+    """Key `_BUDGET`, `_UNCAPPED`, `_SWEPT`, `_FREE`, `_EXACT`, `_MESSAGE`, and `_STEPS`' active budget message.
     Replay checks `search_steps_remaining()` and bypasses `_MAX_HOOK` via `maxes_hooked()`."""
     counter = _STEPS.get()
     search = None if counter is None or counter.limit is None else counter.why
-    return (MAX_MONOMIALS, _BUDGET.get(), _FREE_BUDGET.get(), _SWEPT.get(), _FREE.get(), _EXACT.get(), _MESSAGE.get(),
+    return (MAX_MONOMIALS, _BUDGET.get(), _UNCAPPED.get(), _SWEPT.get(), _FREE.get(), _EXACT.get(), _MESSAGE.get(),
             search, tuple(AXIS_SYMBOLS.items()))
 
 
 @contextmanager
 def budget(monomials: int):
-    """Scales formed inside hold at most ``monomials`` monomials (and at most the cap): a reader that can lower its
-    reading to fit (`provenance._relative`) is refused earlier."""
+    """Scales formed inside hold at most ``monomials`` monomials (and the cap, where it applies): a reader that can
+    lower its reading to fit (`provenance._relative`) is refused earlier."""
     token = _BUDGET.set(monomials)
     try:
         yield
@@ -749,9 +749,9 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 
 # Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. A `free`
 # block's scale is a map over every state above a floor at once, with more pieces than any one state: it and its solve
-# (`free_budget`) take a tractability budget of four times the cap (DeepSeek's mHC stream sweeps: 36 and 72 in the free
-# pass, 4 and 7 in each state; not derived).
-# Until O14 lands the cap is also the only stop for a built-share iteration that does not terminate.
+# (`uncapped`) are held to no cap (the concrete sweep at the solution re-forms it under the cap). Finite, not bounded:
+# a map of many pieces is slow to reduce and to solve (`fixpoint._by_cells` grows as forms^dimension), never wrong.
+# The cap is also the only stop for a built-share iteration that does not terminate (todo O2).
 MAX_MONOMIALS = 32
 # prefixes of the axes the engine mints itself (`free` slices ":free ...", unattained marks "?...",
 # `coefficient_interval.PROBE`): no user axis
@@ -760,14 +760,15 @@ RESERVED_AXIS_PREFIXES = (":", "?")
 
 def normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one.
-    Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`), read at each call: the cached form carries no cap."""
+    Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`, none for a `free` block's maps and their solve; a `budget`
+    always), read at each call: the cached form carries no cap."""
     groups = _sorted(groups)
     result, size = _reduced(groups)
-    limit = MAX_MONOMIALS * (4 if _FREE.get() or _FREE_BUDGET.get() else 1)
+    limits = [] if _FREE.get() or _UNCAPPED.get() else [MAX_MONOMIALS]
     if _BUDGET.get() is not None:
-        limit = min(limit, _BUDGET.get())
-    if size > limit:
-        raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {limit})")
+        limits.append(_BUDGET.get())
+    if limits and size > min(limits):
+        raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {min(limits)})")
     if _SWEPT.get() and isinstance(result, Envelope):
         _unswept(groups)
     return result

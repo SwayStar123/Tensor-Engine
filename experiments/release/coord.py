@@ -29,10 +29,11 @@ from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import canonical_graph
-from tensor_engine.solve import Unsettled
+from tensor_engine.solve import Derivation, Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
-                                    _structural_position, compare, gate, held_reading, n_tests)
+                                    _structural_position, compare, compared_reading, gate, held_reading,
+                                    n_tests)
 
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
@@ -88,6 +89,8 @@ ARCHS = tuple(WIDTHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
 UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
+NO_VERDICT = ("selector", "diagnostic")     # the run kinds that decide nothing
+KINDS = (*NO_VERDICT, "gate", "check")
 
 
 def selector_seeds(widths) -> range:
@@ -291,15 +294,22 @@ def refusal_reasons(refusal) -> list[str]:
 
 
 def reading(cfg) -> tuple:
-    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
-    or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
+    """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its `compared` rows' crossovers
+    along width probed; or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria`
+    undetermined)."""
     try:
         traced, derivation = predicted(cfg)
     except REFUSALS as refusal:
         return engine(cfg)[0], refusal
     derivation = held_reading(derivation)
-    derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
+    compared(derivation).crossover_reach("width")   # the probes before the measurement: a failing derivation stops here
     return traced, derivation
+
+
+def compared(derivation: Derivation) -> Derivation:
+    """The reading `measure`'s rows are compared with (`validate.compared_reading`): the forward at init, the change
+    held."""
+    return compared_reading(derivation, first_pass=True)
 
 
 def _violations(unsound) -> list[dict]:
@@ -880,6 +890,74 @@ def lack_of_fit(fit, level) -> Record:
             "D2_rejects": True, "D2_undetermined": False}
 
 
+def reach_stated(reached, mixed: bool, below=(), stated=()) -> list[str]:
+    """The names of the statements a row read through its ``reached`` crossovers (``mixed``: as a path mix,
+    `row_law`) and its ``below`` ones rests on. ``stated``: its derivation's reach's (`Derivation.reach_stated`); where
+    some hops were read sampled (`crossover.CYCLE_PERSISTS` among them) every row states it: that a crossover so read
+    leaves a row unreached rests on the sample as its reaches do."""
+    return ([s.name for s in crossover.stated([r.crossover for r in reached] + list(below))]
+            + ([crossover.CROSSOVER_PROBE.name] if reached else [])
+            + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
+            + ([crossover.CYCLE_PERSISTS.name] if crossover.CYCLE_PERSISTS in stated else [])
+            + ([crossover.PATH_MIX.name] if mixed else []))
+
+
+def arm_stated(derivation) -> list[str]:
+    """What every gated row of an arm rests on, reached or not: `crossover.CYCLE_PERSISTS` where its reach read hops
+    sampled (`reach_stated`), so which rows are low-side rests on the sample; nothing for a refused evaluation."""
+    if isinstance(derivation, REFUSALS):
+        return []
+    stated = compared(derivation).reach_stated("width")
+    return [crossover.CYCLE_PERSISTS.name] if crossover.CYCLE_PERSISTS in stated else []
+
+
+def arms_stated(stated: dict) -> str:
+    """A verdict's suffix naming what each arm states (``stated``: arm -> `arm_stated`): "" where none states."""
+    return "".join(f"; {arm} stated: {', '.join(names)}" for arm, names in stated.items() if names)
+
+
+def result_invalid(result: dict) -> list[str]:
+    """Why a published result is not one `main` writes (empty when valid). ``gated`` and ``arms_stated`` each map every
+    arm of `ARMS` (``arms_stated``: and every gated arm) to a list of names, ``arms_stated`` none that is not gated; a
+    field that is no map gives that reason alone. Its looks continue until a last PASS or FAIL, which is its
+    ``verdict`` (none for a `NO_VERDICT` kind); ``passed`` says a gate's is PASS; ``skip_conformance`` says its module
+    conformance did not run (a gate's did); and nothing claiming a PASS, a look included, has an arm gating no tensor
+    (`decide` fails one). One reason per defect."""
+    fields = {field: result.get(field) for field in ("gated", "arms_stated")}
+    maps = {field: value for field, value in fields.items() if isinstance(value, dict)}
+    reasons = [f"{field} is {value!r}, not a map from each arm to its list of names"
+               for field, value in fields.items() if field not in maps]
+    gated_arms = tuple(dict.fromkeys((*ARMS, *maps.get("gated", ()))))
+    reasons += [f"{field} has no list for arm {arm!r}" for field, arms in (("gated", ARMS), ("arms_stated", gated_arms))
+                if field in maps for arm in arms if arm not in maps[field]]
+    reasons += [f"arms_stated states for {arm!r}, which is not a gated arm"
+                for arm in maps.get("arms_stated", ()) if arm not in gated_arms]
+    reasons += [f"{field}[{arm!r}] is {names!r}, not a list of names" for field, mapping in maps.items()
+                for arm, names in mapping.items()
+                if not (isinstance(names, list) and all(isinstance(name, str) for name in names))]
+    kind, verdict, passed, skipped, looks = (result.get(field) for field in (
+        "kind", "verdict", "passed", "skip_conformance", "looks"))
+    looked = [look.get("verdict") for look in looks] if isinstance(looks, list) and all(
+        isinstance(look, dict) for look in looks) else []
+    if kind not in KINDS:
+        reasons.append(f"kind is {kind!r}, not one of {KINDS}")
+    elif not looked or looked[-1] not in ("PASS", "FAIL") or any(look != "continue" for look in looked[:-1]):
+        reasons.append(f"its looks' verdicts are {looked}, not continue until a last PASS or FAIL")
+    else:
+        final = None if kind in NO_VERDICT else looked[-1]
+        if verdict != final:
+            reasons.append(f"verdict is {verdict!r}, not {final!r} (a {kind}'s last look's, or none)")
+        if passed is not (final == "PASS" if kind == "gate" else None):
+            reasons.append(f"passed is {passed!r}, which is not what a {kind} whose verdict is {final!r} records")
+    ran = result.get("conformance_failures") is not None
+    if skipped is not (not ran) or (kind == "gate" and not ran):
+        reasons.append(f"skip_conformance is {skipped!r} in a {kind} whose module conformance "
+                       f"{'ran' if ran else 'did not run'}")
+    if "PASS" in (*looked, verdict) or passed is True:
+        reasons += [f"gated[{arm!r}] is empty in a PASS" for arm, names in maps.get("gated", {}).items() if names == []]
+    return reasons
+
+
 def row_law(reached) -> tuple:
     """(direction, power, gaps, None, mixed) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach,
     or (None, None, (), why it is undetermined, False). No crossover: direction None (two-sided). All lowering it:
@@ -1092,51 +1170,41 @@ def decay_bound_rejects(bound, level) -> Passed:
 
 
 def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
-    """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
-    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
-    measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
-    row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
-    steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
-    steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
-    `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
-    none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their
-    law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
-    null family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive
-    and the decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror (at least SLOPE_TOLERANCE plus its
-    margin below e; the law's power is negative). A quantity without a single derived exponent (missing, an Envelope,
-    Undetermined, its evaluation refused, resting on a rule requirement violated along width,
-    `Derivation.unsound_along`), measured across a
-    crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
-    one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
-    (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
-    reported (None only where the RMS is zero); ``seed_limited`` where more seeds can lift it (`law_fit`, a slope
-    without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
-    requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
-    SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. Every row with a derived exponent, reached or not,
-    carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set by `judge`. ``derivation``:
-    `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
-    it."""
+    """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed; the delta is the cumulative
+    change after ``steps`` steps), compared as `validate.compare` reads it with the `compared` reading's width exponent
+    (forward: at init, delta: the one-step change) and that reading's crossovers, unsoundness and reach.
+    ``derivation``: `reading`'s, or its refusal (every row undetermined with it).
+
+    A row carries its ``predicted`` exponent and ``measured`` slope (the mean of per-seed slopes; ``slope``: its
+    standard error and seed count), the crossovers reaching it with the check they set (`row_law`, `slope_check`:
+    two-sided where none does, one-sided where they lower or raise it, their law fitted, ``low_side``), the premises
+    it rests on (``stated``) and, with a derived exponent, its ``decay_bounds``. ``undetermined`` says why a row has
+    no single derived exponent, is measured across a crossover of it, or has no identified law (``seed_limited``: more
+    seeds can lift it): it does not pass, its slope still reported. Reported, not gated: an `UNSOUND_REPORTED` arm's
+    row undetermined only by violated requirements, and each crossover's own width bound. ``passed`` is set by
+    `judge`."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations, laws = {}, [], {}, {}
     refused = isinstance(derivation, REFUSALS)
     if refused:
-        unsound_along_width, reach, past, below = {}, {}, {}, {}
+        unsound_along_width, reach, past, below, stated = {}, {}, {}, {}, ()
     else:
-        unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-        reach = {key: applying for key, found in derivation.crossover_reach("width").items()
+        compared_with = compared(derivation)
+        unsound_along_width = compared_with.unsound_along({"width": Fraction(1)})
+        reach = {key: applying for key, found in compared_with.crossover_reach("width").items()
                  if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
-        past = derivation.crossed_along("width", ratios, step=steps)
+        stated = compared_with.reach_stated("width")
+        past = compared_with.crossed_along("width", ratios, step=steps)
         below = {key: tuple(c for c in found if c.holds == "below")
-                 for key, found in derivation.crossovers_along("width", step=steps).items()}
+                 for key, found in compared_with.crossovers_along("width", step=steps).items()}
     for quantity, name in keys:
         direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if refused:
             reasons[quantity, name] = str(derivation)
             continue
-        exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
+        exponent = (compared_with.forward if quantity == "forward" else compared_with.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
         if unsound:
             violations[quantity, name] = _violations(unsound)
@@ -1178,7 +1246,8 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
         fits, bound = [], None
         if reason is None:
-            engine = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
+            engine = (compared_with.forward if key[0] == "forward" else compared_with.delta)[key[1]].at(
+                {"width": Fraction(1)})
             end = None
             if direction is not None:
                 reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)
@@ -1199,10 +1268,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
             "crossovers": [f"{r.crossover} ({r.direction})" for r in reached] + [str(c) for c in below.get(key, ())],
-            "stated": [s.name for s in crossover.stated([r.crossover for r in reached] + list(below.get(key, ())))]
-                      + ([crossover.CROSSOVER_PROBE.name] if reached else [])
-                      + ([crossover.CYCLE_RATE.name] if any(r.cycle for r in reached) else [])
-                      + ([crossover.PATH_MIX.name] if mixed else []),
+            "stated": reach_stated(reached, mixed, below.get(key, ()), stated),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "local_max_widths": [None if (high := c.max_ratio()) is None else high * widths[0]
@@ -1372,6 +1438,21 @@ def load_checkpoint(path, run, parser) -> tuple[dict, dict]:
     return samples, {entry["look"]: entry for entry in entries if isinstance(entry, dict)}
 
 
+def replayed(path, run, parser) -> int:
+    """The exit code (`_exit_code`) of the published result ``path`` as ``run``'s own. Refused if `main` could not have
+    written it (`result_invalid`) or it is another run's, by what `load_checkpoint` refuses a checkpoint: its kind,
+    configuration, schedule and code."""
+    published = json.loads(path.read_text())
+    if invalid := result_invalid(published):
+        parser.error(f"{path} is not a complete result ({'; '.join(invalid)}); remove it to rerun")
+    if None in (run["commit"], run["edits"]):
+        parser.error(f"{path}: git cannot tell this run's code, so the result may come from other code; remove it")
+    if other := {field: published.get(field) for field, value in run.items() if published.get(field) != value}:
+        parser.error(f"{path} is the result of a run with {other}, not this run's "
+                     f"{({field: run[field] for field in other})}: remove it to rerun")
+    return _exit_code(published["verdict"], published["skip_conformance"])
+
+
 def _append(path, entry) -> None:
     """Append ``entry`` as one JSON line to the checkpoint ``path``, durably."""
     with path.open("a") as file:
@@ -1474,17 +1555,10 @@ def main() -> int:
     )
     args = parser.parse_args()
     output = Path(args.out)
-    if output.exists():     # published atomically (`_publish`): an existing output is complete, never looked at again
-        published = json.loads(output.read_text())
-        return _exit_code(published["verdict"], published["skip_conformance"])
     widths = list(WIDTHS[args.arch]) if args.widths is None else [int(value) for value in args.widths.split(",")]
     if args.gate and args.arch in LOOKS_PENDING:
         parser.error(f"{args.arch}'s looks are not registered: its selector pilot sets `LOOKS` first (PROTOCOL 1a.1, "
                      "selector pilot)")
-    derived = design.trace_arms(args, args.arch, widths)
-    # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
-    if reason := design.refusal(derived, widths, args.steps, refused_arms=args.seeds is None):
-        parser.error(f"the measurement design is refused: {reason}")
     kind = ("selector" if args.selector else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS[args.arch], STEPS) and on_gpu(args.device)
             else "check")
@@ -1507,16 +1581,23 @@ def main() -> int:
     if not args.skip_conformance and looks[0] < 2:
         parser.error(f"module_conformance needs a standard error, so at least two seeds: --seeds {args.seeds}")
     first = selector.start if args.selector else 1 if args.gate else DIAGNOSTIC_FIRST_SEED
+    run = {"arch": args.arch, "widths": widths, "steps": args.steps, "first_seed": first, "schedule": looks,
+           "kind": kind, "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit(),
+           "edits": git_edits()}
+    if output.exists():     # published atomically (`_publish`): an existing output is complete, never looked at again
+        return replayed(output, run, parser)
+    derived = design.trace_arms(args, args.arch, widths)
+    # before any seed runs, whatever the run; a diagnostic still measures beside an arm whose evaluation is refused
+    if reason := design.refusal(derived, widths, args.steps, refused_arms=args.seeds is None):
+        parser.error(f"the measurement design is refused: {reason}")
     checkpoint = output.with_name(output.name + ".partial.jsonl")
-    identity = {"arch": args.arch, "widths": widths, "steps": args.steps, "first_seed": first, "looks": looks,
-                "kind": kind, "device": args.device, "skip_conformance": args.skip_conformance, "commit": git_commit(),
-                "edits": git_edits()}
-    done, recorded = load_checkpoint(checkpoint, identity, parser)
+    done, recorded = load_checkpoint(checkpoint, run, parser)
     # an arm's issues are reported (a refused evaluation's: its reasons)
     prepared = {arm: (traced, derivation, refusal_reasons(derivation) if isinstance(derivation, REFUSALS) else
                       [str(issue) for issue in derivation.issues], positions)
                 for arm, (traced, derivation, positions) in derived.items()}
     gated = {arm: list(positions) for arm, (_, _, _, positions) in prepared.items()}
+    stated = {arm: arm_stated(derivation) for arm, (_, derivation, _, _) in prepared.items()}
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     evaluations, record = [], None
     for look, n in enumerate(looks):
@@ -1560,45 +1641,39 @@ def main() -> int:
         report(rows, tag)
         for arm, quantity, tensor in missing:
             print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
-        print(f"{tag}look {look}: {verdict}" + "".join(f"\n{tag}  {reason}" for reason in reasons))
+        print(f"{tag}look {look}: {verdict}" + arms_stated(stated)
+              + "".join(f"\n{tag}  {reason}" for reason in reasons))
         evaluations.append({"look": look, "n": n, "fail_level": levels[0], "pass_level": levels[1], "verdict": verdict,
                             "reasons": reasons, "criteria": [_light(row) for row in rows], "missing": missing,
                             "conformance_failures": failures, "conformance_underpowered": underpowered})
         if verdict != "continue":
             break
-    if kind in ("selector", "diagnostic"):
+    if kind in NO_VERDICT:
         print(f"{tag}{kind}: no verdict (seeds {seeds.start}..{seeds.stop - 1})")
     elif args.skip_conformance:
         print(f"{kind}: NO RESULT, module conformance NOT run (--skip-conformance); the rows alone: {verdict} at look "
-              f"{look}, seeds 1..{n} (not the registered gate: no verdict)")
+              f"{look}, seeds 1..{n}{arms_stated(stated)} (not the registered gate: no verdict)")
     else:
         print(f"{kind}: {verdict} at look {look}, seeds 1..{n}, widths {widths}, {args.steps} steps"
-              + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
-    final = None if kind in ("selector", "diagnostic") else verdict
+              + arms_stated(stated) + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
+    final = None if kind in NO_VERDICT else verdict
     output.parent.mkdir(parents=True, exist_ok=True)
     _publish(
         output,
         json.dumps(
             {
-                "arch": args.arch,
-                "widths": widths,
-                "steps": args.steps,
-                "kind": kind,
-                "device": args.device,
-                "commit": identity["commit"],
-                "edits": identity["edits"],
-                "schedule": looks,
+                **run,
                 "looks": evaluations,
                 "seeds": list(seeds),
                 "gated": gated,
                 "missing": missing,
                 "criteria": rows,
                 "issues": {arm: issues for arm, (_, _, issues, _) in prepared.items()},
+                "arms_stated": stated,
                 "conformance": record,
                 "conformance_seeds": None if args.skip_conformance else n,
                 "conformance_failures": failures,
                 "conformance_underpowered": underpowered,
-                "skip_conformance": args.skip_conformance,
                 "verdict": final,
                 "passed": final == "PASS" if kind == "gate" else None,
             },

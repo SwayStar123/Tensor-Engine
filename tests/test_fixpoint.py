@@ -7,6 +7,7 @@ import pytest
 
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE, mono_max, mono_min
+from tensor_engine import fixpoint
 from tensor_engine.fixpoint import Diverges, Jumps, Unsolved, bounded, least_fixed_point
 
 n = Mono.of
@@ -276,40 +277,155 @@ def test_a_jumping_least_fixed_point_is_bounded_by_its_threshold_inside_bounded(
     assert raised == ["x: its group min(L^-1 n x, n) holds a slope-1 piece of undecided sign; read at its threshold n"]
 
 
-def test_a_divergence_after_a_bounded_wait_is_unsolved():
-    """x = min(x + y, w), y = x + y: (0, 0) is the least fixed point on every ray. Both equations wait; inside
-    `bounded` x is read at its threshold w, after which y = y + w diverges: the bound's divergence, refused, not
-    derived."""
-    w = n(w=1)
-    system = {"x": mono_max([ONE, mono_min([x + y, w])]), "y": mono_max([ONE, x + y])}
-    with pytest.raises(Unsolved, match="with y as parameters"):
+def _capped_pair(coupling):
+    """x = max(0, min(x + w, 2w), min(x + y - coupling, 3w)) and its mirror: holding y, the least x is 2w while
+    y <= coupling and 3w past it, so each equation waits on the other."""
+    w = n(width=1)
+    return {name: mono_max([ONE, mono_min([a + w, w * 2]), mono_min([a + b - coupling, w * 3])])
+            for name, a, b in (("x", x, y), ("y", y, x))}
+
+
+def test_a_mutual_wait_is_solved_by_enforcing_the_violated_groups():
+    """Both equations of `_capped_pair` wait. Read with the waiting groups dropped the solution is (0, 0); the capped
+    self-loops are violated there and enforced, giving (2w, 2w), where the coupled groups hold (4w - 5w <= 2w): the
+    least fixed point, which the Kleene iterates reach."""
+    w = n(width=1)
+    system = _capped_pair(w * 5)
+    assert least_fixed_point(system) == {"x": w * 2, "y": w * 2}
+    _matches_kleene(system_spec(system), least_fixed_point(system), 50, [{"width": Fraction(1)}])
+
+
+def test_a_mutual_wait_whose_enforced_groups_differ_by_ray_is_derived_to_jump():
+    """`_capped_pair` coupled at 5d: (2w, 2w) violates the coupled groups where 2w > 5d, which reads them at their
+    cap 3w there: the least solution jumps across 2w = 5d. Inside `bounded` the first equation is read at its groups'
+    thresholds instead, a pre-fixed point above the Kleene iterates on every ray."""
+    system = _capped_pair(n(depth=5))
+    with pytest.raises(Jumps) as jump:
         least_fixed_point(system)
-    with bounded():
-        with pytest.raises(Unsolved, match=r"bounded substitution \(the last: x: .*threshold w\)"):
-            least_fixed_point(system)
-        with pytest.raises(Diverges):
-            least_fixed_point({"y": mono_max([ONE, y + w])})
-
     spec = system_spec(system)
-    zero = dict.fromkeys(system, Fraction(0))
-    for rate in (Fraction(0), Fraction(1), Fraction(2)):
-        assert _applied(spec, {"w": rate}, zero) == zero
-
-
-def test_a_jump_after_a_bounded_wait_is_read_at_a_pre_fixed_point():
-    """x = min(x + y, w), y = min(y + x - L, 2w): x is read at its threshold w, then y's equation jumps and is read at
-    its threshold too; the back-substituted values are a pre-fixed point of the original system on every ray."""
-    w, d = n(w=1), n(depth=1)
-    system = {"x": mono_max([ONE, mono_min([x + y, w])]),
-              "y": mono_max([ONE, mono_min([y + x - d, w * 2])])}
+    for ray, value in zip(jump.value.rays, jump.value.values):
+        iterate = dict.fromkeys(system, Fraction(0))
+        for _ in range(50):
+            iterate = _applied(spec, ray, iterate)
+        assert value.at(ray) == iterate["x"]
+    assert jump.value.values[0].at(jump.value.rays[1]) != jump.value.values[1].at(jump.value.rays[1])
     with bounded() as raised:
         found = least_fixed_point(system)
-    assert len(raised) == 2
-    spec = system_spec(system)
-    for ray in ({"w": Fraction(1)}, {"depth": Fraction(1)}, {"w": Fraction(1), "depth": Fraction(1)},
-                {"w": Fraction(2), "depth": Fraction(1)}):
+    assert raised
+    for ray in GRID:
         at = {v: found[v].at(ray) for v in system}
-        assert all(_applied(spec, ray, at)[v] <= at[v] for v in system)
+        assert all(value <= at[v] for v, value in _applied(spec, ray, at).items())
+        iterate = dict.fromkeys(system, Fraction(0))
+        for _ in range(50):
+            iterate = _applied(spec, ray, iterate)
+        assert all(iterate[v] <= at[v] for v in system)
+
+
+def test_a_mutual_wait_with_no_piece_left_to_enforce_is_derived_to_diverge():
+    """x = x + y - w, y = max(2w, y + x - 9w): read without the waits, (0, 2w); x's only piece exceeds x there
+    (0 + 2w - w > 0) and no other piece of its group remains: no finite x, as the Kleene iterates show."""
+    w = n(width=1)
+    system = {"x": mono_max([ONE, x + y - w]), "y": mono_max([ONE, w * 2, y + x - w * 9])}
+    with pytest.raises(Diverges, match="a group so read has no piece left") as error:
+        least_fixed_point(system)
+    assert _grows_unboundedly(system_spec(system), error.value.ray)
+
+
+def test_an_enforced_system_diverging_on_its_ray_is_derived_and_one_diverging_elsewhere_is_refused():
+    """x = max(0, min(x + w - d, y + w)), y = max(0, x + d - 2w, min(y + x - 9w - 9d, 50w + 50d)). Where w > d x's
+    group is violated at the first reading and enforced: x = y + w, y = x + d - 2w, finite there (x = w) but
+    divergent where d > w, so the enforced system has no scale on every ray: refused, not derived (the least solution
+    jumps across w = d). With y = x - w/2 instead the enforced cycle gains w/2 on the rays that enforce it:
+    derived."""
+    w, d = n(width=1), n(depth=1)
+    wait = mono_min([y + x - w * 9 - d * 9, w * 50 + d * 50])
+    system = {"x": mono_max([ONE, mono_min([x + w - d, y + w])]), "y": mono_max([ONE, x + d - w * 2, wait])}
+    with pytest.raises(Unsolved, match="the system so read has no scale on every ray"):
+        least_fixed_point(system)
+    system["y"] = mono_max([ONE, x - w / 2, wait])
+    with pytest.raises(Diverges) as error:
+        least_fixed_point(system)
+    assert error.value.ray["width"] > error.value.ray.get("depth", 0)
+    assert _grows_unboundedly(system_spec(system), error.value.ray)
+
+
+def test_a_divergence_after_a_bound_is_unsolved():
+    """x = min(x + w - d, w) jumps (w where w > d, else 0); inside `bounded` it is read at its threshold w, after
+    which y = y + x diverges: the bound's divergence, refused, not derived (y = 0 where w <= d)."""
+    w, d = n(width=1), n(depth=1)
+    system = {"x": mono_max([ONE, mono_min([x + w - d, w])]), "y": mono_max([ONE, x + y])}
+    with pytest.raises(Jumps):
+        least_fixed_point(system)
+    with bounded():
+        with pytest.raises(Unsolved, match=r"bounded substitution \(the last: x: .*threshold n\)"):
+            least_fixed_point(system)
+
+
+def _waiting_system(rng: random.Random, axes: tuple[str, ...]):
+    """`_random_system`'s form, each variable with capped slope-1 groups coupled to the others (the waits) beside a
+    constant, a contraction and the floor; a constant is mostly the same power of every axis (a wait then holds or
+    fails on every ray alike, and enforcing it leaves a scale)."""
+    names = ["x", "y", "z"][:rng.randint(2, 3)]
+
+    def constant(low: int, high: int) -> dict:
+        shared = Fraction(rng.randint(low, high), 2)
+        return {a: shared if a == axes[0] or rng.random() < 0.6 else Fraction(rng.randint(low, high), 2)
+                for a in axes}
+    system = {}
+    for v in names:
+        groups = [[(constant(0, 2), {})]]
+        for _ in range(rng.randint(1, 3)):
+            slopes = {v: Fraction(1)}
+            if rng.random() < 0.7:
+                other = rng.choice(names)
+                slopes[other] = slopes.get(other, 0) + rng.choice([Fraction(1, 2), Fraction(1)])
+            group = [(constant(-8, 4), slopes), (constant(1, 8), {})]
+            if rng.random() < 0.3:
+                group.append((constant(0, 4), {rng.choice(names): Fraction(1, 2)}))
+            groups.append(group)
+        if rng.random() < 0.4:
+            groups.append([(constant(-2, 3), {rng.choice(names): Fraction(1, 2)})])
+        system[v] = groups + [[({}, {})]]
+    return system
+
+
+@pytest.mark.parametrize("axes, outcomes", [(("width",), {"solved"}), (("width", "depth"), {"solved", "jumps"})])
+def test_random_mutual_waits_are_solved_or_derived(monkeypatch, axes, outcomes):
+    """Systems of capped coupled slope-1 groups: each is solved (the Kleene limit on every ray of the grid), or
+    derived to jump (a variable's two values the Kleene limits on the witness rays, different on the face) or to
+    diverge; none is refused. `_enforced` decides some of each parametrization's, some after enforcing a group
+    (more than one reading solved)."""
+    entered, readings = [], []
+    real_enforced, real_solve = fixpoint._enforced, fixpoint.least_fixed_point
+    monkeypatch.setattr(fixpoint, "_enforced", lambda *args: entered.append(args) or real_enforced(*args))
+    monkeypatch.setattr(fixpoint, "least_fixed_point", lambda system: readings.append(system) or real_solve(system))
+    seen, most = set(), 0
+    for seed in range(80):
+        system = _waiting_system(random.Random(seed), axes)
+        before = len(entered), len(readings)
+        try:
+            found = least_fixed_point({v: _scale(groups) for v, groups in system.items()})
+        except Diverges as error:
+            assert _grows_unboundedly(system, error.ray)
+            seen.add("diverges")
+            continue
+        except Jumps as error:
+            limits = []
+            for ray in error.rays:
+                iterate = dict.fromkeys(system, Fraction(0))
+                for _ in range(400):
+                    iterate = _applied(system, ray, iterate)
+                limits.append(iterate)
+            assert any(all(0 <= value.at(ray) - limit[v] < Fraction(1, 2 ** 40)
+                           for value, ray, limit in zip(error.values, error.rays, limits)) for v in system)
+            assert error.values[0].at(error.rays[1]) != error.values[1].at(error.rays[1])
+            seen.add("jumps")
+            continue
+        _matches_kleene(system, found, 150, GRID)
+        if len(entered) > before[0]:
+            seen.add("solved")
+            most = max(most, len(readings) - before[1])
+    assert outcomes <= seen and most > 1
 
 
 def test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_where_decided():

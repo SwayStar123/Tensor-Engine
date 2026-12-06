@@ -17,13 +17,14 @@ import numpy as np
 import torch
 
 import tensor_engine
-from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
+from tensor_engine import (lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops,
+                           zero_limit)
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal, ScaleTooComplex,
                                   UnsupportedMeasurementError)
-from tensor_engine.exponents import Affine, Mono, NotUniform, Var
+from tensor_engine.exponents import ONE, Affine, Mono, NotUniform, Var, mono_max, mono_min
 from tensor_engine.fixpoint import Unsolved
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -466,7 +467,7 @@ def _start(unsettled: bool):
 def _undamped(model: str, sized: bool):
     """The undamped orders of an SGD derivation, sized at the peak the search starts from if ``sized``."""
     d = _derived(model, "SGD")
-    d.orders_memo.clear()       # the shared derivation's memo would skip the recurrence
+    d.memo.orders.clear()       # the shared derivation's memo would skip the recurrence
     sgd = tensor_engine.SGD
     peak = {p: r.grad for p, r in d.params.items() if r.mu is not None and sgd.sized_by_peak(r.param, r.geometry)}
     return onset.orders(d, sgd, damping=False, **({"peak": peak} if sized else {}))
@@ -476,7 +477,7 @@ def _peak(fault: str | None):
     """`peak_gradients` of mlp under SGD, its recurrence over-stepping with no gradient, refusing its unaligned
     bracket or over-stepping every round (``fault``)."""
     d = _derived("mlp", "SGD")
-    d.orders_memo.clear()
+    d.memo.orders.clear()
     recurrence = onset._recurrence
 
     def over_stepping(derivation, optimizer, damping=True, reading=None, peak=None):
@@ -505,7 +506,7 @@ ONSET = {
                                                                 [_TINY]),
     "tensor_engine.onset:linearized_logarithmic_onset": guards(onset.linearized_logarithmic_onset, (1.0,) * 5, [
         (0.0, 1.0, 1.0, 1.0, 1.0), (1e308, *_SMALL)]),
-    "tensor_engine.onset:_vanishing": guards(lambda m: onset._vanishing(m, {"z1", "z2"}), (Mono.of(width=1),), [
+    "tensor_engine.zero_limit:vanishing": guards(lambda m: zero_limit.vanishing(m, {"z1", "z2"}), (Mono.of(width=1),), [
         (Mono.of(z1=-1, z2=1),), (Mono.of(z1=1),)], onset.NoLimit),
     "tensor_engine.onset:_forward_at": guards(_forward_at, ("prenorm_mlp_stack",), [
         ("prenorm_mlp_stack", 3), ("keys_joined",)], (onset.InvalidState, onset.NoLimit)),
@@ -958,7 +959,10 @@ def _swept(field: str):
 
     def sweep(*args, **kwargs):
         out = real(*args, **kwargs)
-        getattr(out[0], field).append("planted")
+        if field == "unsettled":
+            out[0].unsettle("planted", solve.REFUSED)
+        else:
+            getattr(out[0], field).append("planted")
         return out
     return sweep
 
@@ -1030,12 +1034,29 @@ def _sweep_to(mapped=None, certified: bool = True, error=None):
     def sweep(state, checking):
         if error is not None:
             raise error
-        return types.SimpleNamespace(certified_map=certified), state if mapped is None else mapped
+        return types.SimpleNamespace(certified_map=certified), (state if mapped is None else
+                                                                mapped(state) if callable(mapped) else mapped)
     return sweep
 
 
+def _dipping(state):
+    """min(n, max(n^3 / c, 1)): n at the iterate n, below it past n^2 (its max with the iterate is constant)."""
+    return {"s": {"c": mono_min([Mono.of(width=1), mono_max([Mono.of(width=3) - state["s"]["c"], ONE])])}}
+
+
 def _least(**sweep):
-    return solve._least_fixed_point(_sweep_to(**sweep), _STREAMS, {("s", "c")}, solve=False)
+    return solve._least_fixed_point(_sweep_to(**sweep), _STREAMS, {("s", "c")}, {"s": {"c": Mono.of(width=3)}})
+
+
+def _least_solved(falling: bool):
+    """`_least_fixed_point` solving c -> c y, a divergence at y held at n: y stays n, or (``falling``) is
+    min(n, max(n^8 / c, 1)), below its iterate where c passes n^7."""
+    def mapped(state):
+        c, y = state["s"]["c"], state["s"]["y"]
+        fallen = mono_min([Mono.of(width=1), mono_max([Mono.of(width=8) - c, ONE])])
+        return {"s": {"c": c + y, "y": fallen if falling else y}}
+    streams = {"s": {"c": Mono.of(width=1), "y": Mono.of(width=1)}}
+    return solve._least_fixed_point(_sweep_to(mapped), streams, {("s", "c"), ("s", "y")})
 
 
 def _solve_rows(graph="mlp", patches=(), options=None):
@@ -1083,8 +1104,10 @@ FIXED_POINTS = {
         Plant(_oscillating, lambda: _share_steps(False), raises=solve._UnverifiedInits)),
     "tensor_engine.solve:_least_fixed_point": guards(lambda fields: _least(**fields), ({},), [
         ({"certified": False},), ({"error": solve.CertificateValidationError("planted")},),
-        ({"error": NotUniform("planted")},), ({"error": DerivationError("planted")},)],
-        (Unsolved, solve.CertificateValidationError, NotUniform, Unsolved)),
+        ({"error": NotUniform("planted")},), ({"error": DerivationError("planted")},), ({"mapped": _dipping},)],
+        (Unsolved, solve.CertificateValidationError, NotUniform, Unsolved, Unsolved)) + (
+        Plant(lambda: _least_solved(False), lambda: _least(), raises=solve.Diverges),
+        Plant(lambda: _least_solved(True), lambda: _least(), raises=Unsolved)),
     "tensor_engine.solve:_solve_rows.<locals>.attempt": guards(_solve_rows, ("mlp",), [
         ("mlp", [("_solve_axis", raiser(solve.CertificateValidationError("planted")))]),
         ("imposed", (), {"init": {"A": Mono.of(depth=1)}}),

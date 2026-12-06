@@ -433,15 +433,8 @@ def test_a_diagnostic_measures_beside_an_arm_whose_evaluation_is_refused(tmp_pat
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
-    criteria = coord.criteria
-
-    def without_engine_delta(arm, derivation, widths, rms, steps):    # every row it keeps passes
-        return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
-                for row in criteria(arm, derivation, widths, rms, steps)
-                if (arm, row["quantity"]) != ("engine", "delta")]
-
-    code, result = _run_coord(tmp_path, "128,256", 1, gate=True, LOOKS={"llama": (3, 3)}, criteria=without_engine_delta,
-                              engine_conformance=lambda cfg, **options: _CHECKS)
+    code, result = _run_coord(tmp_path, "128,256", 1, gate=True, LOOKS={"llama": (3, 3)},
+                              criteria=_without_engine_delta, engine_conformance=lambda cfg, **options: _CHECKS)
     assert result["criteria"] and all(row["passed"] for row in result["criteria"])
     assert result["verdict"] == "FAIL" and code == 1
     assert "engine delta blocks.stream: missing" in result["looks"][0]["reasons"]
@@ -453,6 +446,12 @@ _CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
 def _all_pass(arm, derivation, widths, rms, steps):
     return [{**row, "undetermined": None, "reported": False, **_ON_THE_EXPONENT, "low_side": []}
             for row in _CRITERIA(arm, derivation, widths, rms, steps)]
+
+
+def _without_engine_delta(arm, derivation, widths, rms, steps):
+    """`_all_pass` less the engine's change rows, which a look then misses."""
+    return [row for row in _all_pass(arm, derivation, widths, rms, steps)
+            if (arm, row["quantity"]) != ("engine", "delta")]
 
 
 _ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: _CHECKS)
@@ -471,6 +470,26 @@ def test_coord_at_its_looks_and_the_registered_widths_on_a_gpu_is_the_gate(tmp_p
     assert result["verdict"] == "PASS" and result["passed"] is True and code == 0
     out = capsys.readouterr().out
     assert "gate: PASS at look 0, seeds 1..2" in out and "no verdict" not in out
+
+
+def test_a_gate_passing_on_an_arms_premise_says_so(tmp_path, capsys):
+    """Every row passes, but the engine arm's reach read hops sampled (`crossover.CYCLE_PERSISTS`, planted on its
+    reading): the look's and the gate's PASS lines and the JSON (`coord.arm_stated`, what `collect` reports) carry
+    that premise; the verdict is unchanged."""
+    reading = coord.reading
+
+    def sampled(cfg):
+        traced, derivation = reading(cfg)
+        reach = coord.compared(derivation).memo.reach
+        reach["width"] = reach["width"]._replace(stated=(*reach["width"].stated, crossover.CYCLE_PERSISTS))
+        return traced, derivation
+    code, result = _gate(tmp_path, reading=sampled)
+    premise = f"; engine stated: {crossover.CYCLE_PERSISTS.name}"
+    out = capsys.readouterr().out.splitlines()
+    assert "look 0: PASS" + premise in out
+    assert any(line.startswith("gate: PASS at look 0, seeds 1..2") and line.endswith(premise) for line in out), out
+    assert result["verdict"] == "PASS" and code == 0 and result["arms_stated"] == {
+        "engine": [crossover.CYCLE_PERSISTS.name]}
 
 
 @pytest.mark.parametrize("registered, steps", [((128, 256, 512), 1), ((128, 256), 2), ((128, 256), 1)])
@@ -943,7 +962,7 @@ def test_coord_refuses_a_checkpoint_of_another_run(tmp_path, capsys):
     with pytest.raises(SystemExit):
         _invoke_coord(tmp_path, "128,256", 1, ["--seeds", "3", *seeding])
     err = capsys.readouterr().err
-    assert "'looks': [2]" in err and "'looks': [3]" in err
+    assert "'schedule': [2]" in err and "'schedule': [3]" in err
 
 
 def test_coord_refuses_to_resume_a_gate_under_another_schedule(tmp_path, capsys):
@@ -962,15 +981,29 @@ def test_coord_refuses_to_resume_a_gate_under_another_schedule(tmp_path, capsys)
     with pytest.raises(SystemExit):
         _invoke_coord(tmp_path, "128,256", 1, seeding, LOOKS={"llama": (2, 4)})
     err = capsys.readouterr().err
-    assert "'looks': [2, 3]" in err and "'looks': [2, 3, 4]" in err
+    assert "'schedule': [2, 3]" in err and "'schedule': [2, 3, 4]" in err
 
 
 def test_coord_never_looks_again_at_an_existing_output(tmp_path):
-    """A published output is final: rerunning the gate, under any schedule, measures nothing, keeps it and returns its
-    exit code (1: a check without module_conformance, `coord._exit_code`)."""
-    first, out = _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 2)},
-                           **_ALL_PASS)
+    """A published output is final: asked again, its run measures nothing, keeps it and returns its exit code (1: a
+    check without module_conformance, `coord._exit_code`)."""
+    gate = ["128,256", 1, ["--gate", "--skip-conformance"]]
+    first, out = _invoke_coord(tmp_path, *gate, LOOKS={"llama": (2, 2)}, **_ALL_PASS)
     published = out.read_text()
-    code, _ = _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 3)},
-                            measure=_unreachable, predicted=_unreachable)
+    code, _ = _invoke_coord(tmp_path, *gate, LOOKS={"llama": (2, 2)}, ARMS=("engine",), measure=_unreachable,
+                            predicted=_unreachable)
     assert code == first == 1 and out.read_text() == published
+
+
+def test_coord_refuses_its_selectors_output_for_the_gate(tmp_path, capsys):
+    """A selector's output, its last look a FAIL, reused as the gate's ``--out``: refused as another run's and kept
+    (721ee7a: the gate exited 0, the selector's exit code)."""
+    run = dict(ARMS=("engine",), criteria=_without_engine_delta)
+    selected, out = _invoke_coord(tmp_path, "128,256", 1, ["--selector", "--skip-conformance"], **run)
+    published = out.read_text()
+    assert selected == 0 and json.loads(published)["looks"][-1]["verdict"] == "FAIL"
+    with pytest.raises(SystemExit) as exit_info:
+        _invoke_coord(tmp_path, "128,256", 1, ["--gate", "--skip-conformance"], LOOKS={"llama": (2, 2)},
+                      measure=_unreachable, **run)
+    assert exit_info.value.code == 2 and out.read_text() == published
+    assert "'kind': 'selector'}, not this run's {'first_seed': 1, " in capsys.readouterr().err

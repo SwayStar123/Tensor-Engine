@@ -683,9 +683,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 3, the stream loop: converges iff an iterate within the cap is a fixed point (`evaluateStreams_converges_iff`);
   stabilises within 2K(|V| + 1) + 1 sweeps when the values stay in a finite set (`iterFrom_reaches_fixed`); no
   structural cap below 80 exists (`slowStream_sweeps_40_80`: same-structure graphs need 40 and 80 sweeps), so solve
-  reports a non-converged stream as an issue. The cap is a parameter: a converged run is unchanged by a larger cap
-  (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the differential test passes `solve.MAX_STREAM_ITERATIONS` (20 in
-  solve) and is checked at 200 (engine finding 3). Runs past a violated require_le: sound upstream of every violation
+  counts to no cap and decides a slow stream exactly after `SOLVE_AFTER` sweeps. The cap is a parameter: a converged
+  run is unchanged by a larger cap (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the model's default is 20 and
+  the differential test passes its own sweep count (200; engine finding 3). Runs past a violated require_le: sound upstream of every violation
   (`evaluate_lax_sound_upto`), not a bound downstream in general (`residual_violated_not_bound`)
 - [x] Round 3, per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, LinkActions, LinkContract,
   LinkNode, LinkMlp2, LinkBundles: forward, delta, backward and lower for the executed ops): `rule_model_mlp2_real`, a
@@ -2337,9 +2337,9 @@ Recorded in `docs/findings.md`; listed here so each is traceable to the claim th
    lrs hold (findings 2026-10-29).
 2. Orthogonal assumes unit singular values; the fixed 5 Newton–Schulz steps give −rank/2 as r → ∞ (irrelevant up to
    250000 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
-3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one
-   structure need 40 and 80 sweeps, `slowStream_sweeps_40_80`); the Lean cap is a parameter, raising solve's to 200 is
-   planned.
+3. Contrived slowly converging streams (graphs of one structure need 40 and 80 sweeps, `slowStream_sweeps_40_80`)
+   were misreported under a fixed sweep cap; solve now has none and decides them exactly after `SOLVE_AFTER` sweeps
+   (`tests/test_stream_sweeps.py`); the Lean cap is a parameter (default 20).
 5\. SOAP's spread: theory for paired / fresh bases and the flat-spectrum count r² (`rotated_rank_one`); the measured
    (0.75, 0.2) stays a structural input.
 

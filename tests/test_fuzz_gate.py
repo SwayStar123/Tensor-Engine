@@ -8,6 +8,7 @@ the fraction of quantities it resolves), and the power on planted mutants (recov
 import dataclasses
 import math
 from fractions import Fraction
+from functools import partial
 
 import numpy as np
 import pytest
@@ -16,13 +17,15 @@ from scipy.stats import binom, binomtest
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
 from experiments.fuzz.graphs import OPTIMIZERS
-from tensor_engine import Graph, derive_for, validate
+from experiments.release import coord
+from tensor_engine import Graph, Mono, crossover, derive_for, onset, solve, validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp, readout_into_stack
 from tensor_engine.objectives import CROSS_ENTROPY
+from tests.test_crossovers import _floored
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -69,13 +72,13 @@ def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
                                                                      batch=2, seq=2) if c.quantity in gate.QUANTITIES}
-    reached = gate.step_reach(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1], ADAM, "width", 1)
+    reached, sampled = gate.step_reach(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1], ADAM, "width", 1)
     compared = [s for s in stats if s.reason is None]
     assert {(s.quantity, s.name) for s in compared} == set(checks)
     assert any(s.shift != (0.0, 0.0) for s in compared)       # a crossover reaches some row
     for s in compared:
         c = checks[s.quantity, s.name]
-        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x)
+        shift = gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x, sampled)
         assert (s.engine, s.side, s.shift, s.floor) == (c.engine, c.side, shift, c.floor), (s, c)
         assert s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
 
@@ -86,16 +89,341 @@ def test_a_trained_crossover_absent_at_step_one_does_not_hide_a_step_one_miss():
     fires there; at the trained reading's range the same slope would be unresolved or agree."""
     d = derive_for(readout_into_stack(), SGD)
     key = ("delta", "merge")
-    trained, first = (gate.step_reach(d, SGD, "inner", step).get(key, ()) for step in (2, 1))
+    trained, first = (gate.step_reach(d, SGD, "inner", step)[0].get(key, ()) for step in (2, 1))
     assert any(r.direction == LOWERS for r in trained) and not any(r.direction == LOWERS for r in first)
     x = tuple(np.log(np.array(RATIOS, dtype=float)))
     rng = np.random.default_rng(4)
     stat = dataclasses.replace(synthetic(rng, slope(-0.5), 0.02), quantity="delta", name="merge")
-    at = {step: dataclasses.replace(stat, shift=gate._shift(reach, RATIOS, x))
+    at = {step: dataclasses.replace(stat, shift=gate._shift(reach, RATIOS, x, False))
           for step, reach in ((1, first), (2, trained))}
     assert at[1].shift[0] == 0 and at[2].shift[0] < 0
     assert CALIBRATED.judge([at[1]])[0].verdict == "mismatch"
     assert CALIBRATED.judge([at[2]])[0].verdict != "mismatch"
+
+
+@pytest.mark.parametrize("cycle", [False, True])
+def test_a_reach_read_off_sampled_hops_leaves_the_shift_unresolved(cycle):
+    """A lowering identity reach (a cycle's or not) of a derivation that read hops sampled
+    (`crossover.CYCLE_PERSISTS`, which no verdict states): no range, so a slope its derived range fires on is
+    unresolved; so is a row no crossover reaches (that none does rests on the sample too)."""
+    found = crossover.Crossover("t", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 0.5, 2,
+                                None, (), True)
+    reach = (crossover.Reach(found, crossover.LOWERS, Fraction(1), cycle=cycle),)
+    x = tuple(np.log(np.array(RATIOS, dtype=float)))
+    derived = gate._shift(reach, RATIOS, x, False)
+    assert all(map(math.isfinite, derived)) and gate._shift((), RATIOS, x, False) == (0.0, 0.0)
+    sampled = gate._shift(tuple(dataclasses.replace(r, sampled=True) for r in reach), RATIOS, x, True)
+    assert sampled == gate._shift((), RATIOS, x, True) == (-math.inf, math.inf)
+    stat = synthetic(np.random.default_rng(4), slope(-5.0), 0.02)
+    verdicts = [CALIBRATED.judge([dataclasses.replace(stat, shift=shift)])[0].verdict for shift in (derived, sampled)]
+    assert verdicts == ["mismatch", "unresolved"]
+
+
+def test_a_refused_step_one_reading_takes_the_held_readings_reach_and_premise(monkeypatch):
+    """Where step 1's own reading refuses, `validate._checks` compares the held reading's other rows: `step_reach`
+    gives that reading's reach and whether it read hops sampled (planted on `solve._reach`), not an empty reach
+    without a premise."""
+    reach = solve._reach
+
+    def sampled_reach(d, axis):
+        found = reach(d, axis)
+        return found._replace(stated=(*found.stated, crossover.CYCLE_PERSISTS))
+
+    def refused(*args):
+        raise validate.UNSOLVED[0]("planted: the step-one reading refuses")
+    monkeypatch.setattr(solve, "_reach", sampled_reach)
+    monkeypatch.setattr(validate, "first_step_reading", refused)
+    _, d = gate.judged(mlp(), ADAM, {"in": 16, "hidden": 32, "out": 16}, {}, batch=2, seq=2)
+    reached, sampled = gate.step_reach(d, ADAM, "width", 1)
+    assert reached and reached == validate.held_reading(d).crossover_reach("width") and sampled
+
+
+@pytest.mark.parametrize("sampling", ["step one", "derivation"])
+def test_a_steps_rows_carry_the_sampled_premise_of_the_reading_their_reach_comes_from(monkeypatch, sampling):
+    """`gate.slopes` on mlp, whose step-3 reading is its derivation and whose step-1 reading is its own
+    (`step_reach`), with one of them reading its hops sampled (`crossover.CYCLE_PERSISTS`, planted on `solve._reach`):
+    every compared row of that step is unresolved on both sides, a row no crossover reaches included, and the other
+    step's rows keep their derived ranges (a step-1 reading made after the derivation's reach was read does not
+    inherit its reach statements, `solve.Memo`)."""
+    marked, derived = set(), []
+    reach, judged, compared_reading = solve._reach, gate.judged, validate.compared_reading
+
+    def sampled_reach(d, axis):
+        found = reach(d, axis)
+        if id(d) not in marked:
+            return found
+        rows = {key: tuple(dataclasses.replace(r, sampled=True) for r in rs) for key, rs in found.rows.items()}
+        return crossover.Reached(rows, (*found.stated, crossover.CYCLE_PERSISTS))
+
+    def judged_marking(*args, **kwargs):
+        graph, d = judged(*args, **kwargs)
+        derived.append(d)
+        if sampling == "derivation":
+            marked.add(id(d))
+            d.crossover_reach("width")      # read before the step-1 reading is made
+        return graph, d
+
+    def first_marking(d, optimizer=None, *, first_pass):
+        found = compared_reading(d, optimizer, first_pass=first_pass)
+        if sampling == "step one" and optimizer is not None:
+            marked.add(id(found))
+        return found
+
+    monkeypatch.setattr(solve, "_reach", sampled_reach)
+    monkeypatch.setattr(gate, "judged", judged_marking)
+    monkeypatch.setattr(validate, "compared_reading", first_marking)
+    stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1, 3),
+                        base={"in": 16, "hidden": 32, "out": 16}, batch=2, seq=2)
+    sampled_step = 1 if sampling == "step one" else 3
+    (d,) = derived
+    assert validate.held_reading(d) is d
+    for step in (1, 3):
+        reached, sampled = gate.step_reach(d, ADAM, "width", step)
+        compared = [s for s in stats if s.step == step and s.reason is None]
+        assert compared and sampled == (step == sampled_step)
+        if sampled:
+            assert all(s.shift == (-math.inf, math.inf) for s in compared)
+            assert any((s.quantity, s.name) not in reached for s in compared)     # no reach, unresolved all the same
+        else:
+            assert all(s.shift == gate._shift(reached.get((s.quantity, s.name), ()), RATIOS, s.x, False)
+                       for s in compared)
+            assert any(all(map(math.isfinite, s.shift)) for s in compared)
+
+
+def _routed_write() -> Graph:
+    """A growing top-1 MoE, whose route re-selects (its held reading is not its derivation), then a zero-init dense
+    write, whose forward rows read its update's sign coherence (an identity crossover lowering them)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts, ff, topk = g.dim("experts", base_size=1, width=1), g.dim("ff", width=1), g.dim("topk", base_size=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "gate"), "sigmoid", "scores")
+    hidden = g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "expert_hidden")
+    h = g.add(h, g.route(scores, g.grouped(hidden, experts, d, "expert_down"), experts, topk, "routed"), "res")
+    up = g.act(g.linear(g.norm(h, "ln2"), ff, "up"), "relu")
+    h = g.add(h, g.linear(up, d, "down", zero_init=True), "write")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+ROUTED_BASE = {"vocab": 16, "d_model": 16, "experts": 4, "ff": 16, "topk": 1}
+WRITE = ("forward", "write")
+
+
+@pytest.mark.parametrize("step", [1, 3])
+def test_a_readings_forward_rows_take_the_reach_of_the_reading_they_are_compared_with(step):
+    """The step's reading (`step_reach`, `validate.compared_reading`): its forward rows' reach is the probe of the
+    reading they are compared with, its change rows' that of the evaluation they come from, its premises stated on the
+    reading. Step 1's forward is measured at init (`onset.init_reading`: down exactly zero), whose probe in the limit
+    reaches no forward row; a later step's is the derivation's, whose sweep's sign-coherence crossover lowers the write
+    below the grid: there the gate's range and the coordinate check's law are derived (1e2cd51: mixed, unbounded)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reading = validate.compared_reading(d, ADAM if step == 1 else None, first_pass=step == 1)
+    assert reading is not d
+    reached, sampled = reading.crossover_reach("width"), crossover.CYCLE_PERSISTS in reading.reach_stated("width")
+    assert crossover.CROSSOVER_PROBE in reading.reach_stated("width") and "width" not in d.memo.reach
+    assert gate.step_reach(d, ADAM, "width", step) == (reached, sampled)
+    parent, evaluation = reading.reach_on
+    own, theirs = parent.crossover_reach("width"), evaluation.crossover_reach("width")
+    assert {key: found for key, found in reached.items() if key[0] == "forward"} == {
+        key: found for key, found in own.items() if key[0] == "forward"}
+    assert {key: found for key, found in reached.items() if key[0] == "delta"} == {
+        key: found for key, found in theirs.items() if key[0] == "delta"}
+    if step == 1:
+        init = onset.init_reading(d)
+        assert parent.limit_axes == init.limit_axes == {"zero[down]"} and reading.forward == init.forward
+        assert not any(key[0] == "forward" for key in reached) and WRITE in d.crossover_reach("width")
+        return
+    x = tuple(np.log(np.array(RATIOS, dtype=float)))
+    low, high = gate._shift(reached[WRITE], RATIOS, x, sampled)
+    assert math.isfinite(low) and low < 0 and high == 0
+    assert coord.row_law(reached[WRITE])[0] == LOWERS and coord.row_law(reached[WRITE])[3] is None
+    assert [(r.direction, r.crossover.crossover < RATIOS[0]) for r in reached[WRITE]] == [(LOWERS, True)]
+    assert parent is d
+
+
+def test_an_init_measured_forward_row_is_judged_at_the_init_readings_reach():
+    """`gate.slopes` on the routed write at step 1: its forward is measured before any step, down exactly zero, so the
+    write's statistic carries the init reading's range (none reaches it: two-sided), not the trained derivation's
+    sign-coherence allowance below its exponent (2da2c04: a negative allowance that could hide a miss)."""
+    stats = gate.slopes(_routed_write, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=ROUTED_BASE,
+                        batch=2, seq=4)
+    (write,) = (s for s in stats if (s.quantity, s.name) == WRITE)
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    assert write.reason is None and write.shift == (0.0, 0.0)
+    assert gate._shift(d.crossover_reach("width")[WRITE], RATIOS, write.x, False)[0] < 0
+    init = onset.init_reading(d)
+    assert write.shift == gate._shift(init.crossover_reach("width").get(WRITE, ()), RATIOS, write.x, False)
+    assert write.engine == pytest.approx(float(init.forward["write"].at({"width": Fraction(1)})))
+
+
+def test_the_coordinate_check_reads_an_init_measured_forward_row_off_the_init_reading():
+    """`coord.criteria` on the routed write's held reading (`coord.reading`; `coord.measure` reads the forward at
+    init): the write's forward row takes its exponent and law from the init reading (`coord.compared`), whose probe
+    reaches it with nothing, so it is two-sided, not from the trained derivation, whose sign-coherence crossover lowers
+    it (2da2c04: one-sided, its law fitted to init data)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    held = validate.held_reading(d)
+    widths = (16, 32, 64)
+    rng = np.random.default_rng(0)
+    rms = {width: {WRITE: list(1 + 0.01 * rng.standard_normal(3))} for width in widths}
+    (row,) = coord.criteria("engine", held, widths, rms, coord.STEPS)
+    assert (row["direction"], row["crossovers"]) == (None, [])
+    assert coord.row_law(held.crossover_reach("width")[WRITE])[0] == LOWERS
+    init = onset.init_reading(d)
+    assert WRITE not in init.crossover_reach("width")
+    assert row["predicted"] == pytest.approx(float(init.forward["write"].at({"width": Fraction(1)})))
+    assert coord.compared(held).forward == init.forward != held.forward
+
+
+def test_the_init_readings_crossovers_are_the_limits():
+    """The routed write's init reading lists its crossovers in its zero-init limit: none along the limit's own axis,
+    and none of the forward rule of ``down``, which vanishes there, on any row (9c2b810: listed on write, ln_f and head,
+    which the trained derivation's listing reaches through it)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    init = onset.init_reading(d)
+
+    def down(of) -> set:
+        return {key for key, found in of.crossovers.items()
+                if any((c.tensor, c.quantity) == ("down", "forward") for c in found)}
+    assert init.limit_axes and init.forward["down"] is None
+    assert not any(c.axis in init.limit_axes for found in init.crossovers.values() for c in found)
+    assert {("forward", name) for name in ("write", "ln_f", "head")} <= down(d) and not down(init)
+
+
+NO_LIMIT_WHY = "the row has no limit as its zero-init parameters vanish"
+
+
+REFUSED_INIT = "its init reading is refused: zn: its divisor's moment vanishes"
+
+
+def test_the_gate_reads_each_row_of_a_refused_init_reading_undetermined_at_the_init_scale():
+    """`gate.slopes` at the fuzz runs' init gradient scale on a graph whose init reading is refused (`NoLimit`): each
+    forward, gradient, parameter and eps row is unresolved, by the refusal or as a structural zero, none a failure
+    (a9e953e: the case raised, a failure record losing every row)."""
+    stats = gate.slopes(partial(_floored, zero_normed=True), ADAM, "width", ratios=RATIOS, looks=(2,), steps=(1,),
+                        base={"d_model": 16, "vocab": 32}, batch=2, seq=2, gradient_scale="init")
+    read = {"forward", "grad", "param", "damped"}
+    assert {s.quantity for s in stats if s.reason and REFUSED_INIT in s.reason} == read
+    for s in stats:
+        assert not s.failed, s
+        if s.quantity in read:
+            assert REFUSED_INIT in s.reason or s.reason.startswith("structural zero the engine predicts"), s
+
+
+def test_a_refused_init_reading_sizes_no_row_on_its_first_gradient():
+    """`validate.conformance` on that graph at the init scale: each row sized on a parameter's first gradient (its own
+    and whole first update, its eps) is undetermined with the refusal (6bcbedc: an eps row went on to the checks of a
+    determined gradient, stopping here at its executed branch's)."""
+    checks = validate.conformance(_floored(zero_normed=True), ADAM, "width", RATIOS, {"d_model": 16, "vocab": 32},
+                                  gradient_scale="init", batch=2, seq=2, seeds=2)
+    sized = [c for c in checks if c.quantity in ("own", "update", "damped")]
+    assert {(c.quantity, c.name) for c in sized} >= {(q, "z") for q in ("own", "update", "damped")}
+    for c in sized:
+        assert math.isnan(c.engine) and REFUSED_INIT in c.undetermined, c
+
+
+def test_evidence_changing_no_record_reuses_the_derivations_first_step_reading():
+    """Two measurement blocks of one derivation whose runs' evidence changes no crossover record read one memoised
+    first-step reading (3a7791f: each block evaluated a fresh copy's and kept it in the shared memo):
+    `validate._evidenced` is then the derivation itself."""
+    base = {"d_model": 16, "vocab": 32}
+    graph, d = gate.judged(_floored(), ADAM, base, {}, batch=2, seq=2)
+    for block in range(2):
+        validate.conformance(graph, ADAM, "width", RATIOS, base, batch=2, seq=2, seeds=2, seed_offset=2 * block,
+                             derivation=d)
+    assert [key[:2] for key in d.memo.orders if key[0] == "first step"] == [("first step", ADAM)]
+    assert validate._evidenced(d, validate.Executed((0.0, 1.0), ADAM, True)) is d
+
+
+def test_a_row_with_no_limit_is_mixed_alone(monkeypatch):
+    """A change row of the routed write's init reading planted with no limit as ``down`` vanishes (on the reading and
+    its probes' sweeps): every crossover it lists reaches it mixed, and every other row's reach stays (9c2b810: every
+    row of the sweep mixed)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    init = onset.init_reading(d)
+    unpatched = init.crossover_reach("width")
+    key, rise = ("delta", "write"), Mono.from_dict({"zero[down]": 1})
+    rows = solve._row_scales
+    monkeypatch.setattr(solve, "_row_scales", lambda fwd, change: {
+        k: v + rise if k == key and v is not None else v for k, v in rows(fwd, change).items()})
+    reached = dataclasses.replace(init, delta={**init.delta, "write": init.delta["write"] + rise}
+                                  ).crossover_reach("width")
+    assert init.limit_axes == {"zero[down]"} and reached[key]
+    assert all((r.direction, r.why) == (crossover.MIXED, NO_LIMIT_WHY) for r in reached[key])
+    assert {k: v for k, v in reached.items() if k != key} == {k: v for k, v in unpatched.items() if k != key}
+
+
+def test_a_raised_probe_diverging_in_a_zero_init_limit_is_not_hopped(monkeypatch):
+    """The routed write's init reading's raised probes derived to diverge (planted): hops are not read in its
+    zero-init limit, so every crossover's listed rows are reached mixed with that cause, and none is hopped."""
+    probed = solve._probed_rows
+
+    def diverging(along, probe):
+        return probed(along, probe) if probe is None or probe[1] > 0 else (None, {"planted": solve.DIVERGES})
+    monkeypatch.setattr(solve, "_probed_rows", diverging)
+    monkeypatch.setattr(solve, "_fixed_point", lambda along: pytest.fail("hopped in a zero-init limit"))
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reached = onset.init_reading(d).crossover_reach("width")
+    why = "its raised probe's sweep diverges (derived) and hops are not read in a zero-init limit"
+    assert reached and all((r.direction, r.why) == (crossover.MIXED, why) for found in reached.values() for r in found)
+
+
+@pytest.mark.parametrize("rows, listed", [("forward", "delta"), ("delta", "forward")])
+def test_a_readings_rows_are_probed_under_the_crossovers_they_list(rows, listed):
+    """A crossover only the other derivation's rows list is that sweep's claim: a ``rows`` row's crossover at another
+    ratio, listed on a ``listed`` row alone (planted, as an evaluation at other scales gives it), is not probed on the
+    ``rows`` rows' sweep, whose reach stays (a9a0bb4: read onto them a second time); the ``listed`` row's own, listed
+    on it at another ratio, is probed on its sweep and reaches it."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reading = validate.held_reading(d)
+    reached = reading.crossover_reach("width")
+    mine, theirs = (next(key for key, found in reached.items() if key[0] == part and found) for part in (rows, listed))
+    twin, own = (dataclasses.replace(reached[key][0].crossover, crossover=2 * reached[key][0].crossover.crossover)
+                 for key in (mine, theirs))
+    planted = dataclasses.replace(reading, crossovers={
+        **reading.crossovers, theirs: reading.crossovers[theirs] + (twin, own)}).crossover_reach("width")
+    assert {key: found for key, found in planted.items() if key[0] == rows} == {
+        key: found for key, found in reached.items() if key[0] == rows}
+    assert own in [r.crossover for r in planted[theirs]]
+
+
+def test_a_readings_forward_reach_does_not_rest_on_its_rows_lists():
+    """The derivation probes itself under all its crossovers: its reading's forward row keeps the reach that probe
+    reads where no forward row of the reading lists the crossover (planted; a1bf26e: the reach was dropped)."""
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reading = validate.held_reading(d)
+    reached = reading.crossover_reach("width")
+    listed = {r.crossover for r in reached[WRITE]}
+    unlisted = dataclasses.replace(reading, crossovers={
+        key: found if key[0] != "forward" else tuple(c for c in found if c not in listed)
+        for key, found in reading.crossovers.items()})
+    assert listed and unlisted.crossover_reach("width")[WRITE] == reached[WRITE]
+
+
+def test_a_readings_forward_probe_states_its_premises_on_the_reading(monkeypatch):
+    """The derivation's raised probes derived to diverge and hopped, their hops reading the probe's rows sampled
+    (planted; the held evaluation's probes are the shipped ones): the held reading's forward rows' reach is marked
+    sampled and the reading states `crossover.CYCLE_PERSISTS` and `crossover.CYCLE_RATE`, read off the derivation's
+    sweep, not its own."""
+    probed = solve._probed_rows
+
+    def diverging(along, probe):
+        if along.assumptions.held_selection or probe is None or probe[1] > 0:
+            return probed(along, probe)
+        return None, {"planted": solve.DIVERGES}
+    monkeypatch.setattr(solve, "_probed_rows", diverging)
+    monkeypatch.setattr(solve, "_fixed_point", lambda along: ("planted",))
+    monkeypatch.setattr(solve, "_hop_rates", lambda along, start, probe: solve._Hops(
+        probed(along, probe)[0], {WRITE}, "planted: a sample"))
+    _, d = gate.judged(_routed_write(), ADAM, ROUTED_BASE, {}, batch=2, seq=4)
+    reading = validate.held_reading(d)
+    reached = reading.crossover_reach("width")
+    assert reached[WRITE] and all(r.sampled and r.cycle for r in reached[WRITE])
+    assert not any(r.sampled for key, found in reached.items() if key[0] == "delta" for r in found)
+    premises = {crossover.CYCLE_PERSISTS, crossover.CYCLE_RATE}
+    assert premises <= set(reading.reach_stated("width")) and "width" not in d.memo.reach
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():

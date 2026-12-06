@@ -7,16 +7,15 @@ import pytest
 from scipy import stats
 
 from experiments.release import coord, design, seeds
-from tensor_engine import ADAM, crossover, derive_for, solve
+from tensor_engine import crossover, solve
 from tensor_engine.errors import DerivationError
-from tensor_engine.primitives.hyper_residual import conformance_graph
 from tests.release_coord import (
     KEYS,
     LLAMA_WIDTHS,
     NOISE,
     _coord_args,
     _criteria,
-    _derivation,
+    _derivation,  # noqa: F401  (a fixture)
     _fresh_derivation,
     _judged,
     _seeds,
@@ -65,9 +64,10 @@ def test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements(
     assert _criteria("sp", sp)[key]["reported"] is True and coord.UNSOUND_REPORTED == ("sp",)
     row = _criteria("mup", mup)[key]
     assert row["undetermined"] and row["reported"] is False and row["passed"] is False
-    sp = replace(sp, delta={k: v for k, v in sp.delta.items() if k != key[1]},
-                 unsound={k: v for k, v in sp.unsound.items() if k != key})
-    row = _criteria("sp", sp)[key]
+    bare = replace(sp, delta={k: v for k, v in sp.delta.items() if k != key[1]},
+                   unsound={k: v for k, v in sp.unsound.items() if k != key})
+    bare.memo.reach.update(sp.memo.reach)       # its rows are no sweep's (a probe refuses them): sp's reach
+    row = _criteria("sp", bare)[key]
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["reported"] is False
 
 
@@ -119,8 +119,10 @@ FOURTH_ORDER = "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3 + b4 n^-4"    # a ti
 
 def _reached(derivation, key, *reaches):
     """A copy with ``key`` reached along width by ``reaches`` alone."""
-    width = {**derivation.crossover_reach("width"), key: reaches}
-    return replace(derivation, reach={**derivation.reach, "width": width})
+    out = replace(derivation)
+    rows = {**derivation.crossover_reach("width"), key: reaches}
+    out.memo.reach["width"] = crossover.Reached(rows, derivation.reach_stated("width"))
+    return out
 
 
 def test_coord_compares_a_row_its_crossovers_raise_one_sided_below(_derivation):
@@ -170,12 +172,10 @@ def test_a_raising_rows_decay_exclusion_tests_growth_on_its_open_side():
               "lowered)"),
     ("both", "lower and raise"),
     ("breakpoint", "not derived, so neither is its law: {} (a breakpoint: the probes move it by 1 lowered and 2 raised "
-                   "per unit of the claim)"),
-    ("diverging", "not derived, so neither is its law: {} (the raised probe's sweep does not settle and its hops do "
-                  "not grow periodically, so its response 5 gives the sign only)")])
+                   "per unit of the claim)")])
 def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case, reason, _derivation):
     """A crossover moving the row's slope both ways (`crossover.MIXED`), crossovers lowering and raising it, or one
-    whose coefficient is not derived (a breakpoint, a diverging raised sweep) give no one-sided reading or law:
+    whose coefficient is not derived (a breakpoint) give no one-sided reading or law:
     undetermined, naming each crossover with its cause (`crossover.reach`)."""
     derivation = _derivation("mup")
     key = ("delta", "out.weight")
@@ -184,65 +184,58 @@ def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case,
     step = crossover.PROBE * (c.leading - c.dropped)
     reaches = {"mixed": (crossover.reach(c, 0, -step, -step, -1),),
                "both": (first, crossover.Reach(c, crossover.RAISES, Fraction(-1, 2))),
-               "breakpoint": (crossover.reach(c, 0, -step, 2 * step, -1),),
-               "diverging": (crossover.reach(c, 0, 0, 5 * step, 0, diverging=True),)}[case]
+               "breakpoint": (crossover.reach(c, 0, -step, 2 * step, -1),)}[case]
     row = _slope_criteria("mup", _reached(derivation, key, *reaches), key, 1.0)
     assert row["passed"] is False and row["predicted"] is None and str(c) in row["undetermined"]
     assert reason.format(c) in row["undetermined"]
 
 
 def _unsettled_raise(monkeypatch):
-    """Report every raised probe's sweep (`solve._probed_rows`) as not settling, as a gain-1 cycle's does."""
+    """Report every raised probe's sweep (`solve._probed_rows`) as derived to diverge (`solve.DIVERGES`), as a lifted
+    gain-1 cycle's is."""
     probed = solve._probed_rows
 
-    def unsettled(along, probe, sweeps=None):
-        rows, settled = probed(along, probe, sweeps)
-        return rows, settled and (probe is None or probe[1] > 0)
+    def unsettled(along, probe):
+        found = probed(along, probe)
+        return found if probe is None or probe[1] > 0 else (None, {"planted: a derived divergence": solve.DIVERGES})
 
     monkeypatch.setattr(solve, "_probed_rows", unsettled)
 
 
-def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch):
-    """A raised sweep that does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically leaves the
-    logits' change without a coefficient; coord's row names the crossovers and the cause."""
+@pytest.mark.parametrize("hops", ["flat", "none"])
+def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch, hops):
+    """A raised sweep derived to diverge whose hops grow no row periodically (Llama's real hops rise by nothing, its
+    raised probes settling: "flat"; or no period fits: "none") gives the logits' change no reading (mixed); coord's
+    row names the crossovers and the cause."""
     _unsettled_raise(monkeypatch)
-    monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
+    if hops == "none":
+        monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
     derivation = _fresh_derivation("mup")
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
-    assert found and all(r.coefficient is None and "do not grow periodically" in r.why for r in found)
+    assert found and all(r.direction == crossover.MIXED and "grow no row periodically" in r.why for r in found)
+    assert crossover.CYCLE_RATE not in derivation.reach_stated("width")
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert all(f"{r.crossover} ({r.why})" in row["undetermined"] for r in found)
-
-
-def test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_coefficients(monkeypatch, _derivation):
-    """Llama's raised probes settle: read hop by hop (`solve._hop_rates`) they rise by nothing, so the coefficients
-    are those of the settled sweeps."""
-    expected = _derivation("mup").crossover_reach("width")
-    _unsettled_raise(monkeypatch)
-    derivation = _fresh_derivation("mup")
-    assert derivation.crossover_reach("width") == expected
-    assert any(r.coefficient is not None for rs in expected.values() for r in rs)
-    assert crossover.CYCLE_RATE not in derivation.stated
 
 
 @pytest.mark.parametrize("failure", ["fails", "does not settle"])
 def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(monkeypatch, failure):
     probed = solve._probed_rows
 
-    def failing_whole_gap(along, probe, sweeps=None):
-        rows, settled = probed(along, probe, sweeps)
+    def failing_whole_gap(along, probe):
+        found = probed(along, probe)
         if probe is None or probe[1] != 1:
-            return rows, settled
+            return found
         if failure == "fails":
             raise DerivationError("a test failure")
-        return rows, False
+        return None, {"a test refusal": solve.REFUSED}
 
     monkeypatch.setattr(solve, "_probed_rows", failing_whole_gap)
     derivation = _fresh_derivation("mup")
     key = ("delta", "out.weight")
     why = ("its whole-gap probe's sweep fails (a test failure)" if failure == "fails"
-           else f"its whole-gap probe's sweep does not settle within {solve.PROBE_SWEEPS} sweeps")
+           else "its whole-gap probe's sweep does not settle: a test refusal")
     found = derivation.crossover_reach("width")[key]
     assert found and all((r.direction, r.why) == (crossover.MIXED, why) for r in found)
     assert why in _slope_criteria("mup", derivation, key, 1.0)["undetermined"]
@@ -313,19 +306,9 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term(_derivation):
 def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix(_derivation):
     """A row on a gain-1 cycle sums the paths through it k times, path k reading the claim with coefficient k mu (mu
     the growth per hop, `crossover.CYCLE_RATE`), with a path Gram matrix not derived: a mix (`crossover.PATH_MIX`) read
-    through RMS^2 to the order its widths identify. The mHC stream's changes (mu = 1 on claims of power 2 and gap 1/2)
-    get the derived power 2 and, at Llama's registered widths, drops 1/2, 1, 3/2 and 2: RMS^2 = a + b1/n + ... + b4/n^4.
-    A row whose only mix is a cycle is fitted with that law, stating both, and its decay exclusion runs on the same
+    through RMS^2 to the order its widths identify. A row whose only mix is a cycle (planted: no shipped graph's
+    raised probe is derived to diverge) is fitted with that law, stating both, and its decay exclusion runs on the same
     family (`coord.decay_exclusion`)."""
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    for key in (("delta", "res"), ("delta", "collapse")):
-        reached = d.crossover_reach("width")[key]
-        cycles = [r for r in reached if r.cycle]
-        direction, power, gaps, why, mixed = coord.row_law(reached)
-        assert cycles and why is None and direction == crossover.LOWERS and mixed
-        assert (power, gaps) == (2, (Fraction(1, 2),))
-        assert coord.law_drops(gaps, mixed, len(LLAMA_WIDTHS)) == (
-            (Fraction(1, 2), Fraction(1), Fraction(3, 2), Fraction(2)), 4, None)
     key = ("delta", "out.weight")
     derivation = _derivation("mup")
     (first, *rest) = derivation.crossover_reach("width")[key]
@@ -522,7 +505,7 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
     (first, *_) = derivation.crossovers[("delta", "out.weight")]
     # A crossover from a rank reading.
     below = replace(first, quantity="delta", holds="below", kind="alternatives", crossover=crossover)
-    derivation = replace(derivation, crossovers={**derivation.crossovers, key: (below,)}, reach={})
+    derivation = replace(derivation, crossovers={**derivation.crossovers, key: (below,)})
     row = _slope_criteria("mup", derivation, key, -0.5)
     assert row["local_min_widths"] == []
     assert row["local_max_widths"] == [None if crossover is None else crossover * 128]

@@ -35,7 +35,7 @@
                                                   `.`-separated or `-`, `stream`: the stream's name or `_`), each
                                                   percent-encoded, `,`-separated (`-`: none); `n_in` graph inputs;
                                                   `strict=1`: fail on a violated `require_le`; `cap`: the
-                                                  number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default
+                                                  number of sweeps (the differential test's own count; default
                                                   `Rules.MAX_STREAM_ITERATIONS` = 20).
                                                   Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p~g;...>
                                                   streams=<name>opt~opt|...|->` (a stream's prop and prop_grown

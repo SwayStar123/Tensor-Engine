@@ -145,11 +145,9 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: solve the min-max fixed point by policy iteration.
 - **evidence**: none; non-convergence is reported, only contrived scales (n^-29, n^-40) hit it.
 - **files**: `solve.py`.
-- **open (task 108)**: task 98's exact solve covers `_sweep_changes` only where `_least_fixed_point` does not
-  refuse. Caps left: `MAX_STREAM_ITERATIONS` (rounds and sweeps of `solve._sweep`, the forward / stream sweep
-  hosting the copy-deviation rounds; stream noise; stream gradients: no exact solve), `INTERIOR_SWEEPS` (after the
-  exact solve refuses: the interior and growing-piece refusals inside `_sweep_changes`), `PROBE_SWEEPS` (crossover
-  probes). All report unsettled.
+- **O14 (2026-12-01)**: every stream loop (changes, gradients, noise, copy deviations and their rounds, the
+  probes' sweeps) settles by sweeps or by the exact solve (`solve.least_swept`); the 200 / 8 caps are gone. A map the
+  solve refuses is refused after `SOLVE_AFTER` counted sweeps: that count is left. Open: todo O14.
 ## Q-5
 - **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `ROUTER_RANK` (0.3 / 0.3) are
   tripwires at held-out sizes, not bounds (hyper_residual's copy-deficit cap is gone: the deficit was eps damping,

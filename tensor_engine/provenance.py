@@ -1624,7 +1624,7 @@ def built_parts(d) -> list[BuiltPart]:
                     (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
-            ctx.unsettled = []
+            ctx.unreached = {}
             through, _ = solve._backward(graph, acts, scales, ctx, seeds)
 
             def scaled_updates(budget: int):
@@ -1852,22 +1852,26 @@ def capped_share(graph: Graph, use: str, why: str) -> Verdict:
 
 @dataclass(frozen=True)
 class _Along:
-    """A derivation's evaluated parameterization along one ray, as the axis "t" (`Graph.along`): what `built_parts`
-    and `solve._reach` read."""
+    """A derivation's evaluated parameterization along one ray, as the axis "t" (`Graph.along`), its `limit_axes`
+    kept as their own: what `built_parts` and `solve._reach` read."""
     graph: Graph
     assumptions: object
     scales: dict
     evaluated_factors: dict
+    limit_axes: frozenset[str] = frozenset()
 
 
 def along_ray(d, rates: dict[str, Fraction]) -> _Along:
     from . import solve
     from .rules import ParamScales
+
+    def along(m):
+        return along_scale(m, rates) + Mono.from_dict({z: m.get(z) for z in d.limit_axes if m.get(z)})
     graph = solve.along_graph(d.graph, rates)
-    scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
+    scales = {name: ParamScales(*(None if m is None else along(m) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}
     return _Along(graph, solve._along_assumptions(d.assumptions, rates, d.graph, graph), scales,
-                  {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
+                  {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()}, d.limit_axes)
 
 
 def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:

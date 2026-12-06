@@ -25,6 +25,6 @@ def step_one_orders(d: Derivation, optimizer, damping: bool = True):
     """`onset.orders` damped by the eps the executed rules size (`eps_sized_for`, as `parameterize` does: an unsized eps
     would read the training gradient), or undamped (``damping`` False), memoised on ``d``."""
     key = ("step one orders", optimizer, damping)
-    if key not in d.orders_memo:
-        d.orders_memo[key] = orders(eps_sized_for(d, optimizer), optimizer, damping)
-    return d.orders_memo[key]
+    if key not in d.memo.orders:
+        d.memo.orders[key] = orders(eps_sized_for(d, optimizer), optimizer, damping)
+    return d.memo.orders[key]

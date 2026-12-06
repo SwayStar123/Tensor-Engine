@@ -55,7 +55,6 @@ from tensor_engine.assumptions import HEAD_AVERAGED_SCORES, Stated
 from tensor_engine.claim_readers import used_by_references
 from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps
-from tensor_engine.solve import MAX_STREAM_ITERATIONS
 from tests import bands
 from tensor_engine.claims import (CLAIMS, RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
@@ -154,8 +153,8 @@ def test_attention_read_is_the_lean_models(grow, name):
     forward scale and change to the engine's derivation: equal where it is one power law, its componentwise max where it
     is piecewise (the attention read, P36), which bounds it on every ray."""
     from .lean_runner import build_exe, run_exe
-    from .rulecheck_differential_shared import _parse_opt, final_values
-    (answer,) = run_exe(build_exe("rulecheck"), [f"sweep_builtin name={name} strict=0 cap={MAX_STREAM_ITERATIONS}"])
+    from .rulecheck_differential_shared import SWEEPS, _parse_opt, final_values
+    (answer,) = run_exe(build_exe("rulecheck"), [f"sweep_builtin name={name} strict=0 cap={SWEEPS}"])
     assert answer.startswith("ok "), answer
     fields = dict(tok.split("=", 1) for tok in answer[3:].split(" "))
     lean = [[_parse_opt(v) for v in t.split("~")] for t in fields["vals"].split(";")]
@@ -178,14 +177,14 @@ def test_attention_builtin_operation_matches_the_collision_capped_python_read(gr
     from tensor_engine.overlap import mean_collision
     from tensor_engine.rulelang.vocabulary import VARS
     from .lean_runner import build_exe, run_exe
-    from .rulecheck_differential_shared import _call, _parse_opt
+    from .rulecheck_differential_shared import SWEEPS, _call, _parse_opt
 
     d, _ = _derived(grow)
     op = d.graph.tensors["attn"].producer
     operands = rules.operands(op)
     xs = [d.forward[t.name] for t in operands]
     (answer,) = run_exe(build_exe("rulecheck"),
-                        [f"sweep_builtin name={name} node=7 strict=1 cap={MAX_STREAM_ITERATIONS}"])
+                        [f"sweep_builtin name={name} node=7 strict=1 cap={SWEEPS}"])
     assert answer.startswith("ok "), answer
     fields = dict(tok.split("=", 1) for tok in answer[3:].split())
     tensors = [*(t for t in d.graph.tensors.values() if t.producer is None), *(o.output for o in d.graph.ops)]

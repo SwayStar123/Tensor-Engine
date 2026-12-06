@@ -34,9 +34,10 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
 
 
 def test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined():
-    """DeepSeek's SP arm: each sweep multiplies its streams' changes by a width factor (a growth proved constant,
-    `solve._jump`), so the evaluation has no fixed point and is refused (`solve.Unsettled`). Every row is undetermined
-    with the refusal's own reasons and fails (not a violated requirement: not reported); its slope is still measured."""
+    """DeepSeek's SP arm: each sweep multiplies its streams' changes by a width factor (derived to diverge,
+    `fixpoint.Diverges`), so the evaluation has no fixed point and is refused (`solve.Unsettled`). Every row is
+    undetermined with the refusal's own reasons and fails (not a violated requirement: not reported); its slope is
+    still measured."""
     widths = [128, 256]
     cfg = coord._config(_coord_args(arch="deepseek", log2_lr=-10), "deepseek", "sp", widths[0], 1, widths)
     traced, refusal = coord.reading(cfg)

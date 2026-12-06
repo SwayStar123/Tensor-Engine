@@ -470,7 +470,7 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(key, c)))
                   for key, found in d.crossovers.items()}
     added = tuple(s for cs in crossovers.values() for c in cs for s in c.stated) + ((record,) if whys else ())
-    return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)), reach={})
+    return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)))
 
 
 def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePositions], axis: str,

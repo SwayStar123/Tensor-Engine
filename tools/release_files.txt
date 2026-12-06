@@ -287,6 +287,7 @@ formal/PrimCheck/Route.lean
 formal/PrimCheck/Sinkhorn.lean
 formal/PrimCheck/Updates.lean
 formal/RuleCheckExe.lean
+formal/SweepPhaseCheck.lean
 formal/TensorEngine.lean
 formal/TensorEngine/AbsInt/Cert.lean
 formal/TensorEngine/AbsInt/Compose.lean
@@ -3648,6 +3649,7 @@ tensor_engine/use_kernels.py
 tensor_engine/validate.py
 tensor_engine/verification.py
 tensor_engine/working_precision.py
+tensor_engine/zero_limit.py
 tests/__init__.py
 tests/adam_programs.py
 tests/bands.py
@@ -3989,6 +3991,7 @@ tests/test_depth_write_gram.py
 tests/test_depth_zero_init.py
 tests/test_depthmix.py
 tests/test_derivation_grid.py
+tests/test_derivation_memo.py
 tests/test_desiderata.py
 tests/test_desiderata_scan.py
 tests/test_disk_cache.py
@@ -4364,6 +4367,7 @@ tests/test_stream_map_premises.py
 tests/test_stream_sweeps.py
 tests/test_streammix.py
 tests/test_structural.py
+tests/test_sweep_phase.py
 tests/test_symbolic_betas.py
 tests/test_tangent.py
 tests/test_test_select.py

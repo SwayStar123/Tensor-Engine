@@ -501,6 +501,78 @@ and scores rows read raw upper-only terms copied from attn. With the hole closed
 ΔP·ΔV product (`mul_delta`'s mixed term, attained given the stated noncancellation and `product change moments`
 premises), at W_v seq^-1/2 and W_o seq^1/4; attn and merge are named under `attained change not cancelled`. Resolved.
 
+## 2026-12-02 — Mutual waits are decided by enforcement; a refused probe is not a divergence
+
+Todo O14, review of #538.
+- **A mutual wait was a regression.** Two dropout-seeded streams, each with a capped self-write and a shared capped
+  product write (noise x = max(.., min(x + 1, -2), min(x + y - 1, -1)) and its mirror), settle by plain sweeps in 7
+  passes (master); the exact solve, entered after the counted sweeps, refused them: each equation's least solution
+  jumps with the other variable. Enforcement iteration decides it: read the system with the waiting groups (a piece
+  of slope >= 1 in their own variable) dropped, enforce the ones the solution violates, repeat; a violated group stays
+  violated above, so every reading is below the least fixed point and the first one no dropped group violates is it
+  (`fixpoint` docstring). Random waiting systems agree with exact Kleene iteration, none refused
+  (`tests/test_fixpoint.py`).
+- **Still refused:** an enforced reading that is finite on a cell's ray but diverges or jumps on other rays (or whose
+  own solve is refused) has no scale to read; a cone-restricted solve would decide the first. No Lean proof yet.
+- **One sweep of streams and copy parts is not a round.** Rounds 1, 2, 3, 4, 5, -1 (the copy part restarts from
+  exact copies each round and falls at d = 5) have a joint one-sweep map that is monotone above (5, 5) and climbs to
+  (10, 10), also a fixed point of the rounds: the joint solve read it, and no checked prefix or endpoint excludes it
+  (Codex, #538). What is solved now is the round's own map on the deviations, extracted above the last iterate and
+  checked monotone, so the rounds themselves rise to its least fixed point: no premise (`JOINT_ROUNDS` is deleted).
+  A round whose inner loops need an exact solve is not extractable and is refused. multi_stream's rounds cut to the
+  solve reproduce its derivation. Inside `fixpoint.bounded`, what is derived or solved above a round read at a
+  bound is refused.
+- **The solved system is the sweep's map only where the sweep stays above the iterate.** The exact solve reads the
+  system max(iterate, sweep); a sweep that falls below the iterate at a state the orbit reaches is hidden by the
+  max. Rounds x -> min(x + 1, 10, 7 + 3y), y -> min(1, max(6 - x, x - 8, 0)) go (5, 1), (6, 1), (7, 0) and stay; the
+  system solved (10, 1), a fixed point of the rounds too (Codex, #538). Now checked on the raw map: the sweep of
+  every state between the iterate and the solution is above the iterate (of every state above it, before a
+  divergence or jump is called derived: a fall anywhere above refuses those, reachable or not, so some derived
+  jumps are now refusals); else refused. The same hole derived a false divergence (x -> x y, y -> min(n, max(n^8 /
+  x, 1)) settles at (n^9, 1)). The value is the orbit's limit; nothing is claimed of fixed points below the iterate.
+- **A reading at a bound must be at least its reading on every state between the iterate and the bound.** Inside
+  `fixpoint.bounded` the streams can be read at a pre-fixed point above their limit; x -> max(1, min(x w / d, w^10))
+  read at w^10 gave the reading z = w^10 / x as 1 where the limit has w^10 (Codex, #538), and `built_parts` reads such
+  readings as upper bounds. A bound read is now accepted only where every reading of the sweep, on each state between
+  the iterate and the bound, is at most its reading at the bound (checked exactly by substitution; a reading with a
+  falling piece that still rises passes); else refused (the built share falls back to the whole change).
+- **A sampled hop reading qualifies every row.** Where a probe's hops are read sampled (`CYCLE_PERSISTS`), which rows
+  the crossover reaches, and how, rests on the sample: every reach read with it is marked, every row of that
+  derivation states it (coord rows, design records), and the fuzz gate leaves its rows unresolved. A settled row
+  whose slope differs between a period's hops has no reading.
+- **A round without a result has no next round.** `_sweep` went on to read copy deviations off streams derived to
+  diverge and added their refusals; that round's divergence ends the rounds (their limit is defined through it).
+- **Probes.** Only a raised probe whose sweep is derived to diverge is hopped. The mHC conformance graph's raised
+  W_res deviation probe was always a refusal (its deviation map is not extractable), so its reach is now mixed and
+  its `CYCLE_RATE` reading is gone.
+- **A row's crossover law is its own reading's.** A forward row measured before any step is the init reading's (each
+  zero-init parameter exactly zero). The gate and the coordinate check read its reach off the trained sweep, which
+  gave a zero-init write's stream a lowering allowance its init value has not (Codex, #538). The init reading now
+  lists and probes its crossovers in its limit: a vanishing term is no term, a rising one refuses. An eps-free divisor
+  of a vanishing moment has no init reading (eps dominates at every size, the old reading was order one): every row
+  read off it is undetermined.
+
+## 2026-12-01 — Stream loops solved, not capped: the caps were never reached, a counter could loop, mHC's deviation map is not extractable
+
+Todo O14. Every stream loop now sweeps `SOLVE_AFTER` counted times and then asks the exact solve
+(`solve.least_swept`); `MAX_STREAM_ITERATIONS`, `PROBE_SWEEPS`, the 4x free-pass budget and the constant-growth
+extrapolation are gone. A solved or derived result depends on no count; a map the solve refuses is refused where
+the counted sweeps end (master swept on to 200, the probes to 8).
+- **The caps decided nothing real.** Instrumented master (v54) over the 27 golden shards and the 16 reduced replica
+  derivations: copy-deviation rounds <= 2, deviation sweeps <= 3, no noise loop, and the gradients' plain-sweep
+  fallback never ran (every refused gradient solve was a derived divergence). Goldens and replica digests are
+  unchanged.
+- **O14's numbers were stale.** DeepSeek-V4 / Adam (full replica, one cloud core): 223-227 CPU-s on master, built
+  sweeps 20 s, free passes at most 22 monomials with `step_damping`'s (the 4x budget, 128, was never approached);
+  the todo said ~45 CPU-min, 1,475 s and 36-72. After the change: 217 CPU-s, the same rules and report.
+- **A sweep counter can loop.** Master's gradient loop did not count a sweep whose leaf set changed. A non-monotone
+  map whose leaves appear and disappear resets it forever. Resetting only on a leaf no earlier state had bounds
+  the phase by `SOLVE_AFTER` (n + 1) sweeps for any map on n leaves (Lean `sweep_phase_terminates`).
+- **Not extractable.** `copies.init_meets_own` finds a deviation rule's products as a multiset difference of terms:
+  a read of which terms coincide, so the deviation map of a flow through a fixed-sum mixing (mHC) is refused by the
+  solve. Such flows settle by sweeps in every graph of the suite; one that did not is refused where the counted
+  sweeps end (the count decides there). The rule language emitting the cross terms would make the map extractable.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

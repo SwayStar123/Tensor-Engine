@@ -326,4 +326,140 @@ theorem fixpoint_bekic_identity_holds : fixpoint_bekic_identity := by
 theorem fixpoint_bekic_variable_elimination_holds : fixpoint_bekic_variable_elimination :=
   fixpoint_bekic_identity_holds
 
+section SweepPhase
+
+variable {σ ι : Type} [DecidableEq σ] [DecidableEq ι] (sweep : σ → σ) (support : σ → Finset ι) (K : ℕ)
+
+/-- Each iteration either reaches a leaf (the unreached ones shrink) or counts: the fuel
+    `K * (unreached + 1) + 1 - count` is never exhausted. -/
+private theorem sweepPhase_ne_none (leaves : Finset ι) (hsup : ∀ t, support t ⊆ leaves) :
+    ∀ (fuel count : ℕ) (seen : Finset ι) (s : σ), count ≤ K →
+      K * ((leaves \ seen).card + 1) + 1 ≤ fuel + count → sweepPhase sweep support K fuel count seen s ≠ none := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro count seen s hc hf
+    have : K ≤ K * ((leaves \ seen).card + 1) := Nat.le_mul_of_pos_right K (Nat.succ_pos _)
+    omega
+  | succ fuel ih =>
+    intro count seen s hc hf
+    rw [sweepPhase]
+    by_cases h1 : K ≤ count
+    · simp [h1]
+    by_cases h2 : sweep s = s
+    · simp [h1, h2]
+    simp only [h1, h2, ↓reduceIte]
+    by_cases h3 : (support (sweep s) \ seen).Nonempty
+    · simp only [h3, ↓reduceIte]
+      apply ih _ _ _ (by omega)
+      have hlt : (leaves \ (seen ∪ (support (sweep s) \ seen))).card < (leaves \ seen).card := by
+        apply Finset.card_lt_card
+        rw [Finset.ssubset_iff_of_subset (fun x hx => by simp at hx ⊢; tauto)]
+        obtain ⟨x, hx⟩ := h3
+        have hxl := hsup _ (Finset.mem_sdiff.mp hx).1
+        exact ⟨x, by simp at hx ⊢; tauto, by simp at hx ⊢; tauto⟩
+      have e : K * ((leaves \ (seen ∪ (support (sweep s) \ seen))).card + 1)
+          ≤ K * (leaves \ seen).card := Nat.mul_le_mul_left K hlt
+      have e2 : K * ((leaves \ seen).card + 1) = K * (leaves \ seen).card + K := by rw [Nat.mul_add, Nat.mul_one]
+      omega
+    · simp only [h3, ↓reduceIte]
+      apply ih _ _ _ (by omega)
+      have : support (sweep s) \ seen = ∅ := Finset.not_nonempty_iff_eq_empty.mp h3
+      simp only [this, Finset.union_empty]
+      omega
+
+omit [DecidableEq σ] in
+private theorem reached_succ (s : σ) (m : ℕ) :
+    reached sweep support s (m + 1) = reached sweep support s m ∪ support (sweep^[m + 1] s) := by
+  simp [reached, Finset.range_add_one, Finset.biUnion_insert, Finset.union_comm]
+
+/-- Along the loop `seen` is the leaves of the states so far and `count` the trailing sweeps adding none. -/
+private theorem sweepPhase_result (s₀ : σ) :
+    ∀ (fuel count : ℕ) (seen : Finset ι) (s : σ) (m : ℕ) (r : σ × Bool),
+      seen = reached sweep support s₀ m → s = sweep^[m + count] s₀ →
+      (∀ i, m < i → i ≤ m + count → support (sweep^[i] s₀) ⊆ seen) →
+      sweepPhase sweep support K fuel count seen s = some r → PhaseResult sweep support K s₀ r := by
+  intro fuel
+  induction fuel with
+  | zero => intro _ _ _ _ _ _ _ _ h; simp [sweepPhase] at h
+  | succ fuel ih =>
+    intro count seen s m r hseen hs hnew h
+    rw [sweepPhase] at h
+    by_cases h1 : K ≤ count
+    · simp only [h1, ↓reduceIte] at h
+      cases h
+      exact ⟨by simp, fun _ => ⟨m + count, m, by omega, hs, fun i hi hj => hseen ▸ hnew i hi hj⟩⟩
+    simp only [h1, ↓reduceIte] at h
+    by_cases h2 : sweep s = s
+    · simp only [h2, ↓reduceIte] at h
+      cases h
+      exact ⟨fun _ => h2, by simp⟩
+    simp only [h2, ↓reduceIte] at h
+    by_cases h3 : (support (sweep s) \ seen).Nonempty
+    · simp only [h3, ↓reduceIte] at h
+      have hnext : sweep s = sweep^[m + count + 1] s₀ := by
+        rw [hs, Function.iterate_succ_apply']
+      have hU : reached sweep support s₀ (m + count) = seen := by
+        subst hseen
+        clear hs h h3 h2 h1 hnext
+        induction count with
+        | zero => rfl
+        | succ c ihc =>
+          rw [← add_assoc, reached_succ, ihc (fun i h1 h2 => hnew i h1 (by omega))]
+          exact Finset.union_eq_left.mpr (hnew _ (by omega) le_rfl)
+      refine ih _ _ _ (m + count + 1) r ?_ ?_ (fun i hi hj => by omega) h
+      · rw [reached_succ, hU, ← hnext]
+        simp
+      · simpa [add_assoc] using hnext
+    · simp only [h3, ↓reduceIte] at h
+      have hempty : support (sweep s) \ seen = ∅ := Finset.not_nonempty_iff_eq_empty.mp h3
+      have hnext : sweep s = sweep^[m + (count + 1)] s₀ := by
+        rw [← add_assoc, hs, Function.iterate_succ_apply']
+      have hsub := Finset.sdiff_eq_empty_iff_subset.mp hempty
+      rw [hempty, Finset.union_empty] at h
+      refine ih _ _ _ m r hseen hnext ?_ h
+      intro i hi hj
+      by_cases hcase : i = m + count + 1
+      · have : sweep^[i] s₀ = sweep s := by rw [hnext, hcase, add_assoc]
+        rw [this]
+        exact hsub
+      · exact hnew i hi (by omega)
+
+/-- **Sweep phase termination** (`solve.least_swept`): for every sweep map (no monotonicity), with the leaves of
+    every state inside `leaves` the phase never runs out of `K * (unreached + 1) + 1` iterations, and its result
+    is a fixed point or an iterate whose last `K` sweeps reached no new leaf. -/
+theorem sweep_phase_terminates (leaves : Finset ι) (hsup : ∀ t, support t ⊆ leaves) (s : σ) :
+    (∀ fuel, K * ((leaves \ support s).card + 1) + 1 ≤ fuel →
+      ∃ r, sweepPhase sweep support K fuel 0 (support s) s = some r ∧ PhaseResult sweep support K s r) ∧
+    ∃ r, sweepPhase sweep support K (K * (leaves.card + 1) + 1) 0 (support s) s = some r ∧
+      PhaseResult sweep support K s r := by
+  have key : ∀ fuel, K * ((leaves \ support s).card + 1) + 1 ≤ fuel →
+      ∃ r, sweepPhase sweep support K fuel 0 (support s) s = some r ∧ PhaseResult sweep support K s r := by
+    intro fuel hfuel
+    obtain ⟨r, hr⟩ := Option.ne_none_iff_exists'.mp
+      (sweepPhase_ne_none sweep support K leaves hsup fuel 0 (support s) s (Nat.zero_le _) (by omega))
+    exact ⟨r, hr, sweepPhase_result sweep support K s fuel 0 (support s) s 0 r
+      (by simp [reached]) (by simp) (by intro i hi hj; omega) hr⟩
+  refine ⟨key, key _ ?_⟩
+  have h : (leaves \ support s).card + 1 ≤ leaves.card + 1 :=
+    Nat.succ_le_succ (Finset.card_le_card Finset.sdiff_subset)
+  have := Nat.mul_le_mul_left K h
+  omega
+
+end SweepPhase
+
+/-- The bound is attained: one leaf, one counted sweep, `K (n + 1) + 1 = 3` iterations are needed and 2 run out. -/
+example : sweepPhase (fun n : ℕ => n + 1) (fun n : ℕ => if n = 0 then (∅ : Finset ℕ) else {0}) 1 3 0 ∅ 0 =
+    some (2, false) ∧
+    sweepPhase (fun n : ℕ => n + 1) (fun n : ℕ => if n = 0 then (∅ : Finset ℕ) else {0}) 1 2 0 ∅ 0 = none := by
+  decide
+
+theorem fixpoint_sweep_phase_identity_holds : fixpoint_sweep_phase_identity := by
+  intro σ ι _ _ sweep support K leaves hsup s
+  exact sweep_phase_terminates sweep support K leaves hsup s
+
+theorem fixpoint_sweep_phase_sweep_phase_terminates_holds : fixpoint_sweep_phase_sweep_phase_terminates :=
+  fixpoint_sweep_phase_identity_holds
+
+
 end TensorEngine
