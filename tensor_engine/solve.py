@@ -351,7 +351,6 @@ class RayBinding(NamedTuple):
     moved: dict[str, frozenset[Var]]
 
 
-@dataclass
 class IdMemo(dict):
     """A memo keyed on object ids: a copy or a pickle starts empty, since its keys name this process's objects."""
 
@@ -359,6 +358,7 @@ class IdMemo(dict):
         return IdMemo, ()
 
 
+@dataclass
 class Derivation(DesiderataReport):
     """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
     (``factors``), the assumptions read (``stated``) and the unresolved ``issues``; `parameterize` renders it."""
