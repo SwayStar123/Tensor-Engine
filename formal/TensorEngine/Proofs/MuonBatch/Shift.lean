@@ -171,7 +171,8 @@ lemma h2B_shift (u u' m : ℕ → ℝ) (c : ℕ) (δ : ℝ) (h : ∀ i, i < C.la
     refine Finset.sum_congr rfl fun w _ => Finset.sum_congr rfl fun s _ => ?_
     have hsp : (s : ℕ) < c := col_lt''' w.isLt s.isLt
     unfold d2B SpanBatch.delta
-    have hxy := h2B_congr' u u' m c h s hsp
+    have hxy := h2B_congr' (μ := μ) (ks := ks) (nz := nz) (act := act) (dact := dact)
+      (dl := dl) (η := η) (lam := lam) u u' m c h s hsp
     simp only [h2B, vB] at hxy
     rw [hxy.1, hxy.2]
   rw [hsum]

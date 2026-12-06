@@ -1,5 +1,6 @@
 /- Read the two factor Gram blocks from the batch program's moments. -/
 import TensorEngine.Proofs.SpanBatch.ExecStep
+import TensorEngine.Proofs.Programs.General.RowBasic
 
 noncomputable section
 
@@ -42,11 +43,11 @@ lemma gramIdx_lt {C : Cfg} {t : ℕ} (ht : t < C.T) (p q : Factor t C.B ⊕ Fact
   rcases p with p | p <;> rcases q with q | q <;>
     have hp := (finProdFinEquiv p).isLt <;> have hq := (finProdFinEquiv q).isLt
   · exact C.lay.lt_bS' (pos2_lt_bsz (by omega)) (by omega)
-  · unfold gramIdx
+  · simp only [gramIdx]
     split_ifs
     · exact C.lay.lt_bS' (C.lay.mixPos_lt_bsz false (by omega)) hq
     · exact C.lay.lt_bS' (C.lay.mixPos_lt_bsz true (by omega)) hp
-  · unfold gramIdx
+  · simp only [gramIdx]
     split_ifs
     · exact C.lay.lt_bS' (C.lay.mixPos_lt_bsz false (by omega)) hp
     · exact C.lay.lt_bS' (C.lay.mixPos_lt_bsz true (by omega)) hq
@@ -63,7 +64,8 @@ theorem spanCore_causal : Causal C (spanCore C form) := by
   have eqGram : readGram C m t = readGram C m' t := by
     funext p q
     exact hm _ (gramIdx_lt ht p q)
-  simp only [spanCore, eqGram]
+  funext p q
+  exact congrArg ((form t).K (finProdFinEquiv.symm p) (finProdFinEquiv.symm q)) eqGram
 
 theorem continuous_readGram {k : ℕ} (t : ℕ) : Continuous (fun m : Fin k → ℝ => readGram C (eg m) t) :=
   continuous_pi fun p => continuous_pi fun q => continuous_eg (gramIdx C p q)
@@ -87,6 +89,7 @@ def right {t : ℕ} (p : Factor t C.B) (i : Fin n) : ℝ :=
 local notation "LF" => left (c := c) (K := K) (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) Ws
 local notation "RF" => right (c := c) (K := K) (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) Ws
 
+set_option maxHeartbeats 450000 in
 theorem realized_gram (hca : Causal C K) {t : ℕ} (ht : t < C.T) :
     readGram C M t = factorGram LF RF := by
   let D : Factor t C.B → Fin n → ℝ := LF
@@ -100,10 +103,12 @@ theorem realized_gram (hca : Causal C K) {t : ℕ} (ht : t < C.T) :
     rcases le_total p.val q.val with h | h
     · rw [min_eq_left h, max_eq_right h, moments_q C c K act dact dl η lam Ws hca h
         (by omega) ((lt_of_lt_of_le q.isLt hN).trans_le (S_le_nb C))]
-      simp [D, left]
+      simp only [D, left, Equiv.apply_symm_apply, Bool.false_eq_true, if_false, if_pos rfl]
     · rw [min_eq_right h, max_eq_left h, moments_q C c K act dact dl η lam Ws hca h
         (by omega) ((lt_of_lt_of_le p.isLt hN).trans_le (S_le_nb C))]
-      simp [D, left, mul_comm]
+      simp only [D, left, Equiv.apply_symm_apply, Bool.false_eq_true, if_false, if_pos rfl]
+      congr 1
+      exact Finset.sum_congr rfl fun i _ => mul_comm _ _
   have gram' (p q : Fin ((t + 1) * C.B)) :
       M (C.lay.pIdx (min p.val q.val) (max p.val q.val)) = (∑ i, H (finProdFinEquiv.symm p) i *
         H (finProdFinEquiv.symm q) i) / n := by
@@ -112,10 +117,12 @@ theorem realized_gram (hca : Causal C K) {t : ℕ} (ht : t < C.T) :
     rcases le_total p.val q.val with h | h
     · rw [min_eq_left h, max_eq_right h, moments_p C c K act dact dl η lam Ws hca h
         (by omega) ((lt_of_lt_of_le q.isLt hN).trans_le (S_le_nb C))]
-      simp [H, right]
+      simp only [H, right, Equiv.apply_symm_apply, Bool.false_eq_true, if_false, if_pos rfl]
     · rw [min_eq_right h, max_eq_left h, moments_p C c K act dact dl η lam Ws hca h
         (by omega) ((lt_of_lt_of_le p.isLt hN).trans_le (S_le_nb C))]
-      simp [H, right, mul_comm]
+      simp only [H, right, Equiv.apply_symm_apply, Bool.false_eq_true, if_false, if_pos rfl]
+      congr 1
+      exact Finset.sum_congr rfl fun i _ => mul_comm _ _
   have gramMix (p q : Fin ((t + 1) * C.B)) :
       M (if p.val ≤ q.val then C.lay.mixIdx false p q else C.lay.mixIdx true q p) =
         (∑ i, D (finProdFinEquiv.symm p) i * H (finProdFinEquiv.symm q) i) / n := by
@@ -124,16 +131,18 @@ theorem realized_gram (hca : Causal C K) {t : ℕ} (ht : t < C.T) :
     by_cases h : p.val ≤ q.val
     · rw [if_pos h, moments_mix C c K act dact dl η lam Ws hca false h
         (by omega) ((lt_of_lt_of_le q.isLt hN).trans_le (S_le_nb C))]
-      simp [D, H, left, right]
+      simp only [D, H, left, right, Equiv.apply_symm_apply, Bool.false_eq_true, if_false, if_pos rfl]
     · rw [if_neg h, moments_mix C c K act dact dl η lam Ws hca true (by omega)
         (by omega) ((lt_of_lt_of_le p.isLt hN).trans_le (S_le_nb C))]
-      simp [D, H, left, right, mul_comm]
+      simp only [D, H, left, right, Equiv.apply_symm_apply, Bool.false_eq_true, if_false, if_pos rfl]
+      congr 1
+      exact Finset.sum_congr rfl fun i _ => mul_comm _ _
   funext p q
   rcases p with p | p <;> rcases q with q | q
-  · simpa [readGram, gramIdx, factorGram] using gram (finProdFinEquiv p) (finProdFinEquiv q)
-  · simpa [readGram, gramIdx, factorGram] using gramMix (finProdFinEquiv p) (finProdFinEquiv q)
-  · simpa [readGram, gramIdx, factorGram, mul_comm] using gramMix (finProdFinEquiv q) (finProdFinEquiv p)
-  · simpa [readGram, gramIdx, factorGram] using gram' (finProdFinEquiv p) (finProdFinEquiv q)
+  · simpa only [readGram, gramIdx, factorGram, Equiv.symm_apply_apply, Sum.elim_inl, Sum.elim_inr] using gram (finProdFinEquiv p) (finProdFinEquiv q)
+  · simpa only [readGram, gramIdx, factorGram, Equiv.symm_apply_apply, Sum.elim_inl, Sum.elim_inr] using gramMix (finProdFinEquiv p) (finProdFinEquiv q)
+  · simpa only [readGram, gramIdx, factorGram, Equiv.symm_apply_apply, Sum.elim_inl, Sum.elim_inr, mul_comm] using gramMix (finProdFinEquiv q) (finProdFinEquiv p)
+  · simpa only [readGram, gramIdx, factorGram, Equiv.symm_apply_apply, Sum.elim_inl, Sum.elim_inr] using gram' (finProdFinEquiv p) (finProdFinEquiv q)
 
 end Realization
 
@@ -142,7 +151,9 @@ variable {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η : ℝ}
 /-- The batch program's core implements the span map on its coherent gradients. -/
 theorem readsSpan_of_form :
     ReadsSpan C (fun t => (form t).c) (spanCore C form) act dact dl η (-1) F := by
-  intro n Ws t ht W i j
+  intro n Ws t ht
+  dsimp only
+  intro W i j
   let c := fun t => (form t).c
   let R := row C c (spanCore C form) act dact dl η (-1) Ws
   let M := moments C c (spanCore C form) act dact dl η (-1) Ws
@@ -155,9 +166,10 @@ theorem readsSpan_of_form :
         delta C c (spanCore C form) act dact dl η (-1) (R i) M (s.val * C.B + a)
           * act (h1 C c (spanCore C form) act dact η (-1) (R j) M (s.val * C.B + a))) := by
     funext s i j
-    simp only [outerHist, D, H, left, right, factor_col]
+    simp only [outerHist, D, H, left, right, factor_col, Prod.fst, Prod.snd, R, M]
   rw [← hh]
   rw [(form t).eq n W D H]
+  dsimp only
   have hg : readGram C M t = factorGram D H := realized_gram Ws (spanCore_causal C form) ht
   have he : (∑ p, ∑ q, (form t).K p q (factorGram D H) * D p i * H q j) =
       ∑ p : Fin ((t + 1) * C.B), ∑ q : Fin ((t + 1) * C.B), spanCore C form M t p q *
@@ -165,6 +177,7 @@ theorem readsSpan_of_form :
         act (h1 C c (spanCore C form) act dact η (-1) (R j) M q) := by
     rw [sum_flat]
     simp only [spanCore, hg, D, H, left, right, Equiv.apply_symm_apply]
+    simp only [R, M]
   rw [he]
   ring
 

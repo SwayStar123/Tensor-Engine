@@ -76,10 +76,10 @@ lemma inv_succ (hK : Causal C K) (hF : ReadsSpan C c K act dact dl η lam F)
     exact Finset.sum_congr rfl fun b _ => by field_simp
   · have hc := contract (fun i (p : Fin ((t + 1) * C.B)) => DD p i)
       (fun j (q : Fin ((t + 1) * C.B)) => XX q j) (CC t) x i
-    have hc := contract (fun j (q : Fin ((t + 1) * C.B)) => XX q j)
-      (fun i (p : Fin ((t + 1) * C.B)) => DD p i) (fun q p => CC t p q) y j
     simp_rw [hmatrix, sub_mul, mul_assoc (c t), mul_assoc lam, Finset.sum_sub_distrib, ← Finset.mul_sum]
-    rw [sub_mul, mul_assoc (c t), mul_assoc lam, hI.2.2.2.1, hc, decay_succ c (Nat.zero_le _), decay_sum]
+    rw [sub_mul, mul_assoc (c t), mul_assoc lam, hI.2.2.2.1, hc, decay_succ c (Nat.zero_le _)]
+    rw [decay_sum c t (fun w => ∑ s : Fin ((w + 1) * C.B),
+      (∑ r : Fin ((w + 1) * C.B), CC w s r * ((∑ j, XX r j * x j) / n)) * DD s i)]
     ring
   · have hmat (l : Fin n) : y l * (ST (t + 1)).2.1 l j =
         c t * (y l * (ST t).2.1 l j) -
@@ -95,7 +95,9 @@ lemma inv_succ (hK : Causal C K) (hF : ReadsSpan C c K act dact dl η lam F)
     have hc := contract (fun j (q : Fin ((t + 1) * C.B)) => XX q j)
       (fun i (p : Fin ((t + 1) * C.B)) => DD p i) (fun q p => CC t p q) y j
     simp_rw [hmat, Finset.sum_sub_distrib, ← Finset.mul_sum]
-    rw [sub_mul, mul_assoc (c t), mul_assoc lam, hI.2.2.2.2, hc, decay_succ c (Nat.zero_le _), decay_sum]
+    rw [sub_mul, mul_assoc (c t), mul_assoc lam, hI.2.2.2.2, hc, decay_succ c (Nat.zero_le _)]
+    rw [decay_sum c t (fun w => ∑ r : Fin ((w + 1) * C.B),
+      (∑ s : Fin ((w + 1) * C.B), CC w s r * ((∑ l, DD s l * y l) / n)) * XX r j)]
     ring
 
 /-- The executed state and the program agree at each training or evaluation block. -/

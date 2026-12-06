@@ -130,7 +130,9 @@ lemma coeff_at_moments (C : Cfg) (μ : ℝ) (ks : ℕ) (lam ε0 : ℝ) (m : ℕ 
 /-- The generic program's span equation for the executed Muon map. -/
 theorem muon_readsSpan :
     ReadsSpan C (fun _ => 1) (muCore C μ ks (nzExec ε0)) act dact dl η lam (muonMat C.B μ ks lam ε0) := by
-  intro n Ws t ht W i j
+  intro n Ws t ht
+  dsimp only
+  intro W i j
   let R := muRw C μ ks (nzExec ε0) act dact dl η lam Ws
   let M := muMo C μ ks (nzExec ε0) act dact dl η lam Ws
   let D : Factor t C.B → Fin n → ℝ := left (c := fun _ => 1) (K := coreB C μ ks (nzExec ε0))
@@ -141,7 +143,7 @@ theorem muon_readsSpan :
       (fun s i j => ∑ a : Fin C.B, d2B C μ ks (nzExec ε0) act dact dl η lam (R i) M (s.val * C.B + a)
         * act (h1B C μ ks (nzExec ε0) act dact η lam (R j) M (s.val * C.B + a))) := by
     funext s i j
-    simp only [outerHist, D, H, left, right, factor_col]
+    simp only [outerHist, D, H, left, right, factor_col, Prod.fst, Prod.snd, R, M, h1B, d2B]
   rw [← hh, (muonMat_spanForm C.B μ ks lam ε0 t).eq n W D H]
   have hg : readGram C M t = factorGram D H := realized_gram Ws (core_causal C μ ks (nzExec ε0)) ht
   simp only [muonMat_spanForm, one_mul]
