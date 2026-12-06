@@ -4023,7 +4023,8 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     out.stated = tuple(s for s in d.stated if s not in sized)
     _size_all_eps(out, optimizer)
     # a premise stated again keeps its place: a sizing that agrees with ``d``'s states its premises in ``d``'s order
-    out.param_stated = {name: _in_order(d.param_stated.get(name, ()), items) for name, items in out.param_stated.items()}
+    out.param_stated = {name: _in_order(d.param_stated.get(name, ()), items)
+                        for name, items in out.param_stated.items()}
     out.stated = _in_order(d.stated, out.stated)
     return out
 
