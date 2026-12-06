@@ -1,14 +1,4 @@
-    used_by=("primitives.route (`ROUTER_MAXIMALITY`'s step-0 reading: a step growing with its gradient, at the lr "
-             "the aligned gate gradient sizes, leaves the scores o(1), so the router's Theta(1) step waits on "
-             "`attainment step undetermined`) and solve.size_eps (a router's eps at its init-scale gradient: an eps "
-             "not shrinking with it damps the first step to o(1), MSSP's side of the recorded eps disagreement)"),
-    statement=("B4, the router at the release routers' init (std n^-1) after one step. Without a selection bias, "
-               "after one SGD step at the muP rate and after one Adam step with fixed eps > 0 at the coherent "
-               "gradient scale, every logit converges to 0 in probability (proved; the rate n^-1/2, the fresh "
-               "readout of the selected members' contrast, is the engine's init reading, derived for deep stacks "
-               "in P430 under tangent-Gram hypotheses, not proved here). The engine reads the same: the aligned "
-               "Theta(1) step `ROUTER_MAXIMALITY` sizes the lr by is not a step-0 reading under SGD, and its eps, "
-               "at the init-scale gradient, shrinks with it. Later steps are not covered. """Width limits of top-k mixture-of-experts layers (`docs/research/topk_moe_limit.md`): finite-history and
+"""Width limits of top-k mixture-of-experts layers (`docs/research/topk_moe_limit.md`): finite-history and
 two-scale transfer of the executed selection, fresh readouts, and a single-router MoE layer at init and after
 one step.
 
