@@ -102,10 +102,10 @@ def test_a_variable_with_no_pre_fixed_point_on_a_cell_diverges(system):
     assert _grows_unboundedly(system_spec(system), found.value.ray)
 
 
-def test_divergence_witness_is_inside_a_narrow_cell():
-    """max(1, x, min(x + p, x + q - 10000 p)) diverges only where q > 10000 p > 0: the witness ray lies there exactly
-    (a rounded LP point would sit on the face p = 0, where x = 0 is fixed)."""
-    slope = 10000
+@pytest.mark.parametrize("slope", [10000, 10 ** 400], ids=["narrow", "past floats"])
+def test_divergence_witness_is_inside_a_narrow_cell(slope):
+    """max(1, x, min(x + p, x + q - slope p)) diverges only where q > slope p > 0: the witness ray lies there exactly
+    (a rounded LP point would sit on the face p = 0, where x = 0 is fixed; past floats none rounds at all)."""
     system = {"x": mono_max([ONE, x, mono_min([x + n(p=1), x + n(q=1, p=-slope)])])}
     with pytest.raises(Diverges) as found:
         least_fixed_point(system)
@@ -133,14 +133,17 @@ def test_a_jump_with_a_parameter_at_zero_derives_nothing():
         assert least_fixed_point(system) == {"y": sy, "x": n(width=2)}
 
 
-def test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps():
-    """max(0, min(x + w - L, 2w)): the cap 2w where w > L, 0 where w <= L, so 2w at a ray with w > L and 0 on the face
-    w = L, where 2w > 0: derived, not refused; each value is the exact Kleene limit on its witness ray."""
-    system = {"x": mono_max([ONE, mono_min([x + n(width=1) - n(depth=1), n(width=2)])])}
+@pytest.mark.parametrize("slope", [1, 10 ** 400], ids=["unit", "past floats"])
+def test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps(slope):
+    """max(0, min(x + w - slope L, 2w)): the cap 2w where w > slope L, 0 where w <= slope L, so 2w at a ray with
+    w > slope L and 0 on the face w = slope L, where 2w > 0: derived, not refused; each value is the exact Kleene limit
+    on its witness ray (past floats too: the rays are exact)."""
+    system = {"x": mono_max([ONE, mono_min([x + n(width=1) - n(depth=slope), n(width=2)])])}
     with pytest.raises(Jumps) as found:
         least_fixed_point(system)
     (inside, face), (high, low) = found.value.rays, found.value.values
-    assert (high, low) == (n(width=2), ONE) and face["width"] == face["depth"] and inside["width"] > inside["depth"]
+    assert (high, low) == (n(width=2), ONE) and face["width"] == slope * face["depth"] and \
+        inside["width"] > slope * inside["depth"]
     for ray, value in ((inside, high), (face, low)):
         assert sum(ray.values()) == 1 and all(rate >= 0 for rate in ray.values())
         iterate = {"x": Fraction(0)}

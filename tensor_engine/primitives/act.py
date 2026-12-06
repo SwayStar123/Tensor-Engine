@@ -24,7 +24,8 @@ from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..index_maps import position_wise
-from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue, Dependence,
+from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+                   ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
 
@@ -198,7 +199,7 @@ def _registered() -> rulelang.RuleSet:
     return _Registry.rules
 
 
-class Act(BaseValue, Primitive):
+class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     assumes = ()
     sums_operands = False
@@ -221,7 +222,13 @@ class Act(BaseValue, Primitive):
             return None
         with attributing(None):         # a base value, no rule term: nothing to attribute it to
             c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
-        return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset())
+        return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
+
+    def conditional_mean(self, op, given):
+        """f(y) + f(-y) = r (`Activation.reflection`, sigmoid's 1) at an input symmetric given ``given``
+        (`centred_write`): E[f(y) | given] = r / 2."""
+        r = ACTIVATIONS[executed(op)].reflection
+        return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def vanishing_order(self, op, orders, n):
         """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,
