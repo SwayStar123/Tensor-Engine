@@ -390,7 +390,7 @@ private lemma wishartHatCoeff_lt (ρ : ℝ) {t s : ℕ} (h : s < t) :
 /-- Group consecutive transposed and forward uses. -/
 private lemma wishart_pairs (g : ℕ → ℝ) (i : ℕ) :
     (∑ r : Fin (2 * i), g r) = ∑ j : Fin i, (g (2 * j.val) + g (2 * j.val + 1)) := by
-  rw [show 2 * i = i * 2 from Nat.mul_comm 2 i, Programs.GenX.MuonBatch.sum_fin_blocks g 2 i]
+  rw [show 2 * i = i * 2 from Nat.mul_comm 2 i, Programs.GenX.SpanBatch.sum_fin_blocks g 2 i]
   simp [Nat.mul_comm, Fin.sum_univ_two]
 
 /-- Restricting the formal expansion to each orientation yields the two TP3 recurrences. -/
