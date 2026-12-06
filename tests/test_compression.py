@@ -7,7 +7,8 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.attend import attend_moments
-from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, SPREAD_POOLING, Decision
+from tensor_engine.assumptions import (AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, SPREAD_POOLING, WEIGHTS_APART,
+                                       Decision)
 from tensor_engine.claims import CONVEX_COMBINATION_DIAMETER
 
 import math
@@ -213,8 +214,10 @@ def test_pool_value_change_keeps_the_values_common_part():
     assert clt == [dx - R / 2] and kept == [dx - R / 4]
     assert of(op).stated(op, Assumptions(activation_alignment="independent", value_independence="1/2"))[-1].name == (
         "value-change coherence")
-    # the block grows and the bias trains the logits, so the key-count premise joins the fixed readings
-    assert of(op).stated(op, Assumptions(value_independence="1/2")) == of(op).assumes + (KEY_COUNT_SCORE_RATE,)
+    # the block grows and the bias trains the logits, so the key-count premise joins the fixed readings; read as the
+    # identity (not coherent), so does the weights-apart premise
+    assert of(op).stated(op, Assumptions(value_independence="1/2")) == of(op).assumes + (KEY_COUNT_SCORE_RATE,
+                                                                                       WEIGHTS_APART)
 
 
 def test_pool_builder_checks_overlap_dims():

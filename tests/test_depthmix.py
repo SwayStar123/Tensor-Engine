@@ -259,6 +259,20 @@ def test_query_update_moves_the_weights_like_a_readout():
     assert rules.delta(op, [Mono()], [None], rules.ParamScales(None, mu, mu), ctx) == terms
 
 
+def test_the_trained_logits_are_required_o1_at_every_step():
+    """claims.DEPTHMIX_SPREAD_WEIGHTS reads the weights at the trained logits: the grown query on the unit keys (Adam:
+    gain d) must be O(1) whether or not the query moves this step and its sources change."""
+    g, s, b, h = _small_stack(partial=False)
+    op, grown = h.producer, n(-Fraction(1, 2))
+    ctx = _Ctx()
+    ctx.assumptions = Assumptions(update_alignment="sign")
+    for mu in (n(-1), None):
+        ctx.required = []
+        rules.delta(op, [Mono()], [None], rules.ParamScales(None, mu, grown), ctx)
+        trained = [e for e, why in ctx.required if why == "read: the mixture's trained logits are O(1)"]
+        assert trained == [n(Fraction(1, 2))]
+
+
 def _unit_logit_read(op, xs) -> Mono:
     """The op's own change rule at a unit logit change (`depth_read.logit_read`): a sign update of the query, whose
     gain over the features cancels its mu."""

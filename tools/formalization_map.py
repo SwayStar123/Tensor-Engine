@@ -943,6 +943,9 @@ ASSUMPTION_DISPOSITIONS = {
     "contraction forward product law": ("conditional modelling assumption — contraction rows have independent "
                                         "sources given their common input; derived where the operands' own weights "
                                         "are random draws independent of their inputs and of the other operand"),
+    "weights independent of the values' noise": ("conditional modelling assumption — an average's weights need not "
+                                                 "leave its values centred; derived where the values are odd under a "
+                                                 "certified flip of a draw the weights are independent of"),
     "contraction forward moments": ("conditional modelling assumption — conditional isotropy, trace, integrability "
                                     "and uniform positive two-sided moment bounds are unproved from marginal RMS"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
