@@ -17,7 +17,7 @@ then act as (Tensor Programs IVb):
 
 Updates act at leading order in the width: an entrywise or orthogonalising map is (up to the damping
 eps) invariant to the scale of G, so only G's leading order enters (its largest that does not cancel,
-`leading_common`).
+`leading_common`); the orders below it are unread, a floor at their response (`response`, `limits.LimitRule.floor`).
 """
 from __future__ import annotations
 
