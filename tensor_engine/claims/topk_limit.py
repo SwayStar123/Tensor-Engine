@@ -213,10 +213,11 @@ MOE_TOPK_SGD_TWO_SCALE = Claim(
                "prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history "
                "converges in law to the lexicographic history of (a, R). The field's regularity is "
                "`MoeGaussianCLT`'s; only the scores' strict monotonicity is assumed beside it. The split hypothesis is "
-               "needed for this law (a split class makes `lexHist` fall back to the empty set): the stronger conjecture that the cutoff is always strict is false (P420 sol §3: T = 2, a Lipschitz but "
-               "non-differentiable loss derivative with an oscillating cusp gives two subsequential limits; P420 "
-               "astra §5: T = 6, all maps smooth, the cutoff splits two members equal at both scales; both confirmed "
-               "by P422 / P423). " + MODEL + "as `moe_topk_init`."),
+               "needed for this law (a split class makes `lexHist` fall back to the empty set): the cutoff need not be "
+               "strict even under a valid Gaussian CLT (P420 astra §5, confirmed by P422: T = 6, all maps smooth, the "
+               "cutoff splits two members equal at both scales). Without C^{1,1} smoothness the CLT itself fails "
+               "(P420 sol §3, confirmed by P423: T = 2, a Lipschitz loss derivative with an oscillating cusp gives two "
+               "subsequential limits). " + MODEL + "as `moe_topk_init`."),
     terms=(),
     conditional_on=("frozen-field Gaussian CLT", "no reachable split of an L^2 class"),
     lean_identity="""
@@ -239,8 +240,9 @@ MOE_FROZEN_GAUSSIAN_CLT = Claim(
                "their derivatives and the loss derivatives (`MoeSmooth`, `C11W`), the frozen-history logits converge "
                "to deterministic coarse keys a and their n^-1/2 fluctuation field converges in law, jointly over every "
                "frozen history, step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`; "
-               "singular covariances allowed). The coarse keys vanish at steps 0 and 1 (B4). With positive stream "
-               "kernels, distinct members' init contrasts have positive variance (nondegenerate). With B5 this "
+               "singular covariances allowed). The coarse keys vanish at steps 0 and 1, for every frozen first selection "
+               "(as B4 for the executed one). Distinct members' init contrasts have variance exactly twice the stream "
+               "kernel's diagonal `streamKer` (nondegenerate wherever it is positive). With B5 this "
                "certifies the executed selection history wherever `NoReachableSplit` holds. Fixed-eps Adam needs a "
                "recursive retained-span condition (P422) and is not stated here. " + MODEL + "as `moe_topk_init`; the "
                "frozen-field structure (a centred Gaussian per frozen history about deterministic coarse keys) is the "
@@ -253,7 +255,7 @@ MOE_FROZEN_GAUSSIAN_CLT = Claim(
     (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
     MoeGaussianCLT act dact φ dφ η dl xs a R ∧
     (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T + 1) A b e, a A ⟨1, h⟩ b e = 0) ∧
-    ((∀ b, 0 < streamKer act xs b b) → ∀ A b e f, e ≠ f → 0 < contrastVar R (A, 0, b, e) (A, 0, b, f))
+    ∀ A b e f, e ≠ f → contrastVar R (A, 0, b, e) (A, 0, b, f) = 2 * streamKer act xs b b
 """,
 )
 

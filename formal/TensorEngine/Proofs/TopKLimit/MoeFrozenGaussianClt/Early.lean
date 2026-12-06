@@ -165,8 +165,7 @@ projected Gaussian law, not from limits of unbounded second-moment tests. -/
 theorem early_identification (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (hc : MoeGaussianCLT act dact φ dφ η dl xs a R) :
     (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T+1) A b e, a A ⟨1,h⟩ b e = 0) ∧
-      ((∀ b, 0 < streamKer act xs b b) → ∀ A b e f, e ≠ f →
-        0 < contrastVar R (A,0,b,e) (A,0,b,f)) := by
+      ∀ A b e f, e ≠ f → contrastVar R (A,0,b,e) (A,0,b,f) = 2 * streamKer act xs b b := by
 
   letI (n : ℕ) : IsProbabilityMeasure (EarlyLaw N n) := by
     unfold EarlyLaw moeLaw Limits.weightLaw Programs.stdPi
@@ -189,9 +188,10 @@ theorem early_identification (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : �
       simpa only [sub_add_cancel, add_zero, Y] using Programs.CvP.add hdiff hz'
     apply Programs.CvP.unique (coarse_from_fine hc (A,⟨1,ht⟩,b,e))
     simpa [frozenLogit, moeSgdFrozen, X, key, S] using hzero
-  · intro hpos A b e f hef
-    have hv : 0 < 2 * streamKer act xs b b := mul_pos (by norm_num) (hpos b)
-    rw [identify_init_contrast hc hz A b e f _ hv.le (init_diff_law hs.act_c11 b e f hef)]
-    exact hv
+  · intro A b e f hef
+    have hv : 0 ≤ 2 * streamKer act xs b b := by
+      unfold streamKer
+      exact mul_nonneg zero_le_two (integral_nonneg fun _ => mul_self_nonneg _)
+    exact identify_init_contrast hc hz A b e f _ hv (init_diff_law hs.act_c11 b e f hef)
 
 end TensorEngine.TopKLimit.B6
