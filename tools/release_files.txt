@@ -1804,6 +1804,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/CondStep.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Controlled.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ControlledSmoothing.lean
 formal/TensorEngine/Proofs/Programs/Measurable/CtrlClass.lean
+formal/TensorEngine/Proofs/Programs/Measurable/Design.lean
 formal/TensorEngine/Proofs/Programs/Measurable/EventSucc.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Flow.lean
 formal/TensorEngine/Proofs/Programs/Measurable/FlowSign.lean

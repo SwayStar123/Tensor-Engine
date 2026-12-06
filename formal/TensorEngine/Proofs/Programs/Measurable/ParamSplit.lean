@@ -1,6 +1,6 @@
 /- The finite-width conditional means as smoothings (P76 (5.34), (5.36); gap G5a).
 
-   For the row-wise program with the population retained bases, the conditional mean of row i is
+   With the population retained bases and unweighted opposite-class inputs, the conditional mean of row i is
    a_i = ⟪a_n, v(u_i)⟫ with a_n = (c_n, d_n) (`condMean_eq_inner`), so the conditional mean of a test is the smoothing
    K_f(a_n, σ_i; u_i) of `Smoothing.lean` (`condK_eq_smoothK`), compared with F_* = K_f(a_*, √q_*; ·) by (4.14). -/
 import TensorEngine.Proofs.Programs.Measurable.CondFluct
@@ -16,31 +16,36 @@ namespace TensorEngine.Programs.Measurable
 open TensorEngine.Programs
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {n k : ℕ}
-  {ν : Measure (Fin k → ℝ)}
+  {ν : Measure (Fin k → ℝ)} {X : GenX.InMap}
 
-variable (mat tr σ φ ν) in
+variable (mat tr σ φ ν X) in
 /-- The empirical coefficients a_n = (c_n, d_n) at the prefix f, on the population retained bases. -/
 def regCoefN (f : Fin n → Fin k → ℝ) : EuclideanSpace ℝ (RegIdx mat tr σ φ ν) :=
   regCoef mat tr σ φ ν
-    (cReg (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f)) (retained mat tr σ φ ν (cls mat tr k)) k)
-    (dReg (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f))
-      (GenX.colOf (GenX.resGen mat tr (rowX σ φ) k f)) (retained mat tr σ φ ν (cls mat tr k))
+    (cReg (GenX.xin X (GenX.resGen mat tr X k f)) (retained mat tr σ φ ν (cls mat tr k)) k)
+    (dReg (GenX.xin X (GenX.resGen mat tr X k f))
+      (GenX.colOf (GenX.resGen mat tr X k f)) (retained mat tr σ φ ν (cls mat tr k))
       (retained mat tr σ φ ν (oppClass mat tr k)) k)
 
-/-- a_i = ⟪a_n, v(u_i)⟫. -/
-lemma condMean_eq_inner (f : Fin n → Fin k → ℝ) (i : Fin n) :
-    condMean mat tr (rowX σ φ) (retained mat tr σ φ ν (cls mat tr k)) (retained mat tr σ φ ν (oppClass mat tr k)) f i
-      = ⟪regCoefN mat tr σ φ ν f, regVec mat tr σ φ ν (GenX.resGen mat tr (rowX σ φ) k f i)⟫ := by
+/-- a_i = ⟪a_n, v(u_i)⟫ when the opposite-class retained inputs are unweighted. -/
+lemma condMean_eq_inner {f : Fin n → Fin k → ℝ}
+    (hU : ∀ t ∈ retained mat tr σ φ ν (oppClass mat tr k), ∀ i,
+      GenX.xin X (GenX.resGen mat tr X k f) t i = inp σ φ k t (GenX.resGen mat tr X k f i)) (i : Fin n) :
+    condMean mat tr X (retained mat tr σ φ ν (cls mat tr k)) (retained mat tr σ φ ν (oppClass mat tr k)) f i
+      = ⟪regCoefN mat tr σ φ ν X f, regVec mat tr σ φ ν (GenX.resGen mat tr X k f i)⟫ := by
   rw [regCoefN, inner_regCoef_regVec, condMean]
-  simp only [Pi.add_apply, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, xin_rowX]
-  rfl
+  simp only [Pi.add_apply, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
+  congr 1
+  exact Finset.sum_congr rfl fun t ht => by rw [hU t ht i]
 
 /-- K_i = K_f(a_n, σ_i; u_i). -/
-lemma condK_eq_smoothK (F : (Fin (k + 1) → ℝ) → ℝ) (f : Fin n → Fin k → ℝ) (i : Fin n) :
-    condK mat tr (rowX σ φ) (retained mat tr σ φ ν (cls mat tr k)) (retained mat tr σ φ ν (oppClass mat tr k)) F f i
-      = smoothK (fun u y => F (Fin.snoc (α := fun _ => ℝ) u y)) (regVec mat tr σ φ ν) (regCoefN mat tr σ φ ν f)
-        (condScale mat tr (rowX σ φ) (retained mat tr σ φ ν (oppClass mat tr k)) f i)
-        (GenX.resGen mat tr (rowX σ φ) k f i) := by
-  simp only [condK, condF, smoothK, condMean_eq_inner]
+lemma condK_eq_smoothK (F : (Fin (k + 1) → ℝ) → ℝ) {f : Fin n → Fin k → ℝ}
+    (hU : ∀ t ∈ retained mat tr σ φ ν (oppClass mat tr k), ∀ i,
+      GenX.xin X (GenX.resGen mat tr X k f) t i = inp σ φ k t (GenX.resGen mat tr X k f i)) (i : Fin n) :
+    condK mat tr X (retained mat tr σ φ ν (cls mat tr k)) (retained mat tr σ φ ν (oppClass mat tr k)) F f i
+      = smoothK (fun u y => F (Fin.snoc (α := fun _ => ℝ) u y)) (regVec mat tr σ φ ν) (regCoefN mat tr σ φ ν X f)
+        (condScale mat tr X (retained mat tr σ φ ν (oppClass mat tr k)) f i)
+        (GenX.resGen mat tr X k f i) := by
+  simp only [condK, condF, smoothK, condMean_eq_inner hU]
 
 end TensorEngine.Programs.Measurable

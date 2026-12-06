@@ -4,7 +4,8 @@
 
    The executed program is the row-wise GenX program (`gvarsT_eq_rowX`), whose law at every width is that of the
    resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length for the test
-   class (`prefixInvariant_all` with `polyClass` or `ctrlClass`) gives the rate there (`rate_of_prefixInvariant`). -/
+   class on the square design (`prefixInvariant_all` with `polyClass` or `ctrlClass`, `squareDesign`) gives the rate
+   there (`rate_of_prefixInvariant`). -/
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
@@ -29,13 +30,13 @@ variable {mat tr σ φ}
 /-- **The rate from the invariant**: the invariant at K for a class T gives the n⁻² rate for every Borel test in T of
     the executed program's G-vars. -/
 theorem rate_of_prefixInvariant (hφm : ∀ a, Measurable (φ a)) {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} {K : ℕ}
-    (hI : PrefixInvariant mat tr σ φ T K) {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : T K ψ) {ε : ℝ}
-    (hε : 0 < ε) :
+    (hI : PrefixInvariant (squareDesign (mat := mat) (tr := tr) (σ := σ) hφm) T K) {ψ : (Fin K → ℝ) → ℝ}
+    (hψm : Measurable ψ) (hψ : T K ψ) {ε : ℝ} (hε : 0 < ε) :
     Rate.InvSqRate fun n => matsLaw M n
       {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} := by
-  obtain ⟨C, hC, h⟩ := hI.rate ψ hψm hψ ε hε
-  refine ⟨C, hC, fun n hn => le_of_eq_of_le ?_ (h n hn)⟩
-  show matsLaw M n _ = Limits.weightLaw n K (devEvent mat tr σ φ K n ψ ε)
+  obtain ⟨C, hC, h⟩ := hI.rate ψ hψm hψ () ε hε
+  refine ⟨C, hC, fun n hn => le_of_eq_of_le ?_ (h ⟨n, hn⟩)⟩
+  show matsLaw M n _ = Limits.weightLaw n K (devEvent (squareDesign hφm) K ⟨n, hn⟩ () ψ ε)
   set B : Set (Fin n → Fin K → ℝ) := {G | ε ≤ |(n : ℝ)⁻¹ * ∑ i, ψ (G i) - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|}
   have hB : MeasurableSet B := measurableSet_le measurable_const (continuous_abs.measurable.comp
     ((measurable_const.mul (Finset.measurable_sum _ fun i _ => hψm.comp (measurable_pi_apply i))).sub_const _))
@@ -46,7 +47,7 @@ theorem rate_of_prefixInvariant (hφm : ∀ a, Measurable (φ a)) {T : (k : ℕ)
   rw [e, ← Measure.map_apply (measurable_gvarsT hφm K) hB, gvarsT_eq_rowX,
     GenX.resampleGen_law mat tr (rowX σ φ) (meas_rowX hφm) K,
     Measure.map_apply (GenX.measurable_resGen mat tr _ (meas_rowX hφm) K) hB]
-  rfl
+  simp only [devEvent, B, squareDesign, winAvg_self, Set.preimage_ofPred_eq]
 
 /-- **P76 Theorem A**: for Borel polynomially bounded nonlinearities, any transposes and a Borel polynomially bounded
     test ψ, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻²). -/
@@ -54,7 +55,7 @@ theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : �
     {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) :
     Rate.InvSqRate fun n => matsLaw M n
       {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} :=
-  rate_of_prefixInvariant hφm (prefixInvariant_all hφm (polyClass hφm hφ) K) hψm hψ hε
+  rate_of_prefixInvariant hφm (prefixInvariant_all _ hφm (polyClass hφm hφ) K) hψm hψ hε
 
 /-- **P76 Theorem B**: for Borel controlled nonlinearities, each matrix used in one orientation, and a Borel controlled
     test ψ of the G-vars, P(|(1/n)Σ_i ψ(g_i) − E_μ_K ψ| ≥ ε) = O(n⁻²). -/
@@ -63,6 +64,6 @@ theorem netsor_controlled_master_rate (h1 : OneOrientation mat tr) (hφm : ∀ a
     (hε : 0 < ε) :
     Rate.InvSqRate fun n => matsLaw M n
       {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} :=
-  rate_of_prefixInvariant hφm (prefixInvariant_all hφm (ctrlClass h1 hφm hφ) K) hψm hψ hε
+  rate_of_prefixInvariant hφm (prefixInvariant_all _ hφm (ctrlClass h1 hφm hφ) K) hψm hψ hε
 
 end TensorEngine.Programs.Measurable

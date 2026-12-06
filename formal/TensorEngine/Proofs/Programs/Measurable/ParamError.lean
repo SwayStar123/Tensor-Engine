@@ -151,12 +151,10 @@ lemma regCoef_star_eq_coefF (k : ℕ) :
 omit hφm hT
 
 /-- a_n = coefF(Γ_n, Ξ_n) with the empirical Gram and cross Gram of the prefix. -/
-lemma regCoefN_eq_coefF {n : ℕ} (f : Fin n → Fin k → ℝ) :
-    regCoefN mat tr σ φ ν f = coefF mat tr σ φ ν
-      (fun a b => ip (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f) a)
-        (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f) b))
-      (fun t a => ip (GenX.colOf (GenX.resGen mat tr (rowX σ φ) k f) t)
-        (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f) a)) := by
+lemma regCoefN_eq_coefF {n : ℕ} {X : GenX.InMap} (f : Fin n → Fin k → ℝ) :
+    regCoefN mat tr σ φ ν X f = coefF mat tr σ φ ν
+      (fun a b => ip (GenX.xin X (GenX.resGen mat tr X k f) a) (GenX.xin X (GenX.resGen mat tr X k f) b))
+      (fun t a => ip (GenX.colOf (GenX.resGen mat tr X k f) t) (GenX.xin X (GenX.resGen mat tr X k f) a)) := by
   rw [regCoefN, coefF, dF]
   congr 1
   unfold dReg solveOn
@@ -165,6 +163,31 @@ lemma regCoefN_eq_coefF {n : ℕ} (f : Fin n → Fin k → ℝ) :
   have hsub : ∀ w a b : Fin n → ℝ, ip w (a - b) = ip w a - ip w b := fun w a b => (ip_sub_right w a b).symm
   rw [hsub, ip_sum_right]
   simp only [ip_smul_right]
+
+variable (mat tr σ φ ν) in
+/-- The seed cross Gram of M1: Ξ on (opposite class of k) × (class of k), the population cross Gram elsewhere. -/
+def blockCross (Ξ : ℕ → ℕ → ℝ) (t a : ℕ) : ℝ :=
+  if cls mat tr t = oppClass mat tr k ∧ cls mat tr a = cls mat tr k then Ξ t a else crossGram σ φ ν t a
+
+/-- The coefficients read only the same-class Gram pairs and the cross pairs of `blockCross`. -/
+lemma coefF_block (Γ Ξ : ℕ → ℕ → ℝ) :
+    coefF mat tr σ φ ν (blockGram mat tr σ φ ν Γ) (blockCross mat tr σ φ ν Ξ) = coefF mat tr σ φ ν Γ Ξ := by
+  set SX := retained mat tr σ φ ν (cls mat tr k)
+  set SU := retained mat tr σ φ ν (oppClass mat tr k)
+  have hb : ∀ {w} {a b}, a ∈ retained mat tr σ φ ν w → b ∈ retained mat tr σ φ ν w →
+      blockGram mat tr σ φ ν Γ a b = Γ a b := fun ha hb =>
+    if_pos ((mem_retained_iff.1 ha).2.1.trans (mem_retained_iff.1 hb).2.1.symm)
+  have hc : solveMat (blockGram mat tr σ φ ν Γ) SX (fun i => blockGram mat tr σ φ ν Γ i k)
+      = solveMat Γ SX fun i => Γ i k :=
+    solveMat_congr (fun a ha c hc => hb ha hc) fun i hi => if_pos (mem_retained_iff.1 hi).2.1
+  unfold coefF dF
+  rw [hc, solveMat_congr (fun a ha c hc => hb ha hc) fun t ht => ?_]
+  have htU := (mem_retained_iff.1 ht).2.1
+  rw [blockCross, if_pos ⟨htU, rfl⟩]
+  refine congrArg _ (sum_congr rfl fun j _ => ?_)
+  by_cases hj : j ∈ SX
+  · rw [blockCross, if_pos ⟨htU, (mem_retained_iff.1 hj).2.1⟩]
+  · rw [solveMat_of_not_mem hj, zero_mul, zero_mul]
 
 include hφm hT in
 /-- **The parameter tolerance** (P76 (5.33), by continuity): seed Grams within some δ > 0 of the population ones
