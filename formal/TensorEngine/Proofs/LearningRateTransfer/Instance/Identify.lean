@@ -38,7 +38,7 @@ abbrev oneStepRow (y η : ℝ) (k : ℕ) (e : Fin k → ℝ) : Fin k → ℝ :=
 private lemma dummy_input (y η : ℝ) (k : ℕ) (hk : k < 12)
     (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) (m u : Fin k → ℝ) :
     tPhi Real.tanh d (fun f => f - y) η 1 k m u = 1 := by
-  interval_cases k <;> norm_num [tPhi, posOf, stepOf, bsz] at *
+  interval_cases k <;> norm_num [tPhi, filterPhi, posOf, stepOf, bsz] at *
 
 private lemma dummy_matrix (k : ℕ) (hk : k < 12) (h3 : k ≠ 3) (h6 : k ≠ 6) (h8 : k ≠ 8) :
     ∀ s < k, tMat 1 s ≠ tMat 1 k := by
@@ -90,7 +90,7 @@ private lemma pair_integral {k : ℕ} (i j : Fin k) (hij : i ≠ j)
 
 private lemma forward_input (y η : ℝ) (m u : Fin 3 → ℝ) :
     tPhi Real.tanh d (fun f => f - y) η 1 3 m u = Real.tanh (u 0) := by
-  simp [tPhi, posOf, stepOf, bsz, h1F, eg]
+  simp [tPhi, filterPhi, posOf, stepOf, bsz, h1F_zero, h1F_succ, eg]
 
 /-- The first forward use of W has pivot √q. -/
 lemma forward_pivot (y η : ℝ) {m : ℕ} (hm : 3 < m) :
@@ -124,7 +124,7 @@ private lemma initial_output_input (y η : ℝ) (m u : Fin 4 → ℝ) :
     tPsi Real.tanh d (fun f => f - y) η 1 4 m u = u 1 * Real.tanh (u 3) := by
   change vF Real.tanh d (fun f => f - y) η 1 (eg u) (eg m) 0 *
     Real.tanh (h2F Real.tanh d (fun f => f - y) η 1 (eg u) (eg m) 0) = _
-  rw [vF, h2F]
+  rw [vF_eq, h2F_unroll]
   simp [fIdx, bsz, eg]
 
 /-- The initial output moment is exactly zero for every target and learning rate. -/
@@ -313,7 +313,7 @@ private lemma overlap_input (y η : ℝ) (m u : Fin 7 → ℝ) :
       Real.tanh (u 0) * Real.tanh (u 0 - η * u 6 * d (u 0)) := by
   change Real.tanh (h1F Real.tanh d η 1 (eg u) (eg m) 0) *
     Real.tanh (h1F Real.tanh d η 1 (eg u) (eg m) 1) = _
-  rw [h1F, h1F, h1F]
+  simp only [h1F_succ, h1F_zero]
   simp [bIdx, bsz, eg]
 
 /-- The stored first-layer overlap equals the covariance in the paper's signed-step law. -/

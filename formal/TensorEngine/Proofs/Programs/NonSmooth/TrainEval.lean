@@ -82,13 +82,13 @@ lemma eval_h2E : ∀ t, (h2E dl η T a t).eval (Fin.append m u) = h2F Ops.relu h
   have ih'' : ∀ (r : Fin t) (s : Fin (r : ℕ)), (h2E dl η T a s).eval (Fin.append m u)
       = h2F Ops.relu heav dl η T (eg u) (eg m) s := fun r s => ih s (s.isLt.trans r.isLt)
   rw [h2E, h2F_eq]
-  unfold d2F vF
+  simp only [d2F_eq, vF_eq]
   simp only [eval_sub2E, eval_mul2E, eval_smulE, eval_sumE, eval_step, eval_rowE_eg, eval_momE_eg, eval_reluE,
     eval_fnE, ih', ih'']
 
 lemma eval_vE (t : ℕ) : (vE dl η T a t).eval (Fin.append m u) = vF Ops.relu heav dl η T (eg u) (eg m) t := by
   rw [vE, eval_sub2E, eval_rowE_eg, eval_smulE, eval_sumE]
-  unfold vF
+  rw [vF_eq]
   congr 2
   refine Finset.sum_congr rfl fun s _ => ?_
   rw [eval_mul2E, eval_fnE, eval_momE_eg, eval_reluE, eval_h2E]
@@ -101,7 +101,7 @@ end Row
 
 lemma pwFun_tPhiE (dl : ℝ → ℝ) (η : ℝ) (T : ℕ) : pwFun (tPhiE dl η T) = tPhi Ops.relu heav dl η T := by
   funext a m u
-  unfold pwFun tPhiE tPhi
+  unfold pwFun tPhiE tPhi filterPhi
   split_ifs
   · rw [eval_reluE, eval_h1E]
   · rw [eval_d2E]
@@ -109,7 +109,7 @@ lemma pwFun_tPhiE (dl : ℝ → ℝ) (η : ℝ) (T : ℕ) : pwFun (tPhiE dl η T
 
 lemma pwFun_tPsiE (dl : ℝ → ℝ) (η : ℝ) (T : ℕ) : pwFun (tPsiE dl η T) = tPsi Ops.relu heav dl η T := by
   funext a m u
-  unfold pwFun tPsiE tPsi
+  unfold pwFun tPsiE tPsi filterPsi
   split_ifs
   · rw [eval_mul2E, eval_reluE, eval_reluE, eval_h1E, eval_h1E]
   · rw [eval_mul2E, eval_vE, eval_reluE, eval_h2E]

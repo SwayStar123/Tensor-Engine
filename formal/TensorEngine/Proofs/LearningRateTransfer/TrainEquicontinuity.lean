@@ -64,7 +64,7 @@ lemma h2_history (ht : t ≤ T) (i : Fin n) : h2 act dact dl T t n Ws η i =
   apply sum_congr rfl
   intro s _
   have hs := tInv_all (act := act) (dact := dact) (dl := dl) (η := η) (Ws := Ws) s (s.isLt.le.trans ht)
-  simp_rw [h1, hs.1, delta, tInv_delta2 (s.isLt.le.trans ht) hs]
+  simp_rw [h1, hs.1, delta, tInv_delta2 (s.isLt.le.trans ht)]
 
 lemma backprop_history (ht : t ≤ T) (i : Fin n) : backprop act dact dl T t n Ws η i =
     Ops.linearT (1 / Real.sqrt n) (blk Ws 0) (delta act dact dl T t n Ws η) i -
@@ -78,7 +78,7 @@ lemma backprop_history (ht : t ≤ T) (i : Fin n) : backprop act dact dl T t n W
   apply sum_congr rfl
   intro s _
   have hs := tInv_all (act := act) (dact := dact) (dl := dl) (η := η) (Ws := Ws) s (s.isLt.le.trans ht)
-  simp_rw [h1, hs.1, delta, tInv_delta2 (s.isLt.le.trans ht) hs]
+  simp_rw [h1, hs.1, delta, tInv_delta2 (s.isLt.le.trans ht)]
 
 lemma h1_zero : h1 act dact dl T 0 n Ws η =
     gaussianColumn Ws ⟨1, by unfold tK bsz <;> omega⟩ := by
@@ -142,7 +142,7 @@ theorem regular_of_envelopes {I : Set ℝ} (hI : IsCompact I) {κ b : ℝ}
         have hr := ih s (Nat.lt_succ_self s) hs.le
         have hdxUI : UniformEmpUI I (backprop act dact dl T s) :=
           uniformEmpUI_of_msEquicont hI hr.backward (fun η _ =>
-            tState_dx1_empUI ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ η T hs)
+            tState_dx1_empUI ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ T η hs)
         have hp := hr.backward.mul_bounded (hr.first.lipschitz hκ hd) hdxUI
           (fun _ _ _ _ _ => hdb _)
         have hpb := hdxUI.toUniformMsBound.mul_bounded

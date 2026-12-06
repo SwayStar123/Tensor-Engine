@@ -1,5 +1,6 @@
 /- Compact-uniform learning-rate transfer for the executed fixed-T nonlinear GenX network. -/
 import TensorEngine.Proofs.LearningRateTransfer.TrainEquicontinuity
+import TensorEngine.Proofs.LearningRateTransfer.RandomLrTrain
 import TensorEngine.Proofs.LearningRateTransfer.Uniform
 import TensorEngine.Proofs.LearningRateTransfer.UniformEquicontinuity
 import TensorEngine.Proofs.LearningRateTransferNet
@@ -12,6 +13,30 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer
 
 open Programs Programs.GenX
+
+section FilterTransfer
+
+variable {act dact dl : ℝ → ℝ} {B : ℝ} {T t : ℕ} {I : Set ℝ}
+    (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl) (ht : t ≤ T)
+    (U W V : ℝ → HistoryLinear)
+
+include ha hd hB hl ht in
+/-- Fixed-horizon coefficient families with a common stochastic modulus transfer uniformly on compact sets. -/
+theorem filter_uniform_output (hI : IsCompact I)
+    (hmod : ProbEquicont I (filterOutput act dact dl T t U W V)) :
+    ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ∃ η ∈ I,
+      ε ≤ |filterOutput act dact dl T t U W V n Ws η - filterLimit act dact dl T t U W V η|})
+      atTop (𝓝 0) :=
+  uniform_of_probEquicont (fun η _ => filterState_out_limit_free ha hd hB hl (U η) (W η) (V η) ht) hI hmod
+
+include ha hd hB hl ht in
+/-- A common stochastic modulus also gives continuity of the limiting output. -/
+theorem filterLimit_continuousOn (hmod : ProbEquicont I (filterOutput act dact dl T t U W V)) :
+    ContinuousOn (filterLimit act dact dl T t U W V) I :=
+  limit_continuousOn_of_probEquicont
+    (fun η _ => filterState_out_limit_free ha hd hB hl (U η) (W η) (V η) ht) hmod
+
+end FilterTransfer
 
 section General
 
@@ -45,16 +70,18 @@ theorem executed_uniform_output (a b : ℝ) :
     ∀ ε > 0, Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ∃ η ∈ Icc a b,
       ε ≤ |executedOutput act dact dl T t n Ws η - limitingOutput act dact dl T t η|})
       atTop (𝓝 0) := by
-  exact uniform_of_probEquicont
-    (fun _ _ => tExec_out_limit_free ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ ht)
-    isCompact_Icc (executed_probEquicont hκ ha hd hl hab hdb hl0 ht a b)
+  have hm := executed_probEquicont hκ ha hd hl hab hdb hl0 ht a b
+  rw [← filterOutput_sgd ht] at hm
+  simpa only [filterOutput_sgd ht, filterLimit_sgd] using filter_uniform_output ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ ht
+    sgdLinear sgdLinear sgdLinear isCompact_Icc hm
 
 /-- Continuity of the deterministic TP limit is derived from executed-network bounds. -/
 theorem limitingOutput_continuousOn (a b : ℝ) :
     ContinuousOn (limitingOutput act dact dl T t) (Icc a b) := by
-  exact limit_continuousOn_of_probEquicont
-    (fun _ _ => tExec_out_limit_free ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ ht)
-    (executed_probEquicont hκ ha hd hl hab hdb hl0 ht a b)
+  have hm := executed_probEquicont hκ ha hd hl hab hdb hl0 ht a b
+  rw [← filterOutput_sgd ht] at hm
+  simpa only [filterLimit_sgd] using filterLimit_continuousOn ⟨κ, hκ, ha⟩ ⟨κ, hκ, hd⟩ hdb ⟨κ, hκ, hl⟩ ht
+    sgdLinear sgdLinear sgdLinear hm
 
 end General
 

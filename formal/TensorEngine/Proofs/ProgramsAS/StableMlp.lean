@@ -93,7 +93,7 @@ lemma stableLipAt_h1F : ∀ t, StableLipAt 0
   induction t using Nat.strong_induction_on with
   | _ t ih =>
   cases t with
-  | zero => exact stableLipAt_congr (stableLipAt_egn 0) fun m u => by conv_rhs => rw [h1F]
+  | zero => exact stableLipAt_congr (stableLipAt_egn 0) fun m u => by conv_rhs => rw [h1F_zero]
   | succ t =>
       have hA : StableLipAt 0 (fun (m : Fin k → ℝ) (u : Fin k → ℝ) => eg u (bIdx T t)
           - η * ∑ r : Fin t, eg m (qIdx T r t) * act (h1F act dact η T (eg u) (eg m) r)) m0 :=
@@ -102,7 +102,7 @@ lemma stableLipAt_h1F : ∀ t, StableLipAt 0
       have hP := stableLipAt_comp_bdd_mul hd hB (ih t (Nat.lt_succ_self t)) hA
       refine stableLipAt_congr (stableLipAt_sub (ih t (Nat.lt_succ_self t)) (stableLipAt_const_mul η hP))
         fun m u => ?_
-      conv_rhs => rw [h1F]
+      conv_rhs => rw [h1F_succ]
       ring
 
 include ha hd hB hl in
@@ -126,32 +126,32 @@ lemma stableLipAt_h2F : ∀ t, StableLipAt 0
           * act (h2F act dact dl η T (eg u) (eg m) s)) * dact (h2F act dact dl η T (eg u) (eg m) r))) m0 :=
     stableLipAt_sub (stableLipAt_egn _) (stableLipAt_const_mul η (stableLipAt_finset_sum Finset.univ fun r _ => hterm r))
   refine stableLipAt_congr hsum fun m u => ?_
-  conv_rhs => rw [h2F]
+  conv_rhs => rw [h2F_unroll]
 
 include ha hd hB hl in
 lemma stableLipAt_vF (t : ℕ) : StableLipAt 0
     (fun (m : Fin k → ℝ) (u : Fin k → ℝ) => vF act dact dl η T (eg u) (eg m) t) m0 :=
   stableLipAt_congr (stableLipAt_sub (stableLipAt_egn 1) (stableLipAt_const_mul η
     (stableLipAt_finset_sum Finset.univ fun (s : Fin t) _ => stableLipAt_coef_mul (momLipAt_lip_eg hl _)
-      (stableLipAt_comp_lip ha (stableLipAt_h2F ha hd hB hl η T m0 s))))) fun m u => by conv_rhs => rw [vF]
+      (stableLipAt_comp_lip ha (stableLipAt_h2F ha hd hB hl η T m0 s))))) fun m u => by conv_rhs => rw [vF_eq]
 
 include ha hd hB hl in
 lemma stableLipAt_d2F (t : ℕ) : StableLipAt 0
     (fun (m : Fin k → ℝ) (u : Fin k → ℝ) => d2F act dact dl η T (eg u) (eg m) t) m0 :=
   stableLipAt_congr (stableLipAt_coef_mul (momLipAt_lip_eg hl _)
     (stableLipAt_comp_bdd_mul hd hB (stableLipAt_h2F ha hd hB hl η T m0 t) (stableLipAt_vF ha hd hB hl η T m0 t)))
-    fun m u => by conv_rhs => rw [d2F]
+    fun m u => by conv_rhs => rw [d2F, filterD2]
                   ring
 
 include ha hd hB hl in
 theorem stableLipAt_tPhi (k : ℕ) (m0 : Fin k → ℝ) : StableLipAt 0 (tPhi act dact dl η T k) m0 := by
   by_cases h1 : 2 ≤ k ∧ posOf T k = T
   · exact stableLipAt_congr (stableLipAt_comp_lip ha (stableLipAt_h1F ha hd hB η T m0 (stepOf T k))) fun m u => by
-      simp only [tPhi, if_pos h1]
+      simp only [tPhi, filterPhi, if_pos h1]
   by_cases h2 : 2 ≤ k ∧ posOf T k = 2 * T + 2 ∧ stepOf T k < T
   · exact stableLipAt_congr (stableLipAt_d2F ha hd hB hl η T m0 (stepOf T k)) fun m u => by
-      simp only [tPhi, if_neg h1, if_pos h2]
-  · exact stableLipAt_congr (stableLipAt_const 1) fun m u => by simp only [tPhi, if_neg h1, if_neg h2]
+      simp only [tPhi, filterPhi, if_neg h1, if_pos h2]
+  · exact stableLipAt_congr (stableLipAt_const 1) fun m u => by simp only [tPhi, filterPhi, if_neg h1, if_neg h2]
 
 include ha hd hB hl in
 theorem stableLipAt_tPsi (k : ℕ) (m0 : Fin k → ℝ) : StableLipAt 1 (tPsi act dact dl η T k) m0 := by
@@ -159,17 +159,17 @@ theorem stableLipAt_tPsi (k : ℕ) (m0 : Fin k → ℝ) : StableLipAt 1 (tPsi ac
   · exact stableLipAt_congr (stableLipAt_mul₀
       (stableLipAt_comp_lip ha (stableLipAt_h1F ha hd hB η T m0 (posOf T k)))
       (stableLipAt_comp_lip ha (stableLipAt_h1F ha hd hB η T m0 (stepOf T k)))) fun m u => by
-        simp only [tPsi, if_pos h1]
+        simp only [tPsi, filterPsi, if_pos h1]
   by_cases h2 : 2 ≤ k ∧ posOf T k = T + 1
   · exact stableLipAt_congr (stableLipAt_mul₀ (stableLipAt_vF ha hd hB hl η T m0 (stepOf T k))
       (stableLipAt_comp_lip ha (stableLipAt_h2F ha hd hB hl η T m0 (stepOf T k)))) fun m u => by
-        simp only [tPsi, if_neg h1, if_pos h2]
+        simp only [tPsi, filterPsi, if_neg h1, if_pos h2]
   by_cases h3 : 2 ≤ k ∧ T + 2 ≤ posOf T k ∧ posOf T k < 2 * T + 2 ∧ posOf T k - (T + 2) < stepOf T k
   · exact stableLipAt_congr (stableLipAt_mul₀ (stableLipAt_d2F ha hd hB hl η T m0 (posOf T k - (T + 2)))
       (stableLipAt_d2F ha hd hB hl η T m0 (stepOf T k)))
-      fun m u => by simp only [tPsi, if_neg h1, if_neg h2, if_pos h3]
+      fun m u => by simp only [tPsi, filterPsi, if_neg h1, if_neg h2, if_pos h3]
   · exact stableLipAt_congr (stableLipAt_const 0) fun m u => by
-      simp only [tPsi, if_neg h1, if_neg h2, if_neg h3]
+      simp only [tPsi, filterPsi, if_neg h1, if_neg h2, if_neg h3]
 
 end TSteps
 

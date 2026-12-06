@@ -30,13 +30,13 @@ theorem polySmooth_h1F (t : ℕ) : PolySmooth fun x => h1F act dact η T (ug x) 
   induction t using Nat.strong_induction_on with
   | _ t ih =>
     cases t with
-    | zero => simpa [h1F] using hu 0
+    | zero => simpa [h1F_zero, h1F_succ] using hu 0
     | succ t =>
       have hsum : PolySmooth fun x => ∑ r : Fin t, mo (qIdx T r t) * act (h1F act dact η T (ug x) mo r) :=
         PolySmooth.sum _ fun r _ => (polySmooth_const _).mul (ha.comp_real (ih r (by omega)))
       have hrec : (fun x => h1F act dact η T (ug x) mo (t + 1)) = fun x => h1F act dact η T (ug x) mo t
           - η * (ug x (bIdx T t) - η * ∑ r : Fin t, mo (qIdx T r t) * act (h1F act dact η T (ug x) mo r))
-            * dact (h1F act dact η T (ug x) mo t) := funext fun x => by rw [h1F]
+            * dact (h1F act dact η T (ug x) mo t) := funext fun x => by rw [h1F_succ]
       rw [hrec]
       exact (ih t t.lt_succ_self).sub ((((hu _).sub (hsum.const_mul η)).const_mul η).mul
         (hd.comp_real (ih t t.lt_succ_self)))
@@ -51,7 +51,7 @@ theorem polySmooth_h2F (t : ℕ) : PolySmooth fun x => h2F act dact dl η T (ug 
     have hrec : (fun x => h2F act dact dl η T (ug x) mo t) = fun x => ug x (fIdx T t) - η * ∑ r : Fin t,
         mo (pIdx T r t) * (dl (mo (outIdx T r)) * (ug x 1 - η * ∑ s : Fin r, dl (mo (outIdx T s))
           * act (h2F act dact dl η T (ug x) mo s)) * dact (h2F act dact dl η T (ug x) mo r)) :=
-      funext fun x => by rw [h2F]
+      funext fun x => by rw [h2F_unroll]
     rw [hrec]
     exact (hu _).sub ((PolySmooth.sum _ fun r _ => (polySmooth_const _).mul
       (((hinner r).const_mul _).mul (hd.comp_real (ih r r.isLt)))).const_mul η)
@@ -71,7 +71,7 @@ theorem polySmooth_tPhi {act dact : ℝ → ℝ} (dl : ℝ → ℝ) (η : ℝ) (
     (ha : PolySmooth fun u : Fin 1 → ℝ => act (u 0)) (hd : PolySmooth fun u : Fin 1 → ℝ => dact (u 0))
     (k : ℕ) (m : Fin k → ℝ) : PolySmooth (tPhi act dact dl η T k m) := by
   have hu : ∀ s, PolySmooth fun u : Fin k → ℝ => eg u s := polySmooth_coord_eg
-  unfold tPhi
+  unfold tPhi filterPhi
   split_ifs
   · exact ha.comp_real (polySmooth_h1F η T ha hd hu (eg m) _)
   · exact polySmooth_d2F dl η T ha hd hu (eg m) _

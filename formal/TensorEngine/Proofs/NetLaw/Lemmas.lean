@@ -194,23 +194,37 @@ open MeasureTheory ProbabilityTheory
 
 /-- The first program G-variable is exactly the row-sum Gaussian column of its
 fresh driving block. -/
+lemma filterG_zero_eq_gaussianColumn (act dact dl : ℝ → ℝ) (T n : ℕ) (U W V : HistoryLinear)
+    (Ws : Idx (tK T + 1) n → ℝ) :
+    (fun i => filterRow act dact dl T U W V Ws i 0) = gaussianColumn Ws ⟨1, by unfold tK bsz; omega⟩ := by
+  funext i
+  simp only [filterRow, eg, dif_pos (show 0 < tK T by have := tK_ge T; omega)]
+  rw [filterG_col act dact dl T U W V Ws (show 0 < tK T by have := tK_ge T; omega) i]
+  simp [tTr, tMat_zero, filterPhi, gaussianColumn]
+
+/-- The second program G-variable is exactly the row-sum Gaussian column of
+its fresh driving block. -/
+lemma filterG_one_eq_gaussianColumn (act dact dl : ℝ → ℝ) (T n : ℕ) (U W V : HistoryLinear)
+    (Ws : Idx (tK T + 1) n → ℝ) :
+    (fun i => filterRow act dact dl T U W V Ws i 1) = gaussianColumn Ws ⟨2, by unfold tK bsz; omega⟩ := by
+  funext i
+  simp only [filterRow, eg, dif_pos (show 1 < tK T by have := tK_ge T; omega)]
+  rw [filterG_col act dact dl T U W V Ws (show 1 < tK T by have := tK_ge T; omega) i]
+  simp [tTr, tMat_one, filterPhi, gaussianColumn]
+
+/-- The first program G-variable is exactly the row-sum Gaussian column of its
+fresh driving block. -/
 lemma tG_zero_eq_gaussianColumn (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ)
     (Ws : Idx (tK T + 1) n → ℝ) :
-    (fun i => tRw act dact dl η T Ws i 0) = gaussianColumn Ws ⟨1, by unfold tK bsz; omega⟩ := by
-  funext i
-  simp only [tRw, eg, tK_ge, dif_pos (show 0 < tK T by have := tK_ge T; omega)]
-  rw [tG_col act dact dl η T Ws (show 0 < tK T by have := tK_ge T; omega) i]
-  simp [tTr, tMat_zero, tPhi_lt_two, gaussianColumn]
+    (fun i => tRw act dact dl η T Ws i 0) = gaussianColumn Ws ⟨1, by unfold tK bsz; omega⟩ :=
+  filterG_zero_eq_gaussianColumn act dact dl T n (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws
 
 /-- The second program G-variable is exactly the row-sum Gaussian column of
 its fresh driving block. -/
 lemma tG_one_eq_gaussianColumn (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ)
     (Ws : Idx (tK T + 1) n → ℝ) :
-    (fun i => tRw act dact dl η T Ws i 1) = gaussianColumn Ws ⟨2, by unfold tK bsz; omega⟩ := by
-  funext i
-  simp only [tRw, eg, dif_pos (show 1 < tK T by have := tK_ge T; omega)]
-  rw [tG_col act dact dl η T Ws (show 1 < tK T by have := tK_ge T; omega) i]
-  simp [tTr, tMat_one, tPhi_lt_two, gaussianColumn]
+    (fun i => tRw act dact dl η T Ws i 1) = gaussianColumn Ws ⟨2, by unfold tK bsz; omega⟩ :=
+  filterG_one_eq_gaussianColumn act dact dl T n (sgdLinear η) (sgdLinear η) (sgdLinear η) Ws
 
 lemma three_lt_tK (T : ℕ) : 3 < tK T + 1 := by
   have hm : bsz T ≤ bsz T * (T + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos T)

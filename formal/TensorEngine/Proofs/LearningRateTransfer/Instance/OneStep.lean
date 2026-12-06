@@ -135,10 +135,10 @@ theorem transpose_input (y η : ℝ) (m u : Fin 6 → ℝ) :
     tPhi Real.tanh d (fun f => f - y) η 1 6 m u =
       (m 4 - y) * u 1 * d (u 3) := by
   change d2F Real.tanh d (fun f => f - y) η 1 (eg u) (eg m) 0 = _
-  unfold d2F
-  rw [vF]
+  simp only [d2F_eq]
+  rw [vF_eq]
   simp only [Fin.sum_univ_zero, mul_zero, sub_zero]
-  rw [h2F]
+  rw [h2F_unroll]
   simp only [Fin.sum_univ_zero, mul_zero, sub_zero]
   rfl
 
@@ -146,7 +146,7 @@ theorem transpose_input (y η : ℝ) (m u : Fin 6 → ℝ) :
 theorem updated_forward_input (y η : ℝ) (m u : Fin 8 → ℝ) :
     tPhi Real.tanh d (fun f => f - y) η 1 8 m u =
       Real.tanh (u 0 - η * u 6 * d (u 0)) := by
-  simp [tPhi, posOf, stepOf, bsz, h1F, bIdx, eg]
+  simp [tPhi, filterPhi, posOf, stepOf, bsz, h1F_zero, h1F_succ, bIdx, eg]
 
 /-- The output moment exposes the explicit matrix update before the Z-law correction. -/
 theorem updated_output_moment (y η : ℝ) (m u : Fin 9 → ℝ) :
@@ -157,18 +157,18 @@ theorem updated_output_moment (y η : ℝ) (m u : Fin 9 → ℝ) :
     Real.tanh (h2F Real.tanh d (fun f => f - y) η 1 (eg u) (eg m) 1) = _
   have hz : ∀ v m : ℕ → ℝ, h2F Real.tanh d (fun f => f - y) η 1 v m 0 = v 3 := by
     intro v m
-    rw [h2F]
+    rw [h2F_unroll]
     simp only [Fin.sum_univ_zero, mul_zero, sub_zero]
     rfl
   have hv : vF Real.tanh d (fun f => f - y) η 1 (eg u) (eg m) 1 =
       u 1 - η * ((m 4 - y) * Real.tanh (u 3)) := by
-    rw [vF]
+    rw [vF_eq]
     simp only [Fin.sum_univ_succ, Fin.sum_univ_zero, add_zero, Fin.val_zero]
     rw [hz]
     rfl
   have ho : h2F Real.tanh d (fun f => f - y) η 1 (eg u) (eg m) 1 =
       u 8 - η * (m 7 * ((m 4 - y) * u 1 * d (u 3))) := by
-    rw [h2F]
+    rw [h2F_unroll]
     simp only [Fin.sum_univ_succ, Fin.sum_univ_zero, add_zero, Fin.val_zero]
     rw [hz]
     simp only [mul_zero, sub_zero]

@@ -40,10 +40,10 @@ private lemma initial_row (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ) (Ws
     have := k.isLt
     have : 2 ≤ tK T := by simp [tK]
     omega
-  unfold tRw tG eg
+  unfold tRw filterRow filterG eg
   rw [dite_eq_left hk, initial_gvar]
   fin_cases k <;>
-    simp [GenX.gvarsT, tTr, tPhi, posOf, stepOf, bsz, GenX.xin, xM, tMat, isW, blk,
+    simp [GenX.gvarsT, tTr, tPhi, filterPhi, posOf, stepOf, bsz, GenX.xin, xM, tMat, isW, blk,
       Ops.linear, Ops.dot, Ops.sumFin_eq_sum, div_eq_mul_inv, tK, Fin.snoc, Fin.last]
   refine Or.inl (Finset.sum_congr rfl fun j _ => ?_)
   congr 2
