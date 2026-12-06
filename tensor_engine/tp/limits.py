@@ -33,7 +33,7 @@ def _stored_eps(h) -> Scalar | None:
 
 
 def unread(u: Series, read=None) -> Floor | None:
-    """What a step reading the orders ``read`` of ``u`` (None: every one) misses: its other orders and its unknown part."""
+    """What a step reading the orders ``read`` of ``u`` (None: every one) misses: its other orders, its unknown part."""
     return merged(u.floor, None if read is None else floor_of({e: t for e, t in u.terms.items() if e not in read}))
 
 
@@ -245,10 +245,10 @@ class AdamEntrywise(LimitRule):
         out = Series()
         for shift, psi in (steps or {}).items():
             sources = adam.sources[shift]
+            read = {e for source in sources for e in source if e is not None}
             out.add_term(exp + shift, psi * (-h.lr.coef * h.mult.coef),
-                         functools.reduce(par_merge, (adam.parity[e] for e in sources)),
-                         sum_origin(*(origins[e] for e in sources)),
-                         dependencies=Families().union(*(deps[e] for e in sources)))
+                         functools.reduce(par_merge, (adam.parity[e] for e in read)), adam.origin(shift, origins),
+                         dependencies=Families().union(*(deps[e] for e in read)))
         return self.floored(out, exp, *adam.reads)
 
 

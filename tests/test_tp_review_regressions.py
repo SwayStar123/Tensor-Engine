@@ -225,6 +225,8 @@ def test_same_order_components_share_one_linear_gaussian_application(monkeypatch
 
 
 def test_adam_restart_discards_lower_order_gradient_dependencies(monkeypatch):
+    """A larger gradient order leads every entry: the step's lead reads it alone, the earlier r^-1 gradient (and its
+    dependency) entering only its first-order term (`AdamRunning`)."""
     graph = Graph()
     fixed = graph.dim("fixed")
     graph.linear(graph.input("x", fixed, encoding="dense"), fixed, "weight")
@@ -242,15 +244,17 @@ def test_adam_restart_discards_lower_order_gradient_dependencies(monkeypatch):
     independent = Series.of(torch.tensor([[1.0, 0.5], [-0.25, 2.0]], dtype=torch.float64))
     update = rule.explicit_step(model, "weight__0", None, independent, 2, hyper, state)
     assert frozenset(update.terms[Fraction(0)].dependencies) == frozenset()
+    assert opposite in update.terms[Fraction(-1)].dependencies
+    lead = Series({Fraction(0): update.terms[Fraction(0)]})
 
     seed_output, seed_parity = matrix.gauss.apply(update.coef(0), {})
     matrix.gauss.apply_t(seed_output, seed_parity)
 
     def unexpected_zdot(*args, **kwargs):
-        raise AssertionError("a restarted Adam update must omit Z-dot")
+        raise AssertionError("a restarted Adam update's lead must omit Z-dot")
 
     monkeypatch.setattr(matrix.gauss, "_zdot", unexpected_zdot)
-    acted = matrix.act(update, False)
+    acted = matrix.act(lead, False)
     torch.testing.assert_close(acted.coef(0), seed_output)
 
 
@@ -284,14 +288,14 @@ def _fixed_explicit(optimizer):
 
 def test_adam_steps_each_entry_at_its_own_leading_order():
     """An entry whose r^0 gradient vanishes is led by its r^-1/2 one, and Adam's first step there is its sign, O(lr) like
-    the others, never a 0; the r^-1/2 order the other entries do not read floors their steps half an order down
-    (`updates.response`: a degree-0 map)."""
+    the others, never a 0; the other entries read the r^-1/2 order at first order (zero for a first step's sign), so
+    their steps miss its second order, r^-1 (`updates.AdamRunning`)."""
     model, rule, hyper = _fixed_explicit(ADAM)
     lead = torch.eye(2, dtype=torch.float64)
     gradient = Series.of(lead) + Series.of(torch.full((2, 2), -0.5, dtype=torch.float64), Fraction(-1, 2))
     update = rule.explicit_step(model, "weight__0", None, gradient, 1, hyper, rule.new_state())
     torch.testing.assert_close(update.coef(0), -0.2 * torch.where(lead != 0, lead, -1.0))
-    assert update.floor.order == Fraction(-1, 2)
+    assert update.terms.keys() == {0} and update.floor.order == Fraction(-1)
 
 
 def test_adam_reads_the_lower_orders_at_first_order():
