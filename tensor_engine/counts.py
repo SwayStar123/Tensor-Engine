@@ -1,5 +1,5 @@
 """Per-example counts: the scale of a recorded count expression (`graph.CountExpr`), as an upper bound or as an
-attained count, for `solve._use_sum_stated`; and each tensor's position count (`position_counts`)."""
+attained count; and each tensor's position count (`position_counts`)."""
 from __future__ import annotations
 
 from typing import NamedTuple
@@ -38,7 +38,7 @@ def count_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> t
         Mono.from_dict({axis: power for axis, power in term.powers if power > 0}) for term in scale))
 
 
-MAX_COUNT_TERMS = 128    # beyond this bound, keep USE_SUM_NONCANCELLATION rather than expand the count
+MAX_COUNT_TERMS = 128    # beyond this bound, the count is unresolved rather than expanded
 
 
 def _count_product(scales: list[tuple[Mono, ...]]) -> tuple[Mono, ...] | None:
@@ -74,7 +74,7 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
     if count == "infer":
         return None
     if count == "batch":
-        return (Mono.of(batch=1),)
+        return (graph.batch,)
     if _is_int(count):
         return (ONE,)
     if not isinstance(count, tuple):
@@ -130,7 +130,7 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
 def positive_count_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """Certify positivity and an attained count scale, rather than divide by an upper bound. Positive leaves, sums,
     products and full forward slices preserve attainment; signed arithmetic, zero factors and other lengths/quotients
-    do not certify it. None keeps `USE_SUM_NONCANCELLATION` where the resulting position count is unresolved."""
+    do not certify it. None: unresolved."""
     if analysis is None:
         return CountAnalysis(graph).positive(count)
     if isinstance(count, Dim):
@@ -183,7 +183,7 @@ def layout_lead(t) -> tuple | None:
     if layout is None:
         return None
     lead = list(layout)
-    if (example := next((k for k, entry in enumerate(lead) if _example_axis(entry)), None)) is not None:
+    if (example := next((k for k, entry in enumerate(lead) if is_batch_axis(entry)), None)) is not None:
         del lead[example]
     for dim in t.dims:
         if dim not in lead:
@@ -192,9 +192,9 @@ def layout_lead(t) -> tuple | None:
     return ("mul", *lead)
 
 
-def _example_axis(entry) -> bool:
+def is_batch_axis(entry) -> bool:
     """Whether a layout entry is the example axis: "batch", or examples joined along it (a batch concat's sum)."""
-    return entry == "batch" or isinstance(entry, tuple) and entry[0] == "add" and all(map(_example_axis, entry[1:]))
+    return entry == "batch" or isinstance(entry, tuple) and entry[0] == "add" and all(map(is_batch_axis, entry[1:]))
 
 
 class Positions(NamedTuple):

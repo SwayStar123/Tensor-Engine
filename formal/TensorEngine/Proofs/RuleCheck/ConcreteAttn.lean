@@ -83,10 +83,12 @@ theorem nodeHyp_attendOverlap (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat
       (fun c N hN => (hid c N hN).trans_eq (by ring)), nzS, nzL, nzP⟩
 
 theorem nodeHyp_reshape {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
-    {qy : ChangeQ} (hk : op.kind = "reshape") (hc : ReshapeClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
+    {qy : ChangeQ} (hk : op.kind = "reshape") (hc : ReshapeClaims A r (q i) qy)
+    (hsel : op.reshapeSelection = false := by rfl) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
   obtain ⟨K, nx, nch, ⟨nyS, nyL, nyP, nyG⟩, hF, hid⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.reshape hk nx K hF) hng, DeltaHyp.passthrough (Or.inl hk) nch K hid, nyS, nyL, nyP, nyG⟩
+  exact ⟨FwdHyp.prim (FwdHypPrim.reshape hk hsel nx K hF) hng,
+    DeltaHyp.passthrough (Or.inl ⟨hk, hsel⟩) nch K hid, nyS, nyL, nyP, nyG⟩
 
 theorem nodeHyp_add {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qz : ChangeQ} (hk : op.kind = "add") (hc : AddClaims A r (q i) (q j) qz) (hng : pretrainedShape p = false := by rfl) :

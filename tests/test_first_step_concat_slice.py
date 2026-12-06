@@ -346,31 +346,3 @@ def test_a_profiled_gradient_needs_its_primitives_declared_map():
     rule = PRIMITIVES["reshape"].first_step(moved, [Stat(1.0)], None, step)
     with pytest.raises(UnsupportedFirstStepError, match="coordinate profile through"):
         rule.backward(g)
-
-
-@pytest.mark.parametrize("index", [[0, 2, 1], [0, 2, 0], [-1, 1, 2]], ids=["distinct", "repeated", "may coincide"])
-def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index):
-    """`RESHAPE_BACKWARD_SCATTER` is the identity of an injective selection; a table naming a position twice
-    accumulates the copies' gradients there (as executed, checked on `GraphModel`), which the derivation states
-    (`REPEATED_SELECTION`), read off the table, rather than crediting the injective identity."""
-    import torch
-
-    from tensor_engine import derive_for, parameterize
-    from tensor_engine.assumptions import REPEATED_SELECTION
-    from tensor_engine.torch_model import GraphModel, Shape
-    graph = Graph()
-    width, out = graph.dim("width", width=1), graph.dim("out")
-    h = graph.linear(graph.input("x", graph.dim("feats"), encoding="dense"), width, "W_in")
-    picked = graph.slice(h, (width,), "picked", position_index=(1, index))
-    graph.loss(graph.linear(picked, out, "W_out"))
-    d = derive_for(graph, SGD)
-    distinct = len({i % 3 for i in index}) == len(index)
-    assert (REPEATED_SELECTION in d.stated) == (not distinct)
-    model = GraphModel(graph, d, parameterize(d, SGD), Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}))
-    x = torch.randn(2, 3, 4, requires_grad=True)
-    gate = torch.randn(2, 3, 4)
-    (PRIMITIVES["reshape"].run(picked.producer, [x], None, model.ctx) * gate).sum().backward()
-    expected = torch.zeros_like(x).index_add_(1, torch.tensor(index) % 3, gate)
-    torch.testing.assert_close(x.grad, expected)
-    picked.producer.attrs["position_index"] = (1, [0, 2, 1])
-    assert set(d.stated) - {REPEATED_SELECTION} == set(derive_for(graph, SGD).stated)    # nothing else moves

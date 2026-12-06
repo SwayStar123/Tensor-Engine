@@ -24,7 +24,8 @@ piecewise inputs or results are regression-tested on the finite sample returned 
 `Graph.along(ray)`. This does not certify agreement on the whole nonnegative cone. A Lean-defined sweep whose scales are
 piecewise is checked as a bound: its componentwise values are at least the engine's on every ray.
 Every recorded call is also made with its parameter absent (``p=None``): the rules must still agree, by the same result
-or by both raising.
+or by both raising. Whole-tensor RMS calls are compared on finite inputs. Executed keymask outputs are tested by
+Python's rule-precondition controls.
 
 Pretrained frozen weights (a random part, a grown part, no update: `Param.pretrained`) are in the graph set
 (`tests/models_pretrained.py`): `rules.forward` adds their grown part's change terms, which the Lean model must too.
@@ -64,7 +65,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.exponents import Envelope, exact_key, sweeping
+from tensor_engine.exponents import ONE, Envelope, exact_key, sweeping
 from tensor_engine.claims.core import shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
@@ -144,6 +145,42 @@ def floor_bound_graph() -> Graph:
     for kind, gain in (("rms", True), ("l2", False), ("layer", True)):
         s = g.add(s, g.norm(h, f"{kind}_norm", kind=kind, gain=gain), f"with_{kind}")
     g.loss(g.linear(s, d_out, "W_out"))
+    return g
+
+
+def repeated_selection_graph() -> Graph:
+    """Two position selections, one table distinct and one naming a position twice: the backward reads the scatter's
+    identity and the repeated table's bound (`graph.repeats_positions`)."""
+    g = Graph(seq=Mono.of(width=1))
+    width = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    picked = [g.slice(h, (width,), name, position_index=(1, index))
+              for name, index in (("distinct", [0, 2, 1]), ("repeated", [0, 2, 0]))]
+    g.loss(g.linear(g.add(*picked, "picked"), g.dim("out"), "W_out"))
+    return g
+
+
+def concat_scatter_graph() -> Graph:
+    """A feature concat of a width-wide part and a fixed one: their counts are not proportional, so its backward reads
+    the scatter arm (`concat_counts`)."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    parts = [g.linear(x, g.dim("wide", width=1), "W_a"), g.linear(x, g.dim("one"), "W_b")]
+    g.loss(g.linear(g.concat(parts, (g.dim("cat", width=1),), "cat"), g.dim("out"), "W_out"))
+    return g
+
+
+def keymask_sink_graph() -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    q, k = g.linear(x, d, "queries"), g.linear(x, d, "keys")
+    scores = g.contract(q, k, over=d, name="scores")
+    selector = g.keymask(g.contract(k, k, over=d, name="index"), "window", "window", count=2)
+    g.loss(selector, CROSS_ENTROPY)
+    top = g.keymask(scores, "top", "topk", selector=selector, count=2)
+    y = g.attend(g.sink_softmax(top, "weights"), g.linear(x, d, "values"), "attended")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
     return g
 
 
@@ -477,6 +514,8 @@ GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
+    "frontier_keymask_sink": keymask_sink_graph,
+    "frontier_concat_scatter": concat_scatter_graph,
     "frontier_pool": pool_graph,
     "frontier_pool_random_bias": random_bias_pool_graph,
     "frontier_attnres": attnres_graph,
@@ -514,6 +553,7 @@ GRAPHS = {
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
     "frontier_floor_bound": floor_bound_graph,
+    "frontier_repeated_selection": repeated_selection_graph,
     # post-norm: the map's own gains' and biases' writes beside the matrices' changes passing through it
     "frontier_stream_map": lambda: stream_map_graph(weights=True),
     **SHARED_GRAPHS,
@@ -692,12 +732,24 @@ def _op_fields(op, a: Assumptions) -> dict:
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
+         "repeated_selection": "1" if vocabulary.FLAGS["repeated_selection"](SimpleNamespace(op=op)) else "0",
+         "reshape_selection": "1" if vocabulary.FLAGS["reshape_selection"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
+    if op.kind == "reshape":
+        for key in ("scatter_output_size", "scatter_input_size"):
+            f[key] = _o(vocabulary.VARS[key](env))
+    if op.kind == "concat":
+        from tensor_engine.primitives.concat import concat_counts
+
+        # Lean resolves the whole count from these executed part counts.
+        counts = concat_counts(op)
+        f.update(insizes=_l(counts.parts), concat_slice_counts=str(int(counts.slice)),
+                 concat_gain_counts=_l(counts.gain_counts))
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
                 "size"):
         f[key] = _o(vocabulary.attr(env, key)) if key in at else "_"
@@ -1509,6 +1561,18 @@ def _routed_linear_unit(queries: dict) -> None:
         queries[q] = expected
 
 
+def _reshape_selection_refusal_unit(queries: dict) -> None:
+    graph = Graph(seq=Mono.of(width=1))
+    dim = graph.dim("d")
+    x = graph.input("x", dim, encoding="dense")
+    op = graph.slice(x, (dim,), "possibly_empty", position_index=(1, slice(-1, 2))).producer
+    for fn in ("forward", "delta", "backward"):
+        q, expected = _call({fn: getattr(rules, fn)}, fn, op, [ONE], [ONE], ONE, None, None, None,
+                            Assumptions(), "shared")
+        assert expected == ERROR
+        queries[q] = expected
+
+
 def _frontier_shortconv_growing_unit(queries: dict) -> None:
     graph = growing_shortconv_graph()
     queries.update(_direct_query(
@@ -1574,6 +1638,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "frontier_depth_read": (("frontier_depth_read",), _frontier_depth_read_unit),
     "frontier_grouped_routed": (("frontier_grouped_routed",), _frontier_grouped_routed_unit),
     "routed_linear": ((), _routed_linear_unit),
+    "reshape_selection_refusal": (("frontier_repeated_selection",), _reshape_selection_refusal_unit),
     "exact_rank": ((), _exact_rank_unit),
     "frontier_shortconv_growing": (("frontier_shortconv_growing",), _frontier_shortconv_growing_unit),
     "frontier_variants": (("frontier_delta_rule", "frontier_hyper_residual", "frontier_mix_fixed_sums"),
@@ -1768,7 +1833,7 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
     """A `flags` query per rule call of ``graphs``' corpus -> (the rule, the flags it read and their values): an answer
     agreeing on every flag takes each flag-guarded arm the Python rule took."""
     module = importlib.import_module(__name__)
-    real_call, real_flags = _call, dict(vocabulary.FLAGS)
+    real_flags = dict(vocabulary.FLAGS)
     read: dict = {}
     calling = [False]       # only a query's own rule call records (the derivation's calls do not)
     queries: dict = {}
@@ -1781,16 +1846,18 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
         return flag
 
     def call(impl, fn, *args):
+        fields = _call_fields(fn, *args)
         read.clear()
         calling[0] = True
         try:
-            return real_call(impl, fn, *args)
+            expected = _expected_answer(impl, fn, *args)
         finally:
             calling[0] = False
-            if read and fn in ("forward", "delta", "backward"):
-                names = sorted(read)
-                fields = {**_call_fields(fn, *args), "names": "|".join(map(camel, names))}
-                queries[_query("flags", fields)] = (fn, {n: read[n] for n in names})
+        if read and fn in ("forward", "delta", "backward"):
+            names = sorted(read)
+            flag_fields = {**fields, "names": "|".join(map(camel, names))}
+            queries[_query("flags", flag_fields)] = (fn, {n: read[n] for n in names})
+        return _query(fn, fields), expected
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(module, "_call", call)
@@ -1827,6 +1894,86 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
             assert _flag_mismatches(_flag_queries(("act_ranges",))), flag
+
+
+@requires_lean
+def test_lean_takes_the_repeated_selection_arms_python_takes():
+    """Lean reads `repeated_selection` as Python does, true and false (`repeated_selection_graph`); the field sent as 0
+    fails."""
+    from tensor_engine.claims.core import claims_used
+
+    graphs = ("frontier_repeated_selection",)
+    queries = _flag_queries(graphs)
+    seen = {(rule, read["repeated_selection"]) for rule, read in queries.values() if "repeated_selection" in read}
+    assert seen == {("backward", False), ("backward", True)}, seen
+    mismatches = _flag_mismatches(queries)
+    assert not mismatches, "\n".join(mismatches[:10])
+    a = Assumptions()
+    claim_queries, answers = [], []
+    for op in repeated_selection_graph().ops:
+        if op.kind != "reshape":
+            continue
+        xs = [ONE]
+        with claims_used() as used:
+            rules.backward(op, xs, ONE, None, None, a)
+        claim_name = "reshape_backward_scatter" if op.output.name == "distinct" else "reshape_backward_repeated"
+        assert [c.name for c in used] == [claim_name]
+        fields = _call_fields("backward", op, xs, [], ONE, None, None, None, a, "shared")
+        claim_queries.append(_query("backward_claim", fields))
+        answers.append(f"ok claim={claim_name}")
+    assert _run_lean(claim_queries) == answers
+    module = importlib.import_module(__name__)
+    real = _op_fields
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "repeated_selection": "0"})
+        assert _flag_mismatches(_flag_queries(graphs))
+
+
+@requires_lean
+def test_lean_reads_the_concat_slice_and_scatter_arms():
+    from tests.test_shape_counts import concat_count_graph
+
+    queries, flags = {}, {}
+    xs = [Mono.of(width=Fraction(1, 3)), Mono.of(width=Fraction(-1, 4))]
+    for mode in ("equal", "unequal", "broadcast"):
+        graph = concat_count_graph(mode)
+        op = graph.loss_inputs[0].producer
+        for scale in ("init", "training"):
+            a = Assumptions(gradient_scale=scale)
+            args = op, xs, [], ONE, None, None, None, a, "shared"
+            query, expected = _call({"backward": rules.backward}, "backward", *args)
+            assert expected != ERROR
+            queries[query] = expected
+            fields = _call_fields("backward", *args)
+            flags[_query("flags", {**fields, "names": "concatSliceCounts"})] = (
+                "backward", {"concat_slice_counts": mode == "equal"})
+    assert len(queries) == len(flags) == 6
+    assert not (mismatches := _mismatches(queries) + _flag_mismatches(flags)), "\n".join(mismatches)
+
+
+@requires_lean
+def test_lean_consumes_resolved_concat_counts():
+    from tests.test_shape_counts import concat_count_graph
+
+    op = concat_count_graph("positions").loss_inputs[0].producer
+    width = Mono.of(width=1)
+    args = op, [-width, ONE], [-width, ONE], ONE, None, None, None, Assumptions(), "shared"
+    plants = (("forward", "insizes", _l((width, width))),
+              ("delta", "insizes", _l((width, width))),
+              ("backward", "concat_slice_counts", "1"),
+              ("backward", "concat_gain_counts", _l((ONE, ONE))))
+    queries, mutated = {}, {}
+    for direction, field, value in plants:
+        query, expected = _call({direction: getattr(rules, direction)}, direction, *args)
+        assert expected != ERROR
+        queries[query] = expected
+        fields = _call_fields(direction, *args)
+        assert fields[field] != value
+        mutated[_query(direction, {**fields, field: value})] = field, expected
+    for (field, expected), answer in zip(mutated.values(), _run_lean(list(mutated)), strict=True):
+        assert answer.startswith("ok "), answer
+        assert _parse_answer(answer) != expected, (field, answer)
+    assert not (mismatches := _mismatches(queries)), "\n".join(mismatches)
 
 
 @requires_lean
@@ -2830,18 +2977,19 @@ def _attribute_accesses(active_reads):
     descriptor is installed on every graph class so a test's own ``attrs`` owner is tracked too) while
     ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
     interpreter's own path."""
+    from tensor_engine.primitives import concat
+
     graph_module = importlib.import_module("tensor_engine.graph")
     overlap_module = importlib.import_module("tensor_engine.overlap")
     collision = overlap_module.mean_collision
 
-    def unrecorded(flag):
-        # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
-        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`)
-        def read(env):
+    def unrecorded(compute):
+        # Derived fields are witnessed by protocol mutations. The Python-only RMS guard has execution controls.
+        def read(*args):
             saved, active_reads[0] = active_reads[0], None
             try:
-                with outside():     # nor its branches: they compute the field's value, which the query carries
-                    return flag(env)
+                with outside():
+                    return compute(*args)
             finally:
                 active_reads[0] = saved
         return read
@@ -2858,8 +3006,12 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
+        for name in ("subgaussian_input", "nonpositive_input", "floor_bound", "repeated_selection", "reshape_selection"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
+        for name in ("scatter_output_size", "scatter_input_size"):
+            patch.setitem(vocabulary.VARS, name, unrecorded(vocabulary.VARS[name]))
+        patch.setattr(concat, "concat_counts", unrecorded(concat.concat_counts))
+        patch.setattr(RuleSet, "rms_refusal", unrecorded(RuleSet.rms_refusal))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield
 

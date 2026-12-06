@@ -434,6 +434,18 @@ def _coherent_sums() -> Graph:
 
 
 GRAPHS.append(_coherent_sums)
+
+
+def _repeated_selection() -> Graph:
+    """A position table naming a position twice: its backward reads `reshape_backward_repeated`."""
+    g = Graph()
+    width = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    g.loss(g.linear(g.slice(h, (width,), "picked", position_index=(1, [0, 2, 0])), g.dim("out"), "W_out"))
+    return g
+
+
+GRAPHS.append(_repeated_selection)
 # ----- the builders' configuration space -------------------------------------------------------------------------
 #
 # Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its
@@ -1345,7 +1357,7 @@ def test_a_shared_shortconv_gain_draw_cannot_certify_a_normalized_residual():
     draw = torch.randn(1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     previous = 1.0
     for width in (64, 512, 4096):
-        ctx = SimpleNamespace(size=lambda d: width if d is n else 1,
+        ctx = SimpleNamespace(size=lambda d: width if d is n else 1, guard_shape_counts=True,
                               factor=lambda o: width ** float(o.factor.get("width")))
 
         def execute(weight):

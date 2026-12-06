@@ -423,7 +423,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,
-        gauge, and every item in ``d.stated`` describe the executed model.
+        gauge, and every item in ``d.stated`` describe the executed model at the declared family's extents.
 
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the

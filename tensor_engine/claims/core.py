@@ -363,7 +363,7 @@ class Claim:
     ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
     (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
     reads an unattained claim supports none (`solve.build`) and its attained change leaves the claim's terms out
-    (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`). An
+    (`solve._attained_run`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`). An
     UPPER claim without it is unattained where its ATTAINS entries say so (`attainment.Unattained`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read

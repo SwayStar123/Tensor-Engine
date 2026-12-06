@@ -276,7 +276,7 @@ INIT: tuple[Obligation, ...] = (
           proved_by="AbsInt.grouped_init_kindSound",
           witness="AbsInt.grouped_fresh_witness"),
     _init("reshape_bijection", "reshape", "Shape",
-          "One input, no pretrained part, Ops.reindex by a bijection of the entries.",
+          "One input, no pretrained part, the bijective reshape rule arm and Ops.reindex by a bijection of the entries.",
           "Exponent ξ, the input's certificate (moment facts and deps; the row layout dropped).", "reshape_forward_identity_holds",
           pre="Pre.reshapeExec",
           proved_by="AbsInt.reshape_kindSound",
@@ -591,7 +591,7 @@ STEP: tuple[Obligation, ...] = (
           pre="Pre.identityStep", proved_by="AbsInt.identity_stepKindSound",
           witness="AbsInt.identity_step_witness"),
     _step("reshape_step", "reshape", "StepShape",
-          f"{STEP_INPUT}; executed as Ops.reindex by a bijection of the entries at init and at step t.",
+          f"{STEP_INPUT}. The bijective reshape rule arm executes Ops.reindex by a bijection at init and at step t.",
           "Change exponents per channel the input's (RESHAPE_FORWARD of the change): (hi_Δ, lo_Δ when two-sided, "
           "N0_Δ); init the input's certificate.", pre="Pre.reshapeStep", proved_by="AbsInt.reshape_stepKindSound",
           witness="AbsInt.reshape_step_witness"),

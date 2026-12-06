@@ -75,7 +75,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim
+from ..graph import AVERAGED, DENSE, Dim, same_layout
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -127,11 +127,13 @@ class PairCounts(NamedTuple):
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
-    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's)."""
+    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's); ``held``: the hidden entries
+    are known to stay so held (False: an op that does not keep them, `Primitive.hidden_after`, may have moved them)."""
     pairs: PairCounts | None
     hidden: str
     why: str = ""
     empty: bool = False
+    held: bool = True
 
     @property
     def keys(self) -> Mono | None:
@@ -475,9 +477,22 @@ class Primitive:
         """Verified physical output axes, or None when this primitive has not established them."""
         if self.layout_preserving:
             layouts = [tensor.physical_layout for tensor in op.inputs]
-            if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
+            refs = None if op.graph is None else op.graph.position_extents
+            if layouts and layouts[0] is not None and \
+                    all(same_layout(layout, layouts[0], refs) for layout in layouts[1:]):
                 return layouts[0]
         return None
+
+    def common_lead_layout(self, op):
+        """(lead, *output dims) where every input executes as (lead, *its dims): an op broadcasting on a common lead."""
+        from ..lipschitz import layout_of
+        layouts = [layout_of(t) for t in op.inputs]
+        if any(layout is None or layout[len(layout) - len(t.dims):] != t.dims for layout, t in zip(layouts, op.inputs)):
+            return None
+        leads = [layout[:len(layout) - len(t.dims)] for layout, t in zip(layouts, op.inputs)]
+        if not all(same_layout(lead, leads[0], op.graph.position_extents) for lead in leads[1:]):
+            return None
+        return (*leads[0], *op.output.dims)
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
         """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
@@ -487,7 +502,8 @@ class Primitive:
         from ..lipschitz import layout_of
         positions = position_map(op)
         kept = positions.gathers or positions.keeps
-        return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
+        refs = None if op.graph is None else op.graph.position_extents
+        return layout if kept and all(same_layout(layout_of(x), layout, refs) for x in op.inputs[1:]) else None
 
     def index_map(self, op: Op) -> IndexMap:
         """How each output entry reads each input's positions and features (`index_maps.IndexMap`), whence each tensor's
@@ -523,10 +539,10 @@ class Primitive:
         return self.declared_regime_reads(op) + margin_reads(op) + (
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
-    def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
+    def unattained_inputs(self, op, claim, graph, zero: frozenset[str]) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
-        upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
-        differ in attainment returns fewer."""
+        upper bound only, where the op uses it in ``graph`` with the parameters ``zero`` zero at init. Default: all of
+        them; a primitive whose backward results differ in attainment returns fewer."""
         return frozenset(range(max(1, len(op.inputs))))
 
     def derived_extents(self, op, size) -> dict[str, int]:
@@ -656,8 +672,8 @@ class Primitive:
         return ()
 
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
-        """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
-        a change also reaches it another way (a repeated block's feedback)."""
+        """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises (read only where it states
+        some): the op's inputs, unless a change also reaches it another way (a repeated block's feedback)."""
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
@@ -948,6 +964,13 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
+    def reads_visible_entries(self, op: Op) -> bool:
+        """Whether its RMS rules read masked logits over their visible entries (-inf entries left out, as `validate`
+        measures them), so a NaN-free masked input whose hidden entries are known to stay -inf (`KeyRestriction.held`)
+        has a finite reading.
+        Top: the whole-tensor reading refuses every masked input."""
+        return False
+
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
@@ -1115,6 +1138,9 @@ class Primitive:
         Top: the key restriction after the op is underived."""
         return None
 
+    finite_on_empty_rows = False          # Top: a row of masked logits with no visible key may give NaN
+    finite_output = False                 # Top: no finiteness claimed (True: written finite whatever the inputs)
+
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
         the one restricted input's through an op that keeps its hidden entries, dropped when the op releases them; an
@@ -1123,11 +1149,13 @@ class Primitive:
         lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
-            return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
+            return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}",
+                                  held=False)
         kept = [r for r, state in found if state == KEPT]
         if len(kept) > 1:
             return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
-                                                        "restrictions: the keys it leaves visible are not derived")
+                                                        "restrictions: the keys it leaves visible are not derived",
+                                  held=all(r.held for r in kept))
         return kept[0] if kept else None
 
     def own_gains(self, op: Op) -> OwnGains | None:
@@ -2335,7 +2363,7 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
     return None if "buffer" in op.attrs else Primitive.entry_tail(self, op, tails)
 
 
-_VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
+_KEY_STATE: contextvars.ContextVar = contextvars.ContextVar("key_state", default=None)
 
 
 def shown_values(weights) -> Map:
@@ -2352,12 +2380,37 @@ def emptied_rows(op: Op) -> bool:
 
 
 def visible_keys(t) -> KeyRestriction | None:
-    """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None. The outermost call
-    evaluates every upstream producer once, inputs first, so the restrictions' walk is linear and not recursive."""
+    """A pairwise tensor's key restriction from its producer, or None."""
+    return _key_state(t)[0]
+
+
+def _empty_masked_rows(restriction: KeyRestriction | None) -> bool:
+    return (restriction is not None and restriction.hidden == MASKED
+            and (restriction.empty or restriction.pairs is None))
+
+
+def may_be_nonfinite(t: Tensor) -> bool:
+    shown, may_nan = _key_state(t)
+    return may_nan or (shown is not None and shown.hidden == MASKED)
+
+
+def hidden_held(t) -> bool:
+    """Whether ``t``'s hidden entries, if it has any, are known to stay held (`KeyRestriction.held`)."""
+    shown = visible_keys(t)
+    return shown is None or shown.held
+
+
+def may_be_nan(t: Tensor) -> bool:
+    """Whether ``t`` may hold NaN."""
+    return _key_state(t)[1]
+
+
+def _key_state(t) -> tuple[KeyRestriction | None, bool]:
+    """Key restriction and possible NaNs, in one upstream walk that evaluates each producer once."""
     from . import of
     if t.producer is None:
-        return None
-    memo = _VISIBLE.get()
+        return None, False
+    memo = _KEY_STATE.get()
     if memo is not None:
         return memo[id(t.producer)]
     memo, order, seen, stack = {}, [], set(), [(t.producer, False)]
@@ -2369,12 +2422,20 @@ def visible_keys(t) -> KeyRestriction | None:
             seen.add(id(op))
             stack.append((op, True))
             stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
-    token = _VISIBLE.set(memo)
+    token = _KEY_STATE.set(memo)
     try:
         for op in order:
-            memo[id(op)] = of(op).visible_keys(op)
+            primitive = of(op)
+            if primitive.finite_output:
+                memo[id(op)] = None, False
+                continue
+            shown = primitive.visible_keys(op)
+            # an op keeping hidden logits at -inf (its output still masked) combines no all-masked row
+            combines = not primitive.finite_on_empty_rows and (shown is None or shown.hidden != MASKED)
+            may_nan = any(_key_state(x)[1] or combines and _empty_masked_rows(_key_state(x)[0]) for x in op.inputs)
+            memo[id(op)] = shown, may_nan
     finally:
-        _VISIBLE.reset(token)
+        _KEY_STATE.reset(token)
     return memo[id(t.producer)]
 
 
@@ -2593,17 +2654,19 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
-def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
+def union_restrictions(parts: list[KeyRestriction], hidden: str, *, same_rows: bool = True) -> KeyRestriction:
     """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
-    (and queries) as the largest part, to leading order (an underived part's restriction stands)."""
+    (and queries) as the largest part, to leading order. With disjoint rows, any part can contribute an empty row."""
+    held = all(r.held for r in parts)
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
-        return unknown
+        return replace(unknown, held=held)
     union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
     if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
-                                            "differently by direction")
-    return KeyRestriction(union, hidden, empty=all(r.empty for r in parts))
+                                            "differently by direction", held=held)
+    empty = all if same_rows else any
+    return KeyRestriction(union, hidden, empty=empty(r.empty for r in parts), held=held)
 
 
 def _reached(t, gradient: bool = True):
@@ -2703,10 +2766,8 @@ def contracted_pairs(t) -> PairCounts | None:
 
 
 def unmasked(t: Tensor) -> bool:
-    """Whether no row of logits ``t`` may be all masked (-inf), so a softmax's sum over a row, the max-subtracted sum of
-    exponentials (at least 1), is nonzero: no masked key restriction reaches it (`visible_keys`)."""
-    restriction = visible_keys(t)
-    return restriction is None or restriction.hidden != MASKED
+    """Whether masks and empty softmax rows leave the logits finite."""
+    return not t.may_be_nonfinite
 
 
 def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:

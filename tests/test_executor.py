@@ -1,6 +1,7 @@
 """GraphModel's execution of a graph (the primitives' execution halves, `roles`): structure read from the graph,
 not from names or fixed axes."""
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -226,7 +227,7 @@ def _biased(appended: bool, zero_init: bool = False) -> Graph:
     return g
 
 
-_BIASED_SHAPE = Shape({"in": 16, "width": 64, "out": 8}, {"width": 1.0}, {})
+_BIASED_SHAPE = Shape({"in": 16, "width": 64, "out": 8}, {"width": 1.0}, {}, base_seq=_SEQ)
 
 
 def _measured_products(graph: Graph, names) -> dict[str, list[tuple]]:
@@ -685,13 +686,17 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
 def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
-    lookup (the norm's input is named `sum`, not `embed`)."""
+    lookup (the norm's input is named `sum`, not `embed`), but for the premises only the sum reads (stated by its
+    derivation, not by one lookup's): its two change terms of the shared table."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
     assert two_rules.keys() == one_rules.keys() == {"embed"}
     for name in one_rules:
-        assert two_rules[name] == one_rules[name], name
+        assert replace(two_rules[name], assumes=()) == replace(one_rules[name], assumes=()), name
+        extra = [s for s in two_rules[name].assumes if s not in one_rules[name].assumes]
+        assert [s for s in two_rules[name].assumes if s not in extra] == list(one_rules[name].assumes), name
+        assert all(s in two.stated and s not in one.stated for s in extra), name
     assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
 
 
@@ -761,7 +766,7 @@ def test_a_size_changing_slice_is_not_executed():
     a, b = g.dim("a"), g.dim("b")
     part = g.slice(g.input("x", a, encoding="dense"), (b,), "part")
     sizes = {"a": 6, "b": 2}
-    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name])})()
+    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name]), "guard_shape_counts": True})()
     with pytest.raises(UnsupportedMeasurementError, match="changes the number of features"):
         of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx)
     sizes["b"] = 6
@@ -776,7 +781,7 @@ def test_a_slice_that_records_what_it_keeps_is_executed():
     a, b = g.dim("a", width=1), g.dim("b", width=1)
     part = g.slice(g.input("x", a, encoding="dense"), (b,), "part", select={0: (Fraction(1, 4), Fraction(3, 4))})
     sizes = {"a": 8, "b": 4}
-    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name])})()
+    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name]), "guard_shape_counts": True})()
     x = torch.randn(2, 3, 8)
     assert torch.equal(of(part.producer).run(part.producer, [x], None, ctx), x[..., 2:6])
     sizes.update(a=16, b=8)                                  # the same fraction at twice the width

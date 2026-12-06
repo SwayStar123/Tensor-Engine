@@ -23,7 +23,7 @@ import torch.nn.functional as F
 from .activations import function, resolve, torch_functions
 from .errors import UnsupportedMeasurementError
 from .primitives.rope import ROPE_BASE
-from .exponents import Mono
+from .exponents import Mono, is_mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
 from .primitives.base import Moments
@@ -408,6 +408,10 @@ def rope_angles(T: int, d: int, base: float = ROPE_BASE, position_scale: float =
 # run in and the graph inputs' encodings.
 
 
+class _Undeclared(ValueError):
+    """A count with no declared reference extent (`Context.check_extent` refuses it)."""
+
+
 @dataclass
 class Context:
     """What an op's execution needs besides its inputs and parameter, at the model's current shape.
@@ -436,9 +440,65 @@ class Context:
     factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
     forward_scale: Callable[[str], Mono | None] | None = None  # how a tensor's init RMS grows (`GraphModel.forward_scale`)
     init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
+    guard_shape_counts: bool = True                  # off for the frontend's unscaled execution comparison
+    base_seq: int | None = None
+    base_batch: int | None = None
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
+
+    def check_extent(self, op, axis, expr, actual: int) -> None:
+        """Check an executed axis whose reference count a shape rule reads."""
+        if not self.guard_shape_counts:
+            return
+        expected = self._declared_extent(op, axis, expr)
+        if expected <= 0:
+            raise ValueError(f"{op.output.name}: {axis} has nonpositive declared extent {expected}")
+        if actual != expected:
+            raise ValueError(f"{op.output.name}: {axis} has extent {actual}, expected {expected}")
+
+    def declared_extent(self, op, axis, expr, reference: bool = False) -> int | None:
+        """``expr`` at this shape (``reference``: at the reference build, every ratio 1) where every count it reads is
+        declared; else None."""
+        try:
+            return self._declared_extent(op, axis, expr, reference)
+        except _Undeclared:
+            return None
+
+    def _declared_extent(self, op, axis, expr, reference: bool = False) -> int:
+        """Evaluate a build count (``reference``: at the reference build). Bare growing axes use a unit reference when
+        none was supplied."""
+        graph = op.graph
+
+        def check_base(base):
+            if base is not None and base <= 0:
+                raise ValueError(f"{op.output.name}: {axis} has nonpositive reference extent {base}")
+
+        def scaled(scale, base):
+            check_base(base)
+            ratios = {axis: 1 if reference else self.ratios.get(axis, 1) for axis in scale.axes}
+            return scale.count(ratios, 1 if base is None else base)
+
+        def leaf(value):
+            if isinstance(value, Dim):
+                check_base(self.base_size(value))
+                return self.base_size(value) if reference else self.size(value)
+            if value == "batch" and (self.base_batch is not None or graph.batch.axes & self.ratios.keys()):
+                return scaled(graph.batch, self.base_batch)
+            if value is None:
+                value = graph.seq
+            if is_mono(value) and (self.base_seq is not None or value.powers):
+                return scaled(value, self.base_seq)
+            if isinstance(value, tuple) and value[1:] in self.position_extents:
+                base, scale = self.position_extents[value[1:]]
+                check_base(base)
+                if scale is not None:
+                    return base if reference else self.position_count(value)
+                if reference or all(ratio == 1 for ratio in self.ratios.values()):
+                    return base
+            raise _Undeclared(f"{op.output.name}: {axis} has no declared reference extent")
+
+        return count_value(expr, leaf)
 
     def position_count(self, expr: CountExpr) -> int:
         """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent

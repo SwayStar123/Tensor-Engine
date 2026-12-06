@@ -555,7 +555,8 @@ BUILDER = {
         _b(lambda m, q, k: q.reshape(2, 5 * m.width)), _b(lambda m, q, k: q.reshape(10, 2, m.width // 2)),
         R_ + "test_unflatten_sizes_read_off_a_traced_shape_split_features_as_written")),
     "regroup_rows": (WINDOWS, (_a("regroup_rows", WINDOWS, lambda a: [*a[:3], [*a[3][:-1], Axis("feat")]]),)),
-    "kept_fraction": (_b(lambda m, q, k: q[..., : m.width // 2]), (_b(lambda m, q, k: q[..., :4]),)),
+    "kept_fraction": (_b(lambda m, q, k: q[..., : m.width // 2]), (
+        _b(lambda m, q, k: q[..., :4]), _b(lambda m, q, k: q[..., m.width // 2: m.width // 2]))),
     "permute": (_b(HEADS_FIRST), (
         _a("permute", HEADS_FIRST, _as_positions(2)),
         F_ + "test_physical_permutation_rejects_unrepresented_order[False]")),

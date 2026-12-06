@@ -226,13 +226,14 @@ def _input_axis(graph: Graph, t: Tensor):
 def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
     from .counts import POSITION_FREE, layout_positions, absolute
     from .primitives import of
-    from .primitives.base import key_axis, pairwise_contractions
+    from .primitives.base import key_axis
     m = of(op).index_map(op)
     axis, count, sequence = _related(m, [NOT_DERIVED if e is None else e for e in ins])
     dropped = len(m.inputs) == 1 and (m.inputs[0].kind == "pick" or m.inputs[0].positions == ("reduce", None))
     if axis is None and dropped and key_axis(op.output) is False:
         axis = FREE     # its position axis dropped, no key axis left
-    recorded = None if pairwise_contractions(op.output) else layout_positions(op.output, analysis)
+    # Pairwise maps track query positions; the physical layout counts query-key pairs.
+    recorded = None if key_axis(op.output) is True else layout_positions(op.output, analysis)
     rule, layout = absolute(count), absolute(recorded)
     if rule is not None and layout is not None and rule.source is None and rule != layout:
         if not building:

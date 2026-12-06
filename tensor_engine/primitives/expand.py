@@ -115,7 +115,8 @@ class Expand(BaseValue, Gather, Primitive):
         "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
         backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")), mean=G,
                              noise=G), Flag("copy_common"), (UNCORRELATED_COPY_GRADIENTS,),
-                       Sub(Var("output_size"), Var("input_size"))),))
+                       Sub(Var("output_size"), Var("input_size"))),),
+        finite_rms_inputs=True)
     claims = rule_set.claims()
 
     def invariance(self, op, out, copies):
@@ -175,13 +176,22 @@ class Expand(BaseValue, Gather, Primitive):
 
     def validate_shape(self, op, ctx) -> None:
         x = op.inputs[0].dims
-        for j, i in enumerate(op.attrs["sources"]):
+        for out, i in zip(op.output.dims, op.attrs["sources"]):
+            want = ctx.size(out)
+            ctx.check_extent(op, out.name, out, want)
             if i is not None:
-                out = op.output.dims[j]
-                check_repeat(f"expand {op.output.name}", x[i], out, ctx.size(x[i]), ctx.size(out))
+                have = ctx.size(x[i])
+                ctx.check_extent(op, x[i].name, x[i], have)
+                check_repeat(f"expand {op.output.name}", x[i], out, have, want)
 
     def run(self, op, xs, w, ctx):
-        return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
+        value, dims = xs[0], op.inputs[0].dims
+        if ctx.guard_shape_counts:
+            if value.numel() == 0:
+                raise ValueError(f"{op.output.name}: expand RMS requires a nonempty input")
+            if dims and tuple(value.shape[-len(dims):]) != tuple(ctx.size(d) for d in dims):
+                raise ValueError(f"{op.output.name}: expand feature extents differ from the build")
+        return expand_copies(value, op.attrs["sources"], op.output.dims, ctx.size)
 
     def predict(self, op, xs, ctx):
         return xs[0]
@@ -334,6 +344,8 @@ def check_repeat(where: str, source: Dim, out: Dim, have: int | None, want: int 
     """Refuse an output dim that is not whole repeats of its source, by exponents and by known extents."""
     if not source.size.le(out.size):
         raise ValueError(f"{where}: {out} ({out.size}) grows slower than its source {source} ({source.size})")
+    if any(n is not None and n <= 0 for n in (have, want)):
+        raise ValueError(f"{where}: repeat extents must be positive")
     if None not in (have, want) and want % have:
         raise ValueError(f"{where}: {out} ({want}) is not a multiple of its source {source}'s size ({have})")
 

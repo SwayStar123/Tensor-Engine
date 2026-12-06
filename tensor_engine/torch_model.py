@@ -66,6 +66,8 @@ class Shape:
     base: Mapping[str, int]          # base size per dim name
     ratios: Mapping[str, float]      # axis -> current/base, e.g. {"width": 4, "depth": 2}
     base_depth: Mapping[str, int]    # stream name -> base number of blocks
+    base_seq: int | None = None      # reference extent of a hand-built sequence axis
+    base_batch: int | None = None    # reference extent of an untraced batch axis
 
     def size(self, graph: Graph, dim_name: str) -> int:
         d = graph.dims[dim_name]
@@ -129,6 +131,7 @@ class GraphModel(torch.nn.Module):
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
+        self._guard_shape_counts = True
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
@@ -208,7 +211,8 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, guard_shape_counts=self._guard_shape_counts,
+                           base_seq=self.shape.base_seq, base_batch=self.shape.base_batch)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer

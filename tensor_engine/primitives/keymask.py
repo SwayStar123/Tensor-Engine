@@ -37,13 +37,13 @@ from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import DENSE, Dim, Graph, Tensor
+from ..graph import DENSE, Dim, Graph, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, same_axes)
+                   key_position_count, own_first, visible_counts, same_axes, visible_keys)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -110,6 +110,9 @@ class Keymask(Primitive):
     gradient_order = first_order
     carries_copies = True                   # one mask per position pair for every slice of the dims
     first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
+
+    def output_layout(self, op):
+        return op.inputs[0].physical_layout
 
     def keeps_entries(self, op):
         return False        # a masked score is replaced by -inf, not kept (a fixed mask table)
@@ -311,6 +314,8 @@ class Keymask(Primitive):
             count = ctx.size(count)
         block = ctx.size(op.attrs["block"]) if op.attrs["block"] is not None else None
         scores = xs[0].movedim((1, 2), (-2, -1))
+        if ctx.guard_shape_counts and scores.shape[-1] < scores.shape[-2] and shows_every_row(op):
+            raise ValueError(f"{op.output.name}: the visible diagonal requires at least as many keys as queries")
         selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
         return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
 
@@ -439,23 +444,36 @@ def conformance_graph() -> Graph:
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
 def shows_every_row(op) -> bool:
-    """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
-    over scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count), reached
-    through ops keeping both (an identity index map), so key t exists; anything else (a window over other keys, queries
-    joined or shifted on the way, a blocks or top-k mask) may show a row none."""
-    return op.attrs["mode"] == "window" and _own_pairs(op.inputs[0])
+    """A positive window preserves the diagonal of a contraction with at least as many keys as queries."""
+    if op.attrs["mode"] != "window":
+        return False
+    count = op.attrs["count"]
+    scores = op.inputs[0]
+    shown = visible_keys(scores)
+    return (not isinstance(count, int) or count > 0) and _own_pairs(scores) and (
+        shown is None or shown.hidden != MASKED or (shown.pairs is not None and not shown.empty))
 
 
 def _own_pairs(t) -> bool:
-    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
-    both positions (anything not derived: possibly not)."""
+    """Whether ``t`` preserves both position axes of contractions whose diagonal exists."""
     from . import of
     op = t.producer
     if op is None:
         return False
-    if of(op).contracts_pairs:
-        return key_position_count(op) is None
-    maps, passed = of(op).index_map(op).inputs, of(op).pair_inputs(op)
+    primitive = of(op)
+    if primitive.contracts_pairs:
+        if op.inputs[0] is op.inputs[1]:
+            return True
+        layout = primitive.output_layout(op)
+        if layout is None:
+            return False
+        queries, keys = layout[1:3]
+        if queries == keys != "infer" and key_position_count(op) is None:
+            return True
+        refs = None if op.graph is None else op.graph.position_extents
+        q, k = exact_count(queries, refs), exact_count(keys, refs)
+        return q is not None and k is not None and 0 < q <= k
+    maps, passed = primitive.index_map(op).inputs, primitive.pair_inputs(op)
     return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
                                 for i in passed)
 

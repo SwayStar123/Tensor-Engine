@@ -470,11 +470,11 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     exact delta_act_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)
   | passthrough hk hn K hid =>
     refine deltaChannelsSound_of_channels
-      (by rcases hk with hk | hk | hk | hk <;> rw [hk] <;> decide) fun c vs hvs s ts s' h => ?_
+      (by rcases hk with ⟨hk, _⟩ | hk | hk | hk <;> rw [hk] <;> decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
-    rcases hk with hk | hk | hk | hk
-    · exact delta_reshape_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)
+    rcases hk with ⟨hk, hsel⟩ | hk | hk | hk
+    · exact delta_reshape_sound op hk hsel _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)
     · exact delta_expand_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)
     · exact delta_rope_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)
     · exact delta_offset_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)

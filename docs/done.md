@@ -2365,3 +2365,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   The proofs found Python soundness bugs, fixed in the core: a slice from k left a listed `may` unshifted, blocks
   merged on equal certainty across two differing dims, a concat index past an exact out-of-class part was misplaced.
   Side by side on 218 corpus models and the release models: 0 mismatches. Without the core every read is `TOP`.
+- **O6 shape follow-up (2026-12-02).** Reshape selections read executed cardinalities and classify signed aliases after
+  cropping. Attainment has separate energy premises. Scale rules refuse crop counts known to vanish, and execution
+  checks rounded feature crops. Concat's scale rules use finite whole-tensor counts and account for broadcast gradient sums.
+  The routed cross term reads the declared alignment's gain over the executed top count.
+  Use-sum noncancellation is stated on every stepped parameter: a fixed count cancels as a growing one can.

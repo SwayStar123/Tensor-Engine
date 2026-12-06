@@ -6,25 +6,39 @@ from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
+from typing import NamedTuple
 
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
-from ..assumptions import REPEATED_SELECTION
+from ..assumptions import NONEMPTY_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
-from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, total_size
+from ..exponents import ONE, Mono
+from ..graph import Dim, Graph, Tensor, count_value, exact_count, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
-from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
+from ..rulelang import DX, G, X, Absent, Fail, Flag, If, Or, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
 from .dependence import Gather
 
-OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
+SCATTER_OUTPUT, SCATTER_INPUT = Var("scatter_output_size"), Var("scatter_input_size")
+REPEATS = Flag("repeated_selection")       # `repeats_positions`
+SELECTS = Flag("reshape_selection")
+UNKNOWN_COUNTS = Or(Absent(SCATTER_OUTPUT), Absent(SCATTER_INPUT))
+
+
+def _selection_rule(read, value):
+    return If(UNKNOWN_COUNTS, Fail("{name}: the executed selection cardinality ratio is undetermined"),
+              read("RESHAPE_SELECTION", x=value, input_size=SCATTER_INPUT, output_size=SCATTER_OUTPUT))
+
+
+def _crops(attrs) -> dict:
+    """The feature crops {axis: (lo, hi)}: none where the builder recorded no ``select`` (`Reshape.slice`)."""
+    return attrs["select"] if "select" in attrs else {}
 
 
 def _single(axis) -> bool:
@@ -113,7 +127,7 @@ def _keeps_positions(op) -> bool:
     x, attrs = op.inputs[0], op.attrs
     if attrs.get("physical_identity"):
         return True
-    if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
+    if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not _crops(attrs)):
         return False                        # may select positions
     layout = x.physical_layout
     if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
@@ -179,7 +193,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             layout = x.physical_layout
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise DerivationError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
-            selected = set(op.attrs.get("select") or ())
+            selected = set(_crops(op.attrs))
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
         if x.physical_layout is not None:
@@ -250,7 +264,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             relation = Map("regroup", "gather")
         else:       # a regroup keeping every entry
             relation = Map(("window", True), "top")
-        select = attrs.get("select") if attrs.get("slice") else None
+        select = _crops(attrs) if attrs.get("slice") else None
         if select and len(x.dims) == len(op.output.dims) and all(
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
             relation = replace(relation, features=tuple(
@@ -270,14 +284,36 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             if len(op.attrs["order"]) != len(layout):
                 return None
             return tuple(layout[index] for index in op.attrs["order"])
-        if not _keeps_positions(op):        # a position selection, or a slice not recorded as a feature selection
-            return None
+        if "physical_index" in op.attrs:
+            if (selection := effective_selection(op)) is None:
+                return None
+            axis = selection.axis
+            after = (*layout[:axis], *layout[axis + 1:])
+            return after if tuple(d for d in expanded(after) if isinstance(d, Dim)) == op.output.dims else None
         # `run`'s feature reshape, a selected feature range included: the trailing len(dims) axes regrouped
         if len(layout) < len(x.dims):
             return None
         if x.dims and layout[-len(x.dims):] != x.dims:
             return None
         prefix = layout[:-len(x.dims)] if x.dims else layout
+        if "position_index" in op.attrs and not _full_slice(_selected(op)[1]):
+            selection = effective_selection(op)
+            if selection is not None:
+                axis, count = selection.axis, selection.selected_count
+            else:
+                # A literal slice can have a known layout even when it can be empty.
+                axis, index = _selected(op)
+                if not _is_integer(axis) or not -len(layout) <= axis < len(layout) or not isinstance(index, slice):
+                    return None
+                axis %= len(layout)
+                count = _slice_extent(layout[axis], index)
+                if count is None:
+                    return None
+            if axis is None or axis >= len(prefix):
+                return None
+            prefix = (*prefix[:axis], *((count,) if count is not None else ()), *prefix[axis + 1:])
+        elif "position_index" not in op.attrs and not _keeps_positions(op):
+            return None
         return (*prefix, *op.output.dims)
 
     def layout_map(self, op, layout):
@@ -307,17 +343,25 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
-    # an injective selection (a slice, a permutation, a regrouping): the backward scatters the output gradient
+    # The scatter uses the executed cardinality ratio. A literal table bounds multiplicity by its own length.
     rule_set = rulelang.RuleSet(
-        "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
-        backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
-                     claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
-                     Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
-                          "the input")),))
+        "reshape", forward=If(SELECTS, _selection_rule(claim, X), claim("RESHAPE_FORWARD", x=X)),
+        delta=If(SELECTS, _selection_rule(present, DX), present("RESHAPE_FORWARD", x=DX)),
+        backward=(If(UNKNOWN_COUNTS,
+                     Fail("{name}: the executed scatter cardinality ratio is undetermined"),
+                     If(REPEATS, claim("RESHAPE_BACKWARD_REPEATED", g=G, output_size=SCATTER_OUTPUT,
+                                       input_size=SCATTER_INPUT),
+                        claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=SCATTER_OUTPUT, input_size=SCATTER_INPUT))),),
+        finite_rms_inputs=True)
     claims = rule_set.claims()
 
-    def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + ((REPEATED_SELECTION,) if repeats_positions(op) else ())
+    def upstream_stated(self, op, d, optimizer):
+        selection = effective_selection(op) if selects_entries(op) else None
+        return (NONEMPTY_SELECTION,) if selection is not None and selection.may_empty else ()
+
+    def premise_reach(self, op, graph):
+        # the selection's backward reaches the parameters upstream, its value every coefficient downstream
+        return tuple(graph.downstream_tensors([op.output]))
 
     def init_rows(self, op, over, rows):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
@@ -327,7 +371,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         x = op.inputs[0]
         if op.attrs.get("physical_identity") or "order" in op.attrs:
             return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
-        if op.attrs.get("slice") and op.attrs.get("select") and "position_index" not in op.attrs:
+        if op.attrs.get("slice") and _crops(op.attrs) and "position_index" not in op.attrs:
             return self.slice_local_along(op, dim)
         if op.attrs.get("slice") or "physical_index" in op.attrs:
             return None
@@ -364,6 +408,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         growth = {sum((d.size for d, _ in tail), ONE) for tail in (before, after)}
         return len(growth) == 1 and math.prod(d.base_size * kept for d, kept in before) == \
             math.prod(d.base_size for d, _ in after)
+
+    def reads_visible_entries(self, op):
+        # a regroup keeps every entry, so the visible ones' mean square is the input's
+        return not selects_entries(op)
 
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
@@ -547,8 +595,11 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                        also={"max": x.size_in("max")})
 
     def run(self, op, xs, w, ctx):
+        value = xs[0]
+        if ctx.guard_shape_counts and value.numel() == 0:
+            raise ValueError(f"{op.output.name}: reshape RMS requires a nonempty input")
         if op.attrs.get("physical_identity"):
-            return xs[0]
+            return value
         sizes = [ctx.size(d) for d in op.output.dims]
         if "order" in op.attrs:
             return xs[0].permute(op.attrs["order"])
@@ -571,17 +622,31 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 raise ValueError(
                     f"{op.output.name}: input has {xs[0].numel()} elements, but traced reshape requires {known_size}")
             return xs[0].reshape(*shape)
-        value = xs[0]
+        select = _crops(op.attrs)
+        if ctx.guard_shape_counts and select and "physical_index" not in op.attrs:
+            lead = value.ndim - len(op.inputs[0].dims)
+            if lead < 0 or any(value.shape[lead + k] != ctx.size(op.inputs[0].dims[k]) for k in select):
+                raise ValueError(f"{op.output.name}: cropped feature extents differ from the build")
+        if {"physical_index", "position_index"} & op.attrs.keys():
+            selection = effective_selection(op)
+            if selection is not None and selection.axis is not None:
+                layout = op.inputs[0].physical_layout
+                rank = len(layout)
+                if value.ndim != rank:
+                    raise ValueError(f"{op.output.name}: selection requires rank {rank}, got {value.ndim}")
+                ctx.check_extent(op, f"selected axis {selection.axis}", layout[selection.axis],
+                                 value.shape[selection.axis])
         if "physical_index" in op.attrs:
             axis, index = op.attrs["physical_index"]
             return value.select(axis, index)
-        select = op.attrs.get("select")
         if select:
             # Feature indices are recorded in the original executor layout; slice them before an integer
             # position selector can remove an axis and shift those indices.
             lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
             kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
                     for k, n in enumerate(value.shape[lead:])]
+            if any(kept[k].start >= kept[k].stop for k in select):
+                raise ValueError(f"{op.output.name}: feature crop selects no entries")
             value = value[(*[slice(None)] * lead, *kept)]
         if "position_index" in op.attrs:
             axis, index = op.attrs["position_index"]
@@ -589,6 +654,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             kept[axis] = index
             value = value[tuple(kept)]
         if "position_index" in op.attrs or select:
+            if ctx.guard_shape_counts and value.numel() == 0:
+                raise ValueError(f"{op.output.name}: reshape RMS requires a nonempty output")
             shape = (*value.shape[:value.ndim - len(op.inputs[0].dims)], *sizes)
             if math.prod(shape) != value.numel():
                 raise ValueError(f"{op.output.name}: sliced feature reshape requires {shape}, "
@@ -601,6 +668,25 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             raise UnsupportedMeasurementError(f"slice {op.output.name} changes the number of features "
                                               f"({features} -> {math.prod(sizes)}): not executed")
         return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
+
+    def validate_shape(self, op, ctx):
+        if selects_entries(op) and "physical_index" not in op.attrs:
+            for k, (lo, hi) in _crops(op.attrs).items():
+                dim = op.inputs[0].dims[k]
+                size = ctx.size(dim)
+                ctx.check_extent(op, f"cropped feature axis {k}", dim, size)
+                for build, extent in (("reference", ctx.base_size(dim)), ("build", size)):
+                    if _crop_count(extent, lo, hi) <= 0:
+                        raise ValueError(f"{op.output.name}: feature crop selects no entries at the {build}'s extent "
+                                         f"{extent}")
+            axis, index = _selected(op)
+            layout = op.inputs[0].physical_layout
+            if ctx.guard_shape_counts and isinstance(index, slice) and layout is not None and _is_integer(axis):
+                for build in ("reference", "build"):        # an undeclared extent: run checks it
+                    extent = ctx.declared_extent(op, f"selected axis {axis}", layout[axis], build == "reference")
+                    if extent is not None and not range(extent)[index]:
+                        raise ValueError(f"{op.output.name}: the position selection {index} keeps no entries at the "
+                                         f"{build}'s extent {extent}")
 
     def predict(self, op, xs, ctx):
         return xs[0]
@@ -677,7 +763,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             mask = np.zeros(shape[k], dtype=bool)
             mask[index] = True
             kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
-        elif op.attrs.get("select"):
+        elif _crops(op.attrs):
             layout = x.physical_layout
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise self._unsupported(op, f"{x.name}'s features are not its trailing axes in {layout}")
@@ -707,7 +793,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return model.linear_map(op, xs[0], lambda value: target.tape(self.run(op, [source.physical(value)], None,
                                                                                     model.ctx)), name)
         fn = model.fn(op)
-        if op.inputs[0].physical_layout is None and xs[0].pairwise:
+        if xs[0].pairwise:
             if "physical_index" in op.attrs:
                 raise LimitRefusal(f"{name}: a pairwise tensor's physical index requires a physical layout")
             if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):
@@ -742,6 +828,193 @@ def _is_integer(index) -> bool:
     return isinstance(index, Integral) and not isinstance(index, bool)
 
 
+def _full_slice(index) -> bool:
+    return (isinstance(index, slice) and index.start in (None, 0) and index.stop is None
+            and index.step in (None, 1))
+
+
+def selects_entries(op) -> bool:
+    """Whether the executor reads a selection in place of a bijection."""
+    if op.kind != "reshape":
+        return False
+    x, y, attrs = op.inputs[0], op.output, op.attrs
+    if attrs.get("physical_identity") or {"order", "physical_shape"} & attrs.keys():
+        return False
+    index = attrs.get("position_index")
+    full = isinstance(index, tuple) and len(index) == 2 and _full_slice(index[1])
+    return ("physical_index" in attrs or bool(_crops(attrs))
+            or (index is not None and not full) or (bool(attrs.get("slice")) and x.size != y.size))
+
+
+class Selection(NamedTuple):
+    output: Mono
+    input: Mono
+    repeats: bool
+    axis: int | None = None
+    selected_count: object = None
+    may_empty: bool = False     # empty at some executed extent the build does not exclude (`NONEMPTY_SELECTION`)
+
+
+def effective_selection(op) -> Selection | None:
+    """Selection analysis, shared across a derivation's graph snapshot."""
+    from .. import rule_memo
+
+    return rule_memo.once(("reshape selection", op), op, lambda: _effective_selection(op))
+
+
+def _effective_selection(op) -> Selection | None:
+    """Resolve the executor's selector and counts together, using its extent after the feature crop."""
+    from ..counts import CountAnalysis
+
+    if not selects_entries(op):
+        return Selection(ONE, ONE, False)
+    x, y, attrs = op.inputs[0], op.output, op.attrs
+    physical = attrs.get("physical_index")
+    index = physical if physical is not None else attrs.get("position_index")
+    if physical is None and _full_slice(_selected(op)[1]):
+        index = None
+    select = {} if physical is not None else _crops(attrs)
+    if any(not _is_integer(k) or not 0 <= k < len(x.dims) or not 0 <= lo < hi <= 1
+           for k, (lo, hi) in select.items()):
+        return None
+    layout = x.physical_layout
+    if select and layout is not None and layout[len(layout) - len(x.dims):] != x.dims:
+        return None
+    if index is None and x.size != y.size:
+        return None   # a regroup or a positive fixed fraction preserves feature growth
+    for k, (lo, hi) in select.items():
+        base = x.dims[k].base_size
+        if base is not None and _crop_count(base, lo, hi) <= 0:
+            return None
+    if index is None:
+        size = total_size(tuple(x.dims[k] for k in select))
+        return Selection(size, size, False)
+    if layout is None or not isinstance(index, tuple) or len(index) != 2:
+        return None
+    axis, selector = index
+    if physical is not None and not _is_integer(selector):
+        return None
+    if not _is_integer(axis) or not -len(layout) <= axis < len(layout):
+        return None
+    axis %= len(layout)
+    extent = layout[axis]
+    feature = axis - (len(layout) - len(x.dims))
+    graph = op.graph
+    exact = exact_count(extent, None if graph is None else graph.position_extents)
+    if exact is not None:
+        if exact <= 0:
+            return None
+        source = ONE
+    else:
+        analysis = None if graph is None else CountAnalysis(graph)
+        scales = None if analysis is None else analysis.positive(extent)
+        if (scales is None and analysis is not None and not isinstance(selector, slice)
+                and analysis.raw(extent) == (ONE,)):
+            scales = (ONE,)  # A successful integer or nonempty table selection has a positive input count.
+        if not scales:
+            return None
+        source = next((s for s in scales if ONE.le(s) and all(t.le(s) for t in scales)), None)
+        if source is None:
+            return None
+    effective = exact
+    if feature in select:
+        if exact is not None:
+            lo, hi = select[feature]
+            effective = _crop_count(exact, lo, hi)
+        else:
+            return None  # a second selection here needs the rounded, cropped extent
+    base = None if effective is not None else _base_extent(extent, graph)
+    if base is not None and isinstance(selector, slice) and not range(base)[selector]:
+        raise DerivationError(f"{y.name}: the position selection {selector} keeps no entries at the base build "
+                              f"(extent {base})")
+    selected = _selected_size(selector, source, effective, extent)
+    if selected is None:
+        return None
+    target, repeats, count, may_empty = selected
+    shared = total_size(tuple(x.dims[k] for k in select if k != feature))
+    return Selection(shared + target, shared + source, repeats, axis, count, may_empty and base is None)
+
+
+class _Undeclared(Exception):
+    pass
+
+
+def _empty_below(index: slice, settled: int) -> bool:
+    """Whether ``index`` keeps no entries at some extent n < ``settled``: the clamped bounds' gap is linear in n
+    between the breaks where n passes |start| or |stop|, so its least is at a break or an end (int bounds,
+    `_slice_extent` casts them)."""
+    ends = (abs(index.start or 0), abs(index.stop or 0))
+    candidates = {1, settled - 1} | {end + delta for end in ends for delta in (-1, 0, 1)}
+    return any(not range(n)[index] for n in candidates if 1 <= n < settled)
+
+
+def _base_extent(extent, graph) -> int | None:
+    """``extent`` at the base build where the graph declares it (dims' base sizes, traced input axes); else None."""
+    def leaf(value):
+        if isinstance(value, Dim) and value.base_size is not None:
+            return value.base_size
+        extents = {} if graph is None else graph.position_extents
+        if isinstance(value, tuple) and value[0] == "input" and value[1:] in extents:
+            return extents[value[1:]][0]
+        raise _Undeclared
+    try:
+        return count_value(extent, leaf)
+    except _Undeclared:
+        return None
+
+
+def _crop_count(size: float, lo, hi) -> int:
+    return round(hi * size) - round(lo * size)
+
+
+def _slice_extent(extent, index: slice) -> tuple | None:
+    start, stop, step = index.start, index.stop, index.step
+    if not all(i is None or _is_integer(i) for i in (start, stop, step)) or (step is not None and step <= 0):
+        return None
+    start, stop, step = (None if i is None else int(i) for i in (start, stop, step))     # np.int64 bounds overflow
+    return ("slice", extent, start or None, stop, step)
+
+
+def _selected_size(index, source: Mono, exact: int | None, extent):
+    """Count scale, possible aliasing, output axis extent under PyTorch indexing, and whether some extent empties it."""
+    if _is_integer(index):
+        return (ONE, False, None, False) if exact is None or -exact <= index < exact else None
+    if isinstance(index, slice):
+        if (count := _slice_extent(extent, index)) is None:
+            return None
+        index = slice(*count[2:])                  # its bounds as Python ints
+        if exact is not None:
+            count = len(range(exact)[index])
+            return (ONE, False, count, False) if count else None
+        start, stop = index.start, index.stop
+        if start is not None and start < 0 and stop is not None and stop >= 0:
+            return None      # a negative start can overtake a fixed stop
+        settled = 1 + abs(start or 0) + abs(stop or 0)      # emptiness is the same at every extent from here
+        if not range(settled)[index]:
+            return None      # empty at every large extent; an empty crop at a small one is refused by `run`
+        grows = (start is None or start >= 0) and (stop is None or stop < 0)
+        if not grows and (limit := len(range(1)[index])) == len(range(max(2, abs(start or 0), abs(stop or 0)))[index]):
+            count = limit
+        return (source if grows else ONE), False, count, _empty_below(index, settled)
+    if not isinstance(index, (tuple, list, np.ndarray)) or not all(isinstance(i, (int, np.integer, np.bool_))
+                                                                    for i in index):
+        return None      # no integer or boolean table: its count is not derived
+    table = np.asarray(index)
+    if table.ndim != 1 or not table.size:
+        return None
+    if table.dtype == bool:
+        count = int(table.sum())
+        # Boolean indexing itself requires the mask length to match the axis.
+        return (ONE, False, count, False) if count and source == ONE and exact in (None, table.size) else None
+    if table.dtype.kind != "i" or (exact is not None and any(not -exact <= int(i) < exact for i in table)):
+        return None
+    signed = table < 0
+    if exact is not None:
+        table = np.where(signed, table + exact, table)
+    aliases = len(np.unique(table)) < table.size or (exact is None and signed.any() and not signed.all())
+    return ONE, bool(aliases), int(table.size), False
+
+
 def _base_count(dims) -> int | None:
     """The number of feature entries at the traced base shape (None: a dim without a base size)."""
     sizes = [d.base_size for d in dims]
@@ -753,7 +1026,7 @@ def _kept(op) -> dict | None:
     index, in the input's executed layout), or None where the selected executed axis is not a feature dim placed once."""
     x = op.inputs[0]
     kept = dict(op.attrs.get("feature_select", {}))
-    for k, interval in op.attrs.get("select", {}).items():
+    for k, interval in _crops(op.attrs).items():
         axis = _feature_axis(x, 2 + k)
         if axis is None:
             return None
@@ -799,13 +1072,3 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
         return None                                   # the regroup may fold positions in
     return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot
 
-
-def repeats_positions(op) -> bool:
-    """Whether a position selection's fixed table may name a position twice: a repeat, or negative and nonnegative
-    indices (which may coincide; the extent is not read)."""
-    index = op.attrs.get("position_index")
-    index = index[1] if isinstance(index, tuple) else index
-    if index is None or isinstance(index, (Integral, slice)):
-        return False
-    table = np.asarray(index)
-    return table.dtype != bool and (len(np.unique(table)) < table.size or bool((table < 0).any() and (table >= 0).any()))

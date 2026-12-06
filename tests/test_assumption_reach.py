@@ -8,12 +8,16 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import (_SUPPLIED, BOUNDED_RADIAL_SHARE, CHECKS, DECAY_EQUILIBRIUM, DataLaw, Decided,
-                                       Decision, Irreducible, NotMaximal, RANDOM_BACKWARD_INDEPENDENCE, Rung, Stated,
-                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
+from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, validate
+from tensor_engine.assumptions import (_SUPPLIED, BOUNDED_RADIAL_SHARE, CHECKS, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                                       DECAY_EQUILIBRIUM, DataLaw, Decided, Decision, Irreducible, NotMaximal,
+                                       RANDOM_BACKWARD_INDEPENDENCE, Rung, Stated, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+                                       VALUES_GRADIENT_INDEPENDENCE, supplied)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.linear import LINEAR_BACKWARD_RANDOM
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.roles import blocks
+from tensor_engine.solve import upstream_params
 from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
 from tools import assumption_reach as reach
@@ -737,3 +741,16 @@ def test_a_check_that_raises_is_never_confirmed(monkeypatch):
     monkeypatch.setattr(validate, "floor_branch", broken)
     with pytest.raises(RuntimeError, match="failed to run"):
         _assessed()
+
+
+def test_a_backward_reading_in_a_repeated_block_charges_the_earlier_layers():
+    """A later layer's attend backward rows reach the earlier layers' weights through the stream: every parameter
+    upstream of the block's output, W_o and the MLP's included, carries them, not only those upstream of attend."""
+    g = deep_transformer()
+    d = derive(g)
+    (attend,) = (op for op in g.ops if op.kind == "attend")
+    (block,) = blocks(g).values()
+    reached = upstream_params([*attend.inputs, block.output])
+    assert reached - upstream_params(attend.inputs)          # the block's feedback adds parameters
+    for premise in (COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE):
+        assert reached <= {name for name, stated in d.param_stated.items() if premise in stated}, premise.name

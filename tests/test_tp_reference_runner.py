@@ -139,7 +139,7 @@ def test_generic_bases_split_a_dim_over_its_declared_part():
 
 def _assert_executed_regroups(graph, base):
     check_regroups(graph, base)
-    ctx = SimpleNamespace(size=lambda dim: base[dim.name])
+    ctx = SimpleNamespace(size=lambda dim: base[dim.name], guard_shape_counts=True)
     for op in graph.ops:
         if not op.inputs or not of(op).keeps_entries(op):
             continue

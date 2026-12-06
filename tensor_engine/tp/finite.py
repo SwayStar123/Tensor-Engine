@@ -25,7 +25,14 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     ``base_eps`` is the value run.
     """
     torch.manual_seed(seed)
-    model = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), base_depth or {}))
+    base_seq = base_batch = None
+    if tokens is not None:
+        if all(ratios.get(axis, 1) == 1 for axis in graph.seq.axes):
+            base_seq = tokens.shape[1]
+        if all(ratios.get(axis, 1) == 1 for axis in graph.batch.axes):
+            base_batch = tokens.shape[0]
+    model = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), base_depth or {},
+                                                       base_seq=base_seq, base_batch=base_batch))
     base_eps = DEFAULT_EPS if base_eps is None else base_eps
     groups = _measuring_param_groups(model, base_lr, base_eps, optimizer=optimizer, base_betas=betas)
     opt = EngineOptimizer(groups, momentum=momentum)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
+from ..counts import is_batch_axis
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
@@ -53,8 +54,11 @@ class ScoreBias(AddedParameter):
         if graph.seq.powers or graph.positions.powers:
             raise DerivationError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
                                   f"queries, {graph.seq} keys) needs its row-exposure law")
-        if x.physical_layout is not None:
-            raise DerivationError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
+        layout = x.physical_layout
+        if layout is not None and (len(layout) != 3 + len(x.dims) or layout[3:] != x.dims
+                                   or not (is_batch_axis(layout[0]) or layout[0] == 1)
+                                   or any(is_batch_axis(axis) or isinstance(axis, Dim) for axis in layout[1:3])):
+            raise DerivationError(f"score bias {name}: scores in the physical layout {layout}")
         if rows.size.powers:
             raise DerivationError(f"score bias {name}: its rows {rows} must be a fixed count, not scale")
         if not index or not index[0]:

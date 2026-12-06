@@ -22,11 +22,12 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
                                   ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
-                                  BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
+                                  BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_BACKWARD_SLICE,
+                                  CONCAT_FORWARD, EXPAND_FORWARD,
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
-                                  RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
+                                  RESHAPE_BACKWARD_REPEATED, RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
@@ -160,7 +161,7 @@ def test_elementwise_claims_exponent_readings():
                                                        {"b": 1, "size_b": half, "total": -half}]
     assert EXPAND_FORWARD.terms == ((("x", F(1)),),)
     assert RESHAPE_FORWARD.terms == ((("x", F(1)),),)
-    assert RESHAPE_BACKWARD_SCATTER.terms == (
+    assert RESHAPE_BACKWARD_SCATTER.terms == RESHAPE_BACKWARD_REPEATED.terms == (
         (("g", F(1)), ("output_size", F(1, 2)), ("input_size", F(-1, 2))),)
     # the sums over copies carry the same coefficients as the generic sum (claims.SUM_OF_MEAN_PLUS_NOISE)
     assert BROADCAST_BACKWARD_SUM.coef(0, "copies") == SUM_OF_MEAN_PLUS_NOISE.coef(0, "size")
@@ -523,16 +524,20 @@ def test_lerp_claims_drive_the_rule(monkeypatch):
 
 # needs rule integration
 def test_structural_claims_drive_the_rule(monkeypatch):
+    from tensor_engine.assumptions import CONCAT_SLICE_COUNTS
+    from tensor_engine.claims.core import claims_used, regimes_read
+
     patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "a", 2))
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X * 2, Y * 2]
     assert rules.delta(CONCAT_OP, [X, Y], [DX, None], None, _Ctx()) == [DX * 2]
     patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "size_a", 1))
     # every part goes through the claim's first (per-part) term
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X + CONCAT_OP.inputs[0].size / 2, Y + CONCAT_OP.inputs[1].size / 2]
-    # concat backward: a slice of g (claims.RESHAPE_FORWARD's gather)
-    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
-    assert rules.backward(CONCAT_OP, [X, X], G, None, None, INIT) == [G * 2, G * 2]
-    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", RESHAPE_FORWARD)
+    patch_claim(monkeypatch, rules, "CONCAT_BACKWARD_SLICE", _scaled(CONCAT_BACKWARD_SLICE, 0, "x", 2))
+    with claims_used() as used, regimes_read(2) as log:
+        assert rules.backward(CONCAT_OP, [X, X], G, None, None, INIT) == [G * 2, G * 2]
+    assert {c.name for c in used} == {"concat_backward_slice"}
+    assert set(log) == {(0, CONCAT_SLICE_COUNTS), (1, CONCAT_SLICE_COUNTS)}
     patch_claim(monkeypatch, rules, "EXPAND_FORWARD", _scaled(EXPAND_FORWARD, 0, "x", 2))
     assert rules.forward(EXPAND_OP, [X], None, _Ctx()) == [X * 2]
     patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
@@ -544,18 +549,60 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
                 _scaled(RESHAPE_BACKWARD_SCATTER, 0, "output_size", 1))
     graph = Graph()
-    source = graph.input("source", graph.dim("source_width", width=1))
-    selection = graph.slice(source, (graph.dim("selected"),), "selected").producer
+    source = graph.input("source", graph.dim("source_width", width=1, base_size=2))
+    selection = graph.slice(source, (graph.dim("selected", width=1),), "selected", select={0: (0, 0.5)}).producer
     assert rules.backward(selection, [X], G, None, None, TRAINING) == [
         G + selection.output.size - selection.inputs[0].size / 2]
+    # a table repeating a position reads its own bound (claims.RESHAPE_BACKWARD_REPEATED), not the injective identity
+    picked = graph.slice(source, source.dims, "picked", position_index=(1, [0, 0])).producer
+    patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_REPEATED", _scaled(RESHAPE_BACKWARD_REPEATED, 0, "g", 3))
+    assert rules.backward(picked, [X], G, None, None, TRAINING) == [
+        G * 3 + (picked.output.size - picked.inputs[0].size) / 2]
 
 
-def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
+@pytest.mark.parametrize("index, repeated", [([-1, 2], True), ([-1, 0], False)])
+def test_signed_position_aliases_use_the_known_extent(index, repeated):
+    from tensor_engine.graph import repeats_positions
+    from tensor_engine.torch_model import GraphModel, Shape
+
     graph = Graph()
-    source = graph.input("source", graph.dim("source_width"))
-    grown = graph.slice(source, (graph.dim("grown_width", width=1),), "grown").producer
-    with pytest.raises(DerivationError, match="injective selection"):
-        rules.backward(grown, [X], G, None, None, TRAINING)
+    d = graph.dim("d", base_size=1)
+    source = graph.input("source", d, encoding="dense")
+    picked = graph.slice(source, (d,), "picked", position_index=(1, index))
+    assert repeats_positions(picked.producer)  # The position extent is unknown.
+    source.layout = ("batch", 3, d)
+    assert repeats_positions(picked.producer) is repeated
+
+    x = torch.zeros(1, 3, 1, requires_grad=True)
+    model = GraphModel(graph, None, {}, Shape({"d": 1}, {}, {}))
+    selected = model.execute(picked.producer, [x], 0)
+    (dx,) = torch.autograd.grad(selected.sum(), x)
+    expected = [0.0, 0.0, 2.0] if repeated else [1.0, 0.0, 1.0]
+    torch.testing.assert_close(dx.flatten(), torch.tensor(expected))
+
+
+@pytest.mark.parametrize("n", [16, 256])
+def test_repeated_scatter_can_lose_energy_without_zero_fibre_sums(n):
+    from tensor_engine.assumptions import REPEATED_SELECTION
+    from tensor_engine.claims.positivity import READINGS, REPEATED_KEY
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    source = graph.input("source", d, encoding="dense")
+    source.layout = ("batch", 1, d)
+    picked = graph.slice(source, (d,), "picked", position_index=(1, [0, 0]))
+    model = GraphModel(graph, None, {}, Shape({"d": 16}, {"width": n / 16}, {}))
+    x = torch.zeros(1, 1, n, dtype=torch.float64, requires_grad=True)
+    row = torch.ones_like(x)
+    dy = torch.cat((row, (-1 + 1 / n) * row), dim=1)
+    selected = model.execute(picked.producer, [x], 0)
+    (dx,) = torch.autograd.grad(selected, x, dy)
+    torch.testing.assert_close(dx, row / n)
+    energy_ratio = (dx.square().sum() / dy.square().sum()).item()
+    assert energy_ratio == pytest.approx(1 / (n**2 + (n - 1)**2), abs=0)
+    assert READINGS[REPEATED_KEY] is REPEATED_SELECTION
+    assert REPEATED_KEY[2] in REPEATED_SELECTION.consequence
 
 
 # needs rule integration
@@ -669,17 +716,16 @@ def test_logit_scale_step_is_order_one():
             assert d.params["logit_scale"].mu == Mono(), (stream, opt.name)
 
 
-def test_concat_backward_in_training_follows_the_forward_shares():
-    """In training a downstream grown weight adds a part of g proportional to cat(xs): slice i gets g + x_i - x_cat
-    when that exceeds g. Parts at the same entry scale give g (no change for the engine's graphs); a size-1 part at
-    scale N next to a size-N part at scale 1 (cat ~ N^1/2) gets g + 1/2."""
+def test_concat_backward_scatter_bounds_a_small_part_at_every_gradient_scale():
+    """A size-1 part next to a size-N part (counts not proportional) reads the scatter bound sqrt(M / P) =
+    N^1/2 (claims.CONCAT_BACKWARD_SCATTER), at init and in training alike; equal parts read g."""
     g = Graph()
     wide, one, cat = g.dim("wide", width=1), g.dim("one"), g.dim("cat", width=1)
     x = g.input("x", g.dim("in"))
     op = g.concat([g.linear(x, wide, "Wa"), g.linear(x, one, "Wb")], (cat,), "cat").producer
     big = Mono.of(width=1)
     assert rules.backward(op, [Mono(), big], G, None, None, TRAINING) == [G, G + Mono.of(width=F(1, 2))]
-    assert rules.backward(op, [Mono(), big], G, None, None, INIT) == [G, G]
+    assert rules.backward(op, [Mono(), big], G, None, None, INIT) == [G, G + Mono.of(width=F(1, 2))]
     assert rules.backward(CONCAT_OP, [X, X], G, None, None, TRAINING) == [G, G]
 
 
@@ -985,6 +1031,30 @@ def test_product_change_moments_is_stated_by_every_product():
     assert stated("gain")           # x dw (claims.GAIN_DELTA)
     assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
     assert not stated("add")        # no product
+
+
+@pytest.mark.parametrize("n", [16, 256])
+def test_mul_change_can_exceed_the_factor_rms_reading(n):
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+    from tensor_engine.claims.credit import BRIDGES
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    a, b = (graph.input(name, d, encoding="dense") for name in ("a", "b"))
+    product = graph.mul(a, b, "product").producer
+    model = GraphModel(graph, None, {}, Shape({"d": 16}, {"width": n / 16}, {}))
+    e0 = torch.zeros(1, 1, n, dtype=torch.float64)
+    e0[..., 0] = 1
+    before = model.execute(product, [e0, e0], 0)
+    change = model.execute(product, [2 * e0, 2 * e0], 0) - before
+    torch.testing.assert_close(change, 3 * e0)
+    torch.testing.assert_close(change.square().mean(), 9 * before.square().mean())
+    factor_rms_product = e0.square().mean().item()
+    assert factor_rms_product == pytest.approx(1 / n)
+    assert change.square().mean().sqrt().item() / (3 * factor_rms_product) == pytest.approx(math.sqrt(n))
+    assert MUL_DELTA.name in PRODUCT_CHANGE_MOMENTS.consequence
+    assert BRIDGES[MUL_DELTA.name] == "conditional"
 
 
 def test_exp_subgaussian_claims_hold_on_gaussian_samples():

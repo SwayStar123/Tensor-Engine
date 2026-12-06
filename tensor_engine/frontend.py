@@ -1483,7 +1483,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Returns:
         A :class:`Traced` bridge containing the structural graph, base sizes, and
         methods that apply rendered rules. The trace assumes the builds differ
-        only along the declared axes; unsupported or inconsistent operations raise
+    only along the declared axes; unsupported or inconsistent operations raise
         :class:`FrontendError` rather than being skipped.
     """
     if (widths is None) == (axes is None):
@@ -2092,6 +2092,7 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}
     ratios = ratios or {axis: 1.0 for axis in set(traced.bases) | set(traced.stacks.values())}
     engine = GraphModel(traced.graph, None, rules, Shape(base, ratios, blocks)).double()
+    engine._guard_shape_counts = False           # compare the unscaled op on the supplied runtime extents
     engine.factors = {op.output.name: 1.0 for op in traced.graph.free_scales}
     # each numeric constant at the forward's own law (`Traced.numeric_laws`), as the build executes it
     engine.numeric_scales = {key: (Mono.from_dict(law), "the forward's traced law")
@@ -9176,7 +9177,10 @@ class _Builder:
         if len(fractions) != 1:
             raise FrontendError(f"{n.name}: the slice keeps a different part of its axis in different builds "
                                 f"({sorted(fractions)}); only a fixed fraction of the axis is supported")
-        return fractions.pop()
+        lo, hi = fractions.pop()
+        if lo >= hi:
+            raise FrontendError(f"{n.name}: feature crop selects no entries")
+        return lo, hi
 
     def standard_layout(self, x: Value) -> bool:
         """Whether x is laid out as the executor's arrays: (batch, positions, *features)."""
@@ -9952,9 +9956,12 @@ class _Builder:
             raise FrontendError(f"{n.name}: a gather from a position axis whose extent differs between builds")
         x = self.position_layout(n, x, n.args[0])
         axes = list(x.axes)
-        axes[k] = Axis("pos")      # a fixed extent
+        axes[k] = Axis("pos")
         output = self.g.slice(x.tensor, self.feat_dims(axes), n.name, position_index=(k, index.tolist()))
-        output.layout = self.position_shape(n, axes)
+        if output.layout is None:
+            layout = list(self.position_shape(n, axes))
+            layout[k] = index.numel()
+            output.layout = tuple(layout)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def segment_base(self, n, base, source, k: int, method: str) -> None:

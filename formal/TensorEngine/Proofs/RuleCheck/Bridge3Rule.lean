@@ -116,26 +116,26 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hk : op.kind = "lerp") (hw : Upper A r qw σ) (h0 : Nonneg qg ∧ Nonneg qw) (K : ℝ)
       (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (qg N + qg N * qw N)) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (qg N * qw N)) :
       BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) f a qg [qga, qgb]
-  | reshape {op : OpInfo} {a : Assumptions} {xin : Exp} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
-      {qg qgx ratio : ℝ → ℝ} (hk : op.kind = "reshape") (hin : op.inputSizes = [xin])
-      (hratio : ∀ N : ℝ, 1 ≤ N → ratio N = N ^ val A r (op.outputSize.sub xin))
+  | reshape {op : OpInfo} {a : Assumptions} {yout xin : Exp} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
+      {qg qgx ratio : ℝ → ℝ} (hk : op.kind = "reshape")
+      (hout : op.scatterOutputSize = some yout) (hin : op.scatterInputSize = some xin)
+      (hratio : ∀ N : ℝ, 1 ≤ N → ratio N = N ^ val A r (yout.sub xin))
       (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (ratio N * qg N)) :
       BwdHyp A r op xs p f a qg [qgx]
   | passthrough {op : OpInfo} {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
       {qg qgx : ℝ → ℝ} (hk : op.kind = "bias" ∨ op.kind = "act" ∨ op.kind = "offset" ∨
         op.kind = "rope" ∨ op.kind = "stream") (h0 : Nonneg qg) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * qg N) : BwdHyp A r op xs p f a qg [qgx]
-  | concatInit {op : OpInfo} {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
-      {qg : ℝ → ℝ} {qs : List (ℝ → ℝ)} (hk : op.kind = "concat") (htr : a.gradientScale ≠ "training")
+  | concatSlice {op : OpInfo} {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
+      {qg : ℝ → ℝ} {qs : List (ℝ → ℝ)} (hk : op.kind = "concat") (hslice : op.concatSliceCounts = true)
       (hlen : qs.length = op.inputSizes.length) (h0 : Nonneg qg) (K : ℝ)
       (hid : ∀ q ∈ qs, ∀ N : ℝ, 1 ≤ N → q N ≤ K * qg N) : BwdHyp A r op xs p f a qg qs
-  | concatTraining {op : OpInfo} {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
-      {qg qc : ℝ → ℝ} {qs : List (ℝ → ℝ)} {cat : Exp} {cts : List Exp} (hk : op.kind = "concat")
-      (htr : a.gradientScale = "training") (hconcat : concat op (xs.map some) = pure cts)
-      (hcat : maxList cts = some cat) (hcatq : Lower A r qc cat) (h0 : Nonneg qg)
-      (hlen : xs.length ≤ op.inputSizes.length) (hq : qs.length = xs.length) (qx : List (ℝ → ℝ)) (K : ℝ)
-      (hslots : List.Forall₂ (fun x (p : (ℝ → ℝ) × (ℝ → ℝ)) => Upper A r p.2 x ∧ Nonneg p.2 ∧
-        ∀ N : ℝ, 1 ≤ N → p.1 N ≤ K * (qg N + qg N * p.2 N / qc N)) xs (qs.zip qx)) : BwdHyp A r op xs p f a qg qs
+  | concatScatter {op : OpInfo} {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
+      {qg : ℝ → ℝ} {qs : List (ℝ → ℝ)} (hk : op.kind = "concat") (hslice : op.concatSliceCounts = false)
+      (hlen : op.inputSizes.length = op.concatGainCounts.length) (hq : op.concatGainCounts.length = qs.length)
+      (h0 : Nonneg qg) (K : ℝ)
+      (hid : ∀ cq ∈ op.concatGainCounts.zip qs, ∀ N : ℝ, 1 ≤ N → cq.2 N ≤ K * (N ^ val A r cq.1 * qg N)) :
+      BwdHyp A r op xs p f a qg qs
   | add {op : OpInfo} {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
       {qg qga qgb : ℝ → ℝ} (hk : op.kind = "add") (h0 : Nonneg qg) (K : ℝ)
       (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * qg N) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * qg N) :

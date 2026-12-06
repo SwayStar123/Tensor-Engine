@@ -105,17 +105,76 @@ class _Unfixed(Exception):
     """A count expression's leaf with no value at every shape."""
 
 
-def exact_count(expr: CountExpr) -> int | None:
-    """``expr``'s value where it is the same at every shape (`count_value` over fixed dims only); None where it reads a
-    graph input's axis, the sequence length, the batch or a growing dim."""
+def exact_count(expr: CountExpr, position_extents=None) -> int | None:
+    """Evaluate a count expression over fixed dimensions and recorded fixed input axes."""
     def leaf(value):
         if isinstance(value, Dim) and value.extent is not None:
             return value.extent
+        if position_extents is not None and isinstance(value, tuple) and value[0] == "input":
+            base, scale = position_extents.get(value[1:], (None, None))
+            if scale == ONE:
+                return base
         raise _Unfixed
     try:
         return count_value(expr, leaf)
     except _Unfixed:
         return None
+
+
+def same_count(a: CountExpr, b: CountExpr, position_extents=None) -> bool:
+    """Whether two count expressions are equal at every shape: equal fixed values, or one polynomial normal form."""
+    if a == b:
+        return True
+    fixed = exact_count(a, position_extents), exact_count(b, position_extents)
+    if None not in fixed:
+        return fixed[0] == fixed[1]
+    return _polynomial(a, position_extents) == _polynomial(b, position_extents)
+
+
+def _polynomial(expr: CountExpr, position_extents) -> frozenset:
+    """``expr`` as {monomial: coefficient}, a monomial a frozenset of (atom, power): sums and products expanded, fixed
+    parts folded, every other node an atom over its arguments' normal forms."""
+    one = frozenset()
+    if (fixed := exact_count(expr, position_extents)) is not None:
+        return frozenset({(one, fixed)} if fixed else ())
+    if isinstance(expr, tuple) and expr[0] in ("add", "mul"):
+        terms = {one: 0 if expr[0] == "add" else 1}
+        for arg in expr[1:]:
+            part = dict(_polynomial(arg, position_extents))
+            if expr[0] == "add":
+                for key, coefficient in part.items():
+                    terms[key] = terms.get(key, 0) + coefficient
+            else:
+                product = {}
+                for (left, x), (right, y) in itertools.product(terms.items(), part.items()):
+                    powers = dict(left)
+                    for atom, power in right:
+                        powers[atom] = powers.get(atom, 0) + power
+                    key = frozenset(powers.items())
+                    product[key] = product.get(key, 0) + x * y
+                terms = product
+        return frozenset((key, coefficient) for key, coefficient in terms.items() if coefficient)
+    if isinstance(expr, tuple) and expr[0] != "input":
+        expr = (expr[0], *(arg if arg is None or isinstance(arg, (bool, float)) else _polynomial(arg, position_extents)
+                           for arg in expr[1:]))
+    return frozenset({(frozenset({(expr, 1)}), 1)})
+
+
+def same_layout(a: tuple | None, b: tuple | None, position_extents=None) -> bool:
+    """Whether two physical layouts place the same feature dims and equal counts (`same_count`) on every axis."""
+    return (a is not None and b is not None and len(a) == len(b)
+            and all(x == y or not isinstance(x, Dim) and not isinstance(y, Dim) and same_count(x, y, position_extents)
+                    for x, y in zip(a, b)))
+
+
+def repeats_positions(op) -> bool:
+    """Whether a resolved reshape selection may name an entry twice."""
+    if op.kind != "reshape" or "position_index" not in op.attrs:
+        return False
+    from .primitives.reshape import effective_selection
+
+    selected = effective_selection(op)
+    return selected is not None and selected.repeats
 
 
 @dataclass(frozen=True)
@@ -313,6 +372,13 @@ class Tensor:
         return self.layout
 
     @property
+    def may_be_nonfinite(self) -> bool:
+        """Whether masks or empty softmax rows can make this tensor nonfinite."""
+        from .primitives.base import may_be_nonfinite
+
+        return may_be_nonfinite(self)
+
+    @property
     def size(self) -> Mono:
         return total_size(self.dims)
 
@@ -328,6 +394,7 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
+    graph: "Graph | None" = field(default=None, repr=False)    # shape rules use the graph's input extents
 
     @property
     def has_copies(self) -> bool:
@@ -648,7 +715,7 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
+        op = Op(kind, inputs, None, param, attrs, graph=self)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)

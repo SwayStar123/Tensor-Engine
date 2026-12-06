@@ -568,7 +568,7 @@ def _cut_input_1_of_mul(monkeypatch):
     from tensor_engine.primitives.mul import Mul
     from tests.patching import patch_claim
     patch_claim(monkeypatch, claims, "MUL_BACKWARD", replace(claims.MUL_BACKWARD, unattained="test"))
-    monkeypatch.setattr(Mul, "unattained_inputs", lambda self, op, claim, graph: frozenset({1}))
+    monkeypatch.setattr(Mul, "unattained_inputs", lambda self, op, claim, graph, zero: frozenset({1}))
 
 
 def test_an_unattained_backward_result_weakens_only_its_input(monkeypatch):

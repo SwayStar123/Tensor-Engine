@@ -492,7 +492,8 @@ def _route(fault=None):
     scores, values = g.input("s", over, encoding="dense"), g.input("v", (over, g.dim("d", base_size=2)),
                                                                    encoding="dense")
     top, top_base = {"outgrows": lambda: (WIDE, 2), "base": lambda: (Mono(), None),
-                     "derived": lambda: (g.dim("k", base_size=2), 2)}.get(fault,
+                     "derived": lambda: (g.dim("k", base_size=2), 2),
+                     "shrinking": lambda: (g.dim("k", base_size=2, width=-1), None)}.get(fault,
                                                                           lambda: (g.dim("k", base_size=2), None))()
     misused = {"eps": {"eps": 0.5, "normalize": False}, "negative": {"eps": -0.5}, "buffer": {"buffer": "bias"}}
     return g.route(values if fault == "scores" else scores, scores if fault == "values" else values, over, top,
@@ -575,8 +576,8 @@ def _route_trace(fault=None):
 
 ROUTE = {
     "tensor_engine.primitives.route:Route.route": _keyed(lambda fault=None: _route(fault), [
-        {"fault": f} for f in ("scores", "values", "outgrows", "base", "derived", "missing", "eps", "negative",
-                               "buffer")]),
+        {"fault": f} for f in ("scores", "values", "outgrows", "base", "derived", "shrinking", "missing", "eps",
+                               "negative", "buffer")]),
     "tensor_engine.primitives.route:Route.limit": _keyed(_routed_limit, [{"fault": "wide"}, {"fault": "biased"}],
                                                                   LimitRefusal),
     "tensor_engine.primitives.route:Route.trace": _keyed(_route_trace, [

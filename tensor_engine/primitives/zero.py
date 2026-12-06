@@ -18,6 +18,7 @@ class Zero(Primitive):
     sums_operands = False
     unit_constant = False
     layout_preserving = True
+    finite_output = True
     affine = True
     builders = ("zero",)
     # exponents have no additive zero: the forward keeps the source's finite upper bound while the exact-zero hooks below

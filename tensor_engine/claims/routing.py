@@ -432,6 +432,7 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
+_ROUTE_PRODUCT = "upper_only: the selected members' weight-change times value-change products can sum to zero"
 _TIES = "upper_only: product terms of a change can cancel (ties)"
 _POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
               "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
@@ -486,8 +487,10 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
     # most the values' scale)
     **{("route", "delta", "mul_delta", term, role): TIES_CONDITIONAL for term, roles in (
-        (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")),
-        (2, ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain"))) for role in roles},
+        (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")))
+       for role in roles},
+    **{("route", "delta", "mul_delta", 2, role): _ROUTE_PRODUCT
+       for role in ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain")},
     **{("route", "delta", "route_weight_change", 0, role):
        "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale"
        for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0")},

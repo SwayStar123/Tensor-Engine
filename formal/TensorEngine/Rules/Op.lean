@@ -87,6 +87,12 @@ structure OpInfo where
   -- act: reads its input under assumptions.nonpositive_input (`act.nonpositive_read`)
   nonpositiveInput : Bool := false
   floorBound : Bool := false         -- primitives.base.floor_bound: the floored divisor is at or below its eps
+  repeatedSelection : Bool := false  -- reshape: its position table may repeat a position (`graph.repeats_positions`)
+  reshapeSelection : Bool := false   -- reshape: selects entries instead of reindexing all entries bijectively
+  scatterOutputSize : Option Exp := none  -- reshape: executed output count with shared axes cancelled
+  concatSliceCounts : Bool := false
+  concatGainCounts : List Exp := []  -- concat: powers of rM/P, one per original part
+  scatterInputSize : Option Exp := none   -- reshape: executed input count with shared axes cancelled
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   inFeatures : List (Option Exp) := []   -- [t.dims[-1].size for t in op.inputs] (none: an input without dims)

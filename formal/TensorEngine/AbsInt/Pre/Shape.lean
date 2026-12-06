@@ -39,11 +39,11 @@ def identityExec : Precond Ω := fun _ _ _ _ n _ ins od =>
   ∃ d v, ins.dims = [d] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
     n.exec = (fun _ _ xs => xs.headD fun _ => 0) ∧ n.κ = passκ ∧ n.law = passLaw ∧ od = d
 
-/-- Reshape: one input of size `d`, no pretrained grown part, `exec` is `Ops.reindex` by a bijection `σ N` of the
-    `od N` output entries onto the `d N` input entries (a slice or scatter is excluded), constants `passκ`, law
-    `passLaw`. -/
+/-- The bijective reshape arm: one input of size `d`, no pretrained grown part, and `Ops.reindex` by a bijection
+    from the `od N` output entries onto the `d N` input entries. Constants `passκ` and law `passLaw`. -/
 def reshapeExec : Precond Ω := fun _ _ _ _ n _ ins od =>
   ∃ d v, ins.dims = [d] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
+    n.op.op.reshapeSelection = false ∧
     ∃ σ : ∀ N, Fin (od N) → Fin (d N), (∀ N, Function.Bijective (σ N)) ∧
       n.exec = (fun N _ xs i => if h : i < od N then
         Ops.reindex (σ N) (fun t : Fin (d N) => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0) ∧ n.κ = passκ ∧

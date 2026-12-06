@@ -11,9 +11,10 @@ from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
 from ..claims import KEY_POSITION_NULL
+from ..counts import is_batch_axis
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, extent, factor, key_count, least, spread
+from ..lipschitz import OpBound, extent, factor, key_count, layout_of, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
@@ -93,6 +94,18 @@ class Contract(Primitive):
     def index_map(self, op):
         # at the queries, every key's position read
         return IndexMap((Map(), Map("all")), None)
+
+    def output_layout(self, op):
+        layouts = [layout_of(x) for x in op.inputs]
+        if any(layout is None or len(layout) != 2 + len(x.dims) or layout[2:] != x.dims
+               or not (is_batch_axis(layout[0]) or layout[0] == 1)
+               or isinstance(layout[1], Dim) or is_batch_axis(layout[1])
+               for x, layout in zip(op.inputs, layouts)):
+            return None
+        a, b = layouts
+        if a[0] != b[0] and 1 not in (a[0], b[0]):
+            return None
+        return (b[0] if a[0] == 1 else a[0], a[1], b[1], *op.output.dims)
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free

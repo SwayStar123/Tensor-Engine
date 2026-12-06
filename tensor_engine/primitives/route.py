@@ -50,7 +50,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBE
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
-                           NotDerived, Stated, Structure)
+                           Coherence, NotDerived, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
@@ -385,7 +385,7 @@ RANKING, STEP = Input(2), Change(2)
 SWAPPED = Saturate(Times(Sub(STEP, RANKING), Str("route_margin_exponent")), ONE_)
 FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
           claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
-PRODUCT = Sum(DA_DB, GAIN)     # the changes' product, aligned: an upper bound (`ALIGNED_ROUTED_PRODUCT`)
+PRODUCT = Sum(DA_DB, GAIN)     # the changes' product at the declared alignment (aligned: `ALIGNED_ROUTED_PRODUCT`)
 HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, PRODUCT), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
@@ -519,7 +519,8 @@ class Route(Primitive):
         flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
+                + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) and (
+                    assumptions is None or assumptions.activation_alignment == Coherence.ALIGNED) else ())
                 + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
@@ -572,6 +573,8 @@ class Route(Primitive):
             raise ValueError(f"route {name}: values must have dims ({over}, *d), not {values.dims}")
         top_dim = top if isinstance(top, Dim) else None
         k = top.size if isinstance(top, Dim) else top
+        if top_dim is not None and not ONE.le(k):
+            raise ValueError(f"route {name}: top dimension {top_dim.name} may shrink below the minimum count of one")
         if not k.le(over.size):
             raise ValueError(f"route {name}: k = {k} may outgrow the group {over} = {over.size}")
         if top_dim is None:
@@ -704,6 +707,9 @@ class Route(Primitive):
         return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def output_layout(self, op):
+        return self.common_lead_layout(op)       # `torch_ops.route` gathers members on the inputs' common lead
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),

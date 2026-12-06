@@ -194,7 +194,10 @@ def test_feature_selection_first_step_pads_the_kept_feature(operation):
     traced = trace(Selection, lambda _: (torch.ones(2, 3, 3),), (8, 16), {"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.attrs.get("slice"))
     x = torch.ones(2, 3, 3, dtype=torch.float64, requires_grad=True)
-    output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    model = GraphModel(traced.graph, None, {}, Shape(traced.base_sizes, {}, {}))
+    output = model.execute(op, [x], 0)
     gradient, = torch.autograd.grad(output.sum(), x)
     assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
     sizes = traced.base_sizes
@@ -321,6 +324,83 @@ def test_growing_position_selection_is_rejected(selection, check):
     with pytest.raises(FrontendError, match="getitem.*indexing selection from a growing position axis"):
         trace(Selection, lambda m: (torch.ones(2, m.width, 3),),
               (8, 16), {"x": "BTF"}, check=check)
+
+
+# [-1, 0] names two positions at the traced fixed extent 3 (the executor refuses extent 1, where they alias); a
+# hand-built axis of no fixed extent may alias them
+@pytest.mark.parametrize("index, positions, repeated", [([-1, 2], (3,), True), ([-1, 0], (3, 1), False),
+                                                       ([0, 2], (3,), False)])
+@pytest.mark.parametrize("tensor_index", [False, True])
+def test_position_selection_reads_possible_aliases_after_setup(index, positions, repeated, tensor_index):
+    from tensor_engine import rules
+    from tensor_engine.assumptions import REPEATED_SELECTION
+    from tensor_engine.claims.attainment import InitStructure
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.graph import repeats_positions
+    from tensor_engine.parameterization import Rule
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.up = nn.Linear(4, width, bias=False)
+            if tensor_index:
+                self.register_buffer("index", torch.tensor(index))
+
+        def forward(self, x):
+            return self.up(x)[:, self.index if tensor_index else index, :]
+
+    traced = trace(Selection, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if "position_index" in op.attrs)
+    assert repeats_positions(op) is repeated
+    with claims_used() as used:
+        assert rules.backward(op, [ONE], ONE, None, None, Assumptions()) == [ONE]
+    assert {c.name for c in used} == {"reshape_backward_repeated" if repeated else "reshape_backward_scatter"}
+    assert (REPEATED_SELECTION in InitStructure(traced.graph, frozenset(), {}).charged()) is repeated
+
+    native = Selection(16)
+    forward = native.forward
+    rule = Rule("up.weight", "width × 4", Mono.of(width=-1), ONE, ONE, ONE, role=None, stock=None, status=Status.STEPPED)
+    traced.apply_multipliers(native, {rule.param: rule}, {"width": 16})
+    assert parametrize.is_parametrized(native.up, "weight")
+    assert native.forward == forward
+
+    traced.graph.freeze(*traced.graph.params)
+    model = GraphModel(traced.graph, None, {}, Shape(traced.base_sizes, {"width": 2}, {}))
+    cap = len(index) if repeated else 1
+    for count in positions:
+        captured = []
+        with native.up.register_forward_hook(lambda _, args, output: captured.append(output)):
+            selected = native(x=torch.randn(2, count, 4))
+        hidden, = captured
+        if count == 1:
+            with pytest.raises(ValueError, match="selected axis 1 has extent 1, expected 3"):
+                model.execute(op, [hidden], 0)
+            single = Graph()
+            d = single.dim("hidden", base_size=16)
+            x = single.input("hidden", d, encoding="dense")
+            pick = single.slice(x, (d,), "picked", position_index=(1, index))
+            assert repeats_positions(pick.producer)
+            cap = len(index)
+            build = GraphModel(single, None, {}, Shape({"hidden": 16}, {}, {}, base_seq=1))
+            executed = build.execute(pick.producer, [hidden], 0)
+        else:
+            executed = model.execute(op, [hidden], 0)
+        torch.testing.assert_close(executed, selected)
+        assert selected.shape == (2, len(index), 16)
+        gate = torch.ones_like(selected)
+        expected = torch.zeros_like(hidden).index_add_(1, torch.tensor(index) % count, gate)
+        for output in (selected, executed):
+            grad, = torch.autograd.grad(output, hidden, gate, retain_graph=count == 1)
+            torch.testing.assert_close(grad, expected)
+            energy_ratio = (grad.square().sum() / gate.square().sum()).item()
+            assert energy_ratio <= cap
+            if count == 1:
+                assert energy_ratio == cap == 2
+                gate_cancel = gate.clone()
+                gate_cancel[:, 1] = -1 + 1 / 16
+                cancelled, = torch.autograd.grad(output, hidden, gate_cancel)
+                torch.testing.assert_close(cancelled, torch.full_like(hidden, 1 / 16))
 
 
 def test_runtime_id_comparison_is_rejected():

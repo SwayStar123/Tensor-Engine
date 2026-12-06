@@ -509,6 +509,18 @@ class RuleSet:
     ranks: int | None = None
     # reads its weights' logits after its inputs (`rules.operands`) and its input's Gram overlap (P36)
     reads_logits: bool = False
+    # Forward and nonempty changes read real RMS; the Lean model takes only real-valued inputs.
+    finite_rms_inputs: bool = False
+
+    def rms_refusal(self, op) -> str | None:
+        if not self.finite_rms_inputs:
+            return None
+        from ..primitives import of
+        from ..primitives.base import hidden_held, may_be_nan
+        visible = of(op).reads_visible_entries(op)
+        if any(may_be_nan(t) or not hidden_held(t) if visible else t.may_be_nonfinite for t in op.inputs):
+            return f"{op.kind} {op.output.name}: input may be nonfinite, so it has no finite whole-tensor RMS reading"
+        return None
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:

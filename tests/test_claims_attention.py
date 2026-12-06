@@ -142,7 +142,7 @@ def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
                   -3: F(1, 180), 3: F(1, 180)}
     assert [sum(p * x ** k for x, p in quadrature.items()) for k in range(7)] == [1, 0, 1, 0, 3, 0, 15]
     ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": 1}, size=lambda dim: dim.base_size,
-                          numel=lambda dims: prod(dim.base_size for dim in dims))
+                          numel=lambda dims: prod(dim.base_size for dim in dims), guard_shape_counts=True)
     input_ms = output_ms = F(0)
     for coordinates in product(quadrature, repeat=n):
         probability = prod(quadrature[x] for x in coordinates)

@@ -117,7 +117,7 @@ def obl_linear_fresh_gaussian_identity : Prop :=
 def obl_grouped_fresh_gaussian_identity : Prop :=
   AbsInt.obl_grouped_fresh_gaussian
 
-/-- Hypotheses: One input, no pretrained part, Ops.reindex by a bijection of the entries. Conclusion: Exponent ξ, the input's certificate (moment facts and deps; the row layout dropped). Local.
+/-- Hypotheses: One input, no pretrained part, the bijective reshape rule arm and Ops.reindex by a bijection of the entries. Conclusion: Exponent ξ, the input's certificate (moment facts and deps; the row layout dropped). Local.
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate where every node meets the precondition of a proved obligation of its kind; the local transfer of its kinds under `Pre.reshapeExec`. -/
 def obl_reshape_bijection_identity : Prop :=
   AbsInt.obl_reshape_bijection
@@ -262,7 +262,7 @@ def obl_contract_self_diagonal_identity : Prop :=
 def obl_identity_step_identity : Prop :=
   AbsInt.obl_identity_step
 
-/-- Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; executed as Ops.reindex by a bijection of the entries at init and at step t. Conclusion: Change exponents per channel the input's (RESHAPE_FORWARD of the change): (hi_Δ, lo_Δ when two-sided, N0_Δ); init the input's certificate. Local.
+/-- Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. The bijective reshape rule arm executes Ops.reindex by a bijection at init and at step t. Conclusion: Change exponents per channel the input's (RESHAPE_FORWARD of the change): (hi_Δ, lo_Δ when two-sided, N0_Δ); init the input's certificate. Local.
     Used by: verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s sweep for graphs without stream ops): every tensor's init expected mean square and its change's expected moment within its step certificate where every node meets the precondition of a proved obligation of its kind; the local transfer of its kinds under `Pre.reshapeStep`. -/
 def obl_reshape_step_identity : Prop :=
   AbsInt.obl_reshape_step

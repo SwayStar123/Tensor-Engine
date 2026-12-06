@@ -291,12 +291,12 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)
                             if gradient_formed(op, d, i))
 
-    def unattained_inputs(self, op, claim, graph):
+    def unattained_inputs(self, op, claim, graph, zero):
         """claims.COEFFICIENT_GRADIENT's Cauchy-Schwarz bound is shown attained for the mixing's gradient at no stream
         start (its `unattained`), so the edge is cut; along the feature count's axes the init reading is the
         independence one, which `bounds` keeps two-sided. The write's reads the branch, not a stream."""
         if claim.name != COEFFICIENT_GRADIENT.name:
-            return super().unattained_inputs(op, claim, graph)
+            return super().unattained_inputs(op, claim, graph, zero)
         return frozenset({1})
 
     def copy_flow(self, op, copies, shared):
@@ -445,6 +445,9 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                         c * r * write.numel ** 0.5 * branch.l2(), c * r * branch.numel ** 0.5 * write.l2()),
                        r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
                        also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
+
+    def output_layout(self, op):
+        return self.common_lead_layout(op)       # `hyper_update` mixes and writes on the inputs' common lead
 
     def run(self, op, xs, w, ctx):
         from ..torch_ops import hyper_update

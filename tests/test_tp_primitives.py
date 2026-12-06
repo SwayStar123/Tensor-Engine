@@ -417,7 +417,8 @@ def test_depth_tied_score_table_is_one_parameter_read_by_every_block(optimizer):
     assert "rel__1" not in model.params and "rel__0" in trace.updates[0]
 
 
-@pytest.mark.parametrize("kind", ["bias", "offset", "scale", "reshape", "gather", "expand", "concat"])
+@pytest.mark.parametrize("kind", ["bias", "offset", "scale", "reshape", "gather", "expand", "concat",
+                                  "concat_queries", "concat_batch"])
 def test_masked_score_maps_values_and_vjp(kind):
     from tensor_engine.primitives import of
     from tensor_engine.tp.program import LimitModel
@@ -440,20 +441,24 @@ def test_masked_score_maps_values_and_vjp(kind):
         output = g.slice(x, x.dims, "mapped", position_index=(2, [3, 1, 3, 0]))
     elif kind == "expand":
         output = g.expand(x, (g.dim("copies"), feature), "mapped", new=(0,))
-    else:
-        output = g.concat([x, x], x.dims, "mapped", along="positions")
+    else:       # joined along the keys, or along the queries (the limit joins the axis the finite run does)
+        axis = {"concat": None, "concat_queries": 1, "concat_batch": 0}[kind]
+        output = g.concat([x, x], x.dims, "mapped", along="positions", physical_axis=axis)
     g.loss(output)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD,
                        {"feature": 4, "left": 2, "right": 2, "copies": 2, "channel": 2}, virtual=2, sample=8)
     op = output.producer
-    values = torch.arange(96, dtype=torch.float64).reshape(2, 3, 4, 4) / 100
+    model.at_positions(2, 4)        # the queries and keys the selections and joins read
+    values = torch.arange(128, dtype=torch.float64).reshape(2, 4, 4, 4) / 100
     mask = torch.zeros_like(values, dtype=torch.bool)
     mask[:, :, 1] = True
     # Each row has visible entries, including after the repeated gather.
     node = Node(Series.of(values), ("B", "P", "K", feature), values.shape, "x", mask)
     inputs = [node] * len(op.inputs)
     mapped = of(op).limit(op, model, inputs, 0, "mapped")
+    if kind.startswith("concat"):         # the output-axis check `LimitModel` applies to a recorded layout
+        assert output.physical_layout is not None and model.act_axes(output) == mapped.axes
     finite_x = values.clone().requires_grad_()
     w = None if op.param is None else model.param(op, 0).value.coef(0).detach().requires_grad_()
     if kind == "scale":
@@ -1553,19 +1558,32 @@ def test_the_first_positions_query_cotangent_through_a_fixed_eps_norm_is_exact()
     assert any("vanishes with order 1" in why for why in free.values["q", 0].grad_refused)
 
 
-def test_compressed_attention_limit():
-    """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an indexer trained by an
-    objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together). The top-k selection reads
-    sampled contractions from init on, so only its refusal is checked there: the compressed branch past the selection
-    and every trained value (step 1) are not compared with execution."""
+@pytest.mark.parametrize("keys", ["joint", "pooled"])
+def test_compressed_attention_limit(keys):
+    """Window and top-k key masks, block softmax pooling and an indexer trained by an objective of its own; ``joint``:
+    one softmax over both key sets (stop_gradient, concat, keymask, pool, softmax, attend together), ``pooled``: the
+    pooled keys alone, rectangular scores (8 queries, 4 keys). The top-k selection reads sampled contractions from init
+    on, so only its refusal is checked there: the compressed branch past the selection and every trained value (step 1)
+    are not compared with execution."""
     from tensor_engine.primitives.keymask import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, ratios=(32,), inputs=inputs)
-    # the top-k's selector reads sampled indexer contractions (W_zi's at init, the trained W_qi's after), whose noise is
-    # not tracked: the selection and every value reading it (all of step 1: the loss reads it) are refused, not compared
-    assert [i.split(":")[0] for i in cmp.refusals] == ["far", "far"]
-    assert not {"far", "scores", "probs", "attended", "W_out"} & {name for _, (name, _) in cmp.rows}
+    graph = conformance_graph()
+    past = {"far", "scores", "probs", "attended", "W_out"}
+    if keys == "pooled":
+        graph.loss_inputs.pop()
+        graph.return_inputs.extend(graph.tensors[n] for n in ("near", "values"))
+        weights = graph.sink_softmax(graph.tensors["far"], "weights")
+        attended = graph.attend(weights, graph.tensors["kv_pooled"], "pooled_attention")
+        graph.loss(graph.linear(attended, graph.dims["classes"], "head"), CROSS_ENTROPY)
+        graph, past = graph.reaching(), {"far", "weights", "pooled_attention", "head"}
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(32,), inputs=inputs)
+    # each top-k's selector reads sampled indexer contractions (W_zi's at init, the trained W_qi's after), whose noise
+    # is not tracked: the selections and every value reading them (all of step 1: the loss reads them) are refused
+    selections = [op.output.name for op in graph.ops if op.kind == "keymask" and len(op.inputs) == 2]
+    assert selections == (["far", "grouped"] if keys == "joint" else ["far"])
+    assert [i.split(":")[0] for i in cmp.refusals] == selections * 2
+    assert not (past | set(selections)) & {name for _, (name, _) in cmp.rows}
     assert {t for t, _ in cmp.rows} == {0}
     assert_matches(cmp, 32, names={"near", "values", "kv_pooled", "scores_near", "scores_far"}, at_least=5,
                    stated=(NORMALISER_TAIL,), refusals=(UNTRACKED,))
@@ -3194,7 +3212,7 @@ def test_spatial_map_then_physical_reshape_preserves_executed_order(kind):
     output = graph.reshape(mapped, mapped.dims, "tokens")
     output.producer.attrs.update(physical_shape=("batch", 6, feature), source_batch_axis=0)
     model = _fixed_map_model(graph, {"feature": 2})
-    model.ctx = SimpleNamespace(size=model.layout.vsize)
+    model.ctx = SimpleNamespace(size=model.layout.vsize, guard_shape_counts=True)
     coefficients = torch.arange(12, dtype=torch.float64).reshape(1, 2, 2, 3)
     node = Node.leaf(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
     intermediate = of(mapped.producer).limit(mapped.producer, model, [node], 0, "mapped@0")
@@ -3406,7 +3424,8 @@ def reshape_on_pairwise_scores(**kwargs):
     g.loss(output)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, {"feature": 4, "channel": 2}, virtual=2, sample=8)
-    values = torch.arange(96, dtype=torch.float64).reshape(2, 3, 4, 4) / 100
+    model.at_positions(2, 4)
+    values = torch.arange(128, dtype=torch.float64).reshape(2, 4, 4, 4) / 100
     return output.producer, model, Node(Series.of(values), ("B", "P", "K", feature), values.shape, "x")
 
 
@@ -3430,7 +3449,7 @@ def test_pairwise_integer_position_selection_removes_its_axis_and_matches_the_ex
 def test_pairwise_reshape_refuses_a_moved_position_axis():
     from tensor_engine.primitives import of
 
-    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1))
+    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1, 3))     # queries and keys swapped
     with pytest.raises(LimitRefusal, match="moving pairwise position axes"):
         of(op).limit(op, model, [node], 0, "mapped")
 

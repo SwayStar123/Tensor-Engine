@@ -1,9 +1,4 @@
-/- The remaining lower-bound hypotheses of per-op theorems, derived: a concatenation's output scale (the backward rule
-   divides by it, `BwdHyp.concatTraining`'s `hcatq`) from its parts' lower bounds and claims.CONCAT_FORWARD's exact
-   size-weighted mean, when one part's term dominates the others (a computable check); the flat update's rank and cap
-   (`updateGains_flat_sound`'s `hrq`, `hRq`) from the sizes themselves: r = min(fan_in, fan_out) and the cap R are
-   counts, exact powers of N. -/
-import TensorEngine.Proofs.RuleCheck.Bridge3Rule
+/- Lower bounds for a concatenation's size-weighted mean and the flat update's rank and cap. -/
 import TensorEngine.Proofs.RuleCheck.Concat
 import TensorEngine.Proofs.RuleCheck.LowerBasic
 import TensorEngine.Proofs.RuleCheck.PerOp4
@@ -49,36 +44,6 @@ theorem concat_lower (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (parts : List (Option
       = (c * (n N * (cx * N ^ (2 * val A r x)))) / N ^ val A r tot by ring, div_le_iff₀ htp]
   have hnn : 0 ≤ n N := by rw [hn N hN]; exact Real.rpow_nonneg hN0.le _
   exact (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (hCx N hN) hnn) hc.le).trans (hid N hN)
-
-/-- `concat_lower` in the form `BwdHyp.concatTraining` reads it: the concatenation's terms `cts` of the inputs `xs`
-    and their max `cat`. -/
-theorem concat_total_lower (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (xs : List Exp) (tot : Exp)
-    (htot : dominantInputSize op = pure tot) (cts : List Exp) (hconcat : concat op (xs.map some) = pure cts) (cat : Exp)
-    (hcat : maxList cts = some cat) (x size : Exp)
-    (hmem : (x, size) ∈ ((xs.map some).zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size))
-    (hdom : cts.all (fun t' => t'.le (concatTerm x size tot)) = true)
-    (qc qx n : ℝ → ℝ) (hx : Lower A r qx x) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r size) (c : ℝ) (hc : 0 < c)
-    (hid : ∀ N : ℝ, 1 ≤ N → c * (n N * qx N) ≤ qc N * N ^ val A r tot) : Lower A r qc cat :=
-  concat_lower hr op (xs.map some) tot htot {} cts {} (by rw [hconcat]; rfl) x size hmem hdom qc qx n hx hn c hc hid
-    cat hcat
-
-/-- `BwdHyp.concatTraining` with its lower bound on the concatenation's scale derived (`concat_total_lower`) from a
-    dominating part's lower bound and claims.CONCAT_FORWARD. -/
-theorem bwdHyp_concatTraining_of_parts (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {a : Assumptions} {xs : List Exp}
-    {p : Option ParamScales} {f : Option Exp} {qg qc : ℝ → ℝ} {qs : List (ℝ → ℝ)} {cat tot : Exp} {cts : List Exp}
-    (hk : op.kind = "concat") (htr : a.gradientScale = "training") (hconcat : concat op (xs.map some) = pure cts)
-    (hcat : maxList cts = some cat) (htot : dominantInputSize op = pure tot) (x size : Exp)
-    (hmem : (x, size) ∈ ((xs.map some).zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size))
-    (hdom : cts.all (fun t' => t'.le (concatTerm x size tot)) = true)
-    (qpart n : ℝ → ℝ) (hx : Lower A r qpart x) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r size) (c : ℝ) (hc : 0 < c)
-    (hid : ∀ N : ℝ, 1 ≤ N → c * (n N * qpart N) ≤ qc N * N ^ val A r tot) (h0 : Nonneg qg)
-    (hlen : xs.length ≤ op.inputSizes.length) (hq : qs.length = xs.length) (qx : List (ℝ → ℝ)) (K : ℝ)
-    (hslots : List.Forall₂ (fun x (p : (ℝ → ℝ) × (ℝ → ℝ)) => Upper A r p.2 x ∧ Nonneg p.2 ∧
-      ∀ N : ℝ, 1 ≤ N → p.1 N ≤ K * (qg N + qg N * p.2 N / qc N)) xs (qs.zip qx)) :
-    BwdHyp A r op xs p f a qg qs :=
-  BwdHyp.concatTraining hk htr hconcat hcat
-    (concat_total_lower hr op xs tot htot cts hconcat cat hcat x size hmem hdom qc qpart n hx hn c hc hid)
-    h0 hlen hq qx K hslots
 
 /-! ### the flat update's rank -/
 

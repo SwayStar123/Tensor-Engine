@@ -17,9 +17,10 @@ def obl_identity_step : Prop :=
     StepKindSound (Ω := Ω) "stop_gradient" Pre.identityStep
 
 /-- `reshape_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with
-    channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; executed as Ops.reindex by a
-    bijection of the entries at init and at step t. Conclusion: Change exponents per channel the input's
-    (RESHAPE_FORWARD of the change): (hi_Δ, lo_Δ when two-sided, N0_Δ); init the input's certificate. Local. -/
+    channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. The bijective reshape rule arm
+    executes Ops.reindex by a bijection at init and at step t. Conclusion: Change exponents per channel the
+    input's (RESHAPE_FORWARD of the change): (hi_Δ, lo_Δ when two-sided, N0_Δ); init the input's certificate.
+    Local. -/
 def obl_reshape_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     StepKindSound (Ω := Ω) "reshape" Pre.reshapeStep

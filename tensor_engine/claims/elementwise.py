@@ -775,14 +775,11 @@ MUL_DELTA = Claim(
     bounds=Bounds.UPPER,
     used_by=("the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their "
              "sum gain)"),
-    statement=("The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: "
-               "(a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' "
-               "product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) "
-               "(deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales "
-               "is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each "
-               "term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose "
-               "change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept "
-               "index does not suffice)."),
+    statement=("The executed product change (`Ops.mulElem`) is (a + da)(b + db) - a b = da b + a db + da db. "
+               "For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) unconditionally, with equality "
+               "for a = b = da = db equal to any nonzero vector. Reading each product tensor from its factors' "
+               "RMS exponents requires `product change moments`; concentrated factors can violate it at init "
+               "or in training. Attaining the largest term also requires that the terms do not cancel to lower order."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     counts=(),
     terms_kind="bound",
@@ -1259,24 +1256,67 @@ LERP_DELTA = Claim(
 RESHAPE_FORWARD = Claim(
     name="reshape_forward",
     bounds=Bounds.EXACT,
-    used_by="rules.forward / rules.delta (reshape and slice: [x] / [dx])",
-    statement=("A reshape, permutation or slice of the features as executed (`Ops.reindex sigma x`: entry i is "
-               "x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)` or `x[a:b]`): for an injective "
-               "sigma (a slice or a permutation) m ms(out) <= n ms(x), so the output's scale is at most "
-               "sqrt(n / m) times the input's; for a bijection (a reshape or a permutation, m = n) the mean "
-               "square is exactly the input's. So [x] is exact for a reshape; for a slice (q out of a fused "
-               "qkv, n / m = 3) it is exact up to that constant only if the kept entries are alike (an "
-               "assumption: a slice of the features that holds all the energy has a larger scale than the "
-               "whole's, one that holds none a smaller). The same identity applies to a change dx. Deterministic."),
+    used_by="rules.forward / rules.delta (bijective reshape or permutation)",
+    statement=("A reshape or permutation that reindexes all the entries bijectively keeps their mean square "
+               "at init and in training, including the mean square of a change. A nonzero constant vector on a "
+               "nonempty input witnesses the equality."),
     terms=((("x", F(1)),),),
     lean_identity="""
-∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
-  (Function.Injective σ → (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ n * Ops.meanSquare n x) ∧
-  (Function.Bijective σ → Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x)
+∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ), Function.Bijective σ →
+  Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
   (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
+""",
+)
+
+RESHAPE_SELECTION = Claim(
+    name="reshape_selection",
+    bounds=Bounds.UPPER,
+    used_by="rules.forward / rules.delta (reshape selection)",
+    statement=("A selection with positive input and output counts n and m and at most r copies per input entry "
+               "has output energy at most r times input energy. Its whole-tensor RMS gain is at most "
+               "sqrt(r n / m): an injective selection has r = 1, and a fixed table has bounded r. "
+               "Concentrating nonzero input on an entry selected r times attains the bound. At init or in training "
+               "the selected energy can vanish, so the lower side requires a uniform positive retained-energy "
+               "fraction, separately for an activation and its change."),
+    terms=((('x', F(1)), ('input_size', F(1, 2)), ('output_size', F(-1, 2))),),
+    terms_kind="bound",
+    lean_identity="""
+(∀ (m n r : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
+  (∀ j, (Finset.univ.filter fun i => σ i = j).card ≤ r) →
+  (m : ℝ) * Ops.meanSquare m (Ops.reindex σ x) ≤ r * n * Ops.meanSquare n x) ∧
+  ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ) (c : ℝ), 0 < (m : ℝ) → 0 < c →
+    c * n * Ops.meanSquare n x ≤ m * Ops.meanSquare m (Ops.reindex σ x) →
+    c * ((n : ℝ) / m) * Ops.meanSquare n x ≤ Ops.meanSquare m (Ops.reindex σ x)
+""",
+    lean_scaling="""
+∀ (N ξ input_size output_size : ℝ), 0 < N →
+  (N ^ ({c0_x} * ξ + {c0_input_size} * input_size + {c0_output_size} * output_size)) ^ 2 =
+    (N ^ ξ) ^ 2 * N ^ input_size / N ^ output_size
+""",
+)
+
+CONCAT_BACKWARD_SLICE = Claim(
+    name="concat_backward_slice",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (concat: each part gets its slice of the output gradient)",
+    statement=("An injective slice of a cotangent of n entries into m positive entries has mean square at most "
+               "C times that of the cotangent when n <= C m. A uniform count ratio gives upper exponent g. "
+               "A nonzero cotangent supported on the slice attains C = n/m. A small part can violate the count "
+               "premise as sizes grow, and its entries can lack energy at init or in training: the lower side is "
+               "`concat part energy`, stated."),
+    terms=((('x', F(1)),),),
+    terms_kind="bound",
+    lean_identity="""
+∀ (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → ℝ) (C : ℝ), 0 < (m : ℝ) →
+  Function.Injective σ → (n : ℝ) ≤ C * m →
+  Ops.meanSquare m (Ops.reindex σ g) ≤ C * Ops.meanSquare n g
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 = (N ^ ({c0_x} * γ)) ^ 2
 """,
 )
 
@@ -1301,24 +1341,70 @@ RESHAPE_BACKWARD_SCATTER = Claim(
 """,
 )
 
+RESHAPE_BACKWARD_REPEATED = Claim(
+    name="reshape_backward_repeated",
+    bounds=Bounds.UPPER,
+    used_by=("rules.backward (a position selection whose fixed table may repeat a position: "
+             "`graph.repeats_positions`)"),
+    statement=("The backward of a selection of m output entries from n input entries whose table names each input "
+               "at most r times (`Ops.scatter`: each input entry accumulates its copies' gradients) has "
+               "n ms(scatter dy) <= r m ms(dy) by Cauchy-Schwarz on each fibre. A nonzero constant on one fibre "
+               "of size r > 0 and zero elsewhere attains the bound. Gradients can cancel or miss this fibre at init "
+               "or in training. For a fixed table, r is at most its length and has exponent 0, so the input "
+               "gradient's RMS exponent is at most g + (output_size - input_size) / 2."),
+    terms=((('g', F(1)), ('output_size', F(1, 2)), ('input_size', F(-1, 2))),),
+    terms_kind="bound",
+    lean_identity="""
+(∀ (m n r : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
+  (∀ j, (Finset.univ.filter fun i => σ i = j).card ≤ r) →
+  (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ r * m * Ops.meanSquare m dy) ∧
+  ∀ (m n r : ℕ) (σ : Fin m → Fin n) (j : Fin n) (c : ℝ),
+    (Finset.univ.filter fun i => σ i = j).card = r →
+    let dy : Fin m → ℝ := fun i => if σ i = j then c else 0
+    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = r * m * Ops.meanSquare m dy
+""",
+    lean_scaling="""
+∀ (N γ output_size input_size : ℝ), 0 < N →
+  (N ^ ({c0_g} * γ + {c0_output_size} * output_size + {c0_input_size} * input_size)) ^ 2 =
+    (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
+""",
+)
+
+CONCAT_BACKWARD_SCATTER = Claim(
+    name="concat_backward_scatter",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (concat: slice the cotangent and sum each part's broadcast copies)",
+    statement=("For a concat of M output entries, a part of P positive original entries receives the sum of the "
+               "cotangents of each entry's at most r broadcast copies. Its RMS is at most sqrt(r M / P) times "
+               "the whole cotangent's RMS. A cotangent constant and nonzero on a fibre of size r and zero elsewhere "
+               "attains the bound. The slice can have no energy or its copies can cancel at init or in training."),
+    terms=((("g", F(1)), ("gain_count", F(1, 2))),),
+    terms_kind="bound",
+    unattained="a diluted part's slice need not reach the bound, and broadcast copies can cancel",
+    lean_identity="""
+∀ (m n p r : ℕ) (slice : Fin m → Fin n) (copy : Fin m → Fin p) (g : Fin n → ℝ),
+  Function.Injective slice → (∀ j, (Finset.univ.filter fun i => copy i = j).card ≤ r) →
+  (p : ℝ) * Ops.meanSquare p (Ops.scatter copy (Ops.reindex slice g)) ≤ r * n * Ops.meanSquare n g
+""",
+    lean_scaling="""
+∀ (N γ gain_count : ℝ), 0 < N →
+  (N ^ ({c0_g} * γ + {c0_gain_count} * gain_count)) ^ 2 = (N ^ γ) ^ 2 * N ^ gain_count
+""",
+)
+
 CONCAT_FORWARD = Claim(
     name="concat_forward",
     bounds=Bounds.EXACT,
-    used_by=("the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the "
-             "parts; total = the largest part's size) and the training term of its backward. A positions concat's "
-             "parts all have the output's feature dims (size = total), so each reads its own scale: no position "
-             "joins features, and the max is the per-position envelope, not a position-weighted mean"),
-    statement=("The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square "
-               "ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share "
-               "m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so "
-               "ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact "
-               "identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times "
-               "the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, "
-               "m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and "
-               "refuses parts growing along different axes): the output's scale is exactly "
-               "max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of "
-               "their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at "
-               "scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic."),
+    used_by=("concat forward and delta read whole-tensor RMS with executed part counts. "
+             "Feature concat repeats each part uniformly on common rows, preserving its RMS and cancelling the "
+             "common rows in the shares. Position concat uses the sizes along the joined physical axis"),
+    statement=("For two finite parts of positive counts m and n, the concatenated mean square is "
+               "(m ms(a) + n ms(b)) / (m + n). Each part's share is a lower bound and their sum is at most twice "
+               "the larger. For a fixed number of parts, nesting gives the same weighted mean. With attained input "
+               "RMS exponents a and b and part count exponents sa and sb, the output RMS exponent is "
+               "max(a + (sa - total) / 2, b + (sb - total) / 2) when the total has a single leading exponent. "
+               "A nonzero constant in one nonempty part attains its share. A zero part contributes no energy "
+               "at init or in training."),
     terms=((("a", F(1)), ("size_a", F(1, 2)), ("total", F(-1, 2))),
            (("b", F(1)), ("size_b", F(1, 2)), ("total", F(-1, 2)))),
     counts=("size_a", "size_b", "total"),
@@ -1375,7 +1461,8 @@ CLAIMS: tuple[Claim, ...] = (
     BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT,
     RESIDUAL_FORWARD, RESIDUAL_BACKWARD,
     LERP_FORWARD, LERP_BACKWARD, LERP_DELTA,
-    RESHAPE_FORWARD, RESHAPE_BACKWARD_SCATTER, CONCAT_FORWARD, EXPAND_FORWARD,
+    RESHAPE_FORWARD, RESHAPE_SELECTION, RESHAPE_BACKWARD_SCATTER, RESHAPE_BACKWARD_REPEATED,
+    CONCAT_BACKWARD_SLICE, CONCAT_BACKWARD_SCATTER, CONCAT_FORWARD, EXPAND_FORWARD,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

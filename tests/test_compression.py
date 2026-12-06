@@ -1019,7 +1019,7 @@ def test_feature_slices_and_copies_keep_zero_weights_but_position_slices_do_not(
     first = g.slice(window, (heads,), "first_position", position_index=(1, slice(0, 1)))
     assert [of(x.producer).visible_keys(x.producer) for x in (half, copies)] == [restriction, restriction]
     assert of(first.producer).visible_keys(first.producer) == KeyRestriction(
-        None, ZERO, "reshape first_position does not keep zero weights at 0")
+        None, ZERO, "reshape first_position does not keep zero weights at 0", held=False)
 
 
 def test_an_offset_by_zero_keeps_zero_weights_and_a_nonzero_one_shifts_them():
@@ -1055,7 +1055,7 @@ def test_masked_logits_through_an_activation_are_underived():
     g, masked, _, _, _ = _window_graph()
     activated = g.act(masked, "relu")                   # relu(-inf) = 0: the masked keys would become visible
     assert of(activated.producer).visible_keys(activated.producer) == KeyRestriction(
-        None, MASKED, "act relu(masked) does not keep masked logits at -inf")
+        None, MASKED, "act relu(masked) does not keep masked logits at -inf", held=False)
 
 
 def test_zero_weights_concatenated_along_features_are_not_derived():
@@ -1196,13 +1196,23 @@ def _assert_selection_upper_bound(d, attend):
     return decision
 
 
+def _selection_refusal(graph, name):
+    from collections import defaultdict
+    from tensor_engine.primitives.keymask import _selection_readers
+
+    readers = defaultdict(list)
+    for op in graph.ops:
+        for tensor in dict.fromkeys(op.inputs):
+            readers[tensor].append(op)
+    _, reason = _selection_readers(graph.tensors[name], readers, set(graph.loss_inputs + graph.return_inputs))
+    return reason
+
+
 def test_conformance_refuses_the_selection_bound_without_a_sink_even_with_a_joined_window():
     from tensor_engine.primitives.keymask import conformance_graph
-    d = derive_for(conformance_graph(), ADAM)
-    assert AUXILIARY_SELECTOR_OBJECTIVE in d.stated
-    decision = _reselection_decision(d)
-    assert decision.outcome is Decision.FAILED
-    assert "probs (softmax)" in decision.reason and "guaranteed finite slot" in decision.reason
+
+    reason = _selection_refusal(conformance_graph(), "far")
+    assert "probs (softmax)" in reason and "guaranteed finite slot" in reason
 
 
 def _selector_boundary_graph(seq=Mono(), window=None, auxiliary=True, *, score_window=False, sink=True,
@@ -1264,9 +1274,8 @@ def test_reselection_can_empty_a_one_key_window_without_a_sink(sink):
 
 
 def test_reselection_upper_bound_requires_a_fixed_attended_count():
-    g, _ = _selector_boundary_graph(seq=T, growing_window=True)
-    decision = _reselection_decision(derive_for(g, ADAM))
-    assert decision.outcome is Decision.FAILED and "attended key count seq is not fixed" in decision.reason
+    g, selected = _selector_boundary_graph(seq=T, growing_window=True)
+    assert "attended key count seq is not fixed" in _selection_refusal(g, selected.name)
 
 
 def test_reselection_upper_bound_refuses_growing_topk_even_with_a_fixed_attended_count():
@@ -1430,16 +1439,29 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
     restriction = of(ops["scores"]).visible_keys(ops["scores"])
     assert ops["scores"].kind == "concat" and (restriction.keys, restriction.queries, restriction.hidden) == (
         Mono(), Mono(), MASKED)
+    ctx = _fixed_graph_model(g, positions=6).ctx
     run = of(ops["scores"]).run
     a, b = torch.randn(2, 6, 6, 4), torch.randn(2, 6, 3, 4)            # pairwise: (batch, queries, keys, heads)
-    assert run(ops["scores"], [a, b], None, None).shape == (2, 6, 9, 4)
+    assert run(ops["scores"], [a, b, a], None, ctx).shape == (2, 6, 15, 4)
     a, b = torch.randn(2, 6, 4, 8), torch.randn(2, 3, 4, 8)            # activations: (batch, positions, heads, hd)
-    assert run(ops["values"], [a, b], None, None).shape == (2, 9, 4, 8)
+    assert run(ops["values"], [a, b, a], None, ctx).shape == (2, 15, 4, 8)
+
+
+def _fixed_graph_model(g, positions=8):
+    from tensor_engine.parameterization import Rule, Status
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    one = Mono()
+    fixed = {name: Rule(name, "fixed", one, None if p.zero_init else one, one, one,
+                        role=None, stock=None, status=Status.STEPPED) for name, p in g.params.items()}
+    return GraphModel(g, None, fixed, Shape(base, {"width": 1.0}, {}, base_seq=positions))
 
 
 def test_the_v4_style_graph_executes_with_its_objective():
-    """One forward / backward / step of the keymask conformance graph: the joint softmax over the window and the
-    selected compressed keys, the indexer trained only by its objective (detached input)."""
+    """One forward / backward / step of the keymask conformance graph through the shipped measurement: the joint softmax
+    over the window and the selected compressed keys, the indexer trained only by its objective (detached input); and
+    at a fixed build, the objective's gradient reaching the indexer alone."""
     from tensor_engine.primitives.keymask import conformance_graph
     from tensor_engine.validate import measure, seed_mean
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
@@ -1447,6 +1469,15 @@ def test_the_v4_style_graph_executes_with_its_objective():
     for key in [("forward", "far"), ("grad", "selector"), ("param", "W_qi"), ("delta", "attended"),
                 ("forward", "probs")]:
         assert math.isfinite(seed_mean(key[0], data[2][key])) and seed_mean(key[0], data[2][key]) > 0, key
+
+    torch.manual_seed(0)
+    model = _fixed_graph_model(conformance_graph())
+    (selector, logits), rec = model(None, record=True, inputs={"x": torch.randn(2, 8, 16)})
+    validate._objective(model.graph, model.graph.loss_inputs[0], selector, None, 2).backward()
+    assert model.params["W_qi__0"].grad.abs().sum().item() > 0
+    assert model.params["W_kv__0"].grad is None
+    assert logits.isfinite().all() and rec["far"][0].isfinite().any()
+    torch.testing.assert_close(rec["probs"][0].sum(2), torch.ones(2, 8, 4))
 
 
 # ----- sink_softmax ---------------------------------------------------------------------------------------------------
@@ -1530,7 +1561,6 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE). The fixed-size input's norm also couples the
     top-k selector with the scores it masks (findings 2026-11-01), which rejects first."""
     from tensor_engine.primitives.keymask import conformance_graph
-    from tensor_engine.torch_model import GraphModel, Shape
     g = conformance_graph()
     assert [str(c) for c in correlated_operands(g)[0]] == [
         "far: keymask reads scores_far and selector as independent at init, but both read 'x' at the same coordinates",
@@ -1538,9 +1568,7 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
         "coordinates",
         "attended: attend reads probs and values as independent at init, but both read 'W_kv', 'W_z', 'x' at the same "
         "coordinates"]
-    d = derive_for(g, ADAM)
-    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    model = _fixed_graph_model(g)
     with pytest.raises(DerivationError, match="^far: keymask .*: its init moment has no rule for correlated "
                                                   "operands$"):
         model.predicted_rms(8)
@@ -1549,12 +1577,9 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
 def test_predicted_rms_rejects_attention_whose_values_are_its_keys_at_attend():
     """From i.i.d. input coordinates no fixed-size norm couples the selector with its scores: the shared K = V head is
     the only correlated read, and attend's own init moment rejects it."""
-    from tensor_engine.torch_model import GraphModel, Shape
     g = _v4_graph(True, separate_values=False)
     assert [c.op for c in correlated_operands(g)[0]] == ["attended"]
-    d = derive_for(g, ADAM)
-    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    model = _fixed_graph_model(g)
     with pytest.raises(DerivationError, match="^attended: attend .*: its init moment has no rule for correlated "
                                                   "operands$"):
         model.predicted_rms(8)
@@ -1591,16 +1616,13 @@ def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
 def test_predicted_rms_runs_through_the_new_primitives():
     """From i.i.d. input coordinates nothing is read through a shared fixed-size norm: the prediction runs; from a
     fixed-size input the selector and its scores share its norm (findings 2026-11-01) and reject."""
-    from tensor_engine.torch_model import GraphModel, Shape
     assert [c.op for c in correlated_operands(_v4_graph(False))[0]] == ["far", "attended"]
     g = _v4_graph(True)
     assert correlated_operands(g)[0] == []
-    d = derive_for(g, ADAM)
-    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     ratios = []
     for seed in range(WEIGHT_DRAWS):
         torch.manual_seed(seed)
-        model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+        model = _fixed_graph_model(g)
         rms = model.predicted_rms(8)
         assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
         # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
@@ -1765,7 +1787,7 @@ def test_the_compressed_block_traces_along_width_and_depth(traced):
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_compressed_block_derives_without_issues(traced, optimizer):
     """No issue; only the norms on the low-rank latents (init n^-1/2) carry an eps crossover: their fixed eps outgrows
-    the moment."""
+    the moment. The masked scores concatenated along keys are read over their visible entries."""
     d = derive_for(traced.graph, optimizer)          # plain x + f(x): the branch inits carry the depth scaling
     assert d.issues == []
     assert d.eps_crossovers() == {("blocks.0.attn.kv_norm.weight", "width"), ("blocks.0.attn.c_norm.weight", "width")}

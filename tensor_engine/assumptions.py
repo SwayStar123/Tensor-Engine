@@ -612,10 +612,14 @@ def declared_positions(positions: Mono) -> Stated:
 
 ACTIVATION_ALIGNMENT = Stated(
     "activation alignment",
-    "A change of an activation contracts with another activation or change over a growing count K with the coherence "
-    "`Assumptions.activation_alignment` declares (`rules.sum_gains`): aligned, gain K (LLN: training correlates them, "
-    "the muP reading behind 1/d attention), an upper bound that overstates the change where they are unrelated; "
-    "independent, gain K/2 (CLT), which understates it where training aligns them.")
+    "The actual summands (after any selection or weighting) of an activation change contracting with another "
+    "activation or change over a growing count K have the coherence `Assumptions.activation_alignment` declares "
+    "(`rules.sum_gains`): aligned, gain K (LLN: training correlates them, the muP reading behind 1/d attention), "
+    "an upper bound that may overstate the change; "
+    "independent, gain sqrt(K), when the sum of the ordered off-diagonal uncentered cross moments "
+    "sum_{i != j} E[z_i z_j] of the actual summands is at most C sum_i E[z_i^2], with C independent of K. "
+    "The expectation includes output coordinates for a whole-tensor RMS. Independent summands with nonzero "
+    "means can violate this bound.")
 
 
 VALUE_CHANGE_COHERENCE = Stated(
@@ -818,11 +822,47 @@ GAUSSIAN_BACKWARD_LAW = Stated(
 
 REPEATED_SELECTION = Stated(
     "repeated selection",
-    "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
-    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
-    "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
-    "as not cancelling.",
-    consequence=("reshape_backward_scatter",),
+    "For a fixed position table with repeats, the energy after scattering is at least c times the incoming "
+    "gradient energy, for some c > 0 independent of the scaling axes (energy is the sum of squared entries). "
+    "Same-sign gradients within each fibre suffice with c = 1. This attains the scatter backward's exponent "
+    "together with the fixed-multiplicity upper bound.",
+    consequence=("reshape_backward_repeated",),
+)
+
+NONEMPTY_SELECTION = Stated(
+    "nonempty selection",
+    "A position selection that some small extent empties (a slice dropping a fixed prefix or suffix) keeps at least "
+    "one entry at the base build and at every executed extent: the graph declares no base extent to check it against "
+    "(a declared one is checked, `reshape._effective_selection`; the executor refuses an empty output).")
+
+SELECTION_ENERGY = Stated(
+    "selection energy",
+    "For a reshape selection, the energy of the selected entries, counting copies, is at least c times the "
+    "whole input energy, with c > 0 uniform in the scaling family. This applies separately to the activation "
+    "and to its change when read. Energy is the sum of squared entries.",
+    consequence=("reshape_selection",),
+)
+
+CONCAT_SLICE_COUNTS = Stated(
+    "concat slice counts",
+    "Every concatenation part whose gradient scale is read contains at least one entry and at least a fixed "
+    "positive fraction of the executed output entries across the scaling family.",
+    consequence=("concat_backward_slice",),
+)
+
+CONCAT_PART_ENERGY = Stated(
+    "concat part energy",
+    "Each concatenation part whose gradient scale is read gets a slice of the cotangent whose mean square is at least "
+    "c times the whole cotangent's, with c > 0 uniform in the scaling family (alike rows, as a reader contracting the "
+    "joined axis against a random weight gives at init; along training it is stated, not derived).",
+    consequence=("concat_backward_slice", "concat_backward_scatter"),
+)
+
+CONCAT_SCATTER_COUNTS = Stated(
+    "concat scatter counts",
+    "For each part, the executed maximum copy multiplicity times the whole output count divided by the original "
+    "part count is bounded by a uniform positive constant times the power read as its concat gain count.",
+    consequence=("concat_backward_scatter",),
 )
 
 UNDERIVED_DEPTH_SUM = Stated(
@@ -1266,11 +1306,11 @@ MOMENTUM_NONCANCELLATION = Stated(
 
 PRODUCT_CHANGE_MOMENTS = Stated(
     "product change moments",
-    "Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its "
-    "factors' mean squares: no magnitude conspiracy between a change and what it multiplies (training correlates them; "
-    "this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do (this "
-    "makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but the "
-    "operands typically share kept axes (batch), and the mean over them is this assumption.",
+    "Each product tensor in a change (da b, a db, da db) has mean square within uniform constant factors of the "
+    "product of the factor mean squares the rule reads. Concentrated factors can exceed the upper bound, and a "
+    "gate can suppress a change below the lower bound. For summed products this premise concerns the actual "
+    "summands, including any selection and shared axes such as batch.",
+    consequence=("mul_delta",),
 )
 
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
@@ -1511,14 +1551,13 @@ TESTED_USE_NONCANCELLATION = Stated(
 # Stated per parameter by `solve._use_sum_stated`.
 USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
     "use-sum noncancellation beyond the sample",
-    "A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, "
-    "broadcast copies), has a coherent part that keeps a fixed fraction of one use's, at the base build, along the "
-    "scaling axes and in training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' "
-    "sum grows as the count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of "
-    "2/T of one's). It keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. "
-    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. The mean loss's share "
-    "of the uses' positions (`solve.mean_shares`) scales that coherent part, so it rests on this too. The Z-dot parts "
-    "of summed random backward products: `summed backward noncancellation`.")
+    "A parameter's gradient averaged over its uses per example (positions, broadcast copies, tied uses; a fixed count "
+    "cancels as a growing one can: u and -(1 - 1/n) u average to u / (2n)) keeps a fixed fraction of one use's "
+    "coherent part (c of `TESTED_USE_NONCANCELLATION`'s split) at the base build, along the scaling axes and in "
+    "training: `rules.param_activation` reads the mean's coherent part as one use's. A premise on the mean, not on a "
+    "nonzero sum. A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. "
+    "The mean loss's share of the uses' positions (`solve.mean_shares`) rests on it too; summed random backward "
+    "products' Z-dot parts: `summed backward noncancellation`.")
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
     "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "
@@ -1848,20 +1887,11 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     consequence=("step_function_space_coherent", "readout_coherence"))
 
 
-# stated by the concat primitive (its training backward)
+# Diagnostic for a feature concat's training cotangent.
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "
-    "stated where `solve._concat_built` does not decide those slices")
-
-
-# stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
-CONTRACTED_CONCAT_AXIS = Stated(
-    "contracted concat axis",
-    "a feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
-    "training as `INPUT_PROPORTIONAL_UPDATE` reads it): that holds where every reader contracts the joined axis "
-    "against a weight, whose parts mix the rows; a reader passing the axis through (a position-wise op, a matrix over "
-    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power")
+    "the diagnostic estimates each part's gradient slice from its readers' column response; "
+    "stated where `solve._concat_built` cannot decide those slices")
 
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(

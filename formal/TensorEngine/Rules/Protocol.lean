@@ -26,6 +26,7 @@
      prune              terms                  -> rules._prune(terms)
      flags              names                  -> each named `rulelang.FLAGS` entry (camel case, `|`-separated) as
                                                   the rules read it: `ok flags=<name>:<0|1>|...`
+     backward_claim    backward fields        -> selected claim of a single-branch backward rule
      sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
                                                   field strings (the keys above plus `in`: the operands' tensor
                                                   indices, `rules.operands`: the inputs, then a further tensor a
@@ -77,7 +78,8 @@
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
      nonpositive_input (bool: `act.nonpositive_read`).
-     floor_bound (bool: `primitives.base.floor_bound`).
+     floor_bound (bool: `primitives.base.floor_bound`), repeated_selection (bool: `graph.repeats_positions`).
+     reshape_selection, scatter_output_size, scatter_input_size (counts from `reshape.effective_selection`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -275,7 +277,10 @@ def opInfo (f : Fields) : Except String OpInfo := do
            memberValues := bool f "member_values", privateInput := bool f "private_input",
            selectsAll := bool f "selects_all",
            subgaussianInput := bool f "subgaussian_input", nonpositiveInput := bool f "nonpositive_input",
-           floorBound := bool f "floor_bound",
+           floorBound := bool f "floor_bound", repeatedSelection := bool f "repeated_selection",
+           reshapeSelection := bool f "reshape_selection",
+           scatterOutputSize := ← opt f "scatter_output_size", scatterInputSize := ← opt f "scatter_input_size",
+           concatSliceCounts := bool f "concat_slice_counts", concatGainCounts := ← list f "concat_gain_counts",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
@@ -310,7 +315,9 @@ def flagOf : String → Except String Flag
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
-  | "floorBound" => pure .floorBound
+  | "floorBound" => pure .floorBound | "repeatedSelection" => pure .repeatedSelection
+  | "reshapeSelection" => pure .reshapeSelection
+  | "concatSliceCounts" => pure .concatSliceCounts
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String
@@ -404,6 +411,12 @@ def answerSweep (f : Fields) : Except String String := do
     return s!"ok iters={k} conv={if conv then 1 else 0} vals={vs} streams={showStreams S}"
   | none => throw "a rule failed"
 
+private def branchClaim (env : Env) : Expr → RuleM String
+  | .ite c yes no => do
+    if ← holds env c then branchClaim env yes else branchClaim env no
+  | .claim c _ _ => pure c.name
+  | _ => throw "backward arm does not select one claim"
+
 def answer (fn : String) (f : Fields) : Except String String := do
   let ctx ← context f
   let a := ctx.assumptions
@@ -422,6 +435,13 @@ def answer (fn : String) (f : Fields) : Except String String := do
       | .error e => s!"error {e}"
   if fn == "backward" then
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
+  if fn == "backward_claim" then
+    let env : Env := { op := ← opInfo f, xs := ← list f "xs", g := some (← mono f "g"), p := ← params f, ctx }
+    match Option.map RuleSet.backward (Gen.backwardRules env.op.kind) with
+    | some (Backward.inputs [expr]) =>
+      let (name, _) ← (branchClaim env expr).run {}
+      return s!"ok claim={name}"
+    | _ => throw "backward rule does not have one input arm"
   if fn == "param_activation" then
     let op ← opInfo f
     let xs ← list f "xs"

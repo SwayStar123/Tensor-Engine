@@ -20,7 +20,7 @@ inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
-  | coherentSize
+  | coherentSize | scatterOutputSize | scatterInputSize
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -37,10 +37,12 @@ inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
   | memberValues | heldSelection | selectsAll | subgaussianInput | nonpositiveInput | floorBound
+  | repeatedSelection | reshapeSelection
+  | concatSliceCounts
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
-  | input | change | size | featureSize
+  | input | change | size | featureSize | concatGainCount
 
 inductive Str
   | var (v : StrVar)
@@ -163,6 +165,8 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .paramFanOut => pure [env.op.paramFanOut]
   | .outputSize => pure [env.op.outputSize]
   | .inputSize => do return [← nth env.op.inputSizes 0 "inputs[0]"]
+  | .scatterOutputSize => pure env.op.scatterOutputSize.toList
+  | .scatterInputSize => pure env.op.scatterInputSize.toList
   | .overSize => do return [← need env.op.over "attrs[over]"]
   | .blockSize => do return [← need env.op.block "attrs[block].size"]
   | .kernelSize => do return [← need env.op.kernel "attrs[kernel]"]
@@ -222,6 +226,7 @@ def Env.itemRead (env : Env) (i : Nat) : ItemRead → RuleM (List Exp)
   | .change => do return (← nth env.dxs i "dxs[i]").toList
   | .size => do return [← nth env.op.inputSizes i "inputs[i].size"]
   | .featureSize => do return (← nth env.op.inFeatures i "inputs[i].dims[-1].size").toList
+  | .concatGainCount => do return [← nth env.op.concatGainCounts i "concat gain count"]
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -275,6 +280,9 @@ def Env.flag (env : Env) : Flag → Bool
   | .subgaussianInput => env.op.subgaussianInput
   | .nonpositiveInput => env.op.nonpositiveInput
   | .floorBound => env.op.floorBound
+  | .repeatedSelection => env.op.repeatedSelection
+  | .reshapeSelection => env.op.reshapeSelection
+  | .concatSliceCounts => env.op.concatSliceCounts
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))

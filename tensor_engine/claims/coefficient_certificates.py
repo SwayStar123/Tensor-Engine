@@ -1045,6 +1045,10 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
             hi = _q_add_upper(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)    # uniform supremum of the orthogonal sum
         return _reading(x.ms, hi, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
     if k == "reshape":
+        from ..primitives.reshape import selects_entries
+
+        if selects_entries(op):
+            return Unavailable(f"{op.output.name}: reshape selection has no coordinate moment reading")
         return xs[0]
     if k == "contract":
         # S = factor sum_c a_c b_c over d coordinates of a query row and a key row built from independent weights
@@ -1226,7 +1230,13 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
         if uses == 1 and not op.param.depth_tied and p not in g.occurrences:
             result.centred_in |= {p}
         return result
-    if k in ("bias", "reshape", "stream"):
+    if k == "reshape":
+        from ..primitives.reshape import selects_entries
+
+        if selects_entries(op):
+            return Unavailable(f"backward through {op.output.name}: reshape selection has no scatter moment reading")
+        return g
+    if k in ("bias", "stream"):
         return g
     if k == "act" and op.attrs["fn"] == "relu":
         x = fwd[op.inputs[0].name]
@@ -1749,9 +1759,13 @@ def _derivative_moment(fn: str, pre: Reading) -> tuple[Q, tuple[str, ...]]:
 def _readout_source(op: Op):
     """(the op whose own parameter update shifts a readout's input, the activations between it and the readout,
     nearest the source first), walking back through elementwise ops (activations, reshapes)."""
+    from ..primitives.reshape import selects_entries
+
     chain: list[str] = []
     tensor = op.inputs[0]
     while tensor.producer is not None and tensor.producer.kind in ("act", "reshape"):
+        if selects_entries(tensor.producer):
+            return Unavailable(f"{tensor.name}: reshape selection has no readout source reading")
         if tensor.producer.kind == "act" and tensor.producer.attrs["fn"] != "identity":
             chain.insert(0, tensor.producer.attrs["fn"])
         tensor = tensor.producer.inputs[0]
@@ -1763,7 +1777,11 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     derivation above); sets ``t.reason`` where a piece is not available."""
     from . import CLAIMS, shift_exp
 
-    src, chain = _readout_source(op)
+    source = _readout_source(op)
+    if isinstance(source, Unavailable):
+        t.reason = source.reason
+        return
+    src, chain = source
     if src is None or src.kind not in ("bias", "norm") or src.param is None:
         t.reason = f"readout {op.output.name}: the shifted input has no elementwise parameter source"
         return

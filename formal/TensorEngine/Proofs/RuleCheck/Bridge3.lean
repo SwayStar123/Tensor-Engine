@@ -7,6 +7,7 @@ import TensorEngine.Proofs.RuleCheck.Backward3Model
 import TensorEngine.Proofs.RuleCheck.Bridge2
 import TensorEngine.Proofs.RuleCheck.Bridge3Basic
 import TensorEngine.Proofs.RuleCheck.Bridge3Rule
+import TensorEngine.Proofs.RuleCheck.Concat
 import TensorEngine.Proofs.RuleCheck.PerOp6
 
 set_option linter.unusedSimpArgs false
@@ -62,8 +63,8 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     exact slots1 (backward_gain_sound op hk _ g _ _ _ _ a {} out s' h _ qg _ hg hw h0 K hid)
   | lerp hk hw h0 K hida hidb =>
     exact slots2 (backward_lerp_sound hr op hk _ g _ _ _ _ a {} out s' h _ _ qg _ hg hw h0 K hida hidb)
-  | reshape hk hin hratio h0 K hid =>
-    exact slots1 (backward_reshape_sound op hk _ hin _ g _ _ a {} out s' h _ qg _ hg hratio h0 K hid)
+  | reshape hk hout hin hratio h0 K hid =>
+    exact slots1 (backward_reshape_sound op hk _ _ hout hin _ g _ _ a {} out s' h _ qg _ hg hratio h0 K hid)
   | passthrough hk h0 K hid =>
     rcases hk with hk | hk | hk | hk | hk
     · exact slots1 (backward_passthrough_sound op (Or.inl hk) _ g _ _ a {} out s' h _ qg hg h0 K hid)
@@ -71,8 +72,8 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     · exact slots1 (backward_passthrough_sound op (Or.inr (Or.inr hk)) _ g _ _ a {} out s' h _ qg hg h0 K hid)
     · exact slots1 (backward_shape_passthrough_sound op (Or.inl hk) _ g _ _ a {} out s' h _ qg hg h0 K hid)
     · exact slots1 (backward_shape_passthrough_sound op (Or.inr hk) _ g _ _ a {} out s' h _ qg hg h0 K hid)
-  | concatInit hk htr hlen h0 K hid =>
-    rw [backward_concat hk, concat_backward_init_eq _ _ g _ _ a htr] at h
+  | concatSlice hk hslice hlen h0 K hid =>
+    rw [backward_concat hk, concat_backward_slice_eq _ _ g _ _ a hslice] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     rw [List.forall₂_iff_zip]
     refine ⟨by simpa using hlen.symm, fun {o q} hoq => ?_⟩
@@ -80,13 +81,21 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     have hqm := (List.of_mem_zip hoq).2
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp ho
     exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K (hid q hqm) h0) (by simp)⟩
-  | concatTraining hk htr hconcat hcat hcatq h0 hlen hq qx K hslots =>
-    rw [backward_concat hk, concat_backward_training_eq _ _ g _ _ a htr _ _ hconcat hcat] at h
-    split at h
-    swap
-    · cases h
+  | concatScatter hk hslice hlen hq h0 K hid =>
+    rw [backward_concat hk, concat_backward_scatter_eq _ _ g _ _ a hslice hlen.le] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact concat_training_slots hr hg hcatq h0 K _ _ _ qx hlen hq hslots
+    rw [List.forall₂_iff_zip]
+    refine ⟨by simpa [hlen] using hq, fun {o q} hoq => ?_⟩
+    obtain ⟨i, hi, hp⟩ := List.getElem_of_mem hoq
+    simp only [List.length_zip, List.length_map, List.length_range] at hi
+    have hiC : i < op.concatGainCounts.length := by omega
+    simp only [List.getElem_zip, List.getElem_map, List.getElem_range, List.getElem?_eq_getElem hiC,
+      Option.map_some, Prod.mk.injEq] at hp
+    obtain ⟨rfl, rfl⟩ := hp
+    refine ⟨_, rfl, concat_scatter_slot_upper (c := op.concatGainCounts[i]) hg h0 K
+      (hid (op.concatGainCounts[i], _) ?_)⟩
+    rw [List.mem_iff_getElem]
+    exact ⟨i, by simp; omega, by simp⟩
   | add hk h0 K hida hidb =>
     exact slots2 (backward_add_sound op hk _ g _ _ a {} out s' h _ _ qg hg h0 K hida hidb)
 

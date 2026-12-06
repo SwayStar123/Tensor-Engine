@@ -76,7 +76,7 @@ from .core import UNAVAILABLE, available as core_available
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
-                              positions_stated, unknown_value, use_positions)
+                              positions_stated, unknown_value)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
@@ -103,11 +103,11 @@ from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationE
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
-from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from .bound_types import Divisors, Typed, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
-from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
-from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
+from .counts import absolute, position_counts
+from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .objectives import seed as objective_seed
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -116,7 +116,7 @@ from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_suppor
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import ParamGeometry, param_geometry, sequence_uses, support_premises, use_norm
+from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -1444,11 +1444,15 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     return set(weak) | params, set(unattained) | tensors
 
 
-def _attained_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> dict | None:
-    """The witnessed terms per channel of ``run()`` (a delta rule call reading an upper-only claim term,
-    `bound_types.typed_run`); None where none is witnessed or it reads none (conservative)."""
-    typed = typed_run(unattained, op, "delta", run)
-    return None if typed is None or not typed.tagged else typed.lo
+def _attained_run(unattained: Unattained, op: Op, run: Callable[[], dict]) -> tuple[Typed | None, dict | None]:
+    """``run()`` (a delta rule call on the attained inputs) typed (`bound_types.typed_run`), and its witnessed terms per
+    channel: those it reads beside an upper-only claim term, all of them where it reads no unattained claim
+    (`Unattained.inputs`); None otherwise (conservative)."""
+    with claims_used() as used:
+        typed = typed_run(unattained, op, "delta", run)
+    if typed is None or not typed.tagged and unattained.inputs(op, used, "delta"):
+        return typed, None
+    return typed, typed.lo
 
 
 def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
@@ -1577,7 +1581,7 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     each input whose change is not wholly attained at its attained part (``partial``: tensor -> per channel its
     attained-change variable, `build`, or None; absent unless ``carried``, `_carries_attained`), if its update is not
     attained its parameter frozen, and where it reads an unattained claim (not ``claims_ok``) without that claim's
-    terms (`_attained_terms`). An attained term is read as a lower bound of the change, assuming it does not cancel
+    terms (`_attained_run`). An attained term is read as a lower bound of the change, assuming it does not cancel
     against the unattained contributions; a lower input gives a lower term because the main build ran the same rule on
     the upper-bound variables, where reading a change negatively is refused (`_LPContext.read_values`), and no branch
     reads a change's value. The exact minimums its first (untagged, `bound_types.typed_run`) run adds join the LP with their
@@ -1594,7 +1598,7 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
-    terms = run() if claims_ok else _attained_terms(unattained, op, run)
+    terms = run() if claims_ok else _attained_run(unattained, op, run)[1]
     if terms is None:
         return {}
     _keep_minimums(ctx, runs[0])
@@ -2633,6 +2637,22 @@ def upstream_ops(tensors: list[Tensor], within: set[int] | None = None) -> list[
         found.append(op)
         todo.extend(op.inputs)
     return found
+
+
+def _reading_params(graph: Graph, sites) -> set[str]:
+    """The parameters whose coefficients read an attained row at its (key, op) sites: a backward row's result reaches
+    those upstream of the op's inputs and, in a repeated block, of the block's output (the earlier layers); a forward
+    or delta row's value, those upstream of anything computed from its output (a branch joined downstream reads it
+    too)."""
+    from .roles import blocks                       # (roles imports the primitives, as this module does)
+    names: set[str] = set()
+    for key, op in sites:
+        if key[1] == "backward":
+            fed = [b.output for b in blocks(graph).values() if any(o is op for o in b.ops)]
+            names |= upstream_params([*op.inputs, *fed])
+        else:
+            names |= upstream_params(graph.downstream_tensors([op.output]))
+    return names
 
 
 def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
@@ -4206,8 +4226,10 @@ def _state_upstream_premises(d: Derivation, optimizer) -> None:
     upstream of it, and record its decided obligations and its refusals (with or without a parameter upstream: a
     refusal names the parameters it concerns)."""
     for op in d.graph.ops:
+        if not (premises := primitives.of(op).upstream_stated(op, d, optimizer)):
+            continue
         names = upstream_params(list(primitives.of(op).premise_reach(op, d.graph))) & d.params.keys()
-        for premise in primitives.of(op).upstream_stated(op, d, optimizer):
+        for premise in premises:
             if isinstance(premise, NotDerived):
                 d.issues.append(premise)
                 continue
@@ -4242,7 +4264,7 @@ def _state_invariance_premises(d: Derivation) -> None:
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
-    """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
+    """Compare each feature concat's training count envelope with the slices its readers build (`_concat_built`):
     a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
     gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
     graph = d.graph
@@ -4259,7 +4281,10 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         for t, read, slice_ in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions), built):
             if read is None or not above_somewhere(read, slice_):
                 continue
-            params = tuple(sorted(name for name in upstream_params([t]) if name in d.params))
+            params = tuple(sorted(name for name in upstream_params([t])
+                                  if name in d.params and _gradient_sized(d, optimizer, geometry, name)))
+            if not params:      # no coefficient upstream reads the over-read gradient
+                continue
             d.issues.append(NotMaximal(
                 f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
                 f"above the {slice_} its readers build (their updates' columns alike or proportional to the parts', "
@@ -4459,47 +4484,11 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
-def _use_counts(op, graph: Graph) -> tuple[Mono | Envelope, ...]:
-    """The counts a parameter's gradient sums over across its uses: the op's hard uses per example (`sequence_uses`)
-    and the P_eff its primitive gives its weight gradient (`use_positions`: `Primitive.gradient_positions`, which
-    `weight_gradient` reads, else the stated output P_eff). Not `weight_gradient`'s ``within`` terms (a depth read's
-    sources): they are summed inside one use, aligned under `TRAINED_GAIN_READING`, not across uses; its ``share`` and
-    routed fractions only shrink the count."""
-    return sequence_uses(op), use_positions(op, graph)
-
-
-def _grows_per_example(scale) -> bool:
-    """Whether a count grows without its batch factor (`graph.batch_factor`; any term of an envelope)."""
-    monos = [scale] if is_mono(scale) else [m for group in scale.groups for m in group]
-    return any(power > 0 for m in monos for _, power in (m - batch_factor(m, None, "a use count")).powers)
-
-
-def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
-    """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
-    the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
-    scales = {}
-    analysis = CountAnalysis(graph)
-    for t in graph.tensors.values():
-        entries = layout_lead(t)
-        scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
-    return scales
-
-
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """`USE_SUM_NONCANCELLATION` and its remainder on each trained parameter one use of which sums its gradient over a
-    count per example not known to stay fixed: its inputs' or output's positions (`_lead_scales`) or its weight
-    gradient's own counts (`_use_counts`: broadcast copies, uses, P_eff). An unknown count states it (a premise stated,
-    never dropped)."""
-    result: dict[str, tuple[Stated, ...]] = {}
-    leads = _lead_scales(graph)
-    for op in graph.ops:
-        if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
-                or d.grad.get(op.output.name) is None):
-            continue
-        scales = [leads[t.name] for t in (*op.inputs, op.output)]
-        if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
-            result[op.param.name] = beside((USE_SUM_NONCANCELLATION,))
-    return result
+    """`USE_SUM_NONCANCELLATION` and its remainder on each stepped parameter: one use per example is not derived, and a
+    fixed count cancels as a growing one can (u and -(1 - 1/n) u)."""
+    stepped = d.stepped
+    return {name: beside((USE_SUM_NONCANCELLATION,)) for name in graph.params if name in stepped}
 
 
 def mean_shares(graph: Graph) -> dict[str, Mono | None]:
@@ -5968,7 +5957,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
-    derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
+    for statement, sites in structure.charged().items():
+        derivation.stated += () if statement in derivation.stated else (statement,)
+        for name in sorted(_reading_params(graph, sites) & derivation.params.keys()):
+            derivation.param_stated[name] = tuple(dict.fromkeys(derivation.param_stated.get(name, ()) + (statement,)))
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
     _state_bound(graph, derivation, {axis: {family: frozenset(moved) for family, moved in found.items()}
@@ -9301,12 +9293,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
                                                  scratch)
-                typed = None if claims_ok else typed_run(unattained, op, "delta", run)
-                if claims_ok:
-                    attained = {c: mono_max(terms) for c, terms in run().items()}
-                else:
-                    attained = NO_CHANGE if typed is None or not typed.tagged else {
-                        c: mono_max(typed.lo[c]) for c in CHANNELS}
+                typed, lo = (None, run()) if claims_ok else _attained_run(unattained, op, run)
+                attained = NO_CHANGE if lo is None else {c: mono_max(lo[c]) for c in CHANNELS}
                 if typed is not None and typed.tagged and update_ok and not any(t in partial for t in inputs):
                     # only its upper-only claims' terms are unattained: they bound that part (else the whole change)
                     rest = {c: mono_max(typed.rest[c]) for c in CHANNELS if typed.rest[c]}

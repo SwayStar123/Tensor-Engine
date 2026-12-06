@@ -88,7 +88,21 @@ def _nonpositive_input(env):
 
 def _dominant_input_size(env):
     """The leading order of the inputs' summed sizes (`leading`)."""
+    if env.op.kind == "concat":
+        return _concat_counts(env).whole
     return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
+
+
+def _concat_counts(env):
+    from ..primitives.concat import concat_counts
+
+    if not hasattr(env, "concat_counts"):
+        env.concat_counts = concat_counts(env.op)
+    return env.concat_counts
+
+
+def _item_size(env, index):
+    return _concat_counts(env).parts[index] if env.op.kind == "concat" else env.op.inputs[index].size
 
 
 def earliest(op, t, a) -> bool:
@@ -167,12 +181,36 @@ def _floor_bound(env) -> bool:
     return floor_bound(env.op)
 
 
+def _scatter_size(env, index):
+    selection = _selection(env)
+    return None if selection is None else selection[index]
+
+
+def _selection(env):
+    from ..primitives.reshape import effective_selection
+
+    if not hasattr(env, "selection"):
+        env.selection = effective_selection(env.op)
+    return env.selection
+
+
+def _repeated_selection(env):
+    return env.op.kind == "reshape" and (selection := _selection(env)) is not None and selection.repeats
+
+
+def _reshape_selection(env):
+    from ..primitives.reshape import selects_entries
+
+    return selects_entries(env.op)
+
+
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
     "change": lambda env, index: env.dxs[index],
-    "size": lambda env, index: env.op.inputs[index].size,
+    "size": _item_size,
     "feature_size": _feature_size,
+    "concat_gain_count": lambda env, index: _concat_counts(env).gain_counts[index],
 }
 
 # name -> resolver(env) giving a monomial or None (absent)
@@ -184,6 +222,8 @@ VARS: dict[str, Callable] = {
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
+    "scatter_output_size": lambda env: _scatter_size(env, 0),
+    "scatter_input_size": lambda env: _scatter_size(env, 1),
     "copy_axis_size": lambda env: env.op.attrs["copy_axis"].size,
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
@@ -233,6 +273,10 @@ FLAGS: dict[str, Callable] = {
     "zero_gain": lambda env: env.op.attrs.get("constant_gain", 1.0) == 0,
     # the op's divisor is at or below its fixed epsilon at the base build (`primitives.base.floor_bound`)
     "floor_bound": _floor_bound,
+    # reshape: a position table that may name a position twice (`graph.repeats_positions`)
+    "repeated_selection": _repeated_selection,
+    "reshape_selection": _reshape_selection,
+    "concat_slice_counts": lambda env: _concat_counts(env).slice,
     # inputs 0 and 1 are the same tensor (a self-contraction)
     "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model

@@ -38,6 +38,8 @@ import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
 import TensorEngine.Rules.Claims.CoefficientGradient
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
+import TensorEngine.Rules.Claims.ConcatBackwardScatter
+import TensorEngine.Rules.Claims.ConcatBackwardSlice
 import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.ContractBackwardKeys
 import TensorEngine.Rules.Claims.ContractBackwardQueries
@@ -84,8 +86,10 @@ import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Claims.MulForward
 import TensorEngine.Rules.Claims.NormalizedResidualBackward
 import TensorEngine.Rules.Claims.NormalizedResidualForward
+import TensorEngine.Rules.Claims.ReshapeBackwardRepeated
 import TensorEngine.Rules.Claims.ReshapeBackwardScatter
 import TensorEngine.Rules.Claims.ReshapeForward
+import TensorEngine.Rules.Claims.ReshapeSelection
 import TensorEngine.Rules.Claims.ResidualBackward
 import TensorEngine.Rules.Claims.ResidualDepthBound
 import TensorEngine.Rules.Claims.ResidualForward
@@ -138,7 +142,7 @@ def concatForward : Expr :=
 
 /-- `primitives.concat.SLICE` -/
 def concatSlice : Expr :=
-  (.maxOf (.claim Claims.RESHAPE_FORWARD (.cons "x" (.var .grad) .nil) false))
+  (.maxOf (.ite (.flag .concatSliceCounts) (.claim Claims.CONCAT_BACKWARD_SLICE (.cons "x" (.var .grad) .nil) false) (.claim Claims.CONCAT_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "gain_count" (.item .concatGainCount none) .nil)) false)))
 
 /-- `primitives.delta_rule.QUERY` -/
 def deltaRuleQuery : Expr :=
@@ -560,7 +564,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def concat : RuleSet where
   forward := concatForward
   delta := (.each 0 (.ite (.absent (.item .change none)) .none (.claim Claims.CONCAT_FORWARD (.cons "a" (.item .change none) (.cons "size_a" (.item .size none) (.cons "total" (.var .dominantInputSize) .nil))) true)))
-  backward := .each (.ite (.strIn (.var .gradientScale) ["training"]) (.maxOf (.cat concatSlice (.sub (.sum concatSlice (.item .input none)) (.maxOf concatForward)))) concatSlice)
+  backward := .each concatSlice
   paramActivation := none
 
 /-- `contract` -/
@@ -712,9 +716,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `reshape` -/
 @[simp] def reshape : RuleSet where
-  forward := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false)
-  delta := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true)
-  backward := .inputs [(.ite (.le (.var .outputSize) (.var .inputSize)) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false) (.fail "{name}: the scatter backward needs an injective selection, but the output outgrows the input"))]
+  forward := (.ite (.flag .reshapeSelection) (.ite (.or (.absent (.var .scatterOutputSize)) (.absent (.var .scatterInputSize))) (.fail "{name}: the executed selection cardinality ratio is undetermined") (.claim Claims.RESHAPE_SELECTION (.cons "x" (.input 0) (.cons "input_size" (.var .scatterInputSize) (.cons "output_size" (.var .scatterOutputSize) .nil))) false)) (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false))
+  delta := (.ite (.flag .reshapeSelection) (.ite (.or (.absent (.var .scatterOutputSize)) (.absent (.var .scatterInputSize))) (.fail "{name}: the executed selection cardinality ratio is undetermined") (.claim Claims.RESHAPE_SELECTION (.cons "x" (.change 0) (.cons "input_size" (.var .scatterInputSize) (.cons "output_size" (.var .scatterOutputSize) .nil))) true)) (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true))
+  backward := .inputs [(.ite (.or (.absent (.var .scatterOutputSize)) (.absent (.var .scatterInputSize))) (.fail "{name}: the executed scatter cardinality ratio is undetermined") (.ite (.flag .repeatedSelection) (.claim Claims.RESHAPE_BACKWARD_REPEATED (.cons "g" (.var .grad) (.cons "output_size" (.var .scatterOutputSize) (.cons "input_size" (.var .scatterInputSize) .nil))) false) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .scatterOutputSize) (.cons "input_size" (.var .scatterInputSize) .nil))) false)))]
   paramActivation := none
 
 /-- `residual` -/

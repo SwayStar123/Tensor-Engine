@@ -59,11 +59,16 @@ theorem reshape_stepKindSound : StepKindSound "reshape" (Pre.reshapeStep (Ω := 
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (reshape_kindSound A r hr asm S n.toNode μ _ od hkind hpre)
     h0 (StepNode.missing_init hm) hfr he
-  obtain ⟨dd, v, hd, hv, -, σ, hσ, hexec, -, -⟩ := hpre
+  obtain ⟨dd, v, hd, hv, -, hsel, σ, hσ, hexec, -, -⟩ := hpre
   cases hd
   have hbij : ∀ N, od N = t.dim N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
+  have hch := step_chans (n := n) (one.add ·) he fun a b c e => by
+    refine ⟨{}, ?_⟩
+    rcases a with _ | a <;> rcases b with _ | b <;> rcases c with _ | c <;> rcases e with _ | e <;>
+      simp [deltaChannels, delta, hkind, hsel, RuleSet.runDelta, eval, holds, Env.flag, nth, need, evalArgs,
+        claimTerms, Claims.RESHAPE_FORWARD, combinations, Claim.present, Claim.exponent, Claim.termValue] <;> rfl
   refine ⟨by simpa using hinit, dconc_pass hκΔ hk hd0 hord hneeds hpos (fun k N ω => ?_) (one.add ·)
-    (fun _ => by simp) (claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he)⟩
+    (fun _ => by simp) hch⟩
   simp only [dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons, Ops.reindex]
   have := sum_range_reindex (σ N) (hσ N) fun j => |t.vt N ω j - t.v0 N ω j| ^ k
   simp only [hbij N] at this ⊢

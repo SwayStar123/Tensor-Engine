@@ -54,6 +54,7 @@ import torch.nn.functional as F
 from .. import roles
 from .. import torch_ops as ops
 from ..assumptions import Stated, buffer_law
+from ..counts import is_batch_axis
 from ..crossover import FLOORED_DIVISOR
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
@@ -67,7 +68,7 @@ from ..param_geometry import param_geometry
 from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
-from ..primitives.base import Primitive, sign_symmetric_draw, weight_std
+from ..primitives.base import Primitive, laid_out_pairwise, sign_symmetric_draw, weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
@@ -482,7 +483,8 @@ class LimitModel:
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
                                base_residuals=self._base_residuals, base_std={}, training=training,
-                               runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer)
+                               runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer,
+                               position_extents=graph.position_extents)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.rows = None if rows is None else rows.unique()
@@ -689,6 +691,14 @@ class LimitModel:
             return (t.name, layer) if block == stream else (t.name, self.blocks_of(stream) - 1)
         return (t.name, 0)
 
+    def at_positions(self, batch: int, positions: int) -> None:
+        """Run at ``batch`` sequences of ``positions``: the executor's reference extents where their axes are unscaled
+        (the limit holds them fixed); a scaled one stays undeclared, refused by a shape guard reading it."""
+        self.batch, self.positions = batch, positions
+        scaled = {axis for axis, ratio in self.shape.ratios.items() if ratio != 1}
+        self.ctx = dataclasses.replace(self.ctx, base_seq=None if self.graph.seq.axes & scaled else positions,
+                                       base_batch=None if self.graph.batch.axes & scaled else batch)
+
     @_kept
     def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None, keep: set | None = None) -> dict:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
@@ -698,7 +708,7 @@ class LimitModel:
         if keep is not None and self.tape.recording:
             raise ValueError("a recorded pass keeps its values for the backward: pass keep only when not recording")
         self.tape.clear()
-        self.batch, self.positions = tokens.shape
+        self.at_positions(*tokens.shape)
         values: dict[tuple, Node] = {}
         self.values = values            # this pass's, as it is built: the previous pass's arrays are released first
         given = dict(inputs or {})
@@ -932,11 +942,16 @@ class LimitModel:
             layout = tensor_or_dims.physical_layout
             if layout is not None:
                 layout = expanded(layout)
-                canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and layout[0] == "batch"
+                canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and is_batch_axis(layout[0])
                              and layout[2:] == tensor_or_dims.dims)
                 if canonical:
                     return ("B", "P", *tensor_or_dims.dims)
-                return tuple("B" if axis == "batch" else axis if isinstance(axis, Dim) else ("P", index)
+                # a pairwise tensor's (batch, queries, keys, *dims), its keys at their own positions (a rectangle's
+                # pooled ones too): the tape's queries and keys
+                if (len(layout) == 3 + len(tensor_or_dims.dims) and is_batch_axis(layout[0])
+                        and laid_out_pairwise(tensor_or_dims) and layout[3:] == tensor_or_dims.dims):
+                    return ("B", "P", "K", *tensor_or_dims.dims)
+                return tuple("B" if is_batch_axis(axis) else axis if isinstance(axis, Dim) else ("P", index)
                              for index, axis in enumerate(layout))
             dims = tensor_or_dims.dims
         else:
@@ -997,8 +1012,9 @@ class LimitModel:
         for tensor, node in zip(op.inputs, xs):
             if tensor.physical_layout is not None:
                 self.validate_axes(node, tensor, op, f"{op.output.name}@{layer}")
+        # a recorded pairwise layout maps to the tape's own (B, P, K) axes, as an unrecorded score tensor has
         carries_noncanonical = any(tensor.physical_layout is not None
-                                   and node.axes != ("B", "P", *tensor.dims)
+                                   and node.axes not in (("B", "P", *tensor.dims), ("B", "P", "K", *tensor.dims))
                                    for tensor, node in zip(op.inputs, xs))
         if carries_noncanonical and op.output.physical_layout is None and not primitive.tp_layout_transform:
             raise LimitRefusal(f"{op.kind} {op.output.name}@{layer}: TP physical layout for output "

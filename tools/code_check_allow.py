@@ -95,8 +95,6 @@ BENIGN: tuple[Site, ...] = (
          "op.attrs.get('value', op.attrs.get('table_value', math.nan))", 1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/reshape.py', 'Reshape.limit', "op.attrs.get('order', (0, 1, 2))", 1,
          OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/reshape.py', '_kept', "op.attrs.get('select', {})", 1,
-         OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/scale.py', 'Scale.hidden_after', "op.attrs.get('table_value', 1.0)",
          1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/rulelang/vocabulary.py', 'slot_index', "op.attrs.get('slots', ())", 1,
@@ -295,8 +293,6 @@ BENIGN: tuple[Site, ...] = (
 
 
 DEFECTS: tuple[Site, ...] = (
-    Site('attrs-default', 'tensor_engine/primitives/reshape.py', 'Reshape.axis_links', "op.attrs.get('select')", 1,
-         NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/route.py', 'refresh_routed_support',
          "op.attrs.setdefault('support_spreads', (SPREAD_ROUTING,))", 1, NEW_ATTR),
     Site('attrs-default', 'tensor_engine/provenance.py', 'reread_params', "op.attrs.get('param_slice')", 1, NEW_ATTR),

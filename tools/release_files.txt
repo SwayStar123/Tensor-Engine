@@ -3152,6 +3152,8 @@ formal/TensorEngine/Rules/Claims/BoundedDecayForward.lean
 formal/TensorEngine/Rules/Claims/BroadcastBackwardSum.lean
 formal/TensorEngine/Rules/Claims/CoefficientGradient.lean
 formal/TensorEngine/Rules/Claims/ColumnSubstochasticTransport.lean
+formal/TensorEngine/Rules/Claims/ConcatBackwardScatter.lean
+formal/TensorEngine/Rules/Claims/ConcatBackwardSlice.lean
 formal/TensorEngine/Rules/Claims/ConcatForward.lean
 formal/TensorEngine/Rules/Claims/ContractBackwardKeys.lean
 formal/TensorEngine/Rules/Claims/ContractBackwardQueries.lean
@@ -3203,8 +3205,10 @@ formal/TensorEngine/Rules/Claims/MulForward.lean
 formal/TensorEngine/Rules/Claims/NormalizedResidualBackward.lean
 formal/TensorEngine/Rules/Claims/NormalizedResidualForward.lean
 formal/TensorEngine/Rules/Claims/PropagationSplit.lean
+formal/TensorEngine/Rules/Claims/ReshapeBackwardRepeated.lean
 formal/TensorEngine/Rules/Claims/ReshapeBackwardScatter.lean
 formal/TensorEngine/Rules/Claims/ReshapeForward.lean
+formal/TensorEngine/Rules/Claims/ReshapeSelection.lean
 formal/TensorEngine/Rules/Claims/ResidualBackward.lean
 formal/TensorEngine/Rules/Claims/ResidualDepthBound.lean
 formal/TensorEngine/Rules/Claims/ResidualForward.lean
@@ -4324,6 +4328,7 @@ tests/test_sequence.py
 tests/test_setup_oracle.py
 tests/test_setup_path.py
 tests/test_sgd_adapter_onset.py
+tests/test_shape_counts.py
 tests/test_shard.py
 tests/test_shard_run.py
 tests/test_share_bound_properties.py

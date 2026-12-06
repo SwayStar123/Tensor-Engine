@@ -26,8 +26,8 @@ from tensor_engine.capture import BETAS
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (CertificateValidationError, DerivationError, FirstStepRefused, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
-from tensor_engine.exponents import ONE, Mono, leading, mono_max, mono_min
-from tensor_engine.graph import Graph
+from tensor_engine.exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
+from tensor_engine.graph import Graph, count_value
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.newton_schulz import _quintic_record
@@ -37,7 +37,7 @@ from tensor_engine.parameterization import MultiplierFree
 from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives import expand
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives.concat import Concat
+from tensor_engine.primitives.concat import Concat, concat_counts
 from tensor_engine.primitives.expand import Expand
 from tensor_engine.primitives.softmax import ScoreRows
 from tensor_engine import roles
@@ -45,6 +45,7 @@ from tensor_engine.rulelang import RuleSet, semantics
 from tensor_engine.rulelang.semantics import _op_env
 from tensor_engine.rules_data import DecayRadius
 from tensor_engine.step_constants import Stat
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import spaces, subleading
 from tensor_engine.tp.series import Floor, Origin, Scalar, Series, Term
@@ -528,16 +529,57 @@ def _concat_first_step(along, parts=lambda xs: xs):
     return concat.first_step(op, parts(xs), y, sc)
 
 
-def _concat_limit(along):
-    """`Concat.limit` of the recorded op on a key part of 3 positions and a slot of 1, (B, P, head) each."""
+def _unit_extent(op, axis, expr, actual):
+    """`Context.check_extent` at reference length 1, every ratio 1."""
+    expected = count_value(expr, lambda v: v.count({}, 1) if is_mono(v) else v.base_size)
+    if expected != actual:
+        raise ValueError(f"{op.output.name}: {axis} has extent {actual}, expected {expected}")
+
+
+def _concat_limit(along, slot_axes=("B", "P")):
+    """`Concat.limit` of the recorded op on a key part and a slot of one position each, (B, P, head) and
+    ``slot_axes``."""
     op = _concat_step(along)[1]
-    nodes = [Node(Series.of(torch.ones(2, n, 8)), ("B", "P", *op.output.dims), (2, n, 8)) for n in (3, 1)]
-    return Concat().limit(op, SimpleNamespace(tape=Tape(_layout())), nodes, None, "joined")
+    nodes = [Node(Series.of(torch.ones(2, 1, 8)), (*axes, *op.output.dims), (2, 1, 8))
+             for axes in (("B", "P"), slot_axes)]
+    model = SimpleNamespace(tape=Tape(_layout()), ctx=SimpleNamespace(check_extent=_unit_extent))
+    return Concat().limit(op, model, nodes, None, "joined")
 
 
 def _concat_shape(**sizes):
     op = _concat_step("features")[1]
     return Concat().validate_shape(op, SimpleNamespace(size=lambda d: (FEATURE_SIZES | sizes)[d.name]))
+
+
+def _concat_geometry(case):
+    graph = Graph(seq=ONE)
+    d = graph.dim("d", base_size=1)
+    parts = [graph.input(name, d, encoding="dense") for name in ("a", "b")]
+    if case in ("unrecorded", "unrecorded_broadcast"):
+        parts[0].layout = None
+    elif case == "recorded_broadcast":
+        parts[0].layout = ("batch", 1, d)
+    elif case == "unknown_extent":
+        parts[0].layout = ("batch", ("input", "a", 1), d)
+    if case in ("positions", "rank", "unrecorded", "feature_axis", "unknown_extent"):
+        axis = 2 if case == "feature_axis" else 1
+        op = graph.concat(parts, (d,), "joined", along="positions", physical_axis=axis).producer
+    else:
+        both = graph.dim("both", base_size=2)
+        op = graph.concat(parts, (both,), "joined").producer
+    return graph, op
+
+
+def _run_concat(case):
+    graph, op = _concat_geometry(case)
+    shapes = {"empty": (1, 0, 1), "rank": (2, 1), "feature_extent": (1, 2, 2),
+              "unrecorded_broadcast": (1, 1, 1)}
+    model = GraphModel(graph, None, {}, Shape({"d": 1, "both": 2}, {}, {}, base_seq=2, base_batch=1))
+    return model.execute(op, [torch.ones(shapes.get(case, (1, 2, 1))), torch.ones(1, 2, 1)], 0)
+
+
+def _count_concat(case):
+    return concat_counts(_concat_geometry(case)[1])
 
 
 def _physical(index: int):
@@ -576,8 +618,18 @@ CONCAT = {
             (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
     "tensor_engine.primitives.concat:Concat.validate_shape": Plant(lambda: _concat_shape(both=10), _concat_shape,
                                                                    raises=ValueError),
-    "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
-                                                          lambda: _concat_limit("positions"), raises=LimitRefusal),
+    "tensor_engine.primitives.concat:Concat.run": guards(
+        _run_concat, ("clean",), [(case,) for case in
+                                 ("empty", "rank", "feature_extent", "recorded_broadcast", "unrecorded_broadcast")]),
+    "tensor_engine.primitives.concat:_check_broadcast": guards(_run_concat, ("clean",), [("recorded_broadcast",)]),
+    "tensor_engine.primitives.concat:_concat_counts": guards(
+        _count_concat, ("clean",), [("unrecorded",), ("feature_axis",)], DerivationError),
+    "tensor_engine.primitives.concat:_concat_counts.<locals>.scale": guards(
+        _count_concat, ("clean",), [("unknown_extent",)], DerivationError),
+    "tensor_engine.primitives.concat:Concat.limit": tuple(
+        Plant(fault, lambda: _concat_limit("positions"), raises=LimitRefusal)
+        for fault in (lambda: _concat_limit("features"), lambda: _concat_limit("positions", ("B", "K")))),
+    "tensor_engine.primitives.concat:_position_axis": guards(_run_concat, ("positions",), [("rank",)]),
     "tensor_engine.primitives.concat:Concat.first_step": tuple(
         Plant(lambda p=parts: _concat_first_step("positions", p), lambda: _concat_first_step("positions"),
               raises=UnsupportedFirstStepError)

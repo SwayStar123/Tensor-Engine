@@ -3,22 +3,24 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
-from typing import Literal, get_args
+from typing import Literal, NamedTuple, get_args
 
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
+from ..assumptions import (CONCAT_PART_ENERGY, CONCAT_SCATTER_COUNTS, CONCAT_SLICE_COUNTS, INPUT_PROPORTIONAL_UPDATE,
+                           GradientScale, Stated)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import leading
-from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
-from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
+from ..counts import CountAnalysis
+from ..exponents import ONE, Mono, leading
+from ..graph import Dim, Graph, Op, Tensor, exact_count
+from ..lipschitz import OpBound, const, extent, feature_axes, largest, layout_of, no_rule, trailing
+from ..rulelang import G, NOTHING, Absent, Each, Flag, If, Item, MaxOf, Under, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
-                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_keys)
+                   sign_symmetric_draw, pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_counts, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -31,12 +33,10 @@ def _share(part: str):
 
 
 FORWARD = Each(_share("input"))
-# Each input gets its slice of g (a gather, claims.RESHAPE_FORWARD): g's scale if g's entries are alike over the parts
-# (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) / total fixes only the
-# slices' weighted mean. In training a downstream grown weight adds a part of g proportional to the forward activation
-# cat(xs), whose slice i has relative scale x_i - x_cat, if the consumer's update is proportional to its input (an upper
-# bound where its columns are alike; `solve._concat_built` decides which, or states it).
-SLICE = MaxOf(claim("RESHAPE_FORWARD", x=G))
+SLICE = MaxOf(If(Flag("concat_slice_counts"),
+                 Under((CONCAT_SLICE_COUNTS,), claim("CONCAT_BACKWARD_SLICE", x=G)),
+                 Under((CONCAT_SCATTER_COUNTS,),
+                       claim("CONCAT_BACKWARD_SCATTER", g=G, gain_count=Item("concat_gain_count")))))
 
 
 CONCAT_PARTS = Stated(
@@ -84,6 +84,29 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
     return True
 
 
+def alike_slices(op: Op, graph: Graph, zero: frozenset[str]) -> bool:
+    """Whether a feature concat's parts get alike cotangent slices at init (`CONCAT_PART_ENERGY`'s structure): it has
+    readers, all contracting the joined axis against a zero-mean random draw (``zero``: the parameters zero at init; a
+    zero-init reader's grown rows follow each part's activation; the loss weighs the parts as its targets do). A
+    positions concat's slices follow the readers' rows, which nothing here derives."""
+    if op.attrs["along"] == "positions":
+        return False
+    readers = [r for r in graph.ops if op.output in r.inputs]
+    return bool(readers) and op.output not in graph.loss_inputs and contracts_joined_axis(op, readers) and \
+        all(r.param is not None and r.param.name not in zero and sign_symmetric_draw(r) for r in readers)
+
+
+def _attained_scatter(op: Op, graph: Graph, zero: frozenset[str]) -> frozenset[int]:
+    """The parts whose scatter reads g attained: at alike slices, neither diluted (gain count 1) nor broadcast (its
+    copies' cotangents could cancel)."""
+    if not alike_slices(op, graph, zero):
+        return frozenset()
+    geometry = concat_layout(op)        # none recorded: the executor refuses a broadcast (`run`)
+    fibres = ((),) * len(op.inputs) if geometry is None else geometry.fibres
+    return frozenset(i for i, (gain, fibre) in enumerate(zip(concat_counts(op).gain_counts, fibres))
+                     if gain == ONE and not fibre)
+
+
 class Concat(Gather, Primitive):
     kind = "concat"
     sums_operands = False
@@ -107,18 +130,9 @@ class Concat(Gather, Primitive):
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,
         delta=Each(If(Absent(Item("change")), NOTHING, _share("change"))),      # no change adds nothing, and must not read the total (it can raise)
-        backward=Each(If(TRAINING,
-                         MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
+        backward=Each(SLICE), finite_rms_inputs=True)
     claims = rule_set.claims()
     assumes = (INPUT_PROPORTIONAL_UPDATE,)
-
-    def upstream_stated(self, op, d, optimizer):
-        """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
-        only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
-        if INPUT_PROPORTIONAL_UPDATE not in self.stated(op):        # a positions concat has no joined feature axis
-            return ()
-        readers = [r for r in d.graph.ops if op.output in r.inputs]
-        return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
 
     builders = ("concat",)
 
@@ -139,19 +153,20 @@ class Concat(Gather, Primitive):
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
 
     def output_layout(self, op):
-        # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
-        if op.attrs["along"] != "positions":
+        geometry = concat_layout(op)
+        if geometry is None:
             return None
-        layouts = [x.physical_layout for x in op.inputs]
-        if any(layout is None for layout in layouts):
+        if op.attrs["along"] == "features":
+            return (*geometry.rows, *op.output.dims)
+        layouts, axis = geometry
+        first = layouts[0]
+        lead = len(first) - len(op.output.dims)
+        if axis >= lead or any(layout[lead:] != op.output.dims for layout in layouts):
             return None
-        lead, axis = len(layouts[0]) - len(op.output.dims), _joined_axis(op, len(layouts[0]))
-        if axis >= lead or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts):
+        kept = first[:axis] + first[axis + 1:]
+        if any(layout[:axis] + layout[axis + 1:] != kept for layout in layouts):
             return None
-        rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
-        if any(r != rest[0] for r in rest):
-            return None
-        return (*layouts[0][:axis], ("add", *(layout[axis] for layout in layouts)), *layouts[0][axis + 1:])
+        return (*first[:axis], ("add", *(layout[axis] for layout in layouts)), *first[axis + 1:])
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
@@ -180,11 +195,21 @@ class Concat(Gather, Primitive):
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis, joined=axes[0])
 
     def own_stated(self, op, assumptions=None):
-        # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
+        # the consumer-built slice diagnostic applies to feature concat in training
         if op.attrs["along"] != "features" or (assumptions is not None
                                                and assumptions.gradient_scale != GradientScale.TRAINING):
             return ()
         return self.assumes
+
+    def upstream_stated(self, op, d, optimizer):
+        # a scatter read attained (`unattained_inputs`) rests on its part's energy, carried by that part's parameters
+        return (CONCAT_PART_ENERGY,) if self.premise_reach(op, d.graph) else ()
+
+    def premise_reach(self, op, graph):
+        if op.attrs["along"] != "features" or concat_counts(op).slice:
+            return ()
+        zero = frozenset(name for name, p in graph.params.items() if provenance.zero_at_init(p))   # derive's
+        return tuple(op.inputs[i] for i in sorted(_attained_scatter(op, graph, zero)))
 
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
@@ -200,10 +225,10 @@ class Concat(Gather, Primitive):
 
     def capture_law(self, op, laws, scales):
         # a part's energy share is its size times its squared scale
-        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
+        return join_scaled(laws, [size + scales[t.name] * 2 for size, t in zip(concat_counts(op).parts, op.inputs)])
 
     def capture_inputs(self, op, laws, scales):
-        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
+        return leading_indices([size + scales[t.name] * 2 for size, t in zip(concat_counts(op).parts, op.inputs)])
 
     def pair_inputs(self, op):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
@@ -227,12 +252,22 @@ class Concat(Gather, Primitive):
         if along == "positions" and all(r.hidden == hidden for r in restricted):
             plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
             if not plain or hidden == MASKED and None not in plain:
-                return union_restrictions(restricted + [KeyRestriction(pairs, MASKED) for pairs in plain], hidden)
+                parts = restricted + [KeyRestriction(pairs, MASKED) for pairs in plain]
+                return union_restrictions(parts, hidden, same_rows=joins_keys(op))
             if hidden == ZERO:
                 return None
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
         return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
-                                            f"{along}")
+                                            f"{along}", held=all(r.held for r in restricted))
+
+    def unattained_inputs(self, op, claim, graph, zero):
+        # the scatter attains g (`CONCAT_PART_ENERGY`) only at alike slices, for a part neither diluted nor broadcast
+        every = super().unattained_inputs(op, claim, graph, zero)
+        return every - _attained_scatter(op, graph, zero) if claim.name == "concat_backward_scatter" else every
+
+    def reads_visible_entries(self, op):
+        # joined along keys, a masked part's share is its visible keys' (`concat_counts`)
+        return joins_keys(op)
 
     def rescaling(self, op):
         parts = range(len(op.inputs))
@@ -321,12 +356,27 @@ class Concat(Gather, Primitive):
 
     def run(self, op, xs, w, ctx):
         import torch
+        if any(x.numel() == 0 for x in xs):
+            raise ValueError(f"{op.output.name}: concat RMS requires nonempty parts")
         if op.attrs.get("along") == "positions":
-            return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
-        lead = xs[0].dim() - len(op.inputs[0].dims)
-        rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
-        xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
-        return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
+            return torch.cat(xs, dim=_position_axis(op, ctx, [x.shape for x in xs]))
+        geometry = concat_layout(op)
+        joined = attr_axes(self, op, None, "axis")[0]
+        features = len(op.output.dims)
+        prefixes = [value.shape[:-features] for value in xs]
+        rows = torch.broadcast_shapes(*prefixes)
+        if ctx.guard_shape_counts:
+            for tensor, value in zip(op.inputs, xs):
+                if value.ndim < features or tuple(value.shape[-features:]) != tuple(ctx.size(d) for d in tensor.dims):
+                    raise ValueError(f"{op.output.name}: concat feature extents differ from the build")
+                dim = tensor.dims[joined]
+                ctx.check_extent(op, dim.name, dim, value.shape[-features + joined])
+            if geometry is not None:
+                _check_broadcast(op, ctx, geometry, prefixes, rows)
+            elif any(prefix != rows for prefix in prefixes):
+                raise ValueError(f"{op.output.name}: concat broadcast requires recorded leading axes")
+        xs = [x.expand(*rows, *x.shape[-features:]) for x in xs]
+        return torch.cat(xs, dim=len(rows) + joined)
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
@@ -416,19 +466,141 @@ class Concat(Gather, Primitive):
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
-        """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
+        """The parts placed side by side along the axis the finite run joins (`_position_axis`), a linear sum of the
         parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
         if op.attrs.get("along") != "positions":
             raise LimitRefusal(f"concat {op.output.name} along features is not executed")
         import torch
-        pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
-        dim = 2 if pairwise else 1
-        axes = (("B", "P", "K") if pairwise else ("B", "P")) + tuple(op.output.dims)
-        out = model.tape.concat(xs, dim, axes, name)
+        if any(x.axes != xs[0].axes for x in xs):
+            raise LimitRefusal(f"concat {op.output.name}: parts on different tape axes {[x.axes for x in xs]}")
+        dim = _position_axis(op, model.ctx, [x.shape for x in xs])
+        out = model.tape.concat(xs, dim, xs[0].axes, name)
         if any(x.mask is not None for x in xs):
             out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
                                  dim)
         return out
+
+
+class ConcatCounts(NamedTuple):
+    parts: tuple[Mono, ...]
+    whole: Mono
+    gain_counts: tuple[Mono, ...]
+    slice: bool
+
+
+def _exact_extent(op, axis):
+    return exact_count(axis, None if op.graph is None else op.graph.position_extents)
+
+
+class FeatureLayout(NamedTuple):
+    prefixes: tuple[tuple, ...]
+    rows: tuple
+    fibres: tuple[tuple, ...]
+
+
+def _check_broadcast(op, ctx, layout, prefixes, rows):
+    if tuple(map(len, prefixes)) != tuple(map(len, layout.prefixes)) or any(
+            actual != (1 if _exact_extent(op, entry) == 1 and _exact_extent(op, axis) != 1 else full)
+            for prefix, declared in zip(prefixes, layout.prefixes)
+            for actual, entry, axis, full in zip(reversed(prefix), reversed(declared), reversed(layout.rows),
+                                                  reversed(rows))):
+        raise ValueError(f"{op.output.name}: executed concat broadcast differs from its recorded layout")
+    copied = {axis for fibre in layout.fibres for axis in fibre}
+    for axis, full in zip(layout.rows, rows):
+        if axis in copied:
+            ctx.check_extent(op, "executed concat broadcast axis", axis, full)
+
+
+def concat_layout(op):
+    """Resolve one layout for the output, the count rule and execution."""
+    from .. import rule_memo
+
+    return rule_memo.once(("concat layout", op), op, lambda: _concat_layout(op))
+
+
+def _concat_layout(op):
+    """Recorded leading axes and their broadcast, where every axis is common or singleton."""
+    layouts = tuple(layout_of(t) for t in op.inputs)
+    if op.attrs["along"] == "positions":
+        if any(layout is None for layout in layouts) or len({len(layout) for layout in layouts}) != 1:
+            return None
+        return layouts, _joined_axis(op, len(layouts[0]))
+    if any(layout is None or len(layout) < len(t.dims) or layout[len(layout) - len(t.dims):] != t.dims
+           for layout, t in zip(layouts, op.inputs)):
+        return None
+    prefixes = tuple(layout[:len(layout) - len(t.dims)] for layout, t in zip(layouts, op.inputs))
+    rank = max(map(len, prefixes))
+    aligned = tuple((1,) * (rank - len(prefix)) + prefix for prefix in prefixes)
+    rows = []
+    for column in zip(*aligned):
+        active = [axis for axis in column if _exact_extent(op, axis) != 1]
+        lead = active[0] if active else 1
+        fixed = _exact_extent(op, lead)
+        if any(axis != lead and (fixed is None or _exact_extent(op, axis) != fixed) for axis in active[1:]):
+            return None
+        rows.append(lead)
+    fibres = tuple(tuple(row for axis, row in zip(prefix, rows) if _exact_extent(op, axis) == 1
+                         and _exact_extent(op, row) != 1) for prefix in aligned)
+    return FeatureLayout(prefixes, tuple(rows), fibres)
+
+
+def concat_counts(op) -> ConcatCounts:
+    """Use one executed count analysis per derivation's graph snapshot."""
+    from .. import rule_memo
+
+    return rule_memo.once(("concat counts", op), op, lambda: _concat_counts(op))
+
+
+def _concat_counts(op) -> ConcatCounts:
+    """Executed part sizes, with common axes cancelled, and the powers of rM/P."""
+    graph = op.graph
+    analysis = None if graph is None else CountAnalysis(graph)
+    label = f"concat {op.output.name}"
+
+    def scale(axis):
+        if (fixed := _exact_extent(op, axis)) is not None and fixed > 0:
+            return ONE
+        terms = None if analysis is None else analysis.positive(axis)
+        dominant = next((term for term in terms or () if all(t.le(term) for t in terms)), None)
+        if dominant is None and isinstance(axis, tuple) and axis[0] == "floordiv":
+            # At nonempty executions floor(u/v) is within a factor of two of u/v.
+            quotient = scale(axis[1]) - scale(axis[2])
+            if ONE.le(quotient):
+                return quotient
+        if dominant is None:
+            raise DerivationError(f"{label}: executed concat axis count {axis!r} is undetermined")
+        return dominant
+
+    copies = [ONE] * len(op.inputs)
+    broadcast = False
+    geometry = concat_layout(op)
+    if op.attrs["along"] == "positions":
+        if geometry is None:
+            raise DerivationError(f"{label}: executed position concat layouts are undetermined")
+        layouts, joined = geometry
+        axes = [layout[joined] for layout in layouts]
+        if any(isinstance(axis, Dim) for axis in axes):
+            raise DerivationError(f"{label}: position concat joins a recorded feature axis")
+        parts = tuple(map(scale, axes))
+        if joins_keys(op):      # rows alike: a masked part's entries read are its visible keys per row
+            parts = tuple(part if (shown := visible_counts(x, MASKED)) is None else shown.keys
+                          for part, x in zip(parts, op.inputs))
+    else:
+        # Broadcast puts every part on the same rows, so only the original counts need a correction.
+        parts = tuple(sum(map(scale, t.dims), ONE) for t in op.inputs)
+        if geometry is not None:
+            fibres = geometry.fibres
+            broadcast = any(fibres)
+            copies = [sum(map(scale, fibre), ONE) for fibre in fibres]
+    whole = leading(list(parts), label)
+    return ConcatCounts(parts, whole, tuple(whole - part + 2 * r for part, r in zip(parts, copies)),
+                        not broadcast and all(part == whole for part in parts))
+
+
+def joins_keys(op) -> bool:
+    """Whether a positions concat joins its pairwise parts' keys (axis 2 of (batch, queries, keys, *dims))."""
+    geometry = concat_layout(op) if op.attrs["along"] == "positions" else None
+    return geometry is not None and len(geometry[0][0]) == 3 + len(op.output.dims) and geometry[1] == 2
 
 
 def _joined_axis(op, rank: int) -> int:
@@ -438,6 +610,21 @@ def _joined_axis(op, rank: int) -> int:
     if axis is None:
         return 2 if rank == 3 + len(op.output.dims) else 1
     return axis % rank
+
+
+def _position_axis(op, ctx, shapes) -> int:
+    """The axis a positions concat joins its executed parts (of ``shapes``) along: the recorded layout's, the parts'
+    ranks and joined extents checked against it; none recorded, `_joined_axis` (the count rule refuses it)."""
+    geometry = concat_layout(op)
+    if geometry is None:
+        return _joined_axis(op, len(shapes[0]))
+    layouts, axis = geometry
+    rank = len(layouts[0])
+    if any(len(shape) != rank for shape in shapes):
+        raise ValueError(f"{op.output.name}: position concat requires rank {rank} inputs")
+    for layout, shape in zip(layouts, shapes):
+        ctx.check_extent(op, f"concat axis {axis}", layout[axis], shape[axis])
+    return axis
 
 
 def _rank(t) -> int:

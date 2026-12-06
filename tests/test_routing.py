@@ -1521,7 +1521,7 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
 
 def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
     """The flip term rests on route_flip, unattained (`Claim.unattained`): the routed change's attained part is the held
-    reading's, the flip's terms left out (`solve._attained_terms`), at any margin exponent; at beta = 2, whose flip
+    reading's, the flip's terms left out (`solve._attained_run`), at any margin exponent; at beta = 2, whose flip
     roles are not beta = 1's, its rows read upper_only (`attainment.Table`), where a table without that default
     leaves them uncited."""
     held = derive_for(moe_block(), ADAM, Assumptions(held_selection=True)).attained_delta["routed"]
@@ -3123,28 +3123,129 @@ def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
     assert min(excess) >= 0 < max(excess), excess      # never below the uncorrelated, above it where k grows
 
 
-def test_aligned_routed_product_is_stated_where_the_product_is_read():
-    """`route.ALIGNED_ROUTED_PRODUCT` (the product read as an upper bound, its members' cross-correlation derived in
-    regimes) is in `Derivation.stated` exactly on unnormalised weights with a trained router and trained values: not on
-    a normalised route (its weights sum to one), nor where every parameter upstream of the values, or of the scores, is
-    frozen. Its statement carries the derived regimes' qualifiers (P106, P107, P117): the optimizer step, eta -> 0,
-    each regime's limit and the cases where the count may fall below 1."""
-    from tensor_engine.primitives.route import ALIGNED_ROUTED_PRODUCT
+@pytest.mark.parametrize("k", [4, 16])
+def test_normalised_route_cross_products_can_cancel_within_the_selected_members(k):
+    from types import SimpleNamespace
 
-    def stated(normalize: bool, frozen: tuple[str, ...] = ()) -> bool:
-        graph = moe_block(shared_act=None, normalize=normalize)
-        graph.freeze(*frozen)
-        return ALIGNED_ROUTED_PRODUCT in derive_for(graph, ADAM).stated
-    clauses = ("Under SGD or any other update only this bound is derived", "After one sign step",
-               "fixed-eps Adam on raw scores is not derived", "selection held, eta -> 0", "at fixed k by muP rates",
-               "C in [-1, D T - 1]",
-               "c(F) = F c_1 + O(1), count 1 + O(k F / D)", "two experts give rho < 0 exactly",
-               "rho -> 0 once k eps >> 1, no rate", "finite eta is not controlled")
-    assert [clause for clause in clauses if clause not in ALIGNED_ROUTED_PRODUCT.statement] == []
-    assert stated(False)
-    assert not stated(True)
-    assert not stated(False, ("embed", "ln", "W_gate", "W_up", "W_down"))       # frozen values
-    assert not stated(False, ("embed", "ln", "W_router"))                       # frozen scores
+    from tensor_engine.claims import MUL_DELTA
+    from tensor_engine.claims.attainment import Symbolic, Unattained, attains_table
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT
+    from tensor_engine.claims.core import claims_used, regimes_read
+
+    s = torch.tensor([1.0, 1.0, -1.0, -1.0], dtype=torch.float64).repeat(k // 4)
+    t = torch.tensor([1.0, -1.0, 1.0, -1.0], dtype=torch.float64).repeat(k // 4)
+    index = torch.arange(k)
+    scores, ds = torch.ones_like(s), s / 2
+    dv = t[:, None]
+    values = 2 + dv
+    before = torch_ops.route(scores, values, k, normalize=True, index=index)
+    after = torch_ops.route(scores + ds, values + dv, k, normalize=True, index=index)
+    torch.testing.assert_close(before, torch.full_like(before, 2))
+    torch.testing.assert_close(after, before)
+
+    # Both score sums equal k, so the change of each normalised weight is ds / k.
+    dw = ds / k
+    assert (dw[:, None] * dv).square().mean().sqrt().item() == pytest.approx(1 / (2 * k))
+    for weights, member_values in ((dw, values), (scores / k, dv), (dw, dv)):
+        term = torch_ops.route(weights, member_values, k, normalize=False, index=index)
+        torch.testing.assert_close(term, torch.zeros_like(term), atol=0, rtol=0)
+
+    role = "dx0+dx1+factor+gain-x0"
+    graph = Graph()
+    members, d = graph.dim("members", base_size=k, width=1), graph.dim("d", base_size=1)
+    scores = graph.input("scores", members, encoding="dense")
+    values = graph.input("values", (members, d), encoding="dense")
+    op = graph.route(scores, values, members, members, "route", normalize=True).producer
+    a = Assumptions(held_selection=True)
+    attributed = Symbolic().run(op, "delta", "shared", a, None, (True, True, False))
+    cross = [term for term in attributed if any(("mul_delta", 2) in factor for factor in term.factors)]
+    # the product reads the declared alignment's gain (equicorrelated_sum), an upper bound here: it cancels exactly
+    assert cross and all(any(name == "equicorrelated_sum" for factor in term.factors for name, _ in factor)
+                         for term in cross)
+    ctx = SimpleNamespace(assumptions=a, channel="shared", factor=lambda _: ONE)
+    with claims_used() as used, regimes_read(None) as log:
+        rules.delta(op, [ONE] * len(rules.operands(op)), [ONE, ONE, None], None, ctx)
+    assert "mul_delta" in {c.name for c in used} and ACTIVATION_ALIGNMENT in {premise for _, premise in log}
+    assert attains_table()["route", "delta", "mul_delta", 2, role][0] == "upper_only"
+    assert Unattained(graph, lambda: None).terms(MUL_DELTA, op, "delta") == {2}
+
+
+@pytest.mark.parametrize("ratio, expected", [(1, 2), (8, 1)], ids=["above_clamp", "below_clamp"])
+def test_shrinking_route_top_dim_cannot_understate_the_held_cross_term(ratio, expected):
+    graph = Graph()
+    members = graph.dim("members", base_size=4)
+    d = graph.dim("d", base_size=1)
+    top = graph.dim("shrinking", base_size=2, width=-1)
+    fixed = graph.dim("fixed", base_size=expected)
+    scores = graph.input("scores", members, encoding="dense")
+    values = graph.input("values", (members, d), encoding="dense")
+    out = graph.route(scores, values, members, fixed, "accepted", normalize=False)
+    shape = Shape({"members": 4, "d": 1, "shrinking": 2, "fixed": expected}, {"width": ratio}, {})
+    assert shape.dim_size(graph, top) == expected
+    model = GraphModel(graph, None, {}, shape)
+    s, v = torch.ones(1, 1, 4), torch.ones(1, 1, 4, 1)
+
+    def run(a, b):
+        return model.execute(out.producer, [a * s, b * v], 0)
+
+    assert (run(2, 2) - run(2, 1) - run(1, 2) + run(1, 1)).item() == expected
+    with pytest.raises(ValueError, match="top dimension .* may shrink below the minimum count"):
+        graph.route(scores, values, members, top, "refused", normalize=False)
+
+
+def test_normalised_route_independent_nonzero_mean_products_violate_the_stated_independence():
+    """Under a declared independent alignment the product reads gain sqrt(k), like the route's other terms; summands
+    of nonzero mean break that premise (`ACTIVATION_ALIGNMENT`: their cross moments grow with k), and the executed
+    change stays Theta(1) above the derived k^-1/2: the reading rests on the stated premise, which is logged."""
+    from types import SimpleNamespace
+
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, PRODUCT_CHANGE_MOMENTS, Coherence
+    from tensor_engine.claims.core import claims_used, regimes_read
+
+    graph = Graph()
+    top, d = graph.dim("members", width=1, base_size=4), graph.dim("d", base_size=1)
+    scores = graph.input("scores", top, encoding="dense")
+    values = graph.input("values", (top, d), encoding="dense")
+    op = graph.route(scores, values, top, top, "route", normalize=True).producer
+    a = Assumptions(activation_alignment=Coherence.INDEPENDENT, held_selection=True)
+    ctx = SimpleNamespace(assumptions=a, channel="shared", factor=lambda _: ONE)
+    xs = [ONE] * len(rules.operands(op))
+    with claims_used() as used, regimes_read(None) as log:
+        terms = rules.delta(op, xs, [ONE, ONE, None], None, ctx)
+    assert {"mul_delta", "route_normalizer", "route_weight_change"} <= {c.name for c in used}
+    assert set(terms) == {top.size * Fraction(-1, 2)}
+    assert ACTIVATION_ALIGNMENT in {premise for _, premise in log}
+    assert PRODUCT_CHANGE_MOMENTS in of(op).own_stated(op, a)
+    assert "mul_delta" in PRODUCT_CHANGE_MOMENTS.consequence
+    for changes in ([ONE, None, None], [None, ONE, None]):
+        assert rules.delta(op, xs, changes, None, ctx) == [top.size * Fraction(-1, 2)]
+
+    cross_ratios = []
+    for k in (4, 8, 12):
+        model = GraphModel(graph, None, {}, Shape({"members": 4, "d": 1}, {"width": k / 4}, {}))
+        # The uniform table of independent draws has their exact joint law.
+        bits = (torch.arange(2**k)[:, None] >> torch.arange(k)) & 1
+        z = 0.75 + 0.5 * bits.to(torch.float64)
+        s = torch.tensor([1, -1], dtype=z.dtype).repeat(k // 2)
+        w, dw = torch.ones_like(z), s.expand_as(z) / 2
+        v, dv = torch.full_like(z[..., None], 2), (s * z)[..., None]
+        before = model.execute(op, [w, v], 0)
+        weight_only = model.execute(op, [w + dw, v], 0) - before
+        value_only = model.execute(op, [w, v + dv], 0) - before
+        change = model.execute(op, [w + dw, v + dv], 0) - before
+        cross = change - weight_only - value_only
+        torch.testing.assert_close(weight_only, torch.zeros_like(weight_only))
+        assert value_only.square().mean().sqrt().item() == pytest.approx(1 / (4 * math.sqrt(k)))
+        torch.testing.assert_close(cross, z.mean(dim=-1, keepdim=True) / 2)
+
+        summands = (dw / k)[..., None] * dv
+        assert summands.square().mean().item() == pytest.approx(
+            (dw / k).square().mean().item() * dv.square().mean().item())
+        diagonal = summands.square().sum(dim=-2).mean().item()
+        cross_ratios.append(cross.square().mean().item() / diagonal - 1)
+        assert cross_ratios[-1] == pytest.approx(16 * (k - 1) / 17)
+        assert 0.125 <= change.square().mean().sqrt().item() <= 0.875
+    assert cross_ratios[-1] > cross_ratios[0] * 3
 
 
 def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
@@ -3709,14 +3810,23 @@ MUON_GRANULARITY_SEEDS = powered_seeds(26)
 
 def _crossover_bounded(checks, derivation, axis: str) -> list:
     """``checks`` with each forward or change row the crossovers along ``axis`` move one way (`coord.row_law`) bounded
-    on that side: open below where they lower it, above where they raise it (`validate.bounds` does not read them)."""
+    on that side: open below where they lower it, above where they raise it (`validate.bounds` does not read them). A
+    row the engine already bounds on that side keeps its bound without its attained floor, which the crossovers cross
+    (none does here: asserted); one bounded on the other side would be open both ways, and is refused."""
     sides = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}
     out = []
     for c in checks:
         direction = row_law(derivation.crossover_reach(axis).get((c.quantity, c.name), ()))[0]
-        if direction is not None and c.bound is not None:
-            raise ValueError(f"{c}: bounded already ({c.bound.why})")
-        out.append(c if direction is None else replace(c, bound=Bound(sides[direction], f"crossovers {direction} it")))
+        if direction is None:
+            out.append(c)
+        elif c.bound is None:
+            out.append(replace(c, bound=Bound(sides[direction], f"crossovers {direction} it")))
+        elif c.bound.side == sides[direction]:
+            out.append(replace(c, floor=None))
+        else:
+            raise ValueError(f"{c}: crossovers {direction} it against its {c.bound.why}")
+    dropped = {(c.quantity, c.name) for c, kept in zip(checks, out) if kept.floor is None and c.floor is not None}
+    assert not dropped, dropped
     return out
 
 
@@ -3746,7 +3856,7 @@ def test_granularity_conformance_muon():
                                                 for key, why in open_damped.items())
     checks = {key: c for key, c in checks.items() if c.undetermined is None}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
-    assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
+    assert gate(_crossover_bounded(list(checks.values()), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
     rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
     assert all(_rising(c, rise, seeds) and c.error > _band(c, seeds, (1, 2, 4)) for c in rising), (rising, rise)

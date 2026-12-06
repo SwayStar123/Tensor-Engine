@@ -29,12 +29,13 @@ theorem scale_rule_val (hk : op.kind = "scale") (hng : pretrainedShape p = false
   subst hm
   simp
 
-/-- The rule's output exponent for `reshape`: the input's. -/
-theorem reshape_rule_val (hk : op.kind = "reshape") (hng : pretrainedShape p = false)
+/-- The bijective reshape arm preserves the exponent of any input with a scale certificate. -/
+theorem reshape_rule_val (hk : op.kind = "reshape") (hsel : op.reshapeSelection = false)
+    (hng : pretrainedShape p = false)
     (h : (forwardNode op inputs p ctx).rule [x] = some e) : val A r e = val A r x := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, Claims.RESHAPE_FORWARD] at hrun
+  simp [forwardPrim, hk, hsel, nth, need, Claim.exponent, Claim.termValue, Claims.RESHAPE_FORWARD] at hrun
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
   simp [maxList] at hm
   subst hm
@@ -70,7 +71,7 @@ theorem identity_kindSound (k : String) (hk : ∃ rs, Gen.forwardRules k = some 
     permuted, so the input's certificate (two-sided if the input's is) and law hold unchanged at the rule's
     exponent. -/
 theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨d, v, hd, hv, hng, σ, hσ, hexec, hκ, hlaw⟩ cs c hcs _ hc
+  intro A r _ asm S n μ ins od hkind ⟨d, v, hd, hv, hng, hsel, σ, hσ, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hbij : ∀ N, od N = d N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
@@ -78,7 +79,7 @@ theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := 
   have hms : ∀ N ω, ms (od N) (fun i => if h : i < od N then
       Ops.reindex (σ N) (fun t : Fin (d N) => v N ω t) ⟨i, h⟩ else 0) = ms (d N) (v N ω) := fun N ω => by
     rw [ms_eq_meanSquare, ms_eq_meanSquare]
-    have := (reshape_forward_identity_holds _ _ (σ N) (fun t : Fin (d N) => v N ω t)).2 (hσ N)
+    have := reshape_forward_identity_holds _ _ (σ N) (fun t : Fin (d N) => v N ω t) (hσ N)
     rw [← this]
     simp [Ops.reindex]
     rfl
@@ -90,9 +91,9 @@ theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := 
       simp only [Fin.is_lt, ↓reduceDIte, Ops.reindex]
       exact Equiv.sum_comp (Equiv.ofBijective _ (hσ N)) fun j => v N ω j ^ 4
     rw [ms4, ms4, hsum, show ((od N : ℕ) : ℝ) = d N from congrArg Nat.cast (hbij N)]
-  exact ⟨conc_pass h0.1 hms (reshape_rule_val hkind hng he) rfl rfl rfl (stated_sub (List.Subset.refl _)),
+  exact ⟨conc_pass h0.1 hms (reshape_rule_val hkind hsel hng he) rfl rfl rfl (stated_sub (List.Subset.refl _)),
     facts_pass h0.2 hm4 (fun N i hi => ⟨σ N ⟨i, hi⟩, (σ N ⟨i, hi⟩).2, fun ω => by simp [hi, Ops.reindex]⟩)
-      (reshape_rule_val hkind hng he) le_rfl rfl (stated_sub (List.Subset.refl _)) rfl⟩
+      (reshape_rule_val hkind hsel hng he) le_rfl rfl (stated_sub (List.Subset.refl _)) rfl⟩
 
 /-- **`scale`** executed as `Ops.scaleBy` by `kf N` (`Pre.scale`: `kf²` within `[cLo, cHi] N^(2 val k)` for the rule's
     factor `k` along the ray): `E ms (kf x) = kf² E ms x`, so the output is integrable and holds the certificate with

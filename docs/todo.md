@@ -79,7 +79,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     collisions) miss the executed step (`tests/known_misses.py` "first-step misses": a plain norm stack, vocab 4 and 2;
     findings 2026-11-20). Diagnose; state or refuse token collisions (a vocabulary small against batch x seq: vocab
     4's SGD gains are 0.27-0.46x); measure the release models' first steps, so their misses can block the release.
-  - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
+  - `Concat.predict` gives RMS 1/√2 for widths 1 and 9 at RMS 1 and 0, where execution gives 1/√10.
   - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
     verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the
     executed step, W_k matching (predates O2(b); probe on branch `cl-breakit-280-259`); a norm reading a fixed-size
@@ -183,6 +183,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
+    - `predicted_rms` publishes a finite reshape RMS after a window-1 keymask whose executed tensor contains −∞.
+    - `Reshape.predict` gives positive RMS for the final two features of the position-index input `[1, 0, 0, 0]`.
+    - Feature concat first-step gives gradient RMS 1 for `(1, 2, 1)` broadcast against `(n, 2, 1)` with unit cotangent, where execution gives n.
+    - Position concat first-step adds sequence lengths for a physical batch join, which keeps the sequence length.
+    - Concat backward: a diluted feature part (fixed next to width) reads the proved envelope g + n^1/2, upper-only;
+      alike random readers give about g, a two-sided reading not yet derived. Position concat slices stay upper-only.
+    - A zero-init SGD reader contracting another axis (`test_rule_findings` zero-sgd-reader) under-reads y's cotangent
+      by n^1/2 (measured -0.51 vs n^-1), on master too: the grown weight's coherent row sum.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
@@ -411,10 +419,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **First-step constants of a traced objective (law "value") refuse.** Compose its cotangent and curvature through its
   own ops (square + mean: MSE's); the exponents already read them. Cross-entropy over growing classes keeps
   `UNIT_LOSS_GRADIENT` stated (RMS classes^-1/2): derive its seed from the law.
-- **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
-  input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
-  compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
-  `W_q0`, at fixed positions): record layouts through contract / softmax / attend. No test covers the `within` exclusion.
+- **Use-sum premise: derive where it holds (#160 review).** Stated on every stepped parameter (one use per example is
+  not derived). Its executed oracle covers one scan graph and divides by input features (blind to broadcast copies):
+  run it zoo-wide on the parameter's own dims. No test covers the `within` exclusion.
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama (task 125): design 1 × 32 positions, vocabulary 64, certified before any seed; a row passes only with its
     decay n^-0.3 excluded (`coord.decay_exclusion`), over registered looks. → PROTOCOL change log 2026-11-11 (design).
@@ -1083,7 +1090,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Moonshots 4 opens (task 106, 2026-11-11).** Open items per proof; the p29 diffuse read and the p34 route-flips notes have their
   own items. gpt-6-pro prompts: P52-P58.
-  - p29: use-sum noncancellation counts are conservative where a traced position change has no recorded layout; the
+  - p29: use-sum noncancellation is stated on every stepped parameter (one use per example is not derived); the
     cone / finite-Gram certificates (task 114e) could discharge it per use. The diffuse read: item (C). Declared
     position law and per-primitive Gram carrying; the read scale between fixed-rank and spherical inputs: P52; the
     trained averaged-loss read: P53.

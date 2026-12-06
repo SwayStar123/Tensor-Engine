@@ -218,15 +218,17 @@ class Unattained:
 
     def inputs(self, op: Op, used, direction: str) -> frozenset[int]:
         """The inputs of op whose results rest on an unattained reading among ``used``: those its claims' backward
-        keys flow to (``in<name>: ``; every one for an unlisted term), every one for another direction."""
+        keys flow to (``in<name>: ``; every one for an unlisted term or exchangeable inputs), every one for another
+        direction."""
         found: set[int] = set()
         every = frozenset(range(max(1, len(op.inputs))))
         names = input_names(op)
         for claim in dict.fromkeys(used):        # (a claim's hash reads all its terms)
             if claim.unattained:
-                found |= primitives.of(op).unattained_inputs(op, claim, self.graph)
+                found |= primitives.of(op).unattained_inputs(op, claim, self.graph, self.structure().zero)
             for key in self.upper(claim, op, direction):
-                if direction != "backward" or key.role is None:
+                # exchangeable inputs: every input's slot is role input 0
+                if direction != "backward" or key.role is None or primitives.of(op).rule_set.exchangeable:
                     found |= every
                 else:
                     found.add(names.index(_in_slot(key.role[len(role_prefix(op)):])))
@@ -234,7 +236,7 @@ class Unattained:
 
     def terms(self, claim, op: Op, direction: str) -> frozenset[int]:
         """The unattained term indices of a reading of ``claim`` at op."""
-        if claim.unattained and primitives.of(op).unattained_inputs(op, claim, self.graph):
+        if claim.unattained and primitives.of(op).unattained_inputs(op, claim, self.graph, self.structure().zero):
             return frozenset(claim.term_indices or range(len(claim.terms)))
         return frozenset(key.index for key in self.upper(claim, op, direction))
 
@@ -313,7 +315,7 @@ class InitStructure:
 
     def charged(self) -> dict:
         """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
-        it: ops of the entry's kind and role prefix meeting its structural conditions, their input not discharging it
+        it: ops of the entry's kind and role prefix (an activation's function) meeting its structural conditions, their input not discharging it
         (`positivity.SYMMETRIC_READS`), whether or not a result reads the row (conservative)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         found: dict = {}
