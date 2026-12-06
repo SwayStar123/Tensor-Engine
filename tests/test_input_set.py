@@ -223,7 +223,7 @@ def _distinct_rows(g, tokens, inputs=None):
              for name, role in parameter_roles(g).items()}
     base = {d.name: d.base_size for d in g.dims.values()}
     torch.manual_seed(0)
-    model = GraphModel(g, None, rules, Shape(base, {"width": 1.0, "depth": 1.0}, {})).double()
+    model = GraphModel(g, None, rules, Shape(base, {"width": 1.0, "depth": 1.0}, {}, base_seq=tokens.shape[1])).double()
     _, recorded = model(tokens, inputs=inputs, record=True)
     return {name: len(torch.unique(values[0].flatten(0, 1).flatten(1).round(decimals=9), dim=0))
             for name, values in recorded.items()}

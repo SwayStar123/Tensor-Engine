@@ -4805,10 +4805,13 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    from .provenance import memoized, zero_set     # cycle: provenance imports solve
+    from .provenance import memoized     # cycle: provenance imports solve
     with claims_computed() as read, regimes_grown() as grown:
-        d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
-        with memoized(zero_set(d)):     # its own zero set, not an enclosing derive's (a pretraining solve's)
+        stepped = unstepped_graph(graph, init)
+        # one memo for the solve and the steps after it, at its own zero set, not an enclosing derive's (a pretraining
+        # solve's): the graph is swept once
+        with memoized(_stepped_init(stepped, init)):
+            d = _derive_stepped(graph, stepped, assumptions, init_independent_of, init, optimizer)
             # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided
             # as read
             d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
@@ -4824,15 +4827,22 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     return d
 
 
+def _stepped_init(stepped: tuple, init: dict[str, Mono | str] | None) -> dict[str, Mono | str]:
+    """``init`` without the parameters its `unstepped_graph` ``stepped`` does not step: the derivation's zero set."""
+    graph, unreached, invariant = stepped
+    return {name: value for name, value in (init or {}).items()
+            if name in graph.params or name not in unreached and name not in invariant}
+
+
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                     init: dict[str, Mono | str] | None, optimizer) -> Derivation:
     """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
-    from .provenance import memoized     # cycle: provenance imports solve
+    from .provenance import scoped     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     assumptions, pruned = _without_pruned(full, graph, assumptions)
-    init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
-    with _certifying(), memoized(init):     # every step reading the zero set: its own (`provenance.zero_set`)
+    init = _stepped_init(stepped, init)
+    with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
         derivation = _derive(graph, assumptions, init_independent_of, init)
         derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
         for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated

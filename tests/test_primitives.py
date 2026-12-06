@@ -325,6 +325,18 @@ def _carriers(graph, stated=None, optimizer=None, assumptions=Assumptions()):
     return _carried(derive_for(graph, optimizer or ADAM, assumptions), stated or _random_backward(assumptions))
 
 
+def _regime_carriers(graph, stated):
+    """The parameters whose gradient rests on ``stated``, a backward reading's regime, under Adam: those upstream of
+    the gradient reading it (`provenance.backward_regimes`). The export states it on each of them, and on more (every
+    rule reading their rows, `solve._export_premises`: over-inclusive, todo O32)."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.provenance import backward_regimes
+    d = derive_for(graph, ADAM)
+    carry = {name for name, found in backward_regimes(d.graph, d.assumptions, d.scales).items() if stated in found}
+    assert all(stated in d.param_stated[name] for name in carry)
+    return carry
+
+
 def _random_backward(assumptions):
     """The random backward reading at ``assumptions``' gradient scale (`Stated.trained`)."""
     init = assumptions.gradient_scale == GradientScale.INIT
@@ -471,7 +483,9 @@ def test_tested_use_conditions_are_stated_only_over_a_growing_fan_in(grows):
     for op in (op for op in g.ops if op.param is not None):
         stated = primitives.of(op).stated(op, d.assumptions)
         assert (TESTED_USE_NONCANCELLATION in stated) == (grows or op.param.name == "R")
-    assert (TESTED_USE_NONCANCELLATION in d.param_stated["V"]) == grows
+    # V's rule states it at either fan-in: R's use states it on every rule reading R's rows, V's included
+    # (`solve._export_premises`, over-inclusive: todo O32)
+    assert TESTED_USE_NONCANCELLATION in d.param_stated["V"]
 
 
 @pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_out", "fixed_fan_out"])
@@ -488,8 +502,7 @@ def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan
     forward = {op.param.name for op in g.ops
                if op.param is not None and TESTED_USE_NONCANCELLATION in primitives.of(op).stated(op, d.assumptions)}
     assert forward == ({"R"} if grows else set())
-    assert {name for name, found in d.param_stated.items() if TESTED_USE_NONCANCELLATION in found} == (
-        {"V", "R"} if grows else set())
+    assert _regime_carriers(g, TESTED_USE_NONCANCELLATION) == ({"V"} if grows else set())
 
 
 @pytest.mark.parametrize("grows,positions", [(True, True), (False, True), (True, False)],
@@ -497,8 +510,8 @@ def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan
 def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows, positions):
     """x -> B -> routed W -> R: W's backward reads a routed member's M (`BACKWARD_READS_M`), so B, unrouted, rests on
     ROUTED_SIGN_COHERENCE through it where W's member fan-out (the swapped fan-in) grows, and not where it is fixed; W
-    carries its own forward's (growing fan-in). The coherence is over M positions, so where M is fixed (a graph with no
-    positions axis) nothing carries it."""
+    states its own forward's (growing fan-in). The coherence is over M positions, so where M is fixed (a graph with no
+    positions axis) nothing states it."""
     from tensor_engine import ADAM, Graph, derive_for
     g = Graph(positions=Mono.of(positions=1) if positions else ONE)
     d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
@@ -509,14 +522,15 @@ def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows,
     values = g.linear(g.linear(x, d, "B"), (experts, h), "W")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
     d = derive_for(g, ADAM)
-    carrying = {name for name, found in d.param_stated.items() if ROUTED_SIGN_COHERENCE in found}
+    backward = _regime_carriers(g, ROUTED_SIGN_COHERENCE)
     forward = {op.param.name for op in g.ops
                if op.param is not None and ROUTED_SIGN_COHERENCE in primitives.of(op).stated(op, d.assumptions)}
     if not positions:
-        assert forward == carrying == set()
+        assert forward == backward == set()
+        assert all(ROUTED_SIGN_COHERENCE not in found for found in d.param_stated.values())
         return
     assert forward == {"W"}
-    assert carrying == ({"B", "W"} if grows else {"W"})
+    assert backward == ({"B"} if grows else set())
 
 
 def test_a_gated_claim_reads_its_regime_only_at_a_growing_count():
@@ -734,27 +748,25 @@ def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alig
 def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():
     """dS treated as independent of the operands' noise (claims.CONTRACT_BACKWARD_KEYS / _QUERIES' regime): the
     query and key paths' parameters, not the value path's or those after attention; with all of them frozen no
-    parameter carries it (still stated: the score gradient's mean rows read conditional on it,
+    parameter's gradient rests on it (still stated: the score gradient's mean rows read conditional on it,
     `positivity.ALIGNED_MEAN_READINGS`, charged per op kind)."""
     from tensor_engine import derive
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
-    assert _carriers(M.attention_block(), CONTRACT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
+    assert _regime_carriers(M.attention_block(), CONTRACT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
     g = M.attention_block()
     for name in ("embed", "ln", "W_q", "W_k"):
         g.freeze(name)
     assert CONTRACT_GRADIENT_INDEPENDENCE in derive(g).stated
-    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
+    assert _regime_carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
 
 
 @pytest.mark.parametrize("graph", ["completep_transformer", "deep_transformer", "gpt", "hdit_graph", "transformer"])
 def test_fixed_sequence_attention_states_no_gradient_regime_over_positions(graph):
     """The attention gradients' sums over the keys (da) and the queries (db, dv) are over a fixed count when the
-    sequence is fixed: no regime about a growing sum is stated."""
-    from tensor_engine import ADAM, derive_for
+    sequence is fixed: no gradient rests on a regime about a growing sum."""
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
-    d = derive_for(getattr(M, graph)(), ADAM)
-    assert _carried(d, CONTRACT_GRADIENT_INDEPENDENCE) == set()
-    assert _carried(d, VALUES_GRADIENT_INDEPENDENCE) == set()
+    for stated in (CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE):
+        assert _regime_carriers(getattr(M, graph)(), stated) == set()
 
 
 ATTENTION_COUNT_CASES = {
@@ -805,8 +817,8 @@ def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(ca
     scores = g.contract(q, k, over=head_dim, name="scores", **counts)
     probs = (probabilities or (lambda g, s: g.softmax(s, "probs", mask="none", **counts)))(g, scores)
     g.loss(g.linear(g.attend(probs, v, "attn"), out, "R"), CROSS_ENTROPY)
-    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == contract_carriers
-    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == values_carriers
+    assert _regime_carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == contract_carriers
+    assert _regime_carriers(g, VALUES_GRADIENT_INDEPENDENCE) == values_carriers
 
 
 def _scan_graph():
@@ -888,10 +900,10 @@ def test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_inp
     coefficient-gradient regime)."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
     growing = M.attention_block(grow="head_dim")
-    assert _carriers(growing, COEFFICIENT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
-    assert _carriers(growing, VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
-    assert _carriers(M.attention_block(), COEFFICIENT_GRADIENT_INDEPENDENCE) == set()
-    assert _carriers(M.attention_block(), VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
+    assert _regime_carriers(growing, COEFFICIENT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
+    assert _regime_carriers(growing, VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
+    assert _regime_carriers(M.attention_block(), COEFFICIENT_GRADIENT_INDEPENDENCE) == set()
+    assert _regime_carriers(M.attention_block(), VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
 
 
 @pytest.mark.parametrize("grown,expected", [(True, {"V", "W_r"}), (False, set())])
@@ -1204,17 +1216,21 @@ def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligne
     assert _carried(d, ALIGNED_MEMBERS) == aligned
 
 
-def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):
-    """Replacing claims.SPARSE_ALIGNED_SUM's regime moves what both readers' upstream parameters rest on."""
-    from dataclasses import replace
-
-    from tensor_engine import claims
-    from tensor_engine.assumptions import ALIGNED_MEMBERS, Stated
-    from tests.patching import patch_claim
-    other = Stated("other members", "a replaced regime")
-    patch_claim(monkeypatch, claims, "SPARSE_ALIGNED_SUM", replace(claims.SPARSE_ALIGNED_SUM, regime=other))
-    assert _carriers(_routed_experts(), other) == {"A", "B"}
-    assert _carriers(_routed_experts(), ALIGNED_MEMBERS) == set()
+def test_aligned_members_are_read_from_the_shared_grown_read():
+    """claims.SPARSE_ALIGNED_SUM is an unconditional upper bound (no regime): both readers, the linear map's routed
+    grown part and the grouped broadcast backward, read it only through `linear.routed_grown`, under
+    `ALIGNED_MEMBERS` (its carriers: `test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks`)."""
+    from tensor_engine import claims, rulelang
+    from tensor_engine.assumptions import ALIGNED_MEMBERS
+    from tensor_engine.primitives.grouped import Grouped
+    from tensor_engine.primitives.linear import Linear
+    assert claims.SPARSE_ALIGNED_SUM.regime is None
+    for rule_set in (Linear.rule_set, Grouped.rule_set):
+        nodes = [n for _, roots in rule_set.roots() for root in roots for n in rulelang.walk(root)]
+        reads = {id(n) for n in nodes if isinstance(n, rulelang.Claim) and n.name == "SPARSE_ALIGNED_SUM"}
+        premised = {id(n) for u in nodes if isinstance(u, rulelang.Under) and ALIGNED_MEMBERS in u.stated
+                    for n in rulelang.walk(u.e)}
+        assert reads and reads <= premised, rule_set.name
 
 
 def _stream_graph(normalized):

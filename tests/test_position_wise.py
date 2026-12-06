@@ -26,7 +26,8 @@ def _model(g, base, ratios, depths):
                         status=Status.STEPPED)
              for name in g.params}
     fixed = {d.name: d.base_size for d in g.dims.values() if d.base_size is not None}
-    return GraphModel(g, None, rules, Shape(fixed | base, {"width": 1.0, "depth": 1.0} | dict(ratios), depths)).double()
+    return GraphModel(g, None, rules, Shape(fixed | base, {"width": 1.0, "depth": 1.0} | dict(ratios), depths,
+                                            base_seq=POSITIONS)).double()
 
 
 def _executed(g, base, ratios=None, depths=None, training=False, order=None):
