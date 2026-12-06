@@ -58,7 +58,6 @@ lemma RestrictedAC.mono {Ω α ι : Type*} [MeasurableSpace Ω] [MeasurableSpace
     {A A' : Set Ω} {u : ι → Ω → α} (hac : RestrictedAC P ν A u) (h : A' ⊆ A) : RestrictedAC P ν A' u :=
   fun B hB hν i => measure_mono_null (Set.inter_subset_inter_left _ h) (hac B hB hν i)
 
-
 /-- **(5.2) at k + 1**: rows restrictedly absolutely continuous w.r.t. μ_k on Ω, R² integrable, and a measurable
     S ⊆ Ω of prefixes that are good (basis event with the population retained bases, s_n ≠ 0, leverages < 1)
     whenever q_* > 0: the rows at k + 1 are restrictedly absolutely continuous w.r.t. μ_(k+1) on S. -/

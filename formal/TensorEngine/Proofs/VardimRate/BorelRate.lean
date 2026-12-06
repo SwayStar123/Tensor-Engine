@@ -105,8 +105,7 @@ lemma empiricalAverage_crop (n : C → ℕ) {k : ℕ} (G : Seeds n k) (c : C) (�
   rw [winAvg_eq (le_outerWidth n c), empiricalAverage, div_eq_inv_mul]
   refine congrArg _ (sum_congr rfl fun i _ => congrArg ψ (funext fun t => ?_))
   by_cases ht : S.outputClass t = c
-  · have hi : (i : ℕ) < n (S.outputClass t) := by simpa only [ht] using i.isLt
-    simp only [history, if_pos ht, cropHistory, dif_pos hi]
+  · simp only [history, ht, ↓reduceIte, cropHistory, Fin.is_lt, ↓reduceDIte]
     exact congrArg (fun r => G r t) (Fin.ext rfl)
   · simp only [history, ht, ↓reduceIte]
 

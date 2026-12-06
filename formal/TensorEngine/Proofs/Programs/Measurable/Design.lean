@@ -120,7 +120,7 @@ lemma Design.rate_ofReal (c : ℝ) {r : D.ι → ℕ} (hr : ∀ z, D.m z ≤ r z
   have hr0 : (0 : ℝ) < r z := Nat.cast_pos.2 ((D.m_pos z).trans_le (hr z))
   dsimp only
   rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hr0.le, ENNReal.ofReal_natCast]
-  exact ENNReal.div_le_div_left (by gcongr; exact hr z) _
+  exact ENNReal.div_le_div_left (pow_le_pow_left₀ (Nat.cast_nonneg _) (Nat.cast_le.2 (hr z)) 2) _
 
 /-- Probabilities that vanish once m_z ≥ N₀ cost N₀²/m_z². -/
 lemma Design.rate_of_ge (N₀ : ℕ) {a : D.ι → ℝ≥0∞} (h1 : ∀ z, a z ≤ 1) (h0 : ∀ z, N₀ ≤ D.m z → a z = 0) :

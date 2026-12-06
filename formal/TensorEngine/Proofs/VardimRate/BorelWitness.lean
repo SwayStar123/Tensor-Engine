@@ -58,7 +58,7 @@ theorem stepGate_not_pl : ¬ ∃ L p, Limits.PseudoLipschitz (stepGate 1) L p :=
     isClosed_le continuous_const (h.continuous.comp (continuous_pi fun _ => continuous_id))
   have e : {t : ℝ | 1 / 2 ≤ stepGate 1 fun _ => t} = Set.Ioi 0 := by
     ext t
-    simp only [stepGate, Set.mem_setOf_eq, Set.mem_Ioi]
+    simp only [stepGate, Set.mem_ofPred_eq, Set.mem_Ioi]
     split_ifs with ht <;> norm_num [ht]
   rw [e] at hc
   have h0 : (0 : ℝ) ∈ closure (Set.Ioi 0) := by
@@ -190,9 +190,7 @@ theorem step_as {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, 
     convert Rate.tsum_inv_sq_ne_top (C := 1) ENNReal.one_ne_top using 2
     funext m
     rw [minDim_stepProfile, ← ENNReal.inv_pow, one_div, Nat.cast_add_one]
-  rw [← step_realLimit]
-  exact Forward.vardim_borel_as_of_summable stepSpec step_measProgram (fun _ _ => rfl) step_polyBounded false
-    ((measurable_step 1).comp (measurable_pi_apply 1)) (polyBounded_step 1 1) stepProfile stepProfile_pos hs μ W hW
-    hlaw
+  exact Forward.ae_tendsto_of_profileBound stepSpec (fun _ hε => step_forward_rate hε) stepProfile stepProfile_pos hs
+    μ W hW hlaw
 
 end TensorEngine.VardimRate

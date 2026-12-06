@@ -233,10 +233,11 @@ theorem vardim_borel_forward_rate_identity_holds : vardim_borel_forward_rate_ide
       VardimReal.Forward.vardim_controlled_forward_rate S ⟨hmf, hm⟩ hf hφ _ hψm hψ hε⟩
 
 theorem vardim_borel_as_of_summable_identity_holds : vardim_borel_as_of_summable_identity :=
-  ⟨fun S _ _ _ hmf hm hf hφ _ _ hψm hψ n hn hs _ _ μ W hW hlaw =>
-    VardimReal.Forward.vardim_borel_as_of_summable S ⟨hmf, hm⟩ hf hφ _ hψm hψ n hn hs μ W hW hlaw,
-    fun S _ _ _ hmf hm hf hφ _ _ hψm hψ n hn hs _ _ μ W hW hlaw =>
-      VardimReal.Forward.vardim_controlled_as_of_summable S ⟨hmf, hm⟩ hf hφ _ hψm hψ n hn hs μ W hW hlaw⟩
+  ⟨fun S _ _ _ hmf hm hf hφ _ _ hψm hψ n hn hs _ _ μ W hW hlaw => VardimReal.Forward.ae_tendsto_of_profileBound S
+      (fun _ hε => VardimReal.Forward.vardim_borel_forward_rate S ⟨hmf, hm⟩ hf hφ _ hψm hψ hε) n hn hs μ W hW hlaw,
+    fun S _ _ _ hmf hm hf hφ _ _ hψm hψ n hn hs _ _ μ W hW hlaw => VardimReal.Forward.ae_tendsto_of_profileBound S
+      (fun _ hε => VardimReal.Forward.vardim_controlled_forward_rate S ⟨hmf, hm⟩ hf hφ _ hψm hψ hε) n hn hs μ W hW
+      hlaw⟩
 
 theorem vardim_borel_gaussian_forward_rate_identity_holds : vardim_borel_gaussian_forward_rate_identity :=
   ⟨fun I S φ _ _ _ hf hφm hφ _ _ hψm hψ _ hε => I.borel_forward_rate S φ hf hφm hφ _ hψm hψ hε,

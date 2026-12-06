@@ -1470,8 +1470,9 @@ _BOREL_MODE = (
     "Versus TP1 [L:3771] the mode is weaker: an order-2 tail at every profile, not almost-sure convergence as all "
     "dimensions grow. TP1's almost-sure mode is false in general under its product coupling (tp1 §9a#13, "
     "vardim_slow_min_not_as); almost-sure convergence follows only on schedules with Σ (min n)⁻² < ∞ "
-    "(vardim_borel_as_of_summable). The order is 2, not every order as for the pseudo-Lipschitz vardim_forward_rate, "
-    "because P76 Lemma 4.1 controls twelfth moments. K is not explicit."
+    "(vardim_borel_as_of_summable). The order 2 (every order for the pseudo-Lipschitz vardim_forward_rate) is an "
+    "artifact of the proof, not a limit of the theorem: P76 Lemma 4.1 controls twelfth moments, and a "
+    "(4s + 4)-moment Lemma 4.1 would give order s. K is not explicit."
 )
 
 VARDIM_BOREL_FORWARD_RATE = Claim(
@@ -1481,11 +1482,12 @@ VARDIM_BOREL_FORWARD_RATE = Claim(
         "Forward moment-free NETSOR programs at variable widths with constant initial vectors (TP1 [L:3771] without "
         "its Gaussian inputs, which vardim_borel_gaussian_forward_rate adds): every gate σ_k φ_k is Borel and either "
         "polynomially bounded, |f(u)| ≤ A(1 + ‖u‖)^p (class 𝒫, TP3's hypothesis), or controlled, |f(u)| ≤ "
-        "A e^{B‖u‖^β} with 0 < β < 2 (class 𝒞, TP1 `defn:controlled` [L:479] with exponent 2 − ε; ε ≥ 2 is the "
-        "bounded case, covered); the test ψ is Borel and in the same class. Borel measurability, implicit in TP1, "
-        "is a hypothesis; no continuity. For every ε > 0 there is K with P(|(1/n_c) Σ_i ψ(Z_i) − ℓ| ≥ ε) ≤ "
-        "K (min n)⁻² at every positive width profile n, with no ratio or balance condition. ℓ = E ψ(Z_c), Z ~ "
-        "N(0, Σ) the ratio-free Gaussian limit of TP1's recursion `eqn:extendedMuSigmaCDC` [L:3806] (`realLimit` at "
+        "A e^{B‖u‖^β} with 0 < β < 2 (class 𝒞, TP1 `defn:controlled` [L:479] with exponent 2 − ε, TP1's ε read in "
+        "(0, 2); bounded functions are included); the test ψ is Borel and in the same class. Borel "
+        "measurability, implicit in TP1, is a hypothesis; no continuity. For every ε > 0 there is K with "
+        "P(|(1/n_c) Σ_i ψ(Z_i) − ℓ| ≥ ε) ≤ K (min n)⁻² at every positive width profile n, with no ratio or "
+        "balance condition. ℓ = E ψ(Z_c), Z ~ N(0, Σ) the ratio-free Gaussian limit of TP1's recursion "
+        "`eqn:extendedMuSigmaCDC` [L:3806] (`realLimit` at "
         "unit ratios; P76's regression limit law is identified with it for Borel gates). " + _BOREL_MODE
     ),
     terms=(),
@@ -1517,8 +1519,10 @@ VARDIM_BOREL_GAUSSIAN_FORWARD_RATE = Claim(
     statement=(
         "vardim_borel_forward_rate with TP1's Gaussian input vectors [L:3763]: per class the rows are i.i.d. "
         "N(μ^c, Σ^c), any mean and covariance (singular allowed), read by the gates and the test through the affine "
-        "decoder. Gates σ_k φ_k and ψ are Borel and in class 𝒫 or in class 𝒞 [L:479]. The limit is E ψ(Z), Z the "
-        "Gaussian inputs followed by the G-vars, TP1's N(μ^𝒞, Σ^𝒞) [L:3806] at unit ratios. " + _BOREL_MODE
+        "decoder. Gates σ_k φ_k and ψ are Borel and in class 𝒫 or in class 𝒞 [L:479]. The centre is the realLimit "
+        "of the encoded program (TP1's recursion with each Gaussian seed as a fresh matrix on the constant input, "
+        "at unit ratios); its equality with the explicit N(μ^𝒞, Σ^𝒞)-input expectation of TP1 [L:3806] is not a "
+        "Lean theorem. " + _BOREL_MODE
     ),
     terms=(),
     lean_identity=f"""
