@@ -1595,6 +1595,31 @@ lemma live_tight {p : Tape} {R D : Mat p.K} (hc : Causal p) (hr : Responds p D)
 /-- The inverse of 1-D for a strictly lower triangular D (empty matrix allowed). -/
 def resolve {k : ℕ} (D : Mat k) : Mat k := ∑ j : Fin k, D ^ (j : ℕ)
 
+/-- Each multiplication by a strict lower triangle shifts the possible support down one row. -/
+private lemma resolve_mul_one_sub {k : ℕ} (D : Mat k)
+    (hD : ∀ i j, i ≤ j → D i j = 0) : resolve D * (1 - D) = 1 := by
+  have hpow (m : ℕ) (i j : Fin k) (hij : i.val < j.val + m) : (D ^ m) i j = 0 := by
+    induction m generalizing i j with
+    | zero =>
+      have hne : i ≠ j := by
+        rintro rfl
+        simp at hij
+      rw [pow_zero, Matrix.one_apply_ne hne]
+    | succ m ih =>
+      rw [pow_succ, Matrix.mul_apply]
+      apply Finset.sum_eq_zero
+      intro a _
+      by_cases ha : i.val < a.val + m
+      · rw [ih i a ha, zero_mul]
+      · have haj : a ≤ j := by
+          change a.val ≤ j.val
+          omega
+        rw [hD a j haj, mul_zero]
+  have hnil : D ^ k = 0 := by
+    ext i j
+    exact hpow k i j (by omega)
+  rw [resolve, Fin.sum_univ_eq_sum_range (fun m => D ^ m), geom_sum_mul_neg, hnil, sub_zero]
+
 /-- P420 Astra (7), triangular substitution (M); keep the joint field.
 Apply the same-W Taylor formula at the live shift. Since D^K = 0, the finite geometric
 sum sends the centered frozen vector to the centered live vector up to o_p(1). -/
@@ -1602,7 +1627,37 @@ lemma feedback_error {p : Tape} {D : Mat p.K} (hD : JacLimit p D) (hc : Causal p
     (hr : Responds p D) (ht : RootTight p (fun n W => p.live n W - p.star)) :
     InProbTo p.law (fun n W =>
       ‖p.fine p.live n W - mv (resolve D) (p.fine p.fixed n W)‖) 0 := by
-  sorry
+  let X := p.fine p.fixed
+  let Y := p.fine p.live
+  let e : Param p := fun n W => Y n W - X n W - mv D (Y n W)
+  have he (n : ℕ) (W : p.Draw n) :
+      e n W = Real.sqrt n • (p.live n W - p.fixed n W - mv D (p.live n W - p.star)) := by
+    change Real.sqrt n • (p.live n W - p.star) - Real.sqrt n • (p.fixed n W - p.star) -
+      D.mulVec (Real.sqrt n • (p.live n W - p.star)) =
+      Real.sqrt n • (p.live n W - p.fixed n W - D.mulVec (p.live n W - p.star))
+    rw [Matrix.mulVec_smul, ← smul_sub, ← smul_sub, sub_sub_sub_cancel_right]
+  have hprob : InProbTo p.law (fun n W => ‖e n W‖) 0 := by
+    have h := hr (fun n W => p.live n W - p.star) ht
+    have hshift (n : ℕ) (W : p.Draw n) :
+        p.star + (p.live n W - p.star) = p.live n W := by abel
+    simpa only [hshift, ← hc.2, he, norm_smul,
+      Real.norm_of_nonneg (Real.sqrt_nonneg _)] using h
+  have hid (n : ℕ) (W : p.Draw n) :
+      mv (resolve D) (e n W) = Y n W - mv (resolve D) (X n W) := by
+    change (resolve D).mulVec (Y n W - X n W - D.mulVec (Y n W)) =
+      Y n W - (resolve D).mulVec (X n W)
+    have hsplit : Y n W - X n W - D.mulVec (Y n W) = (1 - D).mulVec (Y n W) - X n W := by
+      rw [Matrix.sub_mulVec, Matrix.one_mulVec]
+      abel
+    rw [hsplit, Matrix.mulVec_sub, Matrix.mulVec_mulVec, resolve_mul_one_sub D hD.1,
+      Matrix.one_mulVec]
+  have hnonneg (n : ℕ) (W : p.Draw n) : 0 ≤ ‖e n W‖ := norm_nonneg _
+  apply (inProbTo_zero_iff_toZeroAbove (fun _ _ => norm_nonneg _)).mpr
+  refine GenX.toZeroAbove_of_le ((inProbTo_zero_iff_toZeroAbove hnonneg).mp hprob) hnonneg
+    (∑ i, ∑ j, |resolve D i j|) (fun n W => ?_)
+  change ‖Y n W - mv (resolve D) (X n W)‖ ≤ _
+  rw [← hid n W]
+  exact norm_mv_le (resolve D) (e n W)
 
 private lemma measurable_regular {f : Slot} (hf : Regular f) (k : ℕ) :
     Measurable (Function.uncurry (f k)) := by
