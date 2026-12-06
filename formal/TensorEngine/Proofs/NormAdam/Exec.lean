@@ -6,8 +6,10 @@
    normalised activation, the second layer, the output and the backprop rows are the row functions of the program
    `Xexec` (`run_identity`), for any program whose scale is the executed one at its moments (`ScaleOK`). The
    program's G-vars are the executed ops on these inputs (`aA_col`). -/
+import TensorEngine.Proofs.Programs.UpdateMap.Action
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.NormAdam.Backward
+import TensorEngine.Proofs.NormAdam.Outer
 import TensorEngine.Proofs.Programs.Adam.Exec
 
 open Finset
@@ -83,29 +85,16 @@ local notation "Zz" => aZ c T Ws
     events. -/
 lemma xin_Xexec {k : ℕ} (hk : k ≤ K T) (j : Fin n) :
     GenX.xin (Xexec c) (GenX.gvarsT (aMat T) aTr (Xexec c) n k Ws) k j = phiRow c k (Aa j) (Zz j) := by
-  have hres := gvarsT_restrict (aMat T) aTr (Xexec c) Ws hk
-  have hrow : ∀ i b, b < k → eg (GenX.gvarsT (aMat T) aTr (Xexec c) n k Ws i) b = Aa i b := by
-    intro i b hb
-    rw [← hres]
-    simp only [eg, dite_eq_left hb, dite_eq_left (lt_of_lt_of_le hb hk)]
-    rfl
-  unfold GenX.xin
-  rw [dite_eq_left le_rfl]
-  show phiRow c k (eg _) (fun e => execZ c (fun i => eg _) e j) = _
-  refine phiRow_congr k _ _ _ _ (fun b hb => ?_) (fun e he => ?_)
-  · exact hrow j b hb
-  · show execZ c (fun i => eg (GenX.gvarsT (aMat T) aTr (Xexec c) n k Ws i)) e j = execZ c Aa e j
-    rw [execZ_congr _ _ e fun i b hb => hrow i b (by omega)]
+  refine GenX.xin_eventInput (aMat T) aTr Ws (fun {_} => evExec c) (phiRow c) hk j ?_
+  intro A A' hA
+  exact phiRow_congr k _ _ _ _ (hA j) fun e he =>
+    congrFun (execZ_congr _ _ e fun l b hb => hA l b (by omega)) j
 
 lemma aA_col {k : ℕ} (hk : k < K T) (i : Fin n) :
     Aa i k = (if aTr k then Ops.linearT (1 / Real.sqrt n) (blk Ws (aMat T k)) (fun j => phiRow c k (Aa j) (Zz j))
       else Ops.linear (1 / Real.sqrt n) (blk Ws (aMat T k)) (fun j => phiRow c k (Aa j) (Zz j))) i := by
-  show eg (GenX.gvarsT (aMat T) aTr (Xexec c) n (K T) Ws i) k = _
-  simp only [eg, dite_eq_left hk]
-  rw [gvarsT_col (aMat T) aTr (Xexec c) Ws hk i]
-  have hx : GenX.xin (Xexec c) (GenX.gvarsT (aMat T) aTr (Xexec c) n k Ws) k = fun j => phiRow c k (Aa j) (Zz j) :=
-    funext (xin_Xexec c T Ws hk.le)
-  rw [hx]
+  exact GenX.eventInput_col (aMat T) aTr Ws (fun {_} => evExec c) (phiRow c) hk
+    (xin_Xexec c T Ws hk.le) i
 
 /-- The forward use at step t ≤ T: g^(fI t) = W_0 x1_t/√n. -/
 lemma aA_fI {t : ℕ} (ht : t ≤ T) (i : Fin n) :
@@ -209,29 +198,7 @@ def Inv (t : ℕ) : Prop :=
         - c.η * ((∑ j, (∑ s : Fin t, qW c Aa Zz i j s) * x j) / n)) ∧
   (∀ (y : Fin n → ℝ) j, (∑ l, y l * (Sx t).W l j) * (1 / Real.sqrt n)
       = (∑ l, y l * blk Ws 0 l j) * (1 / Real.sqrt n)
-        - c.η * ((∑ l, (∑ s : Fin t, qW c Aa Zz l j s) * y l) / n)) ∧
-  (∀ i, (Sx t).mU i 0 = AdamMlp.ema c.β₁ (fun r : Fin t => gUh c T Ws i r) / n ∧
-    (Sx t).wU i 0 = AdamMlp.ema c.β₂ (fun r : Fin t => gUh c T Ws i r * gUh c T Ws i r) / n ^ 2) ∧
-  (∀ i j, (Sx t).mW i j = AdamMlp.ema c.β₁ (fun r : Fin t => pWh c T Ws i j r) / (n * Real.sqrt n) ∧
-    (Sx t).wW i j = AdamMlp.ema c.β₂ (fun r : Fin t => pWh c T Ws i j r * pWh c T Ws i j r)
-      / (n * Real.sqrt n) ^ 2) ∧
-  (∀ i, (Sx t).mv i = AdamMlp.ema c.β₁ (fun r : Fin t => gVh c T Ws i r) / n ∧
-    (Sx t).wv i = AdamMlp.ema c.β₂ (fun r : Fin t => gVh c T Ws i r * gVh c T Ws i r) / n ^ 2) ∧
-  (∀ i, (Sx t).mg i = AdamMlp.ema c.β₁ (fun r : Fin t => gGh c T Ws i r) / n ∧
-    (Sx t).wg i = AdamMlp.ema c.β₂ (fun r : Fin t => gGh c T Ws i r * gGh c T Ws i r) / n ^ 2)
-
-lemma inv_zero : Inv c T Ws 0 := by
-  refine ⟨fun i => ?_, fun i => ?_, fun i => ?_, fun x i => ?_, fun y j => ?_, fun i => ?_, fun i j => ?_,
-    fun i => ?_, fun i => ?_⟩
-  · simp [NormAdam.run, init, NormAdam.netState, h1_zero]
-  · simp [NormAdam.run, init, NormAdam.netState, vv]
-  · simp [NormAdam.run, init, NormAdam.netState, gm_zero]
-  · simp [NormAdam.run, init, NormAdam.netState]
-  · simp [NormAdam.run, init, NormAdam.netState]
-  · simp [NormAdam.run, init, NormAdam.netState, AdamMlp.ema]
-  · simp [NormAdam.run, init, NormAdam.netState, AdamMlp.ema]
-  · simp [NormAdam.run, init, NormAdam.netState, AdamMlp.ema]
-  · simp [NormAdam.run, init, NormAdam.netState, AdamMlp.ema]
+        - c.η * ((∑ l, (∑ s : Fin t, qW c Aa Zz l j s) * y l) / n))
 
 variable {c T Ws}
 
@@ -292,17 +259,22 @@ lemma inv_dx1 {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) (j : Fin n) :
     NormAdam.dx1N c.toCfg (Sx t) j = dx c (Aa j) (Zz j) t := by
   rw [NormAdam.dx1N, NormNet.netDx1N_apply]
   simp_rw [inv_delta2 hs ht.le hI]
-  rw [hI.2.2.2.2.1 _ j, ← aA_bI c T Ws ht j, dx, aZ_bwd c T Ws j t]
+  rw [hI.2.2.2.2 _ j, ← aA_bI c T Ws ht j, dx, aZ_bwd c T Ws j t]
 
 lemma inv_dA {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) (i : Fin n) :
     NormAdam.dAN c.toCfg (Sx t) i = dA c (Aa i) (Zz i) t :=
   dAN_eq_dA _ (inv_aa hI) (inv_mu hI) hI.2.2.1 (inv_dx1 hs ht hI) (fun i => (aZ_tau c T Ws i t).symm) i
     (hs t ht.le i)
 
-/-- One executed step preserves the invariant. -/
-theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1) := by
-  obtain ⟨hU, hv, hg, hF, hB, hmU, hmW, hmv, hmg⟩ := hI
-  have hI : Inv c T Ws t := ⟨hU, hv, hg, hF, hB, hmU, hmW, hmv, hmg⟩
+omit hs in
+/-- The actual gradients agree with the program histories at this step. -/
+def GradAt (t : ℕ) : Prop :=
+  (∀ i, NormAdam.gradU c.toCfg (Sx t) i 0 = gUh c T Ws i t / n) ∧
+  (∀ i, NormAdam.gradV c.toCfg (Sx t) i = gVh c T Ws i t / n) ∧
+  (∀ i j, NormAdam.gradW c.toCfg (Sx t) i j = pWh c T Ws i j t / (n * Real.sqrt n)) ∧
+  (∀ i, NormAdam.gradG c.toCfg (Sx t) i = gGh c T Ws i t / n)
+
+lemma gradients {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : GradAt (c := c) (T := T) (Ws := Ws) t := by
   have hgU : ∀ i, NormAdam.gradU c.toCfg (Sx t) i 0 = gUh c T Ws i t / n := by
     intro i
     simp only [NormAdam.gradU, NormNet.netGradUN, inv_dA hs ht hI i, inv_h1 hI i]
@@ -321,104 +293,39 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     intro i
     simp only [NormAdam.gradG, NormNet.netGradGN, inv_dx1 hs ht hI i, inv_rms hs ht.le hI i, gGh, gG]
     ring
-  have mU1 : ∀ i, c.β₁ * (Sx t).mU i 0 + (1 - c.β₁) * NormAdam.gradU c.toCfg (Sx t) i 0
-      = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gUh c T Ws i r) / n := by
-    intro i
-    rw [AdamMlp.ema_succ, (hmU i).1, hgU i]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    ring
-  have wU1 : ∀ i, c.β₂ * (Sx t).wU i 0
-      + (1 - c.β₂) * (NormAdam.gradU c.toCfg (Sx t) i 0 * NormAdam.gradU c.toCfg (Sx t) i 0)
-      = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gUh c T Ws i r * gUh c T Ws i r) / n ^ 2 := by
-    intro i
-    rw [AdamMlp.ema_succ, (hmU i).2, hgU i]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    ring
-  have mv1 : ∀ i, c.β₁ * (Sx t).mv i + (1 - c.β₁) * NormAdam.gradV c.toCfg (Sx t) i
-      = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gVh c T Ws i r) / n := by
-    intro i
-    rw [AdamMlp.ema_succ, (hmv i).1, hgV i]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    ring
-  have wv1 : ∀ i, c.β₂ * (Sx t).wv i + (1 - c.β₂) * (NormAdam.gradV c.toCfg (Sx t) i * NormAdam.gradV c.toCfg (Sx t) i)
-      = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gVh c T Ws i r * gVh c T Ws i r) / n ^ 2 := by
-    intro i
-    rw [AdamMlp.ema_succ, (hmv i).2, hgV i]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    ring
-  have mg1 : ∀ i, c.β₁ * (Sx t).mg i + (1 - c.β₁) * NormAdam.gradG c.toCfg (Sx t) i
-      = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gGh c T Ws i r) / n := by
-    intro i
-    rw [AdamMlp.ema_succ, (hmg i).1, hgG i]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    ring
-  have wg1 : ∀ i, c.β₂ * (Sx t).wg i + (1 - c.β₂) * (NormAdam.gradG c.toCfg (Sx t) i * NormAdam.gradG c.toCfg (Sx t) i)
-      = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gGh c T Ws i r * gGh c T Ws i r) / n ^ 2 := by
-    intro i
-    rw [AdamMlp.ema_succ, (hmg i).2, hgG i]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    ring
-  have mW1 : ∀ i j, c.β₁ * (Sx t).mW i j + (1 - c.β₁) * NormAdam.gradW c.toCfg (Sx t) i j
-      = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => pWh c T Ws i j r) / (n * Real.sqrt n) := by
-    intro i j
-    rw [AdamMlp.ema_succ, (hmW i j).1, hgW i j]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    ring
-  have wW1 : ∀ i j, c.β₂ * (Sx t).wW i j
-      + (1 - c.β₂) * (NormAdam.gradW c.toCfg (Sx t) i j * NormAdam.gradW c.toCfg (Sx t) i j)
-      = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => pWh c T Ws i j r * pWh c T Ws i j r) / (n * Real.sqrt n) ^ 2 := by
-    intro i j
-    rw [AdamMlp.ema_succ, (hmW i j).2, hgW i j]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    ring
-  have hWq : ∀ i j, (Sx (t + 1)).W i j = (Sx t).W i j - c.η / Real.sqrt n * qW c Aa Zz i j t := by
-    intro i j
-    have hp : 0 < (n : ℝ) * Real.sqrt n := mul_pos (n_pos i) (sqrt_n_pos i)
-    show (NormAdam.step c.toCfg (Sx t) t).W i j = _
-    rw [NormAdam.step_W, NormAdam.updateW, mW1, wW1, AdamMlp.adamUpd_scale' _ _ _ _ hp]
-    rfl
-  refine ⟨fun i => ?_, fun i => ?_, fun i => ?_, fun x i => ?_, fun y j => ?_, fun i => ⟨?_, ?_⟩,
-    fun i j => ⟨?_, ?_⟩, fun i => ⟨?_, ?_⟩, fun i => ⟨?_, ?_⟩⟩
-  · show (NormAdam.step c.toCfg (Sx t) t).U i 0 = _
-    rw [NormAdam.step_U, NormAdam.updateU, mU1, wU1, AdamMlp.adamUpd_scale' _ _ _ _ (n_pos i), hU i, h1_succ]
-    rfl
-  · show (NormAdam.step c.toCfg (Sx t) t).v i = _
-    rw [NormAdam.step_v, NormAdam.updateV, mv1, wv1, AdamMlp.adamUpd_scale' _ _ _ _ (n_pos i), hv i]
-    unfold vv
-    rw [Fin.sum_univ_castSucc]
-    simp only [Fin.val_castSucc, Fin.val_last]
-    unfold adS AdamMlp.adS
-    simp only [NormAdam.Cfg.adam_β₁, NormAdam.Cfg.adam_β₂, NormAdam.Cfg.adam_ε]
-    ring
-  · show (NormAdam.step c.toCfg (Sx t) t).g i = _
-    rw [NormAdam.step_g, NormAdam.updateG, mg1, wg1, AdamMlp.adamUpd_scale' _ _ _ _ (n_pos i), hg i, gm_succ]
-    rfl
-  · have hsplit : (∑ j, (Sx (t + 1)).W i j * x j)
-        = (∑ j, (Sx t).W i j * x j) - c.η / Real.sqrt n * ∑ j, qW c Aa Zz i j t * x j := by
-      simp_rw [hWq, Finset.mul_sum, ← Finset.sum_sub_distrib]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    rw [hsplit, sub_mul, hF x i]
-    simp only [Fin.sum_univ_castSucc, Fin.val_castSucc, Fin.val_last, add_mul, Finset.sum_add_distrib]
-    linear_combination (-(c.η * ∑ j, qW c Aa Zz i j t * x j)) * inv_sqrt_mul_inv_sqrt n
-  · have hsplit : (∑ l, y l * (Sx (t + 1)).W l j)
-        = (∑ l, y l * (Sx t).W l j) - c.η / Real.sqrt n * ∑ l, qW c Aa Zz l j t * y l := by
-      simp_rw [hWq, Finset.mul_sum, ← Finset.sum_sub_distrib]
-      exact Finset.sum_congr rfl fun l _ => by ring
-    rw [hsplit, sub_mul, hB y j]
-    simp only [Fin.sum_univ_castSucc, Fin.val_castSucc, Fin.val_last, add_mul, Finset.sum_add_distrib]
-    linear_combination (-(c.η * ∑ l, qW c Aa Zz l j t * y l)) * inv_sqrt_mul_inv_sqrt n
-  · exact mU1 i
-  · exact wU1 i
-  · exact mW1 i j
-  · exact wW1 i j
-  · exact mv1 i
-  · exact wv1 i
-  · exact mg1 i
-  · exact wg1 i
+  exact ⟨hgU, hgV, hgW, hgG⟩
 
-theorem inv_all : ∀ t ≤ T, Inv c T Ws t
-  | 0, _ => inv_zero c T Ws
-  | t + 1, h => inv_succ hs (Nat.lt_of_succ_le h) (inv_all t (Nat.le_of_succ_le h))
+omit hs in
+private theorem inv_of_grad {t : ℕ} (h : ∀ r < t, GradAt (c := c) (T := T) (Ws := Ws) r) : Inv c T Ws t := by
+  have hW : ∀ i j, (Sx t).W i j = blk Ws 0 i j - c.η / Real.sqrt n * ∑ s : Fin t, qW c Aa Zz i j s := by
+    intro i j
+    exact AdamMlp.entryWeight c.adam (c.η / Real.sqrt n) (mul_pos (n_pos i) (sqrt_n_pos i))
+      (fun r => (Sx r).W i j) (fun r => (Sx r).mW i j) (fun r => (Sx r).wW i j)
+      (fun r => NormAdam.gradW c.toCfg (Sx r) i j) (fun r => pWh c T Ws i j r)
+      rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun r hr => (h r hr).2.2.1 i j)
+  refine ⟨fun i => ?_, fun i => ?_, fun i => ?_, act_of_entry c.η hW, actT_of_entry c.η hW⟩
+  · rw [h1_eq_Uf, AdamMlp.Uf]
+    exact AdamMlp.entryWeight c.adam c.η (n_pos i)
+      (fun r => (Sx r).U i 0) (fun r => (Sx r).mU i 0) (fun r => (Sx r).wU i 0)
+      (fun r => NormAdam.gradU c.toCfg (Sx r) i 0) (fun r => gUh c T Ws i r)
+      rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun r hr => (h r hr).1 i)
+  · unfold vv
+    exact AdamMlp.entryWeight c.adam c.η (n_pos i)
+      (fun r => (Sx r).v i) (fun r => (Sx r).mv i) (fun r => (Sx r).wv i)
+      (fun r => NormAdam.gradV c.toCfg (Sx r) i) (fun r => gVh c T Ws i r)
+      rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun r hr => (h r hr).2.1 i)
+  · rw [gm_eq_Uf, AdamMlp.Uf]
+    exact AdamMlp.entryWeight c.adam c.ηG (n_pos i)
+      (fun r => (Sx r).g i) (fun r => (Sx r).mg i) (fun r => (Sx r).wg i)
+      (fun r => NormAdam.gradG c.toCfg (Sx r) i) (fun r => gGh c T Ws i r)
+      rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun r hr => (h r hr).2.2.2 i)
+
+theorem inv_all : ∀ t ≤ T, Inv c T Ws t := by
+  intro t
+  induction t using Nat.strong_induction_on with
+  | _ t ih =>
+    intro ht
+    exact inv_of_grad (fun r hr => gradients hs (hr.trans_le ht) (ih r hr (hr.le.trans ht)))
 
 /-- **T executed Adam steps of the normalised network are the executed program.** After t ≤ T steps: the first
     layer is h1_t, the RMS moment is the event μ_t, the gain is g_t, the normalised activation is x1_t, the second

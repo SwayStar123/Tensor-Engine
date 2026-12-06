@@ -8,6 +8,7 @@
    outer term, 5t + 4 = τ_t. A program reads the norm through its scale s(μ_t) (`Cfg.scale`); the network's is
    `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε) (`Cfg.ofNet`, Network.lean), Lipschitz for ε > 0 and equal to the executed
    1/sqrt(μ + ε) at every μ = ms(·) ≥ 0. -/
+import TensorEngine.Proofs.Programs.General.X.Events
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.Cfg
 
@@ -100,10 +101,8 @@ def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) (i : Fin n) : ℝ :=
   else if e % 5 = 3 then (∑ l, (∑ s : Fin (e / 5), qW c A Z l i s) * dd c (A l) (Z l) (e / 5)) / n
   else (∑ j, gm c (A j) (Z j) (e / 5) * dx c (A j) (Z j) (e / 5) * aa c (A j) (Z j) (e / 5)) / n
 def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
-  evExec c A (fun i e' => if _h : e' < e then execZ A e' i else 0) e
-termination_by e
-decreasing_by exact _h
-def Xexec : InMap := fun {_} a G j => phiRow c a (eg (G j)) (fun e => execZ c (fun i => eg (G i)) e j)
+  GenX.events (fun A z => evExec c A (fun i b => z b i)) A e
+def Xexec : InMap := GenX.eventInput (fun {_} => evExec c) (phiRow c)
 end Exec
 
 /-! ### The ideal events: outer averages replaced by limit outer functions, averages by moments -/
@@ -122,9 +121,7 @@ def evIdeal (u m z : ℕ → ℝ) (e : ℕ) : ℝ :=
   else m (tauI (e / 5))
 
 def idealZ (u m : ℕ → ℝ) (e : ℕ) : ℝ :=
-  evIdeal c Fs Gs u m (fun e' => if _h : e' < e then idealZ u m e' else 0) e
-termination_by e
-decreasing_by exact _h
+  GenX.events (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => evIdeal c Fs Gs p.1 p.2) (u, m) e
 
 /-- The ideal program's inputs and moments (NETSOR⊤+: moments m, row u). -/
 def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
