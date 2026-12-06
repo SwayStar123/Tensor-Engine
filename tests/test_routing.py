@@ -2945,9 +2945,9 @@ def test_granularity_conformance():
         for derivation, check in ((d, checks[key]), (aligned, _row(graph, aligned, "granularity", ratios, data, key))):
             undetermined, slope, fit = _judged(check, derivation, "granularity", ratios, data)
             assert "several gaps" in undetermined and slope and fit is None, (key, undetermined)
-    routed = checks["delta", "routed"]
+    routed = validate.engine_slope(validate.first_step_reading(d, ADAM)[1].delta["routed"], "granularity", ratios)
     seeds = [list(s) for s in zip(*(data[r]["delta", "routed"] for r in ratios))]
-    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL, LEVEL)    # the exact-law null
+    assert not fit_passes(low_side(routed, 2, [0.5], ratios, seeds), LEVEL, LEVEL)    # the exact-law null
 
 
 TWO_GAP = {("delta", "moe"), ("delta", "res"), ("delta", "routed")}    # `test_granularity_conformance`
