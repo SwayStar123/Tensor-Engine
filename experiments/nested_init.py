@@ -80,5 +80,6 @@ def nest_(cfg, model, info):
                 for name, p in model.named_parameters())
         draws = [(name, "normal", std) for name, std in stds if std is not None]
     else:
-        draws = engine_draws(info["traced"].init_plan(model, info["rules"], arms.target_scale(cfg)))
+        draws = engine_draws(info["traced"].init_plan(model, info["rules"], arms.target_scale(cfg),
+                                                     confirmed=info["confirmed"]))
     redraw_(model, draws, cfg.seed)

@@ -32,7 +32,6 @@ import contextvars
 import functools
 import itertools
 import math
-import threading
 from collections.abc import Set
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -58,6 +57,7 @@ DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many e
 from ..errors import LimitRefusal  # noqa: E402
 from ..provenance import Parity, odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
 from ..bitmask import Registry  # noqa: E402
+from ..fork_locks import fork_held  # noqa: E402
 from .slices import HELD, SliceView, dense  # noqa: E402
 
 _FAMILIES = Registry()
@@ -791,7 +791,7 @@ def _shape_kernel(reference):
 
 
 _FAST_ZERO = {"depth": 0, "library": None}
-_FAST_ZERO_LOCK = threading.Lock()
+_FAST_ZERO_LOCK = fork_held()
 
 
 def _register_shape_kernels() -> "torch.library.Library":
