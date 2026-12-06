@@ -49,8 +49,9 @@ variable {net}
 
 omit [Fintype Mat] in
 lemma kern_succ (k : Mat) (t : ℕ) (u z u' z' : ℕ → ℝ) :
-    net.kern k (t + 1) u z u' z' = net.kern k t u z u' z' + net.kernStep k t u z u' z' :=
-  accUpd_succ _ t _
+    net.kern k (t + 1) u z u' z' = net.kern k t u z u' z' + net.kernStep k t u z u' z' := by
+  simpa only [kern, mAcc_adam, kernStep] using
+    (accUpd_succ (net.acfg (net.meps k)) t (fun r => net.mOuterR k r u z u' z'))
 
 omit [Fintype Mat] in
 /-- A forward use: row i = (u, z) is the left factor of the entry, row j = (u', z') the input. -/
@@ -141,17 +142,17 @@ variable {net T}
 
 lemma ownLim_pl (hreg : net.Reg) (k : Mat) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ) :
     ∃ L, PseudoLipschitz (net.ownLim T k e t) L 0 := by
-  have hO := outerPL_star T hreg
+  have hO := outerPL_star T hreg.entry
   obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular
     (fun ξ => net.oRow k false e (t + 1) (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ))
-    fun c => (net.genPL_oRow hreg k false he (t + 1) c _ _ _ (plx_uStar hreg T hO) (plx_zStar hreg T hO)).pl
+    fun c => (net.genPL_oRow hreg.entry k false he (t + 1) c _ _ _ (plx_uStar hreg.entry T hO) (plx_zStar hreg.entry T hO)).pl
   obtain ⟨B, L, -, hQ⟩ := (oQL_regular hreg k t).2
   exact ⟨_, Outer.outerLim_pl (stdPi (net.K T)) _ hcont.measurable.aemeasurable hmom hQ⟩
 
 lemma genPL_ownLim (hreg : net.Reg) (k : Mat) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ) :
     GenPL fun u z => net.ownLim T k e t (net.oRow k false e (t + 1) u z) := fun m U Zs hU hZ => by
   obtain ⟨L, hL⟩ := ownLim_pl (T := T) hreg k he t
-  exact AdamMlp.Plx.comp_vec hL fun c => net.genPL_oRow hreg k false he (t + 1) c m U Zs hU hZ
+  exact AdamMlp.Plx.comp_vec hL fun c => net.genPL_oRow hreg.entry k false he (t + 1) c m U Zs hU hZ
 
 omit [Fintype Tag] [Fintype Vec] [Fintype Mat] in
 lemma pl_coord_sq : ∃ L, PseudoLipschitz (fun x : Fin 1 → ℝ => x 0 ^ 2) L 1 :=

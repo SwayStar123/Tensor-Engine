@@ -150,6 +150,8 @@ variable (net)
 
 /-! ### Row functions of one program row: G-vars u and events z by slot -/
 
+variable [plan : net.EntryPlan]
+
 section Row
 
 variable (u z : ℕ → ℝ)
@@ -157,8 +159,8 @@ variable (u z : ℕ → ℝ)
 /-- The output of a matrix use at step t: its G-var minus lr times its outer event (0 for other instructions). -/
 def fbR (t : ℕ) (b : Tag) : ℝ :=
   match net.ins b with
-  | .fwd k _ => u (net.slot b t) - net.mlr k * z (net.slot b t)
-  | .bwd k _ => u (net.slot b t) - net.mlr k * z (net.slot b t)
+  | .fwd k _ => net.mCarry k t (u (net.slot b t)) - net.mlr k * z (net.slot b t)
+  | .bwd k _ => net.mCarry k t (u (net.slot b t)) - net.mlr k * z (net.slot b t)
   | _ => 0
 
 /-- The moment of instruction b at step t (0 for other instructions). -/
@@ -175,7 +177,7 @@ def initR (v : Vec) : ℝ :=
 
 /-- Vector parameter v at step t: init minus lr times the accumulated Adam update of its gradient history. -/
 def vparR (v : Vec) (t : ℕ) : ℝ :=
-  net.initR u v - net.vlr v * accUpd (net.acfg (net.veps v)) t fun r =>
+  net.vCarry v t (net.initR u v) - net.vlr v * net.vAcc v t fun r =>
     if _h : r < t then
       ∑ p, net.ev (net.fbR u z r) (net.momR z r) (fun v' => vparR v' r) ((net.vgrad v).l p) *
         net.ev (net.fbR u z r) (net.momR z r) (fun v' => vparR v' r) ((net.vgrad v).r p)
@@ -189,10 +191,11 @@ def reR (t : ℕ) (e : RE Tag Vec) : ℝ := net.ev (net.fbR u z t) (net.momR z t
 def vOuterR (v : Vec) (t : ℕ) : ℝ := ∑ p, net.reR u z t ((net.vgrad v).l p) * net.reR u z t ((net.vgrad v).r p)
 
 lemma vparR_eq (v : Vec) (t : ℕ) :
-    net.vparR u z v t = net.initR u v - net.vlr v * accUpd (net.acfg (net.veps v)) t (net.vOuterR u z v) := by
+    net.vparR u z v t = net.vCarry v t (net.initR u v) - net.vlr v * net.vAcc v t (net.vOuterR u z v) := by
   rw [vparR]
   congr 2
-  exact accUpd_congr _ fun r hr => by simp only [hr, ↓reduceDIte, vOuterR, reR]
+  unfold vAcc
+  exact entrySum_congr _ _ _ fun r hr => by simp only [hr, ↓reduceDIte, vOuterR, reR]
 
 /-- The input of slot j: the expression of a matrix use at its step, 1 for the placeholders. -/
 def phiR (j : ℕ) : ℝ :=
@@ -219,7 +222,7 @@ def mOuterR (k : Mat) (r : ℕ) (u z u' z' : ℕ → ℝ) : ℝ :=
 
 /-- The accumulated Adam update of entry (i, j) of matrix k after t steps. -/
 def kern (k : Mat) (t : ℕ) (u z u' z' : ℕ → ℝ) : ℝ :=
-  accUpd (net.acfg (net.meps k)) t fun r => net.mOuterR k r u z u' z'
+  net.mAcc k t fun r => net.mOuterR k r u z u' z'
 
 /-! ### Outer events: an event of a use of matrix k at step t is (1/n) Σ_j oQ(R_i, R_j) of the rows R = `oRow` -/
 
@@ -244,7 +247,7 @@ def oRow (k : Mat) (tr : Bool) (e : RE Tag Vec) (t : ℕ) (u z : ℕ → ℝ) :
 
 /-- The outer kernel: the accumulated Adam update of the entry, own ⊙ other factors, times the input. -/
 def oQ (k : Mat) (t : ℕ) (x y : Fin (t * net.oP k + t * net.oP k + 1) → ℝ) : ℝ :=
-  accUpd (net.acfg (net.meps k)) t (fun r => if h : r < t then ∑ p, x (iA ⟨r, h⟩ p) * y (iB ⟨r, h⟩ p) else 0) *
+  net.mAcc k t (fun r => if h : r < t then ∑ p, x (iA ⟨r, h⟩ p) * y (iB ⟨r, h⟩ p) else 0) *
     y (iC t (net.oP k))
 
 section OuterRow
@@ -285,16 +288,18 @@ variable (u' z' : ℕ → ℝ)
 lemma oQ_fwd : net.oQ k t (net.oRow k false e t u z) (net.oRow k false e t u' z') =
     net.kern k t u z u' z' * net.reR u' z' t e := by
   rw [oQ, oRow_iC, kern]
+  unfold mAcc
   congr 1
-  exact accUpd_congr _ fun r hr => by simp only [hr, ↓reduceDIte, oRow_iA, oRow_iB, Bool.false_eq_true, ↓reduceIte,
+  exact entrySum_congr _ _ _ fun r hr => by simp only [hr, ↓reduceDIte, oRow_iA, oRow_iB, Bool.false_eq_true, ↓reduceIte,
     mOuterR]
 
 /-- A transposed use: row j = (u', z') is the right factor of the entry, row i = (u, z) the input. -/
 lemma oQ_bwd : net.oQ k t (net.oRow k true e t u' z') (net.oRow k true e t u z) =
     net.kern k t u z u' z' * net.reR u z t e := by
   rw [oQ, oRow_iC, kern]
+  unfold mAcc
   congr 1
-  refine accUpd_congr _ fun r hr => ?_
+  refine entrySum_congr _ _ _ fun r hr => ?_
   simp only [hr, ↓reduceDIte, oRow_iA, oRow_iB, ↓reduceIte, mOuterR]
   exact Finset.sum_congr rfl fun p _ => mul_comm _ _
 

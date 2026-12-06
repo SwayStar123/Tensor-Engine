@@ -18,6 +18,8 @@ open Limits (PseudoLipschitz)
 
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] (net : Net Tag Mat Vec)
 
+variable [plan : net.EntryPlan]
+
 namespace Net
 
 /-- Limit outer functions: for the use of matrix k by instruction a at step t, a function of the row's own factors
@@ -108,7 +110,7 @@ end Congr
 
 section Plx
 
-variable (hreg : net.Reg) (hO : net.OuterPL Of) {m : ℕ} {U M : (Fin m → ℝ) → ℕ → ℝ}
+variable (hreg : net.EntryReg) (hO : net.OuterPL Of) {m : ℕ} {U M : (Fin m → ℝ) → ℕ → ℝ}
   (hU : ∀ b, Plx fun v => U v b) (hM : ∀ b, Plx fun v => M v b)
 include hreg hO hU hM
 
@@ -144,7 +146,7 @@ lemma plx_idealZ : ∀ j, Plx fun v => net.idealZ Of (U v) (M v) j := by
 
 end Plx
 
-variable (hreg : net.Reg) (hO : net.OuterPL Of)
+variable (hreg : net.EntryReg) (hO : net.OuterPL Of)
 include hreg hO
 
 /-- **The ideal program's inputs are jointly pseudo-Lipschitz** in (moments, row). -/

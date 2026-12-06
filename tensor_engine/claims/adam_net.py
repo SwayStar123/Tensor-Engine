@@ -291,7 +291,35 @@ ADAM_NET_SMALL_LR_POSITIVITY = Claim(
 """,
 )
 
+ENTRY_NET_AVG_SEQ = Claim(
+    name="entry_net_avg_seq",
+    used_by="The entry-form width limit of the tagged network program",
+    statement=("In the tagged IR, arbitrary entry forms with bounded Lipschitz history increments have "
+               "a program width limit along a convergent bounded sequence of rate multipliers. Each "
+               "degree-one pseudo-Lipschitz average of regular trained rows converges in probability "
+               "to its ideal expectation at the limiting rate multiplier."),
+    terms=(),
+    lean_identity=r"""
+∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat]
+    (net : Programs.AdamNet.Net Tag Mat Vec) (p : net.EntryPlan),
+  letI : net.EntryPlan := p
+  ∀ (T : ℕ) {Λ : ℝ} {η : ℕ → ℝ} {η₀ : ℝ},
+    net.EntryReg → net.WF → Filter.Tendsto η Filter.atTop (nhds η₀) →
+    (∀ n, |η n| ≤ Λ) → |η₀| ≤ Λ →
+    ∀ {D : ℕ} (sel : Fin D → Programs.AdamNet.RE Tag Vec × ℕ),
+      (∀ j, (sel j).1.Reg net.Bdd ∧ (sel j).2 ≤ T) →
+      ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+      Programs.InProb.ToConst (M := net.nMat T)
+        (fun n Ws => (∑ i, f fun j => (net.scaleLr (η n)).reR
+          ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i) (sel j).2 (sel j).1) / n)
+        (∫ ξ, f (fun j => (net.scaleLr η₀).reR
+          ((net.scaleLr η₀).uStar T (net.Of0 T η₀) ξ)
+          ((net.scaleLr η₀).zStar T (net.Of0 T η₀) ξ) (sel j).2 (sel j).1) ∂(Programs.stdPi (net.K T)))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
+    ENTRY_NET_AVG_SEQ,
     ADAM_NET_EXEC_EQ,
     ADAM_NET_MOM_LIMIT,
     ADAM_NET_AVG_LIMIT,

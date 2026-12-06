@@ -43,7 +43,7 @@ include hreg hwf
 
 /-- The closeness induction at the constant sequence η ≡ 1. -/
 lemma sgood_one : net.SGood T (fun _ => 1) 1 (net.K T) :=
-  sgood_all (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le
+  sgood_all (Λ := 1) hreg.entry hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le
 
 /-- **Every executed event is close to the frozen ideal one.** -/
 theorem CQ_ev {e : ℕ} (he : e < net.K T) : net.CQ T (net.Ostar T) fun _ z => z e :=
@@ -56,7 +56,7 @@ theorem CQ_reR {t : ℕ} (ht : t ≤ T) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
       show (net.scaleLr (net.rdLr T 1 (net.putLr T 1 z))).reR u (net.putLr T 1 z) t e = _
       rw [rdLr_putLr abs_one_le]
       exact reR_putLr' u z ht e)
-    (SC_sreR_all hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (sgood_one hreg hwf) le_rfl
+    (SC_sreR_all hreg.entry hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (sgood_one hreg hwf) le_rfl
       (fun b => slot_lt_K ht b) (fun v => vslot_lt_K T v) he)
 
 /-- **The executed moments converge in probability** to the limit moments, for every instruction and every step
@@ -82,7 +82,7 @@ theorem mom_limit {t : ℕ} (ht : t ≤ T) (a : Tag) :
       exact aZ_mom T Ws hwf hi _
     · simp only [momR, hi]
       exact of_scaleLr_one (P := fun N => ToConst (N.mE T (net.slot a t)) (N.mStar T (N.Ostar T) (net.slot a t)))
-        (mE_seq (Λ := 1) hreg hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (slot_lt_K ht a))
+        (mE_seq (Λ := 1) hreg.entry hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (slot_lt_K ht a))
 
 /-- **Every degree-1 pseudo-Lipschitz average of the executed network's row expressions converges in probability** to
     its expectation over the limit rows. -/
@@ -93,8 +93,12 @@ theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (
         net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
       (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (net.K T))) := by
-  have h := (rowsLLN hreg (outerPL_star T hreg)).avg_transfer (q := fun d u z => net.reR u z (sel d).2 (sel d).1)
-    (fun d => genPL_reR hreg _ (hsel d).1) (fun d => CQ_reR hreg hwf (hsel d).2 (hsel d).1) hf
+  have h := of_scaleLr_one (P := fun N => ToConst (M := N.nMat T)
+    (fun n Ws => (∑ i, f fun d =>
+      N.reR (N.aA T Ws i) (N.aZ T Ws i) (sel d).2 (sel d).1) / n)
+    (∫ ξ, f (fun d => N.reR (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ) (sel d).2 (sel d).1)
+      ∂(stdPi (N.K T))))
+    (entry_avg_seq (Λ := 1) hreg.entry hwf tendsto_const_nhds (fun _ => abs_one_le) abs_one_le sel hsel hf)
   refine toConst_congr (fun n _ Ws => ?_) h
   simp only [reW_exRun hwf (hsel _).2]
 

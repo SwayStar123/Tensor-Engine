@@ -45,12 +45,13 @@ lemma genPL_eval {bdd : Vec → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → 
   | bmul g e e' ih ih' => exact fun he => genPL_mul (genPL_comp (ih he.2.2.1) he.2.1) (ih' he.2.2.2)
   | vmul v e ih => exact fun he => genPL_mul (hω v) (ih he.2)
 
-/-- The accumulated Adam update of pseudo-Lipschitz gradient histories is pseudo-Lipschitz. -/
-lemma genPL_accUpd {c : AdamMlp.Cfg} (hc : ∀ t, ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS c g) L 0)
-    {t : ℕ} {g : ℕ → RowFn} (hg : ∀ r < t, GenPL (g r)) : GenPL fun u z => accUpd c t fun r => g r u z := by
-  unfold accUpd
-  refine GenPL.fsum univ fun s _ => ?_
-  obtain ⟨L, hL⟩ := hc (s + 1)
+/-- Entry-form accumulation preserves pseudo-Lipschitz row histories. -/
+lemma genPL_entrySum (d : ℝ) (keep : Bool) (U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ) (hkeep : keep = true → d = 1)
+    (hc : BddLip U) {t : ℕ} {g : ℕ → RowFn} (hg : ∀ r < t, GenPL (g r)) :
+    GenPL fun u z => entrySum d keep U t fun r => g r u z := by
+  simp only [entrySum, AdamMlp.carry_eq d keep hkeep]
+  refine GenPL.fsum univ fun s _ => genPL_mul (genPL_const _) ?_
+  obtain ⟨L, hL⟩ := AdamMlp.history_pl hc s
   exact GenPL.vec (Q := fun (r : Fin (s + 1)) => g r) (fun r => hg r (r.isLt.trans_le s.isLt)) hL
 
 variable [Fintype Tag] {net : Net Tag Mat Vec}
@@ -63,6 +64,13 @@ lemma Net.Reg.adS_pl (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
     ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS (net.acfg ε) g) L 0 :=
   AdamMlp.adS_plip hreg.β₂pos hreg.β₂lt hε t
 
+theorem Net.Reg.entry (hreg : net.Reg) : net.EntryReg :=
+  ⟨fun k => AdamMlp.adS_bddLip (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k),
+    fun v => AdamMlp.adS_bddLip (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v),
+    hreg.ins, hreg.mgrad, hreg.vgrad⟩
+
+instance : Coe net.Reg net.EntryReg := ⟨Net.Reg.entry⟩
+
 namespace Net
 
 variable (net) in
@@ -72,6 +80,9 @@ abbrev scaleLr (η : ℝ) : Net Tag Mat Vec :=
 
 lemma scaleLr_reg (hreg : net.Reg) (η : ℝ) : (net.scaleLr η).Reg :=
   ⟨hreg.β₁nonneg, hreg.β₁lt, hreg.β₂pos, hreg.β₂lt, hreg.meps, hreg.veps, hreg.ins, hreg.mgrad, hreg.vgrad⟩
+
+lemma scaleLr_entry [plan : net.EntryPlan] (hreg : net.EntryReg) (η : ℝ) : (net.scaleLr η).EntryReg :=
+  ⟨hreg.matrix, hreg.vector, hreg.ins, hreg.mgrad, hreg.vgrad⟩
 
 lemma scaleLr_wf (hwf : net.WF) (η : ℝ) : (net.scaleLr η).WF := hwf
 
@@ -100,7 +111,7 @@ lemma scaleLr_one : net.scaleLr 1 = net := by
   cases net
   simp [scaleLr]
 
-variable [Fintype Vec]
+variable [Fintype Vec] [plan : net.EntryPlan]
 
 lemma genPL_momR (t : ℕ) (b : Tag) : GenPL fun _ z => net.momR z t b := by
   unfold momR
@@ -115,7 +126,7 @@ lemma genPL_initR (v : Vec) : GenPL fun u _ => net.initR u v := by
   · exact genPL_col _
 
 /-- The rows of a coordinate are pseudo-Lipschitz once the matrix-use outputs and vector parameters are. -/
-lemma genPL_rowVal {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hreg : net.Reg) (t : ℕ)
+lemma genPL_rowVal {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hreg : net.EntryReg) (t : ℕ)
     (hfb : ∀ b, GenPL fun u z => fb u z b) (hw : ∀ v, GenPL fun u z => w u z v) :
     ∀ a, GenPL fun u z => net.rowVal (fb u z) (net.momR z t) (w u z) a := by
   intro a
@@ -153,7 +164,7 @@ lemma fbR_scaleLr (t : ℕ) (b : Tag) : (net.scaleLr η).fbR u z t b = net.fbR u
   all_goals ring
 
 lemma vparR_scaleLr (v : Vec) (t : ℕ) : (net.scaleLr η).vparR u z v t =
-    net.initR u v - η * net.vlr v * accUpd (net.acfg (net.veps v)) t ((net.scaleLr η).vOuterR u z v) :=
+    net.vCarry v t (net.initR u v) - η * net.vlr v * net.vAcc v t ((net.scaleLr η).vOuterR u z v) :=
   vparR_eq (net.scaleLr η) u z v t
 
 lemma reR_scaleLr (t : ℕ) (e : RE Tag Vec) : (net.scaleLr η).reR u z t e =
@@ -185,15 +196,15 @@ end Scaled
 
 section GenPL
 
-variable (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z)
+variable (hreg : net.EntryReg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z)
 include hlr
 
 lemma genPL_sfbR (t : ℕ) (b : Tag) : GenPL fun u z => (net.scaleLr (lr z)).fbR u z t b := by
   simp only [fbR_scaleLr]
-  unfold fbR
+  simp only [fbR, mCarry_eq]
   split
-  · exact (genPL_col _).sub (genPL_mul (genPL_const _) (genPL_mul hlr (genPL_ev _)))
-  · exact (genPL_col _).sub (genPL_mul (genPL_const _) (genPL_mul hlr (genPL_ev _)))
+  · exact (genPL_mul (genPL_const _) (genPL_col _)).sub (genPL_mul (genPL_const _) (genPL_mul hlr (genPL_ev _)))
+  · exact (genPL_mul (genPL_const _) (genPL_col _)).sub (genPL_mul (genPL_const _) (genPL_mul hlr (genPL_ev _)))
   · exact genPL_const 0
 
 include hreg
@@ -206,9 +217,9 @@ lemma genPL_sreR_of (t : ℕ) (hw : ∀ v, GenPL fun u z => (net.scaleLr (lr z))
 theorem genPL_svparR (v : Vec) (t : ℕ) : GenPL fun u z => (net.scaleLr (lr z)).vparR u z v t := by
   induction t using Nat.strong_induction_on generalizing v with
   | _ t ih =>
-  simp only [vparR_scaleLr]
-  refine (genPL_initR v).sub (genPL_mul (genPL_mul hlr (genPL_const _))
-    (genPL_accUpd (g := fun r u z => (net.scaleLr (lr z)).vOuterR u z v r) (hreg.adS_pl (hreg.veps v))
+  simp only [vparR_scaleLr, vCarry_eq, vAcc]
+  refine (genPL_mul (genPL_const _) (genPL_initR v)).sub (genPL_mul (genPL_mul hlr (genPL_const _))
+    (genPL_entrySum _ _ _ (fun h => plan.vector_keep h v) (g := fun r u z => (net.scaleLr (lr z)).vOuterR u z v r) (hreg.vector v)
       fun r hr => ?_))
   show GenPL fun u z => (net.scaleLr (lr z)).vOuterR u z v r
   simp only [vOuterR_scaleLr]
@@ -244,13 +255,15 @@ theorem genPL_soRow (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd) 
 
 end GenPL
 
-lemma reR_scaleLr_one : (net.scaleLr 1).reR = net.reR := by rw [scaleLr_one]
+lemma reR_scaleLr_one : (net.scaleLr 1).reR = net.reR := by
+  exact congrArg₂ (fun (m : Mat → ℝ) (v : Vec → ℝ) => ({net with mlr := m, vlr := v}).reR)
+    (funext fun k => one_mul (net.mlr k)) (funext fun v => one_mul (net.vlr v))
 
-theorem genPL_reR (hreg : net.Reg) (t : ℕ) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
+theorem genPL_reR (hreg : net.EntryReg) (t : ℕ) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
     GenPL fun u z => net.reR u z t e := by
   simpa only [reR_scaleLr_one] using genPL_sreR hreg (lr := fun _ => 1) (genPL_const 1) t he
 
-theorem genPL_phiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.phiR u z j := by
+theorem genPL_phiR (hreg : net.EntryReg) (j : ℕ) : GenPL fun u z => net.phiR u z j := by
   unfold phiR
   rcases hl : net.lab j with _ | ⟨a, t⟩
   · exact genPL_const 1
@@ -267,7 +280,7 @@ theorem genPL_phiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.phiR u z j 
     · simp only [hI]
       exact genPL_const 1
 
-theorem genPL_psiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.psiR u z j := by
+theorem genPL_psiR (hreg : net.EntryReg) (j : ℕ) : GenPL fun u z => net.psiR u z j := by
   unfold psiR
   rcases hl : net.lab j with _ | ⟨a, t⟩
   · exact genPL_const 0
@@ -283,7 +296,7 @@ theorem genPL_psiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.psiR u z j 
       simp only [hI]
       exact genPL_mul (genPL_reR hreg t he.1) (genPL_reR hreg t he.2)
 
-theorem genPL_oRow (hreg : net.Reg) (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ)
+theorem genPL_oRow (hreg : net.EntryReg) (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ)
     (c : Fin (t * net.oP k + t * net.oP k + 1)) : GenPL fun u z => net.oRow k tr e t u z c := by
   simpa only [oRow, reR_scaleLr_one] using genPL_soRow hreg (lr := fun _ => 1) (genPL_const 1) k tr he t c
 
@@ -336,13 +349,13 @@ lemma close_eval (hL : RowsLLN GenPL A' Z' U Zs) {bdd : Vec → Prop} {P : Tag �
       exact rowClose_mul_comm (hL.rowClose_mul_bdd (ih he.2 hr) (hω v) (genPL_eval hρP hμP hωP e he.2)
         ((abs_nonneg _).trans (hB (fun _ => 0) (fun _ => 0))) fun u z => hB u z)
 
-variable [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec}
+variable [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec} [plan : net.EntryPlan]
 
 namespace Net
 
 /-- The rows of a coordinate are close once the matrix-use outputs, the moments and the vector parameters they read
     are. -/
-lemma close_rowVal (hreg : net.Reg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Zs) (t : ℕ) {r : ℕ}
+lemma close_rowVal (hreg : net.EntryReg) (hwf : net.WF) (hL : RowsLLN GenPL A' Z' U Zs) (t : ℕ) {r : ℕ}
     {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
     (hfbP : ∀ b, GenPL fun u z => fb u z b) (hwP : ∀ v, GenPL fun u z => w u z v)
     (hwB : ∀ v, net.Bdd v → ∃ B, ∀ u z, |w u z v| ≤ B)

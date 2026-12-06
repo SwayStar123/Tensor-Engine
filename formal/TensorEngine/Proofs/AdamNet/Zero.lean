@@ -101,7 +101,7 @@ lemma momR_static (b : Tag) : net.momR z t b = net.momR z 0 b := by
 /-- **Every row expression is the same at every step** (the vector parameters do not move either). -/
 theorem reR_static (e : RE Tag Vec) : net.reR u z t e = net.reR u z 0 e := by
   have hw : ∀ v t, net.vparR u z v t = net.initR u v := fun v t => by
-    rw [vparR_eq, hz.vec v, zero_mul, sub_zero]
+    rw [vparR_eq, vCarry_adam, hz.vec v, zero_mul, sub_zero]
   simp only [reR, hw, funext (fbR_static hz hs ht), funext (momR_static hs ht)]
 
 end Zero
@@ -114,7 +114,7 @@ theorem kern_static (hc : StepReg (net.acfg (net.meps k))) :
     net.kern k t u z u' z' = t * adS₁ (net.acfg (net.meps k)) (net.mOuterR k 0 u z u' z') := by
   have hg : ∀ r ≤ T, net.mOuterR k r u z u' z' = net.mOuterR k 0 u z u' z' := fun r hr => by
     simp only [mOuterR, reR_static hz hu hr, reR_static hz hu' hr]
-  unfold kern accUpd
+  simp only [kern, mAcc_adam, accUpd]
   have hs : ∀ s : Fin t, AdamMlp.adS (net.acfg (net.meps k)) (fun r : Fin (s + 1) => net.mOuterR k r u z u' z') =
       adS₁ (net.acfg (net.meps k)) (net.mOuterR k 0 u z u' z') := fun s => by
     have : (fun r : Fin (s + 1) => net.mOuterR k r u z u' z') = fun _ => net.mOuterR k 0 u z u' z' :=
@@ -196,8 +196,8 @@ lemma reR_row_use (hz : net.ZeroLr) {u z : ℕ → ℝ} {b : Tag} {k : Mat} {e :
   unfold reR ev RE.eval
   rw [rowVal]
   rcases h with h | h
-  · simp only [h, fbR, hz.mat k, zero_mul, sub_zero]
-  · simp only [h, fbR, hz.mat k, zero_mul, sub_zero]
+  · simp only [h, fbR, hz.mat k, zero_mul, sub_zero, mCarry_adam]
+  · simp only [h, fbR, hz.mat k, zero_mul, sub_zero, mCarry_adam]
 
 omit [Fintype Mat] in
 lemma reR_momExp {u z : ℕ → ℝ} {b : Tag} {e e' : RE Tag Vec} {t : ℕ} (h : net.ins b = .mom e e') :

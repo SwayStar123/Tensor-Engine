@@ -76,7 +76,7 @@ lemma execAt_vpar (v : Vec) (i : Fin n) :
       exact (aA_vslot net T Ws v i).symm
     · simp only [initVec, initR, h]
   refine (net.run_w _ _ hn t v i).trans ?_
-  rw [vparR_eq, hv]
+  rw [vparR_eq, hv, vAcc_adam, vCarry_adam]
   congr 2
   refine accUpd_congr _ fun r hr => ?_
   simp only [vOuterW, vOuterR, reW_run ih hr]
@@ -85,6 +85,7 @@ lemma execAt_vpar (v : Vec) (i : Fin n) :
 lemma execAt_kern (k : Mat) (i j : Fin n) :
     accUpd (net.acfg (net.meps k)) t (fun r => net.mOuterW (net.exRun T Ws r).W (net.exRun T Ws r).w k i j) =
       net.kern k t (net.aA T Ws i) (net.aZ T Ws i) (net.aA T Ws j) (net.aZ T Ws j) := by
+  rw [kern, mAcc_adam]
   refine accUpd_congr _ fun r hr => ?_
   simp only [mOuterW, mOuterR, reW_of_execAt (ih r hr)]
 

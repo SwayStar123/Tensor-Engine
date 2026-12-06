@@ -6,6 +6,7 @@ import TensorEngine.Proofs.AdamNet
 
 namespace TensorEngine
 
+#print axioms entry_net_avg_seq_identity_holds
 #print axioms adam_net_exec_eq_identity_holds
 #print axioms adam_net_mom_limit_identity_holds
 #print axioms adam_net_avg_limit_identity_holds

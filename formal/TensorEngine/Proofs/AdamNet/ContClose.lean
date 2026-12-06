@@ -32,6 +32,10 @@ variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] (net : N
 
 namespace Net
 
+section Entry
+
+variable [net.EntryPlan]
+
 variable (T : ℕ) (Λ : ℝ) (η : ℕ → ℝ) (η₀ : ℝ)
 
 /-- The learning rate read from an event row: its entry at slot K (past the horizon), clamped to [-Λ, Λ] so that the
@@ -112,28 +116,7 @@ lemma reR_putLr' {t : ℕ} (ht : t ≤ T) (e : RE Tag Vec) :
   reR_congr_all (net := net.scaleLr c) (J := net.K T) (fun _ _ => rfl) (fun _ hj => putLr_lt hj)
     (fun v => vslot_lt_K T v) t (fun b _ hr => slot_lt_K (hr.trans ht) b) e
 
-omit [Fintype Mat] in
-lemma vdirQ_putLr' {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) :
-    net.vdirQ vs rs t c u (net.putLr T c z) = net.vdirQ vs rs t c u z := by
-  unfold vdirQ
-  refine sum_congr rfl fun d _ => ?_
-  have hh : (fun r : Fin (t + 1) => (net.scaleLr c).vOuterR u (net.putLr T c z) (vs d) r) =
-      fun r : Fin (t + 1) => (net.scaleLr c).vOuterR u z (vs d) r := funext fun r => by
-    have := r.isLt
-    simp only [vOuterR_scaleLr, reR_putLr' u z (by omega : (r : ℕ) ≤ T)]
-  rw [hh, reR_putLr' u z ht]
-
 end Bridge
-
-omit [Fintype Mat] in
-/-- The own update of vector parameters of the scaled net is η times its direction. -/
-lemma vownQ_scaleLr {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) (u z : ℕ → ℝ) :
-    (net.scaleLr η).vownQ vs rs t u z = η * net.vdirQ vs rs t η u z := by
-  unfold vownQ vdirQ
-  rw [mul_sum]
-  refine sum_congr rfl fun d _ => ?_
-  rw [vparR_scaleLr, vparR_scaleLr, accUpd_succ]
-  ring
 
 section BridgeLr
 
@@ -170,9 +153,9 @@ lemma le_of_slot_lt_K {a : Tag} {t : ℕ} (h : net.slot a t < net.K T) : t ≤ T
   omega
 
 /-- The frozen program at η₀ obeys the LLN for row functionals. -/
-lemma rowsLLN_frz (hreg : net.Reg) :
+lemma rowsLLN_frz (hreg : net.EntryReg) :
     RowsLLN GenPL (net.frzA T η₀) (net.frzZ T η₀) ((net.scaleLr η₀).uStar T (net.Of0 T η₀)) (net.frzZs T η₀) :=
-  (rowsLLN (scaleLr_reg hreg η₀) (outerPL_star T (scaleLr_reg hreg η₀))).update (net.K T) η₀
+  (rowsLLN (scaleLr_entry hreg η₀) (outerPL_star T (scaleLr_entry hreg η₀))).update (net.K T) η₀
 
 /-! ### The closeness induction -/
 
@@ -208,10 +191,10 @@ lemma SGood.scl_momR (hwf : net.WF) {B : ℕ} (h : net.SGood T η η₀ B) (hB :
 
 section Ind
 
-variable (hreg : net.Reg) (hwf : net.WF) (hη : Tendsto η atTop (𝓝 η₀)) (hΛ : ∀ n, |η n| ≤ Λ) (hΛ₀ : |η₀| ≤ Λ)
+variable (hreg : net.EntryReg) (hwf : net.WF) (hη : Tendsto η atTop (𝓝 η₀)) (hΛ : ∀ n, |η n| ≤ Λ) (hΛ₀ : |η₀| ≤ Λ)
 
 include hη hΛ hΛ₀ in
-lemma SC_sfbR (hreg : net.Reg) {B : ℕ} (h : net.SGood T η η₀ B) {b : Tag} {t : ℕ} (hb : net.slot b t < B) :
+lemma SC_sfbR (hreg : net.EntryReg) {B : ℕ} (h : net.SGood T η η₀ B) {b : Tag} {t : ℕ} (hb : net.slot b t < B) :
     net.SC T η η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).fbR u z t b :=
   close_sfbR (rowsLLN_frz hreg) (lrScl hη hΛ hΛ₀) t b (h.col _ hb) (h.ev _ hb)
 
@@ -303,8 +286,8 @@ lemma mom_close_s {j : ℕ} (hj : j < net.K T) {q q' : RowFn}
     ToZero (M := net.nMat T) fun n Ws =>
       (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j := by
   have h := (rowsLLN_frz hreg).avg_mul_close hq hq' hqPL hqPL'
-  have h2 := toConst_avgI (net := net.scaleLr η₀) (scaleLr_reg hreg η₀) (scaleLr_wf hwf η₀)
-    (outerPL_star T (scaleLr_reg hreg η₀)) hj
+  have h2 := toConst_avgI (net := net.scaleLr η₀) (scaleLr_entry hreg η₀) (scaleLr_wf hwf η₀)
+    (outerPL_star T (scaleLr_entry hreg η₀)) hj
   have hE : ∀ n (Ws : Idx (net.nMat T) n → ℝ), (net.scaleLr (η n)).mE T j n Ws =
       rowAvg (net.seqA T η) (net.seqZ T η) (fun u z => q u z * q' u z) n Ws := fun n Ws => by
     simp only [mE, rowAvg, ← he]
@@ -490,7 +473,7 @@ end Ind
 
 section Limits
 
-variable (hreg : net.Reg) (hwf : net.WF) (hη : Tendsto η atTop (𝓝 η₀)) (hΛ : ∀ n, |η n| ≤ Λ) (hΛ₀ : |η₀| ≤ Λ)
+variable (hreg : net.EntryReg) (hwf : net.WF) (hη : Tendsto η atTop (𝓝 η₀)) (hΛ : ∀ n, |η n| ≤ Λ) (hΛ₀ : |η₀| ≤ Λ)
 include hreg hwf hη hΛ hΛ₀
 
 /-- **The executed moments at learning rates η n converge in probability to the limit moments at η₀.** -/
@@ -498,6 +481,67 @@ theorem mE_seq {j : ℕ} (hj : j < net.K T) :
     ToConst (M := net.nMat T) (fun n Ws => (net.scaleLr (η n)).mE T j n Ws)
       ((net.scaleLr η₀).mStar T ((net.scaleLr η₀).Ostar T) j) :=
   ToConst.of_toZero (toConst_const _) ((sgood_all hreg hwf hη hΛ hΛ₀).mom j hj)
+
+/-- Pseudo-Lipschitz averages of a supplied entry-form program along convergent rate multipliers. -/
+theorem entry_avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ)
+    (hsel : ∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, f fun d =>
+        (net.scaleLr (η n)).reR ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i)
+          (sel d).2 (sel d).1) / n)
+      (∫ ξ, f (fun d => (net.scaleLr η₀).reR
+        ((net.scaleLr η₀).uStar T (net.Of0 T η₀) ξ) ((net.scaleLr η₀).zStar T (net.Of0 T η₀) ξ)
+          (sel d).2 (sel d).1) ∂(stdPi (net.K T))) := by
+  let q (j : Fin D) : RowFn := fun u z =>
+    (net.scaleLr (net.rdLr T Λ z)).reR u z (sel j).2 (sel j).1
+  have hG := sgood_all (T := T) hreg hwf hη hΛ hΛ₀
+  have he (c : ℝ) (hc : |c| ≤ Λ) (u z : ℕ → ℝ) (j : Fin D) :
+      q j u (net.putLr T c z) = (net.scaleLr c).reR u z (sel j).2 (sel j).1 := by
+    unfold q
+    rw [rdLr_putLr hc]
+    exact reR_putLr' u z (hsel j).2 (sel j).1
+  have h := (rowsLLN_frz (T := T) (η₀ := η₀) hreg).avg_transfer (q := q)
+    (fun j => genPL_sreR hreg genPL_rdLr _ (hsel j).1)
+    (fun j => SC_sreR_all hreg hwf hη hΛ hΛ₀ hG le_rfl (fun b => slot_lt_K (hsel j).2 b)
+      (fun v => vslot_lt_K T v) (hsel j).1) hf
+  simp only [seqA, he _ (hΛ _), he _ hΛ₀] at h
+  exact h
+
+end Limits
+
+end Entry
+
+section Own
+
+variable {net}
+
+variable {T : ℕ} {Λ : ℝ} {η : ℕ → ℝ} {η₀ : ℝ}
+
+omit [Fintype Mat] in
+lemma vdirQ_putLr' {c : ℝ} (u z : ℕ → ℝ) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) :
+    net.vdirQ vs rs t c u (net.putLr T c z) = net.vdirQ vs rs t c u z := by
+  unfold vdirQ
+  refine sum_congr rfl fun d _ => ?_
+  have hh : (fun r : Fin (t + 1) => (net.scaleLr c).vOuterR u (net.putLr T c z) (vs d) r) =
+      fun r : Fin (t + 1) => (net.scaleLr c).vOuterR u z (vs d) r := funext fun r => by
+    have := r.isLt
+    simp only [vOuterR_scaleLr, reR_putLr' u z (by omega : (r : ℕ) ≤ T)]
+  rw [hh, reR_putLr' u z ht]
+
+omit [Fintype Mat] in
+/-- The own update of vector parameters of the scaled net is η times its direction. -/
+lemma vownQ_scaleLr {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) (t : ℕ) (η : ℝ) (u z : ℕ → ℝ) :
+    (net.scaleLr η).vownQ vs rs t u z = η * net.vdirQ vs rs t η u z := by
+  unfold vownQ vdirQ
+  rw [mul_sum]
+  refine sum_congr rfl fun d _ => ?_
+  simp only [vparR_scaleLr, vAcc_adam, vCarry_adam, accUpd_succ]
+  ring
+
+variable (hreg : net.Reg) (hwf : net.WF) (hη : Tendsto η atTop (𝓝 η₀))
+  (hΛ : ∀ n, |η n| ≤ Λ) (hΛ₀ : |η₀| ≤ Λ)
+include hreg hwf hη hΛ hΛ₀
 
 /-- **The mean square of the own-update direction at learning rates η n converges** to its limit at η₀: matrix k at
     its forward use e (by instruction a), Adam step t + 1, the executed outer average of the kernel `oQL` (the own
@@ -511,7 +555,7 @@ theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec
       (∫ ξ, (net.mlr k * (net.scaleLr η₀).ownLim T k e t ((net.scaleLr η₀).oRow k false e (t + 1)
         ((net.scaleLr η₀).uStar T ((net.scaleLr η₀).Ostar T) ξ)
         ((net.scaleLr η₀).zStar T ((net.scaleLr η₀).Ostar T) ξ))) ^ 2 ∂(stdPi ((net.scaleLr η₀).K T))) := by
-  have hG := sgood_all (T := T) hreg hwf hη hΛ hΛ₀
+  have hG := sgood_all (T := T) hreg.entry hwf hη hΛ hΛ₀
   have he := hreg.ins a
   have hR := hwf a
   rw [ha] at he hR
@@ -522,14 +566,14 @@ theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec
   have hr₀ : ∀ u z : ℕ → ℝ, (net.scaleLr η₀).oRow k false e (t + 1) u (net.putLr T η₀ z) =
       (net.scaleLr η₀).oRow k false e (t + 1) u z := fun u z =>
     oRow_congr (scaleLr_wf hwf η₀) k false hR (fun _ _ => rfl) fun i hi => putLr_lt (hi.trans hK)
-  have hClose := (rowsLLN_frz (T := T) (η₀ := η₀) hreg).outer_close_vec
+  have hClose := (rowsLLN_frz (T := T) (η₀ := η₀) hreg.entry).outer_close_vec
     (R := fun (d : Fin ((t + 1) * net.oP k + (t + 1) * net.oP k + 1)) u z =>
       (net.scaleLr (net.rdLr T Λ z)).oRow k false e (t + 1) u z d)
-    (fun d => genPL_soRow hreg genPL_rdLr k false he (t + 1) d)
-    (fun d => SC_soRow hreg hwf hη hΛ hΛ₀ hG hK.le le_rfl k false he hR d) (oQL_regular hreg k t).1
+    (fun d => genPL_soRow hreg.entry genPL_rdLr k false he (t + 1) d)
+    (fun d => SC_soRow hreg.entry hwf hη hΛ hΛ₀ hG hK.le le_rfl k false he hR d) (oQL_regular hreg k t).1
     (oQL_regular hreg k t).2
   obtain ⟨L, hL⟩ := pl_coord_sq
-  have h := (rowsLLN_frz (T := T) (η₀ := η₀) hreg).avg_transfer_of_close (D := 1)
+  have h := (rowsLLN_frz (T := T) (η₀ := η₀) hreg.entry).avg_transfer_of_close (D := 1)
     (q := fun _ u z => net.mlr k * (net.scaleLr η₀).ownLim T k e t ((net.scaleLr η₀).oRow k false e (t + 1) u z))
     (fun _ => genPL_mul (genPL_const _) (genPL_ownLim (scaleLr_reg hreg η₀) k he t))
     (X := fun n Ws i _ => net.mlr k * ((∑ j, net.oQL k t
@@ -553,21 +597,21 @@ theorem vdir_seq {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs
         net.vdirQ vs rs t (η n) ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i)) / n)
       (∫ ξ, f (fun _ => net.vdirQ vs rs t η₀ ((net.scaleLr η₀).uStar T ((net.scaleLr η₀).Ostar T) ξ)
         ((net.scaleLr η₀).zStar T ((net.scaleLr η₀).Ostar T) ξ)) ∂(stdPi ((net.scaleLr η₀).K T))) := by
-  have hG := sgood_all (T := T) hreg hwf hη hΛ hΛ₀
+  have hG := sgood_all (T := T) hreg.entry hwf hη hΛ hΛ₀
   have hre : ∀ r ≤ t + 1, ∀ {e : RE Tag Vec}, e.Reg net.Bdd →
       net.SC T η η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).reR u z r e := fun r hr _ he =>
-    SC_sreR_all hreg hwf hη hΛ hΛ₀ hG le_rfl (fun b => slot_lt_K (hr.trans ht) b) (fun v => vslot_lt_K T v) he
+    SC_sreR_all hreg.entry hwf hη hΛ hΛ₀ hG le_rfl (fun b => slot_lt_K (hr.trans ht) b) (fun v => vslot_lt_K T v) he
   have hbr : ∀ c, |c| ≤ Λ → ∀ u z, net.vdirQ vs rs t (net.rdLr T Λ (net.putLr T c z)) u (net.putLr T c z) =
       net.vdirQ vs rs t c u z := fun c hc u z => by
     rw [rdLr_putLr hc, vdirQ_putLr' u z ht]
-  have h := (rowsLLN_frz (T := T) (η₀ := η₀) hreg).avg_transfer
+  have h := (rowsLLN_frz (T := T) (η₀ := η₀) hreg.entry).avg_transfer
     (q := fun _ u z => net.vdirQ vs rs t (net.rdLr T Λ z) u z) (fun _ => genPL_svdirQ hreg genPL_rdLr vs hrs t)
-    (fun _ => close_svdirQ hreg (rowsLLN_frz hreg) genPL_rdLr vs hrs t
+    (fun _ => close_svdirQ hreg (rowsLLN_frz hreg.entry) genPL_rdLr vs hrs t
       (fun r hr d p => ⟨hre r (by omega) (hreg.vgrad _ p).1, hre r (by omega) (hreg.vgrad _ p).2⟩)
       fun d => hre (t + 1) le_rfl (hrs d)) hf
   simpa only [hbr _ (hΛ _), hbr _ hΛ₀] using h
 
-end Limits
+end Own
 
 end Net
 

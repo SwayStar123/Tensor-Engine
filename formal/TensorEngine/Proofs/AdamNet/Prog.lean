@@ -17,6 +17,8 @@ open GenX AttentionAdam
 
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] (net : Net Tag Mat Vec)
 
+variable [plan : net.EntryPlan]
+
 namespace Net
 
 variable {net}
@@ -79,7 +81,8 @@ lemma vparR_congr (hu : ∀ i < J, u i = u' i) (hz : ∀ i < J, z i = z' i) (hv 
   intro hJ
   rw [vparR_eq, vparR_eq, initR_congr hu hv]
   congr 2
-  refine accUpd_congr _ fun r hr => ?_
+  unfold vAcc
+  refine entrySum_congr _ _ _ fun r hr => ?_
   have hw : (fun v' => net.vparR u z v' r) = fun v' => net.vparR u' z' v' r :=
     funext fun v' => ih r hr v' fun b r' hr' => hJ b r' (by omega)
   have hr' : ∀ e, net.reR u z r e = net.reR u' z' r e := fun e => by

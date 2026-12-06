@@ -31,6 +31,8 @@ lemma RE.reads_of_all {P : Tag → Prop} (h : ∀ b, P b) : ∀ e : RE Tag Vec, 
   | .bmul _ e e' => ⟨RE.reads_of_all h e, RE.reads_of_all h e'⟩
   | .vmul _ e => RE.reads_of_all h e
 
+variable [plan : net.EntryPlan]
+
 namespace Net
 
 /-! ### The frozen ideal program -/
@@ -101,7 +103,7 @@ end Prog
 
 section LLN
 
-variable (hreg : net.Reg) (hwf : net.WF) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
+variable (hreg : net.EntryReg) (hwf : net.WF) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
 include hreg hwf hO
 
 /-- **The stored limit moment of a slot is its summand's expectation over the limit rows.** -/
@@ -148,13 +150,13 @@ def avgI (j : ℕ) : RV (net.nMat T) :=
 variable {net T Of}
 
 /-- The ideal rows obey the LLN for row functionals. -/
-lemma rowsLLN (hreg : net.Reg) (hO : net.OuterPL Of) :
+lemma rowsLLN (hreg : net.EntryReg) (hO : net.OuterPL Of) :
     RowsLLN GenPL (fun _ Ws => net.idA T Of Ws) (fun _ Ws => net.idZ T Of Ws) (net.uStar T Of) (net.zStar T Of) :=
   ⟨fun q hq _ _ _ hf => net.ideal_rows_lln hreg T hO q (fun x => hq x) _ hf,
     genPL_pb (plx_uStar hreg T hO) (plx_zStar hreg T hO)⟩
 
 /-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
-lemma toConst_avgI (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {j : ℕ} (hj : j < net.K T) :
+lemma toConst_avgI (hreg : net.EntryReg) (hwf : net.WF) (hO : net.OuterPL Of) {j : ℕ} (hj : j < net.K T) :
     ToConst (net.avgI T Of j) (net.mStar T Of j) := by
   rw [net.mStar_int hreg hwf T hO hj]
   exact (rowsLLN hreg hO).toConst_avg (genPL_psiR hreg j)

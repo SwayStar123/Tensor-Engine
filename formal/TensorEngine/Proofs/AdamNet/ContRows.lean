@@ -45,29 +45,29 @@ theorem genPL_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} 
   GenPL.fsum univ fun d _ => genPL_mul (genPL_mul (genPL_const _) (genPL_sadS hreg hlr (vs d) t))
     (genPL_sreR hreg hlr (t + 1) (hrs d))
 
-omit hlr in
-/-- A constant-init vector parameter stays bounded when the learning rate read is bounded. -/
-theorem bdd_svparR {Λ : ℝ} (hΛ : ∀ z, |lr z| ≤ Λ) {v : Vec} (hv : net.Bdd v) (t : ℕ) :
+end GenPL
+
+section Entry
+
+variable [plan : net.EntryPlan]
+
+/-- At each finite step, constant-init vector entries stay bounded under bounded rates. -/
+theorem bdd_svparR (hreg : net.EntryReg) {lr : (ℕ → ℝ) → ℝ} {Λ : ℝ} (hΛ : ∀ z, |lr z| ≤ Λ)
+    {v : Vec} (hv : net.Bdd v) (t : ℕ) :
     ∃ B, ∀ u z, |(net.scaleLr (lr z)).vparR u z v t| ≤ B := by
   obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hv
-  choose B hB0 hB using fun s : ℕ =>
-    AdamMlp.adS_bound (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v) (s + 1)
-  refine ⟨|c| + Λ * |net.vlr v| * ∑ s : Fin t, B s, fun u z => ?_⟩
+  obtain ⟨B, -, hB0, -, hB, -⟩ := (hreg.vector v).accumulate (plan.vector v).2.c t
+  refine ⟨|net.vCarry v t c| + Λ * |net.vlr v| * B, fun u z => ?_⟩
   have hinit : net.initR u v = c := by simp only [initR, hc]
-  have hacc : |accUpd (net.acfg (net.veps v)) t ((net.scaleLr (lr z)).vOuterR u z v)| ≤ ∑ s : Fin t, B s :=
-    (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => hB s _)
+  have hacc : |net.vAcc v t ((net.scaleLr (lr z)).vOuterR u z v)| ≤ B := by
+    simpa only [vAcc, entrySum, historyAccum,
+      AdamMlp.carry_eq _ _ (fun h => plan.vector_keep h v)] using
+      hB (fun r => (net.scaleLr (lr z)).vOuterR u z v r)
   rw [vparR_scaleLr, hinit]
-  have hΛ0 : 0 ≤ Λ := (abs_nonneg _).trans (hΛ z)
-  have h1 := mul_le_mul (mul_le_mul_of_nonneg_right (hΛ z) (abs_nonneg (net.vlr v))) hacc (abs_nonneg _)
-    (mul_nonneg hΛ0 (abs_nonneg _))
-  calc |c - lr z * net.vlr v * accUpd (net.acfg (net.veps v)) t ((net.scaleLr (lr z)).vOuterR u z v)|
-      ≤ |c| + |lr z * net.vlr v * accUpd (net.acfg (net.veps v)) t ((net.scaleLr (lr z)).vOuterR u z v)| :=
-        abs_sub _ _
-    _ ≤ _ := by
-      rw [abs_mul, abs_mul]
-      linarith
-
-end GenPL
+  refine (abs_sub _ _).trans (add_le_add (le_refl _) ?_)
+  rw [abs_mul, abs_mul]
+  exact mul_le_mul (mul_le_mul_of_nonneg_right (hΛ z) (abs_nonneg _)) hacc
+    (abs_nonneg _) (mul_nonneg ((abs_nonneg _).trans (hΛ z)) (abs_nonneg _))
 
 /-! ### Closeness: the learning rate read from the events is a close random scalar -/
 
@@ -87,7 +87,7 @@ lemma LrScl.mul_const (h : LrScl lr Z Z') (c : ℝ) : ∃ α α' : RV M, SCl α 
   exact ⟨fun n Ws => α n Ws * c, fun n Ws => α' n Ws * c, hα.mul (SCl.const c), fun n Ws i => by rw [hE],
     fun n Ws i => by rw [hI]⟩
 
-variable (hreg : net.Reg) (hL : RowsLLN GenPL A' Z' U Zs) (hlr : GenPL fun _ z => lr z) (hS : LrScl lr Z Z')
+variable (hreg : net.EntryReg) (hL : RowsLLN GenPL A' Z' U Zs) (hlr : GenPL fun _ z => lr z) (hS : LrScl lr Z Z')
 include hL hS
 
 /-- A matrix-use output is close once its G-var and its event are. -/
@@ -98,9 +98,9 @@ theorem close_sfbR (t : ℕ) (b : Tag) (hcol : RowClose A Z A' Z' fun u _ => u (
   have hm := hL.rowClose_mul_scl hev (genPL_ev _) hα (σ := lr) hE hI
   simp only [fbR_scaleLr]
   unfold fbR
-  split
-  · exact rowClose_sub hcol (rowClose_const_mul hm _)
-  · exact rowClose_sub hcol (rowClose_const_mul hm _)
+  split <;> try simp only [mCarry_eq]
+  · exact rowClose_sub (rowClose_const_mul hcol _) (rowClose_const_mul hm _)
+  · exact rowClose_sub (rowClose_const_mul hcol _) (rowClose_const_mul hm _)
   · exact rowClose_const 0
 
 include hreg hlr
@@ -114,11 +114,12 @@ theorem close_svparR (v : Vec) (t : ℕ) (hinit : RowClose A Z A' Z' fun u _ => 
   have hP : ∀ r p, GenPL (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad v).l p)) ∧
       GenPL (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad v).r p)) := fun r p =>
     ⟨genPL_sreR hreg hlr r (hreg.vgrad v p).1, genPL_sreR hreg hlr r (hreg.vgrad v p).2⟩
-  simp only [vparR_scaleLr, accUpd, vOuterR_scaleLr]
-  refine rowClose_sub hinit (hL.rowClose_mul_scl (rowClose_sum fun s : Fin t => ?_) ?_ hα
+  simp only [vparR_scaleLr, vCarry_eq, vAcc, entrySum, vOuterR_scaleLr,
+    AdamMlp.carry_eq _ _ (fun h => plan.vector_keep h v)]
+  refine rowClose_sub (rowClose_const_mul hinit _) (hL.rowClose_mul_scl
+    (rowClose_sum fun s : Fin t => rowClose_const_mul ?_ _) ?_ hα
     (σ := fun z => lr z * net.vlr v) hE hI)
-  · obtain ⟨L, -, hL'⟩ := hreg.adS_lip (hreg.veps v) (s + 1)
-    obtain ⟨B, -, hB⟩ := AdamMlp.adS_bound (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v) (s + 1)
+  · obtain ⟨B, L, hB, hL'⟩ := hreg.vector v s
     have hr : ∀ (r : Fin (s + 1)), r.val < t := fun r => by
       have := r.isLt
       have := s.isLt
@@ -129,7 +130,8 @@ theorem close_svparR (v : Vec) (t : ℕ) (hinit : RowClose A Z A' Z' fun u _ => 
       (fun r p => (hfac r (hr r) p).1) (fun r p => (hfac r (hr r) p).2) (fun r p => (hP r p).1)
       (fun r p => (hP r p).2) hB hL'
   · refine GenPL.fsum univ fun s _ => ?_
-    obtain ⟨L, hL'⟩ := hreg.adS_pl (hreg.veps v) (s + 1)
+    obtain ⟨L, hL'⟩ := AdamMlp.history_pl (hreg.vector v) s
+    refine genPL_mul (genPL_const _) ?_
     exact GenPL.vec (fun r => GenPL.fsum univ fun p _ => genPL_mul (hP r p).1 (hP r p).2) hL'
 
 omit hS in
@@ -152,7 +154,16 @@ theorem close_sreR (hwf : net.WF) {Λ : ℝ} (hΛ : ∀ z, |lr z| ≤ Λ) (t : �
     (genPL_rowVal hreg t (genPL_sfbR hlr t) (genPL_svparR hreg hlr · t)) (genPL_momR t) hmom hw
     (genPL_svparR hreg hlr · t) (fun _ hv => bdd_svparR hreg hΛ hv t) e he hr
 
-omit hS in
+end Close
+
+end Entry
+
+section Own
+
+variable {M K : ℕ} {A Z A' Z' : Rows M} {U Zs : (Fin K → ℝ) → ℕ → ℝ} {lr : (ℕ → ℝ) → ℝ}
+  (hreg : net.Reg) (hL : RowsLLN GenPL A' Z' U Zs) (hlr : GenPL fun _ z => lr z)
+include hreg hL hlr
+
 /-- **The own-update direction of vector parameters is close** once the rows of its gradient histories (steps ≤ t) and
     its input rows (step t + 1) are. -/
 theorem close_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} (hrs : ∀ d, (rs d).Reg net.Bdd) (t : ℕ)
@@ -180,7 +191,7 @@ theorem close_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} 
       exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
   simpa only [mul_comm, mul_assoc] using h
 
-end Close
+end Own
 
 end Net
 

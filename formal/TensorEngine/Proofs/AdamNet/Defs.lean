@@ -155,6 +155,46 @@ structure Reg : Prop where
   mgrad : ∀ k, (net.mgrad k).Reg net.Bdd
   vgrad : ∀ v, (net.vgrad v).Reg net.Bdd
 
+/-- The parameter-group forms, indexed independently of the learning-rate multipliers. -/
+class EntryPlans (β₁ β₂ : ℝ) (εM : Mat → ℝ) (εV : Vec → ℝ) where
+  matrix : Mat → Σ F : MatMap, F.EntryForm
+  vector : Vec → Σ f : EntMap, f.EntryForm
+  noDecay : Bool
+  matrix_keep : noDecay = true → ∀ k, (matrix k).2.c = 1
+  vector_keep : noDecay = true → ∀ v, (vector v).2.c = 1
+
+instance (β₁ β₂ : ℝ) (εM : Mat → ℝ) (εV : Vec → ℝ) : EntryPlans β₁ β₂ εM εV where
+  matrix k := (AdamMlp.adamPlan ⟨id, id, id, 0, β₁, β₂, εM k⟩).matrix
+  vector v := (AdamMlp.adamPlan ⟨id, id, id, 0, β₁, β₂, εV v⟩).readout
+  noDecay := true
+  matrix_keep := fun _ _ => rfl
+  vector_keep := fun _ _ => rfl
+
+abbrev EntryPlan := EntryPlans net.β₁ net.β₂ net.meps net.veps
+
+section Entry
+
+variable [p : net.EntryPlan]
+
+abbrev mCarry (k : Mat) := AdamMlp.carry (p.matrix k).2.c p.noDecay
+abbrev vCarry (v : Vec) := AdamMlp.carry (p.vector v).2.c p.noDecay
+
+theorem mCarry_eq (k : Mat) (t : ℕ) (x : ℝ) : net.mCarry k t x = (p.matrix k).2.c ^ t * x :=
+  AdamMlp.carry_eq _ _ (fun h => p.matrix_keep h k) _ _
+
+theorem vCarry_eq (v : Vec) (t : ℕ) (x : ℝ) : net.vCarry v t x = (p.vector v).2.c ^ t * x :=
+  AdamMlp.carry_eq _ _ (fun h => p.vector_keep h v) _ _
+
+end Entry
+
+/-- Bounded Lipschitz parameter updates and the row-language regularity. -/
+structure EntryReg [p : net.EntryPlan] : Prop where
+  matrix : ∀ k, BddLip (p.matrix k).2.U
+  vector : ∀ v, BddLip (p.vector v).2.U
+  ins : ∀ a, (net.ins a).Reg net.Bdd
+  mgrad : ∀ k, (net.mgrad k).Reg net.Bdd
+  vgrad : ∀ v, (net.vgrad v).Reg net.Bdd
+
 /-! ### The rows at one coordinate -/
 
 /-- The rows at one coordinate from the outputs fb of the matrix uses, the moments m and the vector parameters w: a
@@ -373,6 +413,42 @@ end Net
 
 /-- Σ_(s<t) adS(g_0, ..., g_s): the accumulated Adam update of a gradient history. -/
 def accUpd (c : AdamMlp.Cfg) (t : ℕ) (g : ℕ → ℝ) : ℝ := ∑ s : Fin t, AdamMlp.adS c fun r : Fin (s + 1) => g r
+
+/-- The increments of an entry over a prefix of a gradient stream. -/
+def entrySum (d : ℝ) (keep : Bool) (U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ) (t : ℕ) (g : ℕ → ℝ) : ℝ :=
+  ∑ s : Fin t, AdamMlp.carry d keep (t - 1 - s) (U s (fun r => g r))
+
+lemma entrySum_congr (d : ℝ) (keep : Bool) (U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ)
+    {t : ℕ} {g g' : ℕ → ℝ} (h : ∀ r < t, g r = g' r) : entrySum d keep U t g = entrySum d keep U t g' :=
+  Finset.sum_congr rfl fun s _ => congrArg (AdamMlp.carry d keep (t - 1 - s) ∘ U s)
+    (funext fun r => h r (r.isLt.trans_le s.isLt))
+
+namespace Net
+
+section MatrixSum
+
+variable [p : net.EntryPlan]
+
+/-- The accumulated increment of a hidden entry of matrix k. -/
+def mAcc (k : Mat) (t : ℕ) (g : ℕ → ℝ) : ℝ :=
+  entrySum (p.matrix k).2.c p.noDecay (p.matrix k).2.U t g
+
+/-- The accumulated increment of vector group v. -/
+def vAcc (v : Vec) (t : ℕ) (g : ℕ → ℝ) : ℝ :=
+  entrySum (p.vector v).2.c p.noDecay (p.vector v).2.U t g
+
+end MatrixSum
+
+@[simp] theorem mAcc_adam (k : Mat) (t : ℕ) (g : ℕ → ℝ) :
+    net.mAcc k t g = accUpd (net.acfg (net.meps k)) t g := rfl
+
+@[simp] theorem vAcc_adam (v : Vec) (t : ℕ) (g : ℕ → ℝ) :
+    net.vAcc v t g = accUpd (net.acfg (net.veps v)) t g := rfl
+
+@[simp] theorem mCarry_adam (k : Mat) (t : ℕ) (x : ℝ) : net.mCarry k t x = x := rfl
+@[simp] theorem vCarry_adam (v : Vec) (t : ℕ) (x : ℝ) : net.vCarry v t x = x := rfl
+
+end Net
 
 lemma accUpd_congr (c : AdamMlp.Cfg) {t : ℕ} {g g' : ℕ → ℝ} (h : ∀ r < t, g r = g' r) : accUpd c t g = accUpd c t g' :=
   Finset.sum_congr rfl fun s _ => congrArg (AdamMlp.adS c) (funext fun r => h r (by omega))

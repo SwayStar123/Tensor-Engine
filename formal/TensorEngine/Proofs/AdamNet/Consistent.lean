@@ -26,51 +26,54 @@ open Limits (PseudoLipschitz)
 
 section Kernel
 
-/-- The accumulated Adam update of an entry whose step-r gradient is Σ_p g (r, p), g flattened by `finProdFinEquiv`. -/
-def accSum (c : AdamMlp.Cfg) (t P : ℕ) (g : Fin (t * P) → ℝ) : ℝ :=
-  accUpd c t fun r => if h : r < t then ∑ p : Fin P, g (finProdFinEquiv (⟨r, h⟩, p)) else 0
-
-private lemma accSum_regular {c : AdamMlp.Cfg} (hb2 : 0 < c.β₂) (hb2' : c.β₂ < 1) (hε : 0 < c.ε) (t P : ℕ) :
-    ∃ B L : ℝ, 0 ≤ B ∧ 0 ≤ L ∧ (∀ g, |accSum c t P g| ≤ B) ∧
-      ∀ g g', |accSum c t P g - accSum c t P g'| ≤ L * ‖g - g'‖ := by
-  let a : Fin t → Fin P → Fin (t * P) := fun r p => finProdFinEquiv (r, p)
-  have h (g : Fin (t * P) → ℝ) :
-      accSum c t P g = historyAccum 1 (fun _ g => AdamMlp.adS c g) t (fun r => ∑ p, g (a r p)) := by
-    rw [historyAccum_one]
-    unfold accSum accUpd
-    refine sum_congr rfl fun s _ => ?_
-    congr 1
-    funext r
-    exact dite_eq_left (show (r : ℕ) < t by
-      have := s.isLt
-      have := r.isLt
-      omega)
-  simpa only [← h] using (AdamMlp.adS_bddLip (c := c) hb2 hb2' hε).accumulate_sum 1 a
-
 /-- Step sums have Lipschitz constant at most the number of factors. -/
 lemma norm_stepSum_sub_le {t P : ℕ} (s : Fin t) (g g' : Fin (t * P) → ℝ) :
     ‖(fun r : Fin (s + 1) => ∑ p : Fin P, g (finProdFinEquiv (⟨r, by omega⟩, p))) -
       (fun r : Fin (s + 1) => ∑ p : Fin P, g' (finProdFinEquiv (⟨r, by omega⟩, p)))‖ ≤ P * ‖g - g'‖ :=
   norm_historySum_le (fun (r : Fin (s + 1)) (p : Fin P) => finProdFinEquiv (⟨r, by omega⟩, p)) g g'
 
+private theorem entrySum_flat (d : ℝ) (keep : Bool) (U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ)
+    (hd : keep = true → d = 1) {t P : ℕ} (g : Fin (t * P) → ℝ) :
+    entrySum d keep U t (fun r => if h : r < t then ∑ p : Fin P,
+      g (finProdFinEquiv (⟨r, h⟩, p)) else 0) =
+      historyAccum d U t (fun r => ∑ p : Fin P, g (finProdFinEquiv (r, p))) := by
+  unfold entrySum historyAccum
+  refine sum_congr rfl fun s _ => ?_
+  rw [AdamMlp.carry_eq _ _ hd]
+  apply congrArg (fun z => d ^ (t - 1 - s) * U s z)
+  funext r
+  exact dite_eq_left (show (r : ℕ) < t by
+    have := r.isLt
+    have := s.isLt
+    omega)
+
 end Kernel
 
 variable {Tag Mat Vec : Type} [Fintype Tag] (net : Net Tag Mat Vec)
 
+variable [plan : net.EntryPlan]
+
 namespace Net
 
-/-- **The outer kernel is a bounded Lipschitz Adam map of the products of the own and other factors, times the
-    input**: of Lipschitz type (stability) and `Outer.Regular` (the limit law). -/
-theorem oQ_regular (hreg : net.Reg) (k : Mat) (t : ℕ) :
+/-- The paired history kernel is regular for stability and the outer law. -/
+theorem oQ_regular (hreg : net.EntryReg) (k : Mat) (t : ℕ) :
     (∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (net.oQ k t) L B) ∧ ∃ B L, 0 ≤ L ∧ Outer.Regular (net.oQ k t) B L := by
-  obtain ⟨B, L, hB0, hL0, hB, hL⟩ :=
-    accSum_regular (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) t (net.oP k)
-  have e : net.oQ k t = fun u w => accSum (net.acfg (net.meps k)) t (net.oP k)
-      (fun s => u (Fin.castAdd 1 (Fin.castAdd (t * net.oP k) s)) * w (Fin.castAdd 1 (Fin.natAdd (t * net.oP k) s))) *
-        w (iC t (net.oP k)) := rfl
+  let P := net.oP k
+  let W := (plan.matrix k).2
+  let a (r : Fin t) (p : Fin P) : Fin (t * P) := finProdFinEquiv (r, p)
+  let U (g : Fin (t * P) → ℝ) := historyAccum W.c W.U t (fun r => ∑ p, g (a r p))
+  let left (s : Fin (t * P)) : Fin (t * P + t * P + 1) := Fin.castAdd 1 (Fin.castAdd (t * P) s)
+  let right (s : Fin (t * P)) : Fin (t * P + t * P + 1) := Fin.castAdd 1 (Fin.natAdd (t * P) s)
+  let i := iC t P
+  have e : net.oQ k t = fun u w => U (fun s => u (left s) * w (right s)) * w i := by
+    funext u w
+    unfold oQ mAcc
+    exact congrArg (· * w i)
+      (entrySum_flat W.c plan.noDecay W.U (fun h => plan.matrix_keep h k) (fun s => u (left s) * w (right s)))
+  obtain ⟨B, L, hB0, hL0, hB, hL⟩ := (hreg.matrix k).accumulate_sum W.c a
   rw [e]
-  exact ⟨⟨L, B, hL0, hB0, AdamMlp.adam_lipT _ hL0 hB0 hB hL _ _ _⟩,
-    ⟨B, L, hL0, Outer.elementwise_form_regular _ hL0 hB hL _ _ _⟩⟩
+  exact ⟨⟨L, B, hL0, hB0, AdamMlp.adam_lipT U hL0 hB0 hB hL left right i⟩,
+    ⟨B, L, hL0, Outer.elementwise_form_regular U hL0 hB hL left right i⟩⟩
 
 end Net
 
@@ -259,7 +262,7 @@ end Agree
 
 section Reg
 
-variable {net} (hreg : net.Reg) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
+variable {net} (hreg : net.EntryReg) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
 include hreg hO
 
 lemma plx_uStar (b : ℕ) : Plx fun ξ => net.uStar T Of ξ b :=
@@ -356,7 +359,7 @@ theorem consistent_star (hwf : net.WF) : net.Consistent T (net.Ostar T) := by
     simp only [formFam, hi, trim_pad]
     rfl
 
-variable (hreg : net.Reg)
+variable (hreg : net.EntryReg)
 include hreg
 
 omit [Fintype Vec] hreg in

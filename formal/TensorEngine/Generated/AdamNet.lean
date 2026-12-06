@@ -5,6 +5,25 @@ import TensorEngine.Proofs.AdamNet.Cont
 
 namespace TensorEngine
 
+/-- In the tagged IR, arbitrary entry forms with bounded Lipschitz history increments have a program width limit along a convergent bounded sequence of rate multipliers. Each degree-one pseudo-Lipschitz average of regular trained rows converges in probability to its ideal expectation at the limiting rate multiplier.
+    Used by: The entry-form width limit of the tagged network program. -/
+def entry_net_avg_seq_identity : Prop :=
+  ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat]
+      (net : Programs.AdamNet.Net Tag Mat Vec) (p : net.EntryPlan),
+    letI : net.EntryPlan := p
+    ∀ (T : ℕ) {Λ : ℝ} {η : ℕ → ℝ} {η₀ : ℝ},
+      net.EntryReg → net.WF → Filter.Tendsto η Filter.atTop (nhds η₀) →
+      (∀ n, |η n| ≤ Λ) → |η₀| ≤ Λ →
+      ∀ {D : ℕ} (sel : Fin D → Programs.AdamNet.RE Tag Vec × ℕ),
+        (∀ j, (sel j).1.Reg net.Bdd ∧ (sel j).2 ≤ T) →
+        ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+        Programs.InProb.ToConst (M := net.nMat T)
+          (fun n Ws => (∑ i, f fun j => (net.scaleLr (η n)).reR
+            ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i) (sel j).2 (sel j).1) / n)
+          (∫ ξ, f (fun j => (net.scaleLr η₀).reR
+            ((net.scaleLr η₀).uStar T (net.Of0 T η₀) ξ)
+            ((net.scaleLr η₀).zStar T (net.Of0 T η₀) ξ) (sel j).2 (sel j).1) ∂(Programs.stdPi (net.K T)))
+
 /-- Exact, every width n and every weight value. An AdamNet (`Programs.AdamNet.Net`): instructions over a finite tag type, each a use of an n × n matrix (W e/√n or Wᵀ e/√n), a named row or a moment ⟨e, e'⟩_n of row expressions; every group takes one step of the shipped Adam (`AttentionAdam.matrixStep`: bias-corrected moments, ε outside the root, as the engine's `EngineOptimizer` direction "adam" and `calculus.Elementwise`'s ε placement on the square root) per t, the matrix gradient being Σ_p l_p ⊗ r_p/(n√n) and a vector parameter's Σ_p l_p ⊙ r_p/n, with matrix lr η/√n, eps ε/(n√n) and vector lr η, eps ε/n (`Net.run`). For a well-formed net (`Net.WF`: every instruction reads only rows and moments of smaller rank), the run `Net.exRun` started from the program's arrays (`Net.W0`, `Net.g0`) is the executed program: after t ≤ T steps, at every coordinate i, the outputs of the matrix uses, every moment and every vector parameter are the program's rows `fbR`, events `momR` and `vparR` (rows `aA`, events `aZ`). The program's arrays are the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. The match with the shipped Adam needs β₁, β₂ < 1 (part of `Reg`).
     Used by: the shipped `EngineOptimizer` direction "adam" (bias correction, ε outside the root, `calculus.Elementwise`): the executed networks of the instance claims (`transformer_adam_executed`) are this program, which makes every limit below a statement about the executed Adam run. -/
 def adam_net_exec_eq_identity : Prop :=

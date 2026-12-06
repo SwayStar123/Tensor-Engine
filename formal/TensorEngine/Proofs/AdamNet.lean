@@ -59,4 +59,10 @@ theorem adam_net_small_lr_positivity_identity_holds : adam_net_small_lr_positivi
     exact ⟨fun hpos => Programs.AdamNet.Net.exists_vownStar_pos hreg hwf ht vs hrs hpos,
       fun hne => Programs.AdamNet.Net.eventually_vownMean_ne hreg hwf ht vs hrs hne⟩
 
+theorem entry_net_avg_seq_identity_holds : entry_net_avg_seq_identity := by
+  intro Tag Mat Vec _ _ _ net p
+  letI : net.EntryPlan := p
+  intro T Λ η η₀ hreg hwf hη hΛ hΛ₀ D sel hsel f L hf
+  exact Programs.AdamNet.Net.entry_avg_seq hreg hwf hη hΛ hΛ₀ sel hsel hf
+
 end TensorEngine

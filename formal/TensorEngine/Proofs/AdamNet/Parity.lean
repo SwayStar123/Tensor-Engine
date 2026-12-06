@@ -507,7 +507,7 @@ lemma vclaim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hv
     net.VClaim T fm fv ρv t v := by
   intro n Ws i
   obtain ⟨hinit, hgrad⟩ := hvec v
-  rw [vparR_eq, vparR_eq]
+  simp only [vparR_eq, vAcc_adam, vCarry_adam]
   refine PRel.sub (PRel.mono ?_ hinit) (PRel.const_mul (PRel.accUpd _ fun r hr => ?_) _)
   · unfold initR initSign
     rcases hv : net.vinit v with _ | c
@@ -578,7 +578,7 @@ lemma claim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hV 
       · rw [idA_bwd Ws hwf hi hK, idA_bwd _ hwf hi hK, ← flipBlk_mat (net := net) (T := T) (fm := fm) (fv := fv) k]
         exact PRel.linearT _ hx _ i
     have hfb : ∀ u z : ℕ → ℝ, net.fbR u z t a = u (net.slot a t) - net.mlr k * z (net.slot a t) := fun u z => by
-      rcases h with ⟨hi, -⟩ | ⟨hi, -⟩ <;> simp only [fbR, hi]
+      rcases h with ⟨hi, -⟩ | ⟨hi, -⟩ <;> simp only [fbR, hi, mCarry_adam]
     rw [hfb, hfb]
     rcases hown with h0 | ⟨h1, hs1⟩
     · obtain ⟨hz, hz'⟩ := idZ_zero hwf hprev h h0 Ws i
@@ -603,11 +603,11 @@ lemma claim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hV 
   · rw [hi] at hins
     exact huse (Or.inr ⟨hi, rfl⟩) hins
   · refine ⟨fun n Ws i => ?_, fun _ => by simp only [momR, hi]⟩
-    simp only [fbR, hi]
+    simp only [fbR, hi, mCarry_adam]
     exact PRel.zero _
   · rw [hi] at hins hR
     refine ⟨fun n Ws i => ?_, fun hρ => ?_⟩
-    · simp only [fbR, hi]
+    · simp only [fbR, hi, mCarry_adam]
       exact PRel.zero _
     simp only [momR, hi]
     rcases hins with ⟨q, q', hq, hq', hs⟩ | ⟨-, hm⟩
@@ -675,7 +675,7 @@ theorem own_ms_zero {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (ha : net.slo
       funext l
       rw [reW_exRun hwf ht Ws e l]
     have h2 := (exec_eq hwf ht Ws i).1 a
-    simp only [fbR, hi] at h2
+    simp only [fbR, hi, mCarry_adam] at h2
     have hsub : Ops.linear (1 / Real.sqrt n) (fun i j => (net.exRun T Ws t).W k i j - net.W0 T Ws k i j)
         (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e) i =
         Ops.linear (1 / Real.sqrt n) ((net.exRun T Ws t).W k) (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e) i -

@@ -176,7 +176,7 @@ lemma accUpd_zero (c : AdamMlp.Cfg) (g : ℕ → ℝ) : accUpd c 0 g = 0 := by
 
 /-- A vector parameter at step 0 is its init. -/
 lemma vparR_zero (u z : ℕ → ℝ) (v : Vec) : net.vparR u z v 0 = net.initR u v := by
-  rw [vparR_eq, accUpd_zero, mul_zero, sub_zero]
+  rw [vparR_eq, vAcc_adam, vCarry_adam, accUpd_zero, mul_zero, sub_zero]
 
 /-- **A step-0 row of a row-closed set** reads the G-vars of the set's slots, the moments of its moment instructions
     and the inits of the parameters in Q only (zero lr). -/

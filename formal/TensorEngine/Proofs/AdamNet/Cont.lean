@@ -94,7 +94,7 @@ theorem mStar_cont {j : ℕ} (hj : j < net.K T) (η₀ : ℝ) :
   continuousAt_of_seq (X := fun η n (Ws : Idx (net.nMat T) n → ℝ) => (net.scaleLr η).mE T j n Ws)
     fun x x' hx => by
       obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
-      exact mE_seq hreg hwf hx hΛ hΛ₀ hj
+      exact mE_seq hreg.entry hwf hx hΛ hΛ₀ hj
 
 /-- **The limit moment of every instruction at every step t ≤ T is continuous in the learning-rate scale.** -/
 theorem momStar_cont {t : ℕ} (ht : t ≤ T) (a : Tag) (η₀ : ℝ) :
