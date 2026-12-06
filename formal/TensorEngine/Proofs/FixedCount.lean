@@ -1,7 +1,5 @@
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Data.Fintype.Card
-import Mathlib.Basic.Real.Basic
 
 open MeasureTheory
 
