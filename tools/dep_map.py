@@ -52,9 +52,11 @@ import platform
 import random
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import warnings
@@ -197,9 +199,15 @@ class Watched(types.ModuleType):
         try:
             value = types.ModuleType.__getattribute__(self, name)
         except AttributeError:
+            if reader and os.environ.get("DEP_MAP_DEBUG"):
+                import traceback
+                print("MISS", name, "".join(traceback.format_stack(limit=12)), file=sys.stderr)
             if reader:
                 recorder.found["namespaces"].add(recorder.file(types.ModuleType.__getattribute__(self, "__file__")))
             raise
+        if reader and name == "__dict__" and os.environ.get("DEP_MAP_DEBUG"):
+            import traceback
+            print("NAMESPACE", name, "".join(traceback.format_stack(limit=12)), file=sys.stderr)
         if reader:
             file = recorder.file(types.ModuleType.__getattribute__(self, "__file__"))
             recorder.found["namespaces" if name == "__dict__" else "names"].add(
@@ -208,6 +216,9 @@ class Watched(types.ModuleType):
 
     def __dir__(self):
         recorder = RECORDER
+        if recorder is not None and recorder.inside is None and recorder.reader() and os.environ.get("DEP_MAP_DEBUG"):
+            import traceback
+            print("DIR", "".join(traceback.format_stack(limit=12)), file=sys.stderr)
         if recorder is not None and recorder.inside is None and recorder.reader():
             recorder.found["namespaces"].add(recorder.file(self.__file__))
         return types.ModuleType.__dir__(self)
@@ -299,6 +310,9 @@ class Recorder:
                                                    "seconds": round(seconds, 3), "replayable": True})
             record["functions"] |= functions
             record["replayable"] &= intact and blob is not None and outcome is not None and record["outcome"] == outcome
+            if os.environ.get("DEP_MAP_DEBUG"):
+                record.setdefault("why", []).append([intact, blob is not None, outcome is not None,
+                                                     record["outcome"] == outcome])
             if blob is not None:
                 self.blobs[key] = blob
             if raised:
@@ -307,15 +321,17 @@ class Recorder:
         return call
 
     def reader(self) -> bool:
-        """Whether the repository code nearest on the stack (past the standard library, third-party packages and this
-        script, and a package's lazy `__getattr__` reading for its caller) is outside the engine: a test's or tool's read,
-        not the engine's own (its imports, its code)."""
+        """Whether the repository code nearest on the stack (past the standard library, third-party packages and a
+        package's lazy `__getattr__` reading for its caller) is outside the engine: a test's or tool's read, not the
+        engine's own (its imports, its code) nor this recorder's."""
         if not self.recording:
             return False
         frame = sys._getframe(2)
         while frame is not None:
             file = self.file(frame.f_code.co_filename)
-            if file is not None and file not in OWN_FILES and frame.f_code.co_qualname != "__getattr__":
+            if file in OWN_FILES:
+                return False
+            if file is not None and frame.f_code.co_qualname != "__getattr__":
                 return not file.startswith(ENGINE)
             frame = frame.f_back
         return False
@@ -961,20 +977,48 @@ def written_or_seen(records: dict) -> list[str]:
                   or any(path in above for kind in ("opened", "listed") for path in record.get(kind, {})))
 
 
-def weighted_parts(files: list[str], count: int) -> list[list[str]]:
-    """``files`` in ``count`` parts of about equal `tests/file_times.json` seconds (longest first, to the lightest)."""
+def file_seconds() -> dict[str, float]:
+    """Seconds per test file in `tests/file_times.json` (a split file's class holds per-test rows)."""
     table = ROOT / "tests/file_times.json"
     times = json.loads(table.read_text()) if table.exists() else {}
-    def seconds(file):    # a split file's class holds per-test rows
-        rows = times.get(file, {}).values()
-        return sum(sum(row.values()) if isinstance(row, dict) else row for row in rows) or 1.0
+    return {file: sum(sum(row.values()) if isinstance(row, dict) else row for row in rows.values()) or 1.0
+            for file, rows in times.items()}
+
+
+def weighted_parts(files: list[str], count: int) -> list[list[str]]:
+    """``files`` in ``count`` parts of about equal `tests/file_times.json` seconds (longest first, to the lightest)."""
+    seconds = file_seconds()
     parts = [[] for _ in range(count)]
     loads = [0.0] * count
-    for file in sorted(files, key=lambda f: -seconds(f)):
+    for file in sorted(files, key=lambda f: -seconds.get(f, 1.0)):
         lightest = loads.index(min(loads))
         parts[lightest].append(file)
-        loads[lightest] += seconds(file)
+        loads[lightest] += seconds.get(file, 1.0)
     return parts
+
+
+def scheduled(run, files: list[str], jobs: int) -> dict:
+    """``run(file)`` (a (file, record) pair) of each file, longest first (`file_seconds`), at most ``jobs`` at once
+    and their peaks (`tests/file_memory.json`, a median for an unmeasured file) within `memory_budget` (one alone
+    may exceed it)."""
+    peaks = json.loads((ROOT / "tests/file_memory.json").read_text())
+    default = statistics.median(peaks.values()) if peaks else 2.0
+    budget, seconds = memory_budget(), file_seconds()
+    condition, held = threading.Condition(), [0.0]
+
+    def one(file):
+        peak = peaks.get(file, default)
+        with condition:
+            condition.wait_for(lambda: held[0] == 0 or held[0] + peak <= budget)
+            held[0] += peak
+        try:
+            return run(file)
+        finally:
+            with condition:
+                held[0] -= peak
+                condition.notify_all()
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        return dict(pool.map(one, sorted(files, key=lambda f: -seconds.get(f, 1.0))))
 
 
 def record(out: str, jobs: int, workers: int, part: str | None, files: list[str] | None):
@@ -1011,8 +1055,7 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
             if items != plain:
                 raise RuntimeError(f"recording {file}: its items {items} are not its plain collection's {plain}")
             return file, recorded_
-        with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-            recorded = dict(pool.map(run, files))
+        recorded = scheduled(run, files, jobs)
         again = written_or_seen(recorded)
         recorded |= dict(map(run, again))
     calls = verified_calls(recorded, blobs, seed)
