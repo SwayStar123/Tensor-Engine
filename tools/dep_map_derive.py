@@ -130,7 +130,7 @@ class _Structure:
         if cls in (set, frozenset):
             return cls.__name__.encode() + b"".join(sorted(map(self, value)))
         if isinstance(value, Placeholder):
-            return f"function:{value.module}.{value.qualname}".encode()
+            return f"named:{value.module}.{value.qualname}".encode()
         if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType, types.MethodType,
                               types.ModuleType)):
             name = value.__name__ if isinstance(value, types.ModuleType) else value.__qualname__
