@@ -1587,14 +1587,20 @@ def _coherence(scores, width=8, blocks=512, seeds=4):
     return total
 
 
-@pytest.mark.parametrize("scores", ["independent", "dependent", "singular"])
+@pytest.mark.parametrize("scores", ["independent", "dependent"])
 def test_a_routed_write_is_read_at_its_coherent_bound_until_symmetry_is_proved(scores):
     """No parity reading certifies a routed write mean zero (todo: mean-zero writes in the core): independent scores
-    (executed mean zero: the bound is not attained, so it is typed upper-only), scores dependent on the values (a kept
-    positive mean: the bound is attained) and a singular 0/0 normaliser are all read at the coherent bound."""
+    (executed mean zero: the bound is not attained, so it is typed upper-only) and scores dependent on the values (a
+    kept positive mean: the bound is attained) are both read at the coherent bound."""
     _kept_reading(partial(ReluStack, block=partial(RoutedBlock, scores=scores)))
-    if scores != "singular":
-        assert (_coherence(scores) > 2.5) == (scores == "dependent")
+    assert (_coherence(scores) > 2.5) == (scores == "dependent")
+
+
+def test_a_singular_routed_write_is_refused():
+    """A zero router's normalised weights are 0/0: the traced stack computes NaN and is refused, never read."""
+    with pytest.raises(FrontendError, match="graph check output differs"):
+        trace(partial(ReluStack, block=partial(RoutedBlock, scores="singular")), STACK_EXAMPLE, None, {"x": "BTF"},
+              axes=DEPTH_AXES, objective=CROSS_ENTROPY)
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case
