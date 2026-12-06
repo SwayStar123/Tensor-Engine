@@ -1,3 +1,5 @@
+import Mathlib.Analysis.Calculus.FDeriv.Measurable
+import Mathlib.Analysis.Normed.Operator.Prod
 import Mathlib.Tactic.DeriveFintype
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 
@@ -120,10 +122,449 @@ def probes (k : ℕ) (θ : GenX.ParG k) (z : Vec p.K) : Probe k → ℝ :=
   | .ansDir t u => a t * sg st 1 u
   | .moment => S p k (fun i => GenX.pg θ 4 i i) (fun i => st i 0)
 
+open scoped NNReal
+
+/-! Polynomial envelopes on balls for the joint parameter/innovation row calculus. -/
+private inductive Weight where
+  | const (a : ℝ≥0)
+  | radius
+  | plus (p q : Weight)
+  | times (p q : Weight)
+
+private def Weight.eval : Weight → ℝ → ℝ
+  | .const a, _ => a
+  | .radius, r => r
+  | .plus p q, r => p.eval r + q.eval r
+  | .times p q, r => p.eval r * q.eval r
+
+private lemma Weight.nonneg (p : Weight) {r : ℝ} (hr : 0 ≤ r) : 0 ≤ p.eval r := by
+  induction p with
+  | const a => exact a.coe_nonneg
+  | radius => exact hr
+  | plus p q hp hq => exact add_nonneg hp hq
+  | times p q hp hq => exact mul_nonneg hp hq
+
+private def Weight.subst : Weight → Weight → Weight
+  | .const a, _ => .const a
+  | .radius, q => q
+  | .plus a b, q => .plus (a.subst q) (b.subst q)
+  | .times a b, q => .times (a.subst q) (b.subst q)
+
+private lemma Weight.eval_subst (p q : Weight) (r : ℝ) :
+    (p.subst q).eval r = p.eval (q.eval r) := by
+  induction p
+  all_goals simp_all [Weight.subst, Weight.eval]
+
+private lemma Weight.bound (p : Weight) : ∃ C : ℝ≥0, ∃ n : ℕ,
+    ∀ r : ℝ, 0 ≤ r → p.eval r ≤ C * (1 + r)^n := by
+  induction p with
+  | const a => exact ⟨a, 0, by simp [Weight.eval]⟩
+  | radius => exact ⟨1, 1, by simp [Weight.eval]⟩
+  | plus p q hp hq =>
+    obtain ⟨a, i, ha⟩ := hp
+    obtain ⟨b, j, hb⟩ := hq
+    refine ⟨a + b, i + j, fun r hr => ?_⟩
+    rw [NNReal.coe_add, add_mul]
+    exact add_le_add
+      ((ha r hr).trans (mul_le_mul_of_nonneg_left
+        (pow_le_pow_right₀ (by linarith : 1 ≤ 1 + r) (Nat.le_add_right i j)) a.coe_nonneg))
+      ((hb r hr).trans (mul_le_mul_of_nonneg_left
+        (pow_le_pow_right₀ (by linarith : 1 ≤ 1 + r) (Nat.le_add_left j i)) b.coe_nonneg))
+  | times p q hp hq =>
+    obtain ⟨a, i, ha⟩ := hp
+    obtain ⟨b, j, hb⟩ := hq
+    refine ⟨a * b, i + j, fun r hr => ?_⟩
+    rw [NNReal.coe_mul, pow_add, mul_mul_mul_comm]
+    exact mul_le_mul (ha r hr) (hb r hr) (q.nonneg hr) (by positivity)
+
+section RowCalculus
+variable {E F G : Type} [NormedAddCommGroup E] [NormedSpace ℝ E]
+  [NormedAddCommGroup F] [NormedSpace ℝ F] [NormedAddCommGroup G] [NormedSpace ℝ G]
+
+/-- On each origin ball the derivative has a polynomial Lipschitz bound in its radius. -/
+private def RowReg (f : E → F) : Prop :=
+  ∃ D : E → E →L[ℝ] F, (∀ x, HasFDerivAt f (D x) x) ∧ ∃ P : Weight,
+    ∀ r x y, ‖x‖ ≤ r → ‖y‖ ≤ r → ‖D x - D y‖ ≤ P.eval r * ‖x - y‖
+
+/-- Integrating on the ball bounds values and increments with the same envelope as the jets. -/
+private lemma RowReg.estimates {f : E → F} (hf : RowReg f) :
+    ∃ D : E → E →L[ℝ] F, (∀ x, HasFDerivAt f (D x) x) ∧ ∃ P : Weight,
+    ∀ r x y, ‖x‖ ≤ r → ‖y‖ ≤ r →
+      ‖f x‖ ≤ P.eval r ∧ ‖D x‖ ≤ P.eval r ∧
+      ‖f x - f y‖ ≤ P.eval r * ‖x - y‖ ∧ ‖D x - D y‖ ≤ P.eval r * ‖x - y‖ := by
+  obtain ⟨D, hd, A, ha⟩ := hf
+  let B := Weight.plus (.const ‖D 0‖₊) (.times A .radius)
+  let C := Weight.plus (.const ‖f 0‖₊) (.times B .radius)
+  refine ⟨D, hd, .plus (.plus A B) C, fun r x y hx hy => ?_⟩
+  have hr := (norm_nonneg x).trans hx
+  have hb (t : E) (ht : ‖t‖ ≤ r) : ‖D t‖ ≤ B.eval r := by
+    have h := ha r t 0 ht (by simpa using hr)
+    rw [sub_zero] at h
+    calc
+      ‖D t‖ ≤ ‖D t - D 0‖ + ‖D 0‖ := by simpa using norm_add_le (D t - D 0) (D 0)
+      _ ≤ B.eval r := by
+        dsimp [B, Weight.eval]
+        linarith [mul_le_mul_of_nonneg_left ht (A.nonneg hr)]
+  have lip (u v : E) (hu : ‖u‖ ≤ r) (hv : ‖v‖ ≤ r) :
+      ‖f u - f v‖ ≤ B.eval r * ‖u - v‖ := by
+    apply (convex_closedBall (0 : E) r).norm_image_sub_le_of_norm_hasFDerivWithin_le
+      (fun t _ => (hd t).hasFDerivWithinAt)
+    · exact fun t ht => hb t (by simpa using ht)
+    · simpa using hv
+    · simpa using hu
+  have hc : ‖f x‖ ≤ C.eval r := by
+    have hl := lip x 0 hx (by simpa using hr)
+    rw [sub_zero] at hl
+    have hn : ‖f x‖ ≤ ‖f x - f 0‖ + ‖f 0‖ := by simpa using norm_add_le (f x - f 0) (f 0)
+    dsimp [C, Weight.eval]
+    linarith [mul_le_mul_of_nonneg_left hx (B.nonneg hr)]
+  let P := Weight.plus (.plus A B) C
+  have hA : A.eval r ≤ P.eval r := by
+    dsimp [P, Weight.eval]
+    linarith [B.nonneg hr, C.nonneg hr]
+  have hB : B.eval r ≤ P.eval r := by
+    dsimp [P, Weight.eval]
+    linarith [A.nonneg hr, C.nonneg hr]
+  have hC : C.eval r ≤ P.eval r := by
+    dsimp [P, Weight.eval]
+    linarith [A.nonneg hr, B.nonneg hr]
+  exact ⟨hc.trans hC, (hb x hx).trans hB,
+    (lip x y hx hy).trans (mul_le_mul_of_nonneg_right hB (norm_nonneg _)),
+    (ha r x y hx hy).trans (mul_le_mul_of_nonneg_right hA (norm_nonneg _))⟩
+
+private lemma RowReg.comp {f : E → F} {g : F → G} (hg : RowReg g) (hf : RowReg f) :
+    RowReg (fun x => g (f x)) := by
+  obtain ⟨D, hd, P, hp⟩ := hf.estimates
+  obtain ⟨L, hl, Q, hq⟩ := hg.estimates
+  let A := Q.subst P
+  refine ⟨fun x => (L (f x)).comp (D x), fun x => (hl _).comp x (hd x),
+    .plus (.times (.times A P) P) (.times A P), fun r x y hx hy => ?_⟩
+  obtain ⟨hfx, hdx, hxy, hdxy⟩ := hp r x y hx hy
+  obtain ⟨hfy, _, _, _⟩ := hp r y x hy hx
+  obtain ⟨_, _, _, hlxy⟩ := hq _ _ _ hfx hfy
+  have hly := (hq _ _ _ hfy hfx).2.1
+  let R := P.eval r
+  let S := Q.eval R
+  have hr : 0 ≤ R := (norm_nonneg _).trans hfx
+  have hs : 0 ≤ S := Q.nonneg hr
+  have h1 : ‖L (f x) - L (f y)‖ ≤ S * (R * ‖x - y‖) :=
+    hlxy.trans (mul_le_mul_of_nonneg_left hxy hs)
+  rw [show (L (f x)).comp (D x) - (L (f y)).comp (D y) =
+      (L (f x) - L (f y)).comp (D x) + (L (f y)).comp (D x - D y) by
+        rw [ContinuousLinearMap.sub_comp, ContinuousLinearMap.comp_sub]
+        abel]
+  calc
+    _ ≤ _ := norm_add_le _ _
+    _ ≤ (S * (R * ‖x - y‖)) * R + S * (R * ‖x - y‖) :=
+      add_le_add ((ContinuousLinearMap.opNorm_comp_le ..).trans
+        (mul_le_mul h1 hdx (norm_nonneg _) (by positivity)))
+        ((ContinuousLinearMap.opNorm_comp_le ..).trans
+          (mul_le_mul hly hdxy (norm_nonneg _) hs))
+    _ = _ := by
+      simp only [Weight.eval, A, Weight.eval_subst, S, R]
+      ring
+
+private lemma reg_linear (L : E →L[ℝ] F) : RowReg L :=
+  ⟨fun _ => L, fun _ => L.hasFDerivAt, .const 0, by simp [Weight.eval]⟩
+
+private lemma reg_const (b : F) : RowReg (fun _ : E => b) :=
+  ⟨fun _ => 0, fun _ => hasFDerivAt_const _ _, .const 0, by simp [Weight.eval]⟩
+
+private lemma reg_pair {f : E → F} {g : E → G} (hf : RowReg f) (hg : RowReg g) :
+    RowReg (fun x => (f x, g x)) := by
+  obtain ⟨D, hd, P, hp⟩ := hf
+  obtain ⟨L, hl, Q, hq⟩ := hg
+  refine ⟨fun x => (D x).prod (L x), fun x => (hd x).prodMk (hl x), .plus P Q,
+    fun r x y hx hy => ?_⟩
+  rw [show (D x).prod (L x) - (D y).prod (L y) = (D x - D y).prod (L x - L y) from rfl,
+    ContinuousLinearMap.opNorm_prod, Prod.norm_def, max_le_iff]
+  have hr := (norm_nonneg x).trans hx
+  dsimp only [Weight.eval]
+  rw [add_mul]
+  constructor
+  · exact (hp r x y hx hy).trans (le_add_of_nonneg_right (mul_nonneg (Q.nonneg hr) (norm_nonneg _)))
+  · exact (hq r x y hx hy).trans (le_add_of_nonneg_left (mul_nonneg (P.nonneg hr) (norm_nonneg _)))
+
+private lemma reg_add {f g : E → ℝ} (hf : RowReg f) (hg : RowReg g) :
+    RowReg (fun x => f x + g x) :=
+  (reg_linear (ContinuousLinearMap.fst ℝ ℝ ℝ + ContinuousLinearMap.snd ℝ ℝ ℝ)).comp (reg_pair hf hg)
+
+private lemma reg_sub {f g : E → ℝ} (hf : RowReg f) (hg : RowReg g) :
+    RowReg (fun x => f x - g x) :=
+  (reg_linear (ContinuousLinearMap.fst ℝ ℝ ℝ - ContinuousLinearMap.snd ℝ ℝ ℝ)).comp (reg_pair hf hg)
+
+private lemma reg_mul {f g : E → ℝ} (hf : RowReg f) (hg : RowReg g) :
+    RowReg (fun x => f x * g x) := by
+  let b : IsBoundedBilinearMap ℝ (fun x : ℝ × ℝ => x.1 * x.2) := isBoundedBilinearMap_mul
+  let L := b.toContinuousLinearMap.deriv₂
+  have hb : RowReg (fun u : ℝ × ℝ => u.1 * u.2) := by
+    refine ⟨L, b.hasFDerivAt, .const ‖L‖₊, fun r x y _ _ => ?_⟩
+    rw [← map_sub]
+    exact L.le_opNorm _
+  exact hb.comp (reg_pair hf hg)
+
+private lemma reg_sum {ι : Type} (s : Finset ι) (f : ι → E → ℝ) (hf : ∀ i, RowReg (f i)) :
+    RowReg (fun x => ∑ i ∈ s, f i x) := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => simpa using (reg_const (E := E) (0 : ℝ))
+  | insert i s hi ih => simpa [Finset.sum_insert hi] using (reg_add (hf i) ih)
+
+private lemma Weight.common {ι : Type} (s : Finset ι) (P : ι → Weight) :
+    ∃ Q : Weight, ∀ i ∈ s, ∀ r, 0 ≤ r → (P i).eval r ≤ Q.eval r := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => exact ⟨.radius, by simp⟩
+  | insert i s hi ih =>
+    obtain ⟨Q, hQ⟩ := ih
+    refine ⟨.plus (P i) Q, fun j hj r hr => ?_⟩
+    rcases Finset.mem_insert.mp hj with rfl | hj
+    · exact le_add_of_nonneg_right (Q.nonneg hr)
+    · exact (hQ j hj r hr).trans (le_add_of_nonneg_left ((P i).nonneg hr))
+
+private lemma reg_pi {ι : Type} [Fintype ι] {f : ι → E → F} (hf : ∀ i, RowReg (f i)) :
+    RowReg (fun x i => f i x) := by
+  classical
+  choose D hd P hp using hf
+  obtain ⟨Q, hQ⟩ := Weight.common Finset.univ P
+  refine ⟨fun x => ContinuousLinearMap.pi (fun i => D i x), fun x =>
+    hasFDerivAt_pi.mpr (fun i => hd i x), Q, fun r x y hx hy => ?_⟩
+  have hr := (norm_nonneg x).trans hx
+  change ‖ContinuousLinearMap.pi (fun i => D i x - D i y)‖ ≤ _
+  apply ContinuousLinearMap.norm_pi_le_of_le _ (mul_nonneg (Q.nonneg hr) (norm_nonneg _))
+  exact fun i => (hp i r x y hx hy).trans
+    (mul_le_mul_of_nonneg_right (hQ i (Finset.mem_univ _) r hr) (norm_nonneg _))
+
+private def Weight.power (p : Weight) : ℕ → Weight
+  | 0 => .const 1
+  | n + 1 => .times (p.power n) p
+
+private lemma Weight.eval_power (p : Weight) (n : ℕ) (r : ℝ) :
+    (p.power n).eval r = (p.eval r)^n := by
+  induction n
+  all_goals simp_all [Weight.power, Weight.eval, pow_succ]
+
+private lemma reg_slot {f : Slot} (hf : Regular f) (k : ℕ) (s : Vec k) :
+    RowReg (f k s) := by
+  obtain ⟨δ, hδ, C, n, h⟩ := hf k s
+  let I := (0 : Vec k →L[ℝ] Vec k).prod (ContinuousLinearMap.id ℝ _)
+  let D := fderiv ℝ (Function.uncurry (f k))
+  have hs : ‖s - s‖ < δ := by simpa using hδ
+  refine ⟨fun x => (D (s, x)).comp I, fun x => ?_,
+    .times (.times (.const ‖C‖₊) (.power (.plus (.plus (.const 1) .radius) .radius) n))
+      (.const ‖I‖₊), fun r x y hx hy => ?_⟩
+  · exact ((h (s, x) (s, x) hs hs).1.hasFDerivAt).comp x
+      ((hasFDerivAt_const s x).prodMk (hasFDerivAt_id x))
+  · rw [← ContinuousLinearMap.sub_comp]
+    have hxy := (h (s, x) (s, y) hs hs).2
+    have he : ‖(s, x) - (s, y)‖ = ‖x - y‖ := by simp [Prod.norm_def]
+    rw [he] at hxy
+    refine (ContinuousLinearMap.opNorm_comp_le ..).trans ?_
+    have hC : C ≤ ‖C‖ := le_abs_self C
+    have hp : (1 + ‖x‖ + ‖y‖)^n ≤ (1 + r + r)^n :=
+      pow_le_pow_left₀ (by positivity) (by linarith) _
+    have hb := mul_le_mul hC hp (by positivity) (norm_nonneg C)
+    have hD := hxy.trans (mul_le_mul_of_nonneg_right hb (norm_nonneg (x - y)))
+    calc
+      _ ≤ (‖C‖ * (1 + r + r)^n * ‖x - y‖) * ‖I‖ :=
+        mul_le_mul_of_nonneg_right hD (norm_nonneg I)
+      _ = _ := by
+        simp only [Weight.eval, Weight.eval_power, NNReal.coe_one, coe_nnnorm]
+        ring
+end RowCalculus
+
+section RowStage
+variable {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E]
+variable (p : Tape) {k m : ℕ} {θ : E → GenX.ParG m}
+  {st : E → Fin k → Fin 2 → ℝ} {e : E → ℕ → ℝ}
+
+private lemma reg_eg {v : E → Vec k} (hv : ∀ i, RowReg (fun x => v x i)) (s : ℕ) :
+    RowReg (fun x => eg (v x) s) := by
+  by_cases hs : s < k
+  · simpa only [eg, dite_eq_left hs] using hv ⟨s, hs⟩
+  · simpa only [eg, dite_eq_right hs] using (reg_const (E := E) (0 : ℝ))
+
+private lemma reg_pg (hθ : ∀ i j q, RowReg (fun x => θ x i j q)) (q : Fin 5) (s t : ℕ) :
+    RowReg (fun x => GenX.pg (θ x) q s t) := by
+  by_cases hs : s < m
+  all_goals by_cases ht : t < m
+  all_goals simp only [GenX.pg, hs, ht, dite_true, dite_false]
+  · exact hθ _ _ _
+  all_goals exact reg_const _
+
+private lemma reg_sg (h : ∀ i q, RowReg (fun x => st x i q)) (q : Fin 2) (s : ℕ) :
+    RowReg (fun x => sg (st x) q s) :=
+  reg_eg (v := fun x i => st x i q) (fun i => h i q) s
+
+private lemma reg_inp {u : E → Vec k} (hu : ∀ i, RowReg (fun x => u x i)) (a : ℕ) :
+    RowReg (fun x => GenX.inpM (fun _ => 1) (F p) (θ x) k a (u x)) := by
+  by_cases ha : a ≤ k
+  · simp only [GenX.inpM, dite_eq_left ha, one_mul, F, Tape.clamp]
+    exact (reg_slot p.regφ a _).comp (reg_pi (fun i => hu (Fin.castLE ha i)))
+  · simpa only [GenX.inpM, dite_eq_right ha] using (reg_const (E := E) (0 : ℝ))
+
+private lemma reg_ite (c : Prop) [Decidable c] {f : E → ℝ} (hf : RowReg f) :
+    RowReg (fun x => if c then f x else 0) := by
+  by_cases h : c
+  · simpa [h] using hf
+  · simpa [h] using (reg_const (E := E) (0 : ℝ))
+
+variable (hθ : ∀ i j q, RowReg (fun x => θ x i j q))
+  (hst : ∀ i q, RowReg (fun x => st x i q)) (he : ∀ s, RowReg (fun x => e x s))
+
+include hθ hst he in
+private lemma reg_answer (s : ℕ) :
+    RowReg (fun x => GenX.aRow p.mat p.tr (θ x) (st x) (e x) s) := by
+  unfold GenX.aRow
+  apply reg_sub (he s)
+  apply reg_sum
+  intro t
+  exact reg_ite _ (reg_mul (reg_pg hθ 1 s t) (reg_sg hst 1 t))
+
+include hθ hst he in
+private lemma reg_gamma (s : ℕ) :
+    RowReg (fun x => GenX.gamRow p.mat p.tr (θ x) (st x) (e x) s) := by
+  unfold GenX.gamRow
+  apply reg_mul (reg_pg hθ 3 s s)
+  apply reg_add (reg_mul (reg_pg hθ 0 s s) (reg_answer p hθ hst he s))
+  apply reg_sum
+  intro t
+  exact reg_ite _ (reg_mul (reg_pg hθ 2 s t) (reg_sg hst 1 t))
+
+/-- The inverse pivot in slot 3 is read from the table, not recomputed from this row. -/
+private lemma reg_stage (k : ℕ) (θ : E → GenX.ParG k) (v : E → Vec k)
+    (ht : ∀ i j q, RowReg (fun x => θ x i j q)) (hv : ∀ i, RowReg (fun x => v x i))
+    (i : Fin k) (q : Fin 2) :
+    RowReg (fun x => GenX.stG p.mat p.tr (fun _ => 1) (F p) k (θ x) (v x) i q) := by
+  induction k generalizing q with
+  | zero => exact Fin.elim0 i
+  | succ k ih =>
+    let st := fun x => GenX.stG p.mat p.tr (fun _ => 1) (F p) k (GenX.restP (θ x)) (Fin.init (v x))
+    have hs (j l) : RowReg (fun x => st x j l) :=
+      ih (fun x => GenX.restP (θ x)) (fun x => Fin.init (v x))
+        (fun i j => ht i.castSucc j.castSucc) (fun i => hv i.castSucc) j l
+    refine Fin.lastCases ?_ (fun j => ?_) i
+    · simp only [GenX.stG, Fin.snoc_last]
+      fin_cases q
+      · change RowReg (fun x => GenX.newG p.mat p.tr (θ x) (st x) (eg (v x)))
+        unfold GenX.newG
+        apply reg_add
+        · apply reg_add
+          · apply reg_sum
+            intro s
+            exact reg_ite _ (reg_mul (reg_pg ht 0 k s) (reg_gamma p ht hs (reg_eg hv) s))
+          · exact reg_mul (reg_pg ht 0 k k) (reg_answer p ht hs (reg_eg hv) k)
+        · apply reg_sum
+          intro t
+          exact reg_ite _ (reg_mul (reg_pg ht 2 k t) (reg_sg hs 1 t))
+      · change RowReg (fun x => GenX.newD p.mat p.tr (fun _ => 1) (F p) (θ x) (st x))
+        unfold GenX.newD
+        apply reg_mul (reg_pg ht 3 k k)
+        apply reg_sub (reg_inp p (fun j => hs j 0) k)
+        apply reg_sum
+        intro u
+        exact reg_ite _ (reg_mul (reg_pg ht 0 k u) (reg_sg hs 1 u))
+    · simpa only [GenX.stG, Fin.snoc_castSucc] using hs j q
+
+private lemma reg_eval {ι : Type} [Fintype ι] {V : Type} [NormedAddCommGroup V] [NormedSpace ℝ V]
+    {f : E → ι → V} (hf : RowReg f) (i : ι) : RowReg (fun x => f x i) :=
+  (reg_linear (ContinuousLinearMap.proj i)).comp hf
+
+private lemma reg_probes (k : ℕ) : RowReg (Function.uncurry (probes p k)) := by
+  let T := GenX.ParG k × Vec p.K
+  have ht (i j q) : RowReg (fun x : T => x.1 i j q) :=
+    reg_eval (reg_eval (reg_eval (reg_linear (ContinuousLinearMap.fst ℝ (GenX.ParG k) (Vec p.K))) i) j) q
+  have hz (i) : RowReg (fun x : T => x.2 i) :=
+    reg_eval (reg_linear (ContinuousLinearMap.snd ℝ (GenX.ParG k) (Vec p.K))) i
+  let v := fun x : T => seedPrefix k x.2
+  have hv (i : Fin k) : RowReg (fun x => v x i) := reg_eg hz i
+  let st := fun x : T => GenX.stG p.mat p.tr (fun _ => 1) (F p) k x.1 (v x)
+  have hs (i q) : RowReg (fun x => st x i q) := reg_stage p k _ _ ht hv i q
+  apply reg_pi
+  intro i
+  cases i with
+  | gram i j => exact reg_mul (reg_inp p (fun j => hs j 0) i) (reg_inp p (fun j => hs j 0) j)
+  | noise t => exact reg_mul (reg_sg hs 1 t) (reg_eg hz k)
+  | ansIn t => exact reg_mul (reg_answer p ht hs (reg_eg hv) t) (reg_inp p (fun j => hs j 0) k)
+  | ansDir t u => exact reg_mul (reg_answer p ht hs (reg_eg hv) t) (reg_sg hs 1 u)
+  | moment => exact (reg_slot p.regψ k _).comp (reg_pi (fun j => hs j 0))
+end RowStage
+
+/-- Restrict the joint derivative to parameter increments, holding the innovation fixed. -/
+private lemma reg_taylor {d : ℕ} {V H : Type} [NormedAddCommGroup V] [NormedSpace ℝ V]
+    [MeasurableSpace V] [BorelSpace V] [FiniteDimensional ℝ V]
+    [NormedAddCommGroup H] [NormedSpace ℝ H] [MeasurableSpace H] [BorelSpace H]
+    [FiniteDimensional ℝ H] {f : V → Vec d → H} (hf : RowReg (Function.uncurry f)) (a : V) :
+    ProbeTaylor f a := by
+  obtain ⟨D, hd, P, hp⟩ := hf.estimates
+  have hc : Continuous (Function.uncurry f) := continuous_iff_continuousAt.mpr
+    (fun x => (hd x).continuousAt)
+  let I := (ContinuousLinearMap.id ℝ V).prod (0 : V →L[ℝ] Vec d)
+  have hI : ‖I‖ ≤ 1 := by
+    rw [ContinuousLinearMap.opNorm_prod, Prod.norm_def]
+    simp [ContinuousLinearMap.norm_id_le]
+  let L := fun (t : V) (z : Vec d) => (D (t, z)).comp I
+  have hl (t : V) (z : Vec d) : HasFDerivAt (fun b => f b z) (L t z) t := by
+    change HasFDerivAt ((Function.uncurry f) ∘ (fun b => (b, z))) ((D (t, z)).comp I) t
+    apply HasFDerivAt.comp (f := fun b : V => (b, z)) t (hd (t, z))
+    exact (hasFDerivAt_id t).prodMk (hasFDerivAt_const z t)
+  have hm : Measurable (L a) := by
+    have hc' : Continuous (Function.uncurry (fun (z : Vec d) (t : V) => f t z)) :=
+      hc.comp continuous_swap
+    have h := (measurable_fderiv_with_param ℝ hc').comp
+      (measurable_id.prodMk (measurable_const (a := a)))
+    simpa only [Function.comp_def, id_eq, (hl _ _).fderiv] using h
+  let R := Weight.plus (.plus (.const ‖a‖₊) (.const 1)) .radius
+  obtain ⟨C, n, hC⟩ := (P.subst R).bound
+  refine ⟨hc.measurable, L a, hm, 2 * C, n, 1, one_pos, fun z => ?_⟩
+  let r := ‖a‖ + 1 + ‖z‖
+  have haz : ‖(a, z)‖ ≤ r := by
+    rw [Prod.norm_def, max_le_iff]
+    constructor
+    all_goals dsimp [r]
+    all_goals linarith [norm_nonneg a, norm_nonneg z]
+  have hP : P.eval r ≤ C * (1 + ‖z‖)^n := by
+    simpa [Weight.eval_subst, R, Weight.eval, r] using hC ‖z‖ (norm_nonneg z)
+  have h0 := hp r (a, z) (a, z) haz haz
+  have hbig : P.eval r ≤ 2 * C * (1 + ‖z‖)^n := by
+    linarith [P.nonneg ((norm_nonneg _).trans haz)]
+  constructor
+  · have hnorm := (ContinuousLinearMap.opNorm_comp_le (D (a, z)) I).trans
+      (mul_le_of_le_one_right (norm_nonneg _) hI)
+    change ‖Function.uncurry f (a, z)‖ + ‖(D (a, z)).comp I‖ ≤ _
+    linarith [h0.1, h0.2.1]
+  · intro h hh
+    let B := Metric.closedBall a ‖h‖
+    have hb (t : V) (ht : t ∈ B) : ‖L t z - L a z‖ ≤ P.eval r * ‖h‖ := by
+      have ht' : ‖t - a‖ ≤ ‖h‖ := by simpa [B, Metric.mem_closedBall, dist_eq_norm] using ht
+      have htz : ‖(t, z)‖ ≤ r := by
+        rw [Prod.norm_def, max_le_iff]
+        have hn : ‖t‖ ≤ ‖t - a‖ + ‖a‖ := by simpa using norm_add_le (t - a) a
+        constructor
+        all_goals dsimp [r]
+        all_goals linarith [norm_nonneg a, norm_nonneg z]
+      have hdiff := (hp r (t, z) (a, z) htz haz).2.2.2
+      have he : ‖(t, z) - (a, z)‖ = ‖t - a‖ := by simp [Prod.norm_def]
+      rw [he] at hdiff
+      dsimp only [L]
+      rw [← ContinuousLinearMap.sub_comp]
+      exact (ContinuousLinearMap.opNorm_comp_le ..).trans
+        ((mul_le_of_le_one_right (norm_nonneg _) hI).trans
+          (hdiff.trans (mul_le_mul_of_nonneg_left ht' (P.nonneg ((norm_nonneg _).trans haz)))))
+    have ht := (convex_closedBall a ‖h‖).norm_image_sub_le_of_norm_hasFDerivWithin_le'
+      (fun t _ => (hl t z).hasFDerivWithinAt) hb (x := a) (y := a + h)
+      (by simp [B, Metric.mem_closedBall]) (by simp [B, Metric.mem_closedBall, dist_eq_norm])
+    rw [add_sub_cancel_left] at ht
+    calc
+      _ ≤ _ := ht
+      _ = P.eval r * ‖h‖^2 := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_right hbig (by positivity)
+
 /-- P420 astra (4)-(6) [M; P423 fixed-probe qualification]. With seeds fixed, expand all row
 products jointly in θ, including the direction row in the projection. No "moving L is constant" rule. -/
 lemma probes_regular {k : ℕ} (hk : k < p.K) : ProbeTaylor (probes p k) (center p k) := by
-  sorry
+  clear hk
+  exact reg_taylor (reg_probes p k) _
 
 def gramOf {k : ℕ} (b : Probe k → ℝ) (i j : ℕ) : ℝ :=
   if hi : i < k+1 then if hj : j < k+1 then b (.gram ⟨i,hi⟩ ⟨j,hj⟩) else 0 else 0
