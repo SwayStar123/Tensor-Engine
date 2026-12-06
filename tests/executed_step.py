@@ -1,5 +1,5 @@
 """A transform's step exponents read off its execution, independent of its rule (`Transform.entry`, ``eps``): on
-float64 gradients of a matrix with n^fan_out rows and n^fan_in columns at two widths, the entry RMS of the first
+Gaussian float64 gradients of a matrix with n^fan_out rows and n^fan_in columns at two widths, the entry RMS of the first
 step and the size of what it adds eps to (`damped.recording`), each with its degree in the gradient, measured by scaling
 the gradient by an exact power of two. Exponents are snapped to the quarter grid every rule's exponents lie on, the
 measurement asserted within an eighth of it."""
@@ -25,12 +25,8 @@ def _snapped(value: float) -> Fraction:
 
 
 def _gradient(n: int, fan_in: Fraction, fan_out: Fraction) -> torch.Tensor:
-    """A gradient of unit entry RMS with a flat spectrum over its full rank (the rules' `FLAT_SPECTRUM` reading)."""
     rows, cols = (round(n ** float(k)) if k else FIXED for k in (fan_out, fan_in))
-    tall = torch.randn(max(rows, cols), min(rows, cols), generator=torch.Generator().manual_seed(0),
-                       dtype=torch.float64)
-    flat = torch.linalg.qr(tall).Q * math.sqrt(max(rows, cols))
-    return flat if rows >= cols else flat.T
+    return torch.randn(rows, cols, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
 
 
 def _damped(transform, g) -> list[float]:
