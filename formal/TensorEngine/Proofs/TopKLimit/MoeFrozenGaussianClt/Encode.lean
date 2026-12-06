@@ -86,7 +86,12 @@ lemma outer_action {n B : ℕ} (d h : Fin B → Vec n) (x : Vec n) (c : Fin B �
         (fun i j => (∑ b, c b * d b i * h b j) / n) x =
       fun i => ∑ b, c b * (if tr then h b i else d b i) *
         ((∑ j, (if tr then d b j else h b j) * x j) / n) := by
-  sorry
+  funext i
+  cases tr <;>
+    simp only [Bool.false_eq_true, ite_false, ite_true, Ops.linear_apply, Ops.linearT_apply, mul_one] <;>
+    simp_rw [div_eq_mul_inv, Finset.sum_mul, Finset.mul_sum] <;>
+    rw [Finset.sum_comm] <;>
+    exact Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun j _ => by ring
 
 variable {N B T : ℕ} {act dact ddact φ dφ ddφ : ℝ → ℝ} {dl ddl : Fin B → ℝ → ℝ}
 
@@ -148,10 +153,58 @@ def unpack {N n} (w : Idx (MatCount N) n → ℝ) : MoeW N n :=
    fun e => blk A (Fin.natAdd N e),
    fun i => v i (Fin.last (2+N)))
 
+/-- Scalar coordinates of the five parameter blocks in `MoeW` order. -/
+private abbrev MoeIdx (N n : ℕ) :=
+  (Fin n × Fin 2) ⊕ (Fin N × Fin n) ⊕ Idx N n ⊕ Idx N n ⊕ Fin n
+
+/-- U, Q and v read disjoint seed columns; W and W2 read disjoint matrix labels. -/
+private def unpackIndex {N n : ℕ} : MoeIdx N n → (Fin n × Fin (2+N+1)) ⊕ Idx (N+N) n
+  | .inl (i, l) => .inl (i, ⟨l, by omega⟩)
+  | .inr (.inl (e, i)) => .inl (i, ⟨2 + (e : ℕ), by omega⟩)
+  | .inr (.inr (.inl (e, i, j))) => .inr (Fin.castAdd N e, i, j)
+  | .inr (.inr (.inr (.inl (e, i, j)))) => .inr (Fin.natAdd N e, i, j)
+  | .inr (.inr (.inr (.inr i))) => .inl (i, Fin.last (2+N))
+
+private lemma unpackIndex_injective {N n : ℕ} :
+    Function.Injective (unpackIndex (N := N) (n := n)) := by
+  rintro (⟨i, l⟩ | ⟨e, i⟩ | ⟨e, i, j⟩ | ⟨e, i, j⟩ | i)
+    (⟨i', l'⟩ | ⟨e', i'⟩ | ⟨e', i', j'⟩ | ⟨e', i', j'⟩ | i') h <;>
+    simp only [unpackIndex, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq, Prod.mk.injEq,
+      Fin.ext_iff, Fin.val_castAdd, Fin.val_natAdd, Fin.val_last] at h ⊢ <;>
+    omega
+
+/-- Currying a flat iid Gaussian array preserves the product law. -/
+private lemma stdG_curry (I J : Type) [Fintype I] [Fintype J] :
+    MeasurePreserving (MeasurableEquiv.curry I J ℝ) (stdG (I × J))
+      (Measure.pi fun _ : I => stdG J) := by
+  refine ⟨(MeasurableEquiv.curry I J ℝ).measurable, ?_⟩
+  simpa only [stdG, Measure.infinitePi_eq_pi] using
+    Measure.infinitePi_map_curry (fun (_ : I) (_ : J) => ProbabilityTheory.gaussianReal 0 1)
+
+/-- Split an iid family into two independent blocks and reshape each block. -/
+private lemma stdG_prod {I J X Y : Type} [Fintype I] [Fintype J]
+    [MeasurableSpace X] [MeasurableSpace Y]
+    {f : (I → ℝ) → X} {g : (J → ℝ) → Y} {μ : Measure X} {ν : Measure Y}
+    (hf : MeasurePreserving f (stdG I) μ) (hg : MeasurePreserving g (stdG J) ν) :
+    MeasurePreserving (fun x => (f (fun i => x (.inl i)), g (fun j => x (.inr j))))
+      (stdG (I ⊕ J)) (μ.prod ν) :=
+  (hf.prod hg).comp (measurePreserving_sumPiEquivProdPi (fun _ : I ⊕ J => ProbabilityTheory.gaussianReal 0 1))
+
 /-- Astra §2, law of the concatenation [M]. Reindex IV.map_encSplit with identity
 row covariance into U,Q,W,W2,v; at n=0 all the columns and matrices are empty. -/
 lemma unpack_law (N n : ℕ) : (matsLaw (MatCount N) n).map unpack = moeLaw N n := by
-  sorry
+  have hsplit : MeasurePreserving (IV.splitLin (M := N+N) (d := 2+N+1) (n := n))
+      (matsLaw (MatCount N) n) (stdG ((Fin n × Fin (2+N+1)) ⊕ Idx (N+N) n)) :=
+    ⟨(LinearMap.continuous_of_finiteDimensional _).measurable,
+      map_linear_orthonormal _ IV.splitLin_orthonormal⟩
+  have hindex : MeasurePreserving (fun x (a : MoeIdx N n) => x (unpackIndex a))
+      (stdG ((Fin n × Fin (2+N+1)) ⊕ Idx (N+N) n)) (stdG (MoeIdx N n)) :=
+    ⟨measurable_pi_iff.2 fun _ => measurable_pi_apply _, stdG_map_comp unpackIndex_injective⟩
+  have hmat := (measurePreserving_pi _ _ fun _ : Fin N => stdG_curry (Fin n) (Fin n)).comp
+    (stdG_curry (Fin N) (Fin n × Fin n))
+  have hshape := stdG_prod (stdG_curry (Fin n) (Fin 2)) (stdG_prod (stdG_curry (Fin N) (Fin n))
+    (stdG_prod hmat (stdG_prod hmat (MeasurePreserving.id (stdG (Fin n))))))
+  exact (hshape.comp (hindex.comp hsplit)).map_eq
 
 /-- Transfer a draw by relabeling its matrix count; no independent copy is introduced. -/
 def packDraw (p : Tape) {N} (h : p.M = MatCount N) (n) (w : p.Draw n) : MoeW N n :=
