@@ -18,7 +18,7 @@ private theorem cutSel_eq_of_cut {k : ℕ} {S : Finset (Fin N)} {d : Fin N → F
     (h : CutTop k S d) : cutSel k d = S := by
   classical
   unfold cutSel
-  rw [dite_cond_eq_true (eq_true ⟨S, h⟩)]
+  rw [dite_eq_left_of_eq_true (eq_true ⟨S, h⟩)]
   generalize_proofs hp
   have hA := hp.choose_spec
   apply Finset.eq_of_subset_of_card_le _ (hA.1.trans h.1.symm).ge
@@ -96,7 +96,7 @@ private theorem exec_of_cut {k : ℕ} {r : CmpIdx T B N → ℝ} (hr : ∀ i, 0 
   exact sub_pos.mp (pos_of_mul_pos_right h.1 (hr _).le)
 
 /-- The cut regions cover the strict comparison fields. -/
-private theorem iUnion_cutRegion (k : ℕ) (s : Set (Hist T B N)) :
+theorem iUnion_cutRegion (k : ℕ) (s : Set (Hist T B N)) :
     (⋃ H ∈ s, cutRegion k H) = {D | CutStrictHist k D ∧ cutHist k D ∈ s} := by
   ext D
   simp only [mem_iUnion, mem_cutRegion_iff, mem_ofPred_eq, exists_prop]
@@ -161,11 +161,12 @@ private theorem exists_cutTop {k : ℕ} (hk : k ≤ N) {d : Fin N → Fin N → 
     strict cut at every decision almost surely. -/
 private theorem cutStrictHist_ae {k : ℕ} (hk : k ≤ N) {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)]
-    {s : ∀ n, Ω n → Hist T B N × Fin T × Fin B × Fin N → ℝ} {r : ℕ → CmpIdx T B N → ℝ} (hr : ∀ n i, 0 < r n i)
-    {ν : Measure (Cmp T B N)} [IsProbabilityMeasure ν] (hD : InLawTo P (fun n ω => cmpField (r n) (s n ω)) ν)
+    {s : ∀ n, Ω n → Hist T B N × Fin T × Fin B × Fin N → ℝ} {r : ∀ n, Ω n → CmpIdx T B N → ℝ}
+    (hr : ∀ n ω i, 0 < r n ω i)
+    {ν : Measure (Cmp T B N)} [IsProbabilityMeasure ν] (hD : InLawTo P (fun n ω => cmpField (r n ω) (s n ω)) ν)
     (hatom : ∀ i : CmpIdx T B N, i.2.2.2.1 ≠ i.2.2.2.2 → ν {D | D i = 0} = 0) :
     ν {D | ¬ CutStrictHist k D} = 0 := by
-  let μ (n : ℕ) : ProbabilityMeasure (Cmp T B N) := ⟨(P n).map fun ω => cmpField (r n) (s n ω), inferInstance⟩
+  let μ (n : ℕ) : ProbabilityMeasure (Cmp T B N) := ⟨(P n).map fun ω => cmpField (r n ω) (s n ω), inferInstance⟩
   have hw : Tendsto μ atTop (𝓝 (⟨ν, inferInstance⟩ : ProbabilityMeasure (Cmp T B N))) := by
     simpa only [μ, Measure.map_id] using (inLawTo_iff_tendstoInDistribution.1 hD).tendsto
   have hbad : ν (signBad T B N) = 0 := by
@@ -173,7 +174,7 @@ private theorem cutStrictHist_ae {k : ℕ} (hk : k ≤ N) {Ω : ℕ → Type*} [
     refine (liminf_le_liminf (Eventually.of_forall fun n => ?_)).trans_eq (liminf_const 0)
     change ((P n).map _) (signBad T B N) ≤ 0
     rw [Measure.map_apply_of_aemeasurable (hD.1 n) signBad_open.measurableSet]
-    exact (measure_mono_null (fun ω hω => cmpField_not_signBad (hr n) (s n ω) hω) measure_empty).le
+    exact (measure_mono_null (fun ω hω => cmpField_not_signBad (hr n ω) (s n ω) hω) measure_empty).le
   have hnz : ∀ᵐ D ∂ν, ∀ i : CmpIdx T B N, i.2.2.2.1 ≠ i.2.2.2.2 → D i ≠ 0 :=
     ae_all_iff.mpr fun i => by
       by_cases he : i.2.2.2.1 ≠ i.2.2.2.2
@@ -201,7 +202,7 @@ private theorem cutStrictHist_ae {k : ℕ} (hk : k ≤ N) {Ω : ℕ → Type*} [
 theorem route_cmp_history_transfer_identity_holds : route_cmp_history_transfer_identity := by
   intro T B N k Ω _ P _ s r hr ν _ hD
   refine ⟨fun hs H => ?_, fun hk hatom => cutStrictHist_ae hk hr hD hatom⟩
-  let D n (ω : Ω n) := cmpField (r n) (s n ω)
+  let D n (ω : Ω n) := cmpField (r n ω) (s n ω)
   let μ (n : ℕ) : ProbabilityMeasure (Cmp T B N) := ⟨(P n).map (D n), inferInstance⟩
   let νp : ProbabilityMeasure (Cmp T B N) := ⟨ν, inferInstance⟩
   have hw : Tendsto μ atTop (𝓝 νp) := by
@@ -239,7 +240,7 @@ theorem route_cmp_history_transfer_identity_holds : route_cmp_history_transfer_i
     refine (ProbabilityMeasure.le_liminf_measure_open_of_tendsto hw hG).trans
       (liminf_le_liminf (Eventually.of_forall fun n => ?_))
     rw [hμ n G hG.measurableSet]
-    exact measure_mono fun ω hω => exec_of_cut (hr n) hω
+    exact measure_mono fun ω hω => exec_of_cut (hr n ω) hω
   have upper : atTop.limsup (fun n => P n {ω | histRec (fun A t b =>
       Ops.routeSel (fun e => s n ω (A, t, b, e)) k none) = H}) ≤ ν G'ᶜ := by
     refine (limsup_le_limsup (Eventually.of_forall fun n => ?_)).trans
@@ -247,7 +248,7 @@ theorem route_cmp_history_transfer_identity_holds : route_cmp_history_transfer_i
     rw [hμ n G'ᶜ hG'.isClosed_compl.measurableSet]
     refine measure_mono fun ω hω hG'ω => ?_
     obtain ⟨H', hH', hc⟩ := mem_iUnion₂.mp hG'ω
-    exact hH' ((exec_of_cut (hr n) hc).symm.trans hω)
+    exact hH' ((exec_of_cut (hr n ω) hc).symm.trans hω)
   have hc : ν G'ᶜ = ν G := by
     rw [measure_compl hG'.measurableSet (measure_ne_top _ _), measure_univ, ← hsum,
       ENNReal.add_sub_cancel_right (measure_ne_top _ _)]

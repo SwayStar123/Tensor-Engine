@@ -159,12 +159,12 @@ private theorem history_law (k : ℕ) (a : Coarse T B N) (δ : ℕ → ℝ)
     rw [hfun]
     exact inLawTo_iff_tendstoInDistribution.2
       ⟨hlaw.forall_aemeasurable, aemeasurable_id, by simpa only [Measure.map_id] using hlaw.tendsto⟩
-  have hr (n : ℕ) (i : CmpIdx T B N) : 0 < lexScale a (δ n) i := by
+  have hr (n : ℕ) (_ : Ω n) (i : CmpIdx T B N) : 0 < lexScale a (δ n) i := by
     unfold lexScale
     split_ifs
     · exact inv_pos.mpr (hδ n)
     · exact one_pos
-  have h := (route_cmp_history_transfer_identity_holds k P _ (fun n => lexScale a (δ n)) hr _ hD).1
+  have h := (route_cmp_history_transfer_identity_holds k P _ (fun n _ => lexScale a (δ n)) hr _ hD).1
     (map_lexCmp_strict hs) H
   have htarget : ν.map (lexCmp a) {D | cutHist k D = H} = ν {x | lexHist k a x = H} := by
     rw [show ν.map (lexCmp a) {D | cutHist k D = H} = ν.map (lexCmp a) (cutRegion k H) from
