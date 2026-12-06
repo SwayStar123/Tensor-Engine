@@ -3,8 +3,7 @@
 
    The Borel master theorem (`netsor_measurable_master_rate`) gives the n⁻² rate for every Borel polynomially bounded
    test. A test dominated by B(1 + ‖u‖)^p has averages bounded in every mean once (1/n)Σ_i(1 + ‖row_i‖)^p is
-   (`PolyRowMoments`), so the row-model theorems give every mode (`measurable_modes_of_moments`). Bounded tests need no
-   moments (`netsor_measurable_modes`). -/
+   (`PolyRowMoments`), so the row-model theorems give every mode (`measurable_modes_of_moments`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.ProgramsModes.Exchange
 import TensorEngine.Proofs.ProgramsModes.Models
@@ -112,24 +111,5 @@ theorem measurable_modes_of_moments.{u} {T : Set ((Fin K → ℝ) → ℝ)} (hT 
     fun f hf ε hε => ?_
   obtain ⟨p, B, -, hb⟩ := henv f hf
   exact (Programs.Measurable.netsor_measurable_master_rate hφm hφ (hT.measurable f hf) ⟨B, p, hb⟩ hε).invSqRate
-
-include hφ in
-/-- **TP3 [X:11-32], [X:89-96], [X:103-116]**: Borel poly-bounded φ, every bounded Borel test has all modes. -/
-theorem netsor_measurable_modes.{u} :
-    RowModel.Modes.{u} (measurableRowModel mat tr σ hφm K) {f | Measurable f ∧ ∃ C, ∀ x, |f x| ≤ C} := by
-  refine measurable_modes_of_moments mat tr σ hφm hφ K ⟨fun f hf => hf.1, fun f ⟨_, _, hf⟩ hb =>
-    ⟨hf.continuous.measurable, hb⟩⟩ ?_
-  rintro f ⟨-, C, hC⟩
-  set D := measurableRowModel mat tr σ hφm K
-  have : ∀ n, IsProbabilityMeasure (D.law n) := D.law_prob
-  -- The degree-zero envelope is the constant one, whose average is one or zero.
-  have hY (n : ℕ) (Ws : Idx M n → ℝ) : D.average (fun u => (1 + ‖u‖) ^ 0) n Ws = (n : ℝ) / n := by
-    simp [RowModel.average, D, measurableRowModel]
-  refine ⟨0, C, ⟨fun n i => by simp, fun q => ⟨1, Eventually.of_forall fun n => ?_⟩⟩,
-    fun x => by simpa using hC x⟩
-  simp only [hY]
-  refine ⟨integrable_const _, ?_⟩
-  rw [integral_const, probReal_univ, one_smul]
-  exact pow_le_one₀ (by positivity) (div_self_le_one _)
 
 end TensorEngine.ProgramsModes

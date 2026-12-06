@@ -2126,7 +2126,8 @@ formal/TensorEngine/Proofs/ProgramsModes/Feedback.lean
 formal/TensorEngine/Proofs/ProgramsModes/Initial.lean
 formal/TensorEngine/Proofs/ProgramsModes/Mean.lean
 formal/TensorEngine/Proofs/ProgramsModes/Measurable.lean
-formal/TensorEngine/Proofs/ProgramsModes/MeasurableQuad.lean
+formal/TensorEngine/Proofs/ProgramsModes/MeasurablePoly.lean
+formal/TensorEngine/Proofs/ProgramsModes/MeasurableWitness.lean
 formal/TensorEngine/Proofs/ProgramsModes/Models.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowLimits.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowModel.lean
