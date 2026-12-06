@@ -786,15 +786,15 @@ class Transform:
 
     def lag_response(self, t: int, uses: float):
         """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
-        directions each (`LAG_LIFT`), a numpy array: its step map (`lag_map`) on its fixed filter's taps
-        (`fixed_filter`); None where either is not derived."""
-        taps = fixed_filter(self)
-        return None if taps is None else self.lag_map(taps(np.arange(t)), uses)
+        directions each (`LAG_LIFT`), a numpy array: its step map (`lag_map`) on its fixed filter (`fixed_filter`);
+        None where either is not derived."""
+        filt = fixed_filter(self)
+        return None if filt is None else self.lag_map(filt, t, uses)
 
-    def lag_map(self, h, uses: float):
-        """Its step's amplitude per direction on a sum of orthogonal unit rank-one directions, ``uses`` of amplitude h_k
-        for each k (a numpy array), its other state on those directions alone and eps below the sum's norm; None: not
-        derived (a map that mixes the directions)."""
+    def lag_map(self, filt: Filter, t: int, uses: float):
+        """Its step's amplitude per direction at step t on a sum of orthogonal unit rank-one directions, ``uses`` of
+        amplitude h_k = ``filt``(k) for each lag k < t, its other state on those directions alone and eps below the
+        sum's norm (a numpy array); None: not derived (a map that mixes the directions)."""
         return None
 
     def _read_rank(self, geometry: ParamGeometry):
@@ -1005,8 +1005,8 @@ class Wrapper(Transform):
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
 
-    def lag_map(self, h, uses):
-        return self.inner.lag_map(h, uses) if self.constant_scalar else None
+    def lag_map(self, filt, t, uses):
+        return self.inner.lag_map(filt, t, uses) if self.constant_scalar else None
 
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
@@ -2158,10 +2158,10 @@ def fixed_filter(transform: Transform) -> Filter | None:
     return None if any(isinstance(x, Gaps) for x in (*filt.taps, *(x for tail in filt.tails for x in tail))) else filt
 
 
-def one_term(h, uses: float):
-    """`Transform.lag_map` of a map that keeps one rank-one term one term but mixes several: ``h`` (its one nonzero
-    amplitude lag 0's, the same at every step) where one direction carries weight; else None."""
-    return h if uses == 1 and np.count_nonzero(h) == 1 else None
+def one_term(filt: Filter, t: int, uses: float):
+    """`Transform.lag_map` of a map that keeps one rank-one term one term but mixes several: lag 0 alone where one
+    direction carries weight at every step (one use, a filter of one tap); else None."""
+    return filt(np.arange(t)) if uses == 1 and len(filt.taps) == 1 and not filt.tails else None
 
 
 @functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
@@ -2531,8 +2531,9 @@ class Orthogonal(Transform):
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self._mu(betas))
 
-    def lag_map(self, h, uses):  # boundary: float — numeric lag amplitudes
+    def lag_map(self, filt, t, uses):  # boundary: float — numeric lag amplitudes
         """The orthogonaliser's map of each normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
+        h = filt(np.arange(t))
         return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
     def limit_rule(self):
@@ -3257,10 +3258,10 @@ class Grafted(Transform):
         """Itself where a part reads (both read the one shared reading)."""
         return self if any(part.rank_reading(geometry) is not None for part in (self.direction, self.norm)) else None
 
-    def lag_map(self, h, uses):
+    def lag_map(self, filt, t, uses):
         """The direction's where the parts are equal (`fixed_multiple`); else none: the norm part sets the step's
         Frobenius norm."""
-        return self.direction.lag_map(h, uses) if self.fixed_multiple else None
+        return self.direction.lag_map(filt, t, uses) if self.fixed_multiple else None
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
