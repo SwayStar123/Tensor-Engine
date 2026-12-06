@@ -8,8 +8,8 @@ noncomputable section
 namespace TensorEngine.BatchLimit
 
 /-- Adding sample columns increases the size of the blocked program. -/
-lemma train_blocks_mono (T : ℕ) {P P' : ℕ} (h : P ≤ P') :
-    (2 * (T * P) + 3) * (T * P + P) ≤ (2 * (T * P') + 3) * (T * P' + P') := by
+lemma train_blocks_mono (T : ℕ) {stride P P' : ℕ} (h : P ≤ P') :
+    (stride * (T * P) + 3) * (T * P + P) ≤ (stride * (T * P') + 3) * (T * P' + P') := by
   have ht := Nat.mul_le_mul_left T h
   gcongr
 

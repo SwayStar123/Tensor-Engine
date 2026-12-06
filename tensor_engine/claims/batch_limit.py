@@ -15,7 +15,7 @@ from .core import Claim
 
 AREA = "BatchLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluWitness2",
-                                 "TensorEngine.Proofs.BatchLimit.Trained")
+                                 "TensorEngine.Proofs.BatchLimit.ReluObs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = ("Network and program (`BatchLimit.Cfg c`: input dimension d, B ≥ 1 batch inputs x_b = (X b j)_(j<d) and E ≥ 0 "
@@ -100,73 +100,53 @@ BATCH_MLP_T_STEPS_EXECUTED = Claim(
 """,
 )
 
+_SPAN_HYPS = """
+∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact →
+  (∃ Bd : ℝ, ∀ x, |c.dact x| ≤ Bd) → (∀ b, Programs.GenX.Lip (c.dl b)) →
+"""
+
+_SPAN_INIT = (
+    "Evaluation inputs are extra samples with zero loss derivative. The legacy SGD state uses the prefix "
+    "of the larger span initialization; the batch means are rescaled to keep the training step unchanged."
+)
+
 BATCH_MLP_T_STEPS_FREE = Claim(
     name="batch_mlp_t_steps_free",
-    used_by=("T batch SGD steps of an MLP at the infinite-width limit with no pivot hypothesis (`netsor_mlp_t_steps_free` "
-             "for B = 1); the executed outputs, `batch_mlp_t_steps_executed_free`"),
-    statement=("The program of `batch_mlp_t_steps_executed`. " + _HYPS + " Then every degree-1 pseudo-Lipschitz "
-               "(|f(u) − f(u')| ≤ L (1 + ‖u‖ + ‖u'‖) ‖u − u'‖) average (1/n) Σ_i f(g^0_i, ..., g^(K−1)_i) of the "
-               "program's G-vars and every moment m_b (b ≤ K: the outputs f_s on every batch and evaluation input and "
-               "step, the update inner products) converge in probability to the limit row map's value (`Cfg.avgLim`, "
-               "`Cfg.momLim`: the Gaussian expectation over `Programs.GenX.zG K θ*`, the moments from the limit "
-               "parameters). Not covered: test functions of degree > 1; rates."),
+    used_by="the joint Gram and output moments of executed batch SGD",
+    statement=(
+        "Restated over SpanBatch: each output or Gram moment (including the mixed blocks) converges in "
+        "probability. The clause on all G-vars of the old encoding is dropped. " + _SPAN_INIT
+    ),
     terms=(),
-    lean_identity="""
-∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
-  (∀ b, Programs.GenX.Lip (c.dl b)) →
-  (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|})
-      Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
-      {Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}) Filter.atTop (nhds 0))
+    lean_identity=_SPAN_HYPS + """
+  ∀ j < c.spanCfg.lay.tK, Programs.InProb.ToConst (c.spanMoment j) (c.spanMomentStar j)
 """,
 )
 
 BATCH_MLP_T_STEPS_EXECUTED_FREE = Claim(
     name="batch_mlp_t_steps_executed_free",
-    used_by=("the EXECUTED network's outputs along T batch SGD steps converge at infinite width, on every batch input "
-             "and on further fixed evaluation inputs (corollary of `batch_mlp_t_steps_executed` and "
-             "`batch_mlp_t_steps_free`); validated numerically in tests/test_claims_batch_limit.py"),
-    statement=("The executed network of `batch_mlp_t_steps_executed` (`Cfg.tState`). " + _HYPS + " Then for every t ≤ T and every input b < B + E (fixed vectors in ℝ^d, "
-               "dependent or repeated inputs allowed) the executed output on x_b after t steps converges in probability "
-               "to the limit moment f*_(tP+b) (`Cfg.momLim (outIdx (tP + b))`). The output is a moment, so the "
-               "degree-1 restriction on G-var test functions does not apply. " + _INIT),
+    used_by="the executed outputs of batch SGD on training and evaluation inputs",
+    statement=(
+        "Restated over SpanBatch: the same executed output on each input after each fixed step "
+        "converges in probability to its span output moment. " + _SPAN_INIT
+    ),
     terms=(),
-    lean_identity="""
-∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
-  (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
-        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
-      - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0)
+    lean_identity=_SPAN_HYPS + """
+  ∀ t ≤ c.T, ∀ b < c.P, Programs.InProb.ToConst (c.spanOutput t b) (c.spanOutputStar t b)
 """,
 )
 
 BATCH_MLP_TRAINED_AVERAGES = Claim(
     name="batch_mlp_trained_averages",
-    used_by=("the empirical distribution of the trained first layer, second layer and readout weights of the executed "
-             "network (any batch or evaluation input, any step) converges at infinite width, with no pivot hypothesis; "
-             "validated numerically in tests/test_claims_batch_limit.py"),
-    statement=("The executed network of `batch_mlp_t_steps_executed`, under the hypotheses of `batch_mlp_t_steps_free`. "
-               "For every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the average over the coordinates i "
-               "of (1) φ(h1_i), h1 = `BatchLimit.netH1` after t steps on x_b, (2) φ(h2_i), h2 = `netH2`, (3) φ(v_i), v = "
-               "the readout weights, converges in probability to E φ(h1F(Z; m*)), E φ(h2F(Z; m*)), E φ(vF(Z; m*)) at "
-               "sub-step tP + b: the explicit functions `Cfg.h1F`, `h2F`, `vF` at the limit row Z = `Cfg.zRow ξ` (ξ ~ "
-               "N(0, I_K)) and the limit moments m* = `Cfg.mStar` (= `Cfg.momLim`). These read the random moments, so "
-               "they are not degree-1 tests of the G-vars. Not covered: the joint empirical law of the three "
-               "quantities (treated one at a time). " + _INIT),
+    used_by="the trained first layer, second layer and readout weights of batch SGD",
+    statement=(
+        "Restated over SpanBatch: Lipschitz tests of each trained coordinate (first layer, second layer or "
+        "readout) converge in probability to their span Gaussian expectations. " + _SPAN_INIT
+    ),
     terms=(),
-    lean_identity="""
-∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
-  (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
-        (c.tState Ws t).1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
-        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
-      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
+    lean_identity=_SPAN_HYPS + """
+  ∀ t ≤ c.T, ∀ b < c.P, ∀ k : Fin 3, ∀ f : ℝ → ℝ, Programs.GenX.Lip f →
+    Programs.InProb.ToConst (c.spanAverage t b k f) (c.spanAverageStar t b k f)
 """,
 )
 
@@ -410,26 +390,18 @@ BATCH_MLP_TANH_LOGISTIC = Claim(
     name="batch_mlp_tanh_logistic",
     used_by=("non-vacuity of `batch_mlp_t_steps_free` / `batch_mlp_t_steps_executed_free`: a concrete batch network "
              "whose limit holds with NO remaining hypothesis"),
-    statement=("act = tanh (act' = 1 − tanh², Lipschitz and |act'| ≤ 1 by the facts of `netsor_mlp_tanh_logistic`) with "
-               "the per-example logistic losses ℓ_(y_b)(f) = log(1 + e^(−y_b f)) of arbitrary real labels y_b (ℓ'_y = "
-               "`BatchLimit.dlogY y` = −y/(1 + e^(y f)); it is the derivative of f ↦ logistic(y f), "
-               "`BatchLimit.hasDerivAt_logY`, and Lipschitz for every y, `lip_dlogY`). Then for `BatchLimit.tanhCfg` "
-               "with EVERY input dimension d, batch size B ≥ 1, number of evaluation inputs E, number of steps T, "
-               "inputs X (any Gram matrix: repeated or linearly dependent inputs, B > d) and learning rate η "
-               "(including η = 0), every hypothesis of `batch_mlp_t_steps_executed_free` holds, so the executed output "
-               "of the network on every batch and evaluation input after t ≤ T batch SGD steps converges in "
-               "probability to the limit moment. (The squared loss ℓ'_b(f) = f − y_b is Lipschitz and covered by the "
-               "general theorem; not instantiated.) " + _INIT),
+    statement=(
+        "Restated over SpanBatch: tanh with per-example logistic loss satisfies the smooth output-limit "
+        "hypotheses for arbitrary labels, training inputs and evaluation inputs. The derivative and "
+        "Lipschitz identities for the labelled loss are unchanged. " + _SPAN_INIT
+    ),
     terms=(),
     lean_identity="""
 (∀ y f : ℝ, HasDerivAt (fun f => Programs.GenX.logistic (y * f)) (BatchLimit.dlogY y f) f) ∧
   (∀ y : ℝ, Programs.GenX.Lip (BatchLimit.dlogY y)) ∧
   ∀ (d B E T : ℕ) (hB : 0 < B) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ),
     let c := BatchLimit.tanhCfg d B E T hB X y η
-    ∀ t ≤ T, ∀ b : ℕ, b < B + E → ∀ ε : ℝ, 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
-          (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
-        - c.momLim (c.outIdx (t * (B + E) + b))|}) Filter.atTop (nhds 0)
+    ∀ t ≤ T, ∀ b < B + E, Programs.InProb.ToConst (c.spanOutput t b) (c.spanOutputStar t b)
 """,
 )
 
@@ -440,7 +412,8 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
     name="batch_mlp_tanh_weighted",
     used_by="repeated, antipodal and zero inputs and unequal multiplicities trained by SGD: the limit is the weighted "
             "distinct batch's",
-    statement=("(1) Exact, every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ s dl`: B samples, "
+    statement=("Restated over SpanBatch for the two limit clauses: the expanded output converges to the signed "
+               "span limit of its weighted distinct class. The exact finite-width clause is unchanged. (1) Exact, every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ s dl`: B samples, "
                "sample b has the input s_b x_(σ b) of the distinct batch c and loss derivative ℓ'_b, no evaluation "
                "inputs; c has none either, c.B ≤ B) with act(s_b z) = s_b act(z) and, if s_b ≠ 0, act'(s_b z) = "
                "act'(z), whose ℓ'_b aggregate to c's (`Programs.Agg`: ℓ'_c,u(f) = (B_c/B) Σ_(σ b = u) s_b ℓ'_b(s_b f)) "
@@ -462,18 +435,13 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
   (∀ {{n : ℕ}} (Ws : Programs.Idx ((c.expCfg hB σ s dl).K + 1) n → ℝ) (t : ℕ),
     (c.expCfg hB σ s dl).tState Ws t = c.tState (Programs.resWs (c.K_mono hB σ s dl hE hle) Ws) t) ∧
   (Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ L, ∀ x, |c.dact x| ≤ L) →
-    (∀ u, Programs.GenX.Lip (c.dl u)) → ∀ t ≤ c.T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw ((c.expCfg hB σ s dl).K + 1) n {{Ws | ε ≤ |BatchLimit.netOut c.act
-        ((c.expCfg hB σ s dl).tState Ws t).2.1 ((c.expCfg hB σ s dl).tState Ws t).1
-        ((c.expCfg hB σ s dl).tState Ws t).2.2 ((c.expCfg hB σ s dl).inp b)
-      - s b * c.momLim (c.outIdx (t * c.P + σ b))|}}) Filter.atTop (nhds 0))) ∧
+    (∀ u, Programs.GenX.Lip (c.dl u)) → ∀ t ≤ c.T, ∀ b < B,
+    Programs.InProb.ToConst ((c.expCfg hB σ s dl).spanOutput t b) (s b * c.spanOutputStar t (σ b)))) ∧
 (∀ (d B B' T : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (X : ℕ → ℕ → ℝ) (η : ℝ),
   (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
   (∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
-  (∀ u < B', 0 < mult u) → ∀ t ≤ T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw ({_EXP}.K + 1) n {{Ws | ε ≤ |BatchLimit.netOut Real.tanh
-        ({_EXP}.tState Ws t).2.1 ({_EXP}.tState Ws t).1 ({_EXP}.tState Ws t).2.2 ({_EXP}.inp b)
-      - s b * {_WCFG}.momLim ({_WCFG}.outIdx (t * B' + σ b))|}}) Filter.atTop (nhds 0))
+  (∀ u < B', 0 < mult u) → ∀ t ≤ T, ∀ b < B,
+    Programs.InProb.ToConst ({_EXP}.spanOutput t b) (s b * {_WCFG}.spanOutputStar t (σ b)))
 """,
 )
 

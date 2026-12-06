@@ -7,7 +7,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Final
 import TensorEngine.Proofs.MuonBatch.Stab
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.SpanBatch.FrozenLimit
 
 set_option linter.deprecated false
 
@@ -76,26 +76,20 @@ theorem muon_frozen_limit :
           - MS (C.lay.outIdx (t * C.B + b))|})
         atTop (𝓝 0)) := by
   have hlc : ∀ b, Continuous (dl b) := fun b => (hl b).continuous
-  have hφS : ∀ k < C.lay.tK, MsStab (muPhi C μ ks (nzExec ε0) act dact dl η lam k) (MK k) := fun k hk => by
-    have hc := nz_cont_stage (C := C) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl) (η := η)
-      (lam := lam) hε hτ hB hk
-    exact msStab_muPhi ha hd hdB hlc hc
-  have hψS : ∀ b < C.lay.tK, AvgStab (muPsi C μ ks (nzExec ε0) act dact dl η lam b) (MK b) := fun b hb => by
-    have hc := nz_cont_stage (C := C) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl) (η := η)
-      (lam := lam) hε hτ hB hb
-    exact avgStab_muPsi ha hd hdB hlc hc
-  have h := netsorGenM_master_frozen_lt C.lay.tMat C.lay.tTr (fun _ => 1) hφS hψS
-  refine ⟨fun b hb ε hε' => h.2 b hb ε hε', fun f L hf ε hε' => h.1 f L hf ε hε', fun t ht b hb ε hε' => ?_⟩
+  have h := SpanBatch.frozen_limit (C := C) (c := fun _ => 1) (K := muCore C μ ks (nzExec ε0))
+    (η := η) (lam := lam) ha hd hdB hlc (fun k hk =>
+      core_cont (nz_cont_stage hε hτ hB hk))
+  refine ⟨h.1, h.2, fun t ht b hb ε hε' => ?_⟩
   have hp : C.lay.S + 1 < C.lay.bsz := by
     unfold Lay.bsz
     omega
   have hk : C.lay.outIdx (t * C.B + b) < C.lay.tK := C.lay.idx_lt_tK hp (lt_nb ht hb)
-  refine (h.2 _ hk ε hε').congr' (Eventually.of_forall fun n => ?_)
+  refine (h.1 _ hk ε hε').congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
   simp only [Set.mem_setOf_eq]
   rw [(muState_out (C := C) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam)
-    (ε0 := ε0) (Ws := Ws) hB ht hb).1]
+    (ε0 := ε0) (Ws := Ws) ht hb).1]
   rfl
 
 end TensorEngine.Programs.GenX.MuonBatch

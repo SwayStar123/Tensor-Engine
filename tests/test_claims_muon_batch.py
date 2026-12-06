@@ -48,9 +48,9 @@ XS = np.array([[1.0, 0.3, -0.2], [-0.4, 0.9, 0.5]])          # B = 2 inputs in R
 
 def _batch_layout(T, B, d):
     """The instruction layout of `Programs.GenX.MuonBatch.Lay` (Layout.lean): e = d + 1 initial instructions,
-    S = T B training columns, S + B blocks of 2S + 3."""
+    S = T B training columns, S + B blocks of 4S + 3."""
     e, S = d + 1, T * B
-    nb, bsz = S + B, 2 * S + 3
+    nb, bsz = S + B, 4 * S + 3
     return dict(e=e, S=S, nb=nb, bsz=bsz, K=e + bsz * nb, f=lambda t: e + S + bsz * t,
                 b=lambda t: e + 2 * S + 2 + bsz * t, out=lambda t: e + S + 1 + bsz * t,
                 p=lambda r, t: e + r + bsz * t, q=lambda r, t: e + S + 2 + r + bsz * t,
@@ -144,6 +144,10 @@ def _prog_batch(T=T_B, B=B_B, X=XS):
             return vt(g, m, st, lib) * act(h2(g, m, st, lib))
         if S + 2 <= ps < 2 * S + 2 and ps - (S + 2) <= st:
             return d2(g, m, ps - (S + 2), lib) * d2(g, m, st, lib)
+        if 2 * S + 3 <= ps < 3 * S + 3 and ps - (2 * S + 3) <= st:
+            return d2(g, m, ps - (2 * S + 3), lib) * act(h1(g, m, st, lib))
+        if 3 * S + 3 <= ps < 4 * S + 3 and ps - (3 * S + 3) <= st:
+            return act(h1(g, m, ps - (3 * S + 3), lib)) * d2(g, m, st, lib)
         return None
     return (mat, tr, (1.0,) * K, inputs, moments), dict(lay=lay, grams=grams, core=core, B=B, d=d)
 

@@ -2,7 +2,7 @@
    the G-vars of the transposed uses of one step (resp. of the forward use of one column) shifts h1 of the next step
    (resp. h2 of that column). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.MuonBatch.Cols
+import TensorEngine.Proofs.MuonBatch.Rows
 
 set_option linter.deprecated false
 
@@ -69,7 +69,7 @@ lemma dx1B_shift (u u' m : ℕ → ℝ) (t' a : ℕ) (h : ∀ i, i < C.lay.bIdx 
     dx1B C μ ks nz act dact η lam u' m t' a
       = dx1B C μ ks nz act dact η lam u m t' a
         + (u' (C.lay.bIdx (t' * C.B + a)) - u (C.lay.bIdx (t' * C.B + a))) := by
-  unfold dx1B
+  simp only [dx1B, SpanBatch.dx1, SpanBatch.decay_one, one_mul]
   have hS : (∑ w' : Fin t', ∑ r : Fin ((w' + 1) * C.B),
         (∑ s : Fin ((w' + 1) * C.B), coreB C μ ks nz m w' s r * m (C.lay.qIdx s (t' * C.B + a)))
           * act (h1B C μ ks nz act dact η lam u' m r))
@@ -126,19 +126,22 @@ lemma h2B_congr' (u u' m : ℕ → ℝ) (c : ℕ) (hc : ∀ i, i < C.lay.fIdx c 
       vB C μ ks nz act dact dl η lam u m s = vB C μ ks nz act dact dl η lam u' m s :=
     fun s hs => ih s hs (hs.trans hr)
   have hv : vB C μ ks nz act dact dl η lam u m r = vB C μ ks nz act dact dl η lam u' m r := by
-    unfold vB
+    unfold vB SpanBatch.readout
     rw [hd]
     congr 2
     refine Finset.sum_congr rfl fun q _ => ?_
     have hq : (q : ℕ) < r := lt_of_lt_of_le q.isLt (Nat.div_mul_le_self r C.B)
-    rw [(ih' q hq).1]
+    rw [show SpanBatch.h2 C (fun _ => 1) (muCore C μ ks nz) act dact dl η lam u m q =
+      SpanBatch.h2 C (fun _ => 1) (muCore C μ ks nz) act dact dl η lam u' m q from (ih' q hq).1]
   refine ⟨?_, hv⟩
   rw [h2B_eq, h2B_eq, hc _ (C.lay.fIdx_lt_fIdx hr)]
   congr 2
   refine Finset.sum_congr rfl fun w _ => Finset.sum_congr rfl fun s _ => ?_
   have hsp : (s : ℕ) < r := col_lt''' w.isLt s.isLt
-  unfold d2B
-  rw [(ih' s hsp).1, (ih' s hsp).2]
+  unfold d2B SpanBatch.delta
+  have hxy := ih' s hsp
+  simp only [h2B, vB] at hxy
+  rw [hxy.1, hxy.2]
 
 lemma vB_congr (u u' m : ℕ → ℝ) (c : ℕ) (hc : ∀ i, i < C.lay.fIdx c → u i = u' i) :
     vB C μ ks nz act dact dl η lam u m c = vB C μ ks nz act dact dl η lam u' m c := by
@@ -146,12 +149,13 @@ lemma vB_congr (u u' m : ℕ → ℝ) (c : ℕ) (hc : ∀ i, i < C.lay.fIdx c �
     have : C.lay.e = C.d + 1 := rfl
     unfold Lay.fIdx
     omega)
-  unfold vB
+  unfold vB SpanBatch.readout
   rw [hd]
   congr 2
   refine Finset.sum_congr rfl fun q _ => ?_
   have hq : (q : ℕ) < c := lt_of_lt_of_le q.isLt (Nat.div_mul_le_self c C.B)
-  rw [(h2B_congr' u u' m c hc q hq).1]
+  rw [show SpanBatch.h2 C (fun _ => 1) (muCore C μ ks nz) act dact dl η lam u m q =
+      SpanBatch.h2 C (fun _ => 1) (muCore C μ ks nz) act dact dl η lam u' m q from (h2B_congr' u u' m c hc q hq).1]
 
 /-- Shifting the G-var of the forward use of column c shifts h2 of column c by the same amount. -/
 lemma h2B_shift (u u' m : ℕ → ℝ) (c : ℕ) (δ : ℝ) (h : ∀ i, i < C.lay.fIdx c → u i = u' i)
@@ -166,8 +170,11 @@ lemma h2B_shift (u u' m : ℕ → ℝ) (c : ℕ) (δ : ℝ) (h : ∀ i, i < C.la
           * d2B C μ ks nz act dact dl η lam u m s := by
     refine Finset.sum_congr rfl fun w _ => Finset.sum_congr rfl fun s _ => ?_
     have hsp : (s : ℕ) < c := col_lt''' w.isLt s.isLt
-    unfold d2B
-    rw [(h2B_congr' u u' m c h s hsp).1, (h2B_congr' u u' m c h s hsp).2]
+    unfold d2B SpanBatch.delta
+    have hxy := h2B_congr' (μ := μ) (ks := ks) (nz := nz) (act := act) (dact := dact)
+      (dl := dl) (η := η) (lam := lam) u u' m c h s hsp
+    simp only [h2B, vB] at hxy
+    rw [hxy.1, hxy.2]
   rw [hsum]
   ring
 

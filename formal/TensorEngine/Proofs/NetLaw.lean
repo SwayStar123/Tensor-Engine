@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.NetLaw.BatchSmooth
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.AdamRelu.Momentum
 import TensorEngine.Proofs.NetLaw.AdamBatchRelu

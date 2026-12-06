@@ -131,7 +131,7 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
     rw [muRow_first C μ ks nz act dact dl η lam (by have : C.lay.e = C.d + 1 := rfl; omega) hd_lt_u]
     simp [hξ0]
   have hv0 : vB C μ ks nz act dact dl η lam (muRow C μ ks nz act dact dl η lam u ξ0) mo p ≠ 0 := by
-    unfold vB
+    unfold vB SpanBatch.readout
     rw [hone]
     have hb : |η / C.B * ∑ q : Fin ((p / C.B) * C.B), dl ((q : ℕ) % C.B) (mo (C.lay.outIdx q))
           * act (h2B C μ ks nz act dact dl η lam (muRow C μ ks nz act dact dl η lam u ξ0) mo q)|

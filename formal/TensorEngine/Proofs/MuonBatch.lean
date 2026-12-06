@@ -4,9 +4,8 @@
 
    `Layout` (instruction layout: initial instructions, blocks, classes of the uses of W), `Defs` (configuration, the
    program: cores over the (w + 1) B columns of the first w + 1 steps, row functions), `Sums`, `Rows` / `RowsProg`
-   (causality, the program's G-vars and moments), `Cols` (the columns of one step), `Net` (the executed network, batch
-   gradients, `muState`), `Exec` / `ExecStep` / `ExecFinal` (the program IS the executed training: round 3's
-   `orthogonalise_core` with K = (w + 1) B columns), `Grad` (the backward maps are the gradients of the batch-mean
+   (causality, G-vars and moments), `Net` (executed weights), `SpanForm` / `SpanExec` (the Muon instance of the
+   span program), `Grad` (the backward maps are the gradients of the batch-mean
    loss), `Stab` (mean-square stability), `FrozenLimit` / `Trained` (the limit and the trained averages with no pivot
    condition), `DedupThm` (repeated inputs). The pivot structure: `PL` (joint pseudo-Lipschitz regularity), `Limit`
    (clipped program, executed program), `PivotGen` (pivot from two rows, triangular moves), `Shift` / `PivotsMu` /
@@ -33,7 +32,7 @@ theorem muon_batch_gradient_identity_holds : muon_batch_gradient_identity := by
 
 theorem muon_batch_executed_identity_holds : muon_batch_executed_identity := by
   intro C μ ks act dact dl η lam ε0 n Ws hB t ht b hb
-  exact Programs.GenX.MuonBatch.muState_out hB ht hb
+  exact Programs.GenX.MuonBatch.muState_out ht hb
 
 theorem muon_batch_limit_identity_holds : muon_batch_limit_identity := by
   intro C μ ks act dact dl η lam ε0 hB ha hd hl ⟨Bd, hdB⟩ hε hτ
