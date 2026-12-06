@@ -61,6 +61,7 @@ from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
+from .symbolic_betas import Gaps, NotEvaluated
 from .unit_ball import UnitBall
 from .working_precision import working_dtype
 
@@ -785,7 +786,15 @@ class Transform:
 
     def lag_response(self, t: int, uses: float):
         """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
-        directions each (`LAG_LIFT`), a numpy array; None: not derived."""
+        directions each (`LAG_LIFT`), a numpy array: its step map (`lag_map`) on its fixed filter's taps
+        (`fixed_filter`); None where either is not derived."""
+        taps = fixed_filter(self)
+        return None if taps is None else self.lag_map(taps(np.arange(t)), uses)
+
+    def lag_map(self, h, uses: float):
+        """Its step's amplitude per direction on a sum of orthogonal unit rank-one directions, ``uses`` of amplitude h_k
+        for each k (a numpy array), its other state on those directions alone and eps below the sum's norm; None: not
+        derived (a map that mixes the directions)."""
         return None
 
     def _read_rank(self, geometry: ParamGeometry):
@@ -955,6 +964,7 @@ class Wrapper(Transform):
     # that RMS is fixed under the law (`action_law`); otherwise the scalar is fixed given the init (a shape constant,
     # RMS(W), Corrected's c_1 = g_1)
     scalar_reads_step = False
+    constant_scalar = False     # its scalar is one constant over the run (a shape constant): the inner's `lag_map`
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
@@ -995,6 +1005,9 @@ class Wrapper(Transform):
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
 
+    def lag_map(self, h, uses):
+        return self.inner.lag_map(h, uses) if self.constant_scalar else None
+
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
         the law's expectation: fixed given the init, or reading the step's RMS where the law fixes it
@@ -1003,7 +1016,7 @@ class Wrapper(Transform):
         return law if law is None or not self.scalar_reads_step or law.fixed_rms else None
 
     def lifted_by(self, geometry):
-        """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
+        """This wrapper over the inner's (its `lag_map` the inner's where its scalar is constant)."""
         inner = self.inner.lifted_by(geometry)
         return None if inner is None else dataclasses.replace(self, inner=inner)
 
@@ -2134,6 +2147,23 @@ def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | 
     return full_rank_reading(geometry) if FULL_RANK_GRADIENT in assumes else None
 
 
+@functools.lru_cache(maxsize=1 << 10)
+def fixed_filter(transform: Transform) -> Filter | None:
+    """Its executed first-moment filter (`momentum_filter`) where it reads no emitted beta, at its own constants;
+    None where it reads one (evaluated at symbolic betas, `symbolic_betas`) or declares none."""
+    try:
+        filt = transform.momentum_filter(Gaps.betas())
+    except (UnsupportedMeasurementError, NotEvaluated):
+        return None
+    return None if any(isinstance(x, Gaps) for x in (*filt.taps, *(x for tail in filt.tails for x in tail))) else filt
+
+
+def one_term(h, uses: float):
+    """`Transform.lag_map` of a map that keeps one rank-one term one term but mixes several: ``h`` (its one nonzero
+    amplitude lag 0's, the same at every step) where one direction carries weight; else None."""
+    return h if uses == 1 and np.count_nonzero(h) == 1 else None
+
+
 @functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
 def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:  # boundary: float — numeric lag lift
     """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
@@ -2501,12 +2531,8 @@ class Orthogonal(Transform):
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self._mu(betas))
 
-    def lag_response(self, t, uses):  # boundary: float — numeric lag amplitudes
-        """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F);
-        None unless the executed filter is fixed (slow memory runs the emitted beta1, not ``momentum``)."""
-        if self.memory_class is not MemoryClass.FIXED:
-            return None
-        h = self.form.filter(self.momentum)(np.arange(t))
+    def lag_map(self, h, uses):  # boundary: float — numeric lag amplitudes
+        """The orthogonaliser's map of each normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
         return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
     def limit_rule(self):
@@ -2830,8 +2856,8 @@ class Rotated(Transform):
     `gradient_spectrum.participation` gives the finite-width value).
     ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided needs a declared rank one to
     collect the rotated side into one coordinate.
-    Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
-    it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
+    Vectors run Adam. Executed two-sided and unblocked. No `lag_map`: its second moment stays in the coordinates it
+    was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
@@ -3228,9 +3254,13 @@ class Grafted(Transform):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
 
     def lifted_by(self, geometry):
-        """Itself (no per-lag response: the norm part sets the step's Frobenius norm) where a part reads (both read the
-        one shared reading)."""
+        """Itself where a part reads (both read the one shared reading)."""
         return self if any(part.rank_reading(geometry) is not None for part in (self.direction, self.norm)) else None
+
+    def lag_map(self, h, uses):
+        """The direction's where the parts are equal (`fixed_multiple`); else none: the norm part sets the step's
+        Frobenius norm."""
+        return self.direction.lag_map(h, uses) if self.fixed_multiple else None
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))

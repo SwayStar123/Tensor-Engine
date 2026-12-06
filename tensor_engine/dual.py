@@ -169,11 +169,11 @@ class Dual(Transform):
         spectral = norm is not None and norm.kind == "spectral"
         return dataclasses.replace(self, uses=norm.uses) if spectral and self.unresolved_rank else None
 
-    def lag_response(self, t, uses):
+    def lag_map(self, h, uses):
         """Muon's on a spectral step, the orthogonalised momentum times the ball's radius; none in a max of uses (its
         rescale depends on the gradient) or another kind."""
         spectral = self.kind in ("auto", "spectral") and not self.uses
-        return self._orthogonal.lag_response(t, uses) if spectral else None
+        return self._orthogonal.lag_map(h, uses) if spectral else None
 
     def stored_rows(self, param, transposed: bool = False) -> int:
         if self.rows is None:

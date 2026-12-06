@@ -174,13 +174,13 @@ def _resolved(transform):
     return transform.inner if isinstance(transform, Wrapper) else transform
 
 
-# each with whether its outermost step declares Muon's per-lag response (`Transform.lag_response`): Muon, Dual's
-# spectral step and UnitRMS by shape (over either) do; Shampoo's rests on the group's betas, SOAP, a graft
-# and a post-moment do not
+# each with whether its outermost step derives Muon's per-lag response (`Transform.lag_response`): Muon, Dual's
+# spectral step, UnitRMS by shape (over either) and a graft of equal parts do; Shampoo's rests on the group's betas,
+# SOAP, a graft of distinct parts and a post-moment do not
 TRANSFORMS = [(Orthogonal(rank="auto"), True), (Dual(rank="auto"), True), (Kronecker(rank="auto"), False),
               (Rotated(rank="auto"), False),
               (Grafted(Elementwise(damped=False), Kronecker(rank="auto")), False),
-              (Grafted(Orthogonal(rank="auto"), Orthogonal(rank="auto")), False),
+              (Grafted(Orthogonal(rank="auto"), Orthogonal(rank="auto")), True),
               (UnitRMS(Orthogonal(rank="auto")), True), (UnitRMS(Orthogonal(rank="auto"), by="actual"), False),
               (UnitRMS(Dual(rank="auto")), True),
               (PostSecondMoment(Orthogonal(rank="auto"), block="rows"), False)]

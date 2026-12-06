@@ -33,14 +33,13 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
-
-import numpy as np
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _entails_attainment, _crossings, _inner, _limit, _linear_map, read_rank, scaled_l2)
+                       _checked_rank, _entails_attainment, _crossings, _inner, _limit, _linear_map, one_term, read_rank,
+                       scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .crossover import BaseCount, Crossover
 from .damped import consumed
@@ -99,9 +98,9 @@ class UnitRMS(Wrapper):
     def clip_premise(self):
         return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
-    def lag_response(self, t, uses):
-        """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
-        return self.inner.lag_response(t, uses) if self.by == "shape" else None
+    @property
+    def constant_scalar(self):
+        return self.by == "shape"       # "actual" renormalises each step
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
@@ -408,9 +407,7 @@ class Balanced(Transform):
         """Itself where "auto" reads rank one; None where it reads more terms, which its action does not read."""
         return self if self.unresolved_rank and read_rank(geometry, self).rank == "one" else None
 
-    def lag_response(self, t, uses):
-        """One term without momentum: lag 0 alone (b = 0: the Nesterov EMA is G); else None (not derived)."""
-        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
+    lag_map = staticmethod(one_term)    # D_r M D_c of one term is one term; of several, not their sum's map
 
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
@@ -541,9 +538,7 @@ class SignOrthogonal(Orthogonal):
             raise DerivationError(f"SignOrthogonal rank 'auto' read {rank}: Sign(M) keeps no rank cap")
         return dataclasses.replace(self, rank=rank)
 
-    def lag_response(self, t, uses):
-        """One term without momentum: lag 0 alone (no lift); else None (Sign(M) mixes the lags' directions)."""
-        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
+    lag_map = staticmethod(one_term)    # Sign(M) mixes the lags' directions
 
     def eps(self, g, fi, fo):
         return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
