@@ -503,7 +503,7 @@ def gradFactors {N n} (act dact φ : ℝ → ℝ) (S : Finset (Fin N)) (x : Fin 
     (moeDelta2 act dact φ c S w x χ e, moeH act w x)
 
 /-- Finite sums use only the zero and addition constructors. -/
-private lemma writable_sum {I : Type*} (S : Finset I) (x : I → Col N)
+private lemma writable_sum {I : Type*} (S : Finset I) {x : I → Col N}
     (hx : ∀ a ∈ S, Writable N (x a)) :
     Writable N (fun n w i => ∑ a ∈ S, x a n w i) := by
   classical
@@ -532,7 +532,7 @@ private lemma writable_h1 {θ : ∀ n, MoeW N n → MoeW N n} (hw : Represents �
     funext n w i
     simp only [moeH1, Ops.linear_apply, mul_one]
   rw [hh1]
-  exact writable_sum Finset.univ _ fun a _ => (hw.1 a).mul (Writable.const (x a))
+  exact writable_sum Finset.univ fun a _ => (hw.1 a).mul (Writable.const (x a))
 
 /-- Gates operate on empirical router products, not on row values. -/
 private lemma writable_gate (hs : MoeSmooth act dact ddact φ dφ ddφ)
@@ -565,7 +565,7 @@ lemma factors_writable (hs : MoeSmooth act dact ddact φ dφ ddφ) {l l' : ℝ �
     hw.2.2.2 true false a _ (ha a)
   have hg (a : Fin N) := writable_gate hs hw S x hh a
   have hy : Writable N (fun n w => moeY act φ (1 / (n : ℝ)) S (θ n w) x) :=
-    writable_sum S _ fun a _ => (hg a).mul (hu a)
+    writable_sum S fun a _ => (hg a).mul (hu a)
   have hout (n) (w : MoeW N n) :
       mean (fun n w i => wv (θ n w) i * moeY act φ (1 / (n : ℝ)) S (θ n w) x i) n w =
         moeOut act φ (1 / (n : ℝ)) S (θ n w) x := by
@@ -578,29 +578,9 @@ lemma factors_writable (hs : MoeSmooth act dact ddact φ dφ ddφ) {l l' : ℝ �
   | false =>
     exact ⟨(hw.2.2.2 true true e _ hv).mul ((hh2 e).scaleMap hs.dact_c11), hh⟩
 
-private lemma writable_sum {I : Type*} (s : Finset I) {x : I → Col N}
-    (hx : ∀ a ∈ s, Writable N (x a)) :
-    Writable N (fun n w i => ∑ a ∈ s, x a n w i) := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simpa only [Finset.sum_empty] using Writable.const (N := N) 0
-  | @insert a s ha ih =>
-    simp only [Finset.sum_insert ha]
-    exact (hx a (Finset.mem_insert_self _ _)).add
-      (ih fun b hb => hx b (Finset.mem_insert_of_mem hb))
-
 private lemma writable_sub {x y : Col N} (hx : Writable N x) (hy : Writable N y) :
     Writable N (fun n w i => x n w i - y n w i) := by
   simpa only [neg_one_mul, sub_eq_add_neg] using hx.add ((Writable.const (-1)).mul hy)
-
-private lemma writable_mean {x : Col N} (hx : Writable N x) :
-    Writable N (fun n w _ => mean x n w) := by
-  let P : Vec 1 →L[ℝ] ℝ := ContinuousLinearMap.proj 0
-  exact Writable.stat P ⟨P.differentiable, fun s =>
-    ⟨1, zero_lt_one, 0, by
-      intro x _ y _
-      simp only [P.fderiv, sub_self, norm_zero, zero_mul, le_refl]⟩⟩
-    (fun _ => hx)
 
 private lemma c11_derivative_locallyLipschitz {g dg : ℝ → ℝ} (h : C11W g dg) :
     LocallyLipschitz dg := by
