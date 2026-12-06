@@ -24,6 +24,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Programs.BPLikePlus.ClassTests",
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimWitness",
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
+    "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -1174,6 +1175,165 @@ VardimReal.CvPAndLr (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
 """,
 )
 
+VARDIM_FEEDBACK_INITIAL_BALANCED_RATE = Claim(
+    name="vardim_feedback_initial_balanced_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "vardim_feedback_balanced_rate with Gaussian initial vectors: iid rows N(mu^c, Sigma^c) per class (any "
+        "PSD Sigma^c, singular allowed) sampled jointly with the weights (VardimReal.ClassSeeds). A class average of "
+        "a jointly pseudo-Lipschitz test of the computed moments and the class row deviates from the decoded "
+        "frozen limit at the profile's own ratios with probability O((min n)^-s) at every order s, uniformly on "
+        "each balanced box. The limit is TP3's Z (class_zdot_identification), and TP2's N(mu^c, Sigma^c) under "
+        "BP parity (vardim_feedback_initial_bplike_law). Against TP3 [A:366-379] with setup [A:311] and TP2 "
+        "[F:577-636]: stronger, no rank stability or ratio convergence, a rate; weaker, pseudo-Lipschitz, bounded "
+        "ratios, no program C-var initial scalars, in probability; different, the limit moves with the ratios."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L R : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f → ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ,
+  let lim := fun (ρ : C → ℝ) => ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
+    ∂(E.encoded.feedbackHats ρ T)
+  ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+    E.sampleLaw n {q | ε ≤ |E.average n q c f - lim (VardimRate.minimumRatios n)|} ≤
+      ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+""",
+)
+
+VARDIM_FEEDBACK_INITIAL_AS_OF_SUMMABLE = Claim(
+    name="vardim_feedback_initial_as_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "On any balanced schedule with one summable inverse power of the minimum width, the class averages of "
+        "vardim_feedback_initial_balanced_rate track their moving limits almost surely under every coupling of the "
+        "joint samples, even when the ratios oscillate; so do tests jointly pseudo-Lipschitz in external "
+        "parameters Theta_m -> Theta_0 a.s. (TP2's Theta, read by the test only). Against TP3 [A:366-379] and TP2 "
+        "[F:577-636]: as vardim_feedback_initial_balanced_rate, a.s. instead of a rate, given that summability "
+        "(vardim_slow_min_not_as: some summability is needed under the product coupling)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L R : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  ∀ (c : C) (n : ℕ → C → ℕ), (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
+  ∀ {s : ℕ}, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m)),
+    (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
+  let lim := fun (ρ : C → ℝ) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) =>
+    ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
+      ∂(E.encoded.feedbackHats ρ T)
+  (∀ f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ, VardimReal.JointRowPL f → ∀ᵐ ω ∂Pr,
+    Tendsto (fun m => E.average (n m) (q m ω) c f - lim (VardimRate.minimumRatios (n m)) f) atTop (𝓝 0)) ∧
+  ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ), (∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀)) →
+    ∀ f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ, VardimReal.ParamRowPL f → ∀ᵐ ω ∂Pr,
+      Tendsto (fun m => E.average (n m) (q m ω) c (f (Θ m ω)) - lim (VardimRate.minimumRatios (n m)) (f Θ₀))
+        atTop (𝓝 0)
+""",
+)
+
+VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES = Claim(
+    name="vardim_feedback_initial_as_balanced_profiles",
+    used_by="No rule consumes this claim",
+    statement=(
+        "With one joint sample per balanced profile under any joint law, almost surely every profile of large "
+        "enough minimum width has its class average within any tolerance of its moving decoded limit (P72 Prop 19 "
+        "form). Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, rank-free, any coupling, uniform over the "
+        "box; weaker, pseudo-Lipschitz, balanced profiles, no parameters or initial scalars; different, a moving "
+        "limit."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L R : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  1 ≤ R → ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω)
+    (q : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → E.Sample n.val),
+    (∀ n, Measurable (q n)) → (∀ n, Pr.map (q n) = E.sampleLaw n.val) →
+  let lim := fun (ρ : C → ℝ) => ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
+    ∂(E.encoded.feedbackHats ρ T)
+  ∀ᵐ ω ∂Pr, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)},
+    N ≤ VardimReal.minDim n.val → |E.average n.val (q n ω) c f - lim (VardimRate.minimumRatios n.val)| < ε
+""",
+)
+
+VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO = Claim(
+    name="vardim_feedback_initial_as_of_ratio",
+    used_by="No rule consumes this claim",
+    statement=(
+        "If n_c / w converges to rho_c > 0 for every class and w^-s is summable for some s (no proportional "
+        "schedule, no monotonicity), class averages of jointly pseudo-Lipschitz tests of the computed moments and a "
+        "class row with Gaussian initial vectors converge almost surely, under every coupling of the joint samples, "
+        "to the decoded frozen limit at rho; so do tests jointly pseudo-Lipschitz in external parameters "
+        "Theta_m -> Theta_0 a.s. Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, rank-free, no proportional "
+        "schedule, any coupling given summable w^-s; weaker, pseudo-Lipschitz, no program C-var initial scalars; "
+        "different, the limit is the decoded frozen class row (Z, or N(mu^c, Sigma^c) under BP parity)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  ∀ (c : C) {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ},
+  (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
+  ∀ {s : ℕ}, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞ →
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m)),
+    (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
+  let lim := fun (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) =>
+    ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
+      ∂(E.encoded.feedbackHats ρ T)
+  (∀ f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ, VardimReal.JointRowPL f → ∀ᵐ ω ∂Pr,
+    Tendsto (fun m => E.average (n m) (q m ω) c f) atTop (𝓝 (lim f))) ∧
+  ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ), (∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀)) →
+    ∀ f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ, VardimReal.ParamRowPL f → ∀ᵐ ω ∂Pr,
+      Tendsto (fun m => E.average (n m) (q m ω) c (f (Θ m ω))) atTop (𝓝 (lim (f Θ₀)))
+""",
+)
+
+VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW = Claim(
+    name="vardim_feedback_initial_bplike_law",
+    used_by="No rule consumes this claim",
+    statement=(
+        "At every positive ratio vector, under executed BP parity (E.BPLike), the decoded frozen limit of the "
+        "vardim_feedback_initial_* claims is the expectation under TP2's class Gaussian N(mu^c, Sigma^c) with the "
+        "extended covariance (eqn:extendedMuSigmaCDC, E.Covariance), as in cdc_bplike_plus_master_as; no terminal "
+        "moment hypothesis."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ rd : Fin S.M → Bool, E.BPLike rd →
+  E.Covariance ρ ∧ ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+    (∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
+      ∂(E.encoded.feedbackHats ρ T)) = ∫ u, f (fun b => E.encoded.alpha ρ b) u ∂(E.rowLaw ρ c)
+""",
+)
+
+VARDIM_FEEDBACK_INITIAL_WITNESS = Claim(
+    name="vardim_feedback_initial_witness",
+    used_by="Nondegenerate witness for vardim_feedback_initial_as_of_summable; no rule consumes it.",
+    statement=(
+        "vardim_feedback_initial_as_of_summable applies with genuine moment feedback and a non-degenerate Gaussian "
+        "input on a schedule whose ratio does not converge: for the program of cdc_bplike_plus_witness (x ~ N(1,1), "
+        "v ~ N(0,1), g0 = W x, theta = mean(x^2), g1 = W^T((1 + theta) v g0)) on widths n_0 = m + 1, n_1 "
+        "alternating between m + 1 and 2 (m + 1), the class-0 energy mean(g1^2) tracks 18 (1 + m mod 2) almost "
+        "surely under every coupling."
+    ),
+    terms=(),
+    lean_identity="""
+let E := VardimReal.VarDimWitness.seeds
+let n := VardimReal.VarDimWitness.widths
+(∃ L p, VardimReal.FeedbackPLProgram E.body 4 L p) ∧ E.BPLike VardimReal.VarDimWitness.rd ∧
+(∀ i, E.mean 0 i = 1 ∧ E.cov 0 i i = 1) ∧
+E.body.φ 3 ![0, 0, 1] ![0, 1, 1] ≠ E.body.φ 3 ![0, 0, 2] ![0, 1, 1] ∧
+(∀ m, n m 0 = m + 1 ∧ n m 1 = (m + 1) * (1 + m % 2)) ∧
+∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m)),
+  (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
+  ∀ᵐ ω ∂Pr, Tendsto (fun m => E.average (n m) (q m ω) 0 (fun _ u => u 3 ^ 2) - 18 * (1 + m % 2 : ℕ)) atTop
+    (𝓝 0)
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
@@ -1188,7 +1348,9 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_FEEDBACK_AS_OF_RATIO, VARDIM_FEEDBACK_BALANCED_WITNESS, VARDIM_SLOW_MIN_NOT_AS,
           VARDIM_UNBALANCED_TRANSPOSE_NOT_PROB, LOCALIZE_MOMENT_FEEDBACK, LOCAL_FEEDBACK_MASTER_REAL_RATIOS,
           RMS_NORM_LAYER_NORM_REAL_RATIOS, UNIFORM_TIGHT_EMPIRICAL_ABS_POWER,
-          CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS, CDC_BPLIKE_PLUS_WITNESS)
+          CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS, CDC_BPLIKE_PLUS_WITNESS, VARDIM_FEEDBACK_INITIAL_BALANCED_RATE,
+          VARDIM_FEEDBACK_INITIAL_AS_OF_SUMMABLE, VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES,
+          VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO, VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW, VARDIM_FEEDBACK_INITIAL_WITNESS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",

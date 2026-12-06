@@ -206,7 +206,8 @@ private theorem decoded_joint_pl {k : ℕ} (c : C) (f : (Fin k → ℝ) → (Fin
   simp only [Fin.append_left, Fin.append_right] at h
   exact Plx.pl h
 
-private theorem encoded_feedback_pl {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.body T L p) :
+/-- Freezing the seed block into each input and moment read before the terminal one preserves joint PL. -/
+theorem encoded_feedback_pl {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.body T L p) :
     ∃ L' p', FeedbackPLProgram E.encoded T L' p' := by
   classical
   -- Index the two kinds of reads together so that one bound covers the whole horizon.
