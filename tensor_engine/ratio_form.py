@@ -22,7 +22,7 @@ from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_EMA_
                      ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY, ADAM_SDE_SUSCEPTIBILITY_BOUNDS,
                      ADAM_SDE_VAR_M_LOWER)
 from .linear_filter import Filter, Part
-from .symbolic_betas import Gaps, as_gaps, depends_on
+from .symbolic_betas import Gaps, NotEvaluated, as_gaps, depends_on
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,18 +50,25 @@ def adam_update(betas) -> RatioForm:
 
 
 @functools.cache
+def symbolic_form(transform) -> RatioForm | None:
+    """``transform``'s ratio form at symbolic betas; None also where its filters are not rational in them (no claim
+    reads a form it cannot compare exactly)."""
+    try:
+        return transform.ratio_form(Gaps.betas())
+    except NotEvaluated:
+        return None
+
+
 def executes_adam_update(transform) -> bool:
-    """Whether ``transform``'s step is `Ops.adamUpdate`'s form at every betas (read at symbolic ones)."""
-    betas = Gaps.betas()
-    return transform.ratio_form(betas) == adam_update(betas)
+    """Whether ``transform``'s step is `Ops.adamUpdate`'s form at every betas."""
+    return symbolic_form(transform) == adam_update(Gaps.betas())
 
 
 def diagonal_metric(transform) -> bool:
     """Whether ``transform``'s step is P N per entry, P = 1 / (sqrt(V_hat) + eps) with V_hat the bias-corrected EMA of
     g^2 at beta2: a fixed diagonal quadratic metric on its first moment."""
-    betas = Gaps.betas()
-    form = transform.ratio_form(betas)
-    return form is not None and form.per_entry and form.second == adam_update(betas).second
+    form = symbolic_form(transform)
+    return form is not None and form.per_entry and form.second == adam_update(Gaps.betas()).second
 
 
 def _weight(part: Part) -> Fraction | None:

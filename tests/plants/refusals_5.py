@@ -94,7 +94,8 @@ def _stepped(optimizer=torch.optim.Adam):
 
 def _adam(group=None, optimizer=torch.optim.Adam):
     weight, opt = _stepped(optimizer)
-    return probes._adam_metric(weight, opt.param_groups[0] if group is None else group, opt)
+    group = opt.param_groups[0] if group is None else group
+    return probes._adam_metric(weight, group, opt, probes._torch_second_moment)
 
 
 class _Stacked:
@@ -139,9 +140,10 @@ PROBES = {
     "tensor_engine.probes:_finite": guards(probes._finite, (_ones(2), "x"),
                                            {(torch.tensor([NAN]), "x"): UnsupportedMeasurementError}),
     "tensor_engine.probes:_adam_metric": (
-        Plant(lambda: probes._adam_metric(*_stepped()[:1], {}, None), _adam, raises=ValueError),
-        Plant(lambda: probes._adam_metric(_stepped()[0], {}, _Stacked(_stepped()[0])), _adam,
-              raises=UnsupportedMeasurementError),
+        Plant(lambda: probes._adam_metric(*_stepped()[:1], {}, None, probes._torch_second_moment), _adam,
+              raises=ValueError),
+        Plant(lambda: probes._adam_metric(_stepped()[0], {}, _Stacked(_stepped()[0]), probes._torch_second_moment),
+              _adam, raises=UnsupportedMeasurementError),
         Plant(lambda: _adam(optimizer=None), _adam, raises=ValueError),
         Plant(lambda: _adam({"betas": (0.9, 0.999)}), _adam, raises=ValueError)),
     "tensor_engine.probes:_metric_diagonal": guards(_metric, ({"metric": "identity"},), (

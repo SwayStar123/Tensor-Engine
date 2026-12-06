@@ -1479,35 +1479,28 @@ def _op_of(graph: Graph, param: str) -> Op:
     return next(op for op in graph.ops if op.param is not None and op.param.name == param)
 
 
-def _first_step_form(transform) -> str | None:
-    """The closed form of ``transform``'s first update, named by the step its claims are about, read off its
-    descriptors at symbolic betas: "sgd" exactly G (`sgd_pairing`: a linear step whose first executed weight is 1),
-    "adam" g / (|g| + eps) per entry (`adam_first_step_pairing`: a per-entry ratio form whose numerator and V both
-    weigh g_1 by 1), "muon" the proved orthogonaliser's op on its filtered gradient (`newton_schulz_spectral`)."""
-    from ..linear_filter import first_weight       # lazy: the calculus imports the claims
-    from ..symbolic_betas import Gaps
-    betas = Gaps.betas()
-    if transform.linear and first_weight(transform.momentum_parts(betas)) == 1:
-        return "sgd"
-    form = transform.ratio_form(betas)
-    if form is not None and form.per_entry and first_weight(form.numerator) == 1 and form.second.first_weight == 1:
-        return "adam"
-    if transform.orthogonalises is not None and transform.orthogonalises.rules.proved_op:
-        return "muon"
-    return None
-
-
 def _transform(optimizer, op: Op, graph: Graph) -> str | Unavailable:
-    """The first-step closed form (`_first_step_form`) of the transform the parameter's updates run (the optimizer's
-    own `transform_for`, so e.g. Muon's vectors run its vector rule, Adam). Constrained (manifold) parameters have
-    none."""
-    from ..param_geometry import param_geometry     # lazy: the calculus imports the claims
+    """The closed form of the first update of the transform the parameter's updates run (the optimizer's own
+    `transform_for`, so e.g. Muon's vectors run its vector rule, Adam), named by the step its claims are about and read
+    off its descriptors at symbolic betas: "sgd" exactly G (`sgd_pairing`: a linear step whose first executed weight is
+    1), "adam" g / (|g| + eps) per entry (`adam_first_step_pairing`: a per-entry ratio form whose numerator and V both
+    weigh g_1 by 1), "muon" the proved orthogonaliser's op on its filtered gradient (`newton_schulz_spectral`).
+    Constrained (manifold) parameters have none."""
+    from ..linear_filter import first_weight       # lazy: the calculus imports the claims
+    from ..param_geometry import param_geometry
+    from ..ratio_form import symbolic_form
+    from ..symbolic_betas import Gaps
     param = op.param
     geometry = param_geometry(graph)[param.name]
     transform = optimizer.transform_for(param, geometry)
-    form = _first_step_form(transform) if optimizer.manifold_for(param, geometry) is None else None
-    if form is not None:
-        return form
+    if optimizer.manifold_for(param, geometry) is None:
+        if transform.linear and first_weight(transform.momentum_parts(Gaps.betas())) == 1:
+            return "sgd"
+        form = symbolic_form(transform)
+        if form is not None and form.per_entry and first_weight(form.numerator) == 1 and form.second.first_weight == 1:
+            return "adam"
+        if transform.orthogonalises is not None and transform.orthogonalises.rules.proved_op:
+            return "muon"
     return Unavailable(f"no first-step coefficient for transform {transform!r} of parameter {param.name}")
 
 

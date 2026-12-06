@@ -54,7 +54,7 @@ from .linear_filter import Filter, Part, total
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
-from .ratio_form import RatioClaims, RatioForm, ResponseScope, executes_adam_update, ratio_claims
+from .ratio_form import RatioClaims, RatioForm, ResponseScope, executes_adam_update, ratio_claims, symbolic_form
 from .symbolic_betas import Gaps, NotEvaluated
 from .unit_ball import UnitBall
 from .working_precision import working_dtype
@@ -915,9 +915,8 @@ class Transform:
             raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
 
-@functools.cache
 def _ratio_claims(transform: Transform) -> RatioClaims:
-    return ratio_claims(transform.ratio_form(Gaps.betas()))
+    return ratio_claims(symbolic_form(transform))
 
 
 def _entails_attainment(assumptions) -> bool:
@@ -1011,7 +1010,6 @@ class Wrapper(Transform):
     second_moment_statistics = _inner_hook("second_moment_statistics")
     action_ratio = _inner_hook("action_ratio")
     momentum_parts = _inner_hook("momentum_parts")
-    step_scale_parts = _inner_hook("step_scale_parts")
     zero_state_term = _inner_hook("zero_state_term")
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
