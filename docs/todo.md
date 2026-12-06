@@ -92,7 +92,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Master Theorem coverage". Open in Lean:
   - limit identifications (G5a, G1, G10): TP1 / TP2 Borel N(μ, Σ) (proved in `TPCor`, stated by no master claim),
     TP3 Borel Ż (eq:ExpectationPartialDer), TP4 Def 7.3 for `Program.limit`, TP4b Def 2.6.5 and the Def 2.6.1 syntax;
-  - test modes for Borel polynomially bounded φ and tests ([X:79-85], G6);
   - TP2 ⁺ / VarDim⁺ with PL ψ (G2⁺, G9, G1 at VarDim): a.s. with Gaussian 𝒱, input C-vars and external parameters,
     TP3 VarDim Ż for local feedback and 𝒱 (G3), feedback a.s. beyond proportional schedules;
   - one clipping proof: P71 Lemma 8 is proved twice (`VardimPL/ClipGap`, `ClipError` and `ClipMom`).

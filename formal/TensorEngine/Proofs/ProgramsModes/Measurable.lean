@@ -1,9 +1,9 @@
 /- TP3's modes [X:11-32], [X:89-96], [X:103-116] for Borel tests of square NETSOR⊤ (any transposes) with Borel
    polynomially bounded nonlinearities, with the limit row law μ_K of P76 (2.4).
 
-   The Borel master theorem (`netsor_measurable_master_rate`) gives the n⁻² rate for every Borel polynomially bounded
-   test. A test dominated by B(1 + ‖u‖)^p has averages bounded in every mean once (1/n)Σ_i(1 + ‖row_i‖)^p is
-   (`PolyRowMoments`), so the row-model theorems give every mode (`measurable_modes_of_moments`). -/
+   The Borel master theorem (`netsor_measurable_master_rate`) gives the rate n⁻ˢ for every s and every Borel
+   polynomially bounded test. A test dominated by B(1 + ‖u‖)^p has averages bounded in every mean once
+   (1/n)Σ_i(1 + ‖row_i‖)^p is (`PolyRowMoments`), so the row-model theorems give every mode (`measurable_modes_of_moments`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.ProgramsModes.Exchange
 import TensorEngine.Proofs.ProgramsModes.Models

@@ -2,7 +2,7 @@
 
    φ_0 = 1 and φ_k(u) = e^{|u_0|} (k ≥ 1), test ψ(u) = e^{|u_1|}: Borel and controlled (β = 1), φ_1 and ψ are not
    polynomially bounded (`witnessCtrl_hyps`). With one matrix used forward twice (g⁰ = W1/√n, g¹ = We^{|g⁰|}/√n),
-   Theorem B gives the n⁻² rate (`witnessCtrl_rate`). -/
+   Theorem B gives the rate n⁻ˢ for every s (`witnessCtrl_rate`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 
 open MeasureTheory Real Filter

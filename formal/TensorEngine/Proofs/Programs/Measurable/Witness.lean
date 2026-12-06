@@ -2,7 +2,7 @@
 
    φ_0 = 1 and φ_k(u) = 𝟏{u_0 > 0} (k ≥ 1), test ψ(u) = 𝟏{u_1 > 0}: Borel and polynomially bounded, φ_1 is not
    pseudo-Lipschitz and ψ is not continuous (`witness_hyps`). With one matrix used forward then transposed
-   (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n), Theorem A gives the n⁻² rate (`witness_rate`). -/
+   (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n), Theorem A gives the rate n⁻ˢ for every s (`witness_rate`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 
 open MeasureTheory

@@ -24,8 +24,8 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 def devEvent (k n : ℕ) (f : (Fin k → ℝ) → ℝ) (ε : ℝ) : Set (Fin n → Fin k → ℝ) :=
   {E | ε ≤ |(n : ℝ)⁻¹ * ∑ i, f (GenX.resGen mat tr (rowX σ φ) k E i) - ∫ u, f u ∂(limLaw mat tr σ φ k)|}
 
-/-- (5.1)–(5.2) at prefix length k: prefix events Ω_n with P(Ω_nᶜ) = O(n⁻ˢ) for every s on which the rows are
-    restrictedly absolutely continuous w.r.t. μ_k. -/
+/-- (5.1)–(5.2) at prefix length k: prefix events Ω_n, with P(Ω_nᶜ) = O(n⁻ˢ) for every s, on which the rows
+    are restrictedly absolutely continuous w.r.t. μ_k. -/
 def PrefixEvent (k : ℕ) : Prop :=
   ∃ Ω : ∀ n, Set (Fin n → Fin k → ℝ), (∀ n, MeasurableSet (Ω n)) ∧
     Rate.FastRate (fun n => Limits.weightLaw n k (Ω n)ᶜ) ∧

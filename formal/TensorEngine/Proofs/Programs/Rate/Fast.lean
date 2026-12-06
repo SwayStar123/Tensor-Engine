@@ -53,6 +53,7 @@ lemma invSqRate (h : FastRate a) : InvSqRate a := h 2
 
 end FastRate
 
+/-- `Rate.ofReal_div_sq` at every power. -/
 lemma ofReal_div_pow (C : ℝ) {m : ℕ} (hm : m ≠ 0) (s : ℕ) :
     ENNReal.ofReal (C / (m : ℝ) ^ s) = ENNReal.ofReal C / (m : ℝ≥0∞) ^ s := by
   have hm' : (0 : ℝ) < m := by exact_mod_cast Nat.pos_of_ne_zero hm

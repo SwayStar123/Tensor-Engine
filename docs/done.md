@@ -2292,3 +2292,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **R3 G6 (task 136).** TP3's modes for Borel tests (`netsor_measurable_modes`, `_quad_modes`, `netsor_pl_poly_modes`);
   `RowModel` takes its test class.
+- **R3 G6 / G5a (task 136).** P76 Theorems A/B at every rate n⁻ˢ (`FastRate`, moment order 4s+4); TP3's conjecture
+  [X:80] for square NETSOR⊤ with Borel polynomially bounded φ and tests (`netsor_measurable_modes`, replacing
+  `_quad_modes` and `netsor_pl_poly_modes`; discontinuous witness `netsor_measurable_modes_witness`).
