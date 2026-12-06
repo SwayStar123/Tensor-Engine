@@ -583,7 +583,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `newton_schulz.polar` (Muon's exact polar, float32) runs LAPACK's full SVD, which fails or returns wrong factors on
     clustered nonzero spectra (MKL single-thread gesdd; the Stiefel retraction's cause); unseen on its rank-1..16 or
     Gaussian inputs, and the Stiefel Newton-Schulz cannot share its rank cut (zeroing sub-cut directions needs vectors).
-    Refused on the release Llama proxy: Muon (fixed-beta stationary response), SOAP / Shampoo (`tok.weight` lag lift).
+    Refused on the release Llama proxy: a fixed-beta step without a stationary response (Muon) and a step without a
+    declared lag response on a lookup parameter (SOAP / Shampoo on `tok.weight`): the same refusals on any graph.
     The fuzz gates judge only their calibrated quantities (`experiments/fuzz/gate.QUANTITIES`); the archfuzz gate
     (#464) crashes on `validate.Finding` rows and its SOAP / Shampoo refusal count predates #426.
     `provenance.share_owners` walks plain consumers only, not a stream's accumulated change.
@@ -628,9 +629,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   entry, but needs executable sizes and misses Gain's input constants). Pool, ShortConv, DepthRead and conv kernels
   declare none; a lookup beside a dense use (tied embedding / head) mixes two entry laws on the read columns.
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
-  open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
-  isotropic law, mixed fixed/slow clocks, typed claims. P47 (task 114d): the coloured limit of a filter whose DC gain
-  rides a run-clock tail (mixed-clock Lion, refused) and fixed memory's off-family ODE limit (6f) are not derived.
+  open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD) once over the step
+  map's susceptibility χ and the filter's clocks (quintic Muon under an isotropic law and exact polar are values of χ),
+  per-component clocks in one filter (mixed fixed/slow; Lion is an instance), typed claims. P47 (task 114d): the
+  coloured limit of a filter whose DC gain rides a run-clock tail (refused; mixed-clock Lion) and fixed memory's
+  off-family ODE limit (6f) are not derived.
   → `research/optimizer_calculus.md` "Open (task 79)"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: unfold and spatial maps on unrecorded
   layouts (e.g. a traced tensor unfold, which records none), all-padding max-pool windows, a max-pool tie through every kept order (`Series.prune` records no dropped order: refused), step-1
@@ -720,6 +723,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   bound is refused (relu lowerings shift values by rounding, lose a vanishing input's scale, round the bound in fp16).
 
 ## Next: engine theory and correctness
+
+- **Per-case results to state over properties (generality audit, 2026-12-06).** Each is one statement over a transform
+  descriptor, a primitive rule or graph structure, with today's case a corollary; none should move a coefficient.
+  - `StepForm` picks claims by family (`calculus.py` `centring_claims` / `response_claims`, `sde.py` `adam_step`,
+    `filter_transforms.py` AdEMAMix tie, `probes._metric_diagonal`): give each claim an applicability predicate on
+    the step's descriptors (damped, `plain_step`, moment, numerator linear in g) and drop the enum.
+  - Program stacks per optimizer (`Proofs/{BatchLimit,AdamBatch,MuonBatch}/Dedup`, the `NormAdam` / `NormLimit` /
+    `AttentionAdam` / `AdamBatch` Congr and Exec files): one Programs theorem over a causal, Lipschitz update map of
+    the gradient history; Dedup first (it uses only gradient aggregation).
+  - LR-transfer proofs fixed to tanh and SGD (`Proofs/LearningRateTransfer*`): check which activation and step
+    properties they use and restate over those.
+  - The head limit (`docs/papers/multihead_limits.md`, SGD) and Adam's (tp4b) as one statement over the step map.
+  - Fused qkv's rules (findings): a gauge move is exact iff the step commutes with the slice scaling, a transform
+    property (holds for SGD / sign, eps breaks it, spectral steps need `parts.ROW_BLOCK_SPECTRA`).
+  - `filter_transforms.AdEMAMix` admits only `Elementwise(damped=True)` by type: state the numerator property it needs.
+  - Tests holding per-optimizer expectation tables (`test_lookup_growth.EMBED`, `test_calculus`
+    `test_chains_give_the_classic_closed_forms`, `test_depth_zero_init`, `test_duration_exponent`'s batch powers,
+    `test_batch_duration.test_adam_family_row_is_derived`, `first_step_mhc_cases.BUDGET`; per-optimizer splits in
+    `test_claims_update_actions`): compare with a relation over `noise_powers` / the filter, as
+    `test_tied_head_gauge` does, or move the table to `tests/references.py` when it is a paper's claim.
 
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
@@ -869,8 +892,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
 - **Rank-one gaps left by the fixed-rank reading** (break-it, 2026-11-19): a `Grafted` "auto" part lets a declared
   "one" part skip `check_rank_one`; `counted_uses` skips a SignOrthogonal whose declared count chose "full"; Balanced
-  at fixed R > 1 states nothing on the rows tau keeps; a transform without `lag_response` (Shampoo, SOAP, Balanced)
-  never reads "one", even at momentum 0 (one-sided SOAP "auto" is refused).
+  at fixed R > 1 states nothing on the rows tau keeps; `lag_response` is optional, so a transform that does not
+  declare it (today Shampoo, SOAP, Balanced) never reads "one", even at momentum 0 (one-sided SOAP "auto" is
+  refused): derive it for every transform from its filter and step map.
 - **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
 - **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to
@@ -973,9 +997,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     order (pre-existing); Adam/Muon read entrywise: an entry whose leading gradient coefficient is exactly zero while a
     lower order is not gets a decided zero step there, though Θ(lr) (pre-existing); `Node.accept` flushes contributions
     below `ROUNDING` × the reference, so an exactly computed small-scale gradient (a 1e-11 scale) is deleted unrefused
-    (pre-existing); the leading-order update approximation (Adam/Muon) represents no floor for the gradient orders it
+    (pre-existing); a leading-order step map (today Adam and Muon) represents no floor for the gradient orders it
     does not read (breakit adam_break (b): a nonzero r^-1/2 step term read as absent, pre-existing); flooring them
-    refuses Adam rows broadly (8 TP tests), so it needs its own design (e.g. derive the next-order step term).
+    refuses Adam rows broadly (8 TP tests), so it needs its own design: every step map declares its first unread
+    order (the next-order step term), one floor rule for all.
 - **A sliced SGD step's per-slice peak still reads the init-scale state at no one time** (`parts._slice_gradients`);
   SGD's lr and step damping now read onset's recurrence (`onset.peak_gradients`). `derive_for` still switches grown
   starts off wherever a step grows with the gradient (`solve._grown_starts_off`), which the peak may not need (the
@@ -986,8 +1011,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.11 Reference-audit follow-ups.** 11.1 paper references, 11.3 gain lr, post-filter SDE transfer validation,
   11.6 Adam feature learning, the Power Lines decay conflict, the SDE limit after a momentum filter.
   → `research/reference_audit.md`
-- **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
-  `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+- **P0.13 Optimizer calculus follow-ups.** The memory class of a filter that sums EMAs with per-component clocks and
+  bias correction (Adafactor, AdEMAMix are instances), drawn first steps above `DRAWN_ENTRIES`, a sign / moment step
+  composed before orthogonalisation (AdaMuon / NorMuon), capture on a manifold. → `research/optimizer_calculus.md`
   - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,
@@ -1012,7 +1038,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - mHC (findings 2026-11-19): read the mixing-only gradients' attained double-centred part (size SGD lr / Adam eps
     there); formalise J^T M = S * M; DUAL's row-block share (its resolved kind's; needs `Dual.unit_rows`); the fused
     projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
-    Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
+    Balanced. A step that couples rows (a rotation, a tangent projection, a retraction: SOAP, HyperP, Stiefel) has no
+    share: one `row_blocks` reading of that property, not a per-transform exclusion. V4.1's own step on
     the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
   - the mixing's own gradient (findings 2026-11-24) is bounded, not derived. Its value in consensus: max(the
     source-centred part, `copy_backward`'s; the write's gradient times the write, summed over this and the later
@@ -1163,7 +1190,8 @@ coherence over its own decay memory.
 
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
 gate term on one event over depths. Matrix optimizers
-(findings 2026-11-19): SOAP's noisy full-rank regime (Adam in a fixed rotation) as a derived reading; the spectrum of
+(findings 2026-11-19): an entrywise step in a fixed rotation as one derived reading (the entrywise rule plus a
+staleness term; SOAP's noisy full-rank regime is its instance); the spectrum of
 sgn(zᵀDw) for geometric lags, which would place AdaMuon's flat-window crossover; Lean: the k = 2 kernel identity in
 Abel form, SOAP's step one at any rank, the stale-basis algebra, the kernel lower bound, its spectrum at ℓ = 1 and
 k = 2. Break-it on #352 (2026-11-20): AdaMuon's fixed-count rows (k >= 2, or momentum; also a count capped by distinct

@@ -102,9 +102,17 @@ def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> to
 
 
 class Gather:
-    """The liveness rules of an op without a parameter whose executed function is a gather (`copies`); a mixin listed
-    before `Primitive`."""
+    """The liveness rules and init law of an op without a parameter whose executed function is a gather (`copies`); a
+    mixin listed before `Primitive`."""
     flip_sum = True             # each output entry is a sum of input entries (`Primitive.flip_sum`)
+
+    def law(self, op, ins, sweep):
+        """Its entries copied, at most rearranged: the law its inputs share, if they are parts of one tensor (read the
+        same sources); a scalar function at every place as `Primitive.law`."""
+        if self.scalar_function(op) is not None:
+            return super().law(op, ins, sweep)
+        parts = {frozenset(sweep.out.lineage[t.name]) for t in op.inputs}
+        return ins[0] if len(set(ins)) == 1 and len(parts) == 1 else None
 
     def constants(self, op, step):
         index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
