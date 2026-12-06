@@ -770,9 +770,10 @@ def _reused_draw(kind: str) -> Graph:
 
 @pytest.mark.parametrize("kind", ["shared", "gain twice", "transpose"])
 def test_a_draw_read_by_more_than_one_op_is_not_read_as_mean_zero(kind):
-    """A sign flip of a draw another op also reads need not negate the write: not mean zero, stated."""
+    """A sign flip of a draw another op also reads need not negate the write: not mean zero, stated (an unproved
+    CLT reading, or the coherent bound past an op with no exact linear own rule)."""
     g = _reused_draw(kind)
-    assert roles.mean_zero_writes(g) == [] and "res" in roles.unproved_writes(g)
+    assert roles.mean_zero_writes(g) == [] and "res" in roles.unproved_writes(g) | roles.kept_writes(g)
 
 
 def test_an_exactly_unit_stream_with_a_repeated_write_derives():

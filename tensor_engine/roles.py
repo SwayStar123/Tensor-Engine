@@ -247,7 +247,8 @@ class _Mean:
     (``carries``) and what the rest is: None nothing (the whole tensor is identical), MEAN_ZERO mean zero given the
     earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block (a bias, a table)
     or keeps a mean not derived (a nonlinear map), read at its output's scale, an upper bound; ``bounds``: the adding
-    ops upstream, carried along; ``kept``: the nonlinear maps upstream whose mean it carries (an upper bound only)."""
+    ops upstream, carried along; ``kept``: the ops upstream with no exact linear own rule (a nonlinear map) whose mean
+    it carries, not derived (an upper bound only)."""
     carries: bool
     rest: str | None
     adds: bool = False
@@ -284,6 +285,9 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, draws: set[str], zero: froze
     if op.param is not None and "param" in of(op).linear_inputs(op) and (op.param.name in zero
                                                                          or op.param.name in draws):
         return ZERO_MEAN                # linear in its own symmetric draw (a zero parameter's product is zero)
+    varying = [i for i, x in enumerate(xs) if x != WHOLE]
+    if len(varying) == 1 and xs[varying[0]] == ZERO_MEAN and varying[0] in of(op).linear_inputs(op) and not adds:
+        return ZERO_MEAN                # linear in its one varying input, odd in that input's draw (read once)
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
     rule = exact_own_gains(op)
     if rule is None:                    # a nonlinear map may keep a mean over the draws (relu's is positive): the bound
