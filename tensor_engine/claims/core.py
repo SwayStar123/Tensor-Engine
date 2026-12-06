@@ -531,9 +531,15 @@ class Claim:
         read_under(self.regime, over=count)
 
     def _log_grown(self, count: Mono | None) -> None:
-        """Log a fixed-count claim's read in `regimes_grown` unless its count does not grow (None: no count; inside a
-        sweep it is not compared, so logged)."""
-        if self.lean_fixed_count is not None and (count is None or sweeping() or growing(count)):
+        """Log a fixed-count claim's read in `regimes_grown` unless its count does not grow (None: no count). Inside a
+        sweep its representation decides, unread (`exponents.swept`): only a constant `Mono` does not grow."""
+        if self.lean_fixed_count is None:
+            return
+        if sweeping():
+            grows = count is None or type(count) is not Mono or bool(count._powers)
+        else:
+            grows = count is None or growing(count)
+        if grows:
             log_grown((self.name,))
 
     def value(self, name: str) -> Fraction:

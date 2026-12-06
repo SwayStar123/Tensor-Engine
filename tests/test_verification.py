@@ -62,12 +62,18 @@ def test_a_regime_read_at_a_growing_count_is_recorded_and_the_terms_moments_bind
     from tensor_engine.assumptions import SUM_TERM_MOMENTS
     from tensor_engine.claims import CONTRACT_BACKWARD_KEYS as claim
     from tensor_engine.claims.core import regimes_grown, regimes_read
+    from tensor_engine.exponents import swept
     inputs = {name: Mono() for term in claim.terms for name, _ in term}
     with regimes_grown() as fixed, regimes_read(None) as fixed_regimes:
         claim.exponent(**inputs)
     with regimes_grown() as grows, regimes_read(None) as grown_regimes:
         claim.exponent(**{**inputs, claim.over: Mono.of(width=1)})
     assert not fixed and grows == {claim.name}
+    with swept(("width",)), regimes_grown() as fixed_swept:
+        claim.exponent(**inputs)
+    with swept(("width",)), regimes_grown() as grows_swept:
+        claim.exponent(**{**inputs, claim.over: Mono.of(width=1)})
+    assert not fixed_swept and grows_swept == {claim.name}       # decided unread inside a sweep
     assert [r for _, r in fixed_regimes] == [SUM_TERM_MOMENTS]
     assert [r for _, r in grown_regimes] == [claim.regime, SUM_TERM_MOMENTS]
 
