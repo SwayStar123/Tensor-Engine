@@ -142,49 +142,80 @@ def moe_router_first_step_tie_identity : Prop :=
         (fun n θ => moeLogit act (1 / (n : ℝ))
           (moeAdamRun act dact φ dφ k (1 / (n : ℝ)) η β1 β2 ε dl xs (fun _ => none) θ 1).1 (xs b') e) 0
 
-/-- B5, the executed unbiased SGD selection history of the single-router layer at every horizon, for k ≤ N. For a
-    weighted C^{2,1} activation, positive weighted C^{2,1} scores (`MoeSmooth`), strictly increasing scores and weighted
-    C^{1,1} loss derivatives (`C11W`), the frozen-history logits have B6's coarse keys a and Gaussian fluctuation limit
-    `gaussLaw R` (`moe_frozen_gaussian_clt`); if no L^2 class is split on a reachable prefix (`NoReachableSplit`, exact
-    by `no_reachable_split_iff`), the executed selection history converges in law to the lexicographic history of (a,
-    R). Routed outputs and branch readouts are not in the conclusion. The split condition is a premise (counterexamples:
+/-- B5, the executed unbiased selection history of the single-router layer at every horizon, for k ≤ N, under any
+    regular update map (`MoeOpt.Regular`; SGD, heavy-ball momentum with decoupled decay and Adam on U, Q, v at a
+    coherent-scale eps are instances, `moe_regular_updates`). For a weighted C^{2,1} activation, positive weighted
+    C^{2,1} scores (`MoeSmooth`), strictly increasing scores and weighted C^{1,1} loss derivatives (`C11W`), the
+    frozen-history logits have B6's coarse keys a and Gaussian fluctuation limit `gaussLaw R`
+    (`moe_frozen_gaussian_clt`); if no L^2 class is split on a reachable prefix (`NoReachableSplit`, exact by
+    `no_reachable_split_iff`), the executed selection history converges in law to the lexicographic history of (a, R).
+    Routed outputs and branch readouts are not in the conclusion. The split condition is a premise (counterexamples:
     docs/research/topk_moe_limit.md). The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2
     act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a
     1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route
     scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds
     latent projections and a routed RMSNorm; both select with torch's topk.
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence on the single-router layer). -/
-def moe_topk_sgd_two_scale_identity : Prop :=
-  ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (hφ : StrictMono φ)
-    (k : ℕ) (hk : k ≤ N)
-    (η : ℝ) (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ),
-    ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
-      (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
-      MoeGaussianCLT act dact φ dφ η dl xs a R ∧
-      (NoReachableSplit k a R → ∀ H, Tendsto (fun n => moeLaw N n
-        {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
-        atTop (𝓝 (gaussLaw R {x | lexHist k a x = H})))
-
-/-- B6, the frozen-field CLT of the single-router layer (P420, refereed by P422 §2 and P423 §1). Under SGD at the muP
-    rates over T steps, for a weighted C^{2,1} activation, positive weighted C^{2,1} scores (`MoeSmooth`) and weighted
-    C^{1,1} loss derivatives (`C11W`), the frozen-history logits' n^-1/2 fluctuations about deterministic coarse keys a
-    converge in law, jointly over every frozen history, step, token and member, to a centred Gaussian `gaussLaw R`
-    (`MoeGaussianCLT`; singular covariances allowed). The coarse keys vanish at steps 0 and 1 for every frozen first
-    selection, and distinct members' init contrasts have limiting variance exactly twice the stream kernel's diagonal.
-    No Adam CLT is proved. It does not discharge the engine's general `TWO_SCALE_SELECTION` assumption. The model
-    (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k
-    by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs
-    differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a
-    thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both
-    select with torch's topk.
-    Used by: moe_topk_sgd_two_scale (B5). -/
-def moe_frozen_gaussian_clt_identity : Prop :=
-  ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
+def moe_topk_two_scale_identity : Prop :=
+  ∀ {T B N : ℕ} (o : MoeOpt) (ho : o.Regular B) (act dact ddact φ dφ ddφ : ℝ → ℝ)
+    (hsm : MoeSmooth act dact ddact φ dφ ddφ) (hφ : StrictMono φ) (k : ℕ) (hk : k ≤ N)
     (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ),
     ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
       (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
-      MoeGaussianCLT act dact φ dφ η dl xs a R ∧
+      MoeGaussianCLT act dact φ dφ o dl xs a R ∧
+      (NoReachableSplit k a R → ∀ H, Tendsto (fun n => moeLaw N n
+        {θ | moeOptHist (T := T) act dact φ dφ k (1 / (n : ℝ)) o dl xs (fun _ => none) θ = H})
+        atTop (𝓝 (gaussLaw R {x | lexHist k a x = H})))
+
+/-- B6, the frozen-field CLT of the single-router layer (P420, refereed by P422 §2 and P423 §1) under any regular update
+    map (`MoeOpt.Regular`, R): over T steps, for a weighted C^{2,1} activation, positive weighted C^{2,1} scores
+    (`MoeSmooth`) and weighted C^{1,1} loss derivatives (`C11W`), the frozen-history logits' n^-1/2 fluctuations about
+    deterministic coarse keys a converge in law, jointly over every frozen history, step, token and member, to a centred
+    Gaussian `gaussLaw R` (`MoeGaussianCLT`; singular covariances allowed). R is width-free in coherent units: an eps
+    that scales with width against the gradient it damps is outside it. It does not discharge the engine's general
+    `TWO_SCALE_SELECTION` assumption. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2
+    act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a
+    1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route
+    scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds
+    latent projections and a routed RMSNorm; both select with torch's topk.
+    Used by: moe_topk_two_scale (B5). -/
+def moe_frozen_gaussian_clt_identity : Prop :=
+  ∀ {T B N : ℕ} (o : MoeOpt) (ho : o.Regular B) (act dact ddact φ dφ ddφ : ℝ → ℝ)
+    (hsm : MoeSmooth act dact ddact φ dφ ddφ) (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b))
+    (xs : Fin B → Fin 2 → ℝ),
+    ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+      (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+      MoeGaussianCLT act dact φ dφ o dl xs a R
+
+/-- For SGD at the muP rates (`moeSgdOpt`, an instance of R), every coarse key a and covariance R of B6's limit vanish
+    at steps 0 and 1 for every frozen first selection, and distinct members' init contrasts have limiting variance
+    exactly twice the stream kernel's diagonal. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>,
+    members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route
+    scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU
+    members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3
+    replica adds latent projections and a routed RMSNorm; both select with torch's topk.
+    Used by: moe_frozen_gaussian_clt (B6's keys identified for SGD). -/
+def moe_sgd_coarse_keys_identity : Prop :=
+  ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
+    (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ)
+    (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+    (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+    MoeGaussianCLT act dact φ dφ (moeSgdOpt η) dl xs a R →
       (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T + 1) A b e, a A ⟨1, h⟩ b e = 0) ∧
       ∀ A b e f, e ≠ f → contrastVar R (A, 0, b, e) (A, 0, b, f) = 2 * streamKer act xs b b
+
+/-- Instances of R (`MoeOpt.Regular`): SGD at the muP rates, heavy-ball momentum with decoupled weight decay, and
+    torch's bias-corrected Adam (`Ops.adamUpdate`) on U, Q, v with a fixed eps > 0 in coherent units and 0 < beta2 < 1
+    beside a heavy-ball rule on W, W2. Adam's first-step direction x / (|x| + eps) has derivative 1/eps at 0 and 1/(4
+    eps) at eps: an eps that falls with width against the coherent gradient has no width-uniform C^{1,1} constant, so it
+    is outside R.
+    Used by: calculus (`Transform.regular_update`: the transforms whose step is R, so B5 / B6 cover them). -/
+def moe_regular_updates_identity : Prop :=
+  ∀ (B : ℕ) (η β wd β1 β2 ε : ℝ),
+    (moeSgdOpt η).Regular B ∧ (moeHeavyBallOpt η β wd).Regular B ∧
+    (0 < ε → 0 < β2 → β2 < 1 → (moeAdamVecOpt η β1 β2 ε (moeHeavyBallOpt η β wd)).Regular B) ∧
+    (0 < ε → β1 ≠ 1 → β2 ≠ 1 →
+      deriv (fun x => Ops.adamUpdate β1 β2 ε (fun _ => x) 1) 0 = 1 / ε ∧
+      deriv (fun x => Ops.adamUpdate β1 β2 ε (fun _ => x) 1) ε = 1 / (4 * ε))
 
 end TensorEngine

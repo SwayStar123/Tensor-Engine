@@ -13,7 +13,9 @@ namespace TensorEngine
 #print axioms no_reachable_split_iff_identity_holds
 #print axioms moe_topk_init_identity_holds
 #print axioms moe_router_first_step_tie_identity_holds
-#print axioms moe_topk_sgd_two_scale_identity_holds
+#print axioms moe_topk_two_scale_identity_holds
 #print axioms moe_frozen_gaussian_clt_identity_holds
+#print axioms moe_sgd_coarse_keys_identity_holds
+#print axioms moe_regular_updates_identity_holds
 
 end TensorEngine

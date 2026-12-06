@@ -369,8 +369,8 @@ def moeSgdOpt (η : ℝ) : MoeOpt where
 
 /-- Heavy-ball momentum (torch's SGD, dampening 0) with decoupled weight decay `wd`, at the μP rates. -/
 def moeHeavyBallOpt (η β wd : ℝ) : MoeOpt where
-  ent _ t w g := (1 - η * wd) * w - η * ∑ s, β ^ (t - (s : ℕ)) * g s
-  mat _ n t W G := fun i j => (1 - η * wd) * W i j - η / Real.sqrt n * ∑ s, β ^ (t - (s : ℕ)) * G s i j
+  ent _ t w g := (1 - η * wd) * w - η * ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) * g s
+  mat _ n t W G := fun i j => (1 - η * wd) * W i j - η / Real.sqrt n * ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) * G s i j
 
 /-- torch's Adam (`Ops.adamUpdate`: bias-corrected, `ε` fixed in coherent units) on U, Q, v, and `m`'s rule on
     W, W2 (Adam's own step there is entrywise in an n × n gradient, not regular). -/
