@@ -60,11 +60,17 @@ def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
 
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_growing_position_table_and_tied_head(opt):
-    """A zero-init position-index table over a growing dim reads as one entry too (no n^-1/2 anywhere); a tied head
-    makes the matrix a dense use as well, but the lookup's own init is still Theta(1)."""
+    """A zero-init position-index table over a growing dim reads as one entry too (no n^-1/2 anywhere): the embedding's
+    coefficients are the plain graph's, its premises those and the ones the table's sum adds (a rule states those of
+    every row it reads, `solve._premises_by_rule`); a tied head makes the matrix a dense use as well, but the lookup's
+    own init is still Theta(1)."""
     d, positions = _rules(lookup_mlp(positions=True), opt)
-    _, plain = _rules(lookup_mlp(), opt)
-    assert positions["embed"] == plain["embed"] and positions["pos_embed"].init_std is None
+    d_plain, plain = _rules(lookup_mlp(), opt)
+    bare = [replace(r["embed"], assumes=(), verification={}) for r in (positions, plain)]
+    added = {s.name for s in d.stated} - {s.name for s in d_plain.stated}
+    premises = [{s.name for s in r["embed"].assumes} for r in (positions, plain)]
+    assert bare[0] == bare[1] and premises[1] <= premises[0] <= premises[1] | added
+    assert positions["pos_embed"].init_std is None
     assert positions["pos_embed"].lr == plain["embed"].lr
     assert d.forward["pos_embed"] == d.delta["pos_embed"] == ONE
     d, tied = _rules(lookup_mlp(tied=True), opt)

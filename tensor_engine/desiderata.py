@@ -337,6 +337,7 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
     plain = [(d.alternatives[0], d.why) for d in pending if len(d.alternatives) == 1]
     choices = [d for d in pending if len(d.alternatives) > 1]
     budget = MAX_CASES
+    incumbent = None        # the objectives of the best feasible case found so far
     what = "stability and desiderata constraints"
 
     def infeasible(path, solve_rows, remaining) -> solve.Infeasible:
@@ -350,7 +351,8 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
                                                f"the case split over the {what} reported infeasible"))
 
     def split(path, remaining, search=None):
-        nonlocal budget
+        """The best case below ``path``; None where its relaxation cannot beat the incumbent (`bounded`)."""
+        nonlocal budget, incumbent
         budget -= 1
         if budget < 0:
             raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
@@ -367,10 +369,14 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
             token = solve._solve_certificates.set(emitted)
             try:
                 solution = solve._lexicographic_max(solve_rows, variables, order, axis, pinned, point, what)
+                key = [solution[v] for v in order if v not in pinned]
+                if bounded(key, incumbent):
+                    return None
                 completion = search.complete(path, remaining, order, pinned, solution, point)
             finally:
                 solve._solve_certificates.reset(token)
             if completion is not None:
+                incumbent = key
                 if emitted is not None:
                     (certificate,) = emitted
                     certificate.point = completion
@@ -389,20 +395,29 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
                 raise
             solution = None
             chosen = search.unbounded_group(remaining, unbounded.ray)
-        best = None
+        best, cut = None, False
         for child, rest in search.children(path, remaining, chosen):
             try:
                 result = split(child, rest, search)
             except solve.Infeasible:
                 continue
+            if result is None:
+                cut = True
+                continue
             key = [result[v] for v in order if v not in pinned]
             if best is None or key > best[0]:
                 best = (key, result)
-        if best is None:
+        if best is None and not cut:
             raise infeasible(path, solve_rows, remaining)
-        return best[1]
+        return None if best is None else best[1]
 
     return split([], range(len(choices)))
+
+
+def bounded(key, incumbent) -> bool:
+    """A case whose relaxation's objectives ``key`` are lexicographically at most the incumbent's cannot replace it:
+    every case below holds its rows, so none is larger (branch and bound; ties keep the earlier case)."""
+    return incumbent is not None and key <= incumbent
 
 
 def _vanishing_ray(scale) -> dict[str, Fraction] | None:

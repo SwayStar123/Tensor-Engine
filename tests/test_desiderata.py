@@ -1675,7 +1675,7 @@ def test_attainment_is_read_from_claims_not_from_primitives():
     from tensor_engine.primitives import base
     unattained = {name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained}
     assert unattained == {"COEFFICIENT_GRADIENT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE",
-                          "LAYER_NORM_BACKWARD", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD"}
+                          "LAYER_NORM_BACKWARD", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD", "CONCAT_BACKWARD_SCATTER"}
     assert not hasattr(base.Primitive, "bounds_attained")
 
 

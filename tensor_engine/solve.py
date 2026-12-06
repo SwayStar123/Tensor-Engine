@@ -80,7 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               positions_stated, unknown_value)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
-from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
+from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, bounded, desideratum_level,
                          enforce as _enforce, violates as _violates)
 from .claims.core import (Bounds, claim_reads, claims_computed, claims_used, regimes_grown, regimes_read, shifted,
                           unlogged)
@@ -3195,6 +3195,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     objectives = [index[v] for v in order if v not in pinned]
     budget = [MAX_CASES]
+    incumbent = [None]          # the objectives of the best feasible leaf so far (`desiderata.bounded`)
 
     def empty_certificate(branch_rows, path):
         entries = projected.entries_at(path)
@@ -3229,6 +3230,10 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                 chosen = projected.unbounded_group(remaining, unbounded.ray)
             else:
                 certificate = emitted[-1]
+                key = tuple(solution[v] for v in order if v not in pinned)
+                if bounded(key, incumbent[0]):
+                    certificate.pins = sorted(certificate.pins)
+                    return SearchNode(leaf=certificate, bound=True), None
                 completion = projected.complete(path, remaining, order, pinned, solution, certificate.point)
                 if completion is not None:
                     certificate.point = completion
@@ -3243,7 +3248,8 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             certificate = emitted[-1]
             certificate.pins = sorted(certificate.pins)
             certified = {v: certificate.point[index[v]] for v in variables}
-            return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
+            incumbent[0] = tuple(certified[v] for v in order if v not in pinned)
+            return SearchNode(leaf=certificate), (incumbent[0], certified)
         del emitted[start:]
         children = []
         feasible = []

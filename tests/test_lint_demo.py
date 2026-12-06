@@ -66,6 +66,13 @@ TIMM_GAUGES = [
     ("gauge", ("model.blocks.0.attn.qkv.weight", "model.blocks.0.norm1.bias", "model.blocks.0.norm1.weight")),
     ("gauge", ("model.blocks.0.mlp.fc1.weight", "model.blocks.0.norm2.bias", "model.blocks.0.norm2.weight")),
     ("gauge", ("model.head.weight", "model.norm.bias", "model.norm.weight"))]
+# the class token joined to the patch tokens: a part's slice of the cotangent is only bounded above
+# (`claims.CONCAT_BACKWARD_SCATTER`), so the embeddings' gradients are one-sided
+VIT_CLS = ("one_sided", tuple(VIT + "embeddings." + p for p in (
+    "cls_token", "patch_embeddings.projection.bias", "patch_embeddings.projection.weight")),
+           "cut at concat 'embeddings_1'")
+TIMM_CLS = ("one_sided", ("model.cls_token", "model.patch_embed.proj.bias", "model.patch_embed.proj.weight"),
+            "cut at concat 'cat'")
 MOE, MOE_LAYER = "model.model.", "model.model.layers.0."
 MOE_GAUGES = [
     ("gauge", ("model.lm_head.weight", MOE + "norm.weight")),
@@ -155,7 +162,11 @@ def sigmoid_routed(attention: tuple) -> list:
 
 
 GLM_ATTENTION = tuple(f"{p}_proj" for p in "koqv")
-GLM_FINDINGS = sigmoid_routed(GLM_ATTENTION)
+# the rotary half of q and k joined to the other half: a part's slice of the cotangent is only bounded above
+# (`claims.CONCAT_BACKWARD_SCATTER`)
+GLM_ROTARY = ("one_sided", tuple(MOE_LAYER + f"self_attn.{p}_proj.weight" for p in "kq"),
+              "cut at concat 'k_embed_1', concat 'q_embed_1'")
+GLM_FINDINGS = [*sigmoid_routed(GLM_ATTENTION)[:2], GLM_ROTARY, *sigmoid_routed(GLM_ATTENTION)[2:]]
 # GLM-4-MoE's dense parameters: the shared expert's, no q / k norms
 GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE + "norm.weight", *(
     MOE_LAYER + p for p in ("input_layernorm.weight", "post_attention_layernorm.weight", *(
@@ -163,25 +174,26 @@ GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", M
         f"self_attn.{q}.weight" for q in GLM_ATTENTION))))))
 # sigmoid scores are entrywise: an unselected expert's logit gets no gradient whether the weights are normalised or
 # raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
-SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *GLM_FINDINGS[2:],
-                   *undetermined(GLM_DENSE, (*EXPERTS, ROUTER))]
+SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), GLM_ROTARY, HELD_ROUTER,
+                   *GLM_FINDINGS[3:], *undetermined(GLM_DENSE, (*EXPERTS, ROUTER))]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_llama_target": [("finite_width", (p,)) for p in LLAMA_WIDE],
     "timm_convnext_target": [("finite_width", (p,)) for p in CONVNEXT_WIDE],
-    "hf_vit": [*VIT_GAUGES, VIT_REDUNDANT],
+    "hf_vit": [VIT_CLS, *VIT_GAUGES, VIT_REDUNDANT],
     # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
     # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
-    "hf_vit_fixed_heads": [("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
+    "hf_vit_fixed_heads": [("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")), VIT_CLS,
                            *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
                                "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2], VIT_REDUNDANT],
-    "timm_vit": [*TIMM_GAUGES, TIMM_REDUNDANT],
+    "timm_vit": [TIMM_CLS, *TIMM_GAUGES, TIMM_REDUNDANT],
     # timm's LayerNorm modules (feature_norm_module) read eps off the base build only: eps ~ 1/width goes unscaled
     "timm_vit_scaled_eps": [*(("size_scalar", (f"model.{n}.weight",), f"model.{n}.eps = 1e-06, 5e-07, "
                                "2.5e-07 over the probe builds, a power law width^-1")
-                              for n in ("blocks.0.norm1", "blocks.0.norm2", "norm")), *TIMM_GAUGES, TIMM_REDUNDANT],
+                              for n in ("blocks.0.norm1", "blocks.0.norm2", "norm")), TIMM_CLS, *TIMM_GAUGES,
+                            TIMM_REDUNDANT],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
-    "timm_vit_fixed_heads": [("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
+    "timm_vit_fixed_heads": [("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_CLS, TIMM_GAUGES[0],
                              ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
                                                                                   "qkv.weight"))), *TIMM_GAUGES[1:],
                              TIMM_REDUNDANT],
@@ -216,17 +228,19 @@ def _llama_case():
 @pytest.mark.slow
 def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
     """timm's JAX init zeroes the head: the parameters upstream of its input (structure of the traced graph) have
-    one-sided gradients, cut at the head."""
+    one-sided gradients, cut at the head and at the class token's concat (a part's slice of the cotangent is only
+    bounded above, `claims.CONCAT_BACKWARD_SCATTER`)."""
     require_pinned("timm")
     model = traced("timm_vit_zero_head")
     graph = model.graph
     (head,) = [op for op in graph.ops if op.param is not None and op.param.zero_init and op.kind == "linear"]
+    (joined,) = [op for op in graph.ops if op.kind == "concat"]
     upstream = sorted(solve.upstream_params([head.inputs[0]]))
     found = lint(model)
     (one_sided,) = [f for f in found if f.kind == "one_sided"]
     assert one_sided.params == tuple(upstream)
-    assert f"(cut at linear {head.output.name!r}): the gradient is an upper bound and their eps are read from it" in (
-        one_sided.reason)
+    assert (f"(cut at concat {joined.output.name!r}, linear {head.output.name!r}): the gradient is an upper bound and "
+            "their eps are read from it") in one_sided.reason
 
 
 @pytest.mark.slow

@@ -50,11 +50,13 @@ class Certificate:
 @dataclass
 class SearchNode:
     """One node of an exhaustive disjunction search: a leaf, or a split on a `merged` group of disjunctions (child k
-    adds every member's k-th alternative)."""
+    adds every member's k-th alternative). A ``bound`` leaf cuts a subtree that cannot beat the result: its certificate
+    is the maximum of its path's rows, where a remaining disjunction need not hold (Lean's checker reads any leaf so)."""
 
     split: tuple[int, ...] | None = None
     children: list["SearchNode"] = field(default_factory=list)
     leaf: Certificate | None = None
+    bound: bool = False
 
 
 @dataclass
@@ -545,12 +547,17 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
     if certificate.rows != expected_rows:
         problems.append("search rows differ from the solve request")
     feasible: list[list[Fraction]] = []
+    bounds: list[list[Fraction]] = []
 
     def visit(node: SearchNode, path_rows: list[Row], remaining: tuple[int, ...], where: str) -> None:
         if node.leaf is not None:
             if node.split is not None or node.children:
                 problems.append(f"{where}: leaf also contains a split")
             leaf_problems = verify(node.leaf, rows=path_rows, objectives=expected_objectives, pins=expected_pins)
+            if node.bound and not node.leaf.infeasible:
+                problems.extend(f"{where}: {problem}" for problem in leaf_problems)
+                bounds.append(node.leaf.point)
+                return
             for disjunction in remaining if certificate.result is not None and not node.leaf.infeasible else ():
                 alternatives = certificate.disjunctions[disjunction]
                 if not any(dot(form, node.leaf.point) <= bound
@@ -580,7 +587,7 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
 
     visit(certificate.tree, list(expected_rows), tuple(range(len(certificate.disjunctions))), "root")
     if certificate.result is None:
-        if feasible:
+        if feasible or bounds:
             problems.append("rejected search contains a feasible leaf")
     elif not feasible:
         problems.append("accepted search contains no feasible leaf")
@@ -598,6 +605,9 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
             problems.append("search result violates a disjunction")
         elif any(certificate.result[i] != winner[i] for i in expected_objectives):
             problems.append("search result differs from the certified maximum over feasible leaves")
+        elif any(tuple(point[i] for i in expected_objectives) > tuple(winner[i] for i in expected_objectives)
+                 for point in bounds):
+            problems.append("a bound leaf exceeds the search result")
         residuals = [max(bound - dot(form, certificate.result)
                          for form, bound in alternatives)
                      for alternatives in certificate.disjunctions]

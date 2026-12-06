@@ -406,13 +406,13 @@ def alternative(bound: int, sign: int) -> Affine:
 
 
 @functools.cache
-def _search(*alternatives: tuple[int, int], result: bool = True, pinned: bool = False):
-    """The certified search of mu[weight] <= 3 over one disjunction of ``alternatives`` (bound, sign); ``pinned``: with
-    a second variable, pinned at 0."""
+def _search(*alternatives: tuple[int, int], result: int | None = 1, pinned: bool = False):
+    """The certified search of mu[weight] <= 3 over one disjunction of ``alternatives`` (bound, sign), its maximum
+    ``result``; ``pinned``: with a second variable, pinned at 0."""
     desideratum = Desideratum("stability", tuple(alternative(*a) for a in alternatives), "a split")
     pins = {Var("sigma", "weight"): Fraction(0)} if pinned else {}
     return solve._certify_branches([(alternative(3, 1), "upper")], [V, *pins], [V], "width", pins, (desideratum,),
-                                   {V: Fraction(1), **pins} if result else None)
+                                   {V: Fraction(result), **pins} if result is not None else None)
 
 
 def _accepted():
@@ -426,7 +426,19 @@ def _pinned():
 
 def _rejected():
     """mu >= 5 or mu >= 6 under mu <= 3: every leaf infeasible."""
-    return _search((5, -1), (6, -1), result=False)
+    return _search((5, -1), (6, -1), result=None)
+
+
+def _bounded():
+    """mu <= 2 or mu <= 1 under mu <= 3: the leaf mu = 2, then the second case cut at its relaxation's mu = 1."""
+    return _search((2, 1), (1, 1), result=2)
+
+
+def _overtaken():
+    """`_bounded` with the case mu = 1 kept and mu = 2 cut, returning 1: a bound above the result."""
+    first, second = _bounded().tree.children
+    tree = replace(_bounded().tree, children=[replace(first, bound=True), replace(second, bound=False)])
+    return replace(_bounded(), tree=tree, result=[Fraction(1)], levels=[Fraction(1)])
 
 
 def _empty():
@@ -596,12 +608,15 @@ CERTIFICATES = {
         _problems(lambda: _search_problems(replace(_accepted(), result=[Fraction(1), Fraction(0)])),
                   lambda: _search_problems(_accepted()), "wrong dimension"),
         _problems(lambda: _search_problems(replace(_accepted(), levels=[Fraction(5)])),
-                  lambda: _search_problems(_accepted()), "levels differ")),
+                  lambda: _search_problems(_accepted()), "levels differ"),
+        _problems(lambda: _search_problems(_overtaken()), lambda: _search_problems(_bounded()),
+                  "a bound leaf exceeds the search result")),
     "tensor_engine.lp:search_check": (
         *(Plant(lambda fault=fault: lp.search_check(fault()), lambda: lp.search_check(_accepted()))
           for fault in SEARCH_CHECK_FAULTS),
         Plant(lambda: lp.search_check(replace(_rejected(), result=[Fraction(1)])),
-              lambda: lp.search_check(_rejected()))),
+              lambda: lp.search_check(_rejected())),
+        Plant(lambda: lp.search_check(_overtaken()), lambda: lp.search_check(_bounded()))),
     "tensor_engine.claims.solver_certificates:verify": (
         _problems(lambda: sc.verify(_union("MlpSgd").lp, _union("PrenormTanhHalfSgd")),
                   lambda: sc.verify(_union("MlpSgd").lp, _union("MlpSgd")), "not about the given certificate"),

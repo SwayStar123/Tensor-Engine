@@ -50,6 +50,7 @@ from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, U
 from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
 from tests.plants import Plant, calls as mock_calls, guards
 from tests.plants.refusals_6 import mlp_derivation
+from tests.plants.floors import _pool_premised
 from tests.plants.validate import AT
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover, _floored, listed, sign_with
@@ -578,6 +579,16 @@ def _run(attrs, before=(A, B), after=(A, B), shape=(2, 2, 3), layout=None):
     return RESHAPE.run(reshape_op(attrs, before, after, layout), [torch.ones(shape)], None, RUN_CTX)
 
 
+def _premised_crossovers(sourceless: bool):
+    """`_eps_crossovers` of `_pool_premised` (its norm's location premised on the pool's logit scale), its premised
+    reading naming no source when ``sourceless``."""
+    d = _pool_premised()
+    fwd = {d.graph.tensors[name]: v for name, v in d.forward.items()}
+    unsourced = mock.patch.object(solve, "lower_premises", lambda *args: frozenset())
+    with unsourced if sourceless else contextlib.nullcontext():
+        return solve._eps_crossovers(d.graph, fwd, frozenset())
+
+
 def _shape_control():
     g = Graph(seq=ONE)
     d = g.dim("d", base_size=2)
@@ -842,7 +853,8 @@ CROSSOVER = {
     "tensor_engine.crossover:_live": guards(lambda z: listed(sign_with((("fan_in", Fraction(1, 2)), ("z", z)))),
                                             (Fraction(1),), [(Fraction(-1),)], NoLimit),
     "tensor_engine.solve:_eps_crossovers": guards(lambda normed: onset.init_reading(derive_for(_floored(normed), ADAM)),
-                                                  (False,), [(True,)], NoLimit),
+                                                  (False,), [(True,)], NoLimit)
+    + guards(_premised_crossovers, (False,), [(True,)], AssertionError),
 }
 
 
