@@ -12,7 +12,7 @@ theorem nexort_language_identity_holds : nexort_language_identity :=
       fun _ _ hb γ => Programs.Outer.reg_embed_mom mat tr σ φ ψ Ws hb γ⟩⟩
 
 theorem nexort_master_identity_holds : nexort_master_identity :=
-  fun _mat _tr _σ _r _ψ K hψ => ⟨Programs.Outer.momBdd_xO hψ K, Programs.Outer.master_xO hψ K⟩
+  fun _mat _tr _σ _r _ψ K hψ => ⟨Programs.Outer.momBdd_xO hψ.unif K, Programs.Outer.master_xO hψ K⟩
 
 theorem nexort_witness_identity_holds : nexort_witness_identity :=
   ⟨Programs.Outer.kernW_pl, fun _ _ G ha α => Programs.Outer.reg_kernW_one G ha α,
