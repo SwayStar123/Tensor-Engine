@@ -1083,11 +1083,40 @@ theorem coeff_expansion (k : ℕ) (hk : k ≤ p.K) :
 def stored (n : ℕ) (E : Rows p.K n) : Vec p.K :=
   fun j => GenX.pg (coeff p p.K n E) 4 j j
 
+private abbrev clampedInput : GenX.InMap := GenX.xM (fun _ => 1) (F p) (S p)
+
+private lemma meas_clampedInput : GenX.Meas (clampedInput p) :=
+  GenX.meas_xM (fun _ => 1) (regular_clamp_pl p p.φ p.regφ) (regular_clamp_pl p p.ψ p.regψ)
+
+private def readMoments {n : ℕ} (G : Rows p.K n) : Vec p.K :=
+  fun j => GenX.momF (S p) G j
+
+private lemma measurable_readMoments (n : ℕ) :
+    Measurable (readMoments p (n := n)) :=
+  measurable_pi_iff.2 fun j => GenX.measurable_momF (regular_clamp_pl p p.ψ p.regψ) j
+
+private lemma stored_eq_readMoments (n : ℕ) :
+    stored p n = readMoments p ∘ GenX.resGen p.mat p.tr (clampedInput p) p.K := by
+  funext E j
+  have he : (fun i => seedPrefix p.K (E i)) = E :=
+    funext fun i => funext fun t => GenX.eg_of_lt (E i) t
+  unfold stored coeff
+  rw [he]
+  exact (GenX.momF_resGenM p.mat p.tr (fun _ => 1) (F p) (S p) p.K E j.isLt).symm
+
 /-- P420 astra (3) [S; P422 identification]. Read the stored diagonal using `momF_resGenM`:
 `fibreG` / `resampleGen_joint` give the law for the *whole* clamped tape, not just its individual slots. -/
 lemma fixed_law (n : ℕ) : (p.law n).map (p.fixed n) =
     (rowLaw p.K n).map (stored p n) := by
-  sorry
+  have hg := GenX.measurable_gvarsTM p.mat p.tr (fun _ => 1) (φ := F p) (ψ := S p)
+    (meas_clampedInput p) (n := n) p.K
+  have hs := GenX.measurable_resGen p.mat p.tr (clampedInput p) (meas_clampedInput p)
+    (n := n) p.K
+  change (matsLaw p.M n).map
+    (readMoments p ∘ GenX.gvarsT p.mat p.tr (clampedInput p) n p.K) = _
+  rw [stored_eq_readMoments, ← Measure.map_map (measurable_readMoments p n) hg,
+    ← Measure.map_map (measurable_readMoments p n) hs,
+    GenX.resampleGen_law p.mat p.tr (clampedInput p) (meas_clampedInput p)]
 
 /-- P420 astra §2 [S; P422 identification]. Clamping both inputs and tests to momStar leaves
 population parameters unchanged through K (`thetaStarG_congr_at`, `pg_star4_eq`). -/
@@ -1263,7 +1292,26 @@ lemma transport_fixed {R : Fin p.K → Fin p.K → ℝ}
     (hμ : ∀ n, (p.law n).map (p.fixed n) = (rowLaw p.K n).map (stored p n))
     (hR : InLawTo (rowLaw p.K) (fun n E => Real.sqrt n • (stored p n E - p.star)) (gaussLaw R)) :
     InLawTo p.law (p.fine p.fixed) (gaussLaw R) := by
-  sorry
+  let A (n : ℕ) (v : Vec p.K) : Vec p.K := Real.sqrt n • (v - p.star)
+  have hA (n : ℕ) : Measurable (A n) := by
+    unfold A
+    fun_prop
+  have hf (n : ℕ) : Measurable (p.fixed n) :=
+    (measurable_readMoments p n).comp
+      (GenX.measurable_gvarsTM p.mat p.tr (fun _ => 1) (φ := F p) (ψ := S p) (meas_clampedInput p) p.K)
+  have hs (n : ℕ) : Measurable (stored p n) := by
+    rw [stored_eq_readMoments]
+    exact (measurable_readMoments p n).comp
+      (GenX.measurable_resGen p.mat p.tr (clampedInput p) (meas_clampedInput p) p.K)
+  have hmap (n : ℕ) : (p.law n).map (A n ∘ p.fixed n) =
+      (rowLaw p.K n).map (A n ∘ stored p n) := by
+    rw [← Measure.map_map (hA n) (hf n), ← Measure.map_map (hA n) (hs n), hμ n]
+  refine ⟨fun n => ((hA n).comp (hf n)).aemeasurable, fun g hg hb => ?_⟩
+  refine (hR.2 g hg hb).congr' (Eventually.of_forall fun n => ?_)
+  change (∫ E, g ((A n ∘ stored p n) E) ∂rowLaw p.K n) =
+    ∫ W, g ((A n ∘ p.fixed n) W) ∂p.law n
+  rw [← integral_map ((hA n).comp (hs n)).aemeasurable hg.aestronglyMeasurable,
+    ← integral_map ((hA n).comp (hf n)).aemeasurable hg.aestronglyMeasurable, hmap n]
 
 end Clamp
 
