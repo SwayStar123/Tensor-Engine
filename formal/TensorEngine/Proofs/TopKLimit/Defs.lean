@@ -7,7 +7,6 @@ import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 import TensorEngine.OpsReal.Route
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.Plumbing -- Programs.CvP in Generated.TopKLimit
 
 open MeasureTheory Filter Topology
 
@@ -188,10 +187,6 @@ def moeOut (S : Finset (Fin N)) (θ : MoeW N n) (x : Fin 2 → ℝ) : ℝ :=
 def moeRouteExec (bias : Option (Fin N → ℝ)) (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ :=
   Ops.route (fun e => φ (moeLogit act cR θ x e)) (moeU act θ x) k true 1 bias
 
-/-- The executed output: the readout of `Ops.route`. -/
-def moeOutExec (bias : Option (Fin N → ℝ)) (θ : MoeW N n) (x : Fin 2 → ℝ) : ℝ :=
-  Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => wv θ) (moeRouteExec act φ k cR bias θ x) 0
-
 /-! Backward pass with the selection `S` held and loss derivative `χ = ℓ'(f)`. With
 `r_e = (1/n) Σ_i v_i u_ei`, `D = Σ_S φ(ψ)` and `g` the gates: ∂f/∂ψ_e = φ'(ψ_e)/D (r_e − Σ_S g r) on `S`, 0 off it;
 ∂L/∂v_i = χ y_i / n; ∂L/∂W2_eij = χ g_e v_i act(h2_ej) / (n √n); ∂L/∂h2_ej = δ2_ej / n with
@@ -297,13 +292,6 @@ def moeAdamStep (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B �
 /-- Zero moments. -/
 def moeAdamInit (θ : MoeW N n) : MoeAdam N n := (θ, 0, 0)
 
-/-- Adam along a frozen selection history. -/
-def moeAdamFrozen (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
-    (A : Hist (T + 1) B N) (θ : MoeW N n) : ℕ → MoeAdam N n
-  | 0 => moeAdamInit θ
-  | t + 1 => moeAdamStep act dact φ dφ cR η β1 β2 ε dl xs
-      (fun b => if h : t < T + 1 then A ⟨t, h⟩ b else ∅) t (moeAdamFrozen η β1 β2 ε dl xs A θ t)
-
 /-- The executed Adam run, with a per-token selection-only bias. -/
 def moeAdamRun (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
     (bias : Fin B → Option (Fin N → ℝ)) (θ : MoeW N n) : ℕ → MoeAdam N n
@@ -311,11 +299,6 @@ def moeAdamRun (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B �
   | t + 1 =>
       let s := moeAdamRun η β1 β2 ε dl xs bias θ t
       moeAdamStep act dact φ dφ cR η β1 β2 ε dl xs (fun b => moeSel act φ k cR (bias b) s.1 (xs b)) t s
-
-/-- The executed selection history of the Adam run over steps `0..T`. -/
-def moeAdamHist (η β1 β2 ε : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
-    (bias : Fin B → Option (Fin N → ℝ)) (θ : MoeW N n) : Hist (T + 1) B N :=
-  fun t b => moeSel act φ k cR (bias b) (moeAdamRun act dact φ dφ k cR η β1 β2 ε dl xs bias θ t).1 (xs b)
 
 end Moe
 
@@ -395,20 +378,6 @@ def NoReachableSplit (k : ℕ) (a : Hist T B N → Fin T → Fin B → Fin N →
     contrastVar R (prefixH (lexHist k a x) t, t, b, e) (prefixH (lexHist k a x) t, t, b, f) = 0 ∧
     x (prefixH (lexHist k a x) t, t, b, e) = x (prefixH (lexHist k a x) t, t, b, f) ∧
     CutsTieGroup k (a (prefixH (lexHist k a x) t) t b) (fun g => x (prefixH (lexHist k a x) t, t, b, g)) e} = 0
-
-/-- `g` is C¹ with derivative `dg`, and `dg` is Lipschitz with a polynomial weight (a weighted C^{1,1} bound). -/
-def C11W (g dg : ℝ → ℝ) : Prop :=
-  (∀ z, HasDerivAt g (dg z) z) ∧ ∃ L : ℝ, ∃ p : ℕ, ∀ x y, |dg x - dg y| ≤ L * (1 + |x| + |y|) ^ p * |x - y|
-
-/-- The smoothness of the frozen-field CLT (P422 §2, P423 item 1): weighted C^{1,1} activation, derivative, scores
-    and score derivative, with strictly increasing positive scores. -/
-structure MoeSmooth (act dact ddact φ dφ ddφ : ℝ → ℝ) : Prop where
-  act_c11 : C11W act dact
-  dact_c11 : C11W dact ddact
-  φ_c11 : C11W φ dφ
-  dφ_c11 : C11W dφ ddφ
-  φ_mono : StrictMono φ
-  φ_pos : ∀ z, 0 < φ z
 
 /-- The frozen-history logits' fluctuation field about coarse keys `a` converges in law to the centred Gaussian of
     covariance `R Rᵀ`, jointly over every frozen history, step, token and member. -/

@@ -10,7 +10,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TopKLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TopKLimit.Defs",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Plumbing", "TensorEngine.Proofs.TopKLimit.Defs")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology", "TensorEngine.TopKLimit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

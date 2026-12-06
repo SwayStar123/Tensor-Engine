@@ -2,7 +2,8 @@
 
 Width n → ∞; N experts, top-k, tokens and steps fixed (Regime I of `docs/papers/moe_mss.md`). Statements:
 `formal/TensorEngine/Generated/TopKLimit.lean` (claims `tensor_engine/claims/topk_limit.py`, objects
-`Proofs/TopKLimit/Defs.lean`); deferred statements: `Proofs/TopKLimit/Deferred.lean`.
+`Proofs/TopKLimit/Defs.lean`). The deferred targets B2, B3 and B6 were Lean statements in
+`Proofs/TopKLimit/Deferred.lean` at commit 8e095f95d2 (B6 also on branch `topk-b6plan`).
 
 ## Which case the release models are in
 
