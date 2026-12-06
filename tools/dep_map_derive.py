@@ -96,7 +96,8 @@ class _Structure:
     """A digest of what a value holds, blind to which equal parts are one object (an earlier call's interned values
     share differently): atoms by value; dicts, lists and tuples in order; sets by their sorted items' digests; a
     function or class by its name (a `Placeholder` as its function); an object by its class and state (its
-    `__reduce_ex__`'s when its class defines one, else its attributes and slots); a cycle by its depth on the path."""
+    `__reduce_ex__`'s or `__getstate__`'s when its class defines one, so a lazily cached hash its class leaves out of
+    its state is not read; else its attributes and slots); a cycle by its depth on the path."""
 
     def __init__(self):
         self.done: dict[int, bytes] = {}
@@ -142,6 +143,8 @@ class _Structure:
             except Exception as error:
                 raise Undigestable(f"{head!r}: {error}") from None
             return head + self(reduced if isinstance(reduced, tuple) else (reduced,))
+        if cls.__getstate__ is not object.__getstate__:
+            return head + self(value.__getstate__())
         state = vars(value) if hasattr(value, "__dict__") else {}
         slots = [name for klass in cls.__mro__ for name in getattr(klass, "__slots__", ())
                  if isinstance(name, str) and name not in ("__dict__", "__weakref__")]
