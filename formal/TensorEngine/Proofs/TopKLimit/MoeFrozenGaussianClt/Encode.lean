@@ -16,23 +16,214 @@ free denominator (the latter would be singular at zero). -/
 def ScalarSmooth {k} (f : Vec k → ℝ) : Prop :=
   Differentiable ℝ f ∧ ∀ s, ∃ δ > 0, ∃ L : ℝ, ∀ x ∈ Metric.ball s δ, ∀ y ∈ Metric.ball s δ, ‖fderiv ℝ f x - fderiv ℝ f y‖ ≤ L * ‖x-y‖
 
+/-- On a fixed scalar neighborhood, values, derivatives, and their Lipschitz bounds
+grow at most polynomially in the row radius. -/
+lemma Regular.row_envelope {f : Slot} (hf : Regular f) (k : ℕ) (s : Vec k) :
+    ∃ δ > 0, ∃ C ≥ (0 : ℝ), ∃ p : ℕ,
+      ∀ (R : ℝ), 0 ≤ R → ∀ x y : Vec k × Vec k,
+        ‖x.1 - s‖ < δ → ‖y.1 - s‖ < δ → ‖x.2‖ ≤ R → ‖y.2‖ ≤ R →
+        DifferentiableAt ℝ (Function.uncurry (f k)) x ∧
+        ‖Function.uncurry (f k) x‖ ≤ C * (1 + R)^p ∧
+        ‖fderiv ℝ (Function.uncurry (f k)) x‖ ≤ C * (1 + R)^p ∧
+        ‖Function.uncurry (f k) x - Function.uncurry (f k) y‖ ≤ C * (1 + R)^p * ‖x - y‖ ∧
+        ‖fderiv ℝ (Function.uncurry (f k)) x - fderiv ℝ (Function.uncurry (f k)) y‖ ≤
+          C * (1 + R)^p * ‖x - y‖ := by
+  obtain ⟨δ, hδ, C, p, h⟩ := hf k s
+  let a : Vec k × Vec k := (s, 0)
+  let F := Function.uncurry (f k)
+  let D := fderiv ℝ F
+  let A := |C| * (2 : ℝ)^p
+  let K := ‖D a‖ + A
+  have hA : 0 ≤ A := by
+    dsimp [A]
+    positivity
+  have hK : 0 ≤ K := add_nonneg (norm_nonneg _) hA
+  refine ⟨min δ 1, lt_min hδ zero_lt_one, ‖F a‖ + K, add_nonneg (norm_nonneg _) hK,
+    p + 2, ?_⟩
+  intro R hR x y hx hy hxR hyR
+  let S := Metric.ball s (min δ 1) ×ˢ Metric.closedBall (0 : Vec k) R
+  have hmem (z : Vec k × Vec k) : z ∈ S ↔ ‖z.1 - s‖ < min δ 1 ∧ ‖z.2‖ ≤ R := by
+    simp [S, Set.mem_prod, Metric.mem_ball, Metric.mem_closedBall, dist_eq_norm]
+  have ha : a ∈ S := (hmem a).2 (by simpa [a] using And.intro (lt_min hδ zero_lt_one) hR)
+  have hxs : x ∈ S := (hmem x).2 ⟨hx, hxR⟩
+  have hys : y ∈ S := (hmem y).2 ⟨hy, hyR⟩
+  have hbase : 1 ≤ 1 + R := by linarith
+  have hdist (z : Vec k × Vec k) (hz : z ∈ S) : ‖z - a‖ ≤ 1 + R := by
+    obtain ⟨hzs, hzR⟩ := (hmem z).1 hz
+    change max ‖z.1 - s‖ ‖z.2 - 0‖ ≤ 1 + R
+    rw [sub_zero]
+    exact max_le ((lt_of_lt_of_le hzs (min_le_right _ _)).le.trans hbase) (by linarith)
+  have hscalar (z : Vec k × Vec k) (hz : z ∈ S) : ‖z.1 - s‖ < δ :=
+    lt_of_lt_of_le ((hmem z).1 hz).1 (min_le_left _ _)
+  have hd (z : Vec k × Vec k) (hz : z ∈ S) : DifferentiableAt ℝ F z :=
+    (h z z (hscalar z hz) (hscalar z hz)).1
+  have hdiff (u v : Vec k × Vec k) (hu : u ∈ S) (hv : v ∈ S) :
+      ‖D u - D v‖ ≤ A * (1 + R)^p * ‖u - v‖ := by
+    obtain ⟨_, huR⟩ := (hmem u).1 hu
+    obtain ⟨_, hvR⟩ := (hmem v).1 hv
+    have hb : 1 + ‖u.2‖ + ‖v.2‖ ≤ 2 * (1 + R) := by linarith
+    calc
+      _ ≤ C * (1 + ‖u.2‖ + ‖v.2‖)^p * ‖u - v‖ :=
+        (h u v (hscalar u hu) (hscalar v hv)).2
+      _ ≤ |C| * (2 * (1 + R))^p * ‖u - v‖ := by
+        gcongr
+        exact le_abs_self C
+      _ = _ := by
+        dsimp only [A]
+        rw [mul_pow]
+        ac_rfl
+  have hD (z : Vec k × Vec k) (hz : z ∈ S) : ‖D z‖ ≤ K * (1 + R)^(p + 1) := by
+    have hpow : 1 ≤ (1 + R)^(p + 1) := one_le_pow₀ hbase
+    calc
+      ‖D z‖ ≤ ‖D a‖ + ‖D z - D a‖ := norm_le_norm_add_norm_sub' _ _
+      _ ≤ ‖D a‖ + A * (1 + R)^p * (1 + R) := by
+        gcongr
+        exact (hdiff z a hz ha).trans
+          (mul_le_mul_of_nonneg_left (hdist z hz) (by positivity))
+      _ = ‖D a‖ + A * (1 + R)^(p + 1) := by rw [pow_succ, mul_assoc]
+      _ ≤ K * (1 + R)^(p + 1) := by
+        change _ ≤ (‖D a‖ + A) * _
+        rw [add_mul]
+        exact add_le_add_left (le_mul_of_one_le_right (norm_nonneg _) hpow) _
+  have hS : Convex ℝ S := (convex_ball _ _).prod (convex_closedBall _ _)
+  have hF (u v : Vec k × Vec k) (hu : u ∈ S) (hv : v ∈ S) :
+      ‖F u - F v‖ ≤ K * (1 + R)^(p + 1) * ‖u - v‖ :=
+    hS.norm_image_sub_le_of_norm_fderiv_le hd hD hv hu
+  have hvalue : ‖F x‖ ≤ (‖F a‖ + K) * (1 + R)^(p + 2) := calc
+    ‖F x‖ ≤ ‖F a‖ + ‖F x - F a‖ := norm_le_norm_add_norm_sub' _ _
+    _ ≤ ‖F a‖ + K * (1 + R)^(p + 1) * (1 + R) :=
+      add_le_add_right ((hF x a hxs ha).trans
+        (mul_le_mul_of_nonneg_left (hdist x hxs) (by positivity))) _
+    _ = ‖F a‖ + K * (1 + R)^(p + 2) := by rw [mul_assoc, ← pow_succ]
+    _ ≤ (‖F a‖ + K) * (1 + R)^(p + 2) := by
+      rw [add_mul (‖F a‖) K]
+      exact add_le_add_left (le_mul_of_one_le_right (norm_nonneg _) (one_le_pow₀ hbase)) _
+  have hmajor : K * (1 + R)^(p + 1) ≤ (‖F a‖ + K) * (1 + R)^(p + 2) := by
+    gcongr
+    · exact le_add_of_nonneg_left (norm_nonneg _)
+    · omega
+  refine ⟨hd x hxs, hvalue, (hD x hxs).trans hmajor,
+    (hF x y hxs hys).trans (mul_le_mul_of_nonneg_right hmajor (norm_nonneg _)), ?_⟩
+  refine (hdiff x y hxs hys).trans (mul_le_mul_of_nonneg_right ?_ (norm_nonneg _))
+  refine le_trans ?_ hmajor
+  gcongr
+  · exact le_add_of_nonneg_left (norm_nonneg _)
+  · omega
+
 /-- P420 Astra §2, regularity of tape expressions [M]. Composition uses polynomial
 growth of the inner row and its derivative, obtained by anchoring at row zero on the scalar ball. -/
 lemma regular_map {f : Slot} (hf : Regular f) {g dg : ℝ → ℝ} (hg : C11W g dg) :
     Regular (fun k s z => g (f k s z)) := by
   sorry
 
+private lemma norm_smul_sub_smul_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {a b : ℝ} {u v : E} {A B d : ℝ}
+    (hb : ‖b‖ ≤ A) (hu : ‖u‖ ≤ B) (hab : ‖a - b‖ ≤ A * d)
+    (huv : ‖u - v‖ ≤ B * d) (hd : 0 ≤ d) :
+    ‖a • u - b • v‖ ≤ 2 * (A * B) * d := by
+  have heq : a • u - b • v = (a - b) • u + b • (u - v) := by
+    rw [sub_smul, smul_sub]
+    abel
+  have hA := (norm_nonneg b).trans hb
+  have hB := (norm_nonneg u).trans hu
+  calc
+    _ ≤ ‖(a - b) • u‖ + ‖b • (u - v)‖ := by
+      rw [heq]
+      exact norm_add_le _ _
+    _ ≤ (A * d) * B + A * (B * d) := by
+      simp only [norm_smul]
+      gcongr
+    _ = _ := by ring
+
 /-- P420 Astra §2, product and sum rule [S]. Polynomial envelopes absorb the two values
 and derivatives on the same local scalar ball; this is also the backward-product rule. -/
 lemma regular_arithmetic {f g : Slot} (hf : Regular f) (hg : Regular g) :
     Regular (fun k s z => f k s z * g k s z) ∧ Regular (fun k s z => f k s z + g k s z) := by
-  sorry
+  constructor
+  · intro k s
+    obtain ⟨δf, hδf, Cf, _, p, hf⟩ := hf.row_envelope k s
+    obtain ⟨δg, hδg, Cg, _, q, hg⟩ := hg.row_envelope k s
+    refine ⟨min δf δg, lt_min hδf hδg, 4 * (Cf * Cg), p + q, ?_⟩
+    intro x y hx hy
+    let R := ‖x.2‖ + ‖y.2‖
+    have hR : 0 ≤ R := by positivity
+    have hxR : ‖x.2‖ ≤ R := le_add_of_nonneg_right (norm_nonneg _)
+    have hyR : ‖y.2‖ ≤ R := le_add_of_nonneg_left (norm_nonneg _)
+    obtain ⟨hfx, _, hDx, hFxy, hDxy⟩ :=
+      hf R hR x y (lt_min_iff.mp hx).1 (lt_min_iff.mp hy).1 hxR hyR
+    obtain ⟨hfy, hFy, _, _, _⟩ :=
+      hf R hR y x (lt_min_iff.mp hy).1 (lt_min_iff.mp hx).1 hyR hxR
+    obtain ⟨hgx, _, hEx, hGxy, hExy⟩ :=
+      hg R hR x y (lt_min_iff.mp hx).2 (lt_min_iff.mp hy).2 hxR hyR
+    obtain ⟨hgy, hGy, _, _, _⟩ :=
+      hg R hR y x (lt_min_iff.mp hy).2 (lt_min_iff.mp hx).2 hyR hxR
+    change DifferentiableAt ℝ (fun z => Function.uncurry (f k) z * Function.uncurry (g k) z) x ∧ _
+    refine ⟨hfx.mul hgx, ?_⟩
+    change ‖fderiv ℝ (fun z => Function.uncurry (f k) z * Function.uncurry (g k) z) x -
+      fderiv ℝ (fun z => Function.uncurry (f k) z * Function.uncurry (g k) z) y‖ ≤ _
+    rw [fderiv_fun_mul hfx hgx, fderiv_fun_mul hfy hgy, add_sub_add_comm]
+    refine (norm_add_le _ _).trans (le_trans (add_le_add
+      (norm_smul_sub_smul_le hFy hEx hFxy hExy (norm_nonneg _))
+      (norm_smul_sub_smul_le hGy hDx hGxy hDxy (norm_nonneg _))) ?_)
+    rw [add_assoc 1 ‖x.2‖ ‖y.2‖]
+    change _ ≤ 4 * (Cf * Cg) * (1 + R)^(p + q) * ‖x - y‖
+    rw [pow_add]
+    apply le_of_eq
+    ring
+  · intro k s
+    obtain ⟨δf, hδf, Cf, p, hf⟩ := hf k s
+    obtain ⟨δg, hδg, Cg, q, hg⟩ := hg k s
+    refine ⟨min δf δg, lt_min hδf hδg, |Cf| + |Cg|, p + q, ?_⟩
+    intro x y hx hy
+    obtain ⟨hfx, hFxy⟩ := hf x y (lt_min_iff.mp hx).1 (lt_min_iff.mp hy).1
+    obtain ⟨hgx, hGxy⟩ := hg x y (lt_min_iff.mp hx).2 (lt_min_iff.mp hy).2
+    have hfy := (hf y x (lt_min_iff.mp hy).1 (lt_min_iff.mp hx).1).1
+    have hgy := (hg y x (lt_min_iff.mp hy).2 (lt_min_iff.mp hx).2).1
+    refine ⟨hfx.add hgx, ?_⟩
+    change ‖fderiv ℝ (fun z => Function.uncurry (f k) z + Function.uncurry (g k) z) x -
+      fderiv ℝ (fun z => Function.uncurry (f k) z + Function.uncurry (g k) z) y‖ ≤ _
+    rw [fderiv_fun_add hfx hgx, fderiv_fun_add hfy hgy, add_sub_add_comm, add_mul, add_mul]
+    have hb : 1 ≤ 1 + ‖x.2‖ + ‖y.2‖ := by
+      linarith [norm_nonneg x.2, norm_nonneg y.2]
+    refine (norm_add_le _ _).trans (add_le_add (hFxy.trans ?_) (hGxy.trans ?_))
+    · gcongr
+      · exact le_abs_self Cf
+      · exact Nat.le_add_right p q
+    · gcongr
+      · exact le_abs_self Cg
+      · exact Nat.le_add_left q p
 
 /-- P420 Astra §2, scalar localization [S]. A scalar function of stored moments,
 broadcast to every row, needs *no* global polynomial growth in those moments. -/
 lemma regular_scalar (f : (k : ℕ) → Vec k → ℝ) (hf : ∀ k, ScalarSmooth (f k)) :
     Regular (fun k s _ => f k s) := by
-  sorry
+  intro k s
+  obtain ⟨hd, h⟩ := hf k
+  obtain ⟨δ, hδ, L, hL⟩ := h s
+  let P := ContinuousLinearMap.fst ℝ (Vec k) (Vec k)
+  have hP : ‖P‖ ≤ 1 :=
+    P.opNorm_le_bound zero_le_one fun z => by
+      rw [one_mul]
+      exact norm_fst_le z
+  have hcomp (x : Vec k × Vec k) :
+      HasFDerivAt (Function.uncurry (fun s _ => f k s)) ((fderiv ℝ (f k) x.1).comp P) x :=
+    (hd x.1).hasFDerivAt.comp x P.hasFDerivAt
+  refine ⟨δ, hδ, max L 0, 0, ?_⟩
+  intro x y hx hy
+  refine ⟨(hcomp x).differentiableAt, ?_⟩
+  simp only [(hcomp x).fderiv, (hcomp y).fderiv, pow_zero, mul_one]
+  rw [← ContinuousLinearMap.sub_comp]
+  have hxy := hL x.1 (by simpa [dist_eq_norm] using hx) y.1 (by simpa [dist_eq_norm] using hy)
+  calc
+    _ ≤ ‖fderiv ℝ (f k) x.1 - fderiv ℝ (f k) y.1‖ * ‖P‖ := ContinuousLinearMap.opNorm_comp_le _ _
+    _ ≤ ‖fderiv ℝ (f k) x.1 - fderiv ℝ (f k) y.1‖ :=
+      mul_le_of_le_one_right (norm_nonneg _) hP
+    _ ≤ L * ‖x.1 - y.1‖ := hxy
+    _ ≤ max L 0 * ‖x - y‖ := by
+      calc
+        _ ≤ max L 0 * ‖x.1 - y.1‖ :=
+          mul_le_mul_of_nonneg_right (le_max_left _ _) (norm_nonneg _)
+        _ ≤ _ := mul_le_mul_of_nonneg_left (norm_fst_le (x - y)) (le_max_right _ _)
 
 /-- Syntax by denotation; in particular a statistic instruction can only use *averages*
 as scalar arguments. Each matrix constructor refers to a named matrix of the common draw. -/
