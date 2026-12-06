@@ -142,6 +142,7 @@ private theorem scaledLevels_tailRatio (x : Levels m T B N) (ρ : ℕ → Levels
 theorem route_multiscale_history_transfer_identity_holds : route_multiscale_history_transfer_identity := by
   intro T B N m k Ω _ P _ s ρ hρ hρ0 X hX μ _ hμ hz
   classical
+  have : SecondCountableTopology (CmpIdx T B N → ℝ) := inferInstance
   have : BorelSpace (Levels m T B N × Flags m T B N) := Prod.borelSpace
   let r n (ω : Ω n) i := (ρ n (leadLevel (X n ω) i) i)⁻¹
   let G (p : Levels m T B N × Flags m T B N) := scaledLevels (p, 0)
