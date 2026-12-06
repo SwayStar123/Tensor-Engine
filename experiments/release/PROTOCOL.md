@@ -316,12 +316,13 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     group and of all groups, moved by (n/128)^±½, judged by `coord`'s rows, at seeds 1..n_k of the registered looks
     under the owner's criterion, the sp and μP arms' clean rows counted in each look's level). Every ±½ fault not
     listed here fails a decided row by look 4 (n 32), weight decay + of all groups and of the embedding included (the
-    stream row's lack of fit).
+    stream row's lack of fit), except init − of W_3, caught at look 5 (n 46; T1 delta of the W_2 read, −0.172, se
+    0.003).
     - Uncovered: a −½ fault that only shrinks its own term of a read another path also moves, so the read's slope moves
-      by less than SLOPE_TOLERANCE (own-read slope; the clean run's −0.04 for the head's, within 0.01 of 0 else): lr of W_2 (−0.147, se 0.004, look 4) and
-      the head (−0.141, look 4), of W_o (−0.11) and the gains (−0.11); init of W_v (−0.11), W_o (−0.13), W_2 (−0.11)
-      (look 0, se ≤ 0.011); init of W_3 (−0.168, se 0.004, look 4; PENDING). Two-sided rows fit no law, so a slope
-      inside the band fails at no look.
+      by less than SLOPE_TOLERANCE (own-read slope; the clean run's −0.04 for the head's, within 0.01 of 0 else): lr
+      of W_2 (−0.147, se 0.004, look 4) and the head (−0.141, look 4), of W_o (−0.11) and the gains (−0.11); init of
+      W_v (−0.11), W_o (−0.13), W_2 (−0.11) (look 0, se ≤ 0.011). Two-sided rows fit no law, so a slope inside the band
+      fails at no look.
     - Not exercised, structurally: the W_q, W_k multipliers. The loss is invariant to rescaling q and k before the
       qk-norm (`onset.loss_scale_invariant`, resting on the norm floor).
     - Not exercised, by the loss criterion (upper 95% bound of |paired mean change of the final training loss| below
