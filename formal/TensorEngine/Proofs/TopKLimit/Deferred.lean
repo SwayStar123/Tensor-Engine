@@ -1,6 +1,6 @@
 /- Deferred targets (`docs/research/topk_moe_limit.md`): T SGD / Adam steps of the single-router layer with per-token
    selection noise frozen over training (they model noisy top-k routing, which the release models do not use), and
-   B6, the frozen-field CLT (paper proof P420; a 45-85 worker-day formalisation on branch `topk-b6plan`). Statements
+   B6, the frozen-field CLT (paper proof P420; decomposed on branch `topk-b6plan`). Statements
    only: no claim, no proof. -/
 import TensorEngine.Proofs.TopKLimit.Defs
 

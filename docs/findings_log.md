@@ -3,23 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-05 — The release router's first step does not move its logits: ROUTER_MAXIMALITY fails at step 0
+## 2026-12-05 — The one-layer router's first-step logits vanish in probability
 
-The release routers (DeepSeek-V4.1, the Kimi K3 replica) get init std n^-1, so their logits are Θ(n^-1/2) at init.
-The router's gradient at init is then the readout's fresh readout of the members' outputs, O(n^-1/2): the readout is
-independent of them at init, whatever the selection. One SGD step at the μP rate, and one Adam step with fixed ε > 0
-at the coherent gradient scale (ε-dominated: ε sits √n above that gradient), therefore move every logit by O(n^-1/2).
-The coarse limit ties all N members at step 1, and `ROUTER_MAXIMALITY` (each step moves the logits by Θ(1)) fails at
-step 0. For k ≥ 2 a sign step (ε = o(n^-1/2)) would instead move them by a random Θ(1); at k = 1 the router has no
-gradient. Lean target `moe_router_first_step_tie` (claims/topk_limit.py) on a one-layer single-router layer; the
-mechanism also holds with a residual stream, a shared expert and SwiGLU members, which the theorem does not cover.
-Measured alongside: the replica's decoder router use changes like n^-0.43 ± 0.02 against the engine's 0 (todo O21,
-findings 2026-11-23), a first-step check under Adam; the derived sign-coherence crossover gives -0.30. The step-0
-fluctuation gives -1/2, consistent in direction and size, but it does not yet explain the miss: whether the
-replica's router ε dominates its step-0 gradient at widths 64..256 was not checked. Consequence for the limit: the
-step-1 selection is decided at the n^-1/2 scale; the frozen-history fluctuation field is jointly Gaussian at every
-horizon under SGD (P420, refereed by P422 / P423), and the cutoff is strict iff no L² class is split on a reachable
-prefix (`no_reachable_split_iff`). The stronger conjecture that it is always strict is false (P420 sol §3, astra §5).
+At the release routers' init (std n^-1, logits Θ(n^-1/2)), the router's gradient at init is the readout's fresh
+readout of the members' outputs: the readout is independent of them at init, whatever the selection. On a one-layer
+single-router MoE, Lean proves (`moe_router_first_step_tie`) that after one SGD step at the μP rate, and after one
+Adam step with fixed ε > 0 at the coherent gradient scale, every logit converges to 0 in probability. The aligned
+Θ(1) score step that `ROUTER_MAXIMALITY` sizes the router's lr for therefore does not occur at step 0 there; later
+steps are not covered. The mechanism suggests an n^-1/2 rate, which is not proved. Whether the release MoEs' deeper
+backward paths (DeepSeek's residual stack, Kimi's latent RMSNorm and up-projection) keep the vanishing is an open
+check. Measured alongside: the replica's decoder router use changes like n^-0.43 ± 0.02 against the engine's 0 (todo
+O21, findings 2026-11-23), a first-step check under Adam; the derived sign-coherence crossover gives -0.30. An n^-1/2
+step-0 change would be consistent, but this does not explain the miss: the replica's finite-width ε regime is
+unresolved. Consequence for the limit: the step-1 selection is decided below the coarse scale; the cutoff of a
+Gaussian fine field is strict iff no L² class is split on a reachable prefix (`no_reachable_split_iff`), and
+`moe_topk_sgd_two_scale` transfers the executed history under that condition and a Gaussian fluctuation CLT (paper
+proof P420 / P422 / P423, Lean deferred).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
