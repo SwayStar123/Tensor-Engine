@@ -73,8 +73,7 @@ def test_an_ordered_rectangular_transposed_use_is_the_sandwich_identity(repeat, 
 def test_a_transposed_use_after_a_forward_reuse_of_a_transposed_matrix_leaves_the_sandwich():
     """Negative control (the guard's hypothesis fails), by quadrature of the transcription: square W transposed on 1,
     forward on Z_0, then transposed on Z_1 - 2 (P39's cancellation); E Z^2 / E X^2 = 1/2 (polynomial integrands, exact),
-    below the ordered lower end r = 1. The shipped-ops counterpart is test_backward_chronology's
-    `test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated`."""
+    below the ordered lower end r = 1 (the shipped-ops measurement: docs/findings_log.md 2026-11-10)."""
     program = Program(source={0: "a"}, target={0: "a"}, instructions=(
         Instruction(0, True, 1.0, _const),
         Instruction(0, False, 1.0, lambda u: u[:, 0]),
