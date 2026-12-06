@@ -3235,7 +3235,7 @@ def _broken(m, name: str) -> list[str]:
     or at the worst points a gradient ascent on the ratio finds, or whose magnitude bounds fail at either; an op is
     skipped only where its own rule is unbounded."""
     failures = []
-    for op, _, reasons in survey(name):
+    for op, reasons in survey(name):
         if reasons:
             continue
         change, magnitude = OpCheck(m.model, op, m.values, m.certificate, m.seq).worst(trials=6, steps=25)

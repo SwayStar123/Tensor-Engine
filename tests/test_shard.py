@@ -181,15 +181,16 @@ def test_every_test_file_has_a_positive_recorded_weight():
 @pytest.mark.parametrize("markexpr, release, weights", [
     ("", False, {"only": 0.0, "mixed": 4.0, "plain": 2.0, "unrowed": 7.0}),
     ("", True, {"only": 900.0, "mixed": 904.0, "plain": 2.0, "unrowed": 7.0}),
-    ("not slow and not lean", False, {"only": 0.0, "mixed": 0.0, "plain": 2.0, "unrowed": 2.0}),
+    ("not on_change", False, {"only": 0.0, "mixed": 0.0, "plain": 2.0, "unrowed": 2.0}),
     ("not slow", False, {"only": 0.0, "mixed": 4.0, "plain": 2.0, "unrowed": 7.0}),     # not a class selection
-], ids=["train", "release", "fast-tier", "other-marker"])
+], ids=["train", "release", "change-tier", "other-marker"])
 def test_a_shard_weighs_the_classes_its_run_executes(markexpr, release, weights):
     """A file with no collected test of the run's classes weighs 0, a mixed one the classes its run executes, and one
-    whose collected fast tests have no rows of them (``unrowed``: only a slow row) the unknown file's median."""
+    whose collected per-change tests have no rows of them (``unrowed``: only an on_change row) the unknown file's
+    median."""
     config = SimpleNamespace(option=SimpleNamespace(markexpr=markexpr), getoption={"release": release}.__getitem__)
-    times = {"only": {"release": 900.0}, "mixed": {"slow": 4.0, "release": 900.0}, "plain": {"fast": 2.0},
-             "unrowed": {"slow": 7.0}}
+    times = {"only": {"release": 900.0}, "mixed": {"on_change": 4.0, "release": 900.0}, "plain": {"fast": 2.0},
+             "unrowed": {"on_change": 7.0}}
     classes = run_classes(config)
     collected = {file for file, row in times.items() if set(row) & classes} | {"unrowed"}
     assert shard_weights(times, list(times), classes, collected) == weights
@@ -715,39 +716,40 @@ def test_a_crashed_workers_file_and_a_lost_tests_file_keep_their_old_rows(xdist_
     assert "kept the old rows of ['t/test_h1.py', 't/test_l.py']" in out
 
 
-MIXED_CLASSES = {"test_mix.py": "import pytest\n\ndef test_fast():\n    pass\n\n@pytest.mark.slow\n"
-                                "def test_slow():\n    pass\n",
+MIXED_CLASSES = {"test_mix.py": "import pytest\n\ndef test_fast():\n    pass\n\n@pytest.mark.on_change('t/')\n"
+                                "def test_keyed():\n    pass\n",
                  "test_fast.py": "def test_fast():\n    pass\n"}
 
 
 def test_a_class_selected_run_measures_its_classes_and_keeps_the_others(xdist_run, tmp_path):
-    old = {"tests/other.py": {"fast": 7.0}, "t/test_mix.py": {"fast": 50.0, "slow": 40.0},
+    old = {"tests/other.py": {"fast": 7.0}, "t/test_mix.py": {"fast": 50.0, "on_change": 40.0},
            "t/test_fast.py": {"fast": 50.0}}
     peaks = {"t/test_mix.py": 50.0, "t/test_fast.py": 50.0}
-    code, outcomes, table, out = xdist_run(MIXED_CLASSES, "--write-file-times", "-m", "not slow and not lean",
+    code, outcomes, table, out = xdist_run(MIXED_CLASSES, "--write-file-times", "-m", "not on_change",
                                            "--memory-budget", "12", times=old, memory=peaks)
     assert code == pytest.ExitCode.OK, out
     assert outcomes == {"test_fast": ["passed", "passed"]}
-    assert table["t/test_mix.py"]["slow"] == 40.0 and table["t/test_mix.py"]["fast"] < 50.0
+    assert table["t/test_mix.py"]["on_change"] == 40.0 and table["t/test_mix.py"]["fast"] < 50.0
     assert table["t/test_fast.py"]["fast"] < 50.0 and table["tests/other.py"] == old["tests/other.py"]
     memory = json.loads((tmp_path / "file_memory.json").read_text())
-    assert memory["t/test_mix.py"] == 50.0      # measured without its slow tests: never lowered
+    assert memory["t/test_mix.py"] == 50.0      # measured without its on-change test: never lowered
     if sys.platform == "linux":     # RSS reset available: a file measured in all its classes takes its new peak
         assert memory["t/test_fast.py"] < 50.0
 
 
-MARKER_IDS = {"test_ids.py": "import pytest\n\n@pytest.mark.parametrize('kind', ['release', 'slow', 'lean'])\n"
-                             "def test_named(kind):\n    pass\n\n@pytest.mark.slow\ndef test_marked():\n    pass\n"}
+MARKER_IDS = {"test_ids.py": "import pytest\n\n@pytest.mark.parametrize('kind', ['release', 'on_change', 'lean'])\n"
+                             "def test_named(kind):\n    pass\n\n@pytest.mark.on_change('t/')\n"
+                             "def test_marked():\n    pass\n"}
 
 
-@pytest.mark.parametrize("selection", [[], ["-m", "not slow and not lean"]], ids=["train", "fast-tier"])
+@pytest.mark.parametrize("selection", [[], ["-m", "not on_change"]], ids=["train", "change-tier"])
 def test_a_parametrize_id_named_like_a_class_neither_deselects_nor_classes_its_test(xdist_run, selection):
     """Pytest adds ids to `keywords`; the class is read off the markers, at collection and in the timing reports."""
     code, outcomes, table, out = xdist_run(MARKER_IDS, "--write-file-times", "--memory-budget", "12", *selection)
     assert code == pytest.ExitCode.OK, out
-    assert outcomes == {**{f"test_named[{kind}]": ["passed"] for kind in ("release", "slow", "lean")},
+    assert outcomes == {**{f"test_named[{kind}]": ["passed"] for kind in ("release", "on_change", "lean")},
                         **({} if selection else {"test_marked": ["passed"]})}
-    assert sorted(table["t/test_ids.py"]) == (["fast"] if selection else ["fast", "slow"])
+    assert sorted(table["t/test_ids.py"]) == (["fast"] if selection else ["fast", "on_change"])
 
 
 def crash_report(nodeid):
@@ -788,8 +790,8 @@ def test_a_lost_test_marks_its_file_unsettled_without_refusing():
 
 
 @pytest.mark.parametrize("sharded, expected, refused", [
-    (True, "tests/test_markers.py::test_x", False),     # another shard's file: that machine's expected failure
-    (False, "tests/test_markers.py::test_x", True),
+    (True, "tests/test_cached.py::test_x", False),     # another shard's file: that machine's expected failure
+    (False, "tests/test_cached.py::test_x", True),
     (True, "tests/no_such_file.py::test_x", True),
     (True, "tests/test_shard.py::test_missing", True),     # this shard's file: it must fail here
 ], ids=["other-shard", "unsharded", "not-a-suite-file", "own-file"])
@@ -883,9 +885,9 @@ def test_a_failure_without_expectations_keeps_its_files_old_rows(times_run):
 @pytest.mark.parametrize("write", [[], ["--write-file-times"]], ids=["run", "write"])
 def test_a_class_selection_with_release_is_a_usage_error(times_run, write):
     """`run_classes` would deselect the release tier that ``--release`` asks for."""
-    code, table, out = times_run(*write, "-m", "not slow and not lean", "--release")
+    code, table, out = times_run(*write, "-m", "not on_change", "--release")
     assert code == pytest.ExitCode.USAGE_ERROR
-    assert "-m 'not slow and not lean' selects its classes, not --release's" in out
+    assert "-m 'not on_change' selects its classes, not --release's" in out
     assert table == {"tests/other.py": {"fast": 7.0}}
 
 

@@ -335,7 +335,7 @@ def test_prompts_mint_an_invocation_and_name_it_the_sha_the_shard_and_the_tier_s
 
 @pytest.mark.parametrize("tier", ["change", "full"])
 def test_each_tiers_argv_is_accepted_by_the_repos_conftest_with_the_documented_four_workers(tmp_path, tier):
-    argv = [*shard_run.run_argv(tier, "1/1", tmp_path), "--collect-only", "-q", "tests/test_shard_run.py"]
+    argv = [*shard_run.run_argv(tier, "1/1", tmp_path), "--collect-only", "-q", "tests/test_on_change.py"]
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment(tier), capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert (shard_run.CHANGE[1] in argv) == (tier == "change") and "--write-file-times" in argv
@@ -587,6 +587,10 @@ def test_rerun_at_a_base_fetches_it_and_matches_failure_identity(tmp_path, monke
         (A, "x"), failure(B, "boom", "tests/test_a.py:8: AssertionError"),
         failure(C, "ValueError: boom", "tests/test_a.py:12: ValueError"), (D, "gone")])])
     monkeypatch.setattr(shard_run, "git", fake_worktree_git(sha, calls))
+    built = subprocess.CompletedProcess([], 0)
+    run = shard_run.subprocess.run
+    monkeypatch.setattr(shard_run.subprocess, "run", lambda argv, *args, **kwargs:
+                        built if "tools/lean_cache.py" in argv else run(argv, *args, **kwargs))
     fake_rerun(monkeypatch, {A: PASSED, B: [failure(B, "boom", "tests/test_a.py:8: AssertionError")],
                              C: [failure(C, "ValueError: boom", "tests/test_a.py:12: KeyError")]}, 1, calls)
     assert shard_run.main(rerun_args(tmp_path, sha, "--at", "origin/master")) == 1
@@ -596,7 +600,7 @@ def test_rerun_at_a_base_fetches_it_and_matches_failure_identity(tmp_path, monke
         "pytest exit code: 1", f"passes on base: {A}", f"same on base: {B}", f"differs on base: {C}", f"base not run: {D}"]
 
 
-def test_a_full_tier_rerun_at_a_base_builds_lean_there_first(tmp_path, monkeypatch, skips):
+def test_a_rerun_at_a_base_builds_lean_there_first(tmp_path, monkeypatch, skips):
     sha, store, calls = head(), DirStore(tmp_path / "store"), []
     store_results(store, sha, 1, [fake_result(sha, 1, 1, [A], [(A, "x")], tier="full")], tier="full")
     monkeypatch.setattr(shard_run, "git", fake_worktree_git(sha, []))

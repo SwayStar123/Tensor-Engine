@@ -2841,3 +2841,49 @@ def test_a_sinkhorn_shared_by_streams_of_different_depths_is_checked_against_the
     found = validate.sinkhorn_logit_range(Replayed(d, executions), seeds=1)
     assert found.margins["B"][0] == pytest.approx(tight / h) and tight / h < 1 < loose / h
     assert dict(found.failures) == {"B": "logits past H*"}
+
+
+def _premised(input_factor: float) -> Graph:
+    """x -> W_in -> a fixed multiplier (``input_factor`` at the base) -> RMS norm h (eps 1e-6) -> W_q -> an L2 norm q
+    over the width (eps 1e-6, moment order +1) -> W_out: q's base value passes through h, an upper bound only."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=input_factor)
+    q = g.linear(g.norm(h, "h", eps=P402_EPS, gain=False), n, "W_q")
+    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+class _Premised(nn.Module):
+    """x -> up -> x ``factor`` -> RMS norm h (eps 1e-6) -> mid -> an L2 normalisation (eps 1e-3) -> down: the
+    normalisation's onset is placed under the upstream premise on h."""
+    def __init__(self, width, factor):
+        super().__init__()
+        self.factor = factor
+        self.up = nn.Linear(16, width, bias=False)
+        self.h = nn.RMSNorm(width, eps=P402_EPS, elementwise_affine=False)
+        self.mid = nn.Linear(width, width, bias=False)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(torch.nn.functional.normalize(self.mid(self.h(self.up(x) * self.factor)), dim=-1, eps=1e-3))
+
+
+@pytest.fixture
+def exact_mixing(monkeypatch):
+    """The Sinkhorn's bound declared exactly doubly stochastic (no producer declares it: its eps and truncation shrink
+    the stream's mean by a factor per block no structure bounds)."""
+    from dataclasses import replace
+
+    from tensor_engine.primitives.sinkhorn import Sinkhorn
+    real = Sinkhorn.mixing_bound
+    monkeypatch.setattr(Sinkhorn, "mixing_bound", lambda self, *args: (
+        None if (found := real(self, *args)) is None else replace(found, doubly_stochastic=True)))
+
+
+def _replayed_logits(d, value: float):
+    """`sinkhorn_logit_range` of ``d`` on base-build executions whose every logit is ``value``."""
+    from tensor_engine.validate import sinkhorn_logit_range
+    logits = torch.full((4, 4), value, dtype=torch.float64)
+    return sinkhorn_logit_range(Replayed(d, lambda ops, seed: {op: [((logits,), None, None)] * BLOCKS for op in ops}),
+                                seeds=1)
