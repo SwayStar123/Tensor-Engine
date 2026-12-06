@@ -1,5 +1,6 @@
 import Mathlib.Tactic.DeriveFintype
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
+import TensorEngine.Proofs.Blocks.GaussRows
 
 /-!
 Scalar-*clamped* program on the common iid innovation array. Instead of differentiating an
@@ -10,6 +11,7 @@ The population and sample use exactly the same GenX slots and matrix labels.
 -/
 
 open MeasureTheory ProbabilityTheory Filter Topology
+open scoped MatrixOrder Matrix.Norms.L2Operator
 noncomputable section
 
 namespace TensorEngine.TopKLimit.B6
@@ -221,13 +223,76 @@ lemma stored_expansion (hc : Linearized p.K (coeff p p.K) (center p p.K))
     Linearized p.K (stored p) p.star := by
   sorry
 
+/-- The bounded-continuous tests characterize weak convergence of the pushed-forward laws. -/
+private lemma inLawTo_iff_distribution {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)]
+    {E : Type*} [TopologicalSpace E] [MeasurableSpace E] [OpensMeasurableSpace E]
+    {Y : ∀ n, Ω n → E} {ν : Measure E} [IsProbabilityMeasure ν] :
+    InLawTo P Y ν ↔ TendstoInDistribution Y atTop id P ν := by
+  constructor
+  · rintro ⟨hm, ht⟩
+    refine (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ hm aemeasurable_id).2 ?_
+    intro g
+    apply ht g g.continuous
+    refine ⟨dist g 0, fun x => ?_⟩
+    simpa [Real.dist_eq] using BoundedContinuousFunction.dist_coe_le_dist (f := g) (g := 0) x
+  · intro h
+    refine ⟨h.forall_aemeasurable, fun g hg ⟨C, hC⟩ => ?_⟩
+    let f : BoundedContinuousFunction E ℝ := BoundedContinuousFunction.mkOfBound ⟨g, hg⟩ (C + C) (fun x y => by
+      have h := dist_triangle (g x) 0 (g y)
+      have h' : dist (g x) (g y) ≤ |g x| + |g y| := by
+        simpa [Real.dist_eq, abs_neg] using h
+      exact h'.trans (add_le_add (hC x) (hC y)))
+    exact (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ
+      h.forall_aemeasurable aemeasurable_id).1 h f
+
+/-- The Gaussian with covariance `R Rᵀ`, in ordinary Pi coordinates. -/
+private lemma map_multivariateGaussian_factor {j : ℕ} (R : Matrix (Fin j) (Fin j) ℝ) :
+    (multivariateGaussian 0 (R * R.transpose)).map (WithLp.ofLp (p := 2)) = gaussLaw R := by
+  have hm := (Blocks.matCLM R).continuous.measurable
+  rw [← Blocks.rows_gauss, ← Blocks.stdG_map_toLp, Measure.map_map hm (by fun_prop),
+    Measure.map_map (by fun_prop) (hm.comp (by fun_prop))]
+  rfl
+
 /-- P420 astra (2) [M; neither repair]. Express the joint iid influence limit in ordinary Pi
 coordinates and gaussLaw's square-factor convention; use iid_joint_clt and testCov_posSemidef. -/
 lemma iid_gauss {d j : ℕ} (u : Vec d → Vec j) (hm : Measurable u)
     (h₂ : MemLp u 2 (stdPi d)) (h₀ : (∫ z, u z ∂stdPi d) = 0) :
     ∃ R : Fin j → Fin j → ℝ,
       InLawTo (rowLaw d) (fun n E => Real.sqrt n • avg u E) (gaussLaw R) := by
-  sorry
+  let ψ : Fin j → Vec d → ℝ := fun i z => u z i
+  have hmψ (i : Fin j) : Measurable (ψ i) := (measurable_pi_apply i).comp hm
+  have h₂ψ (i : Fin j) : MemLp (ψ i) 2 (stdPi d) :=
+    h₂.continuousLinearMap_comp (ContinuousLinearMap.proj (R := ℝ) i)
+  have h₀ψ (i : Fin j) : (∫ z, ψ i z ∂stdPi d) = 0 := by
+    change (∫ z, (ContinuousLinearMap.proj (R := ℝ) i) (u z) ∂stdPi d) = 0
+    rw [ContinuousLinearMap.integral_comp_comm _ (h₂.integrable one_le_two), h₀, map_zero]
+  let C := CLT.testCov (stdPi d) ψ
+  let R := CFC.sqrt C
+  have hC : C.PosSemidef := CLT.testCov_posSemidef (stdPi d) h₂ψ
+  have hR : R * R.transpose = C := by
+    have hs : R.conjTranspose = R := (CFC.sqrt_nonneg C).isSelfAdjoint
+    rw [Matrix.conjTranspose_eq_transpose_of_trivial] at hs
+    rw [hs]
+    exact CFC.sqrt_mul_sqrt_self C hC.nonneg
+  have hmap : (multivariateGaussian 0 C).map (WithLp.ofLp (p := 2)) = gaussLaw R :=
+    hR ▸ map_multivariateGaussian_factor R
+  let : IsProbabilityMeasure (gaussLaw R) := by
+    unfold gaussLaw
+    infer_instance
+  have h := (CLT.iid_joint_clt (stdPi d) hmψ h₂ψ).continuous_comp
+    (g := WithLp.ofLp (p := 2)) (by fun_prop)
+  have hfl : (fun n (E : Rows d n) => WithLp.ofLp (CLT.jointFluctuation (stdPi d) ψ n E)) =
+      (fun (n : ℕ) (E : Rows d n) => Real.sqrt n • avg u E) := by
+    funext n E i
+    change CLT.fluctuation (stdPi d) (ψ i) n E = (Real.sqrt n • avg u E) i
+    rw [CLT.fluctuation_eq_sqrt_mean, h₀ψ, sub_zero]
+    simp only [avg, ψ, Pi.smul_apply, smul_eq_mul, Finset.sum_apply, div_eq_mul_inv]
+    ring
+  have hd := CLT.tendstoInDistribution_id_of_map_eq h hmap
+  refine ⟨R, inLawTo_iff_distribution.mpr ?_⟩
+  rw [← hfl]
+  exact hd
 
 /-- P420 astra (2) [M; neither repair]. Slutsky on the common iid array (not an independent copy);
 convert the bounded-continuous tests to varying-space convergence in distribution and back. -/
@@ -236,7 +301,33 @@ lemma iid_slutsky {d j : ℕ} {u : Vec d → Vec j} {X : ∀ n, Rows d n → Vec
     (he : InProbTo (rowLaw d) (fun n E => Real.sqrt n * ‖X n E - x - avg u E‖) 0)
     (hu : InLawTo (rowLaw d) (fun n E => Real.sqrt n • avg u E) (gaussLaw R)) :
     InLawTo (rowLaw d) (fun n E => Real.sqrt n • (X n E - x)) (gaussLaw R) := by
-  sorry
+  let U : ∀ n, Rows d n → Vec j := fun n E => Real.sqrt n • avg u E
+  let Y : ∀ n, Rows d n → Vec j := fun n E => Real.sqrt n • (X n E - x)
+  let : IsProbabilityMeasure (gaussLaw R) := by
+    unfold gaussLaw
+    infer_instance
+  have hU : TendstoInDistribution U atTop id (rowLaw d) (gaussLaw R) :=
+    (inLawTo_iff_distribution (P := rowLaw d) (Y := U)).mp hu
+  let U' (n : ℕ) := (hU.forall_aemeasurable n).mk (U n)
+  have hue (n : ℕ) : U n =ᵐ[rowLaw d n] U' n := (hU.forall_aemeasurable n).ae_eq_mk
+  have hU' : TendstoInDistribution U' atTop id (rowLaw d) (gaussLaw R) :=
+    hU.congr hue EventuallyEq.rfl
+  let D (n : ℕ) (E : Rows d n) := Y n E - U' n E
+  have hDm (n : ℕ) : Measurable (D n) :=
+    (((hm n).sub_const x).const_smul (Real.sqrt n)).sub (hU.forall_aemeasurable n).measurable_mk
+  have hD : CLT.CvPDist (rowLaw d) D 0 := by
+    intro ε hε
+    refine (he ε hε).congr' (Eventually.of_forall fun n => ?_)
+    apply measure_congr
+    filter_upwards [hue n] with E hE
+    have hnorm : ‖Y n E - U n E‖ = Real.sqrt n * ‖X n E - x - avg u E‖ := by
+      simp only [Y, U, ← smul_sub, norm_smul, Real.norm_eq_abs, abs_of_nonneg (Real.sqrt_nonneg _)]
+    simp only [D, dist_zero_right, ← hE, hnorm, sub_zero,
+      abs_of_nonneg (mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg (X n E - x - avg u E)))]
+  have hs := CLT.varying_continuous_comp_prodMk_cvpDist
+    (g := fun z : Vec j × Vec j => z.2 + z.1) hU' hDm hD (by fun_prop)
+  simp only [D, sub_add_cancel, zero_add, id_eq] at hs
+  exact (inLawTo_iff_distribution (P := rowLaw d) (Y := Y)).mpr hs
 
 /-- P420 astra (2),(6) [S; neither repair]. Joint CLT from a same-array expansion.
 Apply the iid CLT just once, to all coordinates of the *one* vector influence. -/
