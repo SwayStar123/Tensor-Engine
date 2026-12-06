@@ -86,7 +86,7 @@ def _with_terms(claim, terms):
     return replace(claim, terms=terms)
 
 
-def _graph(memory=None, l2=True, erase=True):
+def _graph(memory=None, l2=True, erase=True, beta=True):
     g = Graph(seq=Mono.of(seq=1))
     d, heads, dk, dv, hv = g.dim("d", width=1), g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1), \
         g.dim("hv", width=1)
@@ -95,11 +95,63 @@ def _graph(memory=None, l2=True, erase=True):
     if l2:
         q, k = (g.norm(t, f"{t.name}_l2", gain=False, over=(dk,), kind="l2") for t in (q, k))
     v = g.linear(h, (heads, dv), "W_v")
-    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if beta else None
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, v, decay, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
+
+
+def test_a_named_inputs_readings_sit_on_its_rows():
+    """Roles naming inputs by slot (``in_k:``, ``dx_beta``) or behind a variant (``bounded_decay: dx0``) place a
+    reading on that input's gradient row, and on the change row only where each change it reads is live (the data
+    input's is not); an entry naming an absent slot is not the op's and sits on no row, while a planted mistag (a
+    positional operand or a gradient head naming no input) raises; every charged reading reaches the key projection's
+    rule."""
+    from tensor_engine.claims.attainment import operand_names
+    from tensor_engine.solve import _entry_rows, _init_structure
+    g = _graph()
+    d = derive_for(g, ADAM)
+    op = next(o for o in g.ops if o.kind == "delta_rule")
+    decay, embed = (next(o for o in g.ops if o.output.name == name) for name in ("decay", "W_in"))
+    names = operand_names(op)
+    k, beta = (op.inputs[names.index(slot)] for slot in ("_k", "_beta"))
+    assert _entry_rows(d, ("delta_rule", "backward", "", 0, "in_k: g+gain+x_q+x_v"), op) == [("grad", k.name)]
+    assert d.delta[beta.name] is not None
+    assert _entry_rows(d, ("delta_rule", "delta", "", 0, "dx_beta+2*gain-x_beta"), op) == [("delta", "o")]
+    assert _entry_rows(d, ("act", "delta", "", 0, "bounded_decay: dx0"), decay) == [("delta", "decay")]
+    assert _entry_rows(d, ("linear", "delta", "", 0, "dx0"), embed) == []
+    for direction, role in (("backward", "dev_k: g+x_k"), ("backward", "in_k: g+x9"), ("delta", "dx_k+x7")):
+        with pytest.raises(ValueError, match="lacks"):
+            _entry_rows(d, ("delta_rule", direction, "", 0, role), op)
+    with pytest.raises(ValueError, match="lacks"):     # a positional operand past a slotless op's inputs
+        _entry_rows(d, ("linear", "delta", "", 0, "dx5"), embed)
+    no_beta_graph = _graph(beta=False)
+    no_beta = next(o for o in no_beta_graph.ops if o.kind == "delta_rule")
+    no_beta_d = derive_for(no_beta_graph, ADAM)
+    for direction, role in (("backward", "in_beta: g+x_k"), ("delta", "dx_beta+gain"), ("delta", "dx_k+x_beta")):
+        assert _entry_rows(no_beta_d, ("delta_rule", direction, "", 0, role), no_beta) == [], role
+    charged = _init_structure(g, {name for name, s in d.scales.items() if s.sigma is None}).charged()
+    assert charged and set(charged) <= set(parameterize(d, ADAM)["W_k"].assumes)
+
+
+def test_every_slot_a_table_role_names_is_one_a_full_op_has():
+    """A slot name in a positivity role (``x_k``, ``dx_beta``, ``dev_k``, ``in_k:``) is one the kind's op with every
+    optional slot present has (`attainment.input_names`): `solve._entry_rows` reads any other slot name as absent, so
+    a misspelt one would sit on no row."""
+    import re
+    from tensor_engine.claims import positivity
+    from tensor_engine.claims.attainment import input_names
+    mixed = Graph()
+    n = mixed.dim("n", width=1)
+    mix = mixed.mix(mixed.input("w", (n,), encoding="dense"), mixed.input("x", (n, mixed.dim("m", width=1)),
+                                                                          encoding="dense"), n, "y").producer
+    full = {"delta_rule": next(o for o in _graph().ops if o.kind == "delta_rule"), "mix": mix}
+    named = {(key[0], name) for key in {*positivity.ATTAINS, *positivity.READINGS}
+             for name in re.findall(r"(?<![A-Za-z])(?:dx|dev|x|in)(_[a-z]+)", key[4])}
+    assert {kind for kind, _ in named} == set(full), named
+    for kind, name in named:
+        assert name in input_names(full[kind]), (kind, name)
 
 
 class _Ctx:

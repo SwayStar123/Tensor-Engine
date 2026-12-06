@@ -359,8 +359,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width with a
     conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
-    propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
-    miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
+    propagated part (the logits' input changing), and predict the slope; until then `joint_router`'s change row
+    (two-sided under `SPREAD_MEMBERS`, #571) is a listed miss along the width over (1, 2, 4) and on Muon's ray,
+    and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
+  - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of every row its rule reads
+    (`solve._premises_by_rule`: `rests_on`'s closure at the training gradient scale, over the charged readings and each
+    op's undischarged readings at the derivation's gradient scale on all its rows, own gradient readings included).
+    Over-inclusive, never omitting one of those: a row read need not move an exponent (a route's premises reach a
+    shared expert). `upstream_stated` premises (two-scale selection) go by their own reach, outside the closure. The
+    exact export is per-row premise provenance, the infrastructure of #551's tagged rows (its narrowing, todo there).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -726,10 +733,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
   each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
   engine or the expectation:
-  - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
-    `test_community_model_corpus[hf_mixtral_batched_mm, hf_qwen3_moe_batched_mm]`, `test_lint_demo` (Mixtral,
-    Qwen3-MoE, OLMoE and their four experts cases), DeepSeek's compressor gate in
-    `test_engine_arm_executes_every_lint_fix[deepseek]`;
   - `test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent`: the marked stack's proj init is
     L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
@@ -737,9 +740,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Deviation parts' roles.** A derived Vi / Vt row's symbols show the deviation parts it reads unnamed (`?Vt[W@n]`):
     `attainment.symbols` has no role for a part the run passes as an operand's x or dx (the cites are right).
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
-    undetermined: W_z's (`block_softmax_derivative`, `test_damped`'s coherent-reading check) and the AttnRes queries'
-    (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) are strict xfails until those readings
-    have a lower bound or a conditional premise (the noise-fires control stays).
+    undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
+    strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
+  - **Desiderata on a partial witness.** A nondegeneracy desideratum is enforced on the witnessed part of its terms
+    alone; where that part cannot reach the read while the unwitnessed rest could, the solve is infeasible and lint
+    reports "no stable parameterization exists" (it was the MoE routers' conflict while their gradients were upper
+    only). Witness: `_stacked_moe(squashed=True)`'s second tanh read (its experts' silu change a Lipschitz bound),
+    `test_a_partly_witnessed_read_is_no_stability_conflict` (strict xfail); DeepSeek's `wgate_c` (sinkhorn and
+    sink_softmax cut its gradient: `test_engine_arm_executes_every_lint_fix[deepseek]`). Such a row should be open,
+    not a conflict. A first cut (branch `claude/fix-tensor-engine-defects-imitvo-witness`: open the partial rows a
+    conflict names, state them, keep their all-terms row as a necessary condition) also opens three conflicts tests
+    hold (`test_desiderata` half-depth tradeoff, `test_frozen_reads` binding, `test_tied_head_gauge` free uses), and
+    DeepSeek's opened width solve lands where `dec.stream`'s grown change diverges in evaluation.
+  - **one_sided's cut message.** A gradient cut at a use (`unattained_paths.uses`, e.g. a per-head norm gain's
+    coherent `gain_param_gradient` term) reads "no single cut edge": `_cut_edges` drops the cut uses.
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose

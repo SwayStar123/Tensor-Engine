@@ -117,8 +117,8 @@ COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
 # quantity, and the stated deviation's, which must lie beyond it. 12 seeds give every check k se within them
 LAW_SIZES, DEVIATION_SIZES = 0.1, 0.3
 RAW_SEEDS = 12
-ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`): the "
-                   "selected weights' slope is above the engine's")
+ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`, "
+                   "docs/research/feature_softmax_joint_growth.md): the selected weights' slope is above the engine's")
 
 
 @pytest.fixture(scope="module")
@@ -163,10 +163,9 @@ def _predicted(sigma: float) -> dict[str, float]:
     (("grad", "gate"), "values"), (("grad", "glu"), "values"),
     (("grad", "W_router"), "logits")], ids=str)
 def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law):
-    """A stated deviation, not a tolerance (`SPREAD_MEMBERS`: at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on
-    the largest weights; the conformance case's expected entries cite this test): read without renormalising, each
-    quantity carrying the selected weights follows its slope under the stated Gaussian logit law at the measured logit
-    RMS, not the engine's exponent."""
+    """A stated deviation, not a tolerance (`ORDER_STATISTIC`; the conformance case's expected entries cite this
+    test): read without renormalising, each quantity carrying the selected weights follows its slope under the stated
+    Gaussian logit law at the measured logit RMS, not the engine's exponent."""
     checks, sigma, _ = raw_router
     check = checks[quantity]
     assert off([replace(check, engine=_predicted(round(sigma, 2))[law], bound=None)], LAW_SIZES) == []
@@ -321,7 +320,7 @@ STACKED_UNDETERMINED = {"adam": set(), "muon": {("delta", "scores1")}}
 def _stacked_rows(optimizer):
     """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts
     at the conformance case's settings, but the ones left undetermined, against their derived exponents: the first's
-    change carries the case's deviation (`WEIGHTS_CHANGE`) above its derived upper bound, the second's is its derived
+    change carries the case's deviation (`WEIGHTS_CHANGE`) above its derived exponent, the second's is its derived
     upper bound, closed above."""
     case = FeatureSoftmax().conformance_case()
     graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
@@ -349,12 +348,13 @@ def _closed_above(check) -> bool:
 def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
     """The second router reads the first block's route (k of the members), experts and softmax over the growing
     members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every determined row of both
-    routers passes the gate against its derived exponent. Each router's change rests on an unattained claim (an upper
-    bound); the first's is gated on the case's deviation above it (measured above the bound: `WEIGHTS_CHANGE`)."""
+    routers passes the gate against its derived exponent. The first's change is two-sided (the block softmax's
+    derivative under `SPREAD_MEMBERS`), gated on the case's deviation above it (`WEIGHTS_CHANGE`); the second's rests
+    on an unattained part (an upper bound)."""
     rows = {(c.quantity, c.name): c for c in _stacked_rows(optimizer)}
     assert set(rows) == STACKED_ROWS - STACKED_UNDETERMINED[optimizer.name]
     first, second = rows["delta", "scores"], rows.get(("delta", "scores1"))
-    assert first.bound.side == UPPER and first.expected.side == first.side == LOWER, first
+    assert first.bound is None and first.expected.side == first.side == LOWER, first
     assert second is None or second.bound.side == second.side == UPPER and second.expected is None, second
     assert gate(list(rows.values()), FeatureSoftmax().conformance_case().allowance) == ([], [])
 
@@ -569,7 +569,8 @@ def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
     assert JOINT_RAY_READING not in derive_for(fixed_router("experts"), ADAM).stated
 
 
-JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None: the weights' change row
+# (optimizer, axis) -> None: the weights' change row
+JOINT_ROUTER_MISSES = {**listed("feature softmax joint ray"), **listed("feature softmax sharp change")}
 JOINT_RAY_SEEDS = 24
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
@@ -590,9 +591,9 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
-    (0). The forward, with its derived sharpness offset attached, must pass; the change, whose step includes the
-    input's (the propagated part, not derived), carries no offset and is gated alone, a listed miss xfailing strictly.
-    The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
+    (0). The forward, with its derived sharpness offset attached, must pass; the change (two-sided under
+    `SPREAD_MEMBERS`) is gated alone against its exponent, nothing opening it, a listed miss xfailing strictly. The
+    ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
     if axis == "ray":
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
     rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
@@ -602,7 +603,8 @@ def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(opti
     assert gate([forward], SMALL_SIZES) == ([], []), forward
     failing, unresolved = gate([change], SMALL_SIZES)
     assert unresolved == []
-    if (optimizer.name, axis) in JOINT_RAY_MISSES:
+    assert change.side is None and change.expected is None, change
+    if (optimizer.name, axis) in JOINT_ROUTER_MISSES:
         expected_miss(failing, f"listed miss {(optimizer.name, axis)}")
     assert failing == []
 
@@ -612,18 +614,19 @@ def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(opti
 def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, ratios):
     """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
     for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
-    offset is -0.22. Both rows conform, the forward at its derived offset two-sided, the change (no offset: its step
-    includes the input's) at its upper bound; an exponent 1/2 off fires on either toward a row's closed side (the
-    bound's: 1/2 below its measured slope)."""
+    offset is -0.22 (the change's moves too, not derived: a listed miss). The forward conforms at its derived offset
+    two-sided over both runs, the change (two-sided under `SPREAD_MEMBERS`, no offset) over (16, 32, 64); an exponent
+    1/2 off fires on either way."""
     rows = _joint_router_rows(optimizer, "width", ratios)
-    checks = [rows["forward", "p"], rows["delta", "p"]]
+    forward, change = rows["forward", "p"], rows["delta", "p"]
     if ratios == (1, 2, 4):
-        assert checks[0].expected.offset == pytest.approx(-0.22, abs=0.005), checks
-    assert checks[0].expected.derived and checks[0].side is None, checks
-    assert checks[1].expected is None and checks[1].side == UPPER, checks
+        assert forward.expected.offset == pytest.approx(-0.22, abs=0.005), forward
+    assert forward.expected.derived and forward.side is None, forward
+    assert change.expected is None and change.side is None and change.bound is None, change
+    checks = [forward] if ratios == (1, 2, 4) else [forward, change]
     assert gate(checks, SMALL_SIZES) == ([], []), checks
-    for c in checks:     # the upper bound's exponent 1/2 below its measured slope
-        for shift in (0.5, -0.5) if c.side is None else (c.error - 0.5,):
+    for c in checks:
+        for shift in (0.5, -0.5):
             assert fired([replace(c, engine=c.engine + shift)], SMALL_SIZES), (c, shift)
 
 

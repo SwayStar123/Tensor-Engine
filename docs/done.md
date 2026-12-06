@@ -2353,3 +2353,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **MoE routers' gradients attained under their stated spread (2026-12-02).** The block softmax's derivative (feature_softmax,
+  pool) was upper_only though each op states spread weights, so since #484 every MoE router linted a conflict. Its rows
+  are now conditional on that premise, stated per weight (each in [a/n, b/n]; a logit RMS rate is not enough) with
+  the derivative's noncancellation a separate premise, withheld over one member or live slot. Premises go to the
+  rules reading their rows (`rests_on`, over-inclusive: O32); `test_damped`'s W_z check passes. Now two-sided, the
+  joint router's sharp-base change along the width is a listed miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).

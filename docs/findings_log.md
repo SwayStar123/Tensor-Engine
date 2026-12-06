@@ -419,6 +419,24 @@ m dalpha + dalpha dm, and dm into fn's own step on the gate's rows and the input
   eps-dominated, their gradients falling faster than the engine reads them (-1.41, -1.05). dec.0.moe.hc.base_res
   (grad / eps 4.7e-4, update -0.17) does not reproduce #501's -0.83. Superseded by the entry "PR #501's base_res and
   enc_collapse rows" above (why the gradients fall faster; dec.0.moe pooled with dec.1).
+## 2026-12-05 — A read is certain over a closed count class from a derived length L0, possible at every length
+
+`index_maps.Reads` is sound by construction (reviews of 8edd71a and b1796a3). `may` holds what is read at some length.
+`must` and `some` hold only what exact arithmetic proves over a closed class of count expressions (affine in the free
+counts with nonnegative coefficients, floors by positive constants, literal slices: `_in_class`), at every length from
+L0 on, the quantifier the exponents carry. L0 is symbolic: one run at every large enough length records each
+comparison's exact threshold (`_at_least`) and L0 is the largest (`certified_from`), with no search cap. It is
+path-based, so it can exceed the least length the reads hold from. Outside the class (a remainder, a difference of
+counts) nothing is certain and a part may be read at any position. Readers pairing different positions with different
+features stay separate product blocks (`Reads.blocks`, pulled each on its own; the read's own fields are their
+projections), so no transfer pairs a position with a feature not read there.
+
+A causal softmax's first row is constant at every length and is the only row at length 1, so causal q and k are
+certainly read from two positions on and their eps keeps `seq^-1/2`. A pool certifies from T = block (its outputs are
+empty below). The derivation goldens match master's. A traced build below a threshold's count leaf (an input whose
+layout a position reduction rewrote reads as its recorded axis), or with no recorded size for it, states `build below
+certified reads` (`uncertified_builds`). Enumerating the transfers against concrete extents found two overclaims, both fixed: a lag kept
+an unnamed read it may drop, and a causal read freed missing positions with no certain one after them.
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

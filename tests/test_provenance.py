@@ -2185,3 +2185,19 @@ def test_a_read_of_copies_records_their_correlation_unless_the_axis_has_one_entr
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
     g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))
     assert any(c.op == "read" for c in provenance.correlated_operands(g)[0]) == recorded
+
+
+def test_a_scope_is_reused_only_at_its_own_zero_set():
+    """`provenance.scoped` keeps an open memo at the same zero set and opens its own at another (a nested derive's
+    readers never see the enclosing one's); `solve._scoped` (an evaluation) keeps any open one."""
+    from tensor_engine import provenance, solve
+    with provenance.memoized({"W": "zero"}):
+        outer = provenance.memoized_state()
+        with provenance.scoped({"W": "zero"}):
+            assert provenance.memoized_state() is outer
+        with provenance.scoped({}):
+            assert provenance.memoized_state()["init"] == {}
+        with solve._scoped({}):
+            assert provenance.memoized_state() is outer
+    with solve._scoped({"V": "zero"}):
+        assert provenance.memoized_state()["init"] == {"V": "zero"}

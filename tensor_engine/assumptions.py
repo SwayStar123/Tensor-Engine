@@ -1745,6 +1745,30 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
                  "sink_softmax_normalisation"),
     special_cases=("softmax_uniform_init",))
+# the block softmaxes' spread premises (the pool and feature_softmax primitives): the weight bound every row of the op
+# rests on (`solve._premises_by_rule`), and the derivative's, its conditional reading's (`positivity.READINGS`)
+SPREAD_POOLING = Stated(
+    "spread pooling",
+    "each of a block's n live slots (finite logit) has weight in [a/n, b/n], a, b > 0 fixed. An exponent only along "
+    "a growing block size",
+    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
+SPREAD_POOLING_DERIVATIVE = Stated(
+    "spread pooling derivative",
+    "under spread pooling's weight bounds, each signal the pooling weights' derivative maps (the values, the logits' "
+    "change, the positional bias's update) is not concentrated on its mean over the live slots (|v - mean v| >= "
+    "eps |v|, eps fixed; not derived from the graph): then |J v| >= (a/n) |v - mean v|",
+    consequence=("block_softmax_derivative",))
+SPREAD_MEMBERS = Stated(
+    "spread feature softmax",
+    "each of the N weights is in [a/N, b/N], a, b > 0 fixed",
+    consequence=("block_softmax_weights",))
+SPREAD_MEMBERS_DERIVATIVE = Stated(
+    "spread feature softmax derivative",
+    "under spread feature softmax's weight bounds, each signal the weights' derivative maps is not concentrated on its "
+    "mean over the N entries (|v - mean v| >= eps |v|, eps fixed; not derived from the graph): the change row's "
+    "logits' change and the backward row's weights' cotangent, each in its own direction; then |J v| >= (a/N) "
+    "|v - mean v|",
+    consequence=("block_softmax_derivative",))
 SPREAD_ATTENTION = Stated(
     "spread attention",
     "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "
