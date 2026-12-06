@@ -499,14 +499,10 @@ private lemma measurable_input_row (n : C → ℕ) {k : ℕ}
     · simp only [if_neg hj]
       exact measurable_const
 
-/-- Equality of the native and encoded deviation probabilities at each positive profile. -/
-theorem input_deviation_eq {T : ℕ} (hf : S.Forward T)
+private lemma measurable_inputAverage {T : ℕ}
     (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
-    (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
-    I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - a|} =
-      law (I.encoded S φ) n {W | ε ≤ |empiricalAverage (I.encoded S φ) n
-        (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) - a|} := by
+    (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Continuous ψ) (n : C → ℕ) :
+    Measurable (I.inputAverage S φ n c ψ) := by
   let Q := I.Rows n × (WIdx S n → ℝ)
   let G (k : ℕ) (q : Q) := I.executeWithInputs S φ n q.1 q.2 k
   -- Each native coordinate is measurable in the joint draw of rows and matrices.
@@ -531,23 +527,37 @@ theorem input_deviation_eq {T : ℕ} (hf : S.Forward T)
         · simp only [eg, dif_neg hr]
           exact measurable_const
       · simpa only [G, executeWithInputs, Fin.snoc_castSucc] using ih hkT.le j r
-  have havg : Measurable (I.inputAverage S φ n c ψ) := by
-    unfold inputAverage
-    exact (Finset.measurable_sum _ fun i _ => hψ.continuous.measurable.comp
-      (measurable_input_row I S n (G := G T) (hG T le_rfl) c i)).div_const _
-  -- Pull back the measurable deviation event under the exact finite-width law.
-  rw [← I.split_law S φ n hn, Measure.map_apply (measurable_input_split I S φ n)
-    (measurableSet_le measurable_const (havg.sub_const a).abs)]
-  have heq (W : WIdx (I.encoded S φ) n → ℝ) :
-      empiricalAverage (I.encoded S φ) n (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) =
-        I.inputAverage S φ n c ψ (I.split S φ n W) := by
-    unfold empiricalAverage encodedTest inputAverage
-    exact congrArg (fun x : ℝ => x / n c) (Finset.sum_congr rfl fun i _ =>
-      congrArg ψ (I.decode_execution S φ hf n W c i))
-  refine congrArg (fun s => law (I.encoded S φ) n s) (Set.ext fun W => ?_)
-  change (ε ≤ |I.inputAverage S φ n c ψ (I.split S φ n W) - a|) ↔
-    ε ≤ |empiricalAverage (I.encoded S φ) n (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) - a|
-  rw [heq W]
+  unfold inputAverage
+  exact (Finset.measurable_sum _ fun i _ => hψ.measurable.comp
+    (measurable_input_row I S n (G := G T) (hG T le_rfl) c i)).div_const _
+
+/-- R2: at each positive profile the native average has the law of the encoded executed average. -/
+theorem inputAverage_law {T : ℕ} (hf : S.Forward T)
+    (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
+    (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Continuous ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) :
+    (I.inputLaw S n).map (I.inputAverage S φ n c ψ) = (law (I.encoded S φ) n).map fun W =>
+      empiricalAverage (I.encoded S φ) n (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) := by
+  rw [← I.split_law S φ n hn, Measure.map_map (measurable_inputAverage I S φ hφ c hψ n)
+    (measurable_input_split I S φ n)]
+  refine congrArg (Measure.map · (law (I.encoded S φ) n)) (funext fun W => ?_)
+  unfold empiricalAverage encodedTest inputAverage
+  exact congrArg (fun x : ℝ => x / n c) (Finset.sum_congr rfl fun i _ =>
+    congrArg ψ (I.decode_execution S φ hf n W c i).symm)
+
+/-- Equality of the native and encoded deviation probabilities at each positive profile. -/
+theorem input_deviation_eq {T : ℕ} (hf : S.Forward T)
+    (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
+    (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+    (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
+    I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - a|} =
+      law (I.encoded S φ) n {W | ε ≤ |empiricalAverage (I.encoded S φ) n
+        (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) - a|} := by
+  obtain ⟨_, ⟨_, _, P⟩, _, _, hψ'⟩ := I.encoded_regular S φ hf hφ c ψ hψ
+  have hB : MeasurableSet {x : ℝ | ε ≤ |x - a|} := measurableSet_le measurable_const (measurable_id.sub_const a).abs
+  -- Both events are preimages of one measurable set under the two equal-law averages.
+  have h := congrArg (· {x : ℝ | ε ≤ |x - a|}) (I.inputAverage_law S φ hf hφ c hψ.continuous n hn)
+  rwa [Measure.map_apply (measurable_inputAverage I S φ hφ c hψ.continuous n) hB,
+    Measure.map_apply (continuous_empiricalAverage _ P hψ'.continuous c).measurable hB] at h
 
 variable [Nonempty C] {T : ℕ} (hf : S.Forward T)
   (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
