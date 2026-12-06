@@ -64,7 +64,6 @@ class AdEMAMix(Wrapper):
         return (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
 
     covariant = _inner("covariant")     # its numerator stays linear in the gradients
-    numerator_linear = True
 
     def __post_init__(self):
         if not self.inner.numerator_linear:
@@ -104,23 +103,16 @@ class AdEMAMix(Wrapper):
         """None: Adam's divisor, a preconditioner, not a norm."""
         return None
 
-    def moments(self, g, state, betas, eps):
-        """The inner's (numerator, divisor) with alpha_t times the slow EMA added to the numerator, at the step its
-        state counts (`Elementwise.moments`'s bias-correction steps)."""
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
+        self._executed()
+        alpha, b3 = self.mixture(t, betas[0])
         numerator, divisor = self.inner.moments(g, state.setdefault("inner", {}), betas, eps)
-        state["slow_steps"] = state.get("slow_steps", 0) + 1
-        alpha, b3 = self.mixture(state["slow_steps"], betas[0])
         if "slow" not in state:
             state["slow"] = torch.zeros_like(g)
         state["slow"].mul_(b3).add_(g, alpha=1 - b3)
-        return numerator + alpha * state["slow"], divisor
-
-    def execute(self, g, state, t, betas, eps, *, weight=None):
-        self._executed()
-        numerator, divisor = self.moments(g, state, betas, eps)
-        return numerator / divisor
+        return (numerator + alpha * state["slow"]) / divisor
 
     def stored_second_moment(self, state):
         return self.inner.stored_second_moment(state.get("inner", {}))
@@ -154,6 +146,9 @@ class AdEMAMix(Wrapper):
         alpha, b3 = self.mixture(self.warmup, betas[0])     # stationary: past the warmup
         slow = (Part(Filter.ema(b3).scaled(alpha)),) if alpha else ()      # uncorrected
         return self.inner.momentum_parts(betas) + slow
+
+    def step_scale_parts(self, betas):
+        return self.momentum_parts(betas)      # the slow EMA scales the step beside the inner's
 
 
 @dataclass(frozen=True)

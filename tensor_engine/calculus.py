@@ -617,7 +617,7 @@ class Transform:
     # the orthogonaliser whose op its step is on its filtered gradient (None: its step is no orthogonaliser's)
     orthogonalises: Orthogonaliser | None = None
     # its step is N / D, N its first moment (`momentum_parts`, linear in g) over a divisor D of its own state, both
-    # returned by its ``moments(g, state, betas, eps)`` (what `AdEMAMix` adds a slow EMA to)
+    # returned by its ``moments(g, state, betas, eps)`` (what `AdEMAMix` adds a slow EMA to); False: not declared
     numerator_linear = False
     # its first step on a rank-one gradient, if a positive multiple of G or Sign(G) (None: neither is declared). Declared,
     # not read off an execution at run time: `tests/step_constants_cases.py` checks each declaration against the executed
@@ -1010,6 +1010,7 @@ class Wrapper(Transform):
     second_moment_statistics = _inner_hook("second_moment_statistics")
     action_ratio = _inner_hook("action_ratio")
     momentum_parts = _inner_hook("momentum_parts")
+    step_scale_parts = _inner_hook("step_scale_parts")
     zero_state_term = _inner_hook("zero_state_term")
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")

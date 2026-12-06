@@ -124,7 +124,7 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
         second_of = _torch_second_moment
     if transform.linear:
         return None
-    if diagonal_metric(transform):
+    if diagonal_metric(transform) and not group.get("amsgrad"):     # amsgrad divides by the running max of v
         return _adam_metric(parameter, group, optimizer, second_of)
     raise UnsupportedMeasurementError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so "
                                       "B_noise is undefined for it; pass metric=<a parameter-to-diagonal mapping> "

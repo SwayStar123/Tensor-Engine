@@ -69,8 +69,9 @@ def test_every_joint_rule_matches_the_drift_per_token(scale, gamma):
     batch, tokens = B + exposure.scale, D + exposure.scale
     unasserted = _schedules(make(None), exposure)
     for label, r in _schedules(make(gamma), exposure).items():
-        if not is_mono(r.lr):
+        if label not in _joint(scale):
             continue
+        assert is_mono(r.lr), label
         transform, damped = TRANSFORMS[label], TRANSFORMS[label].homogeneity.damped
         assert r.lr + r.gain == _drift_matched(transform, r.one_minus_beta1, batch, tokens, gamma), label
         assert r.eps == (None if damped is None else batch * (damped * _noise(transform, r.one_minus_beta1))), label
