@@ -52,7 +52,7 @@ def equicorrelated_sum_scaling : Prop :=
 
 /-- Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products sum to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise uncorrelated with zero means; neither zero means nor equal second moments are needed) have, exactly, E[mean_i (X_i - mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `norm.normalised_rms` computes, in expectation, at the average second moment. The corollary of `equicorrelated_sum` at c = 0 (E[(sum_j X_j)^2] = n v) and mean_i (X_i - m)^2 = mean_i X_i^2 - m^2. A nonzero off-diagonal sum breaks it (an already centred input loses nothing); for X = W h at a fixed W the removed fraction is c/n with a random c = O(1), and the identity holds in expectation over W.
     Used by: primitives.norm (LayerNorm's expected centred mean square in Norm.predict and Norm.first_step; not the first-step backward's (1 + r(2 - r))/n term).
-    Read by (generated): primitives.norm.Norm.predict, primitives.norm.Norm.first_step. -/
+    Read by (generated): primitives.norm._init_statistic, primitives.norm.Norm.first_step. -/
 def centred_mean_square_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (X : Fin n → Ω → ℝ),
