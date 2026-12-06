@@ -3953,7 +3953,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
-    readouts = readout_coherence(coherent_readouts(d, optimizer))
+    readouts = readout_coherence(coherent_readouts(d, optimizer), d.assumptions.gradient_scale)
     d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)

@@ -2194,20 +2194,21 @@ def fit(x, seeds, power: int, *, varying: bool, offset=0.0) -> Fit:
     return Fit(float(slopes.mean()), se, effective_share(seeds, power, varying=varying))
 
 
-def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
+def held_reading(d: Derivation, scales: Mapping | None = None, **changed) -> Derivation:
     """``d`` with every top-k selection held over the step (`Assumptions.held_selection`), as the measured step
     executes them (`HeldSelection`): the held evaluation's change rows (exponent, attainment, unsoundness, crossovers,
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
     the measured one re-select freely. ``scales``: the change rows evaluated at them (`reading`'s re-derived
-    propagation and grown starts), as a first step's are (`first_step_reading`), and carried as its scales."""
+    propagation and grown starts, under the assumptions ``changed``), as a first step's are (`first_step_reading`), and
+    carried as its scales."""
     # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
     holds = d.assumptions.held_selection or any(map(reselects, d.graph.ops))
     if scales is None and (d.assumptions.held_selection or not holds):
         return d
-    assumptions = replace(d.assumptions, held_selection=holds)
+    assumptions = replace(d.assumptions, held_selection=holds, **changed)
     with scoped(zero_set(d)):
         held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
-                reading(d, scales))
+                reading(d, scales, **changed))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
     dropped = set(free.stated) - set(held.stated)
 
@@ -2239,12 +2240,18 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
             for name, s in d.scales.items()}
 
 
+# the first step reads the init gradient: its backward sums are CLT, which sizes the built shares its changes read
+# (`provenance.derive_propagation`)
+FIRST_STEP_GRADIENT = {"gradient_scale": GradientScale.INIT}
+
+
 def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[dict, Derivation]:
-    """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
+    """(`first_updates`, ``d``'s change rows read at them at `FIRST_STEP_GRADIENT`, `held_reading`), memoised on
+    ``d``."""
     key = ("first step", optimizer, damping)
     if key not in d.orders_memo:
         scales = first_updates(d, optimizer, damping)
-        d.orders_memo[key] = scales, held_reading(d, scales)
+        d.orders_memo[key] = scales, held_reading(d, scales, **FIRST_STEP_GRADIENT)
     return d.orders_memo[key]
 
 
@@ -2374,17 +2381,20 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
 
     def read(optimizer, through: int) -> tuple:
         """(change rows, their delta-kind unsoundness and crossings, why unread, the rows its eps damping crosses:
-        `first_step_eps_crossed`): step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
-        reading, why, eps_damped = d, None, {}
-        if optimizer is not None:
-            try:
+        `first_step_eps_crossed`, the rows whose class parts meet where base constants put them: `class_meetings`):
+        step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
+        reading, why, eps_damped, met = d, None, {}, {}
+        try:
+            if optimizer is not None:
                 reading = _evidenced(first_step_reading(derived, optimizer)[1], executed)    # re-derived
                 eps_damped = first_step_eps_crossed(derived, optimizer, axis, ratios)
-            except UNSOLVED as error:
-                why = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
+            met = class_meetings(derived, axis, ratios, optimizer)
+        except UNSOLVED as error:
+            what = "first step's change does" if optimizer is not None else "class parts do"
+            why = f"its {what} not evaluate: {type(error).__name__}: {error}"
         return (reading, {k: v for k, v in reading.unsound_along(ray).items() if k[0] == "delta"},
                 {k: c for k, c in reading.crossed_along(axis, ratios, step=through, tolerance=SMALL_SIZES).items()
-                 if k[0] == "delta"}, why, eps_damped)
+                 if k[0] == "delta"}, why, eps_damped, met)
 
     # the change rows measured through ``step``, and the class probes' (step 1 in every run)
     readings = {False: read(executed.stepped, step), True: read(executed.probed, 1)}
@@ -2485,7 +2495,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
         rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
                 else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
-        _, delta_unsound, delta_crossed, change_unread, eps_damped = readings[quantity in STEP_QUANTITIES]
+        _, delta_unsound, delta_crossed, change_unread, eps_damped, met = readings[quantity in STEP_QUANTITIES]
         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
             checks.append(undetermined(f"its derived exponent rests on rule requirements violated along {axis}, so "
                                        f"bounds nothing: {violated}"))
@@ -2500,6 +2510,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             checks.append(undetermined(
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
+            continue
+        if quantity == "delta" and key in met:
+            checks.append(undetermined(f"its class parts meet at no derived size along {axis}: {met[key]}"))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
@@ -2848,14 +2861,57 @@ OWN_SUPPRESSION = 8
 UNSOLVED = (*REFUSALS, ValueError)
 
 
-def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = None) -> Derivation:
-    """``d`` read with every class but ``name`` stepping and growing `OWN_SUPPRESSION` powers of ``axis`` below its
-    own (``scales``, default the derivation's), so no change reaches ``name``'s inputs."""
+def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = None, **assumptions) -> Derivation:
+    """``d`` read (with ``assumptions`` changed, `reading`) with every class but ``name`` stepping and growing
+    `OWN_SUPPRESSION` powers of ``axis`` below its own (``scales``, default the derivation's), so no change reaches
+    ``name``'s inputs."""
     scales = d.scales if scales is None else scales
     low = Mono.of(**{axis: -OWN_SUPPRESSION})
     return reading(d, {other: s if other == name else replace(s, **{
         part: None if getattr(s, part) is None else getattr(s, part) + low for part in ("mu", "grown")})
-        for other, s in scales.items()})
+        for other, s in scales.items()}, **assumptions)
+
+
+def class_meetings(d: Derivation, axis: str, ratios, optimizer=None) -> dict[tuple[str, str], str]:
+    """By change row of ``d``'s reading (its first step's under ``optimizer``, `first_step_reading`; else
+    `held_reading`), why it has no exponent over ``ratios``. To first order in the steps a change sums one part per
+    stepped class (each read alone, `_own_reading`); a part strictly below the row meets the leading ones where their
+    classes' base constants (their lrs and the inits their paths read) put them, which the theory leaves open, so no
+    size is past that meeting. A class's own crossovers locate only its part's approach. A part `OWN_SUPPRESSION`
+    powers or more below the row is not told apart from the suppressed classes' and is not read; a class whose reading
+    fails leaves every change row downstream of its uses unread."""
+    if optimizer is None:
+        scales, whole, assumptions = d.scales, held_reading(d), {}
+    else:
+        (scales, whole), assumptions = first_step_reading(d, optimizer), FIRST_STEP_GRADIENT
+    key = ("class parts", optimizer, axis)
+    if key not in d.orders_memo:
+        parts = {}
+        for name, s in scales.items():
+            if s.mu is not None:
+                try:
+                    parts[name] = _own_reading(d, name, axis, scales, **assumptions).delta
+                except UNSOLVED as error:
+                    parts[name] = f"{type(error).__name__}: {error}"
+        d.orders_memo[key] = parts
+    parts, met = d.orders_memo[key], {}
+    unread = {name: {t.name for t in d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])}
+              for name, part in parts.items() if isinstance(part, str)}
+    for t, change in whole.delta.items():
+        if change is None:
+            continue
+        top = engine_slope(change, axis, ratios)
+        below = [f"{name} ({slope:+.3g})" for name, part in parts.items() if not isinstance(part, str)
+                 and part.get(t) is not None
+                 and top - OWN_SUPPRESSION < (slope := engine_slope(part[t], axis, ratios)) < top - SLOPE_ROUNDING]
+        failed = [f"{name} ({parts[name]})" for name, reached in unread.items() if t in reached]
+        if below or failed:
+            met["delta", t] = "; ".join(
+                [f"its change ({top:+.3g} along {axis}) sums one part per stepped class, and the parts of "
+                 f"{', '.join(below)} sit below it: where they meet the leading parts rests on their classes' base "
+                 "constants, which the theory leaves open"] * bool(below)
+                + [f"the parts of {', '.join(failed)} do not evaluate"] * bool(failed))
+    return met
 
 
 def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None = None) -> Mono | None:
