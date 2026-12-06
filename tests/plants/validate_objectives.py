@@ -211,6 +211,26 @@ def _stream_start(moved: bool):
                                  steps=1, device="cpu", stack_sizes={"depth": 1})
 
 
+def _slices_lost(lost: bool):
+    """`_module_measure` of `_FusedMHC` along depth, its row slices' gradients recorded at the first pass; with
+    ``lost``, missing at the second (forced), so null blocks would be left out at one pass and pooled at the other."""
+    from tests.test_mhc_depth import _FusedMHC
+    traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    real, passes = V._slices_unrecorded, []
+
+    def unrecorded(stepper, positions, changed_null, residues):
+        passes.append(None)
+        if lost and len(passes) > 1:
+            return frozenset(key[1] for key in changed_null if key[0] == "grad")
+        return real(stepper, positions, changed_null, residues)
+    with mock.patch.object(V, "_slices_unrecorded", unrecorded):
+        return V._module_measure(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d,
+                                 parameterize(d, ADAM), ADAM, "depth", (2, 4), base_lr=1e-3, base_eps=V.BASE_EPS,
+                                 base_betas=DEFAULT_BETAS, seeds=1, steps=1, device="cpu", stack_sizes={"depth": 2})
+
+
 def _biasless() -> tuple:
     return _traced(BiaslessMLP)
 
@@ -322,7 +342,7 @@ PLANTS = {
                                                             lambda: _held()(LOGITS, 1, 2), raises=U),
     "tensor_engine.validate:_HeldObjective._draw": Plant(lambda: _held(MSE)._draw(LOGITS),
                                                          lambda: _held(MSE, TARGETS)._draw(LOGITS), raises=ValueError),
-    "tensor_engine.validate:_ModuleRecorder.__init__": Plant(lambda: _recorder(torch.relu, torch.relu),
+    "tensor_engine.validate:_stacks_of": Plant(lambda: _recorder(torch.relu, torch.relu),
                                                              lambda: _recorder(None, None), raises=U),
     "tensor_engine.validate:_ModuleRecorder.rows": guards(_rows, (), [(None, None), (1,)], U),
     "tensor_engine.validate:_ModuleRecorder.laid_out": guards(_laid_out, (ROLES,), [(("batch", "pos", "other"),)], U),
@@ -334,7 +354,8 @@ PLANTS = {
         *guards(lambda fault: _measured(fault=fault), (None,), {
             ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
         Plant(lambda: _measured(MeanReturned), _measured, raises=U),
-        Plant(lambda: _stream_start(True), lambda: _stream_start(False), raises=ValueError)),
+        Plant(lambda: _stream_start(True), lambda: _stream_start(False), raises=ValueError),
+        Plant(lambda: _slices_lost(True), lambda: _slices_lost(False), raises=ValueError)),
     "tensor_engine.validate:module_conformance": (
         Plant(lambda: _module_run(True), lambda: _module_run(False),
               fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),
