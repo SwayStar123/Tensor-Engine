@@ -28,7 +28,6 @@ import types
 BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"))
 ENGINE = "tensor_engine"
 UNKNOWN = "unknown"     # a replay's digest when it could not run the call as recorded
-PHASE_VARIABLE = "PYTEST_CURRENT_TEST"
 
 
 class PlaceholderCalled(Exception):
@@ -68,14 +67,20 @@ class _Pickler(pickle.Pickler):
 
 def encode(value) -> bytes | None:
     """A pickle of ``value`` (unnamed functions as placeholders), or None when it does not pickle."""
-    try:
-        return pickle.dumps(value, protocol=5)
-    except Exception:
-        pass
+    if (plain := encode_plain(value)) is not None:
+        return plain
     try:
         buffer = io.BytesIO()
         _Pickler(buffer, protocol=5).dump(value)
         return buffer.getvalue()
+    except Exception:
+        return None
+
+
+def encode_plain(value) -> bytes | None:
+    """A pickle of ``value``, or None when it does not pickle as it is."""
+    try:
+        return pickle.dumps(value, protocol=5)
     except Exception:
         return None
 
@@ -110,8 +115,8 @@ def call(blob: bytes) -> str:
 
 
 class Pristine:
-    """The engine's module and class bindings and the environment as imported: a call made after a test rebound one
-    (a monkeypatch) is not a function of its input alone."""
+    """The engine's module and class bindings as imported and the suite's steering variables (`variables`): a call
+    made after a test rebound or set one (a monkeypatch) is not a function of its input alone."""
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
@@ -143,8 +148,8 @@ class Pristine:
 
     @staticmethod
     def variables() -> dict:
-        """The environment but the variable the test runner sets per test phase."""
-        return {key: value for key, value in os.environ.items() if key != PHASE_VARIABLE}
+        """The variables steering the suite (the map's `environment`: PYTHONHASHSEED, TE_*); the engine reads none."""
+        return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")}
 
     def intact(self) -> bool:
         if self.variables() != self.environ:
