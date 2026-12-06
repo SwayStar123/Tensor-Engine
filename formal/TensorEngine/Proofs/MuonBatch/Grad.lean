@@ -11,6 +11,8 @@ open Finset
 
 noncomputable section
 
+open TensorEngine.BatchLimit (meanGradU meanGradW meanGradV)
+
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 
@@ -25,7 +27,7 @@ include hℓ in
 theorem bGradV_hasDerivAt (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) (i : Fin n) :
     HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
         ℓ b (BatchLimit.netOut act W U (fun k => v k + if k = i then t else 0) (C.x b)))
-      (bGradV C act dl W U v i) 0 := by
+      (meanGradV act C.B C.x dl W U v i) 0 := by
   have h := (HasDerivAt.fun_sum (u := (Finset.univ : Finset (Fin C.B)))
     (fun b _ => BatchLimit.netGradV_hasDerivAt (act := act) (hℓ b) W U v (C.x b) i)).const_mul (1 / (C.B : ℝ))
   exact h
@@ -34,7 +36,7 @@ include hact hℓ in
 theorem bGradW_hasDerivAt (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) (i j : Fin n) :
     HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
         ℓ b (BatchLimit.netOut act (fun k l => W k l + if k = i ∧ l = j then t else 0) U v (C.x b)))
-      (bGradW C act dact dl W U v i j) 0 := by
+      (meanGradW act dact C.B C.x dl W U v i j) 0 := by
   have h := (HasDerivAt.fun_sum (u := (Finset.univ : Finset (Fin C.B)))
     (fun b _ => BatchLimit.netGradW_hasDerivAt hact (hℓ b) W U v (C.x b) i j)).const_mul (1 / (C.B : ℝ))
   exact h
@@ -44,7 +46,7 @@ theorem bGradU_hasDerivAt (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d �
     (j : Fin C.d) :
     HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
         ℓ b (BatchLimit.netOut act W (fun k l => U k l + if k = i ∧ l = j then t else 0) v (C.x b)))
-      (bGradU C act dact dl W U v i j) 0 := by
+      (meanGradU act dact C.B C.x dl W U v i j) 0 := by
   have h := (HasDerivAt.fun_sum (u := (Finset.univ : Finset (Fin C.B)))
     (fun b _ => BatchLimit.netGradU_hasDerivAt hact (hℓ b) W U v (C.x b) i j)).const_mul (1 / (C.B : ℝ))
   exact h

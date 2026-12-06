@@ -12,6 +12,8 @@ open Finset Matrix
 
 noncomputable section
 
+open TensorEngine.BatchLimit (meanGradW meanGradV batchMean)
+
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core apply_core apply_coreT gramN)
@@ -34,8 +36,8 @@ variable {C μ ks act dact dl η lam ε0 Ws}
 lemma muInv_dir (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t)
     (hn : 0 < n) :
     Matrix.of (Ops.orthogonalise ks (ε0 / Real.sqrt n)
-        (fun i j => bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
-          + μ * (μ * (ST t).2.2.2 i j + bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j)))
+        (fun i j => meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
+          + μ * (μ * (ST t).2.2.2 i j + meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j)))
       = Matrix.of (fun i (s : Fin ((t + 1) * C.B)) => DD s i) * ((1 / (n : ℝ)) • CC t)
           * (Matrix.of (fun j (r : Fin ((t + 1) * C.B)) => XX r j))ᵀ := by
   rw [muInv_nest hB htT hI, orthogonalise_core hn]
@@ -92,7 +94,7 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
     ring
   · have hn := nz_of i
     show bStepV C act dl η (ST t).2.1 (ST t).1 (ST t).2.2.1 i = _
-    unfold bStepV bGradV
+    unfold bStepV meanGradV batchMean
     rw [vB_blocks C μ ks (nzExec ε0) act dact dl η lam _ _ t, ← hI.2.1 i]
     have hs : ∀ b : Fin C.B, BatchLimit.netGradV act (dl b) (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
         = dl b (MO (C.lay.outIdx (t * C.B + b))) * (1 / (n : ℝ))
@@ -105,7 +107,7 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
     simp only [Finset.mul_sum]
     refine Finset.sum_congr rfl fun b _ => ?_
     field_simp
-  · show μ * (ST t).2.2.2 i j + bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j = _
+  · show μ * (ST t).2.2.2 i j + meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j = _
     rw [hI.2.2.1 i j, muInv_gradW htT.le hI i j, Fin.sum_univ_castSucc]
     simp only [Fin.val_castSucc, Fin.val_last, show t + 1 - 1 - t = 0 by omega, pow_zero, one_mul]
     rw [Finset.mul_sum]
@@ -120,8 +122,8 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
       field_simp
     have hdir := muInv_dir hB htT hI hn0
     set O := Ops.orthogonalise ks (ε0 / Real.sqrt n)
-        (fun i j => bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
-          + μ * (μ * (ST t).2.2.2 i j + bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j))
+        (fun i j => meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
+          + μ * (μ * (ST t).2.2.2 i j + meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j))
       with hOdef
     have hO : ∑ j, O i j * x j
         = ∑ s : Fin ((t + 1) * C.B), (∑ r : Fin ((t + 1) * C.B), CC t s r * ((∑ j, XX r j * x j) / n)) * DD s i := by
@@ -136,10 +138,10 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
       simp only [Matrix.smul_apply, smul_eq_mul]
       ring
     show (∑ j, (muonStep μ ks lam ε0 (ST t).2.1
-        (bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1) (ST t).2.2.2).1 i j * x j)
+        (meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1) (ST t).2.2.2).1 i j * x j)
           * (1 / Real.sqrt n) = _
     have hsplit : (∑ j, (muonStep μ ks lam ε0 (ST t).2.1
-        (bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1) (ST t).2.2.2).1 i j * x j)
+        (meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1) (ST t).2.2.2).1 i j * x j)
         = (∑ j, (ST t).2.1 i j * x j) - lam * Real.sqrt n * ∑ j, O i j * x j := by
       unfold muonStep
       rw [Finset.mul_sum, ← Finset.sum_sub_distrib]
@@ -160,8 +162,8 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
       field_simp
     have hdir := muInv_dir hB htT hI hn0
     set O := Ops.orthogonalise ks (ε0 / Real.sqrt n)
-        (fun i j => bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
-          + μ * (μ * (ST t).2.2.2 i j + bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j))
+        (fun i j => meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j
+          + μ * (μ * (ST t).2.2.2 i j + meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1 i j))
       with hOdef
     have hO : ∑ l, y l * O l j
         = ∑ r : Fin ((t + 1) * C.B), (∑ s : Fin ((t + 1) * C.B), CC t s r * ((∑ l, DD s l * y l) / n)) * XX r j := by
@@ -176,10 +178,10 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
       simp only [Matrix.smul_apply, smul_eq_mul]
       ring
     show (∑ l, y l * (muonStep μ ks lam ε0 (ST t).2.1
-        (bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1) (ST t).2.2.2).1 l j)
+        (meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1) (ST t).2.2.2).1 l j)
           * (1 / Real.sqrt n) = _
     have hsplit : (∑ l, y l * (muonStep μ ks lam ε0 (ST t).2.1
-        (bGradW C act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1) (ST t).2.2.2).1 l j)
+        (meanGradW act dact C.B C.x dl (ST t).2.1 (ST t).1 (ST t).2.2.1) (ST t).2.2.2).1 l j)
         = (∑ l, y l * (ST t).2.1 l j) - lam * Real.sqrt n * ∑ l, y l * O l j := by
       unfold muonStep
       rw [Finset.mul_sum, ← Finset.sum_sub_distrib]

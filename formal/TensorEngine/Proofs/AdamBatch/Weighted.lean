@@ -27,12 +27,7 @@ lemma reg_weightedTanhCfg (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < 
     Reg (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) where
   act := (reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε).act
   dact := (reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε).dact
-  dl := fun b _ => by
-    obtain ⟨L, hL0, hL⟩ := lip_ylogistic (ys b)
-    refine ⟨|w b| * L, by positivity, fun f f' => ?_⟩
-    show |w b * ylogistic (ys b) f - w b * ylogistic (ys b) f'| ≤ _
-    rw [← mul_sub, abs_mul, mul_assoc]
-    exact mul_le_mul_of_nonneg_left (hL f f') (abs_nonneg _)
+  dl := fun b _ => lip_weighted_ylogistic (w b) (ys b)
   actB := (reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε).actB
   dactB := (reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε).dactB
   β₂pos := hβ₂
@@ -67,19 +62,13 @@ def sCoef (B B' : ℕ) (σ mult : ℕ → ℕ) (s ys : ℕ → ℝ) (b : ℕ) : 
 
 variable {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B')
 include hB hB'
-lemma weight_ne_zero {mult : ℕ → ℕ} {u : ℕ} (hmult : 0 < mult u) : (B' : ℝ) * mult u / B ≠ 0 := by
-  have : (0 : ℝ) < B := by exact_mod_cast hB
-  have : (0 : ℝ) < B' := by exact_mod_cast hB'
-  have : (0 : ℝ) < mult u := by exact_mod_cast hmult
-  positivity
-
 /-- The loss derivative of a nonzero-sign sample at s_b f is s_b / w times its class's weighted one at f. -/
 lemma dl_signed {σ mult : ℕ → ℕ} {s ys κ : ℕ → ℝ} (hmap : ∀ b < B, σ b < B')
     (hsgn : ∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) (hκ : ∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b))
     (hmult : ∀ u < B', 0 < mult u) {b : ℕ} (hb : b < B) (h0 : s b ≠ 0) (f : ℝ) :
     GenX.ylogistic (ys b) (s b * f)
       = s b * ((B' : ℝ) * mult (σ b) / B)⁻¹ * ((B' : ℝ) * mult (σ b) / B * GenX.ylogistic (κ (σ b)) f) := by
-  have hw := weight_ne_zero hB hB' (hmult _ (hmap b hb))
+  have hw := multiplicity_weight_ne_zero hB hB' (hmult _ (hmap b hb))
   have hss : s b * s b = 1 := by rcases hsgn b hb with h | h | h <;> simp_all
   have e := GenX.ylogistic_smul (s b) (ys b) f
   rw [hκ b hb h0] at e

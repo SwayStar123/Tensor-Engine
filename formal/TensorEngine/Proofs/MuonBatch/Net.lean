@@ -6,7 +6,7 @@
    Per sample (as in `MlpDefs.lean`, input dimension d instead of 2): h1 = `Ops.linear 1 U x`,
    h2 = `Ops.linear (1/√n) W act(h1)`, f = `Ops.linear (1/n) [v] act(h2)`, δh2 = ℓ'(f) v act'(h2),
    δx1 = `Ops.linearT (1/√n) W δh2`, ∂ℓ/∂v_i = ℓ'(f) act(h2_i)/n, ∂ℓ/∂W_ij = δh2_i act(h1_j)/(n√n),
-   ∂ℓ/∂U_ik = δx1_i act'(h1_i) x_k/n (`Net`-section theorems below: these are the derivatives of ℓ ∘ f). -/
+   ∂ℓ/∂U_ik = δx1_i act'(h1_i) x_k/n (the coordinate derivatives are proved in `Grad.lean`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.MuonBatch.Defs
 import TensorEngine.Proofs.BatchLimit.Sample
@@ -17,6 +17,8 @@ set_option linter.deprecated false
 open Finset
 
 noncomputable section
+
+open TensorEngine.BatchLimit (meanGradU meanGradW meanGradV)
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
@@ -29,27 +31,15 @@ section Batch
 
 variable (C : Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) {n : ℕ}
 
-/-- Gradient of the batch-mean loss (1/B) Σ_b ℓ_b(f(x_b)) on W (per-sample loss derivatives ℓ'_b = `dl b`). -/
-def bGradW (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) : Fin n → Fin n → ℝ :=
-  fun i j => 1 / (C.B : ℝ) * ∑ b : Fin C.B, BatchLimit.netGradW act dact (dl b) W U v (C.x b) i j
-
-/-- Gradient of the batch-mean loss on U. -/
-def bGradU (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) : Fin n → Fin C.d → ℝ :=
-  fun i k => 1 / (C.B : ℝ) * ∑ b : Fin C.B, BatchLimit.netGradU act dact (dl b) W U v (C.x b) i k
-
-/-- Gradient of the batch-mean loss on v. -/
-def bGradV (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) : Fin n → ℝ :=
-  fun i => 1 / (C.B : ℝ) * ∑ b : Fin C.B, BatchLimit.netGradV act (dl b) W U v (C.x b) i
-
 variable (η : ℝ)
 
 /-- U after one SGD step (learning rate η n). -/
 def bStepU (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) : Fin n → Fin C.d → ℝ :=
-  fun i k => U i k - η * n * bGradU C act dact dl W U v i k
+  fun i k => U i k - η * n * meanGradU act dact C.B C.x dl W U v i k
 
 /-- v after one SGD step (learning rate η n). -/
 def bStepV (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) : Fin n → ℝ :=
-  fun i => v i - η * n * bGradV C act dl W U v i
+  fun i => v i - η * n * meanGradV act C.B C.x dl W U v i
 
 end Batch
 
@@ -69,7 +59,7 @@ def muState (ε0 : ℝ) :
       fun i => muRw C μ ks (nzExec ε0) act dact dl η lam Ws i C.d, fun _ _ => 0)
   | t + 1 =>
       let S := muState ε0 t
-      let G := bGradW C act dact dl S.2.1 S.1 S.2.2.1
+      let G := meanGradW act dact C.B C.x dl S.2.1 S.1 S.2.2.1
       (bStepU C act dact dl η S.2.1 S.1 S.2.2.1, (muonStep μ ks lam ε0 S.2.1 G S.2.2.2).1,
        bStepV C act dl η S.2.1 S.1 S.2.2.1, (muonStep μ ks lam ε0 S.2.1 G S.2.2.2).2)
 

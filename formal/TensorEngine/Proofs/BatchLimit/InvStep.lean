@@ -79,14 +79,14 @@ variable {n : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin c.d → ℝ)
 lemma stepU_eq (i : Fin n) (j : Fin c.d) :
     c.stepU W U v i j = U i j - (c.η * n * (1 / (c.B : ℝ))) * ∑ b : Fin c.B,
       (1 / (n : ℝ) * netDx1 c.act c.dact (c.dl b) W U v (c.inp b) i * c.dact (netH1 U (c.inp b) i)) * c.inp b j := by
-  simp only [stepU, netGradU]
+  simp only [stepU, meanGradU, batchMean, netGradU]
   ring
 
 lemma stepW_eq (i j : Fin n) :
     c.stepW W U v i j = W i j - (c.η * n * (1 / (c.B : ℝ))) * ∑ b : Fin c.B,
       (1 / (n : ℝ) * netDelta2 c.act c.dact (c.dl b) W U v (c.inp b) i * (1 / Real.sqrt n))
         * c.act (netH1 U (c.inp b) j) := by
-  simp only [stepW, netGradW]
+  simp only [stepW, meanGradW, batchMean, netGradW]
   have : ∀ b : Fin c.B, 1 / (n : ℝ) * netDelta2 c.act c.dact (c.dl b) W U v (c.inp b) i
       * c.act (netH1 U (c.inp b) j) * (1 / Real.sqrt n)
       = (1 / (n : ℝ) * netDelta2 c.act c.dact (c.dl b) W U v (c.inp b) i * (1 / Real.sqrt n))
@@ -97,7 +97,7 @@ lemma stepW_eq (i j : Fin n) :
 lemma stepV_eq (i : Fin n) :
     c.stepV W U v i = v i - (c.η * n * (1 / (c.B : ℝ))) * ∑ b : Fin c.B,
       netGradV c.act (c.dl b) W U v (c.inp b) i := by
-  simp only [stepV]
+  simp only [stepV, meanGradV, batchMean]
   ring
 
 end StepEqs

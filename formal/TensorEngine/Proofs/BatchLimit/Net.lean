@@ -26,18 +26,15 @@ variable {n : ℕ}
 
 /-- U after one batch SGD step (learning rate η n, mean over the B batch examples). -/
 def stepU (W : Fin n → Fin n → ℝ) (U : Fin n → Fin c.d → ℝ) (v : Fin n → ℝ) : Fin n → Fin c.d → ℝ :=
-  fun i j => U i j - c.η * n * ((1 / (c.B : ℝ)) *
-    ∑ b : Fin c.B, netGradU c.act c.dact (c.dl b) W U v (c.inp b) i j)
+  fun i j => U i j - c.η * n * meanGradU c.act c.dact c.B c.inp c.dl W U v i j
 
 /-- W after one batch SGD step. -/
 def stepW (W : Fin n → Fin n → ℝ) (U : Fin n → Fin c.d → ℝ) (v : Fin n → ℝ) : Fin n → Fin n → ℝ :=
-  fun i j => W i j - c.η * n * ((1 / (c.B : ℝ)) *
-    ∑ b : Fin c.B, netGradW c.act c.dact (c.dl b) W U v (c.inp b) i j)
+  fun i j => W i j - c.η * n * meanGradW c.act c.dact c.B c.inp c.dl W U v i j
 
 /-- v after one batch SGD step. -/
 def stepV (W : Fin n → Fin n → ℝ) (U : Fin n → Fin c.d → ℝ) (v : Fin n → ℝ) : Fin n → ℝ :=
-  fun i => v i - c.η * n * ((1 / (c.B : ℝ)) *
-    ∑ b : Fin c.B, netGradV c.act (c.dl b) W U v (c.inp b) i)
+  fun i => v i - c.η * n * meanGradV c.act c.B c.inp c.dl W U v i
 
 end Step
 
