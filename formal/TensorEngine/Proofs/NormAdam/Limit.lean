@@ -26,7 +26,7 @@ open Stab GenX Limits InProb
 
 /-- The trained row quantities: 0 = h1_t, 1 = x1_t (normalised activation), 2 = h2_t, 3 = v_t, 4 = δh2_t,
     5 = the gain g_t. -/
-def trainQ (c : Cfg) (k : Fin 6) (t : ℕ) : (ℕ → ℝ) → (ℕ → ℝ) → ℝ :=
+def trainQ (c : Cfg) [AdamMlp.Plan c.adam] (k : Fin 6) (t : ℕ) : (ℕ → ℝ) → (ℕ → ℝ) → ℝ :=
   ![fun u z => h1 c u z t, fun u z => x1 c u z t, fun u z => h2 c u z t, fun u z => vv c u z t,
     fun u z => dd c u z t, fun u z => gm c u z t] k
 
@@ -43,16 +43,6 @@ section Prog
 
 variable {c : Cfg} {T : ℕ}
 
-/-- A Lipschitz act' as an expression has no kink. -/
-lemma kinkFree_fnE (Fs Gs : OuterFns) : KinkFree c T (NonSmooth.fnE c.dact (.var 0)) Fs Gs :=
-  ⟨fun _ _ => AdamMlp.noKink_fnE _, fun _ _ => AdamMlp.noKink_fnE _⟩
-
-/-- The hypotheses for the constructed pair. -/
-lemma pwHyp {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
-    (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T)) :
-    PwHyp c T e (Fstar c T) (Gstar c T) :=
-  ⟨hc, hb, he, hde, (outerPL_star hc he.wf hde T).1, (outerPL_star hc he.wf hde T).2, hk⟩
-
 section Rows
 
 /-- On the weights where the program's scale is the executed one, the network's trained quantities are the
@@ -68,6 +58,24 @@ lemma netQ_eq {n : ℕ} {Ws : Idx (K T + 1) n → ℝ} (hs : ScaleOK c T Ws) {t 
   · exact hv i
   · exact hd i
   · exact hg i
+
+end Rows
+
+section Entry
+
+variable [AdamMlp.Plan c.adam]
+
+/-- A Lipschitz act' as an expression has no kink. -/
+lemma kinkFree_fnE (Fs Gs : OuterFns) : KinkFree c T (NonSmooth.fnE c.dact (.var 0)) Fs Gs :=
+  ⟨fun _ _ => AdamMlp.noKink_fnE _, fun _ _ => AdamMlp.noKink_fnE _⟩
+
+/-- The hypotheses for the constructed pair. -/
+lemma pwHyp {e : NonSmooth.PExpr 1} (hc : EntryRegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
+    (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T)) :
+    PwHyp c T e (Fstar c T) (Gstar c T) :=
+  ⟨hc, hb, he, hde, (outerPL_star hc he.wf hde T).1, (outerPL_star hc he.wf hde T).2, hk⟩
+
+section Rows
 
 variable {e : NonSmooth.PExpr 1} {Fs Gs : OuterFns} (H : PwHyp c T e Fs Gs)
 include H
@@ -94,7 +102,7 @@ lemma trained_close (hcons : Consistent c T Fs Gs) {t : ℕ} (ht : t ≤ T) (k :
 
 end Rows
 
-variable {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
+variable {e : NonSmooth.PExpr 1} (hc : EntryRegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
   (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T))
 include hc hb he hde hk
 
@@ -135,6 +143,8 @@ theorem prog_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d
     (fun d => trained_close H (consistent_star c T) (hsel d) (sel d).1) hf
 
 omit hc hb he hde hk
+
+end Entry
 
 end Prog
 

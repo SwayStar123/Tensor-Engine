@@ -15,13 +15,13 @@ namespace TensorEngine.Programs.NormAdamExec
 
 open GenX
 
-variable (c : Cfg)
+variable (c : Cfg) [AdamMlp.Plan c.adam]
 
 /-! ### Unfolding equations -/
 
 lemma hg_succ (u z : ℕ → ℝ) (t : ℕ) :
-    hg c u z (t + 1) = (h1 c u z t - c.η * adS c (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r),
-      gm c u z t - c.ηG * adS c (fun r : Fin (t + 1) => gG c u z r)) := by
+    hg c u z (t + 1) = (AdamMlp.uCarry c.adam 1 (h1 c u z t) - c.η * AdamMlp.uDir c.adam t (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r),
+      AdamMlp.vCarry c.adam 1 (gm c u z t) - c.ηG * AdamMlp.vDir c.adam t (fun r : Fin (t + 1) => gG c u z r)) := by
   rw [hg]
   rfl
 
@@ -29,11 +29,11 @@ lemma h1_zero (u z : ℕ → ℝ) : h1 c u z 0 = u 0 := by unfold h1; rw [hg]
 lemma gm_zero (u z : ℕ → ℝ) : gm c u z 0 = c.γ := by unfold gm; rw [hg]
 
 lemma h1_succ (u z : ℕ → ℝ) (t : ℕ) :
-    h1 c u z (t + 1) = h1 c u z t - c.η * adS c (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r) := by
+    h1 c u z (t + 1) = AdamMlp.uCarry c.adam 1 (h1 c u z t) - c.η * AdamMlp.uDir c.adam t (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r) := by
   rw [h1, hg_succ]
 
 lemma gm_succ (u z : ℕ → ℝ) (t : ℕ) :
-    gm c u z (t + 1) = gm c u z t - c.ηG * adS c (fun r : Fin (t + 1) => gG c u z r) := by
+    gm c u z (t + 1) = AdamMlp.vCarry c.adam 1 (gm c u z t) - c.ηG * AdamMlp.vDir c.adam t (fun r : Fin (t + 1) => gG c u z r) := by
   rw [gm, hg_succ]
 
 /-! ### Row functions -/
@@ -128,7 +128,8 @@ lemma vv_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u'
   rw [hu 1 (by unfold muI; omega)]
   congr 2
   refine Finset.sum_congr rfl fun s _ => ?_
-  congr 1
+  apply congrArg (AdamMlp.vCarry c.adam (t - 1 - s))
+  apply congrArg (AdamMlp.vDir c.adam s)
   funext r
   have h1 := s.isLt
   have h2 := r.isLt

@@ -20,7 +20,7 @@ namespace TensorEngine.Programs.NormAdamExec
 
 open Stab GenX GenX.NonSmooth Limits InProb
 
-variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
+variable (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns)
 
 abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K T + 1) := fun _ Ws i => q (aA c T Ws i) (aZ c T Ws i)
 abbrev iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K T + 1) := fun _ Ws i => q (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)

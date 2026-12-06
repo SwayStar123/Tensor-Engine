@@ -52,7 +52,7 @@ lemma scaleOK_clip {T n : ℕ} {Ws : Idx (K T + 1) n → ℝ}
     row. -/
 lemma h1_sub_le (hc : AdamMlp.RegA c.adam) (T : ℕ) :
     ∃ R, ∀ p : Cfg, p.toCfg = c → ∀ t ≤ T, ∀ u z, |h1 p u z t - u 0| ≤ R := by
-  choose B hB0 hB using fun t => AdamMlp.Uf_bound hc t
+  choose B hB0 hB using fun t => AdamMlp.Uf_bound hc.entry t
   refine ⟨|c.η| * ∑ t ∈ range (T + 1), B t, fun p hp t ht u z => ?_⟩
   subst hp
   rw [h1_eq_Uf, sub_sub_cancel_left, abs_neg, abs_mul]
@@ -181,13 +181,12 @@ theorem norm_adam_pw_eps0_limit {e : NonSmooth.PExpr 1} (hc : AdamMlp.RegA c.ada
   have hH : PwHyp p T e (Fstar p T) (Gstar p T) := pwHyp hreg hb he hde hkδ
   -- the ramp average of ±h1_0 converges to I and bounds every moment μ_t from below
   have hY : ToConst (M := K T + 1) (fun n Ws => (∑ i, ramp m (y₀ + R) (s * aA p T Ws i 0)) / n) I := by
-    have h := prog_pw_avg_limit hreg hb he hde hkδ (D := 1) (fun _ => (0, 0))
+    have h := prog_pw_avg_limit hreg.entry hb he hde hkδ (D := 1) (fun _ => (0, 0))
       (fun _ => Nat.zero_le T) (ramp_pl m (y₀ + R) hs)
     simp only [trainQ_h1_zero] at h
     have hu : ∀ ξ, uStar p T (Fstar p T) (Gstar p T) ξ 0 = ξ ⟨0, hK⟩ := fun ξ =>
       piv_row_first p T (Fstar p T) (Gstar p T) (show 0 < 2 by omega) hK ξ
-    simp only [hu] at h
-    exact h
+    simpa only [hu] using h
   have hge : ∀ t ≤ T, ∀ n (Ws : Idx (K T + 1) n → ℝ),
       (∑ i, ramp m (y₀ + R) (s * aA p T Ws i 0)) / n ≤ momE p T (muI t) n Ws := fun t ht n Ws => by
     unfold momE
@@ -210,7 +209,7 @@ theorem norm_adam_pw_eps0_limit {e : NonSmooth.PExpr 1} (hc : AdamMlp.RegA c.ada
         ∀ i, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) = aZ p T Ws i (5 * t) :=
     fun n Ws hWs t ht => by
       have h := run_identity (scaleOK_clip hWs) ht
-      rw [init_toCfg, hpc] at h
+      rw [init_toCfg] at h
       exact ⟨h.1, h.2.2.1⟩
   refine ⟨fun t ht ξ => ?_, ?_, fun t ht => ?_, fun sel hsel f L hf => ?_⟩
   · have hz : zStar p T (Fstar p T) (Gstar p T) ξ (5 * t) = mStar p T (Fstar p T) (Gstar p T) (muI t) :=

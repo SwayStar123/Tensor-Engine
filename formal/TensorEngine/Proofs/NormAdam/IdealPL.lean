@@ -52,6 +52,19 @@ lemma Reg.adam (hc : Reg c) : AdamMlp.Reg c.adam :=
 
 lemma RegA.adam (hc : RegA c) : AdamMlp.RegA c.adam := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
 
+/-- The history and normalization regularity used by the entry-form limit. -/
+structure EntryRegA (c : Cfg) [AdamMlp.Plan c.adam] : Prop where
+  adam : AdamMlp.EntryRegA c.adam
+  scale : Lip c.scale
+  scalePos : ∀ m, 0 < c.scale m
+
+theorem EntryRegA.act [AdamMlp.Plan c.adam] (h : EntryRegA c) : Lip c.act := h.adam.act
+theorem EntryRegA.dl [AdamMlp.Plan c.adam] (h : EntryRegA c) : Lip c.dl := h.adam.dl
+
+theorem RegA.entry (h : RegA c) : EntryRegA c := ⟨h.adam.entry, h.scale, h.scalePos⟩
+
+instance : Coe (RegA c) (EntryRegA c) := ⟨RegA.entry⟩
+
 lemma plx_cube {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Plx f) : Plx fun v => f v ^ 3 :=
   LocPL.congr (fun _ v => by ring) ((hf.mul hf).mul hf)
 

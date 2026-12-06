@@ -21,7 +21,7 @@ namespace TensorEngine.Programs.NormAdamExec
 
 open Stab GenX Limits InProb
 
-variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
+variable {c : Cfg} [AdamMlp.Plan c.adam] {T : ℕ} {Fs Gs : OuterFns}
 
 /-! ### Moments -/
 
@@ -73,12 +73,12 @@ end Calc
 section Ind
 
 /-- The moment hosted by instruction k: executed and ideal values agree in the limit. -/
-abbrev MomClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (k : ℕ) : Prop :=
+abbrev MomClose (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns) (k : ℕ) : Prop :=
   ToZero fun n Ws => momE c T k n Ws - momI c T Fs Gs k n Ws
 
 /-- The forward part of step t is close: h1_t, g_t, x1_t, μ_t, the forward outer event, h2_t, v_t, f_t, gV_t,
     δh2_t. -/
-def FwdClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
+def FwdClose (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
   CQ c T Fs Gs (fun u z => h1 c u z t) ∧ CQ c T Fs Gs (fun u z => gm c u z t) ∧
   CQ c T Fs Gs (fun u z => x1 c u z t) ∧ MomClose c T Fs Gs (muI t) ∧
   CQ c T Fs Gs (fun _ z => z (5 * t + 1)) ∧ CQ c T Fs Gs (fun u z => h2 c u z t) ∧
@@ -87,14 +87,14 @@ def FwdClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
 
 /-- Everything of step t is close, including its backward part: the transposed event, δx1_t, τ_t, dA_t and the
     scaled signal s(μ_t) δx1_t (a factor of the gain gradient gG_t). -/
-def StepClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
+def StepClose (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
   FwdClose c T Fs Gs t ∧ CQ c T Fs Gs (fun _ z => z (5 * t + 3)) ∧ CQ c T Fs Gs (fun u z => dx c u z t) ∧
   MomClose c T Fs Gs (tauI t) ∧ CQ c T Fs Gs (fun u z => dA c u z t) ∧
   CQ c T Fs Gs (fun u z => c.scale (z (5 * t)) * dx c u z t)
 
-abbrev StepsClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop := ∀ r < t, StepClose c T Fs Gs r
+abbrev StepsClose (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop := ∀ r < t, StepClose c T Fs Gs r
 
-abbrev ColsClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (B : ℕ) : Prop := ∀ s < B, CQ c T Fs Gs fun u _ => u s
+abbrev ColsClose (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns) (B : ℕ) : Prop := ∀ s < B, CQ c T Fs Gs fun u _ => u s
 
 variable {e : NonSmooth.PExpr 1} (H : PwHyp c T e Fs Gs) (hcons : Consistent c T Fs Gs)
 include H hcons
@@ -115,12 +115,12 @@ lemma step_x1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
         rw [h1e, gme]
         exact ⟨hcol 0 (by unfold muI; omega), rowClose_const _⟩
     | succ t =>
-        have he : (fun u z => h1 c u z (t + 1)) = fun u z => h1 c u z t
-            - c.η * adS c (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r) := by
+        have he : (fun u z => h1 c u z (t + 1)) = fun u z => AdamMlp.uCarry c.adam 1 (h1 c u z t)
+            - c.η * AdamMlp.uDir c.adam t (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r) := by
           funext u z
           exact h1_succ c u z t
-        have hge : (fun u z => gm c u z (t + 1)) = fun u z => gm c u z t
-            - c.ηG * adS c (fun r : Fin (t + 1) =>
+        have hge : (fun u z => gm c u z (t + 1)) = fun u z => AdamMlp.vCarry c.adam 1 (gm c u z t)
+            - c.ηG * AdamMlp.vDir c.adam t (fun r : Fin (t + 1) =>
               (c.scale (z (5 * r)) * dx c u z r) * aa c u z r) := by
           funext u z
           have hr : (fun r : Fin (t + 1) => gG c u z r)
@@ -129,13 +129,14 @@ lemma step_x1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
               unfold gG sc
               ring
           rw [gm_succ, hr]
-        rw [he, hge]
-        obtain ⟨L, hL0, hL⟩ := AdamMlp.adS_lip H.hc.β₂pos H.hc.β₂lt H.hc.εAdam (c := c.adam) (t + 1)
-        obtain ⟨Ba, -, hBa⟩ := AdamMlp.adS_bound H.hc.β₂pos H.hc.β₂lt H.hc.εAdam (c := c.adam) (t + 1)
-        refine ⟨rowClose_sub (hS t (Nat.lt_succ_self t)).1.1 (rowClose_const_mul (rowClose_vec (fun r => ?_) hL) _),
-          rowClose_sub (hS t (Nat.lt_succ_self t)).1.2.1 (rowClose_const_mul (CQ_lip_mul H (fun r => ?_)
+        simp only [he, hge, AdamMlp.uCarry_eq, AdamMlp.vCarry_eq]
+        obtain ⟨-, Lu, -, hu⟩ := H.hc.adam.input t
+        obtain ⟨Ba, Lv, hBa, hv⟩ := H.hc.adam.readout t
+        refine ⟨rowClose_sub (rowClose_const_mul (hS t (Nat.lt_succ_self t)).1.1 _)
+            (rowClose_const_mul (rowClose_vec (fun r => ?_) hu) _),
+          rowClose_sub (rowClose_const_mul (hS t (Nat.lt_succ_self t)).1.2.1 _) (rowClose_const_mul (CQ_lip_mul H (fun r => ?_)
             (fun r => rowClose_comp (hS r (by have := r.isLt; omega)).1.1 H.hc.act) (fun r => ?_)
-            (fun r => genPW_aa H (by have := r.isLt; omega)) hBa hL) _)⟩
+            (fun r => genPW_aa H (by have := r.isLt; omega)) hBa hv) _)⟩
         · have hr := hS r (by have := r.isLt; omega)
           have hrT : (r : ℕ) < T := by
             have := r.isLt
@@ -171,10 +172,14 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
     simp only [ite_eq_right h2]
     exact hx
   have hh2 : CQ c T Fs Gs (fun u z => h2 c u z t) :=
-    rowClose_sub (hcol (fI t) (by unfold fI oI; omega)) (rowClose_const_mul hz c.η)
+    by
+      simp only [h2, AdamMlp.mCarry_eq]
+      exact rowClose_sub (rowClose_const_mul (hcol (fI t) (by unfold fI oI; omega)) _) (rowClose_const_mul hz c.η)
   have hv : CQ c T Fs Gs (fun u z => vv c u z t) := by
-    refine rowClose_sub (hcol 1 (by unfold oI; omega)) (rowClose_const_mul (rowClose_sum fun s => ?_) c.η)
-    obtain ⟨L, -, hL⟩ := AdamMlp.adS_lip H.hc.β₂pos H.hc.β₂lt H.hc.εAdam (c := c.adam) (s + 1)
+    simp only [vv, AdamMlp.vCarry_eq]
+    refine rowClose_sub (rowClose_const_mul (hcol 1 (by unfold oI; omega)) _)
+      (rowClose_const_mul (rowClose_sum fun s => rowClose_const_mul ?_ _) c.η)
+    obtain ⟨-, L, -, hL⟩ := H.hc.adam.readout s
     exact rowClose_vec (fun r => (hS r (by have := r.isLt; have := s.isLt; omega)).1.2.2.2.2.2.2.2.2.1) hL
   have hout : MomClose c T Fs Gs (oI t) :=
     mom_close H (fun u z => psiRow_oI c t u z) hv (rowClose_comp hh2 H.hc.act) (genPW_vv H ht)
@@ -211,7 +216,9 @@ lemma step_bwd {t : ℕ} (ht : t < T) (hS : StepsClose c T Fs Gs t) (hfw : FwdCl
     simp only [ite_eq_right h2]
     exact hfw.2.2.2.2.2.2.2.2.2
   have hdx : CQ c T Fs Gs (fun u z => dx c u z t) :=
-    rowClose_sub (hcol (bI t) (by unfold bI tauI; omega)) (rowClose_const_mul hz c.η)
+    by
+      simp only [dx, AdamMlp.mCarry_eq]
+      exact rowClose_sub (rowClose_const_mul (hcol (bI t) (by unfold bI tauI; omega)) _) (rowClose_const_mul hz c.η)
   have hgdx : CQ c T Fs Gs (fun u z => dx c u z t * gm c u z t) :=
     (rowsLLN H).rowClose_mul_bdd hdx hfw.2.1 (genPW_dx H ht.le) hBg0 hBg
   have hgdxP : GenPW c T Fs Gs fun u z => dx c u z t * gm c u z t := (genPW_dx H ht.le).mul (genPW_gm H ht.le)

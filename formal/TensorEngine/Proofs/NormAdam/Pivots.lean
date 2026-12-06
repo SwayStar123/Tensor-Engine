@@ -224,7 +224,7 @@ lemma piv_shift_fI (u u' m : ℕ → ℝ) (t : ℕ) (δ : ℝ) (hu : ∀ i < fI 
   have hz : ∀ e < 5 * t + 2, idealZ c Fs Gs u m e = idealZ c Fs Gs u' m e := fun e he =>
     idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by unfold fI; omega)) (fun _ _ => rfl)
   refine ⟨?_, ?_, by rw [idealZ_out, idealZ_out]⟩
-  · unfold h2
+  · simp only [h2, AdamMlp.mCarry_adam]
     rw [hj, ← hz (5 * t + 1) (by omega)]
     ring
   · exact (vv_congr _ _ _ _ t (fun i hi => hu i (by unfold muI fI at *; omega)) fun e he => hz e (by omega)).symm
@@ -246,14 +246,14 @@ lemma piv_h1_succ (u u' m : ℕ → ℝ) (t : ℕ) (hu : ∀ i < bI t, u i = u' 
     · exact idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by unfold bI; omega)) (fun _ _ => rfl)
   have hh : ∀ r ≤ t, h1 c u (idealZ c Fs Gs u m) r = h1 c u' (idealZ c Fs Gs u' m) r := fun r hr =>
     h1_congr _ _ _ _ r (fun i hi => hu i (by unfold muI bI at *; omega)) (fun e he => hz e (by omega))
-  rw [h1_succ, ← hh t le_rfl]
+  rw [h1_succ, AdamMlp.uCarry_adam, AdamMlp.uDir_adam,  ← hh t le_rfl]
   congr 2
   congr 1
   funext r
   have hr := r.isLt
   split_ifs with h
   · rw [h, ← hh t le_rfl]
-    unfold dA dx
+    simp only [dA, dx, AdamMlp.mCarry_adam]
     rw [← hz (5 * t + 3) (by omega), ← hz (5 * t + 4) (by omega),
       sc_congr _ (idealZ c Fs Gs u m) t (fun e he => (hz e (by omega)).symm),
       aa_congr u' u _ (idealZ c Fs Gs u m) t (fun i hi => (hu i (by unfold muI bI at *; omega)).symm)
@@ -276,14 +276,14 @@ lemma piv_gm_succ (u u' m : ℕ → ℝ) (t : ℕ) (hu : ∀ i < bI t, u i = u' 
     by_cases h4 : e = 5 * t + 4
     · rw [h4, idealZ_tau, idealZ_tau]
     · exact idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by unfold bI; omega)) (fun _ _ => rfl)
-  rw [gm_succ, gm_congr u' u _ (idealZ c Fs Gs u m) t
+  rw [gm_succ, AdamMlp.vCarry_adam, AdamMlp.vDir_adam,  gm_congr u' u _ (idealZ c Fs Gs u m) t
     (fun i hi => (hu i (by unfold muI bI at *; omega)).symm) (fun e he => (hz e (by omega)).symm)]
   congr 2
   congr 1
   funext r
   have hr := r.isLt
   split_ifs with h
-  · unfold gG dx
+  · simp only [gG, dx, AdamMlp.mCarry_adam]
     rw [h, ← hz (5 * t + 3) (by omega), sc_congr _ (idealZ c Fs Gs u m) t (fun e he => (hz e (by omega)).symm),
       aa_congr u' u _ (idealZ c Fs Gs u m) t (fun i hi => (hu i (by unfold muI bI at *; omega)).symm)
         (fun e he => (hz e (by omega)).symm)]
@@ -394,7 +394,7 @@ lemma zeroRow_spec {u t : ℕ} (hu : muI t ≤ u) (hP : ∀ r < t, Piv c T Fs Gs
         · rw [← hdx l r hr]
           exact (dx_congr _ _ _ _ r (fun i hi => hlt i (by unfold tauI bI at *; omega))
             (fun e he => hz e (by omega))).symm
-        · unfold dx
+        · simp only [dx, AdamMlp.mCarry_adam]
           rw [← hz _ (by omega), hstep, mvRow_self _ hL]
           exact sub_self _
 
@@ -505,8 +505,8 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
           have hgpq : gp ≠ gq := fun h => AdamMlp.piv_adS_flip hc.adam.regA hβ0 hβ1 (fun _ => 0) one_ne_zero
             (mul_left_cancel₀ hG0 (sub_right_injective h))
           have hk : 0 < |gp - gq| := abs_pos.2 (sub_ne_zero.2 hgpq)
-          obtain ⟨B1, hB10, hB1⟩ := AdamMlp.Uf_bound hc.adam.regA t'
-          obtain ⟨B2, hB20, hB2⟩ := AdamMlp.Uf_bound hc.adam.regA (t' + 1)
+          obtain ⟨B1, hB10, hB1⟩ := AdamMlp.Uf_bound hc.adam.regA.entry t'
+          obtain ⟨B2, hB20, hB2⟩ := AdamMlp.Uf_bound hc.adam.regA.entry (t' + 1)
           set ε := |gp - gq| * |A| / (|gp - gq| + 2 * |gp| + 1)
           have hεlt : ε < |A| := by
             rw [div_lt_iff₀ (by positivity)]
@@ -580,7 +580,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
     unfold fI bI at *
     omega
-  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.adam.regA t
+  obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.adam.regA.entry t
   set u := bI t with hu
   set mo := pMom c T Fs Gs u
   set R : ℝ := 1 + |c.η| * B with hR

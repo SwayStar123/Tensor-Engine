@@ -113,7 +113,7 @@ theorem fwd_form (hη : c.η ≠ 0 ∨ c.ηG ≠ 0) (hγ : c.γ ≠ 0) (hβ0 : 0
           (idealZ c Fs Gs (pRow c T Fs Gs u (Function.update ξ ⟨bI t', hj⟩ x)) (pMom c T Fs Gs u)) (t' + 1)
         = Φ (pRow c T Fs Gs u ξ (bI t') + GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') * (x - ξ ⟨bI t', hj⟩)) := by
   obtain ⟨Bd, hBd0, hBd⟩ := AdamMlp.adS_bound H0.hc.β₂pos H0.hc.β₂lt H0.hc.εAdam (c := c.adam) (t' + 1)
-  obtain ⟨Bg, hBg0, hBg⟩ := gm_bound H0.hc t'
+  obtain ⟨Bg, hBg0, hBg⟩ := gm_bound H0.hc.entry t'
   refine ⟨|c.η| * Bd + |c.η| * Bg / |c.ηG| + 1, fun {u} hj ξ hR => ?_⟩
   set j : Fin u := ⟨bI t', hj⟩ with hjdef
   set m := pMom c T Fs Gs u with hm
@@ -254,7 +254,7 @@ theorem piv_bwd {t u : ℕ} (hdl : c.dl (fLim c T Fs Gs t) ≠ 0) (hu : u = bI t
     unfold bI at hs
     unfold fI
     omega
-  obtain ⟨Bv, hBv0, hBv⟩ := AdamMlp.Uf_bound H0.hc.adam t
+  obtain ⟨Bv, hBv0, hBv⟩ := AdamMlp.Uf_bound H0.hc.adam.entry t
   have hne1 : (⟨1, h1u⟩ : Fin u) ≠ ⟨fI t, hjlt⟩ := by
     intro h
     have := congrArg Fin.val h

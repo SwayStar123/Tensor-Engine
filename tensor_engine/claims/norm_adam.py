@@ -529,7 +529,31 @@ NORM_MLP_ADAM_GRADIENT_FACTORIZATION = Claim(
 """,
 )
 
+ENTRY_NORM_PW_AVG_LIMIT = Claim(
+    name="entry_norm_pw_avg_limit",
+    used_by="The entry-form program limit in the normalized MLP",
+    statement=("For arbitrary entry forms with bounded Lipschitz history increments and the stated row "
+               "regularity, pseudo-Lipschitz averages of the trained program rows converge in probability "
+               "to their expectation in the ideal program in the normalized MLP."),
+    terms=(),
+    lean_identity=r"""
+∀ (c : Programs.NormAdamExec.Cfg) (p : Programs.AdamMlp.Plan c.adam),
+  letI : Programs.AdamMlp.Plan c.adam := p
+  ∀ (T : ℕ) {e : Programs.GenX.NonSmooth.PExpr 1},
+    Programs.NormAdamExec.EntryRegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF →
+    (∀ x, e.eval ![x] = c.dact x) → Programs.NormAdamExec.KinkFree c T e (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) →
+    ∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ j, (sel j).2 ≤ T) →
+      ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+      Programs.InProb.ToConst (M := (Programs.NormAdamExec.K T + 1))
+        (fun n Ws => (∑ i, f fun j => Programs.NormAdamExec.trainQ c (sel j).1 (sel j).2 (Programs.NormAdamExec.aA c T Ws i) (Programs.NormAdamExec.aZ c T Ws i)) / n)
+        (∫ ξ, f (fun j => Programs.NormAdamExec.trainQ c (sel j).1 (sel j).2
+          (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)
+          (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T)))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
+    ENTRY_NORM_PW_AVG_LIMIT,
     NORM_MLP_ADAM_T_STEPS_EXECUTED,
     NORM_MLP_ADAM_OUTER_CONSISTENT,
     NORM_MLP_ADAM_PW_LIMIT,

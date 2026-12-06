@@ -7,6 +7,22 @@ import TensorEngine.Proofs.NormAdam.ReluLimit
 
 namespace TensorEngine
 
+/-- For arbitrary entry forms with bounded Lipschitz history increments and the stated row regularity, pseudo-Lipschitz averages of the trained program rows converge in probability to their expectation in the ideal program in the normalized MLP.
+    Used by: The entry-form program limit in the normalized MLP. -/
+def entry_norm_pw_avg_limit_identity : Prop :=
+  ∀ (c : Programs.NormAdamExec.Cfg) (p : Programs.AdamMlp.Plan c.adam),
+    letI : Programs.AdamMlp.Plan c.adam := p
+    ∀ (T : ℕ) {e : Programs.GenX.NonSmooth.PExpr 1},
+      Programs.NormAdamExec.EntryRegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF →
+      (∀ x, e.eval ![x] = c.dact x) → Programs.NormAdamExec.KinkFree c T e (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) →
+      ∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ j, (sel j).2 ≤ T) →
+        ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+        Programs.InProb.ToConst (M := (Programs.NormAdamExec.K T + 1))
+          (fun n Ws => (∑ i, f fun j => Programs.NormAdamExec.trainQ c (sel j).1 (sel j).2 (Programs.NormAdamExec.aA c T Ws i) (Programs.NormAdamExec.aZ c T Ws i)) / n)
+          (∫ ξ, f (fun j => Programs.NormAdamExec.trainQ c (sel j).1 (sel j).2
+            (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)
+            (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T)))
+
 /-- Exact, every width n, every weight value, no analytic hypothesis. Network (`Programs.NormAdam`, `Cfg` = (act, act', ℓ', η, β₁, β₂, ε_Adam, ε_norm, γ, η_G)): f = ⟨v, act(W x1/√n)⟩_n with x1 = `Ops.rmsnormGain ε_norm g` of act(U x) (`NormAdam.x1N`, `h2N`, `outN`: `NormNet`'s network at the state's gain, readout multiplier 1/n; U : n × 2, W : n × n, v : n, per-coordinate gain g : n with initial value γ) trained on x0 = (1, 0) by T steps of the shipped Adam with the μP lr / eps of `adam_mlp_t_steps_limit` on U, v, W and lr η_G, eps ε_Adam/n on g (`NormAdam.step`, `run`; η_G = 0 freezes the gain); the gradients `NormAdam.gradU/W/V/G` are `NormNet`'s, i.e. the derivatives through the executed `Ops.rmsnormGainVjp` when act', ℓ' are derivatives (`norm_mlp_gradient_is_derivative`). The executed program `NormAdamExec.Xexec` (`K T = 5T + 5` instructions; matrix 0 = W_0, used forward on x1_t at `fI t` (t ≤ T) and transposed on δh2_t at `bI t` (t < T); every other instruction hosts a moment) has per step t the events μ_t = (1/n) Σ_j act(h1_t,j)² (5t), yF_t,i = (1/n) Σ_j (Σ_(s<t) qW_ij(s)) x1_t,j (5t + 1), f_t (5t + 2), yB_t,j (5t + 3) and τ_t = (1/n) Σ_j g_t,j δx1_t,j act(h1_t,j) (5t + 4), with qW_ij(s) = adS((δh2_r,i x1_r,j)_(r≤s)); its row functions are x1_t = g_t act(h1_t) s(μ_t) (s the norm scale `NormAdamExec.Cfg.scale`; the network's program `Cfg.ofNet c` has s = `NormNet.sN ε_norm` = 1/sqrt(max μ 0 + ε_norm), equal to the executed 1/sqrt(μ + ε_norm) at every μ ≥ 0), h2_t, δh2_t, δx1_t, dA_t = g_t δx1_t s(μ_t) − act(h1_t) τ_t s(μ_t)³, h1_(t+1), and the gain g_(t+1) = g_t − η_G adS((δx1_r act(h1_r) s(μ_r))_(r≤t)) (`NormAdamExec.gm`). Every G-var of `Xexec` is the executed op on its input (`Ops.linear (1/√n)`, `Ops.linearT` for the transposed uses, on phiRow) and its events are the exact finite-n averages above. From the program's arrays as weights (`NormAdamExec.init`: U = [g0, 0], W = W_0, v = g1, gain γ, Adam moments 0), after t ≤ T executed Adam steps (`run_identity`) the output on x0 is f_t, the first layer h1_t, the RMS statistic ms(act(h1_t)) the event μ_t, the gain g_t, the executed RMSNorm output x1_t, h2_t, v_t and δh2_t; for t < T the signal at x1 is δx1_t and the executed norm backward `Ops.rmsnormGainVjp` is dA_t; all are row functions of the program's rows and events (events: μ_t, yF_t, f_t for t ≤ T; yB_t, τ_t for t < T). `run_identity` holds for any program whose scale is the executed one at its moments (`ScaleOK`); here it is applied to the network's program. Not covered: the iid N(0, 1) network initialization (`norm_mlp_adam_t_steps_network_law`).
     Used by: makes `norm_mlp_adam_t_steps_limit` a statement about T executed Adam steps of the normalised network with a trained gain, computed with `Ops.linear`, `Ops.linearT`, `Ops.rmsnormGain` and `Ops.rmsnormGainVjp`. -/
 def norm_mlp_adam_t_steps_executed_identity : Prop :=

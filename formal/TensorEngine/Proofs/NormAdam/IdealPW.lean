@@ -17,14 +17,14 @@ open GenX GenX.NonSmooth
 
 /-- **The no-atom hypothesis**: e has no atom along the limit pre-activations h1*_r (r < T, read by h1_(r+1)) and
     h2*_t (t ≤ T, read by δh2_t) of the ideal program of (Fs, Gs). -/
-def KinkFree (c : Cfg) (T : ℕ) (e : PExpr 1) (Fs Gs : OuterFns) : Prop :=
+def KinkFree (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (e : PExpr 1) (Fs Gs : OuterFns) : Prop :=
   (∀ r < T, e.NoKinkAtom (stdPi (K T)) fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r]) ∧
     ∀ t ≤ T, e.NoKinkAtom (stdPi (K T)) fun ξ => ![h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t]
 
-/-- The hypotheses of the act-generic closeness for a pair (Fs, Gs): `RegA c`, act' equal to the Lipschitz piecewise
+/-- The hypotheses of the act-generic closeness for a pair (Fs, Gs): `EntryRegA c`, act' equal to the Lipschitz piecewise
     expression e, bounded, without atoms along the limit pre-activations, Fs and Gs Lipschitz. -/
-structure PwHyp (c : Cfg) (T : ℕ) (e : PExpr 1) (Fs Gs : OuterFns) : Prop where
-  hc : RegA c
+structure PwHyp (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (e : PExpr 1) (Fs Gs : OuterFns) : Prop where
+  hc : EntryRegA c
   dactB : ∃ B, ∀ x, |c.dact x| ≤ B
   he : e.LipWF
   hde : ∀ x, e.eval ![x] = c.dact x
@@ -32,10 +32,10 @@ structure PwHyp (c : Cfg) (T : ℕ) (e : PExpr 1) (Fs Gs : OuterFns) : Prop wher
   hG : AdamMlp.OuterPL Gs
   hk : KinkFree c T e Fs Gs
 
-variable {c : Cfg} {T : ℕ} {e : PExpr 1} {Fs Gs : OuterFns}
+variable {c : Cfg} [AdamMlp.Plan c.adam] {T : ℕ} {e : PExpr 1} {Fs Gs : OuterFns}
 
 /-- The stage-a limit point read off the top-stage row. -/
-abbrev ptT (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (a : ℕ) (ha : a ≤ K T) : (Fin (K T) → ℝ) → Fin (a + a) → ℝ :=
+abbrev ptT (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns) (a : ℕ) (ha : a ≤ K T) : (Fin (K T) → ℝ) → Fin (a + a) → ℝ :=
   topPt (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) a ha
 
 lemma zV_ptT {a : ℕ} (ha : a ≤ K T) (ξ : Fin (K T) → ℝ) {e' : ℕ} (he' : e' + 3 ≤ a) :
@@ -77,7 +77,7 @@ theorem PwHyp.prog : ProgPW (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealP
 
 omit H in
 /-- A row functional is piecewise at the top-stage limit point (events read at the moments). -/
-abbrev GenPW (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) : GenX.RowFn → Prop :=
+abbrev GenPW (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns) : GenX.RowFn → Prop :=
   GenPWAt (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) (idealZ c Fs Gs)
 
 /-- **The frozen ideal rows obey the LLN for piecewise row functionals**, no pivot hypothesis. -/

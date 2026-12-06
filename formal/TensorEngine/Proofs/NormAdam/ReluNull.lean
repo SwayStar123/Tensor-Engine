@@ -218,6 +218,7 @@ lemma dkA_upd_self :
   unfold kap at hk
   rw [hg, hk, h3, h4, hself, sc_ideal, sc_ideal, hj]
   unfold gmk
+  simp only [mCarry_adam]
   ring
 
 omit H0 in
@@ -233,6 +234,7 @@ lemma dkG_upd_self :
   have hk := kap_upd (c := c) (T := T) (Fs := Fs) (Gs := Gs) ξ j x hj (i := r) le_rfl
   unfold dkG dx
   rw [hk, h3, hself, sc_ideal, sc_ideal, hj]
+  simp only [mCarry_adam]
   ring
 
 end Update

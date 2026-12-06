@@ -44,7 +44,7 @@ lemma oI_lt_K {t : ℕ} (h : t ≤ T) : oI t < K T := by unfold oI K; omega
 lemma bI_lt_K {t : ℕ} (h : t < T) : bI t < K T := by unfold bI K; omega
 lemma tauI_lt_K {t : ℕ} (h : t < T) : tauI t < K T := by unfold tauI K; omega
 
-variable (c : Cfg) (t : ℕ) (u z : ℕ → ℝ)
+variable (c : Cfg) [AdamMlp.Plan c.adam] (t : ℕ) (u z : ℕ → ℝ)
 
 lemma phiRow_fI : phiRow c (fI t) u z = x1 c u z t := by
   unfold phiRow fI
@@ -76,7 +76,7 @@ end Layout
 
 section Prog
 
-variable (c : Cfg) (T : ℕ) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
+variable (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
 
 local notation "Aa" => aA c T Ws
 local notation "Zz" => aZ c T Ws
@@ -115,7 +115,7 @@ lemma aZ_mu (i : Fin n) (t : ℕ) : Zz i (5 * t) = (∑ j, aa c (Aa j) (Zz j) t 
   rw [ite_eq_left (by omega), show 5 * t / 5 = t by omega]
 
 lemma aZ_fwd (i : Fin n) (t : ℕ) :
-    Zz i (5 * t + 1) = (∑ j, (∑ s : Fin t, qW c Aa Zz i j s) * x1 c (Aa j) (Zz j) t) / n := by
+    Zz i (5 * t + 1) = (∑ j, (∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s) (qW c Aa Zz i j s)) * x1 c (Aa j) (Zz j) t) / n := by
   show execZ c Aa (5 * t + 1) i = _
   rw [execZ_eq]
   unfold evExec
@@ -129,7 +129,7 @@ lemma aZ_out (i : Fin n) (t : ℕ) :
   rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega), show (5 * t + 2) / 5 = t by omega]
 
 lemma aZ_bwd (j : Fin n) (t : ℕ) :
-    Zz j (5 * t + 3) = (∑ l, (∑ s : Fin t, qW c Aa Zz l j s) * dd c (Aa l) (Zz l) t) / n := by
+    Zz j (5 * t + 3) = (∑ l, (∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s) (qW c Aa Zz l j s)) * dd c (Aa l) (Zz l) t) / n := by
   show execZ c Aa (5 * t + 3) j = _
   rw [execZ_eq]
   unfold evExec
@@ -152,6 +152,15 @@ lemma aA_first {k : ℕ} (hk : k < 2) (i : Fin n) :
   simp only [Bool.false_eq_true, ite_false, ite_eq_right (show ¬(2 ≤ k ∧ (k - 2) % 5 = 1) by omega),
     ite_eq_right (show ¬(2 ≤ k ∧ (k - 2) % 5 = 3) by omega)]
 
+end Prog
+
+section Scale
+
+variable (c : Cfg) (T : ℕ) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
+
+local notation "Aa" => aA c T Ws
+local notation "Zz" => aZ c T Ws
+
 /-- The network's start depends on the program only through the network. -/
 lemma init_toCfg : init c T Ws = init (c.toCfg : Cfg) T Ws := by
   unfold init
@@ -170,7 +179,7 @@ def ScaleOK : Prop := ∀ t ≤ T, ∀ i, c.scale (Zz i (5 * t)) = 1 / Real.sqrt
 lemma scaleOK_ofNet (c : NormAdam.Cfg) : ScaleOK c T Ws := fun t _ i =>
   NormNet.sN_of_nonneg _ (aZ_mu_nonneg c T Ws i t)
 
-end Prog
+end Scale
 
 /-! ### T executed Adam steps -/
 
@@ -241,6 +250,7 @@ lemma inv_h2 {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) (i : Fin n) :
   rw [NormAdam.h2N, NormNet.netH2N_apply]
   simp_rw [inv_x1 hs ht hI]
   rw [hI.2.2.2.1 _ i, h2, aZ_fwd c T Ws i t, aA_fI c T Ws ht i]
+  simp only [AdamMlp.mCarry_adam]
 
 lemma inv_out {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) :
     NormAdam.outN c.toCfg (Sx t) = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t)) / n := by
@@ -260,6 +270,7 @@ lemma inv_dx1 {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) (j : Fin n) :
   rw [NormAdam.dx1N, NormNet.netDx1N_apply]
   simp_rw [inv_delta2 hs ht.le hI]
   rw [hI.2.2.2.2 _ j, ← aA_bI c T Ws ht j, dx, aZ_bwd c T Ws j t]
+  simp only [AdamMlp.mCarry_adam]
 
 lemma inv_dA {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) (i : Fin n) :
     NormAdam.dAN c.toCfg (Sx t) i = dA c (Aa i) (Zz i) t :=

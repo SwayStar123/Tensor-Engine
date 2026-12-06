@@ -112,4 +112,10 @@ theorem norm_mlp_adam_gradient_factorization_identity_holds :
   intro c n S
   exact ⟨Programs.NormAdam.meanSquare_activation c S, Programs.NormAdam.gradient_factorization c S⟩
 
+theorem entry_norm_pw_avg_limit_identity_holds : entry_norm_pw_avg_limit_identity := by
+  intro c p
+  letI : Programs.AdamMlp.Plan c.adam := p
+  intro T e hc hb he hde hk D sel hsel f L hf
+  exact Programs.NormAdamExec.prog_pw_avg_limit hc hb he hde hk sel hsel hf
+
 end TensorEngine

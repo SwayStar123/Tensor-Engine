@@ -21,7 +21,7 @@ open GenX Limits AdamMlp
 
 section Pair
 
-variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
+variable (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ) (Fs Gs : OuterFns)
 
 def thStar : GenX.ParG (K T) :=
   GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) (K T)
@@ -56,7 +56,7 @@ def PairAgree (E : ℕ) (Fs Gs Fs' Gs' : OuterFns) : Prop :=
 
 section Agree
 
-variable {c : Cfg} {E : ℕ} {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree E Fs Gs Fs' Gs')
+variable {c : Cfg} [AdamMlp.Plan c.adam] {E : ℕ} {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree E Fs Gs Fs' Gs')
 include h
 
 lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ c Fs' Gs' u m e := by
@@ -145,20 +145,20 @@ lemma star_agree (ξ : Fin (K T) → ℝ) :
 
 end Agree
 
-lemma PhiF_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree (5 * t + 1) Fs Gs Fs' Gs') :
+lemma PhiF_agree {c : Cfg} [AdamMlp.Plan c.adam] (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree (5 * t + 1) Fs Gs Fs' Gs') :
     PhiF c T Fs Gs t = PhiF c T Fs' Gs' t := by
   funext ξ d
-  obtain ⟨hu, -, hz⟩ := star_agree h T ξ
+  obtain ⟨hu, -, hz⟩ := star_agree (c := c) h T ξ
   unfold PhiF rowF
   split_ifs with h1 h2
   · exact dd_congr _ _ _ _ _ (fun b hb => hu b (by unfold oI at hb; omega)) fun e he => hz e (by omega)
   · exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold muI at hb; omega)) fun e he => hz e (by omega)
   · exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold muI at hb; omega)) fun e he => hz e (by omega)
 
-lemma PhiG_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree (5 * t + 3) Fs Gs Fs' Gs') :
+lemma PhiG_agree {c : Cfg} [AdamMlp.Plan c.adam] (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree (5 * t + 3) Fs Gs Fs' Gs') :
     PhiG c T Fs Gs t = PhiG c T Fs' Gs' t := by
   funext ξ d
-  obtain ⟨hu, -, hz⟩ := star_agree h T ξ
+  obtain ⟨hu, -, hz⟩ := star_agree (c := c) h T ξ
   unfold PhiG rowG
   split_ifs with h1 h2
   · exact dd_congr _ _ _ _ _ (fun b hb => hu b (by unfold oI at hb; omega)) fun e he => hz e (by omega)
@@ -169,7 +169,7 @@ lemma PhiG_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree
 
 section Construct
 
-variable (c : Cfg) (T : ℕ)
+variable (c : Cfg) [AdamMlp.Plan c.adam] (T : ℕ)
 
 lemma Fform_causal (t : ℕ) (F G F' G' : OuterFns) (hF : ∀ t' < t, F t' = F' t') (hG : ∀ t' < t, G t' = G' t') :
     Fform c T F G t = Fform c T F' G' t := by

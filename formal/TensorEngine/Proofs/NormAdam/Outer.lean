@@ -14,15 +14,9 @@ open GenX Limits AdamMlp
 
 variable (c : Cfg)
 
-/-- The forward row of step t: (δh2_r)_(r<t), (x1_r)_(r<t), x1_t. -/
-def rowF (t : ℕ) (u z : ℕ → ℝ) : Fin (t + t + 1) → ℝ := fun d =>
-  if (d : ℕ) < t then dd c u z d else if (d : ℕ) < t + t then x1 c u z (d - t) else x1 c u z t
-
-/-- The transposed row of step t: (δh2_r)_(r<t), (x1_r)_(r<t), δh2_t. -/
-def rowG (t : ℕ) (u z : ℕ → ℝ) : Fin (t + t + 1) → ℝ := fun d =>
-  if (d : ℕ) < t then dd c u z d else if (d : ℕ) < t + t then x1 c u z (d - t) else dd c u z t
-
 variable {c}
+
+section Adam
 
 /-! ### The trained rows as accumulated Adam updates -/
 
@@ -38,7 +32,7 @@ lemma h1_eq_Uf (u z : ℕ → ℝ) (t : ℕ) :
   | zero => simp [h1_zero, Uf]
   | succ t ih =>
       rw [h1_succ, ih, Uf_succ]
-      simp only [Fin.val_castSucc]
+      simp only [Fin.val_castSucc, uCarry_adam, uDir_adam, vCarry_adam, vDir_adam]
       ring
 
 lemma gm_eq_Uf (u z : ℕ → ℝ) (t : ℕ) : gm c u z t = c.γ - c.ηG * Uf c.adam t (fun r => gG c u z r) := by
@@ -46,17 +40,39 @@ lemma gm_eq_Uf (u z : ℕ → ℝ) (t : ℕ) : gm c u z t = c.γ - c.ηG * Uf c.
   | zero => simp [gm_zero, Uf]
   | succ t ih =>
       rw [gm_succ, ih, Uf_succ]
-      simp only [Fin.val_castSucc]
+      simp only [Fin.val_castSucc, uCarry_adam, uDir_adam, vCarry_adam, vDir_adam]
       ring
 
-/-- The gain stays bounded: Adam's updates are. -/
-lemma gm_bound (hc : RegA c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ u z, |gm c u z t| ≤ B := by
-  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.adam t
-  refine ⟨|c.γ| + |c.ηG| * B, by positivity, fun u z => ?_⟩
-  rw [gm_eq_Uf]
-  refine (abs_sub _ _).trans (add_le_add_right ?_ _)
-  rw [abs_mul]
-  exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
+end Adam
+
+variable [plan : AdamMlp.Plan c.adam]
+
+variable (c)
+
+/-- The forward row of step t: (δh2_r)_(r<t), (x1_r)_(r<t), x1_t. -/
+def rowF (t : ℕ) (u z : ℕ → ℝ) : Fin (t + t + 1) → ℝ := fun d =>
+  if (d : ℕ) < t then dd c u z d else if (d : ℕ) < t + t then x1 c u z (d - t) else x1 c u z t
+
+/-- The transposed row of step t: (δh2_r)_(r<t), (x1_r)_(r<t), δh2_t. -/
+def rowG (t : ℕ) (u z : ℕ → ℝ) : Fin (t + t + 1) → ℝ := fun d =>
+  if (d : ℕ) < t then dd c u z d else if (d : ℕ) < t + t then x1 c u z (d - t) else dd c u z t
+
+variable {c}
+
+
+lemma gm_bound (hc : EntryRegA c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ u z, |gm c u z t| ≤ B := by
+  induction t with
+  | zero => exact ⟨|c.γ|, abs_nonneg _, fun _ _ => by rw [gm_zero]⟩
+  | succ t ih =>
+    obtain ⟨B, hB0, hB⟩ := ih
+    obtain ⟨A, -, hA, -⟩ := hc.adam.readout t
+    have hA0 : 0 ≤ A := (abs_nonneg _).trans (hA 0)
+    refine ⟨|plan.readout.2.c| * B + |c.ηG| * A, by positivity, fun u z => ?_⟩
+    rw [gm_succ, AdamMlp.vCarry_eq, pow_one]
+    refine (abs_sub _ _).trans ?_
+    simp only [abs_mul]
+    exact add_le_add (mul_le_mul_of_nonneg_left (hB u z) (abs_nonneg _))
+      (mul_le_mul_of_nonneg_left (hA _) (abs_nonneg _))
 
 lemma rowF_iA (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowF c t u z (iA t s) = dd c u z s := by
   unfold rowF iA; simp [s.isLt]
@@ -73,13 +89,13 @@ lemma rowG_iC (t : ℕ) (u z : ℕ → ℝ) : rowG c t u z (iC t) = dd c u z t :
 
 /-- The accumulated W update of entry (i, j) is Uf of the products δh2_r,i x1_r,j. -/
 lemma sum_qW {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s
+    ∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s) (qW c A Z i j s)
       = Uf c.adam t (fun s => rowF c t (A i) (Z i) (iA t s) * rowF c t (A j) (Z j) (iB t s)) := by
   unfold Uf qW
   simp only [rowF_iA, rowF_iB]
 
 lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s
+    ∑ s : Fin t, AdamMlp.mCarry c.adam (t - 1 - s) (qW c A Z i j s)
       = Uf c.adam t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
   unfold Uf qW
   simp only [rowG_iA, rowG_iB]

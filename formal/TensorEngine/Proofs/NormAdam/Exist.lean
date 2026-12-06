@@ -18,7 +18,7 @@ namespace TensorEngine.Programs.NormAdamExec
 open GenX GenX.NonSmooth
 open Limits (PseudoLipschitz)
 
-variable {c : Cfg} {e : PExpr 1}
+variable {c : Cfg} [AdamMlp.Plan c.adam] {e : PExpr 1}
 
 section Rows
 
@@ -72,7 +72,7 @@ lemma Gform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t) L 0 := by
 end Rows
 
 /-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (T : ℕ) :
+theorem outerPL_star (hc : EntryRegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (T : ℕ) :
     AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c T) :=
   AdamMlp.rec_outerPL _ _ (fun _ _ hF hG t => Fform_pl ⟨hc, he, hde, hF, hG⟩ T t)
     (fun _ _ hF hG t => Gform_pl ⟨hc, he, hde, hF, hG⟩ T t)

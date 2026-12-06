@@ -31,9 +31,16 @@ abbrev run := TensorEngine.Programs.NormAdam.run
 
 variable (T : ℕ) {n : ℕ}
 
+section Arrays
+
+variable [AdamMlp.Plan c.adam]
+
 abbrev aG (Ws : Idx (K T + 1) n → ℝ) : Fin n → Fin (K T) → ℝ := GenX.gvarsT (aMat T) aTr (Xexec c) n (K T) Ws
 abbrev aA (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i => eg (aG c T Ws i)
 abbrev aZ (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i e => execZ c (aA c T Ws) e i
+
+end Arrays
+
 def init (Ws : Idx (K T + 1) n → ℝ) : Net n :=
   NormAdam.netState c.toCfg (fun i => ![aA c T Ws i 0, 0], blk Ws 0, fun i => aA c T Ws i 1)
 

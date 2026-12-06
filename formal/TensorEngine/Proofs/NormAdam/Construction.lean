@@ -29,6 +29,8 @@ variable (c : Cfg)
 /-- Adam's update of an unscaled row gradient history with the base epsilon; width factors cancel. -/
 abbrev adS {t : ℕ} (g : Fin t → ℝ) : ℝ := AdamMlp.adS c.adam g
 
+variable [AdamMlp.Plan c.adam]
+
 /-! ### Layout and causal row/event functions -/
 
 def muI (t : ℕ) : ℕ := 2 + 5 * t
@@ -47,17 +49,17 @@ def aTr (k : ℕ) : Bool := decide (2 ≤ k ∧ (k - 2) % 5 = 3)
 def sc (z : ℕ → ℝ) (t : ℕ) : ℝ := c.scale (z (5 * t))
 
 /-- δx1_t (times n) = g^(bI t) − η yB_t. -/
-def dx (u z : ℕ → ℝ) (t : ℕ) : ℝ := u (bI t) - c.η * z (5 * t + 3)
+def dx (u z : ℕ → ℝ) (t : ℕ) : ℝ := AdamMlp.mCarry c.adam t (u (bI t)) - c.η * z (5 * t + 3)
 
 /-- (h1_t, g_t), the first layer and the gain: h1_(t+1) = h1_t − η adS(act'(h1_r) dA_r, r ≤ t) and
     g_(t+1) = g_t − ηG adS(gG_r, r ≤ t) (`h1_succ`, `gm_succ`; dA and gG are unfolded to keep the recursion
     structural). -/
 def hg (u z : ℕ → ℝ) : ℕ → ℝ × ℝ
   | 0 => (u 0, c.γ)
-  | t + 1 => ((hg u z t).1 - c.η * adS c (fun r : Fin (t + 1) =>
+  | t + 1 => (AdamMlp.uCarry c.adam 1 (hg u z t).1 - c.η * AdamMlp.uDir c.adam t (fun r : Fin (t + 1) =>
         c.dact (hg u z r).1 * ((hg u z r).2 * dx c u z r * sc c z r -
           c.act (hg u z r).1 * z (5 * r + 4) * sc c z r ^ 3)),
-      (hg u z t).2 - c.ηG * adS c (fun r : Fin (t + 1) => dx c u z r * c.act (hg u z r).1 * sc c z r))
+      AdamMlp.vCarry c.adam 1 (hg u z t).2 - c.ηG * AdamMlp.vDir c.adam t (fun r : Fin (t + 1) => dx c u z r * c.act (hg u z r).1 * sc c z r))
 termination_by t => t
 
 def h1 (u z : ℕ → ℝ) (t : ℕ) : ℝ := (hg c u z t).1
@@ -72,9 +74,11 @@ def gG (u z : ℕ → ℝ) (t : ℕ) : ℝ := dx c u z t * aa c u z t * sc c z t
 
 /-- The normalised activation x1_t = g_t act(h1_t) s(μ_t). -/
 def x1 (u z : ℕ → ℝ) (t : ℕ) : ℝ := gm c u z t * aa c u z t * sc c z t
-def h2 (u z : ℕ → ℝ) (t : ℕ) : ℝ := u (fI t) - c.η * z (5 * t + 1)
+def h2 (u z : ℕ → ℝ) (t : ℕ) : ℝ := AdamMlp.mCarry c.adam t (u (fI t)) - c.η * z (5 * t + 1)
 def gV (u z : ℕ → ℝ) (r : ℕ) : ℝ := c.dl (z (5 * r + 2)) * c.act (h2 c u z r)
-def vv (u z : ℕ → ℝ) (t : ℕ) : ℝ := u 1 - c.η * ∑ s : Fin t, adS c (fun r : Fin (s + 1) => gV c u z r)
+def vv (u z : ℕ → ℝ) (t : ℕ) : ℝ :=
+  AdamMlp.vCarry c.adam t (u 1) - c.η *
+    ∑ s : Fin t, AdamMlp.vCarry c.adam (t - 1 - s) (AdamMlp.vDir c.adam s (fun r => gV c u z r))
 def dd (u z : ℕ → ℝ) (t : ℕ) : ℝ := c.dl (z (5 * t + 2)) * vv c u z t * c.dact (h2 c u z t)
 
 def phiRow (k : ℕ) (u z : ℕ → ℝ) : ℝ :=
@@ -93,12 +97,12 @@ def psiRow (k : ℕ) (u z : ℕ → ℝ) : ℝ :=
 section Exec
 variable {n : ℕ}
 def qW (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) : ℝ :=
-  adS c (fun r : Fin (s + 1) => dd c (A i) (Z i) r * x1 c (A j) (Z j) r)
+  AdamMlp.mDir c.adam s (fun r => dd c (A i) (Z i) r * x1 c (A j) (Z j) r)
 def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) (i : Fin n) : ℝ :=
   if e % 5 = 0 then (∑ j, aa c (A j) (Z j) (e / 5) ^ 2) / n
-  else if e % 5 = 1 then (∑ j, (∑ s : Fin (e / 5), qW c A Z i j s) * x1 c (A j) (Z j) (e / 5)) / n
+  else if e % 5 = 1 then (∑ j, (∑ s : Fin (e / 5), AdamMlp.mCarry c.adam (e / 5 - 1 - s) (qW c A Z i j s)) * x1 c (A j) (Z j) (e / 5)) / n
   else if e % 5 = 2 then (∑ l, vv c (A l) (Z l) (e / 5) * c.act (h2 c (A l) (Z l) (e / 5))) / n
-  else if e % 5 = 3 then (∑ l, (∑ s : Fin (e / 5), qW c A Z l i s) * dd c (A l) (Z l) (e / 5)) / n
+  else if e % 5 = 3 then (∑ l, (∑ s : Fin (e / 5), AdamMlp.mCarry c.adam (e / 5 - 1 - s) (qW c A Z l i s)) * dd c (A l) (Z l) (e / 5)) / n
   else (∑ j, gm c (A j) (Z j) (e / 5) * dx c (A j) (Z j) (e / 5) * aa c (A j) (Z j) (e / 5)) / n
 def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
   GenX.events (fun A z => evExec c A (fun i b => z b i)) A e
