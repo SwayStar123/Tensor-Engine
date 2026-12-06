@@ -566,6 +566,7 @@ GRAPHS = {
     "shared_qk_attention": shared_qk_attention,
     "fixed_heads_attention": fixed_heads_attention,
     "memory_values_attention": lambda: fixed_heads_attention(memory_values=True),
+    "tempered_attention": lambda: fixed_heads_attention(tempered=True),
     "dropout_both_kinds": dropout_both_kinds,
     "rope_fixed_input": rope_on_fixed_input,
 }
@@ -1887,7 +1888,7 @@ def test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms():
     claims the Python rule reads, every aligned claim and its two-term one both occurring; with either flag sent as 0
     Lean reads two-term claims where Python read aligned ones, on the kinds whose rules read that flag, and Python
     read each aligned claim that moves with the flag 1 and none with it 0 (a Lean rule ignoring the flag disagrees)."""
-    graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
+    graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention", "tempered_attention")
     reads = {"whole_pairs": {"contract", "attend"}, "axes_match": {"attend"}}
 
     def kind(query: str) -> str:

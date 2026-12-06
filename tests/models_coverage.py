@@ -26,10 +26,11 @@ def shared_qk_attention() -> Graph:
     return g
 
 
-def fixed_heads_attention(memory_values: bool = False) -> Graph:
+def fixed_heads_attention(memory_values: bool = False, tempered: bool = False) -> Graph:
     """Unmasked attention over a fixed number of heads: its contraction and its attend sum whole pairs (`whole_pairs`
-    true; `shared_qk_attention`'s causal mask narrows them). ``memory_values``: the values are a memory input's, whose
-    position axis has no recorded extent, so the attend's key axes are not derived at one scale (`axes_match` false)."""
+    true). ``memory_values``: the values are a memory input's, whose position axis has no recorded extent, so the
+    attend's key axes are not derived at one scale (`axes_match` false). ``tempered``: a fixed scale reads the scores
+    before the softmax, so neither sums whole pairs (`base.consume`)."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
@@ -41,6 +42,8 @@ def fixed_heads_attention(memory_values: bool = False) -> Graph:
         values.layout = ("batch", ("input", "memory", 1), d)
     q, k, v = (g.linear(x, (heads, head_dim), f"W_{name}") for name, x in (("q", a), ("k", a), ("v", values)))
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
+    if tempered:
+        scores = g.scale(scores, Mono(), "tempered")
     o = g.reshape(g.attend(g.softmax(scores, "probs", mask="none"), v, "attn"), (d,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
