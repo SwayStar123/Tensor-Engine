@@ -701,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The frozen SGD field has a joint Gaussian limit](findings_log.md#2026-12-06--the-frozen-sgd-field-has-a-joint-gaussian-limit)
 - [The one-layer router's first-step logits vanish in probability](findings_log.md#2026-12-05--the-one-layer-routers-first-step-logits-vanish-in-probability)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
