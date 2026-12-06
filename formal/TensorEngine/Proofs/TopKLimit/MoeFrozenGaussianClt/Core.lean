@@ -1,7 +1,4 @@
-import TensorEngine.Generated.TopKLimit
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.CLT.IidVector
-import TensorEngine.Proofs.CLT.VectorDelta
+import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 
 /-!
 ## Proof route (P420 Astra §2, P422 §2, P423 §1)

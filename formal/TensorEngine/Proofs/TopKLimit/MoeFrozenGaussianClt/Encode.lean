@@ -1,7 +1,10 @@
-import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
-import TensorEngine.Proofs.Programs.Initial.Law
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianMatrix
+import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.Initial.Law
+import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.TopKLimit.Defs
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 
 open MeasureTheory Filter Topology
 noncomputable section

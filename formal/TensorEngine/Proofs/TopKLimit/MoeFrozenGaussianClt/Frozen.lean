@@ -2,9 +2,13 @@ import Mathlib.Analysis.Calculus.FDeriv.Measurable
 import Mathlib.Analysis.Normed.Operator.Prod
 import Mathlib.MeasureTheory.SpecificCodomains.Pi
 import Mathlib.Tactic.DeriveFintype
-import TensorEngine.Proofs.Programs.Tight
-import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.CLT.IidVector
+import TensorEngine.Proofs.CLT.VectorDelta
+import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
+import TensorEngine.Proofs.TopKLimit.Defs
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
+import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.Probability
 
 /-!
 Scalar-*clamped* program on the common iid innovation array. Instead of differentiating an
@@ -31,7 +35,7 @@ def avg {V : Type} [NormedAddCommGroup V] [NormedSpace ℝ V] {d n : ℕ}
 def HasInfluence {V : Type} [NormedAddCommGroup V] [NormedSpace ℝ V] [MeasurableSpace V]
     (d : ℕ) (X : ∀ n, Rows d n → V) (x : V) (u : Vec d → V) : Prop :=
   (∀ n, Measurable (X n)) ∧ Measurable u ∧ MemLp u 2 (stdPi d) ∧
-    (∫ z, u z ∂stdPi d) = 0 ∧ InProbTo (rowLaw d)
+    (∫ z, u z ∂stdPi d) = 0 ∧ CvP (rowLaw d)
       (fun n E => Real.sqrt n * ‖X n E - x - avg u E‖) 0
 
 def Linearized {V : Type} [NormedAddCommGroup V] [NormedSpace ℝ V] [MeasurableSpace V]
@@ -81,37 +85,6 @@ private lemma avg_const {n : ℕ} (hn : 0 < n) (E : Rows d n) (v : V) :
 private lemma cvp_dominate {Y Z : ∀ n, Rows d n → ℝ} (hZ : CvP (rowLaw d) Z 0)
     (h : ∀ᶠ n in atTop, ∀ E, |Y n E| ≤ Z n E) : CvP (rowLaw d) Y 0 :=
   cvp_zero_of_le_on (G := fun _ => Set.univ) hZ (by simp) (h.mono fun _ hn E _ => hn E)
-
-/-- Multiplication by a nonnegative tight factor preserves convergence to zero. -/
-private lemma tight_mul_cvp {Y Z : ∀ n, Rows d n → ℝ} (hY : Tight (rowLaw d) Y)
-    (hY₀ : ∀ n E, 0 ≤ Y n E) (hZ : CvP (rowLaw d) Z 0) :
-    CvP (rowLaw d) (fun n E => Y n E * Z n E) 0 := by
-  intro ε hε
-  refine ENNReal.tendsto_nhds_zero.2 fun δ hδ => ?_
-  have hδ₂ := ENNReal.half_pos hδ.ne'
-  obtain ⟨B, hB⟩ := hY (δ / 2) hδ₂
-  let M := max B 1
-  have hM : 0 < M := lt_of_lt_of_le zero_lt_one (le_max_right _ _)
-  filter_upwards [hB, ENNReal.tendsto_nhds_zero.1 (hZ (ε / M) (div_pos hε hM)) _ hδ₂]
-    with n hn hn'
-  refine (measure_mono (t := {E | B < Y n E} ∪ {E | ε / M ≤ |Z n E - 0|}) ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add hn hn').trans (ENNReal.add_halves δ).le))
-  intro E hE
-  by_contra hb
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, sub_zero, not_le] at hb
-  have hh : Y n E * |Z n E| < ε :=
-    calc
-      _ ≤ M * |Z n E| := mul_le_mul_of_nonneg_right (hb.1.trans (le_max_left _ _)) (abs_nonneg _)
-      _ < M * (ε / M) := mul_lt_mul_of_pos_left hb.2 hM
-      _ = ε := by field_simp
-  exact hh.not_ge (by simpa [abs_mul, abs_of_nonneg (hY₀ n E)] using hE)
-
-private lemma cvp_tight {Z : ∀ n, Rows d n → ℝ} (hZ : CvP (rowLaw d) Z 0) :
-    Tight (rowLaw d) Z := by
-  intro δ hδ
-  refine ⟨1, (ENNReal.tendsto_nhds_zero.1 (hZ 1 zero_lt_one) δ hδ).mono fun n hn => ?_⟩
-  exact (measure_mono fun E (hE : 1 < Z n E) => by
-    simpa using hE.le.trans (le_abs_self (Z n E))).trans hn
 
 /-- Chebyshev at a root-n threshold gives tightness of a scalar centered average. -/
 private lemma scalar_avg_tight {f : Vec d → ℝ} (hf : MemLp f 2 (stdPi d)) :
@@ -186,7 +159,8 @@ private lemma unscale_tight {Z : ∀ n, Rows d n → ℝ} (hZ : ∀ n E, 0 ≤ Z
       Set.eq_empty_iff_forall_notMem.2 fun E hE => hn.not_ge (by simpa only
         [Set.mem_ofPred_eq, sub_zero, Function.comp_apply] using hE),
       measure_empty]
-  refine cvp_dominate (tight_mul_cvp h (fun n E => mul_nonneg (Real.sqrt_nonneg _) (hZ n E)) hc) ?_
+  have hp := FirstStepTie.small_mul_tight hc h (fun n E => mul_nonneg (Real.sqrt_nonneg _) (hZ n E))
+  refine cvp_dominate hp ?_
   filter_upwards [eventually_gt_atTop 0] with n hn E
   have hs : Real.sqrt n ≠ 0 := (Real.sqrt_pos.2 (by exact_mod_cast hn)).ne'
   rw [abs_of_nonneg (hZ n E)]
@@ -199,7 +173,7 @@ private lemma influence_tight {X : ∀ n, Rows d n → V} {x : V} {u : Vec d →
   have h := avg_tight hu.2.2.1
   rw [hu.2.2.2.1] at h
   simp only [sub_zero] at h
-  refine Tight.mono (Eventually.of_forall fun n E => ?_) ((cvp_tight hu.2.2.2.2).add h)
+  refine Tight.mono (Eventually.of_forall fun n E => ?_) ((FirstStepTie.small_tight hu.2.2.2.2).add h)
   rw [← mul_add]
   apply mul_le_mul_of_nonneg_left _ (Real.sqrt_nonneg _)
   simpa only [add_comm] using norm_le_insert' (X n E - x) (avg u E)
@@ -310,12 +284,12 @@ lemma append_average {X : ∀ n, Rows d n → V} {x : V} {u : Vec d → V}
     mul_nonneg (by positivity) (Finset.sum_nonneg fun i _ => hb₀ (E i))
   have htB : Tight (rowLaw d) (fun n E => avg b E) :=
     Tight.mono (Eventually.of_forall fun n E => le_of_eq (sub_add_cancel _ _).symm)
-      ((cvp_tight hB').add (tight_const (∫ z, b z ∂stdPi d)))
+      ((FirstStepTie.small_tight hB').add (tight_const (∫ z, b z ∂stdPi d)))
   have hSB : Tight (rowLaw d) (fun n E => S n E * avg b E) :=
     ht.mul htB hbavg₀
   have hS₀ : ∀ n E, 0 ≤ S n E := fun _ _ => mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _)
-  have hT := tight_mul_cvp hSB (fun n E => mul_nonneg (hS₀ n E) (hbavg₀ n E)) hh
-  have hL := tight_mul_cvp ht hS₀ hA
+  have hT := FirstStepTie.small_mul_tight hh hSB (fun n E => mul_nonneg (hS₀ n E) (hbavg₀ n E))
+  have hL := FirstStepTie.small_mul_tight hA ht hS₀
   have he : CvP (rowLaw d) err 0 := hue
   have hE := ((CvP.const (μ := rowLaw d) ‖A‖).mul he).congr_lim (mul_zero _)
   let Z n (E : Rows d n) := err n E + S n E * avg b E * ‖h n E‖ +
@@ -324,9 +298,10 @@ lemma append_average {X : ∀ n, Rows d n → V} {x : V} {u : Vec d → V}
   let T n (E : Rows d n) := Real.sqrt n * ‖(X n E, avg (f (X n E)) E) -
     (x, m) - avg (fun z => (u z, v z)) E‖
   change CvP (rowLaw d) T 0
-  have hZ : CvP (rowLaw d) Z 0 :=
-    ((((he.add hT).congr_lim (zero_add 0)).add hL).congr_lim (zero_add 0)).add hE
-      |>.congr_lim (zero_add 0)
+  have hZ : CvP (rowLaw d) Z 0 := by
+    simpa only [Z, mul_comm ‖h _ _‖, mul_comm ‖avg D _ - A‖] using
+      ((((he.add hT).congr_lim (zero_add 0)).add hL).congr_lim (zero_add 0)).add hE
+        |>.congr_lim (zero_add 0)
   refine cvp_zero_of_le_on (μ := rowLaw d) (Y := T) (Z := Z) (G := G) hZ ?_ ?_
   · simpa only [G, Set.compl_ofPred, not_lt, sub_zero, abs_of_nonneg (norm_nonneg _)] using hh r hr
   filter_upwards [eventually_gt_atTop 0] with n hn E hEr
@@ -413,7 +388,7 @@ lemma apply_chart {X : ∀ n, Rows d n → V} {x : V} (hx : Linearized d X x)
     have hge : r ≤ ‖X n E - x‖ := le_of_not_gt fun hlt' =>
       (hb (X n E) (by simpa [Metric.mem_ball, dist_eq_norm] using hlt')).not_ge hE
     simpa [abs_of_nonneg (norm_nonneg _)] using hge
-  have hT := tight_mul_cvp ht (fun n E => mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _)) hqX
+  have hT := FirstStepTie.small_mul_tight hqX ht (fun n E => mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _))
   have hL := ((CvP.const (μ := rowLaw d) ‖A‖).mul (show CvP (rowLaw d)
     (fun n E => Real.sqrt n * ‖X n E - x - avg u E‖) 0 from hu.2.2.2.2)).congr_lim (mul_zero _)
   let T n (E : Rows d n) := Real.sqrt n * ‖Y n E - g x - avg (A ∘ u) E‖
@@ -421,7 +396,8 @@ lemma apply_chart {X : ∀ n, Rows d n → V} {x : V} (hx : Linearized d X x)
     ‖A‖ * (Real.sqrt n * ‖X n E - x - avg u E‖)
   let G n : Set (Rows d n) := {E | Y n E = g (X n E)}
   change CvP (rowLaw d) T 0
-  have hZ : CvP (rowLaw d) Z 0 := (hT.add hL).congr_lim (zero_add 0)
+  have hZ : CvP (rowLaw d) Z 0 := by
+    simpa only [Z, mul_comm (q _)] using (hT.add hL).congr_lim (zero_add 0)
   refine cvp_zero_of_le_on (μ := rowLaw d) (Y := T) (Z := Z) (G := G) hZ ?_ ?_
   · simpa only [G, Set.compl_ofPred] using he
   refine Eventually.of_forall fun n E hE => ?_
@@ -1727,29 +1703,6 @@ lemma stored_expansion (hc : Linearized p.K (coeff p p.K) (center p p.K))
     rw [hstored, Function.comp_apply, ← hcenter, havg, ← map_sub, ← map_sub] at hE
     exact hE.trans (mul_le_mul_of_nonneg_left (hnorm _) (Real.sqrt_nonneg _))
 
-/-- The bounded-continuous tests characterize weak convergence of the pushed-forward laws. -/
-private lemma inLawTo_iff_distribution {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)]
-    {E : Type*} [TopologicalSpace E] [MeasurableSpace E] [OpensMeasurableSpace E]
-    {Y : ∀ n, Ω n → E} {ν : Measure E} [IsProbabilityMeasure ν] :
-    InLawTo P Y ν ↔ TendstoInDistribution Y atTop id P ν := by
-  constructor
-  · rintro ⟨hm, ht⟩
-    refine (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ hm aemeasurable_id).2 ?_
-    intro g
-    apply ht g g.continuous
-    refine ⟨dist g 0, fun x => ?_⟩
-    simpa [Real.dist_eq] using BoundedContinuousFunction.dist_coe_le_dist (f := g) (g := 0) x
-  · intro h
-    refine ⟨h.forall_aemeasurable, fun g hg ⟨C, hC⟩ => ?_⟩
-    let f : BoundedContinuousFunction E ℝ := BoundedContinuousFunction.mkOfBound ⟨g, hg⟩ (C + C) (fun x y => by
-      have h := dist_triangle (g x) 0 (g y)
-      have h' : dist (g x) (g y) ≤ |g x| + |g y| := by
-        simpa [Real.dist_eq, abs_neg] using h
-      exact h'.trans (add_le_add (hC x) (hC y)))
-    exact (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ
-      h.forall_aemeasurable aemeasurable_id).1 h f
-
 /-- The Gaussian with covariance `R Rᵀ`, in ordinary Pi coordinates. -/
 private lemma map_multivariateGaussian_factor {j : ℕ} (R : Matrix (Fin j) (Fin j) ℝ) :
     (multivariateGaussian 0 (R * R.transpose)).map (WithLp.ofLp (p := 2)) = gaussLaw R := by
@@ -1794,7 +1747,7 @@ lemma iid_gauss {d j : ℕ} (u : Vec d → Vec j) (hm : Measurable u)
     simp only [avg, ψ, Pi.smul_apply, smul_eq_mul, Finset.sum_apply, div_eq_mul_inv]
     ring
   have hd := CLT.tendstoInDistribution_id_of_map_eq h hmap
-  refine ⟨R, inLawTo_iff_distribution.mpr ?_⟩
+  refine ⟨R, inLawTo_iff_tendstoInDistribution.mpr ?_⟩
   rw [← hfl]
   exact hd
 
@@ -1802,7 +1755,7 @@ lemma iid_gauss {d j : ℕ} (u : Vec d → Vec j) (hm : Measurable u)
 convert the bounded-continuous tests to varying-space convergence in distribution and back. -/
 lemma iid_slutsky {d j : ℕ} {u : Vec d → Vec j} {X : ∀ n, Rows d n → Vec j} {x : Vec j}
     {R : Fin j → Fin j → ℝ} (hm : ∀ n, Measurable (X n))
-    (he : InProbTo (rowLaw d) (fun n E => Real.sqrt n * ‖X n E - x - avg u E‖) 0)
+    (he : CvP (rowLaw d) (fun n E => Real.sqrt n * ‖X n E - x - avg u E‖) 0)
     (hu : InLawTo (rowLaw d) (fun n E => Real.sqrt n • avg u E) (gaussLaw R)) :
     InLawTo (rowLaw d) (fun n E => Real.sqrt n • (X n E - x)) (gaussLaw R) := by
   let U : ∀ n, Rows d n → Vec j := fun n E => Real.sqrt n • avg u E
@@ -1811,7 +1764,7 @@ lemma iid_slutsky {d j : ℕ} {u : Vec d → Vec j} {X : ∀ n, Rows d n → Vec
     unfold gaussLaw
     infer_instance
   have hU : TendstoInDistribution U atTop id (rowLaw d) (gaussLaw R) :=
-    (inLawTo_iff_distribution (P := rowLaw d) (Y := U)).mp hu
+    (inLawTo_iff_tendstoInDistribution (P := rowLaw d) (X := U)).mp hu
   let U' (n : ℕ) := (hU.forall_aemeasurable n).mk (U n)
   have hue (n : ℕ) : U n =ᵐ[rowLaw d n] U' n := (hU.forall_aemeasurable n).ae_eq_mk
   have hU' : TendstoInDistribution U' atTop id (rowLaw d) (gaussLaw R) :=
@@ -1831,7 +1784,7 @@ lemma iid_slutsky {d j : ℕ} {u : Vec d → Vec j} {X : ∀ n, Rows d n → Vec
   have hs := CLT.varying_continuous_comp_prodMk_cvpDist
     (g := fun z : Vec j × Vec j => z.2 + z.1) hU' hDm hD (by fun_prop)
   simp only [D, sub_add_cancel, zero_add, id_eq] at hs
-  exact (inLawTo_iff_distribution (P := rowLaw d) (Y := Y)).mpr hs
+  exact (inLawTo_iff_tendstoInDistribution (P := rowLaw d) (X := Y)).mpr hs
 
 /-- P420 astra (2),(6) [S; neither repair]. Joint CLT from a same-array expansion.
 Apply the iid CLT just once, to all coordinates of the *one* vector influence. -/

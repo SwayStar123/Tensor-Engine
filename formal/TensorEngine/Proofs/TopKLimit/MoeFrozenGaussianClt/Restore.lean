@@ -1,5 +1,6 @@
+import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
+import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Frozen
-import TensorEngine.Proofs.Programs.Tight
 
 /-! Restore the *executed* moment feedback.  In contrast to the auxiliary resampling
 chart, all derivatives below hold the original matrix draw W (not its Gaussian
@@ -508,7 +509,7 @@ lemma dual_good {p : Tape} (d : Dual p) :
 
 def JacLimit (p : Tape) (D : Mat p.K) : Prop :=
   (∀ j a, j ≤ a → D j a = 0) ∧
-  ∀ j a, InProbTo p.law (fun n W => jac p n W j a) (D j a)
+  ∀ j a, CvP p.law (fun n W => jac p n W j a) (D j a)
 
 /-- The clamped execution at stage k cannot see parameters at or after k. -/
 private lemma clamped_prefix_eq (p : Tape) (n : ℕ) (W : p.Draw n) (s t : Vec p.K)
@@ -1283,7 +1284,7 @@ Use weighted Taylor on ψ with all column remainders and average the result via 
 This controls the actual error, stronger than VectorDelta's distributional delta theorem. -/
 lemma average_error {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p h)
     (ht : RowTaylor p.ψ) (hcol : ∀ j, ColumnRate p h (ansCol p j)) :
-    InProbTo p.law (fun n W => Real.sqrt n *
+    CvP p.law (fun n W => Real.sqrt n *
       ‖p.atParam n W (p.star + h n W) - p.fixed n W - mv (jac p n W) (h n W)‖) 0 := by
   let R (j : Fin p.K) (n : ℕ) (W : p.Draw n) := rms fun i =>
     jetError (fun t => readoutCol p j n W t i) p.star (h n W)
@@ -1329,13 +1330,13 @@ lemma average_error {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p 
     _ < ε := hsmall
 
 def Responds (p : Tape) (D : Mat p.K) : Prop :=
-  ∀ h : Param p, RootTight p h → InProbTo p.law (fun n W => Real.sqrt n *
+  ∀ h : Param p, RootTight p h → CvP p.law (fun n W => Real.sqrt n *
     ‖p.atParam n W (p.star + h n W) - p.fixed n W - mv D (h n W)‖) 0
 
 /-- Nonnegative errors have only an upper tail. -/
-private lemma inProbTo_zero_iff_toZeroAbove {p : Tape} {X : ∀ n, p.Draw n → ℝ}
-    (hX : ∀ n W, 0 ≤ X n W) : InProbTo p.law X 0 ↔ GenX.ToZeroAbove X p.law := by
-  simp only [InProbTo, GenX.ToZeroAbove, sub_zero,
+private lemma cvp_zero_iff_toZeroAbove {p : Tape} {X : ∀ n, p.Draw n → ℝ}
+    (hX : ∀ n W, 0 ≤ X n W) : CvP p.law X 0 ↔ GenX.ToZeroAbove X p.law := by
+  simp only [CvP, GenX.ToZeroAbove, sub_zero,
     show ∀ n W, |X n W| = X n W from fun n W => abs_of_nonneg (hX n W)]
 
 /-- P420 Astra §2, Slutsky on tangent coefficients (S); P423 fixed-matrix derivative.
@@ -1343,9 +1344,9 @@ An o_p(1) Jacobian error times a tight rescaled shift vanishes jointly;
 no independent copy of the Jacobian or shift is introduced. -/
 lemma replace_jac {p : Tape} {D : Mat p.K} (hD : JacLimit p D)
     {h : Param p} (hh : RootTight p h)
-    (he : InProbTo p.law (fun n W => Real.sqrt n *
+    (he : CvP p.law (fun n W => Real.sqrt n *
       ‖p.atParam n W (p.star + h n W) - p.fixed n W - mv (jac p n W) (h n W)‖) 0) :
-    InProbTo p.law (fun n W => Real.sqrt n *
+    CvP p.law (fun n W => Real.sqrt n *
       ‖p.atParam n W (p.star + h n W) - p.fixed n W - mv D (h n W)‖) 0 := by
   let J := jac p
   let Δ := fun n W => ∑ j, ∑ a, |J n W j a - D j a|
@@ -1359,15 +1360,15 @@ lemma replace_jac {p : Tape} {D : Mat p.K} (hD : JacLimit p D)
   have hsum : CvP p.law Δ 0 := by
     simpa only [Finset.sum_const_zero] using
       CvP.finset_sum Finset.univ (fun j _ => CvP.finset_sum Finset.univ (fun a _ => hentry j a))
-  have hz := (inProbTo_zero_iff_toZeroAbove hΔ).mp hsum
+  have hz := (cvp_zero_iff_toZeroAbove hΔ).mp hsum
   let E := fun n W => p.atParam n W (p.star + h n W) - p.fixed n W
   let err := fun (n : ℕ) W => Real.sqrt n * ‖E n W - mv (J n W) (h n W)‖
   have hnonneg (n : ℕ) (W : p.Draw n) : 0 ≤ err n W :=
     mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _)
-  have herr := (inProbTo_zero_iff_toZeroAbove hnonneg).mp he
+  have herr := (cvp_zero_iff_toZeroAbove hnonneg).mp he
   have htotal := GenX.toZeroAbove_add herr (GenX.toZeroAbove_mul_bdd hz hΔ hh)
-  change InProbTo p.law (fun n W => Real.sqrt n * ‖E n W - mv D (h n W)‖) 0
-  refine (inProbTo_zero_iff_toZeroAbove (fun _ _ =>
+  change CvP p.law (fun n W => Real.sqrt n * ‖E n W - mv D (h n W)‖) 0
+  refine (cvp_zero_iff_toZeroAbove (fun _ _ =>
     mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _))).mpr ?_
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset' (fun n W hW => ?_) (htotal ε hε)
@@ -1473,24 +1474,16 @@ private lemma inLawTo_gaussLaw_iff {p : Tape} {v : Param p} {R : Mat p.K} :
     InLawTo p.law v (gaussLaw R) ↔
       TendstoInDistribution v atTop (mv R) p.law (stdG (Fin p.K)) := by
   have hm := (continuous_mv R).measurable.aemeasurable (μ := stdG (Fin p.K))
-  have hi (g : Vec p.K → ℝ) (hg : Continuous g) :
-      (∫ x, g x ∂gaussLaw R) = ∫ ξ, g (mv R ξ) ∂stdG (Fin p.K) :=
-    integral_map hm hg.aestronglyMeasurable
+  let : IsProbabilityMeasure (gaussLaw R) := by
+    unfold gaussLaw
+    infer_instance
+  have hlim : (stdG (Fin p.K)).map (mv R) = gaussLaw R := rfl
+  rw [inLawTo_iff_tendstoInDistribution]
   constructor
-  · intro ⟨hv, ht⟩
-    apply (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ hv hm).2
-    intro g
-    rw [← hi g g.continuous]
-    exact ht g g.continuous ⟨‖g‖, fun x => by
-      simpa only [Real.norm_eq_abs] using g.norm_coe_le_norm x⟩
   · intro h
-    refine ⟨h.forall_aemeasurable, ?_⟩
-    intro g hg ⟨C, hC⟩
-    let f : BoundedContinuousFunction (Vec p.K) ℝ := BoundedContinuousFunction.mkOfBound ⟨g, hg⟩ (C + C)
-      (fun x y => (Real.dist_eq _ _).trans_le ((abs_sub _ _).trans (add_le_add (hC x) (hC y))))
-    rw [hi g hg]
-    exact (tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ
-      h.forall_aemeasurable hm).1 h f
+    exact ⟨h.forall_aemeasurable, hm, by simpa only [Measure.map_id, hlim] using h.tendsto⟩
+  · intro h
+    exact CLT.tendstoInDistribution_id_of_map_eq h hlim
 
 /-- Closed norm tails of the limiting law control the eventual tails of the sequence. -/
 private lemma tight_of_gaussLaw {p : Tape} {v : Param p} {R : Mat p.K}
@@ -1553,7 +1546,7 @@ lemma live_tight {p : Tape} {R D : Mat p.K} (hc : Causal p) (hr : Responds p D)
           (tight_const (μ := p.law) 0)
     let e : Param p := fun n W =>
       p.atParam n W (p.star + h n W) - p.fixed n W - mv D (h n W)
-    have hprob : InProbTo p.law (fun n W => Real.sqrt n * ‖e n W‖) 0 := hr h hh
+    have hprob : CvP p.law (fun n W => Real.sqrt n * ‖e n W‖) 0 := hr h hh
     have herr : Tight p.law (fun n W => Real.sqrt n * ‖e n W‖) := by
       intro δ hδ
       refine ⟨1, ?_⟩
@@ -1625,7 +1618,7 @@ Apply the same-W Taylor formula at the live shift. Since D^K = 0, the finite geo
 sum sends the centered frozen vector to the centered live vector up to o_p(1). -/
 lemma feedback_error {p : Tape} {D : Mat p.K} (hD : JacLimit p D) (hc : Causal p)
     (hr : Responds p D) (ht : RootTight p (fun n W => p.live n W - p.star)) :
-    InProbTo p.law (fun n W =>
+    CvP p.law (fun n W =>
       ‖p.fine p.live n W - mv (resolve D) (p.fine p.fixed n W)‖) 0 := by
   let X := p.fine p.fixed
   let Y := p.fine p.live
@@ -1636,7 +1629,7 @@ lemma feedback_error {p : Tape} {D : Mat p.K} (hD : JacLimit p D) (hc : Causal p
       D.mulVec (Real.sqrt n • (p.live n W - p.star)) =
       Real.sqrt n • (p.live n W - p.fixed n W - D.mulVec (p.live n W - p.star))
     rw [Matrix.mulVec_smul, ← smul_sub, ← smul_sub, sub_sub_sub_cancel_right]
-  have hprob : InProbTo p.law (fun n W => ‖e n W‖) 0 := by
+  have hprob : CvP p.law (fun n W => ‖e n W‖) 0 := by
     have h := hr (fun n W => p.live n W - p.star) ht
     have hshift (n : ℕ) (W : p.Draw n) :
         p.star + (p.live n W - p.star) = p.live n W := by abel
@@ -1652,8 +1645,8 @@ lemma feedback_error {p : Tape} {D : Mat p.K} (hD : JacLimit p D) (hc : Causal p
     rw [hsplit, Matrix.mulVec_sub, Matrix.mulVec_mulVec, resolve_mul_one_sub D hD.1,
       Matrix.one_mulVec]
   have hnonneg (n : ℕ) (W : p.Draw n) : 0 ≤ ‖e n W‖ := norm_nonneg _
-  apply (inProbTo_zero_iff_toZeroAbove (fun _ _ => norm_nonneg _)).mpr
-  refine GenX.toZeroAbove_of_le ((inProbTo_zero_iff_toZeroAbove hnonneg).mp hprob) hnonneg
+  apply (cvp_zero_iff_toZeroAbove (fun _ _ => norm_nonneg _)).mpr
+  refine GenX.toZeroAbove_of_le ((cvp_zero_iff_toZeroAbove hnonneg).mp hprob) hnonneg
     (∑ i, ∑ j, |resolve D i j|) (fun n W => ?_)
   change ‖Y n W - mv (resolve D) (X n W)‖ ≤ _
   rw [← hid n W]
@@ -1687,7 +1680,7 @@ Use the varying-space Slutsky theorem in VectorDelta, the bounded-continuous-tes
 and gaussLaw's linear image formula, checking live measurability by program recursion. -/
 lemma feedback_law {p : Tape} {R L : Mat p.K}
     (hf : InLawTo p.law (p.fine p.fixed) (gaussLaw R))
-    (he : InProbTo p.law (fun n W => ‖p.fine p.live n W - mv L (p.fine p.fixed n W)‖) 0) :
+    (he : CvP p.law (fun n W => ‖p.fine p.live n W - mv L (p.fine p.fixed n W)‖) 0) :
     InLawTo p.law (p.fine p.live) (gaussLaw (L * R)) := by
   have hmLive (n : ℕ) : Measurable (p.fine p.live n) :=
     measurable_fine (measurable_readouts p (measurable_regular p.regφ) (measurable_regular p.regψ) n)

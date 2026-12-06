@@ -109,4 +109,15 @@ def moe_topk_sgd_two_scale_identity : Prop :=
       {θ | moeSgdHist (T := T) act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ = H})
       atTop (𝓝 (gaussLaw R {x | lexHist k a x = H}))
 
+/-- B6, the frozen-field CLT of the single-router layer (P420, refereed by P422 §2 and P423 §1). Under SGD at the muP rates over T steps with weighted C^{1,1} maps (`MoeSmooth`, `C11W`), the frozen-history logits' n^-1/2 fluctuation field about deterministic coarse keys a converges in law, jointly over every frozen history, step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`; singular covariances allowed). The coarse keys vanish at steps 0 and 1 for every frozen first selection, and distinct members' init contrasts have variance exactly twice the stream kernel's diagonal. Fixed-eps Adam is not covered. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
+    Used by: primitives.route (`TWO_SCALE_SELECTION`: the fine field of the single-router layer at every horizon). -/
+def moe_frozen_gaussian_clt_identity : Prop :=
+  ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
+    (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ),
+    ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+      (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+      MoeGaussianCLT act dact φ dφ η dl xs a R ∧
+      (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T + 1) A b e, a A ⟨1, h⟩ b e = 0) ∧
+      ∀ A b e f, e ≠ f → contrastVar R (A, 0, b, e) (A, 0, b, f) = 2 * streamKer act xs b b
+
 end TensorEngine
