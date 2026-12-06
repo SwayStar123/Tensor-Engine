@@ -2,6 +2,7 @@
 import Mathlib.Analysis.Calculus.Deriv.Abs
 import TensorEngine.Generated.TopKLimit
 import TensorEngine.Proofs.AdamSde.Tie
+import TensorEngine.Proofs.Programs.UpdateMap.Instances
 
 noncomputable section
 
