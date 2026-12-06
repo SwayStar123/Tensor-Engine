@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 import TensorEngine.Proofs.Programs.Initial.Law
+import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.CLT.GaussianMatrix
 
 open MeasureTheory Filter Topology
 noncomputable section
@@ -658,14 +660,35 @@ lemma lower_columns {I : Type} [Fintype I] (x : I → Col N) (hx : ∀ i, Writab
       ∀ n w i, p.live n w (out i) = mean (x i) n (packDraw p h n w) := by
   sorry
 
+private lemma measurable_unpack (N n : ℕ) :
+    Measurable (unpack : (Idx (MatCount N) n → ℝ) → MoeW N n) := by
+  have hsplit : Measurable (fun w : Idx (MatCount N) n → ℝ =>
+      (IV.xiOf (M := N+N) (d := 2+N+1) w, IV.restr w)) :=
+    IV.measurable_splitE.comp (LinearMap.continuous_of_finiteDimensional IV.splitLin).measurable
+  have hξ := measurable_fst.comp hsplit
+  have hA := measurable_snd.comp hsplit
+  unfold unpack blk
+  fun_prop
+
 /-- Astra §2, finite transcript compiler [S]. Postorder all expression trees, reserving
 moment slots for averages and the same physical labels for every query on every branch. -/
 lemma compile_columns {I : Type} [Fintype I] (x : I → Col N) (hx : ∀ i, Writable N (x i)) :
     ∃ (p : Tape) (out : I → Fin p.K) (pack : ∀ n, p.Draw n → MoeW N n),
       (∀ n, Measurable (pack n)) ∧ (∀ n, (p.law n).map (pack n) = moeLaw N n) ∧
       ∀ n w i, p.live n w (out i) = mean (x i) n (pack n w) := by
-  sorry
+  obtain ⟨p, out, h, he⟩ := lower_columns x hx
+  refine ⟨p, out, packDraw p h, ?_, ?_, he⟩
+  · intro n
+    exact (measurable_unpack N n).comp (measurable_pi_iff.2 fun _ => measurable_pi_apply _)
+  · intro n
+    let reindex : Idx (MatCount N) n → Idx p.M n := fun a => (Fin.cast h.symm a.1, a.2)
+    have hi : Function.Injective reindex := (Equiv.prodCongr (finCongr h.symm) (Equiv.refl _)).injective
+    change ((stdG (Idx p.M n)).map (unpack ∘ fun w a => w (reindex a))) = moeLaw N n
+    rw [← Measure.map_map (measurable_unpack N n)
+      (measurable_pi_iff.2 fun _ => measurable_pi_apply _), stdG_map_comp hi]
+    exact unpack_law N n
 
+open scoped MatrixOrder in
 /-- Astra §2 eq. (7), output projection [M]. Select the named moments, push through
 the init-law equality, and take a square PSD factor on I even if the readout is rectangular. -/
 lemma project_field {I : Type} [Fintype I] (p : Tape) (out : I → Fin p.K)
@@ -676,7 +699,36 @@ lemma project_field {I : Type} [Fintype I] (p : Tape) (out : I → Fin p.K)
     {R} (hc : InLawTo p.law (p.fine p.live) (gaussLaw R)) :
     ∃ S : I → I → ℝ, InLawTo (fun n => moeLaw N n)
       (fun n w i => Real.sqrt n * (F n w i - p.star (out i))) (gaussLaw S) := by
-  sorry
+  classical
+  let proj : Vec p.K → I → ℝ := fun v i => v (out i)
+  have hcproj : Continuous proj := continuous_pi fun i => continuous_apply (out i)
+  let A : Matrix I (Fin p.K) ℝ := Matrix.of fun i j => R (out i) j
+  let S := CFC.sqrt (A * A.transpose)
+  have hS : A * A.transpose = S * S.transpose :=
+    (CLT.sqrt_mul_transpose (Blocks.posSemidef_mul_transpose A)).symm
+  have hlaw : (gaussLaw R).map proj = gaussLaw S := by
+    change ((stdG (Fin p.K)).map (fun v => (Matrix.of R).mulVec v)).map proj =
+      (stdG I).map (fun v => S.mulVec v)
+    rw [Measure.map_map hcproj.measurable (Blocks.measurable_mulVec (Matrix.of R))]
+    exact Blocks.map_rows_eq A S hS
+  let X (n : ℕ) (w : MoeW N n) (i : I) := Real.sqrt n * (F n w i - p.star (out i))
+  have hmeas (n : ℕ) : Measurable (X n) :=
+    measurable_pi_iff.2 fun i => (((measurable_pi_apply i).comp (hF n)).sub_const _).const_mul _
+  refine ⟨S, fun n => (hmeas n).aemeasurable, ?_⟩
+  intro g hg hb
+  obtain ⟨C, hC⟩ := hb
+  have hlim := hc.2 (g ∘ proj) (hg.comp hcproj) ⟨C, fun v => hC (proj v)⟩
+  rw [← hlaw, integral_map hcproj.measurable.aemeasurable hg.measurable.aestronglyMeasurable]
+  convert hlim using 1
+  · funext n
+    change (∫ w, (g ∘ X n) w ∂moeLaw N n) = _
+    rw [← hp n, integral_map (hm n).aemeasurable (hg.measurable.comp (hmeas n)).aestronglyMeasurable]
+    apply integral_congr_ae
+    filter_upwards [] with w
+    apply congrArg g
+    funext i
+    simp only [X, proj, Tape.fine, he]
+  · rfl
 
 /-- Astra §2, measurability [S]. Frozen selections are constants; all primitives are
 Borel, including Lean's totalized division on an empty set. -/
