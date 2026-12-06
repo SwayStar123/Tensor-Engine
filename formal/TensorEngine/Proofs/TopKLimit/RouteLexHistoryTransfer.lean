@@ -1,7 +1,7 @@
 /- Proof of `route_lex_history_transfer_identity` (`tensor_engine/claims/topk_limit.py`). -/
 import Mathlib.MeasureTheory.Measure.Portmanteau
-import TensorEngine.Generated.TopKLimit
-import TensorEngine.Proofs.RouteFlips.TwoScale
+import TensorEngine.Proofs.CLT.VaryingLimit
+import TensorEngine.Proofs.TopKLimit.RouteCmpHistoryTransfer
 
 open MeasureTheory Filter Topology Set
 open scoped ENNReal
@@ -19,186 +19,62 @@ private abbrev Coarse (T B N : ℕ) := Hist T B N → Fin T → Fin B → Fin N 
 private def execHist (k : ℕ) (a : Coarse T B N) (d : ℝ) (x : Field T B N) :=
   histRec fun A t b => Ops.routeSel (fun e => a A t b e + d * x (A, t, b, e)) k none
 
-/-- It is enough to check a proposed history at its own prefixes. -/
-private theorem histRec_eq_of_prefix
-    (D : Hist T B N → Fin T → Fin B → Finset (Fin N)) (H : Hist T B N)
-    (h : ∀ t b, D (prefixH H t) t b = H t b) : histRec D = H := by
-  have aux (m : ℕ) : histUpTo D m = fun (t : Fin T) (b : Fin B) => if (t : ℕ) < m then H t b else ∅ := by
-    induction m with
-    | zero => simp [histUpTo]
-    | succ m ih =>
-      funext t b
-      rw [histUpTo, ih]
-      by_cases ht : (t : ℕ) < m
-      · simp [ht, ht.trans (Nat.lt_succ_self _)]
-      · by_cases he : (t : ℕ) = m
-        · have hp : (fun (t' : Fin T) (b' : Fin B) => if (t' : ℕ) < m then H t' b' else ∅) = prefixH H t := by
-            subst m
-            rfl
-          simp only [if_neg ht, if_pos he]
-          rw [hp, h, if_pos (by omega)]
-        · have hn : ¬ (t : ℕ) < m + 1 := by omega
-          simp [ht, he, hn]
-  funext t b
-  simp [histRec, aux, t.isLt]
+/-- Two-scale keys as a comparison field: the coarse difference where the coarse keys differ, the fine one where
+    they tie. -/
+private def lexCmp (a : Coarse T B N) (x : Field T B N) : CmpIdx T B N → ℝ := fun i =>
+  if a i.1 i.2.1 i.2.2.1 i.2.2.2.1 = a i.1 i.2.1 i.2.2.1 i.2.2.2.2 then
+    x (i.1, i.2.1, i.2.2.1, i.2.2.2.1) - x (i.1, i.2.1, i.2.2.1, i.2.2.2.2)
+  else a i.1 i.2.1 i.2.2.1 i.2.2.2.1 - a i.1 i.2.1 i.2.2.1 i.2.2.2.2
 
-private theorem lexSel_eq_of_strict {k : ℕ} {S : Finset (Fin N)} {c f : Fin N → ℝ}
-    (h : LexStrictTop k S c f) : lexSel k c f = S := by
-  classical
-  unfold lexSel
-  rw [dif_pos (show ∃ A, LexStrictTop k A c f from ⟨S, h⟩)]
-  generalize_proofs hp
-  have hA := hp.choose_spec
-  apply Finset.eq_of_subset_of_card_le _ (hA.1.trans h.1.symm).ge
-  intro e he
-  by_contra hes
-  obtain ⟨g, hg, hga⟩ : ∃ g ∈ S, g ∉ hp.choose := by
-    by_contra hn
-    push Not at hn
-    exact hes (Finset.eq_of_subset_of_card_le hn (hA.1.trans h.1.symm).le ▸ he)
-  rcases hA.2 e he g hga with hc | ⟨hc, hf⟩ <;>
-    rcases h.2 g hg e hes with hc' | ⟨hc', hf'⟩ <;> linarith
+/-- `lexCmp` plus `d` times the fine difference off the coarse ties: the field of the keys `a + d x`. -/
+private def lexCmpAt (a : Coarse T B N) (p : Field T B N × ℝ) : CmpIdx T B N → ℝ := fun i =>
+  lexCmp a p.1 i + if a i.1 i.2.1 i.2.2.1 i.2.2.2.1 = a i.1 i.2.1 i.2.2.1 i.2.2.2.2 then 0
+    else p.2 * (p.1 (i.1, i.2.1, i.2.2.1, i.2.2.2.1) - p.1 (i.1, i.2.1, i.2.2.1, i.2.2.2.2))
 
-private def strictRegion (k : ℕ) (a : Coarse T B N) (H : Hist T B N) :
-    Set (Field T B N) :=
-  {x | ∀ t b, LexStrictTop k (H t b) (a (prefixH H t) t b)
-    (fun e => x (prefixH H t, t, b, e))}
+private theorem lexCmp_continuous (a : Coarse T B N) : Continuous (lexCmp a) := by
+  refine continuous_pi fun i => ?_
+  unfold lexCmp
+  split_ifs <;> fun_prop
 
-private theorem mem_strictRegion_iff {k : ℕ} {a : Coarse T B N} {H : Hist T B N}
-    {x : Field T B N} : x ∈ strictRegion k a H ↔ LexStrictHist k a x ∧ lexHist k a x = H := by
-  constructor
-  · intro hx
-    have hh : lexHist k a x = H :=
-      histRec_eq_of_prefix _ H fun t b => lexSel_eq_of_strict (hx t b)
-    exact ⟨by simpa [LexStrictHist, hh, strictRegion] using hx, hh⟩
-  · rintro ⟨hx, rfl⟩
-    exact hx
+private theorem lexCmpAt_continuous (a : Coarse T B N) : Continuous (lexCmpAt a) := by
+  refine continuous_pi fun i => ?_
+  unfold lexCmpAt lexCmp
+  split_ifs <;> fun_prop
 
-/-- At the positive endpoint `d` require a strict perturbed cutoff as well. -/
-private def stableRegion (k : ℕ) (a : Coarse T B N) (H : Hist T B N) (d : ℝ) :
-    Set (Field T B N) :=
-  {x ∈ strictRegion k a H | ∀ t b e, e ∈ H t b → ∀ g, g ∉ H t b →
-    a (prefixH H t) t b g + d * x (prefixH H t, t, b, g) <
-      a (prefixH H t) t b e + d * x (prefixH H t, t, b, e)}
+/-- Scales `1 / d` on coarse ties and `1` elsewhere. -/
+private def lexScale (a : Coarse T B N) (d : ℝ) : CmpIdx T B N → ℝ := fun i =>
+  if a i.1 i.2.1 i.2.2.1 i.2.2.2.1 = a i.1 i.2.1 i.2.2.1 i.2.2.2.2 then d⁻¹ else 1
 
-private theorem stableRegion_open (k : ℕ) (a : Coarse T B N) (H : Hist T B N) (d : ℝ) :
-    IsOpen (stableRegion k a H d) := by
-  have allOpen {ι : Type} [Finite ι] {p : ι → Field T B N → Prop}
-      (h : ∀ i, IsOpen {x | p i x}) : IsOpen {x | ∀ i, p i x} := by
-    simpa only [← Set.ofPred_forall] using isOpen_iInter_of_finite h
-  have impOpen {p : Prop} {q : Field T B N → Prop} (hq : IsOpen {x | q x}) :
-      IsOpen {x | p → q x} := by
-    classical
-    by_cases hp : p <;> simp [hp, hq]
-  apply IsOpen.inter
-  · unfold strictRegion LexStrictTop
-    refine allOpen (p := fun (t : Fin T) x => _) ?_
-    intro t
-    refine allOpen (p := fun (b : Fin B) x => _) ?_
-    intro b
-    apply IsOpen.inter
-    · change IsOpen {x : Field T B N | (H t b).card = k}
-      by_cases hc : (H t b).card = k <;> simp [hc]
-    refine allOpen (p := fun (e : Fin N) x => _) ?_
-    intro e
-    apply impOpen
-    refine allOpen (p := fun (g : Fin N) x => _) ?_
-    intro g
-    apply impOpen
-    by_cases hlt : a (prefixH H t) t b g < a (prefixH H t) t b e
-    · simp [hlt]
-    by_cases heq : a (prefixH H t) t b g = a (prefixH H t) t b e
-    · simpa [hlt, heq] using
-        (isOpen_lt (continuous_apply (prefixH H t, t, b, g))
-          (continuous_apply (prefixH H t, t, b, e)) :
-          IsOpen {x : Field T B N | x (prefixH H t, t, b, g) < x (prefixH H t, t, b, e)})
-    · simp [hlt, heq]
-  · refine allOpen (p := fun (t : Fin T) x => _) ?_
-    intro t
-    refine allOpen (p := fun (b : Fin B) x => _) ?_
-    intro b
-    refine allOpen (p := fun (e : Fin N) x => _) ?_
-    intro e
-    apply impOpen
-    refine allOpen (p := fun (g : Fin N) x => _) ?_
-    intro g
-    apply impOpen
-    exact isOpen_lt (by fun_prop) (by fun_prop)
+private theorem cmpField_lexScale (a : Coarse T B N) {d : ℝ} (hd : d ≠ 0) (x : Field T B N) :
+    cmpField (lexScale a d) (fun j => a j.1 j.2.1 j.2.2.1 j.2.2.2 + d * x j) = lexCmpAt a (x, d) := by
+  funext i
+  simp only [cmpField, lexScale, lexCmpAt, lexCmp]
+  split_ifs with h
+  · rw [h]
+    field_simp
+    ring
+  · ring
 
-/-- Shrinking the scale preserves the endpoint inequality: a favorable fine difference helps,
-    and an unfavorable one is multiplied by a smaller positive number. -/
-private theorem stableRegion_mono {k : ℕ} {a : Coarse T B N} {H : Hist T B N}
-    {d d' : ℝ} (hd' : 0 < d') (hle : d' ≤ d) :
-    stableRegion k a H d ⊆ stableRegion k a H d' := by
-  intro x hx
-  refine ⟨hx.1, fun t b e he g hg => ?_⟩
-  have hco := (hx.1 t b).2 e he g hg
-  have hend := hx.2 t b e he g hg
-  by_cases hf : x (prefixH H t, t, b, g) < x (prefixH H t, t, b, e)
-  · have hc : a (prefixH H t) t b g ≤ a (prefixH H t) t b e :=
-      hco.elim le_of_lt (fun h => h.1.le)
-    exact add_lt_add_of_le_of_lt hc (mul_lt_mul_of_pos_left hf hd')
-  · change _ + d' * _ < _ + d' * _
-    linarith [mul_nonneg (sub_nonneg.mpr hle) (sub_nonneg.mpr (le_of_not_gt hf))]
-
-private theorem exec_of_stable {k : ℕ} {a : Coarse T B N} {H : Hist T B N}
-    {d : ℝ} {x : Field T B N} (hx : x ∈ stableRegion k a H d) :
-    execHist k a d x = H := by
-  apply histRec_eq_of_prefix
+/-- A strict lexicographic history is the strict cut history of its comparison field. -/
+private theorem lexCmp_mem_cutRegion {k : ℕ} {a : Coarse T B N} {x : Field T B N} (hx : LexStrictHist k a x) :
+    lexCmp a x ∈ cutRegion k (lexHist k a x) := by
   intro t b
-  exact RouteFlips.routeSel_comp_eq_of_strictTopK k (H t b) _ id strictMono_id
-    ⟨(hx.1 t b).1, hx.2 t b⟩
+  refine ⟨(hx t b).1, fun e he g hg => ?_⟩
+  simp only [lexCmp]
+  rcases (hx t b).2 e he g hg with hc | ⟨hc, hf⟩
+  · rw [if_neg hc.ne', if_neg hc.ne]
+    constructor <;> linarith
+  · rw [if_pos hc.symm, if_pos hc]
+    constructor <;> linarith
 
-private def endpoint (m : ℕ) : ℝ := 1 / ((m : ℝ) + 1)
-
-private theorem endpoint_pos (m : ℕ) : 0 < endpoint m := by unfold endpoint; positivity
-
-private theorem endpoint_lim : Tendsto endpoint atTop (𝓝 0) := by
-  have h : Tendsto (fun m : ℕ => (m : ℝ) + 1) atTop atTop :=
-    tendsto_atTop_add_const_right atTop (1 : ℝ) tendsto_natCast_atTop_atTop
-  change Tendsto (fun m : ℕ => 1 / ((m : ℝ) + 1)) atTop (𝓝 0)
-  simpa only [one_div, Pi.inv_def] using h.inv_tendsto_atTop
-
-private theorem strictRegion_eq_iUnion (k : ℕ) (a : Coarse T B N) (H : Hist T B N) :
-    strictRegion k a H = ⋃ m, stableRegion k a H (endpoint m) := by
-  ext x
-  simp only [Set.mem_iUnion]
-  constructor
-  · intro hx
-    have allEventually {ι : Type} [Finite ι] {p : ι → ℕ → Prop}
-        (h : ∀ i, ∀ᶠ m in atTop, p i m) : ∀ᶠ m in atTop, ∀ i, p i m :=
-      eventually_all.mpr h
-    have hev : ∀ᶠ m in atTop, x ∈ stableRegion k a H (endpoint m) := by
-      refine (Eventually.of_forall fun _ => hx).and ?_
-      refine allEventually (p := fun (t : Fin T) m => _) ?_
-      intro t
-      refine allEventually (p := fun (b : Fin B) m => _) ?_
-      intro b
-      refine allEventually (p := fun (e : Fin N) m => _) ?_
-      intro e
-      by_cases he : e ∈ H t b
-      · simp only [he, true_implies]
-        refine allEventually (p := fun (g : Fin N) m => _) ?_
-        intro g
-        by_cases hg : g ∉ H t b
-        · simp only [hg, not_false_eq_true, true_implies]
-          rcases (hx t b).2 e he g hg with hc | ⟨hc, hf⟩
-          · have hcont : Continuous fun d : ℝ =>
-                a (prefixH H t) t b e + d * x (prefixH H t, t, b, e) -
-                (a (prefixH H t) t b g + d * x (prefixH H t, t, b, g)) := by fun_prop
-            have ht := (hcont.continuousAt (x := 0)).tendsto.comp endpoint_lim
-            have hh := ht.eventually (lt_mem_nhds (show 0 <
-                a (prefixH H t) t b e + 0 * x (prefixH H t, t, b, e) -
-                (a (prefixH H t) t b g + 0 * x (prefixH H t, t, b, g)) by
-              simpa using hc))
-            exact hh.mono fun m hm => sub_pos.mp hm
-          · exact Eventually.of_forall fun m =>
-              add_lt_add_of_le_of_lt hc.le (mul_lt_mul_of_pos_left hf (endpoint_pos m))
-        · exact Eventually.of_forall fun _ h => (hg h).elim
-      · exact Eventually.of_forall fun _ h => (he h).elim
-    exact hev.exists
-  · rintro ⟨m, hm⟩
-    exact hm.1
+private theorem map_lexCmp_strict {k : ℕ} {a : Coarse T B N} {ν : Measure (Field T B N)}
+    (hs : ν {x | ¬ LexStrictHist k a x} = 0) : ν.map (lexCmp a) {D | ¬ CutStrictHist k D} = 0 := by
+  refine measure_mono_null (t := (⋃ H, cutRegion k H)ᶜ) (fun D hD hU => hD ?_) ?_
+  · obtain ⟨H, hH⟩ := mem_iUnion.mp hU
+    exact (mem_cutRegion_iff.mp hH).1
+  · rw [Measure.map_apply (lexCmp_continuous a).measurable
+      (MeasurableSet.iUnion fun H => (cutRegion_open k H).measurableSet).compl]
+    exact measure_mono_null (fun x hx hl => hx (mem_iUnion.mpr ⟨_, lexCmp_mem_cutRegion hl⟩)) hs
 
 private theorem measurable_histRec {X : Type*} [MeasurableSpace X]
     (D : X → Hist T B N → Fin T → Fin B → Finset (Fin N))
@@ -247,102 +123,64 @@ private theorem measurable_execHist (k : ℕ) (a : Coarse T B N) (d : ℝ) :
 
 private theorem aemeasurable_lexHist (k : ℕ) (a : Coarse T B N) (ν : Measure (Field T B N))
     (hs : ν {x | ¬ LexStrictHist k a x} = 0) : AEMeasurable (lexHist k a) ν := by
-  classical
-  let E := ⋃ H, strictRegion k a H
-  have hE : MeasurableSet E := MeasurableSet.iUnion fun H => by
-    rw [strictRegion_eq_iUnion]
-    exact MeasurableSet.iUnion fun m => (stableRegion_open k a H _).measurableSet
-  let Z (x : Field T B N) := if x ∈ E then lexHist k a x else (fun _ _ => ∅)
-  refine ⟨Z, measurable_to_countable' fun H => ?_, ?_⟩
-  · have hset : Z ⁻¹' {H} = strictRegion k a H ∪
-        {x | x ∉ E ∧ (fun _ _ => (∅ : Finset (Fin N))) = H} := by
-      ext x
-      simp only [Z, mem_preimage, mem_singleton_iff, mem_union, mem_setOf_eq,
-        mem_strictRegion_iff, E, mem_iUnion]
-      by_cases hx : LexStrictHist k a x
-      · simp [hx]
-      · simp [hx]
-    rw [hset]
-    apply MeasurableSet.union
-    · rw [strictRegion_eq_iUnion]
-      exact MeasurableSet.iUnion fun m => (stableRegion_open k a H _).measurableSet
-    · by_cases he : (fun _ _ => (∅ : Finset (Fin N))) = H
-      · simp only [he, and_true]
-        exact hE.compl
-      · simp [he]
-  · have h : ∀ᵐ x ∂ν, LexStrictHist k a x := ae_iff.mpr hs
-    filter_upwards [h] with x hx
-    have hm : x ∈ E := mem_iUnion.mpr ⟨lexHist k a x, mem_strictRegion_iff.mpr ⟨hx, rfl⟩⟩
-    simp [Z, hm]
+  refine ((aemeasurable_cutHist k _ (map_lexCmp_strict hs)).comp_aemeasurable
+    (lexCmp_continuous a).measurable.aemeasurable).congr ?_
+  filter_upwards [ae_iff.mpr hs] with x hx
+  exact (mem_cutRegion_iff.mp (lexCmp_mem_cutRegion hx)).2
 
-variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+variable {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]
 variable (P : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (P n)]
 
-/-- Use the open regions at fixed positive endpoints before passing to endpoint zero. -/
+/-- The two-scale history law: `route_cmp_history_transfer` on the comparison field of the keys `a + δ F`. -/
 private theorem history_law (k : ℕ) (a : Coarse T B N) (δ : ℕ → ℝ)
     (hδ : ∀ n, 0 < δ n) (hδ0 : Tendsto δ atTop (𝓝 0))
     (F : ∀ n, Ω n → Field T B N)
     (ν : Measure (Field T B N)) [IsProbabilityMeasure ν] (hF : InLawTo P F ν)
-    (hs : ν {x | ¬ LexStrictHist k a x} = 0) (s : Set (Hist T B N)) :
-    Tendsto (fun n => P n {ω | execHist k a (δ n) (F n ω) ∈ s}) atTop
-      (𝓝 (ν {x | lexHist k a x ∈ s})) := by
-  let μ (n : ℕ) : ProbabilityMeasure (Field T B N) :=
-    ⟨(P n).map (F n), inferInstance⟩
-  let νp : ProbabilityMeasure (Field T B N) := ⟨ν, inferInstance⟩
-  have hw : Tendsto μ atTop (𝓝 νp) := by
-    simpa only [μ, νp, Measure.map_id] using (inLawTo_iff_tendstoInDistribution.1 hF).tendsto
-  let X n (ω : Ω n) := execHist k a (δ n) (F n ω)
-  let μH n := (P n).map (X n)
-  let νH := ν.map (lexHist k a)
-  have hXm n : AEMeasurable (X n) (P n) :=
-    (measurable_execHist k a (δ n)).comp_aemeasurable (hF.1 n)
-  have hZm := aemeasurable_lexHist k a ν hs
-  have (n : ℕ) : IsProbabilityMeasure (μH n) := inferInstanceAs (IsProbabilityMeasure ((P n).map (X n)))
-  have : IsProbabilityMeasure νH := inferInstanceAs (IsProbabilityMeasure (ν.map (lexHist k a)))
-  -- Approximate the event from inside the strict region, then use its complement for the upper bound.
-  have lower (u : Set (Hist T B N)) : νH u ≤ atTop.liminf (fun n => μH n u) := by
-    let G (m : ℕ) := ⋃ H : u, stableRegion k a H (endpoint m)
-    have hG m : IsOpen (G m) := isOpen_iUnion fun H => stableRegion_open k a H _
-    have hmono : Monotone G := by
-      intro m j hmj
-      apply iUnion_mono
-      intro H
-      apply stableRegion_mono (endpoint_pos j)
-      unfold endpoint
-      apply one_div_le_one_div_of_le (by positivity)
-      exact add_le_add_left (show (m : ℝ) ≤ j by exact_mod_cast hmj) 1
-    have hUnion : (⋃ m, G m) = {x | lexHist k a x ∈ u ∧ LexStrictHist k a x} := by
-      rw [iUnion_comm]
-      simp_rw [← strictRegion_eq_iUnion]
-      ext x
-      simp only [mem_iUnion, mem_strictRegion_iff, mem_setOf_eq, Subtype.exists]
-      exact ⟨fun ⟨H, hu, hs, he⟩ => ⟨he ▸ hu, hs⟩,
-        fun ⟨hu, hs⟩ => ⟨_, hu, hs, rfl⟩⟩
-    have hu : MeasurableSet u := u.to_countable.measurableSet
-    rw [show νH u = ν (⋃ m, G m) from by
-      rw [show νH u = ν (lexHist k a ⁻¹' u) from Measure.map_apply_of_aemeasurable hZm hu, hUnion]
-      apply measure_congr
-      filter_upwards [ae_iff.mpr hs] with x hx
-      simp [hx]]
-    rw [hmono.measure_iUnion]
-    apply iSup_le
-    intro m
-    refine (ProbabilityMeasure.le_liminf_measure_open_of_tendsto hw (hG m)).trans
-      (liminf_le_liminf ?_)
-    filter_upwards [hδ0.eventually (gt_mem_nhds (endpoint_pos m))] with n hn
-    rw [show (μ n : Measure (Field T B N)) (G m) = P n (F n ⁻¹' G m) from
-        Measure.map_apply_of_aemeasurable (hF.1 n) (hG m).measurableSet,
-      show μH n u = P n (X n ⁻¹' u) from Measure.map_apply_of_aemeasurable (hXm n) hu]
-    apply measure_mono
-    intro ω hω
-    obtain ⟨H, hH⟩ := mem_iUnion.mp (show F n ω ∈ G m from hω)
-    have hx := exec_of_stable (stableRegion_mono (hδ n) hn.le hH)
-    simpa only [mem_preimage, X, hx] using H.property
-  have hm : MeasurableSet s := s.to_countable.measurableSet
-  have ht := tendsto_of_le_liminf_of_limsup_le (lower s)
-    (limsup_measure_le_of_le_liminf_measure_compl hm (lower sᶜ))
-  simpa only [μH, νH, X, Set.preimage, Measure.map_apply_of_aemeasurable (hXm _) hm,
-    Measure.map_apply_of_aemeasurable hZm hm] using ht
+    (hs : ν {x | ¬ LexStrictHist k a x} = 0) (H : Hist T B N) :
+    Tendsto (fun n => P n {ω | execHist k a (δ n) (F n ω) = H}) atTop (𝓝 (ν {x | lexHist k a x = H})) := by
+  have hm := (lexCmp_continuous a).measurable
+  have hcvp : Programs.CvP P (fun n _ => δ n) 0 := fun ε hε => by
+    refine tendsto_const_nhds.congr' ?_
+    filter_upwards [hδ0.eventually (Metric.ball_mem_nhds 0 hε)] with n hn
+    have hlt : ¬ ε ≤ |δ n| := not_le.mpr (by simpa [Real.dist_eq] using hn)
+    simp [hlt]
+  have hlaw := CLT.varying_continuous_comp_prodMk_const (inLawTo_iff_tendstoInDistribution.1 hF)
+    (fun n => measurable_const) hcvp (lexCmpAt_continuous a)
+  have hZ : (fun ξ => lexCmpAt a (id ξ, 0)) = lexCmp a := by
+    funext x i
+    simp [lexCmpAt]
+  rw [hZ] at hlaw
+  have hfun : (fun n ω => cmpField (lexScale a (δ n)) (fun j => a j.1 j.2.1 j.2.2.1 j.2.2.2 + δ n * F n ω j)) =
+      fun n ω => lexCmpAt a (F n ω, δ n) := by
+    funext n ω
+    exact cmpField_lexScale a (hδ n).ne' (F n ω)
+  have hD : InLawTo P (fun n ω => cmpField (lexScale a (δ n))
+      (fun j => a j.1 j.2.1 j.2.2.1 j.2.2.2 + δ n * F n ω j)) (ν.map (lexCmp a)) := by
+    rw [hfun]
+    exact inLawTo_iff_tendstoInDistribution.2
+      ⟨hlaw.forall_aemeasurable, aemeasurable_id, by simpa only [Measure.map_id] using hlaw.tendsto⟩
+  have hr (n : ℕ) (i : CmpIdx T B N) : 0 < lexScale a (δ n) i := by
+    unfold lexScale
+    split_ifs
+    · exact inv_pos.mpr (hδ n)
+    · exact one_pos
+  have h := (route_cmp_history_transfer_identity_holds k P _ (fun n => lexScale a (δ n)) hr _ hD).1
+    (map_lexCmp_strict hs) H
+  have htarget : ν.map (lexCmp a) {D | cutHist k D = H} = ν {x | lexHist k a x = H} := by
+    rw [show ν.map (lexCmp a) {D | cutHist k D = H} = ν.map (lexCmp a) (cutRegion k H) from
+      measure_congr (by
+        filter_upwards [ae_iff.mpr (map_lexCmp_strict hs)] with D hD
+        change (cutHist k D = H) = (D ∈ cutRegion k H)
+        rw [mem_cutRegion_iff]
+        simp [hD]), Measure.map_apply hm (cutRegion_open k H).measurableSet]
+    refine measure_congr ?_
+    filter_upwards [ae_iff.mpr hs] with x hx
+    have hc := mem_cutRegion_iff.mp (lexCmp_mem_cutRegion hx)
+    change (lexCmp a x ∈ cutRegion k H) = (lexHist k a x = H)
+    rw [mem_cutRegion_iff, hc.2]
+    simp [hc.1]
+  rw [← htarget]
+  exact h
 
 private theorem integral_finite_readout {X I : Type*} [MeasurableSpace X] [MeasurableSpace I]
     [Fintype I] [MeasurableSingletonClass I] (μ : Measure X) [IsFiniteMeasure μ]
@@ -449,7 +287,7 @@ theorem route_lex_history_transfer_identity_holds : route_lex_history_transfer_i
     (measurable_execHist k a (δ n)).comp_aemeasurable (hF.1 n)
   have histLim (H : Hist T B N) :
       Tendsto (fun n => P n {ω | X n ω = H}) atTop (𝓝 (ν {x | lexHist k a x = H})) := by
-    simpa only [X, mem_singleton_iff] using history_law P k a δ hδ hδ0 F ν hF hs {H}
+    exact history_law P k a δ hδ hδ0 F ν hF hs H
   refine ⟨histLim, fun n => readout_measurable P X hX L hLm n, ?_⟩
   intro g hg ⟨C, hC⟩
   have hz := aemeasurable_lexHist k a ν hs

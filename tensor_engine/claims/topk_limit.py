@@ -66,7 +66,8 @@ ROUTE_LEX_HISTORY_TRANSFER = Claim(
                "lexicographic history: the executed history converges in law to that history. Observables with "
                "deterministic limits l(A) along every frozen history converge in law, along the executed "
                "history, to l evaluated on the limiting history. The mechanism `TWO_SCALE_SELECTION` states, "
-               "given its convergence and cutoff premises (p34 Lemma 3 / Theorem 4)."),
+               "given its convergence and cutoff premises (p34 Lemma 3 / Theorem 4). Proved as the deterministic "
+               "case of `route_cmp_history_transfer`."),
     terms=(),
     conditional_on=("fine field converges in law", "strict lexicographic cutoff almost surely"),
     lean_identity="""
@@ -83,6 +84,32 @@ ROUTE_LEX_HISTORY_TRANSFER = Claim(
         (𝓝 (ν {x | lexHist k a x = H}))) ∧
     InLawTo P (fun n ω => L n (histRec (fun A t b =>
         Ops.routeSel (fun e => a A t b e + δ n * F n ω (A, t, b, e)) k none)) ω) (ν.map fun x => ℓ (lexHist k a x))
+""",
+)
+
+ROUTE_CMP_HISTORY_TRANSFER = Claim(
+    name="route_cmp_history_transfer",
+    used_by="primitives.route (`TWO_SCALE_SELECTION`'s consequence with random coarse keys)",
+    statement=("A2 with random keys, on `Ops.routeSel`. Each ordered member pair at each decision of the frozen "
+               "keys s_n(A) gets its own positive scale r_n; the scaled differences r_n (s_n e - s_n g) converge "
+               "jointly in law to a comparison field nu (any law: coarse keys may be random functions of earlier "
+               "limit fields, structural ties are scaled up to their fine field). If nu almost surely has a strict "
+               "top-k cut at every decision of its limit history (the tie-free condition), the executed history "
+               "converges in law to that history. The tie-free condition holds when k <= N and no comparison of "
+               "distinct members has an atom at 0 (the limit signs then form a strict total order almost surely). "
+               "A2's deterministic coarse keys plus a fine field are the case r_n = 1 on pairs with unequal coarse "
+               "keys, 1 / d_n on tied ones."),
+    terms=(),
+    conditional_on=("scaled key differences converge in law", "strict cut almost surely"),
+    lean_identity="""
+∀ {T B N : ℕ} (k : ℕ) {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]
+  (P : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (P n)]
+  (s : ∀ n, Ω n → Hist T B N × Fin T × Fin B × Fin N → ℝ) (r : ℕ → CmpIdx T B N → ℝ) (hr : ∀ n i, 0 < r n i)
+  (ν : Measure (CmpIdx T B N → ℝ)) [IsProbabilityMeasure ν]
+  (hD : InLawTo P (fun n ω => cmpField (r n) (s n ω)) ν),
+  (ν {D | ¬ CutStrictHist k D} = 0 → ∀ H, Tendsto (fun n => P n {ω | histRec (fun A t b =>
+      Ops.routeSel (fun e => s n ω (A, t, b, e)) k none) = H}) atTop (𝓝 (ν {D | cutHist k D = H}))) ∧
+    (k ≤ N → (∀ i : CmpIdx T B N, i.2.2.2.1 ≠ i.2.2.2.2 → ν {D | D i = 0} = 0) → ν {D | ¬ CutStrictHist k D} = 0)
 """,
 )
 
@@ -316,7 +343,7 @@ MOE_REGULAR_UPDATES = Claim(
 """,
 )
 
-CLAIMS = (ROUTE_HISTORY_TRANSFER, ROUTE_LEX_HISTORY_TRANSFER, FRESH_READOUT_CLT, GAUSSIAN_CONTRAST_NULL,
+CLAIMS = (ROUTE_HISTORY_TRANSFER, ROUTE_LEX_HISTORY_TRANSFER, ROUTE_CMP_HISTORY_TRANSFER, FRESH_READOUT_CLT, GAUSSIAN_CONTRAST_NULL,
           NO_REACHABLE_SPLIT_IFF, MOE_TOPK_INIT, MOE_ROUTER_FIRST_STEP_TIE, MOE_ROUTER_ONSET_EPS,
           MOE_TOPK_TWO_SCALE,
           MOE_FROZEN_GAUSSIAN_CLT, MOE_SGD_COARSE_KEYS, MOE_REGULAR_UPDATES)

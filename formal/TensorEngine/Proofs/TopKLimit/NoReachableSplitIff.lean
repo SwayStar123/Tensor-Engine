@@ -96,33 +96,6 @@ private theorem exists_tied_of_cut {N k : ℕ} {c f : Fin N → ℝ} {e : Fin N}
   exact ⟨g, Ne.symm hne, heq.symm,
     le_antisymm hle (le_of_not_gt fun hlt => hn (Or.inr ⟨heq, hlt⟩))⟩
 
-private theorem histUpTo_at {T B N : ℕ}
-    (F : Hist T B N → Fin T → Fin B → Finset (Fin N)) (t : Fin T) (b : Fin B) (m : ℕ) :
-    histUpTo F m t b = if (t : ℕ) < m then F (histUpTo F t) t b else ∅ := by
-  induction m with
-  | zero => simp [histUpTo]
-  | succ m ih =>
-    simp only [histUpTo, ih]
-    by_cases hlt : (t : ℕ) < m
-    · simp [hlt, show (t : ℕ) < m + 1 by omega]
-    · by_cases heq : (t : ℕ) = m
-      · simp [heq]
-      · simp [hlt, heq, show ¬ (t : ℕ) < m + 1 by omega]
-
-/-- At each step the recursion uses exactly the zero-padded prefix of the final history. -/
-private theorem histRec_at_prefix {T B N : ℕ}
-    (F : Hist T B N → Fin T → Fin B → Finset (Fin N)) (t : Fin T) (b : Fin B) :
-    histRec F t b = F (prefixH (histRec F) t) t b := by
-  have hp : prefixH (histRec F) t = histUpTo F t := by
-    funext j d
-    unfold prefixH
-    rw [histUpTo_at]
-    by_cases hj : (j : ℕ) < t
-    · rw [if_pos (show j < t from hj), if_pos hj]
-      simp only [histRec, histUpTo_at, if_pos j.isLt]
-    · rw [if_neg (show ¬ j < t from hj), if_neg hj]
-  rw [hp, histRec, histUpTo_at, if_pos t.isLt]
-
 private theorem lexStrictHist_iff {T B N k : ℕ} (hk : k ≤ N)
     (a : Hist T B N → Fin T → Fin B → Fin N → ℝ)
     (x : Hist T B N × Fin T × Fin B × Fin N → ℝ) :

@@ -35,6 +35,57 @@ def histUpTo (F : Hist T B N → Fin T → Fin B → Finset (Fin N)) : ℕ → H
 /-- The causal history of a selection rule `F` (`F A t b` reads `A` before `t` only). -/
 def histRec (F : Hist T B N → Fin T → Fin B → Finset (Fin N)) : Hist T B N := histUpTo F T
 
+/-- `histUpTo F m` at step `t`: `F` of the history before `t` where `t < m`, else `∅`. -/
+theorem histUpTo_at
+    (F : Hist T B N → Fin T → Fin B → Finset (Fin N)) (t : Fin T) (b : Fin B) (m : ℕ) :
+    histUpTo F m t b = if (t : ℕ) < m then F (histUpTo F t) t b else ∅ := by
+  induction m with
+  | zero => simp [histUpTo]
+  | succ m ih =>
+    simp only [histUpTo, ih]
+    by_cases hlt : (t : ℕ) < m
+    · simp [hlt, show (t : ℕ) < m + 1 by omega]
+    · by_cases heq : (t : ℕ) = m
+      · simp [heq]
+      · simp [hlt, heq, show ¬ (t : ℕ) < m + 1 by omega]
+
+/-- At each step the recursion uses exactly the zero-padded prefix of the final history. -/
+theorem histRec_at_prefix
+    (F : Hist T B N → Fin T → Fin B → Finset (Fin N)) (t : Fin T) (b : Fin B) :
+    histRec F t b = F (prefixH (histRec F) t) t b := by
+  have hp : prefixH (histRec F) t = histUpTo F t := by
+    funext j d
+    unfold prefixH
+    rw [histUpTo_at]
+    by_cases hj : (j : ℕ) < t
+    · rw [if_pos (show j < t from hj), if_pos hj]
+      simp only [histRec, histUpTo_at, if_pos j.isLt]
+    · rw [if_neg (show ¬ j < t from hj), if_neg hj]
+  rw [hp, histRec, histUpTo_at, if_pos t.isLt]
+
+/-- It is enough to check a proposed history at its own prefixes. -/
+theorem histRec_eq_of_prefix
+    (D : Hist T B N → Fin T → Fin B → Finset (Fin N)) (H : Hist T B N)
+    (h : ∀ t b, D (prefixH H t) t b = H t b) : histRec D = H := by
+  have aux (m : ℕ) : histUpTo D m = fun (t : Fin T) (b : Fin B) => if (t : ℕ) < m then H t b else ∅ := by
+    induction m with
+    | zero => simp [histUpTo]
+    | succ m ih =>
+      funext t b
+      rw [histUpTo, ih]
+      by_cases ht : (t : ℕ) < m
+      · simp [ht, ht.trans (Nat.lt_succ_self _)]
+      · by_cases he : (t : ℕ) = m
+        · have hp : (fun (t' : Fin T) (b' : Fin B) => if (t' : ℕ) < m then H t' b' else ∅) = prefixH H t := by
+            subst m
+            rfl
+          simp only [if_neg ht, if_pos he]
+          rw [hp, h, if_pos (by omega)]
+        · have hn : ¬ (t : ℕ) < m + 1 := by omega
+          simp [ht, he, hn]
+  funext t b
+  simp [histRec, aux, t.isLt]
+
 /-! ### Two-scale selection -/
 
 /-- `S` is the strict lexicographic top-k of (coarse key `c`, fine key `f`): every selected member beats every
@@ -46,6 +97,33 @@ open Classical in
 /-- The strict lexicographic top-k where it exists (it is then unique), else `∅`. -/
 def lexSel (k : ℕ) (c f : Fin N → ℝ) : Finset (Fin N) :=
   if h : ∃ S, LexStrictTop k S c f then h.choose else ∅
+
+/-! ### Comparison-field selection -/
+
+/-- An ordered member pair at a decision: frozen history, step, token, members `e` and `g`. -/
+abbrev CmpIdx (T B N : ℕ) := Hist T B N × Fin T × Fin B × Fin N × Fin N
+
+/-- `S` is a strict top-k cut of the comparisons `d` (`d e g` signs `e` over `g`): `k` members, each beating every
+    other member in both orders. -/
+def CutTop (k : ℕ) (S : Finset (Fin N)) (d : Fin N → Fin N → ℝ) : Prop :=
+  S.card = k ∧ ∀ e ∈ S, ∀ g ∉ S, 0 < d e g ∧ d g e < 0
+
+open Classical in
+/-- The strict top-k cut where it exists (it is then unique), else `∅`. -/
+def cutSel (k : ℕ) (d : Fin N → Fin N → ℝ) : Finset (Fin N) :=
+  if h : ∃ S, CutTop k S d then h.choose else ∅
+
+/-- The limit history of a comparison field `D`. -/
+def cutHist (k : ℕ) (D : CmpIdx T B N → ℝ) : Hist T B N :=
+  histRec fun A t b => cutSel k fun e g => D (A, t, b, e, g)
+
+/-- Every decision of the limit history of `D` has a strict cut. -/
+def CutStrictHist (k : ℕ) (D : CmpIdx T B N → ℝ) : Prop :=
+  ∀ t b, CutTop k (cutHist k D t b) fun e g => D (prefixH (cutHist k D) t, t, b, e, g)
+
+/-- The comparison field of keys `s` under per-pair scales `r`: `r i (s e - s g)`. -/
+def cmpField (r : CmpIdx T B N → ℝ) (s : Hist T B N × Fin T × Fin B × Fin N → ℝ) : CmpIdx T B N → ℝ :=
+  fun i => r i * (s (i.1, i.2.1, i.2.2.1, i.2.2.2.1) - s (i.1, i.2.1, i.2.2.1, i.2.2.2.2))
 
 /-! ### Convergence over a width-indexed family of probability spaces -/
 

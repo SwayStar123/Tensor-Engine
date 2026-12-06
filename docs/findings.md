@@ -701,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Random router keys transfer; at the engine's router ε their all-horizon limit is conditional](findings_log.md#2026-12-06--random-router-keys-transfer-at-the-engines-router-ε-their-all-horizon-limit-is-conditional)
 - [The router limit holds for any regular update; the engine's onset-sized router ε breaks it](findings_log.md#2026-12-06--the-router-limit-holds-for-any-regular-update-the-engines-onset-sized-router-ε-breaks-it)
 - [The frozen SGD field has a joint Gaussian limit](findings_log.md#2026-12-06--the-frozen-sgd-field-has-a-joint-gaussian-limit)
 - [The one-layer router's first-step logits vanish in probability](findings_log.md#2026-12-05--the-one-layer-routers-first-step-logits-vanish-in-probability)

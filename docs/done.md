@@ -2302,3 +2302,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   onset-sized router eps the first frozen Adam router step is random (`moe_router_onset_eps`, P432). R sits in the
   calculus (`Transform.regularity`, `Optimizer.regular_update`); `TWO_SCALE_SELECTION` is decided on the theorem's
   layer where every update is R.
+- **Random-key selection transfer (2026-12-06).** Lean proves the executed top-k history's limit for random coarse
+  keys: per-pair scaled key differences converging jointly, with a strict cut almost surely (no atom at 0 suffices;
+  `route_cmp_history_transfer`). A2 is its deterministic case. P437 (astra, sol) classifies the router ε exponents:
+  at the engine's γ = 1/2 the all-horizon layer limit is only conditional, so the credit stays refused.

@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-06 — Random router keys transfer; at the engine's router ε their all-horizon limit is conditional
+
+The selection transfer no longer needs deterministic coarse keys. Lean proves it for any comparison field: give each
+ordered member pair at each decision a positive scale; if the scaled key differences converge jointly in law and the
+limit has a strict top-k cut almost surely, the executed history converges to the limit's
+(`route_cmp_history_transfer`). No atom at 0 in any limiting comparison suffices for the cut. A2 (deterministic keys
+plus a fine field) is now proved as its special case. Two independent answers (P437, astra and sol) agree on the
+layer. With ε_n = κ n^-γ against the router's trained gradient: γ = 0 is B6; at γ = 1/2 (the engine's) the step-1
+coarse keys are the P432 random field, and an all-horizon limit holds only under a row guard (no trained gradient
+history vanishing in the limit without vanishing exactly). Unconditionally it fails. Astra builds an executed-history
+counterexample at decision 3 with a weighted C^{1,1} loss derivative. Sol builds a positive-probability tie at decision
+3 for tanh or SiLU with a constant loss derivative: ε-free Adam steps on one-token histories give plateau keys. Both
+also give counterexamples for 0 < γ < 1/2 and γ > 1/2; γ < -1/2 keeps the frozen-router B6. Top-1 routers never train
+(the normalised singleton gate is constant), so every γ is covered there; the engine already derives no router
+gradient. So `TWO_SCALE_SELECTION` stays stated under the engine's Adam router ε. The missing piece is the layer's
+comparison field, not the transfer.
+
 ## 2026-12-06 — The router limit holds for any regular update; the engine's onset-sized router ε breaks it
 
 B5 / B6 no longer assume SGD. Lean proves them for any update map with regularity R (`MoeOpt.Regular`): on vector-like

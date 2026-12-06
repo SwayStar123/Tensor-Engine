@@ -564,7 +564,8 @@ class Route(Primitive):
         if irregular := _irregular(d, optimizer):
             return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced + (Decided(
                 TWO_SCALE_SELECTION.name, Decision.FAILED, f"{op.output.name}: `moe_topk_two_scale`'s layer, but "
-                f"not every update is decided regular (R): {'; '.join(irregular)}"),)
+                f"not every update is decided regular (R): {'; '.join(irregular)}. Random coarse keys would transfer "
+                "(`route_cmp_history_transfer`), but their frozen comparison field is derived only under R"),)
         return shrinking + (BOUNDARY_AVOIDANCE, Decided(
             BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: `moe_topk_two_scale` orders its vanishing "
             "margin's ties only under its strict-cutoff premise (`NoReachableSplit`)"), Decided(
