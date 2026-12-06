@@ -2,6 +2,7 @@ import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Stability.Tail
+import TensorEngine.Proofs.Programs.UpdateMap
 import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Stream
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
@@ -28,7 +29,7 @@ private lemma sgdOpt_step {n : ℕ} (act dact φ dφ : ℝ → ℝ) (c η : ℝ)
     have hroot : Real.sqrt n ≠ 0 := (Real.sqrt_ne_zero (by positivity)).2 hn
     field_simp
   unfold MoeOpt.step moeSgdOpt moeCohGrad moeSgdStep
-  dsimp only [wU, wQ, wW, wW2, wv]
+  dsimp only [Programs.sgdEnt, wU, wQ, wW, wW2, wv]
   congr 1
   · funext i l
     ring
@@ -37,10 +38,10 @@ private lemma sgdOpt_step {n : ℕ} (act dact φ dφ : ℝ → ℝ) (c η : ℝ)
       ring
     · congr 1
       · funext e i j
-        rw [h i]
+        simp only [Programs.sgdMat, h i]
       · congr 1
         · funext e i j
-          rw [h i]
+          simp only [Programs.sgdMat, h i]
         · funext i
           ring
 

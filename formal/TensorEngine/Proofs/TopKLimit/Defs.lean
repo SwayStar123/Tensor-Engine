@@ -9,12 +9,15 @@ import TensorEngine.OpsReal.Route
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.UpdateMap
 
 open MeasureTheory Filter Topology
 
 noncomputable section
 
 namespace TensorEngine.TopKLimit
+
+open Programs
 
 /-! ### Selection histories -/
 
@@ -319,64 +322,33 @@ width-free), per member on the n × n blocks W, W2 (`mat`). Its state is the gra
 /-- A first-order optimizer on the one-layer MoE. -/
 structure MoeOpt where
   /-- Block `c` (0: U, 1: Q, 2: v) entry after step `t`, from its current value and its coherent gradient history. -/
-  ent : Fin 3 → (t : ℕ) → ℝ → (Fin (t + 1) → ℝ) → ℝ
-  /-- A member's W (`false`) or W2 (`true`) after step `t` at width `n`, from the current matrix and the coherent
-      gradient history. -/
-  mat : Bool → (n t : ℕ) → (Fin n → Fin n → ℝ) → (Fin (t + 1) → Fin n → Fin n → ℝ) → Fin n → Fin n → ℝ
+  ent : Fin 3 → EntMap
+  /-- A member's W (`false`) or W2 (`true`) after step `t`. -/
+  mat : Bool → MatMap
 
-/-- `F` is differentiable with a polynomially weighted Lipschitz derivative (a weighted C^{1,1} bound). -/
-def C11Wn {k : ℕ} (F : (Fin k → ℝ) → ℝ) : Prop :=
-  Differentiable ℝ F ∧
-    ∃ L : ℝ, ∃ p : ℕ, ∀ x y, ‖fderiv ℝ F x - fderiv ℝ F y‖ ≤ L * (1 + ‖x‖ + ‖y‖) ^ p * ‖x - y‖
-
-/-- Differentiable with a locally Lipschitz derivative. -/
-def LocC11 {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (f : E → ℝ) : Prop :=
-  Differentiable ℝ f ∧ ∀ s, ∃ δ > 0, ∃ L : ℝ, ∀ x ∈ Metric.ball s δ, ∀ y ∈ Metric.ball s δ,
-    ‖fderiv ℝ f x - fderiv ℝ f y‖ ≤ L * ‖x - y‖
-
-/-- The factors of a gradient history up to step `t`: (step, token). -/
-abbrev Factor (t B : ℕ) := Fin (t + 1) × Fin B
-
-/-- The empirical Gram moments `(1/n) Σ_i f_i f'_i` of left factors `d` (`inl`) and right factors `h` (`inr`). -/
-def factorGram {t B n : ℕ} (d h : Factor t B → Fin n → ℝ) :
-    Factor t B ⊕ Factor t B → Factor t B ⊕ Factor t B → ℝ :=
-  fun a b => (∑ i, Sum.elim d h a i * Sum.elim d h b i) / n
-
-/-- The regularity R the fluctuation CLT needs of an update map. On U, Q, v the entry map is weighted C^{1,1}
-    jointly in the current entry and the gradient history. On W, W2, for a history of `B` outer products per step,
-    the new matrix is a fixed multiple of the current one plus `1/√n` times a combination of the factors' outer
-    products whose coefficients are locally C^{1,1} functions of the factors' Gram moments: the step stays in the
-    factors' span (linear filters, decoupled decay, matrix polynomials). An entrywise nonlinear map of an n × n
-    gradient (Adam's, a sign) is not of this form. -/
+/-- R on each coherent update of the frozen-field CLT. -/
 structure MoeOpt.Regular (o : MoeOpt) (B : ℕ) : Prop where
-  ent_c11 : ∀ c t, C11Wn fun x : Fin (t + 2) → ℝ => o.ent c t (x 0) fun s => x s.succ
-  mat_span : ∀ second t, ∃ (c : ℝ) (K : Factor t B → Factor t B →
-      (Factor t B ⊕ Factor t B → Factor t B ⊕ Factor t B → ℝ) → ℝ), (∀ p q, LocC11 (K p q)) ∧
-    ∀ n (W : Fin n → Fin n → ℝ) (d h : Factor t B → Fin n → ℝ),
-      o.mat second n t W (fun s i j => ∑ b, d (s, b) i * h (s, b) j) =
-        fun i j => c * W i j + (∑ p, ∑ q, K p q (factorGram d h) * d p i * h q j) / Real.sqrt n
+  ent : ∀ c, (o.ent c).Regular
+  mat : ∀ second, (o.mat second).Regular B
 
-/-- SGD at the μP rates (`moeSgdStep`): an entry moves by `-η` times its coherent gradient, an n × n block by
-    `-η / √n` times it. -/
+/-- SGD at the μP rates of `moeSgdStep`. -/
 def moeSgdOpt (η : ℝ) : MoeOpt where
-  ent _ t w g := w - η * g (Fin.last t)
-  mat _ n t W G := fun i j => W i j - η / Real.sqrt n * G (Fin.last t) i j
+  ent _ := sgdEnt η
+  mat _ := sgdMat η
 
-/-- Heavy-ball momentum (torch's SGD, dampening 0) with decoupled weight decay `wd`, at the μP rates. -/
+/-- Heavy ball with decoupled weight decay at the μP rates. -/
 def moeHeavyBallOpt (η β wd : ℝ) : MoeOpt where
-  ent _ t w g := (1 - η * wd) * w - η * ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) * g s
-  mat _ n t W G := fun i j => (1 - η * wd) * W i j - η / Real.sqrt n * ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) * G s i j
+  ent _ := heavyBallEnt η β wd
+  mat _ := heavyBallMat η β wd
 
 /-- Bias-corrected entrywise Adam at the coherent gradient scale and μP rates of `moeAdamStep`. -/
 def moeAdamOpt (η β1 β2 ε : ℝ) : MoeOpt where
-  ent _ t w g := w - η * Ops.adamUpdate β1 β2 ε
-    (fun j => if h : 0 < j ∧ j ≤ t + 1 then g ⟨j - 1, by omega⟩ else 0) (t + 1)
-  mat _ n t W G := fun i j => W i j - η / Real.sqrt n * Ops.adamUpdate β1 β2 ε
-    (fun s => if h : 0 < s ∧ s ≤ t + 1 then G ⟨s - 1, by omega⟩ i j else 0) (t + 1)
+  ent _ := adamEnt η β1 β2 ε
+  mat _ := adamMat η β1 β2 ε
 
 /-- Bias-corrected Adam on U, Q, v, with `m`'s rule on W, W2. -/
 def moeAdamVecOpt (η β1 β2 ε : ℝ) (m : MoeOpt) : MoeOpt where
-  ent := (moeAdamOpt η β1 β2 ε).ent
+  ent _ := adamEnt η β1 β2 ε
   mat := m.mat
 
 section Opt
