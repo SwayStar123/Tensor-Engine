@@ -147,7 +147,7 @@ MOE_ROUTER_FIRST_STEP_TIE = Claim(
                "init is the readout's fresh readout of the members' outputs, O(n^-1/2), and Adam's first router step "
                "is eps-dominated. So the engine's `ROUTER_MAXIMALITY` (each step moves the logits by Theta(1)) fails "
                "at step 0, the coarse limit ties all N members at step 1, and the step-1 selection is decided at the "
-               "n^-1/2 scale (under SGD and stronger smoothness `moe_frozen_gaussian_clt` gives that field; a strict "
+               "n^-1/2 scale (under SGD and stronger smoothness the deferred `moe_frozen_gaussian_clt_statement` (P420) gives that field; a strict "
      "selection also needs no reachable split, B5). For k >= 2 a sign step (eps = o(n^-1/2)) would move them by a "
                "random Theta(1); at k = 1 the router has no gradient. The model (`TopKLimit.moeLaw`, `Defs.lean`) is "
                "one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k "
@@ -209,7 +209,7 @@ MOE_TOPK_SGD_TWO_SCALE = Claim(
     statement=("B5, the executed selection of the single-router layer under its Gaussian fluctuation CLT. If the "
                "frozen-history logits of the unbiased SGD run (`frozenLogit`) have coarse keys a whose n^-1/2 "
                "fluctuation field (`fluctField`) converges in law to `gaussLaw R` (`MoeGaussianCLT`, proved on paper "
-               "for weighted C^{1,1} maps: `moe_frozen_gaussian_clt`), and no L^2 class is split on a reachable "
+               "for weighted C^{1,1} maps, P420 / P422 / P423; Lean statement `moe_frozen_gaussian_clt_statement`, deferred), and no L^2 class is split on a reachable "
                "prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history "
                "converges in law to the lexicographic history of (a, R). The field's regularity is "
                "`MoeGaussianCLT`'s; only the scores' strict monotonicity is assumed beside it. The split hypothesis is "
@@ -231,33 +231,7 @@ MOE_TOPK_SGD_TWO_SCALE = Claim(
 """,
 )
 
-MOE_FROZEN_GAUSSIAN_CLT = Claim(
-    name="moe_frozen_gaussian_clt",
-    used_by="primitives.route (`TWO_SCALE_SELECTION`: the fine field of the single-router layer at every horizon)",
-    statement=("B6, the frozen-field CLT of the single-router layer at the release routers' init (P420, refereed by "
-               "P422 §2 and P423 §1). For SGD at the muP rates over T steps, with weighted C^{1,1} activation, scores, "
-               "their derivatives and the loss derivatives (`MoeSmooth`, `C11W`), the frozen-history logits converge "
-               "to deterministic coarse keys a and their n^-1/2 fluctuation field converges in law, jointly over every "
-               "frozen history, step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`; "
-               "singular covariances allowed). The coarse keys vanish at steps 0 and 1 (B4). With positive stream "
-               "kernels, distinct members' init contrasts have positive variance (nondegenerate). With B5 this "
-               "certifies the executed selection history wherever `NoReachableSplit` holds. Fixed-eps Adam needs a "
-               "recursive retained-span condition (P422) and is not stated here. " + MODEL + "as `moe_topk_init`; the "
-               "frozen-field structure (a centred Gaussian per frozen history about deterministic coarse keys) is the "
-               "fine-field premise `TWO_SCALE_SELECTION` assumes (a premise of B5, not the selection itself)."),
-    terms=(),
-    lean_identity="""
-∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
-  (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ),
-  ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
-    (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
-    MoeGaussianCLT act dact φ dφ η dl xs a R ∧
-    (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T + 1) A b e, a A ⟨1, h⟩ b e = 0) ∧
-    ((∀ b, 0 < streamKer act xs b b) → ∀ A b e f, e ≠ f → 0 < contrastVar R (A, 0, b, e) (A, 0, b, f))
-""",
-)
-
 CLAIMS = (ROUTE_HISTORY_TRANSFER, ROUTE_LEX_HISTORY_TRANSFER, FRESH_READOUT_CLT, GAUSSIAN_CONTRAST_NULL,
-          NO_REACHABLE_SPLIT_IFF, MOE_TOPK_INIT, MOE_ROUTER_FIRST_STEP_TIE, MOE_TOPK_SGD_TWO_SCALE, MOE_FROZEN_GAUSSIAN_CLT)
+          NO_REACHABLE_SPLIT_IFF, MOE_TOPK_INIT, MOE_ROUTER_FIRST_STEP_TIE, MOE_TOPK_SGD_TWO_SCALE)
 
 __all__ = claim_exports(globals())

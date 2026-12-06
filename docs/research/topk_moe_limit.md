@@ -47,16 +47,17 @@ of `docs/papers/moe_mss.md`) unless stated. Statements: `formal/TensorEngine/Pro
    outputs. Nondegenerate ranking keys therefore come from per-token selection noise frozen over training (noisy
    top-k; B2/B3). A token-shared noise selects one subset everywhere, which stays tied (item 2).
 
-## Targets
+## Targets (all proved in Lean except the deferred ones)
 
 - **Pure probability on `Ops.routeSel`:** A1 coarse finite-history transfer (p22 Theorem 14), A2 two-scale transfer
   (p34 Lemma 3 / Theorem 4), A3 the fresh-readout CLT (p34 Lemma 6), `gaussian_contrast_null` and
   `no_reachable_split_iff` (the strictness test).
 - **The single-router layer:** B1 the init forward pass for any router scale with √n cR → c0 < ∞; B4 the step-1 tie;
-  B5 the executed history under the Gaussian CLT and no reachable split; B6 the Gaussian frozen-field CLT under SGD at
-  every horizon (paper proof P420 / P422 / P423).
-- **Deferred:** B2 / B3, T SGD / Adam steps with per-token selection noise (`Proofs/TopKLimit/Deferred.lean`,
-  statements only): they model noisy routing, which the release models do not use.
+  B5 the executed history under the Gaussian CLT and no reachable split.
+- **Deferred** (`Proofs/TopKLimit/Deferred.lean`, statements only): B6, the Gaussian frozen-field CLT under SGD at
+  every horizon (paper proof P420 / P422 / P423; decomposed into 55 sorried lemmas on branch `topk-b6plan`, one
+  research-level, estimated 45-85 worker-days), which B5 takes as its hypothesis; B2 / B3, T SGD / Adam steps with
+  per-token selection noise, which model noisy routing the release models do not use.
 
 ## Open
 

@@ -9,5 +9,4 @@ import TensorEngine.Proofs.TopKLimit.NoReachableSplitIff
 import TensorEngine.Proofs.TopKLimit.MoeTopkInit
 import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie
 import TensorEngine.Proofs.TopKLimit.MoeTopkSgdTwoScale
-import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt
 import TensorEngine.Proofs.TopKLimit.Deferred

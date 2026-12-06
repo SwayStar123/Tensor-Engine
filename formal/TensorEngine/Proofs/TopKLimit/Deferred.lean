@@ -1,6 +1,7 @@
 /- Deferred targets (`docs/research/topk_moe_limit.md`): T SGD / Adam steps of the single-router layer with per-token
-   selection noise frozen over training. Recorded as statements only (no claim, no proof): they model noisy top-k
-   routing, which the release models do not use. -/
+   selection noise frozen over training (they model noisy top-k routing, which the release models do not use), and
+   B6, the frozen-field CLT (paper proof P420; a 45-85 worker-day formalisation on branch `topk-b6plan`). Statements
+   only: no claim, no proof. -/
 import TensorEngine.Proofs.TopKLimit.Defs
 
 open MeasureTheory Filter Topology
@@ -78,5 +79,21 @@ def moe_topk_adam_noisy_statement : Prop :=
           ((Measure.pi fun _ : Fin B => Programs.stdPi N).map fun β => ℓ (noisyHist φ k a β) b)) ∧
       (1 ≤ k → k < N → ∀ b b', b ≠ b' →
         0 < Measure.pi (fun _ : Fin B => Programs.stdPi N) {β | noisyHist φ k a β 0 b ≠ noisyHist φ k a β 0 b'})
+
+/-- **Deferred (B6), the frozen-field CLT of the single-router layer** at the release routers' init (P420, refereed by
+    P422 §2 and P423 §1). For SGD at the μP rates over T steps with weighted C^{1,1} maps (`MoeSmooth`, `C11W`), the
+    frozen-history logits converge to deterministic coarse keys a and their √n fluctuation field converges in law,
+    jointly over every frozen history, step, token and member, to a centred Gaussian `gaussLaw R` (`MoeGaussianCLT`);
+    a = 0 at steps 0 and 1 (B4); with positive stream kernels distinct members' init contrasts have positive variance.
+    With `moe_topk_sgd_two_scale` this certifies the executed selection history wherever `NoReachableSplit` holds. Its
+    proof is decomposed into sorried lemmas on branch `topk-b6plan` (one research-level step, `input_rate`). -/
+def moe_frozen_gaussian_clt_statement : Prop :=
+  ∀ {T B N : ℕ} (act dact ddact φ dφ ddφ : ℝ → ℝ) (hsm : MoeSmooth act dact ddact φ dφ ddφ) (η : ℝ)
+    (dl ddl : Fin B → ℝ → ℝ) (hdl : ∀ b, C11W (dl b) (ddl b)) (xs : Fin B → Fin 2 → ℝ),
+    ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ)
+      (R : Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → Hist (T + 1) B N × Fin (T + 1) × Fin B × Fin N → ℝ),
+      MoeGaussianCLT act dact φ dφ η dl xs a R ∧
+      (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T + 1) A b e, a A ⟨1, h⟩ b e = 0) ∧
+      ((∀ b, 0 < streamKer act xs b b) → ∀ A b e f, e ≠ f → 0 < contrastVar R (A, 0, b, e) (A, 0, b, f))
 
 end TensorEngine.TopKLimit
