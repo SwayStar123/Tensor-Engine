@@ -469,8 +469,10 @@ def test_compare_reports_a_family_removed_from_the_inventory():
 @pytest.mark.parametrize("label,expected", [
     ("moe / sgd / default", {("route crossing", "derived"), ("expert contrast", "derived"),
                              ("crossed-fan inits held", "bounded")}),
-    ("mlp2_relu / sgd / default", {("sgd sized by its largest gradient", "derived")}),
-    ("mlp2_relu / sgd / init_grads", {("step sized at the init gradient", "derived")})])
+    # the peak / init-gradient step obligations are stated, not decided: the gradient readings rest on the terms'
+    # moments (`SGD_PEAK`, `INIT_SIZED_STEP`)
+    ("mlp2_relu / sgd / default", {("vanishing Z-dot", "derived"), ("random forward independence", "derived")}),
+    ("mlp2_relu / sgd / init_grads", {("vanishing Z-dot", "derived"), ("random forward independence", "derived")})])
 def test_the_bounds_levels_decisions_are_counted(label, expected):
     """The obligations the bounds level stopped stating are recorded decided (`Derivation.decided`), each bounded one
     with its `NotMaximal` gap on the parameters it names, and counted by outcome."""

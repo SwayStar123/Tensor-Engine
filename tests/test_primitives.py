@@ -919,15 +919,15 @@ def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
 
 def test_hyper_residual_backward_regimes_belong_to_their_own_gradient(ungated):
     """The stream's gradient M g reads no regime, the mixing's and the write's the coefficient gradient's, the
-    branch's sum_k c_k g_k the stream gradient's (`claims.core.gradient_of`; the conformance graph's streams are fixed,
-    so the gate is off)."""
-    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS
+    branch's sum_k c_k g_k the stream gradient's and, read coherent in training, the product moment's
+    (`claims.core.gradient_of`; the conformance graph's streams are fixed, so the gate is off)."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS, WEIGHTED_PRODUCT_MOMENT
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
     op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
-    assert _regimes_by_input(op, Assumptions())[0] == {1: {COEFFICIENT_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS},
-                                                       2: {COEFFICIENT_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS},
-                                                       3: {STREAM_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS}}
+    assert _regimes_by_input(op, Assumptions())[0] == {
+        1: {COEFFICIENT_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS}, 2: {COEFFICIENT_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS},
+        3: {STREAM_GRADIENT_INDEPENDENCE, WEIGHTED_PRODUCT_MOMENT, SUM_TERM_MOMENTS}}
 
 
 def test_a_regime_read_in_a_multi_input_backward_must_name_its_gradient():
