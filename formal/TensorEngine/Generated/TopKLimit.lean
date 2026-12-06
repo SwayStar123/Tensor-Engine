@@ -55,23 +55,51 @@ def route_lex_history_transfer_identity : Prop :=
           Ops.routeSel (fun e => a A t b e + δ n * F n ω (A, t, b, e)) k none)) ω) (ν.map fun x => ℓ (lexHist k a x))
 
 /-- A2's history conclusion with random keys, on `Ops.routeSel`. Each ordered member pair at each decision of the frozen
-    keys s_n(A) gets its own deterministic positive scale r_n; the scaled differences r_n (s_n e - s_n g) converge
-    jointly in law to a comparison field nu (coarse keys may be random functions of earlier limit fields; ties known in
-    advance are scaled up to their fine field). If nu almost surely has a strict cut across every visited top-k cutoff
-    of its limit history (ties within either side allowed), the executed history converges in law to that history. That
-    holds when k <= N and, at every frozen history, no comparison of distinct members has an atom at 0. A2's history law
-    is the case r_n = 1 on pairs with unequal deterministic coarse keys, 1 / d_n on tied ones. Observables along the
-    history are not in the conclusion.
+    keys s_n(A) gets its own positive scale r_n (random allowed: the selection reads only signs); the scaled differences
+    r_n (s_n e - s_n g) converge jointly in law to a comparison field nu (coarse keys may be random functions of earlier
+    limit fields; ties known in advance are scaled up to their fine field). If nu almost surely has a strict cut across
+    every visited top-k cutoff of its limit history (ties within either side allowed), the executed history converges in
+    law to that history. That holds when k <= N and, at every frozen history, no comparison of distinct members has an
+    atom at 0. A2's history law is the case r_n = 1 on pairs with unequal deterministic coarse keys, 1 / d_n on tied
+    ones. Observables along the history are not in the conclusion.
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence with random coarse keys). -/
 def route_cmp_history_transfer_identity : Prop :=
   ∀ {T B N : ℕ} (k : ℕ) {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]
     (P : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (P n)]
-    (s : ∀ n, Ω n → Hist T B N × Fin T × Fin B × Fin N → ℝ) (r : ℕ → CmpIdx T B N → ℝ) (hr : ∀ n i, 0 < r n i)
-    (ν : Measure (CmpIdx T B N → ℝ)) [IsProbabilityMeasure ν]
-    (hD : InLawTo P (fun n ω => cmpField (r n) (s n ω)) ν),
+    (s : ∀ n, Ω n → Hist T B N × Fin T × Fin B × Fin N → ℝ) (r : ∀ n, Ω n → CmpIdx T B N → ℝ)
+    (hr : ∀ n ω i, 0 < r n ω i) (ν : Measure (CmpIdx T B N → ℝ)) [IsProbabilityMeasure ν]
+    (hD : InLawTo P (fun n ω => cmpField (r n ω) (s n ω)) ν),
     (ν {D | ¬ CutStrictHist k D} = 0 → ∀ H, Tendsto (fun n => P n {ω | histRec (fun A t b =>
         Ops.routeSel (fun e => s n ω (A, t, b, e)) k none) = H}) atTop (𝓝 (ν {D | cutHist k D = H}))) ∧
       (k ≤ N → (∀ i : CmpIdx T B N, i.2.2.2.1 ≠ i.2.2.2.2 → ν {D | D i = 0} = 0) → ν {D | ¬ CutStrictHist k D} = 0)
+
+/-- Lexicographic multi-scale transfer on `Ops.routeSel`. Each comparison i (ordered pair at a decision of the frozen
+    keys s_n(A)) expands exactly as s_n e - s_n g = sum_l rho_n(l, i) X_n(l, i) over levels l = 0..m with deterministic
+    scales rho_n(l, i) > 0 per comparison, rho_n(l + 1, i) / rho_n(l, i) -> 0. If the levels converge jointly in law
+    together with the exact-zero pattern of every level but the last (`levelZero`), and in the limit that pattern is the
+    limit levels' own, the comparison field is each comparison's first nonzero limit level (`levelCmp`); where it almost
+    surely has a strict cut across every visited cutoff, the executed history converges in law to its history.
+    Strictness holds when k <= N and each comparison of distinct members has a level l whose limit vanishes with
+    probability 0 on the stratum where the levels before l vanish. Depth 0 is `route_cmp_history_transfer` with
+    deterministic scales; A2 is depth 1 with deterministic coarse keys. The zero-pattern premise is the finite-width
+    cancellation a lower level needs: joint weak convergence of the levels alone does not order a coarse tie (P437 sol
+    section 2).
+    Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence at any finite depth of scales). -/
+def route_multiscale_history_transfer_identity : Prop :=
+  ∀ {T B N m : ℕ} (k : ℕ) {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]
+    (P : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (P n)]
+    (s : ∀ n, Ω n → Hist T B N × Fin T × Fin B × Fin N → ℝ)
+    (ρ : ℕ → Fin (m + 1) → CmpIdx T B N → ℝ) (hρ : ∀ n l i, 0 < ρ n l i)
+    (hρ0 : ∀ (l : Fin m) i, Tendsto (fun n => ρ n l.succ i / ρ n l.castSucc i) atTop (𝓝 0))
+    (X : ∀ n, Ω n → Fin (m + 1) → CmpIdx T B N → ℝ)
+    (hX : ∀ n ω (i : CmpIdx T B N), s n ω (i.1, i.2.1, i.2.2.1, i.2.2.2.1) - s n ω (i.1, i.2.1, i.2.2.1, i.2.2.2.2)
+      = ∑ l, ρ n l i * X n ω l i)
+    (μ : Measure ((Fin (m + 1) → CmpIdx T B N → ℝ) × (Fin m → CmpIdx T B N → ℝ))) [IsProbabilityMeasure μ]
+    (hμ : InLawTo P (fun n ω => (X n ω, levelZero (X n ω))) μ) (hz : μ {p | p.2 ≠ levelZero p.1} = 0),
+    (μ {p | ¬ CutStrictHist k (levelCmp p.1)} = 0 → ∀ H, Tendsto (fun n => P n {ω | histRec (fun A t b =>
+        Ops.routeSel (fun e => s n ω (A, t, b, e)) k none) = H}) atTop (𝓝 (μ {p | cutHist k (levelCmp p.1) = H}))) ∧
+      (k ≤ N → (∀ i : CmpIdx T B N, i.2.2.2.1 ≠ i.2.2.2.2 →
+        ∃ l, μ {p | (∀ l' < l, p.1 l' i = 0) ∧ p.1 l i = 0} = 0) → μ {p | ¬ CutStrictHist k (levelCmp p.1)} = 0)
 
 /-- A3, fresh readouts (p34 Lemma 6). Router rows q iid N(0, 1), jointly independent of streams h_n whose Gram converges
     in probability to K = R R^T and of statistics Y_n converging in law to mu_Y: the readouts n^-1/2 sum_i q_ei h_ji and

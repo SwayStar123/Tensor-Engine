@@ -125,6 +125,23 @@ def CutStrictHist (k : ℕ) (D : CmpIdx T B N → ℝ) : Prop :=
 def cmpField (r : CmpIdx T B N → ℝ) (s : Hist T B N × Fin T × Fin B × Fin N → ℝ) : CmpIdx T B N → ℝ :=
   fun i => r i * (s (i.1, i.2.1, i.2.2.1, i.2.2.2.1) - s (i.1, i.2.1, i.2.2.1, i.2.2.2.2))
 
+/-! ### Multi-scale comparisons -/
+
+open Classical in
+/-- The level a comparison `i` is decided at: the first of the levels `x 0 i, ..., x m i` that is nonzero, else `m`. -/
+def leadLevel {m : ℕ} (x : Fin (m + 1) → CmpIdx T B N → ℝ) (i : CmpIdx T B N) : Fin (m + 1) :=
+  if h : ∃ l, x l i ≠ 0 then Finset.univ.min' (Finset.univ.filter fun l => x l i ≠ 0) (by
+    obtain ⟨l, hl⟩ := h
+    exact ⟨l, by simp [hl]⟩) else Fin.last m
+
+/-- The lexicographic comparison field of the levels `x`: each comparison's first nonzero level (0 if all vanish). -/
+def levelCmp {m : ℕ} (x : Fin (m + 1) → CmpIdx T B N → ℝ) : CmpIdx T B N → ℝ :=
+  fun i => x (leadLevel x i) i
+
+/-- The exact-zero pattern of every level but the last: 1 where the level vanishes, else 0. -/
+def levelZero {m : ℕ} (x : Fin (m + 1) → CmpIdx T B N → ℝ) : Fin m → CmpIdx T B N → ℝ :=
+  fun l i => if x l.castSucc i = 0 then 1 else 0
+
 /-! ### Convergence over a width-indexed family of probability spaces -/
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
