@@ -31,11 +31,11 @@ lemma measurable_h1 (t : ℕ) : Measurable fun p : RP => h1 c p.1 p.2 t := by
       simp only [h1_zero]
       fun_prop
   | succ t =>
-      simp only [h1_succ]
+      simp only [h1_succ, uCarry_adam, uDir_adam]
       refine (ih t (Nat.lt_succ_self t)).sub (measurable_const.mul ((measurable_adS c (t + 1)).comp ?_))
       refine measurable_pi_iff.2 fun r => ?_
       have hr := ih r r.isLt
-      unfold d1
+      simp only [d1, mCarry_adam]
       fun_prop
 
 include ha hd in
@@ -43,12 +43,12 @@ lemma measurable_x1 (t : ℕ) : Measurable fun p : RP => x1 c p.1 p.2 t :=
   ha.comp (measurable_h1 hd t)
 
 lemma measurable_h2 (t : ℕ) : Measurable fun p : RP => h2 c p.1 p.2 t := by
-  unfold h2
+  simp only [h2, mCarry_adam]
   fun_prop
 
 include ha hl in
 lemma measurable_vv (t : ℕ) : Measurable fun p : RP => vv c p.1 p.2 t := by
-  unfold vv
+  simp only [vv, vCarry_adam, vDir_adam]
   refine ((measurable_pi_apply _).comp measurable_fst).sub (measurable_const.mul
     (Finset.measurable_sum _ fun s _ => (measurable_adS c _).comp (measurable_pi_iff.2 fun r => ?_)))
   have hr := measurable_h2 (c := c) r

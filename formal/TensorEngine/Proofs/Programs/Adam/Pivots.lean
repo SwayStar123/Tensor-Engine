@@ -141,6 +141,7 @@ lemma piv_shift_fI (u u' m : ℕ → ℝ) (t : ℕ) (δ : ℝ) (hu : ∀ i < fI 
   refine ⟨?_, ?_, ?_⟩
   · unfold h2
     rw [hj, ← hz (3 * t) (by omega)]
+    simp only [mCarry_adam]
     ring
   · exact (vv_congr _ _ _ _ t hu fun e he => hz e (by omega)).symm
   · rw [idealZ_eq, idealZ_eq]
@@ -158,16 +159,16 @@ lemma piv_h1_succ (u u' m : ℕ → ℝ) (t : ℕ) (hu : ∀ i < bI t, u i = u' 
     idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by unfold bI; omega)) (fun _ _ => rfl)
   have hh : ∀ r ≤ t, h1 c u (idealZ c Fs Gs u m) r = h1 c u' (idealZ c Fs Gs u' m) r := fun r hr =>
     h1_congr _ _ _ _ r (fun i hi => hu i (by unfold fI bI at *; omega)) (fun e he => hz e (by omega))
-  rw [h1_succ, ← hh t le_rfl]
+  rw [h1_succ, ← hh t le_rfl, uCarry_adam, uDir_adam]
   congr 2
   congr 1
   funext r
   have hr := r.isLt
   rw [← hh r (by omega)]
   split_ifs with h
-  · unfold d1
+  · simp only [d1, mCarry_adam]
     rw [show (r : ℕ) = t from h, hz _ (by omega)]
-  · unfold d1
+  · simp only [d1, mCarry_adam]
     rw [hu (bI r) (by unfold bI; omega), hz _ (by omega)]
 
 end Shift
@@ -348,7 +349,7 @@ theorem piv_all : ∀ t < T, pPiv c T Fs Gs (fI t) ∧ pPiv c T Fs Gs (bI t) := 
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
     unfold fI bI at *
     omega
-  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.regA t
+  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.regA.entry t
   set u := bI t with hu
   set mo := pMom c T Fs Gs u
   set R : ℝ := 1 + |c.η| * B with hR

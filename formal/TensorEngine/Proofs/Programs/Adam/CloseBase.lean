@@ -19,7 +19,7 @@ namespace TensorEngine.Programs.AdamMlp
 
 open Stab GenX GenX.NonSmooth Limits InProb
 
-variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
+variable (c : Cfg) [Plan c] (T : ℕ) (Fs Gs : OuterFns)
 
 /-- A row functional evaluated on the executed rows and on the ideal rows. -/
 abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K T + 1) := fun _ Ws i => q (aA c T Ws i) (aZ c T Ws i)

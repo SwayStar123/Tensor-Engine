@@ -65,7 +65,7 @@ lemma sh1_update_ge (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) (t b : ℕ) (hj :
 /-- d1_(r,b) does not move when a coordinate j > bI r b of the driving row moves. -/
 lemma sd1_update_lt (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {r b : ℕ} (hj : bI c.B d r b < j) :
     sd1 c T Fs Gs a r b (Function.update ξ j x) = sd1 c T Fs Gs a r b ξ := by
-  unfold sd1 d1
+  simp only [sd1, d1, AdamMlp.mCarry_adam]
   rw [piv_row_update_lt ξ j x hj, sEv_update_lt ξ j x (e := eB c.B r b) (by
     unfold bI eB at *
     omega)]
@@ -74,7 +74,7 @@ lemma sd1_update_lt (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {r b : ℕ} (hj :
 lemma sd1_update_self (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {r b : ℕ} (hj : (j : ℕ) = bI c.B d r b) :
     sd1 c T Fs Gs a r b (Function.update ξ j x)
       = sd1 c T Fs Gs a r b ξ + GenX.pg (pTh c T Fs Gs a) 0 j j * (x - ξ j) := by
-  unfold sd1 d1
+  simp only [sd1, d1, AdamMlp.mCarry_adam]
   have hself := piv_row_update_self (c := c) (T := T) (Fs := Fs) (Gs := Gs) ξ j x
   rw [hj] at hself
   rw [hj, hself, sEv_update_lt ξ j x (e := eB c.B r b) (by
@@ -126,7 +126,7 @@ lemma h1_succ_dev {c : Cfg d} {Bd : ℝ} {t : ℕ} (hBd : ∀ g : Fin (t + 1) �
     (u z : ℕ → ℝ) (b : ℕ) :
     |h1 c u z (t + 1) b - h1 c u z t b| ≤ |c.η| * ((∑ j, |c.xs b j|) * Bd) := by
   unfold h1 h1of
-  simp only [hh_succ, mul_sub, sum_sub_distrib]
+  simp only [hh_succ, AdamMlp.uCarry_adam, AdamMlp.uDir_adam, mul_sub, sum_sub_distrib]
   rw [sub_sub_cancel_left, abs_neg]
   refine (abs_sum_le_sum_abs _ _).trans ?_
   calc ∑ j, |c.xs b j * (c.η * AdamMlp.adS c.ad fun r : Fin (t + 1) =>
@@ -178,7 +178,8 @@ lemma pos_h1_R {b : ℕ} (hx : ∃ j : Fin d, c.xs b j ≠ 0) (hda : d ≤ a) :
     (P := fun s => bI c.B d s b < a) fun s hs => ?_
   · obtain ⟨α, hα⟩ := sh1_zero_affine (T := T) (Fs := Fs) (Gs := Gs) b hda ξ j0
     exact ⟨α, c.xs b j0, hj0, hα⟩
-  · obtain ⟨Bd, hBd0, hBd⟩ := AdamMlp.adS_bound H.hc.ad.β₂pos H.hc.ad.β₂lt H.hc.ad.εpos (c := c.ad) (s + 1)
+  · obtain ⟨Bd, -, hBd, -⟩ := H.hc.ad.input s
+    have hBd0 : 0 ≤ Bd := (abs_nonneg _).trans (hBd 0)
     have hfix : ∀ ξ x, sh1 c T Fs Gs a s b (Function.update ξ ⟨bI c.B d s b, hs⟩ x) = sh1 c T Fs Gs a s b ξ :=
       fun ξ x => sh1_update_ge ξ _ x s b (by
         show sI c.B d s ≤ bI c.B d s b
@@ -529,7 +530,7 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
     set j : Fin u := ⟨bI c.B d t0 b, hjlt⟩ with hjdef
     have hL : GenX.pg (pTh c T Fs Gs u) 0 (bI c.B d t0 b) (bI c.B d t0 b) ≠ 0 :=
       piv_slope_pw H.prog hjlt (hslope t0 rfl)
-    obtain ⟨Bd, hBd0, hBd⟩ := AdamMlp.adS_bound H.hc.ad.β₂pos H.hc.ad.β₂lt H.hc.ad.εpos (c := c.ad) (t0 + 1)
+    obtain ⟨Bd, hBd0, hBd⟩ := AdamMlp.adS_bound R.β₂pos R.β₂lt R.εpos (c := c.ad) (t0 + 1)
     set M : ℝ := |c.η| * ((∑ k, |c.xs b k|) * Bd) with hM
     have hM0 : 0 ≤ M := by positivity
     have hsI : ∀ r ≤ t0, sI c.B d r ≤ bI c.B d t0 b := fun r hr => by
@@ -562,7 +563,7 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
           split_ifs
           · exact continuous_id
           · exact continuous_const
-        exact continuous_const.sub (continuous_const.mul ((AdamMlp.continuous_adSw H.hc.ad (c.xs b) (t0 + 1)).comp hhc))
+        exact continuous_const.sub (continuous_const.mul ((AdamMlp.continuous_adSw R.regA.ad (c.xs b) (t0 + 1)).comp hhc))
       have hYpos : ∀ y, 0 < hY y := fun y => by
         have hb' : |c.η * AdamMlp.adSw c.ad (c.xs b) (hist y)| ≤ M := by
           rw [abs_mul]
@@ -572,7 +573,7 @@ theorem relu_piv_fwd (R : ReluDisj c) (H : PairHyp c (.step (.var 0)) Fs Gs) {t 
         linarith
       have hne : hY 1 ≠ hY (-1) := by
         intro h
-        refine AdamMlp.adSw_newest_ne H.hc.ad R.β₁0 R.β₁lt (c.xs b) (R.supp hb) g0 (a := 1) one_ne_zero ?_
+        refine AdamMlp.adSw_newest_ne R.regA.ad R.β₁0 R.β₁lt (c.xs b) (R.supp hb) g0 (a := 1) one_ne_zero ?_
         have h' : c.η * AdamMlp.adSw c.ad (c.xs b) (hist 1) = c.η * AdamMlp.adSw c.ad (c.xs b) (hist (-1)) := by
           simp only [hYdef] at h
           linarith

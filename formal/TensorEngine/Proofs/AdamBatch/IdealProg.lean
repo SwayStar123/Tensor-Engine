@@ -18,7 +18,7 @@ variable {d : ℕ}
 
 section Prog
 
-variable (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B) {n : ℕ} (Ws : Idx (K c.B d T + 1) n → ℝ)
+variable (c : Cfg d) [AdamMlp.Plan c.ad] (T : ℕ) (Fs Gs : OuterFns c.B) {n : ℕ} (Ws : Idx (K c.B d T + 1) n → ℝ)
 
 /-- The frozen inputs: the moments replaced by their limits m*. -/
 abbrev idPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ :=

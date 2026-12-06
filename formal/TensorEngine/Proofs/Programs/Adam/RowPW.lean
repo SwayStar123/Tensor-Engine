@@ -46,22 +46,22 @@ end Act
 
 section Row
 
-variable {c : Cfg} {d : ℕ} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {pt : Ω → Fin d → ℝ}
+variable {c : Cfg} [Plan c] {d : ℕ} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {pt : Ω → Fin d → ℝ}
   {f : (Fin d → ℝ) → ℝ} {e : PExpr 1}
 
 /-- e has no atom along h1_r (3r + 5 ≤ a) and h2_r (3r + 3 ≤ a): the kinks of the instructions below a. -/
-def KinksBelow (c : Cfg) (e : PExpr 1) (μ : Measure Ω) (pt : Ω → Fin d → ℝ) (U Zs : (Fin d → ℝ) → ℕ → ℝ)
+def KinksBelow (c : Cfg) [Plan c] (e : PExpr 1) (μ : Measure Ω) (pt : Ω → Fin d → ℝ) (U Zs : (Fin d → ℝ) → ℕ → ℝ)
     (a : ℕ) : Prop :=
   ∀ r, (3 * r + 5 ≤ a → NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) ∧
     (3 * r + 3 ≤ a → NoKinkAlong μ pt e fun v => h2 c (U v) (Zs v) r)
 
-variable (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) {U Zs : (Fin d → ℝ) → ℕ → ℝ}
+variable (hc : EntryRegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) {U Zs : (Fin d → ℝ) → ℕ → ℝ}
   (hU : ∀ b, PW μ pt fun v => U v b) {E : ℕ} (hZ : ∀ e < E, PW μ pt fun v => Zs v e)
 
 include hU hZ in
 lemma pw_d1 {s : ℕ} (h : 3 * s + 2 < E) : PW μ pt fun v => d1 c (U v) (Zs v) s := by
-  unfold d1
-  exact (hU _).sub ((PW.const _).mul (hZ _ h))
+  simp only [d1, mCarry_eq]
+  exact ((PW.const _).mul (hU _)).sub ((PW.const _).mul (hZ _ h))
 
 include hc he hde hU hZ in
 lemma pw_h1 : ∀ t, 3 * t ≤ E → (∀ r < t, NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) →
@@ -75,9 +75,9 @@ lemma pw_h1 : ∀ t, 3 * t ≤ E → (∀ r < t, NoKinkAlong μ pt e fun v => h1
       simp only [h1_zero]
       exact hU 0
   | succ t =>
-      simp only [h1_succ]
-      obtain ⟨L, hL⟩ := adS_pl hc (t + 1)
-      refine (ih t (Nat.lt_succ_self t) (by omega) fun r hr => hn r (by omega)).sub
+      simp only [h1_succ, uCarry_eq]
+      obtain ⟨L, hL⟩ := history_pl hc.input t
+      refine ((PW.const _).mul (ih t (Nat.lt_succ_self t) (by omega) fun r hr => hn r (by omega))).sub
         ((PW.const _).mul (PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (t + 1)) v => d1 c (U v) (Zs v) r
           * c.dact (h1 c (U v) (Zs v) r)) fun r => ?_))
       have := r.isLt
@@ -91,8 +91,8 @@ lemma pw_x1 {t : ℕ} (ht : 3 * t ≤ E) (hn : ∀ r < t, NoKinkAlong μ pt e fu
 
 include hU hZ in
 lemma pw_h2 {t : ℕ} (ht : 3 * t < E) : PW μ pt fun v => h2 c (U v) (Zs v) t := by
-  unfold h2
-  exact (hU _).sub ((PW.const _).mul (hZ _ ht))
+  simp only [h2, mCarry_eq]
+  exact ((PW.const _).mul (hU _)).sub ((PW.const _).mul (hZ _ ht))
 
 include hc hU hZ in
 lemma pw_gV {r : ℕ} (hr : 3 * r + 1 < E) : PW μ pt fun v => gV c (U v) (Zs v) r := by
@@ -101,10 +101,10 @@ lemma pw_gV {r : ℕ} (hr : 3 * r + 1 < E) : PW μ pt fun v => gV c (U v) (Zs v)
 
 include hc hU hZ in
 lemma pw_vv {t : ℕ} (ht : 3 * t ≤ E) : PW μ pt fun v => vv c (U v) (Zs v) t := by
-  unfold vv
-  refine (hU 1).sub ((PW.const _).mul (PW.sum fun s => ?_))
-  obtain ⟨L, hL⟩ := adS_pl hc (s + 1)
-  refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (s + 1)) v => gV c (U v) (Zs v) r) fun r => ?_
+  simp only [vv, vCarry_eq]
+  refine ((PW.const _).mul (hU 1)).sub ((PW.const _).mul (PW.sum fun s => ?_))
+  obtain ⟨L, hL⟩ := history_pl hc.readout s
+  refine (PW.const _).mul (PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (s + 1)) v => gV c (U v) (Zs v) r) fun r => ?_)
   have := r.isLt
   have := s.isLt
   exact pw_gV hc hU hZ (by omega)
@@ -166,14 +166,14 @@ lemma pw_momV {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {pt : Ω → F
     exact PW.const 0
 
 /-- The ideal events of the variables, read at their moments. -/
-abbrev zV (c : Cfg) (Fs Gs : OuterFns) (v : Fin (a + a) → ℝ) : ℕ → ℝ := idealZ c Fs Gs (rowV v) (momV v)
+abbrev zV (c : Cfg) [Plan c] (Fs Gs : OuterFns) (v : Fin (a + a) → ℝ) : ℕ → ℝ := idealZ c Fs Gs (rowV v) (momV v)
 
-variable {c : Cfg} {Fs Gs : OuterFns} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {pt : Ω → Fin (a + a) → ℝ}
+variable {c : Cfg} [Plan c] {Fs Gs : OuterFns} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {pt : Ω → Fin (a + a) → ℝ}
   {e : PExpr 1}
 
 /-- **Every ideal event up to e' ≤ B is piecewise-expressible** (Fs_t, Gs_t Lipschitz) when the moments M v are and e
     has no atom along the pre-activations below B. -/
-theorem pw_idealZ (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (hF : OuterPL Fs)
+theorem pw_idealZ (hc : EntryRegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (hF : OuterPL Fs)
     (hG : OuterPL Gs) {M : (Fin (a + a) → ℝ) → ℕ → ℝ} (hM : ∀ b, PW μ pt fun v => M v b) {B : ℕ}
     (hN : KinksBelow c e μ pt rowV (fun v => idealZ c Fs Gs (rowV v) (M v)) B) :
     ∀ e', e' ≤ B → PW μ pt fun v => idealZ c Fs Gs (rowV v) (M v) e' := by
@@ -217,8 +217,8 @@ lemma kinksBelow_zero {d : ℕ} (B : ℕ) {U Zs : (Fin d → ℝ) → ℕ → �
   ⟨fun _ => PExpr.noKinkAtom_zero _ e, fun _ => PExpr.noKinkAtom_zero _ e⟩
 
 /-- A Lipschitz pair (Fs, Gs) for a configuration with act' the well-formed piecewise expression e. -/
-structure PairHyp (c : Cfg) (e : PExpr 1) (Fs Gs : OuterFns) : Prop where
-  hc : RegA c
+structure PairHyp (c : Cfg) [Plan c] (e : PExpr 1) (Fs Gs : OuterFns) : Prop where
+  hc : EntryRegA c
   he : e.WF
   hde : ∀ x, e.eval ![x] = c.dact x
   hF : OuterPL Fs

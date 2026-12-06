@@ -91,19 +91,23 @@ def aTr (d k : ℕ) : Bool := decide (d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 2)
 def tOf (B p : ℕ) : ℕ := p / B
 def bOf (B p : ℕ) : ℕ := p % B
 
+section Program
+
+variable [AdamMlp.Plan c.ad]
+
 /-! ### Row functions: a row u (G-vars by index) and its events z (by index) -/
 
 /-- The first-layer pre-activation of sample b from the first-layer columns w (one entry per input coordinate). -/
 def h1of (w : Fin d → ℝ) (b : ℕ) : ℝ := ∑ j, c.xs b j * w j
 
 /-- The backprop signal at act(h1) (times n): δx1_(s,b) = (W_s^T δh2_(s,b))/√n = g^(bI s b) − η yB_(s,b). -/
-def d1 (u z : ℕ → ℝ) (s b : ℕ) : ℝ := u (bI c.B d s b) - c.η * z (eB c.B s b)
+def d1 (u z : ℕ → ℝ) (s b : ℕ) : ℝ := AdamMlp.mCarry c.ad s (u (bI c.B d s b)) - c.η * z (eB c.B s b)
 
 /-- The first-layer weights after t steps (the row of U_t of a neuron, one entry per input coordinate): Adam on U
     with the batch-mean scaled gradient (1/B) Σ_b δx1_(r,b) act'(h1_(r,b)) x_b,j. -/
 def hh (u z : ℕ → ℝ) : ℕ → Fin d → ℝ
   | 0 => fun j => u j
-  | t + 1 => fun j => hh u z t j - c.η * adS c (fun r : Fin (t + 1) =>
+  | t + 1 => fun j => AdamMlp.uCarry c.ad 1 (hh u z t j) - c.η * AdamMlp.uDir c.ad t (fun r : Fin (t + 1) =>
       (∑ b ∈ range c.B, d1 c u z r b * c.dact (h1of c (hh u z r) b) * c.xs b j) / c.B)
 termination_by t => t
 decreasing_by all_goals first | exact Nat.lt_succ_self _ | exact Fin.isLt _
@@ -115,14 +119,16 @@ def h1 (u z : ℕ → ℝ) (t b : ℕ) : ℝ := h1of c (hh c u z t) b
 def x1 (u z : ℕ → ℝ) (t b : ℕ) : ℝ := c.act (h1 c u z t b)
 
 /-- The second-layer pre-activation h2_(t,b) = W_t x1_(t,b)/√n = g^(fI t b) − η yF_(t,b). -/
-def h2 (u z : ℕ → ℝ) (t b : ℕ) : ℝ := u (fI c.B d t b) - c.η * z (eF c.B t b)
+def h2 (u z : ℕ → ℝ) (t b : ℕ) : ℝ := AdamMlp.mCarry c.ad t (u (fI c.B d t b)) - c.η * z (eF c.B t b)
 
 /-- The scaled batch-mean readout gradient (1/B) Σ_b ℓ_b'(f_(r,b)) act(h2_(r,b)). -/
 def gV (u z : ℕ → ℝ) (r : ℕ) : ℝ :=
   (∑ b ∈ range c.B, c.dl b (z (eO c.B r b)) * c.act (h2 c u z r b)) / c.B
 
 /-- The readout weights v_t = v_0 − η Σ_(s<t) adS(gV_(≤s)). -/
-def vv (u z : ℕ → ℝ) (t : ℕ) : ℝ := u d - c.η * ∑ s : Fin t, adS c (fun r : Fin (s + 1) => gV c u z r)
+def vv (u z : ℕ → ℝ) (t : ℕ) : ℝ :=
+  AdamMlp.vCarry c.ad t (u d) - c.η *
+    ∑ s : Fin t, AdamMlp.vCarry c.ad (t - 1 - s) (AdamMlp.vDir c.ad s (fun r => gV c u z r))
 
 /-- The backprop signal at h2 (times n): δh2_(t,b) = ℓ_b'(f_(t,b)) v_t act'(h2_(t,b)). -/
 def dd (u z : ℕ → ℝ) (t b : ℕ) : ℝ := c.dl b (z (eO c.B t b)) * vv c u z t * c.dact (h2 c u z t b)
@@ -150,17 +156,17 @@ variable {n : ℕ}
 /-- The Adam update of entry (i, j) of W at step s + 1 (scaled): adS of the batch-mean products
     (1/B) Σ_b δh2_(r,b),i x1_(r,b),j, r ≤ s. -/
 def qW (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) : ℝ :=
-  adS c (fun r : Fin (s + 1) => (∑ b ∈ range c.B, dd c (A i) (Z i) r b * x1 c (A j) (Z j) r b) / c.B)
+  AdamMlp.mDir c.ad s (fun r => (∑ b ∈ range c.B, dd c (A i) (Z i) r b * x1 c (A j) (Z j) r b) / c.B)
 
 /-- The value of event e (slot p = e/3 = tB + b) at row i, given the rows A and all events Z:
     yF_(t,b),i = (1/n) Σ_j Σ_(s<t) qW_ij(s) x1_(t,b),j (e = 3p), f_(t,b) = (1/n) Σ_l v_t,l act(h2_(t,b),l)
     (e = 3p + 1), yB_(t,b),i = (1/n) Σ_l Σ_(s<t) qW_li(s) δh2_(t,b),l (e = 3p + 2). -/
 def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) (i : Fin n) : ℝ :=
-  if e % 3 = 0 then (∑ j, (∑ s : Fin (tOf c.B (e / 3)), qW c A Z i j s)
+  if e % 3 = 0 then (∑ j, (∑ s : Fin (tOf c.B (e / 3)), AdamMlp.mCarry c.ad (tOf c.B (e / 3) - 1 - s) (qW c A Z i j s))
       * x1 c (A j) (Z j) (tOf c.B (e / 3)) (bOf c.B (e / 3))) / n
   else if e % 3 = 1 then (∑ l, vv c (A l) (Z l) (tOf c.B (e / 3))
       * c.act (h2 c (A l) (Z l) (tOf c.B (e / 3)) (bOf c.B (e / 3)))) / n
-  else (∑ l, (∑ s : Fin (tOf c.B (e / 3)), qW c A Z l i s)
+  else (∑ l, (∑ s : Fin (tOf c.B (e / 3)), AdamMlp.mCarry c.ad (tOf c.B (e / 3) - 1 - s) (qW c A Z l i s))
       * dd c (A l) (Z l) (tOf c.B (e / 3)) (bOf c.B (e / 3))) / n
 
 /-- The executed events (each reads the earlier ones only). -/
@@ -206,6 +212,8 @@ def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun 
 def idealPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
   psiRow c k (eg u) (idealZ c Fs Gs (eg u) (eg m))
 
+end Program
+
 /-! ### The executed network and its Adam run -/
 
 /-- The network's weights and Adam moments. -/
@@ -249,6 +257,10 @@ def run (S0 : Net n d) : ℕ → Net n d
 
 variable (T : ℕ)
 
+section Arrays
+
+variable [AdamMlp.Plan c.ad]
+
 /-- The executed program's G-vars. -/
 abbrev aG (Ws : Idx (K c.B d T + 1) n → ℝ) : Fin n → Fin (K c.B d T) → ℝ :=
   GenX.gvarsT (aMat c.B d T) (aTr d) (Xexec c) n (K c.B d T) Ws
@@ -258,6 +270,8 @@ abbrev aA (Ws : Idx (K c.B d T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i 
 
 /-- Its events. -/
 abbrev aZ (Ws : Idx (K c.B d T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i e => execZ c (aA c T Ws) e i
+
+end Arrays
 
 /-- The initial network read from the program's arrays: U = [g_0, ..., g_(d−1)], W = W_0 (matrix 0), v = g_d,
     moments 0. -/

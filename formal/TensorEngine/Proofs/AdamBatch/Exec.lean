@@ -33,6 +33,8 @@ variable (c : Cfg d)
 
 section Prog
 
+variable [AdamMlp.Plan c.ad]
+
 variable (T : ℕ) {n : ℕ} (Ws : Idx (K c.B d T + 1) n → ℝ)
 
 local notation "Aa" => aA c T Ws
@@ -67,7 +69,7 @@ lemma aA_bI {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (j : Fin n) :
 
 /-- The events in terms of the rows and events. -/
 lemma aZ_fwd (i : Fin n) {t b : ℕ} (hb : b < c.B) :
-    Zz i (eF c.B t b) = (∑ j, (∑ s : Fin t, qW c Aa Zz i j s) * x1 c (Aa j) (Zz j) t b) / n := by
+    Zz i (eF c.B t b) = (∑ j, (∑ s : Fin t, AdamMlp.mCarry c.ad (t - 1 - s) (qW c Aa Zz i j s)) * x1 c (Aa j) (Zz j) t b) / n := by
   show execZ c Aa (eF c.B t b) i = _
   rw [execZ_eq]
   unfold evExec eF
@@ -82,7 +84,7 @@ lemma aZ_out (i : Fin n) {t b : ℕ} (hb : b < c.B) :
     bOf_slot hb]
 
 lemma aZ_bwd (j : Fin n) {t b : ℕ} (hb : b < c.B) :
-    Zz j (eB c.B t b) = (∑ l, (∑ s : Fin t, qW c Aa Zz l j s) * dd c (Aa l) (Zz l) t b) / n := by
+    Zz j (eB c.B t b) = (∑ l, (∑ s : Fin t, AdamMlp.mCarry c.ad (t - 1 - s) (qW c Aa Zz l j s)) * dd c (Aa l) (Zz l) t b) / n := by
   show execZ c Aa (eB c.B t b) j = _
   rw [execZ_eq]
   unfold evExec eB
@@ -152,6 +154,7 @@ lemma inv_dx1 {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (hI : Inv c T Ws t) (j :
   rw [BatchLimit.netDx1_apply]
   simp_rw [inv_delta2 ht hb hI]
   rw [hI.2.2.2 _ j, ← aA_bI c T Ws ht hb j, d1, aZ_bwd c T Ws j hb]
+  simp only [AdamMlp.mCarry_adam]
 
 lemma sqrt_n_pos (i : Fin n) : 0 < Real.sqrt n := Real.sqrt_pos.2 (Nat.cast_pos.2 (Fin.pos i))
 lemma n_pos (i : Fin n) : (0 : ℝ) < n := Nat.cast_pos.2 (Fin.pos i)
@@ -224,7 +227,7 @@ private lemma hh_history (i : Fin n) (j : Fin d) (t : ℕ) :
   | zero => simp [hh_zero, run, init]
   | succ t ih =>
     rw [hh_succ, ih, Fin.sum_univ_castSucc]
-    simp only [Fin.val_castSucc, Fin.val_last]
+    simp only [Fin.val_castSucc, Fin.val_last, AdamMlp.uCarry_adam, AdamMlp.uDir_adam]
     change _ - c.η * AdamMlp.adS c.ad (fun r : Fin (t + 1) => gUh c T Ws i j r) = _
     ring
 

@@ -6,6 +6,22 @@ import TensorEngine.Proofs.Programs.Adam.Pivots
 
 namespace TensorEngine
 
+/-- For arbitrary entry forms with bounded Lipschitz history increments and the stated row regularity, pseudo-Lipschitz averages of the trained program rows converge in probability to their expectation in the ideal program in the single-input MLP.
+    Used by: The entry-form program limit in the single-input MLP. -/
+def entry_mlp_pw_avg_limit_identity : Prop :=
+  ∀ (c : Programs.AdamMlp.Cfg) (p : Programs.AdamMlp.Plan c),
+    letI : Programs.AdamMlp.Plan c := p
+    ∀ (T : ℕ) {e : Programs.GenX.NonSmooth.PExpr 1},
+      Programs.AdamMlp.EntryRegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF →
+      (∀ x, e.eval ![x] = c.dact x) → Programs.AdamMlp.KinkFree c T e (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) →
+      ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ j, (sel j).2 ≤ T) →
+        ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+        Programs.InProb.ToConst (M := (Programs.AdamMlp.K T + 1))
+          (fun n Ws => (∑ i, f fun j => Programs.AdamMlp.trainQ c (sel j).1 (sel j).2 (Programs.AdamMlp.aA c T Ws i) (Programs.AdamMlp.aZ c T Ws i)) / n)
+          (∫ ξ, f (fun j => Programs.AdamMlp.trainQ c (sel j).1 (sel j).2
+            (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
+            (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.AdamMlp.K T)))
+
 /-- For every number of steps t, the shipped Adam update of a gradient history g_0, ..., g_(t-1) (`AdamMlp.adS` = `Training.adamUpd` of the bias-corrected EMA moments, ε added outside the square root) is bounded and globally Lipschitz in the history (sup norm), when 0 < β₂ < 1 and ε > 0 (no condition on β₁; β₁² < β₂ only matters for constants uniform in t). Proof: with M = Σ a_r g_r and N = √(Σ d_r g_r²) (d_r > 0), |M| ≤ (Σ |a_r|/√d_r) N (Cauchy-Schwarz termwise), so |update| is bounded, and |N − N'| ≤ (Σ √d_r) ‖g − g'‖, giving a Lipschitz constant of order 1/ε.
     Used by: the regularity of Adam's update as an outer nonlinearity (`Outer.Regular`) and as a program nonlinearity (pseudo-Lipschitz calculus) in `adam_mlp_t_steps_limit`. -/
 def adam_map_bounded_lipschitz_identity : Prop :=

@@ -98,12 +98,12 @@ variable (hε : c.ε = 0) (hβ₁ : c.β₁ ≠ 1) (hβ₂ : c.β₂ ≠ 1)
 include hε hβ₁ hβ₂
 
 lemma h1_one {u z : ℕ → ℝ} (hz : z 2 = 0) : h1 c u z 1 = sgH1 c u := by
-  rw [h1_succ, adS_one_eps0 hε hβ₁ hβ₂, h1_zero]
+  rw [h1_succ, uCarry_adam, uDir_adam, adS_one_eps0 hε hβ₁ hβ₂, h1_zero]
   simp [d1, sgH1, bI, hz, h1_zero]
 
 lemma vv_one {u z : ℕ → ℝ} (hz : z 0 = 0) :
     vv c u z 1 = u 1 - c.η * Real.sign (c.dl (z 1) * c.act (u 2)) := by
-  unfold vv
+  simp only [vv, vCarry_adam, vDir_adam]
   rw [Fin.sum_univ_one, adS_one_eps0 hε hβ₁ hβ₂]
   simp [gV, h2_zero' hz]
 
@@ -289,7 +289,7 @@ lemma sg_z3 (i : Fin n) : aZ c 1 Ws i 3 = Real.sign (sgD0 c (eg (sgG c Ws i)) (s
   refine sum_congr rfl fun j _ => ?_
   have hq : qW c (aA c 1 Ws) (aZ c 1 Ws) i j 0
       = Real.sign (sgD0 c (eg (sgG c Ws i)) (sgMo c Ws)) * Real.sign (c.act (eg (sgG c Ws j) 0)) := by
-    unfold qW
+    simp only [qW, mDir_adam]
     rw [adS_one_eps0 hε hβ₁ hβ₂]
     show Real.sign (dd c (aA c 1 Ws i) (aZ c 1 Ws i) 0 * c.act (h1 c (aA c 1 Ws j) (aZ c 1 Ws j) 0)) = _
     rw [sign_mul', sg_d0 hε hβ₁ hβ₂ Ws i, h1_zero, sg_aA hε hβ₁ hβ₂]
@@ -297,7 +297,7 @@ lemma sg_z3 (i : Fin n) : aZ c 1 Ws i 3 = Real.sign (sgD0 c (eg (sgG c Ws i)) (s
     unfold x1
     rw [h1_one hε hβ₁ hβ₂ (z := aZ c 1 Ws j) (execZ_two (aA c 1 Ws) j), sg_aA hε hβ₁ hβ₂]
   rw [Fin.sum_univ_one, show ((0 : Fin 1) : ℕ) = 0 from rfl, hq, hx]
-  ring
+  simp only [mCarry_adam, mul_assoc]
 
 lemma sg_out1 : (∑ l, vv c (aA c 1 Ws l) (aZ c 1 Ws l) 1 * c.act (h2 c (aA c 1 Ws l) (aZ c 1 Ws l) 1)) / n
     = sgMo c Ws 6 := by

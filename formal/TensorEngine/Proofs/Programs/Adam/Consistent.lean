@@ -26,7 +26,7 @@ open GenX Limits
 
 section Pair
 
-variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
+variable (c : Cfg) [Plan c] (T : ℕ) (Fs Gs : OuterFns)
 
 /-- The limit parameters of the ideal program. -/
 def thStar : GenX.ParG (K T) :=
@@ -77,7 +77,7 @@ def PairAgree (E : ℕ) (Fs Gs Fs' Gs' : OuterFns) : Prop :=
 
 section Agree
 
-variable {c : Cfg} {E : ℕ} {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree E Fs Gs Fs' Gs')
+variable {c : Cfg} [Plan c] {E : ℕ} {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree E Fs Gs Fs' Gs')
 include h
 
 lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ c Fs' Gs' u m e := by
@@ -159,20 +159,20 @@ lemma star_agree (ξ : Fin (K T) → ℝ) :
 
 end Agree
 
-lemma PhiF_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree (3 * t) Fs Gs Fs' Gs') :
+lemma PhiF_agree {c : Cfg} [Plan c] (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree (3 * t) Fs Gs Fs' Gs') :
     PhiF c T Fs Gs t = PhiF c T Fs' Gs' t := by
   funext ξ d
-  obtain ⟨hu, -, hz⟩ := star_agree h T ξ
+  obtain ⟨hu, -, hz⟩ := star_agree (c := c) h T ξ
   unfold PhiF rowF
   split_ifs with h1 h2
   · exact dd_congr _ _ _ _ _ (fun b hb => hu b (by unfold oI at hb; omega)) fun e he => hz e (by omega)
   · exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold fI at hb; omega)) fun e he => hz e (by omega)
   · exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold fI at hb; omega)) fun e he => hz e (by omega)
 
-lemma PhiG_agree {c : Cfg} (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree (3 * t + 2) Fs Gs Fs' Gs') :
+lemma PhiG_agree {c : Cfg} [Plan c] (T t : ℕ) {Fs Gs Fs' Gs' : OuterFns} (h : PairAgree (3 * t + 2) Fs Gs Fs' Gs') :
     PhiG c T Fs Gs t = PhiG c T Fs' Gs' t := by
   funext ξ d
-  obtain ⟨hu, -, hz⟩ := star_agree h T ξ
+  obtain ⟨hu, -, hz⟩ := star_agree (c := c) h T ξ
   unfold PhiG rowG
   split_ifs with h1 h2
   · exact dd_congr _ _ _ _ _ (fun b hb => hu b (by unfold oI at hb; omega)) fun e he => hz e (by omega)
@@ -217,7 +217,7 @@ end Reg
 
 section Construct
 
-variable (c : Cfg) (T : ℕ)
+variable (c : Cfg) [Plan c] (T : ℕ)
 
 lemma Fform_causal (t : ℕ) (F G F' G' : OuterFns) (hF : ∀ t' < t, F t' = F' t') (hG : ∀ t' < t, G t' = G' t') :
     Fform c T F G t = Fform c T F' G' t := by

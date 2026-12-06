@@ -179,4 +179,10 @@ theorem adam_batch_dedup_quantities_identity_holds : adam_batch_dedup_quantities
   intro d n c c' σ s h S b hb r hdl k i
   exact h.netQState_eq S hb r hdl k i
 
+theorem entry_batch_pw_avg_limit_identity_holds : entry_batch_pw_avg_limit_identity := by
+  intro d c p
+  letI : Programs.AdamMlp.Plan c.ad := p
+  intro T e hc hb he hde hk D sel hsel hsample f L hf
+  exact Programs.AdamBatch.entry_pw_avg_limit hc hb he hde hk sel hsel hsample hf
+
 end TensorEngine

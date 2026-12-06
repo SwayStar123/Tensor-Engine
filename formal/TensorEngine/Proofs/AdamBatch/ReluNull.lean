@@ -105,8 +105,8 @@ lemma null_Fz {r s : ℕ} (hrs : r ≤ s) (hsT : s < T) (hp : pPiv c T Fs Gs (bI
     (y := fun i => sh1 c T Fs Gs (K c.B d T) i b) (d := fun i ξ => sd1 c T Fs Gs (K c.B d T) i b ξ / c.B)
     (h := fun i => sh1 c T Fs Gs (K c.B d T) i b)
     (M := fun _ => GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) / c.B) ⟨bI c.B d r b, hjlt⟩
-    (fun g C α L hL => AdamMlp.frz_null_w H.hc.ad R.β₁0 R.β₁lt R.η (c.xs b) (R.supp hb) g hrs C α L hL)
-    (fun t => (AdamMlp.continuous_adSw H.hc.ad (c.xs b) t).measurable) (meas_sh1 H _ · b)
+    (fun g C α L hL => AdamMlp.frz_null_w R.regA.ad R.β₁0 R.β₁lt R.η (c.xs b) (R.supp hb) g hrs C α L hL)
+    (fun t => (AdamMlp.continuous_adSw R.regA.ad (c.xs b) t).measurable) (meas_sh1 H _ · b)
     (fun i => (meas_sd1 H _ i b).div_const _) (meas_sh1 H _ · b) measurable_const
     (fun i hi ξ x => sh1_update_ge ξ ⟨bI c.B d r b, hjlt⟩ x i b (hsI i hi))
     (fun ξ x => sh1_update_ge ξ ⟨bI c.B d r b, hjlt⟩ x r b (hsI r le_rfl))

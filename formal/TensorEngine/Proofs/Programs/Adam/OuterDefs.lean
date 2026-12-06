@@ -18,22 +18,26 @@ namespace TensorEngine.Programs.AdamMlp
 
 open GenX Limits
 
-variable (c : Cfg)
+variable (c : Cfg) [p : Plan c]
 
 /-! ### The accumulated Adam update of an entry of W -/
 
 /-- Uf_t(p) = Σ_(s<t) adS(p_0, ..., p_s). -/
-def Uf (t : ℕ) (p : Fin t → ℝ) : ℝ := ∑ s : Fin t, adS c (fun r : Fin (s + 1) => p ⟨r, by omega⟩)
+def Uf (t : ℕ) (p : Fin t → ℝ) : ℝ :=
+  ∑ s : Fin t, mCarry c (t - 1 - s) (mDir c s (fun r => p ⟨r, by omega⟩))
 
 variable {c}
 
-lemma Uf_bound (hc : RegA c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ p : Fin t → ℝ, |Uf c t p| ≤ B := by
-  obtain ⟨B, -, hB0, -, hB, -⟩ := (adS_bddLip (c := c) hc.β₂pos hc.β₂lt hc.εpos).accumulate 1 t
-  exact ⟨B, hB0, fun p => by simpa only [historyAccum_one, Uf] using hB p⟩
+lemma Uf_eq_accum (t : ℕ) (g : Fin t → ℝ) : Uf c t g = historyAccum p.matrix.2.c (mDir c) t g := by
+  simp only [Uf, mCarry_eq, historyAccum]
 
-lemma Uf_lip (hc : RegA c) (t : ℕ) : ∃ L, 0 ≤ L ∧ ∀ p p' : Fin t → ℝ, |Uf c t p - Uf c t p'| ≤ L * ‖p - p'‖ := by
-  obtain ⟨-, L, -, hL0, -, hL⟩ := (adS_bddLip (c := c) hc.β₂pos hc.β₂lt hc.εpos).accumulate 1 t
-  exact ⟨L, hL0, fun p q => by simpa only [historyAccum_one, Uf] using hL p q⟩
+lemma Uf_bound (hc : EntryRegA c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ p : Fin t → ℝ, |Uf c t p| ≤ B := by
+  obtain ⟨B, -, hB0, -, hB, -⟩ := hc.matrix.accumulate p.matrix.2.c t
+  exact ⟨B, hB0, fun p => by simpa only [Uf_eq_accum] using hB p⟩
+
+lemma Uf_lip (hc : EntryRegA c) (t : ℕ) : ∃ L, 0 ≤ L ∧ ∀ p p' : Fin t → ℝ, |Uf c t p - Uf c t p'| ≤ L * ‖p - p'‖ := by
+  obtain ⟨-, L, -, hL0, -, hL⟩ := hc.matrix.accumulate p.matrix.2.c t
+  exact ⟨L, hL0, fun p q => by simpa only [Uf_eq_accum] using hL p q⟩
 
 /-! ### Rows and outer nonlinearities -/
 
@@ -60,12 +64,12 @@ def QG (t : ℕ) (u w : Fin (t + t + 1) → ℝ) : ℝ := Uf c t (fun s => w (iA
 
 variable {c}
 
-lemma regular_QF (hc : RegA c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
+lemma regular_QF (hc : EntryRegA c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
   obtain ⟨B, -, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   exact ⟨B, L, hL0, Outer.elementwise_form_regular (Uf c t) hL0 hB hL (iA t) (iB t) (iC t)⟩
 
-lemma regular_QG (hc : RegA c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QG c t) B L := by
+lemma regular_QG (hc : EntryRegA c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QG c t) B L := by
   obtain ⟨B, -, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   exact ⟨B, L, hL0, Outer.elementwise_form_regular_T (Uf c t) hL0 hB hL (iA t) (iB t) (iC t)⟩
@@ -95,12 +99,12 @@ lemma rowG_iC (t : ℕ) (u z : ℕ → ℝ) : rowG c t u z (iC t) = dd c u z t :
 
 /-- The accumulated W update of entry (i, j) is Uf of the products δh2_r,i x1_r,j. -/
 lemma sum_qW {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s = Uf c t (fun s => rowF c t (A i) (Z i) (iA t s) * rowF c t (A j) (Z j) (iB t s)) := by
+    ∑ s : Fin t, mCarry c (t - 1 - s) (qW c A Z i j s) = Uf c t (fun s => rowF c t (A i) (Z i) (iA t s) * rowF c t (A j) (Z j) (iB t s)) := by
   unfold Uf qW
   simp only [rowF_iA, rowF_iB]
 
 lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s = Uf c t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
+    ∑ s : Fin t, mCarry c (t - 1 - s) (qW c A Z i j s) = Uf c t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
   unfold Uf qW
   simp only [rowG_iA, rowG_iB]
 

@@ -109,17 +109,17 @@ lemma eB_lt {r s b : ℕ} (hr : r < s) (hb : b < B) : eB B r b < 3 * (s * B) := 
   have := slot_lt (B := B) (r := r) (t := s) (b := b) hr hb
   omega
 
-lemma phiRow_fI (c : Cfg d) {b : ℕ} (hb : b < c.B) (t : ℕ) (u z : ℕ → ℝ) : phiRow c (fI c.B d t b) u z = x1 c u z t b := by
+lemma phiRow_fI (c : Cfg d) [AdamMlp.Plan c.ad] {b : ℕ} (hb : b < c.B) (t : ℕ) (u z : ℕ → ℝ) : phiRow c (fI c.B d t b) u z = x1 c u z t b := by
   unfold phiRow fI
   rw [if_pos (by omega), show (d + 1 + 3 * (t * c.B + b) - (d + 1)) / 3 = t * c.B + b by omega, tOf_slot hb,
     bOf_slot hb]
 
-lemma phiRow_bI (c : Cfg d) {b : ℕ} (hb : b < c.B) (t : ℕ) (u z : ℕ → ℝ) : phiRow c (bI c.B d t b) u z = dd c u z t b := by
+lemma phiRow_bI (c : Cfg d) [AdamMlp.Plan c.ad] {b : ℕ} (hb : b < c.B) (t : ℕ) (u z : ℕ → ℝ) : phiRow c (bI c.B d t b) u z = dd c u z t b := by
   unfold phiRow bI
   rw [if_neg (by omega), if_pos (by omega),
     show (d + 1 + 3 * (t * c.B + b) + 2 - (d + 1)) / 3 = t * c.B + b by omega, tOf_slot hb, bOf_slot hb]
 
-lemma psiRow_oI (c : Cfg d) {b : ℕ} (hb : b < c.B) (t : ℕ) (u z : ℕ → ℝ) :
+lemma psiRow_oI (c : Cfg d) [AdamMlp.Plan c.ad] {b : ℕ} (hb : b < c.B) (t : ℕ) (u z : ℕ → ℝ) :
     psiRow c (oI c.B d t b) u z = vv c u z t * c.act (h2 c u z t b) := by
   unfold psiRow oI
   rw [if_pos (by omega), show (d + 1 + 3 * (t * c.B + b) + 1 - (d + 1)) / 3 = t * c.B + b by omega, tOf_slot hb,

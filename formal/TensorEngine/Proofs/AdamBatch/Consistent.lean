@@ -27,7 +27,7 @@ variable {d : ℕ}
 
 section Pair
 
-variable (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B)
+variable (c : Cfg d) [AdamMlp.Plan c.ad] (T : ℕ) (Fs Gs : OuterFns c.B)
 
 /-- The limit parameters of the ideal program. -/
 def thStar : GenX.ParG (K c.B d T) :=
@@ -72,7 +72,7 @@ end Pair
 
 section Emb
 
-variable {c : Cfg d}
+variable {c : Cfg d} [AdamMlp.Plan c.ad]
 
 lemma embA_iA (t : ℕ) (a : Fin (t * c.B) → ℝ) (s : Fin t) (b' : Fin c.B) :
     embA c t a (iA c.B t s b') = a ⟨s * c.B + b', by have := slot_lt (B := c.B) (r := s) (t := t) (b := b') s.isLt b'.isLt; omega⟩ := by
@@ -100,7 +100,7 @@ def PairAgree {B : ℕ} (E : ℕ) (Fs Gs Fs' Gs' : OuterFns B) : Prop :=
 
 section Agree
 
-variable {c : Cfg d} {E : ℕ} {Fs Gs Fs' Gs' : OuterFns c.B} (h : PairAgree E Fs Gs Fs' Gs')
+variable {c : Cfg d} [AdamMlp.Plan c.ad] {E : ℕ} {Fs Gs Fs' Gs' : OuterFns c.B} (h : PairAgree E Fs Gs Fs' Gs')
 include h
 
 lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ c Fs' Gs' u m e := by
@@ -196,7 +196,7 @@ lemma star_agree (ξ : Fin (K c.B d T) → ℝ) :
 
 end Agree
 
-lemma PhiF_agree {c : Cfg d} (T t b : ℕ) (hb : b < c.B) {Fs Gs Fs' Gs' : OuterFns c.B}
+lemma PhiF_agree {c : Cfg d} [AdamMlp.Plan c.ad] (T t b : ℕ) (hb : b < c.B) {Fs Gs Fs' Gs' : OuterFns c.B}
     (h : PairAgree (3 * (t * c.B + b)) Fs Gs Fs' Gs') : PhiF c T Fs Gs t b = PhiF c T Fs' Gs' t b := by
   funext ξ e
   obtain ⟨hu, -, hz⟩ := star_agree h T ξ
@@ -217,7 +217,7 @@ lemma PhiF_agree {c : Cfg d} (T t b : ℕ) (hb : b < c.B) {Fs Gs Fs' Gs' : Outer
       fun e' he' => hz e' (by omega)
   · exact x1_congr _ _ _ _ _ _ (fun i hi => hu i (by unfold sI at hi; omega)) fun e' he' => hz e' (by omega)
 
-lemma PhiG_agree {c : Cfg d} (T t b : ℕ) (hb : b < c.B) {Fs Gs Fs' Gs' : OuterFns c.B}
+lemma PhiG_agree {c : Cfg d} [AdamMlp.Plan c.ad] (T t b : ℕ) (hb : b < c.B) {Fs Gs Fs' Gs' : OuterFns c.B}
     (h : PairAgree (3 * (t * c.B + b) + 2) Fs Gs Fs' Gs') : PhiG c T Fs Gs t b = PhiG c T Fs' Gs' t b := by
   funext ξ e
   obtain ⟨hu, -, hz⟩ := star_agree h T ξ
@@ -265,7 +265,7 @@ lemma embB_pl {c : Cfg d} (t : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
 
 section Construct
 
-variable (c : Cfg d) (T : ℕ)
+variable (c : Cfg d) [AdamMlp.Plan c.ad] (T : ℕ)
 
 /-- The outer events: (true, b) at step t is Fs t b (event 3(tB + b)), (false, b) is Gs t b (event 3(tB + b) + 2). -/
 abbrev Fam : Type := EventRec.Fam (Bool × Fin c.B) fun t => t * c.B

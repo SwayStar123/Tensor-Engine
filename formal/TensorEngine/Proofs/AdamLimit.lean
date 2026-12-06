@@ -80,4 +80,10 @@ theorem adam_eps0_one_step_limit_identity_holds : adam_eps0_one_step_limit_ident
   obtain ⟨h3, h4⟩ := Programs.AdamMlp.adam_eps0_one_step_limit_netLaw hc
   exact ⟨h1, h2, h3, h4, Programs.AdamMlp.sg_f0 hc, fun t ht => Programs.AdamMlp.sgM_out hc ht⟩
 
+theorem entry_mlp_pw_avg_limit_identity_holds : entry_mlp_pw_avg_limit_identity := by
+  intro c p
+  letI : Programs.AdamMlp.Plan c := p
+  intro T e hc hb he hde hk D sel hsel f L hf
+  exact Programs.AdamMlp.entry_pw_avg_limit hc hb he hde hk sel hsel hf
+
 end TensorEngine

@@ -17,14 +17,14 @@ namespace TensorEngine.Programs.AdamMlp
 
 open GenX
 
-variable (c : Cfg)
+variable (c : Cfg) [Plan c]
 
 /-! ### Unfolding equations -/
 
 lemma h1_zero (u z : ℕ → ℝ) : h1 c u z 0 = u 0 := by rw [h1]
 
 lemma h1_succ (u z : ℕ → ℝ) (t : ℕ) :
-    h1 c u z (t + 1) = h1 c u z t - c.η * adS c (fun r : Fin (t + 1) => d1 c u z r * c.dact (h1 c u z r)) := by
+    h1 c u z (t + 1) = uCarry c 1 (h1 c u z t) - c.η * uDir c t (fun r : Fin (t + 1) => d1 c u z r * c.dact (h1 c u z r)) := by
   rw [h1]
 
 lemma execZ_unfold {n : ℕ} (A : Fin n → ℕ → ℝ) (e : ℕ) :
@@ -73,7 +73,8 @@ lemma vv_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < fI t, u i = u' 
   rw [hu 1 (by unfold fI; omega)]
   congr 2
   refine Finset.sum_congr rfl fun s _ => ?_
-  congr 1
+  apply congrArg (vCarry c (t - 1 - s))
+  apply congrArg (vDir c s)
   funext r
   have h1 := s.isLt
   have h2 := r.isLt

@@ -37,7 +37,7 @@ lemma hh_congr2 (u u' z z' : ℕ → ℝ) :
       have hr : ∀ r : Fin (t + 1), ∀ j, hh c u z r j = hh c u' z' r j := fun r =>
         ih r r.isLt (fun i hi => hu i (lt_of_lt_of_le hi (sI_mono (by have := r.isLt; omega))))
           (fun s b hb hs => hz s b hb (by have := r.isLt; omega))
-      rw [hh_succ, hh_succ, ih t (Nat.lt_succ_self t) (fun i hi => hu i (lt_of_lt_of_le hi (sI_mono (by omega))))
+      rw [hh_succ, AdamMlp.uCarry_adam, AdamMlp.uDir_adam,  hh_succ, ih t (Nat.lt_succ_self t) (fun i hi => hu i (lt_of_lt_of_le hi (sI_mono (by omega))))
         (fun s b hb hs => hz s b hb (by omega)) j]
       congr 3
       funext r
@@ -49,7 +49,7 @@ lemma hh_congr2 (u u' z z' : ℕ → ℝ) :
         unfold h1of
         exact sum_congr rfl fun j' _ => by rw [hr r j']
       rw [this]
-      unfold d1
+      simp only [d1, AdamMlp.mCarry_adam]
       rw [hu _ (bI_lt_sI (by omega) hbB), hz r b hbB (by omega)]
 
 lemma x1_congr2 (u u' z z' : ℕ → ℝ) (t b : ℕ) (hu : ∀ i < sI c.B d t, u i = u' i)
@@ -111,7 +111,7 @@ lemma hh_shift_gen {Fs Gs : OuterFns c.B} (u u' m : ℕ → ℝ) (t0 : ℕ) (hu 
     refine hh_congr u u' _ _ r (fun i hi => hsI i (lt_of_lt_of_le hi (sI_mono hr))) (fun e he => hz e ?_) j'
     have := slot_mono (B := c.B) hr
     omega
-  rw [hh_succ, ← hhr t0 le_rfl j]
+  rw [hh_succ, AdamMlp.uCarry_adam, AdamMlp.uDir_adam,  ← hhr t0 le_rfl j]
   congr 3
   funext r
   have hrt := r.isLt
@@ -124,11 +124,11 @@ lemma hh_shift_gen {Fs Gs : OuterFns c.B} (u u' m : ℕ → ℝ) (t0 : ℕ) (hu 
   rw [h1]
   by_cases hr0 : (r : ℕ) = t0
   · rw [if_pos hr0]
-    unfold d1
+    simp only [d1, AdamMlp.mCarry_adam]
     rw [hr0, ← hz0 a haB]
   · rw [if_neg hr0]
     have hrlt : (r : ℕ) < t0 := by omega
-    unfold d1
+    simp only [d1, AdamMlp.mCarry_adam]
     rw [← hsI _ (bI_lt_sI hrlt haB), ← hz _ (eB_lt hrlt haB)]
 
 /-! ### The derivative of Adam's update in its newest entry -/

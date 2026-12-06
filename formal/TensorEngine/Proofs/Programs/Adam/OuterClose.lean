@@ -16,19 +16,19 @@ open Stab InProb
 
 section Forms
 
-variable {c : Cfg}
+variable {c : Cfg} [Plan c]
 
 lemma adam_lipT {t D : ℕ} (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ LU) (hBU : 0 ≤ BU)
     (hUB : ∀ x, |U x| ≤ BU) (hUL : ∀ x y, |U x - U y| ≤ LU * ‖x - y‖) (a b : Fin t → Fin D) (cc : Fin D) :
     OuterLipT (fun u w => U (fun s => u (a s) * w (b s)) * w cc) LU BU :=
   Outer.lipT_of_pair U hLU hBU hUB hUL _ (Outer.norm_prod_sub_le a b) (Outer.norm_prod_sub_le' a b) cc
 
-lemma QF_lipT (hc : RegA c) (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (QF c t) L B := by
+lemma QF_lipT (hc : EntryRegA c) (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (QF c t) L B := by
   obtain ⟨B, hB0, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   exact ⟨L, B, hL0, hB0, adam_lipT (Uf c t) hL0 hB0 hB hL (iA t) (iB t) (iC t)⟩
 
-lemma QG_lipT (hc : RegA c) (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (QG c t) L B := by
+lemma QG_lipT (hc : EntryRegA c) (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (QG c t) L B := by
   obtain ⟨B, hB0, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   have h := adam_lipT (Uf c t) hL0 hB0 hB hL (iB t) (iA t) (iC t)

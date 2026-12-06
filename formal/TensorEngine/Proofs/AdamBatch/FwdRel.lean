@@ -90,7 +90,7 @@ lemma hh_dev (hc : Reg c) (t : ℕ) : ∃ R, ∀ (u z : ℕ → ℝ) (j : Fin d)
     refine ⟨R + |c.η| * C, fun u z j => ?_⟩
     have e : hh c u z (t + 1) j - u j = (hh c u z t j - u j) - c.η * adS c (fun r : Fin (t + 1) =>
         (∑ b ∈ range c.B, d1 c u z r b * c.dact (h1of c (hh c u z r) b) * c.xs b j) / c.B) := by
-      rw [hh_succ]
+      simp only [hh_succ, AdamMlp.uCarry_adam, AdamMlp.uDir_adam]
       ring
     rw [e]
     refine (abs_sub _ _).trans (add_le_add (hR u z j) ?_)

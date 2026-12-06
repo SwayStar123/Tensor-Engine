@@ -19,7 +19,9 @@ namespace TensorEngine.Programs.AdamBatch
 open GenX GenX.NonSmooth
 open Limits (PseudoLipschitz)
 
-variable {d : ℕ} {c : Cfg d} {e : PExpr 1}
+section Entry
+
+variable {d : ℕ} {c : Cfg d} [AdamMlp.Plan c.ad] {e : PExpr 1}
 
 section Rows
 
@@ -53,7 +55,7 @@ lemma Gform_pl (t : ℕ) {b : ℕ} (hb : b < c.B) : ∃ L, PseudoLipschitz (Gfor
 end Rows
 
 /-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (T : ℕ) :
+theorem outerPL_star (hc : EntryRegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (T : ℕ) :
     OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
   have hpl := EventRec.star_pl _ (evIdx c) (evDec c) (Form c T) (evDec_idx c) fun F hF o t => by
     have hF' : OuterPL (pairF c F) := fun t b hb => by
@@ -71,8 +73,12 @@ theorem outerPL_star (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dac
   · simp only [Gstar, pairG, dite_eq_left hb]
     exact hpl _ t
 
+end Entry
+
+variable {d : ℕ} {c : Cfg d}
+
 /-- `outerPL_star` for a Lipschitz act' (the step-free expression `fnE act' (var 0)`). -/
 theorem Reg.outerPL_star (hc : Reg c) (T : ℕ) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
-  AdamBatch.outerPL_star hc.regA (AdamMlp.lipWF_fnE hc.dact).wf (fun _ => rfl) T
+  AdamBatch.outerPL_star hc.regA.entry (AdamMlp.lipWF_fnE hc.dact).wf (fun _ => rfl) T
 
 end TensorEngine.Programs.AdamBatch

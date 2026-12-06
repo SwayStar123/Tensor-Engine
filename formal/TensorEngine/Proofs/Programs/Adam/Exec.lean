@@ -41,19 +41,19 @@ lemma fI_lt_K {t : ℕ} (h : t ≤ T) : fI t < K T := by unfold fI K; omega
 lemma oI_lt_K {t : ℕ} (h : t ≤ T) : oI t < K T := by unfold oI K; omega
 lemma bI_lt_K {t : ℕ} (h : t < T) : bI t < K T := by unfold bI K; omega
 
-lemma phiRow_fI (c : Cfg) (t : ℕ) (u z : ℕ → ℝ) : phiRow c (fI t) u z = x1 c u z t := by
+lemma phiRow_fI (c : Cfg) [Plan c] (t : ℕ) (u z : ℕ → ℝ) : phiRow c (fI t) u z = x1 c u z t := by
   unfold phiRow fI
   rw [if_pos (by omega)]
   congr 1
   omega
 
-lemma phiRow_bI (c : Cfg) (t : ℕ) (u z : ℕ → ℝ) : phiRow c (bI t) u z = dd c u z t := by
+lemma phiRow_bI (c : Cfg) [Plan c] (t : ℕ) (u z : ℕ → ℝ) : phiRow c (bI t) u z = dd c u z t := by
   unfold phiRow bI
   rw [if_neg (by omega), if_pos (by omega)]
   congr 1
   omega
 
-lemma psiRow_oI (c : Cfg) (t : ℕ) (u z : ℕ → ℝ) : psiRow c (oI t) u z = vv c u z t * c.act (h2 c u z t) := by
+lemma psiRow_oI (c : Cfg) [Plan c] (t : ℕ) (u z : ℕ → ℝ) : psiRow c (oI t) u z = vv c u z t * c.act (h2 c u z t) := by
   unfold psiRow oI
   rw [if_pos (by omega), show (3 + 3 * t - 2) / 3 = t by omega]
 
@@ -63,7 +63,7 @@ end Layout
 
 section Prog
 
-variable (c : Cfg) (T : ℕ) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
+variable (c : Cfg) [Plan c] (T : ℕ) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
 
 local notation "Aa" => aA c T Ws
 local notation "Zz" => aZ c T Ws
@@ -97,7 +97,7 @@ lemma aA_bI {t : ℕ} (ht : t < T) (j : Fin n) :
 
 /-- The events in terms of the rows and events. -/
 lemma aZ_fwd (i : Fin n) (t : ℕ) :
-    Zz i (3 * t) = (∑ j, (∑ s : Fin t, qW c Aa Zz i j s) * x1 c (Aa j) (Zz j) t) / n := by
+    Zz i (3 * t) = (∑ j, (∑ s : Fin t, mCarry c (t - 1 - s) (qW c Aa Zz i j s)) * x1 c (Aa j) (Zz j) t) / n := by
   show execZ c Aa (3 * t) i = _
   rw [execZ_eq]
   unfold evExec
@@ -111,7 +111,7 @@ lemma aZ_out (i : Fin n) (t : ℕ) :
   rw [if_neg (by omega), if_pos (by omega), show (3 * t + 1) / 3 = t by omega]
 
 lemma aZ_bwd (j : Fin n) (t : ℕ) :
-    Zz j (3 * t + 2) = (∑ l, (∑ s : Fin t, qW c Aa Zz l j s) * dd c (Aa l) (Zz l) t) / n := by
+    Zz j (3 * t + 2) = (∑ l, (∑ s : Fin t, mCarry c (t - 1 - s) (qW c Aa Zz l j s)) * dd c (Aa l) (Zz l) t) / n := by
   show execZ c Aa (3 * t + 2) j = _
   rw [execZ_eq]
   unfold evExec
@@ -176,6 +176,7 @@ lemma inv_dx1 {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) (j : Fin n) :
   rw [netDx1_apply]
   simp_rw [inv_delta2 ht.le hI]
   rw [hI.2.2.2 _ j, ← aA_bI c T Ws ht j, d1, aZ_bwd c T Ws j t]
+  simp only [mCarry_adam]
 
 lemma sqrt_n_pos (i : Fin n) : 0 < Real.sqrt n := Real.sqrt_pos.2 (Nat.cast_pos.2 (Fin.pos i))
 lemma n_pos (i : Fin n) : (0 : ℝ) < n := Nat.cast_pos.2 (Fin.pos i)
@@ -212,7 +213,7 @@ private lemma h1_history (i : Fin n) (t : ℕ) :
   | zero => simp [h1_zero, run, init]
   | succ t ih =>
     rw [h1_succ, ih, Fin.sum_univ_castSucc]
-    simp only [Fin.val_castSucc, Fin.val_last]
+    simp only [Fin.val_castSucc, Fin.val_last, uCarry_adam, uDir_adam]
     change _ - c.η * adS c (fun r : Fin (t + 1) => gUh c T Ws i r) = _
     ring
 

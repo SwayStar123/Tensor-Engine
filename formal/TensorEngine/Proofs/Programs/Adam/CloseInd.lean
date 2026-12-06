@@ -19,7 +19,7 @@ namespace TensorEngine.Programs.AdamMlp
 
 open Stab GenX Limits InProb
 
-variable {c : Cfg} {T : ℕ} {e : NonSmooth.PExpr 1} {Fs Gs : OuterFns}
+variable {c : Cfg} [Plan c] {T : ℕ} {e : NonSmooth.PExpr 1} {Fs Gs : OuterFns}
 
 /-- Multiplication by ℓ'(f_t), a scalar of the step (t ≤ T). -/
 lemma CQ_dl_mul (H : PwHyp c T e Fs Gs) {t : ℕ} (ht : t ≤ T)
@@ -36,7 +36,7 @@ lemma CQ_dl_mul (H : PwHyp c T e Fs Gs) {t : ℕ} (ht : t ≤ T)
 section Ind
 
 /-- Everything of step t is close. -/
-def StepClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
+def StepClose (c : Cfg) [Plan c] (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
   CQ c T Fs Gs (fun u z => h1 c u z t) ∧ CQ c T Fs Gs (fun u z => x1 c u z t) ∧
   CQ c T Fs Gs (fun u z => h2 c u z t) ∧ CQ c T Fs Gs (fun u z => vv c u z t) ∧
   CQ c T Fs Gs (fun u z => dd c u z t) ∧ CQ c T Fs Gs (fun u z => d1 c u z t) ∧
@@ -44,10 +44,10 @@ def StepClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
   CQ c T Fs Gs (fun _ z => z (3 * t + 2)) ∧ ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws)
 
 /-- Everything of the steps before t is close. -/
-abbrev StepsClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop := ∀ r < t, StepClose c T Fs Gs r
+abbrev StepsClose (c : Cfg) [Plan c] (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop := ∀ r < t, StepClose c T Fs Gs r
 
 /-- All G-var columns below B are close. -/
-abbrev ColsClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (B : ℕ) : Prop := ∀ s < B, CQ c T Fs Gs fun u _ => u s
+abbrev ColsClose (c : Cfg) [Plan c] (T : ℕ) (Fs Gs : OuterFns) (B : ℕ) : Prop := ∀ s < B, CQ c T Fs Gs fun u _ => u s
 
 variable (H : PwHyp c T e Fs Gs) (hcons : Consistent c T Fs Gs)
 include H hcons
@@ -94,13 +94,13 @@ lemma step_h1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
         rw [this]
         exact hcol 0 (by unfold fI; omega)
     | succ t =>
-        have he : (fun u z => h1 c u z (t + 1)) = fun u z => h1 c u z t
-            - c.η * adS c (fun r : Fin (t + 1) => d1 c u z r * c.dact (h1 c u z r)) := by
+        have he : (fun u z => h1 c u z (t + 1)) = fun u z => uCarry c 1 (h1 c u z t)
+            - c.η * uDir c t (fun r : Fin (t + 1) => d1 c u z r * c.dact (h1 c u z r)) := by
           funext u z
           exact h1_succ c u z t
-        rw [he]
-        obtain ⟨L, -, hL⟩ := adS_lip H.hc.β₂pos H.hc.β₂lt H.hc.εpos (c := c) (t + 1)
-        refine rowClose_sub (hS t (Nat.lt_succ_self t)).1 (rowClose_const_mul (rowClose_vec (fun r => ?_) hL) _)
+        simp only [he, uCarry_eq]
+        obtain ⟨-, L, -, hL⟩ := H.hc.input t
+        refine rowClose_sub (rowClose_const_mul (hS t (Nat.lt_succ_self t)).1 _) (rowClose_const_mul (rowClose_vec (fun r => ?_) hL) _)
         have hr := hS r (by have := r.isLt; omega)
         have hrT : (r : ℕ) < T := by
           have := r.isLt
@@ -119,10 +119,14 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
   have hz : CQ c T Fs Gs (fun _ z => z (3 * t)) :=
     close_fwd_event H hcons ht (rowF_coord_close hS hx.2)
   have hh2 : CQ c T Fs Gs (fun u z => h2 c u z t) :=
-    rowClose_sub (hcol (fI t) (by unfold fI oI; omega)) (rowClose_const_mul hz c.η)
+    by
+      simp only [h2, mCarry_eq]
+      exact rowClose_sub (rowClose_const_mul (hcol (fI t) (by unfold fI oI; omega)) _) (rowClose_const_mul hz c.η)
   have hv : CQ c T Fs Gs (fun u z => vv c u z t) := by
-    refine rowClose_sub (hcol 1 (by unfold oI; omega)) (rowClose_const_mul (rowClose_sum fun s => ?_) c.η)
-    obtain ⟨L, -, hL⟩ := adS_lip H.hc.β₂pos H.hc.β₂lt H.hc.εpos (c := c) (s + 1)
+    simp only [vv, vCarry_eq]
+    refine rowClose_sub (rowClose_const_mul (hcol 1 (by unfold oI; omega)) _)
+      (rowClose_const_mul (rowClose_sum fun s => rowClose_const_mul ?_ _) c.η)
+    obtain ⟨-, L, -, hL⟩ := H.hc.readout s
     exact rowClose_vec (fun r => (hS r (by have := r.isLt; have := s.isLt; omega)).2.2.2.2.2.2.1) hL
   have ha : CQ c T Fs Gs (fun u z => c.act (h2 c u z t)) := rowClose_comp hh2 H.hc.act
   have hout : ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) :=
@@ -153,8 +157,9 @@ lemma steps_close : ∀ t ≤ T, ColsClose c T Fs Gs (fI t) → StepsClose c T F
         (fun s hs => hcol s (by unfold fI oI at *; omega)) hx
       have hzb : CQ c T Fs Gs (fun _ z => z (3 * t + 2)) :=
         close_bwd_event H hcons (by omega) (rowG_coord_close hS hdd)
-      have hd1 : CQ c T Fs Gs (fun u z => d1 c u z t) :=
-        rowClose_sub (hcol (bI t) (by unfold bI fI; omega)) (rowClose_const_mul hzb c.η)
+      have hd1 : CQ c T Fs Gs (fun u z => d1 c u z t) := by
+        simp only [d1, mCarry_eq]
+        exact rowClose_sub (rowClose_const_mul (hcol (bI t) (by unfold bI fI; omega)) _) (rowClose_const_mul hzb c.η)
       intro r hr
       rcases (show r < t ∨ r = t by omega) with h | rfl
       · exact hS r h

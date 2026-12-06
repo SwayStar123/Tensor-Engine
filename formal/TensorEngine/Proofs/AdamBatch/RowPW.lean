@@ -23,22 +23,22 @@ open Limits (PseudoLipschitz)
 
 section Row
 
-variable {d : ℕ} {c : Cfg d} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {m : ℕ} {pt : Ω → Fin m → ℝ}
+variable {d : ℕ} {c : Cfg d} [AdamMlp.Plan c.ad] {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {m : ℕ} {pt : Ω → Fin m → ℝ}
   {f : (Fin m → ℝ) → ℝ} {e : PExpr 1}
 
 /-- e has no atom along h1_(r,b) (sI (r+1) ≤ N: read by hh_(r+1)) and along h2_(r,b) (fI r b < N), b < B. -/
-def KinksBelow (c : Cfg d) (e : PExpr 1) (μ : Measure Ω) (pt : Ω → Fin m → ℝ)
+def KinksBelow (c : Cfg d) [AdamMlp.Plan c.ad] (e : PExpr 1) (μ : Measure Ω) (pt : Ω → Fin m → ℝ)
     (U Zs : (Fin m → ℝ) → ℕ → ℝ) (N : ℕ) : Prop :=
   ∀ r b, b < c.B → (sI c.B d (r + 1) ≤ N → NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r b) ∧
     (fI c.B d r b < N → NoKinkAlong μ pt e fun v => h2 c (U v) (Zs v) r b)
 
-variable (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) {U Zs : (Fin m → ℝ) → ℕ → ℝ}
+variable (hc : EntryRegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) {U Zs : (Fin m → ℝ) → ℕ → ℝ}
   (hU : ∀ b, PW μ pt fun v => U v b) {E : ℕ} (hZ : ∀ e < E, PW μ pt fun v => Zs v e)
 
 include hU hZ in
 lemma pw_d1 {s b : ℕ} (h : eB c.B s b < E) : PW μ pt fun v => d1 c (U v) (Zs v) s b := by
-  unfold d1
-  exact (hU _).sub ((PW.const _).mul (hZ _ h))
+  simp only [d1, AdamMlp.mCarry_eq]
+  exact ((PW.const _).mul (hU _)).sub ((PW.const _).mul (hZ _ h))
 
 include hc he hde hU hZ in
 lemma pw_hh : ∀ t, 3 * (t * c.B) ≤ E →
@@ -53,10 +53,10 @@ lemma pw_hh : ∀ t, 3 * (t * c.B) ≤ E →
       simp only [hh_zero]
       exact hU j
   | succ t =>
-      simp only [hh_succ]
-      obtain ⟨L, hL⟩ := adS_pl hc (t + 1)
+      simp only [hh_succ, AdamMlp.uCarry_eq]
+      obtain ⟨L, hL⟩ := AdamMlp.history_pl hc.ad.input t
       have hm := slot_mono (B := c.B) (s := t) (t := t + 1) (by omega)
-      refine (ih t (Nat.lt_succ_self t) (by omega) (fun r hr b hb => hn r (by omega) b hb) j).sub
+      refine ((PW.const _).mul (ih t (Nat.lt_succ_self t) (by omega) (fun r hr b hb => hn r (by omega) b hb) j)).sub
         ((PW.const _).mul (PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (t + 1)) v =>
           (∑ b ∈ range c.B, d1 c (U v) (Zs v) r b * c.dact (h1of c (hh c (U v) (Zs v) r) b) * c.xs b j) / c.B)
           fun r => ?_))
@@ -84,8 +84,8 @@ lemma pw_x1 {t : ℕ} (b : ℕ) (ht : 3 * (t * c.B) ≤ E)
 
 include hU hZ in
 lemma pw_h2 {t b : ℕ} (h : eF c.B t b < E) : PW μ pt fun v => h2 c (U v) (Zs v) t b := by
-  unfold h2
-  exact (hU _).sub ((PW.const _).mul (hZ _ h))
+  simp only [h2, AdamMlp.mCarry_eq]
+  exact ((PW.const _).mul (hU _)).sub ((PW.const _).mul (hZ _ h))
 
 include hc hU hZ in
 lemma pw_gV {r : ℕ} (hr : 3 * ((r + 1) * c.B) ≤ E) : PW μ pt fun v => gV c (U v) (Zs v) r := by
@@ -97,10 +97,10 @@ lemma pw_gV {r : ℕ} (hr : 3 * ((r + 1) * c.B) ≤ E) : PW μ pt fun v => gV c 
 
 include hc hU hZ in
 lemma pw_vv {t : ℕ} (ht : 3 * (t * c.B) ≤ E) : PW μ pt fun v => vv c (U v) (Zs v) t := by
-  unfold vv
-  refine (hU d).sub ((PW.const _).mul (PW.sum fun s => ?_))
-  obtain ⟨L, hL⟩ := adS_pl hc (s + 1)
-  refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (s + 1)) v => gV c (U v) (Zs v) r) fun r => ?_
+  simp only [vv, AdamMlp.vCarry_eq]
+  refine ((PW.const _).mul (hU d)).sub ((PW.const _).mul (PW.sum fun s => ?_))
+  obtain ⟨L, hL⟩ := AdamMlp.history_pl hc.ad.readout s
+  refine (PW.const _).mul (PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (s + 1)) v => gV c (U v) (Zs v) r) fun r => ?_)
   have := r.isLt
   have := s.isLt
   have hm := slot_succ_le (B := c.B) (s := r) (t := t) (by omega)
@@ -204,14 +204,14 @@ section Ideal
 variable {d a : ℕ}
 
 /-- The ideal events of the variables, read at their moments. -/
-abbrev zV (c : Cfg d) (Fs Gs : OuterFns c.B) (v : Fin (a + a) → ℝ) : ℕ → ℝ := idealZ c Fs Gs (rowV v) (momV v)
+abbrev zV (c : Cfg d) [AdamMlp.Plan c.ad] (Fs Gs : OuterFns c.B) (v : Fin (a + a) → ℝ) : ℕ → ℝ := idealZ c Fs Gs (rowV v) (momV v)
 
-variable {c : Cfg d} {Fs Gs : OuterFns c.B} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+variable {c : Cfg d} [AdamMlp.Plan c.ad] {Fs Gs : OuterFns c.B} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
   {pt : Ω → Fin (a + a) → ℝ} {e : PExpr 1}
 
 /-- **Every ideal event with e' + d + 1 ≤ N is piecewise-expressible** (Fs, Gs Lipschitz) when the moments M v are and
     e has no atom along the pre-activations below N. -/
-theorem pw_idealZ (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (hF : OuterPL Fs)
+theorem pw_idealZ (hc : EntryRegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (hF : OuterPL Fs)
     (hG : OuterPL Gs) {M : (Fin (a + a) → ℝ) → ℕ → ℝ} (hM : ∀ b, PW μ pt fun v => M v b) {N : ℕ}
     (hN : KinksBelow c e μ pt rowV (fun v => idealZ c Fs Gs (rowV v) (M v)) N) :
     ∀ e', e' + (d + 1) ≤ N → PW μ pt fun v => idealZ c Fs Gs (rowV v) (M v) e' := by
@@ -268,8 +268,8 @@ lemma kinksBelow_zero (N : ℕ) {U Zs : (Fin (a + a) → ℝ) → ℕ → ℝ} :
   ⟨fun _ => PExpr.noKinkAtom_zero _ e, fun _ => PExpr.noKinkAtom_zero _ e⟩
 
 /-- A Lipschitz pair (Fs, Gs) for a configuration with act' the well-formed piecewise expression e. -/
-structure PairHyp (c : Cfg d) (e : PExpr 1) (Fs Gs : OuterFns c.B) : Prop where
-  hc : RegA c
+structure PairHyp (c : Cfg d) [AdamMlp.Plan c.ad] (e : PExpr 1) (Fs Gs : OuterFns c.B) : Prop where
+  hc : EntryRegA c
   he : e.WF
   hde : ∀ x, e.eval ![x] = c.dact x
   hF : OuterPL Fs

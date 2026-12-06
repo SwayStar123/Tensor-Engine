@@ -105,6 +105,7 @@ lemma piv_shift_fI (u u' m : ℕ → ℝ) (t b : ℕ) (δ : ℝ) (hu : ∀ i < f
   refine ⟨?_, ?_, ?_⟩
   · unfold h2
     rw [hj, ← hz (eF c.B t b) (by omega)]
+    simp only [AdamMlp.mCarry_adam]
     ring
   · exact (vv_congr _ _ _ _ t (fun i hi => hu i (by omega))
       fun e he => hz e (by unfold eF at *; omega)).symm
@@ -199,7 +200,7 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T
     unfold bI at hst
     unfold fI
     omega
-  obtain ⟨B0, hB0, hB⟩ := AdamMlp.Uf_bound hc.regA.ad t
+  obtain ⟨B0, hB0, hB⟩ := AdamMlp.Uf_bound hc.regA.ad.entry t
   set u := bI c.B d t b with hu
   set mo := pMom c T Fs Gs u
   set R : ℝ := 1 + |c.η| * B0 with hR

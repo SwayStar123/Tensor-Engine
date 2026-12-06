@@ -6,6 +6,7 @@ import TensorEngine.Proofs.AdamLimit
 
 namespace TensorEngine
 
+#print axioms entry_mlp_pw_avg_limit_identity_holds
 #print axioms adam_map_bounded_lipschitz_identity_holds
 #print axioms adam_mlp_t_steps_executed_identity_holds
 #print axioms adam_outer_consistent_identity_holds

@@ -7,6 +7,23 @@ import TensorEngine.Proofs.AdamBatch.ReluLimit
 
 namespace TensorEngine
 
+/-- For arbitrary entry forms with bounded Lipschitz history increments and the stated row regularity, pseudo-Lipschitz averages of the trained program rows converge in probability to their expectation in the ideal program in the batch MLP.
+    Used by: The entry-form program limit in the batch MLP. -/
+def entry_batch_pw_avg_limit_identity : Prop :=
+  ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (p : Programs.AdamMlp.Plan c.ad),
+    letI : Programs.AdamMlp.Plan c.ad := p
+    ∀ (T : ℕ) {e : Programs.GenX.NonSmooth.PExpr 1},
+      Programs.AdamBatch.EntryRegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF →
+      (∀ x, e.eval ![x] = c.dact x) → Programs.AdamBatch.KinkFree c T e (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) →
+      ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ j, (sel j).2.1 ≤ T) →
+        (∀ j, (sel j).2.2 < c.B) →
+        ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+        Programs.InProb.ToConst (M := (Programs.AdamBatch.K c.B d T + 1))
+          (fun n Ws => (∑ i, f fun j => Programs.AdamBatch.trainQ c (sel j).1 (sel j).2.1 (sel j).2.2 (Programs.AdamBatch.aA c T Ws i) (Programs.AdamBatch.aZ c T Ws i)) / n)
+          (∫ ξ, f (fun j => Programs.AdamBatch.trainQ c (sel j).1 (sel j).2.1 (sel j).2.2
+            (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ)
+            (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T)))
+
 /-- For act differentiable with derivative act' and per-sample losses ℓ_b differentiable with derivatives ℓ'_b (b ∈ ℕ), at every width n, input dimension d, batch size B and weight value, the partial derivative of the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) (`batchLoss`; f the executed forward pass `BatchLimit.netOut`, built from `Ops.linear`) with respect to a coordinate of v, W or U is the batch mean `gradV`, `gradW`, `gradU` of the per-sample backward maps: ∂L/∂v_i = (1/B) Σ_b ℓ'_b(f_b) act(h2_(b,i))/n, ∂L/∂W_ij = (1/B) Σ_b δh2_(b,i) act(h1_(b,j))/(n √n), ∂L/∂U_ij = (1/B) Σ_b δx1_(b,i) act'(h1_(b,i)) x_(b,j)/n (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = `Ops.linearT (1/√n) W δh2_b`). This is the chain rule through the executed ops (per-sample: `BatchLimit.netGradV/W/U_hasDerivAt`, of which `gradV/W/U` are the batch means), then the sum over the batch.
     Used by: `adam_batch_executed`: the executed Adam step uses the gradient of the batch-mean loss. -/
 def adam_batch_gradient_identity : Prop :=

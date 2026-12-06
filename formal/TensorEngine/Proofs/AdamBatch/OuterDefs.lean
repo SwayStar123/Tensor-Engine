@@ -40,7 +40,7 @@ def pairP (a b : Fin t → Fin B → Fin (t * B + t * B + 1)) (u w : Fin (t * B 
 
 end Rows
 
-variable (c : Cfg d)
+variable (c : Cfg d) [plan : AdamMlp.Plan c.ad]
 
 /-- The forward row of slot (t, b): (δh2_(r,b'))_(r<t, b'<B) flat, (x1_(r,b')) flat, x1_(t,b). -/
 def rowF (t b : ℕ) (u z : ℕ → ℝ) : Fin (t * c.B + t * c.B + 1) → ℝ := fun e =>
@@ -100,20 +100,19 @@ lemma pairP_sub_right (hB : 0 < c.B) (t : ℕ) (a b : Fin t → Fin c.B → Fin 
 
 section RegSec
 
-variable (hc : RegA c)
+variable (hc : EntryRegA c)
 include hc
 
 private lemma batchKernel_regular (t : ℕ) (a b : Fin t → Fin c.B → Fin (t * c.B + t * c.B + 1)) :
     ∃ B L : ℝ, 0 ≤ B ∧ 0 ≤ L ∧
       Outer.Regular (fun u w => AdamMlp.Uf c.ad t (pairP c.B t a b u w) * w (iC c.B t)) B L ∧
       InProb.OuterLipT (fun u w => AdamMlp.Uf c.ad t (pairP c.B t a b u w) * w (iC c.B t)) L B := by
-  have h := Outer.entryKernel_regular (adamMat_entryForm (-1) c.ad.β₁ c.ad.β₂ c.ad.ε)
-    (adamMat_entryForm_bddLip (-1) c.ad.β₁ hc.ad.εpos hc.ad.β₂pos hc.ad.β₂lt) (pairP c.B t a b)
+  have h := Outer.entryKernel_regular plan.matrix.2 hc.ad.matrix (pairP c.B t a b)
     (pairP_sub_left c.Bpos t a b) (pairP_sub_right c.Bpos t a b) (iC c.B t)
-  have he : Outer.entryKernel (adamMat_entryForm (-1) c.ad.β₁ c.ad.β₂ c.ad.ε) (pairP c.B t a b) (iC c.B t) =
+  have he : Outer.entryKernel plan.matrix.2 (pairP c.B t a b) (iC c.B t) =
       fun u w => AdamMlp.Uf c.ad t (pairP c.B t a b u w) * w (iC c.B t) := by
     funext u w
-    simp only [Outer.entryKernel, AdamMlp.adamDirection_accum c.ad, AdamMlp.Uf]
+    simp only [Outer.entryKernel, AdamMlp.Uf_eq_accum]
   rwa [he] at h
 
 lemma regular_QF (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (QF c t) B L := by
@@ -193,10 +192,11 @@ end RowLemmas
 lemma sum_qW_gen {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) (Ri Rj : Fin (t * c.B + t * c.B + 1) → ℝ)
     (hi : ∀ (s : Fin t) (b' : Fin c.B), Ri (iA c.B t s b') = dd c (A i) (Z i) s b')
     (hj : ∀ (s : Fin t) (b' : Fin c.B), Rj (iB c.B t s b') = x1 c (A j) (Z j) s b') :
-    ∑ s : Fin t, qW c A Z i j s = AdamMlp.Uf c.ad t (pairP c.B t (iA c.B t) (iB c.B t) Ri Rj) := by
+    ∑ s : Fin t, AdamMlp.mCarry c.ad (t - 1 - s) (qW c A Z i j s) = AdamMlp.Uf c.ad t (pairP c.B t (iA c.B t) (iB c.B t) Ri Rj) := by
   unfold AdamMlp.Uf qW pairP
   refine sum_congr rfl fun s _ => ?_
-  congr 1
+  apply congrArg (AdamMlp.mCarry c.ad (t - 1 - s))
+  apply congrArg (AdamMlp.mDir c.ad s)
   funext r
   congr 1
   rw [← Fin.sum_univ_eq_sum_range (fun b' => dd c (A i) (Z i) r b' * x1 c (A j) (Z j) r b') c.B]
@@ -208,12 +208,12 @@ lemma sum_qW_gen {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ)
   rw [e1, e2]
 
 lemma sum_qW {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t b : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s
+    ∑ s : Fin t, AdamMlp.mCarry c.ad (t - 1 - s) (qW c A Z i j s)
       = AdamMlp.Uf c.ad t (pairP c.B t (iA c.B t) (iB c.B t) (rowF c t b (A i) (Z i)) (rowF c t b (A j) (Z j))) :=
   sum_qW_gen A Z i j t _ _ (fun s b' => rowF_iA _ _ s b') (fun s b' => rowF_iB _ _ s b')
 
 lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t b : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s
+    ∑ s : Fin t, AdamMlp.mCarry c.ad (t - 1 - s) (qW c A Z i j s)
       = AdamMlp.Uf c.ad t (pairP c.B t (iA c.B t) (iB c.B t) (rowG c t b (A i) (Z i)) (rowG c t b (A j) (Z j))) :=
   sum_qW_gen A Z i j t _ _ (fun s b' => rowG_iA _ _ s b') (fun s b' => rowG_iB _ _ s b')
 

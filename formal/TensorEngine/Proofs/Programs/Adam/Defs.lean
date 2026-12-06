@@ -28,6 +28,7 @@
      averages, `Consistent`), and whose output events are its moments.
    Adam of a constant history is its first step `AdamNet.adS₁` g = g/(|g| + ε) (`AdamNet.adS_const_hist`). -/
 import TensorEngine.Proofs.Programs.General.X.Events
+import TensorEngine.Proofs.Programs.UpdateMap
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 import TensorEngine.Proofs.Programs.Training.Defs
@@ -63,6 +64,76 @@ def ema (β : ℝ) {t : ℕ} (g : Fin t → ℝ) : ℝ := ∑ r : Fin t, (1 - β
 def adS {t : ℕ} (g : Fin t → ℝ) : ℝ :=
   Training.adamUpd c.β₁ c.β₂ c.ε t (ema c.β₁ g) (ema c.β₂ fun r => g r * g r)
 
+/-- The entry forms of the MLP's three trainable groups. -/
+class Plan (c : Cfg) where
+  matrix : Σ F : MatMap, F.EntryForm
+  input : Σ f : EntMap, f.EntryForm
+  readout : Σ f : EntMap, f.EntryForm
+  /-- Preserve the identity carry definitionally in the no-decay program. -/
+  noDecay : Bool
+  matrix_keep : noDecay = true → matrix.2.c = 1
+  input_keep : noDecay = true → input.2.c = 1
+  readout_keep : noDecay = true → readout.2.c = 1
+
+/-- Use a supplied matrix form and input and readout entry forms. -/
+def Plan.ofForms {F : MatMap} {U V : EntMap} (m : F.EntryForm) (u : U.EntryForm) (v : V.EntryForm) : Plan c where
+  matrix := ⟨F, m⟩
+  input := ⟨U, u⟩
+  readout := ⟨V, v⟩
+  noDecay := false
+  matrix_keep := nofun
+  input_keep := nofun
+  readout_keep := nofun
+
+/-- Adam uses the unchanged entry plus its direction times the program's signed rate. -/
+instance adamPlan : Plan c where
+  matrix := ⟨fun n t w g i j => w i j + adS c (fun s => g s i j) / Real.sqrt n,
+    ⟨1, fun _ => adS c, fun n t w g => by simp⟩⟩
+  input := ⟨fun _ w g => w + adS c g, ⟨1, fun _ => adS c, fun t w g => by simp⟩⟩
+  readout := ⟨fun _ w g => w + adS c g, ⟨1, fun _ => adS c, fun t w g => by simp⟩⟩
+  noDecay := true
+  matrix_keep := fun _ => rfl
+  input_keep := fun _ => rfl
+  readout_keep := fun _ => rfl
+
+/-- The remaining initial entry, or the remaining part of an earlier increment. -/
+def carry (d : ℝ) (keep : Bool) (t : ℕ) (x : ℝ) : ℝ := if keep then x else d ^ t * x
+
+theorem carry_eq (d : ℝ) (keep : Bool) (h : keep = true → d = 1) (t : ℕ) (x : ℝ) :
+    carry d keep t x = d ^ t * x := by
+  cases keep
+  · rfl
+  · simp [carry, h rfl]
+
+section Entry
+
+variable [p : Plan c]
+
+abbrev mCarry := carry p.matrix.2.c p.noDecay
+abbrev uCarry := carry p.input.2.c p.noDecay
+abbrev vCarry := carry p.readout.2.c p.noDecay
+abbrev mDir := p.matrix.2.U
+abbrev uDir := p.input.2.U
+abbrev vDir := p.readout.2.U
+
+theorem mCarry_eq (t : ℕ) (x : ℝ) : mCarry c t x = p.matrix.2.c ^ t * x :=
+  carry_eq _ _ p.matrix_keep t x
+
+theorem uCarry_eq (t : ℕ) (x : ℝ) : uCarry c t x = p.input.2.c ^ t * x :=
+  carry_eq _ _ p.input_keep t x
+
+theorem vCarry_eq (t : ℕ) (x : ℝ) : vCarry c t x = p.readout.2.c ^ t * x :=
+  carry_eq _ _ p.readout_keep t x
+
+end Entry
+
+@[simp] theorem mCarry_adam (t : ℕ) (x : ℝ) : mCarry c t x = x := rfl
+@[simp] theorem uCarry_adam (t : ℕ) (x : ℝ) : uCarry c t x = x := rfl
+@[simp] theorem vCarry_adam (t : ℕ) (x : ℝ) : vCarry c t x = x := rfl
+@[simp] theorem mDir_adam (t : ℕ) (g : Fin (t + 1) → ℝ) : mDir c t g = adS c g := rfl
+@[simp] theorem uDir_adam (t : ℕ) (g : Fin (t + 1) → ℝ) : uDir c t g = adS c g := rfl
+@[simp] theorem vDir_adam (t : ℕ) (g : Fin (t + 1) → ℝ) : vDir c t g = adS c g := rfl
+
 /-! ### Layout -/
 
 /-- W forward on x1_t. -/
@@ -85,15 +156,19 @@ def aMat (T : ℕ) (k : ℕ) : Fin (K T + 1) := if IsW k then 0 else ⟨min (k +
 /-- The transposed uses. -/
 def aTr (k : ℕ) : Bool := decide (2 ≤ k ∧ (k - 2) % 3 = 2)
 
+section Program
+
+variable [Plan c]
+
 /-! ### Row functions: a row u (G-vars by index) and its events z (by index) -/
 
 /-- The backprop signal at act(h1) (times n): δx1_s = (W_s^T δh2_s)/√n = g^(bI s) − η yB_s. -/
-def d1 (u z : ℕ → ℝ) (s : ℕ) : ℝ := u (bI s) - c.η * z (3 * s + 2)
+def d1 (u z : ℕ → ℝ) (s : ℕ) : ℝ := mCarry c s (u (bI s)) - c.η * z (3 * s + 2)
 
 /-- The first-layer pre-activation h1_t = U_t x0 (Adam on U with the scaled gradients δx1_s act'(h1_s)). -/
 def h1 (u z : ℕ → ℝ) : ℕ → ℝ
   | 0 => u 0
-  | t + 1 => h1 u z t - c.η * adS c (fun r : Fin (t + 1) => d1 c u z r * c.dact (h1 u z r))
+  | t + 1 => uCarry c 1 (h1 u z t) - c.η * uDir c t (fun r : Fin (t + 1) => d1 c u z r * c.dact (h1 u z r))
 termination_by t => t
 decreasing_by all_goals first | exact Nat.lt_succ_self _ | exact Fin.isLt _
 
@@ -101,13 +176,14 @@ decreasing_by all_goals first | exact Nat.lt_succ_self _ | exact Fin.isLt _
 def x1 (u z : ℕ → ℝ) (t : ℕ) : ℝ := c.act (h1 c u z t)
 
 /-- The second-layer pre-activation h2_t = W_t x1_t/√n = g^(fI t) − η yF_t. -/
-def h2 (u z : ℕ → ℝ) (t : ℕ) : ℝ := u (fI t) - c.η * z (3 * t)
+def h2 (u z : ℕ → ℝ) (t : ℕ) : ℝ := mCarry c t (u (fI t)) - c.η * z (3 * t)
 
 /-- The scaled readout gradient ℓ'(f_r) act(h2_r). -/
 def gV (u z : ℕ → ℝ) (r : ℕ) : ℝ := c.dl (z (3 * r + 1)) * c.act (h2 c u z r)
 
 /-- The readout weights v_t = v_0 − η Σ_(s<t) adS(gV_(≤s)). -/
-def vv (u z : ℕ → ℝ) (t : ℕ) : ℝ := u 1 - c.η * ∑ s : Fin t, adS c (fun r : Fin (s + 1) => gV c u z r)
+def vv (u z : ℕ → ℝ) (t : ℕ) : ℝ :=
+  vCarry c t (u 1) - c.η * ∑ s : Fin t, vCarry c (t - 1 - s) (vDir c s (fun r => gV c u z r))
 
 /-- The backprop signal at h2 (times n): δh2_t = ℓ'(f_t) v_t act'(h2_t). -/
 def dd (u z : ℕ → ℝ) (t : ℕ) : ℝ := c.dl (z (3 * t + 1)) * vv c u z t * c.dact (h2 c u z t)
@@ -130,15 +206,15 @@ variable {n : ℕ}
 
 /-- The Adam update of entry (i, j) of W at step s + 1 (scaled): adS of δh2_r,i x1_r,j, r ≤ s. -/
 def qW (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) : ℝ :=
-  adS c (fun r : Fin (s + 1) => dd c (A i) (Z i) r * x1 c (A j) (Z j) r)
+  mDir c s (fun r => dd c (A i) (Z i) r * x1 c (A j) (Z j) r)
 
 /-- The value of event e at row i, given the rows A and all events Z: yF_t,i = (1/n) Σ_j Σ_(s<t) qW_ij(s) x1_t,j
     (e = 3t), f_t = (1/n) Σ_l v_t,l act(h2_t,l) (e = 3t + 1), yB_t,i = (1/n) Σ_l Σ_(s<t) qW_li(s) δh2_t,l
     (e = 3t + 2). -/
 def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) (i : Fin n) : ℝ :=
-  if e % 3 = 0 then (∑ j, (∑ s : Fin (e / 3), qW c A Z i j s) * x1 c (A j) (Z j) (e / 3)) / n
+  if e % 3 = 0 then (∑ j, (∑ s : Fin (e / 3), mCarry c (e / 3 - 1 - s) (qW c A Z i j s)) * x1 c (A j) (Z j) (e / 3)) / n
   else if e % 3 = 1 then (∑ l, vv c (A l) (Z l) (e / 3) * c.act (h2 c (A l) (Z l) (e / 3))) / n
-  else (∑ l, (∑ s : Fin (e / 3), qW c A Z l i s) * dd c (A l) (Z l) (e / 3)) / n
+  else (∑ l, (∑ s : Fin (e / 3), mCarry c (e / 3 - 1 - s) (qW c A Z l i s)) * dd c (A l) (Z l) (e / 3)) / n
 
 /-- The executed events (each reads the earlier ones only). -/
 def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
@@ -175,6 +251,8 @@ def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun 
 /-- The ideal program's moments (f_t at `oI t`). -/
 def idealPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
   psiRow c k (eg u) (idealZ c Fs Gs (eg u) (eg m))
+
+end Program
 
 /-! ### The executed network and its Adam run -/
 
@@ -222,6 +300,10 @@ def run (S0 : Net n) : ℕ → Net n
 
 variable (T : ℕ)
 
+section Arrays
+
+variable [Plan c]
+
 /-- The executed program's G-vars. -/
 abbrev aG (Ws : Idx (K T + 1) n → ℝ) : Fin n → Fin (K T) → ℝ := GenX.gvarsT (aMat T) aTr (Xexec c) n (K T) Ws
 
@@ -230,6 +312,8 @@ abbrev aA (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i => eg 
 
 /-- Its events. -/
 abbrev aZ (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i e => execZ c (aA c T Ws) e i
+
+end Arrays
 
 /-- The initial network read from the program's arrays: U = [g0, 0], W = W_0 (matrix 0), v = g1, moments 0. -/
 def init (Ws : Idx (K T + 1) n → ℝ) : Net n :=

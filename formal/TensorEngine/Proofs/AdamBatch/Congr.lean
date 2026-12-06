@@ -19,14 +19,14 @@ namespace TensorEngine.Programs.AdamBatch
 
 open GenX
 
-variable {d : ℕ} (c : Cfg d)
+variable {d : ℕ} (c : Cfg d) [AdamMlp.Plan c.ad]
 
 /-! ### Unfolding equations -/
 
 lemma hh_zero (u z : ℕ → ℝ) (j : Fin d) : hh c u z 0 j = u j := by rw [hh]
 
 lemma hh_succ (u z : ℕ → ℝ) (t : ℕ) (j : Fin d) :
-    hh c u z (t + 1) j = hh c u z t j - c.η * adS c (fun r : Fin (t + 1) =>
+    hh c u z (t + 1) j = AdamMlp.uCarry c.ad 1 (hh c u z t j) - c.η * AdamMlp.uDir c.ad t (fun r : Fin (t + 1) =>
       (∑ b ∈ range c.B, d1 c u z r b * c.dact (h1of c (hh c u z r) b) * c.xs b j) / c.B) := by
   rw [hh]
 
@@ -99,7 +99,8 @@ lemma vv_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < sI c.B d t, u i
   rw [hu d (by unfold sI; omega)]
   congr 2
   refine Finset.sum_congr rfl fun s _ => ?_
-  congr 1
+  apply congrArg (AdamMlp.vCarry c.ad (t - 1 - s))
+  apply congrArg (AdamMlp.vDir c.ad s)
   funext r
   have h1 := s.isLt
   have h2 := r.isLt

@@ -620,7 +620,31 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
 """),
 )
 
-CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT,
+ENTRY_BATCH_PW_AVG_LIMIT = Claim(
+    name="entry_batch_pw_avg_limit",
+    used_by="The entry-form program limit in the batch MLP",
+    statement=("For arbitrary entry forms with bounded Lipschitz history increments and the stated row "
+               "regularity, pseudo-Lipschitz averages of the trained program rows converge in probability "
+               "to their expectation in the ideal program in the batch MLP."),
+    terms=(),
+    lean_identity=r"""
+∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (p : Programs.AdamMlp.Plan c.ad),
+  letI : Programs.AdamMlp.Plan c.ad := p
+  ∀ (T : ℕ) {e : Programs.GenX.NonSmooth.PExpr 1},
+    Programs.AdamBatch.EntryRegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF →
+    (∀ x, e.eval ![x] = c.dact x) → Programs.AdamBatch.KinkFree c T e (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) →
+    ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ j, (sel j).2.1 ≤ T) →
+      (∀ j, (sel j).2.2 < c.B) →
+      ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+      Programs.InProb.ToConst (M := (Programs.AdamBatch.K c.B d T + 1))
+        (fun n Ws => (∑ i, f fun j => Programs.AdamBatch.trainQ c (sel j).1 (sel j).2.1 (sel j).2.2 (Programs.AdamBatch.aA c T Ws i) (Programs.AdamBatch.aZ c T Ws i)) / n)
+        (∫ ξ, f (fun j => Programs.AdamBatch.trainQ c (sel j).1 (sel j).2.1 (sel j).2.2
+          (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ)
+          (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T)))
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (ENTRY_BATCH_PW_AVG_LIMIT, ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT,
                              ADAM_BATCH_PW_LIMIT, ADAM_BATCH_LIMIT, ADAM_BATCH_RELU_LIMIT,
                              ADAM_BATCH_RELU_NULL_TOP, ADAM_BATCH_RELU_LIMIT_DISJOINT, ADAM_BATCH_RELU_WITNESS,
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS,

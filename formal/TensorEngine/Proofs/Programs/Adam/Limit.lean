@@ -26,7 +26,7 @@ namespace TensorEngine.Programs.AdamMlp
 open Stab GenX Limits InProb
 
 /-- The trained row quantities: 0 = h1_t, 1 = x1_t, 2 = h2_t, 3 = v_t, 4 = δh2_t. -/
-def trainQ (c : Cfg) (k : Fin 5) (t : ℕ) : (ℕ → ℝ) → (ℕ → ℝ) → ℝ :=
+def trainQ (c : Cfg) [Plan c] (k : Fin 5) (t : ℕ) : (ℕ → ℝ) → (ℕ → ℝ) → ℝ :=
   ![fun u z => h1 c u z t, fun u z => x1 c u z t, fun u z => h2 c u z t, fun u z => vv c u z t,
     fun u z => dd c u z t] k
 
@@ -49,19 +49,19 @@ lemma netQ_eq {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) {t : ℕ} (ht : t ≤ T) 
   · exact hv i
   · exact hd i
 
+section Entry
+
+variable [Plan c]
+
 /-- A Lipschitz act' as an expression has no kink. -/
 lemma kinkFree_fnE (Fs Gs : OuterFns) : KinkFree c T (NonSmooth.fnE c.dact (.var 0)) Fs Gs :=
   ⟨fun _ _ => noKink_fnE _, fun _ _ => noKink_fnE _⟩
 
 /-- The hypotheses for the constructed pair. -/
-lemma pwHyp {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
+lemma pwHyp {e : NonSmooth.PExpr 1} (hc : EntryRegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
     (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T)) :
     PwHyp c T e (Fstar c T) (Gstar c T) :=
   ⟨hc, hb, he, hde, (outerPL_star hc he.wf hde T).1, (outerPL_star hc he.wf hde T).2, hk⟩
-
-/-- Under `Reg c` (act' Lipschitz: the step-free expression), the hypotheses for the constructed pair. -/
-lemma Reg.pwHyp (hc : Reg c) : PwHyp c T (NonSmooth.fnE c.dact (.var 0)) (Fstar c T) (Gstar c T) :=
-  AdamMlp.pwHyp hc.regA hc.dactB (lipWF_fnE hc.dact) (fun _ => rfl) (kinkFree_fnE _ _)
 
 section PW
 
@@ -93,6 +93,36 @@ lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 5) : CQ c T Fs Gs (trainQ 
 
 end PW
 
+variable {e : NonSmooth.PExpr 1} (hc : EntryRegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
+  (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T))
+include hc hb he hde hk
+
+/-- The output event of an entry-form program converges to the ideal output. -/
+theorem entry_pw_out_limit {t : ℕ} (ht : t ≤ T) :
+    ToConst (outE c T t)
+      (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
+        * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
+          ∂(stdPi (K T))) :=
+  have H := pwHyp hc hb he hde hk
+  ToConst.of_toZero (fI_lim H ht) (out_close H (consistent_star c T) ht)
+
+/-- **Every degree-1 pseudo-Lipschitz average of the executed trained quantities converges in probability** to its
+    expectation over the limit rows. -/
+theorem entry_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ}
+    {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => trainQ c (sel d).1 (sel d).2 (aA c T Ws i) (aZ c T Ws i)) / n)
+      (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
+        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
+  have H := pwHyp hc hb he hde hk
+  (rowsLLN H).avg_transfer (fun d => genPW_trainQ H _ (hsel d))
+    (fun d => trained_close H (consistent_star c T) (hsel d) (sel d).1) hf
+
+end Entry
+
+/-- Under `Reg c` (act' Lipschitz: the step-free expression), the hypotheses for the constructed pair. -/
+lemma Reg.pwHyp (hc : Reg c) : PwHyp c T (NonSmooth.fnE c.dact (.var 0)) (Fstar c T) (Gstar c T) :=
+  AdamMlp.pwHyp hc.regA hc.dactB (lipWF_fnE hc.dact) (fun _ => rfl) (kinkFree_fnE _ _)
+
 variable {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
   (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T))
 include hc hb he hde hk
@@ -104,8 +134,7 @@ theorem adam_pw_out_limit {t : ℕ} (ht : t ≤ T) :
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) := by
-  have H := pwHyp hc hb he hde hk
-  have h := ToConst.of_toZero (fI_lim H ht) (out_close H (consistent_star c T) ht)
+  have h := entry_pw_out_limit hc.entry hb he hde hk ht
   refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
@@ -113,16 +142,13 @@ theorem adam_pw_out_limit {t : ℕ} (ht : t ≤ T) :
   rw [(run_identity (c := c) (T := T) (Ws := Ws) ht).1]
   rfl
 
-/-- **Every degree-1 pseudo-Lipschitz average of the executed trained quantities converges in probability** to its
-    expectation over the limit rows. -/
+/-- The entry-form trained-row limit instantiated with Adam. -/
 theorem adam_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ}
     {L : ℝ} (hf : PseudoLipschitz f L 1) :
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => trainQ c (sel d).1 (sel d).2 (aA c T Ws i) (aZ c T Ws i)) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
-  have H := pwHyp hc hb he hde hk
-  (rowsLLN H).avg_transfer (fun d => genPW_trainQ H _ (hsel d))
-    (fun d => trained_close H (consistent_star c T) (hsel d) (sel d).1) hf
+  entry_pw_avg_limit hc.entry hb he hde hk sel hsel hf
 
 /-- **The network's own trained quantities**: every degree-1 pseudo-Lipschitz average of netH1, act(netH1), netH2,
     v, netDelta2 after t ≤ T executed Adam steps converges in probability to its expectation over the limit rows. -/

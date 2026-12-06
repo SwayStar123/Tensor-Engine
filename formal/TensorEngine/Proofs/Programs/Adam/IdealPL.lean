@@ -6,7 +6,7 @@
    reads are (`plx_h1`, `plx_x1`, `plx_h2`, `plx_vv`, `plx_dd`, ...). Instances: v = (moments, row) for the program
    nonlinearities; v = ξ (the limit Gaussian row) for the limit row maps. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Adam.AdamMap
+import TensorEngine.Proofs.Programs.Adam.History
 import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 
@@ -39,6 +39,25 @@ structure RegA (c : Cfg) : Prop where
   εpos : 0 < c.ε
 
 lemma Reg.regA {c : Cfg} (hc : Reg c) : RegA c := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
+
+/-- The history and row regularity used by the entry-form limit. -/
+structure EntryRegA (c : Cfg) [p : Plan c] : Prop where
+  act : Lip c.act
+  dl : Lip c.dl
+  matrix : BddLip p.matrix.2.U
+  input : BddLip p.input.2.U
+  readout : BddLip p.readout.2.U
+
+theorem RegA.entry {c : Cfg} (h : RegA c) : EntryRegA c := by
+  have hb := adS_bddLip (c := c) h.β₂pos h.β₂lt h.εpos
+  exact ⟨h.act, h.dl, hb, hb, hb⟩
+
+instance {c : Cfg} : Coe (RegA c) (EntryRegA c) := ⟨RegA.entry⟩
+
+theorem history_pl {U : (t : ℕ) → (Fin (t + 1) → ℝ) → ℝ} (h : BddLip U) (t : ℕ) :
+    ∃ L, PseudoLipschitz (U t) L 0 := by
+  obtain ⟨-, L, -, hL⟩ := h t
+  exact ⟨L, fun g g' => by simpa using hL g g'⟩
 
 /-- The limit outer functions are Lipschitz (pseudo-Lipschitz of degree 0, sup norm). -/
 def OuterPL (Fs : OuterFns) : Prop := ∀ t, ∃ L, PseudoLipschitz (Fs t) L 0

@@ -76,6 +76,7 @@ lemma hh_diag_succ {b : ℕ} (hb : b < c.B) (u z : ℕ → ℝ) (t : ℕ) :
     funext r
     rw [entry_diag hD hb (fun b'' => d1 c u z r b'' * c.dact (h1of c (hh c u z r) b'')), h1of_diag hD hb]
   rw [hh_succ, hf]
+  simp only [AdamMlp.uCarry_adam, AdamMlp.uDir_adam]
 
 /-- The own coordinate of sample b reads the G-vars and events of sample b only. -/
 lemma hh_diag_congr {b : ℕ} (hb : b < c.B) (u u' z z' : ℕ → ℝ) :
@@ -138,6 +139,7 @@ lemma hh_diag_shift {b : ℕ} (hb : b < c.B) {Fs Gs : OuterFns c.B} (u u' m : �
     · rw [if_pos hr0, hr0]
       unfold d1
       rw [← hr t0 le_rfl, hz (eB c.B t0 b) (by omega)]
+      simp only [AdamMlp.mCarry_adam]
     · rw [if_neg hr0]
       have hrlt : (r : ℕ) < t0 := by omega
       rw [← hr r (by omega)]

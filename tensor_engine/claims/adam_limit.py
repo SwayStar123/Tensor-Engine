@@ -405,7 +405,30 @@ ADAM_EPS0_ONE_STEP_LIMIT = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_T_STEPS_EXECUTED, ADAM_OUTER_CONSISTENT,
+ENTRY_MLP_PW_AVG_LIMIT = Claim(
+    name="entry_mlp_pw_avg_limit",
+    used_by="The entry-form program limit in the single-input MLP",
+    statement=("For arbitrary entry forms with bounded Lipschitz history increments and the stated row "
+               "regularity, pseudo-Lipschitz averages of the trained program rows converge in probability "
+               "to their expectation in the ideal program in the single-input MLP."),
+    terms=(),
+    lean_identity=r"""
+∀ (c : Programs.AdamMlp.Cfg) (p : Programs.AdamMlp.Plan c),
+  letI : Programs.AdamMlp.Plan c := p
+  ∀ (T : ℕ) {e : Programs.GenX.NonSmooth.PExpr 1},
+    Programs.AdamMlp.EntryRegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF →
+    (∀ x, e.eval ![x] = c.dact x) → Programs.AdamMlp.KinkFree c T e (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) →
+    ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ j, (sel j).2 ≤ T) →
+      ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
+      Programs.InProb.ToConst (M := (Programs.AdamMlp.K T + 1))
+        (fun n Ws => (∑ i, f fun j => Programs.AdamMlp.trainQ c (sel j).1 (sel j).2 (Programs.AdamMlp.aA c T Ws i) (Programs.AdamMlp.aZ c T Ws i)) / n)
+        (∫ ξ, f (fun j => Programs.AdamMlp.trainQ c (sel j).1 (sel j).2
+          (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
+          (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.AdamMlp.K T)))
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (ENTRY_MLP_PW_AVG_LIMIT, ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_T_STEPS_EXECUTED, ADAM_OUTER_CONSISTENT,
                              ADAM_MLP_PW_LIMIT, ADAM_MLP_T_STEPS_LIMIT, ADAM_TRANSPOSED_PIVOTS, ADAM_MLP_TANH_LOGISTIC,
                              ADAM_EPS0_SIGN_STEP, ADAM_EPS0_DEGENERATE_NO_LIMIT, ADAM_EPS0_NETWORK_LAW,
                              ADAM_EPS0_ONE_STEP_LIMIT)

@@ -51,6 +51,17 @@ lemma RegA.ad (hc : RegA c) : AdamMlp.RegA c.ad :=
 lemma adS_pl (hc : RegA c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 :=
   AdamMlp.adS_pl hc.ad t
 
+/-- The per-sample loss regularity and the three entry-form histories. -/
+structure EntryRegA (c : Cfg d) [AdamMlp.Plan c.ad] : Prop where
+  ad : AdamMlp.EntryRegA c.ad
+  dl : ∀ b < c.B, Lip (c.dl b)
+
+theorem EntryRegA.act [AdamMlp.Plan c.ad] (hc : EntryRegA c) : Lip c.act := hc.ad.act
+
+theorem RegA.entry (hc : RegA c) : EntryRegA c := ⟨hc.ad.entry, hc.dl⟩
+
+instance : Coe (RegA c) (EntryRegA c) := ⟨RegA.entry⟩
+
 section Plx
 
 variable {m : ℕ}

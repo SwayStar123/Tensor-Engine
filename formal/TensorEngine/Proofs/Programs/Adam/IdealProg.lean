@@ -23,7 +23,7 @@ lemma eg_fin {k : ℕ} (f : ℕ → ℝ) {b : ℕ} (hb : b < k) : eg (fun c : Fi
 
 section Prog
 
-variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
+variable (c : Cfg) [Plan c] (T : ℕ) (Fs Gs : OuterFns) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
 
 /-- The frozen inputs: the moments replaced by their limits m*. -/
 abbrev idPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ :=
@@ -50,7 +50,7 @@ end Prog
 
 section Out
 
-variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
+variable {c : Cfg} [Plan c] {T : ℕ} {Fs Gs : OuterFns}
 
 /-- The stored limit moment of instruction k is the expectation of its moment summand over the limit rows, when
     that summand is measurable along the stage-k limit row map. -/

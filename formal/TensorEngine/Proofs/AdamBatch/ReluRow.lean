@@ -31,7 +31,7 @@ lemma h1_rec_disj (hdact : c.dact = heav) (hdisj : DisjSupp c) {b : ℕ} (hb : b
     h1 c u z (t + 1) b = h1 c u z t b - c.η * adSw c.ad (c.xs b)
       (fun r : Fin (t + 1) => gEnt (fun r => h1 c u z r b) (fun r => d1 c u z r b / c.B) r) := by
   unfold h1 h1of
-  simp only [hh_succ, mul_sub, sum_sub_distrib]
+  simp only [hh_succ, AdamMlp.uCarry_adam, AdamMlp.uDir_adam, mul_sub, sum_sub_distrib]
   rw [show ∑ j, c.xs b j * (c.η * adS c _) = c.η * ∑ j, c.xs b j * adS c _ from by
     rw [mul_sum]
     exact sum_congr rfl fun j _ => by ring]
