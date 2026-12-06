@@ -16,7 +16,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine import calculus, coefficient_interval, finite_width, validate
-from tensor_engine.assumptions import PLACED, SAFE_END, UPPER_ONLY_EPS
+from tensor_engine.assumptions import PLACED, SAFE_END, UPPER_ONLY_EPS, GradientScale
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.effective_positions import declared, routed
@@ -37,12 +37,13 @@ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (DEPARTURE, ERROR_RATE, RENDERED, SIGNAL_FLOOR, SMALL_SIZES, Check, Deviation,
                                     Executed, Finding, HeldSelection, _HeldObjective, _eps_checks, _gradient_signal,
                                     _node_positions, _rows_reached, _transfer_spread, engine_slope, fired,
-                                    module_conformance, n_tests, own_bounded, own_change, param_uses)
+                                    module_conformance, n_tests, own_bounded, own_change, param_uses, run_scales)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
 
 UNRUN = Executed((), None, True)     # no runs: no divisor evidence
+TRAINING_RUN = run_scales(GradientScale.TRAINING, False)     # a run comparing the training reading
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
 ALLOWANCE = 0.4
@@ -810,7 +811,7 @@ def test_a_zero_gradient_row_leaves_its_eps_unread():
     _, derivation, rules = _mlp()
     name = next(p for p, r in rules.items() if r.eps is not None and p.endswith("weight"))
     zero = Finding("param", name, "RMS [0.0, 0.0, 0.0] along width", "exactly zero at every ratio", True)
-    eps, skipped = _eps_checks(derivation, rules, ADAM, "width", RATIOS, [zero], derivation.params)
+    eps, skipped = _eps_checks(derivation, rules, ADAM, "width", RATIOS, [zero], derivation.params, TRAINING_RUN, 1)
     assert eps == [] and "deterministic finding" in skipped["eps", name] and zero.failed
 
 
@@ -831,8 +832,8 @@ def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided()
     for axis in ("width", "depth"):
         slope = engine_slope(rules[name].multiplier + trained[name].grad, axis, RATIOS)
         gradient = [Check("param", name, slope, slope, 0.01, 8)]     # measured exactly at the compared reading
-        (sound,), _ = _eps_checks(derivation, rules, ADAM, axis, RATIOS, gradient, trained)
-        (fault,), _ = _eps_checks(derivation, planted, ADAM, axis, RATIOS, gradient, trained)
+        (sound,), _ = _eps_checks(derivation, rules, ADAM, axis, RATIOS, gradient, trained, TRAINING_RUN, 1)
+        (fault,), _ = _eps_checks(derivation, planted, ADAM, axis, RATIOS, gradient, trained, TRAINING_RUN, 1)
         sides[axis] = sound.side
         assert sound.failure(SMALL_SIZES, ERROR_RATE) is None, sound
         assert (fault.failure(SMALL_SIZES, ERROR_RATE) is not None) == (axis == "depth"), fault
@@ -1292,9 +1293,9 @@ def test_a_meeting_located_from_a_count_moving_along_the_held_depth_leaves_its_r
 
 
 def test_a_row_no_open_lr_reaches_is_read_from_the_second_sweep(monkeypatch):
-    """End to end: the up-projection's step row, crossed by its own meeting in the first sweep and reached by no open
-    lr, is read from the second sweep, which `module_conformance` chose past every meeting and reports (the same
-    cells with the two sweeps' shifts sharing their readings, `_Shifts.at`, or not)."""
+    """End to end: the up-projection's delta and step rows, crossed by its own meeting in the first sweep and reached by
+    no open lr, are read from the second sweep, which `module_conformance` chose past every meeting and reports (the
+    same cells with the two sweeps' shifts sharing their readings, `_Shifts.at`, or not)."""
     example, *_ = _narrow()
     traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
     rules = parameterize(_narrow()[2], ADAM)
@@ -1306,7 +1307,8 @@ def test_a_row_no_open_lr_reaches_is_read_from_the_second_sweep(monkeypatch):
     monkeypatch.setattr(_Shifts, "at", lambda self, ratios: _Shifts(self.d, self.rules, self.axis, ratios))
     assert coverage(d, rules, result, ("width",)) == cells
     cell = cells["up.weight"]["lr"]["width"]
-    assert cell.reason.startswith(f"rows step up.weight measured at width ratios {sweep.ratios}, past every meeting")
+    assert cell.reason.startswith(f"rows delta up.weight, step up.weight measured at width ratios {sweep.ratios}, "
+                                  "past every meeting")
 
 
 def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():

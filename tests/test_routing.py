@@ -1828,9 +1828,9 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     _routers_attained(d)
     for i in range(2):
         (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
+        # no weights-change times values-change witness: its products can sum to zero (`routing._ROUTE_PRODUCT`)
         assert {str(t) for t in read.change.terms} == {
-            f"Alocal[down{i}] + F[scores{i}]", f"Ashared[down{i}] + Ashared[scores{i}]",
-            f"Ashared[down{i}] + F[scores{i}]", f"Ashared[scores{i}] + F[down{i}]"}
+            f"Alocal[down{i}] + F[scores{i}]", f"Ashared[down{i}] + F[scores{i}]", f"Ashared[scores{i}] + F[down{i}]"}
         assert not Mono().le(d.forward[f"routed{i}"] + read.gain) and d.regimes()[read] == "unknown"
         assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"]
     uncancelled = solve._uncancelled_reads(d)
