@@ -1479,7 +1479,8 @@ def test_a_routers_first_step_waits_on_alignment_only_under_a_step_growing_with_
     d, _ = _moe_derived("sqrt_softplus", optimizer)
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale="init"),
                              d.evaluated_factors).params["W_router"].grad
-    assert init.strictly_below(d.params["W_router"].grad)
+    aligned = d.params["W_router"].grad
+    assert init.le(aligned) and init != aligned        # below along width, equal along the expert axes
     waiting, stated = onset.alignment_params(d, optimizer)
     assert stated.name == "attainment step undetermined"
     assert ("W_router" in waiting) is (optimizer is SGD) and not {"W_down", "embed"} & waiting
