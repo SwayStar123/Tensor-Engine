@@ -8,7 +8,7 @@ import math
 import sys
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from functools import cache
+from functools import cache, partial
 from types import SimpleNamespace
 from unittest import mock
 
@@ -181,20 +181,31 @@ def _alibi_op():
     return _alibi_attention().tensors["scores_alibi"].producer
 
 
+@cache
+def _two_axis_offset():
+    g = Graph()
+    return g.offset(g.input("x", (g.dim("a"), g.dim("b")), encoding="dense"), "o", value=1.0).producer
+
+
 def _alibi_sample(op=None, runtime=True):
     ctx = SimpleNamespace(size=lambda d: 2, runtime_size=(lambda name, axis: 3) if runtime else None)
     return AlibiSlopes(("tokens", 1))._sample(op or _alibi_op(), ctx)
 
 
+def _drawn(family, op):
+    return family.draw(op, SimpleNamespace(size=lambda d: 4, runtime_size=lambda name, axis: 3))
+
+
 BUFFERS = {
     "tensor_engine.buffers:BufferFamily.__post_init__": guards(BufferFamily, ("law", len), [(" ", len)]),
+    "tensor_engine.buffers:BufferFamily.draw": (
+        *guards(partial(_drawn, RotaryFrequencies()), (_rope_op(),), [(_alibi_op(),)]),
+        *guards(partial(_drawn, AlibiSlopes(("tokens", 1))), (_alibi_op(),), [(_rope_op(),)])),
     "tensor_engine.buffers:RotaryFrequencies.__post_init__": guards(lambda b: RotaryFrequencies(base=b), (10.0,),
                                                                     [(0.0,)]),
-    "tensor_engine.buffers:RotaryFrequencies._sample": guards(
-        lambda op: RotaryFrequencies()._sample(op, SimpleNamespace(size=lambda d: 4)), (_rope_op(),), [(_alibi_op(),)]),
     "tensor_engine.buffers:AlibiSlopes.__post_init__": guards(lambda s: AlibiSlopes(("tokens", 1), span=s), (8.0,),
                                                               [(0.0,)]),
-    "tensor_engine.buffers:AlibiSlopes._sample": guards(_alibi_sample, (), [(_rope_op(),), (None, False)],
+    "tensor_engine.buffers:AlibiSlopes._sample": guards(_alibi_sample, (), [(_two_axis_offset(),), (None, False)],
                                                         (ValueError, FrontendError)),
 }
 

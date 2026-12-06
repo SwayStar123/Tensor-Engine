@@ -1,6 +1,6 @@
 """Each disjoint row slice of a parameter's output (a fused q, k, v projection) held to the maximality it would have as
-its own parameter (`check`), and one step over the slices moving each by its transform's `calculus.RowBlocks` share
-(`row_block_steps`)."""
+its own parameter (`check`), and one step over the slices moving each as its transform's step rescales with them
+(`calculus.Transform.row_scaling`) or by its declared `calculus.RowBlocks` share (`row_block_steps`)."""
 from __future__ import annotations
 
 import copy
@@ -92,9 +92,10 @@ def _moved(shift: dict[str, Scale] | None) -> str:
 
 ROW_BLOCK_SPECTRA = Stated(
     "row-block spectra comparable",
-    "A row-coupled step (Muon, Shampoo, SOAP, Newton-Schulz of Sign) over row slices whose gradients share one scale "
-    "moves each at the parameter's rule: no slice's gradient (or its Sign) has a spectrum much narrower than the "
-    "others', and under a relative row threshold (Balanced's tau) no slice's rows fall below it by a constant factor.")
+    "A step whose rows read other rows (a spectral step, a statistic or normalisation over every row) over row slices "
+    "whose gradients share one scale moves each at the parameter's rule: no slice's gradient (or what the step reads "
+    "of it) has a spectrum much narrower than the others', and under a relative row threshold (Balanced's tau) no "
+    "slice's rows fall below it by a constant factor.")
 
 
 GRADIENT_FREE_SLICE = Stated(
@@ -116,8 +117,9 @@ class RowBlockSteps:
 
 
 def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps:
-    """Each trained sliced parameter's one step over its row slices: its transform's `RowBlocks` share at the slices' own
-    gradients. A damped own-row step's eps tracks the smallest slice's gradient, so damps none."""
+    """Each trained sliced parameter's one step over its row slices: as its transform's step rescales with them
+    (`row_scaling`), else its declared `RowBlocks` share, at the slices' own gradients. A damped step's eps tracks the
+    smallest slice's gradient, so damps none."""
     slices = slices or slices_of(d.graph)
     trained = [s for s in slices.found if d.params[s.param].mu is not None]
     steps_of = {s.param: optimizer.transform_for(d.params[s.param].param, d.params[s.param].geometry) for s in trained}
@@ -133,11 +135,13 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
     free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
     if free := [name for name in free if name in steps_of]:
         _state(steps, GRADIENT_FREE_SLICE, free)
-    shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
-        s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
+    # a step whose rows read other rows, its slices' constants resting on comparable spectra
+    shared = [s.param for s in trained if not _own(steps_of[s.param])
+              and (s in coupled and steps_of[s.param].row_blocks is not RowBlocks.POOLED
+                   or steps_of[s.param].row_scaling is not None)]
     for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}, steps):
         r, transform = d.params[name], steps_of[name]
-        share = transform.row_blocks
+        share, own, scaling = transform.row_blocks, _own(transform), transform.row_scaling
         gradients = [g for g, _ in by_reader.values()]
         if len(set(gradients)) == 1:
             continue
@@ -151,25 +155,26 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             why = "its manifold's retraction couples them (not declared)"
         elif share is RowBlocks.THRESHOLD:
             why = _threshold(fan_out, by_reader)
-        elif share is RowBlocks.OWN and smallest is not None and _reads_no_scale(transform):
-            # each slice's step reads its own statistic, damped by none at or below the smallest: at the rule
+        elif smallest is not None and (own and _reads_no_scale(transform) or scaling is not None and not own):
+            # each slice's step reads its own statistic (or reads it only through such parts), damped by none at or
+            # below the smallest: at the rule
             if not undamped:
                 steps.eps_gradients[name] = smallest
             continue
-        elif share is RowBlocks.OWN and undamped and largest is not None:
+        elif own and undamped and largest is not None:
             why = _accepted(steps, name, {reader: transform.entry(g, fan_in, rows) - transform.entry(largest, fan_in,
                                                                                                     fan_out)
                                           for reader, (g, rows) in by_reader.items()})
-        elif share in (RowBlocks.OWN, RowBlocks.POOLED) and not all(is_mono(g) for g in gradients):
+        elif (own or share is RowBlocks.POOLED) and not all(is_mono(g) for g in gradients):
             why = "an envelope among them, not ordered on every ray or read by a share that needs plain exponents"
-        elif share in (RowBlocks.OWN, RowBlocks.POOLED):
+        elif own or share is RowBlocks.POOLED:
             g_fused = damped_at = _axiswise(max, *gradients)
-            if share is RowBlocks.OWN and not undamped:
+            if own and not undamped:
                 damped_at = steps.eps_gradients[name] = _axiswise(min, *gradients)
             shift = _own_shifts(transform, g_fused, damped_at, fan_in, fan_out, by_reader)
             why = shift if isinstance(shift, str) else _accepted(steps, name, shift)
         elif share not in (RowBlocks.SPANNED, RowBlocks.SPANNED_BAND, RowBlocks.RATIO):
-            why = "its transform declares no share (`RowBlocks`)"
+            why = "its step does not rescale with its rows (`row_scaling`) and its transform declares no share (`RowBlocks`)"
         elif largest is None and not all(is_mono(g) for g in gradients):
             why = "an envelope among them, not ordered on every ray"
         else:
@@ -418,16 +423,32 @@ def _reads_no_scale(transform) -> bool:
     return not probe.get("gradient") and not probe.get("fan_out")
 
 
+def _own(transform) -> bool:
+    """Whether each row's step reads only its own row: by its records (`row_scaling`) or at the scale level
+    (`RowBlocks.OWN`)."""
+    scaling = transform.row_scaling
+    return scaling.own_rows if scaling is not None else transform.row_blocks is RowBlocks.OWN
+
+
 def _scale_free(optimizer, r, transform) -> bool:
     """Whether every row slice of ``r``'s parameter moves at its rule whatever the slices' gradients: no whole-matrix
-    manifold, and a step that is the fused one's on each block (`RowBlocks.EQUAL`) or an undamped own-row one reading
-    neither its gradient nor its rows (sign descent)."""
+    manifold, and a step left unchanged by rescaling its row blocks whatever its eps (`row_scaling` of degree 0,
+    undamped), an own-row one reading neither its gradient nor its rows (sign descent)."""
     if _whole_matrix(optimizer.manifold_for(r.param, r.geometry)):
         return False
-    if transform.row_blocks is RowBlocks.EQUAL:
-        return True
-    return (transform.row_blocks is RowBlocks.OWN and transform.eps(Mono.of(gradient=1), ONE, ONE) is None
-            and _reads_no_scale(transform))
+    scaling = transform.row_scaling
+    return (scaling is not None and scaling.degree == 0 and not scaling.damped
+            and (not scaling.own_rows or _reads_no_scale(transform)))
+
+
+def per_entry_eps(transform) -> bool:
+    """Whether its eps is compared with each row slice's own quantities, so each slice's gradient sizes it: an
+    own-row step's, or one inside the own-row parts a row-rescaled step reads (`row_scaling`); else a declared share's
+    (pooled, spectral, threshold) reads the whole matrix, and an undeclared step is read per slice."""
+    scaling = transform.row_scaling
+    if scaling is not None:
+        return scaling.own_rows or scaling.damped
+    return transform.row_blocks in (None, RowBlocks.OWN)
 
 
 def below_maximum(d, found: list[Sliced], shifts: dict[str, dict[str, Scale]] | None = None,

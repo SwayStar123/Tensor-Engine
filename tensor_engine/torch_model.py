@@ -217,7 +217,7 @@ class GraphModel(torch.nn.Module):
         value = getattr(self, self._fixed_buffer_names[key])
         if name in self._buffer_families:     # a declared family: its values at this shape
             op = self._buffer_families[name]
-            sample = op.attrs["buffer_family"].sample(op, self.ctx)
+            sample = op.attrs["buffer_family"].draw(op, self.ctx)
             if value.numel() == 0:
                 return sample.to(self._dtype_anchor)
             rounding = 16 * torch.finfo(value.dtype if value.is_floating_point() else torch.float64).eps

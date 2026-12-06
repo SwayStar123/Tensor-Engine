@@ -110,12 +110,13 @@ class Dual(Transform):
         """`direction` over its unit ball's radius (a shape constant); in a max of uses' norms the governing use's
         step rescaled by a ratio of its norms (grade 0)."""
         if self.kind == "sign":
-            return MOMENTUM / Norm(MOMENTUM, "|M|")
+            return MOMENTUM / Norm(MOMENTUM, "|M|", own_row=not self.uses)
         return self._orthogonal.output if self._matrix else MOMENTUM / self._lines
 
     @functools.cached_property
     def _lines(self) -> Norm:
-        return Norm(MOMENTUM, "line norms")
+        # a row's own norm (a left diagonal rescaling); in a max of uses' norms the step also reads their ratio
+        return Norm(MOMENTUM, "line norms", own_row=self.kind == "rows" and not self.uses)
 
     def below_damping_degree(self):
         if self.kind == "sign":

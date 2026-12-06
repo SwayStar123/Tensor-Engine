@@ -6,8 +6,8 @@ c^(a + b) or c^w. Products add grades, quotients subtract, powers multiply (pro 
 three rules are the whole proof, by substitution and induction over steps). A transform records its step and the
 quantities its damping is added to as `Expression`s over its `State`s (`calculus.Transform.output`, ``damping``);
 `sde.schedule` reads them split by moment, tests/test_grades.py checks each against the executed step. Guards against
-division by zero at roundoff (``clamp_min(tiny)``) are not recorded. A step's `Homogeneity` is read off its records where
-its transform declares the step exactly covariant (`calculus.Transform.covariant`). Each damped quantity is declared with
+division by zero at roundoff (``clamp_min(tiny)``) are not recorded. A step's `Homogeneity` and `RowScaling` are read off
+its records where its transform declares the step exactly covariant (`calculus.Transform.covariant`). Each damped quantity is declared with
 where it and its eps are formed (`Formed`, `calculus.Transform.damped_quantities`).
 """
 from __future__ import annotations
@@ -140,9 +140,11 @@ class Expression:
 
 @dataclass(frozen=True)
 class State(Expression):
-    """A state variable of an optimizer."""
+    """A state variable of an optimizer. ``own_row``: each entry's history reads only its own row's gradients (unset:
+    it may read every row, `row_scaling`)."""
     name: str
     of: Grade
+    own_row: bool = False
 
     def _grade(self, regime):
         return self.of
@@ -162,10 +164,11 @@ class Norm(Expression):
     """A size of ``of`` (a norm, an RMS, |x| entrywise, the root of a running mean of its square): its grade.
     ``whole``: a size over the whole tensor that sets the step's size, so each entry's step reads every entry
     (`rescaled`); not one over an entry or a row, nor one whose quotient the step does not read (Newton-Schulz's
-    ||M||_F)."""
+    ||M||_F). ``own_row``: each entry's size reads only its own row of ``of`` (unset: it may read every row)."""
     of: Expression
     name: str
     whole: bool = False
+    own_row: bool = False
 
     def _nodes(self):
         yield self
@@ -178,10 +181,10 @@ class Norm(Expression):
         if _among(self, damped):
             return by
         inner = self.of._without(damped, by)
-        return self if inner is self.of else Norm(inner, self.name, self.whole)
+        return self if inner is self.of else Norm(inner, self.name, self.whole, self.own_row)
 
     def _rebuilt(self, rebuild):
-        return Norm(rebuild(self.of), self.name, self.whole)
+        return Norm(rebuild(self.of), self.name, self.whole, self.own_row)
 
     def __str__(self):
         return self.name
@@ -275,6 +278,49 @@ class Homogeneity:
             return None
         damped = next(iter(grades)).gradient if grades else None
         return cls(output.grade.gradient, output.grade.weight, damped)
+
+
+@dataclass(frozen=True)
+class RowScaling:
+    """How a step meets D, a positive rescaling of its gradient's row blocks (every state carried along): Q(D g) =
+    D^``degree`` Q(g) block by block. ``own_rows``: each row's step reads only its own row, so each block takes the
+    step it would take as its own matrix; else the step reads the gradient only through parts that do at gradient
+    grade 0 (degree 0). ``damped``: only while its eps stays below a damped quantity those parts read."""
+    degree: Fraction
+    own_rows: bool
+    damped: bool
+
+
+def row_scaling(step: Expression, damping: tuple[Expression, ...] | None) -> RowScaling | None:
+    """The `RowScaling` of a homogeneous step's records (`calculus.Transform.row_scaling`); None where they show none:
+    the step passes on a nonzero grade through a part that may read every row (a state or size over them, a matrix
+    polynomial), or reads a gradient state of grade 0 that may (an eigenbasis)."""
+    if _own_rows(step):
+        return RowScaling(step.grade.gradient, True, bool(damping))
+    damped = _invariant(step, damping or ())
+    return None if damped is None else RowScaling(Fraction(0), False, damped)
+
+
+def _own_rows(node: Expression) -> bool:
+    """Whether each entry of ``node`` reads only its own row: every state and size in it does, and no matrix polynomial
+    mixes its rows."""
+    return all(n.own_row if isinstance(n, (State, Norm)) else not isinstance(n, Polynomial) for n in node._nodes())
+
+
+def _invariant(node: Expression, damping: tuple[Expression, ...]) -> bool | None:
+    """Whether D leaves ``node`` unchanged only while eps stays below a damped quantity (None: not shown unchanged): an
+    own-row part of gradient grade 0 is (damped where it holds a damped quantity), a weight state is, and so is any
+    size, product or polynomial of such parts."""
+    if _own_rows(node) and node.homogeneous and node.grade.gradient == 0:
+        nodes = tuple(node._nodes())
+        return any(_among(q, nodes) for q in damping)
+    if isinstance(node, State):
+        return False if node.of.gradient == 0 and node.of.weight else None
+    if isinstance(node, Product):
+        parts = [_invariant(factor, damping) for factor, _ in node.factors]
+    else:
+        parts = [_invariant(node.of if isinstance(node, Norm) else node.seed, damping)]
+    return None if None in parts else any(parts)
 
 
 CONSTANT = Product(())    # grade 0: a constant

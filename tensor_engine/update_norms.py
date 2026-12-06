@@ -328,7 +328,13 @@ class Balanced(Transform):
     executable = True
     normalises_after_filter = True
     covariant = True        # tau is relative to the mean row norm
-    output = MOMENTUM / Norm(MOMENTUM, "row and column norms")     # alternating l2 normalisations (`balance`)
+
+    @functools.cached_property
+    def output(self):
+        """Alternating l2 normalisations (`balance`): the first reads only its own row on side "in" unless tau compares
+        the row with the mean row norm."""
+        first = MOMENTUM / Norm(MOMENTUM, "first line norms", own_row=self.side == "in" and not self.tau)
+        return first / Norm(first, "alternating line norms")
 
     def below_damping_degree(self):
         return None
@@ -350,9 +356,7 @@ class Balanced(Transform):
 
     @property
     def row_blocks(self):
-        if self.side == "in":
-            return RowBlocks.THRESHOLD if self.tau else RowBlocks.EQUAL
-        return None
+        return RowBlocks.THRESHOLD if self.side == "in" and self.tau else None
 
     @classmethod
     def variants(cls):
@@ -498,7 +502,6 @@ class SignOrthogonal(Orthogonal):
     step_form = None
     monotonicity = None             # G -> O(Sign(G)) is not monotone even for the exact polar factor (tests)
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
-    row_blocks = RowBlocks.EQUAL    # Sign(M)'s slices have unit entries; comparable spectra (`parts.ROW_BLOCK_SPECTRA`)
 
     def __post_init__(self):
         super().__post_init__()
@@ -517,7 +520,7 @@ class SignOrthogonal(Orthogonal):
 
     @functools.cached_property
     def orthogonalised(self):
-        return MOMENTUM / Norm(MOMENTUM, "|M|")      # Sign(M): unit entries, grade 0
+        return MOMENTUM / Norm(MOMENTUM, "|M|", own_row=True)      # Sign(M): unit entries, grade 0
 
     @property
     def cap(self):

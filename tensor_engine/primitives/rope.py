@@ -7,6 +7,7 @@ from fractions import Fraction
 import numpy as np
 
 from .. import lineage, rulelang
+from ..buffers import BufferReading
 from ..capture import Law
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
@@ -33,6 +34,7 @@ class Rope(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
+    buffer_reading = BufferReading.FREQUENCIES
 
     builders = ("rope",)
 

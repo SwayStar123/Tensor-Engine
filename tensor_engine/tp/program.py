@@ -805,7 +805,7 @@ class LimitModel:
             if op is None:
                 raise ValueError(f"buffer {name!r}: its width family needs the consuming op")
             self.rests_on(name, buffer_law(value.law))
-            value = value.sample(op, self.ctx)
+            value = value.draw(op, self.ctx)
         return torch.as_tensor(value, dtype=self.dtype)
 
     def context(self, op: Op):

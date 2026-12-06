@@ -19,11 +19,13 @@ import numpy as np
 from tests.cached import cache, copied
 from tests.slope_null import Mean, slopes
 from tests.test_frontend_cases import rendered
-from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
+from tensor_engine import ADAM, ADAMUON, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine.validate import _unrefused
 from tensor_engine import parts, rescaling, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
-from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, Rotated, RowBlocks
+from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold, Orthogonal,
+                                    Rotated, RowBlocks)
+from tensor_engine.dual import Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono, mono_max, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -34,7 +36,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.parts import below_maximum, sliced, split
 from tensor_engine.provenance import backward_regimes
-from tensor_engine.update_norms import Balanced, Clipped, SignOrthogonal
+from tensor_engine.update_norms import Balanced, Clipped, SignOrthogonal, UnitRMS
 from tensor_engine.validate import BASE_EPS
 
 T, V, HEADS = 4, 32, 2
@@ -632,7 +634,8 @@ def test_balanced_slices_take_one_step_at_the_rule(optimizer):
     step moves each at the rule. A row-coupled step assumes comparable spectra."""
     _, d = derived(lambda w: Attention(w), optimizer)
     assert len({d.grad[name] for name in slices(d)}) == 1
-    coupled = optimizer.transform.row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)
+    scaling = optimizer.transform.row_scaling
+    coupled = scaling is None or not scaling.own_rows
     premises = {parts.ROW_BLOCK_SPECTRA} if coupled else set()
     steps = parts.row_block_steps(d, optimizer)
     assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {}, [])
@@ -919,11 +922,12 @@ def test_envelope_slice_gradients_ordered_on_every_ray_are_read_exactly(optimize
     p = d.params["W_p"]
     transform = optimizer.transform_for(p.param, p.geometry)
     assert transform.row_blocks is optimizer.transform.row_blocks
-    if transform.row_blocks is RowBlocks.OWN and transform.eps(ONE, ONE, ONE) is not None:
+    own = transform.row_scaling is not None and transform.row_scaling.own_rows
+    if own and transform.eps(ONE, ONE, ONE) is not None:
         assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {"W_p": ENVELOPE}, [])
         rule = parameterize(d, optimizer)["W_p"]
         assert rule.eps == transform.eps(rule.multiplier + ENVELOPE, ONE, ONE)
-    elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.RATIO):
+    elif own or transform.row_blocks is RowBlocks.RATIO:
         assert steps.issues == [] and steps.shifts == {"W_p": {"q": ENVELOPE - DEPTH, "k": ONE}}
     else:
         (issue,) = steps.issues
@@ -1041,23 +1045,60 @@ def test_an_unsplit_slice_states_its_step_unchecked():
 
 
 def test_row_block_declarations():
-    """Sign inputs are balanced whatever the gradient; a per-entry, per-row or factored estimator reads its own rows, a
-    column one pools them; Shampoo's roots are bracketed only up to e_left + e_right = 1/2, blocked Shampoo is not
-    declared; MARS's corrected gradient and AdEMAMix's numerator keep the inner's."""
-    assert SignOrthogonal().row_blocks is RowBlocks.EQUAL
+    """Declared only where the records show no row scaling: a factored estimator reads its own rows at the scale level,
+    a column one pools them; Shampoo's roots are bracketed only up to e_left + e_right = 1/2, blocked Shampoo is not
+    declared; MARS's corrected gradient keeps the inner's."""
     assert Orthogonal().row_blocks is RowBlocks.SPANNED_BAND
     assert Orthogonal(branch="linear").row_blocks is RowBlocks.RATIO
     exact = Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)
     assert exact.row_blocks is Kronecker().row_blocks is RowBlocks.SPANNED
     assert Balanced().row_blocks is RowBlocks.THRESHOLD
-    assert Balanced(tau=0).row_blocks is RowBlocks.EQUAL
     assert Balanced(side="out").row_blocks is None
     assert Kronecker("1/2", "1/2").row_blocks is Kronecker(block=(ONE, ONE)).row_blocks is None
-    assert {m: Elementwise(moment=m).row_blocks for m in ("entry", "rows", "factored", "columns")} == {
-        "entry": RowBlocks.OWN, "rows": RowBlocks.OWN, "factored": RowBlocks.OWN, "columns": RowBlocks.POOLED}
+    assert Elementwise(moment="factored").row_blocks is RowBlocks.OWN
+    assert Elementwise(moment="columns").row_blocks is RowBlocks.POOLED
     assert Corrected(Orthogonal()).row_blocks is RowBlocks.SPANNED_BAND
     assert Corrected(Orthogonal(branch="linear")).row_blocks is RowBlocks.RATIO
-    assert AdEMAMix().row_blocks is RowBlocks.OWN
+    declared = (Orthogonal(), Orthogonal(branch="linear"), exact, Kronecker(), Balanced(),
+                Elementwise(moment="factored"), Elementwise(moment="columns"))
+    assert all(t.row_scaling is None for t in declared)
+
+
+ROW_SCALINGS = (Identity(), Elementwise(), Elementwise(damped=False), Elementwise(moment="rows"),
+                Elementwise(moment="columns"), Elementwise(moment="factored"), Orthogonal(), SignOrthogonal(),
+                Balanced(), Balanced(tau=0), Balanced(side="out"), Kronecker(), Corrected(Elementwise()), AdEMAMix(),
+                Dual(kind="sign"), Dual(kind="rows"), UnitRMS(Elementwise()), ADAMUON.transform,
+                Grafted(Elementwise(damped=False), Elementwise()))
+
+
+def _executed(transform, gradients):
+    """Its steps on ``gradients`` from a fresh state, eps far below every statistic."""
+    state = {}
+    return [transform.execute(g, state, t, (0.9, 0.99), 1e-30) for t, g in enumerate(gradients, 1)]
+
+
+def _close(a, b) -> bool:
+    return torch.allclose(a, b, rtol=1e-6, atol=1e-9 * float(b.abs().max()))
+
+
+@pytest.mark.parametrize("transform", ROW_SCALINGS, ids=lambda t: t.name)
+def test_row_scaling_is_the_executed_steps(transform):
+    """`Transform.row_scaling`, read off the records, against the executed steps on gradients whose two row blocks are
+    rescaled by 1 and 1e4: Q(D G) = D^k Q(G) block by block, and an own-row step's block is a multiple of the step it
+    takes alone (shape constants aside). Where none is derived, the step at its homogeneity degree does not rescale
+    so (a threshold zeroes the light rows, a spectrum or pooled statistic mixes them)."""
+    torch.manual_seed(0)
+    gradients = [torch.randn(8, 6, dtype=torch.float64) for _ in range(3)]
+    d = torch.tensor([1.0] * 4 + [1e4] * 4, dtype=torch.float64)[:, None]
+    base, scaled = _executed(transform, gradients), _executed(transform, [d * g for g in gradients])
+    scaling = transform.row_scaling
+    degree = scaling.degree if scaling is not None else transform.homogeneity.gradient
+    rescales = all(_close(s, d ** float(degree) * b) for s, b in zip(scaled, base))
+    assert rescales is (scaling is not None)
+    if scaling is not None and scaling.own_rows:
+        for block, alone in zip(base, _executed(transform, [g[:4] for g in gradients])):
+            ratio = float((block[:4] * alone).sum() / (alone * alone).sum())
+            assert _close(block[:4], ratio * alone)
 
 
 EXECUTED = {"muon": lambda g: Orthogonal(momentum=0.0).execute(g, {}, 1, (0.0, 0.0), 0.0),

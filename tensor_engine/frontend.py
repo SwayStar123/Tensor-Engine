@@ -5380,7 +5380,7 @@ class _Builder:
             sizes = {dim.name: self.sizes(x_node, axis)[k] for dim, axis in zip(dims, features)}
             try:
                 ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], runtime_size=None)
-                sample = torch.as_tensor(family.sample(producer, ctx), dtype=torch.float64)
+                sample = torch.as_tensor(family.draw(producer, ctx), dtype=torch.float64)
             except (KeyError, ValueError, FrontendError) as error:
                 raise FrontendError(f"buffer {target!r}: its declared family cannot sample this op ({error!r})") \
                     from error

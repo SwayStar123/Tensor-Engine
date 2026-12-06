@@ -119,7 +119,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
+from .calculus import ManifoldStep, Optimizer, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
@@ -3418,12 +3418,6 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     return not x.le(y)
 
 
-# row-block shares whose eps reads the whole matrix (statistics pooled over rows, spanned or equalised blocks); an
-# undeclared (None) step is read per slice
-WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.SPANNED_BAND, RowBlocks.RATIO, RowBlocks.EQUAL,
-                    RowBlocks.THRESHOLD)
-
-
 def eps_params(d: Derivation, optimizer) -> list[str]:
     """The trained parameters whose step has an eps (`Optimizer.has_eps`)."""
     return [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
@@ -3543,7 +3537,7 @@ class EpsReading(NamedTuple):
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
                           scale: GradientScale, rows: Collection[str] | None = None):
     """Each of ``names``' readings (`EpsReading`): both gradient scales' (``other`` read at ``scale``); where eps is per
-    entry (not `WHOLE_MATRIX_EPS`, or ``rows``: the parameters per entry as executed) each row slice's at both scales
+    entry (`parts.per_entry_eps`, or ``rows``: the parameters per entry as executed) each row slice's at both scales
     and at each step of the split graph's recurrence (`parts.slice_steps`); each step of the undamped onset recurrence
     (`onset.orders`), both brackets. With the parameters read per slice, those per entry and the split evaluations'
     regimes; None where a reading is refused or not settled."""
@@ -3573,8 +3567,7 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # a gradient an unplaced read may not send: its placed reads' alone, a lower bound (None: no size derived)
         readings += [EpsReading(at.params[name].proven_grad, at_scale) for at, at_scale in zip((d, other), scales)
                      if name in at.params and at.params[name].unproven]
-        per_entry = (optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS if rows is None
-                     else name in rows)
+        per_entry = parts.per_entry_eps(optimizer.transform_for(r.param, r.geometry)) if rows is None else name in rows
         if per_entry:
             per_entry_names.add(name)
         # a gradient-free slice (None) and a step before its onset have no gradient and take no step (no eps to size);

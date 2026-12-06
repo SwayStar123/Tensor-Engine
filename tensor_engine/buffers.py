@@ -3,9 +3,16 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Callable
+from enum import Enum
+from typing import Callable, ClassVar
 
 from .errors import FrontendError
+
+
+class BufferReading(Enum):
+    """How an op reads a buffer a family samples (`primitives.base.Primitive.buffer_reading`)."""
+    FREQUENCIES = "one frequency per rotated pair of its axis"
+    TABLE = "a table entering its output entry by entry"
 
 
 @dataclass(frozen=True)
@@ -22,10 +29,18 @@ class BufferFamily:
 
     law: str
     sample: Callable = field(compare=False)    # the frontend checks its values against each buffer
+    reading: ClassVar[BufferReading | None] = None     # how its op must read the buffer (None: the sampler decides)
 
     def __post_init__(self):
         if not self.law.strip() or not callable(self.sample):
             raise ValueError("a buffer family needs a stated joint law and a coordinate sampler")
+
+    def draw(self, op, ctx):
+        """``sample(op, ctx)``, refused where ``op``'s primitive does not read its buffer as this family's `reading`."""
+        from .primitives import of     # cycle: the primitives' builders take families
+        if self.reading is not None and of(op).buffer_reading is not self.reading:
+            raise ValueError(f"{type(self).__name__} needs an op reading its buffer as {self.reading.value}")
+        return self.sample(op, ctx)
 
 
 @dataclass(frozen=True)
@@ -36,6 +51,7 @@ class RotaryFrequencies(BufferFamily):
     law: str = field(init=False, compare=False)
     sample: Callable = field(init=False, compare=False)
     base: float = 10000.0
+    reading = BufferReading.FREQUENCIES
 
     def __post_init__(self):
         if not math.isfinite(self.base) or self.base <= 0:
@@ -44,8 +60,6 @@ class RotaryFrequencies(BufferFamily):
         object.__setattr__(self, "sample", self._sample)
 
     def _sample(self, op, ctx):
-        if op.kind != "rope":
-            raise ValueError("RotaryFrequencies requires a rotary position embedding op")
         width = ctx.size(op.attrs["over"])
         import torch
         return self.base ** (-torch.arange(0, width, 2, dtype=torch.float64) / width)
@@ -63,6 +77,7 @@ class AlibiSlopes(BufferFamily):
     sample: Callable = field(init=False, compare=False)
     positions: tuple[str, int]
     span: float = 8.0
+    reading = BufferReading.TABLE
 
     def __post_init__(self):
         if not math.isfinite(self.span) or self.span <= 0:
@@ -72,8 +87,8 @@ class AlibiSlopes(BufferFamily):
         object.__setattr__(self, "sample", self._sample)
 
     def _sample(self, op, ctx):
-        if op.kind != "offset" or len(op.output.dims) != 1:
-            raise ValueError("AlibiSlopes requires an offset of scores with one head axis")
+        if len(op.output.dims) != 1:
+            raise ValueError("AlibiSlopes requires scores with one head axis")
         if ctx.runtime_size is None:
             raise FrontendError("AlibiSlopes needs the run's position extent")
         heads = ctx.size(op.output.dims[0])
