@@ -143,6 +143,13 @@ private theorem clipTest_classRows_eq {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) {
         Programs.eg, dif_pos hi] using (hW j).2 ⟨i, hi⟩
     · simpa only [classRows, Fin.append_right, history, if_neg hc, abs_zero] using hU
 
+/-- On the bounded-read set the clipped program and test average exactly as the original. -/
+theorem classAverage_clipped_eq {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) {W : WIdx S N → ℝ}
+    (hW : W ∈ boundedReads S T N U) (c : C) (f : (Fin (T + T) → ℝ) → ℝ) :
+    classAverage (S.clipped U) T c N (clipTest U f) W = classAverage S T c N f W := by
+  unfold classAverage
+  simp only [clipTest_classRows_eq hU hW c _ f]
+
 private theorem clipped_lipD_le {R J B L U : ℝ} (hR : 1 ≤ R) (hJ : 0 ≤ J) (hB : 0 ≤ B)
     (hL : 0 ≤ L) (hU : 1 ≤ U) (p : ℕ) (k : Fin T) :
     let Z := L * (1 + 2 * U) ^ p
@@ -173,13 +180,13 @@ private theorem clipped_lipD_le {R J B L U : ℝ} (hR : 1 ≤ R) (hJ : 0 ≤ J) 
       positivity)
 
 include P in
-/-- A PL class average costs one inverse square root of width on the bounded-read set. -/
-theorem classAverage_local_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
+/-- P71 Lemma 6 for the clipped class average: one inverse square root of width on the operator event, with no
+    bound on the reads. -/
+theorem clippedClassAverage_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
     RowModel.ForPL (d := T + T) fun f =>
       ∃ H : ℝ, ∃ e : ℕ, ∀ (N : C → ℕ) (ν U : ℝ), Balanced N R ν → 1 ≤ U →
-        let G := operatorEvent S N J ∩ boundedReads S T N U
-        let avg := fun (W : WIdx S N → ℝ) => (∑ i, f (classRows S T c N W i)) / N c
-        ∀ W ∈ G, ∀ W' ∈ G, |avg W - avg W'| ≤
+        let avg := classAverage (S.clipped U) T c N (clipTest U f)
+        ∀ W ∈ operatorEvent S N J, ∀ W' ∈ operatorEvent S N J, |avg W - avg W'| ≤
           H * (1 + U) ^ e / Real.sqrt ν * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
   intro f Lf pf hf
   let B := ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|)
@@ -200,9 +207,6 @@ theorem classAverage_local_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
   have hLip : 0 ≤ |Lf| * (1 + 2 * U) ^ pf := by positivity
   -- Averaging divides each history column's Euclidean norm by the square root of the class size.
   have havg := abs_rowMap_avg_sub_le (f := F) (hB.pos c) hLip hF (μ W) (μ W') (u W) (u W')
-  have hread (X : WIdx S N → ℝ) (hX : X ∈ boundedReads S T N U) (i : Fin (N c)) :
-      F (μ X) (u X i) = f (classRows S T c N X i) := clipTest_classRows_eq hU0 hX c i f
-  simp only [hread W hW.2, hread W' hW'.2] at havg
   let d := Real.sqrt (∑ x, (W x - W' x) ^ 2)
   have hd : 0 ≤ d := Real.sqrt_nonneg _
   have hBias : 0 ≤ B := sum_nonneg fun j _ => add_nonneg (abs_nonneg _) (abs_nonneg _)
@@ -213,7 +217,7 @@ theorem classAverage_local_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
       ‖(WithLp.toLp 2 fun i => u W i k - u W' i k : Vec (N c))‖ / Real.sqrt (N c) ≤
       A k * ((1 + U) ^ (p * T) * d / Real.sqrt ν) := by
     have he := outVec_outMoment_sub_le S' (P.clipped hU0) hbias hB hJ
-      (W := W) (W' := W') hW.1 hW'.1 k.isLt
+      (W := W) (W' := W') hW hW' k.isLt
     have hcoef := clipped_lipD_le hB.R_one_le hJ hBias P.L_nonneg hU p k
     -- Use the joint energy before projecting, so the broadcast moment has the same width factor.
     have hv := (div_le_div_of_nonneg_right (norm_history_execute_sub_le S' (N := N) W W' c k)
@@ -239,6 +243,21 @@ theorem classAverage_local_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
     _ = _ := by
       rw [← sum_mul, mul_pow, pow_add]
       ring
+
+include P in
+/-- A PL class average costs one inverse square root of width on the bounded-read set. -/
+theorem classAverage_local_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
+    RowModel.ForPL (d := T + T) fun f =>
+      ∃ H : ℝ, ∃ e : ℕ, ∀ (N : C → ℕ) (ν U : ℝ), Balanced N R ν → 1 ≤ U →
+        let G := operatorEvent S N J ∩ boundedReads S T N U
+        ∀ W ∈ G, ∀ W' ∈ G, |classAverage S T c N f W - classAverage S T c N f W'| ≤
+          H * (1 + U) ^ e / Real.sqrt ν * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
+  intro f Lf pf hf
+  obtain ⟨H, e, h⟩ := clippedClassAverage_lipschitz P c R J hJ f Lf pf hf
+  refine ⟨H, e, fun N ν U hB hU W hW W' hW' => ?_⟩
+  have hU0 := zero_le_one.trans hU
+  rw [← classAverage_clipped_eq hU0 hW.2 c f, ← classAverage_clipped_eq hU0 hW'.2 c f]
+  exact h N ν U hB hU W hW.1 W' hW'.1
 
 /-- A failed read has `q`-th power at most the width bound times the summed `q`-th read moments. -/
 theorem boundedReads_compl_subset {N : C → ℕ} {R ν U : ℝ} (hB : Balanced N R ν) (hU : 0 < U) (q : ℕ) :
@@ -272,7 +291,7 @@ theorem boundedReads_compl_subset {N : C → ℕ} {R ν U : ℝ} (hB : Balanced 
 
 include P in
 /-- One Markov bound covers all reads, at a cost of at most the largest class width. -/
-private theorem boundedReads_compl_le (R : ℝ) (q : ℕ) :
+theorem boundedReads_compl_le (R : ℝ) (q : ℕ) :
     ∃ H : ℝ, 0 ≤ H ∧ ∀ (N : C → ℕ) (ν U : ℝ), Balanced N R ν → 0 < U →
       law S N (boundedReads S T N U)ᶜ ≤ ENNReal.ofReal (R * ν * H / U ^ q) := by
   obtain ⟨Ms, hs⟩ := uniform_scalar_moments_feedback (R := R) S P

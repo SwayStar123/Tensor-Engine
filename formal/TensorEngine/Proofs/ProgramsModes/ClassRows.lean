@@ -317,63 +317,73 @@ private theorem classRows_centered_pow_le {N : C → ℕ} (hnc : 0 < N c)
       (avg_one_add_pow_le (S := S) N W (j := T) hnc (Nat.mul_pos (Nat.succ_pos pf) (Nat.succ_pos q)))
       (pow_nonneg (add_nonneg (abs_nonneg _) (abs_nonneg _)) _)
 
+omit P hρ hn [Fintype C] in
+/-- With jointly continuous maps, both blocks of every class row are continuous in the seed, and so are the averages
+    of a continuous test. -/
+theorem continuous_classAverage
+    (hφ : ∀ k < T, Continuous fun x : (Fin k → ℝ) × (Fin k → ℝ) => S.σ k * S.φ k x.1 x.2)
+    (hψ : ∀ b < T, Continuous fun x : (Fin b → ℝ) × (Fin b → ℝ) => S.ψ b x.1 x.2) (N : C → ℕ)
+    {f : (Fin (T + T) → ℝ) → ℝ} (hf : Continuous f) : Continuous (classAverage S T c N f) := by
+  have hμ : Continuous fun W : WIdx S N → ℝ => fun b : Fin T => outMoment S N W b :=
+    continuous_pi fun b => continuous_outMoment_of N hφ hψ b.isLt
+  have hu (i : Fin (N c)) : Continuous fun W : WIdx S N → ℝ => history S c (execute S N W T) i :=
+    continuous_pi fun l => by
+      unfold history
+      split_ifs
+      · exact continuous_execute_feedback S N hφ hψ T le_rfl l i
+      · exact continuous_const
+  exact (continuous_finsetSum _ fun (i : Fin (N c)) _ => hf.comp
+    ((Fin.continuous_append T T).comp (hμ.prodMk (hu i)))).div_const _
+
+omit hρ hn [Fintype C] in
+/-- P71 Proposition 9 bounds every centered power of a class average, uniformly on a balanced box. -/
+theorem classAverage_moment_bound (R : ℝ) {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ}
+    (hf : Limits.PseudoLipschitz f Lf pf) (a : ℝ) (q : ℕ) :
+    ∃ V : ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν →
+      Integrable (fun W => |classAverage S T c N f W - a| ^ (q + 1)) (law S N) ∧
+        ∫ W, |classAverage S T c N f W - a| ^ (q + 1) ∂law S N ≤ V := by
+  obtain ⟨Mv, hMv⟩ := uniform_moments_feedback (R := R) S P
+  obtain ⟨Ms, hMs⟩ := uniform_scalar_moments_feedback (R := R) S P
+  let e := (pf + 1) * (q + 1)
+  let K := (|f 0 - a| + |Lf|) ^ (q + 1)
+  have hK : 0 ≤ K := pow_nonneg (add_nonneg (abs_nonneg _) (abs_nonneg _)) _
+  refine ⟨K * budgetBound Mv Ms T e, fun N ν hbal => ?_⟩
+  -- Integrate the pathwise bound using P71's scalar and empirical moment estimates.
+  refine integrable_integral_le
+    (((continuous_classAverage c (fun _ h => P.continuous_input h) (fun _ h => P.continuous_moment h) N
+      hf.continuous).sub continuous_const).abs.pow (q + 1)).measurable
+    (fun W => pow_nonneg (abs_nonneg _) _) (mul_nonneg hK (by
+      unfold budgetBound
+      positivity)) ?_
+  refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal
+    (classRows_centered_pow_le (S := S) (T := T) c (N := N) (hbal.pos c) hf a q W)).trans
+      (lintegral_ofReal_mul_le hK ?_)
+  refine P.lintegral_defectBudget_le N le_rfl (Mo := Mv) (Ms := Ms) ?_ ?_ c e
+  · intro k hk r
+    obtain ⟨hi, hle⟩ := hMv N ν hbal k hk r
+    rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => empMoment_nonneg N W k r)]
+    exact ENNReal.ofReal_le_ofReal hle
+  · intro b hb r
+    obtain ⟨hi, hle⟩ := hMs N ν hbal b hb r
+    rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => pow_nonneg (abs_nonneg _) r)]
+    exact ENNReal.ofReal_le_ofReal hle
+
 /-- P71 Proposition 9 bounds the joint test using moments of both its scalar and vector arguments. -/
 theorem classAverage_moments : RowModel.ForPL fun f =>
     let D := classRowModel S T c ρ n
     ∀ q : ℕ, ∃ H : ℝ, ∀ᶠ m in atTop,
       Integrable (fun W => |D.average f m W - D.expectation f| ^ q) (D.law m) ∧
         ∫ W, |D.average f m W - D.expectation f| ^ q ∂D.law m ≤ H := by
-  intro f Lf pf hf
-  let D := classRowModel S T c ρ n
-  let a := D.expectation f
-  change ∀ q : ℕ, ∃ H : ℝ, ∀ᶠ m in atTop,
-    Integrable (fun W => |D.average f m W - a| ^ q) (law S (n m)) ∧
-      ∫ W, |D.average f m W - a| ^ q ∂law S (n m) ≤ H
-  intro q
+  intro f Lf pf hf D q
+  have : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
   rcases q with _ | q
   · refine ⟨1, Eventually.of_forall fun m => ?_⟩
     simp only [pow_zero]
     exact ⟨integrable_const 1, by simp⟩
   -- A single pair of moment tables works at every eventually balanced width.
   obtain ⟨R, hR⟩ := eventually_balanced hρ hn
-  obtain ⟨Mv, hMv⟩ := uniform_moments_feedback (R := R) S P
-  obtain ⟨Ms, hMs⟩ := uniform_scalar_moments_feedback (R := R) S P
-  let e := (pf + 1) * (q + 1)
-  let K := (|f 0 - a| + |Lf|) ^ (q + 1)
-  have hK : 0 ≤ K := pow_nonneg (add_nonneg (abs_nonneg _) (abs_nonneg _)) _
-  refine ⟨K * budgetBound Mv Ms T e, ?_⟩
-  filter_upwards [hR] with m ⟨ν, hbal⟩
-  -- Both blocks of the joint row are continuous functions of the finite Gaussian seed.
-  have hφ := fun k (hk : k < T) => P.continuous_input hk
-  have hψ := fun b (hb : b < T) => P.continuous_moment hb
-  have hμ : Continuous fun W : WIdx S (n m) → ℝ => fun b : Fin T => outMoment S (n m) W b :=
-    continuous_pi fun b => continuous_outMoment_of (n m) hφ hψ b.isLt
-  have hu (i : Fin (n m c)) : Continuous fun W : WIdx S (n m) → ℝ => history S c (execute S (n m) W T) i :=
-    continuous_pi fun l => by
-      unfold history
-      split_ifs
-      · exact continuous_execute_feedback S (n m) hφ hψ T le_rfl l i
-      · exact continuous_const
-  have havg : Continuous (D.average f m) :=
-    (continuous_finsetSum _ fun (i : Fin (n m c)) _ => hf.continuous.comp
-      ((Fin.continuous_append T T).comp (hμ.prodMk (hu i)))).div_const _
-  -- Integrate the pathwise bound using P71's scalar and empirical moment estimates.
-  refine integrable_integral_le ((havg.sub continuous_const).abs.pow (q + 1)).measurable
-    (fun W => pow_nonneg (abs_nonneg _) _) (mul_nonneg hK (by
-      unfold budgetBound
-      positivity)) ?_
-  refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal
-    (classRows_centered_pow_le (S := S) (T := T) c (N := n m) (hbal.pos c) hf a q W)).trans
-      (lintegral_ofReal_mul_le hK ?_)
-  refine P.lintegral_defectBudget_le (n m) le_rfl (Mo := Mv) (Ms := Ms) ?_ ?_ c e
-  · intro k hk r
-    obtain ⟨hi, hle⟩ := hMv (n m) ν hbal k hk r
-    rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => empMoment_nonneg (n m) W k r)]
-    exact ENNReal.ofReal_le_ofReal hle
-  · intro b hb r
-    obtain ⟨hi, hle⟩ := hMs (n m) ν hbal b hb r
-    rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => pow_nonneg (abs_nonneg _) r)]
-    exact ENNReal.ofReal_le_ofReal hle
+  obtain ⟨V, hV⟩ := classAverage_moment_bound c P R hf (D.expectation f) q
+  exact ⟨V, hR.mono fun m ⟨ν, hbal⟩ => hV (n m) ν hbal⟩
 
 /-- P71 Theorem 1 in every integer mean for a jointly PL terminal read (TP3 [X:148-161]). -/
 theorem classAverage_powerMeans : (classRowModel S T c ρ n).PowerMeans := by

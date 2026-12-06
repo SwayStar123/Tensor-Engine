@@ -63,76 +63,10 @@ theorem feedbackInput_eq_stage (k : Fin T) (h : EuclideanSpace ℝ (Fin T)) :
 /-- The frozen limit of a prefix reads scalar parameters strictly before the end of that prefix. -/
 theorem freeze_realLimit_congr {a b : ℕ → ℝ} {k : ℕ} (hab : ∀ i < k, a i = b i)
     (c : C) (f : (Fin k → ℝ) → ℝ) :
-    (S.freeze a).realLimit ρ c f = (S.freeze b).realLimit ρ c f := by
-  -- A frozen nonlinearity at instruction i sees precisely the scalar tuple indexed by Fin i.
-  have hinput {n i : ℕ} (hi : i ≤ k) (z : Fin n → ℝ) :
-      (S.freeze a).rowInput z i = (S.freeze b).rowInput z i := by
-    have he : (fun t : Fin i => a t.val) = fun t : Fin i => b t.val :=
-      funext fun t => hab t (t.isLt.trans_le hi)
+    (S.freeze a).realLimit ρ c f = (S.freeze b).realLimit ρ c f :=
+  (S.freeze b).realLimit_congr_input ρ (S.freeze a).φ S.ψ (fun i hi _ => by
     change S.σ i * S.φ i (fun t : Fin i => a t) _ = S.σ i * S.φ i (fun t : Fin i => b t) _
-    rw [he]
-    -- Both scalar assignments use the same class-masked history.
-    rfl
-  -- With the coefficients fixed, snoc uses only inputs from the preceding row.
-  have hrow (q : ℕ → ℕ → ℝ) (h : ℕ → ℝ) (n : ℕ) (hn : n ≤ k) :
-      (S.freeze a).row q h n = (S.freeze b).row q h n := by
-    induction n with
-    | zero => rfl
-    | succ n ih =>
-      have hn' : n ≤ k := (Nat.le_succ n).trans hn
-      have ht (i : Fin n) := hinput (i.isLt.le.trans hn') ((S.freeze b).row q h n)
-      simp only [Spec.row, ih hn', ht]
-  have hstage (n : ℕ) (hn : n ≤ k) : (S.freeze a).stage ρ n = (S.freeze b).stage ρ n := by
-    induction n with
-    | zero => rfl
-    | succ n ih =>
-      have hn' : n ≤ k := (Nat.le_succ n).trans hn
-      let st := (S.freeze b).stage ρ n
-      simp only [Spec.stage, ih hn']
-      change st.step (S.freeze a) ρ n = st.step (S.freeze b) ρ n
-      have hx (i : ℕ) (hi : i ≤ n) :
-          st.input (S.freeze a) n i = st.input (S.freeze b) n i := by
-        funext h
-        rw [Stage.input, hrow st.coef h n hn']
-        exact hinput (hi.trans hn') _
-      -- The two fits use the same reverse Gram matrix and cross moments, including at singular stages.
-      have hg : st.gram (S.freeze a) n = st.gram (S.freeze b) n := by
-        ext i j
-        simp only [Stage.gram, Matrix.of_apply, hx i i.isLt.le, hx j j.isLt.le]
-        -- Freezing preserves the matrix label and orientation in the reverse mask.
-        rfl
-      have hb : st.cross (S.freeze a) n = st.cross (S.freeze b) n := by
-        funext i
-        simp only [Stage.cross, hx n le_rfl]
-        rfl
-      have hq : st.coefVec (S.freeze a) ρ n = st.coefVec (S.freeze b) ρ n := by
-        simp only [Stage.coefVec, hg, hb]
-        -- The aspect ratio depends only on the instruction's input and output classes.
-        rfl
-      unfold Stage.step
-      apply congrArg₂ Stage.mk
-      · funext i j
-        by_cases hij : (i = n ∧ j ≤ n) ∨ (j = n ∧ i ≤ n)
-        · obtain ⟨hi, hj⟩ : i ≤ n ∧ j ≤ n := by
-            rcases hij with ⟨rfl, hj⟩ | ⟨rfl, hi⟩
-            · exact ⟨le_rfl, hj⟩
-            · exact ⟨hi, le_rfl⟩
-          simp only [if_pos hij, hx i hi, hx j hj]
-          -- The covariance mask and its fan-in scale use only the matrix metadata.
-          rfl
-        · simp only [if_neg hij]
-      · funext i j
-        simp only [hq]
-  -- Both the Gaussian measure and the tested class row now agree pointwise.
-  unfold Spec.realLimit
-  rw [hstage k le_rfl]
-  refine integral_congr_ae (ae_of_all _ fun h => ?_)
-  apply congrArg f
-  funext i
-  -- The common output-class mask selects the same coordinate of the two prefix rows.
-  change (if S.outputClass i = c then (S.freeze a).row ((S.freeze a).stage ρ k).coef (padHats h) k i else 0) =
-    (if S.outputClass i = c then (S.freeze b).row ((S.freeze b).stage ρ k).coef (padHats h) k i else 0)
-  rw [hstage k le_rfl, hrow _ _ k le_rfl]
+    rw [funext fun t : Fin i => hab t (t.isLt.trans hi)]) c f
 
 /-- ZMoment [A:47] uses the marginal of the same final hat law as ZMatMul. -/
 theorem alpha_eq_feedback_expect (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)

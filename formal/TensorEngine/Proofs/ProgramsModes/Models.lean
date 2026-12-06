@@ -72,6 +72,10 @@ variable {C : Type} [DecidableEq C] (S : Spec C) (T : ℕ) (c : C)
 def classRows (N : C → ℕ) (W : WIdx S N → ℝ) (i : Fin (N c)) : Fin (T + T) → ℝ :=
   Fin.append (fun b : Fin T => outMoment S N W b) (history S c (execute S N W T) i)
 
+/-- The class-c average of a test of the class rows. -/
+def classAverage (N : C → ℕ) (f : (Fin (T + T) → ℝ) → ℝ) (W : WIdx S N → ℝ) : ℝ :=
+  (∑ i, f (classRows S T c N W i)) / N c
+
 /-- The hats of the frozen real-ratio recursion supply one limit seed per sampled row. -/
 def classRowModel (ρ : C → ℝ) (n : ℕ → C → ℕ) :
     RowModel (fun m => WIdx S (n m) → ℝ) (EuclideanSpace ℝ (Fin T)) (fun m => n m c) (T + T) where

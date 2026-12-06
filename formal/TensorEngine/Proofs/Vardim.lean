@@ -4,8 +4,6 @@ import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
-import TensorEngine.Proofs.VardimRate.BalancedTracking
-import TensorEngine.Proofs.VardimRate.Summability
 import TensorEngine.Proofs.CLT.GaussianMoments
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimMaster
 
@@ -121,6 +119,21 @@ theorem vardim_balanced_complete_identity_holds : vardim_balanced_complete_ident
 
 theorem vardim_balanced_as_of_summable_identity_holds : vardim_balanced_as_of_summable_identity :=
   @VardimReal.vardim_balanced_as_of_summable
+
+theorem vardim_feedback_balanced_rate_identity_holds : vardim_feedback_balanced_rate_identity :=
+  @VardimReal.vardim_feedback_balanced_rate
+
+theorem vardim_feedback_as_of_summable_identity_holds : vardim_feedback_as_of_summable_identity :=
+  @VardimReal.vardim_feedback_as_of_summable
+
+theorem vardim_feedback_as_balanced_profiles_identity_holds : vardim_feedback_as_balanced_profiles_identity :=
+  @VardimReal.vardim_feedback_as_balanced_profiles
+
+theorem vardim_feedback_as_of_ratio_identity_holds : vardim_feedback_as_of_ratio_identity :=
+  @VardimReal.vardim_feedback_as_of_ratio
+
+theorem vardim_feedback_balanced_witness_identity_holds : vardim_feedback_balanced_witness_identity :=
+  @VardimReal.feedbackSpec_alternating_as
 
 /-- The one- and two-layer native input experiments both use TP1's width product. -/
 theorem vardim_slow_min_not_as_identity_holds : vardim_slow_min_not_as_identity :=
