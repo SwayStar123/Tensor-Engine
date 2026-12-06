@@ -9,7 +9,6 @@ missing sum, or drift between the rules and the executor shows up here.
 import contextlib
 import copy
 import dataclasses
-import inspect
 import math
 import re
 from contextlib import contextmanager
@@ -126,12 +125,6 @@ class _FixedFactor:
 
 RATIOS = {"seq": 1.0}
 ROOT = Path(__file__).resolve().parents[1]
-# on-change keys (`tests/conftest.py`): the execution path every measurement goes through; a primitive's own case adds
-# its rule (`_keyed`)
-EXECUTION = ("tensor_engine/validate.py", "tensor_engine/measurable.py", "tensor_engine/torch_ops.py",
-             "tensor_engine/torch_bridge.py", "tensor_engine/torch_optim.py", "tensor_engine/calculus.py",
-             "tests/known_misses.py", "tests/slope_null.py")
-pytestmark = pytest.mark.on_change(*EXECUTION)
 
 
 def _base_ctx():
@@ -2051,15 +2044,9 @@ CASE_MISSES = {
 UNDECIDED = {("grouped", "width", "adam"): {"W_block", "W_o", "unembed"}}
 
 
-def _keyed(kind):
-    """A primitive's case reruns when its rule (its primitive's module) or the execution path changes."""
-    path = Path(inspect.getsourcefile(type(PRIMITIVES[kind]))).resolve().relative_to(ROOT).as_posix()
-    return pytest.mark.on_change(path, *EXECUTION)
-
-
 def _case_ids():
     from tensor_engine.primitives import conformance_cases
-    return [pytest.param(kind, axis, opt, marks=_keyed(kind))
+    return [(kind, axis, opt)
             for kind, case in sorted(conformance_cases().items()) for axis, opt in _runs(case)]
 
 
@@ -2266,7 +2253,7 @@ def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, o
     assert labels.items() <= expected.items()
 
 
-@pytest.mark.parametrize("kind", [pytest.param(kind, marks=_keyed(kind)) for kind, case in sorted(_cases().items())
+@pytest.mark.parametrize("kind", [kind for kind, case in sorted(_cases().items())
                                   if case.deviations is not tuple])
 def test_primitive_case_deviations_are_seen(kind):
     """Each deviation of a case but those derived under premises is seen, beyond the allowance on its side, in some run
@@ -2725,7 +2712,7 @@ def _fast_ids():
         rule = next((r for r in _rules_of(kind, case.graph()) if _observable(kind, r, case.graph())), None)
         if rule is None:
             continue
-        out.append(pytest.param(kind, rule, id=_mutation_id(kind, rule, 1), marks=_keyed(kind)))
+        out.append(pytest.param(kind, rule, id=_mutation_id(kind, rule, 1)))
     return out
 
 

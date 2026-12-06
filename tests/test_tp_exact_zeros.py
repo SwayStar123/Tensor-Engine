@@ -21,7 +21,6 @@ from tensor_engine.tp.updates import REACH
 
 from .tp_checks import norm_on_tape, series_at
 
-pytestmark = pytest.mark.on_change("tensor_engine/tp/", "tensor_engine/onset.py")
 
 
 def _norm(kind: str, eps: float):

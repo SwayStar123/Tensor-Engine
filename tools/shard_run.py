@@ -20,10 +20,9 @@ shard and again alone, so a crash beside other files' memory still gets a real p
 The inventory collects without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would
 select tests for the inventory and the shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
-`-n 4` and refuse a machine of fewer cores. The change tier is the per-change set (every test but the `on_change`
-ones); the full tier (the release's) is everything. Both tiers record table rows (`--write-file-times`; the change tier
-measures its whole time classes, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. A
-full-tier `--write-times` records its run (sha, invocation, each failed id's class: `collect --base`'s, then
+`-n 4` and refuse a machine of fewer cores. Both tiers run every test but the release tier and record table rows
+(`--write-file-times`), so every train refreshes the weights of what it ran; the full tier (the release's) also excuses
+EXPECTED. A full-tier `--write-times` records its run (sha, invocation, each failed id's class: `collect --base`'s, then
 `rerun`'s) in `FULL_RECORD`. Both tiers run Lean tests, so the collecting checkout must collect the same set as the
 shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a missing `lake` abort the collection).
 """
@@ -49,7 +48,6 @@ BAR_A = ("same on base", "passed on rerun")    # the failure classes a train may
 EXPECTED = "tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden"
 GOLDEN_MISMATCH = "Failed: execution.txt dump differs from its golden"   # EXPECTED's one excused failure
 EXPECTED_SKIPS = ROOT / "tests/expected_skips.txt"
-CHANGE = ["-m", "not on_change"]
 WORKERS = 4             # the documented `-n 4`, so numerical-library threading matches
 SUMMARY = re.compile(r"^=+ (.+ in [\d.]+s.*?) =+$", re.M)
 LEAN_SKIPS = re.compile(r"^lean skips: \d+$", re.M)
@@ -117,10 +115,6 @@ def git(*args, cwd=None):
     return subprocess.run(["git", *args], cwd=cwd or ROOT, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def markers(tier):
-    return CHANGE if tier == "change" else []
-
-
 def require_cores():
     if (cores := os.cpu_count()) < WORKERS:
         sys.exit(f"refusing to run: this machine has {cores} cores, the documented run is `-n {WORKERS}`")
@@ -145,7 +139,7 @@ def collected_ids(tier, shard=None, cwd=ROOT):
     """The node ids `--collect-only -q` lists: in this shard when given, else the inventory, without the ini
     `addopts`."""
     argv = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
-            *(["--shard", shard] if shard else ["-o", "addopts="]), *markers(tier)]
+            *(["--shard", shard] if shard else ["-o", "addopts="])]
     done = subprocess.run(argv, cwd=cwd, env=environment(tier, cwd), capture_output=True, text=True)
     if done.returncode:
         sys.exit(f"collection failed:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
@@ -280,8 +274,8 @@ def format_report(result, key):
 
 def run_argv(tier, shard, tmp):
     """A shard's pytest argv, recording its rows of the tables."""
-    tier_args = [*markers(tier), "--write-file-times"] if tier == "change" else ["--write-file-times", "--expect-failure",
-                                                                                 EXPECTED, GOLDEN_MISMATCH]
+    tier_args = ["--write-file-times"] if tier == "change" else ["--write-file-times", "--expect-failure", EXPECTED,
+                                                                 GOLDEN_MISMATCH]
     return [sys.executable, "-m", "pytest", "--shard", shard, "-n", str(WORKERS), "--dist", "loadfile",
             f"--basetemp={tmp / 'base'}", f"--junitxml={tmp / 'junit.xml'}", *tier_args]
 
@@ -533,8 +527,7 @@ def pytest_run(tier, files, ids, cwd, tmp, lost_ok=False):
     if parallel:
         require_cores()
     argv = [sys.executable, "-m", "pytest", *files, "-p", "no:cacheprovider", f"--basetemp={tmp / 'base'}",
-            f"--junitxml={tmp / 'junit.xml'}", *(["-n", str(WORKERS), "--dist", "loadfile"] if parallel else []),
-            *markers(tier)]
+            f"--junitxml={tmp / 'junit.xml'}", *(["-n", str(WORKERS), "--dist", "loadfile"] if parallel else [])]
     code, _ = stream(argv, environment(tier, cwd), cwd)
     if not (tmp / "junit.xml").exists():
         if lost_ok:

@@ -53,8 +53,6 @@ from tests.cached import cache
 from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic, bonferroni_quantile,
                                 covariance)
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/vardim_pl.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 NODES, DELTA_NODES = 24, 48
 QUADRATURE_ERROR = 1e-6

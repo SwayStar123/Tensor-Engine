@@ -21,7 +21,7 @@ from tensor_engine.provenance import init_provenance
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import failure, requires_lean, run_lean_file
 
-pytestmark = [requires_lean, pytest.mark.on_change("formal/TensorEngine/AbsInt/", "tools/absint_deps.lean")]
+pytestmark = requires_lean
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "absint_deps.lean"
 DROPOUT = {"dropout_mlp": M.dropout_mlp, "dropout_stack": lambda: M.dropout_stack(1)}

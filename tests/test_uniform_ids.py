@@ -13,9 +13,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, collision_p_value, uniform_ids
 from tests.derivation_grid import BASE
-import pytest
 
-pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/assumptions.py")
 
 TRIALS = 1000
 VOCAB = 64

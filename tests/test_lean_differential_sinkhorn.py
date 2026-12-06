@@ -1,15 +1,12 @@
 """Compare the Lean-executed Sinkhorn projection and unmasked row softmax (`Ops.softmaxRow`, the op
 `claims.KEY_POSITION_NULL` proves shift-invariant) with the engine's torch operations."""
-import pytest
 import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.primitives.softmax import softmax
 from tests.lean_runner import check, floats, randn, lean, requires_lean
 
-pytestmark = [requires_lean, pytest.mark.on_change("formal/TensorEngine/Ops/", "formal/PrimCheck/",
-                                                   "formal/PrimCheck.lean", "tensor_engine/torch_ops.py",
-                                                   "formal/TensorEngine/OpsReal/")]
+pytestmark = requires_lean
 PRIMCHECK = "primcheck_sinkhorn"
 
 

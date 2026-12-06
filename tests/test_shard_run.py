@@ -12,7 +12,6 @@ import tests.conftest
 from tools import shard_run
 from tools.shard_run import DirStore, classify, normalise, outcomes, partition_problems, result_key
 
-pytestmark = pytest.mark.on_change("tools/shard_run.py", "tests/conftest.py")
 
 SUITE = {"tests/test_a.py": "import pytest\n\n"
                       "def test_ok():\n    pass\n\n"
@@ -335,16 +334,15 @@ def test_prompts_mint_an_invocation_and_name_it_the_sha_the_shard_and_the_tier_s
 
 @pytest.mark.parametrize("tier", ["change", "full"])
 def test_each_tiers_argv_is_accepted_by_the_repos_conftest_with_the_documented_four_workers(tmp_path, tier):
-    argv = [*shard_run.run_argv(tier, "1/1", tmp_path), "--collect-only", "-q", "tests/test_on_change.py"]
+    argv = [*shard_run.run_argv(tier, "1/1", tmp_path), "--collect-only", "-q", "tests/test_shard_run.py"]
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment(tier), capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert (shard_run.CHANGE[1] in argv) == (tier == "change") and "--write-file-times" in argv
-    assert shard_run.CHANGE[1] in tests.conftest.CLASS_SELECTIONS      # measured and weighed by whole classes
+    assert "--write-file-times" in argv
     assert argv[argv.index("-n") + 1] == "4"
 
 
 @pytest.mark.parametrize("expression", ["slow", "not slow", "not lean"])
-def test_the_conftest_refuses_the_table_options_with_a_marker_expression_other_than_whole_classes(tmp_path, expression):
+def test_the_conftest_refuses_the_table_options_with_a_marker_expression(tmp_path, expression):
     argv = [*shard_run.run_argv("full", "1/1", tmp_path), "-m", expression, "--collect-only", "-q",
             "tests/test_shard_run.py"]
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment("full"), capture_output=True, text=True)

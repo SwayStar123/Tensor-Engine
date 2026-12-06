@@ -29,8 +29,6 @@ from tensor_engine.claims.rates import (EMBED_LAW, FIRST_LAYER_RATE, MLP_INIT_RA
 from tests import bands
 from tests.quadrature import gauss_avg, gauss_pair_avg
 
-pytestmark = pytest.mark.on_change("tensor_engine/claims/rates.py", "tensor_engine/torch_ops.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py", "tensor_engine/tp/")
 
 # (activation, Lipschitz constant L, sigma)
 _ACTS = (("relu", 1.0, math.sqrt(2.0)), ("tanh", 1.0, 1.5), ("sigmoid", 0.25, 2.0))

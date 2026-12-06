@@ -13,12 +13,7 @@ from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
 
-pytestmark = [pytest.mark.usefixtures("one_thread"), pytest.mark.on_change("experiments/demos/",
-                                                                           "experiments/release/arms.py",
-                                                                           "experiments/models/",
-                                                                           "tensor_engine/frontend.py",
-                                                                           "tensor_engine/codegen.py",
-                                                                           "tensor_engine/torch_bridge.py")]
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 @pytest.fixture(autouse=True)

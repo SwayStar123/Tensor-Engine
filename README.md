@@ -682,26 +682,22 @@ python -m experiments.coord_check --axis depth
 names, plus pinned ruff; allowances in `tools/code_check_allow.py`). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 
-Tests are per-change or on-change. Per-change tests run on every engine PR. An on-change test carries
-`@pytest.mark.on_change(*paths)` and, under `--changed-since REF`, runs only when the change touches its own file or a
-path (a path ending in `/` is a directory): conformance (each primitive's case keyed on its rule), plants, merge-tool
-tests, numerics of claims without Lean credit. The full suite, on-change tests included, runs at release.
+A merge runs the tests its diff can affect (`--changed-since`); the full suite runs at release.
 
 ```bash
-python -m pytest -n 4 --dist loadfile --basetemp=<dir> --changed-since master       # a merge: per change + triggered
-python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not on_change"           # every per-change test
+python -m pytest -n 4 --dist loadfile --basetemp=<dir> --changed-since master       # a merge
 python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: at release
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3
-# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run (or the per-change classes)
+# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden \
     "Failed: execution.txt dump differs from its golden"
 ```
 
-An integration train runs the change tier (`-m "not on_change"`) on its frozen merged head as K cloud machines
-(`tools/shard_run.py --tier change`), and `-m on_change --changed-since <base>` once; the release runs the full tier.
+An integration train runs the change tier on its frozen merged head as K cloud machines
+(`tools/shard_run.py --tier change`); the release runs the full tier.
 A full-tier `collect --write-times` records its run (sha, invocation, each failure's class from `--base`, which
 `rerun` upgrades to `passed on rerun` and `rerun --at` to its base class) in `tests/full_tier.json`:
 
@@ -729,8 +725,8 @@ unexcused failure on any shard keeps its old rows, so a file that keeps failing 
 
 A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
 heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is
-below 300 s. A shard weighs each file by the classes its run executes (`run_classes`: the change tier's `-m` all but
-`on_change`, release only under `--release`); `--write-file-times` rebuilds those classes' rows and keeps the others. A
+below 300 s. A shard weighs each file by the classes its run executes (`run_classes`: all, release only under
+`--release`); `--write-file-times` rebuilds those classes' rows and keeps the others. A
 machine still takes at least its longest unit and all readers of a shared build; memory-heavy files stay whole on one
 worker. The machines must collect the same node ids and `shares` keys (`collect`'s partition check).
 
@@ -742,7 +738,7 @@ other files run, all of them otherwise) and shared by the workers through `tests
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
 the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard (a `per_machine`
 build, which every machine reproduces bit-identically, lets them split). `--dist loadfile` keeps each file (or unit)
-on one worker and schedules light ones by duration for the selected test classes (fast, slow, lean, on_change). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
+on one worker and schedules light ones by duration for the selected test classes (fast, slow, lean). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
 `tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
 first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
 workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
@@ -750,12 +746,12 @@ workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild p
 With a budget, the summary reports how many collected files have no recorded peak and are counted as light.
 Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
 avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
-(`tests/conftest.py` lists them): `on_change` keys a test on paths (above), `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs
+(`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs
 `tests/requirements-corpus.txt` (aborts when missing). The release replicas' rules are frozen per change by their
 derivation goldens (`tools/behaviour_dump.py`, shards `replica_<model>_<optimizer>`, on the reduced replicas of
 `experiments.models.frontier.REDUCED`). `--changed-since REF` (`tools/test_select.py`) runs the test files whose static
-import closure holds a file changed since REF, every file for a non-Python change, and drops the on-change tests the
-change does not touch (it cannot see state one test file leaves for another). It helps for edits to
+import closure holds a file changed since REF, every file for a non-Python change, (it cannot see state one test file
+leaves for another). It helps for edits to
 tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
 modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change

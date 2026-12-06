@@ -21,7 +21,6 @@ from tensor_engine.tp.tape import Exact, Layout, Node, Tape, Unknown, exact
 from tensor_engine.errors import LimitRefusal
 from tests.tp_checks import assert_decided
 
-pytestmark = pytest.mark.on_change("tensor_engine/tp/", "tensor_engine/onset.py")
 
 
 def particles(n: int, seed: int) -> torch.Tensor:

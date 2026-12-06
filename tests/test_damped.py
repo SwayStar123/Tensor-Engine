@@ -28,8 +28,6 @@ from tensor_engine.update_norms import ADAFACTOR, NORMUON, PostSecondMoment
 from tensor_engine.solve import eps_params
 from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, conformance, engine_slope, n_tests
 
-pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/assumptions.py",
-                                   "tensor_engine/calculus.py", "tensor_engine/update_norms.py")
 
 # every executed transform, the duals and a graft composed of two, and the refreshed statistics reused between refreshes
 TRANSFORMS = executed_transforms() + (Dual(kind="spectral"), Dual(kind="rows"), Grafted(Identity(), Elementwise()),

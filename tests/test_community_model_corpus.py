@@ -24,8 +24,7 @@ from tensor_engine.rescaling import placements
 from tests.cached import cache
 from tests.test_lint import dead_whole
 
-pytestmark = [pytest.mark.corpus, pytest.mark.on_change("tensor_engine/frontend.py", "tensor_engine/linting.py",
-                                                        "tests/requirements-corpus.txt")]
+pytestmark = pytest.mark.corpus
 
 
 @dataclass(frozen=True)

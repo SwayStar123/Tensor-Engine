@@ -65,7 +65,6 @@ NOT_CHECKS: dict[str, str] = {
 
 AREAS = [importlib.import_module(f"tests.plants.{info.name}") for info in pkgutil.iter_modules(tests.plants.__path__)]
 PLANTS: dict[str, tuple[Plant, ...]] = merged(*(area.PLANTS for area in AREAS))
-pytestmark = pytest.mark.on_change("tensor_engine/", *SOURCES[1:], "tests/plants/")
 NOT_CHECKS |= {key: why for area in AREAS for key, why in getattr(area, "NOT_CHECKS", {}).items()}
 
 
@@ -418,17 +417,7 @@ def test_every_def_of_the_layer_states_its_return_type():
     assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
 
 
-AREA_OF = {key: Path(area.__file__).resolve().relative_to(ROOT).as_posix() for area in AREAS for key in area.PLANTS}
-
-
-def _keyed(key):
-    """A plant reruns when its check's module, its own area or the plant layer changes."""
-    path = key.partition(":")[0].replace(".", "/")
-    path = f"{path}/__init__.py" if (ROOT / path).is_dir() else f"{path}.py"
-    return pytest.mark.on_change(path, AREA_OF[key], "tests/plants/__init__.py")
-
-
-@pytest.mark.parametrize("key", [pytest.param(key, marks=[_keyed(key)] + [pytest.mark.slow] * any(p.slow for p in ps))
+@pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in ps))
                                  for key, ps in sorted(PLANTS.items())])
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
     assert not (found := check_problems(discovered()[key], PLANTS[key])), found

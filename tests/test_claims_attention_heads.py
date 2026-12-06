@@ -45,11 +45,7 @@ from tests import bands
 
 from .tp_helpers import _limit_exact, _limit_m, _moment
 
-pytestmark = [pytest.mark.usefixtures("one_thread"), pytest.mark.on_change("tensor_engine/claims/attention_heads.py",
-                                                                           "tensor_engine/torch_ops.py",
-                                                                           "tensor_engine/torch_optim.py",
-                                                                           "tensor_engine/calculus.py",
-                                                                           "tensor_engine/tp/")]
+pytestmark = pytest.mark.usefixtures("one_thread")
 D = torch.float64
 ETA = 0.4
 

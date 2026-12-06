@@ -5,9 +5,7 @@ from pathlib import Path
 
 from tests.coverage_replica import MODELS
 from tests.known_misses import MISSES, RELEASE_MODELS, listed, replica_group
-import pytest
 
-pytestmark = pytest.mark.on_change("tests/known_misses.py")
 
 TESTS = Path(__file__).parent
 

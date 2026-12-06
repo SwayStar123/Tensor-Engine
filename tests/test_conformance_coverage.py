@@ -34,10 +34,6 @@ from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
 
-pytestmark = pytest.mark.on_change("tensor_engine/validate.py", "tensor_engine/measurable.py",
-                                   "tensor_engine/torch_ops.py", "tensor_engine/torch_bridge.py",
-                                   "tensor_engine/torch_optim.py", "tensor_engine/calculus.py",
-                                   "tensor_engine/frontend.py", "tests/known_misses.py", "tests/slope_null.py")
 
 UNRUN = Executed((), None, True)     # no runs: no divisor evidence
 

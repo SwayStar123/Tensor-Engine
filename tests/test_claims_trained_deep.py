@@ -23,11 +23,7 @@ from .patching import patch_depth_coherence
 from .prenorm_scaffolding import PrenormStack, adam_rules, derive_adam, loglog_slope, mean_square
 
 
-pytestmark = [pytest.mark.usefixtures("one_thread"), pytest.mark.on_change("tensor_engine/claims/trained_deep.py",
-                                                                           "tensor_engine/torch_ops.py",
-                                                                           "tensor_engine/torch_optim.py",
-                                                                           "tensor_engine/calculus.py",
-                                                                           "tensor_engine/tp/")]
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def test_claims_registered():
