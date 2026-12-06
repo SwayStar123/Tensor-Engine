@@ -1,7 +1,6 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Tags
 import TensorEngine.Proofs.AttentionLimit.Forms
-import TensorEngine.Proofs.AttentionLimit.FilterForm
 
 open Finset
 

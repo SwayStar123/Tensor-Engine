@@ -2,7 +2,7 @@
 from .core import Claim, claim_exports
 
 AREA = "SpanBatch"
-LEAN_IMPORTS = ("TensorEngine.Proofs.SpanBatch.Limit", "TensorEngine.Proofs.Programs.UpdateMap.LinearFilter")
+LEAN_IMPORTS = ("TensorEngine.Proofs.SpanBatch.Limit",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _STATE = "§state C (fun s => (form s).c) (§spanCore C form) act dact dl η (-1) Ws F t"

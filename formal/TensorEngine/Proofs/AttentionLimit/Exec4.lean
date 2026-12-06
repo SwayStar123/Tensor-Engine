@@ -1,6 +1,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AttentionLimit.Exec3
 import TensorEngine.Proofs.AttentionLimit.Grad
+import TensorEngine.Proofs.AttentionLimit.Outer
 
 open Finset
 

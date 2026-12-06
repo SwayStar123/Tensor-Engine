@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.AttentionLimit.FilterForm
-import TensorEngine.OpsReal.Attention
+import TensorEngine.Proofs.Programs.UpdateMap.LinearFilter
 
 open Finset
 

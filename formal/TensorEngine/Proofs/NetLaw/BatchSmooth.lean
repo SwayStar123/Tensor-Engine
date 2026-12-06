@@ -1,6 +1,7 @@
 /- Limit identification for the network-law claim on the original batch layout. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.ReluObs
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
 
 open MeasureTheory Finset Filter Topology

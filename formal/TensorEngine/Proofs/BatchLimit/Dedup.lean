@@ -1,7 +1,6 @@
 /- Signed batches for the executed batch SGD program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.BatchLimit.TanhLogistic
-import TensorEngine.Proofs.Programs.Restrict
 import TensorEngine.Proofs.Programs.BatchDedup
 
 open Finset MeasureTheory Filter Topology

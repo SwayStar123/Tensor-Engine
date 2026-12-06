@@ -1,8 +1,6 @@
 /- Batch row maps with a moment-dependent span core and decoupled decay. -/
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.SpanBatch.Cfg
-import TensorEngine.Proofs.Programs.General.X.MDefs
-import TensorEngine.Proofs.Programs.UpdateMap
 
 set_option linter.deprecated false
 

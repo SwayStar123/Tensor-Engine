@@ -1,8 +1,7 @@
 /- The executed Muon direction expressed on coherent gradient histories. -/
 import TensorEngine.Proofs.MuonBatch.Rows
-import TensorEngine.Proofs.SpanBatch.Sums
-import TensorEngine.Proofs.SpanBatch.Gram
 import TensorEngine.Proofs.Programs.Muon.Cont
+import TensorEngine.Proofs.SpanBatch.Gram
 
 open Finset Matrix
 

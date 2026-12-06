@@ -25,6 +25,7 @@ from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "MuonBatch"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup",
+                                 "TensorEngine.Proofs.MuonBatch.PivotsRel",
                                  "TensorEngine.Proofs.MuonBatch.RankCap",
                                  "TensorEngine.Proofs.MuonBatch.Witness", "TensorEngine.Proofs.MuonBatch.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ("Rules.Actions.RankCap.nsIter_frobenius_eq", "Rules.Actions.RankCap.card_nonzero_le_rank")

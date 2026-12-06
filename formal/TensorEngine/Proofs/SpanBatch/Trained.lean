@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.SpanBatch.Cols
 import TensorEngine.Proofs.SpanBatch.FrozenLimit
+import TensorEngine.Proofs.SpanBatch.Rows
+import TensorEngine.Proofs.SpanBatch.Sums
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
