@@ -42,6 +42,7 @@ FACTORS = {"res_attn": (0, -1), "res_mlp": (0, -1), "scores": (-1, 0)}
 
 
 ADAM_NET_CLAIMS = {"adam_net_exec_eq", "adam_net_mom_limit", "adam_net_avg_limit", "adam_net_own_limit",
+                   "entry_net_avg_seq",
                    "adam_net_vown_limit", "adam_net_step_alignment", "adam_net_const_history",
                    "adam_net_zero_lr_static", "adam_net_parity", "adam_net_lr_continuity",
                    "adam_net_small_lr_positivity"}

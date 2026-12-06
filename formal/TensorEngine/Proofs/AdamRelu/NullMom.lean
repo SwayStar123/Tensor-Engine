@@ -38,7 +38,7 @@ lemma kap_rec (hc : RegR c) (ξ : Fin (K T) → ℝ) (s : ℕ) :
     kap c T Fs Gs (s + 1) ξ = kap c T Fs Gs s ξ
       - c.η * adS c (fun i : Fin (s + 1) => gEnt (fun r => kap c T Fs Gs r ξ) (fun r => dk c T Fs Gs r ξ) i) := by
   unfold kap
-  rw [h1_succ]
+  rw [h1_succ, uCarry_adam, uDir_adam]
   unfold gEnt dk
   rw [hc.dact]
 
@@ -54,7 +54,7 @@ omit H0 in
 /-- d1_i does not move when a coordinate j > bI i of the driving row moves. -/
 lemma dk_update_lt (ξ : Fin (K T) → ℝ) (j : Fin (K T)) (x : ℝ) {i : ℕ} (hij : bI i < (j : ℕ)) :
     dk c T Fs Gs i (Function.update ξ j x) = dk c T Fs Gs i ξ := by
-  unfold dk d1
+  simp only [dk, d1, mCarry_adam]
   have hz : idealZ c Fs Gs (pRow c T Fs Gs (K T) (Function.update ξ j x)) (pMom c T Fs Gs (K T)) (3 * i + 2)
       = idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T)) (3 * i + 2) :=
     idealZ_congr Fs Gs _ _ _ _ _ (fun b hb => piv_row_update_lt ξ j x (by unfold bI at hij; omega))
@@ -65,7 +65,7 @@ omit H0 in
 lemma dk_update_self (ξ : Fin (K T) → ℝ) (j : Fin (K T)) (x : ℝ) {r : ℕ} (hj : (j : ℕ) = bI r) :
     dk c T Fs Gs r (Function.update ξ j x)
       = dk c T Fs Gs r ξ + GenX.pg (pTh c T Fs Gs (K T)) 0 j j * (x - ξ j) := by
-  unfold dk d1
+  simp only [dk, d1, mCarry_adam]
   have hself := piv_row_update_self (c := c) (T := T) (Fs := Fs) (Gs := Gs) ξ j x
   rw [hj] at hself
   rw [hself]
