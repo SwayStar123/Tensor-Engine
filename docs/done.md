@@ -2308,4 +2308,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Multi-scale selection transfer (2026-12-06).** Lean proves the executed top-k history's limit for a lexicographic
   expansion of any finite depth with deterministic per-comparison scales, given the levels' exact-zero pattern converges
   with them (`route_multiscale_history_transfer`); `route_cmp_history_transfer` takes random positive normalisers.
-  P441 settles the router ε: γ = 1/2 is a convention, γ = 0 the exponent with a limit theorem (findings).
+- **Router ε verdict (2026-12-06).** P441: the engine's onset-sized router ε is a convention; γ = 0 keeps B6 / B5
+  (findings).

@@ -142,7 +142,6 @@ private theorem scaledLevels_tailRatio (x : Levels m T B N) (ρ : ℕ → Levels
 theorem route_multiscale_history_transfer_identity_holds : route_multiscale_history_transfer_identity := by
   intro T B N m k Ω _ P _ s ρ hρ hρ0 X hX μ _ hμ hz
   classical
-  have : SecondCountableTopology (CmpIdx T B N → ℝ) := inferInstance
   have : BorelSpace (Levels m T B N × Flags m T B N) := Prod.borelSpace
   let r n (ω : Ω n) i := (ρ n (leadLevel (X n ω) i) i)⁻¹
   let G (p : Levels m T B N × Flags m T B N) := scaledLevels (p, 0)
@@ -185,11 +184,7 @@ theorem route_multiscale_history_transfer_identity_holds : route_multiscale_hist
     have hd := CLT.tendstoInDistribution_of_map_eq hL hmeas (fun n => (hMap n).symm)
     exact inLawTo_iff_tendstoInDistribution.mpr (CLT.tendstoInDistribution_id_of_map_eq hd rfl)
   have hh := route_cmp_history_transfer_identity_holds k P s r (fun n ω i => inv_pos.mpr (hρ n _ i)) ν hlaw
-  have hstrict : MeasurableSet {D : CmpIdx T B N → ℝ | ¬ CutStrictHist k D} := by
-    have he : (⋃ H ∈ (univ : Set (Hist T B N)), cutRegion k H) = {D | CutStrictHist k D} := by
-      rw [iUnion_cutRegion]
-      simp
-    exact (he ▸ (isOpen_biUnion fun H _ => cutRegion_open k H).measurableSet).compl
+  have hstrict := measurableSet_not_cutStrictHist (T := T) (B := B) (N := N) k
   have hnull : ν {D | ¬ CutStrictHist k D} = μ {p | ¬ CutStrictHist k (levelCmp p.1)} := by
     rw [hν, Measure.map_apply_of_aemeasurable hm hstrict]
     rfl

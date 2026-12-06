@@ -91,12 +91,12 @@ ROUTE_CMP_HISTORY_TRANSFER = Claim(
     name="route_cmp_history_transfer",
     used_by="primitives.route (`TWO_SCALE_SELECTION`'s consequence with random coarse keys)",
     statement=("A2's history conclusion with random keys, on `Ops.routeSel`. Each ordered member pair at each "
-               "decision of the frozen keys s_n(A) gets its own positive scale r_n (random allowed: the selection "
-               "reads only signs); the scaled "
+               "decision of the frozen keys s_n(A) gets its own positive scale r_n(omega) (random allowed: the "
+               "selection reads only signs); the scaled "
                "differences r_n (s_n e - s_n g) converge jointly in law to a comparison field nu (coarse keys may "
                "be random functions of earlier limit fields; ties known in advance are scaled up to their fine "
                "field). If nu almost surely has a strict cut across every visited top-k cutoff of its limit "
-               "history (ties within either side allowed), the executed history converges in law to that history. "
+               "history (both orientations of every cross pair; ties within either side allowed), the executed history converges in law to that history. "
                "That holds when k <= N and, at every frozen history, no comparison of distinct members has an atom "
                "at 0. A2's history law is the case r_n = 1 on pairs with unequal deterministic coarse keys, 1 / d_n "
                "on tied ones. Observables along the history are not in the conclusion."),
@@ -127,10 +127,12 @@ ROUTE_MULTISCALE_HISTORY_TRANSFER = Claim(
                "when k <= N and each comparison of distinct members has a level l whose limit vanishes with "
                "probability 0 on the stratum where the levels before l vanish. Depth 0 is "
                "`route_cmp_history_transfer` with deterministic scales; A2 is depth 1 with deterministic coarse "
-               "keys. The zero-pattern premise is the finite-width cancellation a lower level needs: joint weak "
-               "convergence of the levels alone does not order a coarse tie (P437 sol section 2)."),
+               "keys. The zero pattern is one sufficient cancellation certificate (a level negligible at the next "
+               "scale but nonzero is not admitted); without one, joint convergence of the levels does not order a "
+               "coarse tie: levels (sqrt(d_n), -1) at scales (1, d_n) have limit (0, -1) yet a positive difference."),
     terms=(),
-    conditional_on=("levels and their zero pattern converge jointly in law", "strict cut almost surely"),
+    conditional_on=("levels and their zero pattern converge jointly in law",
+                    "the limit zero pattern is the limit levels' own", "strict cut almost surely"),
     lean_identity="""
 ∀ {T B N m : ℕ} (k : ℕ) {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]
   (P : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (P n)]

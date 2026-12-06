@@ -128,7 +128,8 @@ def cmpField (r : CmpIdx T B N → ℝ) (s : Hist T B N × Fin T × Fin B × Fin
 /-! ### Multi-scale comparisons -/
 
 open Classical in
-/-- The level a comparison `i` is decided at: the first of the levels `x 0 i, ..., x m i` that is nonzero, else `m`. -/
+/-- The normalisation index of comparison `i`: the first nonzero level among `x 0 i, ..., x m i`, else `m` (also
+    when every level vanishes, an all-level tie that can still split a cutoff). -/
 def leadLevel {m : ℕ} (x : Fin (m + 1) → CmpIdx T B N → ℝ) (i : CmpIdx T B N) : Fin (m + 1) :=
   if h : ∃ l, x l i ≠ 0 then Finset.min' (Finset.univ.filter fun l => x l i ≠ 0) (by
     obtain ⟨l, hl⟩ := h

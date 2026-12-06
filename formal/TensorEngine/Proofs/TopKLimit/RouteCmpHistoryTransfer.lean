@@ -96,11 +96,18 @@ private theorem exec_of_cut {k : ℕ} {r : CmpIdx T B N → ℝ} (hr : ∀ i, 0 
   exact sub_pos.mp (pos_of_mul_pos_right h.1 (hr _).le)
 
 /-- The cut regions cover the strict comparison fields. -/
-theorem iUnion_cutRegion (k : ℕ) (s : Set (Hist T B N)) :
+private theorem iUnion_cutRegion (k : ℕ) (s : Set (Hist T B N)) :
     (⋃ H ∈ s, cutRegion k H) = {D | CutStrictHist k D ∧ cutHist k D ∈ s} := by
   ext D
   simp only [mem_iUnion, mem_cutRegion_iff, mem_ofPred_eq, exists_prop]
   exact ⟨fun ⟨H, hs, hD, he⟩ => ⟨hD, he ▸ hs⟩, fun ⟨hD, hs⟩ => ⟨_, hs, hD, rfl⟩⟩
+
+/-- The comparison fields without a strict cut at some decision form a measurable set. -/
+theorem measurableSet_not_cutStrictHist (k : ℕ) : MeasurableSet {D : Cmp T B N | ¬ CutStrictHist k D} := by
+  have he : (⋃ H ∈ (univ : Set (Hist T B N)), cutRegion k H) = {D | CutStrictHist k D} := by
+    rw [iUnion_cutRegion]
+    simp
+  exact (he ▸ (isOpen_biUnion fun H _ => cutRegion_open k H).measurableSet).compl
 
 /-- Comparison fields whose signs are not those of real keys: two distinct members beating each other, or losing to
     each other, or an intransitive triple. -/
@@ -166,7 +173,8 @@ private theorem cutStrictHist_ae {k : ℕ} (hk : k ≤ N) {Ω : ℕ → Type*} [
     {ν : Measure (Cmp T B N)} [IsProbabilityMeasure ν] (hD : InLawTo P (fun n ω => cmpField (r n ω) (s n ω)) ν)
     (hatom : ∀ i : CmpIdx T B N, i.2.2.2.1 ≠ i.2.2.2.2 → ν {D | D i = 0} = 0) :
     ν {D | ¬ CutStrictHist k D} = 0 := by
-  let μ (n : ℕ) : ProbabilityMeasure (Cmp T B N) := ⟨(P n).map fun ω => cmpField (r n ω) (s n ω), inferInstance⟩
+  let μ (n : ℕ) : ProbabilityMeasure (Cmp T B N) :=
+    ⟨(P n).map fun ω => cmpField (r n ω) (s n ω), inferInstance⟩
   have hw : Tendsto μ atTop (𝓝 (⟨ν, inferInstance⟩ : ProbabilityMeasure (Cmp T B N))) := by
     simpa only [μ, Measure.map_id] using (inLawTo_iff_tendstoInDistribution.1 hD).tendsto
   have hbad : ν (signBad T B N) = 0 := by
