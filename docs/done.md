@@ -2301,3 +2301,66 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P72 Prop 20 (task 136, G9, 2026-12-06).** `vardim_shared_innovations_as`: forward PL VarDim a.s. on the whole
   width lattice under shared innovations, one null set for all PL tests; `_rate` O(N⁻ˢ); Gaussian corollary;
   `vardim_shared_vs_product` witness.
+- **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
+  rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
+  keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
+- **O26a, executed Sinkhorn (2026-12-01).** A copy-started mHC stream keeps sqrt(1/2) of its start's RMS under every
+  logit within a derived H* (claims.SINKHORN_ROW_DEFECT, STREAM_MEAN_RETENTION; `validate.sinkhorn_logit_range`);
+  `Base.premises` names what a premised lower bound rests on, propagated by `premised_base`.
+- **Per-row first-block null (2026-12-01).** `onset.null_changes`: a gate chain whose row slice the loss ignores at a
+  block's copies is pooled over its live blocks, its slice checked to cancel (findings 2026-12-01).
+- **O26a, DeepSeek-V4.1's norms located (2026-12-02).** The compressor pool's lower base under a checked logit scale
+  (claims.POOLED_BASE_LOWER), a premised mHC stream started from another's output (`stream.spread_bounded`), upstream
+  premises inherited by clipped locations, unread premises read as underived by measured runs (findings 2026-12-02).
+- **Width targets on their own build's evidence (2026-12-01).** `UserModule(scale=...)` runs the user's module at a
+  target build; `divisor_rows` confirms an eps-free divisor's rows above eps there, which `require_branch` reads:
+  Kimi K3's width targets apply (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step, bounds
+  its P_eff by its gradient terms and gives its update's fan-in (`Primitive.update_fan_in`): its sign-coherence meeting
+  is located once declared (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step and gives
+  its update's fan-in (`Primitive.update_fan_in`); a count read ambiguously is unknown (findings 2026-12-01).
+- **A depth read's P_eff is bracketed (2026-12-01).** 1 <= P_eff <= uses x (sources - 1) behind its normaliser
+  (`effective_positions.mixture`, `Primitive.positions_law`, `finite_width.counted` at the build's depth): its meeting
+  is placed, a build after it from the upper end and never before it; executed on a traced stack (findings
+  2026-12-01).
+- **Rows run in the checked mode (2026-12-02).** `UserModule`'s eval-mode forward must hold the operations and numbers
+  `Traced.init_` checked, or its rows are unmeasured: an eps changed only in eval mode is caught.
+- **Eval-mode configuration checked (2026-12-02).** `_checked_mode` compares node arguments (flags included) and leaf
+  modules' attributes by value, sparing only dropout's training flag; a refused build reaches gradient checks per row.
+- **Eval-mode configuration by value (2026-12-02).** `_configuration` namespaces arguments apart from the node's target,
+  copies tensors, get_attr values and leaf parameters and buffers by their bits, and refuses any other object.
+- **Held locations from every count (2026-12-02).** A crossover records the counts its location reads besides its
+  fixed ones (`Crossover.others`); `_held_located` unlocates it when any moves along a held stack axis. The replica's
+  memory cap reads cgroup limits through the mounts in `/proc/self/mountinfo` and refuses an unread limit.
+- **Every mount's view of the cgroup (2026-12-02).** The replica's memory cap reads every mount showing the process's
+  group and takes the least limit, whatever the mount order; v1 and v2 memberships together read both.
+- **Eval-mode check: classes, Ellipsis, masking off only (2026-12-02).** `_configuration` records each leaf module's
+  class and compares Ellipsis by value; a dropout's or module's training flag may only switch off between modes.
+- **Hybrid cgroup fixtures (2026-12-02).** The memory cap's tests hold memory on v1 or on v2 of a hybrid host; a limit
+  only an invisible ancestor enforces is stated as unseen (an OOM, never a wrong verdict).
+- **Eval-mode check: held modes, opaque leaves whole (2026-12-02).** Both snapshots are taken in the held modes (a
+  batch norm on batch statistics built in eval passes), and a called module's submodules are snapshotted with it
+  (class, attributes, parameter and buffer values and identity).
+- **Release conformance checker speed, exact (lead ae65z5, 2026-12-01).** Verdicts bitwise identical on the four
+  release replicas (before / after pickles, every check's repr and float bits). The cells' LP is an exact integer dual
+  simplex warm-started from the enclosing part (`fixpoint._Margin`, no HiGHS, so no `Inexact` refusal there); jump
+  checks walk only cells whose value can differ (value bits in the trie); `_positive_ray`'s memo and last check in
+  integers; the 83 own rows read in forked workers (`validate._own_rows`, logs replayed as memo hits). DeepSeek-V4.1
+  depth 5.6 h -> 3.0 h, of which module measurement is now 2.3 h (width: 3.5 h of 3.9 h). Timing table: the PR.
+- **Routed gradients' order statistic (2026-12-02).** The router's and the members' gradient slopes along the experts
+  by quadrature on the shipped route, audited at 128 seeds with planted faults
+  (`experiments/route_selection_gradient.py`); a candidate cause of #519's router eps rows, reproduced only at the
+  replica's measured logit RMS (findings 2026-12-02).
+- **O30 a sharp softmax's own-step change factor (2026-12-01).** An empirical comparison with a conditional model, test
+  code only (`tests/softmax_change_audit.py`, with plants); no gate reads it; `sharpness_bracket` / `sharpness_factors`
+  deleted.
+- **The replica router's width slope (2026-12-02).** n^-0.43 is the router's own step before its sign meeting plus its
+  input's change through the init weight (n^-1/2, no lr): derived, then measured term by term with a planted lr fault
+  (`experiments/router_change_terms.py`). The row does not refute the rule; the own step's P_eff is a post-hoc
+  approximation (the declared count misses by 2.6-8.9 SE); the reading that floors such a row is prototyped on a branch,
+  not landed. The O30 shared-cause hypothesis is refuted for this row (findings 2026-12-02).
+- **Fully deviating tensors' Vt rows are definitions (2026-12-02).** #509 binds a flow tensor no equivariant op derives to
+  its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
+  (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
+  read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).

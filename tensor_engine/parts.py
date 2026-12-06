@@ -490,6 +490,19 @@ def sliced(graph: Graph) -> list[Sliced]:
     return found
 
 
+def row_slices(graph: Graph) -> dict[str, tuple[Op, frozenset[str]]]:
+    """Each feature slice of a splittable sliced parameter (`sliced`: its slices read each of its rows exactly once) ->
+    (the parameter's use it slices, the parameters of its split tree: it and those on the paths to its slices)."""
+    readers, kept = _readers(graph), _kept(graph)
+    out = {}
+    for s in sliced(graph):
+        for i in s.uses if s.reason is None else ():
+            paths = _paths(readers, kept, graph.ops[i].output)
+            tree = frozenset({s.param, *(op.param.name for path in paths for op in path[:-1] if op.param is not None)})
+            out |= {path[-1].output.name: (graph.ops[i], tree) for path in paths}
+    return out
+
+
 def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part], Copies]:
     """A copy of ``graph`` where each slice of each ``splittable`` parameter has its own parameter ``param@slice``,
     copied with the ops between (``tensor@slice``) from the use reaching it; also each split name's copies."""
