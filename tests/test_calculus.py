@@ -21,6 +21,7 @@ from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
+from tests.executed_step import executed_lr_eps, gradient_degree
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -29,24 +30,17 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 MATRICES = ("W_in", "W_h1", "W_out")
 
 
-def test_chains_give_the_classic_closed_forms():
-    """The rules the hand-written SGD / Adam / Muon classes encoded, now derived by chains (muP gauge,
-    multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
-    with Adam for vectors; Lion as Adam with no eps anywhere. grad is the one each coefficient is sized at: SGD's
-    the run's peak (`ParamResult.grad_peak`), eps the run's smallest reading (`ParamResult.eps_gradient`)."""
+def test_chains_give_the_rules_their_executed_steps_ask_for():
+    """Each chain's lr and eps (muP gauge) are what its executed step asks for (`tests.executed_step`): lr moves the
+    stored weight by mu over the step's measured entry, eps sits at the measured size of what the step adds it to; no
+    eps where the step uses none. Planted: Muon's entry read off one fan, Adam's eps off its quantity."""
     for graph in (mlp(), deep_transformer()):
         for opt in (SGD, ADAM, MUON, LION):
             d = derive_for(graph, opt, init_independent_of=("depth",))
             rules = parameterize(d, opt)
             for name, r in d.params.items():
-                fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
-                peak, small = r.grad if r.grad_peak is None else r.grad_peak, r.eps_gradient or r.grad
-                lr = {"sgd": r.mu - peak, "adam": r.mu, "lion": r.mu,
-                      "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
-                eps = {"sgd": None, "adam": small, "lion": None,
-                       "muon": small + (fi + fo) / 2 if matrix else small}[opt.name]
-                assert rules[name].lr == lr, (opt.name, name)
-                assert rules[name].eps == eps, (opt.name, name)
+                assert (rules[name].lr, rules[name].eps) == executed_lr_eps(opt, r, rules[name].multiplier), (
+                    opt.name, name)
 
 
 def test_every_damped_transform_states_its_below_damping_degree():
@@ -178,10 +172,14 @@ def test_optimizers_outside_the_paper_follow_their_transform_against_adam():
         assert adafactor[w].eps == adam[w].eps * ADAFACTOR.transform.inner.power, w
 
 
-def test_normalising_is_derived_from_the_transform():
-    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") != 0 for o in (SGD, SHAMPOO2))
-    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") == 0
-               for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
+def test_normalising_is_the_executed_steps_gradient_degree():
+    """A hidden matrix's rule has its executed step's degree in the gradient."""
+    graph = mlp()
+    w, geometry = graph.params["W_h1"], param_geometry(graph)["W_h1"]
+    for o in (SGD, SHAMPOO2, ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI):
+        transform = o.transform_for(w, geometry)
+        degree = transform.entry(Mono.of(gradient=1), w.fan_in, w.fan_out).get("gradient")
+        assert degree == gradient_degree(transform, w.fan_in, w.fan_out), o.name
 
 
 def test_full_rank_shampoo_and_soap_are_orthogonalisation():

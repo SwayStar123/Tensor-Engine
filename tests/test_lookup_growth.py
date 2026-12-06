@@ -17,6 +17,7 @@ from tensor_engine.validate import (Deviation, at_measurement, conformance, expe
                                     expected_quantities, measured, fired, off, stale)
 
 from tensor_engine.model_zoo.models import lookup_mlp
+from tests.executed_step import executed_lr_eps
 from tests.known_misses import listed
 
 n, ONE = Mono.of(width=1), Mono()
@@ -30,9 +31,6 @@ LOOKUP_SIZES, LOOKUP_SEEDS = 0.15, 8
 SPARSE_SIZES = 0.1
 SPARSE = tuple(Deviation("param", name, UPPER, "the stored matrix's gradient RMS includes the vocabulary's unused rows",
                          offset=offset) for name, offset in listed("lookup growth sparse offsets").items())
-# the embedding's per-step learning rate and eps, by optimizer (exponents in the width n): SGD moves the selected column
-# by lr * (its gradient entry n^-1), Adam by lr, Muon's unit column has entries n^-1/2
-EMBED = {"sgd": (n, None), "adam": (ONE, Mono.of(width=-1)), "muon": (Mono.of(width="1/2"), Mono.of(width="-1/2"))}
 
 
 def _rules(graph, opt):
@@ -43,7 +41,9 @@ def _rules(graph, opt):
 
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
-    """Fixed and growing vocabularies have equal coefficients; only Muon capture laws differ."""
+    """Fixed and growing vocabularies have equal coefficients; only Muon capture laws differ. The embedding's lr and
+    eps are what its executed step on the one column a lookup reads asks for (`tests.executed_step`): a dense reading
+    of the growing vocabulary would size them on n columns."""
     d_fixed, fixed = _rules(lookup_mlp(vocab_grows=False), opt)
     d_grows, grows = _rules(lookup_mlp(vocab_grows=True), opt)
     assert {k: replace(r, capture=None) for k, r in grows.items()} == {k: replace(r, capture=None) for k, r in fixed.items()}
@@ -53,8 +53,9 @@ def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
     else:
         assert grows == fixed
     assert d_grows.forward == d_fixed.forward and d_grows.delta == d_fixed.delta
-    lr, eps = EMBED[opt.name]
-    assert grows["embed"].init_std == ONE and grows["embed"].lr == lr and grows["embed"].eps == eps
+    embed = grows["embed"]
+    assert embed.init_std == ONE and (embed.lr, embed.eps) == executed_lr_eps(opt, d_grows.params["embed"],
+                                                                            embed.multiplier)
     assert d_grows.forward["embed"] == d_grows.delta["embed"] == ONE
 
 
