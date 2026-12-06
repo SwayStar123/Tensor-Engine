@@ -8,7 +8,7 @@
    * `MatMap.EntryForm` with a bounded Lipschitz history map (the outer-function LLN of the Adam programs). -/
 import Mathlib.Analysis.Calculus.FDeriv.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import TensorEngine.Ops.Updates
+import TensorEngine.OpsReal
 
 noncomputable section
 
