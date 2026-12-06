@@ -297,6 +297,11 @@ private def arguments (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) (i : Fin
     (s : Vec p.K) : Vec j.val × Vec j.val :=
   (fun a => s (prior j a), fun a => rows p n W s i (prior j a))
 
+private lemma arguments_diff (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
+    (i : Fin n) (s : Vec p.K) : DifferentiableAt ℝ (arguments p j n W i) s :=
+  (differentiableAt_pi.mpr (fun a => differentiableAt_apply (prior j a) s)).prodMk
+    (differentiableAt_pi.mpr fun a => row_diff p n W i (prior j a) s)
+
 private lemma argument_jet (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
     (i : Fin n) (s v : Vec p.K) :
     let G := arguments p j n W i
@@ -313,24 +318,22 @@ private lemma argument_jet (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
   · simp only [jetError, deriv_basis]
     rfl
 
-private lemma input_jet_bound (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
+private lemma slot_jet_bound (p : Tape) {f : Slot} (hf : Regular f) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
     (i : Fin n) (s v : Vec p.K) {A : ℝ}
     (ht : let x := arguments p j n W i s
           let y := arguments p j n W i (s + v)
-          |p.φ j y.1 y.2 - p.φ j x.1 x.2 -
-            fderiv ℝ (Function.uncurry (p.φ j)) x (y - x)| ≤ A) :
-    |jetError (fun t => inputCol p j n W t i) s v| ≤ A +
-      ‖fderiv ℝ (Function.uncurry (p.φ j)) (arguments p j n W i s)‖ *
+          |f j y.1 y.2 - f j x.1 x.2 -
+            fderiv ℝ (Function.uncurry (f j)) x (y - x)| ≤ A) :
+    |jetError (fun t => Function.uncurry (f j) (arguments p j n W i t)) s v| ≤ A +
+      ‖fderiv ℝ (Function.uncurry (f j)) (arguments p j n W i s)‖ *
       ‖fun a => jetError (fun t => rows p n W t i (prior j a)) s v‖ := by
   let G := arguments p j n W i
-  let F := Function.uncurry (p.φ j)
+  let F := Function.uncurry (f j)
   let D := fderiv ℝ F (G s)
-  have hg : DifferentiableAt ℝ G s := (differentiableAt_pi.mpr
-    (fun a => differentiableAt_apply (prior j a) s)).prodMk
-    (differentiableAt_pi.mpr fun a => row_diff p n W i (prior j a) s)
+  have hg := arguments_diff p j n W i s
   have he := argument_jet p j n W i s v
   change |jetError (F ∘ G) s v| ≤ _
-  rw [jetError, deriv_basis, fderiv_comp s (slot_diff p.regφ _ _) hg]
+  rw [jetError, deriv_basis, fderiv_comp s (slot_diff hf _ _) hg]
   change |F (G (s + v)) - F (G s) - D (fderiv ℝ G s v)| ≤ _
   calc
     _ = |(F (G (s + v)) - F (G s) - D (G (s + v) - G s)) +
@@ -342,6 +345,17 @@ private lemma input_jet_bound (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
       apply (D.le_opNorm _).trans
       rw [show G (s + v) - G s - fderiv ℝ G s v = _ from he]
       simp [Prod.norm_mk, D, F, G]))
+
+private lemma input_jet_bound (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
+    (i : Fin n) (s v : Vec p.K) {A : ℝ}
+    (ht : let x := arguments p j n W i s
+          let y := arguments p j n W i (s + v)
+          |p.φ j y.1 y.2 - p.φ j x.1 x.2 -
+            fderiv ℝ (Function.uncurry (p.φ j)) x (y - x)| ≤ A) :
+    |jetError (fun t => inputCol p j n W t i) s v| ≤ A +
+      ‖fderiv ℝ (Function.uncurry (p.φ j)) (arguments p j n W i s)‖ *
+      ‖fun a => jetError (fun t => rows p n W t i (prior j a)) s v‖ :=
+  slot_jet_bound p p.regφ j n W i s v ht
 
 private def baseSize (p : Tape) (n : ℕ) (W : p.Draw n) :=
   ‖rows p n W p.star‖ + ‖fun (i : Fin n) (j a : Fin p.K) =>
@@ -403,16 +417,28 @@ private lemma argument_bounds (p : Tape) (j : Fin p.K) {n : ℕ} (W : p.Draw n)
   change |jetError f p.star v| ≤ _ at herr
   nlinarith [add_le_add herr hlin]
 
-/-- On one good event the normalized error loses only a fixed power of its envelope. -/
-private lemma input_envelope (p : Tape) (j : Fin p.K) (htay : RowTaylor p.φ) :
+private def HasEnvelope (p : Tape) (j : Fin p.K)
+    (F : ∀ n, p.Draw n → Vec p.K → Vec n) : Prop :=
     ∃ r > 0, ∃ C ≥ 0, ∃ d : ℕ, ∀ {n : ℕ} (W : p.Draw n) (v : Vec p.K) (t : ℝ),
       0 < n → 1 ≤ t → baseSize p n W ≤ t → Real.sqrt n * ‖v‖ ≤ t →
       (n : ℝ) * earlierSize p j n W v ≤ t → ‖v‖ < r →
       (p.K + 1 : ℝ) * t ^ 2 / Real.sqrt n ≤ 1 →
-      (n : ℝ) * rms (fun i => jetError (fun s => inputCol p j n W s i) p.star v) ≤ C * t ^ d := by
+      (n : ℝ) * rms (fun i => jetError (fun s => F n W s i) p.star v) ≤ C * t ^ d
+
+/-- On one good event the normalized error loses only a fixed power of its envelope. -/
+private lemma slot_envelope (p : Tape) (j : Fin p.K) {f : Slot} (hf : Regular f)
+    (htay : RowTaylor f)
+    (hjet : ∀ n W i s v A,
+      (let x := arguments p j n W i s
+       let y := arguments p j n W i (s + v)
+       |f j y.1 y.2 - f j x.1 x.2 - fderiv ℝ (Function.uncurry (f j)) x (y - x)| ≤ A) →
+      |jetError (fun t => Function.uncurry (f j) (arguments p j n W i t)) s v| ≤ A +
+        ‖fderiv ℝ (Function.uncurry (f j)) (arguments p j n W i s)‖ *
+        ‖fun a => jetError (fun t => rows p n W t i (prior j a)) s v‖) :
+    HasEnvelope p j (fun n W s i => Function.uncurry (f j) (arguments p j n W i s)) := by
   let u := fun a => p.star (prior j a)
   obtain ⟨r, hr, C, q, ht⟩ := htay j u
-  obtain ⟨B, hB, b, hg⟩ := slot_growth p.regφ j u
+  obtain ⟨B, hB, b, hg⟩ := slot_growth hf j u
   let K := (p.K + 1 : ℝ)
   let A := |C| * 4 ^ q * K ^ 2
   let D := B * 2 ^ b
@@ -437,7 +463,7 @@ private lemma input_envelope (p : Tape) (j : Fin p.K) (htay : RowTaylor p.φ) :
   let E := fun (i : Fin n) (a : Fin j.val) =>
     jetError (fun s => rows p n W s i (prior j a)) p.star v
   have hp (i : Fin n) :
-      |jetError (fun s => inputCol p j n W s i) p.star v| ≤
+      |jetError (fun s => Function.uncurry (f j) (arguments p j n W i s)) p.star v| ≤
         A * t ^ (q + 4) * m ^ 2 + D * t ^ b * ‖E i‖ := by
     let x := arguments p j n W i p.star
     let y := arguments p j n W i (p.star + v)
@@ -448,7 +474,7 @@ private lemma input_envelope (p : Tape) (j : Fin p.K) (htay : RowTaylor p.φ) :
       linarith [norm_sub_norm_le y.2 x.2, hd.trans hsmall]
     have hweight : 1 + ‖x.2‖ + ‖y.2‖ ≤ 4 * t := by linarith
     have hquad := ht x y (by simpa [x, arguments, u] using hr) (hsc.trans_lt hloc)
-    apply (input_jet_bound p j n W i p.star v hquad).trans
+    apply (hjet n W i p.star v _ hquad).trans
     apply add_le_add
     · calc
         _ ≤ |C| * (4 * t) ^ q * (K * t ^ 2 * m) ^ 2 := by
@@ -487,6 +513,14 @@ private lemma input_envelope (p : Tape) (j : Fin p.K) (htay : RowTaylor p.φ) :
         (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ ht1 (by omega)) hA)
         (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ ht1 (by omega)) hD)
 
+private lemma input_envelope (p : Tape) (j : Fin p.K) (htay : RowTaylor p.φ) :
+    ∃ r > 0, ∃ C ≥ 0, ∃ d : ℕ, ∀ {n : ℕ} (W : p.Draw n) (v : Vec p.K) (t : ℝ),
+      0 < n → 1 ≤ t → baseSize p n W ≤ t → Real.sqrt n * ‖v‖ ≤ t →
+      (n : ℝ) * earlierSize p j n W v ≤ t → ‖v‖ < r →
+      (p.K + 1 : ℝ) * t ^ 2 / Real.sqrt n ≤ 1 →
+      (n : ℝ) * rms (fun i => jetError (fun s => inputCol p j n W s i) p.star v) ≤ C * t ^ d :=
+  slot_envelope p j p.regφ htay (fun n W i s v _ => input_jet_bound p j n W i s v)
+
 private lemma tight_earlier (p : Tape) (h : Param p) (j : Fin p.K)
     (ih : ∀ k < j, ColumnRate p h (ansCol p k)) {η : ℝ} (hη : 0 < η) :
     Tight p.law fun n W => (n : ℝ) ^ (1 - η) * earlierSize p j n W (h n W) := by
@@ -495,14 +529,13 @@ private lemma tight_earlier (p : Tape) (h : Param p) (j : Fin p.K)
   intro a _
   exact ih (prior j a) a.isLt η hη
 
-/-- P420 Astra §2, weighted row Taylor induction (L, research); P423 fixes matrices, not moving inputs.
-An earlier normalized error bounds its sup norm at a cost √n; localize the scalar parameter
-and apply weighted C¹,¹ at the base row plus tangent, spending arbitrarily small powers of n. -/
-lemma input_rate {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p h)
-    (ht : RowTaylor p.φ) (j : Fin p.K) (ih : ∀ k < j, ColumnRate p h (ansCol p k)) :
-    ColumnRate p h (inputCol p j) := by
+/-- An envelope with fixed polynomial growth yields a rate losing any small power of width. -/
+private lemma column_rate_of_envelope {p : Tape} {h : Param p} (hm : SlowMax p)
+    (hh : RootTight p h) (j : Fin p.K) (ih : ∀ k < j, ColumnRate p h (ansCol p k))
+    {F : ∀ n, p.Draw n → Vec p.K → Vec n} (henv : HasEnvelope p j F) :
+    ColumnRate p h F := by
   intro δ hδ
-  obtain ⟨r, hr, C, hC, d, hdet⟩ := input_envelope p j ht
+  obtain ⟨r, hr, C, _, d, hdet⟩ := henv
   let η := min (1 / 16 : ℝ) (δ / (2 * (d + 1)))
   -- The good-event envelope is n^(2η); its square still vanishes after division by √n.
   have hη : 0 < η := lt_min (by norm_num) (by positivity)
@@ -570,7 +603,7 @@ lemma input_rate {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p h)
         ring]
       have := (lt_div_iff₀ (show 0 < (p.K + 1 : ℝ) by positivity)).mp hsmall
       linarith)
-  let R := rms fun i => jetError (fun s => inputCol p j n W s i) p.star v
+  let R := rms fun i => jetError (fun s => F n W s i) p.star v
   change N * R ≤ C * t ^ d at henv
   apply (show C < N ^ (1 - δ) * R from hbad).not_ge
   calc
@@ -585,12 +618,60 @@ lemma input_rate {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p h)
       exact Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith)
     _ = C := mul_one _
 
+/-- P420 Astra §2, weighted row Taylor induction (L, research); P423 fixes matrices, not moving inputs.
+An earlier normalized error bounds its sup norm at a cost √n; localize the scalar parameter
+and apply weighted C¹,¹ at the base row plus tangent, spending arbitrarily small powers of n. -/
+lemma input_rate {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p h)
+    (ht : RowTaylor p.φ) (j : Fin p.K) (ih : ∀ k < j, ColumnRate p h (ansCol p k)) :
+    ColumnRate p h (inputCol p j) :=
+  column_rate_of_envelope hm hh j ih (input_envelope p j ht)
+
 /-- P420 Astra §2, matrix Taylor induction (S); P422 never skips a live zero pivot.
 The remainder of a linear query is the very same initial matrix (or transpose) on the input
 remainder; apply Stab.opNormBoundC_eight, also for the transposed normalized matrix. -/
 lemma matrix_rate {p : Tape} {h : Param p} (j : Fin p.K)
     (hin : ColumnRate p h (inputCol p j)) : ColumnRate p h (ansCol p j) := by
   sorry
+
+private def readoutCol (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
+    (s : Vec p.K) : Vec n :=
+  fun i => Function.uncurry (p.ψ j) (arguments p j n W i s)
+
+private lemma atParam_eq_average (p : Tape) (n : ℕ) (W : p.Draw n) (j : Fin p.K)
+    (s : Vec p.K) :
+    p.atParam n W s j = (∑ i, readoutCol p j n W s i) / n := by
+  unfold Tape.atParam
+  rw [GenX.momF_eq, dite_eq_left j.isLt.le]
+  simp [Tape.clamp, readoutCol, arguments, rows, Function.uncurry,
+    fun a : Fin j.val => a.isLt.trans j.isLt]
+  rfl
+
+/-- At fixed matrices the derivative passes through the empirical average. -/
+private lemma average_jet (p : Tape) (n : ℕ) (W : p.Draw n) (j : Fin p.K)
+    (s v : Vec p.K) :
+    jetError (fun t => p.atParam n W t j) s v =
+      (∑ i, jetError (fun t => readoutCol p j n W t i) s v) / n := by
+  let F (i : Fin n) (t : Vec p.K) := readoutCol p j n W t i
+  have hF (i : Fin n) : DifferentiableAt ℝ (F i) s :=
+    (slot_diff p.regψ j _).comp s (arguments_diff p j n W i s)
+  have he : (fun t => p.atParam n W t j) = fun t => (∑ i, F i t) * (n : ℝ)⁻¹ :=
+    funext fun t => (atParam_eq_average p n W j t).trans (div_eq_mul_inv ..)
+  have hs := HasFDerivAt.fun_sum (u := Finset.univ) (fun i _ => (hF i).hasFDerivAt)
+  rw [he, jetError, deriv_basis, (hs.mul_const ((n : ℝ)⁻¹)).fderiv]
+  simp only [smul_apply, smul_eq_mul, sum_apply,
+    jetError, deriv_basis, Finset.sum_sub_distrib, div_eq_mul_inv]
+  change (∑ i, F i (s + v)) * _ - (∑ i, F i s) * _ -
+    _ * (∑ i, fderiv ℝ (F i) s v) = _
+  ring
+
+private lemma abs_average_le_rms {n : ℕ} (u : Vec n) :
+    |(∑ i, u i) / n| ≤ rms u := by
+  rcases n.eq_zero_or_pos with rfl | hn
+  · simp
+  apply Real.le_sqrt_of_sq_le
+  have h := Stab.avg_mul_sq_le u (fun _ => 1)
+  have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  simpa [Stab.ms, hn', sq_abs] using h
 
 /-- P420 Astra §2, averaged Taylor remainder (M); initialization-dependent h is allowed.
 Use weighted Taylor on ψ with all column remainders and average the result via Cauchy–Schwarz.
@@ -599,7 +680,48 @@ lemma average_error {p : Tape} {h : Param p} (hm : SlowMax p) (hh : RootTight p 
     (ht : RowTaylor p.ψ) (hcol : ∀ j, ColumnRate p h (ansCol p j)) :
     InProbTo p.law (fun n W => Real.sqrt n *
       ‖p.atParam n W (p.star + h n W) - p.fixed n W - mv (jac p n W) (h n W)‖) 0 := by
-  sorry
+  let R (j : Fin p.K) (n : ℕ) (W : p.Draw n) := rms fun i =>
+    jetError (fun t => readoutCol p j n W t i) p.star (h n W)
+  have hr (j : Fin p.K) : ColumnRate p h (readoutCol p j) :=
+    column_rate_of_envelope hm hh j (fun k _ => hcol k)
+      (slot_envelope p j p.regψ ht (fun n W i s v _ => slot_jet_bound p p.regψ j n W i s v))
+  have htight : Tight p.law fun n W => (n : ℝ) ^ (3 / 4 : ℝ) * ∑ j, R j n W := by
+    simp only [Finset.mul_sum]
+    apply Tight.sum
+    intro j _
+    simpa only [R, jetError, show (1 : ℝ) - 1 / 4 = 3 / 4 by norm_num] using hr j (1 / 4) (by norm_num)
+  let E (n : ℕ) (W : p.Draw n) :=
+    p.atParam n W (p.star + h n W) - p.fixed n W - mv (jac p n W) (h n W)
+  have hnorm (n : ℕ) (W : p.Draw n) : ‖E n W‖ ≤ ∑ j, R j n W := by
+    apply (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun _ _ => Real.sqrt_nonneg _)).mpr
+    intro j
+    rw [Real.norm_eq_abs]
+    change |jetError (fun t => p.atParam n W t j) p.star (h n W)| ≤ _
+    rw [average_jet]
+    exact (abs_average_le_rms _).trans
+      (Finset.single_le_sum (f := fun k => R k n W) (fun _ _ => Real.sqrt_nonneg _) (Finset.mem_univ j))
+  intro ε hε
+  simp only [sub_zero, abs_of_nonneg (mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _))]
+  rw [ENNReal.tendsto_nhds_zero]
+  intro δ hδ
+  obtain ⟨B, hB⟩ := htight δ hδ
+  have hd : Tendsto (fun n : ℕ => (n : ℝ) ^ (-(1 / 4 : ℝ)) * B) atTop (𝓝 0) := by
+    simpa using ((tendsto_rpow_neg_atTop (by norm_num : (0 : ℝ) < 1 / 4)).comp
+      tendsto_natCast_atTop_atTop).mul_const B
+  filter_upwards [hB, eventually_ge_atTop 1, hd.eventually_lt_const hε] with n hnB hn hsmall
+  apply (measure_mono ?_).trans hnB
+  intro W hW
+  by_contra hw
+  have hN : 0 < (n : ℝ) := by exact_mod_cast (show 0 < n by omega)
+  apply (not_lt_of_ge (show ε ≤ Real.sqrt n * ‖E n W‖ from hW))
+  calc
+    _ ≤ Real.sqrt n * ∑ j, R j n W := mul_le_mul_of_nonneg_left (hnorm n W) (Real.sqrt_nonneg _)
+    _ = (n : ℝ) ^ (-(1 / 4 : ℝ)) * ((n : ℝ) ^ (3 / 4 : ℝ) * ∑ j, R j n W) := by
+      rw [← mul_assoc, ← Real.rpow_add hN, Real.sqrt_eq_rpow]
+      norm_num
+    _ ≤ (n : ℝ) ^ (-(1 / 4 : ℝ)) * B :=
+      mul_le_mul_of_nonneg_left (not_lt.mp hw) (Real.rpow_nonneg hN.le _)
+    _ < ε := hsmall
 
 def Responds (p : Tape) (D : Mat p.K) : Prop :=
   ∀ h : Param p, RootTight p h → InProbTo p.law (fun n W => Real.sqrt n *
@@ -665,11 +787,74 @@ def Causal (p : Tape) : Prop :=
   (∀ n W j (s t : Vec p.K), (∀ a < j, s a = t a) → p.atParam n W s j = p.atParam n W t j) ∧
   (∀ n W, p.live n W = p.atParam n W (p.live n W))
 
+private lemma moment_at_stage (p : Tape) (n : ℕ) (W : p.Draw n) (X : GenX.InMap)
+    (ψ : Slot) {k l b : ℕ} (hkl : k ≤ l) (hb : b ≤ k) :
+    GenX.momF ψ (GenX.gvarsT p.mat p.tr X n l W) b =
+      GenX.momF ψ (GenX.gvarsT p.mat p.tr X n k W) b := by
+  rw [← GenX.momF_restrict ψ _ hkl b hb, GenX.gvarsT_restrictD]
+
+/-- Queries that agree on the reference prefixes produce the same execution. -/
+private lemma prefix_eq_of_queries (p : Tape) (n : ℕ) (W : p.Draw n)
+    (X Y : GenX.InMap) (l : ℕ)
+    (h : ∀ k < l, GenX.xin X (GenX.gvarsT p.mat p.tr Y n k W) k =
+      GenX.xin Y (GenX.gvarsT p.mat p.tr Y n k W) k) :
+    GenX.gvarsT p.mat p.tr X n l W = GenX.gvarsT p.mat p.tr Y n l W := by
+  induction l with
+  | zero => rfl
+  | succ k ih =>
+    have hk := ih (fun a ha => h a (ha.trans (Nat.lt_succ_self k)))
+    simp only [GenX.gvarsT, hk, h k (Nat.lt_succ_self k)]
+
 /-- P420 Astra scalar recursion before (7) (M); no pivot assumption.
 Restrict momF and gvarsT to each chronological prefix; replaying the executed scalar
 values as parameters reproduces exactly the same columns and moments on W. -/
 lemma causal (p : Tape) : Causal p := by
-  sorry
+  let X (s : Vec p.K) : GenX.InMap := GenX.xM (fun _ => 1) (p.clamp p.φ s) (p.clamp p.ψ s)
+  let Y : GenX.InMap := GenX.xM (fun _ => 1) p.φ p.ψ
+  constructor
+  · intro n W j s t hst
+    have hc (k : ℕ) (hk : k ≤ j.val) (f : Slot) (u v z : Vec k) :
+        p.clamp f s k u z = p.clamp f t k v z := by
+      unfold Tape.clamp
+      congr 1
+      funext a
+      have ha := a.isLt.trans_le hk
+      rw [dite_eq_left (ha.trans j.isLt), dite_eq_left (ha.trans j.isLt)]
+      exact hst _ ha
+    have hprefix := prefix_eq_of_queries p n W (X s) (X t) j fun k hk => by
+      funext i
+      dsimp only [X]
+      rw [GenX.xin_xM _ _ _ _ le_rfl, GenX.xin_xM _ _ _ _ le_rfl]
+      simp only [one_mul]
+      exact hc k hk.le p.φ _ _ _
+    change GenX.momF (p.clamp p.ψ s) (GenX.gvarsT p.mat p.tr (X s) n p.K W) j =
+      GenX.momF (p.clamp p.ψ t) (GenX.gvarsT p.mat p.tr (X t) n p.K W) j
+    rw [moment_at_stage p n W (X s) _ j.isLt.le le_rfl,
+      moment_at_stage p n W (X t) _ j.isLt.le le_rfl, hprefix,
+      GenX.momF_eq, GenX.momF_eq, dite_eq_left le_rfl, dite_eq_left le_rfl]
+    congr 1
+    exact Finset.sum_congr rfl fun i _ => hc j le_rfl p.ψ _ _ _
+  · intro n W
+    let s := p.live n W
+    have hm (k : ℕ) (hk : k ≤ p.K) :
+        (fun a : Fin k => GenX.momF p.ψ (GenX.gvarsT p.mat p.tr Y n k W) a) =
+          fun a => if ha : a.val < p.K then s ⟨a.val, ha⟩ else 0 := by
+      funext a
+      rw [dite_eq_left (a.isLt.trans_le hk)]
+      exact (moment_at_stage p n W Y p.ψ hk a.isLt.le).symm
+    have hp := prefix_eq_of_queries p n W (X s) Y p.K fun k hk => by
+      funext i
+      dsimp only [X, Y]
+      rw [GenX.xin_xM _ _ _ _ le_rfl, GenX.xin_xM _ _ _ _ le_rfl]
+      simp only [Tape.clamp, one_mul]
+      rw [hm k hk.le]
+    funext j
+    change GenX.momF p.ψ (GenX.gvarsT p.mat p.tr Y n p.K W) j =
+      GenX.momF (p.clamp p.ψ s) (GenX.gvarsT p.mat p.tr (X s) n p.K W) j
+    rw [hp, moment_at_stage p n W Y p.ψ j.isLt.le le_rfl,
+      moment_at_stage p n W Y (p.clamp p.ψ s) j.isLt.le le_rfl,
+      GenX.momF_eq, GenX.momF_eq, dite_eq_left le_rfl, dite_eq_left le_rfl]
+    simp only [Tape.clamp, hm j j.isLt.le]
 
 /-- P420 Astra (7), tightness bootstrap (M); no independence hypothesis.
 Use zero-padded shifts supported below j and induction on j, starting with tight frozen noise.
