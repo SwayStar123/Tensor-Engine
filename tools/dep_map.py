@@ -200,15 +200,9 @@ class Watched(types.ModuleType):
         try:
             value = types.ModuleType.__getattribute__(self, name)
         except AttributeError:
-            if reader and os.environ.get("DEP_MAP_DEBUG"):
-                import traceback
-                open("/tmp/dbg/trace.txt", "a").write("MISS " + name + "".join(traceback.format_stack()[-7:]))
             if reader:
                 recorder.found["namespaces"].add(recorder.file(types.ModuleType.__getattribute__(self, "__file__")))
             raise
-        if reader and name == "__dict__" and os.environ.get("DEP_MAP_DEBUG"):
-            import traceback
-            open("/tmp/dbg/trace.txt", "a").write("NAMESPACE " + name + "".join(traceback.format_stack()[-7:]))
         if reader:
             file = recorder.file(types.ModuleType.__getattribute__(self, "__file__"))
             recorder.found["namespaces" if name == "__dict__" else "names"].add(
@@ -217,9 +211,6 @@ class Watched(types.ModuleType):
 
     def __dir__(self):
         recorder = RECORDER
-        if recorder is not None and recorder.inside is None and recorder.reader() and os.environ.get("DEP_MAP_DEBUG"):
-            import traceback
-            open("/tmp/dbg/trace.txt", "a").write("DIR " + "".join(traceback.format_stack()[-7:]))
         if recorder is not None and recorder.inside is None and recorder.reader():
             recorder.found["namespaces"].add(recorder.file(self.__file__))
         return types.ModuleType.__dir__(self)
@@ -313,9 +304,6 @@ class Recorder:
                                                    "seconds": round(seconds, 3), "replayable": True})
             record["functions"] |= functions
             record["replayable"] &= intact and blob is not None and outcome is not None and record["outcome"] == outcome
-            if os.environ.get("DEP_MAP_DEBUG"):
-                record.setdefault("why", []).append([intact, blob is not None, outcome is not None,
-                                                     record["outcome"] == outcome])
             if blob is not None:
                 self.blobs[key] = blob
             if raised:
