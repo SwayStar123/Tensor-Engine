@@ -246,52 +246,31 @@ theorem adam_first_step_pairing_identity_holds : adam_first_step_pairing_identit
 /-! ### Momentum: no pairing at step 2 -/
 
 theorem momentum_late_step_no_pairing_identity_holds : momentum_late_step_no_pairing_identity := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro b hb
-    refine ⟨fun t => if t = 0 then 1 else -(b / 2), ?_⟩
-    intro M h0 hrec
-    have hM1 : M 1 = 1 := by rw [hrec 0, h0]; simp
-    have hM2 : M 2 = b / 2 := by rw [hrec 1, hM1]; simp; ring
-    simp only [hM2, one_ne_zero, ite_false]
-    nlinarith
-  · intro b1 b2 ε hb1 hb1' hb2 hb2' hε
-    refine ⟨fun t => if t = 0 then 1 else -(b1 / 2), ?_⟩
-    intro M V hM0 hV0 hM hV
-    have hM1 : M 1 = 1 - b1 := by rw [hM 0, hM0]; simp
-    have hM2 : M 2 = (1 - b1) * b1 / 2 := by rw [hM 1, hM1]; simp; ring
-    have hV1 : V 1 = 1 - b2 := by rw [hV 0, hV0]; simp
-    have hV2 : V 2 = b2 * (1 - b2) + (1 - b2) * (b1 / 2) ^ 2 := by rw [hV 1, hV1]; simp
-    have hM2pos : 0 < M 2 := by
-      rw [hM2]
-      have : 0 < 1 - b1 := by linarith
-      exact div_pos (mul_pos this hb1) two_pos
-    have hV2pos : 0 < V 2 := by
-      rw [hV2]
-      have : 0 < 1 - b2 := by linarith
-      exact add_pos_of_pos_of_nonneg (mul_pos hb2 this) (mul_nonneg this.le (sq_nonneg _))
-    have hb1sq : 0 < 1 - b1 ^ 2 := by nlinarith
-    have hb2sq : 0 < 1 - b2 ^ 2 := by nlinarith
-    have hden : 0 < Real.sqrt (V 2 / (1 - b2 ^ 2)) + ε := by
-      have := Real.sqrt_pos.2 (div_pos hV2pos hb2sq)
-      linarith
-    have hu : 0 < (M 2 / (1 - b1 ^ 2)) / (Real.sqrt (V 2 / (1 - b2 ^ 2)) + ε) :=
-      div_pos (div_pos hM2pos hb1sq) hden
-    simp only [one_ne_zero, ite_false]
-    exact mul_neg_of_neg_of_pos (by linarith) hu
-  · intro b1 b2 hb1 hb1' hb2 hb2'
-    refine ⟨fun t => if t = 0 then 1 else -(b1 * (1 - b2) / 2), ?_⟩
-    intro M h0 hrec
-    have hM1 : M 1 = 1 - b2 := by rw [hrec 0, h0]; simp
-    have harg : 0 < M 1 * b1 + (fun t : ℕ => if t = 0 then (1 : ℝ) else -(b1 * (1 - b2) / 2)) 1 * (1 - b1) := by
-      rw [hM1]
-      simp only [one_ne_zero, ite_false]
-      have : 0 < 1 - b2 := by linarith
-      nlinarith [mul_pos hb1 this, mul_pos (mul_pos hb1 this) hb1]
-    rw [Real.sign_of_pos harg]
-    simp only [one_ne_zero, ite_false, mul_one]
-    have : 0 < 1 - b2 := by linarith
-    have := mul_pos hb1 this
-    linarith
+  intro m n step h0 h1 hh0 hh1 hpair G hG
+  set X : Fin m → Fin n → ℝ := fun i j => h1 / 2 * G i j with hXdef
+  have hX : (fun i j => h0 * (-(h1 / (2 * h0)) * G i j) + h1 * G i j) = X := by
+    funext i j
+    simp only [hXdef]
+    field_simp
+    ring
+  have hXne : X ≠ 0 := by
+    intro h
+    apply hG
+    funext i j
+    rcases mul_eq_zero.1 (congrFun (congrFun h i) j) with h' | h'
+    · linarith
+    · simpa using h'
+  have key : ∑ i, ∑ j, -(h1 / (2 * h0)) * G i j * step X i j
+      = -(1 / h0) * ∑ i, ∑ j, X i j * step X i j := by
+    rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    simp only [hXdef]
+    field_simp
+  rw [hX, key]
+  have := mul_pos (one_div_pos.2 hh0) (hpair X hXne)
+  linarith
 
 /-! ### Muon -/
 

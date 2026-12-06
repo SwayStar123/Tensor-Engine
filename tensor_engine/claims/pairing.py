@@ -164,27 +164,23 @@ ADAM_FIRST_STEP_PAIRING = Claim(
 
 MOMENTUM_LATE_STEP_NO_PAIRING = Claim(
     name="momentum_late_step_no_pairing",
-    used_by=(f"{_NOT_ROUTED}: why only the onset step is certified (plan risk R5): SGD momentum, Adam and Lion with "
-             "momentum at step 2"),
-    statement=("A NEGATIVE result (the honest limit of the pairing claims): with momentum, the step at t >= 2 need "
-               "not pair with the current gradient. For every b > 0 (SGD momentum M_{t+1} = b M_t + g_t), every "
-               "0 < b1 < 1, 0 < b2 < 1, eps >= 0 (Adam, the executed recursion and bias correction) and every "
-               "0 < b1, b2 < 1 (Lion: u_t = sign(M_t b1 + g_t (1 - b1)), M_{t+1} = b2 M_t + (1 - b2) g_t) there are "
-               "scalar gradients g_0 = 1, g_1 = -c (c small: b/2, b1/2, b1 (1 - b2)/2) whose second step has "
-               "g_1 u_2 < 0: the step moves AGAINST the current gradient (the first-order loss change on the "
-               "current batch is positive). So a lower bound on |<G_t, T_t>| for t >= 2 needs non-oscillating "
-               "gradients (an assumption), and the engine certifies step 1 (or the onset step) only. Muon's Nesterov "
-               "momentum behaves the same way (checked numerically in tests/test_claims_pairing.py, not proved)."),
+    used_by=(f"{_NOT_ROUTED}: why only the onset step is certified (plan risk R5): every transform with momentum "
+             "(`Transform.momentum_filter`)"),
+    statement=("A NEGATIVE result (the honest limit of the pairing claims), for any transform: let its step-2 input be "
+               "h0 g_1 + h1 g_0 (h_k its momentum filter's weight k steps back, `Transform.momentum_filter`, run "
+               "from a zero state) and its step map pair strictly with its input, <X, T(X)>_F > 0 for X != 0 (its "
+               "pairing claim; for Adam the bias-corrected denominator at step 2 is a fixed positive factor, for "
+               "Lion and sign descent T = sign, for Muon the Newton-Schulz polynomial, `orthogonal_pairing` (ii)). "
+               "If h0, h1 > 0, the gradients g_0 = G != 0, g_1 = -c G with c = h1 / (2 h0) give <g_1, T(h0 g_1 + "
+               "h1 g_0)> < 0: the second step moves AGAINST the current gradient (the first-order loss change on "
+               "the current batch is positive). So a lower bound on |<G_t, T_t>| for t >= 2 needs non-oscillating "
+               "gradients (an assumption), and the engine certifies step 1 (or the onset step) only."),
     terms=(),
     lean_identity="""
-(∀ b : ℝ, 0 < b → ∃ g : ℕ → ℝ, ∀ M : ℕ → ℝ, M 0 = 0 → (∀ t, M (t + 1) = b * M t + g t) → g 1 * M 2 < 0) ∧
-(∀ b1 b2 ε : ℝ, 0 < b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
-  ∃ g : ℕ → ℝ, ∀ M V : ℕ → ℝ, M 0 = 0 → V 0 = 0 →
-    (∀ t, M (t + 1) = b1 * M t + (1 - b1) * g t) → (∀ t, V (t + 1) = b2 * V t + (1 - b2) * g t ^ 2) →
-    g 1 * ((M 2 / (1 - b1 ^ 2)) / (Real.sqrt (V 2 / (1 - b2 ^ 2)) + ε)) < 0) ∧
-(∀ b1 b2 : ℝ, 0 < b1 → b1 < 1 → 0 < b2 → b2 < 1 →
-  ∃ g : ℕ → ℝ, ∀ M : ℕ → ℝ, M 0 = 0 → (∀ t, M (t + 1) = b2 * M t + (1 - b2) * g t) →
-    g 1 * Real.sign (M 1 * b1 + g 1 * (1 - b1)) < 0)
+∀ (m n : ℕ) (step : (Fin m → Fin n → ℝ) → Fin m → Fin n → ℝ) (h0 h1 : ℝ), 0 < h0 → 0 < h1 →
+  (∀ X : Fin m → Fin n → ℝ, X ≠ 0 → 0 < ∑ i, ∑ j, X i j * step X i j) →
+  ∀ G : Fin m → Fin n → ℝ, G ≠ 0 →
+    ∑ i, ∑ j, -(h1 / (2 * h0)) * G i j * step (fun i j => h0 * (-(h1 / (2 * h0)) * G i j) + h1 * G i j) i j < 0
 """,
 )
 
