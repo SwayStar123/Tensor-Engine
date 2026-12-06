@@ -1171,8 +1171,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   thread every earlier Avg through the scalar arguments of later vector kernels on the same draw.
   `nexort_master_theorem` states Thm 2.6.10 for Def 2.6.1's syntax (`Nexort`, run by `Nexort.exec` and compiled to
   a `ScalarHistory` by `compile_exec`). `nexort_ket_clauses`: Lean's ket (`Outer.ket`) satisfies Def 2.6.5's Hat,
-  Dot, Init and OuterNonlin clauses [TP4b:1097-1130], Dot as Rem 2.6.6's normal equations and as eqn:dotket for every
-  differentiable PL unwinding (one exists for order-0 differentiable kernels); Avg defines c̊. `nexort_ket_law`: on any
+  Dot, Init and OuterNonlin clauses [TP4b:1097-1130], Dot as Rem 2.6.6's normal equations, with a differentiable PL
+  unwinding for order-0 differentiable kernels; Avg defines c̊. `nexort_ket_law`: on any
   probability space the clauses fix the kets' joint law and every Avg (induction over lines), and eqn:dotket's
   coefficients solve the normal equations under a differentiable PL unwinding (Dot is read as the normal equations;
   eqn:dotket systems without such an unwinding are not covered); `nexort_master_theorem` converges to the c̊ of any
