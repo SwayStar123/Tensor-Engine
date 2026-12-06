@@ -148,7 +148,7 @@ RECORDS = {
         "crossovers", "rises", "assumed", "own_fractions", "write_means", "buffered_means", "coupled", "floated_inits",
         "held_inits",
         "held_check", "held_maximal", "joint_optimality_unchecked", "capped_shares", "under_read", "built_changes",
-        "stated", "param_stated", "decided", "attained_forward", "gradient_sized", "claims_read",
+        "stated", "param_stated", "decided", "attained_forward", "gradient_sized", "claims_read", "regimes_grown",
         "capture", "pretraining", "noise", "deviation", "streams", "grown_operators", "gradient_uses", "tensor_layers",
         "derived_with", "source", "unstepped", "unreached", "given_inits", "scales", "evaluated_factors",
         "limit_axes", "memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",

@@ -12,6 +12,18 @@ def test_the_credit_file_is_current():
         "stale: python -m tools.formalization_map --credit")
 
 
+def test_a_claim_with_a_fixed_count_theorem_is_credited_per_derivation_only_if_nothing_else_conditions_it(monkeypatch):
+    """`FIXED_COUNT` lists the claims with a fixed-count theorem conditional only on their counted regime and the terms'
+    moments; another condition takes a claim out."""
+    fixed = {name for name, claim in CLAIMS.items() if claim.lean_fixed_count is not None}
+    assert set(credit.FIXED_COUNT) == fixed == {"contract_backward_keys", "contract_backward_queries",
+                                                 "linear_backward_aligned"}
+    name = credit.FIXED_COUNT[0]
+    monkeypatch.setitem(CLAIMS, name, replace(CLAIMS[name], conditional_on=("a hypothesis no count gates",)))
+    _, _, listed = fmap.credit_text(credit.TOTAL).partition("FIXED_COUNT = (")
+    assert f"    {name!r}," not in listed.partition(")")[0]
+
+
 def test_a_changed_statement_loses_its_totality_verdict_and_its_credit(monkeypatch):
     name = next(n for n in credit.TOTAL if credit.BRIDGES.get(n) in CREDITED and CLAIMS[n].bounds is None)
     changed = replace(CLAIMS[name], lean_identity=CLAIMS[name].lean_identity + " ∧ True")

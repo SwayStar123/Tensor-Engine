@@ -104,7 +104,7 @@ def test_stream_norms_behind_fresh_writes_are_certified_every_row_at_init_and_st
     output, gradient = floor_attained("output", "norm_f"), floor_attained("gradient", "norm_f")
     assert not any(output.name in (s.name for s in found) for found in d.param_stated.values())
     rules = parameterize(d, ADAM)
-    statuses = verification.statuses(d, rules, ())
+    statuses = verification.statuses(d, rules, (), ())
     assert statuses and all(statuses[name] for name in rules)
     for found in (v for by in statuses.values() for v in by.values()):
         assert output.name not in found.stated

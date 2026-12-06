@@ -225,6 +225,12 @@ def freed() -> frozenset[str]:
     return _FREE.get()
 
 
+def is_one(x) -> bool:
+    """Whether ``x`` is the constant scale by representation: unread on every slice, so no sweep checks it (a scale
+    carrying an axis, or any `Envelope`, is not)."""
+    return x.__class__ is Mono and not x._powers
+
+
 def is_mono(x) -> bool:
     """Whether ``x`` is a `Mono`: outside this module the engine's one way to tell it from an `Envelope` (a test
     checks), refused (`NotUniform`) on a scale carrying a `free` axis, whose slices can be either."""

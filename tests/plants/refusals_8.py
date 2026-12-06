@@ -205,7 +205,8 @@ TWO = ((("x", Fraction(1)),), (("x", Fraction(2)),))
 PREMISE = Stated("premise", "said")
 CLAIM_FAULTS = ({"over": "y"}, {"terms": TWO}, {"terms": TWO, "counts": ()}, {"identity_under": PREMISE},
                 {"counts": ("y",)}, {"constant_terms": (("k", (0,)),)}, {"term_constants": (1.0, 2.0)},
-                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)})
+                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)}, {"lean_fixed_count": "True"},
+                {"lean_fixed_count": "True", "over": "x"})
 
 
 def _coef(gated: bool):

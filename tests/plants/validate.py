@@ -200,8 +200,8 @@ def _sgd_mlp():
 def _credited():
     """`_sgd_mlp` with every link proved: credited claims only, nothing stated, assumed or unresolved."""
     d, rules = _sgd_mlp()
-    return (replace(d, claims_read=frozenset(filter(verification.credited, d.claims_read)), stated=(),
-                    param_stated={}, issues=[]),
+    claims = frozenset(c for c in d.claims_read if verification.credited(c, d.regimes_grown))
+    return (replace(d, claims_read=claims, stated=(), param_stated={}, issues=[]),
             {name: replace(rule, assumes=()) for name, rule in rules.items()})
 
 
@@ -463,8 +463,8 @@ PLANTS = {
               raises=ValueError)),
     "tensor_engine.verification:verified": Plant(lambda: verified(_sgd_mlp()[0]), lambda: verified(_credited()[0]),
                                                  fired=lambda v: v.level is not Level.PROVED),
-    "tensor_engine.verification:statuses": Plant(lambda: statuses(*_sgd_mlp(), ()), lambda: statuses(*_credited(), ()),
-                                                 fired=_unproved),
+    "tensor_engine.verification:statuses": Plant(lambda: statuses(*_sgd_mlp(), (), ()),
+                                                 lambda: statuses(*_credited(), (), ()), fired=_unproved),
     "tensor_engine.verification:follows": Plant(lambda: _follows(True), lambda: _follows(False)),
     "tensor_engine.verification:_follows_one": (
         Plant(lambda: _follows_one(replace(NOTED, level=Level.PROVED), NOTED), lambda: _follows_one(NOTED, NOTED)),

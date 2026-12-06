@@ -168,7 +168,7 @@ def linear_backward_random_scaling : Prop :=
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
       = (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * f + (1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2
 
-/-- The gradient through the accumulated (grown) part of a weight, modelled as the rank-one 'aligned' matrix W_ij = a_i x_j built from an input direction x and an output direction a (`Ops.linearT`): (linearT k W g)_j = k x_j sum_i a_i g_i exactly, for every a, x, g. When the output direction is aligned with the incoming gradient (a_i = c g_i: training has correlated the accumulated updates' output side with the backward signal; this alignment is an assumption, not derived) the sum is coherent: (linearT k W g)_j = k c x_j sum_i g_i^2. With m = N^f outputs, g of RMS N^g and c x_j of scale N^u (so W's entries c g_i x_j have scale grown = u + g), the gradient's exponent is grown + f + g + factor: the update action with the fans swapped (fan_out replaces fan_in).
+/-- The gradient through the accumulated (grown) part of a weight, modelled as the rank-one 'aligned' matrix W_ij = a_i x_j built from an input direction x and an output direction a (`Ops.linearT`): (linearT k W g)_j = k x_j sum_i a_i g_i exactly, for every a, x, g. When the output direction is aligned with the incoming gradient (a_i = c g_i: training has correlated the accumulated updates' output side with the backward signal; this alignment is an assumption, not derived) the sum is coherent: (linearT k W g)_j = k c x_j sum_i g_i^2. With m = N^f outputs, g of RMS N^g and c x_j of scale N^u (so W's entries c g_i x_j have scale grown = u + g), the gradient's exponent is grown + f + g + factor: the update action with the fans swapped (fan_out replaces fan_in). At a fan-out that does not grow (`linear_backward_aligned_fixed_count`), for any jointly distributed a and g (x fixed): E[(linearT k W g)_j^2] <= k^2 x_j^2 m sum_i E[a_i^2 g_i^2] (Cauchy-Schwarz, any fan-out), so the terms' moments (`sum term moments`: E[a_i^2 g_i^2] <= C E[a_i^2] E[g_i^2]) give the upper reading at constant m, and read as attained (E[a_i^2 g_i^2] >= c2 E[a_i^2] E[g_i^2], the sum not cancelling: E[(sum_i a_i g_i)^2] >= c1 sum_i E[a_i^2 g_i^2]) the lower one. Without noncancellation it fails at any fan-out: a orthogonal to g gives zero.
     Used by: rules.backward (linear, grown part with aligned update structure: acts on g like an update on x).
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def linear_backward_aligned_identity : Prop :=
@@ -182,5 +182,22 @@ def linear_backward_aligned_scaling : Prop :=
   ∀ (N f γ υ κ : ℝ), 0 < N →
     N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))
       = N ^ ((1 : ℝ) * (υ + γ) + (1 : ℝ) * f + (1 : ℝ) * γ + (1 : ℝ) * κ)
+
+/-- `linear_backward_aligned`'s reading at a count `fan_out` that does not grow, its regime dropped: from the terms' moments alone.
+    Conditional: A sum a rule reads over a count (`claims.core.read_under`) is read at its terms' scales, mean squares being expectations over the law. Each term's mean square is at most a constant times the product of its factors' mean squares. Where the reading is attained it is also at least such a constant times that product, and the terms do not cancel: the sum's mean square is at least a constant times the sum of the terms' mean squares. Independent factors and independent mean-zero terms meet it; dependent ones need not: a gradient built from the operand it multiplies (dS's kurtosis growing as attention sharpens, or dS concentrating on heavy-tailed key channels), an update's output side against the backward signal. This part binds at every count. What the terms' correlations do to the count's exponent is the counted premise's own and binds only where the count grows. -/
+def linear_backward_aligned_fixed_count : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m n : ℕ) (k C c₁ c₂ : ℝ) (a g : Fin m → Ω → ℝ) (x : Fin n → ℝ) (j : Fin n),
+    (∀ i, Integrable (fun ω => (a i ω * g i ω) ^ 2)) →
+    ∫ ω, (Ops.linearT k (fun i j' => a i ω * x j') (fun i => g i ω) j) ^ 2
+        ≤ k ^ 2 * x j ^ 2 * (m * ∑ i, ∫ ω, (a i ω * g i ω) ^ 2) ∧
+      ((∀ i, ∫ ω, (a i ω * g i ω) ^ 2 ≤ C * ((∫ ω, a i ω ^ 2) * ∫ ω, g i ω ^ 2)) →
+        ∫ ω, (Ops.linearT k (fun i j' => a i ω * x j') (fun i => g i ω) j) ^ 2
+          ≤ k ^ 2 * x j ^ 2 * (m * C * ∑ i, (∫ ω, a i ω ^ 2) * ∫ ω, g i ω ^ 2)) ∧
+      (0 ≤ c₁ → 0 ≤ c₂ →
+        c₁ * ∑ i, ∫ ω, (a i ω * g i ω) ^ 2 ≤ ∫ ω, (∑ i, a i ω * g i ω) ^ 2 →
+        (∀ i, c₂ * ((∫ ω, a i ω ^ 2) * ∫ ω, g i ω ^ 2) ≤ ∫ ω, (a i ω * g i ω) ^ 2) →
+        k ^ 2 * x j ^ 2 * (c₁ * c₂ * ∑ i, (∫ ω, a i ω ^ 2) * ∫ ω, g i ω ^ 2)
+          ≤ ∫ ω, (Ops.linearT k (fun i j' => a i ω * x j') (fun i => g i ω) j) ^ 2)
 
 end TensorEngine

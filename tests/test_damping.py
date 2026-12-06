@@ -197,6 +197,7 @@ def test_stream_memo_accounts_for_solver_context():
         "claims.core._ATTRIBUTION": "`rule_memo.must_run` bypasses an active claim attribution recorder.",
         "claims.core._COMPUTED": "The solver evaluates no claims. `Logs` forwards recorded claim computations.",
         "claims.core._GRADIENT_OF": "The solver calls no backward rules or `read_under`.",
+        "claims.core._GROWN": "The solver reads no claims. `Logs` forwards recorded grown reads.",
         "claims.core._READS": "The solver reads no claims. `Logs.replayable` checks the claim-read scope.",
         "claims.core._REGIMES": "`rule_memo.must_run` bypasses backward regimes. `Logs` handles change regimes.",
         "claims.core._REQUIRING": "The solver reads no claims, so no requirement's (`claims.core.requiring`).",

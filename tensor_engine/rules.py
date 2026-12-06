@@ -31,7 +31,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
-                          SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
+                          SIGN_UPDATE_OPERATOR, SUM_TERM_MOMENTS, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
                           VALUE_CHANGE_COHERENCE, Assumptions, Beta, Choice, Coherence, ExactRank, GradientScale,
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
@@ -393,14 +393,14 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
     on: an aligned update's coherence with that input; a sign-like update's non-cancellation and its declared P_eff,
     and its coherence over a routed member's M (``routed``) where M grows. All are statements about its sum over
-    ``fan_in`` (`claims.core.growing`), forward and backward alike. The declared P_eff is a declaration, stated even
-    at P_eff = 1."""
-    if not claims.core.growing(fan_in):
+    ``fan_in`` (`claims.core.growing`), forward and backward alike; at a fan-in that does not grow, only the terms'
+    moments. The declared P_eff is a declaration, stated even at P_eff = 1."""
+    if how not in (Structure.ALIGNED, Structure.SIGN):
         return ()
+    if not claims.core.growing(fan_in):
+        return (SUM_TERM_MOMENTS,)
     if how == Structure.ALIGNED:
         return (UPDATE_INPUT_ALIGNMENT,)
-    if how != Structure.SIGN:
-        return ()
     coherent = routed and claims.core.growing(positions)
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
 
