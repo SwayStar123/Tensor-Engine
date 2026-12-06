@@ -1884,9 +1884,9 @@ def _claim_mismatches(queries: dict) -> list[tuple[str, frozenset, frozenset]]:
 def test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms():
     """The arm a pair flag selects, which no exponent shows (`rulelang.aligned_reading`): Lean's `eval` of a
     contraction's and an attend's generated backward rule, its claim nodes marked (`backward_claims`), reads the
-    claims the Python rule reads, every aligned claim and its two-term one both occurring, and on each kind whose rule
-    reads a flag, an aligned claim read with the flag 1 and none with it 0; with either flag sent as 0 Lean reads
-    two-term claims where Python read aligned ones, on those kinds."""
+    claims the Python rule reads, every aligned claim and its two-term one both occurring; with either flag sent as 0
+    Lean reads two-term claims where Python read aligned ones, on the kinds whose rules read that flag, and Python
+    read each aligned claim that moves with the flag 1 and none with it 0 (a Lean rule ignoring the flag disagrees)."""
     graphs = ("shared_qk_attention", "fixed_heads_attention", "memory_values_attention")
     reads = {"whole_pairs": {"contract", "attend"}, "axes_match": {"attend"}}
 
@@ -1896,11 +1896,6 @@ def test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms():
     aligned = {name for read in queries.values() for name in read if name.endswith("_aligned")}
     assert len(aligned) == 4 and all(any(name.removesuffix("_aligned") in read for read in queries.values())
                                      for name in aligned)
-    selected = {(flag, kind(q), re.search(rf" {flag}=(\d) ", q).group(1), bool(aligned & read))
-                for q, read in queries.items() for flag, kinds in reads.items() if kind(q) in kinds}
-    assert {(flag, k, "1", True) for flag, kinds in reads.items() for k in kinds} <= selected
-    assert {(flag, k, "0", False) for flag, kinds in reads.items() for k in kinds} <= selected
-    assert not any(value == "0" and read for _, _, value, read in selected), selected
     assert not _claim_mismatches(queries)
     module = importlib.import_module(__name__)
     real = _op_fields
@@ -1911,6 +1906,12 @@ def test_lean_reads_the_claims_python_reads_on_the_pair_flag_arms():
         assert {kind(q) for q, _, _ in moved} == kinds, flag
         for _, python, lean in moved:
             assert python - lean and lean - python == {name.removesuffix("_aligned") for name in python - lean}
+        gated = set().union(*(python - lean for _, python, lean in moved))
+        by_value = {value: set() for value in "01"}
+        for q, read in queries.items():
+            if kind(q) in kinds:
+                by_value[re.search(rf" {flag}=(\d) ", q).group(1)] |= read & gated
+        assert by_value == {"0": set(), "1": gated}, (flag, by_value)
 
 
 @requires_lean
