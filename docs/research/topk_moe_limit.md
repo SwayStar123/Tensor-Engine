@@ -24,14 +24,16 @@ Width n → ∞; N experts, top-k, tokens and steps fixed (Regime I of `docs/pap
    or ε-Adam step every logit is still o(1): B4 (`moe_router_first_step_tie`, one layer). Experts with the same
    frozen history have equal coarse keys, and a subset selected alone keeps a zero coarse router gradient, so ties at
    the coarse scale persist.
-3. **The fine scale decides.** Under SGD the frozen fluctuation field is jointly centred Gaussian at every horizon for
-   weighted C^{1,1} maps: B6 (`moe_frozen_gaussian_clt`; P420, refereed by P422 / P423; fixed-ε Adam needs a
-   recursive retained-span condition). Its cutoff is strict iff no L² class is split on a reachable prefix
-   (`no_reachable_split_iff`), and then the executed history converges in law to the lexicographic one (B5,
-   `moe_topk_sgd_two_scale`). Strictness can fail under a valid CLT: P420 astra §5 (T = 6, all smooth, two experts
-   equal at both scales). Without C^{1,1} smoothness the CLT itself fails: P420 sol §3 (T = 2, a Lipschitz ℓ' with an
-   oscillating cusp). P421 / P424 give pointwise strictness for the release scores on the
-   one-layer model under activity and spanning conditions (paper).
+3. **The fine scale decides.** Under SGD the frozen fluctuations converge jointly to a centred Gaussian at every
+   horizon for a weighted C^{2,1} activation and scores and a weighted C^{1,1} ℓ': B6 (`moe_frozen_gaussian_clt`;
+   P420, refereed by P422 / P423). No Adam CLT is proved (P422's fixed-ε argument assumes a recursive retained span;
+   P423 §1 sketches another). Its cutoff is strict iff no L² class is split on a reachable prefix
+   (`no_reachable_split_iff`), and then the executed selection history converges in law to the lexicographic one
+   (B5, `moe_topk_sgd_two_scale`). Strictness can fail under a valid CLT: P420 astra §5 (T = 6, all smooth, two
+   experts equal at both scales). Without a C^{1,1} ℓ' the CLT can fail: P420 sol §3 (T = 2, a Lipschitz ℓ' with an
+   oscillating cusp). P421 / P424 give pointwise strictness for the ideal release scores (not torch's thresholded
+   sqrt-softplus) on the one-layer model under activity and spanning conditions (paper). None of this discharges
+   `TWO_SCALE_SELECTION` for the release models.
 4. **A Θ(1)-logit router at fixed N** would dominate the stream gradient by √n once g correlates with the experts
    (heuristic), so nondegenerate ranking keys need per-token selection noise (deferred B2 / B3).
 
@@ -44,6 +46,6 @@ horizon, B5 the executed history under no reachable split.
 ## Open
 
 - Strictness and the step-1 tie for the full release MoEs, beyond the one-layer model.
-- The fixed-ε Adam CLT's retained-span condition; Adam at ε = 0 (sign).
+- A fixed-ε Adam CLT; Adam at ε = 0 (sign).
 - A trained selection bias (none in the replicas); the fine-grained and experts-only regimes.
 - Which branch the n^-1 router init should take: it is held, not derived.

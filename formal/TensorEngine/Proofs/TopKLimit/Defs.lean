@@ -383,14 +383,13 @@ def NoReachableSplit (k : ℕ) (a : Hist T B N → Fin T → Fin B → Fin N →
 def C11W (g dg : ℝ → ℝ) : Prop :=
   (∀ z, HasDerivAt g (dg z) z) ∧ ∃ L : ℝ, ∃ p : ℕ, ∀ x y, |dg x - dg y| ≤ L * (1 + |x| + |y|) ^ p * |x - y|
 
-/-- The smoothness of the frozen-field CLT (P422 §2, P423 item 1): weighted C^{1,1} activation, derivative, scores
-    and score derivative, with strictly increasing positive scores. -/
+/-- The smoothness of the frozen-field CLT (P422 §2, P423 item 1): weighted C^{1,1} activation, scores and their
+    derivatives (both maps weighted C^{2,1}), with positive scores. -/
 structure MoeSmooth (act dact ddact φ dφ ddφ : ℝ → ℝ) : Prop where
   act_c11 : C11W act dact
   dact_c11 : C11W dact ddact
   φ_c11 : C11W φ dφ
   dφ_c11 : C11W dφ ddφ
-  φ_mono : StrictMono φ
   φ_pos : ∀ z, 0 < φ z
 
 /-- The frozen-history logits' fluctuation field about coarse keys `a` converges in law to the centred Gaussian of
