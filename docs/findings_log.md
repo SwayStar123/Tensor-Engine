@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-06 — The router limit holds for any regular update; the engine's onset-sized router ε breaks it
+
+B5 / B6 no longer assume SGD. Lean proves them for any update map with regularity R (`MoeOpt.Regular`): on vector-like
+weights a weighted C^{1,1} map of each entry's coherent gradient history, width-free in coherent units; on n × n
+weights a step in the span of the gradient factors with Gram-smooth coefficients. SGD, heavy-ball with decoupled
+decay, and torch's Adam on U, Q, v at a fixed coherent ε are instances (`moe_regular_updates`). Two independent
+research answers (P432, astra and sol) agree on the rest. Adam on an n × n weight is a two-row map, and an in-model
+counterexample breaks the retained-span premise its CLT would need. Muon's Newton–Schulz stays in the span but its
+1/(‖M‖_F + ε) coefficient is smooth only at a positive limiting norm, through a localisation R lacks. Sign and Lion
+fail R. The ε answer: with ε_n = κ n^-γ against the trained coherent gradient, R holds only at γ = 0. The engine
+sizes the router's ε at its onset gradient (γ = 1/2, `eps below the trained gradient`). The first Adam router step is
+then order one and random (−η Z/(κ + |Z|), Z the init readout contrast), so B6's deterministic coarse keys fail.
+B6 fails at every γ > 0, differently: for 0 < γ < 1/2 the coarse keys still vanish but the step fluctuates at
+n^(γ−1/2), above the root-width scale; above 1/2 the random step takes a sign law. Lean proves the γ = 1/2 case on a
+three-member example with the first selection frozen (`moe_router_onset_eps`). So the router limit covers
+SGD and momentum; Adam only at a coherent-scale router ε, which the engine does not derive.
+
 ## 2026-12-06 — The frozen SGD field has a joint Gaussian limit
 
 For the smooth one-layer SGD model, Lean's B6 (`moe_frozen_gaussian_clt`) proves root-width fluctuations at each fixed

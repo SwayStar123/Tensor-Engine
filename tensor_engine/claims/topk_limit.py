@@ -223,15 +223,17 @@ REGULAR_UPDATE = ("the update map is regular (`MoeOpt.Regular`): weighted C^{1,1
 MOE_TOPK_TWO_SCALE = Claim(
     name="moe_topk_two_scale",
     used_by="primitives.route (`TWO_SCALE_SELECTION`'s consequence on the single-router layer)",
-    statement=("B5, the executed unbiased selection history of the single-router layer at every horizon, for k ≤ N, "
-               "under any regular update map (`MoeOpt.Regular`; SGD, heavy-ball momentum with decoupled decay and "
-               "Adam on U, Q, v at a coherent-scale eps are instances, `moe_regular_updates`). For a weighted C^{2,1} "
-               "activation, positive weighted C^{2,1} scores (`MoeSmooth`), strictly increasing scores and weighted "
-               "C^{1,1} loss derivatives (`C11W`), the frozen-history logits have B6's coarse keys a and Gaussian "
-               "fluctuation limit `gaussLaw R` (`moe_frozen_gaussian_clt`); if no L^2 class is split on a reachable "
-               "prefix (`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history "
-               "converges in law to the lexicographic history of (a, R). Routed outputs and branch readouts are not "
-               "in the conclusion. The split condition is a premise (counterexamples: docs/research/topk_moe_limit.md). "
+    statement=("B5, the executed unbiased selection history of the single-router layer at every fixed horizon, for "
+               "k ≤ N, under any regular update map (`MoeOpt.Regular`, R). Instances (`moe_regular_updates`): SGD at "
+               "the muP rates; zero-dampening, non-Nesterov heavy ball with a separate decoupled decay; and plain "
+               "bias-corrected Adam on U, Q, v at a fixed positive coherent eps (0 < beta2 < 1) beside a regular rule "
+               "on W, W2 (heavy ball in the instance). Adam on W, W2 is not R. For a weighted C^{2,1} activation, "
+               "positive weighted C^{2,1} scores (`MoeSmooth`), strictly increasing scores and weighted C^{1,1} loss "
+               "derivatives (`C11W`), the frozen-history logits have B6's coarse keys a and Gaussian fluctuation limit "
+               "`gaussLaw R` (`moe_frozen_gaussian_clt`); if no L^2 class is split on a reachable prefix "
+               "(`NoReachableSplit`, exact by `no_reachable_split_iff`), the executed selection history converges in "
+               "law to the lexicographic history of (a, R). Routed outputs and branch readouts are not in the "
+               "conclusion. The split condition is a premise (counterexamples: docs/research/topk_moe_limit.md). "
                + MODEL),
     terms=(),
     conditional_on=("no reachable split of an L^2 class", SMOOTH_MAPS, "strictly increasing scores", REGULAR_UPDATE),
@@ -293,11 +295,12 @@ MOE_SGD_COARSE_KEYS = Claim(
 MOE_REGULAR_UPDATES = Claim(
     name="moe_regular_updates",
     used_by="calculus (`Transform.regular_update`: the transforms whose step is R, so B5 / B6 cover them)",
-    statement=("Instances of R (`MoeOpt.Regular`): SGD at the muP rates, heavy-ball momentum with decoupled weight "
-               "decay, and torch's bias-corrected Adam (`Ops.adamUpdate`) on U, Q, v with a fixed eps > 0 in "
-               "coherent units and 0 < beta2 < 1 beside a heavy-ball rule on W, W2. Adam's first-step direction "
-               "x / (|x| + eps) has derivative 1/eps at 0 and 1/(4 eps) at eps: an eps that falls with width against "
-               "the coherent gradient has no width-uniform C^{1,1} constant, so it is outside R."),
+    statement=("Instances of R (`MoeOpt.Regular`): SGD at the muP rates; zero-dampening, non-Nesterov heavy ball "
+               "with a separate decoupled decay; plain bias-corrected Adam (`Ops.adamUpdate`, fixed betas, no decay) "
+               "on U, Q, v at a fixed eps > 0 in coherent units with 0 < beta2 < 1, beside heavy ball on W, W2. "
+               "Adam's first-step direction x / (|x| + eps) has derivative 1/eps at 0 and 1/(4 eps) at eps, so its "
+               "derivative's Lipschitz constant is at least 3/(4 eps^2): an eps falling with width against the "
+               "coherent gradient has no width-uniform bound."),
     terms=(),
     lean_identity="""
 ∀ (B : ℕ) (η β wd β1 β2 ε : ℝ),
