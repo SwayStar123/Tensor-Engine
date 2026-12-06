@@ -1,3 +1,4 @@
+import Mathlib.MeasureTheory.SpecificCodomains.Pi
 import Mathlib.Tactic.DeriveFintype
 import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
 
@@ -132,13 +133,108 @@ def gramOf {k : ℕ} (b : Probe k → ℝ) (i j : ℕ) : ℝ :=
 def MaskOK (k : ℕ) (b : Probe k → ℝ) : Prop :=
   ∀ u ≤ k, pivot p u = 0 → cholRec (cls p.mat p.tr) (gramOf b) u u = 0
 
+/-- A fixed scalar slice has polynomially weighted Lipschitz increments. -/
+private lemma clampJointPL (f : Slot) (hf : Regular f) : GenX.JointPL (p.clamp f p.star) := by
+  intro a
+  let s : Vec a := fun i => if h : i.val < p.K then p.star ⟨i.val, h⟩ else 0
+  let g := Function.uncurry (f a)
+  obtain ⟨δ, hδ, C, q, hreg⟩ := hf a s
+  refine ⟨‖fderiv ℝ g (s, 0)‖ + |C|, q + 1, fun v w => ?_⟩
+  let r (z : Vec (a + a)) : Vec a := fun i => z (Fin.natAdd a i)
+  have hr (z : Vec (a + a)) : ‖r z‖ ≤ ‖z‖ :=
+    (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => norm_le_pi_norm z (Fin.natAdd a i)
+  let R := ‖v‖ + ‖w‖
+  let B : Set (Vec a × Vec a) := {s} ×ˢ Metric.closedBall 0 R
+  let L := (‖fderiv ℝ g (s, 0)‖ + |C|) * (1 + R) ^ (q + 1)
+  have hR : 0 ≤ R := by positivity
+  have hb (z : Vec (a + a)) (hz : ‖z‖ ≤ R) : (s, r z) ∈ B :=
+    ⟨rfl, by simpa [Metric.mem_closedBall, dist_zero_right] using (hr z).trans hz⟩
+  have hs (x : Vec a × Vec a) (hx : x ∈ B) : x.1 = s := hx.1
+  have hnear (x : Vec a × Vec a) (hx : x ∈ B) : ‖x.1 - s‖ < δ := by
+    simpa [hs x hx] using hδ
+  have hnorm (x : Vec a × Vec a) (hx : x ∈ B) : ‖x.2‖ ≤ R := by
+    have h := hx.2
+    simpa [Metric.mem_closedBall, dist_zero_right] using h
+  have hder (x : Vec a × Vec a) (hx : x ∈ B) : ‖fderiv ℝ g x‖ ≤ L := by
+    have hd := (hreg x (s, 0) (hnear x hx) (by simpa using hδ)).2
+    have he : ‖x - (s, 0)‖ = ‖x.2‖ := by
+      simp [Prod.norm_def, hs x hx]
+    change ‖fderiv ℝ g x - fderiv ℝ g (s, 0)‖ ≤ _ at hd
+    simp only [norm_zero, add_zero, he] at hd
+    have hpow : 1 ≤ (1 + R) ^ (q + 1) := one_le_pow₀ (by linarith)
+    calc
+      ‖fderiv ℝ g x‖ ≤ ‖fderiv ℝ g x - fderiv ℝ g (s, 0)‖ + ‖fderiv ℝ g (s, 0)‖ :=
+        norm_le_norm_sub_add _ _
+      _ ≤ |C| * (1 + R)^q * (1 + R) + ‖fderiv ℝ g (s, 0)‖ := by
+        gcongr
+        exact hd.trans (by
+          gcongr
+          · exact le_abs_self C
+          · exact hnorm x hx
+          · linarith [hnorm x hx])
+      _ ≤ L := by
+        dsimp [L]
+        rw [pow_succ, add_mul]
+        rw [pow_succ] at hpow
+        linarith [mul_le_mul_of_nonneg_left hpow (norm_nonneg (fderiv ℝ g (s, 0)))]
+  have hm := Convex.norm_image_sub_le_of_norm_fderiv_le (f := g) (s := B)
+    (fun x hx => (hreg x x (hnear x hx) (hnear x hx)).1) hder
+    ((convex_singleton s).prod (convex_closedBall 0 R))
+    (hb w (by dsimp [R]; linarith [norm_nonneg v])) (hb v (by dsimp [R]; linarith [norm_nonneg w]))
+  rw [add_assoc 1 ‖v‖ ‖w‖]
+  change |g (s, r v) - g (s, r w)| ≤ L * ‖v - w‖
+  rw [← Real.norm_eq_abs]
+  refine hm.trans (mul_le_mul_of_nonneg_left ?_ (by dsimp [L]; positivity))
+  change max ‖s - s‖ ‖r v - r w‖ ≤ ‖v - w‖
+  rw [sub_self, norm_zero, max_eq_right (norm_nonneg _)]
+  exact hr (v - w)
+
+private lemma seedPrefix_eq_restrict {d k : ℕ} (h : k ≤ d) (z : Vec d) :
+    seedPrefix k z = fun i => z (Fin.castLE h i) := by
+  funext i
+  rw [seedPrefix, eg, dite_eq_left (i.isLt.trans_le h)]
+  rfl
+
 /-- P420 astra (4) [M; P422]. Identify the raw Gram at the resampled empirical parameters with
 the executed input Gram in law (`rowPivot_measure`); the deterministic frozen mask is valid a.s. -/
 lemma mask_ae {k : ℕ} (hk : k < p.K)
     (hz : ∀ u < p.K, pivot p u = 0 → ∀ n (W : p.Draw n),
       GenX.empPivot p.mat p.tr (fun _ => 1) (F p) (S p) n u W = 0) (n : ℕ) :
     ∀ᵐ E ∂rowLaw p.K n, MaskOK p k (avg (probes p k (coeff p k n E)) E) := by
-  sorry
+  let R (E : Rows p.K n) : Rows k n := fun i => seedPrefix k (E i)
+  have hrow : MeasurePreserving (seedPrefix k) (stdPi p.K) (stdPi k) := by
+    rw [show seedPrefix k = _ from funext (seedPrefix_eq_restrict hk.le)]
+    exact ⟨measurable_restrict_castLE hk.le, stdPi_map_castLE p.K k hk.le⟩
+  have hR : MeasurePreserving R (rowLaw p.K n) (rowLaw k n) :=
+    measurePreserving_pi (fun _ : Fin n => stdPi p.K) (fun _ => stdPi k) (fun _ => hrow)
+  have hφ := clampJointPL p p.φ p.regφ
+  have hψ := clampJointPL p p.ψ p.regψ
+  have hzero (u : ℕ) (hu : u ≤ k) (h0 : pivot p u = 0) :
+      ∀ᵐ E ∂rowLaw p.K n, cholRec (cls p.mat p.tr)
+        (gramOf (avg (probes p k (coeff p k n E)) E)) u u = 0 := by
+    have hl := GenX.rowPivot_measure p.mat p.tr (fun _ => 1) hφ hψ (n := n) hk.le hu
+    have hempty : {Ws : p.Draw n | GenX.empPivot p.mat p.tr (fun _ => 1) (F p) (S p) n u Ws ≠ 0}
+        = ∅ := by
+      ext Ws
+      simp [hz u (hu.trans_lt hk) h0 n Ws]
+    rw [hempty, measure_empty] at hl
+    have hae := ae_iff.mpr hl
+    rw [show Limits.weightLaw n k = _ from hR.map_eq.symm] at hae
+    have hpull := ae_of_ae_map hR.aemeasurable hae
+    filter_upwards [hpull] with E hE
+    rw [cholRec_congr (cls p.mat p.tr) u (Γ' := GenX.empGramM (fun _ => 1) (F p) (coeff p k n E)
+      (fun i => GenX.zG p.mat p.tr (fun _ => 1) (F p) k (coeff p k n E) (R E i)))]
+    · exact hE
+    · intro a b ha hb
+      have ha' : a < k + 1 := Nat.lt_succ_of_le (ha.trans hu)
+      have hb' : b < k + 1 := Nat.lt_succ_of_le (hb.trans hu)
+      simp only [gramOf, dite_eq_left ha', dite_eq_left hb', avg, probes, GenX.empGramM, R,
+        Pi.smul_apply, Finset.sum_apply, smul_eq_mul, div_eq_mul_inv]
+      exact mul_comm _ _
+  exact ae_all_iff.2 fun u => by
+    by_cases hu : u ≤ k ∧ pivot p u = 0
+    · exact (hzero u hu.1 hu.2).mono fun _ he _ _ => he
+    · exact ae_of_all _ fun _ h h0 => (hu ⟨h, h0⟩).elim
 
 def popStats (k : ℕ) := ∫ z, probes p k (center p k) z ∂stdPi p.K
 
@@ -148,11 +244,177 @@ def HasCholChart (k : ℕ) : Prop :=
       (∀ᶠ b in 𝓝 (popStats p k), MaskOK p k b → ∀ i j,
         L b i j = cholRec (cls p.mat p.tr) (gramOf b) i j) ∧ MaskOK p k (popStats p k)
 
+/-- At fixed parameters, all probes have Gaussian-integrable polynomial growth. -/
+private lemma probes_integrable {k : ℕ} (hk : k ≤ p.K) (θ : GenX.ParG k) :
+    ∀ c, Integrable (fun z => probes p k θ z c) (stdPi p.K) := by
+  let st (t : GenX.ParG k) (z : Vec p.K) := GenX.stG p.mat p.tr (fun _ => 1) (F p) k t (seedPrefix k z)
+  have hφ := clampJointPL p p.φ p.regφ
+  have hψ := clampJointPL p p.ψ p.regψ
+  have hnorm (z : Vec p.K) : ‖seedPrefix k z‖ ≤ ‖z‖ := by
+    rw [seedPrefix_eq_restrict hk]
+    exact (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => norm_le_pi_norm z (Fin.castLE hk i)
+  have hsub (z w : Vec p.K) : ‖seedPrefix k z - seedPrefix k w‖ ≤ ‖z - w‖ := by
+    rw [show seedPrefix k z - seedPrefix k w = seedPrefix k (z - w) by
+      simp only [seedPrefix_eq_restrict hk]
+      rfl]
+    exact hnorm (z - w)
+  have hst (j : Fin k) (q : Fin 2) : LocPL (fun t z => st t z j q) θ :=
+    (GenX.locPL_stGM p.mat p.tr (fun _ => 1) (F p) hφ k θ j q).comp_lip
+      (g := id) rfl (fun _ _ => le_rfl) hsub hnorm
+  have hx (a : ℕ) : LocPL (fun t z => GenX.inpM (fun _ => 1) (F p) t k a (fun j => st t z j 0)) θ :=
+    (GenX.locPL_inp_zGM p.mat p.tr (fun _ => 1) (F p) hφ θ a).comp_lip
+      (g := id) rfl (fun _ _ => le_rfl) hsub hnorm
+  have hev (j : ℕ) : LocPL (fun (_ : GenX.ParG k) (z : Vec p.K) => eg (seedPrefix k z) j) θ :=
+    (locPL_eg (θ₀ := θ) (m := k) j).comp_lip (g := id) rfl (fun _ _ => le_rfl) hsub hnorm
+  have ha (j : ℕ) : LocPL (fun t z => GenX.aRow p.mat p.tr t (st t z) (eg (seedPrefix k z)) j) θ :=
+    GenX.locPL_aRowM p.mat p.tr (P := id) (GenX.locPL_pgM θ) hst hev j
+  have hm : LocPL (fun t z => S p k (fun i => GenX.pg t 4 i i) (fun i => st t z i 0)) θ :=
+    (GenX.locPL_mom_zGM p.mat p.tr (fun _ => 1) (F p) hφ hψ θ).comp_lip
+      (g := id) rfl (fun _ _ => le_rfl) hsub hnorm
+  have hp (c : Probe k) : LocPL (fun t z => probes p k t z c) θ := by
+    cases c with
+    | gram i j => exact (hx i).mul (hx j)
+    | noise t => exact (locPL_sg hst 1 t).mul (locPL_eg k)
+    | ansIn t => exact (ha t).mul (hx k)
+    | ansDir t u => exact (ha t).mul (locPL_sg hst 1 u)
+    | moment => exact hm
+  intro c
+  obtain ⟨C, q, _, hb⟩ := (hp c).growth
+  exact integrable_stdPi_of_growth (hp c).continuous_at₀.aestronglyMeasurable
+    (fun z => hb θ z (by simp))
+
+/-- The diagonal at the population probes is the pivot at its own stage. -/
+private lemma popStats_diag {k u : ℕ} (hk : k ≤ p.K) (hu : u ≤ k) :
+    cholRec (cls p.mat p.tr) (gramOf (popStats p k)) u u = pivot p u := by
+  have hφ := clampJointPL p p.φ p.regφ
+  unfold pivot
+  refine cholRec_congr (cls p.mat p.tr) u (fun a b ha hb => ?_) u
+  have ha' : a < k + 1 := Nat.lt_succ_of_le (ha.trans hu)
+  have hb' : b < k + 1 := Nat.lt_succ_of_le (hb.trans hu)
+  rw [gramOf, dite_eq_left ha', dite_eq_left hb', popStats, eval_integral (probes_integrable p hk (center p k))]
+  let x (c : ℕ) (z : Vec k) :=
+    GenX.inpM (fun _ => 1) (F p) (center p k) k c
+      (GenX.zG p.mat p.tr (fun _ => 1) (F p) k (center p k) z)
+  change (∫ z, x a (seedPrefix k z) * x b (seedPrefix k z) ∂stdPi p.K) = _
+  have hx (c : ℕ) : Continuous (x c) :=
+    (GenX.locPL_inp_zGM p.mat p.tr (fun _ => 1) (F p) hφ (center p k) c).continuous_at₀
+  simp_rw [seedPrefix_eq_restrict hk]
+  rw [integral_stdPi_castLE hk (g := fun z => x a z * x b z) ((hx a).mul (hx b))]
+  exact GenX.gramGM_stage p.mat p.tr (fun _ => 1) hφ hu ha hb
+
+/-- Cholesky recursion with discarded columns held constant. -/
+private def maskedChol {k : ℕ} (b : Probe k → ℝ) (i j : ℕ) : ℝ :=
+  if pivot p j = 0 then 0
+  else if h : j < i then
+    if cls p.mat p.tr j = cls p.mat p.tr i then
+      (gramOf b i j - ∑ t : Fin j, if cls p.mat p.tr t = cls p.mat p.tr i then
+        maskedChol b j t * maskedChol b i t else 0) / maskedChol b j j
+    else 0
+  else if j = i then
+    Real.sqrt (gramOf b i i - ∑ t : Fin i, if cls p.mat p.tr t = cls p.mat p.tr i then
+      maskedChol b i t ^ 2 else 0)
+  else 0
+termination_by (i, j)
+decreasing_by
+  all_goals first
+    | exact Prod.Lex.left _ _ h
+    | exact Prod.Lex.right _ (by omega)
+
+private lemma maskedChol_eq {k : ℕ} {b : Probe k → ℝ} (hb : MaskOK p k b) :
+    ∀ i ≤ k, ∀ j, maskedChol p b i j = cholRec (cls p.mat p.tr) (gramOf b) i j := by
+  intro i
+  induction i using Nat.strong_induction_on with
+  | _ i ih =>
+    intro hi j
+    induction j using Nat.strong_induction_on with
+    | _ j hj =>
+      rcases lt_trichotomy j i with h | heq | h
+      · by_cases hc : cls p.mat p.tr j = cls p.mat p.tr i
+        · rw [cholRec_lt_same _ _ h hc, maskedChol, dite_eq_left h, ite_eq_left hc]
+          by_cases h0 : pivot p j = 0
+          · rw [ite_eq_left h0, hb j (h.le.trans hi) h0, div_zero]
+          · rw [ite_eq_right h0, ih j h (h.le.trans hi) j]
+            congr 2
+            exact Finset.sum_congr rfl fun t _ => by rw [ih j h (h.le.trans hi) t, hj t t.isLt]
+        · rw [cholRec_lt_ne _ _ h hc, maskedChol, dite_eq_left h, ite_eq_right hc, ite_self]
+      · subst j
+        rw [maskedChol, dite_eq_right (lt_irrefl i), ite_eq_left rfl]
+        by_cases h0 : pivot p i = 0
+        · rw [ite_eq_left h0, hb i hi h0]
+        · rw [ite_eq_right h0, cholRec_diag]
+          congr 2
+          exact Finset.sum_congr rfl fun t _ => by rw [hj t t.isLt]
+      · rw [cholRec_gt _ _ h, maskedChol, dite_eq_right (not_lt_of_ge h.le), ite_eq_right h.ne', ite_self]
+
 /-- P420 astra (4) [M; P422]. Smooth extension of the Cholesky table at the population probes.
 Force a discarded diagonal and its column to constant zero; sqrt and inverse on retained pivots are smooth. -/
 lemma chol_chart {k : ℕ} (hk : k < p.K) :
     HasCholChart p k := by
-  sorry
+  have hp := fun u hu => popStats_diag p hk.le (u := u) hu
+  have hb : MaskOK p k (popStats p k) := fun u hu h0 => (hp u hu).trans h0
+  refine ⟨fun b i j => maskedChol p b i j, ?_,
+    Filter.Eventually.of_forall (fun b hm i j => maskedChol_eq p hm i (Nat.le_of_lt_succ i.isLt) j), hb⟩
+  have hG (i j : ℕ) : DifferentiableAt ℝ (fun b : Probe k → ℝ => gramOf b i j) (popStats p k) := by
+    unfold gramOf
+    split
+    · split
+      · exact differentiableAt_pi.1 differentiableAt_id _
+      · exact differentiableAt_const _
+    · exact differentiableAt_const _
+  have hd : ∀ i ≤ k, ∀ j, DifferentiableAt ℝ (fun b => maskedChol p b i j) (popStats p k) := by
+    intro i
+    induction i using Nat.strong_induction_on with
+    | _ i ih =>
+      intro hi j
+      induction j using Nat.strong_induction_on with
+      | _ j hj =>
+        by_cases h0 : pivot p j = 0
+        · convert (differentiableAt_const (c := (0 : ℝ)) (x := popStats p k)) using 1
+          funext b
+          rw [maskedChol, ite_eq_left h0]
+        rcases lt_trichotomy j i with h | heq | h
+        · by_cases hc : cls p.mat p.tr j = cls p.mat p.tr i
+          · have hs : DifferentiableAt ℝ (fun b => ∑ t : Fin j, if cls p.mat p.tr t = cls p.mat p.tr i
+                then maskedChol p b j t * maskedChol p b i t else 0) (popStats p k) := by
+              refine DifferentiableAt.fun_sum fun t _ => ?_
+              by_cases ht : cls p.mat p.tr t = cls p.mat p.tr i
+              · simpa only [ite_eq_left ht] using (ih j h (h.le.trans hi) t).fun_mul (hj t t.isLt)
+              · simpa only [ite_eq_right ht] using
+                  (differentiableAt_const (c := (0 : ℝ)) (x := popStats p k))
+            have hn : maskedChol p (popStats p k) j j ≠ 0 := by
+              rw [maskedChol_eq p hb j (h.le.trans hi) j, hp j (h.le.trans hi)]
+              exact h0
+            have he := ((hG i j).fun_sub hs).fun_mul ((ih j h (h.le.trans hi) j).fun_inv hn)
+            convert he using 1
+            funext b
+            rw [maskedChol, ite_eq_right h0, dite_eq_left h, ite_eq_left hc, div_eq_mul_inv]
+          · convert (differentiableAt_const (c := (0 : ℝ)) (x := popStats p k)) using 1
+            funext b
+            rw [maskedChol, ite_eq_right h0, dite_eq_left h, ite_eq_right hc]
+        · subst j
+          let rad (b : Probe k → ℝ) := gramOf b i i - ∑ t : Fin i,
+              if cls p.mat p.tr t = cls p.mat p.tr i then maskedChol p b i t ^ 2 else 0
+          have hr : DifferentiableAt ℝ rad (popStats p k) := by
+            refine (hG i i).fun_sub (DifferentiableAt.fun_sum fun t _ => ?_)
+            by_cases ht : cls p.mat p.tr t = cls p.mat p.tr i
+            · simpa only [ite_eq_left ht] using (hj t t.isLt).fun_pow 2
+            · simpa only [ite_eq_right ht] using
+                (differentiableAt_const (c := (0 : ℝ)) (x := popStats p k))
+          have hr0 : rad (popStats p k) ≠ 0 := by
+            intro hz
+            apply h0
+            rw [← hp i hi, ← maskedChol_eq p hb i hi i, maskedChol, ite_eq_right h0,
+              dite_eq_right (lt_irrefl i), ite_eq_left rfl]
+            change Real.sqrt (rad (popStats p k)) = 0
+            rw [hz, Real.sqrt_zero]
+          convert hr.sqrt hr0 using 1
+          funext b
+          rw [maskedChol, ite_eq_right h0, dite_eq_right (lt_irrefl i), ite_eq_left rfl]
+        · convert (differentiableAt_const (c := (0 : ℝ)) (x := popStats p k)) using 1
+          funext b
+          rw [maskedChol, ite_eq_right h0, dite_eq_right (not_lt_of_ge h.le), ite_eq_right h.ne']
+  exact differentiableAt_pi.2 fun i => differentiableAt_pi.2 fun j =>
+    hd i (Nat.le_of_lt_succ i.isLt) j
 
 def statsPair (k n : ℕ) (E : Rows p.K n) :=
   (coeff p k n E, avg (probes p k (coeff p k n E)) E)
