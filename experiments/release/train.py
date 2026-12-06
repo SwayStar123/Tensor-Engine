@@ -33,6 +33,7 @@ from torch.distributed.checkpoint.state_dict import (
 )
 import torch.nn.functional as F
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from tensor_engine.errors import DerivationError
 from tensor_engine.observed import observed
 

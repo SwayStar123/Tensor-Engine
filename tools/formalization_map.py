@@ -716,6 +716,7 @@ ASSUMPTION_DISPOSITIONS = {
     "sinkhorn logits within the retention bound": "checked on the executed logits of the base build (`validate.sinkhorn_logit_range`) — it places a downstream crossover location only, never an exponent",
     "pool output at its premised base value": "checked on the executed pooled output of the base build (`validate.pool_output_floor`) — it places a downstream crossover location only, never an exponent",
     "upstream floored rows above eps": "checked on the executed rows of the floored norms it names (`validate.upstream_floor_rows`) — it places a downstream crossover location only, never an exponent",
+    "divisor rows above eps at the build": "checked at init on the divisor's own rows at the build it confirms (`validate.divisor_rows`) — it places only that build on the eps-free branch where no crossover location is derived, never an exponent",
     "floored divisor attenuation attained at init": "conditional modelling assumption — the eps-aware rule's output scale is an upper bound under every row law; attained only where a share of rows keeps its moment of its mean's order",
     "floored divisor attenuation attained in training": "conditional modelling assumption — the same row-law premise on every training step's rows",
     "floored divisor gradient at its mean moment at init": "conditional modelling assumption — the backward through a floored divisor is read at the mean moment; the rows' joint law of cotangent and moment is not derived",

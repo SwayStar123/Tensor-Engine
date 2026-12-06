@@ -16,6 +16,7 @@ from pathlib import Path
 import torch
 import torch.distributed as dist
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments.release import arms
 from tensor_engine import factor_branches
 from tensor_engine.errors import DerivationError

@@ -22,12 +22,15 @@ from __future__ import annotations
 import argparse
 import contextlib
 import math
+import sys
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments.models.frontier import REPLICAS
 from tensor_engine import ADAM
 from tensor_engine.crossover import FLOORED_DIVISOR

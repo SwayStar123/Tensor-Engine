@@ -28,10 +28,11 @@ from torch.utils._python_dispatch import (TorchDispatchMode, _get_current_dispat
                                           is_traceable_wrapper_subclass)
 from torch.utils.weak import WeakTensorKeyDictionary
 
+from . import frontend
 from .frontend import _leaf_functions, _state_restored
 
 # frames of no user call site: torch's own, the tracer's and the observer's
-_SKIPPED = (os.path.dirname(torch.__file__) + os.sep, os.path.join(os.path.dirname(__file__), "frontend.py"), __file__)
+_SKIPPED = (os.path.dirname(torch.__file__) + os.sep, frontend.__file__, __file__)
 _FRAME = re.compile(r'File "(.+)", line (\d+)')
 
 
@@ -532,16 +533,13 @@ def _passed(given) -> tuple:
 
 
 def _delivers(given, passed: list, structure) -> bool:
-    """Whether ``given`` is what was ``passed`` (`_passed`): alike in structure, each tensor the very object passed,
-    unwritten since (its version counter unmoved; an inference tensor keeps none), each other leaf equal."""
+    """Whether ``given`` is what was ``passed`` (`_passed`): alike in structure, each leaf the very object passed, a
+    tensor unwritten since (its version counter unmoved; an inference tensor keeps none)."""
     leaves, delivered = pytree.tree_flatten(given)
     if delivered != structure:
         return False
     for (a, version), b in zip(passed, leaves):
-        if isinstance(a, torch.Tensor):
-            if b is not a or version is None or _versioned(b) != version:
-                return False
-        elif type(a) is not type(b) or (a is not b and a != b):
+        if b is not a or isinstance(a, torch.Tensor) and (version is None or _versioned(b) != version):
             return False
     return True
 
