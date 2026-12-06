@@ -4,7 +4,8 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
+from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules,
+                           solve)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (
     DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Coherence, Propagation)
@@ -13,29 +14,23 @@ from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.primitives import depth_read, residual
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Change, Require, semantics
+from tests.executed_step import executed_lr_eps
 from tests.patching import patch_claim, patch_depth_coherence
 
 
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
 def test_zero_init_writer_obeys_one_step_depth_rules(alpha):
-    graph = prenorm_mlp_stack(Mono.of(depth=-alpha))
-    derivations = {
-        optimizer: derive_for(
-            graph,
-            optimizer,
-            Assumptions(),
-            init_independent_of=("depth",),
-            init={"W_b": "zero"},
-        )
-        for optimizer in (SGD, ADAM)
-    }
-
-    assert all(derivation.issues == [] for derivation in derivations.values())
-    sgd = parameterize(derivations[SGD], SGD)["W_b"]
-    adam = parameterize(derivations[ADAM], ADAM)["W_b"]
-    assert sgd.lr.get("depth") == 2 * alpha - 1
-    assert adam.lr.get("depth") == alpha - 1
-    assert adam.lr.get("width") == -1
+    """The zero-init writer behind a branch multiplier L^-alpha moves the stream by L^-1 per block, so its stored
+    update is L^(alpha - 1); its lr is what each executed step asks for at that update (`tests.executed_step`):
+    L^(alpha - 1) for a normalised step, L^(2 alpha - 1) for SGD, whose gradient carries the multiplier."""
+    multiplier = Mono.of(depth=-alpha)
+    graph = prenorm_mlp_stack(multiplier)
+    for optimizer in (SGD, ADAM, LION, MUON):
+        derivation = derive_for(graph, optimizer, Assumptions(), init_independent_of=("depth",), init={"W_b": "zero"})
+        assert derivation.issues == []
+        r, rule = derivation.params["W_b"], parameterize(derivation, optimizer)["W_b"]
+        assert r.mu.get("depth") == -1 - multiplier.get("depth")
+        assert rule.lr == executed_lr_eps(optimizer, r, rule.multiplier)[0], optimizer.name
 
 
 def _stream_updates(monkeypatch, graph=None, **kwargs):

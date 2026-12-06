@@ -35,7 +35,7 @@ BATCH, SEQ, SEEDS = 4, 8, 48
 # (SGD); without the norm 3% and 9% low (the readout's signals are coherent across the K = 32 uses, read as
 # independent), which the paired ratio does not cancel
 GAIN_BUDGET, RATIO_BUDGET = 0.05, 0.10
-# the first-step readings' model error elsewhere (`tests/first_step_mhc_cases.py` BUDGET): a graph's gains without the
+# the first-step readings' model error elsewhere (`tests/first_step_mhc_cases.py` `gain_budget`): a graph's gains without the
 # norm under test (W at most 8% (Adam), 18% (SGD) low with dropout, measured), and a norm of a relu MLP's output
 CONTROL_BUDGET = {ADAM: 0.15, SGD: 0.25}
 

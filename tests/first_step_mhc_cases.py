@@ -1,6 +1,7 @@
 """mHC first-step predictions and float64 execution checks at hashed seeds."""
 from tensor_engine.objectives import CROSS_ENTROPY
 import math
+from fractions import Fraction
 
 import numpy as np
 
@@ -17,8 +18,10 @@ from tests.step_constants_cases import hashed_seeds
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64, "half": 16, "joined": 64}
 BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 48, 5
-# Model error plus two measured standard errors. SGD's energy gain has twice the sign gain's relative error.
-BUDGET = {"adam": 0.15, "sgd": 0.25, "muon": 0.15}
+# The model error a predicted gain may carry (two measured standard errors are added): the gain <g, step(g)> has degree
+# 1 + e in the gradient (e: the step's, `Optimizer.noise_powers`), so the gradient model's relative error enters it 1 + e
+# times (SGD's energy gain twice a sign gain's); the step direction's own model error once.
+GRADIENT_ERROR, DIRECTION_ERROR = Fraction(1, 10), Fraction(1, 20)
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON}
 ZERO = 1e-9
 PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)
@@ -394,11 +397,18 @@ def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
     return {key: np.array([run[key] for run in runs]) for key in runs[0]}
 
 
+def gain_budget(optimizer, r) -> float:
+    """The model error ``r``'s predicted first-step gain may carry."""
+    degree = optimizer.noise_powers(r.param, r.geometry)[0]
+    return float(GRADIENT_ERROR * (1 + degree) + DIRECTION_ERROR)
+
+
 def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS, *, measured=None):
     """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one:
     (key, predicted, measured mean, its standard error)."""
     if measured is None:
         measured = _measured(case, name, batch, seq, seeds)
+    optimizer, (_, derivation) = OPTIMIZERS[name], _case_derivation(case, OPTIMIZERS[name])
     total = sum(gains.mean() for gains in measured.values())
     misses = []
     for key, gains in measured.items():
@@ -410,7 +420,7 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
         if pred <= PREDICTED_ZERO * total:
             if abs(mean) > ZERO * total:
                 misses.append((key, pred, mean, se))
-        elif abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
+        elif abs(pred / mean - 1.0) > gain_budget(optimizer, derivation.params[key[0]]) + 2.0 * se / mean:
             misses.append((key, pred, mean, se))
     return misses
 

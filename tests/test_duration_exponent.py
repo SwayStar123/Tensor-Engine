@@ -9,9 +9,11 @@ import tensor_engine as te
 from tensor_engine.calculus import Elementwise, Identity, Orthogonal
 from tensor_engine.exponents import is_mono
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import (BETA_CLOCK_KEPT, COUPLED_L2_BALANCE, FILTERED_RMS, NO_ISO_HORIZON_FAMILY,
                                STEP_DIFFUSION_RESPONSE, UNREAD_DURATION_EXPONENT, Exposure, Undetermined,
                                asserted_duration_exponent, matched_horizon, schedule)
+from tests import references as ref
 
 MATCHED, OTHER = Fraction(-1, 2), Fraction(-1, 5)
 B, D = te.Mono.of(batch=1), te.Mono.of(tokens=1)
@@ -44,26 +46,45 @@ def _schedules(scale, exposure=Exposure()):
             for label, t in TRANSFORMS.items()}
 
 
+def _noise(transform, one_minus_beta1) -> Fraction:
+    """The batch power of the noise the step normalises by: the gradient's, B^-1/2, or where it normalises after its
+    momentum filter that filter's, B^-1/2 (1 - beta1)^1/2."""
+    return Fraction(-1, 2) + (one_minus_beta1.get("batch") / 2 if transform.normalises_after_filter else 0)
+
+
+def _drift_matched(transform, one_minus_beta1, batch, tokens, gamma):
+    """lr + gain at the weak force: a step of gradient degree e (`Transform.homogeneity`) on noise s moves its weight by
+    lr s^(e - 1) per step against the mean gradient, B^-1 steps per token, so lr ~ B s^(1 - e) D^gamma_D."""
+    return batch * (1 + (1 - transform.homogeneity.gradient) * _noise(transform, one_minus_beta1)) + tokens * gamma
+
+
 @pytest.mark.parametrize("gamma", [MATCHED, OTHER])
-def test_adam_and_sgd_follow_the_reduction_rule(gamma):
-    """P135's rule: lr ~ B^(1 - a) D^gamma_D, a = 1/2 for Adam and 0 for SGD (heavy ball: lr times its gain), eps ~
-    B^-1/2 and per-step decay ~ B/D; the matched horizon is gamma_D = -1/2 for both, so -1/2 is the old rule."""
-    results = _schedules(te.TrainingScale.noise_dominated(duration_exponent=gamma))
-    for label, a in (("adam_slow", Fraction(1, 2)), ("adam_hybrid", Fraction(1, 2)), ("adam_fixed", Fraction(1, 2)),
-                     ("sgd_fixed", 0), ("heavy_ball", 0)):
-        r = results[label]
-        assert r.lr + r.gain == B * (1 - a) + D * gamma, label
+@pytest.mark.parametrize("scale", NOISE, ids=NOISE)
+def test_every_joint_rule_matches_the_drift_per_token(scale, gamma):
+    """At the parameter's own batch and tokens: lr + gain is `_drift_matched` (Adam's B^1/2 is Malladi et al.'s
+    square-root rule, SGD's B^1 the linear rule, a slow sign step's B^1 its filter's averaged noise), eps the noise to the
+    degree of what it is added to, the per-step decay B/D; the premise names the transform's own matched horizon.
+    Planted: SGD's batch power for a normalised step, or a memory class moving it where no filter normalises."""
+    make, exposure = NOISE[scale]
+    batch, tokens = B + exposure.scale, D + exposure.scale
+    unasserted = _schedules(make(None), exposure)
+    for label, r in _schedules(make(gamma), exposure).items():
+        if not is_mono(r.lr):
+            continue
+        transform, damped = TRANSFORMS[label], TRANSFORMS[label].homogeneity.damped
+        assert r.lr + r.gain == _drift_matched(transform, r.one_minus_beta1, batch, tokens, gamma), label
+        assert r.eps == (None if damped is None else batch * (damped * _noise(transform, r.one_minus_beta1))), label
         assert r.weight_decay_decoupled == B - D and r.weight_decay == r.weight_decay_decoupled - r.lr
-        assert asserted_duration_exponent(gamma, MATCHED) in r.assumes
-    for label in ("adam_slow", "adam_hybrid", "adam_fixed"):
-        assert results[label].eps == B * Fraction(-1, 2)
+        assert asserted_duration_exponent(gamma, matched_horizon(unasserted[label].lr)) in r.assumes
 
 
 def test_the_matched_horizon_is_each_transforms_own_duration_power():
-    """A sign step on a slow clock matches at D^-1, not -1/2 (its batch power is B^1): the premise names it."""
-    lion = _schedules(te.TrainingScale.noise_dominated(duration_exponent=OTHER))["lion"]
-    assert lion.lr == B + D * OTHER
-    assert asserted_duration_exponent(OTHER, Fraction(-1)) in lion.assumes
+    """Adam's matched horizon D^-1/2 is Complete(d)P's lr cell (Malladi et al.'s rule at kappa = m_B / m_D); a sign step
+    on a slow clock matches at D^-1, the unverified p9's lr ~ K^-1 at a fixed batch."""
+    unasserted = _schedules(te.TrainingScale.noise_dominated(duration_exponent=None))
+    assert matched_horizon(unasserted["adam_slow"].lr) == ref.COMPLETE_D_P_SCHEDULE["lr"].get("tokens")
+    assert matched_horizon(unasserted["lion"].lr) == ref.PRO_ANSWER_CLAIMS["P9_SIGN_SLOW_EMA"]["lr_along_steps"].get(
+        "tokens")
 
 
 @pytest.mark.parametrize("scale", NOISE, ids=NOISE)
@@ -168,8 +189,10 @@ def test_shipped_api_carries_the_premise_into_rules_and_export():
     training = te.TrainingScale.noise_dominated(duration_exponent=OTHER)
     d, rules = _rules(training)
     _, plain = _rules(None)
+    graph, geometry = d.graph, param_geometry(d.graph)
     for name, rule in rules.items():
-        assert rule.lr - plain[name].lr == B / 2 + D * OTHER
+        transform = te.ADAM.transform_for(graph.params[name], geometry[name])
+        assert rule.lr - plain[name].lr == _drift_matched(transform, rule.one_minus_beta1, B, D, OTHER)
         assert asserted_duration_exponent(OTHER, MATCHED) in rule.assumes
     data = te.export_rules(d, rules, optimizer=te.ADAM, training=training,
                            base_sizes={"width": 32, "batch": 8, "tokens": 1024})
