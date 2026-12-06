@@ -322,6 +322,26 @@ def test_target_scale_rejects_missing_and_unknown_axes():
                        base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99), reference=t.bases, stock=True)
 
 
+def test_a_traced_build_outside_the_ranges_a_side_was_compared_over_is_refused():
+    """`Traced.param_groups` reads ``scale`` and ``reference`` as the sizes a rule's side was compared over
+    (`Rule.checked_ranges`): Adam's mean side over batch in [8, 16] renders at 16 and refuses 32, and a reference
+    there too."""
+    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"},
+              scale_bases={"batch": 8, "tokens": 1_000}, objective=CROSS_ENTROPY)
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 16), ("tokens", 1_000, 1_000)),
+                             mean_noise_ratio=100)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=training)
+
+    def groups(batch, reference=t.bases):
+        return t.param_groups(MLP(64), rules, {"width": 64, "batch": batch, "tokens": 1_000}, base_lr=0.2,
+                              base_eps=1e-6, base_betas=(0.9, 0.99), reference=reference, stock=True)
+    assert len(groups(16)) == len(rules)
+    with pytest.raises(DerivationError, match=r"compared over batch in \[8, 16\] only, and the build's batch is 32"):
+        groups(32)
+    with pytest.raises(DerivationError, match="the base build's batch is 32"):
+        groups(16, t.bases | {"batch": 32})
+
+
 def test_scale_bases_cannot_replace_a_traced_stack_base():
     with pytest.raises(ValueError, match="scaling axis 'depth' already has a base value"):
         trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"},

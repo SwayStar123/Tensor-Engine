@@ -1086,7 +1086,8 @@ class Traced:
         model is built at; ``base_steps``, ``moving``, ``confirmed`` and ``strict`` as `torch_bridge.param_groups` takes
         them. The base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale)
         / F(reference), so both builds must lie on the branch the rules rest on: the target checked with ``confirmed``,
-        the reference with ``reference_confirmed`` (each build's own evidence, `parameterization.require_branch`)."""
+        the reference with ``reference_confirmed`` (each build's own evidence, `parameterization.require_branch`), and
+        in the ranges a rule's side was compared over (`Rule.checked_ranges`, in ``scale``'s units)."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving, strict))
@@ -1115,7 +1116,8 @@ class Traced:
                             base_betas=spec.base_betas, base_steps=base_steps,
                             member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
                             branch_reference=tuned, stock=spec.stock, strict=spec.strict,
-                            sizes=(builds.target_sizes, builds.reference_sizes))
+                            sizes=(builds.target_sizes, builds.reference_sizes), base_axis_sizes=reference,
+                            axis_sizes=scale)
 
     def builds(self, model: nn.Module, scale: Mapping[str, float], reference: Mapping[str, float]) -> Builds:
         """``model``, the traced model built at ``scale``, and the build at ``reference`` as a step coefficient moves

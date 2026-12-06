@@ -37,8 +37,8 @@ import numpy as np
 from ._scalar import full_rank_rms_width
 from . import certified
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
-                          Stated, Structure)
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, InvariantDescent,
+                          Monotonicity, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -221,6 +221,7 @@ class Optimizer:
             damping=damping,
             second_moment_sized=self.second_moment_sized(param, geometry),
             memory_clocks=self.memory_clocks_for(param, geometry),
+            geometry=geometry,
         )
 
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
@@ -483,6 +484,8 @@ class TransformRuleData:
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
+    invariant_descent: InvariantDescent | None = None    # its step's map's (`Transform.invariant_descent`)
+    rank_capped: bool = False    # its cap leaves its counted rank below its read fans (`cap_binds`)
 
     def __post_init__(self):
         if self.damping is not None:
@@ -513,8 +516,9 @@ class TransformRuleData:
 
 def transform_rule_data(transform: "Transform", *, memory_class=None, output=None, damping=...,
                         second_moment_sized=None, keeps_second_moment=None,
-                        memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
-    """Resolve the duration-rule declaration for an executed transform."""
+                        memory_clocks: MemoryClocks | None = None, geometry=None) -> TransformRuleData:
+    """Resolve the duration-rule declaration for an executed transform; ``geometry``: its parameter's, whose fans say
+    whether the transform's rank cap binds (`cap_binds`)."""
     return TransformRuleData(
         transform=transform,
         memory_class=MemoryClass(memory_class or transform.memory_class),
@@ -531,6 +535,8 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
         response_claims=transform.response_claims,
         response_scope=transform.response_scope,
         monotonicity=transform.monotonicity,
+        invariant_descent=transform.invariant_descent,
+        rank_capped=cap_binds(transform, geometry),
     )
 
 
@@ -600,6 +606,10 @@ class Transform:
     # response under noise needs (`sde.schedule` states a refutation where the fixed-memory response is underived);
     # None: not declared
     monotonicity = None
+    # its step is a function of its filtered state alone, equivariant under an irreducible orthogonal group and positive
+    # along that state (`assumptions.InvariantDescent`), which `sde.schedule` reads where it is not monotone; None: not
+    # declared
+    invariant_descent = None
     # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
     # and the pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative,
     # remainder, covariance bounds and the tie to the executed op; `response_scope` says what they leave open. Empty:
@@ -1306,6 +1316,12 @@ SIGN_MONOTONICITY = Monotonicity(True, Stated(
     "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
     "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
     "<Sign(A) - Sign(B), A - B> >= 0."))
+SIGN_DESCENT = InvariantDescent(Stated(
+    "sign descends along its state",
+    "Sign(R) is a function of its filtered state R alone, equivariant under the signed permutations of the entries "
+    "(absolutely irreducible on them; they hold signed row by signed column permutations, each absolutely "
+    "irreducible), with "
+    "<Sign(R), R> = |R|_1 > 0 for R != 0 and <Sign(R)_i, R_i> = |R_i|_1 > 0 for every nonzero row."), rows=True)
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1363,6 +1379,10 @@ class Elementwise(Transform):
     @property
     def monotonicity(self):
         return None if self.damped else SIGN_MONOTONICITY     # the Adam family's is not declared
+
+    @property
+    def invariant_descent(self):
+        return None if self.damped else SIGN_DESCENT     # the Adam family reads a second moment of its own
 
     @property
     def row_blocks(self):
@@ -1635,6 +1655,8 @@ class Elementwise(Transform):
     def momentum_filter(self, betas):
         if self.damped:
             return Filter.ema(betas[0])
+        if betas[1] == 0:       # Lion's m is the previous gradient: its argument's two taps
+            return Filter((1 - betas[0], betas[0]))
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
     def correlation_map(self, rows, cols):  # boundary: float — executed direction's map
@@ -2052,6 +2074,23 @@ def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform)
     return transform.cap is None or read_rank(geometry, transform).size.le(_cap_size(transform.cap))
 
 
+def cap_binds(transform: Transform, geometry: ParamGeometry | None) -> bool:
+    """Whether ``transform``'s cap (a declared rank, or the counted one a rank "auto" resolved to) leaves its counted
+    rank below its read fans, on some ray or at the base build (`read_rank`'s counts): any cap where ``geometry`` or
+    its base counts (`counts_declared`) are not given or not read (uses at different routed shares)."""
+    if transform.cap is None:
+        return False
+    if geometry is None or not counts_declared(geometry):
+        return True
+    try:
+        counted = read_rank(geometry, None)
+    except DerivationError:     # uses at different routed shares read no count: a declared cap is not certified full
+        return True
+    fans = geometry.read_fan_in.min(geometry.fan_out)
+    return (not fans.le(_cap_size(transform.cap)) or not fans.le(counted.size)
+            or counted.base < min(geometry.base_read_fan_in, geometry.base_fan_out))
+
+
 def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bool = False) -> None:
     """A declared rank one (`RANK_ONE_GRADIENT`) checked against the declared counts (`counts_declared`): refused where
     r (`read_rank`, whichever term it is: uses, a fan, distinct inputs) is above one at the base, or its limit term
@@ -2438,6 +2477,10 @@ class Orthogonal(Transform):
     @property
     def monotonicity(self):
         return self.orthogonaliser.rules.monotonicity
+
+    @property
+    def invariant_descent(self):
+        return self.orthogonaliser.rules.invariant_descent
 
     def unit_ball(self):
         """U V^T is the spectral ball's LMO (exactly; Newton-Schulz approximates it)."""
@@ -3654,6 +3697,14 @@ class Manifold(Constraint):
     def damping(self, inner):
         return None if self.undamped else inner
 
+    def invariant_descent(self, inner: InvariantDescent | None) -> InvariantDescent | None:
+        """Of a step it normalises after the filter. Normalized: the inner's over its own norm per matrix or per row
+        (`InvariantDescent.normalised`); tangent: none (its unit ball's LMO on W's tangent space is equivariant under W's
+        stabiliser only, not an irreducible group)."""
+        if inner is None or self.step != ManifoldStep.NORMALIZED:
+            return None
+        return inner.normalised(self.per is ManifoldPer.ROW)
+
 
 def _check_spectral_cap(r, rank: Mono | None) -> None:
     """A constraint at the init's spectral norm leaves the derived exponents alone only if one step's spectral norm
@@ -3865,7 +3916,8 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         if manifold is not None and manifold.normalises_after_filter(False):
             return dataclasses.replace(data, centred_response=False, entrywise=False,
-                                       centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
+                                       centring_claims=(), response_claims=(), response_scope=None, monotonicity=None,
+                                       invariant_descent=manifold.invariant_descent(data.invariant_descent))
         return data
 
     def below_damping_degree(self, param, geometry):

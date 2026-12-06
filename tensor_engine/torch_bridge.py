@@ -20,12 +20,26 @@ from .exponents import AxisRatios, Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
-from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
+from .sde import H, Undetermined, base_betas_record, clock_bound_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
 from .roles import stream_sides
 from .errors import DerivationError, UnsupportedMeasurementError
+
+
+def outside_checked(rule: Rule, base_sizes: Mapping[str, float], sizes: Mapping[str, float]) -> str | None:
+    """Why a build of sizes ``sizes`` from a base build of sizes ``base_sizes`` is not one ``rule``'s sides were
+    compared at (`Rule.checked_ranges`): a size not given, or the base build or the build outside a range. The sizes
+    are compared as given: no ratio is multiplied back."""
+    for axis, low, high in rule.checked_ranges:
+        compared = f"its side was compared over {axis} in [{low:g}, {high:g}] only"
+        for what, given, built in (("base build", "base_axis_sizes", base_sizes), ("build", "axis_sizes", sizes)):
+            if axis not in built:
+                return f"{compared}, and the {what}'s {axis} (`{given}`) is not given"
+            if not low <= built[axis] <= high:
+                return f"{compared}, and the {what}'s {axis} is {built[axis]}"
+    return None
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
@@ -39,7 +53,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  branch_ratios: Mapping[str, float] | None = None,
                  branch_reference: Mapping[str, float] | None = None, stock: bool = False,
                  strict: bool = False,
-                 sizes: tuple[Mapping[str, frozenset[int]], Mapping[str, frozenset[int]]] = ({}, {})) -> list[dict]:
+                 sizes: tuple[Mapping[str, frozenset[int]], Mapping[str, frozenset[int]]] = ({}, {}),
+                 base_axis_sizes: Mapping[str, float] | None = None,
+                 axis_sizes: Mapping[str, float] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
@@ -74,7 +90,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     the derivation's base build where each branch is selected (default ``ratios``); ``branch_reference``: the base
     values' build over it (default: the base build itself). ``sizes``: each dim's possible executed sizes at the
     build and at the base values' (`coefficient_interval.Builds`), which a count law reads; a dim not given is read
-    at its base count rounded (`Count.executed`).
+    at its base count rounded (`Count.executed`). ``base_axis_sizes``, ``axis_sizes``: the sizes the base values hold
+    at and those of the build ``ratios`` describes, in the units of the `TrainingScale.axis_ranges` a rule's side was
+    compared over (`Rule.checked_ranges`): both must lie in them (the caller's one build: they are not checked against
+    ``ratios``).
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
@@ -135,6 +154,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
+        read_at = base_betas_record(tuple(base_betas))
+        if other := [o for o in rule.decided if o.name == read_at.name and o != read_at]:
+            raise ValueError(f"{name}: its rule was {other[0].reason}, not at the groups' base_betas {base_betas}")
+        if (why := outside_checked(rule, base_axis_sizes or {}, axis_sizes or {})) is not None:
+            raise DerivationError(f"{name}: {why}")
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")

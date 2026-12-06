@@ -37,6 +37,7 @@ FIXED_SCALE = TrainingScale(
     integrated_covariance=Mono(),
     axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
     mean_noise_ratio=0.5,
+    transfer_asserted=True,     # the base point is checked; the transfer conditions' side is asserted
 )
 VALIDATION_STARTS = (0, 1_000, 2_000)
 CONTROL_START = 40_000

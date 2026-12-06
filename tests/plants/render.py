@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, LION, SGD, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
@@ -20,7 +20,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
-from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_bridge import outside_checked, param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
 from tests.test_batch_duration import ranged
@@ -78,16 +78,42 @@ def _clocked(rule_change: dict | None = None, **change):
     graph, rule = _ranged(HORIZON)
     rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85), 1e-8),), **(rule_change or {}))
     call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
-            "optimizer": HORIZON, "graph": graph} | change
+            "optimizer": HORIZON, "graph": graph, "base_axis_sizes": {"batch": 16, "tokens": 16384},
+            "axis_sizes": {"batch": 32, "tokens": 16384}} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
                         **call)
+
+
+SIDED_BASE = {"batch": 16, "tokens": 4096}
+
+
+@functools.cache
+def _compared():
+    """An MLP and its W_h1 rule under Lion at base betas (0.9, 0.99), its side compared over batch in [16, 64]."""
+    graph = mlp(biases=False)
+    training = replace(ranged(Mono.of(tokens="-1/2")), mean_noise_ratio=0.5)
+    return graph, parameterize(derive_for(graph, LION), LION, training=training, base_betas=(0.9, 0.99))["W_h1"]
+
+
+def _sided(base_betas: tuple[float, float] = (0.9, 0.99), batch: float = 2):
+    """Groups of `_compared`'s rule, rendered at ``base_betas`` and ``batch`` times the base build's."""
+    graph, rule = _compared()
+    return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                        {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=LION, graph=graph,
+                        base_betas=base_betas, base_axis_sizes=SIDED_BASE,
+                        axis_sizes=SIDED_BASE | {"batch": SIDED_BASE["batch"] * batch})
+
+
+def _outside(base_sizes=SIDED_BASE, sizes=SIDED_BASE | {"batch": 32}):
+    return outside_checked(_compared()[1], base_sizes, sizes)
 
 
 def _coupled(base_weight_decay: float):
     graph, rule = _ranged(COUPLED)
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                        {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=COUPLED, graph=graph,
-                        base_eps=1e-8, base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
+                        {"width": 2, "batch": 2, "tokens": 2}, 0.1, optimizer=COUPLED, graph=graph,
+                        base_eps=1e-8, base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99),
+                        base_axis_sizes=SIDED_BASE, axis_sizes={"batch": 32, "tokens": 8192})
 
 
 # a param_groups fault: (rule change, call change, what it raises)
@@ -98,9 +124,11 @@ GROUP_FAULTS = {
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
-    "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
+    "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 0.25},
+                                     "axis_sizes": {"batch": 64, "tokens": 4096}}, DerivationError),
     "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {}, DerivationError),
-    "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
+    "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1},
+                                       "axis_sizes": {"batch": 64, "tokens": 16384}}, DerivationError),
 }
 
 
@@ -242,6 +270,8 @@ def _verification(level: str, undetermined: bool = False, **found):
 PLANTS = {
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
+        Plant(fault=lambda: _sided((0.9, 0.95)), clean=_sided, raises=ValueError),
+        Plant(fault=lambda: _sided(batch=8), clean=_sided, raises=DerivationError),
         Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
         Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
@@ -249,6 +279,11 @@ PLANTS = {
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError)),
+    "tensor_engine.torch_bridge:outside_checked": (
+        Plant(fault=lambda: _outside(sizes={"batch": 128, "tokens": 4096}), clean=_outside),
+        Plant(fault=lambda: _outside({"batch": 128, "tokens": 4096}), clean=_outside),
+        Plant(fault=lambda: _outside({"tokens": 4096}), clean=_outside),
+        Plant(fault=lambda: _outside(sizes={"batch": 32}), clean=_outside)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (

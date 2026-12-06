@@ -304,37 +304,28 @@ def test_derive_for_prunes_the_graph_once(monkeypatch):
     assert [args[0] is graph for args in calls] == [True]
 
 
+NOISE = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1)
+STRONG = TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1)
+
+
 @pytest.mark.parametrize("optimizer,training,field,expected", [
     (ADAM, TrainingScale(corrector_status="computed"), "corrector_status", "computed"),
     (ADAM, TrainingScale(), "offset_certificate_status", "unchecked"),
     (ADAM, TrainingScale(), "augmented_state", "integrated Ornstein-Uhlenbeck first moment"),
     (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", innovations=None),
      "biased_drift", "finite skew-induced stationary drift"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
-     "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)),
-                   mean_noise_ratio=1),
-     "response_source", "derived"),
-    (Chain(Elementwise(memory_class="fixed")),      # no joint drift and diffusion scaling: not called derived
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
-     "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
-     "offset_certificate_status", "passed"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1, innovations=None),
-     "offset_certificate_status", "unchecked"),
-    (LION, TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
-     "response_source", "underived"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
-                   innovations="sign_symmetric"),
-     "response_source", "transform_declared"),
-    (Chain(Elementwise(memory_class="fixed")),
-     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1,
-                   innovations="sign_symmetric"),
+    (Chain(Elementwise(memory_class="fixed")), replace(NOISE, innovations=None), "response_source",
+     "transform_declared"),
+    (Chain(Elementwise(memory_class="fixed")), NOISE, "response_source", "derived"),
+    (Chain(Elementwise(memory_class="fixed")),      # a fixed force: the mean-dominated step, refused off the family
+     STRONG, "response_source", "transform"),
+    (Chain(Elementwise(memory_class="fixed")), NOISE, "offset_certificate_status", "passed"),
+    (Chain(Elementwise(memory_class="fixed")), replace(STRONG, innovations=None), "offset_certificate_status",
+     "unchecked"),
+    (LION, STRONG, "response_source", "transform"),
+    (Chain(Elementwise(memory_class="fixed")), replace(NOISE, innovations="sign_symmetric"), "response_source",
+     "transform_declared"),
+    (Chain(Elementwise(memory_class="fixed")), replace(NOISE, innovations="sign_symmetric"),
      "offset_certificate_status", "passed"),
 ])
 def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, field, expected):
@@ -386,9 +377,13 @@ def _exported_rests_on(optimizer, law):
     return data["parameters"]["W_h1"]["rests_on"]
 
 
-def test_innovations_leave_unclaimed_rules_unstated_in_the_export():
-    """The quintic's fixed-memory rule is unclaimed under any law (not monotone), so the law adds nothing."""
-    assert _exported_rests_on(MUON, None) == _exported_rests_on(MUON, "gaussian")
+def test_the_quintic_derives_only_under_the_declared_gaussian_law_in_the_export():
+    """Fixed Muon's quintic, not monotone, derives by its invariant descent under the isotropic Gaussian law; with no law
+    declared its rule stays unclaimed."""
+    names = {law: {item["name"] for item in _exported_rests_on(MUON, law)} for law in (None, "gaussian")}
+    certificate = {"newton-schulz quintic descends along its state", "isotropic Gaussian innovations"}
+    assert certificate <= names["gaussian"]
+    assert not certificate & names[None]
 
 
 def test_a_readout_certificate_needs_the_declared_gaussian_law_in_the_export():
@@ -480,7 +475,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 36     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 37     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -673,6 +668,24 @@ def test_a_max_of_mins_round_trips():
     n, L = Mono.of(width=1), Mono.of(depth=1)
     rule = mono_max([mono_min([n, L]), n * 2 - L])
     assert len(rule.groups) == 2 and _decode_expression(_expression(rule), "rule") == rule
+
+
+def test_rules_derived_at_base_betas_export_their_own_dependencies():
+    """The provenance ablations re-render at the rules' base betas: Lion's sided batch / duration factors depend on
+    what its plain rules do, not on every ablation (rendered without betas each one reads no side)."""
+    derivation = derive_for(mlp(biases=False), LION)
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                             mean_noise_ratio=4)
+
+    def depends_on(rules, **options):
+        data = export_rules(derivation, rules, optimizer=LION, include_provenance=True, **options)
+        return {name: {coefficient: entry["depends_on"] for coefficient, entry in parameter["entries"].items()}
+                for name, parameter in data["parameters"].items()}
+    betas = (0.9, 0.99)
+    sided = parameterize(derivation, LION, training=training, base_betas=betas)
+    assert sided["W_h1"].lr.get("batch") == 1       # its filtered mean's drift-only lr, read at the betas
+    assert depends_on(sided, training=training, base_betas=betas, base_sizes={"width": 32, "batch": 16, "tokens": 4096}
+                      ) == depends_on(parameterize(derivation, LION), base_sizes={"width": 32})
 
 
 def test_mlp_entry_provenance():

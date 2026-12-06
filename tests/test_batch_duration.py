@@ -1,6 +1,8 @@
 """Two-moment batch/duration rule."""
 
 import dataclasses
+import itertools
+import json
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -12,9 +14,10 @@ import torch
 
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
-                           derive_for, parameterize)
-from tensor_engine import calculus
-from tensor_engine.assumptions import Monotonicity, Stated
+                           derive_for, export_rules, load_rules, parameterize)
+from tensor_engine import calculus, sde
+from tensor_engine.assumptions import (NORMALISED_DESCENT, ROW_NORMALISED_DESCENT, ExactRank, Monotonicity,
+                                       Stated)
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
@@ -23,17 +26,22 @@ from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, is_mono
+from tensor_engine.graph import Graph
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.newton_schulz import Orthogonaliser
+from tensor_engine.param_geometry import Share
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
                                NO_JOINT_DRIFT_DIFFUSION_SCALING, EpsilonResponse,
-                               FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
+                               FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FIXED_MEAN_DRIFT,
+                               FORGETTING_CONDITION, ISOTROPIC_INNOVATIONS,
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
-                               OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
+                               OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, SPECTRAL_MEAN_INSIDE_NOISE, Innovations,
+                               Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
                                eps_premise, parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
@@ -41,6 +49,7 @@ from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
 from tests import references as ref
+from tests.fixed_filter import filtered_noise, swept, threshold
 
 
 MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
@@ -54,6 +63,12 @@ def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
 
 SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                        mean_noise_ratio=100)      # mean-dominated on the family: gamma_D unasserted, lr drift-only
+BASE = {"batch": 16, "tokens": 4096}       # the base build `ranged` rules render from: its ranges' low corner
+
+
+def built(batch=1, tokens=1) -> dict:
+    """`param_groups`' ``base_axis_sizes`` and ``axis_sizes`` of a build at these ratios to `BASE`."""
+    return {"base_axis_sizes": BASE, "axis_sizes": {"batch": BASE["batch"] * batch, "tokens": BASE["tokens"] * tokens}}
 
 
 def test_schedule_uses_parameter_exposure_scaling():
@@ -401,9 +416,9 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert mup.weight_decay == Mono.of(tokens="-1/2", width="-1/2")
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
-                          {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
+                          {"width": 2, "batch": 2, "tokens": 2}, 0.1,
                           optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01,
-                              base_betas=(0.9, 0.99))
+                          base_betas=(0.9, 0.99), **built(2, 2))
     assert groups[0]["gradient_coupled_l2"] is True
 
 
@@ -420,12 +435,115 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
 
     def groups(betas, eps):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                            {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=optimizer, graph=graph,
-                            base_eps=eps, base_betas=betas)
+                            {"width": 2, "batch": 2, "tokens": 2}, 0.1, optimizer=optimizer, graph=graph,
+                            base_eps=eps, base_betas=betas, **built(2, 2))
     assert groups((0.9, 0.95), 1e-8)[0]["betas"]
     for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 1e-6)):
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
             groups(betas, eps)
+
+
+def test_a_fixed_filter_s_side_binds_the_groups_to_the_betas_it_was_read_at():
+    """The library path reads a fixed filter's side at `parameterize`'s ``base_betas``. Lion at per-step A/sigma in
+    [1/8, 1/2], gamma_D unasserted: refused without betas, the mean side's drift-only lr at (0.9, 0.99) (lift 8.43),
+    the noise side (which needs gamma_D) at (0.5, 0.5) (lift 1.73); `param_groups` renders only the betas read."""
+    from tensor_engine.sde import base_betas_record
+    graph = mlp(biases=False)
+    d = derive_for(graph, LION)
+    training = replace(ranged(Mono.of(tokens="-1/2"), duration_exponent=None), mean_noise_ratio=4)
+
+    def rule(base_betas=None):
+        return parameterize(d, LION, training=training, base_betas=base_betas)["W_h1"]
+    assert "base betas not given" in rule().lr.reason
+    mean = rule((0.9, 0.99))
+    assert Mono.of(batch=mean.lr.get("batch"), tokens=mean.lr.get("tokens")) == schedule(
+        LION.transform, SIGNAL, betas=(0.9, 0.99)).lr       # the per-step mean side's
+    assert "duration exponent not asserted" in rule((0.5, 0.5)).lr.reason
+    assert mean.decided == (base_betas_record((0.9, 0.99)),)
+
+    def groups(betas):
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mean},
+                            {"width": 2, "batch": 2, "tokens": 2}, 0.1, optimizer=LION, graph=graph,
+                            base_betas=betas, **built(2, 2))
+    assert groups((0.9, 0.99))[0]["betas"] == (0.9, 0.99)
+    with pytest.raises(ValueError, match="derived at base betas 0.9, 0.99, not at the groups' base_betas"):
+        groups((0.9, 0.95))
+    mean = parameterize(d, LION, training=replace(training, duration_exponent=MATCHED), base_betas=(0.9, 0))["W_h1"]
+    assert groups((0.9, 0.0))[0]["betas"] == (0.9, 0.0)        # the betas are bound as numbers: 0 is 0.0
+    with pytest.raises(ValueError, match="base_betas are read by the batch/duration factors only"):
+        parameterize(d, LION, base_betas=(0.9, 0.99))
+
+
+def test_a_side_compared_over_ranges_renders_only_inside_them():
+    """`param_groups` places the base build's and the build's sizes in the ranges a rule's side was compared over, on
+    each axis its A/sigma moves along. Lion's mean side over B in [1, 2] refuses 4 B. Muon's over a swept duration
+    with the batch held renders inside the sweep and refuses a moved batch, a build past the sweep (its exported rule
+    too) and a base build or a build outside it or not given. A side compared at one point renders that build only.
+    An asserted side records none; nor does a base point checked under an asserted transfer (`noise_dominated`),
+    which renders at a longer run of the same batch."""
+    graph, unit = mlp(biases=False), {"batch": 1, "tokens": 1}
+
+    def derived(optimizer, betas, ranges, ratio):
+        training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=ratio)
+        d = derive_for(graph, optimizer)
+        return d, training, parameterize(d, optimizer, training=training, base_betas=betas)
+
+    def groups(optimizer, betas, rule, base=unit, sizes=unit):
+        ratios = {"width": 1} | {axis: (sizes or unit)[axis] / (base or unit)[axis] for axis in unit}
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, ratios, 0.1, 1e-8,
+                            optimizer=optimizer, graph=graph, base_betas=betas, base_axis_sizes=base, axis_sizes=sizes)
+    lion = derived(LION, (0.9, 0.99), (("batch", 1, 2), ("tokens", 1, 1)), 4)[2]["W_h1"]
+    assert lion.checked_ranges == (("batch", 1, 2), ("tokens", 1, 1))
+    twice = {"batch": 2, "tokens": 1}
+    assert groups(LION, (0.9, 0.99), lion, sizes=twice)[0]["lr"] == lion.lr.value({"width": 1} | twice, 0.1)
+    with pytest.raises(DerivationError, match=r"compared over batch in \[1, 2\] only, and the build's batch is 4"):
+        groups(LION, (0.9, 0.99), lion, sizes={"batch": 4, "tokens": 1})
+
+    betas = (0.95, 0.95)
+    d, training, rules = derived(MUON, betas, (("batch", 1, 1), ("tokens", 1, 2)), 0.5)
+    held, longer = rules["W_h1"], {"batch": 1, "tokens": 2}
+    assert held.lr.get("tokens") == -1      # the filtered mean's drift-only lr
+    assert groups(MUON, betas, held, sizes=longer)[0]["lr"] == held.lr.value({"width": 1} | longer, 0.1)
+    with pytest.raises(DerivationError, match=r"compared over batch in \[1, 1\] only, and the build's batch is 2"):
+        groups(MUON, betas, held, sizes=twice)
+    with pytest.raises(DerivationError, match="the base build's tokens is 4"):
+        groups(MUON, betas, held, {"batch": 1, "tokens": 4})
+    with pytest.raises(DerivationError, match="the base build's batch .`base_axis_sizes`. is not given"):
+        groups(MUON, betas, held, None)
+    with pytest.raises(DerivationError, match="the build's batch .`axis_sizes`. is not given"):
+        groups(MUON, betas, held, sizes=None)
+    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=MUON, training=training,
+                                                           base_sizes={"width": 32} | unit, base_betas=betas))))
+    assert loaded.rules["W_h1"].checked_ranges == held.checked_ranges
+    with pytest.raises(DerivationError, match="the build's tokens is 4"):
+        groups(MUON, betas, loaded.rules["W_h1"], loaded.base_sizes, {"batch": 1, "tokens": 4})
+    adam = derive_for(graph, ADAM)
+    based = TrainingScale.noise_dominated(duration_exponent=MATCHED, mean_noise_ratio=0.125)
+    assert parameterize(d, MUON, training=WEAK)["W_h1"].checked_ranges == ()
+    assert parameterize(adam, ADAM, training=based)["W_h1"].checked_ranges == ()
+    point = parameterize(adam, ADAM, training=replace(based, transfer_asserted=False))["W_h1"]
+    assert point.checked_ranges == (("batch", 1, 1), ("tokens", 1, 1))
+    assert groups(ADAM, (0.9, 0.99), point)[0]["lr"] == point.lr.value({"width": 1} | unit, 0.1)
+    with pytest.raises(DerivationError, match=r"compared over batch in \[1, 1\] only, and the build's batch is 2"):
+        groups(ADAM, (0.9, 0.99), point, sizes=twice)
+    asserted = parameterize(d, MUON, training=based, base_betas=betas)["W_h1"]     # 1/8 is 0.72 filtered: the noise's
+    assert asserted.checked_ranges == () and asserted.lr == parameterize(d, MUON, training=WEAK)["W_h1"].lr
+    four = {"width": 1, "batch": 1, "tokens": 4}
+    assert groups(MUON, betas, asserted, None, {"batch": 1, "tokens": 4})[0]["lr"] == asserted.lr.value(four, 0.1)
+
+
+def test_a_build_at_a_range_s_end_renders_whatever_its_float_ratio():
+    """The sizes are compared as given: a build of batch 10 from a base of 3 is inside [3, 10], though 3 times the
+    float 10 / 3 is not 10."""
+    graph, training = mlp(biases=False), TrainingScale(Mono.of(tokens="-1/2"), mean_noise_ratio=4,
+                                                       axis_ranges=(("batch", 3, 10), ("tokens", 1, 1)))
+    rule = parameterize(derive_for(graph, LION), LION, training=training, base_betas=(0.9, 0.99))["W_h1"]
+    assert rule.checked_ranges == training.axis_ranges and Fraction(3) * Fraction(10 / 3) != 10
+    ratios = {"width": 1, "batch": 10 / 3, "tokens": 1}
+    (group,) = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, ratios, 0.1,
+                            optimizer=LION, graph=graph, base_betas=(0.9, 0.99),
+                            base_axis_sizes={"batch": 3, "tokens": 1}, axis_sizes={"batch": 10, "tokens": 1})
+    assert group["lr"] == rule.lr.value(ratios, 0.1)
 
 
 def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():
@@ -441,7 +559,7 @@ def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_hal
     def groups(betas, eps, batch):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                             {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=optimizer, graph=graph,
-                            base_eps=eps, base_betas=betas)
+                            base_eps=eps, base_betas=betas, **built(batch))
     assert groups((0.9, 0.85), 1e-8, 2)[0]["betas"] == pytest.approx((0.8, 0.7))
     with pytest.raises(DerivationError, match="needs rendered betas >= 1/2"):
         groups((0.9, 0.85), 1e-8, 4)        # a 4x shorter run: 1 - beta2 = 0.6
@@ -466,7 +584,7 @@ def test_declared_clocks_reach_the_rendered_betas():
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                           {"width": 1, "batch": 1, "tokens": 4}, 1.0,
                           optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
-                          base_weight_decay=0.0)
+                          base_weight_decay=0.0, **built(1, 4))
     assert groups[0]["betas"] == pytest.approx((0.9, 0.975))
 
 
@@ -477,7 +595,7 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
     training = ranged(Mono.of(tokens="-1/2"))
     rules = [parameterize(derivation, optimizer, gauge=gauge, training=training)
              for gauge in (MultiplierFree(), UnitInit())]
-    ratios = {"width": 16, "batch": 16, "tokens": 4096}
+    ratios = {"width": 16, "batch": 2, "tokens": 2}
     effective = torch.full((4, 4), 0.25)
     effective_grad = torch.full((4, 4), 0.125)
     results = []
@@ -487,7 +605,8 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         parameter = torch.nn.Parameter(effective.clone() / multiplier)
         parameter.grad = effective_grad.clone() * multiplier
         groups = param_groups({"W_h1": parameter}, {"W_h1": rule}, ratios, 0.01,
-                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99))
+                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99),
+                              **built(ratios["batch"], ratios["tokens"]))
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 
@@ -502,12 +621,13 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
 
 def test_fixed_response_sources():
     transform = Identity(memory_class="fixed")
-    derived = schedule(transform, ranged())
+    derived = schedule(transform, WEAK)
     stated = schedule(transform, TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                                                 mean_noise_ratio=1,
                                                 stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"),
                                                 integrated_covariance=Mono()))
-    underived = schedule(LION.transform, ranged())
+    undeclared = replace(transform_rule_data(Orthogonal()), invariant_descent=None)
+    underived = schedule(undeclared, filtered_noise(Orthogonal()))
     assert derived.response_source == "transform_declared"
     assert stated.response_source == "stated"
     assert isinstance(underived.lr, Undetermined)
@@ -538,8 +658,10 @@ def test_explicitly_undetermined_stationary_response_forces_underived():
 
 
 def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response():
-    passing = ranged(rho3=1e-9, eps_bias=1, stationary_response="centred", innovations=None)
-    failing = ranged(rho3=1, eps_bias=1e-9, stationary_response="centred", innovations=None)
+    # noise-dominated over the ranges (A / sigma_B <= 1/8), also through each filter read (`threshold` > 1/8)
+    assert all(threshold(t, betas=(0.9, 0.99)) > 1 / 8 for t in (Identity(memory_class="fixed"), Orthogonal()))
+    passing = ranged(Mono.of(tokens="-1/2"), rho3=1e-9, eps_bias=1, stationary_response="centred", innovations=None)
+    failing = ranged(Mono.of(tokens="-1/2"), rho3=1, eps_bias=1e-9, stationary_response="centred", innovations=None)
     passed = schedule(Identity(memory_class="fixed"), passing, betas=(0.9, 0.99))
     failed = schedule(Identity(memory_class="fixed"), failing, betas=(0.9, 0.99))
     assert passed.offset_certificate_status.value == "passed"
@@ -549,12 +671,12 @@ def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response
     assert "passes over the stated ranges" in passed_text
     assert "fails over the stated ranges" in failed_text
 
-    unchecked = schedule(Identity(memory_class="fixed"), ranged(stationary_response="centred"))
+    unchecked = schedule(Identity(memory_class="fixed"), ranged(Mono.of(tokens="-1/2"), stationary_response="centred"))
     assert unchecked.offset_certificate_status.value == "unchecked"
     unchecked_text = next(a.statement for a in unchecked.assumes if a.name == "fixed-memory offset condition")
     assert "unchecked because the executed filter is not known" in unchecked_text
 
-    joint = schedule(Orthogonal(), ranged(stationary_response="centred"), betas=(0.9, 0.99))
+    joint = schedule(Orthogonal(), ranged(Mono.of(tokens="-1/2"), stationary_response="centred"), betas=(0.9, 0.99))
     joint_text = next(a.statement for a in joint.assumes if a.name == "fixed-memory offset condition")
     assert joint_text.endswith("control of joint third cumulants is required.")
 
@@ -650,15 +772,13 @@ def test_the_offset_read_states_only_sign_symmetry(scale, exposure, law):
     assert result.offset_certificate_status.value == "passed"
 
 
-UNDETERMINED_FIXED_SCALES = [
-    TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                  mean_noise_ratio=0.25),
-    TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=2),      # strong force
-]
+UNDETERMINED_FIXED_SCALE = TrainingScale(Mono.of(tokens="-1/4"), mean_noise_ratio=0.25,
+                                         axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)))
+STRONG_FORCE = TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=2)
 
 
-@pytest.mark.parametrize("scale", UNDETERMINED_FIXED_SCALES)
-def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scale):
+def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved():
+    scale = UNDETERMINED_FIXED_SCALE
     result = schedule(FIXED_ADAM, scale)
     stated_only = schedule(FIXED_ADAM, with_innovations(scale, None))
     assert result.lr == Undetermined(NO_ISO_HORIZON_FAMILY)       # off the family: the joint scaling fails with it
@@ -669,6 +789,14 @@ def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scal
     (stays,) = assumption(result, "Gaussian response not derived")
     assert "violate 2 * mean_response - integrated_covariance = batch/tokens" in stays.statement
     assert "proved weak-force class does not apply" in stays.statement
+
+
+def test_a_strong_force_reads_the_deterministic_step_off_the_family():
+    """A fixed force dominates the per-step noise: the mean-dominated drift-only reading, refused off the family."""
+    result = schedule(FIXED_ADAM, STRONG_FORCE)
+    assert result.lr == Undetermined(NO_ISO_HORIZON_FAMILY)
+    assert result.response_source == "transform" and FIXED_MEAN_DRIFT in result.assumes
+    assert not assumption(result, "Gaussian response not derived")
 
 
 GAUSSIAN_SCALE = ranged(Mono.of(tokens="-1/2"))
@@ -978,9 +1106,12 @@ def test_damping_grade_uses_declared_filter_moment_scales(damping):
     damped = State("d", damping)
     records = dict(output=MOMENTUM / damped, damping=(damped,))     # m over the damped quantity
     slow = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, **records), scale)
-    fixed = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, **records), scale)
+    fixed = transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, **records)
     assert slow.eps == (a if damping.first else b)
-    assert fixed.eps == b
+    assert schedule(fixed, scale, betas=(0.9, 0.99)).eps == b       # its filtered first moment noise-dominated too
+    unread = schedule(fixed, scale).eps        # a first-grade damped quantity reads the filter's side: betas needed
+    assert (unread == b) == (not damping.first)
+    assert damping.first == (isinstance(unread, Undetermined) and "base betas not given" in unread.reason)
 
 
 def test_forgetting_condition_all_memory_classes():
@@ -1007,19 +1138,126 @@ def test_parameterize_passes_transform_data():
 @pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
 def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
     """The engine derives fixed memory for a normalised sphere step: no beta clock moves, also under the execution
-    convention (`TrainingScale.noise_dominated`)."""
+    convention (`TrainingScale.noise_dominated`); its schedule is its rule data's."""
     optimizer = Sphere(inner)
-    rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer, training=training())["W_h1"]
+    derivation = derive_for(mlp(biases=False), optimizer)
+    rule = parameterize(derivation, optimizer, training=training())["W_h1"]
     assert rule.memory_class == "fixed"
     assert rule.one_minus_beta1 == Mono()
     assert rule.one_minus_beta2 == Mono()
-    assert rule.response_source == "underived"
+    r = derivation.params["W_h1"]
+    data = optimizer.rule_data_for(r.param, r.geometry)
+    assert rule.response_source == schedule(data, training(), exposure=rule.exposure).response_source
+
+
+def _sphere_data(inner, per="matrix", step="normalized"):
+    optimizer = Sphere(inner, per=per, step=step)
+    r = derive_for(mlp(biases=False), optimizer).params["W_h1"]
+    return optimizer.rule_data_for(r.param, r.geometry)
+
+
+@pytest.mark.parametrize("per", ["matrix", "row"])
+def test_a_sphere_normalised_muon_keeps_its_invariant_descent(per):
+    """Muon over its own norm per matrix or per row keeps the quintic's equivariance and positivity: it derives at the
+    weak force below its filter's threshold and at a dominant mean; a tangent step is no function of its state alone."""
+    data = _sphere_data(MUON, per)
+    assert data.monotonicity is None
+    assert data.invariant_descent == MUON.transform.invariant_descent.normalised(per == "row")
+    for scale in (filtered_noise(data), SIGNAL):     # the unconstrained step's rules
+        assert schedule(data, scale).lr == schedule(MUON.transform, scale).lr
+    weak = schedule(data, filtered_noise(data))
+    kept = ROW_NORMALISED_DESCENT if per == "row" else NORMALISED_DESCENT
+    assert data.invariant_descent.premises == (MUON.transform.invariant_descent.why, kept)
+    assert is_mono(weak.lr) and {*data.invariant_descent.premises, ISOTROPIC_INNOVATIONS} <= set(weak.assumes)
+    assert _sphere_data(MUON, step="tangent").invariant_descent is None
+
+
+@pytest.mark.parametrize("rank", ["one", Mono.of(width="1/2")], ids=str)
+@pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser), ids=str)
+def test_a_spectral_step_with_a_capped_rank_is_refused_at_the_weak_force_only(rank, orthogonaliser):
+    """Both susceptibility certificates read Gaussian innovations nondegenerate over the entries, which a per-step
+    gradient of counted rank below the fans is not (executed: tests/test_orthogonaliser.py): a cap is refused where
+    it leaves the counted rank below the parameter's fans, and without a geometry or base counts to read them. The
+    deterministic step at a dominant mean reads no noise law and keeps the full-rank rule."""
+    from tests.derivation_grid import _rank_graph
+    capped, full = (Orthogonal(rank=r, orthogonaliser=orthogonaliser) for r in (rank, "full"))
+    assert capped.cap is not None and full.cap is None
+    weak = schedule(capped, filtered_noise(capped))
+    assert isinstance(weak.lr, Undetermined) and "cap binds its counted gradient rank" in weak.lr.reason
+    counted = _rank_graph("dense", 256, Mono.of(width=2))       # W: 64 x 64 along the width, 256 uses along width^2
+    # the hidden weight's fans are the width; the MLP declares no base counts, so a cap of the fans' exponent binds
+    for graph, name, cap, binds in ((mlp(biases=False), "W_h1", rank, True),
+                                    (mlp(biases=False), "W_h1", Mono.of(width=1), True),
+                                    (counted, "W", Mono.of(width=1), False)):
+        optimizer = Chain(Orthogonal(rank=cap, orthogonaliser=orthogonaliser))
+        r = derive_for(graph, optimizer).params[name]
+        data = optimizer.rule_data_for(r.param, r.geometry)
+        assert data.rank_capped == binds and transform_rule_data(data.transform).rank_capped
+        assert isinstance(schedule(data, filtered_noise(data)).lr, Undetermined) == binds
+    rows = Dual(kind="rows")       # a vector block's one direction is its full rank
+    assert rows.cap is not None and not rows.spectral and is_mono(schedule(rows, filtered_noise(rows)).lr)
+    assert is_mono(schedule(full, filtered_noise(full)).lr)
+    assert schedule(capped, SIGNAL).lr == schedule(full, SIGNAL).lr and is_mono(schedule(full, SIGNAL).lr)
+
+
+def test_a_counted_rank_below_the_fans_caps_an_auto_rank():
+    """A rank "auto" resolves the counted uses into the cap `cap_binds` reads: it binds exactly where the counted
+    rank (`read_rank`) is below the read fans on some ray (16 fixed uses: W's, not the unit-fan layers')."""
+    from tensor_engine.calculus import read_rank
+    from tests.derivation_grid import rank_cases
+    make, auto = next((make, optimizer) for label, make, optimizer in rank_cases()
+                      if label == "rank auto dense R=16 (fixed) / muon")
+    binds = {}
+    for name, r in derive_for(make(), auto).params.items():
+        below = not r.geometry.read_fan_in.min(r.geometry.fan_out).le(read_rank(r.geometry, None).size)
+        binds[name] = auto.rule_data_for(r.param, r.geometry).rank_capped
+        assert binds[name] == below
+    assert set(binds.values()) == {True, False}
+
+
+@pytest.mark.parametrize("orthogonaliser", list(Orthogonaliser), ids=str)
+def test_a_counted_rank_below_fixed_fans_is_capped_at_the_base(orthogonaliser):
+    """Fixed 128 x 128 fans and a fixed use count share an exponent (none), so only the base counts tell a rank-8
+    gradient from a full one: eight outer products a step refuse the noise side, 128 or more derive it. A declared
+    fixed rank states no base value and reads the same counts; a declared rank one they contradict is refused, and
+    uses at different routed shares read no count, so a declared cap binds there."""
+    def derived(rank, uses):
+        optimizer = Chain(Orthogonal(rank=rank, orthogonaliser=orthogonaliser))
+        graph = Graph(uses=Mono())
+        d = graph.dim("d", base_size=128)
+        hidden = graph.act(graph.linear(graph.input("x", d, encoding="dense"), d, "W", base_uses=uses), "tanh")
+        graph.loss(graph.linear(hidden, d, "head", base_uses=uses))
+        return optimizer, derive_for(graph, optimizer).params["W"]
+
+    def data(rank, uses):
+        optimizer, r = derived(rank, uses)
+        return optimizer.rule_data_for(r.param, r.geometry)
+    for rank, (uses, capped) in itertools.product(("auto", ExactRank(ONE)), ((8, True), (128, False), (512, False))):
+        counted = data(rank, uses)
+        lr = schedule(counted, filtered_noise(counted)).lr
+        assert counted.rank_capped == capped == isinstance(lr, Undetermined)
+        assert not capped or "along an axis or at the base build" in lr.reason
+    with pytest.raises(DerivationError, match="rank 'one'.*the declared counts read a gradient of rank 8 at the base"):
+        data("one", 8)
+    optimizer, r = derived(ExactRank(ONE), 512)
+    mixed = replace(r.geometry, routed=(Share(Mono(), Fraction(1, 2)), None))
+    assert optimizer.rule_data_for(r.param, mixed).rank_capped
+
+
+def test_a_sphere_normalised_adam_is_refused_at_the_weak_force_and_derives_at_a_dominant_mean():
+    data = _sphere_data(ADAM)
+    assert data.invariant_descent is None
+    weak = schedule(data, filtered_noise(data))
+    assert isinstance(weak.lr, Undetermined) and "reads a running second moment of its own" in weak.lr.reason
+    assert schedule(data, SIGNAL).lr == schedule(transform_rule_data(Elementwise(damped=False, memory_class="slow")),
+                                                 SIGNAL).lr     # degree 0 at a dominant mean: the drift-only rule
 
 
 def test_innovations_do_not_reach_a_sphere_normalised_step():
     optimizer = Sphere(ADAM)
     derivation = derive_for(mlp(biases=False), optimizer)
-    training = [ranged(stationary_response="centred", innovations=law) for law in (None, "gaussian")]
+    training = [ranged(Mono.of(tokens="-1/2"), stationary_response="centred", innovations=law)
+                for law in (None, "gaussian")]
     rules = [parameterize(derivation, optimizer, training=scale)["W_h1"] for scale in training]
     assert rules[0].offset_certificate_status.value == rules[1].offset_certificate_status.value == "unchecked"
     assert rules[0].assumes == rules[1].assumes
@@ -1045,6 +1283,17 @@ def test_fixed_memory_ignores_unused_first_moment_crossing():
     result = schedule(Identity(memory_class="fixed"), scale)
     assert not isinstance(result.lr, Undetermined)
     assert result.lr == Mono.of(batch="1/2", tokens="-1/2")
+    # the run-noise comparison a fixed clock drops binds no build: only the step's, which moves along the batch
+    assert result.checked_ranges == (("batch", 1 / 16, 16),)
+    assert schedule(Identity(), replace(scale, axis_ranges=(("batch", 1 / 16, 1 / 8), ("tokens", 1, 1)))
+                    ).checked_ranges == (("batch", 1 / 16, 1 / 8), ("tokens", 1, 1))
+    graph, optimizer = mlp(biases=False), Chain(Identity(memory_class="fixed"))
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=scale)["W_h1"]
+    longer = {"width": 1, "batch": 1, "tokens": 2}
+    (group,) = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, longer, 0.1,
+                            optimizer=optimizer, graph=graph, base_betas=(0.9, 0.99),
+                            base_axis_sizes={"batch": 1, "tokens": 1}, axis_sizes={"batch": 1, "tokens": 2})
+    assert group["lr"] == rule.lr.value(longer, 0.1)
 
 
 MEAN = TrainingScale(Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=4)    # a = b = A = 0
@@ -1067,14 +1316,25 @@ DRIFT = Mono.of(batch=1, tokens=-1)
     (Elementwise(memory_class="hybrid"), SIGNAL, DRIFT, DRIFT),
     (Elementwise(), SIGNAL, DRIFT, DRIFT),
     # fixed Adam, centred: lr = h - (A - b) = B/2 - D/2; both states at b: update = lr
-    (Elementwise(memory_class="fixed"), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
-                                                      mean_noise_ratio=0.5, stationary_response="centred",
-                                                      duration_exponent=MATCHED),
-     HALF, HALF),
+    (Elementwise(memory_class="fixed"), replace(WEAK, stationary_response="centred"), HALF, HALF),
 ])
 def test_step_rms_hand_derived(transform, scale, lr, update):
     exps = schedule(transform, scale)
     assert (exps.lr, exps.update) == (lr, update)
+
+
+def test_fixed_adam_centred_at_a_stated_ratio():
+    """A stated A/sigma under a stated centred response: at base betas, on a tokens sweep below the filter's
+    threshold, lr and step RMS are the asserted side's; without betas its linear readout keeps the lr and its step RMS
+    is undetermined."""
+    adam, centred = Elementwise(memory_class="fixed"), replace(WEAK, stationary_response="centred")
+    asserted = schedule(adam, centred)
+    stated = filtered_noise(adam, (0.9, 0.999), centred)
+    assert stated.mean_noise_ratio is not None and not stated.noise_asserted
+    decided = schedule(adam, stated, betas=(0.9, 0.999))
+    assert (decided.lr, decided.update) == (asserted.lr, asserted.update) and is_mono(decided.update)
+    unread = schedule(adam, stated)
+    assert unread.lr == asserted.lr and "side is not decided" in unread.update.reason
 
 
 def test_heavy_ball_decay_carries_its_gain():
@@ -1199,7 +1459,7 @@ DECLARED = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
 
 
 @pytest.mark.parametrize("data, extra, power, mean", [
-    (Elementwise(memory_class="fixed"), FIXED_CENTRED, 0, 0.01),
+    (Elementwise(memory_class="fixed"), FIXED_CENTRED | {"betas": (0.9, 1 - 1e-6)}, 0, 0.01),
     (Elementwise(memory_class="hybrid"), {}, 0, 100.0),       # the mean branch (fixed first clock): output 0
     (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT)), DECLARED, Fraction(1, 2), 0.01),
     (Elementwise(), ASSERTED, 1, 0.01),
@@ -1215,8 +1475,12 @@ def test_first_moment_step_rms_executed(data, extra, power, mean, one_thread):
     # RMS over N coordinates (a Gaussian second moment's, halved, at most: each RMS is read to sqrt(2/N)/2 relative).
     # Adam's beta2 is 1 - 1e-6, not the declared clock: any beta2 with k (1 - beta2) <= 1 keeps v at the mean of g^2,
     # the scale b
-    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=mean,
-                                        **extra))
+    extra = dict(extra)
+    betas = extra.pop("betas", None)       # a fixed filter's side is read at its executed betas over the run points
+    ranges = tuple((axis, min(point[i] for point in POINTS), max(point[i] for point in POINTS))
+                   for i, axis in enumerate(("batch", "tokens")))
+    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=mean, **extra),
+                    betas=betas)
     output = exps.update - exps.lr
     gen = torch.Generator().manual_seed(7)
     coordinates, rms = 40_000, []
@@ -1681,8 +1945,10 @@ DEGREE_ZERO = [Elementwise(damped=False), Dual(kind="sign"), Dual(kind="rows"), 
 @pytest.mark.parametrize("transform", DEGREE_ZERO, ids=lambda t: getattr(t, "kind", t.name))
 def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
     """lr = (1 + alpha)/2 in B/D (claim post_filter_joint_clock_algebra at kappa = alpha), alpha = min(a, 1) for the
-    EMA-type filters of sign, Lion and Muon's Nesterov momentum; p16 section 10 for sign (unverified)."""
-    rule = ref.at_matched_horizon(_clocked(transform, a), WEAK)
+    EMA-type filters of sign, Lion and Muon's Nesterov momentum; p16 section 10 for sign (unverified). A fixed filter
+    is read below its threshold, its first moment noise-dominated."""
+    scale = filtered_noise(_clocked(transform, a))
+    rule = ref.at_matched_horizon(_clocked(transform, a), scale)
     kappa = DRIFT * min(a, 1)
     assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=kappa, unit=DRIFT)[0]
     assert rule.weight_decay == DRIFT - rule.lr
@@ -1691,7 +1957,7 @@ def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
         # Gamma / 2 = -v / 2 for a degree-0 readout, no lifetime gain; the coupled-L2 balance is for slow memory only
         response = kappa * Fraction(-1, 2)
         assert rule.step_diffusion == SDE_STEP_DIFFUSION.exponent(lr=rule.lr, response=response, gain=Mono())[0]
-        coupled = schedule(_clocked(transform, a), WEAK, parameter_scale=Mono()).weight_decay_gradient_coupled
+        coupled = schedule(_clocked(transform, a), scale, parameter_scale=Mono()).weight_decay_gradient_coupled
         assert isinstance(coupled, Undetermined) and "fast-clock" in coupled.reason
 
 
@@ -1716,14 +1982,14 @@ def test_a_nonlinear_hybrid_readout_needs_the_certificate(transform):
 
 
 def test_a_fixed_memory_sign_rests_on_its_certificate():
-    rule = schedule(LION.transform, WEAK, betas=(0.9, 0.99))
+    rule = schedule(LION.transform, filtered_noise(LION.transform, (0.9, 0.99)), betas=(0.9, 0.99))
     assert rule.response_source == "transform_declared"
     names = {s.name for s in rule.assumes}
     assert {FAST_STATE_DIFFUSION_LIMIT, NONDEGENERATE_INNOVATIONS, SIGN_SUSCEPTIBILITY,
             SIGN_MONOTONICITY.why} <= set(rule.assumes)
     assert "Mehler covariance sandwich" in names and "fixed-memory offset condition" in names
     for transform in (Dual(kind="rows"), Orthogonal(orthogonaliser="exact_polar")):
-        rule = schedule(transform, WEAK)
+        rule = schedule(transform, filtered_noise(transform))
         assert NORM_GRADIENT_SUSCEPTIBILITY in rule.assumes and SIGN_SUSCEPTIBILITY not in rule.assumes
 
 
@@ -1736,7 +2002,7 @@ def test_a_fixed_filter_states_a_nonzero_long_run_covariance_where_its_taps_are_
     # MARS-Lion's corrected argument at base betas (0.9, 0.99): its second tap is negative
     mars = Corrected(Elementwise(damped=False))
     assert min(mars.momentum_filter((0.9, 0.99)).taps) < 0
-    fixed = schedule(mars, WEAK, betas=(0.9, 0.99))
+    fixed = schedule(mars, filtered_noise(mars, (0.9, 0.99)), betas=(0.9, 0.99))
     assert fixed.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
     assert "a negative weight at the executed base betas (0.9, 0.99)" in _long_run(fixed)
     assert "depends on base betas not given" in _long_run(schedule(mars, WEAK))
@@ -1777,18 +2043,22 @@ def test_a_negative_tap_between_fixed_and_the_run_is_refused():
 
 
 @pytest.mark.parametrize("data, refutation", [
-    # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness)
-    (transform_rule_data(Orthogonal()), "newton-schulz quintic not monotone"),
-    # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone
-    (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
-        "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
+    # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness), here
+    # without its invariant descent
+    (dataclasses.replace(transform_rule_data(Orthogonal()), invariant_descent=None),
+     "newton-schulz quintic not monotone"),
+    # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone and of no invariant descent
+    (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), invariant_descent=None,
+                         monotonicity=Monotonicity(False, Stated(
+                             "even readout",
+                             "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
      "even readout"),
 ], ids=["quintic", "even"])
 def test_a_readout_without_a_positive_susceptibility_is_refused(data, refutation):
-    """Refused as underived, its refutation (`Monotonicity.why`) stated."""
-    rule = schedule(data, WEAK)
-    assert isinstance(rule.lr, Undetermined) and "stationary response and integrated covariance are underived" in \
-        rule.lr.reason
+    """Refused as underived, its refutation (`Monotonicity.why`) stated, and what is missing named."""
+    rule = schedule(data, filtered_noise(data))
+    assert isinstance(rule.lr, Undetermined) and "stationary response and integrated covariance are underived: its " \
+        "readout is not declared monotone, and it declares no invariant descent" in rule.lr.reason
     assert rule.response_source == "underived"
     assert data.monotonicity.why in rule.assumes and data.monotonicity.why.name == refutation
 
@@ -1824,3 +2094,336 @@ def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, 
     assert not isinstance(derived.lr, Undetermined)
     assert derived.lr == executed.lr
     assert DECLARED_MOMENTUM_FILTER in derived.assumes and DECLARED_MOMENTUM_FILTER not in executed.assumes
+
+
+UNASSERTED = TrainingScale.noise_dominated(duration_exponent=None)
+
+
+def at_ratio(x, duration_exponent=None, axis="tokens"):
+    """`noise_dominated` at a stated base A/sigma with the transfer compared (``transfer_asserted`` off) over a sweep
+    of ``axis`` (`swept`): tokens for a ratio below the filter's threshold, batch for one above it."""
+    based = TrainingScale.noise_dominated(duration_exponent=duration_exponent, mean_noise_ratio=x)
+    return swept(replace(based, transfer_asserted=False), axis)
+
+
+REGIME_CASES = [(Orthogonal(), None), (Orthogonal(orthogonaliser="exact_polar"), None),
+                (Orthogonal(branch="linear"), None), (LION.transform, (0.9, 0.99))]
+
+
+@pytest.mark.parametrize("transform, betas", REGIME_CASES, ids=str)
+def test_a_fixed_filter_reads_its_first_moment_s_side_at_its_exact_constants(transform, betas):
+    """Below the filter's threshold sqrt(S2) / |S1| the joint weak-force law; between it and 1 at every corner (per-step
+    noise, the filtered mean dominant) and at a dominant mean the deterministic step, the slow-memory drift-only rule
+    of its grade. A side checked at one point is that build's; an asserted transfer's (`noise_dominated`) must be the
+    noise's there, and a base the filter lifts to its mean's side is refused (lengthening the run would cross back
+    unchecked). An axis held at a point beside a swept one is a checked sweep."""
+    below = threshold(transform, betas)
+    assert below < 1 / 4      # the corners' (B/D)^1/2 span 1/32 .. 1/8: a ratio in (32 below, 8) is lifted at each
+    noise = schedule(transform, at_ratio(below / 2), betas=betas)
+    asserted = schedule(transform, UNASSERTED, betas=betas)      # the assertion covers the filtered read, unchecked
+    assert asserted.lr == noise.lr and FIXED_MEAN_DRIFT not in asserted.assumes
+    (stated,) = assumption(asserted, "filtered first-moment dominance")
+    assert f"mean-dominated above A/sigma = {below:.4g}; the caller asserts A/sigma below it" in stated.statement
+    assert "not checked" in stated.statement
+    lifted = schedule(transform, replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5), betas=betas)
+    assert lifted.one_minus_beta1 == Mono() and FIXED_MEAN_DRIFT in lifted.assumes
+    for x, side in ((below / 2, noise), (below ** 0.5, lifted)):
+        based = TrainingScale.noise_dominated(duration_exponent=None, mean_noise_ratio=x)
+        asserted, point = (schedule(transform, scale, betas=betas)
+                           for scale in (based, replace(based, transfer_asserted=False)))
+        assert point.lr == side.lr and (FIXED_MEAN_DRIFT in point.assumes) == (side is lifted)
+        assert asserted.checked_ranges == () and point.checked_ranges == based.axis_ranges
+        if side is noise:
+            assert asserted.lr == noise.lr
+        else:
+            assert "mean-dominated at the base point, against the noise side asserted" in asserted.lr.reason
+    for axis in (0, 1):
+        ranges = tuple((name, low, high if i == axis else low) for i, (name, low, high) in enumerate(SIGNAL.axis_ranges))
+        partial = schedule(transform, replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5, axis_ranges=ranges),
+                           betas=betas)
+        assert partial.lr == lifted.lr and FIXED_MEAN_DRIFT in partial.assumes
+    mean = schedule(transform, SIGNAL, betas=betas)
+    drift = schedule(replace(transform, memory_class="slow"), SIGNAL, betas=betas)
+    assert noise.response_source == "transform_declared" and sde.matched_horizon(noise.lr) == MATCHED
+    assert FIXED_MEAN_DRIFT not in noise.assumes
+    for rule in (lifted, mean):
+        assert FIXED_MEAN_DRIFT in rule.assumes and is_mono(rule.lr) and rule.lr == drift.lr
+        assert isinstance(rule.step_diffusion, Undetermined) and "not linear" in rule.step_diffusion.reason
+    assert mean.weight_decay == drift.weight_decay      # eps differs where the slow filter's gain moves it
+
+
+def test_unread_filter_sums_decide_no_side():
+    """Lion's filter reads its betas. Without them a stated ratio decides no side: refused, where the same ratio at
+    betas (0.9, 0.99) is the mean's; the assertion derives, naming the threshold as not evaluated; a dominant per-step
+    mean keeps its side, the filter's taps nonnegative at every beta."""
+    lion, betas = LION.transform, (0.9, 0.99)
+    unread = "(base betas not given, and its filter reads them)"
+    scale = at_ratio(threshold(lion, betas) ** 0.5, axis="batch")      # between Lion's threshold and 1 at each corner
+    rule = schedule(lion, scale)
+    assert rule.lr == Undetermined(f"transform lion: its fixed filter's side is not decided {unread}: it is read from "
+                                   "its exact sums or the caller's assertion (`TrainingScale.noise_dominated`)")
+    (dominance,) = assumption(rule, "filtered first-moment dominance")
+    assert f"a threshold not evaluated {unread}: its side is not decided" in dominance.statement
+    assert FIXED_MEAN_DRIFT not in rule.assumes
+    read = schedule(lion, scale, betas=betas)
+    assert FIXED_MEAN_DRIFT in read.assumes and is_mono(read.lr)
+    asserted = schedule(lion, UNASSERTED)
+    (dominance,) = assumption(asserted, "filtered first-moment dominance")
+    assert f"a threshold not evaluated {unread}; the caller asserts" in dominance.statement
+    assert asserted.lr == schedule(lion, UNASSERTED, betas=betas).lr and FIXED_MEAN_DRIFT not in asserted.assumes
+    mean = schedule(lion, SIGNAL)
+    (dominance,) = assumption(mean, "filtered first-moment dominance")
+    assert "its taps are nonnegative at every base beta" in dominance.statement
+    assert mean.lr == schedule(lion, SIGNAL, betas=betas).lr and FIXED_MEAN_DRIFT in mean.assumes
+
+
+def test_a_side_checked_at_one_point_is_that_build_s_and_an_asserted_transfer_s():
+    """Muon's lift is 5.74: A/sigma = 1/8 at the base is 0.72 filtered, the noise's, and 1.43 at four times the batch.
+    The base point decides its own build (the range `param_groups` holds it to); under `noise_dominated` the
+    transfer's side is asserted and no range binds. A range that crosses is refused, one that stays below derives,
+    and a batch held at a point beside a swept duration is a checked sweep (A/sigma = 1/2, filtered mean
+    throughout)."""
+    muon, weak = Orthogonal(), Mono.of(tokens="-1/2")
+    based = TrainingScale.noise_dominated(duration_exponent=MATCHED, mean_noise_ratio=0.125)
+    asserted, point = schedule(muon, based), schedule(muon, replace(based, transfer_asserted=False))
+    assert asserted.lr == point.lr == schedule(muon, WEAK).lr and FIXED_MEAN_DRIFT not in point.assumes
+    assert asserted.checked_ranges == () and point.checked_ranges == (("batch", 1, 1), ("tokens", 1, 1))
+    (dominance,) = assumption(asserted, "filtered first-moment dominance")
+    assert "the transferred run's side is asserted (`transfer_asserted`)" in dominance.statement
+
+    def ranged_to(batch, tokens, ratio, gamma=MATCHED):
+        return schedule(muon, TrainingScale(weak, axis_ranges=(("batch", 1, batch), ("tokens", 1, tokens)),
+                                            mean_noise_ratio=ratio, duration_exponent=gamma))
+    assert "A and noise cross inside the stated axis ranges" in ranged_to(4, 1, 0.125).lr.reason
+    assert ranged_to(1.5, 1, 0.125).lr == schedule(muon, WEAK).lr
+    held = ranged_to(1, 2, 0.5, None)
+    assert held.lr == DRIFT and FIXED_MEAN_DRIFT in held.assumes
+    (dominance,) = assumption(held, "filtered first-moment dominance")
+    assert "a range of one point is that build alone" in dominance.statement
+
+
+def test_four_equal_taps_meet_the_noise_exactly_at_half():
+    """S1 = 1, S2 = 1/4: the lift is exactly 2, so A/sigma = 1/2 at the unit point meets the filtered noise there. A
+    batch range starting at it is refused for the sign readout; the linear one keeps its joint law's lr and has no
+    step RMS. Ranges wholly below or above the meeting decide the side."""
+    sign, linear = _fixed_filtered((0.25,) * 4)
+    assert threshold(sign) == 0.5
+
+    def over(low, high, gamma=MATCHED):
+        return TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", low, high), ("tokens", 1, 1)),
+                             mean_noise_ratio=0.5, duration_exponent=gamma)
+    below = [schedule(t, over(0.25, 0.5)) for t in (sign, linear)]
+    assert all(is_mono(rule.lr) and is_mono(rule.update) and FIXED_MEAN_DRIFT not in rule.assumes for rule in below)
+    assert FIXED_MEAN_DRIFT in schedule(sign, over(2, 3, None)).assumes
+    above = schedule(linear, over(2, 3))        # the joint law's lr, its step RMS at the mean's scale
+    assert above.lr == below[1].lr and is_mono(above.update) and above.update != below[1].update
+    meets = "filtered first moment: A and noise meet at a boundary of the stated axis ranges"
+    assert schedule(sign, over(1, 2)).lr == Undetermined(f"transform lion: {meets}")
+    met = schedule(linear, over(1, 2))
+    assert met.lr == below[1].lr and FILTERED_RMS not in met.assumes
+    assert met.update == Undetermined("step RMS: its fixed filter's side is not decided "
+                                      "(`filtered first-moment dominance`)")
+
+
+def test_an_asserted_duration_exponent_refuses_a_step_mean_dominated_through_its_filter():
+    """A/sigma = 1/2 over a checked sweep with Muon's momentum 0.95: the per-step noise dominates, the filtered mean
+    above sqrt(S2) / S1; the refusal says so. The unstated-ratio assertion covers the filtered read."""
+    assert threshold(Orthogonal()) < 1 / 2
+    assert is_mono(schedule(Orthogonal(), WEAK).lr)
+    rule = schedule(Orthogonal(), at_ratio(0.5, MATCHED))
+    (dominance,) = assumption(rule, "filtered first-moment dominance")
+    lifted = (f": the per-step noise dominates, but its fixed filter multiplies A/sigma by "
+              f"{1 / threshold(Orthogonal()):.4g}, so its filtered mean dominates (`{dominance.name}`)")
+    assert rule.lr == Undetermined(sde.UNREAD_DURATION_EXPONENT + lifted)
+    assert f"mean-dominated above A/sigma = {threshold(Orthogonal()):.4g}" in dominance.statement
+    assert "compared exactly at the corners of the stated ranges" in dominance.statement
+    ranges = replace(SIGNAL, mean_noise_ratio=16 * threshold(Orthogonal()) ** 0.5, duration_exponent=MATCHED)
+    assert schedule(Orthogonal(), ranges).lr == Undetermined(sde.UNREAD_DURATION_EXPONENT + lifted)
+    asserted = replace(SIGNAL, duration_exponent=MATCHED)    # mean-dominated per step too: nothing to add
+    assert schedule(Orthogonal(), asserted).lr == Undetermined(sde.UNREAD_DURATION_EXPONENT)
+
+
+@pytest.mark.parametrize("transform", [Orthogonal(), Orthogonal(orthogonaliser="exact_polar"), Dual(kind="sign")],
+                         ids=str)
+def test_an_asserted_noise_side_derives_each_fixed_readout_and_names_its_unchecked_threshold(transform):
+    """With A/sigma unstated the assertion covers what the readout reads, its filtered first moment at its own
+    threshold: the weak-force rule, with the threshold stated as the caller's, not checked; the same rule as a ratio
+    checked below the threshold over a sweep, where a ratio above it (0.5 here) is the mean's."""
+    below = threshold(transform)
+    assert below < 1 / 2
+    asserted = schedule(transform, WEAK)
+    assert is_mono(asserted.lr) and FIXED_MEAN_DRIFT not in asserted.assumes
+    assert asserted.lr == schedule(transform, at_ratio(below / 2, MATCHED)).lr
+    (dominance,) = assumption(asserted, "filtered first-moment dominance")
+    assert f"mean-dominated above A/sigma = {below:.4g}; the caller asserts A/sigma below it" in dominance.statement
+    assert "not checked" in dominance.statement
+    assert "its filtered mean dominates" in schedule(transform, at_ratio(0.5, MATCHED)).lr.reason
+    # a spectral step's certificate, the polar factor's monotone one too, states the mean inside the noise spectrum
+    assert (SPECTRAL_MEAN_INSIDE_NOISE in asserted.assumes) == transform.spectral
+    assert SPECTRAL_MEAN_INSIDE_NOISE not in schedule(transform, SIGNAL).assumes
+
+
+def test_lion_at_beta2_zero_reads_its_two_taps():
+    """Lion's m at beta2 = 0 is the previous gradient: its argument's filter is the two taps (1 - beta1, beta1), as
+    executed, and its schedule is the one of any other beta2."""
+    lion, betas = LION.transform, (0.9, 0.0)
+    assert lion.momentum_filter(betas) == Filter((1 - betas[0], betas[0]))
+    state, steps = {}, []
+    for t, g in enumerate((1.0, -0.05, 0.01), 1):      # 0.9 g_1 + 0.1 g_2 > 0 > 0.9 g_2 + 0.1 g_3: g_1 has left
+        steps.append(lion.execute(torch.tensor([g], dtype=torch.float64), state, t, betas, 0.0).item())
+    assert steps == [1.0, 1.0, -1.0]
+    assert threshold(lion, betas) == pytest.approx((0.1 ** 2 + 0.9 ** 2) ** 0.5)
+    for scale in (UNASSERTED, WEAK, at_ratio(threshold(lion, betas) / 2, MATCHED), SIGNAL):
+        rule = schedule(lion, scale, betas=betas)
+        assert exponents(rule) == exponents(schedule(lion, scale, betas=(0.9, 0.5)))
+    assert is_mono(schedule(lion, WEAK, betas=betas).lr)
+
+
+def test_a_stated_ratio_below_one_is_compared_and_an_asserted_one_cannot_be_stated():
+    """`noise_dominated` takes a base A/sigma below 1 (compared at the base, the transfer's side asserted); a ratio
+    of 1 or more is no noise dominance, and `noise_asserted` with a ratio would assert and state at once."""
+    stated = TrainingScale.noise_dominated(duration_exponent=None, mean_noise_ratio=0.99)
+    assert not stated.noise_asserted and stated.transfer_asserted and stated.mean_noise_ratio == 0.99
+    assert TrainingScale.noise_dominated(duration_exponent=None).noise_asserted
+    for ratio in (1, 2.5):
+        with pytest.raises(ValueError, match="mean_noise_ratio must be below 1"):
+            TrainingScale.noise_dominated(duration_exponent=None, mean_noise_ratio=ratio)
+    with pytest.raises(ValueError, match="noise_asserted leaves A/sigma unstated"):
+        replace(WEAK, mean_noise_ratio=0.5)
+    with pytest.raises(ValueError, match="noise_asserted leaves A/sigma unstated"):
+        TrainingScale(noise_asserted=True, mean_noise_ratio=0.5)
+    assert replace(WEAK, noise_asserted=False, mean_noise_ratio=0.5).mean_noise_ratio == 0.5
+
+
+@pytest.mark.parametrize("stated", ("centred", "skewed"))
+def test_a_stated_response_is_refused_where_the_filtered_mean_dominates(stated):
+    """A stated centred or skewed response is a noise-dominated state's: where the engine's exact side contradicts it
+    the statement is refused by name, never dropped; below the filter's threshold it stands."""
+    law = dict(stationary_response=stated, **({"innovations": None, "skew_batch_regime": "above_sqrt_duration"}
+                                              if stated == "skewed" else {}))
+    rule = schedule(Orthogonal(), replace(at_ratio(0.5, MATCHED), **law))
+    assert isinstance(rule.lr, Undetermined)
+    assert f"the stated {stated} stationary response" in rule.lr.reason and "multiplies A/sigma by" in rule.lr.reason
+    assert f"the stated {stated} stationary response" in schedule(Orthogonal(), replace(SIGNAL, **law)).lr.reason
+    if stated == "centred":
+        below = at_ratio(threshold(Orthogonal()) / 2, MATCHED)
+        stands = schedule(Orthogonal(), replace(below, **law)).lr
+        assert stands == schedule(Orthogonal(), below).lr and not isinstance(stands, Undetermined)
+        asserted = schedule(Orthogonal(), replace(WEAK, **law)).lr     # the assertion covers the filtered read
+        assert asserted == schedule(Orthogonal(), WEAK).lr and not isinstance(asserted, Undetermined)
+
+
+def test_a_linear_readout_keeps_the_joint_law_when_its_filter_lifts_the_mean():
+    betas = (0.9, 0.99)
+    below = threshold(FIXED_ADAM, betas)
+    quiet, lifted = (schedule(FIXED_ADAM, at_ratio(x, MATCHED), betas=betas) for x in (below / 2, below ** 0.5))
+    assert exponents(lifted) == exponents(quiet) and is_mono(lifted.lr)
+    assert exponents(schedule(FIXED_ADAM, WEAK, betas=betas)) == exponents(quiet)
+    assert (lifted.step_diffusion, lifted.response_source) == (quiet.step_diffusion, quiet.response_source)
+    assert FIXED_MEAN_DRIFT not in lifted.assumes
+    mean, drift = (schedule(t, SIGNAL, betas=betas) for t in (FIXED_ADAM, Elementwise()))
+    assert FIXED_MEAN_DRIFT in mean.assumes
+    assert (mean.lr, mean.eps, mean.weight_decay, mean.step_diffusion) == \
+        (drift.lr, drift.eps, drift.weight_decay, drift.step_diffusion)
+
+
+def test_a_step_rms_reads_the_side_its_fixed_filter_decided():
+    """A linear readout's lr keeps the joint law, but its step RMS reads the side its fixed filter decided: the noise
+    below the filter's threshold (also asserted), the mean's where the filter lifts it, over a stated range or at one
+    point, and undetermined wherever no side is decided: where the filtered sides cross between the stated corners,
+    at a lifted base under an asserted transfer, or without the betas its filter reads."""
+    betas = (0.9, 0.99)
+    below = threshold(FIXED_ADAM, betas)
+    undecided = Undetermined("step RMS: its fixed filter's side is not decided (`filtered first-moment dominance`)")
+    quiet = schedule(FIXED_ADAM, at_ratio(below / 2, MATCHED), betas=betas)
+    based = TrainingScale.noise_dominated(duration_exponent=MATCHED, mean_noise_ratio=below ** 0.5)
+    asserted, point = (schedule(FIXED_ADAM, scale, betas=betas)
+                       for scale in (based, replace(based, transfer_asserted=False)))
+    unread = schedule(FIXED_ADAM, at_ratio(below / 2, MATCHED))
+    assert (unread.lr, unread.update) == (quiet.lr, undecided)
+    ranged = schedule(FIXED_ADAM, replace(SIGNAL, mean_noise_ratio=16 * below ** 0.5, duration_exponent=MATCHED),
+                      betas=betas)
+    mean = schedule(FIXED_ADAM, SIGNAL, betas=betas)
+    assert quiet.update == schedule(FIXED_ADAM, WEAK, betas=betas).update == quiet.lr
+    assert quiet.update != mean.update and ranged.lr == quiet.lr
+    assert ranged.update == mean.update and FILTERED_RMS in ranged.assumes
+    assert (point.lr, point.update) == (quiet.lr, mean.update) and FILTERED_RMS in point.assumes
+    assert (asserted.lr, asserted.update) == (quiet.lr, undecided)
+    # filtered A/sigma runs over [1/2, 2] at the corners, the per-step one stays below 1
+    crossing = schedule(FIXED_ADAM, replace(SIGNAL, mean_noise_ratio=16 * below, duration_exponent=MATCHED),
+                        betas=betas)
+    assert crossing.lr == quiet.lr
+    assert crossing.update == undecided
+    assert FILTERED_RMS not in crossing.assumes
+
+
+def test_cancelling_taps_and_a_crossing_filtered_ratio_are_undetermined():
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        @dataclasses.dataclass(frozen=True)
+        class Cancelling(Elementwise):
+            def momentum_filter(self, betas):
+                return Filter((1.0, -0.9))
+
+        cancelling = Cancelling(damped=False, memory_class="fixed")
+    assert threshold(cancelling) > 1
+    rule = schedule(cancelling, SIGNAL)
+    assert isinstance(rule.lr, Undetermined) and "its filtered first moment is noise-dominated" in rule.lr.reason
+    # Muon's filtered ratio crosses 1 between the corners (B/D)^1/2 = 1/32 .. 1/8 while the per-step one stays below
+    scale = replace(ranged(Mono.of(tokens="-1/2"), duration_exponent=None),
+                    mean_noise_ratio=16 * threshold(Orthogonal()))
+    crossing = schedule(Orthogonal(), scale)
+    crosses = "filtered first moment: A and noise cross inside the stated axis ranges"
+    assert crossing.lr == Undetermined(f"transform muon: {crosses}")
+    # a readout linear in its first moment at a noise-dominated per-step side reads no filtered side: its joint law
+    betas = (0.9, 0.95)
+    linear = replace(scale, mean_noise_ratio=16 * threshold(FIXED_ADAM, betas), duration_exponent=MATCHED)
+    assert assumption(schedule(FIXED_ADAM, linear, betas=betas), "filtered first-moment dominance")
+    assert schedule(FIXED_ADAM, linear, betas=betas).lr == schedule(FIXED_ADAM, WEAK, betas=betas).lr
+    assert crosses in schedule(LION.transform, replace(linear, mean_noise_ratio=16 * threshold(LION.transform, betas)),
+                               betas=betas).lr.reason
+
+
+def _fixed_filtered(taps):
+    """Elementwise steps (undamped and damped, fixed memory) reading a filter with the given taps (or their function
+    of the betas)."""
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        @dataclasses.dataclass(frozen=True)
+        class Tapped(Elementwise):
+            def momentum_filter(self, betas):
+                return Filter(taps(betas) if callable(taps) else taps)
+
+        return [Tapped(damped=damped, memory_class="fixed") for damped in (False, True)]
+
+
+def test_a_filter_without_dc_gain_has_no_rule():
+    """S1 = 0 (the mean cancels in the filter): no first-order drift at the weak force or at a dominant mean, for a
+    linear readout too; an EMA at momentum 1 never moves (S1 = S2 = 0)."""
+    transforms = _fixed_filtered((1.0, -1.0))
+    for transform in (*transforms, Orthogonal(form="ema", momentum=1.0)):
+        for scale in (WEAK, SIGNAL):
+            assert "DC gain is zero" in schedule(transform, scale).lr.reason
+
+
+def test_an_asserted_noise_side_needs_a_dc_gain_certified_positive():
+    """Taps (1, -2 beta1), S1 = 1 - 2 beta1: without betas its sign is not certified, so the asserted side is refused
+    too; read at betas it derives (S1 = 1/2) or is refused as ascending (S1 = -4/5)."""
+    for transform in _fixed_filtered(lambda betas: (1, -2 * betas[0])):
+        assert not sde._dc_gain_positive(transform_rule_data(transform))
+        assert "DC gain is not certified positive (base betas not given" in schedule(transform, WEAK).lr.reason
+        assert is_mono(schedule(transform, WEAK, betas=(0.25, 0.5)).lr)
+        assert "DC gain is negative" in schedule(transform, WEAK, betas=(0.9, 0.5)).lr.reason
+    assert all(sde._dc_gain_positive(transform_rule_data(t)) for t in (LION.transform, Orthogonal(), FIXED_ADAM))
+
+
+def test_a_filter_with_a_negative_dc_gain_has_no_rule():
+    """S1 < 0: the step ascends the mean gradient, so no rule at the weak force or at a dominant mean, for every
+    readout; a positive gain (checked through `sde._filter_sums`) with the same squared weights derives."""
+    reversed_, forward = _fixed_filtered((1.0, -2.0)), _fixed_filtered((-1.0, 2.0))
+    assert all(sde._filter_sums(transform_rule_data(t), None)[0] < 0 for t in reversed_)
+    assert all(sde._filter_sums(transform_rule_data(t), None)[0] > 0 for t in forward)
+    for transform in reversed_:
+        for scale in (WEAK, SIGNAL, at_ratio(0.01, MATCHED)):
+            assert "its fixed filter's DC gain is negative, so its step ascends the mean gradient" in \
+                schedule(transform, scale).lr.reason
+    for transform in forward:
+        assert is_mono(schedule(transform, WEAK).lr)

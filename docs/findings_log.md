@@ -584,6 +584,47 @@ DeepSeek-V4.1 (reduced replica): its reads carry. With the top-k keymasks read b
 attends at their executed mean square, every other tensor but the probabilities is within band of 48 inits. What the
 activations, routes and floored fixed-size norm groups read is stated, not derived (todo O20).
 
+## 2026-12-01 — Fixed memory reads its filtered first moment: Muon derives on both sides of sqrt(S2) / S1; the mean side is a finite-range reading
+
+A fixed filter's readout sees R = sum_k h_k g_(t-k): mean S1 A, noise sqrt(S2) sigma_B (Muon's Nesterov filter at
+0.95: S1 = 20, S2 = 12.16, lift 5.74, so mean-dominated above A/sigma = 0.174). Master compared per step and refused
+both sides for Muon. A side is emitted only where decided (`sde._filtered_side`): exactly at the corners of the
+stated ranges; the per-step side where the lift cannot move it (nonnegative taps give S1 >= sqrt(S2)); or the
+caller's assertion (`noise_dominated()`). Else it is refused, as is a filter reading betas (Lion) without them
+(`parameterize(base_betas=)`, bound to the groups' betas by `param_groups`). The ranges of the comparisons a rule
+uses are absolute sizes, kept on it and enforced at render on the build's own sizes (`torch_bridge.outside_checked`,
+every optimizer), so a side compared at one point renders that build only. `noise_dominated` with a ratio checks the
+base is the noise's (a filter lifting it to its mean's side is refused) and asserts the transfer
+(`transfer_asserted`): no range.
+- **Noise side.** A step that is a function of R alone, equivariant under an absolutely irreducible orthogonal group
+  and positive along R (`InvariantDescent`) has J = chi I, chi = E<T(R), R> / (S2 s^2 N) > 0 under isotropic Gaussian
+  innovations (Gaussian integration by parts, Schur): lr ∝ B^1/2 D^gamma_D. The quintic's positivity is decided
+  exactly on its coefficients (b^2 < 4ac). Isotropy is stated: a non-Kronecker covariance makes its alignment
+  negative (2026-10-31).
+- **A spectral readout's side is not the entrywise one.** Its response is linear only while the mean's singular values
+  stay inside the noise spectrum: per entry A_f / sigma_f < sqrt(r) (m n)^-1/4 for a mean of rank r << min(m, n),
+  the entrywise threshold's order only at full rank with comparable singular values. Above it the spike saturates
+  (a rank-one mean under-responds through the shipped quintic and polar, `tests/test_orthogonaliser.py`). Stated on
+  both spectral certificates, not decided: the mean's rank is not read.
+- **Rank-deficient noise is refused.** A transform whose counted rank is below its read fans, along an axis or at
+  the base build (any cap whose base counts are not read), has no Gaussian law nondegenerate over the entries: under
+  rank-8 noise at 128x128 a sub-threshold spike responds at 21x / 23x chi through the shipped quintic / polar (it
+  meets no noise outside the noise's span). Both certificates refuse it (`sde._readout_certificate`); the mean side
+  reads no noise law and stays.
+- **Mean side.** The step is its map at the mean: lr ∝ Delta B/D, the drift-only rule of slow and hybrid memory. On
+  the iso-horizon family sigma_f / A_f grows like K^1/2, so it is a finite-range reading; a filter whose DC gain is
+  not positive and a stated centred response it contradicts are refused.
+- **Executed** (`tests/test_fixed_memory_optimum.py`; shipped optimizer, momentum 0.5, three seed sets). Noise side:
+  the optimal-lr slope follows the rule, planted exponents flagged. Mean side at A/sigma = 300: the outcome converges
+  along doubling step counts (differences 0.020, 0.009, 0.003), planted exponents do not; at A/sigma = 30 the
+  differences grow (the K^1/2 above). chi through the shipped maps matches the Marchenko-Pastur quadrature.
+- **Not confirmed.** The mean side's optimal-lr slope at fixed tokens is 0.24 / 0.08 / 0.04 / 0.015 off at 32 / 128 /
+  512 / 2048 base steps (SGD band 0.05 / 0.007 / 0.003 / 0.0015; at fixed batch 0.03 .. 0.04 at 128): the optimum
+  arrives where the mean vanishes, a cusp outside the premise. A listed miss (`tests/known_misses.py`). Drift
+  efficiency moves 1.35x between filtered ratios 1 and 8 (polar, 64x64): the side has no margin.
+- **Literature** (`tests/references.py`). Scion's 1/sqrt(n) agrees in the batch power and SCG's beta ~ 1/K for
+  quintic Muon; HyperP's MuonH (B^0.558, T^-0.32) and nuGPT (T^-1/3) differ from the asserted gamma_D = -1/2.
+
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 
 Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from

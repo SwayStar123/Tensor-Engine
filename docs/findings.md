@@ -93,9 +93,15 @@ SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps
 
 The theory fuzzer's engine findings (2026-11-04) are fixed or stated (task 77;
 [log](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank));
-of the fixed-memory batch rules only quintic Muon's remains open (Lion, sign, `Dual`, exact-polar Muon derive under
-stated certificates) ([findings
+the fixed-memory batch rules derive (Lion, sign, `Dual`, exact-polar Muon under stated certificates) ([findings
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
+
+A fixed-memory step reads its momentum-filtered state, whose mean-to-noise ratio is the per-step one times
+S1 / sqrt(S2) (5.7 for Muon's momentum 0.95): below 1, lr ∝ B^1/2 D^γ_D; above 1, the drift-only lr ∝ B/D. The side
+is emitted only where decided (stated ranges, enforced at render; the filter's betas where it reads them; or
+an assertion). Open: the
+crossover, a spectral readout's earlier side change for a rank-r mean (stated), the mean side's optimum (a cusp)
+([log](findings_log.md#2026-12-01--fixed-memory-reads-its-filtered-first-moment-muon-derives-on-both-sides-of-sqrts2--s1-the-mean-side-is-a-finite-range-reading)).
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
@@ -134,7 +140,8 @@ batch / duration exponents in all three memory classes equal `sde.schedule`'s (L
 drift positive from K ≈ 2.4·10⁴ at φ = 1 (1.4·10⁵ at φ = 0.1), diffusion from 1.4·10⁷ (1.7·10⁵); β-clock exponents and the
 moving-parameter limit not derived); the offset is zero for independent sign-symmetric laws. Var M_K = K + (π²/6 +
 o(1))/(1−β1) with bias correction (paper; D3 open in Lean). The executed Muon susceptibility is indefinite near a
-bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule stays underived
+bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so fixed-memory Muon's rule derives under
+isotropic innovations only (2026-12-01)
 ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
 The sign change is the quintic's: it is not monotone, the exact polar factor (an `Orthogonal` option) is
 ([monotone](findings_log.md#2026-11-06--the-shipped-quintic-newton-schulz-is-not-monotone-the-exact-polar-factor-is)).
@@ -740,6 +747,7 @@ before they are relied on.
 - [A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared](findings_log.md#2026-12-01--a-depth-reads-pseudo-query-has-no-derived-p_eff-its-sign-meeting-stays-undeclared)
 - [A width target applies where its own build shows each divisor on its branch](findings_log.md#2026-12-01--a-width-target-applies-where-its-own-build-shows-each-divisor-on-its-branch)
 - [Stream loops solved, not capped: the caps were never reached, a counter could loop, mHC's deviation map is not extractable](findings_log.md#2026-12-01--stream-loops-solved-not-capped-the-caps-were-never-reached-a-counter-could-loop-mhcs-deviation-map-is-not-extractable)
+- [Fixed memory reads its filtered first moment: Muon derives on both sides of sqrt(S2) / S1; the mean side is a finite-range reading](findings_log.md#2026-12-01--fixed-memory-reads-its-filtered-first-moment-muon-derives-on-both-sides-of-sqrts2--s1-the-mean-side-is-a-finite-range-reading)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
 - [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)

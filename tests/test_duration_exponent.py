@@ -12,6 +12,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (BETA_CLOCK_KEPT, COUPLED_L2_BALANCE, FILTERED_RMS, NO_ISO_HORIZON_FAMILY,
                                STEP_DIFFUSION_RESPONSE, UNREAD_DURATION_EXPONENT, Exposure, Undetermined,
                                asserted_duration_exponent, matched_horizon, schedule)
+from tests.fixed_filter import threshold
 
 MATCHED, OTHER = Fraction(-1, 2), Fraction(-1, 5)
 B, D = te.Mono.of(batch=1), te.Mono.of(tokens=1)
@@ -35,8 +36,15 @@ B_ONLY = ("steps", "gain", "eps", "weight_decay_decoupled", "one_minus_beta1", "
 JOINT = {"heavy_ball", "sgd_fixed", "adam_slow", "adam_hybrid", "adam_fixed", "lion"}
 
 
-def _joint(scale):       # muon's fixed-memory response is derived only when stated centred
-    return JOINT | {"muon"} if scale == "centred" else JOINT
+def _joint(scale):
+    """Muon's fixed filter joins where the caller asserts the noise side for every readout, else where A/sigma stays
+    below its threshold at the top corner of the ranged scale."""
+    stated = NOISE[scale][0](MATCHED)
+    if stated.noise_asserted:
+        return JOINT | {"muon"}
+    ranges = {axis: (low, high) for axis, low, high in stated.axis_ranges}
+    top = stated.mean_noise_ratio * (ranges["batch"][1] / ranges["tokens"][0]) ** 0.5
+    return JOINT | {"muon"} if top < threshold(Orthogonal()) else JOINT
 
 
 def _schedules(scale, exposure=Exposure()):
@@ -152,8 +160,11 @@ def test_duration_exponent_is_an_exact_rational():
 
 
 def test_dominance_names_which_end_is_asserted():
-    point, ranged, unstated = (scale.moments()[2].statement for scale in (
-        te.TrainingScale.noise_dominated(duration_exponent=None), NOISE["ranged"][0](None), te.TrainingScale()))
+    asserted, point, ranged, unstated = (scale.moments()[2].statement for scale in (
+        te.TrainingScale.noise_dominated(duration_exponent=None),
+        te.TrainingScale.noise_dominated(duration_exponent=None, mean_noise_ratio=0.5), NOISE["ranged"][0](None),
+        te.TrainingScale()))
+    assert "B_simple" in asserted and "asserted noise-dominated at both ends for every readout, not checked" in asserted
     assert "B_simple" in point and "only the base is checked and the transferred run's side is asserted" in point
     assert "checked at the corners of the ranges, which suffice under the stated power laws" in ranged
     assert "not checked (no ratio or no range stated)" in unstated

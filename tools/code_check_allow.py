@@ -648,7 +648,6 @@ DEFECTS: tuple[Site, ...] = (
          FLOAT_DECISION),
     Site('float-in-exact', 'tensor_engine/calculus.py', '_lifted_crossings.log_value', 'math.log(term.base)', 1,
          FLOAT_DECISION),
-    Site('float-in-exact', 'tensor_engine/sde.py', 'TrainingScale.noise_dominated', '0.5', 1, FLOAT_DECISION),
     Site('getattr-default', 'tensor_engine/calculus.py', 'Transform.unresolved_rank', "getattr(self, 'rank', None)", 1,
          RANK),
     Site('numeric-in-derivation', 'tensor_engine/primitives/act.py', 'Act.vanishing_order', 'import torch', 1, GRID),

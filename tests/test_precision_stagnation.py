@@ -213,11 +213,13 @@ def test_muon_vector_groups_take_its_fixed_memory_adam():
 
 def test_undetermined_schedule_keeps_width_and_reports_why():
     d = derive(mlp())
-    quantity, _ = ratio(d, MUON, WEAK)["W_h1"]
+    # a stated A/sigma its momentum filter lifts over 1 at a one-point range: refused (`sde._filtered_side`)
+    lifted = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2), mean_noise_ratio=0.5)
+    quantity, _ = ratio(d, MUON, lifted)["W_h1"]
     unknown = quantity.open.why
     assert quantity.open.axes == {"batch", "tokens"} and quantity.exponent == ratio(d, MUON)["W_h1"][0].exponent
     record = next(r for r in stagnation(d, MUON, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.125, 1e-3)},
-                                        {"width": 64, "batch": 32, "tokens": 1e6}, WEAK) if r.param == "W_h1")
+                                        {"width": 64, "batch": 32, "tokens": 1e6}, lifted) if r.param == "W_h1")
     assert record.crossings["batch"] is None and record.crossings["tokens"] is None
     limit = stall_ratio(BF16, 0.125, StepLaw.CONSTANT, 0.5)
     assert record.crossings["width"] == pytest.approx(64 * (0.008 / limit) ** 2)

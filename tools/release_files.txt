@@ -3676,6 +3676,7 @@ tests/file_memory.json
 tests/file_times.json
 tests/finite_width_measure.py
 tests/first_step_mhc_cases.py
+tests/fixed_filter.py
 tests/frontend_cases.py
 tests/frontend_cases_broadcast.py
 tests/frontend_cases_heads.py
@@ -4034,6 +4035,7 @@ tests/test_first_step_norm_statistic.py
 tests/test_first_step_pool.py
 tests/test_first_step_reading.py
 tests/test_first_step_softmaxes.py
+tests/test_fixed_memory_optimum.py
 tests/test_fixpoint.py
 tests/test_fixpoint_cells.py
 tests/test_float_decisions_coefficients.py

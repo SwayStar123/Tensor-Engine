@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from fractions import Fraction
 
 import numpy as np
@@ -451,7 +452,11 @@ def test_engine_gamma_reads_the_duration_exponent_of_every_lr_and_refuses_undete
     geometry, _, d, _ = dg._derived("mup")
     lrs = [s.lr for s in dg.parameter_schedules(d, geometry.optimizer, MATCHED_SCALE).values()]
     assert SLOPE == dg.engine_gamma("mup") == -float(lrs[0].get("tokens")) and len({str(lr) for lr in lrs}) == 1
-    with pytest.raises(ValueError, match="W_q"):
+    geometry, _, d, _ = dg._derived("hyperp")       # its sphere-wrapped Adam reads a second moment of its own
+    schedules = dg.parameter_schedules(d, geometry.optimizer, MATCHED_SCALE)
+    undetermined = [name for name, s in schedules.items() if isinstance(s.lr, dg.Undetermined)]
+    assert undetermined and len(undetermined) < len(schedules)
+    with pytest.raises(ValueError, match=re.escape(f"lr undetermined for {undetermined}")):
         dg.engine_gamma("hyperp")
     real = dg.parameter_schedules
 

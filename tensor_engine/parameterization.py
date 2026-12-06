@@ -290,6 +290,8 @@ class Rule:
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
+    # the ranges its schedule's sides were compared over (`sde.TrainingScale.checked_ranges`), enforced at render
+    checked_ranges: tuple[tuple[str, float, float], ...] = field(default=(), kw_only=True)
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
@@ -411,7 +413,8 @@ def refusal(d: Derivation, optimizer: Optimizer,
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None) -> dict[str, Rule]:
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
+                 base_betas: tuple[float, float] | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
 
     Args:
@@ -422,6 +425,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
         run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1.
+        base_betas: The groups' base betas, where ``training``'s factors read them (a fixed filter's side);
+            `torch_bridge.param_groups` then renders at no others (`sde.base_betas_record`).
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,
@@ -446,7 +451,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
-        rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
+        rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base_betas)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
@@ -460,7 +465,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     return rules
 
 
-def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
+def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
+              base_betas) -> dict[str, Rule]:
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value
@@ -479,8 +485,10 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
+    if base_betas is not None and training is None:
+        raise ValueError("base_betas are read by the batch/duration factors only: pass training")
     schedules = {} if training is None else parameter_schedules(
-        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()}, base_betas)
     descriptors = update_descriptors(optimizer, d.params)
     selections, outputs = eps_selections(d, optimizer), {}
     for op in d.graph.ops:
@@ -572,7 +580,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             lambda at, step: optimizer.weight_decay(at, step, radius), r, derived_lr, wd, lr)
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
-                           decided=decided,
+                           decided=decided, checked_ranges=() if extra is None else extra.checked_ranges,
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,

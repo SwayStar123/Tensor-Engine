@@ -580,7 +580,12 @@ stays the user's. Not landed yet.
 Defaults preserve slow-memory Adam and fixed-memory post-filter normalisers. Adam may instead be declared hybrid
 (fixed beta1, slow beta2); under `TrainingScale.noise_dominated(duration_exponent=γ_D)` its lr scales as `B^1/2 D^γ_D`,
 decay as its per-step `B/D` over lr and epsilon as `B^-1/2` (co-scaled with √v, a stated default; Complete(d)P's
-`√(D/B)` is a recorded disagreement); γ_D = −½ is the matched horizon (D / B_simple fixed).
+`√(D/B)` is a recorded disagreement); γ_D = −½ is the matched horizon (D / B_simple fixed). A fixed filter (Lion,
+Muon) takes its filtered mean-or-noise side from the stated `axis_ranges` (at `parameterize(..., base_betas=)` where
+its filter reads them), from the per-step side where its filter cannot move it, or from the assertion. The ranges a
+side was compared over are absolute sizes: `param_groups` refuses a base build (`base_axis_sizes`) or a build
+(`axis_sizes`) outside them, for every optimizer (`Traced.param_groups` reads its `reference` and `scale`). A ratio stated at one
+point is that build's; `noise_dominated(mean_noise_ratio=)` checks the base is the noise's and asserts the transfer.
 
 Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
 architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the

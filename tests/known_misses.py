@@ -222,6 +222,14 @@ MISSES: tuple[Miss, ...] = (
          Mean(0.019, 0.0011, 7)),
     Miss("muon rank ray offsets", 1.5, "+0.052 ± 0.0017 (held-out seeds 8..15)", "the rank's finite-K terms", SLOPES,
          Mean(0.052, 0.0017, 7)),
+    # test_fixed_memory_optimum: the measured optimal-lr slope where the filtered first moment is mean-dominated
+    # (value: the residual's sign)
+    Miss("fixed memory mean optimum", "fixed_tokens", "-0.08 at 128 base steps (band 0.0066; seeds 0..2)",
+         "a normalised step's loss optimum arrives where the mean vanishes, outside `sde.FIXED_MEAN_DRIFT`'s premise",
+         "todo O10; findings 2026-12-01", -1),
+    Miss("fixed memory mean optimum", "fixed_batch", "+0.03 .. +0.04 at 128 base steps (band 0.0066; seeds 0..2)",
+         "a normalised step's loss optimum arrives where the mean vanishes, outside `sde.FIXED_MEAN_DRIFT`'s premise",
+         "todo O10; findings 2026-12-01", 1),
     # test_propagation_measured: the final stream's response, last slope along depth (L = 16..32)
     Miss("propagation response offsets", ("-1", False), "-0.094 ± 0.0079 (held-out seed sets 8..15)",
          "untied at L^-1 the decaying sum is still being added to the change at L = 16..32", SLOPES,

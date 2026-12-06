@@ -2396,3 +2396,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   placed and attained, causes) is the only reading downstream of `_typed_grads`; per-copy eps states, the damped
   recheck's short states, a step's sup over the interval, seeded dominance on lower ends (`seeded coupling attained`),
   flush and LOW rows on lower ends, lint and validate naming every cause. Regressions fail on e6bf032e2.
+- **O10, fixed-memory batch and duration rules (2026-12-02).** A fixed filter's readout reads its filtered first
+  moment's side at the executed filter's exact sums, emitted only where decided (stated ranges, enforced at render;
+  betas through `parameterize(base_betas=)`, bound at render; or `noise_dominated()`'s assertion). Noise side:
+  the Newton-Schulz quintic and sphere-normalised steps derive by invariant descent under stated isotropic innovations
+  (a counted rank below the fans is refused). Mean side: the drift-only lr ~ B/D, a finite-range reading. Of the
+  golden's 2254 underived and 572 violating lines, 68 stay underived (a step reading a second moment of its own: 66
+  HyperP rows, 2 hybrid lines). Executed on a matrix quadratic through the shipped optimizer, with planted faults: the
+  noise side's optimal-lr slope and the mean side's convergence along doubling steps; the mean side's optimal-lr slope
+  is a listed miss (findings 2026-12-01).

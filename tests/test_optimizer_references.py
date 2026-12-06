@@ -16,6 +16,7 @@ from tensor_engine.sde import H, schedule
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
+from tests.fixed_filter import filtered_noise
 
 HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
 VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")
@@ -42,8 +43,8 @@ def _one(values):
     return values.pop()
 
 
-def _schedule(optimizer):
-    result = ref.at_matched_horizon(optimizer.transform, SCALE)
+def _schedule(optimizer, **kwargs):
+    result = ref.at_matched_horizon(optimizer.transform, SCALE, **kwargs)
     return {quantity: getattr(result, quantity) for quantity in QUANTITIES}
 
 
@@ -68,7 +69,7 @@ def _compare(name, engine, record_name=None):
     `record_name` (default `name`) picks the record, and `name` alone keys the disagreements (so a variant of a record
     exists only as a disagreement key)."""
     record_name = record_name or name
-    record = {**ref.PAPER_CLAIM_RECORDS, **ref.PRO_ANSWER_CLAIMS}[record_name]
+    record = {**ref.PAPER_CLAIM_RECORDS, **ref.PRO_ANSWER_CLAIMS, **ref.LITERATURE_BATCH_DURATION}[record_name]
     absent = {key[1:] for key in ref.NOT_ENGINE_COEFFICIENTS if key[0] == record_name}
     assert absent <= {_key(field) for field in record}, f"{name}: stale non-coefficients"
     assert engine.keys() == {field for field in record if _key(field) not in absent}
@@ -133,8 +134,9 @@ def test_normuon_lr_given_depth_mup_branches():
 
 
 def test_lamb_and_lars_batch_rules():
-    """Fixed epochs: their betas are fixed (fixed memory); LAMB's square-root lr is undetermined in the engine."""
-    lamb, lars = _schedule(LAMB), _schedule(LARS)
+    """Fixed epochs: their betas are fixed (fixed memory); LAMB's square-root lr is undetermined in the engine, at
+    base betas that decide its filter's side."""
+    lamb, lars = (_schedule(optimizer, betas=(0.9, 0.999)) for optimizer in (LAMB, LARS))
     assert isinstance(lamb["lr"], Undetermined) and "underived" in lamb["lr"].reason
     _compare("LAMB_BATCH", {quantity: _batch(lamb[quantity], "tokens") for quantity in ref.LAMB_BATCH})
     _compare("LARS_BATCH", {"one_minus_beta1": _batch(lars["one_minus_beta1"], "tokens")})
@@ -193,11 +195,12 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     _compare("READER_SCG_BATCH_FAMILY", {"lr": (slow.one_minus_beta1, slow.lr), "one_minus_beta1": slow.one_minus_beta1,
                                          "weight_decay": slow.weight_decay})
 
-    lion, muon = (_scg_engine(ref.at_matched_horizon(transform, SCALE))
-                  for transform in (LION.transform, MUON.transform))
+    assert "base betas not given" in ref.at_matched_horizon(LION.transform, SCALE).lr.reason   # no side unread
+    noise = replace(SCALE, mean_noise_ratio=None, noise_asserted=True)    # the paper's side, asserted for Lion's filter
+    lion, muon = (_scg_engine(ref.at_matched_horizon(transform, scale))
+                  for transform, scale in ((LION.transform, noise), (MUON.transform, SCALE)))
     _compare("SCG_BATCH_LION", lion, "SCG_BATCH")     # Lion's monotone sign readout derives its response
-    assert isinstance(muon["fw_stepsize"], Undetermined)
-    assert "fixed-beta stationary response" in muon["fw_stepsize"].reason   # the quintic is not monotone: A10
+    assert muon == lion     # the quintic, not monotone, derives by its invariant descent: A10 closed
     _compare("SCG_BATCH_QUINTIC_MUON", muon, "SCG_BATCH")
     assert all(transform_rule_data(optimizer.transform).memory_class is MemoryClass.FIXED for optimizer in (LION, MUON))
     assert lion["one_minus_beta1"] == muon["one_minus_beta1"]
@@ -214,18 +217,36 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
 P16_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogonaliser="exact_polar")}
 
 
+def _weak_force_lr(readout, gamma):
+    """The engine's lr for `readout` after an EMA on the clock (B/D)^gamma, at the weak force: fixed memory at gamma = 0,
+    the slow class else; a fixed filter's first moment noise-dominated as well (`filtered_noise`)."""
+    clock = H * gamma
+    memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
+    data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
+                               memory_clocks=MemoryClocks(clock, clock))
+    return ref.at_matched_horizon(data, filtered_noise(data, scale=TrainingScale.noise_dominated(
+        duration_exponent=None))).lr
+
+
+def _duration(scale):
+    """The tokens exponent (batch fixed) of an lr exponent."""
+    return scale if isinstance(scale, Undetermined) else Mono.of(tokens=scale.get("tokens"))
+
+
 def test_normalised_ema_lr_against_p16():
     """p16's lr ~ ((1 - beta) B / D)^1/2 after an EMA of each clock (B/D)^gamma, at its mean ~ D^-1/2 (the weak force):
     the engine reads the readout's alpha off the executed filter, fixed memory at gamma = 0, the slow class else."""
-    engine = {}
-    for readout, gamma in ref.PRO_ANSWER_CLAIMS["P16_NORMALISED_EMA_LR"]:
-        clock = H * gamma
-        memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
-        data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
-                                   memory_clocks=MemoryClocks(clock, clock))
-        scale = TrainingScale.noise_dominated(duration_exponent=None)
-        engine[(readout, gamma)] = ref.at_matched_horizon(data, scale).lr
-    _compare("P16_NORMALISED_EMA_LR", engine)
+    _compare("P16_NORMALISED_EMA_LR", {(readout, gamma): _weak_force_lr(readout, gamma)
+                                       for readout, gamma in ref.PRO_ANSWER_CLAIMS["P16_NORMALISED_EMA_LR"]})
+
+
+def test_literature_batch_duration_against_the_fixed_memory_steps():
+    """Fixed-memory polar (Muon, Scion's spectral step) and sign steps at the weak force, read at batch with tokens fixed
+    and at tokens with batch fixed."""
+    polar, sign = _weak_force_lr("polar", 0), _weak_force_lr("sign", 0)
+    _compare("HYPERP_MUONH", {"lr_batch": _batch(polar, "tokens"), "lr_tokens": _duration(polar)})
+    _compare("NUGPT_SIGN", {"lr_tokens": _duration(sign)})
+    _compare("SCION_USCG_CONSTANT_MOMENTUM", {"lr": polar})
 
 
 def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():

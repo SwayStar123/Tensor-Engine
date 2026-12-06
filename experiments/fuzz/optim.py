@@ -186,7 +186,7 @@ def run_case(case: Case, band: Band | None) -> dict:
     found = slope(case.chain, case.quad, case.kind, base, seeds=case.seeds, factors=case.factors, mutant=case.planted,
                   base_betas=case.betas)
     relative, relative_reason = engine_exponent(case.chain, case.quad, case.kind, base, factors=case.factors,
-                                                base_relative=True)
+                                                base_relative=True, base_betas=case.betas)
 
     def judge(exponent):
         if band is None or exponent is None or found.boundary or found.unresolved:

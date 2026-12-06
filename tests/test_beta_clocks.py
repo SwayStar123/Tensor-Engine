@@ -16,7 +16,8 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import PostSecondMoment
 
 H = Mono.of(batch=1, tokens=-1)
-RANGES = (("batch", 16, 64), ("tokens", 4096, 16384))
+RANGES = (("batch", 16, 128), ("tokens", 4096, 16384))
+BASE = {"batch": 16, "tokens": 4096}       # the base build the rules render from: the ranges' low corner
 DECLARED = dict(stationary_mean_response=Mono(), integrated_covariance=-H)
 
 
@@ -112,7 +113,8 @@ def test_an_examples_clock_moves_each_gap_by_the_batch_ratio():
     assert (rule.one_minus_beta1, rule.one_minus_beta2) == (batch, batch)
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                           {"width": 1, "batch": 8, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
-                          base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
+                          base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0, base_axis_sizes=BASE,
+                          axis_sizes={"batch": 128, "tokens": 12288})
     assert groups[0]["betas"] == pytest.approx((1 - 8 * 0.01, 1 - 8 * 0.001), rel=1e-12)
 
 
@@ -126,7 +128,7 @@ def test_the_executed_heavy_ball_runs_the_rendered_beta():
     ratios = {"width": 1, "batch": 4, "tokens": 1}
     weight = torch.nn.Parameter(torch.zeros(3, 3, dtype=torch.float64))
     groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=optimizer, graph=graph,
-                          base_betas=(0.9, 0.99))
+                          base_betas=(0.9, 0.99), base_axis_sizes=BASE, axis_sizes={"batch": 64, "tokens": 4096})
     beta = 1 - 0.1 * H.value(ratios)
     assert groups[0]["betas"][0] == pytest.approx(beta, rel=1e-15)
     lr, steps = groups[0]["lr"], 7
