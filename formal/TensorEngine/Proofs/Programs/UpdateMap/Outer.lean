@@ -21,9 +21,12 @@ lemma lipT_of_pair (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ LU) 
     (hP1 : ∀ u u' w, ‖P u w - P u' w‖ ≤ ‖u - u'‖ * ‖w‖) (hP2 : ∀ u w w', ‖P u w - P u w'‖ ≤ ‖u‖ * ‖w - w'‖)
     (cc : Fin K) : InProb.OuterLipT (fun u w => U (P u w) * w cc) LU BU := by
   intro u u' w w'
-  have hwc : |w cc| ≤ ‖w‖ := by rw [← Real.norm_eq_abs]; exact norm_le_pi_norm w cc
+  have hwc : |w cc| ≤ ‖w‖ := by
+    rw [← Real.norm_eq_abs]
+    exact norm_le_pi_norm w cc
   have hdc : |w cc - w' cc| ≤ ‖w - w'‖ := by
-    rw [← Real.norm_eq_abs, ← Pi.sub_apply]; exact norm_le_pi_norm (w - w') cc
+    rw [← Real.norm_eq_abs, ← Pi.sub_apply]
+    exact norm_le_pi_norm (w - w') cc
   have hsplit : U (P u w) * w cc - U (P u' w') * w' cc
       = (U (P u w) - U (P u' w')) * w cc + U (P u' w') * (w cc - w' cc) := by ring
   have hP : ‖P u w - P u' w'‖ ≤ ‖u - u'‖ * ‖w‖ + ‖u'‖ * ‖w - w'‖ := by

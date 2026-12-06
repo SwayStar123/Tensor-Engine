@@ -109,7 +109,9 @@ def adamEnt (η β1 β2 ε : ℝ) : EntMap := fun t w g => w - η * adamHist β1
 def adamEnt_entryForm (η β1 β2 ε : ℝ) : (adamEnt η β1 β2 ε).EntryForm where
   c := 1
   U t g := -η * adamHist β1 β2 ε t g
-  eq t w g := by simp only [adamEnt]; ring
+  eq t w g := by
+    simp only [adamEnt]
+    ring
 
 /-- Bias-corrected entrywise Adam on an n × n matrix. -/
 def adamMat (η β1 β2 ε : ℝ) : MatMap :=

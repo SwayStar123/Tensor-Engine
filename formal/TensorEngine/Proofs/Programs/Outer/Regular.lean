@@ -148,7 +148,8 @@ lemma regular_of_pair (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ L
     (cc : Fin K) : Regular (fun u w => U (P u w) * w cc) BU LU := by
   have hBU : 0 ≤ BU := (abs_nonneg _).trans (hUB 0)
   have hwc : ∀ w : Fin K → ℝ, |w cc| ≤ ‖w‖ := fun w => by
-    rw [← Real.norm_eq_abs]; exact norm_le_pi_norm w cc
+    rw [← Real.norm_eq_abs]
+    exact norm_le_pi_norm w cc
   have hw2 : ∀ w : Fin K → ℝ, ‖w‖ ≤ (1 + ‖w‖) ^ 2 := fun w => by nlinarith [norm_nonneg w]
   refine ⟨fun u w => ?_, fun u u' w => ?_, fun u => ⟨LU * ‖u‖ + BU, fun w w' => ?_⟩⟩
   · rw [abs_mul]
@@ -168,7 +169,8 @@ lemma regular_of_pair (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ L
     have h1 := hUL (P u w) (P u w')
     have h2 := hP2 u w w'
     have hc : |w cc - w' cc| ≤ ‖w - w'‖ := by
-      rw [← Real.norm_eq_abs, ← Pi.sub_apply]; exact norm_le_pi_norm (w - w') cc
+      rw [← Real.norm_eq_abs, ← Pi.sub_apply]
+      exact norm_le_pi_norm (w - w') cc
     have hsplit : U (P u w) * w cc - U (P u w') * w' cc
         = (U (P u w) - U (P u w')) * w cc + U (P u w') * (w cc - w' cc) := by ring
     have hnu := norm_nonneg u

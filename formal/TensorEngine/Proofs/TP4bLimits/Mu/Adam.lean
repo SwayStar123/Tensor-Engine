@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.Adam.Exec
+import TensorEngine.Proofs.Programs.Adam.History
 import TensorEngine.Proofs.TP4bLimits.Mu.MLP
 import TensorEngine.Proofs.NetLaw.Defs
 

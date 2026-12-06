@@ -2,7 +2,7 @@
    entrywise gradient history.  This is the state invariant needed before coupling the history
    through W to the outer-event GenX program. -/
 import TensorEngine.Proofs.NormAdam.Defs
-import TensorEngine.Proofs.Programs.Adam.Exec
+import TensorEngine.Proofs.Programs.Adam.History
 
 noncomputable section
 
