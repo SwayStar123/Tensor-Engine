@@ -174,6 +174,37 @@ def test_a_hook_delivering_anything_but_its_callers_object_leaves_every_value_un
                                           for n in ("transpose", "norm")), forward.unread
 
 
+class _Tempered(nn.Module):
+    """A `_Norm` of its input transposed, called with a non-tensor leaf (``temperature``, unused by the leaf)."""
+
+    def __init__(self):
+        super().__init__()
+        self.norm, self.temperature = _TemperedNorm(), 0.5
+
+    def forward(self, x):
+        return self.norm(x.transpose(1, 2), self.temperature)
+
+
+class _TemperedNorm(_Norm):
+    def forward(self, x, temperature):
+        return torch.softmax(x, -1)
+
+
+@pytest.mark.parametrize("rebuilt", [False, True])
+def test_a_hook_delivering_an_equal_rebuilt_non_tensor_leaf_leaves_every_value_unread(rebuilt):
+    """Only the very non-tensor object passed is the caller's: an equal float built anew is not."""
+    model, x = _Tempered(), torch.randn(4, 4, 4)
+    found = _found(model, x, {"transpose", "norm"})
+    model.norm.register_forward_pre_hook(lambda module, args: (args[0], float(str(args[1])) if rebuilt else args[1]))
+    with torch.no_grad(), observed(found) as forward:
+        model(x)
+    if rebuilt:
+        assert not forward.values and all("hooks delivered other operands" in forward.unread[n]
+                                          for n in ("transpose", "norm")), forward.unread
+    else:
+        assert set(forward.values) == {"transpose", "norm"}, forward.unread
+
+
 def test_a_global_module_hook_leaves_every_value_unread():
     """A global module hook runs before the observer's hooks, so what it delivers is not seen."""
     model, x = _Axes(), torch.randn(4, 4, 4)
