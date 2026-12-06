@@ -114,7 +114,7 @@ theorem independent_router_small {α : ℕ → Type*} [∀ n, MeasurableSpace (�
     (μ : ∀ n, Measure (α n)) [∀ n, IsProbabilityMeasure (μ n)] {m : ℕ}
     {a : ∀ n, α n → Fin n → ℝ} (ha : ∀ n, Measurable (a n))
     (h : Tight μ (fun n x => energy (a n x))) (e : Fin m) :
-    InProbTo (fun n => (μ n).prod (Limits.weightLaw m n))
+    Programs.CvP (fun n => (μ n).prod (Limits.weightLaw m n))
       (fun n p => Ops.linear (1 / (n : ℝ)) p.2 (a n p.1) e) 0 := by
   apply small_of_truncations (T := fun n p => energy (a n p.1))
   intro δ hδ

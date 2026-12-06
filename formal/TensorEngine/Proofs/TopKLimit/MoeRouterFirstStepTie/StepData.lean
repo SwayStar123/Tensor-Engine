@@ -19,9 +19,9 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measur
 
 theorem small_rms_combination {ι : Type*} (s : Finset ι)
     {c : ι → ∀ n, Ω n → ℝ} {v : ι → ∀ n, Ω n → Fin n → ℝ}
-    (hc : ∀ j ∈ s, InProbTo P (c j) 0) (hv : ∀ j ∈ s, Tight P (fun n x => rms (v j n x))) :
-    InProbTo P (fun n x => rms (fun i => ∑ j ∈ s, c j n x * v j n x i)) 0 := by
-  have hh (j) (hj : j ∈ s) : InProbTo P (fun n x => |c j n x| * rms (v j n x)) 0 :=
+    (hc : ∀ j ∈ s, Programs.CvP P (c j) 0) (hv : ∀ j ∈ s, Tight P (fun n x => rms (v j n x))) :
+    Programs.CvP P (fun n x => rms (fun i => ∑ j ∈ s, c j n x * v j n x i)) 0 := by
+  have hh (j) (hj : j ∈ s) : Programs.CvP P (fun n x => |c j n x| * rms (v j n x)) 0 :=
     small_mul_tight (small_mono (hc j hj) (.of_forall fun _ _ => by rw [abs_abs])) (hv j hj)
   apply small_mono (small_sum s hh)
   refine .of_forall fun n x => ?_

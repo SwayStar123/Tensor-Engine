@@ -39,10 +39,10 @@ def moe_topk_sgd_noisy_statement : Prop :=
   ∀ {T B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ) (hk : k ≤ N)
     (η : ℝ) (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ),
   ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ) (ℓ : Hist (T + 1) B N → Fin B → ℝ),
-      (∀ A (t : Fin (T + 1)) b e, InProbTo (fun n => moeLaw N n)
+      (∀ A (t : Fin (T + 1)) b e, Programs.CvP (fun n => moeLaw N n)
           (fun n θ => moeLogit act (1 / (n : ℝ)) (moeSgdFrozen act dact φ dφ (1 / (n : ℝ)) η dl xs A θ (t : ℕ))
             (xs b) e) (a A t b e)) ∧
-      (∀ A b, InProbTo (fun n => moeLaw N n)
+      (∀ A b, Programs.CvP (fun n => moeLaw N n)
           (fun n θ => moeOut act φ (1 / (n : ℝ)) (A (Fin.last T) b)
             (moeSgdFrozen act dact φ dφ (1 / (n : ℝ)) η dl xs A θ T) (xs b)) (ℓ A b)) ∧
       (∀ A t b e e', SameHistory A t e e' → a A t b e = a A t b e') ∧
@@ -63,10 +63,10 @@ def moe_topk_adam_noisy_statement : Prop :=
     (η β1 β2 ε : ℝ) (hε : 0 < ε) (hβ1 : 0 ≤ β1 ∧ β1 < 1) (hβ2 : 0 < β2 ∧ β2 < 1)
     (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ),
   ∃ (a : Hist (T + 1) B N → Fin (T + 1) → Fin B → Fin N → ℝ) (ℓ : Hist (T + 1) B N → Fin B → ℝ),
-      (∀ A (t : Fin (T + 1)) b e, InProbTo (fun n => moeLaw N n)
+      (∀ A (t : Fin (T + 1)) b e, Programs.CvP (fun n => moeLaw N n)
           (fun n θ => moeLogit act (1 / (n : ℝ))
             (moeAdamFrozen act dact φ dφ (1 / (n : ℝ)) η β1 β2 ε dl xs A θ (t : ℕ)).1 (xs b) e) (a A t b e)) ∧
-      (∀ A b, InProbTo (fun n => moeLaw N n)
+      (∀ A b, Programs.CvP (fun n => moeLaw N n)
           (fun n θ => moeOut act φ (1 / (n : ℝ)) (A (Fin.last T) b)
             (moeAdamFrozen act dact φ dφ (1 / (n : ℝ)) η β1 β2 ε dl xs A θ T).1 (xs b)) (ℓ A b)) ∧
       (∀ A t b e e', SameHistory A t e e' → a A t b e = a A t b e') ∧

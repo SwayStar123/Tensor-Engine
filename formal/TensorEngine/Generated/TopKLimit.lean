@@ -34,7 +34,7 @@ def route_lex_history_transfer_identity : Prop :=
     (ν : Measure (Hist T B N × Fin T × Fin B × Fin N → ℝ)) [IsProbabilityMeasure ν] (hF : InLawTo P F ν)
     (hstrict : ν {x | ¬ LexStrictHist k a x} = 0)
     (L : ∀ n, Hist T B N → Ω n → ℝ) (hLm : ∀ n A, AEMeasurable (L n A) (P n)) (ℓ : Hist T B N → ℝ)
-    (hL : ∀ A, InProbTo P (fun n => L n A) (ℓ A)),
+    (hL : ∀ A, Programs.CvP P (fun n => L n A) (ℓ A)),
     (∀ H, Tendsto (fun n => P n {ω | histRec (fun A t b =>
           Ops.routeSel (fun e => a A t b e + δ n * F n ω (A, t, b, e)) k none) = H}) atTop
           (𝓝 (ν {x | lexHist k a x = H}))) ∧
@@ -48,7 +48,7 @@ def fresh_readout_clt_identity : Prop :=
     (P₀ : ∀ n, Measure (Ω₀ n)) [∀ n, IsProbabilityMeasure (P₀ n)]
     (h : ∀ n, Ω₀ n → Fin M → Fin n → ℝ) (hhm : ∀ n, Measurable (h n))
     (K R : Fin M → Fin M → ℝ) (hR : ∀ j j', K j j' = ∑ l, R j l * R j' l)
-    (hK : ∀ j j', InProbTo P₀ (fun n ω => (1 / (n : ℝ)) * ∑ i, h n ω j i * h n ω j' i) (K j j'))
+    (hK : ∀ j j', Programs.CvP P₀ (fun n ω => (1 / (n : ℝ)) * ∑ i, h n ω j i * h n ω j' i) (K j j'))
     (Y : ∀ n, Ω₀ n → Fin m → ℝ) (μY : Measure (Fin m → ℝ)) [IsProbabilityMeasure μY] (hY : InLawTo P₀ Y μY),
     InLawTo (fun n => (P₀ n).prod (Limits.weightLaw N n))
         (fun n p => ((fun e j => (1 / Real.sqrt n) * ∑ i, p.2 e i * h n p.1 j i), Y n p.1))
@@ -78,10 +78,10 @@ def moe_topk_init_identity : Prop :=
     (∀ sel : Fin B → Finset (Fin N), Tendsto (fun n => moeLaw N n {θ | ∀ b, moeSel act φ k (cR n) none θ (xs b) = sel b})
           atTop (𝓝 (gaussField N R {G | ∀ b, Ops.routeSel (fun e => G e b) k none = sel b}))) ∧
       (∀ b b', InLawTo (fun n => moeLaw N n)
-          (fun n θ => (1 / (n : ℝ)) * ∑ i, execY act φ k (cR n) θ (xs b) i * execY act φ k (cR n) θ (xs b') i)
+          (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i * moeRouteExec act φ k (cR n) none θ (xs b') i)
           ((gaussField N R).map fun G => routedGram φ k c0 (memberKer act R) G b b')) ∧
-      (c0 = 0 → ∀ b, InProbTo (fun n => moeLaw N n)
-          (fun n θ => (1 / (n : ℝ)) * ∑ i, execY act φ k (cR n) θ (xs b) i ^ 2) (memberKer act R b b / k))
+      (c0 = 0 → ∀ b, Programs.CvP (fun n => moeLaw N n)
+          (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i ^ 2) (memberKer act R b b / k))
 
 /-- B4, the router at the release routers' init (std n^-1) after one step. Without a selection bias, after one SGD step at the muP rate and after one Adam step with fixed eps > 0 at the coherent gradient scale, every logit converges to 0 in probability (proved; the mechanism, the readout's fresh readout of the members at init, suggests O(n^-1/2), which is not proved). So the aligned Theta(1) score step that `ROUTER_MAXIMALITY` sizes the router's lr for does not occur at step 0 on this layer; later steps are not covered, and whether the release MoEs' deeper backward paths keep the vanishing is an open check. The model (`Defs.lean`) is one layer: router logits cR<Q_e, act(U x)>, members W2 act(W h / sqrt n) / sqrt n, normalised top-k by the real-valued `Ops.routeSel` / `Ops.route` with route scale 1, a 1/n readout and ideal scores. The release MoEs differ: DeepSeek-V4.1 adds a shared expert, SwiGLU members, route scale 1.5, a normed residual stream and a thresholded sqrt-softplus (it jumps at 20); the Kimi K3 replica adds latent projections and a routed RMSNorm; both select with torch's topk.
     Used by: primitives.route (`ROUTER_MAXIMALITY`: its Theta(1) step fails at step 0; findings 2026-12-05). -/
@@ -89,10 +89,10 @@ def moe_router_first_step_tie_identity : Prop :=
   ∀ {B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ)
     (η β1 β2 ε : ℝ) (hε : 0 < ε) (hβ1 : 0 ≤ β1 ∧ β1 < 1) (hβ2 : 0 < β2 ∧ β2 < 1)
     (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ) (b' : Fin B) (e : Fin N),
-    InProbTo (fun n => moeLaw N n)
+    Programs.CvP (fun n => moeLaw N n)
         (fun n θ => moeLogit act (1 / (n : ℝ)) (moeSgdRun act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ 1)
           (xs b') e) 0 ∧
-      InProbTo (fun n => moeLaw N n)
+      Programs.CvP (fun n => moeLaw N n)
         (fun n θ => moeLogit act (1 / (n : ℝ))
           (moeAdamRun act dact φ dφ k (1 / (n : ℝ)) η β1 β2 ε dl xs (fun _ => none) θ 1).1 (xs b') e) 0
 

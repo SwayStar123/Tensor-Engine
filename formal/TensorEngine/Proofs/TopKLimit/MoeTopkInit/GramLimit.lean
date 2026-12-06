@@ -24,7 +24,7 @@ private lemma joint_routeGramInput {act : ℝ → ℝ} (ha : Continuous act)
     (xs : Fin B → Fin 2 → ℝ) (R V : Fin B → Fin B → ℝ) (b b' : Fin B)
     {d : ℕ → ℝ} {a : ℝ} (hd : Tendsto d atTop (𝓝 a))
     (hG : InLawTo (moeLaw N) (fun _ θ => initReadout act xs θ) (gaussField N R))
-    (hV : ∀ e f, InProbTo (moeLaw N) (fun _ θ => expertGram act xs b b' θ e f)
+    (hV : ∀ e f, Programs.CvP (moeLaw N) (fun _ θ => expertGram act xs b b' θ e f)
       (if e = f then V b b' else 0)) :
     InLawTo (moeLaw N) (fun n θ => (d n, initReadout act xs θ, expertGram act xs b b' θ) : ∀ n, MoeW N n → _)
       ((gaussField N R).map (fun G => (a, G, fun e f => if e = f then V b b' else 0))) := by
@@ -69,10 +69,10 @@ theorem execGram_inLaw_of_expertGram {act φ : ℝ → ℝ} {L : NNReal} (hact :
     (hR : ∀ b b', streamKer act xs b b' = ∑ l, R b l * R b' l)
     (hpos : ∀ b, 0 < streamKer act xs b b) (cR : ℕ → ℝ) (hcR : ∀ᶠ n in atTop, 0 < cR n)
     (c0 : ℝ) (hlim : Tendsto (fun n : ℕ => Real.sqrt n * cR n) atTop (𝓝 c0)) (b b' : Fin B)
-    (hV : ∀ e f, InProbTo (moeLaw N) (fun _ θ => expertGram act xs b b' θ e f)
+    (hV : ∀ e f, Programs.CvP (moeLaw N) (fun _ θ => expertGram act xs b b' θ e f)
       (if e = f then V b b' else 0)) :
     InLawTo (moeLaw N)
-      (fun n θ => (1 / (n : ℝ)) * ∑ i, execY act φ k (cR n) θ (xs b) i * execY act φ k (cR n) θ (xs b') i)
+      (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i * moeRouteExec act φ k (cR n) none θ (xs b') i)
       ((gaussField N R).map fun G => routedGram φ k c0 V G b b') := by
   let P (G : Fin N → Fin B → ℝ) : RouteGramInput N B :=
     (c0, G, fun e f => if e = f then V b b' else 0)
@@ -115,7 +115,7 @@ theorem execGram_inLaw_of_expertGram {act φ : ℝ → ℝ} {L : NNReal} (hact :
       fun_prop
     have hm : Measurable (fun θ : MoeW N n => ((1 : ℝ), logit θ, expertGram act xs b b' θ)) :=
       measurable_const.prodMk (hl.prodMk (measurable_expertGram hc xs b b'))
-    have he (θ : MoeW N n) := execY_gram_eq_cross act φ k (cR n) θ xs b b' 1 (logit θ)
+    have he (θ : MoeW N n) := moeRouteExec_gram_eq_cross act φ k (cR n) θ xs b b' 1 (logit θ)
       (fun j => routeSel_eq_of_lt_iff k (fun _ _ => hmono.lt_iff_lt))
       (fun _ _ => one_mul _)
     convert hFm.comp hm using 1
@@ -124,14 +124,14 @@ theorem execGram_inLaw_of_expertGram {act φ : ℝ → ℝ} {L : NNReal} (hact :
   · filter_upwards [hcR, eventually_gt_atTop 0] with n hn hn'
     apply integral_congr_ae
     refine ae_of_all _ fun θ => congrArg g ?_
-    exact (execY_gram_eq_cross act φ k (cR n) θ xs b b' (Real.sqrt n * cR n) (initReadout act xs θ)
+    exact (moeRouteExec_gram_eq_cross act φ k (cR n) θ xs b b' (Real.sqrt n * cR n) (initReadout act xs θ)
       (moeSel_eq_initReadout hmono k hn xs θ hn')
       (fun e j => (moeLogit_eq_initReadout xs θ hn' (cR n) e j).symm)).symm
 
 /-- A real-valued law converging to a point mass converges in probability. -/
 lemma inProb_of_inLaw_dirac {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {P : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (P n)] {X : ∀ n, Ω n → ℝ} {a : ℝ}
-    (h : InLawTo P X (Measure.dirac a)) : InProbTo P X a := by
+    (h : InLawTo P X (Measure.dirac a)) : Programs.CvP P X a := by
   intro ε hε
   let S := {x : ℝ | ε ≤ |x - a|}
   have hs : IsClosed S := isClosed_le continuous_const ((continuous_id.sub continuous_const).abs)

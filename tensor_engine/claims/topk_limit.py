@@ -69,7 +69,7 @@ ROUTE_LEX_HISTORY_TRANSFER = Claim(
   (ν : Measure (Hist T B N × Fin T × Fin B × Fin N → ℝ)) [IsProbabilityMeasure ν] (hF : InLawTo P F ν)
   (hstrict : ν {x | ¬ LexStrictHist k a x} = 0)
   (L : ∀ n, Hist T B N → Ω n → ℝ) (hLm : ∀ n A, AEMeasurable (L n A) (P n)) (ℓ : Hist T B N → ℝ)
-  (hL : ∀ A, InProbTo P (fun n => L n A) (ℓ A)),
+  (hL : ∀ A, Programs.CvP P (fun n => L n A) (ℓ A)),
   (∀ H, Tendsto (fun n => P n {ω | histRec (fun A t b =>
         Ops.routeSel (fun e => a A t b e + δ n * F n ω (A, t, b, e)) k none) = H}) atTop
         (𝓝 (ν {x | lexHist k a x = H}))) ∧
@@ -93,7 +93,7 @@ FRESH_READOUT_CLT = Claim(
   (P₀ : ∀ n, Measure (Ω₀ n)) [∀ n, IsProbabilityMeasure (P₀ n)]
   (h : ∀ n, Ω₀ n → Fin M → Fin n → ℝ) (hhm : ∀ n, Measurable (h n))
   (K R : Fin M → Fin M → ℝ) (hR : ∀ j j', K j j' = ∑ l, R j l * R j' l)
-  (hK : ∀ j j', InProbTo P₀ (fun n ω => (1 / (n : ℝ)) * ∑ i, h n ω j i * h n ω j' i) (K j j'))
+  (hK : ∀ j j', Programs.CvP P₀ (fun n ω => (1 / (n : ℝ)) * ∑ i, h n ω j i * h n ω j' i) (K j j'))
   (Y : ∀ n, Ω₀ n → Fin m → ℝ) (μY : Measure (Fin m → ℝ)) [IsProbabilityMeasure μY] (hY : InLawTo P₀ Y μY),
   InLawTo (fun n => (P₀ n).prod (Limits.weightLaw N n))
       (fun n p => ((fun e j => (1 / Real.sqrt n) * ∑ i, p.2 e i * h n p.1 j i), Y n p.1))
@@ -122,10 +122,10 @@ MOE_TOPK_INIT = Claim(
   (∀ sel : Fin B → Finset (Fin N), Tendsto (fun n => moeLaw N n {θ | ∀ b, moeSel act φ k (cR n) none θ (xs b) = sel b})
         atTop (𝓝 (gaussField N R {G | ∀ b, Ops.routeSel (fun e => G e b) k none = sel b}))) ∧
     (∀ b b', InLawTo (fun n => moeLaw N n)
-        (fun n θ => (1 / (n : ℝ)) * ∑ i, execY act φ k (cR n) θ (xs b) i * execY act φ k (cR n) θ (xs b') i)
+        (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i * moeRouteExec act φ k (cR n) none θ (xs b') i)
         ((gaussField N R).map fun G => routedGram φ k c0 (memberKer act R) G b b')) ∧
-    (c0 = 0 → ∀ b, InProbTo (fun n => moeLaw N n)
-        (fun n θ => (1 / (n : ℝ)) * ∑ i, execY act φ k (cR n) θ (xs b) i ^ 2) (memberKer act R b b / k))
+    (c0 = 0 → ∀ b, Programs.CvP (fun n => moeLaw N n)
+        (fun n θ => (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k (cR n) none θ (xs b) i ^ 2) (memberKer act R b b / k))
 """,
 )
 
@@ -144,10 +144,10 @@ MOE_ROUTER_FIRST_STEP_TIE = Claim(
 ∀ {B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ)
   (η β1 β2 ε : ℝ) (hε : 0 < ε) (hβ1 : 0 ≤ β1 ∧ β1 < 1) (hβ2 : 0 < β2 ∧ β2 < 1)
   (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, ∃ L, LipschitzWith L (dl b)) (xs : Fin B → Fin 2 → ℝ) (b' : Fin B) (e : Fin N),
-  InProbTo (fun n => moeLaw N n)
+  Programs.CvP (fun n => moeLaw N n)
       (fun n θ => moeLogit act (1 / (n : ℝ)) (moeSgdRun act dact φ dφ k (1 / (n : ℝ)) η dl xs (fun _ => none) θ 1)
         (xs b') e) 0 ∧
-    InProbTo (fun n => moeLaw N n)
+    Programs.CvP (fun n => moeLaw N n)
       (fun n θ => moeLogit act (1 / (n : ℝ))
         (moeAdamRun act dact φ dφ k (1 / (n : ℝ)) η β1 β2 ε dl xs (fun _ => none) θ 1).1 (xs b') e) 0
 """,

@@ -76,13 +76,13 @@ lemma routedCrossGram_diagonal (φ : ℝ → ℝ) (k : ℕ) (t : ℝ)
   exact diagonal_expert_gram _ _ _ _ _
 
 /-- Evaluate the cross-Gram map at any field and scale representing the executed logits and selections. -/
-lemma execY_gram_eq_cross {n : ℕ} (act φ : ℝ → ℝ) (k : ℕ) (c : ℝ) (θ : MoeW N n)
+lemma moeRouteExec_gram_eq_cross {n : ℕ} (act φ : ℝ → ℝ) (k : ℕ) (c : ℝ) (θ : MoeW N n)
     (xs : Fin B → Fin 2 → ℝ) (b b' : Fin B) (t : ℝ) (G : Fin N → Fin B → ℝ)
     (hsel : ∀ a, moeSel act φ k c none θ (xs a) = Ops.routeSel (fun e => G e a) k none)
     (hlog : ∀ e a, t * G e a = moeLogit act c θ (xs a) e) :
-    (1 / (n : ℝ)) * ∑ i, execY act φ k c θ (xs b) i * execY act φ k c θ (xs b') i =
+    (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k c none θ (xs b) i * moeRouteExec act φ k c none θ (xs b') i =
       routedCrossGram φ k b b' (t, G, expertGram act xs b b' θ) := by
-  rw [execY_gram_eq]
+  rw [moeRouteExec_gram_eq]
   unfold routedCrossGram fixedRouteGram
   dsimp only
   simp_rw [← hsel, scoreAt, hlog]

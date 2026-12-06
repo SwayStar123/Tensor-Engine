@@ -36,7 +36,7 @@ private lemma mixtureCharLimit {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n
     {ι : Type} [Fintype ι] [DecidableEq ι]
     (G : ∀ n, Ω n → Matrix ι ι ℝ) (K : Matrix ι ι ℝ)
     (hGm : ∀ n, Measurable (G n)) (hG : ∀ n ω, (G n ω).PosSemidef) (hK : K.PosSemidef)
-    (hlim : ∀ a b, InProbTo P (fun n ω => G n ω a b) (K a b))
+    (hlim : ∀ a b, Programs.CvP P (fun n ω => G n ω a b) (K a b))
     (t : EuclideanSpace ℝ ι) (V : ∀ n, Ω n → ℂ) (hVm : ∀ n, AEMeasurable (V n) (P n))
     (hVb : ∀ n ω, ‖V n ω‖ ≤ 1) (v : ℂ)
     (hV : Tendsto (fun n => ∫ ω, V n ω ∂P n) atTop (𝓝 v)) :
@@ -156,7 +156,7 @@ theorem fresh_readout_clt_identity_holds : fresh_readout_clt_identity := by
           (((measurable_pi_apply i).comp (measurable_pi_apply a.2)).comp (hhm n)).mul
             (((measurable_pi_apply i).comp (measurable_pi_apply b.2)).comp (hhm n))).const_mul _
       · exact measurable_const
-    have hGlim (a b : Fin N × Fin M) : InProbTo P (fun n ω => G n ω a b) (K' a b) := by
+    have hGlim (a b : Fin N × Fin M) : Programs.CvP P (fun n ω => G n ω a b) (K' a b) := by
       simp_rw [hG_eq, hK_eq, kronK]
       by_cases hab : a.1 = b.1
       · simpa only [hab, if_true] using hK a.2 b.2

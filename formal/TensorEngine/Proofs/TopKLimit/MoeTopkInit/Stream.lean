@@ -60,20 +60,20 @@ lemma continuous_moeH {act : ℝ → ℝ} (hact : Continuous act) (x : Fin 2 →
 /-- The stream Gram as a statistic of the first Gaussian matrix alone. -/
 theorem streamGram_input_inProb {act : ℝ → ℝ} {L : NNReal} (hact : LipschitzWith L act)
     (xs : Fin B → Fin 2 → ℝ) (b b' : Fin B) :
-    InProbTo (fun n => Limits.weightLaw n 2)
+    Programs.CvP (fun n => Limits.weightLaw n 2)
       (fun n U => (1 / (n : ℝ)) * ∑ i,
         act (∑ l, U i l * xs b l) * act (∑ l, U i l * xs b' l))
       (streamKer act xs b b') := by
   let ψ (z : Fin 2 → ℝ) := act (∑ l, z l * xs b l) * act (∑ l, z l * xs b' l)
   have hψ : MemLp ψ 2 (Programs.stdPi 2) :=
     (memLp_four_act_read hact (xs b)).mul (memLp_four_act_read hact (xs b'))
-  simpa only [Programs.CvP, InProbTo, Programs.stdPi, Limits.weightLaw, ψ, div_eq_inv_mul, one_mul, mul_one, streamKer] using
+  simpa only [Programs.CvP, Programs.stdPi, Limits.weightLaw, ψ, div_eq_inv_mul, one_mul, mul_one, streamKer] using
     Programs.CvP.pi_mean (Programs.stdPi 2) hψ
 
 /-- The first Gaussian matrix has iid rows, so its activated Gram obeys the weak LLN. -/
 theorem streamGram_inProb {act : ℝ → ℝ} {L : NNReal} (hact : LipschitzWith L act)
     (xs : Fin B → Fin 2 → ℝ) (b b' : Fin B) :
-    InProbTo (moeLaw N)
+    Programs.CvP (moeLaw N)
       (fun n θ => (1 / (n : ℝ)) * ∑ i, moeH act θ (xs b) i * moeH act θ (xs b') i)
       (streamKer act xs b b') := by
   have ht := Programs.CvP.transport (μ' := moeLaw N) (f := fun _ θ => wU θ)

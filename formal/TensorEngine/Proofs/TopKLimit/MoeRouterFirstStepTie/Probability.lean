@@ -17,9 +17,9 @@ def Tight (P : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) : Prop :=
   ∀ δ : ℝ≥0∞, 0 < δ → ∃ M : ℝ, 0 < M ∧ ∀ᶠ n in atTop, P n {x | M ≤ |X n x|} < δ
 
 theorem small_iff {X : ∀ n, Ω n → ℝ} :
-    InProbTo P X 0 ↔
+    Programs.CvP P X 0 ↔
       ∀ ε : ℝ, 0 < ε → ∀ δ : ℝ≥0∞, 0 < δ → ∀ᶠ n in atTop, P n {x | ε ≤ |X n x|} < δ := by
-  simp only [InProbTo, sub_zero, ENNReal.tendsto_nhds_zero]
+  simp only [Programs.CvP, sub_zero, ENNReal.tendsto_nhds_zero]
   constructor
   · intro h ε hε δ hδ
     have hh := h ε hε (min δ 1 / 2) (ENNReal.div_pos (lt_min hδ zero_lt_one).ne' (by simp))
@@ -38,14 +38,14 @@ theorem Tight.mono {X Y : ∀ n, Ω n → ℝ} (hY : Tight P Y)
   filter_upwards [h, hY] with n hn hYn
   exact (measure_mono fun x hx => hx.trans (hn x)).trans_lt hYn
 
-theorem small_mono {X Y : ∀ n, Ω n → ℝ} (hY : InProbTo P Y 0)
-    (h : ∀ᶠ n in atTop, ∀ x, |X n x| ≤ |Y n x|) : InProbTo P X 0 := by
+theorem small_mono {X Y : ∀ n, Ω n → ℝ} (hY : Programs.CvP P Y 0)
+    (h : ∀ᶠ n in atTop, ∀ x, |X n x| ≤ |Y n x|) : Programs.CvP P X 0 := by
   rw [small_iff] at hY ⊢
   intro ε hε δ hδ
   filter_upwards [h, hY ε hε δ hδ] with n hn hYn
   exact (measure_mono fun x hx => hx.trans (hn x)).trans_lt hYn
 
-theorem small_tight {X : ∀ n, Ω n → ℝ} (h : InProbTo P X 0) : Tight P X :=
+theorem small_tight {X : ∀ n, Ω n → ℝ} (h : Programs.CvP P X 0) : Tight P X :=
   fun δ hδ => ⟨1, one_pos, (small_iff.mp h) 1 one_pos δ hδ⟩
 
 theorem tight_const (c : ℝ) : Tight P (fun _ _ => c) := by
@@ -94,8 +94,8 @@ theorem tight_mul {X Y : ∀ n, Ω n → ℝ} (hX : Tight P X) (hY : Tight P Y) 
   exact (not_lt_of_ge hx) ((abs_mul ..).trans_lt
     (mul_lt_mul'' hh.1 hh.2 (abs_nonneg _) (abs_nonneg _)))
 
-theorem small_mul_tight {X Y : ∀ n, Ω n → ℝ} (hX : InProbTo P X 0) (hY : Tight P Y) :
-    InProbTo P (fun n x => X n x * Y n x) 0 := by
+theorem small_mul_tight {X Y : ∀ n, Ω n → ℝ} (hX : Programs.CvP P X 0) (hY : Tight P Y) :
+    Programs.CvP P (fun n x => X n x * Y n x) 0 := by
   rw [small_iff] at hX ⊢
   intro ε hε δ hδ
   obtain ⟨B, hB, hY⟩ := hY _ (half_pos hδ)
@@ -107,8 +107,8 @@ theorem small_mul_tight {X Y : ∀ n, Ω n → ℝ} (hX : InProbTo P X 0) (hY : 
   exact (not_lt_of_ge hx) ((abs_mul ..).trans_lt
     ((mul_lt_mul'' hh.1 hh.2 (abs_nonneg _) (abs_nonneg _)).trans_eq (div_mul_cancel₀ _ hB.ne')))
 
-theorem small_add {X Y : ∀ n, Ω n → ℝ} (hX : InProbTo P X 0) (hY : InProbTo P Y 0) :
-    InProbTo P (fun n x => X n x + Y n x) 0 := by
+theorem small_add {X Y : ∀ n, Ω n → ℝ} (hX : Programs.CvP P X 0) (hY : Programs.CvP P Y 0) :
+    Programs.CvP P (fun n x => X n x + Y n x) 0 := by
   rw [small_iff] at hX hY ⊢
   intro ε hε δ hδ
   filter_upwards [hX (ε / 2) (by positivity) _ (half_pos hδ),
@@ -120,8 +120,8 @@ theorem small_add {X Y : ∀ n, Ω n → ℝ} (hX : InProbTo P X 0) (hY : InProb
   exact (not_lt_of_ge hx) ((abs_add_le ..).trans_lt ((add_lt_add hh.1 hh.2).trans_eq (by ring)))
 
 theorem small_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ}
-    (h : ∀ i ∈ s, InProbTo P (X i) 0) :
-    InProbTo P (fun n x => ∑ i ∈ s, X i n x) 0 := by
+    (h : ∀ i ∈ s, Programs.CvP P (X i) 0) :
+    Programs.CvP P (fun n x => ∑ i ∈ s, X i n x) 0 := by
   classical
   induction s using Finset.induction_on with
   | empty =>
@@ -149,10 +149,10 @@ theorem tight_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ}
 
 /-- A finite family can be evaluated at an arbitrary, possibly data-dependent index. -/
 theorem small_choose {ι : Type*} [Fintype ι] {X : ι → ∀ n, Ω n → ℝ}
-    (h : ∀ i, InProbTo P (X i) 0) (i : ∀ n, Ω n → ι) :
-    InProbTo P (fun n x => X (i n x) n x) 0 := by
+    (h : ∀ i, Programs.CvP P (X i) 0) (i : ∀ n, Ω n → ι) :
+    Programs.CvP P (fun n x => X (i n x) n x) 0 := by
   classical
-  have ha (j : ι) : InProbTo P (fun n x => |X j n x|) 0 :=
+  have ha (j : ι) : Programs.CvP P (fun n x => |X j n x|) 0 :=
     small_mono (h j) (.of_forall fun _ _ => by rw [abs_abs])
   apply small_mono (small_sum Finset.univ fun j _ => ha j)
   exact .of_forall fun n x => by
@@ -172,7 +172,7 @@ theorem tight_choose {ι : Type*} [Fintype ι] {X : ι → ∀ n, Ω n → ℝ}
 
 theorem small_of_sqMoment {X : ∀ n, Ω n → ℝ} (hX : ∀ n, Measurable (X n))
     {C : ℝ} (h : ∀ᶠ n in atTop, (∫⁻ x, ENNReal.ofReal (X n x ^ 2) ∂P n) ≤
-      ENNReal.ofReal (C / (n : ℝ))) : InProbTo P X 0 := by
+      ENNReal.ofReal (C / (n : ℝ))) : Programs.CvP P X 0 := by
   intro ε hε
   simp only [sub_zero]
   have hlim : Tendsto (fun n : ℕ => ENNReal.ofReal (C / (n : ℝ)) / ENNReal.ofReal (ε ^ 2))
@@ -221,14 +221,14 @@ theorem tight_of_moment {X : ∀ n, Ω n → ℝ} (hX : ∀ n, Measurable (X n))
 
 /-- Continuous tests of finitely many vanishing real coordinates. -/
 theorem small_continuous {ι : Type*} [Fintype ι] {X : ∀ n, Ω n → ι → ℝ}
-    (hX : ∀ i, InProbTo P (fun n x => X n x i) 0)
+    (hX : ∀ i, Programs.CvP P (fun n x => X n x i) 0)
     {f : (ι → ℝ) → ℝ} (hf : ContinuousAt f 0) :
-    InProbTo P (fun n x => f (X n x) - f 0) 0 := by
+    Programs.CvP P (fun n x => f (X n x) - f 0) 0 := by
   classical
   rw [small_iff]
   intro ε hε δ hδ
   obtain ⟨r, hr, hfr⟩ := Metric.continuousAt_iff.mp hf ε hε
-  have hs (i : ι) : InProbTo P (fun n x => |X n x i|) 0 :=
+  have hs (i : ι) : Programs.CvP P (fun n x => |X n x i|) 0 :=
     small_mono (hX i) (.of_forall fun _ _ => by rw [abs_abs])
   filter_upwards [small_iff.mp (small_sum Finset.univ fun i _ => hs i) r hr δ hδ] with n hn
   apply lt_of_le_of_lt (measure_mono ?_) hn
@@ -243,8 +243,8 @@ theorem small_continuous {ι : Type*} [Fintype ι] {X : ∀ n, Ω n → ι → �
 
 theorem small_of_truncations {X T : ∀ n, Ω n → ℝ}
     (hT : ∀ δ : ℝ≥0∞, 0 < δ → ∃ M : ℝ, (∀ᶠ n in atTop, P n {x | M ≤ |T n x|} < δ) ∧
-      ∃ Y : ∀ n, Ω n → ℝ, InProbTo P Y 0 ∧ ∀ n x, |T n x| < M → X n x = Y n x) :
-    InProbTo P X 0 := by
+      ∃ Y : ∀ n, Ω n → ℝ, Programs.CvP P Y 0 ∧ ∀ n x, |T n x| < M → X n x = Y n x) :
+    Programs.CvP P X 0 := by
   rw [small_iff]
   intro ε hε δ hδ
   obtain ⟨M, hM, Y, hY, heq⟩ := hT _ (half_pos hδ)
@@ -271,7 +271,7 @@ theorem small_measurePreserving {Ξ : ℕ → Type*} [∀ n, MeasurableSpace (Ξ
     {Q : ∀ n, Measure (Ξ n)} {f : ∀ n, Ω n → Ξ n}
     (hf : ∀ n, MeasurePreserving (f n) (P n) (Q n)) {X : ∀ n, Ξ n → ℝ}
     (hX : ∀ n, Measurable (X n)) :
-    InProbTo P (fun n x => X n (f n x)) 0 ↔ InProbTo Q X 0 := by
+    Programs.CvP P (fun n x => X n (f n x)) 0 ↔ Programs.CvP Q X 0 := by
   have he (n : ℕ) (M : ℝ) :
       P n {x | M ≤ |X n (f n x)|} = Q n {x | M ≤ |X n x|} := by
     have hx_m := hX n

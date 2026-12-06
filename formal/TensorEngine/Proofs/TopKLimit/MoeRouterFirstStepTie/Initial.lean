@@ -109,7 +109,7 @@ theorem input_energy_bound {n : ℕ} {act : ℝ → ℝ} {L : NNReal} (hL : Lips
 
 theorem initial_logit_small {N : ℕ} {act : ℝ → ℝ} {L : NNReal} (hL : LipschitzWith L act)
     (x : Fin 2 → ℝ) (e : Fin N) :
-    InProbTo (moeLaw N) (fun n θ => moeLogit act (1 / (n : ℝ)) θ x e) 0 := by
+    Programs.CvP (moeLaw N) (fun n θ => moeLogit act (1 / (n : ℝ)) θ x e) 0 := by
   have ha := hL.continuous.measurable
   have hm (n : ℕ) : Measurable (fun U : Input n => fun i => act (Ops.linear 1 U x i)) := by fun_prop
   have hlog (n : ℕ) (θ : MoeW N n) :
@@ -153,7 +153,7 @@ def readout {N n : ℕ} (act : ℝ → ℝ) (θ : MoeW N n) (x : Fin 2 → ℝ) 
   (1 / (n : ℝ)) * ∑ i, wv θ i * moeU act θ x e i
 
 theorem readout_small {N : ℕ} {act : ℝ → ℝ} {L : NNReal} (hL : LipschitzWith L act)
-    (x : Fin 2 → ℝ) (e : Fin N) : InProbTo (moeLaw N) (fun _ θ => readout act θ x e) 0 := by
+    (x : Fin 2 → ℝ) (e : Fin N) : Programs.CvP (moeLaw N) (fun _ θ => readout act θ x e) 0 := by
   let C := inputBound act L x
   let D := 2 * act 0 ^ 2 + 2 * (L : ℝ) ^ 2 * C
   have hC : 0 ≤ C := by dsimp [C, inputBound]; positivity

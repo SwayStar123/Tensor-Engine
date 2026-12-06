@@ -9,6 +9,7 @@ import TensorEngine.OpsReal.Route
 import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory Filter Topology
 
@@ -50,10 +51,6 @@ def lexSel (k : ℕ) (c f : Fin N → ℝ) : Finset (Fin N) :=
 /-! ### Convergence over a width-indexed family of probability spaces -/
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-
-/-- `X n → c` in probability under `P n`. -/
-def InProbTo (P : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (c : ℝ) : Prop :=
-  ∀ ε > 0, Tendsto (fun n => P n {ω | ε ≤ |X n ω - c|}) atTop (𝓝 0)
 
 /-- `X n - Y n → 0` in probability under `P n` (random limits on the same spaces). -/
 def InProbClose (P : ∀ n, Measure (Ω n)) (X Y : ∀ n, Ω n → ℝ) : Prop :=
@@ -322,10 +319,6 @@ def routedGram (φ : ℝ → ℝ) (k : ℕ) (c0 : ℝ) (V : Fin B → Fin B → 
   let S := fun b => Ops.routeSel (fun e => G e b) k none
   let w := fun b e => φ (c0 * G e b) / ∑ e' ∈ S b, φ (c0 * G e' b)
   V b b' * ∑ e ∈ S b ∩ S b', w b e * w b' e
-
-/-- The executed routed output at token `b`. -/
-def execY (act φ : ℝ → ℝ) (k : ℕ) (cR : ℝ) {n : ℕ} (θ : MoeW N n) (x : Fin 2 → ℝ) : Fin n → ℝ :=
-  moeRouteExec act φ k cR none θ x
 
 /-- The frozen-history logits of the SGD run at decision `(A, t, b, e)`. -/
 def frozenLogit (act dact φ dφ : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) {n : ℕ}

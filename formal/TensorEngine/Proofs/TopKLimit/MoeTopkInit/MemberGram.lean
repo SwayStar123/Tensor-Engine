@@ -194,7 +194,7 @@ theorem expertGram_inProb {act : ℝ → ℝ} {L : NNReal} (hact : LipschitzWith
     (xs : Fin B → Fin 2 → ℝ) (R : Fin B → Fin B → ℝ)
     (hR : ∀ b b', streamKer act xs b b' = ∑ l, R b l * R b' l)
     (b b' : Fin B) (e f : Fin N) :
-    InProbTo (moeLaw N) (fun _ θ => expertGram act xs b b' θ e f)
+    Programs.CvP (moeLaw N) (fun _ θ => expertGram act xs b b' θ e f)
       (if e = f then memberKer act R b b' else 0) := by
   let tag : Fin 2 → Fin N × Fin B := ![(e,b), (f,b')]
   let A (n : ℕ) := outputProj act xs (n := n) tag

@@ -23,18 +23,18 @@ lemma measurable_expertGram {act : ℝ → ℝ} (hc : Continuous act) (xs : Fin 
   fun_prop
 
 /-- The routed Gram is the gate-weighted sum of all cross-expert Gram entries. -/
-lemma execY_gram_eq (act φ : ℝ → ℝ) (k : ℕ) (c : ℝ) (θ : MoeW N n)
+lemma moeRouteExec_gram_eq (act φ : ℝ → ℝ) (k : ℕ) (c : ℝ) (θ : MoeW N n)
     (x x' : Fin 2 → ℝ) :
     let S := moeSel act φ k c none θ x
     let T := moeSel act φ k c none θ x'
-    (1 / (n : ℝ)) * ∑ i, execY act φ k c θ x i * execY act φ k c θ x' i =
+    (1 / (n : ℝ)) * ∑ i, moeRouteExec act φ k c none θ x i * moeRouteExec act φ k c none θ x' i =
       ∑ e ∈ S, ∑ f ∈ T, moeGate act φ c S θ x e * moeGate act φ c T θ x' f *
         ((1 / (n : ℝ)) * ∑ i, moeU act θ x e i * moeU act θ x' f i) := by
   classical
   intro S T
   have he (z : Fin 2 → ℝ) (i : Fin n) :
-      execY act φ k c θ z i = moeY act φ c (moeSel act φ k c none θ z) θ z i := by
-    unfold execY moeRouteExec
+      moeRouteExec act φ k c none θ z i = moeY act φ c (moeSel act φ k c none θ z) θ z i := by
+    unfold moeRouteExec
     rw [Ops.route_apply, one_mul]
     unfold moeY
     apply Finset.sum_congr rfl

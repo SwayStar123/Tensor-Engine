@@ -90,7 +90,7 @@ theorem moe_topk_sgd_two_scale_identity_holds : moe_topk_sgd_two_scale_identity 
   have hs := (no_reachable_split_iff_identity_holds k hk a R).mp hsplit
   -- Only the history part of the transfer is needed, so take a constant readout.
   have hL (A : Hist (T + 1) B N) :
-      InProbTo (moeLaw N) (fun n (_ : MoeW N n) => 0) 0 := by
+      Programs.CvP (moeLaw N) (fun n (_ : MoeW N n) => 0) 0 := by
     intro ε hε
     simp [not_le_of_gt hε]
   have h := (route_lex_history_transfer_identity_holds k hk (moeLaw N) a δ hδ hδ0

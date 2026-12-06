@@ -23,11 +23,11 @@ theorem moe_router_first_step_tie_identity_holds : moe_router_first_step_tie_ide
     rw [Real.dist_eq, Real.dist_eq, Real.coe_toNNReal _ (by positivity)]
     exact adam_first_lipschitz_bound η ε hε x y
   constructor
-  · change InProbTo (moeLaw N) (fun n θ => moeLogit act (1 / (n : ℝ))
+  · change Programs.CvP (moeLaw N) (fun n θ => moeLogit act (1 / (n : ℝ))
       (moeSgdStep act dact φ dφ (1 / (n : ℝ)) η dl xs (sel n θ) θ) (xs b) e) 0
     simp_rw [moeLogit_sgd_eq]
     exact small_choose (fun S => frozen_step_small hreg sgd (by simp) dl hc xs S (xs b) e) sel
-  · change InProbTo (moeLaw N) (fun n θ => moeLogit act (1 / (n : ℝ))
+  · change Programs.CvP (moeLaw N) (fun n θ => moeLogit act (1 / (n : ℝ))
       (moeAdamStep act dact φ dφ (1 / (n : ℝ)) η β₁ β₂ ε dl xs (sel n θ) 0 (moeAdamInit θ)).1
       (xs b) e) 0
     simp_rw [moeLogit_adam_eq _ _ _ _ _ _ _ _ η β₁ β₂ ε hβ₁.2 hβ₂.2]

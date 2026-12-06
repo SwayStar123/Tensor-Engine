@@ -385,7 +385,7 @@ private theorem readout_error {I : Type*} [Fintype I] [MeasurableSpace I]
     [MeasurableSingletonClass I] (X : ∀ n, Ω n → I)
     (hX : ∀ n, AEMeasurable (X n) (P n)) (L : ∀ n, I → Ω n → ℝ)
     (hLm : ∀ n i, AEMeasurable (L n i) (P n)) (ℓ : I → ℝ)
-    (hL : ∀ i, InProbTo P (fun n => L n i) (ℓ i))
+    (hL : ∀ i, Programs.CvP P (fun n => L n i) (ℓ i))
     (g : ℝ → ℝ) (hg : Continuous g) (C : ℝ) (hC : ∀ z, |g z| ≤ C) :
     Tendsto (fun n => (∫ ω, g (L n (X n ω) ω) ∂P n) -
       ∫ ω, g (ℓ (X n ω)) ∂P n) atTop (𝓝 0) := by

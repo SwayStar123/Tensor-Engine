@@ -17,7 +17,7 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
     (hreg : MoeReg act dact φ dφ) {K : NNReal} (hρ : LipschitzWith K ρ) (hρ0 : ρ 0 = 0)
     (dl : Fin B → ℝ → ℝ) (hdl : ∀ b, Continuous (dl b)) (xs : Fin B → Fin 2 → ℝ)
     (S : Fin B → Finset (Fin N)) (x : Fin 2 → ℝ) (e : Fin N) :
-    InProbTo (moeLaw N) (fun n θ =>
+    Programs.CvP (moeLaw N) (fun n θ =>
       moeLogit act (1 / (n : ℝ)) (routerUpdate act dact φ dφ dl xs S θ ρ) x e) 0 := by
   obtain ⟨L, hL⟩ := hreg.act_lip
   obtain ⟨_, hLd⟩ := hreg.dact_lip
@@ -35,9 +35,9 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
     routerCoeff act φ dφ (dl b) (S b) θ (xs b) j
   let α (b : Fin B) (j : Fin N) (n) (θ : MoeW N n) :=
     expertCoeff act φ (dl b) (S b) θ (xs b) j - dl b 0 * gateZero (S b) j
-  have hβ (b j) : InProbTo (moeLaw N) (β b j) 0 :=
+  have hβ (b j) : Programs.CvP (moeLaw N) (β b j) 0 :=
     (fixed_coefficients hreg (hdl b) (S b) (xs b) j).2
-  have hα (b j) : InProbTo (moeLaw N) (α b j) 0 :=
+  have hα (b j) : Programs.CvP (moeLaw N) (α b j) 0 :=
     (fixed_coefficients hreg (hdl b) (S b) (xs b) j).1
   let V (b : Fin B) (j : Fin N) (l : Fin 2) (n) (θ : MoeW N n) (i : Fin n) :=
     backward act dact θ (xs b) j i * preFactor dact xs θ b i l
@@ -63,21 +63,21 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
       tight_rms_combination (v := T) Finset.univ (c := fun _ _ _ => 1)
         (fun _ _ => tight_const 1) (fun b _ => hT b)
   have hUs (l : Fin 2) :
-      InProbTo (moeLaw N) (fun n θ => rms (fun i => U₁ n θ i l - U₀ n θ i l)) 0 := by
+      Programs.CvP (moeLaw N) (fun n θ => rms (fun i => U₁ n θ i l - U₀ n θ i l)) 0 := by
     have hu (n) (θ : MoeW N n) (i : Fin n) :
         U₁ n θ i l - U₀ n θ i l =
           (∑ b, ∑ j, β b j n θ * R b j l n θ i) + (∑ b, ∑ j, α b j n θ * V b j l n θ i) := by
       simp only [U₁, U₀, α, β, R, V, uGrad, u0Grad, Finset.sum_add_distrib, add_sub_assoc,
         ← Finset.sum_sub_distrib, sub_mul]
     simp_rw [hu]
-    have hsR : InProbTo (moeLaw N)
+    have hsR : Programs.CvP (moeLaw N)
         (fun n θ => rms (fun i => ∑ b, ∑ j, β b j n θ * R b j l n θ i)) 0 := by
       let c (bj : Fin B × Fin N) := β bj.1 bj.2
       let v (bj : Fin B × Fin N) := R bj.1 bj.2 l
       simpa only [c, v, ← Finset.univ_product_univ, Finset.sum_product] using
         small_rms_combination (c := c) (v := v) Finset.univ
           (fun bj _ => hβ bj.1 bj.2) (fun bj _ => hR bj.1 bj.2 l)
-    have hsV : InProbTo (moeLaw N)
+    have hsV : Programs.CvP (moeLaw N)
         (fun n θ => rms (fun i => ∑ b, ∑ j, α b j n θ * V b j l n θ i)) 0 := by
       let c (bj : Fin B × Fin N) := α bj.1 bj.2
       let v (bj : Fin B × Fin N) := V bj.1 bj.2 l
@@ -88,15 +88,15 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
     exact .of_forall fun _ _ => by
       rw [abs_of_nonneg (rms_nonneg _), abs_of_nonneg (add_nonneg (rms_nonneg _) (rms_nonneg _))]
       exact rms_add_le _ _
-  have hQs : InProbTo (moeLaw N) (fun n θ => rms (Q₁ n θ)) 0 :=
+  have hQs : Programs.CvP (moeLaw N) (fun n θ => rms (Q₁ n θ)) 0 :=
     small_rms_combination (v := fun b _ θ => moeH act θ (xs b)) Finset.univ (fun b _ => hβ b e)
       (fun b _ => tight_rms (input_tight hL (xs b)))
-  have hh_diff : InProbTo (moeLaw N) (fun n θ => rms (fun i => h₁ n θ i - h₀ n θ i)) 0 := by
-    have hs (l : Fin 2) : InProbTo (moeLaw N)
+  have hh_diff : Programs.CvP (moeLaw N) (fun n θ => rms (fun i => h₁ n θ i - h₀ n θ i)) 0 := by
+    have hs (l : Fin 2) : Programs.CvP (moeLaw N)
         (fun n θ => |x l| * rms (fun i => U₁ n θ i l - U₀ n θ i l)) 0 := by
       simpa only [mul_comm] using small_mul_tight (hUs l) (tight_const |x l|)
     have hh := small_sum Finset.univ (fun l _ => hs l)
-    apply small_mono (show InProbTo (moeLaw N)
+    apply small_mono (show Programs.CvP (moeLaw N)
       (fun n θ => ((L : ℝ) * K) * ∑ l, |x l| * rms (fun i => U₁ n θ i l - U₀ n θ i l)) 0 from
         by simpa only [mul_comm] using small_mul_tight hh (tight_const ((L : ℝ) * K)))
     exact .of_forall fun n θ => by
@@ -147,7 +147,7 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
     try simp only [Function.comp_apply]
     simp_rw [ha_eq, he]
     exact tight_mul hh₀ hh₀
-  have hmain : InProbTo (moeLaw N) (fun n θ =>
+  have hmain : Programs.CvP (moeLaw N) (fun n θ =>
       (1 / (n : ℝ)) * ∑ i, wQ θ e i * h₀ n θ i) 0 := by
     have hs := independent_router_small (coreLaw N) ha₀ ha_tight e
     have hm (n : ℕ) : Measurable (fun p : Core N n × (Fin N → Fin n → ℝ) =>
@@ -159,13 +159,13 @@ theorem frozen_step_small {act dact φ dφ ρ : ℝ → ℝ}
     funext n θ
     simp only [Ops.linear_apply, ha_eq, wQ]
     exact mul_comm _ _
-  have hdiff : InProbTo (moeLaw N) (fun n θ =>
+  have hdiff : Programs.CvP (moeLaw N) (fun n θ =>
       (1 / (n : ℝ)) * ∑ i, wQ θ e i * (h₁ n θ i - h₀ n θ i)) 0 := by
-    apply small_mono (show InProbTo (moeLaw N)
+    apply small_mono (show Programs.CvP (moeLaw N)
       (fun n θ => rms (wQ θ e) * rms (fun i => h₁ n θ i - h₀ n θ i)) 0 from
         by simpa only [mul_comm] using small_mul_tight hh_diff (router_row_tight e))
     exact .of_forall fun n θ => (abs_average_mul_le_absolute _ _).trans (le_abs_self _)
-  have hrow : InProbTo (moeLaw N) (fun n θ =>
+  have hrow : Programs.CvP (moeLaw N) (fun n θ =>
       (1 / (n : ℝ)) * ∑ i, (-ρ (Q₁ n θ i)) * h₁ n θ i) 0 := by
     apply small_mono (small_mul_tight hQs (tight_mul (tight_const (K : ℝ)) hh₁))
     refine .of_forall fun n θ => (abs_average_mul_le_absolute _ _).trans ?_

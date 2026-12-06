@@ -42,9 +42,9 @@ def routerCoeff (act φ dφ dl : ℝ → ℝ) (S : Finset (Fin N)) (θ : MoeW N 
 
 theorem fixed_coefficients {act dact φ dφ dl : ℝ → ℝ} (hreg : MoeReg act dact φ dφ)
     (hdl : Continuous dl) (S : Finset (Fin N)) (x : Fin 2 → ℝ) (e : Fin N) :
-    InProbTo (moeLaw N)
+    Programs.CvP (moeLaw N)
       (fun _ θ => expertCoeff act φ dl S θ x e - dl 0 * gateZero S e) 0 ∧
-    InProbTo (moeLaw N) (fun _ θ => routerCoeff act φ dφ dl S θ x e) 0 := by
+    Programs.CvP (moeLaw N) (fun _ θ => routerCoeff act φ dφ dl S θ x e) 0 := by
   obtain ⟨L, hL⟩ := hreg.act_lip
   obtain ⟨Lp, hp⟩ := hreg.φ_lip
   obtain ⟨Ld, hd⟩ := hreg.dφ_lip
@@ -52,7 +52,7 @@ theorem fixed_coefficients {act dact φ dφ dl : ℝ → ℝ} (hreg : MoeReg act
   let ψ : Z → Fin N → ℝ := fun z j => z (.inl j)
   let r : Z → Fin N → ℝ := fun z j => z (.inr j)
   let X (n : ℕ) (θ : MoeW N n) : Z := Sum.elim (moeLogit act (1 / (n : ℝ)) θ x) (readout act θ x)
-  have hX (i) : InProbTo (moeLaw N) (fun n θ => X n θ i) 0 := by
+  have hX (i) : Programs.CvP (moeLaw N) (fun n θ => X n θ i) 0 := by
     cases i
     · exact initial_logit_small hL x _
     · exact readout_small hL x _
@@ -97,14 +97,14 @@ theorem fixed_coefficients {act dact φ dφ dl : ℝ → ℝ} (hreg : MoeReg act
   constructor
   · have hc : ContinuousAt (fun z => dl (out z) * g e z) 0 := (hdl.continuousAt.comp ho).mul (hg e)
     have hs := small_continuous hX hc
-    change InProbTo (moeLaw N)
+    change Programs.CvP (moeLaw N)
       (fun n θ => dl (out (X n θ)) * g e (X n θ) - dl (out 0) * g e 0) 0 at hs
     rw [ho0, hg0] at hs
     simp only [expertCoeff, hout]
     exact hs
   · have hc : ContinuousAt (fun z => dl (out z) * der z) 0 := (hdl.continuousAt.comp ho).mul hder
     have hgoal := small_continuous hX hc
-    change InProbTo (moeLaw N)
+    change Programs.CvP (moeLaw N)
       (fun n θ => dl (out (X n θ)) * der (X n θ) - dl (out 0) * der 0) 0 at hgoal
     simp only [hder0, mul_zero, sub_zero] at hgoal
     convert hgoal using 1
