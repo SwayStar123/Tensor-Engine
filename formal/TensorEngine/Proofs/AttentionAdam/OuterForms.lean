@@ -6,8 +6,6 @@
    one matrix entry (`Uf_bound`, `Uf_lip`), so Q_t is `Outer.Regular` (`regular_Q`). The executed events are
    these averages (`evSlot_zf`, `evSlot_za`). -/
 import TensorEngine.Proofs.AttentionAdam.PL
-import TensorEngine.Proofs.AttentionAdam.OuterRegular
-import TensorEngine.Proofs.Programs.Adam.History
 import TensorEngine.Proofs.Programs.Outer.Regular
 
 open Finset

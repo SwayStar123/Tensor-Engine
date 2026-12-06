@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.AdamBatch
+import TensorEngine.Proofs.AdamBatch.History
 
 namespace TensorEngine
 
@@ -30,5 +31,6 @@ namespace TensorEngine
 #print axioms Programs.AdamBatch.gram_witness_det
 #print axioms Programs.AdamBatch.signDistinct_of_gram
 #print axioms Programs.AdamBatch.DiagInputs.signDistinct
+#print axioms Programs.AdamBatch.run_eq_history
 
 end TensorEngine

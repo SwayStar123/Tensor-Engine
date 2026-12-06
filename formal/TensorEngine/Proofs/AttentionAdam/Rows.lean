@@ -2,7 +2,6 @@
    with the μP rates `lrv`, `epsv`). The row functions of one row (G-vars u, events z) are the network's scaled
    quantities; the events are exact averages over the rows: the outer averages of the rank-S Adam updates `qM`
    (forward `zf`, transposed `za`) and the moments (scores, outputs, ⟨gA, V⟩_n). -/
-import TensorEngine.Proofs.Programs.General.X.Events
 import TensorEngine.Proofs.AttentionAdam.Layout
 import TensorEngine.Proofs.AttentionAdam.Run
 

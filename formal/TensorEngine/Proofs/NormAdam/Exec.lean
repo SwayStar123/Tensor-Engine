@@ -6,11 +6,10 @@
    normalised activation, the second layer, the output and the backprop rows are the row functions of the program
    `Xexec` (`run_identity`), for any program whose scale is the executed one at its moments (`ScaleOK`). The
    program's G-vars are the executed ops on these inputs (`aA_col`). -/
-import TensorEngine.Proofs.Programs.Outer.Basic
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.NormAdam.Backward
 import TensorEngine.Proofs.NormAdam.Outer
-import TensorEngine.Proofs.Programs.Adam.Exec
+import TensorEngine.Proofs.Programs.Outer.Basic
 
 open Finset
 

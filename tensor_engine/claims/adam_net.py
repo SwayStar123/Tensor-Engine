@@ -15,7 +15,8 @@ from .core import Claim, claim_exports
 AREA = "AdamNet"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AdamNet.Parity",
                 "TensorEngine.Proofs.AdamNet.Cont")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+AXIOM_IMPORTS = ("TensorEngine.Proofs.AdamNet.History",)
+EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamNet.Net.run_eq_history",)
 
 N = "Programs.AdamNet"
 _TO_CONST = "Programs.InProb.ToConst"

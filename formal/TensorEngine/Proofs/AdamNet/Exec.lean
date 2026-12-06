@@ -12,7 +12,7 @@
    rows R (`oRow`), oQ = `kern` times the input (`oQ_fwd`, `oQ_bwd`). The executed run (`exRun`) starts from the
    program's matrices (`W0`) and placeholder G-vars (`g0`); its weights have the entry form W_t = W_0 − lr Σ_s
    adS(history) (`run_W`, `run_w`). -/
-import TensorEngine.Proofs.AdamNet.History
+import TensorEngine.Proofs.AdamNet.Defs
 
 open Finset
 

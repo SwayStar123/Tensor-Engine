@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AttentionAdam.lean. -/
 import TensorEngine.Proofs.AttentionAdam.Bridge
 import TensorEngine.Proofs.AttentionAdam.Limit
+import TensorEngine.Proofs.AttentionAdam.OuterRegular
 import TensorEngine.Proofs.AttentionAdam.PivotVanish
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 

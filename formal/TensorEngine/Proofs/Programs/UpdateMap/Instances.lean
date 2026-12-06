@@ -2,7 +2,6 @@
 import Mathlib.Analysis.Calculus.Deriv.Abs
 import TensorEngine.Proofs.AdamSde.Tie
 import TensorEngine.Proofs.Programs.Adam.AdamMap
-import TensorEngine.Proofs.Programs.UpdateMap.LinearFilter
 
 noncomputable section
 

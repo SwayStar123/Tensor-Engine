@@ -11,15 +11,14 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Attention
 import TensorEngine.Proofs.AttentionBasic
 import TensorEngine.Proofs.AttnCalc.Softmax
 import TensorEngine.Proofs.AttnCalc.SoftmaxSemidefinite
 import TensorEngine.Proofs.AttnCalc2.SelfContract
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttnCond.Gaussian
 import TensorEngine.Proofs.AttnCond.Norm
 import TensorEngine.Proofs.AttnCond.Rope
+import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory Finset
 

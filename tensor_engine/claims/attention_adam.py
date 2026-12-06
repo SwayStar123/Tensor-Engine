@@ -6,6 +6,7 @@ from .core import Claim
 AREA = "AttentionAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.Bridge",
                 "TensorEngine.Proofs.AttentionAdam.Limit",
+                "TensorEngine.Proofs.AttentionAdam.OuterRegular",
                 "TensorEngine.Proofs.AttentionAdam.PivotVanish",
                 "TensorEngine.Proofs.Programs.General.X.YLogistic")
 EXTRA_THEOREMS: tuple[str, ...] = ()

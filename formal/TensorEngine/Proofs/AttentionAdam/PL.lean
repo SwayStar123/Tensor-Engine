@@ -5,7 +5,6 @@
    pseudo-Lipschitz coordinates (`GenX.Plx`); every row function of step t is then pseudo-Lipschitz in v as soon as
    the events it reads are (the same major bounds as `Congr.lean`). The causal softmax is 2-Lipschitz in the scores
    (`AttnNet.softmaxRow_lip`) and its backward is a polynomial in the softmax and the moments. -/
-import TensorEngine.Proofs.Programs.Adam.History
 import TensorEngine.Proofs.AttentionAdam.Ideal
 import TensorEngine.Proofs.AttentionLimit.SoftmaxPlx
 

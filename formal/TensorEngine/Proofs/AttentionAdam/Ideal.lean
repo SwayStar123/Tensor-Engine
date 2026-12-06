@@ -6,9 +6,8 @@
    `finProdFinEquiv`): the left signals lft_μ,r,p' of row i (forward), the attention outputs A_r,p' of row j
    (transposed). A family of limit outer functions `Of o t : ℝ^(t·S) → ℝ` (`OuterFns`) defines the ideal events
    (`idealZ`), the NETSOR⊤+ inputs `idealPhi` and moments `idealPsi`. -/
-import TensorEngine.Proofs.Programs.General.X.Events
-import TensorEngine.Proofs.AttentionAdam.Congr
 import Mathlib.Logic.Equiv.Fin.Basic
+import TensorEngine.Proofs.AttentionAdam.Congr
 
 open Finset
 

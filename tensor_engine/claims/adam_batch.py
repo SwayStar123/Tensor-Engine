@@ -18,8 +18,9 @@ from .core import Claim, claim_exports
 AREA = "AdamBatch"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Weighted", "TensorEngine.Proofs.AdamBatch.Cancel",
                                  "TensorEngine.Proofs.AdamBatch.Grad", "TensorEngine.Proofs.AdamBatch.ReluLimit")
+AXIOM_IMPORTS = ("TensorEngine.Proofs.AdamBatch.History",)
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det", "Programs.AdamBatch.signDistinct_of_gram",
-                                   "Programs.AdamBatch.DiagInputs.signDistinct")
+                                   "Programs.AdamBatch.DiagInputs.signDistinct", "Programs.AdamBatch.run_eq_history")
 
 
 def lean_ns(text: str) -> str:

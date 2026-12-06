@@ -3,7 +3,6 @@
    stored moments. `idealZ` is its events, `idealPhi` / `idealPsi` its NETSOR⊤+ inputs and moments. With Lipschitz
    outer functions the row functions of regular instructions keep every row pseudo-Lipschitz (`RowCalc`), so it is a
    valid program (`jointPL_idealPhi`, `jointPL_idealPsi`). -/
-import TensorEngine.Proofs.Programs.General.X.Events
 import TensorEngine.Proofs.AdamNet.Prog
 import TensorEngine.Proofs.AdamNet.RowCalc
 

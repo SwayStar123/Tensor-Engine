@@ -8,7 +8,6 @@
    outer term, 5t + 4 = τ_t. A program reads the norm through its scale s(μ_t) (`Cfg.scale`); the network's is
    `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε) (`Cfg.ofNet`, Network.lean), Lipschitz for ε > 0 and equal to the executed
    1/sqrt(μ + ε) at every μ = ms(·) ≥ 0. -/
-import TensorEngine.Proofs.Programs.General.X.Events
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.Cfg
 

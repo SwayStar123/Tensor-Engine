@@ -27,11 +27,10 @@
      terms are deterministic functions Fs_t(δh2_(<t)) and Gs_t(x1_(<t)) of the row (the limits of the outer
      averages, `Consistent`), and whose output events are its moments.
    Adam of a constant history is its first step `AdamNet.adS₁` g = g/(|g| + ε) (`AdamNet.adS_const_hist`). -/
-import TensorEngine.Proofs.Programs.General.X.Events
-import TensorEngine.Proofs.Programs.UpdateMap
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.X.MlpDefs
+import TensorEngine.Proofs.Programs.General.X.Events
 import TensorEngine.Proofs.Programs.Training.Defs
+import TensorEngine.Proofs.Programs.UpdateMap
 
 open MeasureTheory ProbabilityTheory Finset
 

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.AdamNet.Defs
-import TensorEngine.Proofs.Programs.Adam.History
 
 noncomputable section
 

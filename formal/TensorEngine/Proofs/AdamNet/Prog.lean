@@ -4,7 +4,6 @@
    earlier events only, `execZ_congr`): the outer average of a matrix use (`oQ` of the outer rows, `oQ_fwd`/`oQ_bwd`),
    the average `psiR` of a moment. `Xexec` is the program's input map, `aA` its G-vars on the arrays Ws and `aZ` its
    events. Every G-var is the executed op of its matrix on its input read from the full rows and events (`aA_col`). -/
-import TensorEngine.Proofs.Programs.General.X.Events
 import TensorEngine.Proofs.AdamNet.Exec
 
 open Finset

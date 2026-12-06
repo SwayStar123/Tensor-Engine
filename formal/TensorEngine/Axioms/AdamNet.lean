@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.AdamNet
+import TensorEngine.Proofs.AdamNet.History
 
 namespace TensorEngine
 
@@ -18,5 +19,6 @@ namespace TensorEngine
 #print axioms adam_net_parity_identity_holds
 #print axioms adam_net_lr_continuity_identity_holds
 #print axioms adam_net_small_lr_positivity_identity_holds
+#print axioms Programs.AdamNet.Net.run_eq_history
 
 end TensorEngine
