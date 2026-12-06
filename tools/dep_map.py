@@ -99,8 +99,8 @@ STANDARD = str(Path(os.__file__).parent) + os.sep      # the standard library ("
 PREIMPORT = "DEP_MAP_PREIMPORT"     # the test modules a file's process imports first (`collection`)
 ATOMS = frozenset({int, float, complex, str, bytes, bool, type(None), Fraction})
 # a global a test module's import may change without changing a result: `tests.cached`'s list of its caches (a file
-# boundary clears each; clearing one only makes it recompute)
-REGISTRIES = frozenset({("tests/cached.py", "_caches")})
+# boundary clears each; clearing one only makes it recompute), `tests.derive_cache`'s snapshot of the engine as imported
+REGISTRIES = frozenset({("tests/cached.py", "_caches"), ("tests/derive_cache.py", "pristine")})
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 # audit events changing a path (`os.replace` and `os.unlink` raise "os.rename" and "os.remove"): the positions of the
 # paths they change (a link's source is unchanged)
