@@ -94,8 +94,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     TP3 Borel Ż (eq:ExpectationPartialDer), TP4 Def 7.3 for `Program.limit`, TP4b Def 2.6.5 and the Def 2.6.1 syntax;
   - non-PL test modes (G6);
   - VarDim random initial scalars together with initial vectors (G1);
+  - VarDim Borel limit with Gaussian inputs as the explicit N(μ^𝒞, Σ^𝒞) expectation (G5a);
   - one clipping proof: `OuterAS/Clipping` still proves P71 Lemma 8 apart from `ClipMom`.
-  Open in mathematics: non-PL VarDim (P76 at rectangular widths). → `cloud_leads/136.md`
+  Open in mathematics: VarDim Borel with transposes (ratio continuity refereed on paper; balanced-box rate a
+  sketch). → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
   code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;

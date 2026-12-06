@@ -2301,3 +2301,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P72 Prop 20 (task 136, G9, 2026-12-06).** `vardim_shared_innovations_as`: forward PL VarDim a.s. on the whole
   width lattice under shared innovations, one null set for all PL tests; `_rate` O(N⁻ˢ); Gaussian corollary;
   `vardim_shared_vs_product` witness.
+- **VarDim Borel forward (task 136, G5a/G9, 2026-12-06).** `vardim_borel_forward_rate`: P76 on a padded per-class
+  design, Borel 𝒫 and controlled φ, ψ, tail K (min n)⁻² on every positive profile, TP1's limit; Gaussian inputs,
+  a.s. on summable schedules, step witness 1 − Φ(√2).
