@@ -46,11 +46,449 @@ def Encodes {p : Tape} (d : Dual p) : Prop :=
       coordinateD (fun s => rows p n W s i j) p.star a) ∧
   (∀ n W j a, jac p n W j a = (∑ i, d.test j a (d.run n W i)) / n)
 
+private lemma slot_diff {f : Slot} (hf : Regular f) (k : ℕ) (x : Vec k × Vec k) :
+    DifferentiableAt ℝ (Function.uncurry (f k)) x := by
+  obtain ⟨r, hr, _, _, h⟩ := hf k x.1
+  exact (h x x (by simpa using hr) (by simpa using hr)).1
+
+/-- At a fixed scalar prefix the derivative grows only polynomially in the row. -/
+private lemma slot_growth {f : Slot} (hf : Regular f) (k : ℕ) (u : Vec k) :
+    ∃ B ≥ 0, ∃ b : ℕ, ∀ z : Vec k,
+      ‖fderiv ℝ (Function.uncurry (f k)) (u, z)‖ ≤ B * (1 + ‖z‖) ^ b := by
+  let D := fderiv ℝ (Function.uncurry (f k))
+  obtain ⟨r, hr, C, b, H⟩ := hf k u
+  refine ⟨|C| + ‖D (u, 0)‖, by positivity, b + 1, fun z => ?_⟩
+  have hd := (H (u, z) (u, 0) (by simpa using hr) (by simpa using hr)).2
+  change ‖D (u, z) - D (u, 0)‖ ≤ _ at hd
+  simp [Prod.norm_mk] at hd
+  have hz : 1 ≤ (1 + ‖z‖) ^ (b + 1) := one_le_pow₀ (by linarith [norm_nonneg z])
+  calc
+    ‖D (u, z)‖ ≤ ‖D (u, z) - D (u, 0)‖ + ‖D (u, 0)‖ := by linarith [norm_sub_norm_le (D (u, z)) (D (u, 0))]
+    _ ≤ |C| * (1 + ‖z‖) ^ b * ‖z‖ + ‖D (u, 0)‖ := by
+      gcongr
+      apply hd.trans
+      gcongr
+      exact le_abs_self C
+    _ ≤ |C| * (1 + ‖z‖) ^ (b + 1) + ‖D (u, 0)‖ * (1 + ‖z‖) ^ (b + 1) := by
+      apply add_le_add
+      · rw [pow_succ, ← mul_assoc]
+        gcongr
+        linarith
+      · exact le_mul_of_one_le_right (norm_nonneg _) hz
+    _ = _ := by ring
+
+/-- The clamped execution uses fixed matrices, so each row coordinate is differentiable. -/
+private lemma row_diff (p : Tape) (n : ℕ) (W : p.Draw n) (i : Fin n) (j : Fin p.K)
+    (s : Vec p.K) : DifferentiableAt ℝ (fun t => rows p n W t i j) s := by
+  let G (k : ℕ) (t : Vec p.K) := GenX.gvarsT p.mat p.tr
+    (GenX.xM (fun _ => 1) (p.clamp p.φ t) (p.clamp p.ψ t)) n k W
+  suffices H : ∀ k (i : Fin n) (a : Fin k), DifferentiableAt ℝ (fun t => G k t i a) s from
+    H _ i j
+  intro k
+  induction k with
+  | zero => exact fun _ a => Fin.elim0 a
+  | succ k ih =>
+    intro i a
+    refine Fin.lastCases ?_ (fun b => ?_) a
+    · let X (t : Vec p.K) := GenX.xin
+        (GenX.xM (fun _ => 1) (p.clamp p.φ t) (p.clamp p.ψ t)) (G k t) k
+      have hX (l : Fin n) : DifferentiableAt ℝ (fun t => X t l) s := by
+        let u (t : Vec p.K) : Vec k := fun a => if h : a.val < p.K then t ⟨_, h⟩ else 0
+        have hu : DifferentiableAt ℝ u s := differentiableAt_pi.mpr fun a => by
+          by_cases h : a.val < p.K
+          · simpa [u, h] using (differentiableAt_apply (𝕜 := ℝ) (⟨a.val, h⟩ : Fin p.K) s)
+          · simp [u, h, differentiableAt_const]
+        have hz := differentiableAt_pi.mpr (ih l)
+        simpa [X, GenX.xin, GenX.xM, Tape.clamp, u, Function.comp_def, Function.uncurry]
+          using (slot_diff p.regφ k (u s, G k s l)).comp s (hu.prodMk hz)
+      simp only [G, GenX.gvarsT, Fin.snoc_last]
+      change DifferentiableAt ℝ (fun t => (if p.tr k then Ops.linearT _ _ (X t)
+        else Ops.linear _ _ (X t)) i) s
+      cases p.tr k <;> simp only [Bool.false_eq_true, ite_false, ite_true,
+        Ops.linear_apply, Ops.linearT_apply] <;> fun_prop (disch := assumption)
+    · simpa only [G, GenX.gvarsT, Fin.snoc_castSucc] using ih i b
+
+private abbrev prior {K : ℕ} (j : Fin K) (a : Fin j.val) : Fin K := ⟨_, a.isLt.trans j.isLt⟩
+
+private def arguments (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) (i : Fin n)
+    (s : Vec p.K) : Vec j.val × Vec j.val :=
+  (fun a => s (prior j a), fun a => rows p n W s i (prior j a))
+
+/-- Coordinate selection, shared by compiled queries and readout tests. -/
+private abbrev selectCols {k l : ℕ} (ix : Fin l → Fin k) : Vec k →L[ℝ] Vec l :=
+  ContinuousLinearMap.pi fun a => ContinuousLinearMap.proj (R := ℝ) (ix a)
+
+private lemma selectCols_norm {k l : ℕ} (ix : Fin l → Fin k) (v : Vec k) :
+    ‖selectCols ix v‖ ≤ ‖v‖ :=
+  (pi_norm_le_iff_of_nonneg (norm_nonneg v)).mpr fun a => norm_le_pi_norm v (ix a)
+
+private def sliceJet (f : Slot) {j : ℕ} (u e : Vec j) (zv : Vec j × Vec j) : ℝ :=
+  fderiv ℝ (Function.uncurry (f j)) (u, zv.1) (e, zv.2)
+
+private lemma slice_pl {f : Slot} (hf : Regular f) {j : ℕ} (u : Vec j) :
+    ∃ B q, Limits.PLn (f j u) B q := by
+  obtain ⟨B, hB, q, hbound⟩ := slot_growth hf j u
+  refine ⟨B, q, fun x y => ?_⟩
+  let I : Vec j →L[ℝ] (Vec j × Vec j) := ContinuousLinearMap.inr ℝ _ _
+  let D (z : Vec j) := (fderiv ℝ (Function.uncurry (f j)) (u, z)).comp I
+  let S := Metric.closedBall (0 : Vec j) (‖x‖ + ‖y‖)
+  have hder (z) (hz : z ∈ S) : HasFDerivWithinAt (f j u) (D z) S z := by
+    have H := (slot_diff hf j (u, z)).hasFDerivAt.comp z
+      ((hasFDerivAt_const u z).prodMk (hasFDerivAt_id z))
+    exact H.hasFDerivWithinAt
+  have hb (z) (hz : z ∈ S) : ‖D z‖ ≤ B * (1 + ‖x‖ + ‖y‖) ^ q := by
+    calc
+      ‖D z‖ ≤ ‖fderiv ℝ (Function.uncurry (f j)) (u, z)‖ := by
+        apply ContinuousLinearMap.opNorm_le_bound _ (norm_nonneg _)
+        intro v
+        simpa [D, I, Prod.norm_mk] using
+          (fderiv ℝ (Function.uncurry (f j)) (u, z)).le_opNorm (0, v)
+      _ ≤ B * (1 + ‖z‖) ^ q := hbound z
+      _ ≤ _ := by
+        have h := mem_closedBall_zero_iff.mp hz
+        exact mul_le_mul_of_nonneg_left
+          (pow_le_pow_left₀ (by positivity) (by linarith) q) hB
+  have H := (convex_closedBall (0 : Vec j) (‖x‖ + ‖y‖)).norm_image_sub_le_of_norm_hasFDerivWithin_le
+    hder hb (mem_closedBall_zero_iff.mpr (le_add_of_nonneg_left (norm_nonneg x)))
+    (mem_closedBall_zero_iff.mpr (le_add_of_nonneg_right (norm_nonneg y)))
+  simpa only [Real.norm_eq_abs] using H
+
+private lemma sliceJet_pl {f : Slot} (hf : Regular f) {j : ℕ} (u e : Vec j) :
+    ∃ L q, Limits.PLn (sliceJet f u e) L q := by
+  obtain ⟨B, hB, b, hb⟩ := slot_growth hf j u
+  obtain ⟨r, hr, C, l, hl⟩ := hf j u
+  let q := max (l + 1) b
+  refine ⟨|C| * (‖e‖ + 1) + B, q, fun x y => ?_⟩
+  let D := fderiv ℝ (Function.uncurry (f j))
+  let T := 1 + ‖x‖ + ‖y‖
+  have hT : 1 ≤ T := by
+    dsimp [T]
+    linarith [norm_nonneg x, norm_nonneg y]
+  have hd : ‖D (u, x.1) - D (u, y.1)‖ ≤ |C| * T ^ l * ‖x - y‖ := by
+    have H := (hl (u, x.1) (u, y.1) (by simpa using hr) (by simpa using hr)).2
+    change ‖D (u, x.1) - D (u, y.1)‖ ≤ _ at H
+    simp only [Prod.mk_sub_mk, sub_self, Prod.norm_mk, norm_zero,
+      max_eq_right (norm_nonneg _)] at H
+    apply H.trans
+    gcongr
+    · exact le_abs_self C
+    · dsimp [T]
+      linarith [norm_fst_le x, norm_fst_le y]
+    · exact norm_fst_le (x - y)
+  have hxy : ‖(e, x.2)‖ ≤ (‖e‖ + 1) * T := by
+    rw [Prod.norm_mk]
+    apply max_le
+    · exact (le_add_of_nonneg_right zero_le_one).trans (le_mul_of_one_le_right (by positivity) hT)
+    · calc
+        ‖x.2‖ ≤ ‖x‖ := norm_snd_le x
+        _ ≤ T := by
+          dsimp [T]
+          linarith [norm_nonneg y]
+        _ ≤ (‖e‖ + 1) * T := le_mul_of_one_le_left (by positivity) (le_add_of_nonneg_left (norm_nonneg e))
+  have hy : ‖D (u, y.1)‖ ≤ B * T ^ q := by
+    refine (hb y.1).trans ?_
+    apply mul_le_mul_of_nonneg_left _ hB
+    refine (pow_le_pow_left₀ (by positivity) ?_ _).trans (pow_le_pow_right₀ hT (le_max_right ..))
+    dsimp [T]
+    linarith [norm_fst_le y, norm_nonneg x]
+  have hsplit : sliceJet f u e x - sliceJet f u e y =
+      (D (u, x.1) - D (u, y.1)) (e, x.2) + D (u, y.1) (0, x.2 - y.2) := by
+    rw [show ((0 : Vec j), x.2 - y.2) = (e, x.2) - (e, y.2) by simp]
+    simp only [sliceJet, sub_apply, map_sub, D]
+    ring
+  rw [hsplit, ← Real.norm_eq_abs]
+  calc
+    _ ≤ ‖D (u, x.1) - D (u, y.1)‖ * ‖(e, x.2)‖ +
+        ‖D (u, y.1)‖ * ‖((0 : Vec j), x.2 - y.2)‖ :=
+      (norm_add_le ..).trans (add_le_add (ContinuousLinearMap.le_opNorm ..) (ContinuousLinearMap.le_opNorm ..))
+    _ ≤ (|C| * T ^ l * ‖x - y‖) * ((‖e‖ + 1) * T) + (B * T ^ q) * ‖x - y‖ := by
+      have hs : ‖((0 : Vec j), x.2 - y.2)‖ ≤ ‖x - y‖ := by
+        simpa [Prod.norm_mk] using norm_snd_le (x - y)
+      gcongr
+    _ = (|C| * (‖e‖ + 1)) * T ^ (l + 1) * ‖x - y‖ + (B * T ^ q) * ‖x - y‖ := by
+      rw [pow_succ]
+      ring
+    _ ≤ (|C| * (‖e‖ + 1) + B) * T ^ q * ‖x - y‖ := by
+      rw [add_mul, add_mul]
+      gcongr
+      exact le_max_left ..
+
+private lemma select_slice_pl {k j : ℕ} {f : Slot} (hf : Regular f) (u : Vec j)
+    (ix : Fin j → Fin k) : ∃ L q, Limits.PseudoLipschitz (fun x => f j u (selectCols ix x)) L q := by
+  obtain ⟨L, q, H⟩ := slice_pl hf u
+  exact ⟨|L|, q, H.comp_hom (selectCols ix).toLinearMap.toAddMonoidHom (selectCols_norm ix)⟩
+
+private lemma select_jet_pl {k j : ℕ} {f : Slot} (hf : Regular f) (u e : Vec j)
+    (ix iy : Fin j → Fin k) :
+    ∃ L q, Limits.PseudoLipschitz (fun x => sliceJet f u e (selectCols ix x, selectCols iy x)) L q := by
+  obtain ⟨L, q, H⟩ := sliceJet_pl hf u e
+  exact ⟨|L|, q, H.comp_hom ((selectCols ix).prod (selectCols iy)).toLinearMap.toAddMonoidHom
+    (fun x => max_le (selectCols_norm ix x) (selectCols_norm iy x))⟩
+
+/-- Block offset zero is the primal; successor offsets are the basis directions. -/
+private def blockIx {K : ℕ} (j : Fin K) (r : Fin (K + 1)) : ℕ := j.val * (K + 1) + r.val
+
+private lemma blockIx_lt {K : ℕ} (j : Fin K) (r : Fin (K + 1)) :
+    blockIx j r < (j.val + 1) * (K + 1) := by
+  simpa [blockIx, Nat.succ_mul] using Nat.add_lt_add_left r.isLt (j.val * (K + 1))
+
+private def blockCol {K : ℕ} (j : Fin K) (r : Fin (K + 1)) : Fin (K * (K + 1)) :=
+  ⟨blockIx j r, (blockIx_lt j r).trans_le (Nat.mul_le_mul_right _ j.isLt)⟩
+
+private def blockHistory {K k : ℕ} (j : Fin K) (r : Fin (K + 1))
+    (h : j.val * (K + 1) ≤ k) (t : Fin j.val) : Fin k :=
+  ⟨blockIx (prior j t) r, (blockIx_lt (prior j t) r).trans_le
+    ((Nat.mul_le_mul_right _ t.isLt).trans h)⟩
+
+private lemma block_div {K : ℕ} (j : Fin K) (r : Fin (K + 1)) :
+    blockIx j r / (K + 1) = j.val := by
+  rw [blockIx, Nat.mul_comm j.val, Nat.mul_add_div (Nat.succ_pos _), Nat.div_eq_of_lt r.isLt, Nat.add_zero]
+
+private lemma block_mod {K : ℕ} (j : Fin K) (r : Fin (K + 1)) :
+    blockIx j r % (K + 1) = r.val :=
+  Nat.mul_add_mod_of_lt r.isLt
+
+private def evalBlock (p : Tape) (j : Fin p.K) (r : Fin (p.K + 1))
+    (read : Fin (p.K + 1) → Vec j.val) : ℝ :=
+  let u := selectCols (prior j) p.star
+  Fin.cases (p.φ j u (read 0))
+    (fun a => sliceJet p.φ u (selectCols (prior j) (Pi.single a 1)) (read 0, read a.succ)) r
+
+private def compileSlot (p : Tape) : Slot := fun k _ x =>
+  if hj : k / (p.K + 1) < p.K then
+    let j : Fin p.K := ⟨_, hj⟩
+    evalBlock p j ⟨k % (p.K + 1), Nat.mod_lt _ (Nat.succ_pos _)⟩
+      (fun r => selectCols (blockHistory j r (Nat.div_mul_le_self k (p.K + 1))) x)
+  else 0
+
+private lemma compileSlot_pl (p : Tape) : GenX.JointPL (compileSlot p) := by
+  intro k
+  unfold compileSlot
+  split
+  next hj =>
+    let j : Fin p.K := ⟨_, hj⟩
+    let ix r := fun t => Fin.natAdd k (blockHistory j r (Nat.div_mul_le_self k (p.K + 1)) t)
+    let u := selectCols (prior j) p.star
+    change ∃ L q, Limits.PseudoLipschitz
+      (fun x => evalBlock p j ⟨k % (p.K + 1), Nat.mod_lt _ (Nat.succ_pos _)⟩
+        (fun r => selectCols (ix r) x)) L q
+    generalize (⟨k % (p.K + 1), Nat.mod_lt _ (Nat.succ_pos _)⟩ : Fin (p.K + 1)) = r
+    refine Fin.cases ?_ (fun a => ?_) r
+    · exact select_slice_pl p.regφ u (ix 0)
+    · exact select_jet_pl p.regφ u (selectCols (prior j) (Pi.single a 1)) (ix 0) (ix a.succ)
+  next =>
+    exact ⟨0, 0, by simp [Limits.PseudoLipschitz]⟩
+
+private abbrev compileDual (p : Tape) : Dual p where
+  K := p.K * (p.K + 1)
+  mat k := p.mat (k / (p.K + 1))
+  tr k := p.tr (k / (p.K + 1))
+  φ := compileSlot p
+  mf := fun _ _ _ _ => rfl
+  pl := compileSlot_pl p
+  base j := blockCol j 0
+  slope j a := blockCol j a.succ
+  test j a x := sliceJet p.ψ (selectCols (prior j) p.star) (selectCols (prior j) (Pi.single a 1))
+    (selectCols (fun t => blockCol (prior j t) 0) x, selectCols (fun t => blockCol (prior j t) a.succ) x)
+  test_pl j a := select_jet_pl p.regψ (selectCols (prior j) p.star)
+    (selectCols (prior j) (Pi.single a 1)) _ _
+
+/-- Evaluate a compiled slot on a prefix of the final row. -/
+private lemma compileSlot_at (p : Tape) (j : Fin p.K) (r : Fin (p.K + 1))
+    (m : Vec (blockIx j r)) (x : Vec (p.K * (p.K + 1))) :
+    compileSlot p (blockIx j r) m (fun t => x (Fin.castLE (blockCol j r).isLt.le t)) =
+      evalBlock p j r (fun b => selectCols (fun t => blockCol (prior j t) b) x) := by
+  unfold compileSlot
+  rw [dite_eq_left (show blockIx j r / (p.K + 1) < p.K from block_div j r ▸ j.isLt)]
+  have h : (⟨blockIx j r % (p.K + 1), Nat.mod_lt _ (Nat.succ_pos _)⟩ : Fin (p.K + 1)) = r :=
+    Fin.ext (block_mod j r)
+  rw [h]
+  let J : Fin p.K := ⟨_, block_div j r ▸ j.isLt⟩
+  have hJ : J = j := Fin.ext (block_div j r)
+  suffices H : ∀ (J' : Fin p.K), J' = j → ∀ h' : J'.val * (p.K + 1) ≤ blockIx j r,
+      evalBlock p J' r (fun b => selectCols (blockHistory J' b h')
+          (fun t => x (Fin.castLE (blockCol j r).isLt.le t))) =
+        evalBlock p j r (fun b => selectCols (fun t => blockCol (prior j t) b) x)
+    from H J hJ (Nat.div_mul_le_self ..)
+  intro J' hj _
+  subst J'
+  rfl
+
+/-- One row of the fixed normalized matrix, with the instruction's orientation. -/
+private def drawRow {M n : ℕ} (W : Idx M n → ℝ) (m : Fin M) (tr : Bool) (i : Fin n) :
+    Vec n →L[ℝ] ℝ :=
+  (1 / Real.sqrt n) • ∑ l : Fin n,
+    (if tr then blk W m l i else blk W m i l) • ContinuousLinearMap.proj (R := ℝ) l
+
+private lemma drawRow_apply {M n : ℕ} (W : Idx M n → ℝ) (m : Fin M) (tr : Bool) (i : Fin n)
+    (x : Vec n) :
+    drawRow W m tr i x =
+      (if tr then Ops.linearT (1 / Real.sqrt n) (blk W m) x
+       else Ops.linear (1 / Real.sqrt n) (blk W m) x) i := by
+  cases tr <;>
+    simp [drawRow, Ops.linear_apply, Ops.linearT_apply, mul_comm]
+
+/-- A column can be replayed from its input on the final transcript. -/
+private lemma exec_step {M n K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap)
+    (W : Idx M n → ℝ) (i : Fin n) (j : Fin K) :
+    let G := GenX.gvarsT mat tr X n K W
+    G i j = drawRow W (mat j) (tr j) i (GenX.xin X G j) := by
+  dsimp only
+  have H := congrFun (congrFun (GenX.gvarsT_restrictD mat tr X j.isLt W) i) (Fin.last j.val)
+  change GenX.gvarsT mat tr X n K W i j = _ at H
+  rw [H, GenX.xin_gvarsT_stage mat tr X le_rfl j.isLt.le, drawRow_apply]
+  simp only [GenX.gvarsT, Fin.snoc_last]
+
+private lemma clamp_prefix (p : Tape) (f : Slot) (j : Fin p.K) (s : Vec p.K) (m z : Vec j.val) :
+    p.clamp f s j m z = f j (selectCols (prior j) s) z := by
+  unfold Tape.clamp
+  congr 1
+  funext t
+  exact dite_eq_left (prior j t).isLt
+
+private lemma rows_step (p : Tape) (n : ℕ) (W : p.Draw n) (i : Fin n) (j : Fin p.K)
+    (s : Vec p.K) :
+    rows p n W s i j = drawRow W (p.mat j) (p.tr j) i
+      (fun l => p.φ j (arguments p j n W l s).1 (arguments p j n W l s).2) := by
+  unfold rows
+  rw [exec_step]
+  congr 1
+  funext l
+  rw [GenX.xin_xM _ _ _ _ j.isLt.le, one_mul, clamp_prefix]
+  rfl
+
+private lemma dual_step (p : Tape) (n : ℕ) (W : p.Draw n) (i : Fin n)
+    (j : Fin p.K) (r : Fin (p.K + 1)) :
+    let G := (compileDual p).run n W
+    G i (blockCol j r) = drawRow W (p.mat j) (p.tr j) i
+      (fun l => evalBlock p j r (fun b => selectCols (fun t => blockCol (prior j t) b) (G l))) := by
+  unfold Dual.run
+  dsimp only
+  rw [exec_step]
+  change drawRow W (p.mat (blockIx j r / (p.K + 1))) (p.tr (blockIx j r / (p.K + 1))) i _ = _
+  rw [block_div]
+  congr 1
+  funext l
+  rw [GenX.xin_xM _ _ _ _ (blockCol j r).isLt.le, one_mul]
+  exact compileSlot_at p j r _ _
+
+private lemma arguments_diff (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) (i : Fin n)
+    (s : Vec p.K) : DifferentiableAt ℝ (arguments p j n W i) s :=
+  (selectCols (prior j)).differentiableAt.prodMk
+    (differentiableAt_pi.mpr fun t => row_diff p n W i (prior j t) s)
+
+/-- Differentiate a slot along one scalar basis vector, propagating all earlier row tangents. -/
+private lemma slot_chain (p : Tape) (n : ℕ) (W : p.Draw n) (j a : Fin p.K) (i : Fin n)
+    {f : Slot} (hf : Regular f) :
+    coordinateD (fun s => f j (arguments p j n W i s).1 (arguments p j n W i s).2) p.star a =
+      sliceJet f (selectCols (prior j) p.star) (selectCols (prior j) (Pi.single a 1))
+        ((arguments p j n W i p.star).2,
+         fun t => coordinateD (fun s => rows p n W s i (prior j t)) p.star a) := by
+  let G := arguments p j n W i
+  let F := Function.uncurry (f j)
+  let L := selectCols (prior j)
+  have hz := fun t => row_diff p n W i (prior j t) p.star
+  change fderiv ℝ (F ∘ G) p.star (Pi.single a 1) = _
+  rw [fderiv_comp p.star (slot_diff hf j _) (arguments_diff p j n W i p.star)]
+  change fderiv ℝ F (G p.star) (fderiv ℝ (fun s => (L s, fun t => rows p n W s i (prior j t)))
+    p.star (Pi.single a 1)) = _
+  rw [L.differentiableAt.fderiv_prodMk (differentiableAt_pi.mpr hz), L.fderiv, fderiv_pi hz]
+  rfl
+
+private lemma rows_chain (p : Tape) (n : ℕ) (W : p.Draw n) (i : Fin n) (j a : Fin p.K) :
+    coordinateD (fun s => rows p n W s i j) p.star a = drawRow W (p.mat j) (p.tr j) i
+      (fun l => sliceJet p.φ (selectCols (prior j) p.star) (selectCols (prior j) (Pi.single a 1))
+        ((arguments p j n W l p.star).2,
+         fun t => coordinateD (fun s => rows p n W s l (prior j t)) p.star a)) := by
+  let X (s : Vec p.K) (l : Fin n) := p.φ j (arguments p j n W l s).1 (arguments p j n W l s).2
+  have hX (l) : DifferentiableAt ℝ (fun s => X s l) p.star :=
+    (slot_diff p.regφ j _).comp p.star (arguments_diff p j n W l p.star)
+  rw [show (fun s => rows p n W s i j) = drawRow W (p.mat j) (p.tr j) i ∘ X from
+    funext (rows_step p n W i j)]
+  unfold coordinateD
+  rw [fderiv_comp p.star (ContinuousLinearMap.differentiableAt _) (differentiableAt_pi.mpr hX),
+    ContinuousLinearMap.fderiv, fderiv_pi hX]
+  change drawRow W (p.mat j) (p.tr j) i
+    (fun l => coordinateD (fun s => X s l) p.star a) = _
+  simp only [X, slot_chain p n W j a _ p.regφ]
+  rfl
+
+private lemma compile_columns (p : Tape) (n : ℕ) (W : p.Draw n) (j : Fin p.K) :
+    let G := (compileDual p).run n W
+    (∀ i, G i (blockCol j 0) = rows p n W p.star i j) ∧
+    (∀ i a, G i (blockCol j a.succ) = coordinateD (fun s => rows p n W s i j) p.star a) := by
+  let G := (compileDual p).run n W
+  let P (k : ℕ) := ∀ j : Fin p.K, j.val = k →
+    (∀ i, G i (blockCol j 0) = rows p n W p.star i j) ∧
+    (∀ i a, G i (blockCol j a.succ) = coordinateD (fun s => rows p n W s i j) p.star a)
+  suffices H : ∀ k, P k from H j.val j rfl
+  intro k
+  induction k using Nat.strong_induction_on with
+  | h k ih =>
+    intro j hj
+    have H (t : Fin j.val) := ih t.val (hj ▸ t.isLt) (prior j t) rfl
+    have hbase (l : Fin n) :
+        selectCols (fun t => blockCol (prior j t) 0) (G l) = (arguments p j n W l p.star).2 :=
+      funext fun t => (H t).1 l
+    have hslope (l : Fin n) (a : Fin p.K) :
+        selectCols (fun t => blockCol (prior j t) a.succ) (G l) =
+          fun t => coordinateD (fun s => rows p n W s l (prior j t)) p.star a :=
+      funext fun t => (H t).2 l a
+    constructor
+    · intro i
+      change (compileDual p).run n W i (blockCol j 0) = _
+      rw [dual_step p n W i j 0, rows_step]
+      simp only [evalBlock, Fin.cases_zero]
+      change drawRow W (p.mat j) (p.tr j) i (fun l => p.φ j _ (selectCols _ (G l))) = _
+      simp only [hbase]
+      rfl
+    · intro i a
+      change (compileDual p).run n W i (blockCol j a.succ) = _
+      rw [dual_step p n W i j a.succ, rows_chain]
+      simp only [evalBlock, Fin.cases_succ]
+      change drawRow W (p.mat j) (p.tr j) i (fun l => sliceJet p.φ _ _ (selectCols _ (G l), selectCols _ (G l))) = _
+      simp only [hbase, hslope]
+
+private lemma jac_readout (p : Tape) (n : ℕ) (W : p.Draw n) (j a : Fin p.K) :
+    jac p n W j a =
+      (∑ i, sliceJet p.ψ (selectCols (prior j) p.star) (selectCols (prior j) (Pi.single a 1))
+        ((arguments p j n W i p.star).2,
+         fun t => coordinateD (fun s => rows p n W s i (prior j t)) p.star a)) / n := by
+  let ψ (i : Fin n) (s : Vec p.K) :=
+    p.ψ j (arguments p j n W i s).1 (arguments p j n W i s).2
+  have hψ (i) : DifferentiableAt ℝ (ψ i) p.star :=
+    (slot_diff p.regψ j _).comp p.star (arguments_diff p j n W i p.star)
+  have h (s : Vec p.K) : p.atParam n W s j = (∑ i, ψ i s) / n := by
+    unfold Tape.atParam
+    rw [GenX.momF_eq, dite_eq_left j.isLt.le]
+    simp only [clamp_prefix]
+    rfl
+  unfold jac coordinateD
+  rw [show (fun s => p.atParam n W s j) = _ from funext h]
+  simp only [div_eq_mul_inv]
+  rw [fderiv_mul_const (DifferentiableAt.fun_sum fun i _ => hψ i)]
+  rw [fderiv_fun_sum (fun i _ => hψ i)]
+  simp only [smul_apply, sum_apply, smul_eq_mul]
+  rw [mul_comm (↑n : ℝ)⁻¹]
+  change (∑ i, coordinateD (ψ i) p.star a) * _ = _
+  congr 1
+  exact Finset.sum_congr rfl fun i _ => slot_chain p n W j a i p.regψ
+
 /-- P420 Astra §2, scalar restoration (M); P423 fixed-probe qualification.
 Compile each base query followed by its K tangent queries with the SAME label and orientation;
 the chain rule gives the readout Jacobian as averages of PL tests of this single transcript. -/
 lemma encode_tangent (p : Tape) : ∃ d : Dual p, Encodes d := by
-  sorry
+  refine ⟨compileDual p, fun n W i j => (compile_columns p n W j).1 i,
+    fun n W i j a => (compile_columns p n W j).2 i a, ?_⟩
+  intro n W j a
+  rw [jac_readout]
+  congr 1
+  apply Finset.sum_congr rfl
+  intro i _
+  unfold compileDual
+  apply congrArg (sliceJet p.ψ _ _)
+  exact Prod.ext (funext fun t => ((compile_columns p n W (prior j t)).1 i).symm)
+    (funext fun t => ((compile_columns p n W (prior j t)).2 i a).symm)
 
 /-- P420 Astra §2, tangent LLN (S); P422 zero-pivot scope.
 Use the moment-free rank theorem and NETSOR⊤+ master theorem on the augmented tape;
@@ -306,68 +744,6 @@ lemma weighted_taylor {f : Slot} (hf : Regular f) : RowTaylor f := by
   rw [hsub, ← Real.norm_eq_abs, pow_two, ← mul_assoc]
   exact hm
 
-private lemma slot_diff {f : Slot} (hf : Regular f) (k : ℕ) (x : Vec k × Vec k) :
-    DifferentiableAt ℝ (Function.uncurry (f k)) x := by
-  obtain ⟨r, hr, _, _, h⟩ := hf k x.1
-  exact (h x x (by simpa using hr) (by simpa using hr)).1
-
-/-- At a fixed scalar prefix the derivative grows only polynomially in the row. -/
-private lemma slot_growth {f : Slot} (hf : Regular f) (k : ℕ) (u : Vec k) :
-    ∃ B ≥ 0, ∃ b : ℕ, ∀ z : Vec k,
-      ‖fderiv ℝ (Function.uncurry (f k)) (u, z)‖ ≤ B * (1 + ‖z‖) ^ b := by
-  let D := fderiv ℝ (Function.uncurry (f k))
-  obtain ⟨r, hr, C, b, H⟩ := hf k u
-  refine ⟨|C| + ‖D (u, 0)‖, by positivity, b + 1, fun z => ?_⟩
-  have hd := (H (u, z) (u, 0) (by simpa using hr) (by simpa using hr)).2
-  change ‖D (u, z) - D (u, 0)‖ ≤ _ at hd
-  simp [Prod.norm_mk] at hd
-  have hz : 1 ≤ (1 + ‖z‖) ^ (b + 1) := one_le_pow₀ (by linarith [norm_nonneg z])
-  calc
-    ‖D (u, z)‖ ≤ ‖D (u, z) - D (u, 0)‖ + ‖D (u, 0)‖ := by linarith [norm_sub_norm_le (D (u, z)) (D (u, 0))]
-    _ ≤ |C| * (1 + ‖z‖) ^ b * ‖z‖ + ‖D (u, 0)‖ := by
-      gcongr
-      apply hd.trans
-      gcongr
-      exact le_abs_self C
-    _ ≤ |C| * (1 + ‖z‖) ^ (b + 1) + ‖D (u, 0)‖ * (1 + ‖z‖) ^ (b + 1) := by
-      apply add_le_add
-      · rw [pow_succ, ← mul_assoc]
-        gcongr
-        linarith
-      · exact le_mul_of_one_le_right (norm_nonneg _) hz
-    _ = _ := by ring
-
-/-- The clamped execution uses fixed matrices, so each row coordinate is differentiable. -/
-private lemma row_diff (p : Tape) (n : ℕ) (W : p.Draw n) (i : Fin n) (j : Fin p.K)
-    (s : Vec p.K) : DifferentiableAt ℝ (fun t => rows p n W t i j) s := by
-  let G (k : ℕ) (t : Vec p.K) := GenX.gvarsT p.mat p.tr
-    (GenX.xM (fun _ => 1) (p.clamp p.φ t) (p.clamp p.ψ t)) n k W
-  suffices H : ∀ k (i : Fin n) (a : Fin k), DifferentiableAt ℝ (fun t => G k t i a) s from
-    H _ i j
-  intro k
-  induction k with
-  | zero => exact fun _ a => Fin.elim0 a
-  | succ k ih =>
-    intro i a
-    refine Fin.lastCases ?_ (fun b => ?_) a
-    · let X (t : Vec p.K) := GenX.xin
-        (GenX.xM (fun _ => 1) (p.clamp p.φ t) (p.clamp p.ψ t)) (G k t) k
-      have hX (l : Fin n) : DifferentiableAt ℝ (fun t => X t l) s := by
-        let u (t : Vec p.K) : Vec k := fun a => if h : a.val < p.K then t ⟨_, h⟩ else 0
-        have hu : DifferentiableAt ℝ u s := differentiableAt_pi.mpr fun a => by
-          by_cases h : a.val < p.K
-          · simpa [u, h] using (differentiableAt_apply (𝕜 := ℝ) (⟨a.val, h⟩ : Fin p.K) s)
-          · simp [u, h, differentiableAt_const]
-        have hz := differentiableAt_pi.mpr (ih l)
-        simpa [X, GenX.xin, GenX.xM, Tape.clamp, u, Function.comp_def, Function.uncurry]
-          using (slot_diff p.regφ k (u s, G k s l)).comp s (hu.prodMk hz)
-      simp only [G, GenX.gvarsT, Fin.snoc_last]
-      change DifferentiableAt ℝ (fun t => (if p.tr k then Ops.linearT _ _ (X t)
-        else Ops.linear _ _ (X t)) i) s
-      cases p.tr k <;> simp only [Bool.false_eq_true, ite_false, ite_true,
-        Ops.linear_apply, Ops.linearT_apply] <;> fun_prop (disch := assumption)
-    · simpa only [G, GenX.gvarsT, Fin.snoc_castSucc] using ih i b
-
 private lemma deriv_basis {k : ℕ} (f : Vec k → ℝ) (s v : Vec k) :
     ∑ a, coordinateD f s a * v a = fderiv ℝ f s v := by
   conv_rhs =>
@@ -437,19 +813,8 @@ private lemma rms_affine {n : ℕ} {u v : Vec n} {A B : ℝ} (hA : 0 ≤ A) (hB 
   rw [← hs] at hu
   nlinarith [sq_nonneg A, sq_nonneg (B * rms v), mul_nonneg hA (mul_nonneg hB (Real.sqrt_nonneg (Stab.ms v)))]
 
-private abbrev prior {K : ℕ} (j : Fin K) (a : Fin j.val) : Fin K := ⟨_, a.isLt.trans j.isLt⟩
-
 private def jetError {K : ℕ} (f : Vec K → ℝ) (s v : Vec K) : ℝ :=
   f (s + v) - f s - ∑ a, coordinateD f s a * v a
-
-private def arguments (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n) (i : Fin n)
-    (s : Vec p.K) : Vec j.val × Vec j.val :=
-  (fun a => s (prior j a), fun a => rows p n W s i (prior j a))
-
-private lemma arguments_diff (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
-    (i : Fin n) (s : Vec p.K) : DifferentiableAt ℝ (arguments p j n W i) s :=
-  (differentiableAt_pi.mpr (fun a => differentiableAt_apply (prior j a) s)).prodMk
-    (differentiableAt_pi.mpr fun a => row_diff p n W i (prior j a) s)
 
 private lemma argument_jet (p : Tape) (j : Fin p.K) (n : ℕ) (W : p.Draw n)
     (i : Fin n) (s v : Vec p.K) :
