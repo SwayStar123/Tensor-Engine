@@ -131,14 +131,15 @@ MOE_TOPK_INIT = Claim(
 
 MOE_ROUTER_FIRST_STEP_TIE = Claim(
     name="moe_router_first_step_tie",
-    used_by="primitives.route (`ROUTER_MAXIMALITY`: its Theta(1) step fails at step 0; findings 2026-12-05)",
+    used_by=("primitives.route (`ROUTER_MAXIMALITY`'s step-0 reading: the engine's init reading, under which an "
+             "SGD router's Theta(1) step waits on `attainment step undetermined`) and solve.size_eps (a router's eps "
+             "at its init-scale gradient; a fixed eps damps the first step, MSSP's side of the recorded eps "
+             "disagreement)"),
     statement=("B4, the router at the release routers' init (std n^-1) after one step. Without a selection bias, "
                "after one SGD step at the muP rate and after one Adam step with fixed eps > 0 at the coherent "
-               "gradient scale, every logit converges to 0 in probability (proved; the mechanism, the readout's "
-               "fresh readout of the members at init, suggests O(n^-1/2), which is not proved). So the aligned "
-               "Theta(1) score step that `ROUTER_MAXIMALITY` sizes the router's lr for does not occur at step 0 "
-               "on this layer; later steps are not covered, and whether the release MoEs' deeper backward paths "
-               "keep the vanishing is an open check. " + MODEL),
+               "gradient scale, every logit converges to 0 in probability (proved; the rate n^-1/2 is not proved "
+               "here, and for deeper backward paths it is derived only conditionally, P430). Later steps are not "
+               "covered. " + MODEL),
     terms=(),
     lean_identity="""
 ∀ {B N : ℕ} (act dact φ dφ : ℝ → ℝ) (hreg : MoeReg act dact φ dφ) (k : ℕ)

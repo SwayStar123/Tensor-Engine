@@ -353,7 +353,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     listings and the tests pinning the rows two-sided go with it. Open: W0 dx's base amplitude, so its crossover (~12x
     the base for dec.0, a rough extrapolation); the router's P_eff (a lookup's token-collision count, 85.6 against the
     declared 128, fits post hoc but is not established after attention; task b7785f41); dec.0's own reading is
-    `Unsettled`; (d) alpha_pre's cells: undiagnosed.
+    `Unsettled`; with free selection the shipped bridge measures -0.25 (findings 2026-12-06): find which part of the
+    coverage harness gives -0.43; (d) alpha_pre's cells: undiagnosed.
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's
@@ -787,11 +788,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **The router's step-0 reading after B4 (findings 2026-12-05).** On the one-layer layer the first SGD / ε-Adam step
-  leaves the release-init router's logits at o(1) (`moe_router_first_step_tie`), against `ROUTER_MAXIMALITY`'s aligned
-  Θ(1) step. Check it on the release MoEs, then re-derive the router's step-0 reading and its ε (#586 renders it at
-  its safe end: below the step-0 gradient a sign step, at the coherent scale an ε-dominated first step); re-derive
-  the lr only if a later step also fails. Then check whether O21's -0.43 follows.
+- **When a router's selected contrast aligns (findings 2026-12-06).** Under SGD the router's Θ(1) step waits on
+  `attainment step undetermined`: one readout step's overlap with the same position's selected contrast is 0 (P430
+  eq. 8), so alignment needs other positions' selections. Prove the one-step joint limit of n^-1 <G^1, v_e - v̄> with
+  the new masks and a checkable nonzero criterion (P430 Q6), then derive the attainment step for routers.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate

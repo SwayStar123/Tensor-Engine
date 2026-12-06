@@ -696,6 +696,41 @@ Two issues the engine raised on DeepSeek-V4.1 and Kimi K3 under Adam, each refer
   (N_eps(c r) = N_{eps/c^2}(r)), so the read only moves it toward its floor, which `floored divisor base branch` and
   the recorded depth crossover already carry. Such a read (`Read.scale_free`: a non-saturating, non-desideratum
   divisor) is no longer a degenerate issue or a lint warning.
+## 2026-12-06 — B4 is the router's init reading, which the engine already reads; it does not explain O21
+
+Two independent derivations (P430: gpt-6.2-astra and gpt-6.2-sol, both at xhigh) agree. At init, a router's gate
+gradient is the fresh readout of its selected members' contrast. It is O_p(n^-1/2) in a deep pre-norm stack too: a
+conditional Gaussian whose covariance is the loss-weighted Gram of the forward tangents. That is proved given the
+Gram hypotheses; the hypotheses are not checked for a given architecture.
+- SGD at the router's lr n^-1 moves the scores n^-1/2 at step 0. It moves them Θ(1) only once the contrast aligns.
+- Adam with ε at the init gradient moves them Θ(1) at step 0. With ε fixed, or sized at the aligned gradient, step 0
+  moves them n^-1/2 (B4's Adam half).
+- The lr n^-1 binds in every case.
+- Alignment after one step is not guaranteed. The readout step's overlap with the same position's selected contrast
+  is exactly 0 (eq. 8), and normalised top-1 has no gate gradient at all.
+
+The engine reads all of this already. On DeepSeek-V4.1, Kimi K3 and `moe_block`:
+- the router's init-reading gradient is n^-1/2 below its training reading;
+- under SGD its lr is sized at the training reading, and onset puts the router in its alignment set (`attainment step
+  undetermined`);
+- under Adam its ε sits at the init reading (`eps below the trained gradient`), and the router waits on nothing.
+
+What was wrong was only `ROUTER_MAXIMALITY`'s statement, which named no reading, so the 2026-12-05 entry read B4 as
+contradicting it. The statement now names its reading. No coefficient moved: the rendered rules and stated names of
+both models under Adam and SGD are identical on the head and on master.
+
+O21 is not explained by this. A sign step does not read the gradient's magnitude, so the n^-1/2 factor cancels. The
+isotropic Gaussian benchmark gives -0.303 at P = 128, at step 0 and at an aligned step alike: the engine's crossover,
+and none of the extra -0.13. Measured on the DeepSeek replica, under its Adam rules and the shipped bridge, with free
+selection, 8 seeds, widths 64 .. 256, depth 1: the decoder router's own change has slope -0.26 ± 0.02, -0.26 ± 0.02
+and -0.25 ± 0.02 at steps 1, 2 and 3. So the slope is no step-0 transient. The benchmark evaluated on the executed
+inputs and gate gradients gives -0.32 ± 0.01. With the stacks held at 2 blocks, as the coverage holds them, it is -0.25 ± 0.01 at step 1 and -0.26 ± 0.01 at
+step 3, with a benchmark of -0.31 ± 0.01. So this run does not reproduce the cell's -0.43. It differs from the
+coverage harness in its free selection (the coverage holds the selection), its undeclared P_eff and its unextended
+ratios. Which of these gives -0.43 is open.
+
+Under SGD (base lr 1) the own change's slope is -0.61 ± 0.04 at step 1 and -0.50 ± 0.04 at step 3, against the init
+reading's -1/2. Its alignment builds over steps, not in one, and the step-1 excess is open.
 
 ## 2026-12-05 — The one-layer router's first-step logits vanish in probability
 
