@@ -188,6 +188,9 @@ BRIDGES = {
 }
 # the conditional claims credited on a derivation no read of which grew their regime's count (`fixed_count`)
 FIXED_COUNT = (
+    'contract_backward_keys',
+    'contract_backward_queries',
+    'linear_backward_aligned',
 )
 # the claims a train's Lean run found total (`formalization_map.total_claims`), with their statements' key
 TOTAL = {
