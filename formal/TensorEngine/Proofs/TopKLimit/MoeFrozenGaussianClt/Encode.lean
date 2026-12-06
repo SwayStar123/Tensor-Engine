@@ -417,11 +417,231 @@ def Preserves (p q : Physical N) (ι : Fin p.K → Fin q.K) : Prop :=
   ∀ n w j, q.toTape.live n (q.draw w) (ι j) = p.toTape.live n (p.draw w) j ∧
     ∀ i, q.row n w i (ι j) = p.row n w i j
 
+/-- Coordinate selection is contractive in the row and scalar sup norms. -/
+private def selectCLM {k a : ℕ} (e : Fin a → Fin k) : Vec k →L[ℝ] Vec a :=
+  ContinuousLinearMap.pi fun i => ContinuousLinearMap.proj (e i)
+
+private lemma norm_selectCLM {k a : ℕ} (e : Fin a → Fin k) (v : Vec k) :
+    ‖selectCLM e v‖ ≤ ‖v‖ :=
+  (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun i => norm_le_pi_norm v (e i)
+
+/-- Pulling a primitive back by separate scalar and row selections preserves its bounds. -/
+private lemma regular_select {f : Slot} (hf : Regular f) {k a : ℕ}
+    (e : Fin a → Fin k) (s : Vec k) :
+    let F := fun x : Vec k × Vec k => f a (fun c => x.1 (e c)) (fun c => x.2 (e c))
+    ∃ δ > 0, ∃ C : ℝ, ∃ p : ℕ,
+      ∀ x y : Vec k × Vec k, ‖x.1 - s‖ < δ → ‖y.1 - s‖ < δ →
+      DifferentiableAt ℝ F x ∧
+      ‖fderiv ℝ F x - fderiv ℝ F y‖ ≤ C * (1 + ‖x.2‖ + ‖y.2‖)^p * ‖x - y‖ := by
+  let L := selectCLM e
+  let P := L.prodMap L
+  let g := Function.uncurry (f a)
+  change ∃ δ > 0, ∃ C : ℝ, ∃ p : ℕ,
+    ∀ x y : Vec k × Vec k, ‖x.1 - s‖ < δ → ‖y.1 - s‖ < δ →
+    DifferentiableAt ℝ (g ∘ P) x ∧
+    ‖fderiv ℝ (g ∘ P) x - fderiv ℝ (g ∘ P) y‖ ≤ C * (1 + ‖x.2‖ + ‖y.2‖)^p * ‖x-y‖
+  have hP (v : Vec k × Vec k) : ‖P v‖ ≤ ‖v‖ :=
+    max_le_max (norm_selectCLM e v.1) (norm_selectCLM e v.2)
+  have hPn : ‖P‖ ≤ 1 :=
+    ContinuousLinearMap.opNorm_le_bound _ zero_le_one fun v => by simpa using hP v
+  obtain ⟨δ, hδ, C, d, h⟩ := hf a (L s)
+  refine ⟨δ, hδ, max C 0, d, fun x y hx hy => ?_⟩
+  have hs (v : Vec k × Vec k) (hv : ‖v.1 - s‖ < δ) : ‖(P v).1 - L s‖ < δ := by
+    change ‖L v.1 - L s‖ < δ
+    rw [← map_sub]
+    exact (norm_selectCLM e _).trans_lt hv
+  obtain ⟨hdx, hxy⟩ := h (P x) (P y) (hs x hx) (hs y hy)
+  have hdy := (h (P y) (P y) (hs y hy) (hs y hy)).1
+  refine ⟨hdx.comp x P.differentiableAt, ?_⟩
+  rw [fderiv_comp x hdx P.differentiableAt, fderiv_comp y hdy P.differentiableAt,
+    P.fderiv, P.fderiv, ← ContinuousLinearMap.sub_comp]
+  calc
+    _ ≤ ‖fderiv ℝ g (P x) - fderiv ℝ g (P y)‖ * ‖P‖ :=
+      ContinuousLinearMap.opNorm_comp_le _ _
+    _ ≤ ‖fderiv ℝ g (P x) - fderiv ℝ g (P y)‖ := by
+      simpa using mul_le_mul_of_nonneg_left hPn (norm_nonneg _)
+    _ ≤ C * (1 + ‖(P x).2‖ + ‖(P y).2‖)^d * ‖P x - P y‖ := hxy
+    _ ≤ max C 0 * (1 + ‖x.2‖ + ‖y.2‖)^d * ‖x-y‖ := by
+      rw [← map_sub]
+      gcongr
+      · exact le_max_left _ _
+      · exact norm_selectCLM e x.2
+      · exact norm_selectCLM e y.2
+      · exact hP (x-y)
+
+section Join
+variable {m : ℕ} (p : Fin m → Physical N)
+
+private abbrev joinArity := ∑ a, (p a).K
+
+private abbrev joinIndex (a : Fin m) (j : Fin (p a).K) : Fin (joinArity p) :=
+  finSigmaFinEquiv ⟨a, j⟩
+
+private lemma joinIndex_lt (a : Fin m) {b j : Fin (p a).K} (h : b < j) :
+    joinIndex p a b < joinIndex p a j := by
+  change (joinIndex p a b : ℕ) < (joinIndex p a j : ℕ)
+  change (b : ℕ) < (j : ℕ) at h
+  simpa only [finSigmaFinEquiv_apply, Nat.add_lt_add_iff_left] using h
+
+/-- Select the earlier registers of this block from the global prefix. -/
+private def joinPrefix (a : Fin m) (j : Fin (p a).K) (c : Fin (j : ℕ)) :
+    Fin (joinIndex p a j : ℕ) :=
+  ⟨joinIndex p a ⟨c, c.isLt.trans j.isLt⟩, joinIndex_lt p a c.isLt⟩
+
+private abbrev joinBlock := (a : Fin m) × Fin (p a).K
+
+private def joinLookup (k : Fin (joinArity p)) : joinBlock p :=
+  finSigmaFinEquiv.symm k
+
+private lemma joinLookup_at (a : Fin m) (j : Fin (p a).K) :
+    joinLookup p ⟨joinIndex p a j, (joinIndex p a j).isLt⟩ = ⟨a, j⟩ :=
+  finSigmaFinEquiv.symm_apply_apply _
+
+private def joinSlotEval (f : Fin m → Slot) {k : ℕ} (aj : joinBlock p)
+    (h : (joinIndex p aj.1 aj.2 : ℕ) = k) (s z : Vec k) : ℝ :=
+  let e (c : Fin (aj.2 : ℕ)) := Fin.cast h (joinPrefix p aj.1 aj.2 c)
+  f aj.1 aj.2 (fun c => s (e c)) (fun c => z (e c))
+
+private def joinSlot (f : Fin m → Slot) : Slot := fun k s z =>
+  if h : k < joinArity p then
+    joinSlotEval p f (joinLookup p ⟨k, h⟩)
+      (congrArg Fin.val (finSigmaFinEquiv.apply_symm_apply ⟨k, h⟩)) s z
+  else 0
+
+private lemma regular_joinSlot (f : Fin m → Slot) (hf : ∀ a, Regular (f a)) :
+    Regular (joinSlot p f) := by
+  intro k s
+  by_cases hk : k < joinArity p
+  · simp only [joinSlot, dite_eq_left hk, joinSlotEval, Function.uncurry_def]
+    exact regular_select (hf _) _ s
+  · simp only [joinSlot, dite_eq_right hk, Function.uncurry_def]
+    refine ⟨1, zero_lt_one, 0, 0, fun x y _ _ => ?_⟩
+    simp
+
+private lemma joinSlot_at (f : Fin m → Slot) (a : Fin m) (j : Fin (p a).K)
+    (s z : Vec (joinIndex p a j : ℕ)) :
+    joinSlot p f (joinIndex p a j) s z =
+      f a j (fun c => s (joinPrefix p a j c)) (fun c => z (joinPrefix p a j c)) := by
+  rw [joinSlot, dite_eq_left (joinIndex p a j).isLt]
+  have eval (aj : joinBlock p) (h : (joinIndex p aj.1 aj.2 : ℕ) = (joinIndex p a j : ℕ))
+      (ha : aj = ⟨a, j⟩) :
+      joinSlotEval p f aj h s z =
+        f a j (fun c => s (joinPrefix p a j c)) (fun c => z (joinPrefix p a j c)) := by
+    subst aj
+    rfl
+  exact eval _ _ (joinLookup_at p a j)
+
+/-- Concatenate the blocks, with zero instructions past the last block. -/
+private def joined : Physical N where
+  M := MatCount N
+  K := joinArity p
+  labels := rfl
+  mat k := if h : k < joinArity p then
+      let aj := joinLookup p ⟨k, h⟩
+      Fin.cast (p aj.1).labels ((p aj.1).mat aj.2)
+    else ⟨0, by
+      change 0 < (N+N) + (2+N+1)
+      omega⟩
+  tr k := if h : k < joinArity p then
+      let aj := joinLookup p ⟨k, h⟩
+      (p aj.1).tr aj.2
+    else false
+  φ := joinSlot p fun a => (p a).φ
+  ψ := joinSlot p fun a => (p a).ψ
+  regφ := regular_joinSlot p _ fun a => (p a).regφ
+  regψ := regular_joinSlot p _ fun a => (p a).regψ
+
+private lemma joined_mat (a : Fin m) (j : Fin (p a).K) :
+    (joined p).mat (joinIndex p a j) = Fin.cast (p a).labels ((p a).mat j) := by
+  simp only [joined, dite_eq_left (joinIndex p a j).isLt]
+  exact congrArg (fun aj : joinBlock p => Fin.cast (p aj.1).labels ((p aj.1).mat aj.2))
+    (joinLookup_at p a j)
+
+private lemma joined_tr (a : Fin m) (j : Fin (p a).K) :
+    (joined p).tr (joinIndex p a j) = (p a).tr j := by
+  simp only [joined, dite_eq_left (joinIndex p a j).isLt]
+  exact congrArg (fun aj : joinBlock p => (p aj.1).tr aj.2) (joinLookup_at p a j)
+
+/-- A row register is the matrix action at its own stage, read at the final horizon. -/
+private lemma physical_row_eq (q : Physical N) (n : ℕ) (w : Idx (MatCount N) n → ℝ)
+    (j : Fin q.K) (i : Fin n) :
+    let x := GenX.xin (GenX.xM (fun _ => 1) q.φ q.ψ) (q.row n w) j
+    let W := blk (q.draw w) (q.mat j)
+    q.row n w i j =
+      (if q.tr j then Ops.linearT (1 / Real.sqrt n) W x else Ops.linear (1 / Real.sqrt n) W x) i := by
+  let X : GenX.InMap := GenX.xM (fun _ => 1) q.φ q.ψ
+  have hj : (j : ℕ) + 1 ≤ q.K := j.isLt
+  have hrow := congrFun (congrFun (GenX.gvarsT_restrictD q.mat q.tr X hj (q.draw w)) i)
+    (Fin.last (j : ℕ))
+  change q.row n w i j = _ at hrow
+  rw [hrow]
+  simp only [GenX.gvarsT, Fin.snoc_last]
+  rw [← GenX.xin_gvarsT_stage q.mat q.tr X le_rfl j.isLt.le (q.draw w)]
+  rfl
+
+private lemma joined_preserves (a : Fin m) : Preserves (p a) (joined p) (joinIndex p a) := by
+  intro n w
+  have wf : WellFounded (fun b j : Fin (p a).K => b < j) :=
+    (measure (fun j : Fin (p a).K => j.val)).wf
+  intro j
+  induction j using wf.induction with
+  | h j ih =>
+    let q := joined p
+    let r := p a
+    let t : Fin q.K := joinIndex p a j
+    have ht : (t : ℕ) ≤ q.K := t.isLt.le
+    have hj : (j : ℕ) ≤ r.K := j.isLt.le
+    have hm : (fun c : Fin (j : ℕ) =>
+        GenX.momF q.ψ (q.row n w) (joinPrefix p a j c)) =
+        fun c : Fin (j : ℕ) => GenX.momF r.ψ (r.row n w) c := by
+      funext c
+      exact (ih ⟨c, c.isLt.trans j.isLt⟩ c.isLt).1
+    have hg (i : Fin n) :
+        (fun c : Fin (j : ℕ) => q.row n w i (Fin.castLE t.isLt.le (joinPrefix p a j c))) =
+          fun c : Fin (j : ℕ) => r.row n w i (Fin.castLE j.isLt.le c) := by
+      funext c
+      exact (ih ⟨c, c.isLt.trans j.isLt⟩ c.isLt).2 i
+    constructor
+    · change GenX.momF q.ψ (q.row n w) t = GenX.momF r.ψ (r.row n w) j
+      rw [GenX.momF_eq q.ψ (q.row n w) t, GenX.momF_eq r.ψ (r.row n w) j,
+        dite_eq_left ht, dite_eq_left hj]
+      congr 1
+      refine Finset.sum_congr rfl fun i _ => ?_
+      change joinSlot p (fun a => (p a).ψ) t _ _ = _
+      rw [joinSlot_at, hm, hg i]
+    · have hx : GenX.xin (GenX.xM (fun _ => 1) q.φ q.ψ) (q.row n w) t =
+          GenX.xin (GenX.xM (fun _ => 1) r.φ r.ψ) (r.row n w) j := by
+        funext i
+        rw [GenX.xin_xM (fun _ => 1) q.φ q.ψ (q.row n w) ht i,
+          GenX.xin_xM (fun _ => 1) r.φ r.ψ (r.row n w) hj i]
+        change 1 * joinSlot p (fun a => (p a).φ) t _ _ = _
+        rw [joinSlot_at, hm, hg i]
+      intro i
+      change q.row n w i t = r.row n w i j
+      rw [physical_row_eq q n w t i, physical_row_eq r n w j i]
+      have htr : q.tr t = r.tr j := joined_tr p a j
+      have hW : blk (q.draw w) (q.mat t) = blk (r.draw w) (r.mat j) := by
+        have hmat : q.mat t = Fin.cast r.labels (r.mat j) := joined_mat p a j
+        rw [hmat]
+        rfl
+      rw [htr, hW, hx]
+
+end Join
+
 /-- Astra §2, concatenate queries [M]. Reindex each subprogram to read just its earlier
 local slots, never shifting a matrix label. gvarsT and momF induction gives Preserves. -/
 lemma join_tapes {I : Type} [Fintype I] (p : I → Physical N) :
     ∃ (q : Physical N) (ι : (a : I) → Fin (p a).K → Fin q.K), ∀ a, Preserves (p a) q (ι a) := by
-  sorry
+  let e := Fintype.equivFin I
+  let r : Fin (Fintype.card I) → Physical N := fun a => p (e.symm a)
+  have transport (u v q : Physical N) (h : u = v) (ι : Fin u.K → Fin q.K)
+      (hp : Preserves u q ι) :
+      Preserves v q (fun j => ι (Fin.cast (congrArg (fun t => t.K) h.symm) j)) := by
+    subst v
+    exact hp
+  have h (a : I) : r (e a) = p a := congrArg p (e.symm_apply_apply a)
+  exact ⟨joined r, fun a j => joinIndex r (e a) (Fin.cast (congrArg (fun t => t.K) (h a).symm) j),
+    fun a => transport _ _ _ (h a) _ (joined_preserves r (e a))⟩
 
 /-- Astra §2, compile one expression [M]. The strengthened induction returns a regular
 row decoder as well as a mean slot: combine child tapes by join_tapes, then append the node. -/
