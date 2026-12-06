@@ -149,8 +149,7 @@ INTEGRABLE_READ = Stated(
     "o_0 = beta (k_0 . q_0) v_0, a scalar k . q (a density at zero) times a vector, has it infinite: the smallest |o| "
     "among n heads falls like 1 / n and carries the gradient's mean square, which then grows like n^(1/2) (eps-free "
     "finite widths: the top 1% of heads hold 50-63% of the squared gradient, the first position's gradient is 7-9 times "
-    "the others'; tests/test_tp_primitives.py::"
-    "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient), and a rule that is linear in the "
+    "the others'), and a rule that is linear in the "
     "gradient (SGD) sized from the bulk over-steps those heads. At a width-free mean square the norm keeps its eps: "
     "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges")
 

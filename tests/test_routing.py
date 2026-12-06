@@ -40,7 +40,8 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EX
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
-from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, _outer_products
+from tensor_engine.calculus import (RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated,
+                                    _outer_products)
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
@@ -2992,6 +2993,15 @@ def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
 
 
 # polar steps declared at rank one (`rank_one_gradient`)
+@pytest.mark.parametrize("step", [Chain(Orthogonal(rank="one"), "muon_rank_one"),
+                                  Chain(Rotated(True, True, rank="one"), "soap_rank_one")], ids=lambda s: s.name)
+def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
+    """The rank check refuses rank-one Muon and two-sided SOAP when the router reads rank 16."""
+    graph = validate.at_measurement(_growing_experts_router(), {**MOE_BASE, "experts": 16}, {}, batch=1, seq=16)
+    with pytest.raises(DerivationError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
+        derive_for(graph, step, INIT)
+
+
 def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions():
     """A growing expert count with 16 fixed positions per step: the router reads a fixed rank above one, a flat Muon
     update (master read it "one", aligned) whose use carries the selection, so its update is read on the selected

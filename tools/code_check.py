@@ -140,7 +140,7 @@ RULES = {r.name: r for r in (
     Rule("count-only-test", "a test asserting only counts does not test what it claims (CONTRIBUTING.md)"),
     Rule("unconditional-skip", "an unconditional skip is a silent opt-out (CONTRIBUTING.md)"),
     Rule("xfail-not-strict", "a non-strict xfail passes silently once the bug is fixed or changes"),
-    Rule("bare-tolerance", "a sampled statistic's tolerance is no calibrated band (CONTRIBUTING.md, 'Experiment protocol')"),
+    Rule("bare-tolerance", "a sampled statistic's tolerance is no calibrated band (CONTRIBUTING.md, 'Test tiers and experiment protocol')"),
     Rule("semicolon", "CONTRIBUTING.md: no `;`-chained lines"),
     Rule("dead-code", "CONTRIBUTING.md: no dead code (a def no live resolved reference reaches)"),
     Rule("duplicate-function", "CONTRIBUTING.md: no duplication (functions equal up to renaming)"),
@@ -1359,8 +1359,7 @@ def _properties(src: Source) -> set[str]:
 
 def constant_hooks(project: Project, src: Source):
     """A constant default of `Primitive`: a hook's constant body (a parameter's constant default returned bare
-    included), a property's, a lambda's, a class attribute's. Not caught (strict-xfail plants in
-    tests/test_code_check.py): a constant computed from a default argument (``order + 1``), which the fold does not
+    included), a property's, a lambda's, a class attribute's. Not caught: a constant computed from a default argument (``order + 1``), which the fold does not
     trace, and a property bound another way (``from builtins import property as p``, ``c = functools.cached_property``)."""
     if src.path != "tensor_engine/primitives/base.py":
         return

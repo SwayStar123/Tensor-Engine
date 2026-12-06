@@ -97,7 +97,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
   - Codex on this PC runs no pytest, `lake` or `lean`; Codex in a sandbox runs them there.
   - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
-    it only to run tests on a pushed branch (fast tier, full suites, Lean builds; raw summary lines in its reply):
+    it only to run tests on a pushed branch (change tier, full suites, Lean builds; raw summary lines in its reply):
     `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> "<run these commands>"`, then `codex cloud
     status|diff <id>`. Code and review with local Codex.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
@@ -194,7 +194,7 @@ paper's rule from memory.
   `tests/test_claims*.py` fail on stale generated files, a rule not computing from its claim, or any `sorryAx`.
   After moving Lean declarations, `python tools/lean_imports.py --write` checks and rewrites direct imports from
   declaration dependencies and axiom-print obligations
-  (a test checks it; `tools/lean_import_graph.py --changed <module>` prints a change's rebuild size).
+  (`tools/lean_import_graph.py --changed <module>` prints a change's rebuild size).
   Checklist: `docs/formalization.md`. Toolchain: `ELAN_HOME='D:\Lean\elan'`, PATH `/d/Lean/locked` then
   `/d/Lean/elan/bin`. Always go through `/d/Lean/locked/lake` (max 2 concurrent builds, `LEAN_NUM_THREADS=6`); never
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).

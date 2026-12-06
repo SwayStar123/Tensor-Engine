@@ -300,11 +300,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     1 needs the keys' and cotangents' kernels across uses (R6), so no build is before the meeting; (c) a joint law
     for a depth-tied query, several readers and the read's own row; (d) the finite-N term's coefficient; (e) past
     step one.
-  - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
+  - **O22 First-step change after a zero-init branch (owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
     reads y at its trained size (n^0, measured n^-1/2). Strict xfails per row (`test_conformance.py`).
-  - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
+  - **O23 Crossovers between a change rule's alternatives (owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived.
   - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
@@ -730,7 +730,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     3. Drop the bounds filter in `Unattained.upper` so every claim's rows type; the meta-test term half's
        `EXPOSED` must be empty (strict xfail flips to a pass).
     4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
-       entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
+       entry. Run the change tier as 4 cloud shards; break-it on 3 classes.
   - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
     `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
     function (drops `_PAIRED_FUNCTIONS`).
@@ -779,7 +779,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   positions are fixed), a grouped softmax over a growing axis (`group_softmax` takes fixed extents), a pairwise
   physical index or moved position axis, a mask through a packed physical layout, a masked op without a limit rule, an
   empty masked softmax group or row (NaNs in execution).
-- **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
+- **Test-result cache (task 111).** The change tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.

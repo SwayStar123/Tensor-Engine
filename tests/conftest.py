@@ -80,7 +80,7 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
 # without them (a cached derivation is paid by whichever test asks first); the Lean tests are `lean`, not listed here.
 # An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
-# cases of the function staying in the fast tier.
+# cases of the function staying in the fast time class.
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance_coverage_replica.py::test_a_parameter_fails_along_width_only_its_listed_cells",
     "test_conformance_coverage_replica.py::test_the_tests_cover_every_parameter_and_every_listed_cell",

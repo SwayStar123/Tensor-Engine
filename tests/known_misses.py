@@ -34,7 +34,6 @@ class Miss:
 SLOPES = "findings 2026-11-06 'Measured slopes sit off their exponents at small sizes beyond the seed-set band'"
 SUBLEADING = "subleading terms at the sizes run (not derived)"
 EDGE = "at the band's edge: held-out and gated seeds disagree on whether it is beyond the band"
-HELD = "held-out: its 'precision offsets' entry; gated: not recorded"
 _FRONTIER = "todo 'Frontier primitives' (MoE, mHC, delta rule, AttnRes open rules and conformance cases)"
 _HEAD = ("the head's per-step change approaches its width-independent limit only from below at these small widths "
          "(as an MLP's readout does, flat by width ~1000)")
@@ -52,10 +51,6 @@ _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's posi
                "the fixed input dim, as if the sign-like step of a gradient summed over T ~ n positions aligned with "
                "each position's input like T^-1/2 down to an input-dim floor, a crossover the engine does not model")
 
-_GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 .. 128, -0.13 at 256 .. 1024, not an "
-              "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
-_VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
-           "whole step's change")
 _ALPHA_POST = ("the first step reads m at init (n^-1/2): m dalpha leads alpha0 dm at alpha0 = 0.01; alpha's lr n^0 is "
                "derived under sign-coherent steps (cumulative movement Theta(t lr)) and confirmed over 30 steps, the "
                "step-one check compares trained-scale exponents (todo O21)")
@@ -64,7 +59,6 @@ _ALPHA_PRE = ("enc.0.attn: fn's own step on the pre rows is null (copies), dm is
 _ROUTER = ("not a refutation of the rule (findings 2026-12-02): the router's own step (-0.26, the declared P_eff's -0.30 "
            "off by 2.6-8.9 SE) plus its input's change through the init weight (n^-1/2, no lr in it); listed until the "
            "own step's P_eff is derived and a check reads a row led by its input's change (todo O21)")
-_JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (

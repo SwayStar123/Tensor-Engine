@@ -13,5 +13,3 @@ tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[ca
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[causal-mask_dtype0-True-mha]
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[causal-mask_dtype1-True-sdpa]
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[causal-mask_dtype1-True-mha]
-# Platform-dependent by design: skipped where no probed kernel breaks the copies.
-# The CIFAR-10 batches (data/cifar-10-batches-py) are not on the cloud VMs.

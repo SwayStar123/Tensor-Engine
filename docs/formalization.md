@@ -22,7 +22,7 @@ Goal: what the engine implements is what is formally verified. Mechanism:
   `primcheck_<area>` exe, `formal/PrimCheck/<Area>.lean`);
 - the import checker derives project imports from declaration dependencies, named simp/unfold arguments and theorems
   named by axiom prints; declaration-free modules require none (`python tools/lean_imports.py --write` after moving
-  declarations; a Lean test checks it). It also reports a direct Mathlib import when removing it preserves access to
+  declarations). It also reports a direct Mathlib import when removing it preserves access to
   every external constant used by the module's declarations (report only, never rewritten). A change therefore
   rebuilds only its users (`python tools/lean_import_graph.py --changed <module>`). A
   proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven claim, no rule model),

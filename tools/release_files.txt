@@ -3629,6 +3629,7 @@ tests/copy_deviation_audit.py
 tests/coverage_replica.py
 tests/cross_arch_gpt.py
 tests/cross_arch_matching.py
+tests/delta_lm.py
 tests/delta_mixer_helpers.py
 tests/depth_read_coherence.py
 tests/derivation_grid.py
@@ -3639,6 +3640,7 @@ tests/fake_leantar.py
 tests/file_memory.json
 tests/file_times.json
 tests/finite_width_measure.py
+tests/first_step_graphs.py
 tests/first_step_mhc_cases.py
 tests/frontend_cases.py
 tests/frontend_cases_broadcast.py
@@ -3677,6 +3679,15 @@ tests/golden/derivation/pretrained_ngpt.txt
 tests/golden/derivation/rank_auto.txt
 tests/golden/derivation/readout_stack.txt
 tests/golden/derivation/readout_stack_final_norm.txt
+tests/golden/derivation/replica_deepseek_v41_adam.txt
+tests/golden/derivation/replica_deepseek_v41_dual.txt
+tests/golden/derivation/replica_deepseek_v41_headwise_deepseek_v41.txt
+tests/golden/derivation/replica_deepseek_v41_muon.txt
+tests/golden/derivation/replica_kimi_k3_adam.txt
+tests/golden/derivation/replica_kimi_k3_dual.txt
+tests/golden/derivation/replica_kimi_k3_hyperp.txt
+tests/golden/derivation/replica_kimi_k3_moonlight.txt
+tests/golden/derivation/replica_kimi_k3_muon.txt
 tests/golden/derivation/transformer.txt
 tests/golden/derivation/transformer_heads_qk_glu.txt
 tests/golden/execution.txt
@@ -3685,6 +3696,8 @@ tests/golden/propagation_preregistered.json
 tests/known_misses.py
 tests/lean_runner.py
 tests/lipschitz_harness.py
+tests/measurable_cases.py
+tests/mhc_depth_cases.py
 tests/min_width_checks.py
 tests/models_coverage.py
 tests/models_pretrained.py
@@ -4038,6 +4051,7 @@ tests/test_null_blocks.py
 tests/test_numeric_constants.py
 tests/test_objectives.py
 tests/test_observed.py
+tests/test_on_change.py
 tests/test_onset_step_breakit.py
 tests/test_op_order.py
 tests/test_optimizer_references.py
@@ -4088,6 +4102,7 @@ tests/test_refused_rules.py
 tests/test_regen.py
 tests/test_regimes.py
 tests/test_relative.py
+tests/test_roles.py
 tests/test_roundoff.py
 tests/test_routing.py
 tests/test_rule_findings.py
@@ -4191,6 +4206,7 @@ tests/tp_checks.py
 tests/tp_helpers.py
 tests/tp_kappa_helpers.py
 tests/tp_models.py
+tests/tp_primitive_cases.py
 tests/vardim_stats.py
 tests/witnessed_rows.py
 tools/absint_deps.lean

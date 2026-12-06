@@ -57,8 +57,8 @@ BALANCED_POSITION_SUM = Stated(
     "entries): the input's own term x^T D_c x is a coherent fan-in sum (D_c positive and O(1) over exchangeable "
     "features; an id-read table's own term is its column), diluted through the row norms by the positions, over the "
     "other positions' incoherent overlaps. A diagonal rescaling, not an orthogonalisation: it moves each singular "
-    "value by at most the diagonals' condition numbers, so Muon's flat rank-min(P, fans) reading undercounts it "
-    "(measured: tests/test_balanced_measured.py). Read at step one from a zero state, as the sign step's.")
+    "value by at most the diagonals' condition numbers, so Muon's flat rank-min(P, fans) reading undercounts it. "
+    "Read at step one from a zero state, as the sign step's.")
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",

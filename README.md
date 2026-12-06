@@ -72,7 +72,7 @@ relative scaling laws; tune the remaining O(1) base constants on a small model, 
 
 Only names in `tensor_engine.__all__` are public API; every other module is internal (importable by path for the
 repository's tests, tools and experiments, with no stability promise). Every python block of this section runs
-as a test (`tests/test_library_api.py`, fast tier).
+as a test (`tests/test_library_api.py`, per change).
 
 ### Quickstart
 

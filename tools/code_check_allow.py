@@ -2,8 +2,7 @@
 
 The anchor is the flagged node's source, whitespace-collapsed and cut at 80 characters (ruff sites: its message).
 `BENIGN` holds correct code a rule matches; `DEFECTS` real violations, each reason starting with its owner (`#<PR>:`
-or `todo:`). `tests/test_code_check.py` fails on a site beyond this list, on an entry above what the checker
-finds, and on an entry absent from (or above) the same tuple of the merge base's list: it only shrinks."""
+or `todo:`). The checker is advisory (`python -m tools.code_check --list`); the list only shrinks."""
 from dataclasses import dataclass
 
 
