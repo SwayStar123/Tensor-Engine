@@ -7,6 +7,7 @@
    these averages (`evSlot_zf`, `evSlot_za`). -/
 import TensorEngine.Proofs.AttentionAdam.PL
 import TensorEngine.Proofs.AttentionAdam.OuterRegular
+import TensorEngine.Proofs.Programs.Adam.History
 import TensorEngine.Proofs.Programs.Outer.Regular
 
 open Finset
@@ -30,24 +31,20 @@ def Uf (t : ℕ) (x : Fin (t * S) → ℝ) : ℝ := ∑ s : Fin t, rankSMap c.ad
 
 variable {c}
 
-lemma norm_blockOf_sub_le {t s : ℕ} (hs : s < t) (x x' : Fin (t * S) → ℝ) :
-    ‖blockOf hs x - blockOf hs x'‖ ≤ ‖x - x'‖ := by
-  refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun r => (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun p => ?_
-  rw [Pi.sub_apply, Pi.sub_apply]
-  exact norm_le_pi_norm (x - x') _
+private lemma Uf_regular (hc : Reg c) (t : ℕ) :
+    ∃ B L : ℝ, 0 ≤ B ∧ 0 ≤ L ∧ (∀ x, |Uf c t x| ≤ B) ∧
+      ∀ x x', |Uf c t x - Uf c t x'| ≤ L * ‖x - x'‖ := by
+  let a : Fin t → Fin S → Fin (t * S) := fun r p => finProdFinEquiv (r, p)
+  have h := (AdamMlp.adS_bddLip (c := c.adam) hc.β₂pos hc.β₂lt hc.εpos).accumulate_sum 1 a
+  simpa only [historyAccum_one, Uf, rankSMap, blockOf, a] using h
 
 lemma Uf_bound (hc : Reg c) (t : ℕ) : ∃ B, ∀ x : Fin (t * S) → ℝ, |Uf c t x| ≤ B := by
-  choose B _ hB using fun s : ℕ => (rankSMap_bounded_lipschitz c.adam hc.β₂pos hc.β₂lt hc.εpos S (s + 1)).1
-  refine ⟨∑ s : Fin t, B s, fun x => ?_⟩
-  exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => hB s _)
+  obtain ⟨B, -, -, -, hB, -⟩ := Uf_regular hc t
+  exact ⟨B, hB⟩
 
 lemma Uf_lip (hc : Reg c) (t : ℕ) : ∃ L, 0 ≤ L ∧ ∀ x x' : Fin (t * S) → ℝ, |Uf c t x - Uf c t x'| ≤ L * ‖x - x'‖ := by
-  choose L hL0 hL using fun s : ℕ => (rankSMap_bounded_lipschitz c.adam hc.β₂pos hc.β₂lt hc.εpos S (s + 1)).2
-  refine ⟨∑ s : Fin t, L s, sum_nonneg fun s _ => hL0 s, fun x x' => ?_⟩
-  unfold Uf
-  rw [← sum_sub_distrib, sum_mul]
-  refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => ?_)
-  exact (hL s _ _).trans (mul_le_mul_of_nonneg_left (norm_blockOf_sub_le s.isLt x x') (hL0 s))
+  obtain ⟨-, L, -, hL0, -, hL⟩ := Uf_regular hc t
+  exact ⟨L, hL0, hL⟩
 
 /-! ### Rows and the outer form -/
 

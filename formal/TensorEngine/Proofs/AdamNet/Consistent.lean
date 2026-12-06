@@ -30,37 +30,28 @@ section Kernel
 def accSum (c : AdamMlp.Cfg) (t P : ℕ) (g : Fin (t * P) → ℝ) : ℝ :=
   accUpd c t fun r => if h : r < t then ∑ p : Fin P, g (finProdFinEquiv (⟨r, h⟩, p)) else 0
 
-lemma accSum_bound {c : AdamMlp.Cfg} (hb2 : 0 < c.β₂) (hb2' : c.β₂ < 1) (hε : 0 < c.ε) (t P : ℕ) :
-    ∃ B, 0 ≤ B ∧ ∀ g, |accSum c t P g| ≤ B := by
-  choose B hB0 hB using fun s : ℕ => AdamMlp.adS_bound hb2 hb2' hε (c := c) (s + 1)
-  refine ⟨∑ s : Fin t, B s, sum_nonneg fun s _ => hB0 s, fun g => ?_⟩
-  unfold accSum accUpd
-  exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => hB s _)
+private lemma accSum_regular {c : AdamMlp.Cfg} (hb2 : 0 < c.β₂) (hb2' : c.β₂ < 1) (hε : 0 < c.ε) (t P : ℕ) :
+    ∃ B L : ℝ, 0 ≤ B ∧ 0 ≤ L ∧ (∀ g, |accSum c t P g| ≤ B) ∧
+      ∀ g g', |accSum c t P g - accSum c t P g'| ≤ L * ‖g - g'‖ := by
+  let a : Fin t → Fin P → Fin (t * P) := fun r p => finProdFinEquiv (r, p)
+  have h (g : Fin (t * P) → ℝ) :
+      accSum c t P g = historyAccum 1 (fun _ g => AdamMlp.adS c g) t (fun r => ∑ p, g (a r p)) := by
+    rw [historyAccum_one]
+    unfold accSum accUpd
+    refine sum_congr rfl fun s _ => ?_
+    congr 1
+    funext r
+    exact dite_eq_left (show (r : ℕ) < t by
+      have := s.isLt
+      have := r.isLt
+      omega)
+  simpa only [← h] using (AdamMlp.adS_bddLip (c := c) hb2 hb2' hε).accumulate_sum 1 a
 
-/-- The step sums of the first s + 1 steps move by at most P times the sup norm of the flattened products. -/
+/-- Step sums have Lipschitz constant at most the number of factors. -/
 lemma norm_stepSum_sub_le {t P : ℕ} (s : Fin t) (g g' : Fin (t * P) → ℝ) :
     ‖(fun r : Fin (s + 1) => ∑ p : Fin P, g (finProdFinEquiv (⟨r, by omega⟩, p))) -
-      (fun r : Fin (s + 1) => ∑ p : Fin P, g' (finProdFinEquiv (⟨r, by omega⟩, p)))‖ ≤ P * ‖g - g'‖ := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun r => ?_
-  rw [Pi.sub_apply, ← sum_sub_distrib, Real.norm_eq_abs]
-  refine (abs_sum_le_sum_abs _ _).trans ?_
-  calc ∑ p : Fin P, |g (finProdFinEquiv (⟨r, by omega⟩, p)) - g' (finProdFinEquiv (⟨r, by omega⟩, p))|
-      ≤ ∑ _p : Fin P, ‖g - g'‖ := sum_le_sum fun p _ => by
-        rw [← Real.norm_eq_abs, ← Pi.sub_apply]
-        exact norm_le_pi_norm (g - g') _
-    _ = P * ‖g - g'‖ := by simp
-
-lemma accSum_lip {c : AdamMlp.Cfg} (hb2 : 0 < c.β₂) (hb2' : c.β₂ < 1) (hε : 0 < c.ε) (t P : ℕ) :
-    ∃ L, 0 ≤ L ∧ ∀ g g', |accSum c t P g - accSum c t P g'| ≤ L * ‖g - g'‖ := by
-  choose L hL0 hL using fun s : ℕ => AdamMlp.adS_lip hb2 hb2' hε (c := c) (s + 1)
-  refine ⟨∑ s : Fin t, L s * P, sum_nonneg fun s _ => mul_nonneg (hL0 s) (Nat.cast_nonneg P), fun g g' => ?_⟩
-  unfold accSum accUpd
-  rw [← sum_sub_distrib, sum_mul]
-  refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun s _ => (hL s _ _).trans ?_)
-  have hr : ∀ r : Fin (s + 1), (r : ℕ) < t := fun r => by omega
-  simp only [hr, ↓reduceDIte]
-  rw [mul_assoc]
-  exact mul_le_mul_of_nonneg_left (norm_stepSum_sub_le s g g') (hL0 s)
+      (fun r : Fin (s + 1) => ∑ p : Fin P, g' (finProdFinEquiv (⟨r, by omega⟩, p)))‖ ≤ P * ‖g - g'‖ :=
+  norm_historySum_le (fun (r : Fin (s + 1)) (p : Fin P) => finProdFinEquiv (⟨r, by omega⟩, p)) g g'
 
 end Kernel
 
@@ -72,8 +63,8 @@ namespace Net
     input**: of Lipschitz type (stability) and `Outer.Regular` (the limit law). -/
 theorem oQ_regular (hreg : net.Reg) (k : Mat) (t : ℕ) :
     (∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (net.oQ k t) L B) ∧ ∃ B L, 0 ≤ L ∧ Outer.Regular (net.oQ k t) B L := by
-  obtain ⟨B, hB0, hB⟩ := accSum_bound (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) t (net.oP k)
-  obtain ⟨L, hL0, hL⟩ := accSum_lip (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) t (net.oP k)
+  obtain ⟨B, L, hB0, hL0, hB, hL⟩ :=
+    accSum_regular (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) t (net.oP k)
   have e : net.oQ k t = fun u w => accSum (net.acfg (net.meps k)) t (net.oP k)
       (fun s => u (Fin.castAdd 1 (Fin.castAdd (t * net.oP k) s)) * w (Fin.castAdd 1 (Fin.natAdd (t * net.oP k) s))) *
         w (iC t (net.oP k)) := rfl

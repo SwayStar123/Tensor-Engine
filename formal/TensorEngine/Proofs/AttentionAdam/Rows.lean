@@ -2,6 +2,7 @@
    with the μP rates `lrv`, `epsv`). The row functions of one row (G-vars u, events z) are the network's scaled
    quantities; the events are exact averages over the rows: the outer averages of the rank-S Adam updates `qM`
    (forward `zf`, transposed `za`) and the moments (scores, outputs, ⟨gA, V⟩_n). -/
+import TensorEngine.Proofs.Programs.General.X.Events
 import TensorEngine.Proofs.AttentionAdam.Layout
 import TensorEngine.Proofs.AttentionAdam.Run
 
@@ -123,12 +124,10 @@ def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ := match dec 
 
 /-- The executed events (each reads the earlier ones only). -/
 def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
-  evExec c A (fun i e' => if _h : e' < e then execZ A e' i else 0) e
-termination_by e
-decreasing_by exact _h
+  GenX.events (fun A z => evExec c A (fun i b => z b i)) A e
 
 /-- The executed program's input map: instruction a reads the rows of the first a G-vars and their events. -/
-def Xexec : InMap := fun {_} a G j => phiRow c a (eg (G j)) (fun e => execZ c (fun i => eg (G i)) e j)
+def Xexec : InMap := GenX.eventInput (fun {_} => evExec c) (phiRow c)
 
 end Exec
 

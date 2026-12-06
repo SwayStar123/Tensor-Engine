@@ -19,26 +19,18 @@ local notation "Zz" => aZ c T Ws
 /-- The input of instruction k ≤ K, computed from the stage-k array, is phiRow read from the full rows and events. -/
 lemma xin_Xexec {k : ℕ} (hk : k ≤ K S d T) (j : Fin n) :
     GenX.xin (Xexec c) (gvarsT (aMat S d T) (aTr S d) (Xexec c) n k Ws) k j = phiRow c k (Aa j) (Zz j) := by
-  have hres := gvarsT_restrict (aMat S d T) (aTr S d) (Xexec c) Ws hk
-  have hrow : AgreeAll k (fun i => eg (gvarsT (aMat S d T) (aTr S d) (Xexec c) n k Ws i)) Aa := by
-    intro i b hb
-    rw [← hres]
-    simp only [eg, hb, lt_of_lt_of_le hb hk, ↓reduceDIte]
-    rfl
-  unfold GenX.xin
-  simp only [le_refl, ↓reduceDIte]
-  refine phiRow_congr c k (hrow j) fun e he => ?_
-  exact congrFun (execZ_congr c e fun l b hb => hrow l b (by omega)) j
+  refine GenX.xin_eventInput (aMat S d T) (aTr S d) Ws (fun {_} => evExec c) (phiRow c) hk j ?_
+  intro A A' hA
+  exact phiRow_congr c k (hA j) fun e he =>
+    congrFun (execZ_congr c e fun l b hb => hA l b (by omega)) j
 
 /-- G-var k is the executed op of its matrix on its input. -/
 lemma aA_col {k : ℕ} (hk : k < K S d T) (i : Fin n) :
     Aa i k = (if aTr S d k then
         Ops.linearT (1 / Real.sqrt n) (blk Ws (aMat S d T k)) (fun j => phiRow c k (Aa j) (Zz j))
       else Ops.linear (1 / Real.sqrt n) (blk Ws (aMat S d T k)) (fun j => phiRow c k (Aa j) (Zz j))) i := by
-  show eg (gvarsT (aMat S d T) (aTr S d) (Xexec c) n (K S d T) Ws i) k = _
-  simp only [eg, hk, ↓reduceDIte]
-  rw [gvarsT_col (aMat S d T) (aTr S d) (Xexec c) Ws hk i,
-    funext (xin_Xexec c T Ws hk.le)]
+  exact GenX.eventInput_col (aMat S d T) (aTr S d) Ws (fun {_} => evExec c) (phiRow c) hk
+    (xin_Xexec c T Ws hk.le) i
 
 lemma phiRow_idx (s : Slot S d) (u z : ℕ → ℝ) : phiRow c (idx s) u z = phiSlot c s u z := by
   simp only [phiRow, dec_idx]

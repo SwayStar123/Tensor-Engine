@@ -4,7 +4,7 @@
    outputs of the matrix uses, the moments and the vector parameters of every step t ≤ T are the program's rows,
    events and vector parameters (`exec_eq`), hence so is every row expression (`reW_exRun`). -/
 import TensorEngine.Proofs.AdamNet.Prog
-import TensorEngine.Proofs.AttentionAdam.Step
+import TensorEngine.Proofs.Programs.UpdateMap.Action
 
 open Finset
 
@@ -113,7 +113,7 @@ lemma execAt_rank (hwf : net.WF) (ht : t ≤ T) (b : Tag) :
       simp only [fbR, hb]
       rw [aA_fwd Ws hwf hb ht i, aZ_fwd T Ws hwf hb i]
       simp only [oQ_fwd, Ops.linear_apply, hx hR]
-      exact Prog.act_of_entry (net.mlr k) (Wt := (net.exRun T Ws t).W k) (B := net.W0 T Ws k)
+      exact act_of_entry (net.mlr k) (Wt := (net.exRun T Ws t).W k) (B := net.W0 T Ws k)
         (Q := fun i j => net.kern k t (net.aA T Ws i) (net.aZ T Ws i) (net.aA T Ws j) (net.aZ T Ws j))
         (fun i j => execAt_W ih k i j) _ i
     · rw [momW, pass_fwd hwf _ _ hb]
@@ -124,7 +124,7 @@ lemma execAt_rank (hwf : net.WF) (ht : t ≤ T) (b : Tag) :
       simp only [fbR, hb]
       rw [aA_bwd Ws hwf hb ht j, aZ_bwd T Ws hwf hb j]
       simp only [oQ_bwd, Ops.linearT_apply, hx hR]
-      exact Prog.actT_of_entry (net.mlr k) (Wt := (net.exRun T Ws t).W k) (B := net.W0 T Ws k)
+      exact actT_of_entry (net.mlr k) (Wt := (net.exRun T Ws t).W k) (B := net.W0 T Ws k)
         (Q := fun i j => net.kern k t (net.aA T Ws i) (net.aZ T Ws i) (net.aA T Ws j) (net.aZ T Ws j))
         (fun i j => execAt_W ih k i j) _ j
     · rw [momW, pass_bwd hwf _ _ hb]

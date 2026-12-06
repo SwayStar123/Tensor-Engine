@@ -3,6 +3,7 @@
    stored moments. `idealZ` is its events, `idealPhi` / `idealPsi` its NETSOR⊤+ inputs and moments. With Lipschitz
    outer functions the row functions of regular instructions keep every row pseudo-Lipschitz (`RowCalc`), so it is a
    valid program (`jointPL_idealPhi`, `jointPL_idealPsi`). -/
+import TensorEngine.Proofs.Programs.General.X.Events
 import TensorEngine.Proofs.AdamNet.Prog
 import TensorEngine.Proofs.AdamNet.RowCalc
 
@@ -46,9 +47,7 @@ def evIdeal (u m z : ℕ → ℝ) (j : ℕ) : ℝ :=
 
 /-- The ideal events of a row u with moments m (recursion on the slot). -/
 def idealZ (u m : ℕ → ℝ) (j : ℕ) : ℝ :=
-  net.evIdeal Of u m (fun e => if _h : e < j then idealZ u m e else 0) j
-termination_by j
-decreasing_by exact _h
+  GenX.events (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => net.evIdeal Of p.1 p.2) (u, m) j
 
 /-- The ideal program's inputs (NETSOR⊤+: moments m, row u). -/
 def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
@@ -88,24 +87,20 @@ lemma evIdeal_congr (j : ℕ) (hu : ∀ i < j, u i = u' i) (hm : m j = m' j) (hz
     · exact hm
 
 lemma idealZ_unfold (u m : ℕ → ℝ) (j : ℕ) :
-    net.idealZ Of u m j = net.evIdeal Of u m (fun e => if e < j then net.idealZ Of u m e else 0) j := by
-  rw [idealZ]
-  simp only [dite_eq_ite]
+    net.idealZ Of u m j = net.evIdeal Of u m (fun e => if e < j then net.idealZ Of u m e else 0) j := GenX.events_unfold (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => net.evIdeal Of p.1 p.2) (u, m) j
 
 /-- Event j of an ideal row reads the row below j and the moments up to j only. -/
 lemma idealZ_congr : ∀ j, (∀ i < j, u i = u' i) → (∀ i ≤ j, m i = m' i) →
     net.idealZ Of u m j = net.idealZ Of u' m' j := by
-  intro j
-  induction j using Nat.strong_induction_on with
-  | _ j ih =>
-  intro hu hm
-  rw [idealZ_unfold, idealZ_unfold]
-  refine evIdeal_congr j hu (hm j le_rfl) fun e he => ?_
-  simp only [he, ↓reduceIte, ih e he (fun i hi => hu i (hi.trans he)) fun i hi => hm i (by omega)]
+  intro j hu hm
+  exact GenX.events_congr (ev := (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => net.evIdeal Of p.1 p.2)) (p := (u, m)) (q := (u', m'))
+    (R := fun j => (∀ b < j, u b = u' b) ∧ (∀ b, b ≤ j → m b = m' b))
+    (fun h ⟨hu, hm⟩ => ⟨fun b hb => hu b (by omega), fun b hb => hm b (by omega)⟩)
+    (fun j z z' ⟨hu, hm⟩ hZ => evIdeal_congr j hu (hm j le_rfl) hZ) j ⟨hu, hm⟩
 
 lemma idealZ_eq (u m : ℕ → ℝ) (j : ℕ) : net.idealZ Of u m j = net.evIdeal Of u m (net.idealZ Of u m) j := by
-  rw [idealZ_unfold]
-  exact evIdeal_congr j (fun _ _ => rfl) rfl fun e he => by simp only [he, ↓reduceIte]
+  exact GenX.events_eq (ev := (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => net.evIdeal Of p.1 p.2)) (p := (u, m)) j
+    (fun z z' hZ => evIdeal_congr j (fun _ _ => rfl) rfl hZ)
 
 end Congr
 

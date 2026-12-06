@@ -4,6 +4,7 @@
    earlier events only, `execZ_congr`): the outer average of a matrix use (`oQ` of the outer rows, `oQ_fwd`/`oQ_bwd`),
    the average `psiR` of a moment. `Xexec` is the program's input map, `aA` its G-vars on the arrays Ws and `aZ` its
    events. Every G-var is the executed op of its matrix on its input read from the full rows and events (`aA_col`). -/
+import TensorEngine.Proofs.Programs.General.X.Events
 import TensorEngine.Proofs.AdamNet.Exec
 
 open Finset
@@ -181,9 +182,7 @@ def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
 
 /-- The executed events (each reads the earlier ones only). -/
 def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
-  net.evExec A (fun i e' => if _h : e' < e then execZ A e' i else 0) e
-termination_by e
-decreasing_by exact _h
+  GenX.events (fun A z => net.evExec A (fun i b => z b i)) A e
 
 variable {net} {A A' Z Z' : Fin n → ℕ → ℝ}
 
@@ -207,26 +206,19 @@ lemma evExec_congr (hwf : net.WF) (e : ℕ) (hA : ∀ l b, b < e → A l b = A' 
     · funext i
       exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun l _ => psiR_congr hwf (hA l) (hZ l))
 
-lemma execZ_unfold (A : Fin n → ℕ → ℝ) (e : ℕ) :
-    net.execZ A e = net.evExec A (fun i e' => if e' < e then net.execZ A e' i else 0) e := by
-  rw [execZ]
-  simp only [dite_eq_ite]
-
 /-- Event e of the executed program reads the columns below e only. -/
 lemma execZ_congr (hwf : net.WF) : ∀ e, (∀ l b, b < e → A l b = A' l b) → net.execZ A e = net.execZ A' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hA
-  rw [execZ_unfold, execZ_unfold]
-  refine evExec_congr hwf e hA fun l e' he => ?_
-  simp only [he, ↓reduceIte, ih e' he fun l b hb => hA l b (by omega)]
+  intro e hA
+  exact GenX.events_congr (ev := (fun A z => net.evExec A (fun i b => z b i)))
+    (R := fun e => ∀ l b, b < e → A l b = A' l b)
+    (fun h hA l b hb => hA l b (by omega))
+    (fun e z z' hA hZ => evExec_congr hwf e hA fun l b hb => congrFun (hZ b hb) l) e hA
 
 /-- The executed events in terms of the full event array. -/
 lemma execZ_eq (hwf : net.WF) (A : Fin n → ℕ → ℝ) (e : ℕ) :
     net.execZ A e = net.evExec A (fun i e' => net.execZ A e' i) e := by
-  rw [execZ_unfold]
-  exact evExec_congr hwf e (fun _ _ _ => rfl) fun l e' he => by simp only [he, ↓reduceIte]
+  exact GenX.events_eq (ev := (fun A z => net.evExec A (fun i b => z b i))) (p := A) e
+    (fun z z' hZ => evExec_congr hwf e (fun _ _ _ => rfl) fun l b hb => congrFun (hZ b hb) l)
 
 end Exec
 
@@ -263,7 +255,7 @@ section Arrays
 variable (net) [Fintype Mat]
 
 /-- The executed program's input map: slot a reads the rows of the first a G-vars and their events. -/
-def Xexec : GenX.InMap := fun {_} a G j => net.phiR (eg (G j)) (fun e => net.execZ (fun i => eg (G i)) e j) a
+def Xexec : GenX.InMap := GenX.eventInput (fun {_} => net.evExec) (fun k u z => net.phiR u z k)
 
 variable (T : ℕ) {n : ℕ} (Ws : Idx (net.nMat T) n → ℝ)
 
@@ -279,16 +271,10 @@ variable {net}
 lemma xin_Xexec (hwf : net.WF) {k : ℕ} (hk : k ≤ net.K T) (j : Fin n) :
     GenX.xin net.Xexec (GenX.gvarsT (net.pMat T) net.pTr net.Xexec n k Ws) k j =
       net.phiR (net.aA T Ws j) (net.aZ T Ws j) k := by
-  have hres := GenX.gvarsT_restrict (net.pMat T) net.pTr net.Xexec Ws hk
-  have hrow : ∀ i b, b < k → eg (GenX.gvarsT (net.pMat T) net.pTr net.Xexec n k Ws i) b = net.aA T Ws i b := by
-    intro i b hb
-    rw [← hres]
-    simp only [eg, hb, lt_of_lt_of_le hb hk, ↓reduceDIte]
-    rfl
-  unfold GenX.xin
-  simp only [le_refl, ↓reduceDIte]
-  refine phiR_congr hwf (hrow j) fun e he => ?_
-  exact congrFun (execZ_congr hwf e fun l b hb => hrow l b (by omega)) j
+  refine GenX.xin_eventInput (net.pMat T) net.pTr Ws (fun {_} => net.evExec) (fun k u z => net.phiR u z k) hk j ?_
+  intro A A' hA
+  exact phiR_congr hwf (hA j) fun e he =>
+    congrFun (execZ_congr hwf e fun l b hb => hA l b (by omega)) j
 
 /-- G-var k is the executed op of its matrix on its input. -/
 theorem aA_col (hwf : net.WF) {k : ℕ} (hk : k < net.K T) (i : Fin n) :
@@ -296,9 +282,8 @@ theorem aA_col (hwf : net.WF) {k : ℕ} (hk : k < net.K T) (i : Fin n) :
         Ops.linearT (1 / Real.sqrt n) (blk Ws (net.pMat T k)) (fun j => net.phiR (net.aA T Ws j) (net.aZ T Ws j) k)
       else Ops.linear (1 / Real.sqrt n) (blk Ws (net.pMat T k)) (fun j => net.phiR (net.aA T Ws j) (net.aZ T Ws j) k))
       i := by
-  show eg (GenX.gvarsT (net.pMat T) net.pTr net.Xexec n (net.K T) Ws i) k = _
-  simp only [eg, hk, ↓reduceDIte]
-  rw [GenX.gvarsT_col (net.pMat T) net.pTr net.Xexec Ws hk i, funext (xin_Xexec T Ws hwf hk.le)]
+  exact GenX.eventInput_col (net.pMat T) net.pTr Ws (fun {_} => net.evExec) (fun k u z => net.phiR u z k) hk
+    (xin_Xexec T Ws hwf hk.le) i
 
 section Use
 

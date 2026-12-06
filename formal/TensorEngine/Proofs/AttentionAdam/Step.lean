@@ -3,6 +3,7 @@
    then the executed forward pass is the program's rows, moments and events (`fwd_*`), and for t < T the executed
    backward pass is 1/n times the program's scaled signals and the gradients are the program's rank-S outer products
    scaled by 1/(n√n) (matrices) and 1/n (readout) (`GradId`, `grad_of_ef`). -/
+import TensorEngine.Proofs.Programs.UpdateMap.Action
 import TensorEngine.Proofs.AttentionAdam.Cols
 import TensorEngine.Proofs.AttentionLimit.Grad
 
@@ -20,26 +21,6 @@ variable {n : ℕ}
 
 lemma sqrt_pos_of (i : Fin n) : 0 < Real.sqrt n := Real.sqrt_pos.2 (Nat.cast_pos.2 (Fin.pos i))
 lemma cast_pos_of (i : Fin n) : (0 : ℝ) < n := Nat.cast_pos.2 (Fin.pos i)
-
-/-- A matrix of entry form W_0 − (η/√n) Q acts by W_0 x/√n − η (1/n) Σ_j Q_ij x_j. -/
-lemma act_of_entry (η : ℝ) {Wt B Q : Fin n → Fin n → ℝ} (h : ∀ i j, Wt i j = B i j - η / Real.sqrt n * Q i j)
-    (x : Fin n → ℝ) (i : Fin n) :
-    (∑ j, Wt i j * x j) * (1 / Real.sqrt n) = (∑ j, B i j * x j) * (1 / Real.sqrt n) - η * ((∑ j, Q i j * x j) / n) := by
-  have hs : (∑ j, Wt i j * x j) = (∑ j, B i j * x j) - η / Real.sqrt n * ∑ j, Q i j * x j := by
-    simp_rw [h, Finset.mul_sum, ← Finset.sum_sub_distrib]
-    exact Finset.sum_congr rfl fun j _ => by ring
-  rw [hs, sub_mul, div_eq_mul_one_div (∑ j, Q i j * x j), ← inv_sqrt_mul_inv_sqrt n]
-  ring
-
-/-- Its transposed action. -/
-lemma actT_of_entry (η : ℝ) {Wt B Q : Fin n → Fin n → ℝ} (h : ∀ i j, Wt i j = B i j - η / Real.sqrt n * Q i j)
-    (y : Fin n → ℝ) (j : Fin n) :
-    (∑ l, y l * Wt l j) * (1 / Real.sqrt n) = (∑ l, y l * B l j) * (1 / Real.sqrt n) - η * ((∑ l, Q l j * y l) / n) := by
-  have hs : (∑ l, y l * Wt l j) = (∑ l, y l * B l j) - η / Real.sqrt n * ∑ l, Q l j * y l := by
-    simp_rw [h, Finset.mul_sum, ← Finset.sum_sub_distrib]
-    exact Finset.sum_congr rfl fun l _ => by ring
-  rw [hs, sub_mul, div_eq_mul_one_div (∑ l, Q l j * y l), ← inv_sqrt_mul_inv_sqrt n]
-  ring
 
 /-! ### The executed step -/
 

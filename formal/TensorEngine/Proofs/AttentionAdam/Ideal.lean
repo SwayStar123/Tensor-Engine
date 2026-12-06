@@ -6,6 +6,7 @@
    `finProdFinEquiv`): the left signals lft_μ,r,p' of row i (forward), the attention outputs A_r,p' of row j
    (transposed). A family of limit outer functions `Of o t : ℝ^(t·S) → ℝ` (`OuterFns`) defines the ideal events
    (`idealZ`), the NETSOR⊤+ inputs `idealPhi` and moments `idealPsi`. -/
+import TensorEngine.Proofs.Programs.General.X.Events
 import TensorEngine.Proofs.AttentionAdam.Congr
 import Mathlib.Logic.Equiv.Fin.Basic
 
@@ -62,9 +63,7 @@ def evIdeal (u m z : ℕ → ℝ) (e : ℕ) : ℝ := match dec (S := S) (d := d)
 
 /-- The ideal events of a row with moments m. -/
 def idealZ (u m : ℕ → ℝ) (e : ℕ) : ℝ :=
-  evIdeal c Of u m (fun e' => if _h : e' < e then idealZ u m e' else 0) e
-termination_by e
-decreasing_by exact _h
+  GenX.events (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => evIdeal c Of p.1 p.2) (u, m) e
 
 def psiRow (k : ℕ) (u z : ℕ → ℝ) : ℝ := match dec (S := S) (d := d) k with
   | some s => psiSlot c s u z
@@ -116,11 +115,6 @@ lemma evIdealSlot_congr (s : Slot S d) {u u' m m' z z' : ℕ → ℝ} (hu : Agre
   | dp t p q => exact hm
   | _ => rfl
 
-lemma idealZ_unfold (u m : ℕ → ℝ) (e : ℕ) :
-    idealZ c Of u m e = evIdeal c Of u m (fun e' => if e' < e then idealZ c Of u m e' else 0) e := by
-  rw [idealZ]
-  simp only [dite_eq_ite]
-
 lemma evIdeal_congr (e : ℕ) {u u' m m' z z' : ℕ → ℝ} (hu : Agree e u u') (hm : Agree (e + 1) m m')
     (hz : Agree e z z') : evIdeal c Of u m z e = evIdeal c Of u' m' z' e := by
   unfold evIdeal
@@ -133,16 +127,14 @@ lemma evIdeal_congr (e : ℕ) {u u' m m' z z' : ℕ → ℝ} (hu : Agree e u u')
 /-- Event e of an ideal row reads the row below e and the moments up to e only. -/
 lemma idealZ_congr {u u' m m' : ℕ → ℝ} : ∀ e, Agree e u u' → Agree (e + 1) m m' →
     idealZ c Of u m e = idealZ c Of u' m' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hu hm
-  rw [idealZ_unfold, idealZ_unfold]
-  refine evIdeal_congr Of e hu hm fun e' he => ?_
-  simp only [he, ↓reduceIte, ih e' he (hu.mono he.le) (hm.mono (by omega))]
+  intro j hu hm
+  exact GenX.events_congr (ev := (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => evIdeal c Of p.1 p.2)) (p := (u, m)) (q := (u', m'))
+    (R := fun j => (∀ b < j, u b = u' b) ∧ (∀ b, b < j + 1 → m b = m' b))
+    (fun h ⟨hu, hm⟩ => ⟨fun b hb => hu b (by omega), fun b hb => hm b (by omega)⟩)
+    (fun j z z' ⟨hu, hm⟩ hZ => evIdeal_congr Of j hu hm hZ) j ⟨hu, hm⟩
 
 lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) : idealZ c Of u m e = evIdeal c Of u m (idealZ c Of u m) e := by
-  rw [idealZ_unfold]
-  exact evIdeal_congr Of e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => by simp only [he, ↓reduceIte]
+  exact GenX.events_eq (ev := (fun (p : (ℕ → ℝ) × (ℕ → ℝ)) => evIdeal c Of p.1 p.2)) (p := (u, m)) e
+    (fun z z' hZ => evIdeal_congr Of e (fun _ _ => rfl) (fun _ _ => rfl) hZ)
 
 end TensorEngine.Programs.AttentionAdam.Prog

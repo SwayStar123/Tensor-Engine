@@ -235,11 +235,6 @@ lemma evSlot_congr (s : Slot S d) (hA : AgreeAll (base S d s.major) A A') (hZ : 
       simp only [evSlot]
       exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun l _ => psiSlot_congr c _ (hA l) (hZ l))
 
-lemma execZ_unfold (A : Fin n → ℕ → ℝ) (e : ℕ) :
-    execZ c A e = evExec c A (fun i e' => if e' < e then execZ c A e' i else 0) e := by
-  rw [execZ]
-  simp only [dite_eq_ite]
-
 lemma evExec_congr (e : ℕ) (hA : AgreeAll e A A') (hZ : AgreeAll e Z Z') : evExec c A Z e = evExec c A' Z' e := by
   unfold evExec
   rcases h : dec (S := S) (d := d) e with _ | s
@@ -249,18 +244,16 @@ lemma evExec_congr (e : ℕ) (hA : AgreeAll e A A') (hZ : AgreeAll e Z Z') : evE
 
 /-- Event e of the executed program reads the columns below e only. -/
 lemma execZ_congr : ∀ e, AgreeAll e A A' → execZ c A e = execZ c A' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hA
-  rw [execZ_unfold, execZ_unfold]
-  refine evExec_congr c e hA fun l e' he => ?_
-  simp only [he, ↓reduceIte, ih e' he fun l b hb => hA l b (by omega)]
+  intro e hA
+  exact GenX.events_congr (ev := (fun A z => evExec c A (fun i b => z b i)))
+    (R := fun e => ∀ l b, b < e → A l b = A' l b)
+    (fun h hA l b hb => hA l b (by omega))
+    (fun e z z' hA hZ => evExec_congr c e hA fun l b hb => congrFun (hZ b hb) l) e hA
 
 /-- The executed events in terms of the full event array. -/
 lemma execZ_eq (A : Fin n → ℕ → ℝ) (e : ℕ) : execZ c A e = evExec c A (fun i e' => execZ c A e' i) e := by
-  rw [execZ_unfold]
-  exact evExec_congr c e (fun _ _ _ => rfl) fun l e' he => by simp only [he, ↓reduceIte]
+  exact GenX.events_eq (ev := (fun A z => evExec c A (fun i b => z b i))) (p := A) e
+    (fun z z' hZ => evExec_congr c e (fun _ _ _ => rfl) fun l b hb => congrFun (hZ b hb) l)
 
 end Events
 
