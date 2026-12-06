@@ -1099,6 +1099,13 @@ ALIGNED_MEMBERS = Stated(
     "aligned (a coherent sum over the active blocks, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated "
     "inputs would add incoherently")
 
+WEIGHTED_PRODUCT_MOMENT = Stated(
+    "weighted product moment bound",
+    "the coherent weighted sum reads the products' mean square at most at the product of the operands' "
+    "squared scales. An entrywise weight bound at its read scale suffices, even for dependent weights and values; "
+    "otherwise the mixed second moment needs its own bound",
+    consequence=("weighted_sum_coherent",))
+
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "a grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "

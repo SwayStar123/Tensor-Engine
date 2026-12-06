@@ -216,7 +216,7 @@ def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:
     """How ``op``'s average over its count adds at init: aligned where ``Assumptions.init_coherent`` reads it coherent
     along its averaged count (`graph.AVERAGED`; `provenance.COHERENT_AVERAGE`: claims.ATTEND_COHERENT_BOUND,
-    WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)), else ``otherwise``."""
+    DELTA_RULE_READOUT_MOMENT (1)), else ``otherwise``."""
     return Coherence.ALIGNED if AVERAGED in coherent_dims(op, assumptions) else otherwise
 
 

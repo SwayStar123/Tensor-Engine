@@ -3,8 +3,8 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
-                           Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK,
+                           WEIGHTED_PRODUCT_MOMENT, Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -150,7 +150,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                   coefficient_gradient(STREAM, ONE_),
                   coefficient_gradient(BRANCH, K),
                   Under((STREAM_GRADIENT_INDEPENDENCE,), MaxOf(
-                      If(TRAINING, claim("WEIGHTED_SUM_COHERENT", size=STREAMS, weight=WRITE, x=G, factor=K),
+                      If(TRAINING, Under((WEIGHTED_PRODUCT_MOMENT,), claim("WEIGHTED_SUM_COHERENT", size=STREAMS,
+                                                                           weight=WRITE, x=G, factor=K), STREAMS),
                          claim("WEIGHTED_SUM_ORTHOGONAL", size=STREAMS, weight=WRITE, x=G, factor=K))), STREAMS)))
     claims = rule_set.claims()
 
