@@ -652,9 +652,9 @@
 - **LR transfer: order-one instance (2026-11-02).** `tanh_one_step_lr_transfer_order_one` (LrTransfer): one-step transfer at
   y = 1 on [1, 5] ∋ 1/K (widened to [1/4, 5] by #97), η* ∈ (3, 5), selectors O_P(n^(−1/3)), from p4b's monotonicity criterion and an exact dyadic
   certificate (`Instance/Window/`, `tools/order_one_cert/`).
-- **SP tanh smallest-argmin rate (2026-11-02).** `sp_tanh_min_argmin_rate`, `sp_tanh_no_uniform_transfer` (area
-  LrTransfer, `LearningRateTransfer/SPTanh/`): p6 §3/§11 at every fixed T by high-probability events;
-  `test_learning_rate_transfer_sp_tanh.py` ties GenX's SP step to the engine's `mlp` graph and hidden init.
+- **SP smallest-argmin rate (2026-11-02, generalised to regular activations).** `sp_min_argmin_rate`, `sp_no_uniform_transfer` (area
+  LrTransfer, `LearningRateTransfer/SPNet/`): p6 §3/§11 at every fixed T by high-probability events;
+  `test_learning_rate_transfer_sp.py` ties GenX's SP step to the engine's `mlp` graph and hidden init.
 - **TP limit at real base sizes (2026-11-02).** A growing dim's base size may be any positive real, so `LimitModel` runs
   irrational ratios; transposed-then-forward reuse (`shared=`) already worked (`tests/test_tp_transpose_reuse.py`).
 - **Task 56 real ratios, degree-1 tests and moment feedback (2026-11-02).** `netsor_master_vardim_real_deg1_test`:

@@ -3,7 +3,7 @@ import Mathlib.MeasureTheory.Measure.Portmanteau
 import Mathlib.MeasureTheory.Measure.Sub
 import Mathlib.MeasureTheory.Measure.RegularityCompacts
 import Mathlib.MeasureTheory.Integral.Pi
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Events
+import TensorEngine.Proofs.LearningRateTransfer.SPNet.Gaussian
 import TensorEngine.Proofs.Programs.Adam.Eps0SignDefs
 import TensorEngine.Proofs.TP4bLimits.Mu.Adam
 import TensorEngine.Proofs.VardimPL.Master
@@ -1694,8 +1694,8 @@ theorem linear_adam_history (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β�
     linear_adam_gradient c.η (fun _ g => AdamMlp.adS c g) t A v x
   have hne (i : Fin 2) : ∀ᵐ x ∂stdPi 2, x i ≠ 0 := by
     rw [ae_iff]
-    simpa only [stdPi, ne_eq, not_not] using
-      TensorEngine.LearningRateTransfer.SPTanh.pi_coord_eq_zero (V := 1) one_ne_zero i
+    simpa only [stdPi, ne_eq, not_not, Set.mem_singleton_iff] using
+      LearningRateTransfer.SPNet.pi_coord_countable_null (v := 1) one_ne_zero (Set.countable_singleton 0) i
   let g₀ := reverseBatch u o 0 Fields.init
   have h₀ (v : Fin 2) : ∀ᵐ x ∂stdPi 2, population (stdPi 2) (g₀.vector v) x ≠ 0 := by
     filter_upwards [hne v.rev] with x hx
