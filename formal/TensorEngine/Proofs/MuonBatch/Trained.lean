@@ -77,9 +77,9 @@ theorem trained_avg_limit {t : ℕ} (ht : t ≤ C.T) {b : ℕ} (hb : b < C.B) (k
     · exact SpanBatch.msStab_h2 ha hd hdB (core_cont hnz) hlc _ ((le_of_eq hp).trans ht)
     · exact SpanBatch.msStab_readout ha hd hdB (core_cont hnz) hlc _ ((le_of_eq hq).trans ht)
   have h := master_frozen_avg_lt C.lay.tMat C.lay.tTr (fun _ => 1) (K := C.lay.tK)
-    (fun k hk => SpanBatch.msStab_phi (C := C) (c := fun _ => 1) (K := coreB C μ ks (nzExec ε0)) (η := η) (lam := lam) ha hd hdB hlc
+    (fun k hk => SpanBatch.msStab_phi (C := C) (c := fun _ => 1) (K := muCore C μ ks (nzExec ε0)) (η := η) (lam := lam) ha hd hdB hlc
       (core_cont (nz_cont_stage hε hτ hB hk)))
-    (fun b hb => SpanBatch.avgStab_psi (C := C) (c := fun _ => 1) (K := coreB C μ ks (nzExec ε0)) (η := η) (lam := lam) ha hd hdB hlc
+    (fun b hb => SpanBatch.avgStab_psi (C := C) (c := fun _ => 1) (K := muCore C μ ks (nzExec ε0)) (η := η) (lam := lam) ha hd hdB hlc
       (core_cont (nz_cont_stage hε hτ hB hb)))
     (F := fun m u => φ (trainB C μ ks act dact dl η lam (nzExec ε0) k t b (eg u) (eg m)))
     (avgStab_congr (avgStab_mul (msStab_comp hφ hQ) (msStab_const 1)) fun _ _ => mul_one _)

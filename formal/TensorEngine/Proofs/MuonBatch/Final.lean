@@ -6,6 +6,7 @@
    executed program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Limit
+import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.MuonBatch.Pivots
 
 set_option linter.deprecated false
@@ -135,7 +136,11 @@ lemma zG_clip_eq (hB : 0 < C.B) (κ : ℝ) {k : ℕ} (hk : k ≤ C.lay.tK)
 lemma momStar_clip_eq (hB : 0 < C.B) (κ : ℝ) {b : ℕ} (hb : b < C.lay.tK)
     (hc : ∀ a ≤ b, ∀ w < C.lay.stepOf a / C.B, κ ≤ tauB C μ MS w) :
     muMomStar C μ ks (nzClip κ ε0) act dact dl η lam b = MS b := by
-  unfold muMomStar
+  change momStar C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
+      (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK b =
+    momStar C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzExec ε0) act dact dl η lam)
+      (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK b
+  unfold momStar
   rw [zG_clip_eq hB κ hb.le fun a ha => hc a ha.le, theta_clip_eq hB κ hb.le fun a ha => hc a ha.le]
   congr 1
   funext ξ

@@ -76,7 +76,7 @@ theorem muon_frozen_limit :
           - MS (C.lay.outIdx (t * C.B + b))|})
         atTop (𝓝 0)) := by
   have hlc : ∀ b, Continuous (dl b) := fun b => (hl b).continuous
-  have h := SpanBatch.frozen_limit (C := C) (c := fun _ => 1) (K := coreB C μ ks (nzExec ε0))
+  have h := SpanBatch.frozen_limit (C := C) (c := fun _ => 1) (K := muCore C μ ks (nzExec ε0))
     (η := η) (lam := lam) ha hd hdB hlc (fun k hk =>
       core_cont (nz_cont_stage hε hτ hB hk))
   refine ⟨h.1, h.2, fun t ht b hb ε hε' => ?_⟩

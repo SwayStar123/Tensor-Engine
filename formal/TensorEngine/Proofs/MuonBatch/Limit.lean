@@ -70,7 +70,9 @@ lemma h2B_nz (u m : ℕ → ℝ) : ∀ p, (∀ w < p / C.B, coreB C μ ks nz m w
     congr 2
     refine Finset.sum_congr rfl fun q _ => ?_
     have hq : (q : ℕ) < p := lt_of_lt_of_le q.isLt (Nat.div_mul_le_self p C.B)
-    rw [(ih' q hq).1]
+    have hq' := (ih' q hq).1
+    simp only [h2B] at hq'
+    rw [hq']
   refine ⟨?_, hv⟩
   rw [h2B_eq, h2B_eq]
   congr 2
@@ -78,36 +80,51 @@ lemma h2B_nz (u m : ℕ → ℝ) : ∀ p, (∀ w < p / C.B, coreB C μ ks nz m w
   have hw := w.isLt
   have hsp : (s : ℕ) < p := col_lt''' w.isLt s.isLt
   unfold d2B SpanBatch.delta
-  rw [hc w hw, (ih' s hsp).1, (ih' s hsp).2]
+  have hxy := ih' s hsp
+  simp only [h2B, vB] at hxy
+  rw [hc w hw, hxy.1, hxy.2]
 
 lemma d2B_nz (u m : ℕ → ℝ) (p : ℕ) (hc : ∀ w < p / C.B, coreB C μ ks nz m w = coreB C μ ks nz' m w) :
     d2B C μ ks nz act dact dl η lam u m p = d2B C μ ks nz' act dact dl η lam u m p := by
   unfold d2B SpanBatch.delta
-  rw [(h2B_nz nz nz' u m p hc).1, (h2B_nz nz nz' u m p hc).2]
+  have hxy := h2B_nz (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) nz nz' u m p hc
+  simp only [h2B, vB] at hxy
+  rw [hxy.1, hxy.2]
 
 lemma muPhi_nz (k : ℕ) (m u : Fin k → ℝ)
     (hc : ∀ w < C.lay.stepOf k / C.B, coreB C μ ks nz (eg m) w = coreB C μ ks nz' (eg m) w) :
     muPhi C μ ks nz act dact dl η lam k m u = muPhi C μ ks nz' act dact dl η lam k m u := by
+  have hh := h1B_nz (act := act) (dact := dact) (η := η) (lam := lam) nz nz' (eg u) (eg m) (C.lay.stepOf k) hc
+  have hd := d2B_nz (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) nz nz' (eg u) (eg m) (C.lay.stepOf k) hc
+  simp only [h1B] at hh
+  simp only [d2B] at hd
   unfold muPhi
   split_ifs
-  · rw [h1B_nz nz nz' _ _ _ hc]
-  · rw [d2B_nz nz nz' _ _ _ hc]
+  · exact congrArg act hh
+  · exact hd
   · rfl
 
 lemma muPsi_nz (k : ℕ) (m u : Fin k → ℝ)
     (hc : ∀ w < C.lay.stepOf k / C.B, coreB C μ ks nz (eg m) w = coreB C μ ks nz' (eg m) w) :
     muPsi C μ ks nz act dact dl η lam k m u = muPsi C μ ks nz' act dact dl η lam k m u := by
+  have hpre (p : ℕ) (hp : p ≤ C.lay.stepOf k) :
+      ∀ w < p / C.B, coreB C μ ks nz (eg m) w = coreB C μ ks nz' (eg m) w :=
+    fun w hw => hc w (hw.trans_le (Nat.div_le_div_right hp))
+  have hh (p : ℕ) (hp : p ≤ C.lay.stepOf k) :=
+    h1B_nz (act := act) (dact := dact) (η := η) (lam := lam) nz nz' (eg u) (eg m) p (hpre p hp)
+  have hd (p : ℕ) (hp : p ≤ C.lay.stepOf k) :=
+    d2B_nz (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) nz nz' (eg u) (eg m) p (hpre p hp)
+  have hv := h2B_nz (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam) nz nz' (eg u) (eg m) (C.lay.stepOf k) hc
+  simp only [h1B] at hh
+  simp only [d2B] at hd
+  simp only [h2B, vB] at hv
   unfold muPsi SpanBatch.psi
   split_ifs with h1 h2 h3 h4 h5
-  · rw [h1B_nz nz nz' _ _ _ hc, h1B_nz nz nz' _ _ _ fun w hw => hc w (lt_of_lt_of_le hw
-      (Nat.div_le_div_right h1.2.2))]
-  · rw [(h2B_nz nz nz' _ _ _ hc).1, (h2B_nz nz nz' _ _ _ hc).2]
-  · rw [d2B_nz nz nz' _ _ _ hc, d2B_nz nz nz' _ _ _ fun w hw => hc w (lt_of_lt_of_le hw
-      (Nat.div_le_div_right h3.2.2.2))]
-  · rw [h1B_nz nz nz' _ _ _ hc, d2B_nz nz nz' _ _ _ fun w hw => hc w (lt_of_lt_of_le hw
-      (Nat.div_le_div_right h4.2.2.2))]
-  · rw [d2B_nz nz nz' _ _ _ hc, h1B_nz nz nz' _ _ _ fun w hw => hc w (lt_of_lt_of_le hw
-      (Nat.div_le_div_right h5.2.2.2))]
+  · rw [hh _ le_rfl, hh _ h1.2.2]
+  · rw [hv.1, hv.2]
+  · rw [hd _ le_rfl, hd _ h3.2.2.2]
+  · rw [hh _ le_rfl, hd _ h4.2.2.2]
+  · rw [hd _ le_rfl, hh _ h5.2.2.2]
   · rfl
 
 end NzCongr
@@ -309,7 +326,7 @@ theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : ∀ 
       C.lay.idx_lt_tK (by unfold Lay.bsz; omega) (lt_nb htT hb)
     refine Muon.cvp_of_eq_on (hM _ hk.le) hE fun n Ws hWs => ?_
     rw [(muState_out (C := C) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam)
-      (ε0 := ε0) (Ws := Ws) hB htT hb).1]
+      (ε0 := ε0) (Ws := Ws) htT hb).1]
     exact (heq n Ws hWs).2 _ hk
 
 end Limit
