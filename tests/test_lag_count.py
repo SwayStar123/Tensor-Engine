@@ -1,7 +1,9 @@
 """The lag lift of a counted rank (`calculus.LAG_LIFT`, `lag_count`) against the shipped executors (`execute`, float64):
 on a history of fresh lags (each step's R outer products orthonormal to every earlier one), ||Q_t||_F^2 / ||Q_1||_F^2
 after t steps is the derived lag count L(t), at t = 1, 3 and past the horizon (the first step whose L(t) is within 1% of
-the stationary L). Muon through the engine's `Orthogonal.lag_response` at its own momentum: an engine check. Shampoo
+the stationary L). Muon and a graft of two Muons through the engine's `Transform.lag_response` (its step map on its
+fixed filter) at their own momentum: engine checks. A map that keeps one term one term (`calculus.one_term`) is checked
+on its executed steps at momentum 0, where it reads no lift. Shampoo
 declares none (its filters are the param group's betas, unknown at derivation), so its branch is not an engine check:
 it is the executor evidence behind the findings entry, its per-lag response h_k w_k^-(e_left + e_right) this test's own
 formula, checked at the group's betas at its inverse-root refreshes (between them its stale roots divide a newer lag
@@ -17,20 +19,23 @@ from __future__ import annotations
 
 import functools
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import Kronecker, Orthogonal, Rotated, lag_bounds, lag_count
+from tensor_engine.calculus import Grafted, Kronecker, Orthogonal, Rotated, lag_bounds, lag_count, memoryless
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
+from tensor_engine.update_norms import Balanced, SignOrthogonal
 from tests import bands
 
 D = torch.float64
 SEEDS = 4
 BETAS = (0.9, 0.95)        # Shampoo's param group's (a short horizon keeps the history small)
-CASES = {"muon": (Orthogonal(), 0.0), "shampoo": (Kronecker(), 1e-12)}     # (transform, eps)
+CASES = {"muon": (Orthogonal(), 0.0), "graft": (Grafted(Orthogonal(), Orthogonal()), 0.0),
+         "shampoo": (Kronecker(), 1e-12)}     # (transform, eps)
 
 
 def _response(transform, t, uses):
@@ -117,6 +122,23 @@ def test_soap_has_no_per_lag_response():
     t = 1 + soap.every
     runs = [_measured(soap, 1, (1, t), seed, CASES["shampoo"][1])[t] for seed in range(SEEDS)]
     assert min(runs) > 10 * _lift(shampoo, t, 1)
+
+
+@pytest.mark.parametrize("transform", [Balanced(momentum=0.0), SignOrthogonal(momentum=0.0)], ids=lambda t: t.name)
+def test_a_one_term_map_without_momentum_steps_on_one_term(transform):
+    """`one_term`'s premise on the executed steps: without momentum each step on a fresh rank-one lag is rank one (its
+    second singular value at float64 roundoff of its first), so it reads no lift; with momentum the map mixes the lags'
+    directions and derives none."""
+    assert memoryless(transform, 1) and lag_count(transform, 1) == 1.0
+    assert lag_count(replace(transform, momentum=0.95), 1) is None
+    n, steps = 24, 6
+    left, right = (torch.linalg.qr(torch.randn(n, n, generator=torch.Generator().manual_seed(seed), dtype=D))[0]
+                   for seed in range(2))
+    state = {}
+    for t in range(1, steps + 1):
+        step = transform.execute(left[:, t - 1:t] @ right[:, t - 1:t].T, state, t, BETAS, 0.0)
+        s = torch.linalg.svdvals(step)
+        assert s[1] <= n * torch.finfo(D).eps * s[0], (t, s[:2])
 
 
 def _quintic(y):
