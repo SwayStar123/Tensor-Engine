@@ -8,12 +8,13 @@ only the transforms with a rule here (SGD, Adam, Muon) can be run in the limit.
 """
 from __future__ import annotations
 
+import functools
 import math
 from fractions import Fraction
 
 import torch
 
-from .series import Families, Floor, Scalar, Series, floor_of, highest, merged, par_merge, par_mul, sum_origin
+from .series import Families, Floor, Scalar, Series, floor_of, merged, par_merge, par_mul, sum_origin
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core, response
 
 
@@ -31,10 +32,9 @@ def _stored_eps(h) -> Scalar | None:
     return None if h.eps is None else Scalar(h.eps.coef / h.mult.coef, h.eps.exp - h.mult.exp)
 
 
-def unread(u: Series, lowest=None) -> Floor | None:
-    """What a step reading ``u``'s orders from ``lowest`` up (None: every order) misses: its lower orders and its unknown
-    part."""
-    return merged(u.floor, None if lowest is None else floor_of({e: t for e, t in u.terms.items() if e < lowest}))
+def unread(u: Series, read=None) -> Floor | None:
+    """What a step reading the orders ``read`` of ``u`` (None: every one) misses: its other orders and its unknown part."""
+    return merged(u.floor, None if read is None else floor_of({e: t for e, t in u.terms.items() if e not in read}))
 
 
 class LimitRule:
@@ -45,20 +45,20 @@ class LimitRule:
 
     degree = 0      # homogeneity in its input: 0 for a normalised step (Adam's, Muon's), 1 for a linear one
 
-    def floor(self, unread: Floor | None, scale, exp, parity) -> Floor | None:
-        """The unknown part an ``unread`` input part gives the step (`updates.response` at this map's degree) whose read
-        orders, of scale ``scale``, have parity ``parity`` (None: no read order)."""
-        if unread is None:
-            return None
-        # a linear map's response is independent of the orders it reads; a nonlinear one's depends on them
-        if parity is not None and self.degree != 1:
-            parity = par_merge(parity, unread.parity)
-        else:
-            parity = unread.parity
-        return Floor(response(unread.order, scale, exp, self.degree), parity)
+    def floor(self, exp, *reads) -> Floor | None:
+        """The step's unknown part, from ``reads``: per set of entries reading alike, (the input part they do not read
+        (`unread`), the order of the input they read (a normalised step's: its denominator's), its parity (None: no
+        order read)); the step is at r^(exp + degree * that order) (`updates.response`)."""
+        floors = []
+        for missed, scale, parity in reads:
+            if missed is not None:
+                # a linear map's response is independent of the orders it reads; a nonlinear one's depends on them
+                both = missed.parity if parity is None or self.degree == 1 else par_merge(parity, missed.parity)
+                floors.append(Floor(response(missed.order, scale, exp, self.degree), both))
+        return merged(*floors)
 
-    def floored(self, step: Series, unread: Floor | None, scale, exp, parity) -> Series:
-        return step.floored(self.floor(unread, scale, exp, parity)).prune()
+    def floored(self, step: Series, exp, *reads) -> Series:
+        return step.floored(self.floor(exp, *reads)).prune()
 
     def grown_state(self, m):
         return None
@@ -109,7 +109,7 @@ class Linear(LimitRule):
         state["grads"].append(g)
         u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
         exp = h.lr.exp + 2 * h.mult.exp
-        return self.floored(u.scale(-h.lr.coef * h.mult.coef ** 2, exp), unread(u), u.lead, exp, u.parity)
+        return self.floored(u.scale(-h.lr.coef * h.mult.coef ** 2, exp), exp, (unread(u), None, None))
 
 
 class Orthogonal(LimitRule):
@@ -135,7 +135,7 @@ class Orthogonal(LimitRule):
         dd = Families().union(*(f[6] for _, f in live))
         dx = Families().union(*(f[7] for _, f in live))
         origin = sum_origin(*(f[8] for _, f in live))
-        floor = self.floor(merged(*missed, *(f[9] for _, f in live)), top, e_d, pd)      # on D
+        floor = self.floor(e_d, (merged(*missed, *(f[9] for _, f in live)), top, pd))      # on D
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
             return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin, floor)
         cores = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, m.grow_in, m.grow_out, _stored_eps(h),
@@ -175,7 +175,7 @@ class Orthogonal(LimitRule):
         state["grads"].append(g)
         u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
         if u.is_zero:       # an undetermined u: a normalised step, at most O(lr mult), unknown
-            return self.floored(Series(), unread(u), None, h.lr.exp + h.mult.exp, None)
+            return self.floored(Series(), h.lr.exp + h.mult.exp, (unread(u), None, None))
         e = u.lead      # it reads u's lead alone (the leading-order approximation, `updates` module docstring)
         term = u.terms[e]
         p = model.graph.params[key.rsplit("__", 1)[0]]
@@ -207,7 +207,7 @@ class Orthogonal(LimitRule):
                          orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef), term.parity, term.origin,
                          dependencies=term.dependencies)
         top = h.lr.exp + h.mult.exp + e + max(shift for shift, _ in done[0])
-        return self.floored(out, unread(u, e), e, top, term.parity)
+        return self.floored(out, top, (unread(u, {e}), e, term.parity))
 
 
 class AdamEntrywise(LimitRule):
@@ -226,29 +226,28 @@ class AdamEntrywise(LimitRule):
         return m.own.step_rms()
 
     def new_state(self):
-        return {"adam": None, "dependencies": Families(), "origin": None}
+        return {"adam": None, "dependencies": {}, "origin": {}}
 
     def explicit_step(self, model, key, node, g, t, h, state):
-        """It reads each gradient's lead (`updates.AdamRunning`, which collects what it does not read)."""
-        lead = g.lead
+        """Each entry reads its own leading order (`updates.AdamRunning`, which lists what its entries do not read)."""
         if state["adam"] is None:
             state["adam"] = AdamRunning(h.betas, _stored_eps(h))
-        adam = state["adam"]
-        term = None if lead is None else g.terms[lead]
-        if term is not None and (adam.top is None or lead > adam.top):
-            state["dependencies"], state["origin"] = term.dependencies, term.origin
-        elif term is not None and lead == adam.top:
-            state["dependencies"] |= term.dependencies
-            state["origin"] = sum_origin(state["origin"], term.origin)
-        steps = adam.push(None if term is None else term.coef, lead, unread(g, lead),
-                          None if term is None else term.parity)
+        adam, deps, origins = state["adam"], state["dependencies"], state["origin"]
+        read = {e: term for e, term in g.terms.items() if g.floor is None or e > g.floor.order}
+        for e, term in read.items():
+            deps[e] = deps.get(e, Families()) | term.dependencies
+            origins[e] = sum_origin(origins[e], term.origin) if e in origins else term.origin
+        steps = adam.push({e: term.coef for e, term in read.items()}, unread(g, read),
+                          {e: term.parity for e, term in read.items()})
         exp = h.lr.exp + h.mult.exp
         out = Series()
-        for shift, psi in (steps or {}).items():
-            out.add_term(exp + shift, psi * (-h.lr.coef * h.mult.coef), adam.parity, state["origin"],
-                         dependencies=state["dependencies"])
-        scale = highest(adam.top, None if adam.eps is None else adam.eps.exp)
-        return self.floored(out, adam.unread, scale, exp, adam.parity)
+        if adam.levels:
+            parity = functools.reduce(par_merge, (adam.parity[e] for e in adam.levels))
+            origin = sum_origin(*(origins[e] for e in adam.levels))
+            dependencies = Families().union(*(deps[e] for e in adam.levels))
+            for shift, psi in steps.items():
+                out.add_term(exp + shift, psi * (-h.lr.coef * h.mult.coef), parity, origin, dependencies=dependencies)
+        return self.floored(out, exp, *adam.reads)
 
 
 LINEAR = Linear()
