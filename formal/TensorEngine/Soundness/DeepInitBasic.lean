@@ -3,7 +3,6 @@
    maps, and the deterministic scales `Setup.scale` (positive for every layer). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Limits.Netsor
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Soundness.Act
 
 open MeasureTheory ProbabilityTheory

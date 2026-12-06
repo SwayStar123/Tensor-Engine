@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 from functools import lru_cache
+from textwrap import fill
 from typing import Any, Callable, Mapping
 
 from ..assumptions import DEPTH_COHERENCE, Stated
@@ -538,14 +539,18 @@ class Claim:
             return values[key]
         return _PLACEHOLDER.sub(sub, template)
 
-    def lean(self) -> str:
+    def lean(self, *, doc_width: int | None = None) -> str:
         from ..claim_readers import mentions, readers, unresolved     # generated from the engine's source
         read = "".join(f"\n    {title} (generated): {', '.join(found[self.name])}."
                        for title, found in (("Read by", readers()), ("Read into a store the reader loses, by",
                                                                      unresolved()),
                                             ("Mentioned, not read, by", mentions()))
                        if self.name in found)
-        out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
+        doc = f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/"
+        if doc_width is not None:
+            doc = "\n".join(fill(line, width=doc_width, subsequent_indent="    ",
+                                 break_long_words=False, break_on_hyphens=False) for line in doc.splitlines())
+        out = (f"{doc}\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
         if self.lean_scaling is not None:
             regime = "" if self.regime is None else f"\n    Conditional: {self.regime.statement}"

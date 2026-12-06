@@ -721,6 +721,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **The router's step-0 reading after B4 (findings 2026-12-05).** On the one-layer layer the first SGD / ε-Adam step
+  leaves the release-init router's logits at o(1) (`moe_router_first_step_tie`), against `ROUTER_MAXIMALITY`'s aligned
+  Θ(1) step. Check it on the release MoEs, then re-derive the router's step-0 reading and its ε (#586 renders it at
+  its safe end: below the step-0 gradient a sign step, at the coherent scale an ε-dominated first step); re-derive
+  the lr only if a later step also fails. Then check whether O21's -0.43 follows.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate

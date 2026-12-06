@@ -1,7 +1,6 @@
 /- Gaussian conditioning for one matrix layer, without any MLP: given the past, `(1/√n) W v` has the law
    `rms v · ζ` (`gaussLayer`), and a vector built from the past, `g = W u` and `Wᵀ Y(g)` has the rank-one
    conditioned law (`gaussLayerT`). -/
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Soundness.Defs
 
 open MeasureTheory ProbabilityTheory

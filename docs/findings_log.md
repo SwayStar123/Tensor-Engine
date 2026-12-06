@@ -419,6 +419,46 @@ m dalpha + dalpha dm, and dm into fn's own step on the gate's rows and the input
   eps-dominated, their gradients falling faster than the engine reads them (-1.41, -1.05). dec.0.moe.hc.base_res
   (grad / eps 4.7e-4, update -0.17) does not reproduce #501's -0.83. Superseded by the entry "PR #501's base_res and
   enc_collapse rows" above (why the gradients fall faster; dec.0.moe pooled with dec.1).
+## 2026-12-06 — The router limit holds for any regular update; the engine's onset-sized router ε breaks it
+
+B5 / B6 no longer assume SGD. Lean proves them for any update map with regularity R (`MoeOpt.Regular`): on vector-like
+weights a weighted C^{1,1} map of each entry's coherent gradient history, width-free in coherent units; on n × n
+weights a step in the span of the gradient factors with Gram-smooth coefficients. SGD, heavy-ball with decoupled
+decay, and torch's Adam on U, Q, v at a fixed coherent ε are instances (`moe_regular_updates`). Two independent
+research answers (P432, astra and sol) agree on the rest. Adam on an n × n weight is a two-row map, and an in-model
+counterexample breaks the retained-span premise its CLT would need. Muon's Newton–Schulz stays in the span but its
+1/(‖M‖_F + ε) coefficient is smooth only at a positive limiting norm, through a localisation R lacks. Sign and Lion
+fail R. The ε answer: with ε_n = κ n^-γ against the trained coherent gradient, R holds only at γ = 0. The engine
+sizes the router's ε at its onset gradient (γ = 1/2, `eps below the trained gradient`). The first Adam router step is
+then order one and random (−η Z/(κ + |Z|), Z the init readout contrast), so B6's deterministic coarse keys fail.
+B6 fails at every γ > 0, differently: for 0 < γ < 1/2 the coarse keys still vanish but the step fluctuates at
+n^(γ−1/2), above the root-width scale; above 1/2 the random step takes a sign law. Lean proves the γ = 1/2 case on a
+three-member example with the first selection frozen (`moe_router_onset_eps`). So the router limit covers
+SGD and momentum; Adam only at a coherent-scale router ε, which the engine does not derive.
+
+## 2026-12-06 — The frozen SGD field has a joint Gaussian limit
+
+For the smooth one-layer SGD model, Lean's B6 (`moe_frozen_gaussian_clt`) proves root-width fluctuations at each fixed
+horizon and zero first-step centers (so, for every frozen first selection, Oₚ(n⁻¹ᐟ²) first-step logits; not stated in
+Lean). This supersedes the Lean-deferred status below; B4's broader one-step oₚ(1) result also covers fixed-ε Adam. B5
+uses the B6 limit to transfer selection histories under no reachable split; neither claim certifies the release models.
+
+## 2026-12-05 — The one-layer router's first-step logits vanish in probability
+
+At the release routers' init (std n^-1, logits Θ(n^-1/2)), the router's gradient at init is the readout's fresh
+readout of the members' outputs: the readout is independent of them at init, whatever the selection. On a one-layer
+single-router MoE, Lean proves (`moe_router_first_step_tie`) that after one SGD step at the μP rate, and after one
+Adam step with fixed ε > 0 at the coherent gradient scale, every logit converges to 0 in probability. The aligned
+Θ(1) score step that `ROUTER_MAXIMALITY` sizes the router's lr for therefore does not occur at step 0 there; later
+steps are not covered. The mechanism suggests an n^-1/2 rate, which is not proved. Whether the release MoEs' deeper
+backward paths (DeepSeek's residual stack, Kimi's latent RMSNorm and up-projection) keep the vanishing is an open
+check. Measured alongside: the replica's decoder router use changes like n^-0.43 ± 0.02 against the engine's 0 (todo
+O21, findings 2026-11-23), a first-step check under Adam; the derived sign-coherence crossover gives -0.30. An n^-1/2
+step-0 change would be consistent, but this does not explain the miss: the replica's finite-width ε regime is
+unresolved. Consequence for the limit: the step-1 selection is decided below the coarse scale; the cutoff of a
+Gaussian fine field is strict iff no L² class is split on a reachable prefix (`no_reachable_split_iff`), and
+`moe_topk_sgd_two_scale` transfers the executed history under that condition and a Gaussian fluctuation CLT (paper
+proof P420 / P422 / P423, Lean deferred).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

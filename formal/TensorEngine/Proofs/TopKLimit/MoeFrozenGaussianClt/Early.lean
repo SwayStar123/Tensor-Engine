@@ -1,0 +1,1228 @@
+import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.CLT.VectorDelta
+import TensorEngine.Proofs.Programs.Stability.Basic
+import TensorEngine.Proofs.Programs.Stability.Tail
+import TensorEngine.Proofs.TopKLimit.FreshReadoutClt
+import TensorEngine.Proofs.TopKLimit.MoeTopkInit.Stream
+import TensorEngine.Proofs.TopKLimit.MoeFrozenGaussianClt.Core
+import TensorEngine.Proofs.TopKLimit.MoeRouterFirstStepTie.StepData
+
+/-! Identify the first two coarse centers and initial contrast variances for SGD with arbitrary held selections. -/
+open MeasureTheory ProbabilityTheory Filter Topology
+noncomputable section
+
+namespace TensorEngine.TopKLimit.FrozenClt
+
+variable {T B N : ℕ}
+
+/-- The abstract SGD step in coherent units agrees with the direct SGD step. -/
+private lemma sgdOpt_step {n : ℕ} (act dact φ dφ : ℝ → ℝ) (c η : ℝ)
+    (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (t : ℕ)
+    (P : Fin (t + 1) → MoeW N n) (S : Fin (t + 1) → Fin B → Finset (Fin N)) :
+    (moeSgdOpt η).step t (P (Fin.last t)) (fun s =>
+      moeCohGrad act dact φ dφ c dl xs (S s) (P s)) =
+      moeSgdStep act dact φ dφ c η dl xs (S (Fin.last t)) (P (Fin.last t)) := by
+  have h (i : Fin n) (g : ℝ) :
+      η / Real.sqrt n * (n * Real.sqrt n * g) = η * n * g := by
+    have hn : (n : ℝ) ≠ 0 := by exact_mod_cast (Fin.pos i).ne'
+    have hroot : Real.sqrt n ≠ 0 := (Real.sqrt_ne_zero (by positivity)).2 hn
+    field_simp
+  unfold MoeOpt.step moeSgdOpt moeCohGrad moeSgdStep
+  dsimp only [wU, wQ, wW, wW2, wv]
+  congr 1
+  · funext i l
+    ring
+  · congr 1
+    · funext e i
+      ring
+    · congr 1
+      · funext e i j
+        rw [h i]
+      · congr 1
+        · funext e i j
+          rw [h i]
+        · funext i
+          ring
+
+/-- The abstract frozen SGD path recovers the direct frozen SGD recurrence. -/
+private lemma moeOptFrozen_sgd {n : ℕ} (act dact φ dφ : ℝ → ℝ) (c η : ℝ)
+    (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (A : Hist (T + 1) B N) (θ : MoeW N n) (t : ℕ) :
+    moeOptFrozen act dact φ dφ c (moeSgdOpt η) dl xs A θ t =
+      moeSgdFrozen act dact φ dφ c η dl xs A θ t := by
+  induction t with
+  | zero => rfl
+  | succ t ih =>
+    simp only [moeOptFrozen, moeOptAt, moeOptPath, ite_eq_right (Nat.not_succ_le_self t)]
+    let S (s : ℕ) (b : Fin B) := if h : s < T + 1 then A ⟨s, h⟩ b else ∅
+    let P (s : Fin (t + 1)) := moeOptPath act dact φ dφ c (moeSgdOpt η) dl xs (fun r _ => S r) θ t s
+    calc
+      _ = moeSgdStep act dact φ dφ c η dl xs (S t)
+          (moeOptFrozen act dact φ dφ c (moeSgdOpt η) dl xs A θ t) :=
+        sgdOpt_step act dact φ dφ c η dl xs t P (fun r => S r)
+      _ = _ := by rw [ih, moeSgdFrozen]
+
+private abbrev initLogit (act : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (b : Fin B) (e : Fin N)
+    (n : ℕ) (θ : MoeW N n) := moeLogit act (1 / (n : ℝ)) θ (xs b) e
+
+/-- Moment bounds for the initialization profiles used in the one-step comparison. -/
+structure InitBounds (act dact : ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ) (N : ℕ) : Prop where
+  pre (p : ℕ) (b : Fin B) : Programs.Tight (moeLaw N) fun n θ =>
+    (∑ i, |moeH1 θ (xs b) i| ^ p) / n
+  rowQ (p : ℕ) (e : Fin N) : Programs.Tight (moeLaw N) fun n θ =>
+    (∑ i, |wQ θ e i| ^ p) / n
+  back (p : ℕ) (b : Fin B) (e : Fin N) : Programs.Tight (moeLaw N) fun n θ =>
+    (∑ i, |FirstStepTie.backward act dact θ (xs b) e i| ^ p) / n
+  member (b : Fin B) (e : Fin N) : Programs.CvP (moeLaw N)
+    (fun _ θ => FirstStepTie.readout act θ (xs b) e) 0
+  router (b : Fin B) (e : Fin N) : Programs.CvP (moeLaw N) (initLogit act xs b e) 0
+
+open scoped ENNReal NNReal
+
+section InitMoments
+
+variable {Ω Ξ : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] [∀ n, MeasurableSpace (Ξ n)]
+  {P : ∀ n, Measure (Ω n)} {R : ∀ n, Measure (Ξ n)} {I J : ℕ → Type*}
+
+private def moment (p : ℕ) (x : ℝ) : ENNReal := ENNReal.ofReal ((x ^ 2) ^ p)
+
+@[fun_prop] private lemma measurable_moment (p : ℕ) : Measurable (moment p) := by
+  unfold moment
+  fun_prop
+
+private lemma moment_abs (p : ℕ) (x : ℝ) :
+    moment p x = ENNReal.ofReal (|x| ^ (2 * p)) := by
+  rw [moment, pow_mul, sq_abs]
+
+/-- Uniform coordinate moments; the coordinates need not be independent. -/
+private structure InitMoments (P : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → I n → ℝ) : Prop where
+  meas : ∀ n i, Measurable (fun ω => X n ω i)
+  bound : ∀ p, ∃ C : ℝ≥0, ∀ n, 0 < n → ∀ i, (∫⁻ ω, moment p (X n ω i) ∂P n) ≤ C
+
+private lemma InitMoments.pull {X : ∀ n, Ω n → I n → ℝ} (h : InitMoments P X)
+    (f : ∀ n, Ξ n → Ω n) (hf : ∀ n, MeasurePreserving (f n) (R n) (P n))
+    (j : ∀ n, J n → I n) :
+    InitMoments R (fun n ω i => X n (f n ω) (j n i)) := by
+  refine ⟨fun n i => (h.meas n _).comp (hf n).measurable, ?_⟩
+  intro p
+  obtain ⟨C, hC⟩ := h.bound p
+  refine ⟨C, fun n hn i => ?_⟩
+  exact ((hf n).lintegral_comp ((measurable_moment p).comp (h.meas n (j n i)))).le.trans
+    (hC n hn (j n i))
+
+private lemma InitMoments.mul {X Y : ∀ n, Ω n → I n → ℝ}
+    (hX : InitMoments P X) (hY : InitMoments P Y) :
+    InitMoments P (fun n ω i => X n ω i * Y n ω i) := by
+  refine ⟨fun n i => (hX.meas n i).mul (hY.meas n i), ?_⟩
+  intro p
+  obtain ⟨C, hC⟩ := hX.bound (p + p)
+  obtain ⟨D, hD⟩ := hY.bound (p + p)
+  refine ⟨C + D, fun n hn i => ?_⟩
+  calc
+    _ ≤ ∫⁻ ω, moment (p + p) (X n ω i) + moment (p + p) (Y n ω i) ∂P n := by
+      apply lintegral_mono
+      intro ω
+      simp only [moment]
+      rw [← ENNReal.ofReal_add (by positivity) (by positivity)]
+      apply ENNReal.ofReal_le_ofReal
+      rw [mul_pow, mul_pow, pow_add, pow_add]
+      nlinarith [sq_nonneg ((X n ω i ^ 2) ^ p - (Y n ω i ^ 2) ^ p),
+        sq_nonneg ((X n ω i ^ 2) ^ p), sq_nonneg ((Y n ω i ^ 2) ^ p)]
+    _ ≤ _ := by
+      have hm : Measurable (fun ω => moment (p + p) (X n ω i)) :=
+        (measurable_moment _).comp (hX.meas n i)
+      rw [lintegral_add_left hm (fun ω => moment (p + p) (Y n ω i)), ENNReal.coe_add]
+      exact add_le_add (hC n hn i) (hD n hn i)
+
+private lemma one_add_abs_pow_le (x : ℝ) (p : ℕ) :
+    (1 + |x|) ^ p ≤ 2 ^ p * (1 + |x| ^ p) := by
+  by_cases hx : |x| ≤ 1
+  · have hb := pow_le_pow_left₀ (by positivity : 0 ≤ 1 + |x|) (show 1 + |x| ≤ 2 by linarith) p
+    exact hb.trans (le_mul_of_one_le_right (by positivity) (le_add_of_nonneg_right (by positivity)))
+  · have hb := pow_le_pow_left₀ (by positivity : 0 ≤ 1 + |x|)
+      (show 1 + |x| ≤ 2 * |x| by linarith [lt_of_not_ge hx]) p
+    rw [mul_pow] at hb
+    exact hb.trans (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left zero_le_one) (by positivity))
+
+private lemma InitMoments.map [∀ n, IsProbabilityMeasure (P n)]
+    {X : ∀ n, Ω n → I n → ℝ} (h : InitMoments P X) {g : ℝ → ℝ} (hg : Measurable g)
+    {A : ℝ} (hA : 0 ≤ A) {r : ℕ} (hgrow : ∀ x, |g x| ≤ A * (1 + |x|) ^ r) :
+    InitMoments P (fun n ω i => g (X n ω i)) := by
+  refine ⟨fun n i => hg.comp (h.meas n i), ?_⟩
+  intro p
+  obtain ⟨C, hC⟩ := h.bound (r * p)
+  let K : ℝ≥0 := (A ^ (2 * p) * 2 ^ (2 * (r * p))).toNNReal
+  have hK : (K : ℝ) = A ^ (2 * p) * 2 ^ (2 * (r * p)) := Real.coe_toNNReal _ (by positivity)
+  refine ⟨K * (1 + C), fun n hn i => ?_⟩
+  calc
+    _ ≤ ∫⁻ ω, (K : ENNReal) * (1 + moment (r * p) (X n ω i)) ∂P n := by
+      apply lintegral_mono
+      intro ω
+      dsimp only
+      rw [moment_abs, moment_abs, ← ENNReal.ofReal_one,
+        ← ENNReal.ofReal_add zero_le_one (by positivity), ← ENNReal.ofReal_coe_nnreal,
+        ← ENNReal.ofReal_mul K.coe_nonneg, hK]
+      apply ENNReal.ofReal_le_ofReal
+      refine (pow_le_pow_left₀ (abs_nonneg _) (hgrow _) _).trans ?_
+      rw [mul_pow, ← pow_mul, show r * (2 * p) = 2 * (r * p) by ring, mul_assoc]
+      exact mul_le_mul_of_nonneg_left (one_add_abs_pow_le _ _) (by positivity)
+    _ ≤ _ := by
+      have hm : Measurable (fun ω => 1 + moment (r * p) (X n ω i)) :=
+        measurable_const.add ((measurable_moment _).comp (h.meas n i))
+      rw [lintegral_const_mul _ hm, lintegral_add_left (f := fun _ => 1) measurable_const
+        (fun ω => moment (r * p) (X n ω i)), lintegral_const]
+      simp only [measure_univ, mul_one, ENNReal.coe_mul, ENNReal.coe_add, ENNReal.coe_one]
+      exact mul_le_mul_right (add_le_add (le_refl 1) (hC n hn i)) _
+
+private def stdMoment (p : ℕ) := ∫⁻ z, moment p z ∂gaussianReal 0 1
+
+private lemma stdMoment_ne_top (p : ℕ) : stdMoment p ≠ ∞ := by
+  simp_rw [stdMoment, moment_abs]
+  rw [← ofReal_integral_eq_lintegral_ofReal (Limits.integrable_abs_pow_gaussian (2 * p) 1)
+    (Eventually.of_forall fun _ => by positivity)]
+  exact ENNReal.ofReal_ne_top
+
+private lemma gaussian_moment (p : ℕ) (q : ℝ) (hq : 0 ≤ q) :
+    ∫⁻ z, moment p z ∂gaussianReal 0 q.toNNReal = ENNReal.ofReal (q ^ p) * stdMoment p := by
+  rw [Limits.gaussianReal_eq_map_sqrt, lintegral_map (measurable_moment p) (by fun_prop)]
+  have hs : ((NNReal.sqrt q.toNNReal : ℝ) ^ 2) = q := by
+    rw [Real.coe_sqrt, Real.sq_sqrt q.toNNReal.coe_nonneg, Real.coe_toNNReal _ hq]
+  simp_rw [moment, mul_pow, hs, ENNReal.ofReal_mul (pow_nonneg hq p)]
+  rw [lintegral_const_mul _ (by fun_prop)]
+  rfl
+
+private lemma row_moment {d : ℕ} (a : Fin d → ℝ) (k : ℝ) (p : ℕ) :
+    ∫⁻ w, moment p ((∑ j, w j * a j) * k) ∂Programs.stdPi d =
+      ENNReal.ofReal ((k ^ 2 * ∑ j, a j ^ 2) ^ p) * stdMoment p := by
+  rw [← lintegral_map (measurable_moment p) (by fun_prop)]
+  change (∫⁻ z, moment p z ∂(Measure.pi fun _ : Fin d => gaussianReal 0 1).map _) = _
+  rw [Limits.map_row_gaussian]
+  exact gaussian_moment _ _ (by positivity)
+
+private lemma average_moment {n : ℕ} (hn : 0 < n) (a : Fin n → ℝ) (p : ℕ) :
+    ENNReal.ofReal ((∑ j, a j ^ 2) / n) ^ p ≤ (∑ j, moment p (a j)) / (n : ENNReal) := by
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have h := Real.pow_arith_mean_le_arith_mean_pow Finset.univ (fun _ : Fin n => (n : ℝ)⁻¹)
+    (fun j => a j ^ 2) (fun _ _ => by positivity) (by simp [hn'.ne']) (fun j _ => sq_nonneg (a j)) p
+  rw [← Finset.mul_sum, ← Finset.mul_sum] at h
+  simp only [← div_eq_inv_mul] at h
+  have hs : ENNReal.ofReal (∑ j, (a j ^ 2) ^ p) = ∑ j, moment p (a j) :=
+    ENNReal.ofReal_sum_of_nonneg fun _ _ => by positivity
+  simpa only [ENNReal.ofReal_pow (by positivity : 0 ≤ (∑ j, a j ^ 2) / n),
+    ENNReal.ofReal_div_of_pos hn', ENNReal.ofReal_natCast, hs] using ENNReal.ofReal_le_ofReal h
+
+private lemma lintegral_average {n : ℕ} (hn : 0 < n) {A : Fin n → Ω n → ENNReal}
+    (hA : ∀ j, Measurable (A j)) {C : ℝ≥0} (hC : ∀ j, (∫⁻ ω, A j ω ∂P n) ≤ C) :
+    (∫⁻ ω, (∑ j, A j ω) / (n : ENNReal) ∂P n) ≤ C := by
+  simp_rw [div_eq_mul_inv]
+  rw [lintegral_mul_const _ (Finset.measurable_sum _ fun j _ => hA j),
+    lintegral_finsetSum _ (fun j _ => hA j)]
+  calc
+    _ ≤ (∑ _ : Fin n, (C : ENNReal)) * (n : ENNReal)⁻¹ :=
+      mul_le_mul_left (Finset.sum_le_sum fun j _ => hC j) _
+    _ = _ := by
+      simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+      rw [mul_comm (n : ENNReal), mul_assoc,
+        ENNReal.mul_inv_cancel (by exact_mod_cast hn.ne') (ENNReal.natCast_ne_top n), mul_one]
+
+/-- Conditional row moments, with arbitrary dependence among the input coordinates. -/
+private lemma InitMoments.linear [∀ n, IsProbabilityMeasure (R n)]
+    {a : ∀ n, Ω n → I n × Fin n → ℝ} (ha : InitMoments P a)
+    (row : ∀ n, I n → Ξ n → Fin n → ℝ)
+    (hr : ∀ n i, MeasurePreserving (row n i) (R n) (Programs.stdPi n)) :
+    InitMoments (fun n => (P n).prod (R n)) (fun n z i =>
+      (∑ j, row n i z.2 j * a n z.1 (i, j)) * (1 / Real.sqrt n)) := by
+  have hm (n : ℕ) (i : I n) : Measurable (fun z : Ω n × Ξ n =>
+      (∑ j, row n i z.2 j * a n z.1 (i, j)) * (1 / Real.sqrt n)) :=
+    (Finset.measurable_sum _ fun j _ =>
+      ((measurable_pi_apply j).comp ((hr n i).measurable.comp measurable_snd)).mul
+        ((ha.meas n (i, j)).comp measurable_fst)).mul_const _
+  refine ⟨hm, fun p => ?_⟩
+  obtain ⟨C, hC⟩ := ha.bound p
+  let K := (stdMoment p).toNNReal
+  have hK : (K : ENNReal) = stdMoment p := ENNReal.coe_toNNReal (stdMoment_ne_top p)
+  refine ⟨C * K, fun n hn i => ?_⟩
+  have hsec (ω : Ω n) :
+      ∫⁻ w, moment p ((∑ j, row n i w j * a n ω (i, j)) * (1 / Real.sqrt n)) ∂R n =
+        ENNReal.ofReal ((∑ j, a n ω (i, j) ^ 2) / n) ^ p * stdMoment p := by
+    rw [(hr n i).lintegral_comp (show Measurable (fun w : Fin n → ℝ =>
+      moment p ((∑ j, w j * a n ω (i, j)) * (1 / Real.sqrt n))) by fun_prop), row_moment,
+      one_div, inv_pow, Real.sq_sqrt (Nat.cast_nonneg _), ← div_eq_inv_mul, ENNReal.ofReal_pow (by positivity)]
+  have hmp : Measurable (fun z : Ω n × Ξ n =>
+      moment p ((∑ j, row n i z.2 j * a n z.1 (i, j)) * (1 / Real.sqrt n))) :=
+    (measurable_moment p).comp (hm n i)
+  rw [lintegral_prod _ hmp.aemeasurable]
+  simp_rw [hsec]
+  calc
+    _ ≤ ∫⁻ ω, ((∑ j, moment p (a n ω (i, j))) / (n : ENNReal)) * stdMoment p ∂P n :=
+      lintegral_mono fun ω => mul_le_mul_left (average_moment hn _ p) _
+    _ ≤ _ := by
+      have hma : Measurable (fun ω => (∑ j, moment p (a n ω (i, j))) / (n : ENNReal)) :=
+        (Finset.measurable_sum _ fun j _ => (measurable_moment p).comp (ha.meas n (i, j))).div_const _
+      rw [lintegral_mul_const _ hma, ENNReal.coe_mul, hK]
+      exact mul_le_mul_left (lintegral_average hn
+        (fun j => (measurable_moment p).comp (ha.meas n (i, j))) (fun j => hC n hn (i, j))) _
+
+end InitMoments
+
+section InitTails
+
+variable {Ω Ξ : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] [∀ n, MeasurableSpace (Ξ n)]
+  {P : ∀ n, Measure (Ω n)} {R : ∀ n, Measure (Ξ n)} {I J : ℕ → Type*}
+
+private lemma InitMoments.reindex {X : ∀ n, Ω n → I n → ℝ} (h : InitMoments P X)
+    (j : ∀ n, J n → I n) :
+    InitMoments P (fun n ω i => X n ω (j n i)) :=
+  h.pull (fun _ => id) (fun _ => MeasurePreserving.id _) j
+
+private lemma InitMoments.fst [∀ n, IsProbabilityMeasure (R n)]
+    {X : ∀ n, Ω n → I n → ℝ} (h : InitMoments P X) :
+    InitMoments (fun n => (P n).prod (R n)) (fun n ω i => X n ω.1 i) :=
+  h.pull (fun _ => Prod.fst) (fun _ => measurePreserving_fst) (fun _ => id)
+
+private lemma InitMoments.gaussian {X : ∀ n, Ω n → I n → ℝ} {q : ℝ} (hq : 0 ≤ q)
+    (h : ∀ n i, MeasurePreserving (fun ω => X n ω i) (P n) (gaussianReal 0 q.toNNReal)) :
+    InitMoments P X := by
+  refine ⟨fun n i => (h n i).measurable, fun p => ?_⟩
+  let C := ENNReal.ofReal (q ^ p) * stdMoment p
+  have hC : C ≠ ∞ := ENNReal.mul_ne_top ENNReal.ofReal_ne_top (stdMoment_ne_top p)
+  refine ⟨C.toNNReal, fun n _ i => ?_⟩
+  rw [(h n i).lintegral_comp (measurable_moment p), gaussian_moment p q hq, ENNReal.coe_toNNReal hC]
+
+private lemma InitMoments.tight [∀ n, IsProbabilityMeasure (P n)]
+    {X : ∀ n, Ω n → Fin n → ℝ} (h : InitMoments P X) (p : ℕ) :
+    Programs.Tight P (fun n ω => (∑ j, |X n ω j| ^ p) / n) := by
+  obtain ⟨C, hC⟩ := h.bound p
+  apply FirstStepTie.tight_of_moment
+    (fun n => (Finset.measurable_sum _ fun j _ => (h.meas n j).abs.pow_const _).div_const _)
+    (C := ((1 + C : ℝ≥0) : ℝ))
+  filter_upwards [eventually_gt_atTop 0] with n hn
+  let Y := fun ω => (∑ j, |X n ω j| ^ p) / (n : ℝ)
+  rw [ENNReal.ofReal_coe_nnreal]
+  refine le_trans (lintegral_mono (g := fun ω =>
+    (∑ j, (1 + moment p (X n ω j))) / (n : ENNReal)) fun ω => ?_) ?_
+  · have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+    dsimp [Y]
+    rw [ENNReal.ofReal_div_of_pos hn', ENNReal.ofReal_natCast,
+      ENNReal.ofReal_sum_of_nonneg (fun _ _ => by positivity)]
+    gcongr with j _
+    rw [moment_abs, ← ENNReal.ofReal_one, ← ENNReal.ofReal_add zero_le_one (by positivity)]
+    apply ENNReal.ofReal_le_ofReal
+    by_cases hj : |X n ω j| ≤ 1
+    · have hb := pow_le_pow_left₀ (abs_nonneg _) hj p
+      simp only [one_pow] at hb
+      linarith [pow_nonneg (abs_nonneg (X n ω j)) (2 * p)]
+    · have hb := pow_le_pow_right₀ (le_of_not_ge hj) (show p ≤ 2 * p by omega)
+      linarith
+  · refine lintegral_average hn (fun j =>
+      measurable_const.add ((measurable_moment p).comp (h.meas n j))) (fun j => ?_)
+    change (∫⁻ ω, 1 + moment p (X n ω j) ∂P n) ≤ _
+    rw [lintegral_add_left (f := fun _ => 1) measurable_const (fun ω => moment p (X n ω j)),
+      lintegral_const, measure_univ, mul_one, ENNReal.coe_add, ENNReal.coe_one]
+    exact add_le_add (le_refl 1) (hC n hn j)
+
+/-- A normalized readout with bounded second moment vanishes at the coarser scale. -/
+private lemma InitMoments.small {X : ∀ n, Ω n → Unit → ℝ} (h : InitMoments P X) :
+    Programs.CvP P (fun n ω => X n ω () / Real.sqrt n) 0 := by
+  obtain ⟨C, hC⟩ := h.bound 1
+  apply FirstStepTie.small_of_sqMoment (C := C) (fun n => (h.meas n ()).div_const _)
+  filter_upwards [eventually_gt_atTop 0] with n hn
+  have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+  simp_rw [div_pow, Real.sq_sqrt hn'.le, ENNReal.ofReal_div_of_pos hn']
+  simp_rw [div_eq_mul_inv, ENNReal.ofReal_natCast]
+  rw [lintegral_mul_const _ ((h.meas n ()).pow_const 2).ennreal_ofReal]
+  gcongr
+  simpa only [moment, pow_one, ENNReal.ofReal_coe_nnreal] using hC n hn ()
+
+end InitTails
+
+private abbrev initU (n : ℕ) := Limits.weightLaw n 2
+private abbrev initQ (N n : ℕ) := Limits.weightLaw N n
+private abbrev initW (N n : ℕ) := expertLaw N n
+private abbrev initP1 (N n : ℕ) := (initU n).prod (initQ N n)
+private abbrev initP2 (N n : ℕ) := (initP1 N n).prod (initW N n)
+private abbrev initP3 (N n : ℕ) := (initP2 N n).prod (initW N n)
+private abbrev initP4 (N n : ℕ) := (initP3 N n).prod (Programs.stdPi n)
+
+private lemma init_assoc (N n : ℕ) :
+    MeasurePreserving (fun θ : MoeW N n => ((((θ.1, θ.2.1), θ.2.2.1), θ.2.2.2.1), θ.2.2.2.2))
+      (moeLaw N n) (initP4 N n) := by
+  have h1 := (measurePreserving_prodAssoc (initU n) (initQ N n)
+    ((initW N n).prod ((initW N n).prod (Programs.stdPi n)))).symm MeasurableEquiv.prodAssoc
+  have h2 := (measurePreserving_prodAssoc (initP1 N n) (initW N n)
+    ((initW N n).prod (Programs.stdPi n))).symm MeasurableEquiv.prodAssoc
+  have h3 := (measurePreserving_prodAssoc (initP2 N n) (initW N n)
+    (Programs.stdPi n)).symm MeasurableEquiv.prodAssoc
+  exact h3.comp (h2.comp h1)
+
+private lemma weight_row {m n : ℕ} (i : Fin m) :
+    MeasurePreserving (fun w : Fin m → Fin n → ℝ => w i)
+      (Limits.weightLaw m n) (Programs.stdPi n) :=
+  measurePreserving_eval _ i
+
+private lemma expert_row {N n : ℕ} (e : Fin N) (i : Fin n) :
+    MeasurePreserving (fun w : Fin N → Fin n → Fin n → ℝ => w e i)
+      (initW N n) (Programs.stdPi n) :=
+  (weight_row i).comp (measurePreserving_eval (fun _ : Fin N => Limits.weightLaw n n) e)
+
+private lemma init_pre (x : Fin 2 → ℝ) :
+    InitMoments initU (fun n (w : Fin n → Fin 2 → ℝ) i => Ops.linear 1 w x i) := by
+  apply InitMoments.gaussian (q := ∑ j, x j ^ 2) (by positivity)
+  intro n i
+  have h : MeasurePreserving (fun w : Fin 2 → ℝ => (∑ j, w j * x j) * 1)
+      (Programs.stdPi 2) (gaussianReal 0 (∑ j, x j ^ 2).toNNReal) :=
+    ⟨by fun_prop, by simpa only [Programs.stdPi, one_pow, one_mul] using Limits.map_row_gaussian 1 x⟩
+  simpa only [Ops.linear_apply, Function.comp_def] using h.comp (weight_row i)
+
+private lemma init_stream {act : ℝ → ℝ} (ha : Measurable act)
+    {A : ℝ} (hA : 0 ≤ A) {r : ℕ} (hgrow : ∀ x, |act x| ≤ A * (1 + |x|) ^ r)
+    (x : Fin 2 → ℝ) :
+    InitMoments initU (fun _ w i => act (Ops.linear 1 w x i)) :=
+  (init_pre x).map ha hA hgrow
+
+private lemma init_expert {act dact ddact : ℝ → ℝ} (ha : C11W act dact) (hd : C11W dact ddact)
+    (x : Fin 2 → ℝ) (e : Fin N) :
+    InitMoments (moeLaw N) (fun _ θ i => FirstStepTie.backward act dact θ x e i) ∧
+      Programs.CvP (moeLaw N) (fun _ θ => FirstStepTie.readout act θ x e) 0 := by
+  obtain ⟨A, hA, r, hgrow⟩ := C11W.growth ha
+  obtain ⟨D, hD, s, hgrow'⟩ := C11W.growth hd
+  have hm : Measurable act := ha.measurable
+  have hm' : Measurable dact := hd.measurable
+  have h : InitMoments (initP1 N) (fun _ w i => act (Ops.linear 1 w.1 x i)) :=
+    (init_stream hm hA hgrow x).fst
+  have h2 : InitMoments (initP2 N) (fun n w i =>
+      Ops.linear (1 / Real.sqrt n) (w.2 e) (fun j => act (Ops.linear 1 w.1.1 x j)) i) := by
+    simpa only [Ops.linear_apply] using
+      (h.reindex (fun n (i : Fin n × Fin n) => i.2)).linear (R := initW N)
+        (fun _ i w => w e i) (fun _ i => expert_row e i)
+  have wcoord : InitMoments (initP2 N) (fun n w (ij : Fin n × Fin n) => w.2 e ij.2 ij.1) := by
+    apply InitMoments.gaussian (q := 1) zero_le_one
+    intro n ij
+    simp only [Real.toNNReal_one]
+    exact ((measurePreserving_eval (fun _ : Fin n => gaussianReal 0 1) ij.1).comp
+      (expert_row e ij.2)).comp measurePreserving_snd
+  have coeff := wcoord.mul ((h2.map hm' hD hgrow').reindex
+    (fun n (ij : Fin n × Fin n) => ij.2))
+  -- Move the outer transpose onto the coefficients before applying the fresh W2 rows.
+  have proj := (coeff.reindex (fun n (ikj : (Fin n × Fin n) × Fin n) => (ikj.1.1, ikj.2))).linear (R := initW N)
+    (fun _ ik w => w e ik.2) (fun _ ik => expert_row e ik.2)
+  have back := proj.linear (fun _ _ v => v) (fun n _ => MeasurePreserving.id (Programs.stdPi n))
+  have u := ((h2.map hm hA hgrow).reindex (fun n (ij : Fin n × Fin n) => ij.2)).linear (R := initW N)
+    (fun _ i w => w e i) (fun _ i => expert_row e i)
+  have read := (u.reindex (fun n (ij : Unit × Fin n) => ij.2)).linear
+    (fun _ _ v => v) (fun n _ => MeasurePreserving.id (Programs.stdPi n))
+  constructor
+  · have hb := back.pull _ (init_assoc N) (fun _ => id)
+    convert hb using 1
+    funext n θ i
+    simp only [FirstStepTie.backward, Ops.linearT_apply, moeH2, wW, wW2, wv]
+    congr 1
+    simp only [Finset.mul_sum, Finset.sum_mul]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => by
+      have hH : moeH act θ x = fun l => act (Ops.linear 1 θ.1 x l) := rfl
+      simp only [id_eq, hH]
+      ring
+  · have hr := (read.pull _ (init_assoc N) (fun _ => id)).small
+    convert hr using 1
+    funext n θ
+    simp only [FirstStepTie.readout, one_div_mul_eq_div, moeU, moeH2, moeH, moeH1, wU, wW, wW2, wv,
+      Ops.linear_apply]
+    rw [one_div, ← div_eq_mul_inv, div_div, Real.mul_self_sqrt (Nat.cast_nonneg _)]
+
+private lemma init_router {act dact : ℝ → ℝ} (ha : C11W act dact)
+    (xs : Fin B → Fin 2 → ℝ) (b : Fin B) (e : Fin N) :
+    Programs.CvP (moeLaw N) (initLogit act xs b e) 0 := by
+  obtain ⟨A, hA, r, hgrow⟩ := C11W.growth ha
+  have hm : Measurable act := ha.measurable
+  have h := ((init_stream hm hA hgrow (xs b)).reindex (fun n (ij : Unit × Fin n) => ij.2)).linear (R := initQ N)
+    (fun _ _ w => w e) (fun _ _ => weight_row e)
+  have hp (n : ℕ) : MeasurePreserving (fun θ : MoeW N n => (θ.1, θ.2.1))
+      (moeLaw N n) (initP1 N n) :=
+    measurePreserving_fst.comp (measurePreserving_fst.comp (measurePreserving_fst.comp (init_assoc N n)))
+  have hr := (h.pull _ hp (fun _ => id)).small
+  convert hr using 1
+  funext n θ
+  simp only [initLogit, moeLogit, wQ, moeH, moeH1, wU]
+  rw [mul_comm (1 / (n : ℝ)), ← div_eq_mul_one_div, ← div_eq_mul_one_div, div_div,
+    Real.mul_self_sqrt (Nat.cast_nonneg _)]
+
+/-- All fixed initialization moments are bounded, including the reused transpose. -/
+theorem init_bounds {act dact ddact : ℝ → ℝ} (ha : C11W act dact) (hd : C11W dact ddact)
+    (xs : Fin B → Fin 2 → ℝ) : InitBounds act dact xs N := by
+  constructor
+  · intro p b
+    have hu (n : ℕ) : MeasurePreserving (fun θ : MoeW N n => θ.1) (moeLaw N n) (initU n) :=
+      measurePreserving_fst
+    exact ((init_pre (xs b)).pull _ hu (fun _ => id)).tight p
+  · intro p e
+    have hQ : InitMoments (moeLaw N) (fun _ θ i => wQ θ e i) := by
+      apply InitMoments.gaussian (q := 1) zero_le_one
+      intro n i
+      simp only [Real.toNNReal_one]
+      exact ((measurePreserving_eval (fun _ : Fin n => gaussianReal 0 1) i).comp
+        (weight_row e)).comp (measurePreserving_fst.comp measurePreserving_snd)
+    exact hQ.tight p
+  · exact fun p b e => (init_expert ha hd (xs b) e).1.tight p
+  · exact fun b e => (init_expert ha hd (xs b) e).2
+  · exact init_router ha xs
+
+variable {act dact ddact φ dφ ddφ : ℝ → ℝ} {η : ℝ}
+  {dl ddl : Fin B → ℝ → ℝ} {xs : Fin B → Fin 2 → ℝ}
+
+/-- Coefficients in the two terms of the stream backward pass (at n cR = 1). -/
+def FirstCoeffs (act φ dφ : ℝ → ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (S : Fin B → Finset (Fin N)) : Prop :=
+  ∀ b e,
+    Programs.CvP (moeLaw N) (fun n θ =>
+      dl b (moeOut act φ (1 / (n : ℝ)) (S b) θ (xs b)) *
+        moeDLogit act φ dφ (1 / (n : ℝ)) (S b) θ (xs b) e) 0 ∧
+    Programs.CvP (moeLaw N) (fun n θ =>
+      dl b (moeOut act φ (1 / (n : ℝ)) (S b) θ (xs b)) *
+        moeGate act φ (1 / (n : ℝ)) (S b) θ (xs b) e)
+      (if e ∈ S b then dl b 0 / (S b).card else 0)
+
+/-- The first-step gate coefficients converge to their values at zero logits. -/
+theorem coeffs_at_zero (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
+    (h : InitBounds act dact xs N) (S : Fin B → Finset (Fin N)) : FirstCoeffs act φ dφ dl xs S := by
+  intro b e
+  obtain ⟨hexpert, hrouter⟩ := FirstStepTie.coefficients_of_init
+    hs.φ_c11.continuous.continuousAt hs.dφ_c11.continuous.continuousAt (hl b).continuous.continuousAt
+    (hs.φ_pos 0) (S b) (xs b) e (h.router b) (h.member b)
+  refine ⟨hrouter, ?_⟩
+  have hzero : dl b 0 * FirstStepTie.gateZero (S b) e =
+      if e ∈ S b then dl b 0 / (S b).card else 0 := by
+    by_cases he : e ∈ S b
+    · simp [FirstStepTie.gateZero, he, div_eq_mul_inv]
+    · simp [FirstStepTie.gateZero, he]
+  simpa only [Programs.CvP, sub_zero, FirstStepTie.expertCoeff, hzero] using hexpert
+
+/-- The comparison stream removes the router and uses unit scores and initial loss derivatives. -/
+def ungatedH (act dact : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (S : Fin B → Finset (Fin N)) (b : Fin B) (n : ℕ) (θ : MoeW N n) :=
+  let θ₀ : MoeW N n := (wU θ, 0, wW θ, wW2 θ, wv θ)
+  moeH act (moeSgdStep act dact (fun _ => 1) (fun _ => 0) (1 / (n : ℝ))
+    η (fun c _ => dl c 0) xs S θ₀) (xs b)
+
+def proxyRead (act dact : ℝ → ℝ) (η : ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fin B → Fin 2 → ℝ)
+    (S : Fin B → Finset (Fin N)) (b : Fin B) (e : Fin N) (n : ℕ) (θ : MoeW N n) :=
+  (∑ i, wQ θ e i * ungatedH act dact η dl xs S b n θ i) / n
+
+/-- The gate and loss derivative factor out of both expert transposes. -/
+private theorem expertBack_scaled {n : ℕ} (c : ℝ) (θ : MoeW N n) (S : Finset (Fin N))
+    (x : Fin 2 → ℝ) (χ : ℝ) (e : Fin N) (i : Fin n) :
+    Ops.linearT (1 / Real.sqrt n) (wW θ e) (moeDelta2 act dact φ c S θ x χ e) i =
+      (χ * moeGate act φ c S θ x e) * FirstStepTie.backward act dact θ x e i := by
+  have hδ : moeDelta2 act dact φ c S θ x χ e = fun j =>
+      (χ * moeGate act φ c S θ x e) *
+        (Ops.linearT (1 / Real.sqrt n) (wW2 θ e) (wv θ) j * dact (moeH2 act θ x e j)) := by
+    funext j
+    rw [moeDelta2, Ops.linearT_smul, mul_assoc]
+  rw [hδ, Ops.linearT_smul, FirstStepTie.backward]
+
+/-- Expand the first SGD step in terms of initialization profiles. -/
+theorem first_profiles {n : ℕ} (hn : 0 < n) (θ : MoeW N n) (S : Fin B → Finset (Fin N))
+    (x : Fin 2 → ℝ) :
+    let c := 1 / (n : ℝ)
+    let θ' := moeSgdStep act dact φ dφ c η dl xs S θ
+    let χ := fun b => dl b (moeOut act φ c (S b) θ (xs b))
+    let α := fun b e => χ b * moeDLogit act φ dφ c (S b) θ (xs b) e
+    let β := fun b e => χ b * moeGate act φ c (S b) θ (xs b) e
+    (∀ i, moeH1 θ' x i = moeH1 θ x i - η * ∑ b,
+        ((∑ l, xs b l * x l) * dact (moeH1 θ (xs b) i) *
+         ∑ e, (α b e * wQ θ e i + β b e * FirstStepTie.backward act dact θ (xs b) e i))) ∧
+    (∀ e i, wQ θ' e i = wQ θ e i - η * ∑ b, α b e * moeH act θ (xs b) i) := by
+  intro c θ' χ α β
+  have hnR : (n : ℝ) ≠ 0 := by
+    exact_mod_cast (Nat.ne_of_gt hn)
+  have hc : (n : ℝ) * c = 1 := by
+    dsimp [c]
+    rw [one_div, mul_inv_cancel₀ hnR]
+  let profile (b : Fin B) (i : Fin n) :=
+    ∑ e, (α b e * wQ θ e i + β b e * FirstStepTie.backward act dact θ (xs b) e i)
+  have hδ (b : Fin B) (i : Fin n) :
+      moeDeltaH act dact φ dφ c (S b) θ (xs b) (χ b) i = profile b i := by
+    simp only [moeDeltaH, hc, one_mul, expertBack_scaled, profile, α, β]
+  have hU (i : Fin n) (l : Fin 2) :
+      wU θ' i l = wU θ i l - η * ∑ b,
+        profile b i * dact (moeH1 θ (xs b) i) * xs b l := by
+    change wU θ i l - η * n * (∑ b,
+      moeDeltaH act dact φ dφ c (S b) θ (xs b) (χ b) i *
+        dact (moeH1 θ (xs b) i) * xs b l / n) = _
+    rw [mul_assoc, Finset.mul_sum]
+    apply congrArg (fun z : ℝ => wU θ i l - η * z)
+    apply Finset.sum_congr rfl
+    intro b _
+    rw [hδ, ← mul_div_assoc, mul_comm (n : ℝ), mul_div_cancel_right₀ _ hnR]
+  constructor
+  · intro i
+    change moeH1 θ' x i = moeH1 θ x i - η * ∑ b,
+      (∑ l, xs b l * x l) * dact (moeH1 θ (xs b) i) * profile b i
+    simp only [moeH1, Ops.linear_apply, mul_one, hU, sub_mul, Finset.sum_sub_distrib]
+    apply congrArg (fun z : ℝ => (∑ l, wU θ i l * x l) - z)
+    simp only [Finset.mul_sum, Finset.sum_mul]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro b _
+    apply Finset.sum_congr rfl
+    intro l _
+    ring
+  · intro e i
+    change wQ θ e i - η * n * (∑ b, α b e * c * moeH act θ (xs b) i) = _
+    rw [mul_assoc, Finset.mul_sum]
+    apply congrArg (fun z : ℝ => wQ θ e i - η * z)
+    apply Finset.sum_congr rfl
+    intro b _
+    rw [← mul_assoc, mul_left_comm (n : ℝ), hc, mul_one]
+
+/-- Jensen on the finite profile index, with a constant profile for the unit term. -/
+private theorem tight_profile_envelope {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {P : ∀ n, Measure (Ω n)} {I : Type*} [Fintype I] (v : I → ∀ n, Ω n → Fin n → ℝ)
+    (q : ℕ) (hv : ∀ j, Programs.Tight P fun n ω => (∑ i, |v j n ω i| ^ (q + 1)) / n) :
+    Programs.Tight P fun n ω => (∑ i, (1 + ∑ j, |v j n ω i|) ^ (q + 1)) / n := by
+  classical
+  let K : ℝ := (Fintype.card (Option I) : ℝ) ^ q
+  refine Programs.Tight.mono (Y' := fun n ω => K * (1 + ∑ j, (∑ i, |v j n ω i| ^ (q + 1)) / n))
+    (Eventually.of_forall fun n ω => ?_) ?_
+  · have h (i : Fin n) : (1 + ∑ j, |v j n ω i|) ^ (q + 1) ≤
+        K * (1 + ∑ j, |v j n ω i| ^ (q + 1)) := by
+      let f : Option I → ℝ := fun o => o.elim 1 (fun j => |v j n ω i|)
+      have hf (j : Option I) : 0 ≤ f j := by
+        cases j with
+        | none => exact zero_le_one
+        | some j => exact abs_nonneg _
+      simpa [K, f, Fintype.sum_option] using
+        (pow_sum_le_card_mul_sum_pow (s := Finset.univ) (f := f) (fun j _ => hf j) q)
+    refine (div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => h i) (Nat.cast_nonneg n)).trans ?_
+    rw [← Finset.mul_sum, mul_div_assoc, Finset.sum_add_distrib, Finset.sum_comm (s := Finset.univ)]
+    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one,
+      add_div, Finset.sum_div]
+    gcongr
+    exact div_self_le_one _
+  · exact ((Programs.tight_const 1).add (Programs.Tight.sum Finset.univ fun j _ => hv j)).const_mul
+      (by
+        dsimp [K]
+        positivity)
+
+/-- Bound a finite linear combination by the coefficient and profile absolute sums. -/
+private theorem abs_profile_sum_le {I : Type*} [Fintype I] (a w : I → ℝ) :
+    |∑ j, a j * w j| ≤ (∑ j, |a j|) * (1 + ∑ j, |w j|) := by
+  calc
+    _ ≤ ∑ j, |a j * w j| := Finset.abs_sum_le_sum_abs _ _
+    _ ≤ ∑ j, |a j| * (1 + ∑ k, |w k|) := by
+      apply Finset.sum_le_sum
+      intro j _
+      rw [abs_mul]
+      refine mul_le_mul_of_nonneg_left ?_ (abs_nonneg _)
+      have := Finset.single_le_sum (f := fun k => |w k|) (fun k _ => abs_nonneg _) (Finset.mem_univ j)
+      linarith
+    _ = _ := by rw [Finset.sum_mul]
+
+/-- Tight profiles turn small coefficient changes into small activation changes. -/
+theorem mixture_stability {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (P : ∀ n, Measure (Ω n))
+    {I : Type*} [Fintype I] (v : I → ∀ n, Ω n → Fin n → ℝ) (c : I → ∀ n, Ω n → ℝ) (d : I → ℝ)
+    (hd : ∀ j, Programs.CvP P (c j) (d j))
+    (hv : ∀ j (q : ℕ), Programs.Tight P fun n ω => (∑ i, |v j n ω i|^q) / n)
+    (ha : C11W act dact) :
+    let y := fun n (ω : Ω n) i => act (∑ j, d j * v j n ω i)
+    Programs.Tight P (fun n ω => (∑ i, (y n ω i)^2) / n) ∧
+    Programs.CvP P (fun n ω => (∑ i, (act (∑ j, c j n ω * v j n ω i) - y n ω i)^2) / n) 0 := by
+  classical
+  obtain ⟨C, hC, p, hact⟩ := C11W.pl ha
+  let V (n : ℕ) (ω : Ω n) (i : Fin n) := 1 + ∑ j, |v j n ω i|
+  let Δ (n : ℕ) (ω : Ω n) := ∑ j, |c j n ω - d j|
+  let D : ℝ := 1 + ∑ j, |d j|
+  let A := C * (1 + 2 * D) ^ p
+  let M (n : ℕ) (ω : Ω n) := (∑ i, (V n ω i ^ (p + 1)) ^ 2) / n
+  let X (n : ℕ) (ω : Ω n) (i : Fin n) := ∑ j, c j n ω * v j n ω i
+  let Y (n : ℕ) (ω : Ω n) (i : Fin n) := ∑ j, d j * v j n ω i
+  have hV n ω i : 1 ≤ V n ω i := le_add_of_nonneg_right (Finset.sum_nonneg fun j _ => abs_nonneg _)
+  have hD : 0 ≤ D := by
+    dsimp [D]
+    positivity
+  have hA : 0 ≤ A := by
+    dsimp [A]
+    positivity
+  have hM : Programs.Tight P M := by
+    have he : (p + 1) * 2 - 1 + 1 = (p + 1) * 2 := by omega
+    simpa only [M, ← pow_mul, he] using
+      tight_profile_envelope v ((p + 1) * 2 - 1) (fun j => hv j _)
+  have hΔ : Programs.CvP P Δ 0 := by
+    have hj (j : I) : Programs.CvP P (fun n ω => |c j n ω - d j|) 0 := by
+      have hc : Programs.CvP P (c j) (d j) := hd j
+      simpa using hc.comp (fun z => |z - d j|) (by fun_prop)
+    simpa [Δ] using Programs.CvP.finset_sum Finset.univ (fun j _ => hj j)
+  have hY n ω i : |Y n ω i| ≤ D * V n ω i :=
+    (abs_profile_sum_le d (fun j => v j n ω i)).trans
+      (mul_le_mul_of_nonneg_right (by
+        dsimp [D]
+        linarith) (by linarith [hV n ω i]))
+  have hXY n ω i : |X n ω i - Y n ω i| ≤ Δ n ω * V n ω i := by
+    simpa only [X, Y, Δ, V, ← Finset.sum_sub_distrib, ← sub_mul] using
+      abs_profile_sum_le (fun j => c j n ω - d j) (fun j => v j n ω i)
+  have hX n ω i (h : Δ n ω ≤ 1) : |X n ω i| ≤ D * V n ω i := by
+    refine (abs_profile_sum_le (fun j => c j n ω) (fun j => v j n ω i)).trans
+      (mul_le_mul_of_nonneg_right ?_ (by linarith [hV n ω i]))
+    have hh : (∑ j, |c j n ω|) ≤ Δ n ω + ∑ j, |d j| := by
+      dsimp only [Δ]
+      rw [← Finset.sum_add_distrib]
+      exact Finset.sum_le_sum fun j _ => by simpa using abs_add_le (c j n ω - d j) (d j)
+    dsimp [D]
+    linarith
+  have hbound {x y U a : ℝ} (hU : 1 ≤ U) (hx : |x| ≤ D * U) (hy : |y| ≤ D * U)
+      (hxy : |x - y| ≤ a * U) : |act x - act y| ≤ (A * a) * U ^ (p + 1) := by
+    have hbase : 1 + |x| + |y| ≤ (1 + 2 * D) * U := by nlinarith
+    calc
+      _ ≤ C * (1 + |x| + |y|) ^ p * |x - y| := hact x y
+      _ ≤ C * ((1 + 2 * D) * U) ^ p * (a * U) := by gcongr
+      _ = _ := by
+        dsimp only [A]
+        rw [mul_pow, pow_succ]
+        ring
+  have havg (n : ℕ) (ω : Ω n) (f : Fin n → ℝ) (K : ℝ)
+      (h : ∀ i, |f i| ≤ K * V n ω i ^ (p + 1)) :
+      (∑ i, f i ^ 2) / n ≤ K ^ 2 * M n ω := by
+    dsimp only [M]
+    rw [← mul_div_assoc, Finset.mul_sum]
+    refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
+    rw [← mul_pow, ← sq_abs (f i)]
+    exact pow_le_pow_left₀ (abs_nonneg _) (h i) _
+  constructor
+  · refine Programs.Tight.mono (Eventually.of_forall fun n ω => ?_)
+      (hM.const_mul (a := (|act 0| + A * D) ^ 2) (sq_nonneg _))
+    apply havg
+    intro i
+    have h := hbound (hV n ω i) (hY n ω i)
+      (show |(0 : ℝ)| ≤ D * V n ω i by
+        rw [abs_zero]
+        exact mul_nonneg hD (by linarith [hV n ω i]))
+      (by simpa using hY n ω i)
+    have h₀ := abs_add_le (act (Y n ω i) - act 0) (act 0)
+    rw [sub_add_cancel] at h₀
+    rw [add_mul]
+    rw [add_comm]
+    exact h₀.trans (add_le_add h
+      (le_mul_of_one_le_right (abs_nonneg _) (one_le_pow₀ (hV n ω i))))
+  · intro ε hε
+    simp only [sub_zero]
+    apply ENNReal.tendsto_nhds_zero.2
+    intro δ hδ
+    obtain ⟨K, hK⟩ := hM (δ / 2) (ENNReal.half_pos hδ.ne')
+    let t := min 1 (Real.sqrt (ε / (2 * (1 + A ^ 2 * |K|))))
+    have ht : 0 < t := by
+      dsimp [t]
+      positivity
+    have ht1 : t ≤ 1 := min_le_left _ _
+    have htK : (A * t) ^ 2 * |K| < ε := by
+      have h := pow_le_pow_left₀ ht.le (min_le_right 1 (Real.sqrt (ε / (2 * (1 + A ^ 2 * |K|))))) 2
+      rw [Real.sq_sqrt (by positivity)] at h
+      have hmul := mul_le_mul_of_nonneg_left h (show 0 ≤ A ^ 2 * |K| by positivity)
+      rw [mul_pow, mul_right_comm]
+      refine hmul.trans_lt ?_
+      have hden : 0 < 2 * (1 + A ^ 2 * |K|) := by positivity
+      rw [← mul_div_assoc, div_lt_iff₀ hden]
+      nlinarith [mul_nonneg hε.le (show 0 ≤ A ^ 2 * |K| by positivity)]
+    have hsmall := (ENNReal.tendsto_nhds_zero.1 (hΔ t ht)) (δ / 2)
+      (ENNReal.half_pos hδ.ne')
+    filter_upwards [hK, hsmall] with n hn hm
+    refine le_trans (measure_mono (t := {ω | K < M n ω} ∪ {ω | t ≤ |Δ n ω - 0|}) ?_) ?_
+    · intro ω hω
+      by_cases hKω : K < M n ω
+      · exact Or.inl hKω
+      by_cases htω : t ≤ |Δ n ω - 0|
+      · exact Or.inr htω
+      exfalso
+      have hΔ₀ : 0 ≤ Δ n ω := Finset.sum_nonneg fun j _ => abs_nonneg _
+      have ht' : Δ n ω ≤ t := by
+        simpa [abs_of_nonneg hΔ₀] using (lt_of_not_ge htω).le
+      have hb := havg n ω (fun i => act (X n ω i) - act (Y n ω i)) (A * Δ n ω)
+        (fun i => hbound (hV n ω i) (hX n ω i (ht'.trans ht1)) (hY n ω i) (hXY n ω i))
+      have hpos : 0 ≤ (∑ i, (act (X n ω i) - act (Y n ω i)) ^ 2) / n := by positivity
+      have hle : (A * Δ n ω) ^ 2 * M n ω ≤ (A * t) ^ 2 * |K| := by
+        gcongr
+        exact (le_of_not_gt hKω).trans (le_abs_self K)
+      exact (not_lt_of_ge (show ε ≤ |(∑ i, (act (X n ω i) - act (Y n ω i)) ^ 2) / n| from hω))
+        (by
+          rw [abs_of_nonneg hpos]
+          exact hb.trans_lt (hle.trans_lt htK))
+    · exact (measure_union_le _ _).trans ((add_le_add hn hm).trans (ENNReal.add_halves δ).le)
+
+/-- Polynomial growth preserves tight empirical moments. -/
+private theorem tight_moments_map {X : ∀ n, MoeW N n → Fin n → ℝ} {g dg : ℝ → ℝ}
+    (hX : ∀ p : ℕ, Programs.Tight (moeLaw N) fun n θ => (∑ i, |X n θ i| ^ p) / n)
+    (hg : C11W g dg) (p : ℕ) :
+    Programs.Tight (moeLaw N) (fun n θ => (∑ i, |g (X n θ i)| ^ p) / n) := by
+  obtain ⟨A, hA, r, hr⟩ := C11W.growth hg
+  let K : ℝ := A ^ p * 2 ^ (r * p)
+  refine Programs.Tight.mono (Eventually.of_forall fun n θ => ?_)
+    (((Programs.tight_const 1).add (hX (r * p))).const_mul (a := K) (by
+      dsimp [K]
+      positivity))
+  calc
+    _ ≤ (∑ i, K * (1 + |X n θ i| ^ (r * p))) / n := by
+      refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
+      refine (pow_le_pow_left₀ (abs_nonneg _) (hr _) p).trans ?_
+      dsimp only [K]
+      rw [mul_pow, ← pow_mul, mul_assoc]
+      exact mul_le_mul_of_nonneg_left (one_add_abs_pow_le _ _) (by positivity)
+    _ ≤ _ := by
+      rw [← Finset.mul_sum, mul_div_assoc, Finset.sum_add_distrib, add_div]
+      simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
+      gcongr
+      exact div_self_le_one _
+
+/-- Constant scaling preserves tight empirical moments. -/
+private theorem tight_moment_const_mul {X : ∀ n, MoeW N n → Fin n → ℝ} {p : ℕ}
+    (hX : Programs.Tight (moeLaw N) fun n θ => (∑ i, |X n θ i| ^ p) / n) (k : ℝ) :
+    Programs.Tight (moeLaw N) (fun n θ => (∑ i, |k * X n θ i| ^ p) / n) := by
+  simpa only [abs_mul, mul_pow, ← Finset.mul_sum, mul_div_assoc] using
+    hX.const_mul (a := |k| ^ p) (by positivity)
+
+/-- Tight doubled moments control the empirical moment of a product. -/
+private theorem tight_moment_mul {X Y : ∀ n, MoeW N n → Fin n → ℝ} {p : ℕ}
+    (hX : Programs.Tight (moeLaw N) fun n θ => (∑ i, |X n θ i| ^ (p * 2)) / n)
+    (hY : Programs.Tight (moeLaw N) fun n θ => (∑ i, |Y n θ i| ^ (p * 2)) / n) :
+    Programs.Tight (moeLaw N) (fun n θ => (∑ i, |X n θ i * Y n θ i| ^ p) / n) := by
+  refine Programs.Tight.mono (Eventually.of_forall fun n θ => ?_) (hX.add hY)
+  rw [← add_div, ← Finset.sum_add_distrib]
+  refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
+  rw [abs_mul, mul_pow, pow_mul, pow_mul]
+  nlinarith [sq_nonneg (|X n θ i| ^ p - |Y n θ i| ^ p)]
+
+/-- A tight-times-small bound on a square forces the variable to vanish in probability. -/
+private theorem read_zero_of_sq_le_mul {X Y Z : ∀ n, MoeW N n → ℝ}
+    (hY : Programs.Tight (moeLaw N) Y) (hZ : Programs.CvP (moeLaw N) Z 0)
+    (hY₀ : ∀ n θ, 0 ≤ Y n θ) (h : ∀ n θ, X n θ ^ 2 ≤ Y n θ * Z n θ) :
+    Programs.CvP (moeLaw N) X 0 := by
+  intro ε hε
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
+    (Programs.small_mul_tight hZ hY hY₀ (ε ^ 2) (by positivity)) (fun _ => bot_le) ?_
+  intro n
+  apply measure_mono
+  intro θ hθ
+  have hsq := pow_le_pow_left₀ hε.le (show ε ≤ |X n θ| by simpa using hθ) 2
+  rw [sq_abs] at hsq
+  change ε ^ 2 ≤ |Z n θ * Y n θ - 0|
+  rw [sub_zero, mul_comm]
+  exact (hsq.trans (h n θ)).trans (le_abs_self _)
+
+/-- At coarse scale the first-step logit agrees with the router-free proxy. -/
+theorem first_read_comparison (hs : MoeSmooth act dact ddact φ dφ ddφ)
+    (h : InitBounds act dact xs N) (S : Fin B → Finset (Fin N)) (hc : FirstCoeffs act φ dφ dl xs S)
+    (b : Fin B) (e : Fin N) :
+    Programs.Tight (moeLaw N) (fun n θ => (∑ i, (ungatedH act dact η dl xs S b n θ i)^2) / n) ∧
+    InProbClose (moeLaw N) (fun n θ => initLogit act xs b e n
+      (moeSgdStep act dact φ dφ (1 / (n : ℝ)) η dl xs S θ)) (proxyRead act dact η dl xs S b e) := by
+  classical
+  let step (n : ℕ) (θ : MoeW N n) := moeSgdStep act dact φ dφ (1 / (n : ℝ)) η dl xs S θ
+  let H (n : ℕ) (θ : MoeW N n) := moeH act (step n θ) (xs b)
+  let Hbar := ungatedH act dact η dl xs S b
+  let Q (n : ℕ) (θ : MoeW N n) := wQ θ e
+  let Q' (n : ℕ) (θ : MoeW N n) := wQ (step n θ) e
+  let α (j : Fin B × Fin N) (n : ℕ) (θ : MoeW N n) :=
+    dl j.1 (moeOut act φ (1 / (n : ℝ)) (S j.1) θ (xs j.1)) *
+      moeDLogit act φ dφ (1 / (n : ℝ)) (S j.1) θ (xs j.1) j.2
+  let β (j : Fin B × Fin N) (n : ℕ) (θ : MoeW N n) :=
+    dl j.1 (moeOut act φ (1 / (n : ℝ)) (S j.1) θ (xs j.1)) *
+      moeGate act φ (1 / (n : ℝ)) (S j.1) θ (xs j.1) j.2
+  let βbar (j : Fin B × Fin N) := if j.2 ∈ S j.1 then dl j.1 0 / (S j.1).card else 0
+  let k (a : Fin B) := -η * ∑ l, xs a l * xs b l
+  let D (a : Fin B) (n : ℕ) (θ : MoeW N n) (i : Fin n) := dact (moeH1 θ (xs a) i)
+  have hvD (a : Fin B) (p : ℕ) : Programs.Tight (moeLaw N)
+      (fun n θ => (∑ i, |D a n θ i| ^ p) / n) :=
+    tight_moments_map (fun q => h.pre q a) hs.dact_c11 p
+  -- The base preactivation, followed by the router and expert profiles.
+  let J := Option ((Fin B × Fin N) ⊕ (Fin B × Fin N))
+  let v : J → ∀ n, MoeW N n → Fin n → ℝ
+    | none => fun _ θ i => moeH1 θ (xs b) i
+    | some (.inl j) => fun n θ i => k j.1 * (D j.1 n θ i * wQ θ j.2 i)
+    | some (.inr j) => fun n θ i => k j.1 * (D j.1 n θ i * FirstStepTie.backward act dact θ (xs j.1) j.2 i)
+  let c : J → ∀ n, MoeW N n → ℝ
+    | none => fun _ _ => 1
+    | some (.inl j) => α j
+    | some (.inr j) => β j
+  let d : J → ℝ
+    | none => 1
+    | some (.inl _) => 0
+    | some (.inr j) => βbar j
+  have hcd (j : J) : Programs.CvP (moeLaw N) (c j) (d j) := by
+    rcases j with _ | (j | j)
+    · exact Programs.CvP.const 1
+    · exact (hc j.1 j.2).1
+    · exact (hc j.1 j.2).2
+  have hv (j : J) (p : ℕ) : Programs.Tight (moeLaw N) (fun n θ => (∑ i, |v j n θ i| ^ p) / n) := by
+    rcases j with _ | (j | j)
+    · exact h.pre p b
+    · exact tight_moment_const_mul (tight_moment_mul (hvD j.1 _) (h.rowQ _ j.2)) (k j.1)
+    · exact tight_moment_const_mul (tight_moment_mul (hvD j.1 _) (h.back _ j.1 j.2)) (k j.1)
+  have hprof {n : ℕ} (hn : 0 < n) (θ : MoeW N n) :=
+    first_profiles (act := act) (dact := dact) (φ := φ) (dφ := dφ) (η := η)
+      (dl := dl) (xs := xs) hn θ S (xs b)
+  have hH (n : ℕ) (θ : MoeW N n) (i : Fin n) : H n θ i = act (∑ j, c j n θ * v j n θ i) := by
+    obtain rfl | hn := Nat.eq_zero_or_pos n
+    · exact i.elim0
+    change act (moeH1 (step n θ) (xs b) i) = _
+    apply congrArg act
+    rw [(hprof hn θ).1 i]
+    rw [Fintype.sum_option, sub_eq_add_neg, ← neg_mul]
+    simp only [Fintype.sum_sum_type, Fintype.sum_prod_type, c, v, one_mul]
+    simp only [Finset.mul_sum, ← Finset.sum_add_distrib]
+    apply congrArg (fun z : ℝ => moeH1 θ (xs b) i + z)
+    apply Finset.sum_congr rfl
+    intro a _
+    apply Finset.sum_congr rfl
+    intro f _
+    dsimp only [k, D, α, β]
+    ring
+  have hHbar (n : ℕ) (θ : MoeW N n) (i : Fin n) : Hbar n θ i = act (∑ j, d j * v j n θ i) := by
+    obtain rfl | hn := Nat.eq_zero_or_pos n
+    · exact i.elim0
+    let θ₀ : MoeW N n := (wU θ, 0, wW θ, wW2 θ, wv θ)
+    have hβ (a : Fin B) (f : Fin N) :
+        dl a 0 * moeGate act (fun _ => 1) (1 / (n : ℝ)) (S a) θ₀ (xs a) f = βbar (a, f) := by
+      by_cases hf : f ∈ S a
+      · simp [moeGate, βbar, hf, div_eq_mul_inv]
+      · simp [moeGate, βbar, hf]
+    change act (moeH1 (moeSgdStep act dact (fun _ => 1) (fun _ => 0) (1 / (n : ℝ))
+      η (fun a _ => dl a 0) xs S θ₀) (xs b) i) = _
+    apply congrArg act
+    rw [(first_profiles (η := η) (xs := xs) (dl := fun a _ => dl a 0) (act := act)
+      (dact := dact) (φ := fun _ => 1) (dφ := fun _ => 0) hn θ₀ S (xs b)).1 i]
+    simp only [moeDLogit, zero_div, zero_mul, ite_self, hβ, mul_zero, zero_add]
+    change moeH1 θ (xs b) i - η * (∑ a, (∑ l, xs a l * xs b l) * D a n θ i *
+      ∑ f, βbar (a, f) * FirstStepTie.backward act dact θ (xs a) f i) = _
+    rw [Fintype.sum_option, sub_eq_add_neg, ← neg_mul]
+    simp only [Fintype.sum_sum_type, Fintype.sum_prod_type, d, v, one_mul,
+      zero_mul, Finset.sum_const_zero, zero_add, Finset.mul_sum]
+    apply congrArg (fun z : ℝ => moeH1 θ (xs b) i + z)
+    apply Finset.sum_congr rfl
+    intro a _
+    apply Finset.sum_congr rfl
+    intro f _
+    dsimp only [k]
+    ring
+  obtain ⟨hbar, hdiff⟩ := mixture_stability (moeLaw N) v c d hcd hv hs.act_c11
+  have hbar' : Programs.Tight (moeLaw N) (fun n θ => Programs.Stab.ms (Hbar n θ)) := by
+    simpa only [Programs.Stab.ms, hHbar] using hbar
+  have hdiff' : Programs.CvP (moeLaw N) (fun n θ => Programs.Stab.ms (H n θ - Hbar n θ)) 0 := by
+    simpa only [Programs.Stab.ms, Pi.sub_apply, hH, hHbar] using hdiff
+  refine ⟨hbar', ?_⟩
+  have hdiffT : Programs.Tight (moeLaw N) (fun n θ => Programs.Stab.ms (H n θ - Hbar n θ)) := by
+    intro δ hδ
+    refine ⟨1, (ENNReal.tendsto_nhds_zero.1 (hdiff' 1 zero_lt_one) δ hδ).mono fun n hn => ?_⟩
+    exact (measure_mono fun θ (hθ : 1 < Programs.Stab.ms (H n θ - Hbar n θ)) =>
+      show 1 ≤ |Programs.Stab.ms (H n θ - Hbar n θ) - 0| by
+        rw [sub_zero]
+        exact hθ.le.trans (le_abs_self _)).trans hn
+  have hHT : Programs.Tight (moeLaw N) (fun n θ => Programs.Stab.ms (H n θ)) := by
+    refine Programs.Tight.mono (Eventually.of_forall fun n θ => ?_)
+      ((hdiffT.const_mul (a := 2) zero_le_two).add (hbar'.const_mul (a := 2) zero_le_two))
+    simpa only [sub_add_cancel] using Programs.Stab.ms_add_le (H n θ - Hbar n θ) (Hbar n θ)
+  let u (a : Fin B) (n : ℕ) (θ : MoeW N n) (i : Fin n) := -η * moeH act θ (xs a) i
+  have hu (a : Fin B) (p : ℕ) : Programs.Tight (moeLaw N) (fun n θ => (∑ i, |u a n θ i| ^ p) / n) :=
+    tight_moment_const_mul (tight_moments_map (fun q => h.pre q a) hs.act_c11 p) (-η)
+  have hid : C11W (fun z : ℝ => z) (fun _ => 1) := by
+    refine ⟨fun z => hasDerivAt_id z, 0, 0, ?_⟩
+    simp
+  have hQ (n : ℕ) (θ : MoeW N n) (i : Fin n) :
+      Q' n θ i - Q n θ i = ∑ a, α (a, e) n θ * u a n θ i := by
+    obtain rfl | hn := Nat.eq_zero_or_pos n
+    · exact i.elim0
+    change wQ (step n θ) e i - wQ θ e i = _
+    rw [(hprof hn θ).2 e i, sub_sub_cancel_left, ← neg_mul, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro a _
+    exact mul_left_comm _ _ _
+  -- The router update is itself a mixture, with identity activation and zero frozen coefficients.
+  have hQdiff : Programs.CvP (moeLaw N) (fun n θ => Programs.Stab.ms (Q' n θ - Q n θ)) 0 := by
+    have := (mixture_stability (moeLaw N) u (fun a => α (a, e)) (fun _ => 0)
+      (fun a => (hc a e).1) hu hid).2
+    simpa only [Programs.Stab.ms, Pi.sub_apply, hQ, zero_mul, Finset.sum_const_zero, sub_zero] using this
+  have hQT : Programs.Tight (moeLaw N) (fun n θ => Programs.Stab.ms (Q n θ)) := by
+    simpa only [Programs.Stab.ms, Q, sq_abs] using h.rowQ 2 e
+  let A (n : ℕ) (θ : MoeW N n) := (∑ i, (Q' n θ i - Q n θ i) * H n θ i) / n
+  let E (n : ℕ) (θ : MoeW N n) := (∑ i, Q n θ i * (H n θ i - Hbar n θ i)) / n
+  have hA : Programs.CvP (moeLaw N) A 0 :=
+    read_zero_of_sq_le_mul hHT hQdiff (fun n θ => Programs.Stab.ms_nonneg (H n θ)) fun n θ => by
+      rw [mul_comm]
+      exact Programs.Stab.avg_mul_sq_le (Q' n θ - Q n θ) (H n θ)
+  have hE : Programs.CvP (moeLaw N) E 0 :=
+    read_zero_of_sq_le_mul hQT hdiff' (fun n θ => Programs.Stab.ms_nonneg (Q n θ)) fun n θ =>
+      Programs.Stab.avg_mul_sq_le (Q n θ) (H n θ - Hbar n θ)
+  have hclose : Programs.CvP (moeLaw N) (fun n θ => initLogit act xs b e n (step n θ) -
+      proxyRead act dact η dl xs S b e n θ) 0 := by
+    refine Programs.CvP.congr (fun n θ => ?_) (by simpa only [add_zero] using hA.add hE)
+    change A n θ + E n θ = (1 / (n : ℝ)) * (∑ i, Q' n θ i * H n θ i) -
+      (∑ i, Q n θ i * Hbar n θ i) / n
+    dsimp only [A, E]
+    rw [one_div_mul_eq_div, ← add_div, ← sub_div, ← Finset.sum_add_distrib, ← Finset.sum_sub_distrib]
+    congr 1
+    apply Finset.sum_congr rfl
+    intro i _
+    ring
+  intro ε hε
+  simpa only [sub_zero] using hclose ε hε
+
+/-- The clamped step has measurable coordinates, even without regularity of the loss. -/
+private theorem measurable_ungatedH (ha : Continuous act) (hd : Continuous dact)
+    (S : Fin B → Finset (Fin N)) (b : Fin B) (n : ℕ) (i : Fin n) :
+    Measurable (fun θ : MoeW N n => ungatedH act dact η dl xs S b n θ i) := by
+  unfold ungatedH
+  exact (measurable_moeH ha.measurable (xs b) i).comp
+    ((measurable_moeSgdStep ha.measurable hd.measurable measurable_const measurable_const
+      (fun _ => measurable_const) (1 / (n : ℝ)) η xs S).comp (by
+        simp only [wU, wW, wW2, wv]
+        fun_prop))
+
+/-- The held-out router row sends the proxy readout to zero in probability. -/
+theorem proxy_read_zero (hs : C11W act dact) (hd : C11W dact ddact) (S : Fin B → Finset (Fin N))
+    (b : Fin B) (e : Fin N) (hb : Programs.Tight (moeLaw N) (fun n θ =>
+      (∑ i, (ungatedH act dact η dl xs S b n θ i)^2) / n)) :
+    Programs.CvP (moeLaw N) (proxyRead act dact η dl xs S b e) 0 := by
+  have ha : Continuous act := hs.continuous
+  have hd' : Continuous dact := hd.continuous
+  let h (n : ℕ) (z : FirstStepTie.Core N n) := ungatedH act dact η dl xs S b n (z.1, 0, z.2)
+  have hm (n : ℕ) : Measurable (h n) :=
+    Measurable.of_eval fun i => (measurable_ungatedH ha hd' S b n i).comp (by fun_prop)
+  have ht : Programs.Tight (FirstStepTie.coreLaw N) (fun n z => FirstStepTie.energy (h n z)) := by
+    have hp (n : ℕ) : MeasurePreserving (fun θ : MoeW N n => (θ.1, θ.2.2))
+        (moeLaw N n) (FirstStepTie.coreLaw N n) :=
+      measurePreserving_fst.comp (FirstStepTie.router_last_preserving N n)
+    exact (FirstStepTie.tight_measurePreserving hp
+      (fun n => FirstStepTie.measurable_energy.comp (hm n))).mp hb
+  have hc := (FirstStepTie.independent_router_small (FirstStepTie.coreLaw N) hm ht e).transport
+    (fun n => (FirstStepTie.router_last_preserving N n).measurable)
+    (fun n => (FirstStepTie.router_last_preserving N n).map_eq)
+  convert hc using 1
+  funext n θ
+  simp only [Ops.linear_apply, proxyRead, h, ungatedH, wQ, wU, wW, wW2, wv, div_eq_mul_inv, one_mul]
+
+
+variable {a : Hist (T+1) B N → Fin (T+1) → Fin B → Fin N → ℝ}
+variable {R : Key T B N → Key T B N → ℝ}
+
+section Identification
+
+/-- Root-n fluctuations force convergence to the coarse center. -/
+theorem coarse_from_fine (hc : MoeGaussianCLT act dact φ dφ (moeSgdOpt η) dl xs a R) (i : Key T B N) :
+    Programs.CvP (moeLaw N) (fun _ θ => frozenLogit act dact φ dφ (moeSgdOpt η) dl xs θ i)
+      (a i.1 i.2.1 i.2.2.1 i.2.2.2) := by
+  let c := a i.1 i.2.1 i.2.2.1 i.2.2.2
+  let F := fluctField act dact φ dφ (moeSgdOpt η) dl xs a
+  have hd := (inLawTo_iff_tendstoInDistribution.mp hc).continuous_comp (continuous_apply i)
+  -- The CLT supplies a.e. measurability, so use a measurable version before rescaling.
+  let Y n := (hd.forall_aemeasurable n).mk (fun θ => F n θ i)
+  let U (n : ℕ) (θ : MoeW N n) := Y n θ / Real.sqrt n + c
+  have hUm (n : ℕ) : Measurable (U n) :=
+    ((hd.forall_aemeasurable n).measurable_mk.div_const _).add_const _
+  have hY (n : ℕ) : (fun θ => F n θ i) =ᵐ[moeLaw N n] Y n :=
+    (hd.forall_aemeasurable n).ae_eq_mk
+  have hU : TendstoInDistribution (fun (n : ℕ) θ => Real.sqrt n • (U n θ - c))
+      atTop (fun x => x i) (moeLaw N) (gaussLaw R) := by
+    refine hd.congr (fun n => ?_) EventuallyEq.rfl
+    by_cases hn : n = 0
+    · subst n
+      exact Eventually.of_forall fun θ => by simp [fluctField]
+    · have hs : Real.sqrt (n : ℝ) ≠ 0 := by positivity
+      filter_upwards [hY n] with θ hθ
+      change F n θ i = Real.sqrt n * (U n θ - c)
+      rw [hθ]
+      simp [U, hs, mul_div_cancel₀]
+  apply Programs.CvP.congr_ae (X := U)
+  · filter_upwards [eventually_gt_atTop 0] with n hn
+    have hs : Real.sqrt (n : ℝ) ≠ 0 := by positivity
+    filter_upwards [hY n] with θ hθ
+    simp [U, ← hθ, F, fluctField, c, hs]
+  · exact CLT.cvp_iff_cvpDist.mpr (CLT.cvpDist_of_sqrt_tendstoInDistribution hUm hU)
+
+/-- The empirical energy of one init token converges by the iid-row LLN. -/
+private lemma init_stream_gram (ha : C11W act dact) (b : Fin B) :
+    Programs.CvP initU (fun n (w : Fin n → Fin 2 → ℝ) =>
+      (1 / (n : ℝ)) * ∑ i, act (Ops.linear 1 w (xs b) i) * act (Ops.linear 1 w (xs b) i))
+      (streamKer act xs b b) := by
+  let L (w : Fin 2 → ℝ) := ∑ j, w j * xs b j
+  have hL : MeasurePreserving L (Programs.stdPi 2)
+      (gaussianReal 0 (∑ j, xs b j ^ 2).toNNReal) :=
+    ⟨by
+      unfold L
+      fun_prop, by
+      simpa only [L, Programs.stdPi, mul_one, one_pow, one_mul] using Limits.map_row_gaussian 1 (xs b)⟩
+  have hm : Measurable act :=
+    ha.measurable
+  obtain ⟨A, hA, r, hgrow⟩ := C11W.growth ha
+  have hpoly (x : ℝ) : |act x| ≤ (A * 2 ^ r) * (1 + |x| ^ r) :=
+    (hgrow x).trans (by
+      rw [mul_assoc]
+      exact mul_le_mul_of_nonneg_left (one_add_abs_pow_le x r) hA)
+  have hsq : MemLp (fun w => act (L w) ^ 2) 2 (Programs.stdPi 2) :=
+    (Limits.memLp_two_of_growth (hm.pow_const 2) (Limits.growth_sq hpoly)
+      (∑ j, xs b j ^ 2).toNNReal).comp_measurePreserving hL
+  simpa only [Ops.linear_apply, mul_one] using
+    streamGram_input_inProb_of_memLp xs b b (by simpa only [L, pow_two] using hsq)
+
+/-- Subtracting two Gaussian rows gives the Gaussian law of their difference. -/
+private lemma gaussLaw_map_contrast {I : Type*} [Fintype I] (R : I → I → ℝ) (i j : I) :
+    (gaussLaw R).map (fun x => x i - x j) = gaussianReal 0 (contrastVar R i j).toNNReal := by
+  unfold gaussLaw
+  rw [Measure.map_map (by fun_prop) (by fun_prop)]
+  have he : (fun x => x i - x j) ∘ (fun (ξ : I → ℝ) k => ∑ l, R k l * ξ l) =
+      fun ξ => ∑ l, ξ l * (R i l - R j l) := by
+    funext ξ
+    simp only [Function.comp_apply, mul_sub, ← Finset.sum_sub_distrib, mul_comm]
+  rw [he]
+  exact Programs.Stab.map_sum_gaussian (fun l => R i l - R j l)
+
+/-- Distinct singleton-token Gaussian rows have contrast variance twice the row variance. -/
+private lemma gaussField_singleton_contrast (k : ℝ) (hk : 0 ≤ k) (e f : Fin N) (hef : e ≠ f) :
+    (gaussField N (fun _ _ : Fin 1 => Real.sqrt k)).map (fun x => x e 0 - x f 0) =
+      gaussianReal 0 (2 * k).toNNReal := by
+  rw [gaussField_eq_map_gaussLaw, Measure.map_map (by fun_prop) (by fun_prop)]
+  change (gaussLaw (fun (a b : Fin N × Fin 1) => if a.1 = b.1 then Real.sqrt k else 0)).map
+    (fun x => x (e, 0) - x (f, 0)) = _
+  rw [gaussLaw_map_contrast]
+  congr 2
+  unfold contrastVar
+  rw [Fintype.sum_prod_type]
+  have hs (i : Fin N) :
+      ((if e = i then Real.sqrt k else 0) - (if f = i then Real.sqrt k else 0)) ^ 2 =
+        (if e = i then k else 0) + (if f = i then k else 0) := by
+    by_cases he : e = i
+    · subst i
+      simp [hef.symm, Real.sq_sqrt hk]
+    · by_cases hf : f = i
+      · simp [he, hf, Real.sq_sqrt hk]
+      · simp [he, hf]
+  simp [hs, Finset.sum_add_distrib, two_mul]
+
+/-- The initial contrast has variance twice the stream diagonal, including zero. -/
+theorem init_diff_law (ha : C11W act dact) (b : Fin B) (e f : Fin N) (hef : e ≠ f) :
+    InLawTo (moeLaw N) (fun n θ => Real.sqrt n * (initLogit act xs b e n θ - initLogit act xs b f n θ))
+      (gaussianReal 0 (2 * streamKer act xs b b).toNNReal) := by
+  let k := streamKer act xs b b
+  have hk : 0 ≤ k := integral_nonneg fun ζ => mul_self_nonneg _
+  let H (n : ℕ) (u : Fin n → Fin 2 → ℝ) (_ : Fin 1) (i : Fin n) :=
+    act (Ops.linear 1 u (xs b) i)
+  have hH (n : ℕ) : Measurable (H n) := by
+    have : Continuous act := ha.continuous
+    unfold H
+    simp only [Ops.linear_apply]
+    fun_prop
+  have hR (j j' : Fin 1) : k = ∑ _ : Fin 1, Real.sqrt k * Real.sqrt k := by
+    simp [Real.mul_self_sqrt hk]
+  let Y (n : ℕ) (_ : Fin n → Fin 2 → ℝ) : Fin 0 → ℝ := 0
+  let μY : Measure (Fin 0 → ℝ) := Measure.dirac 0
+  have : IsProbabilityMeasure μY := by
+    dsimp [μY]
+    infer_instance
+  have hY : InLawTo initU Y μY := by
+    refine ⟨fun _ => aemeasurable_const, fun g _ _ => ?_⟩
+    simp only [Y, μY, integral_dirac, integral_const, probReal_univ, one_smul]
+    exact tendsto_const_nhds
+  have hfresh := fresh_readout_clt_identity_holds (N := N) initU H hH
+    (fun _ _ => k) (fun _ _ => Real.sqrt k) hR (fun _ _ => init_stream_gram ha b) Y μY hY
+  let C (x : (Fin N → Fin 1 → ℝ) × (Fin 0 → ℝ)) : ℝ := x.1 e 0 - x.1 f 0
+  have hC : Continuous C := by
+    unfold C
+    fun_prop
+  have hp (n : ℕ) : MeasurePreserving (fun θ : MoeW N n => (θ.1, θ.2.1))
+      (moeLaw N n) (initP1 N n) :=
+    measurePreserving_fst.comp (measurePreserving_fst.comp (measurePreserving_fst.comp (init_assoc N n)))
+  have he (n : ℕ) (θ : MoeW N n) :
+      Real.sqrt n * (initLogit act xs b e n θ - initLogit act xs b f n θ) =
+        C ((fun j _ => (1 / Real.sqrt n) * ∑ i, θ.2.1 j i * H n θ.1 0 i), Y n θ.1) := by
+    simp only [C, H, initLogit, moeLogit, wQ, moeH, moeH1, wU, mul_sub, ← mul_assoc,
+      ← div_eq_mul_inv, Real.sqrt_div_self', one_div]
+  have hmap : ((gaussField N (fun _ _ : Fin 1 => Real.sqrt k)).prod μY).map C =
+      gaussianReal 0 (2 * k).toNNReal := by
+    let D (x : Fin N → Fin 1 → ℝ) := x e 0 - x f 0
+    have hD : Measurable D := by
+      unfold D
+      fun_prop
+    rw [show C = D ∘ Prod.fst from rfl, ← Measure.map_map hD measurable_fst,
+      Measure.map_fst_prod, measure_univ, one_smul]
+    exact gaussField_singleton_contrast k hk e f hef
+  refine ⟨fun n => ?_, fun g hg ⟨A, hA⟩ => ?_⟩
+  · simp_rw [he]
+    have hm := hC.measurable.comp_aemeasurable (hfresh.1 n)
+    change AEMeasurable _ (initP1 N n) at hm
+    rw [← (hp n).map_eq] at hm
+    exact hm.comp_measurable (hp n).measurable
+  · have htest := hfresh.2 (g ∘ C) (hg.comp hC) ⟨A, fun x => hA (C x)⟩
+    have hlim := integral_map hC.measurable.aemeasurable
+      (hg.aestronglyMeasurable (μ := ((gaussField N (fun _ _ : Fin 1 => Real.sqrt k)).prod μY).map C))
+    rw [hmap] at hlim
+    simp only [Function.comp_apply] at htest
+    rw [← hlim] at htest
+    refine htest.congr fun n => ?_
+    have hm := ((hg.comp hC).measurable.comp_aemeasurable (hfresh.1 n)).aestronglyMeasurable
+    change AEStronglyMeasurable _ (initP1 N n) at hm
+    rw [← (hp n).map_eq] at hm
+    have htransport := integral_map (hp n).measurable.aemeasurable hm
+    rw [(hp n).map_eq] at htransport
+    simpa only [Function.comp_apply, he] using htransport
+
+/-- Uniqueness of the projected Gaussian law identifies the initial contrast variance. -/
+theorem identify_init_contrast (hc : MoeGaussianCLT act dact φ dφ (moeSgdOpt η) dl xs a R)
+    (hz : ∀ A b e, a A 0 b e = 0) (A : Hist (T+1) B N) (b : Fin B) (e f : Fin N) (v : ℝ)
+    (hv : 0 ≤ v) (hdiff : InLawTo (moeLaw N)
+      (fun n θ => Real.sqrt n * (initLogit act xs b e n θ - initLogit act xs b f n θ))
+      (gaussianReal 0 v.toNNReal)) :
+    contrastVar R (A,0,b,e) (A,0,b,f) = v := by
+  let i : Key T B N := (A, 0, b, e)
+  let j : Key T B N := (A, 0, b, f)
+  let C : (Key T B N → ℝ) → ℝ := fun x => x i - x j
+  have hC : Continuous C := (continuous_apply i).sub (continuous_apply j)
+  have hproj := (inLawTo_iff_tendstoInDistribution.mp hc).continuous_comp hC
+  have hinit (n : ℕ) :
+      C ∘ fluctField act dact φ dφ (moeSgdOpt η) dl xs a n =
+        fun θ => Real.sqrt n * (initLogit act xs b e n θ - initLogit act xs b f n θ) := by
+    funext θ
+    simp [C, i, j, fluctField, frozenLogit, moeOptFrozen_sgd, moeSgdFrozen, hz, initLogit, mul_sub]
+  simp only [hinit] at hproj
+  have he := tendstoInDistribution_unique _ hproj (inLawTo_iff_tendstoInDistribution.mp hdiff)
+  rw [Measure.map_id, show C ∘ id = C from rfl, gaussLaw_map_contrast R i j] at he
+  have hvar := congrArg NNReal.toReal (gaussianReal_ext_iff.mp he).2
+  rwa [Real.coe_toNNReal _ (by
+    unfold contrastVar
+    positivity), Real.coe_toNNReal _ hv] at hvar
+
+end Identification
+
+/-- Identify the first two centers and the initialization contrast variances. -/
+theorem early_identification (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
+    (hc : MoeGaussianCLT act dact φ dφ (moeSgdOpt η) dl xs a R) :
+    (∀ A b e, a A 0 b e = 0) ∧ (∀ (h : 1 < T+1) A b e, a A ⟨1,h⟩ b e = 0) ∧
+      ∀ A b e f, e ≠ f → contrastVar R (A,0,b,e) (A,0,b,f) = 2 * streamKer act xs b b := by
+  have hb := init_bounds (N := N) hs.act_c11 hs.dact_c11 xs
+  have hz : ∀ A b e, a A 0 b e = 0 := by
+    intro A b e
+    apply Programs.CvP.unique (coarse_from_fine hc (A,0,b,e))
+    simpa only [frozenLogit, moeOptFrozen_sgd, Fin.val_zero, moeSgdFrozen] using hb.router b e
+  refine ⟨hz, ?_, ?_⟩
+  · intro ht A b e
+    let S := A 0
+    obtain ⟨hB, hclose⟩ := first_read_comparison (η := η) hs hb S (coeffs_at_zero hs hl hb S) b e
+    have hz' := proxy_read_zero hs.act_c11 hs.dact_c11 S b e hB
+    let X := fun n θ => initLogit act xs b e n (moeSgdStep act dact φ dφ (1 / (n : ℝ)) η dl xs S θ)
+    let Y := proxyRead act dact η dl xs S b e
+    have hdiff : Programs.CvP (moeLaw N) (fun n θ => X n θ - Y n θ) 0 := by
+      simpa only [Programs.CvP, InProbClose, sub_zero, X, Y] using hclose
+    have hzero : Programs.CvP (moeLaw N) X 0 := by
+      simpa only [sub_add_cancel, add_zero, Y] using Programs.CvP.add hdiff hz'
+    apply Programs.CvP.unique (coarse_from_fine hc (A,⟨1,ht⟩,b,e))
+    simpa [frozenLogit, moeOptFrozen_sgd, moeSgdFrozen, X, initLogit, S] using hzero
+  · intro A b e f hef
+    have hv : 0 ≤ 2 * streamKer act xs b b := by
+      unfold streamKer
+      exact mul_nonneg zero_le_two (integral_nonneg fun _ => mul_self_nonneg _)
+    exact identify_init_contrast hc hz A b e f _ hv (init_diff_law hs.act_c11 b e f hef)
+
+end TensorEngine.TopKLimit.FrozenClt
+
+namespace TensorEngine
+
+/-- Identify the SGD centers at steps zero and one and the initial contrast variances. -/
+theorem moe_sgd_coarse_keys_identity_holds : moe_sgd_coarse_keys_identity := by
+  intro T B N act dact ddact φ dφ ddφ hs η dl ddl hl xs a R hc
+  exact TopKLimit.FrozenClt.early_identification hs hl hc
+
+end TensorEngine

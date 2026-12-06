@@ -4,7 +4,6 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Stability.Basic
 
 open MeasureTheory ProbabilityTheory Filter Finset

@@ -3,7 +3,6 @@
    moments finite), and the row moments (1/n) Σ_i (1 + ‖row_i‖)^q are bounded in probability for every q. Then every
    pseudo-Lipschitz test (every degree) converges to its integral against the limit law. Route: the smooth cutoff
    approximation `exists_smooth_cutoff` with parameters chosen from the tightness bounds and the limit moments. -/
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Tight
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Approx
 

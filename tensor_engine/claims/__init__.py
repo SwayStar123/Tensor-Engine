@@ -42,6 +42,7 @@ from . import dropout
 from . import gate_level
 from . import recurrence
 from . import depthmix
+from . import topk_limit
 # round 4
 from . import (adam_batch, adam_relu, attention_adam, attention_limit, batch_limit, erf_bridge, muon_batch, norm_adam, norm_limit,
                rates_pair, residual_limit, stable_degree, training_noatom)
@@ -129,6 +130,7 @@ from .limits import *             # noqa: F401,F403
 from .linear import *             # noqa: F401,F403
 from .muon_limit import *        # noqa: F401,F403
 from .nonsmooth import *         # noqa: F401,F403
+from .topk_limit import *        # noqa: F401,F403
 from .norm import *               # noqa: F401,F403
 from .pairing import *           # noqa: F401,F403
 from .positivity import *        # noqa: F401,F403
@@ -242,7 +244,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              update_actions, trained_rules, rule_bundles,
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
-                             blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
+                             blocks, topk_limit, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp,
                              net_law, lora_onset, lipschitz, no_rank, outer, programs_as, bplike_plus,
                              programs_measurable, programs_modes, universality, adam_net,
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
@@ -311,7 +313,8 @@ def generated_lean(area: str) -> str:
               + "\n"
               "namespace TensorEngine\n\n"
               + "".join(f"universe {u}\n\n" for u in getattr(AREAS[area], "LEAN_UNIVERSES", ())))
-    return header + "\n".join(c.lean() for c in AREAS[area].CLAIMS) + "\nend TensorEngine\n"
+    doc_width = getattr(AREAS[area], "LEAN_DOC_WIDTH", None)
+    return header + "\n".join(c.lean(doc_width=doc_width) for c in AREAS[area].CLAIMS) + "\nend TensorEngine\n"
 
 
 def axioms_lean(area: str, library: str = DEFAULT_LIBRARY) -> str:
