@@ -295,9 +295,12 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
 ENTRY_ATTENTION_FLD_AVG_LIMIT = Claim(
     name="entry_attention_fld_avg_limit",
     used_by="The entry-form program limit in the attention network",
-    statement=("For arbitrary entry forms with bounded Lipschitz history increments and the stated row "
-               "regularity, pseudo-Lipschitz averages of the trained program rows converge in probability "
-               "to their expectation in the ideal program in the attention network."),
+    statement=(
+        "For a causal softmax head with fixed token embeddings, degree-one pseudo-Lipschitz averages of trained "
+        "program fields converge in probability to their ideal row-law integrals. Q, K, V and O share one bounded "
+        "Lipschitz matrix history direction U and retain cW with increment −η U/√n. The readout retains cv and "
+        "adds −η times its own bounded Lipschitz history direction."
+    ),
     terms=(),
     lean_identity=r"""
 ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (p : Programs.AdamMlp.Plan c.adam),

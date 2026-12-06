@@ -8,6 +8,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open Limits (PseudoLipschitz)
 open TensorEngine.Programs.GenX.Muon (nzExec)
 

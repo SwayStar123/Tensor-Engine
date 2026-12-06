@@ -64,8 +64,8 @@ variable {act dact dl : ℝ → ℝ} {κ : ℝ} {T t : ℕ} {I : Set ℝ}
     (hl : ∀ x z, |dl x - dl z| ≤ κ * |x - z|)
     (hab : ∀ x, |act x| ≤ κ) (hdb : ∀ x, |dact x| ≤ κ)
     (ht : t ≤ T) (U W V : ℝ → LinearFilter)
-    (hU : ∀ η, LinearFilter.ContinuousAt U η) (hW : ∀ η, LinearFilter.ContinuousAt W η)
-    (hV : ∀ η, LinearFilter.ContinuousAt V η)
+    (hU : ∀ η, LinearFilter.Cont U η) (hW : ∀ η, LinearFilter.Cont W η)
+    (hV : ∀ η, LinearFilter.Cont V η)
 
 include hκ ha hd hl hab hdb ht hU hW hV
 

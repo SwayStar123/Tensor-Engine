@@ -444,8 +444,9 @@ SP_ACTIVATIONS = Claim(
 HEAVY_BALL_RANDOM_LR_LIMIT = Claim(
     name="heavy_ball_random_lr_limit",
     used_by="stability of the engine's μP learning-rate scaling under heavy-ball momentum and decoupled weight decay",
-    statement=("In the fixed-horizon GenX MLP, with Lipschitz activation, bounded Lipschitz backward map, and "
-               "Lipschitz loss derivative, an initialization-dependent rate converging in probability to η₀ gives "
+    statement=("In the fixed-horizon GenX MLP on the single input (1, 0), with Lipschitz activation, bounded Lipschitz "
+               "backward map and Lipschitz loss derivative, an initialization-dependent rate shared by all three "
+               "parameter groups and converging in probability to η₀ gives "
                "the deterministic output limit at η₀. The optimizer is heavy ball, with fixed momentum and "
                "decoupled weight-decay constants. No compact-uniform modulus is asserted."),
     terms=(),

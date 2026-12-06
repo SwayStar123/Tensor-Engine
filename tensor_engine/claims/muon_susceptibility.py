@@ -6,9 +6,9 @@ from .core import Claim, claim_exports
 AREA = "MuonSusceptibility"
 LEAN_IMPORTS = ("TensorEngine.Proofs.MuonSusceptibility.Defs",)
 LEAN_OPENS = ("Matrix", "Finset", "MeasureTheory", "TensorEngine.MuonSusceptibility")
-EXTRA_THEOREMS = ()
+EXTRA_THEOREMS: tuple[str, ...] = ()
 
-_POLICY = "sde._readout_certificate (isotropic innovation case of the shipped quintic Muon refusal"
+_CERT = "conditional isotropic Muon response certificate (not consumed by sde.py)"
 _MAT = "Matrix (Fin m) (Fin n) ℝ"
 _END = f"{_MAT} →ₗ[ℝ] {_MAT}"
 
@@ -16,7 +16,7 @@ NS_QUINTIC_POSITIVE = Claim(
     name="ns_quintic_positive",
     statement=("The shipped Newton–Schulz scalar quotient is at least 3/5 on the real line. The iterate equals "
                "the input times the product of successive quotients, so its ratio to every nonzero input is positive."),
-    used_by=_POLICY + "; scalar alignment of the shipped readout)",
+    used_by=f"{_CERT}: scalar alignment of the shipped readout",
     terms=(),
     lean_identity="""
 (∀ t : ℝ, 3 / 5 ≤ quotient t) ∧
@@ -29,8 +29,8 @@ WHITENED_REGRESSION = Claim(
     name="whitened_regression",
     statement=("For a finite law, the residual second moment of m − Cz, where C = E[mzᵀ] and E[zzᵀ] = I, "
                "is E[mmᵀ] − CCᵀ and is PSD. Nonzero C implies nonzero E[mmᵀ]. Centering is not needed for "
-               "these second-moment identities."),
-    used_by=_POLICY + "; nonzero score correlation forces nonzero readout covariance for centered outputs)",
+               "these identities; they do not imply positive definiteness."),
+    used_by=f"{_CERT}: nonzero score correlation forces a nonzero readout second moment",
     terms=(),
     lean_identity="""
 ∀ (s a b : ℕ) (w : Fin s → ℝ) (m : Fin s → Fin a → ℝ) (z : Fin s → Fin b → ℝ),
@@ -46,7 +46,7 @@ WHITENED_REGRESSION = Claim(
 SIGNED_PERMUTATION_COMMUTANT = Claim(
     name="signed_permutation_commutant",
     statement="A real matrix endomorphism commuting with independent row and column signs and permutations is scalar.",
-    used_by=_POLICY + "; symmetry rules out directional dependence of the isotropic response)",
+    used_by=f"{_CERT}: symmetry rules out directional dependence of the isotropic response",
     terms=(),
     lean_identity=f"""
 ∀ (m n : ℕ) (J : {_END}),
@@ -61,7 +61,7 @@ NS_GRAM_ALIGNMENT = Claim(
     statement=("The shipped Frobenius-normalized iteration is Y times a polynomial of YᵀY, with "
                "Y = X/(‖X‖_F + ε). It commutes with left and right orthogonal multiplication. Its Frobenius "
                "pairing with every nonzero input is strictly positive for ε ≥ 0."),
-    used_by=_POLICY + "; matrix alignment supplies a positive trace in the Gaussian score formula)",
+    used_by=f"{_CERT}: matrix alignment supplies a positive trace in the Gaussian score formula",
     terms=(),
     lean_identity=f"""
 (∀ (m n k : ℕ) (ε : ℝ) (X : {_MAT}),
@@ -79,9 +79,9 @@ NS_ISOTROPIC_STEIN = Claim(
     conditional_on=("signed-permutation invariant nonzero noise law", "integrable score products",
                     "Gaussian Stein identity for the susceptibility"),
     statement=("For a signed-permutation invariant law with positive probability of nonzero noise, the Gaussian "
-               "Stein identity, taken as a hypothesis, forces the susceptibility to be a strictly positive scalar. "
+               "score identity `SteinIdentity`, taken as a hypothesis, forces the susceptibility to be a strictly positive scalar. "
                "This is an algebraic/integration certificate, not a differentiation-under-the-integral theorem."),
-    used_by=_POLICY + "; verifies positivity of the response when the isotropic Gaussian score formula applies)",
+    used_by=f"{_CERT}: verifies positivity of the response when the isotropic Gaussian score formula applies",
     terms=(),
     lean_identity=f"""
 ∀ (m n k : ℕ) (ε σ : ℝ) (μ : Measure ({_MAT})) [IsProbabilityMeasure μ]
@@ -93,19 +93,6 @@ NS_ISOTROPIC_STEIN = Claim(
 """,
 )
 
-SOFTMAX_JACOBIAN_SEMIDEFINITE = Claim(
-    name="softmax_jacobian_semidefinite",
-    statement="The softmax Jacobian lies between zero and half the identity in positive semidefinite order.",
-    used_by="primitives.softmax.causal_softmax (uniform Jacobian bound for the head-particle stability estimate)",
-    terms=(),
-    lean_identity="""
-∀ (n : ℕ) (p : Fin n → ℝ), (∀ i, 0 ≤ p i) → (∑ i, p i) = 1 →
-  let J := diagonal p - vecMulVec p p
-  J.PosSemidef ∧ ((1 / 2 : ℝ) • (1 : Matrix (Fin n) (Fin n) ℝ) - J).PosSemidef
-""",
-)
-
-CLAIMS = (NS_QUINTIC_POSITIVE, WHITENED_REGRESSION, SIGNED_PERMUTATION_COMMUTANT, NS_GRAM_ALIGNMENT, NS_ISOTROPIC_STEIN,
-          SOFTMAX_JACOBIAN_SEMIDEFINITE)
+CLAIMS = (NS_QUINTIC_POSITIVE, WHITENED_REGRESSION, SIGNED_PERMUTATION_COMMUTANT, NS_GRAM_ALIGNMENT, NS_ISOTROPIC_STEIN)
 
 __all__ = claim_exports(globals())

@@ -8,7 +8,7 @@ open Finset
 
 noncomputable section
 
-namespace TensorEngine.Programs.GenX.MuonBatch
+namespace TensorEngine.Programs.GenX.SpanBatch
 
 lemma col_div {t b B : ℕ} (hb : b < B) : (t * B + b) / B = t := by
   have hB : 0 < B := lt_of_le_of_lt (Nat.zero_le b) hb
@@ -37,4 +37,4 @@ lemma sum_fin_succ_blocks (g : ℕ → ℝ) (B t : ℕ) :
     ← Fin.sum_univ_eq_sum_range (fun q => g q) (t * B), sum_fin_blocks,
     Fin.sum_univ_eq_sum_range (fun a => g (t * B + a)) B]
 
-end TensorEngine.Programs.GenX.MuonBatch
+end TensorEngine.Programs.GenX.SpanBatch

@@ -371,7 +371,7 @@ lemma filterState_zero :
 /-- The reconstructed trajectory takes the specified map step on its coherent gradients. -/
 theorem filterState_succ {t : ℕ} (ht : t < T) :
     filterState act dact dl T U W V Ws (t + 1) =
-      historyStep act dact dl U.ent W.mat V.ent t
+      trainHistoryStep act dact dl U.ent W.mat V.ent t
         (fun s => filterState act dact dl T U W V Ws s) := by
   have hs (s : Fin (t + 1)) : (s : ℕ) < T := s.isLt.trans_le (Nat.succ_le_of_lt ht)
   have hdx (s : Fin (t + 1)) :=
@@ -386,20 +386,20 @@ theorem filterState_succ {t : ℕ} (ht : t < T) :
   · funext i j
     fin_cases j
     · change (filterState act dact dl T U W V Ws (t + 1)).1 i 0 =
-        (historyStep act dact dl U.ent W.mat V.ent t
+        (trainHistoryStep act dact dl U.ent W.mat V.ent t
           (fun s => filterState act dact dl T U W V Ws s)).1 i 0
-      simp only [historyStep, hdx, filterState_h1]
+      simp only [trainHistoryStep, historyStep_apply, trainCoherentGrad, hdx, filterState_h1]
       simp only [filterState, Matrix.cons_val_zero, mul_one]
       rw [filterH1]
-    · simp [historyStep, filterState, LinearFilter.ent]
+    · simp [trainHistoryStep, historyStep_apply, trainCoherentGrad, filterState, LinearFilter.ent]
   · apply Prod.ext
     · funext i j
-      simp only [historyStep, hd, filterState_h1]
+      simp only [trainHistoryStep, historyStep_apply, trainCoherentGrad, hd, filterState_h1]
       simp only [filterState]
       exact (W.mat_unroll t (blk Ws 0)
         (fun s i j => rD s i * act (rH₁ s j)) i j).symm
     · funext i
-      simp only [historyStep, ho, hh]
+      simp only [trainHistoryStep, historyStep_apply, trainCoherentGrad, ho, hh]
       simp only [filterState, filterV]
       exact (V.unroll t _ _).symm
 
@@ -417,22 +417,15 @@ theorem sgd_filterState_eq {t : ℕ} (ht : t ≤ T) :
   induction t with
   | zero => rw [filterState_zero]; rfl
   | succ t ih =>
-    rw [filterState_succ _ _ _ _ _ _ _ _ (by omega), LinearFilter.ent_sgd, LinearFilter.mat_sgd]
-    simp only [historyStep, sgdEnt, Fin.val_last, ih (by omega : t ≤ T)]
-    apply Prod.ext
-    · funext i j
+    rw [filterState_succ _ _ _ _ _ _ _ _ (by omega)]
+    refine Prod.ext (funext (fun i => funext fun j => ?_))
+      (Prod.ext (funext (fun i => funext fun j => ?_)) (funext fun i => ?_))
+    all_goals
       have hn := n_ne_zero_of i
-      simp only [tState, netStepU, netGradU]
+      simp only [trainHistoryStep, historyStep_apply, trainCoherentGrad, LinearFilter.sgd_ent_apply,
+        LinearFilter.sgd_mat_apply, Fin.val_last, ih (by omega : t ≤ T), tState, netStepU, netStepW,
+        netStepV, netGradU, netGradW, netGradV]
       field_simp
-    · apply Prod.ext
-      · funext i j
-        have hn := n_ne_zero_of i
-        simp only [tState, netStepW, netGradW, sgdMat, Fin.val_last, ih (by omega : t ≤ T)]
-        field_simp
-      · funext i
-        have hn := n_ne_zero_of i
-        simp only [tState, netStepV, netGradV]
-        field_simp
 
 /-- **The T-step program is T executed SGD steps**: after t ≤ T steps the executed network's output on the training
     input is the program moment f_t, its first and second layers are h1_t and h2_t, its readout weights are v_t. -/

@@ -10,7 +10,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.SpanBatch
 
-open MuonBatch (Cfg col_lt col_lt' col_lt'' col_lt''')
 
 section Stab
 

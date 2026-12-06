@@ -9,7 +9,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.SpanBatch
 
-open MuonBatch
 
 /-- A step core reads only the moments of its own history. -/
 def Causal (C : Cfg) (K : Core C.B) : Prop :=

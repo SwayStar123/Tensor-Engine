@@ -20,7 +20,7 @@ open MeasureTheory ProbabilityTheory Finset Filter Topology
 
 noncomputable section
 
-namespace TensorEngine.Programs.GenX.MuonBatch
+namespace TensorEngine.Programs.GenX
 
 open Limits (PseudoLipschitz)
 
@@ -136,4 +136,4 @@ theorem exists_coords {u : ℕ} (θ : ParG u) (J : ℕ → ℕ) (hJ : StrictMono
           field_simp
           ring
 
-end TensorEngine.Programs.GenX.MuonBatch
+end TensorEngine.Programs.GenX

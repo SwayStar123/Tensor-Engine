@@ -8,7 +8,7 @@ import TensorEngine.OpsReal.Route
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.UpdateMap
+import TensorEngine.Proofs.Programs.UpdateMap.LinearFilter
 
 open MeasureTheory Filter Topology
 
@@ -332,13 +332,13 @@ structure MoeOpt.Regular (o : MoeOpt) (B : ℕ) : Prop where
 
 /-- SGD at the μP rates of `moeSgdStep`. -/
 def moeSgdOpt (η : ℝ) : MoeOpt where
-  ent _ := sgdEnt η
-  mat _ := sgdMat η
+  ent _ := (LinearFilter.sgd η).ent
+  mat _ := (LinearFilter.sgd η).mat
 
 /-- Heavy ball with decoupled weight decay at the μP rates. -/
 def moeHeavyBallOpt (η β wd : ℝ) : MoeOpt where
-  ent _ := heavyBallEnt η β wd
-  mat _ := heavyBallMat η β wd
+  ent _ := (LinearFilter.heavyBall η β wd).ent
+  mat _ := (LinearFilter.heavyBall η β wd).mat
 
 /-- Bias-corrected entrywise Adam at the coherent gradient scale and μP rates of `moeAdamStep`. -/
 def moeAdamOpt (η β1 β2 ε : ℝ) : MoeOpt where

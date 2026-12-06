@@ -5,7 +5,7 @@ import TensorEngine.Proofs.AdamNet.Cont
 
 namespace TensorEngine
 
-/-- In the tagged IR, arbitrary entry forms with bounded Lipschitz history increments have a program width limit along a convergent bounded sequence of rate multipliers. Each degree-one pseudo-Lipschitz average of regular trained rows converges in probability to its ideal expectation at the limiting rate multiplier.
+/-- In the tagged IR, degree-one pseudo-Lipschitz averages of regular trained program rows converge in probability to their ideal integrals along a bounded rate multiplier sequence ηₙ → η₀. Each group retains c times its current weight. A matrix group k adds −ηₙ·mlr(k)·U/√n and a vector group v adds −ηₙ·vlr(v)·U, with bounded Lipschitz coherent-history directions U.
     Used by: The entry-form width limit of the tagged network program. -/
 def entry_net_avg_seq_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat]

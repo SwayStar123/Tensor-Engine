@@ -8,7 +8,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.SpanBatch
 
-open MuonBatch
 
 variable {C : Cfg} {dec : ℕ → ℝ} {K : Core C.B} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 

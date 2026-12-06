@@ -32,7 +32,7 @@ SPAN_BATCH_LIMIT = Claim(
     ),
     terms=(),
     lean_identity=_lean("""
-∀ (C : Programs.GenX.MuonBatch.Cfg) (F : Programs.MatMap) (form : ∀ t, F.SpanForm C.B t)
+∀ (C : Programs.GenX.SpanBatch.Cfg) (F : Programs.MatMap) (form : ∀ t, F.SpanForm C.B t)
   (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η : ℝ), 0 < C.B →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∃ Bd : ℝ, ∀ x, |dact x| ≤ Bd) →
   (∀ b, Continuous (dl b)) →
@@ -46,12 +46,13 @@ SPAN_BATCH_LINEAR_FILTERS = Claim(
     used_by="the SGD and heavy-ball (with optional decoupled weight decay) instances of span_batch_limit",
     statement=(
         "The batch span limit applies to SGD and to heavy ball with decoupled weight decay: their coefficients "
-        "in the gradient-history span are independent of the Gram moments. For a batch-mean loss, normalize the "
-        "gradient term by 1/B without changing the decay factor."
+        "in the gradient-history span are constant in the Gram moments. The program supplies gradient sums. "
+        "For batch-mean heavy ball, use taps −lr·β^(t−s)/B on these sums and retention 1 − lr·wd, not "
+        "1 − (lr/B)·wd. For batch-mean SGD only the newest tap is nonzero, at −lr/B."
     ),
     terms=(),
     lean_identity=_lean("""
-∀ (C : Programs.GenX.MuonBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lr β wd : ℝ), 0 < C.B →
+∀ (C : Programs.GenX.SpanBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lr β wd : ℝ), 0 < C.B →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∃ Bd : ℝ, ∀ x, |dact x| ≤ Bd) →
   (∀ b, Continuous (dl b)) →
   (let F := (Programs.LinearFilter.sgd lr).mat

@@ -4,20 +4,20 @@ import TensorEngine.Proofs.Programs.Restrict
 import TensorEngine.Proofs.SpanBatch.Limit
 import TensorEngine.Proofs.SpanBatch.Trained
 
-open Finset Filter Topology
+open Finset Filter Topology MeasureTheory
 
 noncomputable section
 
 namespace TensorEngine.BatchLimit.Cfg
 
 open Programs
-open Programs.GenX (Lip)
+open Programs.GenX (Lip zG thetaStarG)
 open Programs.GenX.SpanBatch
 
 variable (c : Cfg)
 
 /-- The span program treats evaluation inputs as samples with zero loss. -/
-abbrev spanCfg : Programs.GenX.MuonBatch.Cfg := ⟨c.T, c.P, c.d, c.inp⟩
+abbrev spanCfg : Programs.GenX.SpanBatch.Cfg := ⟨c.T, c.P, c.d, c.inp⟩
 
 def spanDL (b : ℕ) : ℝ → ℝ := if b < c.B then c.dl b else fun _ => 0
 
@@ -41,12 +41,12 @@ private lemma span_init {k : ℕ} (hk : k ≤ c.d) (i : Fin n) :
     row c.spanCfg D CORE c.act c.dact c.spanDL c.spanRate (-1) Ws i k =
         c.tRw (resWs c.spanCfg_le Ws) i k := by
   have he : c.spanCfg.lay.e = c.d + 1 := rfl
-  have he' : c.spanCfg.lay.e ≤ c.spanCfg.lay.tK := by simp [Programs.GenX.MuonBatch.Lay.tK]
+  have he' : c.spanCfg.lay.e ≤ c.spanCfg.lay.tK := by simp [Programs.GenX.SpanBatch.Lay.tK]
   have hk' : k < c.spanCfg.lay.tK := by omega
-  have hc : ¬ c.spanCfg.lay.isW k := by unfold Programs.GenX.MuonBatch.Lay.isW; omega
-  have htr : c.spanCfg.lay.tTr k = false := by unfold Programs.GenX.MuonBatch.Lay.tTr; simp; omega
+  have hc : ¬ c.spanCfg.lay.isW k := by unfold Programs.GenX.SpanBatch.Lay.isW; omega
+  have htr : c.spanCfg.lay.tTr k = false := by unfold Programs.GenX.SpanBatch.Lay.tTr; simp; omega
   have hmat : c.spanCfg.lay.tMat k = ⟨k + 1, by omega⟩ := by
-    unfold Programs.GenX.MuonBatch.Lay.tMat
+    unfold Programs.GenX.SpanBatch.Lay.tMat
     rw [if_neg hc]
     exact Fin.ext (by simp; omega)
   rw [c.tRw_init _ hk]
@@ -85,9 +85,9 @@ theorem state_span (t : ℕ) :
     have hv : S.2.2.1 = V.2.2 := congrArg (fun (W : Weights n c.d) => W.2.2) ih
     have hP : (c.P : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by unfold P; have := c.hB; omega)
     have hUw (i : Fin n) (j : Fin c.d) :
-      Programs.GenX.MuonBatch.bStepU c.spanCfg c.act c.dact c.spanDL c.spanRate V.2.1 V.1 V.2.2 i j
+      Programs.GenX.SpanBatch.bStepU c.spanCfg c.act c.dact c.spanDL c.spanRate V.2.1 V.1 V.2.2 i j
         = c.stepU V.2.1 V.1 V.2.2 i j := by
-      unfold Programs.GenX.MuonBatch.bStepU BatchLimit.meanGradU stepU batchMean
+      unfold Programs.GenX.SpanBatch.bStepU BatchLimit.meanGradU stepU batchMean
       change V.1 i j - c.spanRate * n * (1 / (c.P : ℝ) * ∑ b : Fin c.P,
         netGradU c.act c.dact (c.spanDL b) V.2.1 V.1 V.2.2 (c.inp b) i j) = _
       rw [c.sum_training (fun b => netGradU c.act c.dact (c.spanDL b) V.2.1 V.1 V.2.2 (c.inp b) i j)
@@ -96,9 +96,9 @@ theorem state_span (t : ℕ) :
       unfold spanRate
       field_simp
     have hVw (i : Fin n) :
-      Programs.GenX.MuonBatch.bStepV c.spanCfg c.act c.spanDL c.spanRate V.2.1 V.1 V.2.2 i
+      Programs.GenX.SpanBatch.bStepV c.spanCfg c.act c.spanDL c.spanRate V.2.1 V.1 V.2.2 i
         = c.stepV V.2.1 V.1 V.2.2 i := by
-      unfold Programs.GenX.MuonBatch.bStepV BatchLimit.meanGradV stepV batchMean
+      unfold Programs.GenX.SpanBatch.bStepV BatchLimit.meanGradV stepV batchMean
       change V.2.2 i - c.spanRate * n * (1 / (c.P : ℝ) * ∑ b : Fin c.P,
         netGradV c.act (c.spanDL b) V.2.1 V.1 V.2.2 (c.inp b) i) = _
       rw [c.sum_training (fun b => netGradV c.act (c.spanDL b) V.2.1 V.1 V.2.2 (c.inp b) i)
@@ -125,9 +125,9 @@ theorem state_span (t : ℕ) :
     have hg : F n t S.2.1 G =
         fun i j => S.2.1 i j - c.spanLR / Real.sqrt n * gradient c.spanCfg c.act c.dact c.spanDL S.2.1 S.1 S.2.2.1 i j := by
       funext i j
-      simp only [LinearFilter.mat_sgd, sgdMat, G, Fin.val_last, if_true]
-    change (Programs.GenX.MuonBatch.bStepU c.spanCfg c.act c.dact c.spanDL c.spanRate S.2.1 S.1 S.2.2.1,
-      F n t S.2.1 G, Programs.GenX.MuonBatch.bStepV c.spanCfg c.act c.spanDL c.spanRate S.2.1 S.1 S.2.2.1) =
+      simp only [LinearFilter.sgd_mat_apply, G, Fin.val_last, if_true]
+    change (Programs.GenX.SpanBatch.bStepU c.spanCfg c.act c.dact c.spanDL c.spanRate S.2.1 S.1 S.2.2.1,
+      F n t S.2.1 G, Programs.GenX.SpanBatch.bStepV c.spanCfg c.act c.spanDL c.spanRate S.2.1 S.1 S.2.2.1) =
       (c.stepU V.2.1 V.1 V.2.2, c.stepW V.2.1 V.1 V.2.2, c.stepV V.2.1 V.1 V.2.2)
     rw [hg, hu, hw, hv]
     apply Prod.ext
@@ -169,6 +169,18 @@ def spanMoment (j : ℕ) : RV (c.spanCfg.lay.tK + 1) :=
 def spanMomentStar (j : ℕ) : ℝ :=
   limitMoment c.spanCfg D CORE c.act c.dact c.spanDL c.spanRate (-1) j
 
+/-- Empirical test average over the span G-variable rows. -/
+def spanRowAverage (f : (Fin c.spanCfg.lay.tK → ℝ) → ℝ) : RV (c.spanCfg.lay.tK + 1) :=
+  fun n Ws => (∑ i, f (rows c.spanCfg D CORE c.act c.dact c.spanDL c.spanRate (-1) Ws i)) / n
+
+/-- Gaussian row-law integral of the same test. -/
+def spanRowAverageStar (f : (Fin c.spanCfg.lay.tK → ℝ) → ℝ) : ℝ :=
+  let L := c.spanCfg.lay
+  let Φ := phi c.spanCfg D CORE c.act c.dact c.spanDL c.spanRate (-1)
+  let Ψ := psi c.spanCfg D CORE c.act c.dact c.spanDL c.spanRate (-1)
+  ∫ ξ, f (zG L.tMat L.tTr (fun _ => 1) Φ L.tK
+    (thetaStarG L.tMat L.tTr (fun _ => 1) Φ Ψ L.tK L.tK) ξ) ∂(stdPi L.tK)
+
 /-- A trained coordinate: first layer, second layer, or readout. -/
 def spanTrainedCoord (t b : ℕ) (k : Fin 3) {n : ℕ} (Ws : Idx (c.spanCfg.lay.tK + 1) n → ℝ) (i : Fin n) : ℝ :=
   let S := c.spanWeights Ws t
@@ -190,6 +202,11 @@ theorem span_moments_limit (j : ℕ) (hj : j < c.spanCfg.lay.tK) :
     ToConst (c.spanMoment j) (c.spanMomentStar j) :=
   (frozen_limit (C := c.spanCfg) (c := D) (K := CORE) (η := c.spanRate) (lam := -1)
     ha hd hdB (c.spanDL_cont hl) (fun _ _ _ _ _ _ => continuousAt_const)).1 j hj
+
+theorem span_rows_limit {f : (Fin c.spanCfg.lay.tK → ℝ) → ℝ} {L : ℝ}
+    (hf : Limits.PseudoLipschitz f L 1) : ToConst (c.spanRowAverage f) (c.spanRowAverageStar f) :=
+  (frozen_limit (C := c.spanCfg) (c := D) (K := CORE) (η := c.spanRate) (lam := -1)
+    ha hd hdB (c.spanDL_cont hl) (fun _ _ _ _ _ _ => continuousAt_const)).2 f L hf
 
 theorem span_output_limit {t b : ℕ} (ht : t ≤ c.T) (hb : b < c.P) :
     ToConst (c.spanOutput t b) (c.spanOutputStar t b) := by

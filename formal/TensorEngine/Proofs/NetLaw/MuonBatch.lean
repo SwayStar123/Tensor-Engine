@@ -14,6 +14,8 @@ open TensorEngine.BatchLimit (meanGradU meanGradW meanGradV batchMean)
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open TensorEngine.Programs.GenX.Muon (muonStep nzExec measurable_orthogonalise)
 
 variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}

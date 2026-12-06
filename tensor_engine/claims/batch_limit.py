@@ -106,20 +106,25 @@ _SPAN_HYPS = """
 """
 
 _SPAN_INIT = (
-    "Evaluation inputs are extra samples with zero loss derivative. The legacy SGD state uses the prefix "
-    "of the larger span initialization; the batch means are rescaled to keep the training step unchanged."
+    "Evaluation inputs contribute zero backward signal to the span program. Batch means are rescaled "
+    "to give the SGD step on the original training batch."
 )
 
 BATCH_MLP_T_STEPS_FREE = Claim(
     name="batch_mlp_t_steps_free",
     used_by="the joint Gram and output moments of executed batch SGD",
     statement=(
-        "Restated over SpanBatch: each output or Gram moment (including the mixed blocks) converges in "
-        "probability. The clause on all G-vars of the old encoding is dropped. " + _SPAN_INIT
+        "With Lipschitz activation, bounded Lipschitz derivative and Lipschitz loss derivatives, output and "
+        "Gram moments (including the mixed blocks) strictly below the span horizon converge in probability. "
+        "So do degree-one pseudo-Lipschitz averages of span G-variable rows. The statement does not cover "
+        "the old G-variable layout or its moments through the endpoint j = c.K; in particular, its backward "
+        "Gram slots could read the supplied loss derivative on evaluation rows. " + _SPAN_INIT
     ),
     terms=(),
     lean_identity=_SPAN_HYPS + """
-  ∀ j < c.spanCfg.lay.tK, Programs.InProb.ToConst (c.spanMoment j) (c.spanMomentStar j)
+  (∀ j < c.spanCfg.lay.tK, Programs.InProb.ToConst (c.spanMoment j) (c.spanMomentStar j)) ∧
+  (∀ (f : (Fin c.spanCfg.lay.tK → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+    Programs.InProb.ToConst (c.spanRowAverage f) (c.spanRowAverageStar f))
 """,
 )
 
@@ -127,8 +132,8 @@ BATCH_MLP_T_STEPS_EXECUTED_FREE = Claim(
     name="batch_mlp_t_steps_executed_free",
     used_by="the executed outputs of batch SGD on training and evaluation inputs",
     statement=(
-        "Restated over SpanBatch: the same executed output on each input after each fixed step "
-        "converges in probability to its span output moment. " + _SPAN_INIT
+        "Each executed output on a training or evaluation input after a fixed step converges in probability "
+        "to its span-program output moment. The executed network starts from the prefix of the span arrays. " + _SPAN_INIT
     ),
     terms=(),
     lean_identity=_SPAN_HYPS + """
@@ -140,8 +145,8 @@ BATCH_MLP_TRAINED_AVERAGES = Claim(
     name="batch_mlp_trained_averages",
     used_by="the trained first layer, second layer and readout weights of batch SGD",
     statement=(
-        "Restated over SpanBatch: Lipschitz tests of each trained coordinate (first layer, second layer or "
-        "readout) converge in probability to their span Gaussian expectations. " + _SPAN_INIT
+        "Empirical Lipschitz test averages of each trained coordinate (first layer, second layer or readout) "
+        "converge in probability to their span Gaussian expectations. " + _SPAN_INIT
     ),
     terms=(),
     lean_identity=_SPAN_HYPS + """
@@ -391,9 +396,8 @@ BATCH_MLP_TANH_LOGISTIC = Claim(
     used_by=("non-vacuity of `batch_mlp_t_steps_free` / `batch_mlp_t_steps_executed_free`: a concrete batch network "
              "whose limit holds with NO remaining hypothesis"),
     statement=(
-        "Restated over SpanBatch: tanh with per-example logistic loss satisfies the smooth output-limit "
-        "hypotheses for arbitrary labels, training inputs and evaluation inputs. The derivative and "
-        "Lipschitz identities for the labelled loss are unchanged. " + _SPAN_INIT
+        "Tanh with per-example logistic loss satisfies the smooth span output-limit hypotheses for arbitrary "
+        "labels, training inputs and evaluation inputs. The labelled loss has derivative dlogY, which is Lipschitz. " + _SPAN_INIT
     ),
     terms=(),
     lean_identity="""
@@ -412,8 +416,7 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
     name="batch_mlp_tanh_weighted",
     used_by="repeated, antipodal and zero inputs and unequal multiplicities trained by SGD: the limit is the weighted "
             "distinct batch's",
-    statement=("Restated over SpanBatch for the two limit clauses: the expanded output converges to the signed "
-               "span limit of its weighted distinct class. The exact finite-width clause is unchanged. (1) Exact, every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ s dl`: B samples, "
+    statement=("(1) At every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ s dl`: B samples, "
                "sample b has the input s_b x_(σ b) of the distinct batch c and loss derivative ℓ'_b, no evaluation "
                "inputs; c has none either, c.B ≤ B) with act(s_b z) = s_b act(z) and, if s_b ≠ 0, act'(s_b z) = "
                "act'(z), whose ℓ'_b aggregate to c's (`Programs.Agg`: ℓ'_c,u(f) = (B_c/B) Σ_(σ b = u) s_b ℓ'_b(s_b f)) "
@@ -424,9 +427,8 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
                "losses, signs s_b ∈ {1, −1, 0}, signed labels s_b y_b = κ_(σ b) when s_b ≠ 0, and m_u ≥ 1 samples of "
                "nonzero sign in class u: c is the distinct batch with labels κ_u and the class-u loss derivative "
                "weighted by B' m_u / B (`wTanhCfg`); no hypothesis beyond the fiber map (any inputs, labels, η). "
-               "Existence of the expanded batch's limit was already `batch_mlp_tanh_logistic` (SGD needs no pivot "
-               "condition, so inconsistent signed labels are covered there); the new content is its identification "
-               "with the weighted distinct batch's limit."),
+               "`batch_mlp_tanh_logistic` covers existence even for inconsistent signed labels; the identification with "
+               "the weighted distinct limit requires the stated signed-label agreement."),
     terms=(),
     lean_identity=f"""
 (∀ (c : BatchLimit.Cfg) (B : ℕ) (hB : 0 < B) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl : ℕ → ℝ → ℝ) (hE : c.E = 0)

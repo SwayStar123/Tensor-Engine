@@ -1,7 +1,7 @@
 /- Finite-width execution with an abstract coherent W-gradient history. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.SpanBatch.Cols
-import TensorEngine.Proofs.MuonBatch.Net
+import TensorEngine.Proofs.SpanBatch.Net
 import TensorEngine.Proofs.SpanBatch.RowsProg
 
 set_option linter.deprecated false
@@ -13,7 +13,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.SpanBatch
 
-open MuonBatch
 
 
 /-! ### Coordinates -/

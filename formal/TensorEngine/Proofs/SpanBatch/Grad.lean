@@ -1,6 +1,4 @@
-/- The backward maps of `Net.lean` are the gradients of the batch-mean loss L = (1/B) Σ_b ℓ(f(x_b)): the coordinate
-   derivatives of ℓ ∘ f through the executed forward ops (`Ops.linear`), for act differentiable with derivative act'
-   and ℓ differentiable with derivative ℓ' (the per-sample theorems are `BatchLimit.netGrad*_hasDerivAt`). -/
+/- Coordinate derivatives of the batch-mean loss. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.BatchLimit.Grad
 import TensorEngine.Proofs.SpanBatch.Cfg
@@ -13,7 +11,7 @@ noncomputable section
 
 open TensorEngine.BatchLimit (meanGradU meanGradW meanGradV)
 
-namespace TensorEngine.Programs.GenX.MuonBatch
+namespace TensorEngine.Programs.GenX.SpanBatch
 
 
 /-! ### The batch-mean loss -/
@@ -53,4 +51,4 @@ theorem bGradU_hasDerivAt (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d �
 
 end BatchGrad
 
-end TensorEngine.Programs.GenX.MuonBatch
+end TensorEngine.Programs.GenX.SpanBatch

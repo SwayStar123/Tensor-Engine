@@ -252,14 +252,17 @@ def test_claims_statements():
                   BATCH_RELU_TRAINED_AVERAGES_ONE_STEP, BATCH_RELU_FRESH_WITNESS, BATCH_MLP_TANH_LOGISTIC,
                   BATCH_MLP_TANH_WEIGHTED):
         assert claim.terms == () and claim.lean_scaling is None
-    # no pivot / nondegeneracy hypothesis, the stated hypotheses and caveats
+    # Smooth span convergences require no pivots.
     for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
-        ident, text = claim.lean_identity, claim.statement
+        ident = claim.lean_identity
         assert "NonDegenerate" not in ident and "Function.Injective" not in ident and "≠ 0" not in ident
         assert "Lip c.act" in ident and "Lip c.dact" in ident and "|c.dact x| ≤ Bd" in ident
-        assert "Restated over SpanBatch" in text and "zero loss derivative" in text
-    assert "PseudoLipschitz" not in BATCH_MLP_T_STEPS_FREE.lean_identity
-    assert "evaluation" in BATCH_MLP_T_STEPS_EXECUTED.statement
+    ident = BATCH_MLP_T_STEPS_FREE.lean_identity
+    assert "∀ j < c.spanCfg.lay.tK" in ident and "ToConst (c.spanMoment j) (c.spanMomentStar j)" in ident
+    assert "PseudoLipschitz f L 1" in ident and "ToConst (c.spanRowAverage f) (c.spanRowAverageStar f)" in ident
+    ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
+    assert "∀ t ≤ c.T, ∀ b < c.P" in ident and "ToConst (c.spanOutput t b) (c.spanOutputStar t b)" in ident
+    assert "b < c.P" in BATCH_MLP_T_STEPS_EXECUTED.lean_identity
     # the relu theorems are conditional on KO only; ND enters only the every-degree conclusion
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity
     assert "KinksOK" in ident and "→" in ident.split("KinksOK")[1]
@@ -274,7 +277,8 @@ def test_claims_statements():
     assert "relu'(0) = 0" in BATCH_MLP_GRADIENT.statement and "does NOT apply" in BATCH_MLP_GRADIENT.statement
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity
     assert "Lip c.act" not in ident and "pwFun c.tPhiE = c.tPhi" in ident
-    assert BATCH_MLP_TRAINED_AVERAGES.terms == () and "Lipschitz tests" in BATCH_MLP_TRAINED_AVERAGES.statement
+    ident = BATCH_MLP_TRAINED_AVERAGES.lean_identity
+    assert "Programs.GenX.Lip f" in ident and "ToConst (c.spanAverage t b k f) (c.spanAverageStar t b k f)" in ident
     # KinksOK from nonzero inputs and freshness: the limits without KinksOK; the zero-input failure is syntactic
     ko = BATCH_RELU_KINKS_OK
     imp, zero, nd = ko.lean_identity.strip().split(") ∧\n  (")          # the three conjuncts of the claim

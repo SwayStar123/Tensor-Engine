@@ -4,7 +4,7 @@ noncomputable section
 
 open Finset
 
-namespace TensorEngine.Programs.GenX.MuonBatch
+namespace TensorEngine.Programs.GenX.SpanBatch
 
 /-- The configuration: T steps of batch size B on the inputs x b ∈ ℝ^d (b < B). -/
 structure Cfg where
@@ -104,4 +104,4 @@ lemma stepOf_div_le (hB : 0 < C.B) {a : ℕ} (ha : a < C.lay.tK) : C.lay.stepOf 
   have hnb : 0 < C.lay.nb := by show 0 < C.T * C.B + C.B; omega
   exact div_le_T (C := C) (C.lay.stepOf_lt_nb hnb ha)
 
-end TensorEngine.Programs.GenX.MuonBatch
+end TensorEngine.Programs.GenX.SpanBatch

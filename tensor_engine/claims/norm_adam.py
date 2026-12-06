@@ -532,9 +532,14 @@ NORM_MLP_ADAM_GRADIENT_FACTORIZATION = Claim(
 ENTRY_NORM_PW_AVG_LIMIT = Claim(
     name="entry_norm_pw_avg_limit",
     used_by="The entry-form program limit in the normalized MLP",
-    statement=("For arbitrary entry forms with bounded Lipschitz history increments and the stated row "
-               "regularity, pseudo-Lipschitz averages of the trained program rows converge in probability "
-               "to their expectation in the ideal program in the normalized MLP."),
+    statement=(
+        "In the normalized MLP, degree-one pseudo-Lipschitz averages of trained program rows converge in "
+        "probability to their ideal row-law integrals. The backward expression is LipWF, matches the bounded "
+        "derivative map, and has no ideal mass at its kinks. The activation and the loss derivatives are Lipschitz. "
+        "The normalization map is positive and Lipschitz. "
+        "The entry forms supply bounded Lipschitz history directions U and retention c. The program uses "
+        "c times the current weight minus η U on input and readout entries and minus η U/√n on matrix entries."
+    ),
     terms=(),
     lean_identity=r"""
 ∀ (c : Programs.NormAdamExec.Cfg) (p : Programs.AdamMlp.Plan c.adam),

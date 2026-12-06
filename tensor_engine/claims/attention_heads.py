@@ -490,13 +490,13 @@ HEADS_FILTER_LIMIT = Claim(
     name="heads_filter_limit",
     used_by="fixed-head μP attention with a trained embedding and linear gradient-history updates",
     statement=("At fixed H, token count and horizon, the outputs, scores and backward signals at the attention "
-               "probabilities converge in probability as the head width grows. Matrix updates act independently on "
-               "each n × n block and are diagonal span forms with constant coefficients; embedding and readout "
+               "probabilities converge in probability as the head width grows. The same matrix filter acts independently "
+               "on each n × n block; its diagonal span coefficients are constant in the Gram moments. Embedding and readout "
                "updates are linear entry filters. The loss derivatives are Lipschitz. Includes heavy-ball momentum "
                "with decoupled weight decay in the same gauge as SGD."),
     terms=(),
     lean_identity=_lean("""
-(∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (upd : Programs.Training) (dl : Fin S → ℝ → ℝ),
+∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (upd : Programs.Training) (dl : Fin S → ℝ → ℝ),
   (∀ p, Programs.GenX.Lip (dl p)) →
   ∀ (t : Fin (T + 1)) (hd : Fin H) (p q : Fin S),
     Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d T) (4 * H)) n)
@@ -507,9 +507,7 @@ HEADS_FILTER_LIMIT = Claim(
       (§hdMomStarWith H T x upd dl ((§numbering H S d T).idx (§Tag.sc hd t p q))) ∧
     Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d T) (4 * H)) n)
       (fun _ Ws => §bPm dl hd (§exStWith x upd dl Ws t.val) x p q)
-      (§hdMomStarWith H T x upd dl ((§numbering H S d T).idx (§Tag.dp hd t p q)))) ∧
-(∀ (η β wd : ℝ), (Programs.LinearFilter.heavyBall η β wd).ent = Programs.heavyBallEnt η β wd ∧
-    (Programs.LinearFilter.heavyBall η β wd).mat = Programs.heavyBallMat η β wd)
+      (§hdMomStarWith H T x upd dl ((§numbering H S d T).idx (§Tag.dp hd t p q)))
 """),
 )
 

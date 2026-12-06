@@ -37,8 +37,8 @@ theorem filter_random_lr_limit {act dact dl : ℝ → ℝ} {B : ℝ}
     (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl)
     (U W V : ℝ → LinearFilter) {T t : ℕ} (ht : t ≤ T)
     (ηn : ∀ n, (Idx (tK T + 1) n → ℝ) → ℝ) (η0 : ℝ)
-    (hU : LinearFilter.ContinuousAt U η0) (hW : LinearFilter.ContinuousAt W η0)
-    (hV : LinearFilter.ContinuousAt V η0) (hη : CvP (matsLaw (tK T + 1)) ηn η0) :
+    (hU : LinearFilter.Cont U η0) (hW : LinearFilter.Cont W η0)
+    (hV : LinearFilter.Cont V η0) (hη : CvP (matsLaw (tK T + 1)) ηn η0) :
     CvP (matsLaw (tK T + 1)) (fun n Ws => filterOutput act dact dl T t U W V n Ws (ηn n Ws))
       (filterLimit act dact dl T t U W V η0) := by
   let φ η := filterPhi act dact dl T (U η) (W η) (V η)

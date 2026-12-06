@@ -7,7 +7,7 @@ namespace TensorEngine
 /-- An MLP with batch-mean SGD on U and v and a span update on W has outputs converging in probability at each fixed step. The W coefficients read the joint Gram matrix of left and right factors and are continuous at the corresponding limit moments. The initial matrix and each historical correction are multiplied by the applicable product of subsequent decays. No input-rank or pivot assumption is needed. The W map takes the sum of coherent per-sample gradients, so an optimizer on their mean absorbs the factor 1/B into its coefficients.
     Used by: μP output convergence for optimizers that combine coherent gradient-history factors. -/
 def span_batch_limit_identity : Prop :=
-  ∀ (C : Programs.GenX.MuonBatch.Cfg) (F : Programs.MatMap) (form : ∀ t, F.SpanForm C.B t)
+  ∀ (C : Programs.GenX.SpanBatch.Cfg) (F : Programs.MatMap) (form : ∀ t, F.SpanForm C.B t)
     (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η : ℝ), 0 < C.B →
     Programs.GenX.Lip act → Programs.GenX.Lip dact → (∃ Bd : ℝ, ∀ x, |dact x| ≤ Bd) →
     (∀ b, Continuous (dl b)) →
@@ -18,10 +18,10 @@ def span_batch_limit_identity : Prop :=
         - Programs.GenX.SpanBatch.limitMoment C (fun s => (form s).c) (Programs.GenX.SpanBatch.spanCore C form) act dact dl η (-1) (C.lay.outIdx (t * C.B + b))|})
       Filter.atTop (nhds 0)
 
-/-- The batch span limit applies to SGD and to heavy ball with decoupled weight decay: their coefficients in the gradient-history span are independent of the Gram moments. For a batch-mean loss, normalize the gradient term by 1/B without changing the decay factor.
+/-- The batch span limit applies to SGD and to heavy ball with decoupled weight decay: their coefficients in the gradient-history span are constant in the Gram moments. The program supplies gradient sums. For batch-mean heavy ball, use taps −lr·β^(t−s)/B on these sums and retention 1 − lr·wd, not 1 − (lr/B)·wd. For batch-mean SGD only the newest tap is nonzero, at −lr/B.
     Used by: the SGD and heavy-ball (with optional decoupled weight decay) instances of span_batch_limit. -/
 def span_batch_linear_filters_identity : Prop :=
-  ∀ (C : Programs.GenX.MuonBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lr β wd : ℝ), 0 < C.B →
+  ∀ (C : Programs.GenX.SpanBatch.Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lr β wd : ℝ), 0 < C.B →
     Programs.GenX.Lip act → Programs.GenX.Lip dact → (∃ Bd : ℝ, ∀ x, |dact x| ≤ Bd) →
     (∀ b, Continuous (dl b)) →
     (let F := (Programs.LinearFilter.sgd lr).mat

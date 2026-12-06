@@ -13,6 +13,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 /-- T steps, batch size B, inputs e_0, .., e_(B−1) ∈ ℝ^B. -/
 def witnessCfg (T B : ℕ) : Cfg := ⟨T, B, B, fun b k => if (k : ℕ) = b then 1 else 0⟩
 

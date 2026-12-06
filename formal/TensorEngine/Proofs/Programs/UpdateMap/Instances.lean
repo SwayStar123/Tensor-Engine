@@ -276,22 +276,6 @@ private lemma adam_window_c11 {m : ℕ} (a c : Fin m → ℝ) (hc : ∀ i, 0 < c
     rw [hP, Real.norm_eq_abs, sq_abs, mul_pow, Real.sq_sqrt (hc i).le]
   simpa only [hA, hn] using c11_comp_linear P (radial_c11 A hε)
 
-theorem sgdEnt_regular (η : ℝ) : (sgdEnt η).Regular := by
-  rw [← LinearFilter.ent_sgd]
-  exact (LinearFilter.sgd η).ent_regular
-
-theorem heavyBallEnt_regular (η β wd : ℝ) : (heavyBallEnt η β wd).Regular := by
-  rw [← LinearFilter.ent_heavyBall]
-  exact (LinearFilter.heavyBall η β wd).ent_regular
-
-theorem sgdMat_regular (η : ℝ) (B : ℕ) : (sgdMat η).Regular B := by
-  rw [← LinearFilter.mat_sgd]
-  exact (LinearFilter.sgd η).mat_regular B
-
-theorem heavyBallMat_regular (η β wd : ℝ) (B : ℕ) : (heavyBallMat η β wd).Regular B := by
-  rw [← LinearFilter.mat_heavyBall]
-  exact (LinearFilter.heavyBall η β wd).mat_regular B
-
 /-- Stabilized Adam is weighted C¹,¹ jointly in the entry and its history. -/
 theorem adamEnt_regular (η β1 : ℝ) {β2 ε : ℝ} (hε : 0 < ε) (hb0 : 0 < β2) (hb1 : β2 < 1) :
     (adamEnt η β1 β2 ε).Regular := by

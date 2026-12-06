@@ -14,6 +14,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Attention
 import TensorEngine.Proofs.AttentionBasic
 import TensorEngine.Proofs.AttnCalc.Softmax
+import TensorEngine.Proofs.AttnCalc.SoftmaxSemidefinite
 import TensorEngine.Proofs.AttnCalc2.SelfContract
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttnCond.Gaussian

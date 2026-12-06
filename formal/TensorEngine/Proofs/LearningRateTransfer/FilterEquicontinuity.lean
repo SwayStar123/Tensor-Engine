@@ -173,7 +173,8 @@ private lemma first_step {t n : ℕ} (ht : t < T) (Ws : State n → ℝ) (η : �
       ∑ s : Fin (t + 1), (U η).tap t s * (X s n Ws η i * dact (F s n Ws η i)) := by
   simp only [first, state, netH1_input]
   rw [filterState_succ _ _ _ _ _ _ _ _ ht]
-  simp only [historyStep, LinearFilter.ent, Matrix.cons_val_zero, mul_one, netH1_input] <;> rfl
+  simp only [trainHistoryStep, historyStep_apply, trainCoherentGrad, LinearFilter.ent,
+    Matrix.cons_val_zero, mul_one, netH1_input]
 
 private lemma last_step {t n : ℕ} (ht : t < T) (Ws : State n → ℝ) (η : ℝ) (i : Fin n) :
     R (t + 1) n Ws η i = (V η).decay t * R t n Ws η i +
@@ -218,8 +219,8 @@ theorem regular {I : Set ℝ} (hI : IsCompact I) {κ : ℝ} (hκ : 0 ≤ κ)
     (hd : ∀ x y, |dact x - dact y| ≤ κ * |x - y|)
     (hl : ∀ x y, |dl x - dl y| ≤ κ * |x - y|)
     (hab : ∀ x, |act x| ≤ κ) (hdb : ∀ x, |dact x| ≤ κ)
-    (hU : ∀ η, LinearFilter.ContinuousAt U η) (hW : ∀ η, LinearFilter.ContinuousAt W η)
-    (hV : ∀ η, LinearFilter.ContinuousAt V η) :
+    (hU : ∀ η, LinearFilter.Cont U η) (hW : ∀ η, LinearFilter.Cont W η)
+    (hV : ∀ η, LinearFilter.Cont V η) :
     ∀ t ≤ T, Regular (act := act) (dact := dact) (dl := dl) (T := T) U W V I t := by
   have coeff (c : ℝ → ℝ) (h : ∀ η, ContinuousAt c η) :=
     Control.rate (M := tK T + 1) hI (continuous_iff_continuousAt.mpr h).continuousOn

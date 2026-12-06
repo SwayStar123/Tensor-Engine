@@ -8,7 +8,6 @@ open Finset
 
 namespace TensorEngine.Programs.GenX.SpanBatch
 
-open MuonBatch
 
 lemma factor_col {t B : ℕ} (p : Factor t B) : (finProdFinEquiv p).val = p.1.val * B + p.2.val := by
   change p.2.val + B * p.1.val = _

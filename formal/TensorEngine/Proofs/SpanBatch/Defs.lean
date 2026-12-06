@@ -10,7 +10,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.SpanBatch
 
-open MuonBatch (Cfg col_lt col_lt' col_lt'' col_lt''')
 
 /-- A step core in flattened column order. -/
 abbrev Core (B : ℕ) :=

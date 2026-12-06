@@ -28,7 +28,7 @@ private lemma sgdOpt_step {n : ℕ} (act dact φ dφ : ℝ → ℝ) (c η : ℝ)
     have hroot : Real.sqrt n ≠ 0 := (Real.sqrt_ne_zero (by positivity)).2 hn
     field_simp
   unfold MoeOpt.step moeSgdOpt moeCohGrad moeSgdStep
-  dsimp only [Programs.sgdEnt, wU, wQ, wW, wW2, wv]
+  simp only [Programs.LinearFilter.sgd_ent_apply, wU, wQ, wW, wW2, wv]
   congr 1
   · funext i l
     ring
@@ -37,10 +37,10 @@ private lemma sgdOpt_step {n : ℕ} (act dact φ dφ : ℝ → ℝ) (c η : ℝ)
       ring
     · congr 1
       · funext e i j
-        simp only [Programs.sgdMat, h i]
+        simp only [Programs.LinearFilter.sgd_mat_apply, h i]
       · congr 1
         · funext e i j
-          simp only [Programs.sgdMat, h i]
+          simp only [Programs.LinearFilter.sgd_mat_apply, h i]
         · funext i
           ring
 

@@ -29,9 +29,9 @@ import TensorEngine.Axioms.NonSmooth
 import TensorEngine.Axioms.Rates
 import TensorEngine.Axioms.Dropout
 import TensorEngine.Axioms.BatchLimit
+import TensorEngine.Axioms.SpanBatch
 import TensorEngine.Axioms.AdamBatch
 import TensorEngine.Axioms.MuonBatch
-import TensorEngine.Axioms.SpanBatch
 import TensorEngine.Axioms.AdamRelu
 import TensorEngine.Axioms.AttentionAdam
 import TensorEngine.Axioms.NormLimit
@@ -83,6 +83,7 @@ import TensorEngine.Axioms.Soundness
 import TensorEngine.Axioms.AdamSde
 import TensorEngine.Axioms.AdamSdeLimit
 import TensorEngine.Axioms.AdamSdeVariants
+import TensorEngine.Axioms.MuonSusceptibility
 import TensorEngine.Axioms.StreamTransport
 import TensorEngine.Axioms.UniformInTime
 import TensorEngine.Axioms.CLT
@@ -99,7 +100,6 @@ import TensorEngine.Axioms.HyperFeedback
 import TensorEngine.Axioms.HyperDepth
 import TensorEngine.Axioms.Readouts
 import TensorEngine.Axioms.Decay
-import TensorEngine.Axioms.MuonSusceptibility
 import TensorEngine.Axioms.RouteFlips
 import TensorEngine.Axioms.FilterKernels
 import TensorEngine.Axioms.FilterWitnesses

@@ -9,7 +9,7 @@
    from the rows and events of the executed program `Xexec` (`run_identity`). The program's G-vars are the
    executed ops on these inputs (`aA_fI`, `aA_bI`). -/
 import TensorEngine.Proofs.Programs.Adam.History
-import TensorEngine.Proofs.Programs.UpdateMap.Action
+import TensorEngine.Proofs.Programs.Outer.Basic
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Congr

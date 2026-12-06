@@ -13,6 +13,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open TensorEngine.Programs.GenX.Muon (PlxM nzExec nzClip)
 
 section PL

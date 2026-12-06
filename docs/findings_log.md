@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-06 — Scope of the batch SGD span limit
+
+The smooth batch-SGD limit now concerns span G-variable rows and the output and Gram moments strictly below
+the span horizon. It no longer states the old layout's G-variable LLN or convergence of its moments through
+`j = c.K` inclusive; that endpoint can read a nonzero first-layer Gram moment. Its backward Gram slots read the
+supplied `dl` even on evaluation rows, unlike the zero evaluation-row backward signals of the span program.
+Those layout-dependent quantities are not read by the executed SGD step. The executed-output and marginal
+trained-coordinate scope is unchanged, and the iid network-law claim still gives the original limit constants.
+
 ## 2026-12-06 — Fixed-memory rules and the head limit over the step map (P440)
 
 P440 (astra xhigh, sol; refereed: `results/pro_answers/P440-referee.md`) asked for both as one theorem over a step map.

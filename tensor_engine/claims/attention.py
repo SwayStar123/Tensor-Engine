@@ -13,7 +13,7 @@ from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
 # shared bridge to ℝ (`OpsReal.lean`)
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic", "Mathlib.LinearAlgebra.Matrix.PosDef",
                                  "TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -536,9 +536,21 @@ ATTEND_BACKWARD_PROBS = Claim(
 """,
 )
 
+SOFTMAX_JACOBIAN_SEMIDEFINITE = Claim(
+    name="softmax_jacobian_semidefinite",
+    statement="The softmax Jacobian lies between zero and half the identity in positive semidefinite order.",
+    used_by="primitives.softmax.causal_softmax (uniform Jacobian bound for the head-particle stability estimate)",
+    terms=(),
+    lean_identity="""
+∀ (n : ℕ) (p : Fin n → ℝ), (∀ i, 0 ≤ p i) → (∑ i, p i) = 1 →
+  let J := Matrix.diagonal p - Matrix.vecMulVec p p
+  J.PosSemidef ∧ ((1 / 2 : ℝ) • (1 : Matrix (Fin n) (Fin n) ℝ) - J).PosSemidef
+""",
+)
+
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
           CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, SOFTMAX_UNIFORM_INIT, SOFTMAX_DERIVATIVE,
-          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS)
+          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS, SOFTMAX_JACOBIAN_SEMIDEFINITE)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the backward maps
 # are the adjoints of the forward ops' derivatives (and the softmax map its Jacobian-vector product)

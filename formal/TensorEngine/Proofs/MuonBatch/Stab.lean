@@ -4,6 +4,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open Muon (nzExec)
 
 /-- Muon's core is continuous wherever its normalization is continuous. -/

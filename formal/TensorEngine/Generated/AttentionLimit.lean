@@ -6,7 +6,7 @@ import TensorEngine.Proofs.UpdateActions.Adam
 
 namespace TensorEngine
 
-/-- For fixed tokens and training horizon, the output, scores and gradient at the attention probabilities of a causal softmax head converge in probability. Its matrix updates are diagonal span forms with constant coefficients, its readout uses a linear entry filter, and the loss derivatives are Lipschitz. The token embeddings are fixed. Heavy ball with decoupled weight decay is an instance.
+/-- For fixed tokens and training horizon, the output, scores and backward signals at the attention probabilities of a causal softmax head converge in probability. One matrix filter is shared across Q, K, V and O; its diagonal span coefficients are constant in the Gram moments. The readout uses a linear entry filter and the loss derivatives are Lipschitz. The token embeddings are fixed. Heavy ball with decoupled weight decay is an instance.
     Used by: the fixed-embedding single-head limit with linear gradient-history updates. -/
 def attention_filter_limit_identity : Prop :=
   ∀ {S d T : ℕ} (x : Fin S → Fin d → ℝ) (upd : Programs.Training) (dl : Fin S → ℝ → ℝ),

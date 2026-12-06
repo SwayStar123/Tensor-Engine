@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.UpdateMap.History
-import TensorEngine.Proofs.Programs.UpdateMap.Action
 import TensorEngine.Proofs.Programs.Outer.Basic
 import TensorEngine.Proofs.Programs.InProb.Outer
 

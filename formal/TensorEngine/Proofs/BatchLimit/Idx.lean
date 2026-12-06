@@ -43,8 +43,6 @@ lemma bsz_mul_lt {s t : ℕ} (h : s < t) : c.bsz * s + c.bsz ≤ c.bsz * t := by
 
 lemma bsz_mul_le {s t : ℕ} (h : s ≤ t) : c.bsz * s ≤ c.bsz * t := Nat.mul_le_mul_left c.bsz h
 
-lemma N_lt_bsz : c.N < c.bsz := by unfold bsz; omega
-
 lemma posOf_fIdx (s : ℕ) : c.posOf (c.fIdx s) = c.N := c.posOf_eq (by unfold bsz; omega)
 lemma stepOf_fIdx (s : ℕ) : c.stepOf (c.fIdx s) = s := c.stepOf_eq (by unfold bsz; omega)
 lemma posOf_bIdx (s : ℕ) : c.posOf (c.bIdx s) = 2 * c.N + 2 := c.posOf_eq (by unfold bsz; omega)
@@ -74,8 +72,6 @@ lemma bS_le_fIdx (s : ℕ) : c.bS s ≤ c.fIdx s := by unfold bS fIdx; omega
 
 lemma bIdx_lt_bS {r s : ℕ} (h : r < s) : c.bIdx r < c.bS s := c.idx_lt_bS (by unfold bsz; omega) h
 
-lemma outIdx_lt_bS {r s : ℕ} (h : r < s) : c.outIdx r < c.bS s := c.idx_lt_bS (by unfold bsz; omega) h
-
 lemma qIdx_lt_bIdx {q : ℕ} (hq : q < c.N) (r : ℕ) : c.qIdx q r < c.bIdx r := by unfold qIdx bIdx; omega
 
 lemma pIdx_lt_fIdx {r : ℕ} (hr : r < c.N) (s : ℕ) : c.pIdx r s < c.fIdx s := by unfold pIdx fIdx; omega
@@ -85,8 +81,6 @@ lemma fIdx_lt_bIdx (s : ℕ) : c.fIdx s < c.bIdx s := by unfold fIdx bIdx; omega
 lemma outIdx_lt_bIdx (s : ℕ) : c.outIdx s < c.bIdx s := by unfold outIdx bIdx; omega
 lemma fIdx_lt_qIdx {r : ℕ} (hr : r < c.N) (s : ℕ) : c.fIdx s < c.qIdx r s := by unfold fIdx qIdx; omega
 lemma outIdx_lt_qIdx {r : ℕ} (hr : r < c.N) (s : ℕ) : c.outIdx s < c.qIdx r s := by unfold outIdx qIdx; omega
-lemma pIdx_lt_fIdx' {r : ℕ} (hr : r < c.N) (s : ℕ) : c.pIdx r s < c.fIdx s := c.pIdx_lt_fIdx hr s
-
 lemma fIdx_lt_fIdx {r s : ℕ} (h : r < s) : c.fIdx r < c.fIdx s := by
   have := c.bsz_mul_lt h; have := c.bsz_pos; unfold fIdx; omega
 lemma outIdx_lt_fIdx {r s : ℕ} (h : r < s) : c.outIdx r < c.fIdx s := by
@@ -103,7 +97,6 @@ lemma o_le_bS (s : ℕ) : c.o ≤ c.bS s := by unfold bS; omega
 /-- The readout weights g_d come before every block. -/
 lemma d_lt_fIdx (s : ℕ) : c.d < c.fIdx s := by unfold fIdx o; omega
 lemma d_lt_bIdx (s : ℕ) : c.d < c.bIdx s := by unfold bIdx o; omega
-lemma d_lt_bS (s : ℕ) : c.d < c.bS s := by unfold bS o; omega
 lemma j_lt_bS {j : ℕ} (hj : j < c.d) (s : ℕ) : j < c.bS s := by unfold bS o; omega
 
 /-- Instruction index of block s ≤ T-th... : every instruction of block s < nb is below K. -/

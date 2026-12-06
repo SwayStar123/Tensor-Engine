@@ -64,7 +64,7 @@ def ema (β : ℝ) {t : ℕ} (g : Fin t → ℝ) : ℝ := ∑ r : Fin t, (1 - β
 def adS {t : ℕ} (g : Fin t → ℝ) : ℝ :=
   Training.adamUpd c.β₁ c.β₂ c.ε t (ema c.β₁ g) (ema c.β₂ fun r => g r * g r)
 
-/-- The entry forms of the MLP's three trainable groups. -/
+/-- Entry forms supply retention and directions; the program multiplies their increments by −η. -/
 class Plan (c : Cfg) where
   matrix : Σ F : MatMap, F.EntryForm
   input : Σ f : EntMap, f.EntryForm
@@ -75,7 +75,7 @@ class Plan (c : Cfg) where
   input_keep : noDecay = true → input.2.c = 1
   readout_keep : noDecay = true → readout.2.c = 1
 
-/-- Use a supplied matrix form and input and readout entry forms. -/
+/-- Use the supplied forms for retention and the unscaled directions. -/
 def Plan.ofForms {F : MatMap} {U V : EntMap} (m : F.EntryForm) (u : U.EntryForm) (v : V.EntryForm) : Plan c where
   matrix := ⟨F, m⟩
   input := ⟨U, u⟩

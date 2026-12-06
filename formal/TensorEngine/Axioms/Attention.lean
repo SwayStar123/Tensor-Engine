@@ -26,6 +26,7 @@ namespace TensorEngine
 #print axioms attend_backward_values_scaling_holds
 #print axioms attend_backward_probs_identity_holds
 #print axioms attend_backward_probs_scaling_holds
+#print axioms softmax_jacobian_semidefinite_identity_holds
 #print axioms Ops.causalSoftmaxRow_eq
 #print axioms Ops.causalSoftmaxRow_sum
 #print axioms contract_vjp

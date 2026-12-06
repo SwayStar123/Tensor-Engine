@@ -764,7 +764,8 @@ ENTRY_FORM_OUTER_LLN = Claim(
     statement=("An entry-form update W ← c W + U(history)/√n with bounded Lipschitz U has outer kernel "
                "Q(u,w) = Σ_(s<t) c^(t−1−s) U_s(P(u,w)_(≤s)) × w_coord. If the pairing P satisfies "
                "the bilinear norm bounds and the rows obey the degree-one pseudo-Lipschitz LLN, the empirical "
-               "outer average is mean-square close in probability to the conditional expectation of Q."),
+               "mean squared error between the empirical outer averages and the integral of Q over the limit row law "
+               "converges to zero in probability."),
     terms=(),
     lean_identity="""
 ∀ {F : Programs.MatMap} (a : F.EntryForm), Programs.BddLip a.U → ∀ {K t M : ℕ}

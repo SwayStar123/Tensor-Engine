@@ -11,7 +11,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.SpanBatch
 
-open MuonBatch (Cfg)
 
 open Limits (PseudoLipschitz)
 

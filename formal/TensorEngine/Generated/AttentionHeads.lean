@@ -198,10 +198,10 @@ def heads_step2_tokens_identity : Prop :=
         Programs.AttnNet.Step2G.xRep 2 2)
       (32 * H * (H ^ 2 + 3) / 81))
 
-/-- At fixed H, token count and horizon, the outputs, scores and backward signals at the attention probabilities converge in probability as the head width grows. Matrix updates act independently on each n × n block and are diagonal span forms with constant coefficients; embedding and readout updates are linear entry filters. The loss derivatives are Lipschitz. Includes heavy-ball momentum with decoupled weight decay in the same gauge as SGD.
+/-- At fixed H, token count and horizon, the outputs, scores and backward signals at the attention probabilities converge in probability as the head width grows. The same matrix filter acts independently on each n × n block; its diagonal span coefficients are constant in the Gram moments. Embedding and readout updates are linear entry filters. The loss derivatives are Lipschitz. Includes heavy-ball momentum with decoupled weight decay in the same gauge as SGD.
     Used by: fixed-head μP attention with a trained embedding and linear gradient-history updates. -/
 def heads_filter_limit_identity : Prop :=
-  (∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (upd : Programs.Training) (dl : Fin S → ℝ → ℝ),
+  ∀ {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (upd : Programs.Training) (dl : Fin S → ℝ → ℝ),
     (∀ p, Programs.GenX.Lip (dl p)) →
     ∀ (t : Fin (T + 1)) (hd : Fin H) (p q : Fin S),
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n)
@@ -212,8 +212,6 @@ def heads_filter_limit_identity : Prop :=
         (Programs.Heads.hdMomStarWith H T x upd dl ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.sc hd t p q))) ∧
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n)
         (fun _ Ws => Programs.Heads.bPm dl hd (Programs.Heads.exStWith x upd dl Ws t.val) x p q)
-        (Programs.Heads.hdMomStarWith H T x upd dl ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.dp hd t p q)))) ∧
-  (∀ (η β wd : ℝ), (Programs.LinearFilter.heavyBall η β wd).ent = Programs.heavyBallEnt η β wd ∧
-      (Programs.LinearFilter.heavyBall η β wd).mat = Programs.heavyBallMat η β wd)
+        (Programs.Heads.hdMomStarWith H T x upd dl ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.dp hd t p q)))
 
 end TensorEngine

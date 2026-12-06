@@ -10,6 +10,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open TensorEngine.Programs.GenX.Muon (coreIter nsCore gramTr gramN nzExec)
 
 section RowFns
@@ -52,6 +54,11 @@ lemma gramB_congr (m m' : ℕ → ℝ) {N : ℕ} (hN : N ≤ C.lay.S)
     exact h _ (C.lay.lt_bS' (pos2_lt_bsz (by omega)) (by omega))
   exact ⟨hgx, hgd⟩
 
+lemma tauB_congr {C : Cfg} {μ : ℝ} (m m' : ℕ → ℝ) {w : ℕ} (hw : (w + 1) * C.B ≤ C.lay.S)
+    (h : ∀ b < C.lay.bS ((w + 1) * C.B), m b = m' b) : tauB C μ m w = tauB C μ m' w := by
+  obtain ⟨hx, hd⟩ := gramB_congr m m' hw h
+  simp only [tauB, hx, hd]
+
 /-- The core of step w reads the moments below the start of block (w + 1) B only. -/
 lemma coreB_congr (m m' : ℕ → ℝ) {w : ℕ} (hw : (w + 1) * C.B ≤ C.lay.S)
     (h : ∀ b < C.lay.bS ((w + 1) * C.B), m b = m' b) :
@@ -68,12 +75,6 @@ lemma h1B_congr2 (u u' m m' : ℕ → ℝ) :
     ∀ p < C.lay.nb, (∀ i < C.lay.bS p, u i = u' i) → (∀ b < C.lay.bS p, m b = m' b) →
       h1B C μ ks nz act dact η lam u m p = h1B C μ ks nz act dact η lam u' m' p :=
   SpanBatch.h1_congr (core_causal C μ ks nz) u u' m m'
-
-lemma h2B_congr2 (u u' m m' : ℕ → ℝ) :
-    ∀ p < C.lay.nb, (∀ i ≤ C.lay.fIdx p, u i = u' i) → (∀ b < C.lay.fIdx p, m b = m' b) →
-      h2B C μ ks nz act dact dl η lam u m p = h2B C μ ks nz act dact dl η lam u' m' p ∧
-        vB C μ ks nz act dact dl η lam u m p = vB C μ ks nz act dact dl η lam u' m' p :=
-  SpanBatch.h2_congr (core_causal C μ ks nz) u u' m m'
 
 lemma d2B_congr2 (u u' m m' : ℕ → ℝ) {p : ℕ} (hp : p < C.lay.nb) (hu : ∀ i ≤ C.lay.fIdx p, u i = u' i)
     (hm : ∀ b ≤ C.lay.outIdx p, m b = m' b) :

@@ -77,15 +77,16 @@ theorem entryWeight (c : Cfg) (lr : ℝ) {C : ℝ} (hC : 0 < C) (w m v g G : ℕ
     (fun s hs => by rw [vstep, hg s hs]) (fun s _ => wstep s)).2.2
 
 /-- The stateful Adam step is its entry update on the coherent prefix. -/
-theorem entryStep (c : Cfg) (lr : ℝ) {C : ℝ} (hC : 0 < C) (w m v g G : ℕ → ℝ)
+theorem entryStep (c : Cfg) (lr : ℝ) {C : ℝ} (hC : 0 < C) (w m v G : ℕ → ℝ)
     (hm : m 0 = 0) (hv : v 0 = 0)
-    (mstep : ∀ s, m (s + 1) = c.β₁ * m s + (1 - c.β₁) * g s)
-    (vstep : ∀ s, v (s + 1) = c.β₂ * v s + (1 - c.β₂) * (g s * g s))
-    (wstep : ∀ s, w (s + 1) =
-      w s - lr * Training.adamUpd c.β₁ c.β₂ (c.ε / C) (s + 1) (m (s + 1)) (v (s + 1)))
-    (hg : ∀ s, g s = G s / C) (t : ℕ) :
+    (hstep : ∀ s,
+      m (s + 1) = c.β₁ * m s + (1 - c.β₁) * (G s / C) ∧
+      v (s + 1) = c.β₂ * v s + (1 - c.β₂) * (G s / C * (G s / C)) ∧
+      w (s + 1) = w s - lr * Training.adamUpd c.β₁ c.β₂ (c.ε / C) (s + 1) (m (s + 1)) (v (s + 1)))
+    (t : ℕ) :
     w (t + 1) = adamEnt lr c.β₁ c.β₂ c.ε t (w t) (fun r => G r) := by
-  have hw (s : ℕ) := entryWeight c lr hC w m v g G hm hv mstep vstep wstep (t := s) (fun r _ => hg r)
+  have hw (s : ℕ) := (entryTrace c lr hC w m v G hm hv (t := s) (fun r _ => (hstep r).1)
+    (fun r _ => (hstep r).2.1) (fun r _ => (hstep r).2.2)).2.2
   rw [hw (t + 1), hw t, adamEnt, adamHist_eq_adS c, Fin.sum_univ_castSucc]
   simp only [Fin.val_castSucc, Fin.val_last]
   ring

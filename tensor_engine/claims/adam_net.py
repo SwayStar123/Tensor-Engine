@@ -294,10 +294,12 @@ ADAM_NET_SMALL_LR_POSITIVITY = Claim(
 ENTRY_NET_AVG_SEQ = Claim(
     name="entry_net_avg_seq",
     used_by="The entry-form width limit of the tagged network program",
-    statement=("In the tagged IR, arbitrary entry forms with bounded Lipschitz history increments have "
-               "a program width limit along a convergent bounded sequence of rate multipliers. Each "
-               "degree-one pseudo-Lipschitz average of regular trained rows converges in probability "
-               "to its ideal expectation at the limiting rate multiplier."),
+    statement=(
+        "In the tagged IR, degree-one pseudo-Lipschitz averages of regular trained program rows converge in "
+        "probability to their ideal integrals along a bounded rate multiplier sequence ηₙ → η₀. Each group "
+        "retains c times its current weight. A matrix group k adds −ηₙ·mlr(k)·U/√n and a vector group v adds "
+        "−ηₙ·vlr(v)·U, with bounded Lipschitz coherent-history directions U."
+    ),
     terms=(),
     lean_identity=r"""
 ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat]

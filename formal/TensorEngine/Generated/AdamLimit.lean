@@ -6,7 +6,7 @@ import TensorEngine.Proofs.Programs.Adam.Pivots
 
 namespace TensorEngine
 
-/-- For arbitrary entry forms with bounded Lipschitz history increments and the stated row regularity, pseudo-Lipschitz averages of the trained program rows converge in probability to their expectation in the ideal program in the single-input MLP.
+/-- In the single-input MLP on (1, 0), degree-one pseudo-Lipschitz averages of trained program rows converge in probability to their ideal row-law integrals. The backward expression is LipWF, matches the bounded derivative map, and has no ideal mass at its kinks. The activation and the loss derivatives are Lipschitz. The entry forms supply bounded Lipschitz history directions U and retention c. The program uses c times the current weight minus η U on input and readout entries and minus η U/√n on matrix entries.
     Used by: The entry-form program limit in the single-input MLP. -/
 def entry_mlp_pw_avg_limit_identity : Prop :=
   ∀ (c : Programs.AdamMlp.Cfg) (p : Programs.AdamMlp.Plan c),

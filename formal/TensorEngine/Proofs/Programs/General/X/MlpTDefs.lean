@@ -7,6 +7,7 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 import TensorEngine.Proofs.Programs.UpdateMap.LinearFilter
+import TensorEngine.Proofs.Programs.UpdateMap.History
 
 noncomputable section
 
@@ -82,7 +83,7 @@ lemma h1F_succ (u m : ℕ → ℝ) (t : ℕ) :
     h1F act dact η T u m (t + 1) = h1F act dact η T u m t
       - η * (u (bIdx T t) - η * ∑ r : Fin t, m (qIdx T r t) * act (h1F act dact η T u m r))
         * dact (h1F act dact η T u m t) := by
-  rw [h1F, filterH1, LinearFilter.ent_sgd, sgdEnt]
+  rw [h1F, filterH1, LinearFilter.sgd_ent_apply]
   simp only [LinearFilter.base_sgd, one_mul, Fin.val_last, LinearFilter.weight_sgd, ← Finset.mul_sum]
   ring
 
@@ -154,17 +155,21 @@ end MlpT
 /-- The trainable arrays of the finite-width network. -/
 abbrev NetState (n : ℕ) := (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)
 
-/-- The update maps act on the gradients with their μP width factors removed. -/
-def historyStep (act dact dl : ℝ → ℝ) (U : EntMap) (W : MatMap) (V : EntMap)
-    {n : ℕ} (t : ℕ) (state : ℕ → NetState n) : NetState n :=
-  let u := fun s => (state s).1
-  let w := fun s => (state s).2.1
-  let v := fun s => (state s).2.2
+/-- Coherent gradients on the single training input (1, 0). -/
+def trainCoherentGrad (act dact dl : ℝ → ℝ) {n : ℕ} (s : NetState n) : NetState n :=
+  let (u, w, v) := s
   let x : Fin 2 → ℝ := ![1, 0]
-  (fun i j => U t (u t i j) fun s => netDx1 act dact dl (w s) (u s) (v s) x i *
-      dact (netH1 (u s) x i) * x j,
-    W n t (w t) fun s i j => netDelta2 act dact dl (w s) (u s) (v s) x i * act (netH1 (u s) x j),
-    fun i => V t (v t i) fun s => dl (netOut act (w s) (u s) (v s) x) * act (netH2 act (w s) (u s) x i))
+  (fun i j => netDx1 act dact dl w u v x i * dact (netH1 u x i) * x j,
+    fun i j => netDelta2 act dact dl w u v x i * act (netH1 u x j),
+    fun i => dl (netOut act w u v x) * act (netH2 act w u x i))
+
+/-- The updates act on coherent gradients with the μP width factors removed. -/
+def trainHistoryStep (act dact dl : ℝ → ℝ) (U : EntMap) (W : MatMap) (V : EntMap)
+    {n : ℕ} (t : ℕ) (state : ℕ → NetState n) : NetState n :=
+  let grad := fun r : Fin (t + 1) => trainCoherentGrad act dact dl (state r)
+  (fun i j => historyStep (fun s => s.1 i j) U t (state t) grad,
+    historyStep (fun s => s.2.1) (W n) t (state t) grad,
+    fun i => historyStep (fun s => s.2.2 i) V t (state t) grad)
 
 section Exec
 

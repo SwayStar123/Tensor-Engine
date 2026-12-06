@@ -1,11 +1,8 @@
 /- Update maps: one optimizer step as a causal function of a weight's current value and its coherent gradient
    history (the gradient rescaled to Θ(1) per entry for a gradient aligned with the weight's inputs), entry by entry
    on vector-like weights (`EntMap`) and per n × n matrix (`MatMap`). A recursive state (momentum, Adam's moments) is a
-   function of the history. The regularity each limit theorem reads of a map:
-   * R (`EntMap.Regular`, `MatMap.Regular`): weighted C^{1,1} entry maps, span-form matrix maps with locally C^{1,1}
-     coefficients in the factors' Gram moments (the top-k fluctuation CLT);
-   * `MatMap.SpanForm` alone, with coefficients continuous at the limit moments (the frozen-program LLN);
-   * `MatMap.EntryForm` with a bounded Lipschitz history map (the outer-function LLN of the Adam programs). -/
+   function of the history. The properties below distinguish weighted C^{1,1} entry maps, locally C^{1,1}
+   span forms, span forms continuous at particular Gram moments, and entry forms with bounded Lipschitz histories. -/
 import Mathlib.Analysis.Calculus.FDeriv.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Ops.Updates
@@ -91,36 +88,12 @@ structure EntMap.EntryForm (f : EntMap) where
 def BddLip (U : (t : ℕ) → (Fin (t + 1) → ℝ) → ℝ) : Prop :=
   ∀ t, ∃ C L : ℝ, (∀ g, |U t g| ≤ C) ∧ ∀ g g', |U t g - U t g'| ≤ L * ‖g - g'‖
 
-/-! ### Standard maps at the μP rates: an entry moves by `η` times its update, an n × n matrix by `η / √n` times it -/
-
-/-- Heavy-ball momentum (torch's SGD, dampening 0) with decoupled weight decay `wd`, on one entry. -/
-def heavyBallEnt (η β wd : ℝ) : EntMap :=
-  fun t w g => (1 - η * wd) * w - η * ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) * g s
-
-/-- Heavy-ball momentum with decoupled weight decay on an n × n matrix. -/
-def heavyBallMat (η β wd : ℝ) : MatMap :=
-  fun n t W G i j => (1 - η * wd) * W i j - η / Real.sqrt n * ∑ s : Fin (t + 1), β ^ (t - (s : ℕ)) * G s i j
-
-/-- SGD on one entry. -/
-def sgdEnt (η : ℝ) : EntMap := fun t w g => w - η * g (Fin.last t)
-
-/-- SGD on an n × n matrix. -/
-def sgdMat (η : ℝ) : MatMap := fun n t W G i j => W i j - η / Real.sqrt n * G (Fin.last t) i j
-
 /-- Adam's bias-corrected update of a history (`Ops.adamUpdate` at step `t + 1`). -/
 def adamHist (β1 β2 ε : ℝ) (t : ℕ) (g : Fin (t + 1) → ℝ) : ℝ :=
   Ops.adamUpdate β1 β2 ε (fun j => if h : 0 < j ∧ j ≤ t + 1 then g ⟨j - 1, by omega⟩ else 0) (t + 1)
 
 /-- Bias-corrected Adam on one entry. -/
 def adamEnt (η β1 β2 ε : ℝ) : EntMap := fun t w g => w - η * adamHist β1 β2 ε t g
-
-/-- Adam on a vector entry is in entry form. -/
-def adamEnt_entryForm (η β1 β2 ε : ℝ) : (adamEnt η β1 β2 ε).EntryForm where
-  c := 1
-  U t g := -η * adamHist β1 β2 ε t g
-  eq t w g := by
-    simp only [adamEnt]
-    ring
 
 /-- Bias-corrected entrywise Adam on an n × n matrix. -/
 def adamMat (η β1 β2 ε : ℝ) : MatMap :=

@@ -332,10 +332,9 @@ _BCONCL = f"""  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ 
 
 BATCH_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="batch_mlp_t_steps_network_law",
-    used_by="the original batch-layout limit constants under the network's own iid-Gaussian initialization",
+    used_by="convergence of batch-SGD outputs and trained-coordinate averages under iid Gaussian weights",
     statement=("Executed batch SGD converges under the iid network law: independent U, W and v with iid N(0, 1) "
-               "entries (`GenX.netLawD`). This identity retains the original layout's limit formulas. The network is "
-               "trained by t ≤ T executed batch SGD steps (`BatchLimit.Cfg.netRun`: `stepU/W/V` from any weights). "
+               "entries (`GenX.netLawD`). The network is trained by t ≤ T executed batch SGD steps (`BatchLimit.Cfg.netRun`: `stepU/W/V` from any weights). "
                "Same hypotheses (act, act' Lipschitz, act' bounded, every ℓ'_b Lipschitz; no pivot or rank "
                "condition; non-vacuity: `batch_mlp_tanh_logistic`). Then on every batch or evaluation input b < B + E "
                "the output converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first "
@@ -490,7 +489,7 @@ MUON_BATCH_NETWORK_LAW = Claim(
                "whose law is `netLawD`; Newton–Schulz is continuous, so the run is measurable."),
     terms=(),
     lean_identity=muon_batch_ns("""
-∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
+∀ (C : Programs.GenX.SpanBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
   (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) →
   ∀ t ≤ C.T, ∀ b < C.B,

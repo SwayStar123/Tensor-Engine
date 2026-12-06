@@ -4,7 +4,7 @@
    of the training inputs is nonsingular and act' ≠ 0, so one can move the h1 of one column without moving the h1 of
    the earlier columns. -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.MuonBatch.PivotGen
+import TensorEngine.Proofs.Programs.General.X.PivotShift
 import TensorEngine.Proofs.MuonBatch.Rows
 import TensorEngine.Proofs.MuonBatch.RowsProg
 
@@ -15,6 +15,8 @@ open MeasureTheory Finset
 noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
+
+open SpanBatch
 
 /-! ### Rows, inputs and first uses at a stage -/
 

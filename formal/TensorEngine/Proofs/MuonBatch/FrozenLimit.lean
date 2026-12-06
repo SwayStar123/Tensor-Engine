@@ -1,11 +1,6 @@
-/- The limit of T executed batch Muon steps with no pivot, rank or input condition. The executed program's inputs are
-   mean-square stable and its moments have stable averages at its limit moments (`MuonBatch/Stab.lean`) when act' is
-   bounded and the executed normalisation τ ↦ 1/(√τ + ε0) is continuous at every limit Frobenius moment τ*_w the
-   program reads: ε0 > 0, or τ*_w > 0 for every w < T (`nz_cont`). So the frozen master theorem applies
-   (`GenX.netsorGenM_master_frozen_lt`; the moment map at the horizon is read by no instruction). Degree-1 tests and
-   every moment; no clip, so no condition on the limit when ε0 > 0. -/
+/- The frozen span limit instantiated at Muon's normalisation. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.MuonBatch.Limit
+import TensorEngine.Proofs.MuonBatch.SpanExec
 import TensorEngine.Proofs.MuonBatch.Stab
 import TensorEngine.Proofs.SpanBatch.FrozenLimit
 
@@ -16,6 +11,8 @@ open MeasureTheory ProbabilityTheory Finset Filter Topology
 noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
+
+open SpanBatch
 
 open Limits (PseudoLipschitz)
 open TensorEngine.Programs.GenX.Muon (nzExec continuousAt_nzExec)

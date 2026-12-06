@@ -10,6 +10,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open TensorEngine.Programs.GenX.Muon (coreIter nsCore gramTr gramN nzExec)
 
 

@@ -155,7 +155,7 @@ structure Reg : Prop where
   mgrad : ∀ k, (net.mgrad k).Reg net.Bdd
   vgrad : ∀ v, (net.vgrad v).Reg net.Bdd
 
-/-- The parameter-group forms, indexed independently of the learning-rate multipliers. -/
+/-- Group forms supply retention and directions; the program scales their increments by the signed group rates. -/
 class EntryPlans (β₁ β₂ : ℝ) (εM : Mat → ℝ) (εV : Vec → ℝ) where
   matrix : Mat → Σ F : MatMap, F.EntryForm
   vector : Vec → Σ f : EntMap, f.EntryForm
@@ -187,7 +187,7 @@ theorem vCarry_eq (v : Vec) (t : ℕ) (x : ℝ) : net.vCarry v t x = (p.vector v
 
 end Entry
 
-/-- Bounded Lipschitz parameter updates and the row-language regularity. -/
+/-- Bounded Lipschitz directions and row-language regularity. -/
 structure EntryReg [p : net.EntryPlan] : Prop where
   matrix : ∀ k, BddLip (p.matrix k).2.U
   vector : ∀ v, BddLip (p.vector v).2.U

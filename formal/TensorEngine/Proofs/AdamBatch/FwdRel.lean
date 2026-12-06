@@ -3,7 +3,7 @@
    Suppose the pivot of the forward use of slot (t, b) were 0. Then (`GenX.limit_span_of_pivot_zero`) its limit input
    x1_(t,b) is, at every row, a fixed linear combination (β) of the limit inputs of the earlier forward uses. Fix any
    Z ∈ ℝ^d as the row coordinates of the columns of U_0 and move, one sample a0 at a time and with one real parameter τ,
-   the Gaussian coordinates of the transposed uses of the previous step (`GenX.MuonBatch.exists_coords`, their slopes
+   the Gaussian coordinates of the transposed uses of the previous step (`GenX.exists_coords`, their slopes
    being the transposed pivots of that step, already known) so that the newest gradient entry of the first-layer column j
    shifts by τ act'(h1_(t−1,a0)) x_(a0,j)/B (at step 0 move the column coordinates of U_0 directly). The earlier stages'
    inputs do not move; the inputs of the forward uses of the step are act(H_b'(τ)). Differentiating the relation at
@@ -16,7 +16,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Diag
 import TensorEngine.Proofs.AdamBatch.GramDefs
 import TensorEngine.Proofs.AdamBatch.SpanDeriv
-import TensorEngine.Proofs.MuonBatch.PivotGen
+import TensorEngine.Proofs.Programs.General.X.PivotShift
 
 open MeasureTheory Finset
 
@@ -104,7 +104,7 @@ lemma pRow_congr_lt {u j : ℕ} (hj : j ≤ u) (ξ ξ' : Fin u → ℝ) (h : ∀
   intro i hi
   have hiu : i < u := lt_of_lt_of_le hi hj
   simp only [eg, dif_pos hiu]
-  exact GenX.MuonBatch.zG_congr_lt (aMat c.B d T) (aTr d) (fun _ => 1) (pTh c T Fs Gs u) ξ ξ' j h ⟨i, hiu⟩ hi
+  exact GenX.zG_congr_lt (aMat c.B d T) (aTr d) (fun _ => 1) (pTh c T Fs Gs u) ξ ξ' j h ⟨i, hiu⟩ hi
 
 /-! ### The forward uses -/
 
@@ -254,7 +254,7 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
       obtain ⟨ξτ, hξ1, hξ2⟩ : ∃ ξτ : ℝ → Fin u → ℝ, (∀ τ (i : Fin u), (i : ℕ) < bI c.B d t0 0 → ξτ τ i = ξ0 i) ∧
           ∀ τ, ∀ a < c.B, pRow c T Fs Gs u (ξτ τ) (bI c.B d t0 a)
             = c.η * idealZ c Fs Gs r0 mo (eB c.B t0 a) + (if a = a0 then τ else 0) := by
-        have := fun τ : ℝ => GenX.MuonBatch.exists_coords (aMat c.B d T) (aTr d) (fun _ => 1)
+        have := fun τ : ℝ => GenX.exists_coords (aMat c.B d T) (aTr d) (fun _ => 1)
           (φ := idealPhi c Fs Gs) (pTh c T Fs Gs u) (fun a => bI c.B d t0 a) hJm c.B (fun a ha => hJu a ha) hsl ξ0
           (fun a => c.η * idealZ c Fs Gs r0 mo (eB c.B t0 a) + (if a = a0 then τ else 0))
         choose ξτ h1 h2 using this

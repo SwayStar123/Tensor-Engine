@@ -23,6 +23,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 /-- The input condition of the forward pivots: a nonsingular Gram matrix with act injective, or act' the derivative of
     act and separating the inputs (`AdamBatch.RidgeSep`, no rank condition). -/
 def FwdCond (C : Cfg) (act dact : ℝ → ℝ) : Prop :=

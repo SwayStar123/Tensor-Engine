@@ -1,22 +1,8 @@
-/- Proofs of the generated claim statements of area MuonBatch (`TensorEngine/Generated/MuonBatch.lean`, generated
-   from `tensor_engine/claims/muon_batch.py`). One `<claim>_identity_holds` per claim. Lemmas under
-   `Proofs/MuonBatch/` (namespace `Programs.GenX.MuonBatch`):
-
-   `Layout` (instruction layout: initial instructions, blocks, classes of the uses of W), `Defs` (configuration, the
-   program: cores over the (w + 1) B columns of the first w + 1 steps, row functions), `Sums`, `Rows` / `RowsProg`
-   (causality, G-vars and moments), `Net` (executed weights), `SpanForm` / `SpanExec` (the Muon instance of the
-   span program), `Grad` (the backward maps are the gradients of the batch-mean
-   loss), `Stab` (mean-square stability), `FrozenLimit` / `Trained` (the limit and the trained averages with no pivot
-   condition), `DedupThm` (repeated inputs). The pivot structure: `PL` (joint pseudo-Lipschitz regularity), `Limit`
-   (clipped program, executed program), `PivotGen` (pivot from two rows, triangular moves), `Shift` / `PivotsMu` /
-   `PivotsFwd` / `Pivots` (nondegeneracy, the forward pivots from a nonsingular Gram matrix of the inputs), `PivotsRel`
-   (the forward pivots for inputs act' separates, any rank), `Gram` / `Tau` (τ*_w > 0), `Final` / `FinalLimit` (the
-   limit of every degree with the clip internal). They generalize `Proofs/Programs/Muon/` (batch 1) to B inputs per
-   step. -/
+/- Claims for the Muon instance of the batch span program and its pivot conditions. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.MuonBatch
 import TensorEngine.Proofs.MuonBatch.DedupThm
-import TensorEngine.Proofs.MuonBatch.Grad
+import TensorEngine.Proofs.SpanBatch.Grad
 
 set_option linter.deprecated false
 
@@ -26,9 +12,9 @@ namespace TensorEngine
 
 theorem muon_batch_gradient_identity_holds : muon_batch_gradient_identity := by
   intro C act dact ℓ dl hact hℓ n W U v
-  exact ⟨fun i => Programs.GenX.MuonBatch.bGradV_hasDerivAt hℓ C W U v i,
-    fun i j => Programs.GenX.MuonBatch.bGradW_hasDerivAt hact hℓ C W U v i j,
-    fun i j => Programs.GenX.MuonBatch.bGradU_hasDerivAt hact hℓ C W U v i j⟩
+  exact ⟨fun i => Programs.GenX.SpanBatch.bGradV_hasDerivAt hℓ C W U v i,
+    fun i j => Programs.GenX.SpanBatch.bGradW_hasDerivAt hact hℓ C W U v i j,
+    fun i j => Programs.GenX.SpanBatch.bGradU_hasDerivAt hact hℓ C W U v i j⟩
 
 theorem muon_batch_executed_identity_holds : muon_batch_executed_identity := by
   intro C μ ks act dact dl η lam ε0 n Ws hB t ht b hb

@@ -7,7 +7,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.SpanBatch
 
-open MuonBatch
 
 variable {C : Cfg} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η : ℝ} {F : MatMap}
   (form : ∀ t, F.SpanForm C.B t)

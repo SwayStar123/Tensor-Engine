@@ -82,8 +82,6 @@ theorem heads_step2_tokens_identity_holds : heads_step2_tokens_identity :=
     Programs.Heads.Hs.hd_witness_rep⟩
 
 theorem heads_filter_limit_identity_holds : heads_filter_limit_identity := by
-  refine ⟨?_, fun η β wd => ⟨Programs.LinearFilter.ent_heavyBall η β wd,
-    Programs.LinearFilter.mat_heavyBall η β wd⟩⟩
   intro H S d T x upd dl hl t hd p q
   exact ⟨Programs.Heads.heads_exec_out_limitWith hl t p, Programs.Heads.heads_exec_score_limitWith hl hd t p q,
     Programs.Heads.heads_exec_dP_limitWith hl hd t p q⟩

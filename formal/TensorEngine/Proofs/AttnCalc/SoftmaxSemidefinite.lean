@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.AttnCalc.SoftmaxBound
-import TensorEngine.Generated.MuonSusceptibility
+import TensorEngine.Generated.Attention
 
 open Matrix Finset
 

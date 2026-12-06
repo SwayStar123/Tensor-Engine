@@ -3,7 +3,7 @@
    then the executed forward pass is the program's rows, moments and events (`fwd_*`), and for t < T the executed
    backward pass is 1/n times the program's scaled signals and the gradients are the program's rank-S outer products
    scaled by 1/(n√n) (matrices) and 1/n (readout) (`GradId`, `grad_of_ef`). -/
-import TensorEngine.Proofs.Programs.UpdateMap.Action
+import TensorEngine.Proofs.Programs.Outer.Basic
 import TensorEngine.Proofs.AttentionAdam.Cols
 import TensorEngine.Proofs.AttentionLimit.Grad
 

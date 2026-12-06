@@ -7,7 +7,7 @@ import TensorEngine.Proofs.AdamBatch.ReluLimit
 
 namespace TensorEngine
 
-/-- For arbitrary entry forms with bounded Lipschitz history increments and the stated row regularity, pseudo-Lipschitz averages of the trained program rows converge in probability to their expectation in the ideal program in the batch MLP.
+/-- In the batch MLP, degree-one pseudo-Lipschitz averages of trained program rows converge in probability to their ideal row-law integrals. The backward expression is LipWF, matches the bounded derivative map, and has no ideal mass at its kinks. The activation and the loss derivatives are Lipschitz. The entry forms supply bounded Lipschitz history directions U and retention c. The program uses c times the current weight minus η U on input and readout entries and minus η U/√n on matrix entries.
     Used by: The entry-form program limit in the batch MLP. -/
 def entry_batch_pw_avg_limit_identity : Prop :=
   ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (p : Programs.AdamMlp.Plan c.ad),

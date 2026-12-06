@@ -18,6 +18,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open Limits (PseudoLipschitz)
 open TensorEngine.Programs.GenX.Muon (nzExec nzClip nzClip_eq lip_nzClip gramTr)
 
@@ -134,11 +136,6 @@ end NzCongr
 section Clip
 
 variable {C : Cfg} {μ : ℝ} {ks : ℕ}
-
-lemma tauB_congr (m m' : ℕ → ℝ) {w : ℕ} (hw : (w + 1) * C.B ≤ C.lay.S)
-    (h : ∀ b < C.lay.bS ((w + 1) * C.B), m b = m' b) : tauB C μ m w = tauB C μ m' w := by
-  obtain ⟨hx, hd⟩ := gramB_congr m m' hw h
-  simp only [tauB, hx, hd]
 
 lemma core_clip_eq {κ ε0 : ℝ} (m : ℕ → ℝ) (w : ℕ) (h : κ ≤ tauB C μ m w) :
     coreB C μ ks (nzClip κ ε0) m w = coreB C μ ks (nzExec ε0) m w := by

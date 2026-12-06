@@ -16,6 +16,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open TensorEngine.Programs.GenX.Muon (nzExec)
 
 section Limit

@@ -1,5 +1,6 @@
 /- Reconstruct Muon's recursive momentum buffer from the coherent gradient history. -/
 import TensorEngine.Proofs.MuonBatch.SpanForm
+import TensorEngine.Proofs.MuonBatch.Run
 
 open Finset
 

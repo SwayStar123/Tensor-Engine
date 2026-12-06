@@ -381,7 +381,7 @@ def gaussian_quantization_floor_identity : Prop :=
       ENNReal.ofReal ((1 / 4 : ℝ) * (n : ℝ) ^ (-(1 / (d : ℝ)))) ≤
         Programs.OuterNG.wasserstein q (Programs.OuterNG.empiricalLaw A) (Programs.stdPi d)
 
-/-- An entry-form update W ← c W + U(history)/√n with bounded Lipschitz U has outer kernel Q(u,w) = Σ_(s<t) c^(t−1−s) U_s(P(u,w)_(≤s)) × w_coord. If the pairing P satisfies the bilinear norm bounds and the rows obey the degree-one pseudo-Lipschitz LLN, the empirical outer average is mean-square close in probability to the conditional expectation of Q.
+/-- An entry-form update W ← c W + U(history)/√n with bounded Lipschitz U has outer kernel Q(u,w) = Σ_(s<t) c^(t−1−s) U_s(P(u,w)_(≤s)) × w_coord. If the pairing P satisfies the bilinear norm bounds and the rows obey the degree-one pseudo-Lipschitz LLN, the empirical mean squared error between the empirical outer averages and the integral of Q over the limit row law converges to zero in probability.
     Used by: The nonlinear outer averages of entrywise optimizer updates at the matrix μP rate. -/
 def entry_form_outer_lln_identity : Prop :=
   ∀ {F : Programs.MatMap} (a : F.EntryForm), Programs.BddLip a.U → ∀ {K t M : ℕ}

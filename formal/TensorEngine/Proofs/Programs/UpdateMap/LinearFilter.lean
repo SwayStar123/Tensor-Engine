@@ -113,18 +113,19 @@ def sgd (η : ℝ) : LinearFilter :=
     · rw [weight_castSucc, ih]
       simp [sgd, Fin.castSucc_ne_last]
 
-@[simp] theorem ent_sgd (η : ℝ) : (sgd η).ent = sgdEnt η := by
-  funext t v g
-  simp [ent, sgd, sgdEnt, ite_mul, sub_eq_add_neg]
+theorem sgd_ent_apply (η : ℝ) (t : ℕ) (w : ℝ) (g : Fin (t + 1) → ℝ) :
+    (sgd η).ent t w g = w - η * g (Fin.last t) := by
+  simp [ent, sgd, ite_mul, sub_eq_add_neg]
 
-@[simp] theorem mat_sgd (η : ℝ) : (sgd η).mat = sgdMat η := by
-  funext n t W G i j
-  simp [mat, sgd, sgdMat, ite_mul, sub_eq_add_neg]
+theorem sgd_mat_apply (η : ℝ) (n t : ℕ) (W : Fin n → Fin n → ℝ)
+    (G : Fin (t + 1) → Fin n → Fin n → ℝ) (i j : Fin n) :
+    (sgd η).mat n t W G i j = W i j - η / Real.sqrt n * G (Fin.last t) i j := by
+  simp [mat, sgd, ite_mul, sub_eq_add_neg]
   ring
 
 theorem ent_sgd_scaled (η a : ℝ) (t : ℕ) (w : ℝ) (g : Fin (t + 1) → ℝ) :
     (sgd η).ent t w (fun r => a * g r) = w - η * a * g (Fin.last t) := by
-  rw [ent_sgd, sgdEnt]
+  rw [sgd_ent_apply]
   ring
 
 theorem mat_sgd_scaled (η : ℝ) (n t : ℕ) (W : Fin n → Fin n → ℝ)
@@ -132,7 +133,7 @@ theorem mat_sgd_scaled (η : ℝ) (n t : ℕ) (W : Fin n → Fin n → ℝ)
     (sgd η).mat n t W (fun r i j => n * Real.sqrt n * G r i j) =
       fun i j => W i j - η * n * G (Fin.last t) i j := by
   funext i j
-  rw [mat_sgd, sgdMat]
+  rw [sgd_mat_apply]
   have hs : Real.sqrt n ≠ 0 := Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 i.pos)
   field_simp
 
@@ -140,30 +141,20 @@ theorem mat_sgd_scaled (η : ℝ) (n t : ℕ) (W : Fin n → Fin n → ℝ)
 def heavyBall (η β wd : ℝ) : LinearFilter :=
   ⟨fun _ => 1 - η * wd, fun t r => -η * β ^ (t - (r : ℕ))⟩
 
-theorem ent_heavyBall (η β wd : ℝ) : (heavyBall η β wd).ent = heavyBallEnt η β wd := by
-  funext t v g
-  simp only [ent, heavyBall, heavyBallEnt, ← Finset.mul_sum, mul_assoc]
-  ring
-
-theorem mat_heavyBall (η β wd : ℝ) : (heavyBall η β wd).mat = heavyBallMat η β wd := by
-  funext n t W G i j
-  simp only [mat, heavyBall, heavyBallMat, mul_assoc, ← Finset.mul_sum]
-  ring
-
 /-- The step coefficients are continuous as functions of the external parameter. -/
-structure ContinuousAt {P : Type*} [TopologicalSpace P]
+structure Cont {P : Type*} [TopologicalSpace P]
     (F : P → LinearFilter) (p : P) : Prop where
   decay : ∀ t, _root_.ContinuousAt (fun x => (F x).decay t) p
   tap : ∀ t s, _root_.ContinuousAt (fun x => (F x).tap t s) p
 
-theorem ContinuousAt.base {P : Type*} [TopologicalSpace P]
-    {F : P → LinearFilter} {p : P} (h : ContinuousAt F p) :
+theorem Cont.base {P : Type*} [TopologicalSpace P]
+    {F : P → LinearFilter} {p : P} (h : Cont F p) :
     ∀ t, _root_.ContinuousAt (fun x => (F x).base t) p
   | 0 => continuousAt_const
   | t + 1 => (h.decay t).mul (h.base t)
 
-theorem ContinuousAt.weight {P : Type*} [TopologicalSpace P]
-    {F : P → LinearFilter} {p : P} (h : ContinuousAt F p) :
+theorem Cont.weight {P : Type*} [TopologicalSpace P]
+    {F : P → LinearFilter} {p : P} (h : Cont F p) :
     ∀ t s, _root_.ContinuousAt (fun x => (F x).weight t s) p
   | 0, s => Fin.elim0 s
   | t + 1, s => Fin.lastCases (by simpa only [weight_last] using h.tap t (Fin.last t))
@@ -172,10 +163,10 @@ theorem ContinuousAt.weight {P : Type*} [TopologicalSpace P]
         exact ((h.decay t).mul (h.weight t r)).add (h.tap t r.castSucc)) s
 
 theorem continuousAt_const {P : Type*} [TopologicalSpace P] (u : LinearFilter) (p : P) :
-    ContinuousAt (fun _ => u) p :=
+    Cont (fun _ => u) p :=
   ⟨fun _ => _root_.continuousAt_const, fun _ _ => _root_.continuousAt_const⟩
 
-theorem sgd_continuousAt (η : ℝ) : ContinuousAt sgd η := by
+theorem sgd_continuousAt (η : ℝ) : Cont sgd η := by
   refine ⟨fun _ => _root_.continuousAt_const, fun t s => ?_⟩
   by_cases h : s = Fin.last t
   · simpa [sgd, h] using (continuous_neg.continuousAt (x := η))
@@ -183,7 +174,7 @@ theorem sgd_continuousAt (η : ℝ) : ContinuousAt sgd η := by
     exact _root_.continuousAt_const
 
 theorem heavyBall_continuousAt (β wd η : ℝ) :
-    ContinuousAt (fun r => heavyBall r β wd) η :=
+    Cont (fun r => heavyBall r β wd) η :=
   ⟨fun _ => (continuous_const.sub (continuous_id.mul continuous_const)).continuousAt,
     fun _ _ => (continuous_neg.mul continuous_const).continuousAt⟩
 

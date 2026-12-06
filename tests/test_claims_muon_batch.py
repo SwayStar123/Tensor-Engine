@@ -47,7 +47,7 @@ XS = np.array([[1.0, 0.3, -0.2], [-0.4, 0.9, 0.5]])          # B = 2 inputs in R
 
 
 def _batch_layout(T, B, d):
-    """The instruction layout of `Programs.GenX.MuonBatch.Lay` (Layout.lean): e = d + 1 initial instructions,
+    """The instruction layout of `Programs.GenX.SpanBatch.Lay` (Layout.lean): e = d + 1 initial instructions,
     S = T B training columns, S + B blocks of 4S + 3."""
     e, S = d + 1, T * B
     nb, bsz = S + B, 4 * S + 3

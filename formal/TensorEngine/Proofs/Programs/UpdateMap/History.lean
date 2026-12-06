@@ -13,7 +13,7 @@ def historyAccum (c : ℝ) (U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ)
     (t : ℕ) (g : Fin t → ℝ) : ℝ :=
   ∑ s : Fin t, c ^ (t - 1 - (s : ℕ)) * U s (fun r => g ⟨r, by omega⟩)
 
-@[simp] theorem historyAccum_zero (c : ℝ) (U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ) (g : Fin 0 → ℝ) :
+theorem historyAccum_zero (c : ℝ) (U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ) (g : Fin 0 → ℝ) :
     historyAccum c U 0 g = 0 := by simp [historyAccum]
 
 theorem historyAccum_one (U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ) (t : ℕ) (g : Fin t → ℝ) :
@@ -84,6 +84,15 @@ theorem BddLip.accumulate_sum {U : (s : ℕ) → (Fin (s + 1) → ℝ) → ℝ} 
   rw [mul_assoc]
   exact (hL _ _).trans (mul_le_mul_of_nonneg_left (norm_historySum_le a g g') hL0)
 
+/-- Feed a parameter group's projection of the coherent history to its update. -/
+def historyStep {S A : Type*} (get : S → A) (step : (t : ℕ) → A → (Fin (t + 1) → A) → A)
+    (t : ℕ) (state : S) (grad : Fin (t + 1) → S) : A :=
+  step t (get state) (fun r => get (grad r))
+
+theorem historyStep_apply {S A : Type*} (get : S → A) (step : (t : ℕ) → A → (Fin (t + 1) → A) → A)
+    (t : ℕ) (s : S) (G : Fin (t + 1) → S) :
+    historyStep get step t s G = step t (get s) (fun r => get (G r)) := rfl
+
 /-- Close a history update around its gradient oracle. -/
 def runWithHistory {S G : Type*} (step : (t : ℕ) → S → (Fin (t + 1) → G) → S) (grad : S → G)
     (init : S) : (t : ℕ) → S × (Fin t → G)
@@ -112,31 +121,17 @@ theorem runWithHistory_eq {S G : Type*} {step : (t : ℕ) → S → (Fin (t + 1)
       · rw [Fin.snoc_castSucc, Fin.val_castSucc]
     simp only [hs, h t (Nat.lt_succ_self _)]
 
-/-- Execute an entry map on a supplied stream of coherent gradients. -/
-def EntMap.run (f : EntMap) (w : ℝ) (g : ℕ → ℝ) : ℕ → ℝ
-  | 0 => w
-  | t + 1 => f t (f.run w g t) (fun r => g r)
-
-/-- Execute a matrix map on a supplied stream of coherent gradients. -/
+/-- Unlike the closed loop, an open-loop matrix run reads an already supplied gradient stream. -/
 def MatMap.run (F : MatMap) {n : ℕ} (W : Fin n → Fin n → ℝ) (G : ℕ → Fin n → Fin n → ℝ) :
     ℕ → Fin n → Fin n → ℝ
   | 0 => W
   | t + 1 => F n t (F.run W G t) (fun r => G r)
 
-theorem EntMap.EntryForm.run_eq {f : EntMap} (a : f.EntryForm) (w : ℝ) (g : ℕ → ℝ) (t : ℕ) :
-    f.run w g t = a.c ^ t * w + historyAccum a.c a.U t (fun r => g r) := by
-  induction t with
-  | zero => simp [EntMap.run]
-  | succ t ih =>
-    rw [EntMap.run, a.eq, ih, historyAccum_succ, pow_succ]
-    simp only [Fin.val_castSucc]
-    ring
-
 theorem MatMap.EntryForm.run_eq {F : MatMap} (a : F.EntryForm) {n : ℕ} (W : Fin n → Fin n → ℝ)
     (G : ℕ → Fin n → Fin n → ℝ) (t : ℕ) (i j : Fin n) :
     F.run W G t i j = a.c ^ t * W i j + historyAccum a.c a.U t (fun r => G r i j) / Real.sqrt n := by
   induction t with
-  | zero => simp [MatMap.run]
+  | zero => simp [MatMap.run, historyAccum_zero]
   | succ t ih =>
     rw [MatMap.run, a.eq]
     change a.c * F.run W G t i j + _ = _

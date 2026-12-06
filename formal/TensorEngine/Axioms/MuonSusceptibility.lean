@@ -11,6 +11,5 @@ namespace TensorEngine
 #print axioms signed_permutation_commutant_identity_holds
 #print axioms ns_gram_alignment_identity_holds
 #print axioms ns_isotropic_stein_identity_holds
-#print axioms softmax_jacobian_semidefinite_identity_holds
 
 end TensorEngine

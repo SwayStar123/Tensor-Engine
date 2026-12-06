@@ -9,6 +9,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open Muon (coreIter gramN orthogonalise_core nzExec)
 
 variable (B : ℕ) (μ : ℝ) (ks : ℕ) (lam ε0 : ℝ)

@@ -107,8 +107,8 @@ section Filters
 
 variable {a k : ℕ} (T : ℕ) {p : Fin a → ℝ}
     (U W V : (Fin a → ℝ) → LinearFilter)
-    (hU : LinearFilter.ContinuousAt U p) (hW : LinearFilter.ContinuousAt W p)
-    (hV : LinearFilter.ContinuousAt V p)
+    (hU : LinearFilter.Cont U p) (hW : LinearFilter.Cont W p)
+    (hV : LinearFilter.Cont V p)
     (m : (Fin a → ℝ) → ℕ → ℝ) (hm : ∀ j, ContinuousAt (fun q => m q j) p)
 
 include ha hd hB hU hW hm in
@@ -181,8 +181,8 @@ section FilterProgram
 
 variable {a k : ℕ} (T : ℕ) {p : Fin a → ℝ}
     (U W V : (Fin a → ℝ) → LinearFilter)
-    (hU : LinearFilter.ContinuousAt U p) (hW : LinearFilter.ContinuousAt W p)
-    (hV : LinearFilter.ContinuousAt V p)
+    (hU : LinearFilter.Cont U p) (hW : LinearFilter.Cont W p)
+    (hV : LinearFilter.Cont V p)
     (m : (Fin a → ℝ) → Fin k → ℝ) (hm : ContinuousAt m p)
 
 include ha hd hB hl hU hW hV hm

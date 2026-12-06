@@ -1,4 +1,4 @@
-/- Instruction layout of the batch Muon program (round 3's `MlpTDefs.lean` layout with a general number of initial
+/- Instruction layout of the batch span program (round 3's `MlpTDefs.lean` layout with a general number of initial
    instructions and of blocks).
 
    Instructions 0 .. e − 1 are the initial G-vars (the d columns of U, then the readout v; e = d + 1), followed by
@@ -14,7 +14,7 @@ set_option linter.deprecated false
 
 noncomputable section
 
-namespace TensorEngine.Programs.GenX.MuonBatch
+namespace TensorEngine.Programs.GenX.SpanBatch
 
 
 /-- The layout parameters: e initial instructions, S training columns, nb blocks. -/
@@ -293,4 +293,4 @@ lemma stepOf_le_of_lt_bS {a w : ℕ} (h : a < L.bS (w + 1)) : L.stepOf a ≤ w :
 
 end Lay
 
-end TensorEngine.Programs.GenX.MuonBatch
+end TensorEngine.Programs.GenX.SpanBatch

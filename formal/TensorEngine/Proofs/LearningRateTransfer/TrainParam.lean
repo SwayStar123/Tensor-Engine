@@ -14,12 +14,12 @@ lemma continuous_trainingParamMom {k : ℕ} : Continuous (@trainingParamMom k) :
 variable {act dact dl : ℝ → ℝ} {B : ℝ} {k T : ℕ}
     (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) (hl : Continuous dl)
     (U W V : ℝ → LinearFilter) (p : Fin (k + 1) → ℝ)
-    (hU : LinearFilter.ContinuousAt U (p 0)) (hW : LinearFilter.ContinuousAt W (p 0))
-    (hV : LinearFilter.ContinuousAt V (p 0))
+    (hU : LinearFilter.Cont U (p 0)) (hW : LinearFilter.Cont W (p 0))
+    (hV : LinearFilter.Cont V (p 0))
 
 private theorem rate_continuousAt {F : ℝ → LinearFilter}
-    (hF : LinearFilter.ContinuousAt F (p 0)) :
-    LinearFilter.ContinuousAt (fun q : Fin (k + 1) → ℝ => F (q 0)) p := by
+    (hF : LinearFilter.Cont F (p 0)) :
+    LinearFilter.Cont (fun q : Fin (k + 1) → ℝ => F (q 0)) p := by
   have hproj : ContinuousAt (fun q : Fin (k + 1) → ℝ => q 0) p := (continuous_apply 0).continuousAt
   exact ⟨fun t => (hF.decay t).comp' (f := fun q : Fin (k + 1) → ℝ => q 0) (x := p) hproj, fun t s => (hF.tap t s).comp' (f := fun q : Fin (k + 1) → ℝ => q 0) (x := p) hproj⟩
 

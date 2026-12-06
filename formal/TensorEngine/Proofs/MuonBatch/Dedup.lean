@@ -1,6 +1,6 @@
 /- Signed and repeated batches for the executed batch Muon program. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.MuonBatch.Net
+import TensorEngine.Proofs.MuonBatch.Run
 import TensorEngine.Proofs.MuonBatch.RowsProg
 import TensorEngine.Proofs.Programs.Restrict
 import TensorEngine.Proofs.Programs.BatchDedup
@@ -13,6 +13,8 @@ open Finset MeasureTheory ProbabilityTheory
 noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
+
+open SpanBatch
 
 open TensorEngine.BatchLimit (Weights SignedBatch signedInputs meanGrads)
 

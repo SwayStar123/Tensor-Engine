@@ -18,8 +18,8 @@ theorem batch_mlp_t_steps_executed_identity_holds : batch_mlp_t_steps_executed_i
   exact ⟨c.tInv_all Ws t ht, fun b hb => c.tState_out Ws ht hb⟩
 
 theorem batch_mlp_t_steps_free_identity_holds : batch_mlp_t_steps_free_identity := by
-  intro c ha hd ⟨B, hB⟩ hl j hj
-  exact c.span_moments_limit ha hd hB hl j hj
+  intro c ha hd ⟨B, hB⟩ hl
+  exact ⟨c.span_moments_limit ha hd hB hl, fun _ _ hf => c.span_rows_limit ha hd hB hl hf⟩
 
 theorem batch_mlp_t_steps_executed_free_identity_holds : batch_mlp_t_steps_executed_free_identity := by
   intro c ha hd ⟨B, hB⟩ hl t ht b hb

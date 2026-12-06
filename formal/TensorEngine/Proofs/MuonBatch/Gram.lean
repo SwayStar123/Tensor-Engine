@@ -14,6 +14,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open TensorEngine.Programs.GenX.Muon (integral_stage continuous_append_const eg_append_left eg_append_right)
 
 /-! ### The classes of the forward and transposed uses of W, by column -/

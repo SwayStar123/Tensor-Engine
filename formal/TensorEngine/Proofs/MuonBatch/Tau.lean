@@ -19,6 +19,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
+open SpanBatch
+
 open TensorEngine.Programs.GenX.Muon (chol_identity gramTr_diag sum_sq_form exists_pos_lt nzExec nzClip lip_nzClip)
 
 section Tau

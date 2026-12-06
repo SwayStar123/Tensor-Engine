@@ -37,7 +37,7 @@ def lean_ns(text: str) -> str:
 
 
 _NETWORK = (
-    "Network (`Programs.GenX.MuonBatch`, configuration `Cfg` = (T steps, batch size B, input dimension d, inputs "
+    "Network (`Programs.GenX.MuonBatch`, configuration `SpanBatch.Cfg` = (T steps, batch size B, input dimension d, inputs "
     "x_b ∈ ℝ^d for b < B; only b < B are used)): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n computed with `Ops.linear` "
     "(U : n x d, W : n x n stored with multiplier 1/√n, v : n; readout multiplier 1/n: `BatchLimit.netH1`, `BatchLimit.netH2`, `BatchLimit.netOut`), trained on "
     "the fixed batch x_0, ..., x_(B−1) with the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) (per-sample losses: "
@@ -74,7 +74,7 @@ MUON_BATCH_GRADIENT = Claim(
     name="muon_batch_gradient",
     used_by=("makes `muon_batch_executed` / `muon_batch_limit` statements about training on the batch-mean loss "
              "(validation: tests/test_claims_muon_batch.py, torch autograd)"),
-    statement=("Exact, every width n, every weight value, every configuration `Cfg` (batch size B, dimension d, "
+    statement=("Exact, every width n, every weight value, every configuration `SpanBatch.Cfg` (batch size B, dimension d, "
                "inputs x_b), act and every ℓ_b differentiable with derivatives dact and dl b (hypotheses of the claim). "
                + _NETWORK + " For the batch-mean loss L(W, U, v) = (1/B) Σ_(b<B) ℓ_b(f(x_b)) with f computed by the "
                "executed forward pass: the derivative at 0 of t ↦ L with v_i, resp. W_ij, resp. U_ik, replaced by its "
@@ -82,7 +82,7 @@ MUON_BATCH_GRADIENT = Claim(
                "`netGrad*_hasDerivAt` with input dimension d instead of 2 (chain rule through `Ops.linear`)."),
     terms=(),
     lean_identity=lean_ns("""
-∀ (C : §Cfg) (act dact : ℝ → ℝ) (ℓ dl : ℕ → ℝ → ℝ), (∀ x, HasDerivAt act (dact x) x) →
+∀ (C : Programs.GenX.SpanBatch.Cfg) (act dact : ℝ → ℝ) (ℓ dl : ℕ → ℝ → ℝ), (∀ x, HasDerivAt act (dact x) x) →
   (∀ b f, HasDerivAt (ℓ b) (dl b f) f) →
   ∀ {n : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ),
     (∀ i, HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
@@ -108,12 +108,12 @@ MUON_BATCH_EXECUTED = Claim(
                "G-vars (`muRw`) and moments (`muMo`). The history bridge (`muState_eq_span`) also gives the buffer "
                "M_t = Σ_(s<t) μ^(t−1−s) G_s and W_t x/√n = W_0 x/√n − λ Σ_(w<t) A_w R_w B_wᵀ x/n (by "
                "`muon_orthogonalise_core` of round 3 with K = (w + 1) B columns and the Gram matrices equal to the "
-               "program's moments). The iid N(0, 1) network initialization: `muon_batch_network_law`. Division by 0 "
-               "reads as 0 in the Lean op: at ε0 = 0 and a zero momentum input torch's orthogonalise returns NaN "
-               "(0/0) where `Ops.orthogonalise` returns 0 (a null event under the Gaussian law)."),
+               "program's moments). This identity is exact for Lean's totalized division. It matches torch (up to "
+               "rounding) for ε0 > 0, or for ε0 = 0 when the Nesterov input is nonzero at every executed step. "
+               "Gaussian initialization alone does not ensure the latter."),
     terms=(),
     lean_identity=lean_ns("""
-∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
+∀ (C : Programs.GenX.SpanBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
   (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), 0 < C.B → ∀ t ≤ C.T, ∀ b < C.B,
   BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
       (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
@@ -212,7 +212,7 @@ MUON_BATCH_LIMIT = Claim(
                "min(B (w + 1), n)."),
     terms=(),
     lean_identity=lean_ns("""
-∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
+∀ (C : Programs.GenX.SpanBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   """) + _HYPS + _MLIM,
 )
 
@@ -236,7 +236,7 @@ MUON_BATCH_TRAINED_AVERAGES = Claim(
                "iid N(0, 1) weights: `muon_batch_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
-∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
+∀ (C : Programs.GenX.SpanBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   """) + _HYPS + lean_ns("""
   ∀ t ≤ C.T, ∀ b < C.B, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
@@ -277,7 +277,7 @@ MUON_BATCH_PIVOTS = Claim(
                "branch: `muon_batch_witness`."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
+(∀ (C : Programs.GenX.SpanBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   0 < C.B → §FwdCond C act dact →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
   (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
@@ -321,7 +321,7 @@ MUON_BATCH_WITNESS = Claim(
                "limit variable of the theorems themselves (n : ℕ)."),
     terms=(),
     lean_identity=lean_ns("""
-∀ T B : ℕ, 0 < B → ∃ C : §Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
+∀ T B : ℕ, 0 < B → ∃ C : Programs.GenX.SpanBatch.Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
   Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
   (∀ b : ℕ, Programs.GenX.Lip ((fun _ : ℕ => Programs.GenX.dlogistic) b)) ∧ Function.Injective Real.tanh ∧
   (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧ (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧
@@ -416,13 +416,13 @@ MUON_BATCH_REPEATED = Claim(
                "trained quantities of the distinct batch transfer the same way (not formalized)."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hB : 0 < C.B)
+(∀ (C : Programs.GenX.SpanBatch.Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hB : 0 < C.B)
    (hle : C.B ≤ B), Programs.Agg C.B B σ s dl dl' → (∀ b < B, ∀ z, act (s b * z) = s b * act z) →
    (∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z) → ∀ (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ) {n : ℕ}
    (Ws : Programs.Idx ((§expCfg C B σ s).lay.tK + 1) n → ℝ) (t : ℕ),
    §muState (§expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t
      = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ s hle) Ws) ε0 t) ∧
-(∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
+(∀ (C : Programs.GenX.SpanBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
   """ + _HYPS + """
   ∀ t ≤ C.T, ∀ b < m * C.B, ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw ((§repCfg m C).lay.tK + 1) n {Ws | ε ≤
@@ -464,7 +464,7 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
                "statement is about the output."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ (C : §Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
+(∀ (C : Programs.GenX.SpanBatch.Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
   (∀ b < B, σ b < C.B) → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
   (∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
   (∀ u < C.B, 0 < mult u) → 0 < C.B → 0 ≤ ε0 →

@@ -9,14 +9,14 @@ open TensorEngine.MuonSusceptibility
 namespace TensorEngine
 
 /-- The shipped Newton–Schulz scalar quotient is at least 3/5 on the real line. The iterate equals the input times the product of successive quotients, so its ratio to every nonzero input is positive.
-    Used by: sde._readout_certificate (isotropic innovation case of the shipped quintic Muon refusal; scalar alignment of the shipped readout). -/
+    Used by: conditional isotropic Muon response certificate (not consumed by sde.py): scalar alignment of the shipped readout. -/
 def ns_quintic_positive_identity : Prop :=
   (∀ t : ℝ, 3 / 5 ≤ quotient t) ∧
   (∀ (k : ℕ) (t : ℝ), quintic^[k] t = t * ∏ j ∈ range k, quotient (quintic^[j] t)) ∧
   (∀ (k : ℕ) (t : ℝ), t ≠ 0 → 0 < quintic^[k] t / t)
 
-/-- For a finite law, the residual second moment of m − Cz, where C = E[mzᵀ] and E[zzᵀ] = I, is E[mmᵀ] − CCᵀ and is PSD. Nonzero C implies nonzero E[mmᵀ]. Centering is not needed for these second-moment identities.
-    Used by: sde._readout_certificate (isotropic innovation case of the shipped quintic Muon refusal; nonzero score correlation forces nonzero readout covariance for centered outputs). -/
+/-- For a finite law, the residual second moment of m − Cz, where C = E[mzᵀ] and E[zzᵀ] = I, is E[mmᵀ] − CCᵀ and is PSD. Nonzero C implies nonzero E[mmᵀ]. Centering is not needed for these identities; they do not imply positive definiteness.
+    Used by: conditional isotropic Muon response certificate (not consumed by sde.py): nonzero score correlation forces a nonzero readout second moment. -/
 def whitened_regression_identity : Prop :=
   ∀ (s a b : ℕ) (w : Fin s → ℝ) (m : Fin s → Fin a → ℝ) (z : Fin s → Fin b → ℝ),
     (∀ ω, 0 ≤ w ω) → (∑ ω, w ω) = 1 → secondMoment w z z = 1 →
@@ -27,7 +27,7 @@ def whitened_regression_identity : Prop :=
     (C ≠ 0 → secondMoment w m m ≠ 0)
 
 /-- A real matrix endomorphism commuting with independent row and column signs and permutations is scalar.
-    Used by: sde._readout_certificate (isotropic innovation case of the shipped quintic Muon refusal; symmetry rules out directional dependence of the isotropic response). -/
+    Used by: conditional isotropic Muon response certificate (not consumed by sde.py): symmetry rules out directional dependence of the isotropic response. -/
 def signed_permutation_commutant_identity : Prop :=
   ∀ (m n : ℕ) (J : Matrix (Fin m) (Fin n) ℝ →ₗ[ℝ] Matrix (Fin m) (Fin n) ℝ),
     (∀ s t, IsSign s → IsSign t → ∀ X, J (signs s t X) = signs s t (J X)) →
@@ -35,7 +35,7 @@ def signed_permutation_commutant_identity : Prop :=
     ∃ c : ℝ, ∀ X, J X = c • X
 
 /-- The shipped Frobenius-normalized iteration is Y times a polynomial of YᵀY, with Y = X/(‖X‖_F + ε). It commutes with left and right orthogonal multiplication. Its Frobenius pairing with every nonzero input is strictly positive for ε ≥ 0.
-    Used by: sde._readout_certificate (isotropic innovation case of the shipped quintic Muon refusal; matrix alignment supplies a positive trace in the Gaussian score formula). -/
+    Used by: conditional isotropic Muon response certificate (not consumed by sde.py): matrix alignment supplies a positive trace in the Gaussian score formula. -/
 def ns_gram_alignment_identity : Prop :=
   (∀ (m n k : ℕ) (ε : ℝ) (X : Matrix (Fin m) (Fin n) ℝ),
     let Y := (denominator ε X)⁻¹ • X
@@ -45,8 +45,8 @@ def ns_gram_alignment_identity : Prop :=
   (∀ (m n k : ℕ) (ε : ℝ) (X : Matrix (Fin m) (Fin n) ℝ),
     0 ≤ ε → X ≠ 0 → 0 < frobPair (readout k ε X) X)
 
-/-- For a signed-permutation invariant law with positive probability of nonzero noise, the Gaussian Stein identity, taken as a hypothesis, forces the susceptibility to be a strictly positive scalar. This is an algebraic/integration certificate, not a differentiation-under-the-integral theorem.
-    Used by: sde._readout_certificate (isotropic innovation case of the shipped quintic Muon refusal; verifies positivity of the response when the isotropic Gaussian score formula applies). -/
+/-- For a signed-permutation invariant law with positive probability of nonzero noise, the Gaussian score identity `SteinIdentity`, taken as a hypothesis, forces the susceptibility to be a strictly positive scalar. This is an algebraic/integration certificate, not a differentiation-under-the-integral theorem.
+    Used by: conditional isotropic Muon response certificate (not consumed by sde.py): verifies positivity of the response when the isotropic Gaussian score formula applies. -/
 def ns_isotropic_stein_identity : Prop :=
   ∀ (m n k : ℕ) (ε σ : ℝ) (μ : Measure (Matrix (Fin m) (Fin n) ℝ)) [IsProbabilityMeasure μ]
     (J : Matrix (Fin m) (Fin n) ℝ →ₗ[ℝ] Matrix (Fin m) (Fin n) ℝ),
@@ -54,12 +54,5 @@ def ns_isotropic_stein_identity : Prop :=
     (∀ i j r c, Integrable (fun X => readout k ε X i j * X r c) μ) →
     SteinIdentity μ (readout k ε) σ J →
     ∃ c : ℝ, 0 < c ∧ ∀ X, J X = c • X
-
-/-- The softmax Jacobian lies between zero and half the identity in positive semidefinite order.
-    Used by: primitives.softmax.causal_softmax (uniform Jacobian bound for the head-particle stability estimate). -/
-def softmax_jacobian_semidefinite_identity : Prop :=
-  ∀ (n : ℕ) (p : Fin n → ℝ), (∀ i, 0 ≤ p i) → (∑ i, p i) = 1 →
-    let J := diagonal p - vecMulVec p p
-    J.PosSemidef ∧ ((1 / 2 : ℝ) • (1 : Matrix (Fin n) (Fin n) ℝ) - J).PosSemidef
 
 end TensorEngine

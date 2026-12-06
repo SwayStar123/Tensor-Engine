@@ -45,8 +45,7 @@ from . import depthmix
 from . import topk_limit
 # round 4
 from . import (adam_batch, adam_relu, attention_adam, attention_limit, batch_limit, erf_bridge, muon_batch, norm_adam, norm_limit,
-               rates_pair, residual_limit, stable_degree, training_noatom)
-from . import span_batch
+               rates_pair, residual_limit, span_batch, stable_degree, training_noatom)
 from . import rule_bundles, trained_rules, update_actions
 # round 5
 from . import attention_heads, prenorm_limit, trained_attention, trained_deep
@@ -62,7 +61,6 @@ from . import position_pairing
 # frontier architectures
 from . import compression, routing, streammix, update_norms
 from . import decay
-from . import muon_susceptibility
 # input capture
 from . import capture
 from . import post_filter
@@ -84,7 +82,7 @@ from . import rates_general
 from . import soundness
 from . import adam_sde
 from . import adam_sde_limit
-from . import adam_sde_variants
+from . import adam_sde_variants, muon_susceptibility
 from . import uniform_in_time
 from . import stream_transport
 from . import transpose_bounds
@@ -200,6 +198,7 @@ from .soundness import *  # noqa: F401,F403
 from .adam_sde import *  # noqa: F401,F403
 from .adam_sde_limit import *  # noqa: F401,F403
 from .adam_sde_variants import *  # noqa: F401,F403
+from .muon_susceptibility import *  # noqa: F401,F403
 from .uniform_in_time import *  # noqa: F401,F403
 from .stream_transport import *  # noqa: F401,F403
 from .transpose_bounds import *  # noqa: F401,F403
@@ -219,7 +218,6 @@ from .readouts import *  # noqa: F401,F403
 from .route_flips import *  # noqa: F401,F403
 from .gate_level import *  # noqa: F401,F403
 from .decay import *  # noqa: F401,F403
-from .muon_susceptibility import *  # noqa: F401,F403
 from .filter_kernels import *  # noqa: F401,F403
 from .filter_witnesses import *  # noqa: F401,F403
 from .filter_states import *  # noqa: F401,F403
@@ -243,8 +241,8 @@ from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports,
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
                              composition, steps, gaussian, limits, programs, rulecheck, positivity, act_lower, pairing,
                              coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout,
-                             batch_limit, adam_batch, muon_batch, span_batch, adam_relu, attention_adam, norm_limit, norm_adam, residual_limit,
-                             attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
+                             batch_limit, span_batch, adam_batch, muon_batch, adam_relu, attention_adam, norm_limit, norm_adam,
+                             residual_limit, attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
                              update_actions, trained_rules, rule_bundles,
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
@@ -252,9 +250,9 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              net_law, lora_onset, lipschitz, no_rank, outer, programs_as, bplike_plus,
                              programs_measurable, programs_modes, universality, adam_net,
                              transformer_adam, depth_ray, rates_general, soundness, adam_sde, adam_sde_limit,
-                             adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
+                             adam_sde_variants, muon_susceptibility, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
-                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay, muon_susceptibility,
+                             sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, fixpoint_rules,

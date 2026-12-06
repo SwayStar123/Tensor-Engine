@@ -1149,6 +1149,10 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 
 ## Later
 
+- Port BatchLimit's ReLU syntax, kink-nullity/freshness and limit proofs (`BatchLimit/Relu*`) and the iid SGD
+  output/average transport (`NetLaw/Batch.lean`, `batch_mlp_t_steps_network_law`) to SpanBatch. Preserve the
+  old execution (`batch_mlp_t_steps_executed`) and limit statements via bridges before retiring the SGD-specific layout.
+
 - **P1.7 Duration exponent γ.** → `research/adam_clock_rule.md` "Open work (from todo P1.7)"
 - **P1.8, P2.16, P2.17a-b GPU validation runs** (pre-fix reruns, wd transfer, frontier rules, larger / longer runs).
   → `research/gpu_validation_queue.md`
