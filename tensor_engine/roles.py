@@ -245,8 +245,9 @@ def _per_block_param(op: Op, graph: Graph) -> bool:
 class _Mean:
     """A block tensor's mean over the blocks (`_block_means`): whether it carries a part identical in every block
     (``carries``) and what the rest is: None nothing (the whole tensor is identical), MEAN_ZERO mean zero given the
-    earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block (a bias, a table),
-    read at its output's scale, an upper bound; ``bounds``: such ops upstream, carried along."""
+    earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block (a bias, a table)
+    or keeps a mean not derived (a nonlinear map), read at its output's scale, an upper bound; ``bounds``: such ops
+    upstream, carried along."""
     carries: bool
     rest: str | None
     adds: bool = False
@@ -261,6 +262,12 @@ def _worst(rests) -> str | None:
     """The rest of a sum: unproved if any part is, else mean zero if any part is."""
     rests = [r for r in rests if r is not None]
     return next((r for r in rests if r != MEAN_ZERO), MEAN_ZERO if rests else None)
+
+
+def exact_own_gains(op: Op):
+    """``op``'s own rule where it is exact and linear (`Primitive.own_gains`), else None."""
+    rule = of(op).own_gains(op)
+    return rule if rule is not None and rule.inexact in (None, MOVES_COORDINATES) else None
 
 
 def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], zero: frozenset,
@@ -280,10 +287,12 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
             and (op.param.name in zero or op.param.name in draws)):
         return ZERO_MEAN                # (a zero parameter's product is zero)
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
-    rule = of(op).own_gains(op)
-    if rule is None or rule.inexact not in (None, MOVES_COORDINATES):
-        return _Mean(False, differs or f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the "
-                                       "blocks is not derived")
+    rule = exact_own_gains(op)
+    if rule is None:                    # a nonlinear map keeps a mean over the draws (relu's is positive): the bound
+        why = differs or (f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the blocks is not "
+                          "derived")
+        return _Mean(True, _worst(x.rest for x in xs), True,
+                     tuple(dict.fromkeys(b for x in xs for b in x.bounds)) + (f"{why}; read at its output's scale",))
     algebra = Passes()
     gains = rule.gains([ONE] * len(xs), ONE, algebra)
     passed = [x for x, g in zip(xs, gains) if g is not None]
