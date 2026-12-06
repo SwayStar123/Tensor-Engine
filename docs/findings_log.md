@@ -484,23 +484,6 @@ state. Dense Llama: none. A parameter's own kind (`ParamResult.grad_bound`) now 
 unplaced read, so lint and one-sided coefficients report those (a concat whose reads the solver does not place).
 No exponent changed in the derivation goldens.
 
-## 2026-12-05 — A matrix's own update is witnessed beside its upper-only propagated change
-
-#484 exempted an op from every desideratum when any of its change claims was upper-only. A linear's propagated change
-(`PROPAGATION_SPLIT`) is, so every matrix lost its non-lazy row, though its own update rests only on the stated
-tested-use reading. A norm-free ReLU residual stack under Adam then derived α = ½ (init L^-1/2) and its
-multiplier-marked twin α = 1, through the scale op's row reading relu's unwitnessed change. Fix: such an op keeps a row
-on its own channels' witnessed terms (`_attained_change`), and is exempt only without one. Both stacks derive α = 1,
-as non-laziness with coherent own updates requires. Transformers' matrices are now non-lazy under
-`attained change not cancelled` instead of open. A row witnesses only the attained parts of its inputs' changes and its
-own update: a reshape of a ReLU has nothing attained to propagate, so it no longer copies the ReLU's Lipschitz bound
-into a row for a tensor that may not move.
-
-Master's attn_plain seq point (W_v init seq^-1/4, independent activations) came from that copied-term hole: merge, probs
-and scores rows read raw upper-only terms copied from attn. With the hole closed, attention is non-lazy through the
-ΔP·ΔV product (`mul_delta`'s mixed term, attained given the stated noncancellation and `product change moments`
-premises), at W_v seq^-1/2 and W_o seq^1/4; attn and merge are named under `attained change not cancelled`. Resolved.
-
 ## 2026-12-02 — Mutual waits are decided by enforcement; a refused probe is not a divergence
 
 Todo O14, review of #538.
