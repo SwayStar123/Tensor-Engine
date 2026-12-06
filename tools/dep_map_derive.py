@@ -28,6 +28,7 @@ import types
 BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"))
 ENGINE = "tensor_engine"
 UNKNOWN = "unknown"     # a replay's digest when it could not run the call as recorded
+PHASE_VARIABLE = "PYTEST_CURRENT_TEST"
 
 
 class PlaceholderCalled(Exception):
@@ -114,7 +115,7 @@ class Pristine:
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
-        self.environ = dict(os.environ)
+        self.environ = self.variables()
         self.pending = False    # an engine module was still being imported at the last note
 
     def note(self) -> list[str]:
@@ -140,8 +141,13 @@ class Pristine:
                 found.update({(key, attribute): id(item) for attribute, item in list(vars(value).items())})
         return found
 
+    @staticmethod
+    def variables() -> dict:
+        """The environment but the variable the test runner sets per test phase."""
+        return {key: value for key, value in os.environ.items() if key != PHASE_VARIABLE}
+
     def intact(self) -> bool:
-        if os.environ != self.environ:
+        if self.variables() != self.environ:
             return False
         for name, before in self.seen.items():
             module = sys.modules.get(name)
