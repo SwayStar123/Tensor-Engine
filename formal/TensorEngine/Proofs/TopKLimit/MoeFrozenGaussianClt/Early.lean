@@ -521,11 +521,68 @@ def FirstCoeffs (act φ dφ : ℝ → ℝ) (dl : Fin B → ℝ → ℝ) (xs : Fi
         moeGate act φ (1 / (n : ℝ)) (S b) θ (xs b) e)
       (if e ∈ S b then dl b 0 / (S b).card else 0)
 
+private lemma moeOut_eq_sum_memberRead {n : ℕ} (S : Finset (Fin N)) (θ : MoeW N n)
+    (x : Fin 2 → ℝ) :
+    moeOut act φ (1 / (n : ℝ)) S θ x =
+      ∑ e ∈ S, moeGate act φ (1 / (n : ℝ)) S θ x e * memberRead act x θ e := by
+  simp only [moeOut, moeY, Ops.linear_apply, memberRead, Finset.mul_sum, div_eq_mul_inv, one_mul]
+  rw [Finset.sum_comm, Finset.sum_mul]
+  exact Finset.sum_congr rfl fun e _ => by
+    rw [Finset.sum_mul, Finset.sum_mul, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => by ring
+
 /-- P420 astra §2, freeze the step-0 coefficients (S; P422 scalar localization).
 Every r and logit vanishes; on a nonempty set D → |S|φ(0) > 0. Off S both terms are zero. -/
 theorem coeffs_at_zero (hs : MoeSmooth act dact ddact φ dφ ddφ) (hl : ∀ b, C11W (dl b) (ddl b))
     (h : InitBounds act dact xs N) (S : Fin B → Finset (Fin N)) : FirstCoeffs act φ dφ dl xs S := by
-  sorry
+  intro b e
+  let ψ := key (N := N) act xs b
+  let r (j : Fin N) (n : ℕ) (θ : MoeW N n) := memberRead act (xs b) θ j
+  let g (j : Fin N) (n : ℕ) (θ : MoeW N n) :=
+    moeGate act φ (1 / (n : ℝ)) (S b) θ (xs b) j
+  let D (n : ℕ) (θ : MoeW N n) := ∑ j ∈ S b, φ (ψ j n θ)
+  let d : ℝ := ((S b).card : ℝ)
+  have hD : Programs.CvP (EarlyLaw N) D (d * φ 0) := by
+    simpa [D, d] using Programs.CvP.finset_sum (S b) (fun j _ =>
+      (show Programs.CvP (EarlyLaw N) (ψ j) 0 from h.router b j).comp φ
+        (hs.φ_c11.1 0).continuousAt)
+  by_cases he : e ∈ S b
+  · have hd : d ≠ 0 := by
+      dsimp [d]
+      exact_mod_cast (Finset.card_pos.mpr ⟨e, he⟩).ne'
+    have hden := mul_ne_zero hd (hs.φ_pos 0).ne'
+    have hg (j : Fin N) (hj : j ∈ S b) : Programs.CvP (EarlyLaw N) (g j) (1 / d) := by
+      have hφ := (show Programs.CvP (EarlyLaw N) (ψ j) 0 from h.router b j).comp φ
+        (hs.φ_c11.1 0).continuousAt
+      have hh := hφ.div hD hden
+      have hlim : φ 0 / (d * φ 0) = 1 / d := by
+        field_simp [hd, (hs.φ_pos 0).ne']
+      simpa only [g, moeGate, ite_eq_left hj, ← hlim] using hh
+    have hr (j : Fin N) : Programs.CvP (EarlyLaw N) (r j) 0 := h.member b j
+    have ho : Programs.CvP (EarlyLaw N) (fun n θ =>
+        moeOut act φ (1 / (n : ℝ)) (S b) θ (xs b)) 0 := by
+      simpa only [moeOut_eq_sum_memberRead, g, r, mul_zero, Finset.sum_const_zero] using
+        Programs.CvP.finset_sum (S b) (fun j hj => (hg j hj).mul (hr j))
+    have hχ := ho.comp (dl b) ((hl b).1 0).continuousAt
+    have hder := (show Programs.CvP (EarlyLaw N) (ψ e) 0 from h.router b e).comp dφ
+      (hs.dφ_c11.1 0).continuousAt
+    have hδ := (hder.div hD hden).mul ((hr e).sub ho)
+    have hread (n : ℕ) (θ : MoeW N n) (j : Fin N) :
+        (1 / (n : ℝ)) * ∑ i, wv θ i * moeU act θ (xs b) j i = r j n θ := by
+      simp only [r, memberRead, div_eq_inv_mul, mul_one]
+    constructor
+    · change Programs.CvP _ _ _
+      simpa only [moeDLogit, ite_eq_left he, hread, moeOut_eq_sum_memberRead, g, ψ, key, D,
+        sub_zero, mul_zero] using hχ.mul hδ
+    · change Programs.CvP _ _ _
+      simpa only [ite_eq_left he, g, ← div_eq_mul_one_div, d] using hχ.mul (hg e he)
+  · constructor
+    · change Programs.CvP _ _ _
+      simpa only [moeDLogit, ite_eq_right he, mul_zero] using
+        Programs.CvP.const (μ := EarlyLaw N) 0
+    · change Programs.CvP _ _ _
+      simpa only [moeGate, ite_eq_right he, mul_zero] using
+        Programs.CvP.const (μ := EarlyLaw N) 0
 
 /-- The gate-independent comparison stream: throw out Q, take score identically 1 and
 score derivative zero, and clamp the loss derivative at f=0 before making the first step. -/
@@ -1012,13 +1069,131 @@ theorem coarse_from_fine (hc : MoeGaussianCLT act dact φ dφ η dl xs a R) (i :
     simp [U, ← hθ, F, fluctField, c, hs]
   · exact CLT.cvp_iff_cvpDist.mpr (CLT.cvpDist_of_sqrt_tendstoInDistribution hUm hU)
 
+/-- The empirical energy of one init token converges by the iid-row LLN. -/
+private lemma init_stream_gram (ha : C11W act dact) (b : Fin B) :
+    Programs.CvP initU (fun n (w : Fin n → Fin 2 → ℝ) =>
+      (1 / (n : ℝ)) * ∑ i, act (Ops.linear 1 w (xs b) i) * act (Ops.linear 1 w (xs b) i))
+      (streamKer act xs b b) := by
+  let L (w : Fin 2 → ℝ) := ∑ j, w j * xs b j
+  have hL : MeasurePreserving L (Programs.stdPi 2)
+      (gaussianReal 0 (∑ j, xs b j ^ 2).toNNReal) :=
+    ⟨by
+      unfold L
+      fun_prop, by
+      simpa only [L, Programs.stdPi, mul_one, one_pow, one_mul] using Limits.map_row_gaussian 1 (xs b)⟩
+  have hm : Measurable act :=
+    (continuous_iff_continuousAt.mpr fun x => (ha.1 x).continuousAt).measurable
+  obtain ⟨A, hA, r, hgrow⟩ := c11_growth ha
+  have hpoly (x : ℝ) : |act x| ≤ (A * 2 ^ r) * (1 + |x| ^ r) :=
+    (hgrow x).trans (by
+      rw [mul_assoc]
+      exact mul_le_mul_of_nonneg_left (one_add_abs_pow_le x r) hA)
+  have hsq : MemLp (fun w => act (L w) ^ 2) 2 (Programs.stdPi 2) :=
+    (Limits.memLp_two_of_growth (hm.pow_const 2) (Limits.growth_sq hpoly)
+      (∑ j, xs b j ^ 2).toNNReal).comp_measurePreserving hL
+  have he (n : ℕ) (w : Fin n → Fin 2 → ℝ) :
+      (∑ i, act (L (w i)) ^ 2) / (n : ℝ) =
+        (1 / (n : ℝ)) * ∑ i, act (Ops.linear 1 w (xs b) i) * act (Ops.linear 1 w (xs b) i) := by
+    simp only [Ops.linear_apply, L, mul_one, pow_two, div_eq_inv_mul]
+  have hlln : Programs.CvP initU (fun n (w : Fin n → Fin 2 → ℝ) =>
+      (∑ i, act (L (w i)) ^ 2) / (n : ℝ)) (streamKer act xs b b) := by
+    change Programs.CvP (fun n => Measure.pi fun _ : Fin n => Programs.stdPi 2) _ _
+    simpa only [streamKer, pow_two, L] using Programs.CvP.pi_mean (Programs.stdPi 2) hsq
+  exact hlln.congr he
+
+/-- Distinct singleton-token Gaussian rows have contrast variance twice the row variance. -/
+private lemma gaussField_singleton_contrast (k : ℝ) (hk : 0 ≤ k) (e f : Fin N) (hef : e ≠ f) :
+    (gaussField N (fun _ _ : Fin 1 => Real.sqrt k)).map (fun x => x e 0 - x f 0) =
+      gaussianReal 0 (2 * k).toNNReal := by
+  classical
+  unfold gaussField
+  rw [Measure.map_map (by fun_prop) (by fun_prop)]
+  let c (a : Fin N × Fin 1) : ℝ :=
+    (if a.1 = e then Real.sqrt k else 0) - (if a.1 = f then Real.sqrt k else 0)
+  have hc : (fun x => x e 0 - x f 0) ∘
+      (fun (ξ : Fin N × Fin 1 → ℝ) e (j : Fin 1) => ∑ l : Fin 1, Real.sqrt k * ξ (e, l)) =
+        fun ξ => ∑ a, ξ a * c a := by
+    funext ξ
+    simp [c, Fintype.sum_prod_type, mul_sub, Finset.sum_sub_distrib, mul_comm]
+  rw [hc, Programs.stdG, Programs.Stab.map_sum_gaussian]
+  have hc2 (i : Fin N) :
+      c (i, 0) ^ 2 = (if i = e then k else 0) + (if i = f then k else 0) := by
+    by_cases he : i = e
+    · subst i
+      simp [c, hef, Real.sq_sqrt hk]
+    · by_cases hf : i = f
+      · simp [c, hf, hef.symm, Real.sq_sqrt hk]
+      · simp [c, he, hf]
+  simp [Fintype.sum_prod_type, hc2, Finset.sum_add_distrib, two_mul]
+
 /-- P420 sol §2, held-out readout at initialization (M; no repair). Take the iid-row LLN
 for the stream Gram and project fresh_readout_clt_identity_holds at two distinct members;
 the variance is twice the stream diagonal, including the singular zero-diagonal case. -/
 theorem init_diff_law (ha : C11W act dact) (b : Fin B) (e f : Fin N) (hef : e ≠ f) :
     InLawTo (EarlyLaw N) (fun n θ => Real.sqrt n * (key act xs b e n θ - key act xs b f n θ))
       (gaussianReal 0 (2 * streamKer act xs b b).toNNReal) := by
-  sorry
+  let k := streamKer act xs b b
+  have hk : 0 ≤ k := integral_nonneg fun ζ => mul_self_nonneg _
+  let H (n : ℕ) (u : Fin n → Fin 2 → ℝ) (_ : Fin 1) (i : Fin n) :=
+    act (Ops.linear 1 u (xs b) i)
+  have hH (n : ℕ) : Measurable (H n) := by
+    have : Continuous act := continuous_iff_continuousAt.mpr fun x => (ha.1 x).continuousAt
+    unfold H
+    simp only [Ops.linear_apply]
+    fun_prop
+  have hR (j j' : Fin 1) : k = ∑ _ : Fin 1, Real.sqrt k * Real.sqrt k := by
+    simp [Real.mul_self_sqrt hk]
+  let Y (n : ℕ) (_ : Fin n → Fin 2 → ℝ) : Fin 0 → ℝ := 0
+  let μY : Measure (Fin 0 → ℝ) := Measure.dirac 0
+  have : IsProbabilityMeasure μY := by
+    dsimp [μY]
+    infer_instance
+  have hY : InLawTo initU Y μY := by
+    refine ⟨fun _ => aemeasurable_const, fun g _ _ => ?_⟩
+    simp only [Y, μY, integral_dirac, integral_const, probReal_univ, one_smul]
+    exact tendsto_const_nhds
+  have hfresh := fresh_readout_clt_identity_holds (N := N) initU H hH
+    (fun _ _ => k) (fun _ _ => Real.sqrt k) hR (fun _ _ => init_stream_gram ha b) Y μY hY
+  let C (x : (Fin N → Fin 1 → ℝ) × (Fin 0 → ℝ)) : ℝ := x.1 e 0 - x.1 f 0
+  have hC : Continuous C := by
+    unfold C
+    fun_prop
+  have hp (n : ℕ) : MeasurePreserving (fun θ : MoeW N n => (θ.1, θ.2.1))
+      (EarlyLaw N n) (initP1 N n) :=
+    measurePreserving_fst.comp (measurePreserving_fst.comp (measurePreserving_fst.comp (init_assoc N n)))
+  have he (n : ℕ) (θ : MoeW N n) :
+      Real.sqrt n * (key act xs b e n θ - key act xs b f n θ) =
+        C ((fun j _ => (1 / Real.sqrt n) * ∑ i, θ.2.1 j i * H n θ.1 0 i), Y n θ.1) := by
+    simp only [C, H, key, moeLogit, wQ, moeH, moeH1, wU, mul_sub, ← mul_assoc,
+      ← div_eq_mul_inv, Real.sqrt_div_self', one_div]
+  have hmap : ((gaussField N (fun _ _ : Fin 1 => Real.sqrt k)).prod μY).map C =
+      gaussianReal 0 (2 * k).toNNReal := by
+    let D (x : Fin N → Fin 1 → ℝ) := x e 0 - x f 0
+    have hD : Measurable D := by
+      unfold D
+      fun_prop
+    rw [show C = D ∘ Prod.fst from rfl, ← Measure.map_map hD measurable_fst,
+      Measure.map_fst_prod, measure_univ, one_smul]
+    exact gaussField_singleton_contrast k hk e f hef
+  refine ⟨fun n => ?_, fun g hg ⟨A, hA⟩ => ?_⟩
+  · simp_rw [he]
+    have hm := hC.measurable.comp_aemeasurable (hfresh.1 n)
+    change AEMeasurable _ (initP1 N n) at hm
+    rw [← (hp n).map_eq] at hm
+    exact hm.comp_measurable (hp n).measurable
+  · have htest := hfresh.2 (g ∘ C) (hg.comp hC) ⟨A, fun x => hA (C x)⟩
+    have hlim := integral_map hC.measurable.aemeasurable
+      (hg.aestronglyMeasurable (μ := ((gaussField N (fun _ _ : Fin 1 => Real.sqrt k)).prod μY).map C))
+    rw [hmap] at hlim
+    simp only [Function.comp_apply] at htest
+    rw [← hlim] at htest
+    refine htest.congr fun n => ?_
+    have hm := ((hg.comp hC).measurable.comp_aemeasurable (hfresh.1 n)).aestronglyMeasurable
+    change AEStronglyMeasurable _ (initP1 N n) at hm
+    rw [← (hp n).map_eq] at hm
+    have htransport := integral_map (hp n).measurable.aemeasurable hm
+    rw [(hp n).map_eq] at htransport
+    simpa only [Function.comp_apply, he] using htransport
 
 /-- Subtracting two Gaussian rows gives the Gaussian law of their difference. -/
 private lemma gaussLaw_map_contrast (i j : EIdx T B N) :
