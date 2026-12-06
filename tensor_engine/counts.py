@@ -197,6 +197,16 @@ def is_batch_axis(entry) -> bool:
     return entry == "batch" or isinstance(entry, tuple) and entry[0] == "add" and all(map(is_batch_axis, entry[1:]))
 
 
+def position_axis(layout: tuple | None, dims) -> int | None:
+    """The index of a physical layout's position axis: its first entry past the example axis (leading, elsewhere, or
+    none: TBF, TF; 1 in the canonical (batch, positions, features) layout an unrecorded one is); None where that entry
+    is one of the feature ``dims``."""
+    if layout is None:
+        return 1
+    k = 1 if layout and is_batch_axis(layout[0]) else 0
+    return k if k < len(layout) and not any(layout[k] is d for d in dims) else None
+
+
 class Positions(NamedTuple):
     """A tensor's position count per example: ``scale`` times ``source``'s count. ``source`` is None for an absolute
     count, else the graph input whose count is unresolved (its lead entries, or its name without a layout)."""
