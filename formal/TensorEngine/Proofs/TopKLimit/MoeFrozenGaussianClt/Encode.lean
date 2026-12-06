@@ -110,12 +110,6 @@ lemma Regular.row_envelope {f : Slot} (hf : Regular f) (k : ℕ) (s : Vec k) :
   · exact le_add_of_nonneg_left (norm_nonneg _)
   · omega
 
-/-- P420 Astra §2, regularity of tape expressions [M]. Composition uses polynomial
-growth of the inner row and its derivative, obtained by anchoring at row zero on the scalar ball. -/
-lemma regular_map {f : Slot} (hf : Regular f) {g dg : ℝ → ℝ} (hg : C11W g dg) :
-    Regular (fun k s z => g (f k s z)) := by
-  sorry
-
 private lemma norm_smul_sub_smul_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {a b : ℝ} {u v : E} {A B d : ℝ}
     (hb : ‖b‖ ≤ A) (hu : ‖u‖ ≤ B) (hab : ‖a - b‖ ≤ A * d)
@@ -134,6 +128,125 @@ private lemma norm_smul_sub_smul_le {E : Type*} [NormedAddCommGroup E] [NormedSp
       simp only [norm_smul]
       gcongr
     _ = _ := by ring
+
+/-- The derivative and its Lipschitz constant on a scalar ball have a common envelope. -/
+private lemma C11W.deriv_envelope {g dg : ℝ → ℝ} (hg : C11W g dg) :
+    ∃ A ≥ (0 : ℝ), ∃ q : ℕ, ∀ T ≥ (0 : ℝ), ∀ u v : ℝ, ‖u‖ ≤ T → ‖v‖ ≤ T →
+      ‖dg u‖ ≤ A * (1 + T + T)^q ∧
+      ‖dg u - dg v‖ ≤ A * (1 + T + T)^q * ‖u - v‖ := by
+  obtain ⟨_, L, p, hL⟩ := hg
+  let A := ‖dg 0‖ + max L 0
+  have hA : 0 ≤ A := add_nonneg (norm_nonneg _) (le_max_right _ _)
+  refine ⟨A, hA, p + 1, ?_⟩
+  intro T hT u v hu hv
+  let r := 1 + T + T
+  have hr : 1 ≤ r := by
+    dsimp [r]
+    linarith
+  have hdiff (w : ℝ) (hw : ‖w‖ ≤ T) :
+      ‖dg u - dg w‖ ≤ max L 0 * r^p * ‖u - w‖ := by
+    refine (hL u w).trans ?_
+    have hbase : 1 + ‖u‖ + ‖w‖ ≤ r := add_le_add (add_le_add le_rfl hu) hw
+    rw [← Real.norm_eq_abs u, ← Real.norm_eq_abs w, ← Real.norm_eq_abs (u - w)]
+    gcongr
+    exact le_max_left _ _
+  constructor
+  · have hpow : 1 ≤ r^(p + 1) := one_le_pow₀ hr
+    calc
+      ‖dg u‖ ≤ ‖dg u - dg 0‖ + ‖dg 0‖ := norm_le_norm_sub_add _ _
+      _ ≤ max L 0 * r^p * ‖u - 0‖ + ‖dg 0‖ :=
+        add_le_add (hdiff 0 (by simpa using hT)) le_rfl
+      _ ≤ max L 0 * r^(p + 1) + ‖dg 0‖ * r^(p + 1) := by
+        rw [pow_succ r p, ← mul_assoc, sub_zero]
+        have hur : ‖u‖ ≤ r := hu.trans (by
+          dsimp [r]
+          linarith)
+        exact add_le_add (mul_le_mul_of_nonneg_left hur (by positivity))
+          (le_mul_of_one_le_right (norm_nonneg _) hpow)
+      _ = A * r^(p + 1) := by
+        dsimp [A]
+        ring
+  · refine (hdiff v hv).trans ?_
+    gcongr
+    · exact le_add_of_nonneg_left (norm_nonneg _)
+    · exact Nat.le_succ p
+
+/-- P420 Astra §2, regularity of tape expressions [M]. Composition uses polynomial
+growth of the inner row and its derivative, obtained by anchoring at row zero on the scalar ball. -/
+lemma regular_map {f : Slot} (hf : Regular f) {g dg : ℝ → ℝ} (hg : C11W g dg) :
+    Regular (fun k s z => g (f k s z)) := by
+  intro k s
+  obtain ⟨δ, hδ, C, hC, p, hf⟩ := hf.row_envelope k s
+  obtain ⟨A, hA, q, hdg⟩ := C11W.deriv_envelope hg
+  let K := A * (1 + C + C)^q
+  have hK : 0 ≤ K := by
+    dsimp [K]
+    positivity
+  refine ⟨δ, hδ, 2 * (K * C) * (1 + C), p * q + (p + p), ?_⟩
+  intro x y hx hy
+  let R := ‖x.2‖ + ‖y.2‖
+  let r := 1 + R
+  let T := C * r^p
+  have hR : 0 ≤ R := by
+    dsimp [R]
+    positivity
+  have hr : 1 ≤ r := by
+    dsimp [r]
+    linarith
+  have hrp : 1 ≤ r^p := one_le_pow₀ hr
+  have hT : 0 ≤ T := by
+    dsimp [T]
+    positivity
+  have hxR : ‖x.2‖ ≤ R := le_add_of_nonneg_right (norm_nonneg _)
+  have hyR : ‖y.2‖ ≤ R := le_add_of_nonneg_left (norm_nonneg _)
+  obtain ⟨hfx, hFx, hDx, hFxy, hDxy⟩ := hf R hR x y hx hy hxR hyR
+  obtain ⟨hfy, hFy, _, _, _⟩ := hf R hR y x hy hx hyR hxR
+  let F := Function.uncurry (f k)
+  have hcomp (z : Vec k × Vec k) (hz : DifferentiableAt ℝ F z) :
+      HasFDerivAt (g ∘ F) (dg (F z) • fderiv ℝ F z) z :=
+    (hg.1 (F z)).comp_hasFDerivAt z hz.hasFDerivAt
+  have hfactor : A * (1 + T + T)^q ≤ K * r^(p * q) := by
+    dsimp [K]
+    rw [pow_mul, mul_assoc, ← mul_pow]
+    have hb : 1 + T + T ≤ (1 + C + C) * r^p := by
+      calc
+        _ ≤ r^p + T + T := add_le_add (add_le_add hrp le_rfl) le_rfl
+        _ = _ := by
+          dsimp [T]
+          ring
+    gcongr
+  have hgy := (hdg T hT (F y) (F x) hFy hFx).1
+  have hgdiff := (hdg T hT (F x) (F y) hFx hFy).2
+  let G := K * r^(p * q)
+  have hG : 0 ≤ G := by
+    dsimp [G]
+    positivity
+  have hgy' : ‖dg (F y)‖ ≤ G * (1 + T) :=
+    (hgy.trans hfactor).trans (le_mul_of_one_le_right hG (by linarith))
+  have hgxy : ‖dg (F x) - dg (F y)‖ ≤ (G * (1 + T)) * ‖x - y‖ := by
+    calc
+      _ ≤ A * (1 + T + T)^q * ‖F x - F y‖ := hgdiff
+      _ ≤ G * (T * ‖x - y‖) := mul_le_mul hfactor hFxy (norm_nonneg _) hG
+      _ ≤ _ := by
+        rw [← mul_assoc]
+        exact mul_le_mul_of_nonneg_right
+          (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left zero_le_one) hG) (norm_nonneg _)
+  change DifferentiableAt ℝ (g ∘ F) x ∧ _
+  refine ⟨(hcomp x hfx).differentiableAt, ?_⟩
+  change ‖fderiv ℝ (g ∘ F) x - fderiv ℝ (g ∘ F) y‖ ≤ _
+  rw [(hcomp x hfx).fderiv, (hcomp y hfy).fderiv, add_assoc 1 ‖x.2‖ ‖y.2‖]
+  refine (norm_smul_sub_smul_le hgy' hDx hgxy hDxy (norm_nonneg _)).trans ?_
+  have hterm : 1 + T ≤ (1 + C) * r^p := by
+    rw [add_mul, one_mul]
+    exact add_le_add hrp le_rfl
+  calc
+    _ ≤ 2 * (G * ((1 + C) * r^p) * T) * ‖x - y‖ := by gcongr
+    _ = _ := by
+      change 2 * (G * ((1 + C) * r^p) * T) * ‖x - y‖ =
+        2 * (K * C) * (1 + C) * r^(p * q + (p + p)) * ‖x - y‖
+      dsimp [G, T]
+      rw [pow_add, pow_add]
+      ring
 
 /-- P420 Astra §2, product and sum rule [S]. Polynomial envelopes absorb the two values
 and derivatives on the same local scalar ball; this is also the backward-product rule. -/
@@ -262,13 +375,102 @@ columns and Gaussian matrix actions directly by the constructors. -/
 lemma init_represents (N) : Represents (N := N) (fun _ w => w) := by
   sorry
 
+/-- A weighted scalar derivative is locally Lipschitz after coordinate projection. -/
+private lemma C11W.coord_smooth {N : ℕ} {g dg : ℝ → ℝ} (hg : C11W g dg) (j : Fin N) :
+    ContDiff ℝ 1 (fun x : Vec N => g (x j)) ∧
+      LocallyLipschitz (fderiv ℝ (fun x : Vec N => g (x j))) := by
+  obtain ⟨A, hA, q, hbound⟩ := C11W.deriv_envelope hg
+  have hdg : LocallyLipschitz dg := by
+    intro t
+    let T := 1 + ‖t‖
+    have hT : 0 ≤ T := by
+      dsimp [T]
+      positivity
+    have hb (u : ℝ) (hu : u ∈ Metric.ball t 1) : ‖u‖ ≤ T := by
+      calc
+        ‖u‖ ≤ ‖u - t‖ + ‖t‖ := norm_le_norm_sub_add _ _
+        _ ≤ T := add_le_add ((by simpa [Metric.mem_ball, dist_eq_norm] using hu :
+          ‖u - t‖ < 1).le) le_rfl
+    let K : NNReal := ⟨A * (1 + T + T)^q, by positivity⟩
+    refine ⟨K, Metric.ball t 1, Metric.ball_mem_nhds t zero_lt_one, ?_⟩
+    apply LipschitzOnWith.of_dist_le_mul
+    intro u hu v hv
+    change dist (dg u) (dg v) ≤ (A * (1 + T + T)^q) * dist u v
+    simpa only [dist_eq_norm] using (hbound T hT u v (hb u hu) (hb v hv)).2
+  have hderiv : deriv g = dg := funext fun t => (hg.1 t).deriv
+  have hc : ContDiff ℝ 1 g := contDiff_one_iff_deriv.mpr
+    ⟨fun t => (hg.1 t).differentiableAt, by simpa only [hderiv] using hdg.continuous⟩
+  let P := ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin N => ℝ) j
+  have heq : fderiv ℝ (fun x : Vec N => g (x j)) = fun x => dg (P x) • P := by
+    funext x
+    exact ((hg.1 (P x)).comp_hasFDerivAt x P.hasFDerivAt).fderiv
+  refine ⟨hc.comp P.contDiff, ?_⟩
+  rw [heq]
+  exact ((contDiff_smul_const P : ContDiff ℝ 1 (fun c : ℝ => c • P)).locallyLipschitz).comp
+    (hdg.comp P.lipschitzWith.locallyLipschitz)
+
+/-- Scalar multiplication preserves local Lipschitz bounds. -/
+private lemma locallyLipschitz_smul {X E : Type*} [PseudoMetricSpace X]
+    [NormedAddCommGroup E] [NormedSpace ℝ E] {a : X → ℝ} {b : X → E}
+    (ha : LocallyLipschitz a) (hb : LocallyLipschitz b) :
+    LocallyLipschitz (fun x => a x • b x) := by
+  have hc : ContDiff ℝ 1 (fun p : ℝ × E => p.1 • p.2) := contDiff_smul
+  exact hc.locallyLipschitz.comp (ha.prodMk hb)
+
 /-- Astra §2, scalar regularity [M]. Both gate and gate-gradient prefactors are locally
 C¹,¹ as functions of logits; outside S (including S empty) no reciprocal is needed. -/
 lemma gate_regular {N} {φ dφ ddφ : ℝ → ℝ} (h : C11W φ dφ) (h' : C11W dφ ddφ)
     (hp : ∀ z, 0 < φ z) (S : Finset (Fin N)) (e : Fin N) (grad : Bool) :
     ScalarSmooth (fun x : Vec N => if e ∈ S then
       (if grad then dφ (x e) else φ (x e)) / ∑ j ∈ S, φ (x j) else 0) := by
-  sorry
+  by_cases he : e ∈ S
+  · simp only [ite_eq_left he]
+    let F (x : Vec N) := if grad then dφ (x e) else φ (x e)
+    let D (x : Vec N) := ∑ j ∈ S, φ (x j)
+    have hD (x : Vec N) : D x ≠ 0 :=
+      ne_of_gt (Finset.sum_pos (fun j _ => hp (x j)) ⟨e, he⟩)
+    have hF : ContDiff ℝ 1 F ∧ LocallyLipschitz (fderiv ℝ F) := by
+      cases grad
+      · exact C11W.coord_smooth h e
+      · exact C11W.coord_smooth h' e
+    have hDc : ContDiff ℝ 1 D := ContDiff.sum fun j _ => (C11W.coord_smooth h j).1
+    have hDl : LocallyLipschitz (fderiv ℝ D) := by
+      have hsum : fderiv ℝ D = fun x => ∑ j ∈ S, fderiv ℝ (fun z : Vec N => φ (z j)) x := by
+        funext x
+        exact fderiv_fun_sum fun j _ => (C11W.coord_smooth h j).1.differentiable one_ne_zero x
+      rw [hsum]
+      clear hsum he hD hDc D
+      induction S using Finset.cons_induction with
+      | empty =>
+        simpa only [Finset.sum_empty] using (LocallyLipschitz.const (α := Vec N)
+          (0 : Vec N →L[ℝ] ℝ))
+      | cons j S hj ih =>
+        simpa only [Finset.sum_cons] using (C11W.coord_smooth h j).2.add ih
+    let I (x : Vec N) := (D x)⁻¹
+    have hI : ContDiff ℝ 1 I := hDc.inv hD
+    have hdf (x : Vec N) : fderiv ℝ I x = -(D x ^ 2)⁻¹ • fderiv ℝ D x :=
+      ((hasDerivAt_inv (hD x)).comp_hasFDerivAt x
+        (hDc.differentiable one_ne_zero x).hasFDerivAt).fderiv
+    have hIl : LocallyLipschitz (fderiv ℝ I) := by
+      rw [show fderiv ℝ I = _ from funext hdf]
+      exact locallyLipschitz_smul (((hDc.pow 2).inv (fun x => pow_ne_zero _ (hD x))).neg.locallyLipschitz) hDl
+    change ScalarSmooth (fun x => F x / D x)
+    simp only [div_eq_mul_inv]
+    change ScalarSmooth (fun x => F x * I x)
+    have hprod : fderiv ℝ (fun x => F x * I x) =
+        fun x => F x • fderiv ℝ I x + I x • fderiv ℝ F x := by
+      funext x
+      exact fderiv_fun_mul (hF.1.differentiable one_ne_zero x) (hI.differentiable one_ne_zero x)
+    refine ⟨(hF.1.mul hI).differentiable one_ne_zero, ?_⟩
+    rw [hprod]
+    have hl := (locallyLipschitz_smul hF.1.locallyLipschitz hIl).add (locallyLipschitz_smul hI.locallyLipschitz hF.2)
+    intro s
+    obtain ⟨K, U, hU, hK⟩ := hl s
+    obtain ⟨δ, hδ, hsub⟩ := Metric.mem_nhds_iff.mp hU
+    refine ⟨δ, hδ, K, fun x hx y hy => ?_⟩
+    simpa only [dist_eq_norm] using hK.dist_le_mul x (hsub hx) y (hsub hy)
+  · simp only [ite_eq_right he, ScalarSmooth, differentiable_const, true_and]
+    exact fun _ => ⟨1, zero_lt_one, 0, by simp⟩
 
 /-- Astra §2 last display [S]. Acting with a sum of normalized outer products uses
 only row columns and empirical inner products. Transposition exchanges d and h. -/
