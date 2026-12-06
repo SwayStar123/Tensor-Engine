@@ -423,7 +423,8 @@ def test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence():
     (a CLT sum, multiplier L^-1/2), which holds only if b_l is independent of W_l. Executed, independent sign buffers
     keep the sum within the derived exponent, buffers set from W_l (sign of its first column) add coherently above it;
     so the CLT reading is stated (`writes mean zero over depth`, naming the buffer). Control: without the buffer the
-    same write is mean zero whatever, and nothing is stated."""
+    same write is still read mean zero only as a stated assumption (no certificate outside the Lean core), naming no
+    buffer."""
     g = _buffer_scaled_branch(True)
     d = derive_for(g, ADAM)
     engine = float(d.forward["res"].get("depth") - d.forward["stream"].get("depth"))
@@ -433,8 +434,8 @@ def test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence():
     stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
     assert len(stated) == 1 and "per-layer buffers w_buf" in stated[0]
     plain = _buffer_scaled_branch(False)
-    assert roles.mean_zero_writes(plain) == ["res"] and roles.unproved_writes(plain) == {}
-    assert "writes mean zero over depth" not in [s.name for s in derive_for(plain, ADAM).stated]
+    assert roles.mean_zero_writes(plain) == ["res"] and "buffer" not in roles.unproved_writes(plain)["res"]
+    assert "writes mean zero over depth" in [s.name for s in derive_for(plain, ADAM).stated]
 
 
 def _buffer_weighed_writes() -> Graph:
@@ -695,18 +696,18 @@ def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_r
     mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; a per-layer buffer, whose
     values the graph does not hold, is read as the same in every block (the coherent upper bound: the attained init sum
     reads the buffers differing, and ln_f's division by the bound is stated); the stream itself is not shown either, and
-    is stated. The buffered write's mean-zero part (W_l's) sits beside a per-layer buffer, which the parity reads as
-    independent of W_l: stated, conservatively, though here the buffer only adds (`writes mean zero over depth`)."""
+    is stated. Every part read as mean zero is stated (`writes mean zero over depth`: no certificate outside the Lean
+    core), with ``unproved`` the further reason where there is one (the buffered write's mean-zero part sits beside a
+    per-layer buffer: stated, conservatively, though here the buffer only adds)."""
     g = _split_write(kind)
     op = g.tensors["res"].producer
     mean = roles.write_means(g, op)[id(op.inputs[1])]
     assert mean.carries == carries
     assert (op.output.name in roles.mean_zero_writes(g)) == mean_zero
-    why = roles.unproved_writes(g).get("res")
-    assert (why is None) == (unproved is None) and (unproved is None or unproved in why), why
+    why = roles.unproved_writes(g)["res"]
+    assert unproved is None or unproved in why, why
     d = derive_for(g, ADAM)
-    stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
-    assert bool(stated) == (unproved is not None)
+    assert any(s.name == "writes mean zero over depth" and "res (" in s.statement for s in d.stated)
     buffered = kind == "buffer"
     assert roles.buffered_parts(g) == (["res"] if buffered else [])
     assert any(s.name == "per-layer buffers coincide" for s in d.stated) == buffered
