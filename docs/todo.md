@@ -993,9 +993,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `bounds._unattained`'s two-sided prediction where the attained part equals the change also reads it uncancelled,
     ungated by `solve.unattained_below`.
   - route flips (task 86): boundary avoidance after training (stated); where never-selected rows stay at init,
-    two-scale selection is stated beside it and the replacement recorded failed until p34 Theorem 8 is formalised in
-    Lean. Row exclusion is checked from the graph (Lemma 5), gradient-coupled L2 from the optimizer; a softmax ranking
-    renormalised over the selection (its denominator cancels) and a per-expert trained bias get boundary avoidance
+    two-scale selection is stated beside it and the replacement recorded failed until the strictness criterion and
+    the Gaussian fine-field limit are formalised (findings 2026-12-05 "The router fluctuation CLT is false as stated";
+    Lean `MoeFluctuationCLT` must be restated first). Open there: the pre-norm residual input at a second routed layer,
+    and the release replicas. Row exclusion is checked from the graph (Lemma 5), gradient-coupled L2 from the
+    optimizer; a softmax ranking renormalised over the selection (its denominator cancels) and a per-expert trained bias get boundary avoidance
     alone (under-claims); deviation flows (`copies.flows`) are still keyed by dim name: index spaces cannot key them,
     as a mix with targets maps block l's stream space to block l+1's (multi_stream), so one stream's deviation would
     split per block; it needs a per-primitive "same copy axis" declaration (task 99), and until then a tensor with a
@@ -1034,10 +1036,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at 128 per unit, 14 of 120 at 64, nominal 0.05; findings 2026-11-11), so no test asserts one. Replacement for the
     deleted `tests/test_tp_particle_level.py`: a boundary-level test whose draws and threshold come from a stated level,
     chosen once a cloud run measures the per-draw rate.
-  - p34: formalise Theorem 8 (then two-scale selection may replace boundary avoidance, now a failed `Decided`
-    record); decide Lemma 5.5's zero-state optimizer from the transform and constraint (only gradient-coupled L2 is
+  - p34: formalise the strictness criterion and the fine-field limit (findings 2026-12-05; then two-scale selection
+    may replace boundary avoidance, now a failed `Decided` record); decide Lemma 5.5's zero-state optimizer from the transform and constraint (only gradient-coupled L2 is
     read; retractions mixing rows, spectral balls, matrix-sphere tangent steps and SOAP break it); row exclusion is checked from the graph, not in Lean; `TWO_SCALE_SELECTION`'s hypotheses (fixed lr, Props
-    17–18; joint field convergence; Lemmas 5.1, 5.5) stay stated; the router input's positive trained RMS: P58.
+    17–18; joint field convergence, now refereed for smooth programs; Lemmas 5.1, 5.5) stay stated; the router input's positive trained RMS: P58.
   - p35: exposure: P57.
   - Infrastructure: `tools/lean_imports.py --write` exits 1 at f7ddf61eb on master's own SignStein / StepShare
     modules (redundant external imports; seen by the p30 and p33 runs).

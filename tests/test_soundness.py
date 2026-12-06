@@ -4,6 +4,7 @@ are calibrated against valid identities and small local violations, and the prob
 from __future__ import annotations
 
 import functools
+import math
 from fractions import Fraction
 
 import pytest
@@ -354,8 +355,8 @@ PLANTED = [
     ("fixed_radius", "act", "fixed_radius", _plant(True)),
     ("unit_l2_over", "act", "unit_l2_over", _plant(lambda op: (op.output.dims, ()))),
     ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
-    ("order_preserving", "linear", "order_preserving", _plant(True)),
-    ("order_preserving", "act", "order_preserving", _plant(True)),                             # relu's ties at 0
+    ("order_bound", "linear", "order_bound", _plant(math.inf)),
+    ("order_bound", "act", "order_bound", _plant(math.inf)),                     # relu's ties at 0
     ("value_preserving_inputs", "linear", "value_preserving_inputs", _plant((0,))),
     ("forward_zero", "act", "forward_zero", _plant(True)),
     ("backward_zero", "linear", "backward_zero",

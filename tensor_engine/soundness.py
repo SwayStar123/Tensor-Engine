@@ -792,26 +792,27 @@ def check_fixed_sums(site: Site):
             if not same(*(out.sum(feature_axis(site.op.output, outs[0], k)) for out in outs))]
 
 
-def check_order_preserving(site: Site):
-    """`Primitive.order_preserving`: along the dim, the output's order is input 0's, kept or reversed."""
+def check_order_bound(site: Site):
+    """`Primitive.order_bound`: along the dim, the output's order is input 0's, kept or reversed (at the probe's
+    inputs; a finite bound's value is `Activation.ordered_below`'s, tested in `test_routing`)."""
     op, prim, found, checked = site.op, of(site.op), [], False
     if 0 not in site.free:
         return None
     x, out = site.xs[0], site.run()
     for dim in dict.fromkeys(op.output.dims):
-        if op.inputs[0].dims.count(dim) != 1 or op.output.dims.count(dim) != 1 or not prim.order_preserving(op, dim):
+        if op.inputs[0].dims.count(dim) != 1 or op.output.dims.count(dim) != 1 or prim.order_bound(op, dim) is None:
             continue
         checked = True
         a_in, a_out = feature_axis(op.inputs[0], x, op.inputs[0].dims.index(dim)), feature_axis(
             op.output, out, op.output.dims.index(dim))
         order = x.argsort(a_in).movedim(a_in, a_out).expand(out.shape) if x.shape == out.shape else None
         if order is None:
-            found.append(refute(site, "order_preserving", f"input 0 and output differ in shape along {dim.name}"))
+            found.append(refute(site, "order_bound", f"input 0 and output differ in shape along {dim.name}"))
             continue
         steps = out.gather(a_out, order).diff(dim=a_out)
         steps = steps[torch.isfinite(steps)]
         if not ((steps > 0).all() or (steps < 0).all()):
-            found.append(refute(site, "order_preserving", f"not strictly monotone along {dim.name}"))
+            found.append(refute(site, "order_bound", f"not strictly monotone along {dim.name}"))
     return found if checked else None
 
 
@@ -1109,7 +1110,7 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
     check_fixed_radius,
-    check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
+    check_unit_l2_over, check_fixed_sums, check_order_bound, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
     check_noise_channel, check_constant_param, check_eps_moment, check_added_table)}
 
