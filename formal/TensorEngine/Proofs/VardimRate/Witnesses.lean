@@ -214,6 +214,17 @@ lemma memLp_nat_of_pl {k q : ℕ} (hq : 0 < q) {f : (Fin k → ℝ) → ℝ}
   rw [abs_of_nonneg (pow_nonneg (abs_nonneg (f x)) q), pow_mul, ← mul_pow]
   exact pow_le_pow_left₀ (abs_nonneg _) (hf.growth x) q
 
+omit [Fintype C] [Nonempty C] in
+/-- The first k innovation columns of one N(0, I_T) row are N(0, I_k). -/
+theorem prefix_measurePreserving {k : ℕ} (hk : k ≤ T) :
+    MeasurePreserving (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) (stdPi T) (stdPi k) := by
+  -- On the selected columns, the zero-extended lookup agrees with ordinary restriction.
+  have heq : (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) = fun x j => x (Fin.castLE hk j) := by
+    funext x j
+    exact eg_of_lt x (Fin.castLE hk j)
+  rw [heq]
+  exact ⟨measurable_restrict_castLE hk, stdPi_map_castLE T k hk⟩
+
 private lemma classPrefix_measurePreserving {k : ℕ} (hk : k ≤ T) (n : C → ℕ) (c : C) :
     MeasurePreserving (fun (E : Seeds n T) (i : Fin (n c)) => prefixRows (n := n) k E (rowIndex n c i))
       (Limits.weightLaw (outerWidth n) T) (Limits.weightLaw (n c) k) := by
@@ -223,16 +234,8 @@ private lemma classPrefix_measurePreserving {k : ℕ} (hk : k ≤ T) (n : C → 
       (Limits.weightLaw (outerWidth n) T) (Limits.weightLaw (n c) T) :=
     ⟨measurable_pi_iff.2 fun i => measurable_pi_apply (rowIndex n c i),
       Blocks.pi_map_inj (stdPi T) (e := rowIndex n c) (Fin.castLE_injective hwidth)⟩
-  -- On the selected columns, the zero-extended lookup agrees with ordinary restriction.
-  have hcol : MeasurePreserving (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) (stdPi T) (stdPi k) := by
-    have heq : (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) =
-        fun x j => x (Fin.castLE hk j) := by
-      funext x j
-      exact eg_of_lt x (Fin.castLE hk j)
-    rw [heq]
-    exact ⟨measurable_restrict_castLE hk, stdPi_map_castLE T k hk⟩
   exact (measurePreserving_pi (fun _ : Fin (n c) => stdPi T) (fun _ => stdPi k)
-    (f := fun _ x j => eg x j) (fun _ => hcol)).comp hrows
+    (f := fun _ x j => eg x j) (fun _ => prefix_measurePreserving hk)).comp hrows
 
 /-- P72 (16) for one fixed PL witness on the rows of its own class. -/
 theorem fixed_class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C) (f : (Fin k → ℝ) → ℝ)

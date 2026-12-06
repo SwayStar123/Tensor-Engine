@@ -238,6 +238,17 @@ theorem empiricalAverage_crop_resampled (n : C → ℕ) (E : Seeds n T) (c : C) 
       congrArg (fun j : Fin (outerWidth n) => resampled S n T T E j t) hrow
   · simp only [history, if_neg ht]
 
+omit [Nonempty C] in
+/-- The class average is continuous in the history because its mask is fixed. -/
+theorem continuous_empiricalAverage_history (n : C → ℕ) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Continuous ψ) :
+    Continuous fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ := by
+  unfold empiricalAverage
+  refine (continuous_finsetSum _ fun i _ => hψ.comp (continuous_pi fun t => ?_)).div_const _
+  unfold history
+  split_ifs
+  · exact (continuous_apply (i : ℕ)).comp (continuous_apply t)
+  · exact continuous_const
+
 /-- P72 (21)–(22) give the deviation event of the executed row test at every profile. -/
 theorem executed_deviation_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Continuous ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
@@ -245,16 +256,8 @@ theorem executed_deviation_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
       Limits.weightLaw (outerWidth n) T {E |
         ε ≤ ‖linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E - a‖} := by
   let B : Set (Fin T → ℕ → ℝ) := {H | ε ≤ |empiricalAverage S n H c ψ - a|}
-  -- The class average is continuous in the history because its mask is fixed.
-  have hB : MeasurableSet B := by
-    have havg : Continuous (fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ) := by
-      unfold empiricalAverage
-      refine (continuous_finsetSum _ fun i _ => hψ.comp (continuous_pi fun t => ?_)).div_const _
-      unfold history
-      split_ifs
-      · exact (continuous_apply (i : ℕ)).comp (continuous_apply t)
-      · exact continuous_const
-    exact measurableSet_le measurable_const (havg.measurable.sub_const a).abs
+  have hB : MeasurableSet B := measurableSet_le measurable_const
+    ((continuous_empiricalAverage_history S n c hψ).measurable.sub_const a).abs
   have hexec : Measurable (fun W => execute S n W T) :=
     measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i =>
       (continuous_execute S n P.momentFree (fun k hk => (P.pl k hk).continuous) T le_rfl t i).measurable
