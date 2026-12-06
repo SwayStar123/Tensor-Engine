@@ -3,8 +3,8 @@
    For a Borel test f of a test class T at k + 1, F_* = K_f(a_*, √q_*) is a Borel prefix test in T with
    μ_k F_* = μ_(k+1) f ((2.4)). If q_* > 0, the error split (5.36) bounds the deviation by the failure of the
    test-specific event (5.31), the conditional fluctuation 𝒢(H̄, η)/r² ((5.35), `cond_fluct_le`, r ≥ m the window) and
-   the prefix rate of F_* at η = ε/3 ((5.37), `rate_succ_pos`). If q_* = 0, the new row is (u_i, c_*ᵀY(u_i)) on Ω_k almost surely, so
-   P_(k+1) f = P_k F_* there ((5.9), `rate_succ_zero`). Hence the invariant passes from k to k + 1
+   the prefix rate of F_* at η = ε/3 ((5.37), `rate_succ_pos`). If q_* = 0, the new row is (u_i, c_*ᵀY(u_i)) on Ω_k
+   almost surely, so P_(k+1) f = P_k F_* there ((5.9), `rate_succ_zero`). Hence the invariant passes from k to k + 1
    (`prefixInvariant_succ`) and holds at every prefix length (`prefixInvariant_all`). -/
 import TensorEngine.Proofs.Programs.Measurable.ParamEvent
 

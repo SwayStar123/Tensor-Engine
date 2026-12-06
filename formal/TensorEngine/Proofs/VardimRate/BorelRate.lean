@@ -106,6 +106,13 @@ lemma empiricalAverage_crop (n : C → ℕ) {k : ℕ} (G : Seeds n k) (c : C) (�
     exact congrArg (fun r => G r t) (Fin.ext rfl)
   · simp only [history, if_neg ht]
 
+omit [Fintype C] [Nonempty C] in
+lemma measurable_classTest {k : ℕ} (c : C) {ψ : (Fin k → ℝ) → ℝ} (hψ : Measurable ψ) :
+    Measurable (classTest S c ψ) :=
+  hψ.comp (measurable_pi_iff.2 fun t => by
+    split_ifs
+    exacts [measurable_pi_apply t, measurable_const])
+
 omit [Nonempty C] [DecidableEq C] in
 lemma prefixRows_self (n : C → ℕ) (E : Seeds n T) : prefixRows T E = E :=
   funext fun i => funext fun t => eg_of_lt (E i) t
@@ -120,9 +127,7 @@ theorem borel_class_rate (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k : ℕ
       ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) T|} := by
   set D := vardimDesign S P hf
   set a := ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) T
-  have hcm : Measurable (classTest S c ψ) := hψm.comp (measurable_pi_iff.2 fun t => by
-    split_ifs
-    exacts [measurable_pi_apply t, measurable_const])
+  have hcm := measurable_classTest S c hψm
   obtain ⟨K, hK, h⟩ := (prefixInvariant_all D (measurable_rowGate S P) hT T).rate _ hcm hψ (some c) ε hε
   refine ⟨K.toNNReal, fun n hn => ?_⟩
   let B : Set (Fin T → ℕ → ℝ) := {H | ε ≤ |empiricalAverage S n H c ψ - a|}

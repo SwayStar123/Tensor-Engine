@@ -28,7 +28,7 @@ private lemma limGram_eq_popGram (hm : ∀ j, Measurable (φ j)) (k a b : ℕ) :
       (Programs.Measurable.measurable_inp hm k b)).aestronglyMeasurable).symm
 
 /-- Borel input products have the same Gram entries after appending a Gaussian coordinate. -/
-private lemma limGram_succ_borel (hm : ∀ j, Measurable (φ j)) {k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
+lemma limGram_succ_borel (hm : ∀ j, Measurable (φ j)) {k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
     limGram σ φ (limStage (cls mat tr) σ φ (k + 1)) a b =
       limGram σ φ (limStage (cls mat tr) σ φ k) a b := by
   let F := fun ξ => inp σ φ k a (mv (limStage (cls mat tr) σ φ k) ξ) *
@@ -50,7 +50,7 @@ private lemma limGram_succ_borel (hm : ∀ j, Measurable (φ j)) {k a b : ℕ} (
       rw [← integral_map (measurable_init k).aemeasurable hF.aestronglyMeasurable, stdPi_map_init]
 
 /-- All rows can be computed from the Gram matrix at the latest prefix. -/
-private lemma limStage_eq_cholRec_borel (hm : ∀ j, Measurable (φ j)) :
+lemma limStage_eq_cholRec_borel (hm : ∀ j, Measurable (φ j)) :
     ∀ k (a s : Fin k), limStage (cls mat tr) σ φ k a s =
       cholRec (cls mat tr) (limGram σ φ (limStage (cls mat tr) σ φ k)) a s
   | 0, a, _ => a.elim0
@@ -76,7 +76,7 @@ def OppositeOrthogonal (j : ℕ) : Prop :=
     (∫ u, eg u t * resStar mat tr σ φ γ u ∂γ) = 0
 
 /-- Taking the inner product of a Gram–Schmidt expansion preserves the within-class Gram entry. -/
-private lemma cholesky_inner_of_gram {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+lemma cholesky_inner_of_gram {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     {N : ℕ} (c : ℕ → Fin N) (X : ℕ → E) {a b K : ℕ} (hb : b < K) (hc : c a = c b) :
     ∑ s : Fin K, cholRec c (gramB (innerₗ E) X) a s * cholRec c (gramB (innerₗ E) X) b s =
       gramB (innerₗ E) X a b := by

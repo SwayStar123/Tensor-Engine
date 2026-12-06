@@ -3,9 +3,9 @@
    For a Borel test F of the class at k + 1 and η > 0, with q_* > 0: on the structural event intersected with
    the same-class Gram and opposite-class cross-Gram seeds at the tolerance of `exists_param_tol` (the other pairs at
    their population values, `blockGram`, `blockCross`), {P L_F ≤ μL_F + 1}, {P H_F ≤ μH_F + 1} over the test's window
-   and {m ≥ N_F} ((5.30)), the scales σ_i = s_n√(1 − ℓ_i) lie in [s_*/2, 2s_*] and ‖a_n − a_*‖ + |σ_i − s_*| ≤ η/L̄ ((5.32)–
-   (5.33)), so the window average of |K_i − F_*(u_i)| is ≤ η by (4.14) ((5.34)); the new-coordinate tests are in L¹²
-   with window-average twelfth moment ≤ H̄ (4.13). This event has rate m⁻² ((5.31), `exists_param_event`). -/
+   and {m ≥ N_F} ((5.30)), the scales σ_i = s_n√(1 − ℓ_i) lie in [s_*/2, 2s_*] and
+   ‖a_n − a_*‖ + |σ_i − s_*| ≤ η/L̄ ((5.32)–(5.33)), so the window average of |K_i − F_*(u_i)| is ≤ η by (4.14)
+   ((5.34)); the new-coordinate tests are in L¹² with window-average twelfth moment ≤ H̄ (4.13). This event has rate m⁻² ((5.31), `exists_param_event`). -/
 import TensorEngine.Proofs.Programs.Measurable.EventSucc
 import TensorEngine.Proofs.Programs.Measurable.ParamError
 
@@ -29,7 +29,8 @@ lemma abs_mul_sqrt_sub_le {s s₀ ℓ : ℝ} (hs : 0 ≤ s) (hℓ0 : 0 ≤ ℓ) 
   linarith [abs_sub_le (s * √(1 - ℓ)) s s₀]
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
-  {D : Design mat tr σ φ} {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a)) (hT : TestClass mat tr σ φ T)
+  {D : Design mat tr σ φ} {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a))
+  (hT : TestClass mat tr σ φ T)
 include hφm hT
 
 /-- **The test-specific event** (P76 (5.30)–(5.34)): for q_* > 0, a Borel test F of the class, η > 0 and a window
