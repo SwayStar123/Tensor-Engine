@@ -148,6 +148,9 @@ class Pristine:
 
     def intact(self) -> bool:
         if self.variables() != self.environ:
+            if os.environ.get("DEP_MAP_DEBUG"):
+                open("/tmp/dbg/trace.txt", "a").write(f"ENV {set(self.variables().items()) ^ set(self.environ.items())}
+")
             return False
         for name, before in self.seen.items():
             module = sys.modules.get(name)
@@ -155,6 +158,9 @@ class Pristine:
                 return False
             now = self.bindings(module)
             if any(now.get(key) != value for key, value in before.items()):
+                if os.environ.get("DEP_MAP_DEBUG"):
+                    open("/tmp/dbg/trace.txt", "a").write(f"BOUND {name} {[k for k, v in before.items() if now.get(k) != v][:5]}
+")
                 return False
         return True
 
