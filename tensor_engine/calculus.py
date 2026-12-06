@@ -368,8 +368,8 @@ class OneUseDirection(Choice):
 class RowBlocks(Choice):
     """How one step on a matrix whose rows it does not rescale with (no `Transform.row_scaling`) shares itself among
     row blocks whose gradients differ in scale (a fused projection's slices, `parts.row_block_steps`;
-    `Transform.row_blocks`, None: not declared, refused when they differ). Each reads a statistic pooled over the rows
-    or a spectrum at its scale only, which no grade record shows."""
+    `Transform.row_blocks`, None: not declared, refused when they differ). Each reads a statistic pooled over the rows,
+    a spectrum or a threshold at the scale level, which the grade records do not show."""
     # each row's step reads its own row's scale through a ratio of statistics pooled over every row (Adafactor's
     # c / sum r, D-invariant only at the scale level): derived as an own-row step's
     OWN = "own"
