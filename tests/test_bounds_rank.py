@@ -1254,8 +1254,8 @@ def test_a_sign_reading_lifts_at_its_declared_positions_and_refuses_them_growing
 
 def test_a_reduced_query_over_the_sequence_has_no_sequence_base_uses():
     """A fixed sequence reduced to one query (keepdim) attending over the sequence: its count's exponent is the
-    sequence's (both fixed), its executed length is not; the matrix after the attend gets no batch x seq base uses,
-    the one reading the sequence does."""
+    sequence's (both fixed), its executed length is not; the matrix after the attend gets batch x 1 base uses (its one
+    executed query), not batch x seq, the one reading the sequence the latter."""
     from tensor_engine import Graph
     from tensor_engine.validate import at_measurement
     g = Graph()
@@ -1267,4 +1267,4 @@ def test_a_reduced_query_over_the_sequence_has_no_sequence_base_uses():
     g.loss(g.linear(g.attend(probs, x, "read"), head, "W_o"))
     measured = at_measurement(g, {"head": 4}, {}, batch=2, seq=8)
     assert measured.base_uses.get("W_x") == 2 * 8
-    assert "W_o" not in measured.base_uses
+    assert measured.base_uses.get("W_o") == 2
