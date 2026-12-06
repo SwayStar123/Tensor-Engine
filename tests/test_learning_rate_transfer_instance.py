@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.claims.lr_transfer import LR_TRANSFER_ACTIVATIONS
+from tensor_engine.claims.lr_transfer import LR_TRANSFER_ACTIVATIONS, LR_TRANSFER_UNCOVERED
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -85,6 +85,14 @@ def test_covered_activations_read_the_registry(name, regular):
     activation = ACTIVATIONS[name]
     assert activation.breakpoints == () and activation.lipschitz is not None
     assert (regular == "UniformRegular") == (activation.magnitude[2] is not None)
+
+
+def test_every_smooth_registry_activation_is_covered_or_excused():
+    """Every registry activation Lipschitz everywhere with no breakpoint is covered, or `LR_TRANSFER_UNCOVERED` says
+    why not; the excuses name only such activations."""
+    smooth = {name for name, a in ACTIVATIONS.items() if a.breakpoints == () and a.lipschitz is not None}
+    assert set(COVERED) | set(LR_TRANSFER_UNCOVERED) == smooth
+    assert not set(COVERED) & set(LR_TRANSFER_UNCOVERED)
 
 
 @pytest.mark.parametrize("act", COVERED)

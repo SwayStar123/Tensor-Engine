@@ -269,6 +269,14 @@ LR_TRANSFER_ACTIVATIONS = (
     ("gelu", "fun x : ℝ => Ops.gelu x", "fun x : ℝ => Ops.geluVjp 1 x", "LimitRegular"),
     ("identity", "fun x : ℝ => x", "fun _ : ℝ => (1 : ℝ)", "LimitRegular"),
 )
+# Registry activations without breakpoints that are Lipschitz everywhere yet not covered, and why (activations with
+# breakpoints, or Lipschitz only on a range or floor, are excluded by the registry itself)
+LR_TRANSFER_UNCOVERED = {
+    "softplus": "the executed backward jumps at torch's threshold 20",
+    "sqrt_softplus": "the executed backward jumps at torch's threshold 20",
+    "bounded_decay": "the executed backward jumps at its float32 cap",
+    "gelu_tanh": "its backward's Lipschitz bound is unproved",
+}
 
 LR_TRANSFER_ACTIVATIONS_CLAIM = Claim(
     name="lr_transfer_activations",
@@ -279,9 +287,8 @@ LR_TRANSFER_ACTIVATIONS_CLAIM = Claim(
                "executed backward `Ops.<act>Vjp 1` as dact, are `UniformRegular`; SiLU, exact GELU and the identity "
                "(unbounded) are `LimitRegular`; in each case dact is the derivative of act, so GenX's training is SGD. "
                "The squared loss's derivative f ↦ f − y is Lipschitz. Not covered: activations whose executed backward "
-               "jumps (relu, relu6, leaky relu, abs, hardsigmoid, hardswish, softplus and sqrt_softplus at their "
-               "threshold, bounded_decay at its float32 cap), gelu_tanh (unproved) and exp (Lipschitz only on a "
-               "bounded range)."),
+               "jumps (at a kink, a threshold or a cap), those Lipschitz only on a range or floor (exp, sqrt), and "
+               "gelu_tanh (unproved); `LR_TRANSFER_UNCOVERED`."),
     terms=(),
     lean_identity="\n" + " ∧\n".join(
         f"(LearningRateTransfer.{regular} ({fwd}) ({bwd}) ∧ ∀ x : ℝ, HasDerivAt ({fwd}) (({bwd}) x) x)"
@@ -420,6 +427,8 @@ SP_REGULAR_ACTIVATIONS = (
     ("tanh", "fun x : ℝ => Ops.tanhAct x", "fun x : ℝ => Ops.tanhVjp 1 x"),
     ("sigmoid", "fun x : ℝ => Ops.sigmoid x", "fun x : ℝ => Ops.sigmoidVjp 1 x"),
 )
+# `UniformRegular` activations the SP claims do not cover, and why
+SP_UNCOVERED = {"sin": "its derivative cos changes sign"}
 
 SP_ACTIVATIONS = Claim(
     name="sp_activations",

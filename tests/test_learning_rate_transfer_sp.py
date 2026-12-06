@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
-from tensor_engine.claims.lr_transfer import SP_REGULAR_ACTIVATIONS
+from tensor_engine.claims.lr_transfer import LR_TRANSFER_ACTIVATIONS, SP_REGULAR_ACTIVATIONS, SP_UNCOVERED
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -86,6 +86,13 @@ def _engine_steps(draws, eta, steps, rules, act):
         optimizer.step()
     return {k: p.detach() for k, p in params.items()}
 
+
+def test_every_bounded_covered_activation_is_sp_covered_or_excused():
+    """`SPNet.Regular` asks |φ| ≤ 1: every `UniformRegular` (bounded) covered activation is SP-covered, or
+    `SP_UNCOVERED` says why not."""
+    bounded = {name for name, *_, regular in LR_TRANSFER_ACTIVATIONS if regular == "UniformRegular"}
+    assert set(COVERED) | set(SP_UNCOVERED) == bounded
+    assert not set(COVERED) & set(SP_UNCOVERED)
 
 @pytest.mark.parametrize("act", COVERED)
 def test_sp_differs_from_engine_in_readout_init_and_lr(act):
