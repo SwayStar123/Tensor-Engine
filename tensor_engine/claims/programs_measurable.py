@@ -38,9 +38,9 @@ def _avg(mat: str, tr: str, sig: str, phi: str, psi: str, K: str, ws: str) -> st
 
 
 def _rate(M: str, mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> str:
-    return (f"∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →\n"
+    return (f"∀ (ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →\n"
             f"      Programs.matsLaw {M} n {{Ws | ε ≤\n          |{_avg(mat, tr, sig, phi, psi, K, 'Ws')}\n"
-            f"          - {_lim(mat, tr, sig, phi, psi, K)}|}} ≤ C / (n : ENNReal) ^ 2")
+            f"          - {_lim(mat, tr, sig, phi, psi, K)}|}} ≤ C / (n : ENNReal) ^ s")
 
 
 def _as(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> str:
@@ -58,16 +58,17 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
                "(transposes in any order), no nondegeneracy; every nonlinearity φ_k Borel with |φ_k(u)| <= "
                "A(1 + ‖u‖)^p (P76 Theorem A, TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial "
                "bounds, no continuity). For every Borel polynomially bounded test ψ, ψ is μ_K-integrable and for "
-               "every ε > 0 there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, "
+               "every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every "
+               "n >= 1 (P76 states s = 2; the proof runs at moment order 4s + 4), "
                "Z ~ μ_K the limit row law: μ_(k+1) is the law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, "
                "N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained "
                "same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein "
                "correction), q_* its residual variance. Hence a.s. convergence under any coupling of the widths (any "
                "probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of "
                "non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially "
-               "bounded. C is not explicit. Initial vectors 𝒱 and LinComb are not separate instructions: covered by encoding them "
-               "as G-vars and nonlinearities. The identification of μ_K with TP3's Z is proved for pseudo-Lipschitz "
-               "φ (`netsor_measurable_pl_limit`), on paper otherwise."),
+               "bounded. C is not explicit. Initial vectors 𝒱 and LinComb are not separate instructions: covered by "
+               "encoding them as G-vars and nonlinearities. The identification of μ_K with TP3's Z is proved for "
+               "pseudo-Lipschitz φ (`netsor_measurable_pl_limit`), on paper otherwise."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -89,7 +90,8 @@ NETSOR_CONTROLLED_MASTER_RATE = Claim(
                "|φ_k(u)| <= A e^{B‖u‖^β} with 0 < β < 2 (TP1 `defn:controlled` with exponent 2 − ε, 0 < ε <= 2: "
                "ε = 2 is the bounded case, covered with any β; a literal ε > 2 is ill-posed, P76 §9.3; P76 Theorem "
                "B, no continuity). For every Borel controlled test ψ of the G-vars, ψ is μ_K-integrable and for "
-               "every ε > 0 there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, "
+               "every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every "
+               "n >= 1 (P76 states s = 2), "
                "Z ~ μ_K the limit row law of `netsor_measurable_master_rate` (here with no Stein correction: no "
                "input is retained in the opposite class). Hence a.s. convergence under any coupling of the widths, "
                "for each fixed test. C is not explicit. TP1's initial G-vars with means (N6) are reached by a "
@@ -135,7 +137,7 @@ NETSOR_MEASURABLE_WITNESS = Claim(
     statement=("φ_0 = 1, φ_k(u) = 𝟏{u_0 > 0} (k >= 1) and the test ψ(u) = 𝟏{u_1 > 0} are Borel and polynomially "
                "bounded (A = 1, p = 0), φ_1 is not pseudo-Lipschitz of any degree and ψ is not continuous; for the "
                "program with one matrix used forward then transposed (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n) the "
-               "O(n⁻²) bound of `netsor_measurable_master_rate` holds for ψ, and the limit mean of g¹ is positive: "
+               "O(n⁻ˢ) bounds of `netsor_measurable_master_rate` hold for ψ, and the limit mean of g¹ is positive: "
                "E_μ₂ g¹ = d_* = E[N𝟏{N > 0}] > 0, the Stein term of the transposed use (the gradient-independence "
                "reading gives 0)."),
     terms=(),
@@ -157,8 +159,8 @@ NETSOR_CONTROLLED_WITNESS = Claim(
     used_by="non-vacuity of `netsor_controlled_master_rate` beyond the polynomially bounded class",
     statement=("φ_0 = 1, φ_k(u) = e^{|u_0|} (k >= 1) and the test ψ(u) = e^{|u_1|} are Borel and controlled (β = 1), "
                "φ_1 and ψ are not polynomially bounded; the program with one matrix used forward twice (g⁰ = W1/√n, "
-               "g¹ = We^{|g⁰|}/√n) uses it in one orientation, and the O(n⁻²) bound of "
-               "`netsor_controlled_master_rate` holds for ψ. In the limit g¹ = c_*g⁰ + √q_* N' with innovation "
+               "g¹ = We^{|g⁰|}/√n) uses it in one orientation, and the O(n⁻ˢ) bounds of "
+               "`netsor_controlled_master_rate` hold for ψ. In the limit g¹ = c_*g⁰ + √q_* N' with innovation "
                "variance q_* = Var e^{|N|} > 0, so its law is not a function of g⁰."),
     terms=(),
     lean_identity=f"""

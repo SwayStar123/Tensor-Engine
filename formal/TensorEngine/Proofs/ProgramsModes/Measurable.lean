@@ -111,7 +111,7 @@ theorem measurable_modes_of_moments.{u} {T : Set ((Fin K → ℝ) → ℝ)} (hT 
     (fun n => gvarsT_exchangeable mat tr σ φ hφm n K) (Programs.Measurable.polyMoments_limLaw hφm hφ K) henv
     fun f hf ε hε => ?_
   obtain ⟨p, B, -, hb⟩ := henv f hf
-  exact Programs.Measurable.netsor_measurable_master_rate hφm hφ (hT.measurable f hf) ⟨B, p, hb⟩ hε
+  exact (Programs.Measurable.netsor_measurable_master_rate hφm hφ (hT.measurable f hf) ⟨B, p, hb⟩ hε).invSqRate
 
 include hφ in
 /-- **TP3 [X:11-32], [X:89-96], [X:103-116]**: Borel poly-bounded φ, every bounded Borel test has all modes. -/

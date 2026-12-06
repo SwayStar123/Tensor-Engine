@@ -1952,6 +1952,7 @@ formal/TensorEngine/Proofs/Programs/Plumbing.lean
 formal/TensorEngine/Proofs/Programs/Rate/CvI.lean
 formal/TensorEngine/Proofs/Programs/Rate/Defs.lean
 formal/TensorEngine/Proofs/Programs/Rate/Fourth.lean
+formal/TensorEngine/Proofs/Programs/Rate/Fast.lean
 formal/TensorEngine/Proofs/Programs/Rate/Frozen.lean
 formal/TensorEngine/Proofs/Programs/Rate/Ideal.lean
 formal/TensorEngine/Proofs/Programs/Rate/Master.lean

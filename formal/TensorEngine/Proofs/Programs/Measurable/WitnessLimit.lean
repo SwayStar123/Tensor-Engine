@@ -148,9 +148,10 @@ theorem witnessCtrl_innovation :
   rw [qStar, integral_congr_ae (Eventually.of_forall fun u => congrArg (· ^ 2) (hres u)),
     integral_limLaw_one (g := fun u => (exp |u 0| - c) ^ 2) hφm (by simp [phiE])
       (((hm.comp (measurable_pi_apply 0)).sub_const c).pow_const 2)]
-  have hL2 : MemLp (fun z : ℝ => exp |z| - c) 2 (gaussianReal 0 1) :=
-    ((memLp_twelve_of_ctrl hm zero_le_one one_pos one_lt_two (C := 1) fun z => by
-      simp [abs_of_pos (exp_pos _), Real.rpow_one]).mono_exponent (by norm_num)).sub (memLp_const c)
+  have he : MemLp (fun z : ℝ => exp |z|) 2 (gaussianReal 0 1) := by
+    exact_mod_cast memLp_of_ctrl hm zero_le_one one_pos one_lt_two 2 (C := 1) fun z => by
+      simp [abs_of_pos (exp_pos _)]
+  have hL2 : MemLp (fun z : ℝ => exp |z| - c) 2 (gaussianReal 0 1) := he.sub (memLp_const c)
   refine (integral_pos_iff_support_of_nonneg (fun z => sq_nonneg _) hL2.integrable_sq).2 ?_
   refine (gaussianReal_pos_of_volume (s := Set.Ioi (|c| + 1)) (by simp)).trans_le (measure_mono fun z hz => ?_)
   have hz : |c| + 1 < z := hz

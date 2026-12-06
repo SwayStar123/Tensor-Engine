@@ -60,7 +60,7 @@ theorem witnessCtrl_hyps : (∀ k, Measurable (phiE k)) ∧ (∀ k, Controlled (
 
 /-- **Theorem B on the witness**: one matrix, used forward twice (g⁰ then g¹). -/
 theorem witnessCtrl_rate {ε : ℝ} (hε : 0 < ε) :
-    Rate.InvSqRate fun n => matsLaw 1 n {Ws | ε ≤ |(∑ i, psiE (gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun _ => false)
+    Rate.FastRate fun n => matsLaw 1 n {Ws | ε ≤ |(∑ i, psiE (gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun _ => false)
       (fun _ => 1) phiE n 2 Ws i)) / n - ∫ u, psiE u ∂(limLaw (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1)
         phiE 2)|} :=
   netsor_controlled_master_rate (fun _ _ _ => rfl) witnessCtrl_hyps.1 witnessCtrl_hyps.2.1 witnessCtrl_hyps.2.2.1

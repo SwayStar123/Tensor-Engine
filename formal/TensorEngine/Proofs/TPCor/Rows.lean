@@ -331,9 +331,10 @@ theorem controlled_test_rate {k : ℕ} (htr : ∀ j < k, P.tr j = false)
       exact Programs.Measurable.controlled_const (k := j) 0
   obtain ⟨C, hC, hrow⟩ := P.decode_growth k
   exact P.testRate_of_prefix (tr' := fun _ => false) hm htr' fun ε hε =>
-    Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale)
+    (Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale)
       (fun _ _ _ => rfl) (prefixGate_measurable P.encGate_measurable) hφ'
-      (hm.comp (P.decode_measurable k)) (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
+      (hm.comp (P.decode_measurable k))
+      (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε).invSqRate
 
 /-- TP2 [F:157-165] with joint-flip parity and a centred readout block independent of the other inputs. -/
 structure BackpropLike (ro : Fin d → Bool) (k : ℕ) : Prop where
@@ -508,9 +509,10 @@ theorem polynomial_test_rate {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Pol
       exact Programs.Measurable.PolyBounded.const (k := j) 0
   obtain ⟨C, hC, hrow⟩ := P.decode_growth k
   exact P.testRate_of_prefix (tr' := P.encTr) hm (fun _ _ => rfl) fun ε hε =>
-    Programs.Measurable.netsor_measurable_master_rate (mat := P.encMat) (tr := P.encTr) (σ := P.encScale)
+    (Programs.Measurable.netsor_measurable_master_rate (mat := P.encMat) (tr := P.encTr) (σ := P.encScale)
       (prefixGate_measurable P.encGate_measurable) hφ'
-      (hm.comp (P.decode_measurable k)) (polynomial_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
+      (hm.comp (P.decode_measurable k))
+      (polynomial_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε).invSqRate
 
 /-- Joint sign symmetry kills the opposite-orientation regression in TP2's Gaussian recursion [F:179-189]. -/
 theorem backprop_row_law {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))
