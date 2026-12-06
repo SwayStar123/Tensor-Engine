@@ -96,9 +96,11 @@ def test_measuring_a_users_stack_reads_its_stream_where_a_deeper_build_carries_i
     traced = trace(Carried, carried_example, None, {"idx": "BT"}, axes=AXES)
     for depth in (1, 2):
         model = Carried(32, depth)
-        found = _ModuleRecorder(canonical_graph(model, carried_example(model))[0], traced).stream_inputs
-        assert found[("blocks", "0")].name == "embed"
-        assert all([block_of(user) for user in found[key].users] == [key] for key in found)
+        recorder = _ModuleRecorder(canonical_graph(model, carried_example(model))[0], traced)
+        nodes = {node.name: node for node in recorder.module.graph.nodes}
+        found = recorder.stream_inputs
+        assert found[("blocks", "0")] == "embed"
+        assert all([block_of(user) for user in nodes[found[key]].users] == [key] for key in found)
 
 
 def test_a_product_of_two_broadcasting_operands_is_the_product_of_their_expansions():

@@ -59,7 +59,7 @@ def _with_terms(claim, terms):
 def test_area_and_claim_names():
     assert AREA == "Compression"
     assert [c.name for c in CLAIMS] == ["block_softmax_weights", "block_softmax_derivative", "convex_mean_plus_noise",
-                                        "sink_softmax_normalisation", "keymask_restriction", "keymask_visible_counts",
+                                        "pooled_base_lower", "sink_softmax_normalisation", "keymask_restriction", "keymask_visible_counts",
                                         "keymask_attending_counts"]
 
 
