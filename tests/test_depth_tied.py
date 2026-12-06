@@ -1231,3 +1231,72 @@ def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, fro
         assert last.rejects(other, at=derived) and last.resolves(derived, other), (scale, last, derived, other)
         assert gate([Check(slope_null.SLOPE, "gain", derived, last.value, last.se, round(last.df) + 1)],
                     SMALL_SIZES) == ([], []), (scale, last, derived)
+
+
+def _not_certified(g: Graph, write: str) -> None:
+    """``write`` is never certified mean zero by Python (todo "Mean-zero writes in the core"): it is read at the coherent
+    bound (`write means bounded over depth`) or its CLT reading is stated (`writes mean zero over depth`)."""
+    stated = {s.name: s.statement for s in derive_for(g, ADAM).stated}
+    assert any(f"{write} (" in stated.get(name, "") for name in ("writes mean zero over depth",
+                                                                 "write means bounded over depth")), stated.keys()
+
+
+def _block(g: Graph):
+    d = g.dim("d", width=1)
+    return d, g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream",
+                       depth=Mono.of(depth=1))
+
+
+def _head(g: Graph, h) -> Graph:
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    return g
+
+
+def test_a_norm_of_copies_is_not_certified_mean_zero():
+    """a = A_l c over a fixed vector c (every coordinate a copy), x = a + B_l relu(a), the write norm(x): each
+    normalised coordinate has conditional mean -P(B_l < -1) < 0, though the norm's exact own rule passes a mean."""
+    g = Graph()
+    d, h = _block(g)
+    g.init_laws.update(A="normal", B="normal")
+    a = g.gain(g.input("c", d, encoding="dense"), "a", dims=(), param_name="A")
+    x = g.add(a, g.gain(g.act(a, "relu", name="r"), "b", dims=(), param_name="B"), "x")
+    _not_certified(_head(g, g.residual(h, g.norm(x, "n", gain=False), "res", scale=Mono.of(depth=-1))), "res")
+
+
+def test_a_draw_applied_twice_is_not_certified_mean_zero():
+    """gain(gain(h, G_l), G_l): E[G_l^2 h_l] = h_l, an order-L drift over the blocks."""
+    g = Graph()
+    _, h = _block(g)
+    g.init_laws["G"] = "normal"
+    write = g.gain(g.gain(h, "g1", dims=(), param_name="G"), "g2", dims=(), param_name="G")
+    _not_certified(_head(g, g.residual(h, write, "res", scale=Mono.of(depth=-1))), "res")
+
+
+def test_a_write_reached_by_a_buffer_through_the_recurrence_is_not_certified_mean_zero():
+    """u_l = W_l h_l (one read of a fresh draw), then a unit update writing B_l - h'_l with a per-layer buffer B_l: with
+    B_l = sign(W_{l+1}) the next block starts at B_l and its first write is |W_{l+1}|, of positive mean."""
+    g = Graph()
+    d, h = _block(g)
+    g.init_laws["W"] = "normal"
+    h1 = g.residual(h, g.gain(h, "u", dims=(), param_name="W"), "res_u", scale=Mono.of(depth=-1))
+    shift = g.offset(g.norm(g.input("e", d, encoding="dense"), "e_n", gain=False), "b_shift", table="shift")
+    shift.producer.attrs.update(buffer="shift", buffer_axis=-1)
+    h2 = g.residual(h1, g.add(shift, g.gain(h1, "neg", dims=()), "w2"), "res_b", scale=Mono())
+    _not_certified(_head(g, h2), "res_u")
+
+
+def test_a_hyper_residual_branch_weighed_by_a_correlated_gate_is_not_certified_mean_zero():
+    """A fresh branch W_l c weighed by sigmoid(V W_l c): the written product keeps a positive mean, though the branch
+    alone is linear in its draw."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
+    branch = g.linear(g.norm(g.input("c", g.dim("cin"), encoding="dense"), "c_n", gain=False), d, "W_b")
+    gate = g.act(g.linear(branch, (n,), "V"), "sigmoid", name="C")
+    b = g.sinkhorn(g.bias(g.linear(x, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B")
+    h = g.hyper_residual(h, b, gate, branch, "res", scale=Mono.of(depth=-1))
+    pre = g.act(g.bias(g.linear(g.norm(h, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre", zero_init=True),
+                "sigmoid", name="head_pre")
+    g.loss(g.linear(g.norm(g.mix(pre, h, n, "collapse"), "ln_f"), vocab, "head"))
+    _not_certified(g, "res")

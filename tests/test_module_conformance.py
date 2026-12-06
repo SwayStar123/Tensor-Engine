@@ -1508,7 +1508,8 @@ class ProjectedReluBlock(nn.Module):
 class RoutedBlock(nn.Module):
     """x + route(scores, values, eps), values W_e x per member, top-1 normalised: ``scores`` "independent" (a softmax
     of its own router), "dependent" (sigmoid(tanh) of each member's value sum: the pick keeps a positive mean) or
-    "zero" (a zero router: at eps = 0 every normalised weight is 0/0)."""
+    "zero" (a zero router: at eps = 0 every normalised weight is 0/0) or "negative" (scores -1: at eps = 1 the
+    denominator is 0)."""
     def __init__(self, width, scores="independent", eps=0.0, members=2):
         super().__init__()
         self.proj = nn.Linear(width, members * width, bias=False)
@@ -1521,7 +1522,8 @@ class RoutedBlock(nn.Module):
         values = self.proj(x).unflatten(-1, (self.members, -1))
         scores = {"independent": lambda: torch.softmax(self.router(x), -1),
                   "dependent": lambda: torch.sigmoid(torch.tanh(values.sum(-1))),
-                  "zero": lambda: self.router(x)}[self.scores]()
+                  "zero": lambda: self.router(x),
+                  "negative": lambda: self.router(x) * 0 - 1}[self.scores]()
         return x + route(scores, values, 1, eps=self.eps)
 
 
@@ -1608,11 +1610,13 @@ def test_a_routed_write_is_read_at_its_coherent_bound_until_symmetry_is_proved(s
     assert all(t > 5 for t in sums) if scores == "dependent" else all(abs(t) < 5 for t in sums)
 
 
-def test_a_singular_routed_write_is_refused_and_its_floored_control_traces():
-    """A zero router's normalised weights are 0/0: the traced stack computes NaN and is refused; with a denominator
-    floor the same zero router writes 0 and traces."""
+@pytest.mark.parametrize("scores, eps", [("zero", 0.0), ("negative", 1.0)])
+def test_a_singular_routed_write_is_refused_and_its_floored_control_traces(scores, eps):
+    """Normalised weights over a zero denominator (a zero router at eps = 0, or scores -1 at eps = 1, which the
+    all-zero probe would find defined): the traced stack computes NaN and is refused, never read as mean zero; with
+    a positive denominator floor the zero router writes 0 and traces."""
     with pytest.raises(FrontendError, match=r"graph check output differs \(max abs difference nan\)"):
-        _routed_stack("zero")
+        _routed_stack(scores, eps)
     _routed_stack("zero", 1e-3)
 
 

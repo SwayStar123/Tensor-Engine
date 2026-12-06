@@ -285,14 +285,11 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, draws: set[str], zero: froze
     if op.param is not None and "param" in of(op).linear_inputs(op) and (op.param.name in zero
                                                                          or op.param.name in draws):
         return ZERO_MEAN                # linear in its own symmetric draw (a zero parameter's product is zero)
-    varying = [i for i, x in enumerate(xs) if x != WHOLE]
-    if len(varying) == 1 and xs[varying[0]] == ZERO_MEAN and varying[0] in of(op).linear_inputs(op) and not adds:
-        return ZERO_MEAN                # linear in its one varying input, odd in that input's draw (read once)
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
     rule = exact_own_gains(op)
     if rule is None:                    # a nonlinear map may keep a mean over the draws (relu's is positive): the bound
         kept = differs or f"{op.kind} {op.output.name} (no exact linear own rule)"
-        return _Mean(True, _worst(x.rest for x in xs), True, tuple(dict.fromkeys(b for x in xs for b in x.bounds)),
+        return _Mean(True, None, True, tuple(dict.fromkeys(b for x in xs for b in x.bounds)),     # all of it bounded
                      tuple(dict.fromkeys(k for x in xs for k in x.kept)) + (kept,))
     algebra = Passes()
     gains = rule.gains([ONE] * len(xs), ONE, algebra)
@@ -315,8 +312,8 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, draws: set[str], zero: froze
 def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
     """By tensor id, every block op's output's mean over the blocks: the part identical in every block it carries
     (tensors computed outside the block, or from nothing that differs across blocks, carried linearly by exact own
-    rules) and whether the rest is mean zero given the earlier blocks (linear in one of the block's own symmetric draws:
-    a CLT sum over depth). The stream is not derived; a nonlinear map is read at its bound (`_Mean.kept`). Once per
+    rules) and whether the rest is read as mean zero given the earlier blocks (linear in one of the block's own
+    symmetric draws: a CLT sum over depth, stated by `unproved_writes`). The stream is not derived; a nonlinear map is read at its bound (`_Mean.kept`). Once per
     graph within a `provenance.memoized` scope, as `provenance.init_provenance`."""
     from .provenance import cached      # cycle: provenance reads the roles
     return cached(("block means", block.stream.name, buffers_differ), graph,
@@ -516,14 +513,17 @@ def _jacobian_mean(op: Op, path: list[tuple[_Mean, frozenset[str]]], means: dict
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:
-    """By stream update, why a part of its summed writes is not shown to be either identical in every block or mean
-    zero given the earlier blocks (read as a CLT sum over depth), is read coherently at an upper bound of its scale
-    (`_block_means`), or is mean zero only if the per-layer buffers feeding it are independent of the block's draws
-    (the parity reads them as fixed)."""
+    """By stream update, why a part of its summed writes is read as a CLT sum over depth without a certificate (none is
+    certified outside the Lean core: todo "Mean-zero writes in the core"), is read coherently at an upper bound of its
+    scale (`_block_means`), or is weighed by inputs that differ per block."""
     out = {}
     for block, op, means, others in _update_means(graph):
         whys = [m.rest for m in means if m.rest not in (None, MEAN_ZERO)] + [b for m in means for b in m.bounds]
-        if any(m.carries for m in means) and any(m != WHOLE for m in others):
+        if any(m.rest == MEAN_ZERO for m in means):
+            whys.append("its part read as mean zero given the earlier blocks (linear in the block's own symmetric draws, "
+                        "zero parameters or fresh noise) is not certified: sign symmetry of the whole write given the "
+                        "earlier blocks is assumed")
+        if any(m != WHOLE for m in others):
             whys.append(f"{op.kind} {op.output.name} weighs its writes by inputs that differ per block")
         buffers = [o.output.name for o in block.ops if "buffer" in o.attrs
                    and any(depends_on(t, o.output) for t in op.inputs[1:])]
@@ -544,8 +544,8 @@ def kept_writes(graph: Graph) -> dict[str, str]:
 
 
 def mean_zero_writes(graph: Graph) -> list[str]:
-    """The stream updates whose summed writes are all mean zero given the earlier blocks (`_block_means`): a CLT sum
-    over depth whatever they carry."""
+    """The stream updates whose summed writes are all read as mean zero given the earlier blocks (`_block_means`): a
+    CLT sum over depth whatever they carry, an assumption `unproved_writes` names."""
     return [op.output.name for _, op, means, _ in _update_means(graph) if all(m == ZERO_MEAN for m in means)]
 
 
