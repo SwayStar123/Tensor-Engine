@@ -1067,8 +1067,8 @@ def test_row_block_declarations():
 ROW_SCALINGS = (Identity(), Elementwise(), Elementwise(damped=False), Elementwise(moment="rows"),
                 Elementwise(moment="columns"), Elementwise(moment="factored"), Orthogonal(), SignOrthogonal(),
                 Balanced(), Balanced(tau=0), Balanced(side="out"), Kronecker(), Corrected(Elementwise()), AdEMAMix(),
-                Dual(kind="sign"), Dual(kind="rows"), UnitRMS(Elementwise()), ADAMUON.transform,
-                Grafted(Elementwise(damped=False), Elementwise()))
+                Dual(kind="sign"), Dual(kind="rows"), UnitRMS(Elementwise(memory_class="fixed"), by="actual"),
+                ADAMUON.transform, Grafted(Elementwise(damped=False), Elementwise()))
 
 
 def _executed(transform, gradients):

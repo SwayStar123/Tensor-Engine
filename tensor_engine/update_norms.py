@@ -502,6 +502,7 @@ class SignOrthogonal(Orthogonal):
     step_form = None
     monotonicity = None             # G -> O(Sign(G)) is not monotone even for the exact polar factor (tests)
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
+    row_blocks = None       # Sign(M) is unchanged by rescaling rows: its `row_scaling`, not Muon's share
 
     def __post_init__(self):
         super().__post_init__()
