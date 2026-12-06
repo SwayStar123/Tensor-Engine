@@ -2626,16 +2626,16 @@ def _send_framed(fd: int, message) -> None:
         view = view[os.write(fd, view):]
 
 
-def _own_worker(rows, results: int, args: tuple) -> None:
+def _own_worker(rows, results: int, row: Callable, args: tuple) -> None:
     """A forked worker: the kernel's first out-of-memory victim; for each row name ``rows`` sends (until None), it sends
-    down ``results`` ("row", (`_own_row`'s result, its logs: `rule_memo.recorded`)) or ("error", what the row raised),
+    down ``results`` ("row", (``row``'s result, its logs: `rule_memo.recorded`)) or ("error", what the row raised),
     then ends."""
     if os.path.exists("/proc/self/oom_score_adj"):
         with open("/proc/self/oom_score_adj", "w") as score:
             score.write("1000")
     while (name := rows.recv()) is not None:
         try:
-            _send_framed(results, ("row", rule_memo.recorded(lambda: _own_row(name, *args))))
+            _send_framed(results, ("row", rule_memo.recorded(lambda: row(name, *args))))
         except BaseException as error:      # sent with its row, then raised here
             _send_framed(results, ("error", error))
             raise
@@ -2684,8 +2684,9 @@ _FORKING = Lock()       # torch's thread count is held at one across one `_own_r
 OWN_ROW_BUDGET = 12_000.0
 
 
-def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
-    """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
+def _own_rows(names: list[str], *args, budget: float | None = None, row: Callable | None = None) -> dict:
+    """The own rows ``names`` (``row``, default `_own_row`; `class_meetings` reads its class parts so) read ahead in
+    forked workers, one per CPU the memory fits (`_forks_fitting`),
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay what
     they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a recording
     must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks (a worker
@@ -2696,7 +2697,7 @@ def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
     and every join waits by the deadline). A row whose worker is killed by SIGKILL (the kernel for memory, or an
     external kill: not told apart) is left to be read here, with a warning; the first row in order that fails otherwise
     raises (a message that does not unpickle, or any other end, fails its row), the rows after it unread."""
-    names, budget = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget
+    names, budget, row = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget, row or _own_row
     if not 0 < budget < math.inf:
         raise ValueError(f"own rows: a row budget is a positive finite number of seconds, not {budget}")
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
@@ -2791,7 +2792,8 @@ def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
                     for _ in range(count):
                         (taken, rows), (readable, writable) = context.Pipe(duplex=False), os.pipe()
                         try:
-                            process = context.Process(target=_own_worker, args=(taken, writable, args), daemon=True)
+                            process = context.Process(target=_own_worker, args=(taken, writable, row, args),
+                                                      daemon=True)
                             process.start()
                         except BaseException:
                             rows.close()
@@ -2845,10 +2847,10 @@ def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
     return found
 
 
-def _own_at(name: str, own_rows: dict, *args) -> tuple | str:
-    """Row ``name``'s `_own_row`: read ahead (`_own_rows`), its logs replayed here, else read here."""
+def _own_at(name: str, own_rows: dict, *args, row: Callable | None = None):
+    """Row ``name``'s ``row`` (default `_own_row`): read ahead (`_own_rows`), its logs replayed here, else read here."""
     if (found := own_rows.get(name)) is None:
-        return _own_row(name, *args)
+        return (row or _own_row)(name, *args)
     found, logs = found
     logs.replay()
     return found
@@ -2873,6 +2875,14 @@ def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = N
         for other, s in scales.items()}, **assumptions)
 
 
+def _class_part(name: str, d: Derivation, axis: str, scales: Mapping, assumptions: Mapping) -> dict | str:
+    """Class ``name``'s part of every change row (`_own_reading`), or why it does not evaluate."""
+    try:
+        return _own_reading(d, name, axis, scales, **assumptions).delta
+    except UNSOLVED as error:
+        return f"{type(error).__name__}: {error}"
+
+
 def class_meetings(d: Derivation, axis: str, ratios, optimizer=None) -> dict[tuple[str, str], str]:
     """By change row of ``d``'s reading (its first step's under ``optimizer``, `first_step_reading`; else
     `held_reading`), why it has no exponent over ``ratios``. To first order in the steps a change sums one part per
@@ -2887,14 +2897,10 @@ def class_meetings(d: Derivation, axis: str, ratios, optimizer=None) -> dict[tup
         (scales, whole), assumptions = first_step_reading(d, optimizer), FIRST_STEP_GRADIENT
     key = ("class parts", optimizer, axis)
     if key not in d.orders_memo:
-        parts = {}
-        for name, s in scales.items():
-            if s.mu is not None:
-                try:
-                    parts[name] = _own_reading(d, name, axis, scales, **assumptions).delta
-                except UNSOLVED as error:
-                    parts[name] = f"{type(error).__name__}: {error}"
-        d.orders_memo[key] = parts
+        names = [name for name, s in scales.items() if s.mu is not None]
+        ahead = _own_rows(names, d, axis, scales, assumptions, row=_class_part)
+        d.orders_memo[key] = {name: _own_at(name, ahead, d, axis, scales, assumptions, row=_class_part)
+                              for name in names}
     parts, met = d.orders_memo[key], {}
     unread = {name: {t.name for t in d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])}
               for name, part in parts.items() if isinstance(part, str)}

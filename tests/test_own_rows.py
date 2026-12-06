@@ -188,11 +188,11 @@ def test_a_worker_killed_before_reading_the_row_it_was_sent_loses_only_that_row(
     its closed pipe) is left to be read here; every other row comes from the other worker."""
     worker = validate._own_worker
 
-    def first_dies(rows, results, args):
+    def first_dies(rows, results, row, args):
         try:
             os.close(os.open(marks / "first", os.O_CREAT | os.O_EXCL))
         except FileExistsError:
-            return worker(rows, results, args)
+            return worker(rows, results, row, args)
         os.kill(os.getpid(), signal.SIGKILL)
     monkeypatch.setattr(validate, "_own_worker", first_dies)
     with reading([]) as marks, pytest.warns(RuntimeWarning, match="killed") as warned:
@@ -249,7 +249,7 @@ def test_a_worker_past_the_row_budget_is_stopped_and_its_row_fails():
 def test_a_worker_stalled_mid_message_or_after_closing_its_pipe_is_stopped_and_its_row_fails(monkeypatch, stall, match):
     """Each worker takes its row, then sends half a message and stalls, or closes its results and stays: within the 2 s
     budget plus a little the first row's error raises, by name, and no worker outlives it."""
-    def stalled(rows, results, args):
+    def stalled(rows, results, row, args):
         rows.recv()
         if stall == "half writes":
             os.write(results, validate._FRAME.pack(1000) + b"half")
