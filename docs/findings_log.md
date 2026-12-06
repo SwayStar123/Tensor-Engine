@@ -5,20 +5,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-06 — Random router keys transfer; at the engine's router ε their all-horizon limit is conditional
 
-The selection transfer no longer needs deterministic coarse keys. Lean proves it for any comparison field: give each
-ordered member pair at each decision a positive scale; if the scaled key differences converge jointly in law and the
-limit has a strict top-k cut almost surely, the executed history converges to the limit's
-(`route_cmp_history_transfer`). No atom at 0 in any limiting comparison suffices for the cut. A2 (deterministic keys
-plus a fine field) is now proved as its special case. Two independent answers (P437, astra and sol) agree on the
-layer. With ε_n = κ n^-γ against the router's trained gradient: γ = 0 is B6; at γ = 1/2 (the engine's) the step-1
-coarse keys are the P432 random field, and an all-horizon limit holds only under a row guard (no trained gradient
-history vanishing in the limit without vanishing exactly). Unconditionally it fails. Astra builds an executed-history
-counterexample at decision 3 with a weighted C^{1,1} loss derivative. Sol builds a positive-probability tie at decision
-3 for tanh or SiLU with a constant loss derivative: ε-free Adam steps on one-token histories give plateau keys. Both
-also give counterexamples for 0 < γ < 1/2 and γ > 1/2; γ < -1/2 keeps the frozen-router B6. Top-1 routers never train
-(the normalised singleton gate is constant), so every γ is covered there; the engine already derives no router
-gradient. So `TWO_SCALE_SELECTION` stays stated under the engine's Adam router ε. The missing piece is the layer's
-comparison field, not the transfer.
+Lean proves the selection transfer for random coarse keys: if per-pair scaled key differences converge jointly in law
+and the limit has a strict top-k cut almost surely (no atom at 0 suffices), the executed history converges to the
+limit's (`route_cmp_history_transfer`; the atom-free test is over distinct pairs at every frozen history). A2's
+history law is its deterministic case. One-layer research, unformalised (P437, astra and sol agreeing): at the
+engine's router ε (γ = 1/2 below the trained gradient) the all-horizon limit is proved only with an extra row guard
+(no trained gradient history vanishing in the limit without vanishing exactly), which does not decide the cutoff.
+Without it, astra's executed history fails to converge at decision 3 (a weighted C^{1,1} loss derivative); sol's
+limit field ties with positive probability at decision 3 (tanh / SiLU), defeating the strict cut. So
+`TWO_SCALE_SELECTION` stays stated there; the missing piece is the layer's comparison field, not the transfer.
 
 ## 2026-12-06 — The router limit holds for any regular update; the engine's onset-sized router ε breaks it
 

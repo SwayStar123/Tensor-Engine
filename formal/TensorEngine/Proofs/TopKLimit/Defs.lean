@@ -104,7 +104,7 @@ def lexSel (k : ℕ) (c f : Fin N → ℝ) : Finset (Fin N) :=
 abbrev CmpIdx (T B N : ℕ) := Hist T B N × Fin T × Fin B × Fin N × Fin N
 
 /-- `S` is a strict top-k cut of the comparisons `d` (`d e g` signs `e` over `g`): `k` members, each beating every
-    other member in both orders. -/
+    unselected member in both comparison directions. -/
 def CutTop (k : ℕ) (S : Finset (Fin N)) (d : Fin N → Fin N → ℝ) : Prop :=
   S.card = k ∧ ∀ e ∈ S, ∀ g ∉ S, 0 < d e g ∧ d g e < 0
 

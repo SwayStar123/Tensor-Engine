@@ -122,8 +122,8 @@ def _failure_matches_final_verdicts(d, opt) -> dict:
     assert failing
     assert _decided(d, TWO_SCALE_SELECTION.name, Decision.FAILED) == [
         "routed: `moe_topk_two_scale`'s layer, but not every update is decided regular (R): " + "; ".join(failing)
-        + ". Random coarse keys would transfer (`route_cmp_history_transfer`), but their frozen comparison field is "
-        "derived only under R"]
+        + ". Random keys would transfer (`route_cmp_history_transfer`) given a convergent frozen comparison field, "
+        "not derived here"]
     assert TWO_SCALE_SELECTION in d.stated and not _decided(d, TWO_SCALE_SELECTION.name, Decision.DERIVED)
     return verdicts
 

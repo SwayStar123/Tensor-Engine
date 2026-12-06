@@ -36,8 +36,8 @@ def route_history_transfer_identity : Prop :=
     strict lexicographic cutoff at every decision of its lexicographic history: the executed history converges in law to
     that history. Observables with deterministic limits l(A) along every frozen history converge in law, along the
     executed history, to l evaluated on the limiting history. The mechanism `TWO_SCALE_SELECTION` states, given its
-    convergence and cutoff premises (p34 Lemma 3 / Theorem 4). Proved as the deterministic case of
-    `route_cmp_history_transfer`.
+    convergence and cutoff premises (p34 Lemma 3 / Theorem 4). The history conclusion is proved as the deterministic
+    case of `route_cmp_history_transfer`.
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence: p34 Lemma 3 / Theorem 4). -/
 def route_lex_history_transfer_identity : Prop :=
   ∀ {T B N : ℕ} (k : ℕ) (hk : k ≤ N) {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]
@@ -54,13 +54,14 @@ def route_lex_history_transfer_identity : Prop :=
       InLawTo P (fun n ω => L n (histRec (fun A t b =>
           Ops.routeSel (fun e => a A t b e + δ n * F n ω (A, t, b, e)) k none)) ω) (ν.map fun x => ℓ (lexHist k a x))
 
-/-- A2 with random keys, on `Ops.routeSel`. Each ordered member pair at each decision of the frozen keys s_n(A) gets its
-    own positive scale r_n; the scaled differences r_n (s_n e - s_n g) converge jointly in law to a comparison field nu
-    (any law: coarse keys may be random functions of earlier limit fields, structural ties are scaled up to their fine
-    field). If nu almost surely has a strict top-k cut at every decision of its limit history (the tie-free condition),
-    the executed history converges in law to that history. The tie-free condition holds when k <= N and no comparison of
-    distinct members has an atom at 0 (the limit signs then form a strict total order almost surely). A2's deterministic
-    coarse keys plus a fine field are the case r_n = 1 on pairs with unequal coarse keys, 1 / d_n on tied ones.
+/-- A2's history conclusion with random keys, on `Ops.routeSel`. Each ordered member pair at each decision of the frozen
+    keys s_n(A) gets its own deterministic positive scale r_n; the scaled differences r_n (s_n e - s_n g) converge
+    jointly in law to a comparison field nu (coarse keys may be random functions of earlier limit fields; ties known in
+    advance are scaled up to their fine field). If nu almost surely has a strict cut across every visited top-k cutoff
+    of its limit history (ties within either side allowed), the executed history converges in law to that history. That
+    holds when k <= N and, at every frozen history, no comparison of distinct members has an atom at 0. A2's history law
+    is the case r_n = 1 on pairs with unequal deterministic coarse keys, 1 / d_n on tied ones. Observables along the
+    history are not in the conclusion.
     Used by: primitives.route (`TWO_SCALE_SELECTION`'s consequence with random coarse keys). -/
 def route_cmp_history_transfer_identity : Prop :=
   ∀ {T B N : ℕ} (k : ℕ) {Ω : ℕ → Type} [∀ n, MeasurableSpace (Ω n)]

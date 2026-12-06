@@ -2304,5 +2304,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   layer where every update is R.
 - **Random-key selection transfer (2026-12-06).** Lean proves the executed top-k history's limit for random coarse
   keys: per-pair scaled key differences converging jointly, with a strict cut almost surely (no atom at 0 suffices;
-  `route_cmp_history_transfer`). A2 is its deterministic case. P437 (astra, sol) classifies the router ε exponents:
-  at the engine's γ = 1/2 the all-horizon layer limit is only conditional, so the credit stays refused.
+  `route_cmp_history_transfer`). A2's history law is its deterministic case.
