@@ -12,15 +12,18 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from tensor_engine import core
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve, trace
 from tensor_engine.graph import count_value
-from tensor_engine.index_maps import (ALL, EVENTUALLY, NONE, SOME, TOP, Map, Reads, _THRESHOLDS, _along, _at_least, _caused,
-                                      _eventually, _lagged, _part, _positions, _proven, _reads_at, _sliced, certified_from,
-                                      exactly, join, pulled, reads)
+from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, NONE, SOME, TOP, Input, Map, Reads, _Bound, _Count,
+                                      _eventually, _reads_at, _seed, certified_from, exactly, join, pulled, reads,
+                                      transfer)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
+
+pytestmark = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
 TOLERANCE = 0.2
@@ -130,35 +133,60 @@ def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, place
     assert pulled(graph, op, reads) == placed
 
 
+def _input(mapping, span, dims=()):
+    floor = None if span is FREE else _Count("x") if span is None else _Bound(span)
+    return Input(mapping, span, floor, dims)
+
+
+def _through(mapping, out, span, *, at=1):
+    return transfer([_input(mapping, span)], span, (), out, at)[0][0]
+
+
+def _concat_inputs(parts):
+    return [_input(Map(("part", i)), span) for i, span in enumerate(parts)]
+
+
+def _through_concat(i, out, parts):
+    return transfer(_concat_inputs(parts), ("add", *parts), (), out, 1)[0][i]
+
+
+def _through_broadcast(kind, out, span, out_span):
+    inputs = [_input(Map(kind), span), _input(Map(), out_span)]
+    return transfer(inputs, out_span, (), out, 1)[0][0]
+
+
 @pytest.mark.parametrize("index, extent, read", [
     (slice(2, None), 4, exactly(frozenset({2, 3}))), (slice(2, None, 1), 4, exactly(frozenset({2, 3}))),
     (slice(3, None), 3, NONE), (slice(4, None), 3, NONE),       # an exact extent: the positions it keeps
-    (slice(1, None), None, Reads(None, None, True, missing=frozenset({0}))),       # not fixed: every one from start on
+    (slice(1, None), None, Reads(None, None, False, missing=frozenset({0}))),      # not fixed: every one from start on
     (slice(1, None), 100, Reads(None, None, True, missing=frozenset({0}))),        # exact, more than are listed
-    (slice(1, None), ("input", "x", 1), Reads(None, None, True, missing=frozenset({0}))),     # a traced axis: inexact
+    (slice(1, None), ("input", "x", 1), Reads(None, None, False, missing=frozenset({0}))),    # a traced axis: inexact
     (slice(10 ** 12, None), None, SOME),        # a start past the listed ones: which, not determined
     (slice(True, None), None, SOME), (slice(1, None, True), None, SOME)])      # a bool bound is not an index
 def test_an_open_slice_of_a_whole_read_reads_every_position_from_its_start(index, extent, read):
-    assert _sliced(index, ALL, extent) == read
+    """The input floor clears `some` when an inexact extent may stop at the slice start."""
+    assert _through(Map(("slice", index)), ALL, extent) == read
 
 
 @pytest.mark.parametrize("extent, read", [(4, Reads(frozenset({3}), frozenset({2, 3}), True)),
                                           (3, Reads(frozenset(), frozenset({2}), False)),
-                                          (None, Reads(None, None, True, missing=frozenset({0, 1, 2})))])
+                                          (None, Reads(None, None, False, missing=frozenset({0, 1, 2})))])
 def test_an_open_slice_keeps_the_positions_its_output_misses_possible(extent, read):
-    """`missing` only weakens what is certain: those positions stay possibly read."""
-    assert _sliced(slice(2, None), Reads(None, None, True, missing=frozenset({0})), extent) == read
+    """Missing positions stay possible; the input floor clears `some` when no certain position need exist."""
+    out = Reads(None, None, True, missing=frozenset({0}))
+    assert _through(Map(("slice", slice(2, None))), out, extent) == read
 
 
 def test_an_open_slice_maps_each_listed_read_to_its_position_from_the_start():
     """Output position p of x[:, 2:] is x's p + 2 at any extent; one from the end is x's own only where the output is
     never empty (x has at least 3), else possible only; a certain output position is a certain input one."""
-    assert _sliced(slice(2, None), exactly(frozenset({0, 3})), None) == exactly(frozenset({2, 5}))
-    assert _sliced(slice(2, None), Reads(frozenset({0}), None, True), None) == Reads(frozenset({2}), None, True)
-    assert _sliced(slice(2, None), exactly(frozenset({-1})), None) == Reads(frozenset(), frozenset({-1}), True)
-    assert _sliced(slice(2, None), exactly(frozenset({0, -1})), ("input", "x", 1)) == Reads(
+    tail = Map(("slice", slice(2, None)))
+    assert _through(tail, exactly(frozenset({0, 3})), None) == exactly(frozenset({2, 5}))
+    assert _through(tail, Reads(frozenset({0}), None, True), None) == Reads(frozenset({2}), None, True)
+    assert _through(tail, exactly(frozenset({-1})), None) == Reads(frozenset(), frozenset({-1}), True)
+    assert _through(tail, exactly(frozenset({0, -1})), ("input", "x", 1)) == Reads(
         frozenset({2}), frozenset({2, -1}), True)
-    assert _sliced(slice(2, None), exactly(frozenset({-1})), 3) == exactly(frozenset({-1}))
+    assert _through(tail, exactly(frozenset({-1})), 3) == exactly(frozenset({-1}))
 
 
 def test_a_tail_slice_certifies_reads_only_through_the_concat_parts_it_keeps():
@@ -252,39 +280,28 @@ LEAF, OTHER = ("input", "x", 1), ("input", "y", 1)
 MOD = ("add", 4, ("mul", -1, ("mod", LEAF, 4)))     # 4 - T % 4: outside the class certainty is derived over
 
 
-def _eventual(compute) -> tuple:
-    """(``compute()`` at every large enough floor, the thresholds its comparisons recorded)."""
-    thresholds = []
-    token = _THRESHOLDS.set(thresholds)
-    try:
-        with _along(EVENTUALLY):
-            return compute(), thresholds
-    finally:
-        _THRESHOLDS.reset(token)
-
-
 def test_a_causal_read_past_missing_positions_is_free_from_the_length_past_them():
-    """`_caused` frees each missing position once a certain one follows it: 0 and 1 from three positions, 3 from five."""
+    """A prefix read frees each missing position once a certain one follows: 0 and 1 from three, 3 from five."""
     whole = Reads(None, None, True, missing=frozenset({0, 1, 3}))
-    found, thresholds = _eventual(lambda: _caused(whole, LEAF))
-    assert found == Reads(None, None, True, missing=frozenset()) and sorted(t for _, t in thresholds) == [3, 3, 5]
-    assert _caused(whole, 3).missing == frozenset({3})
+    found, thresholds = transfer([_input(Map("prefix"), LEAF)], LEAF, (), whole, EVENTUALLY)
+    assert found == [ALL] and sorted(thresholds) == [((LEAF,), 3), ((LEAF,), 3), ((LEAF,), 5)]
+    assert _through(Map("prefix"), whole, 3).missing == frozenset({3})
 
 
 def test_a_threshold_past_any_fixed_cap_is_derived_exactly():
     """x[:, K:] is nonempty from K + 1 positions on, for K past 2^40; a slice to a fixed stop never reaches past it."""
     k = 2 ** 41 + 3
-    assert _eventual(lambda: _at_least(("slice", LEAF, k, None, None), 1)) == (True, [(("slice", LEAF, k, None, None),
-                                                                                     k + 1)])
-    assert _eventual(lambda: _at_least(("slice", LEAF, 0, 5, None), 6)) == (False, [])
+    assert _seed(_Bound(("slice", LEAF, k, None, None)), EVENTUALLY) == (ALL, (((LEAF,), k + 1),))
+    capped = ("slice", LEAF, 0, 5, None)
+    assert _seed(_Bound(("slice", capped, 5, None, None)), EVENTUALLY) == (replace(ALL, some=False), ())
 
 
 @pytest.mark.parametrize("index", [slice(None, -1), slice(2, -1), slice(1, None, 2)])
 def test_a_slice_without_a_fixed_end_grows_without_bound(index):
-    """x[:-1], x[2:-1] and x[1::2] grow with x: any count is reached, from the length past it."""
+    """x[:-1], x[2:-1] and x[1::2] reach 100 positions exactly when dropping their first 99 leaves any."""
     expr = ("slice", LEAF, index.start, index.stop, index.step)
-    found, thresholds = _eventual(lambda: _at_least(expr, 100))
-    assert found and thresholds == [(expr, min(n for n in range(1, 400) if len(range(n)[index]) >= 100))]
+    start = min(n for n in range(1, 400) if len(range(n)[index]) >= 100)
+    assert _seed(_Bound(("slice", expr, 99, None, None)), EVENTUALLY) == (ALL, (((LEAF,), start),))
 
 
 def test_a_join_of_different_positions_at_different_features_keeps_its_blocks():
@@ -303,9 +320,9 @@ def test_a_join_of_different_positions_at_different_features_keeps_its_blocks():
 def test_an_extent_outside_the_class_proves_no_position():
     """N = 4 - T % 4 (one at T = 3): no lower bound is proven, so its last position is not certain past a lag of one,
     and a concat's position 1 past a prefix of N may fall on the next part (it does at T = 3)."""
-    assert _lagged(Reads(frozenset({-1}), frozenset({-1}), True), 1, MOD).must == frozenset()
-    assert _part(1, exactly(frozenset({1})), (MOD, LEAF)) == TOP
-    assert _eventual(lambda: _at_least(MOD, 1)) == (False, [])
+    assert _through(Map(lag=1), exactly(frozenset({-1})), MOD).must == frozenset()
+    assert _through_concat(1, exactly(frozenset({1})), (MOD, LEAF)) == TOP
+    assert _seed(_Bound(MOD), EVENTUALLY) == (replace(ALL, some=False), ())
 
 
 class Causal(nn.Module):
@@ -370,17 +387,19 @@ def test_an_open_slice_keeps_the_known_position_beside_an_unplaced_one():
 
 
 def test_a_concat_part_past_an_inexact_part_keeps_possible_what_the_missing_may_reach():
-    """Positions 0 and 1 missing: past a part of one or more positions (not exact) they may fall on the next part's
-    first; past one of exactly one, on its own first; past two, on none. Whether one it has is left (`_proven`) is
-    its own count's: one position, none certain; three, certain."""
+    """Missing positions 0 and 1 may reach the next part's first after a prefix of one or more, but not after two.
+
+    The input floor clears `some` when the part may consist of only missing positions.
+    """
     whole = Reads(None, None, True, missing=frozenset({0, 1}))
-    assert _part(1, whole, (("input", "x", 1), Mono.of(seq=1))) == Reads(None, None, True, missing=frozenset({0}))
-    assert _part(1, Reads(None, None, True, missing=frozenset({0})), (("input", "x", 1), Mono.of(seq=1))) == ALL
-    assert _part(0, whole, (1, Mono.of(seq=1))) == whole
-    assert _part(1, whole, (1, 3)) == Reads(None, None, True, missing=frozenset({0}))
-    assert _part(1, whole, (2, 3)) == ALL
-    assert not _proven(Reads(None, None, True, missing=frozenset({0})), 1).some
-    assert _proven(Reads(None, None, True, missing=frozenset({0})), 3).some
+    missing_first = Reads(None, None, True, missing=frozenset({0}))
+    assert _through_concat(1, whole, (LEAF, Mono.of(seq=1))) == replace(missing_first, some=False)
+    assert _through_concat(1, missing_first, (LEAF, Mono.of(seq=1))) == ALL
+    assert _through_concat(0, whole, (1, Mono.of(seq=1))) == replace(whole, some=False)
+    assert _through_concat(1, whole, (1, 3)) == missing_first
+    assert _through_concat(1, whole, (2, 3)) == ALL
+    assert not _through(Map(), missing_first, 1).some
+    assert _through(Map(), missing_first, 3).some
 
 
 class TwoHeads(nn.Module):
@@ -421,14 +440,13 @@ def test_an_identity_read_is_sound_through_a_broadcast():
     """A position-wise op's input of exactly one position is read whole wherever its output is (it broadcasts); one of
     the output's extent is read where the output is; one whose extent is not decided reads only what both agree on
     (its one position is anchor 0 and -1 alike)."""
-    from tensor_engine.index_maps import TOP, Map, Reads, _positions
     out, wide = exactly(frozenset({2})), ("input", "x", 1)
-    assert _positions(Map(), SOME, ("mul", 1, 1), wide, None, False) == ALL
-    assert _positions(Map(), TOP, ("mul", 1, 1), wide, None, False) == TOP
-    assert _positions(Map(), out, wide, wide, None, False) == out
-    assert _positions(Map(), exactly(frozenset({0, 2})), None, wide, None, False) == Reads(
+    assert _through_broadcast("identity", SOME, ("mul", 1, 1), wide) == ALL
+    assert _through_broadcast("identity", TOP, ("mul", 1, 1), wide) == TOP
+    assert _through_broadcast("identity", out, wide, wide) == out
+    assert _through_broadcast("identity", exactly(frozenset({0, 2})), None, wide) == Reads(
         frozenset({0}), frozenset({0, 2}), True)
-    assert _positions(Map(), exactly(frozenset({-1})), None, wide, None, False) == exactly(frozenset({-1}))
+    assert _through_broadcast("identity", exactly(frozenset({-1})), None, wide) == exactly(frozenset({-1}))
 
 
 class BroadcastMean(nn.Module):
@@ -500,25 +518,29 @@ def test_a_repeated_dim_is_read_whole_not_by_one_axis():
     """A select of axis 0 of an (n, n) tensor names n on both axes: its kept part is no part of n, so the input reads n
     whole (a part keyed by the dim would narrow the other axis too)."""
     from tensor_engine import Graph
-    from tensor_engine.index_maps import Map, Reads, _features
     g = Graph()
     n, quarter = g.dim("n", width=1), g.dim("quarter", width=1)
     x = g.input("x", (n, n), encoding="dense")
     y = g.slice(x, (quarter, n), "taken", select={0: (0, 0.25)})
     take = Map(features=(("take", quarter, n, 0, 0.25),))
-    assert _features(take, Reads(None, None, True, ((quarter, ((0, 0.5),)),)), x, y) == ()
+    out = Reads(None, None, True, ((quarter, ((0, 0.5),)),))
+    assert transfer([_input(take, FREE, x.dims)], FREE, y.dims, out, 1) == ([ALL], ())
 
 
 def test_a_lag_drops_the_first_positions_and_another_reader_restores_them():
-    """A causal softmax's first row is constant (`Softmax.index_map`'s lag): its scores are read at every position but
-    the first, and at none where only the first is; a reader of that position restores it."""
-    every_but_first = _lagged(ALL, 1, None)
-    assert every_but_first.missing == {0} and every_but_first.some and not every_but_first.exact
-    assert _lagged(exactly(frozenset({0})), 1, None).unread
-    assert _lagged(exactly(frozenset({0, 3})), 1, None) == Reads(frozenset({3}), frozenset({3}), False)    # T < 4
-    assert _lagged(exactly(frozenset({0, 3})), 1, 4) == exactly(frozenset({3}))
+    """A causal softmax's constant first row drops that score read, and another reader restores it.
+
+    The input floor clears `some` for a whole lagged read when the extent may stop at the lag.
+    """
+    lagged = Map(lag=1)
+    every_but_first = _through(lagged, ALL, None)
+    assert every_but_first == Reads(None, None, False, missing=frozenset({0}))
+    assert _through(lagged, ALL, 4) == replace(every_but_first, some=True)
+    assert _through(lagged, exactly(frozenset({0})), None).unread
+    assert _through(lagged, exactly(frozenset({0, 3})), None) == Reads(frozenset({3}), frozenset({3}), False)
+    assert _through(lagged, exactly(frozenset({0, 3})), 4) == exactly(frozenset({3}))
     assert join(every_but_first, exactly(frozenset({0}))) == ALL
-    assert join(every_but_first, _lagged(ALL, 2, None)).missing == {0}
+    assert join(every_but_first, _through(Map(lag=2), ALL, None)).missing == {0}
 
 
 def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
@@ -699,13 +721,11 @@ def _outputs() -> list[Reads]:
     return whole + listed + [SOME, TOP]
 
 
-def _check(transfer, out: Reads, n_out: int, pre, n_in: int, extent):
-    """``transfer``'s read of the input (as `_pulled` proves it, at the input's ``extent``) against every actual output
-    read ``out`` allows at these extents: ``pre`` maps output positions read to input ones."""
+def _check(found: Reads, out: Reads, n_out: int, pre, n_in: int):
+    """Check the input read against every actual output read allowed at these extents."""
     certain, possible = _concrete(out, n_out)
     if not certain <= possible or out.some and not possible:
         return              # ``out`` does not hold at this extent
-    found = _proven(transfer(out), extent)
     sure, maybe = _concrete(found, n_in)
     least_reads = [certain] if certain or not out.some else [{p} for p in possible]
     for actual in least_reads:
@@ -714,20 +734,19 @@ def _check(transfer, out: Reads, n_out: int, pre, n_in: int, extent):
 
 
 EXTENTS = [(1, [1]), (2, [2]), (4, [4]), (LEAF, range(1, 7)), (MOD, range(1, 5))]
-FLOORS = (1, 2, 3)      # sound at every length from the floor on (`index_maps._along`)
+FLOORS = (1, 2, 3)
 
 
 @pytest.mark.parametrize("floor", FLOORS)
 @pytest.mark.parametrize("index", [slice(1, None), slice(2, None), slice(None, 2), slice(-2, None), slice(1, -1),
                                    slice(None, None, 2), slice(-3, -1)])
 def test_a_slice_read_is_sound_at_every_extent(index, floor):
-    with _along(floor):
-        for extent, ns in EXTENTS:
+    for extent, ns in EXTENTS:
+        for out in _outputs():
+            found = _through(Map(("slice", index)), out, extent, at=floor)
             for n in (n for n in ns if extent != LEAF or n >= floor):
                 kept = range(n)[index]
-                for out in _outputs():
-                    _check(lambda o: _sliced(index, o, extent), out, len(kept), lambda ps: {kept[p] for p in ps}, n,
-                           extent)
+                _check(found, out, len(kept), lambda ps: {kept[p] for p in ps}, n)
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -735,25 +754,24 @@ def test_a_slice_read_is_sound_at_every_extent(index, floor):
                                    (LEAF, LEAF, ("slice", 1, 1, None, None)), (LEAF, ("floordiv", LEAF, 2), OTHER),
                                    (MOD, LEAF), (LEAF, MOD, OTHER)])
 def test_a_positions_concat_read_is_sound_at_every_extent(parts, floor):
-    with _along(floor):
+    for out in _outputs():
+        found, _ = transfer(_concat_inputs(parts), ("add", *parts), (), out, floor)
         for x, y in itertools.product(range(floor, 6), repeat=2):
             sizes = [count_value(p, lambda leaf: {LEAF: x, OTHER: y}[leaf]) for p in parts]
             for i, size in enumerate(sizes):
                 offset = sum(sizes[:i])
-                for out in _outputs():
-                    _check(lambda o: _part(i, o, parts), out, sum(sizes),
-                           lambda ps: {p - offset for p in ps if offset <= p < offset + size}, size, parts[i])
+                _check(found[i], out, sum(sizes), lambda ps: {p - offset for p in ps if offset <= p < offset + size},
+                       size)
 
 
 @pytest.mark.parametrize("floor", FLOORS)
 @pytest.mark.parametrize("lag", [1, 2])
 def test_a_lagged_read_is_sound_at_every_extent(lag, floor):
-    with _along(floor):
-        for extent, ns in EXTENTS:
+    for extent, ns in EXTENTS:
+        for out in _outputs():
+            found = _through(Map(lag=lag), out, extent, at=floor)
             for n in (n for n in ns if extent != LEAF or n >= floor):
-                for out in _outputs():
-                    _check(lambda o: _lagged(o, lag, extent), out, n, lambda ps: {p for p in ps if p >= lag}, n,
-                           extent)
+                _check(found, out, n, lambda ps: {p for p in ps if p >= lag}, n)
 
 
 @pytest.mark.parametrize("kind", ["identity", "prefix"])
@@ -764,8 +782,8 @@ def test_a_read_through_a_possible_broadcast_is_sound_at_every_extent(kind, same
     def pre(ps, n_in):
         ps = {0} if ps and n_in == 1 else ps
         return set(range(max(ps) + 1)) if ps and kind == "prefix" else set(ps)
-    for n in range(1, 6):
-        for n_in in {n} if same else {1, n}:
-            for out in _outputs():
-                _check(lambda o: _positions(Map(kind), o, LEAF if same else OTHER, LEAF, (), same), out, n,
-                       lambda ps: pre(ps, n_in), n_in, 1)
+    for out in _outputs():
+        found = _through_broadcast(kind, out, LEAF if same else OTHER, LEAF)
+        for n in range(1, 6):
+            for n_in in {n} if same else {1, n}:
+                _check(found, out, n, lambda ps: pre(ps, n_in), n_in)
