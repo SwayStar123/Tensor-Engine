@@ -24,7 +24,7 @@ import numpy as np
 
 from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
-from ..along import Along, cancelled, fluctuation, of_second
+from ..along import Along, cancelled, centred, flipped, fluctuation, of_second, structured
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
@@ -38,9 +38,9 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled,
-                   shown_values, weights_logits)
+from .base import (first_order, ALL, SCALE, Dependence, Moments, OwnGains, Primitive, Sums, UnsupportedFirstStepError,
+                   attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum,
+                   rescaled, shown_values, weights_logits)
 from .base import ForwardSum
 
 ORTHOGONAL_TERMS = Stated(
@@ -53,23 +53,68 @@ ORTHOGONAL_TERMS = Stated(
 STREAM_MOMENTS = Stated(
     "stream second moments",
     "a weighted sum over a fixed-size axis whose values are correlated along it (copies, mixed streams) is read from "
-    "second moments: weights independent of the values' coordinates (they read them through a fresh map's "
-    "contraction: the width limit), entries' moments along fixed axes separable from those across uses "
-    "(`along.Along`: exact for copies and independent entries), a sum of several terms Gaussian, and the gradient of "
-    "a normalised read orthogonal to it at each use with the ratio of expectations over the weights for its "
-    "projection (exact for copies)")
+    "second moments: weights independent of the values' coordinates (E w_o^2 x_o^2 read as E w_o^2 E x_o^2; they "
+    "read them through a fresh map's contraction: the width limit), entries' moments along fixed axes separable from "
+    "those across uses (`along.Along`: exact for copies and independent entries), a sum of several terms Gaussian, "
+    "and the gradient of a normalised read orthogonal to it at each use with the ratio of expectations over the "
+    "weights for its projection (exact for copies)")
 
 
 def _streamed(op, xs) -> bool:
-    """Whether a mix's first step reads its operands' second moments along the summed axis (`mixed_stream`): fixed
-    summed and target dims, growing other value dims, weights and values with derived means, and values correlated
-    along the summed axis, one source (the sum is its own scaled copy) or target dims to feed."""
+    """Whether a mix reads its operands' second moments along the summed axis (`stream_moments`): fixed summed and
+    target dims, growing other value dims, weights and values (anything with an ``along``) of derived means, and values
+    correlated along the summed axis, one source (the sum is its own scaled copy) or target dims to feed."""
     w, x = (t.along for t in xs)
     fixed = all(not d.size.powers for d in (*op.attrs["over"], *op.attrs["targets"]))
     rest = op.inputs[1].dims[len(op.attrs["over"]):]
     return (fixed and all(d.size.powers for d in rest) and "values_order" not in op.attrs and op.attrs.get("keys") is None
             and w is not None and w.mean is not None and x is not None and x.mean is not None
             and (x.cov is not None or all(d.extent == 1 for d in op.attrs["over"]) or bool(op.attrs["targets"])))
+
+
+def _seconds(w: Along, x: Along, over: int, targets: int):
+    """The weights' second moments over (over, targets) x (over, targets) and the values' over (over) per unit mean
+    square."""
+    return w.second(over * targets).reshape(over, targets, over, targets), x.second(over)
+
+
+def stream_moments(w: Along, x: Along, over: int, targets: int, seconds: tuple | None = None):
+    """(the mean square of y[t] = sum_o w[o, t] x[o] per unit ms_w ms_x, its `Along` over the targets, the four terms of
+    the correlation of two uses of y, `correlation`) from the operands' alongs (`STREAM_MOMENTS`; ``seconds``: their
+    `_seconds`, where built)."""
+    mw, mx = w.mean, x.mean
+    w2, x2 = seconds or _seconds(w, x, over, targets)
+    cw, cx = w2 - mw ** 2, x2 - mx ** 2
+    # E[y_t y_t'] = sum_oo' E[w_ot w_o't'] E[x_o x_o'] (units ms_w ms_x), exactly 0 where its terms cancel to their
+    # rounding (weights summing to 0 over copies)
+    second = cancelled(np.einsum("otps,op->ts", w2, x2), np.einsum("otps,op->ts", np.abs(w2), np.abs(x2)), over * over)
+    ms, along = of_second(second, over * mw * mx)
+    if ms == 0:
+        return ms, along, (0.0,) * 4
+    parts = (over * over * mw ** 2 * mx ** 2, mw ** 2 * cx.sum(), mx ** 2 * np.einsum("otpt->", cw) / targets,
+             np.einsum("otpt,op->", cw, cx) / targets)
+    return ms, along, parts
+
+
+def correlation(parts, a, b):
+    """The correlation of two uses of a mixed stream from its ``parts`` (`stream_moments`) and the weights' and values'
+    fluctuation correlations ``a``, ``b``, which the means and the two fluctuations weigh."""
+    mixed = parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b
+    return mixed / sum(parts) if sum(parts) else 0.0 * mixed        # a moment that cancels: nothing to correlate
+
+
+def scaled_stream(ms: float, along: Along, rw: float, rx: float, scale: float) -> tuple[float, Along]:
+    """(RMS, `Along`) of y = scale sum_o w[o, t] x[o] from `stream_moments`' ``ms`` and ``along`` and the operands'
+    RMS ``rw``, ``rx``: a negative scale flips the signed mean."""
+    return abs(scale) * rw * rx * math.sqrt(ms), flipped(along, scale)
+
+
+def streamed_moments(w: Moments, x: Moments, over: int, targets: int, scale: float) -> Moments:
+    """The `Moments` of y[t] = scale sum_o w[o, t] x[o] from the operands', of derived means (`stream_moments`)."""
+    ms, along, parts = stream_moments(w.along, x.along, over, targets)
+    rho = correlation(parts, fluctuation(w[1], w.along.mean), fluctuation(x[1], x.along.mean))
+    rms, along = scaled_stream(ms, along, w[0], x[0], scale)
+    return Moments(rms, float(np.clip(rho, -1.0, 1.0)), along)
 
 
 def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
@@ -79,25 +124,17 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     from ..step_constants import UNPROJECTED, Stat, _correlation, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
-    w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
-    x2 = x.along.second(over)
-    cw, cx = w2 - mw ** 2, x2 - mx ** 2
+    w2, x2 = _seconds(w.along, x.along, over, targets)
+    cw = w2 - mw ** 2
     uw, ux = sc.uses_of(w), sc.uses_of(x)
     vw = [fluctuation(m, mw) for m in (uw.within, uw.across_matrix)]
     vx = [fluctuation(m, mx) for m in (ux.within, ux.across_matrix)]
-    # E[y_t y_t'] = sum_oo' E[w_ot w_o't'] E[x_o x_o'] (units ms_w ms_x); across uses the means, the weights' and the
-    # values' fluctuations weigh the fluctuation correlations
-    ms, along = of_second(np.einsum("otps,op->ts", w2, x2), over * mw * mx)
-    parts = (over * over * mw ** 2 * mx ** 2, mw ** 2 * cx.sum(), mx ** 2 * np.einsum("otpt->", cw) / targets,
-             np.einsum("otpt,op->", cw, cx) / targets)
-
-    def correlation(a, b):
-        return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / sum(parts)
+    ms, along, parts = stream_moments(w.along, x.along, over, targets, (w2, x2))
+    rms, along = scaled_stream(ms, along, w.rms, x.rms, scale)
     single = over == 1 and targets == 1
-    out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
-               abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
-               uses=Uses(*(_correlation(correlation(a, b), len(parts)) for a, b in zip(vw, vx))),
-               along=replace(along, mean=math.copysign(along.mean, scale)),
+    out = Stat(rms, abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
+               uses=Uses(*(_correlation(correlation(parts, a, b), len(parts)) for a, b in zip(vw, vx))),
+               along=along,
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))
 
@@ -483,10 +520,28 @@ class Mix(Primitive):
                           n_targets=len(op.attrs["targets"]))
 
     def predict(self, op, xs, ctx):
-        """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
-        (streams that are copies) add coherently, up to sqrt(n) more."""
+        """Streams correlated along the summed axis: their second moments (`stream_moments`). Else orthogonal terms
+        (CLT): sqrt(n) w x, refused where both operands have derived nonzero means (it would drop their cross term);
+        correlations across positions multiply. Either reading of values not derived independent factors the weights'
+        squares from the values' (`STREAM_MOMENTS`)."""
         (rw, pw), (rx, px) = xs
-        return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
+        if _streamed(op, xs):
+            ctx.state(STREAM_MOMENTS)
+            return streamed_moments(*xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]), ctx.factor(op))
+        w, x = (t.along for t in xs)
+        if centred(w) and structured(x):
+            ctx.state(STREAM_MOMENTS)
+        if all(a is not None and a.mean for a in (w, x)):
+            raise DerivationError(f"{op.output.name}: its operands' derived nonzero means give its terms a cross term, "
+                                  "over (over - 1) (E w E x)^2, that the orthogonal reading drops")
+        return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * abs(ctx.factor(op)), pw * px
+
+    def carries_along(self, op, xs, operand):
+        """Independent zero-mean weights (E y^2 = sum_o E w_o^2 x_o^2 for any values: no cross term), or streams read
+        from their second moments (`stream_moments`) with the values' covariance explicit."""
+        if operand != 1:
+            return False
+        return centred(xs[0].along) or (_streamed(op, xs) and xs[1].along.cov is not None)
 
     def first_step_reads_along(self, op, xs):
         streamed = _streamed(op, xs) and xs[1].along.cov is not None
@@ -510,9 +565,9 @@ class Mix(Primitive):
             sc.state(STREAM_MOMENTS)
             out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
-            return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, gated=out.gated, atom=out.atom,
-                            row_atom=out.row_atom, random_gram=xs[1].random_gram)
+            return StepRule(backward, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, structured=True,
+                            gated=out.gated, atom=out.atom, row_atom=out.row_atom,
+                            random_gram=xs[1].random_gram)
         if op.attrs["targets"]:
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs

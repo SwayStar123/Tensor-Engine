@@ -15,7 +15,9 @@ import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import CENTRED_MEAN_SQUARE, EQUICORRELATED_SUM, SUM_OF_MEAN_PLUS_NOISE
+from tensor_engine.primitives.base import Moments
 from tests.patching import patch_claim, with_constants
+from tests.step_constants_cases import distinct_draws
 
 F = Fraction
 ONE = Mono()
@@ -174,6 +176,7 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
     `LAYER_NORM_UNCORRELATED` names it as its consequence."""
     from types import SimpleNamespace
     from tensor_engine import Graph
+    from tensor_engine.along import INDEPENDENT
     from tensor_engine.assumptions import LAYER_NORM_UNCORRELATED
     from tensor_engine.primitives import norm as norm_module
     from tensor_engine.primitives.norm import Norm
@@ -183,11 +186,11 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
     d = graph.dim("d", width=1)
     op = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=1.0).producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0, init_scale=lambda op: 1.0,
-                          attrs={}, eps=lambda op: 1.0)
+                          attrs={}, eps=lambda op: 1.0, state=lambda assumption: None, distinct=distinct_draws)
 
     def readings():
-        gain, _ = Norm().predict(op, [(2.0, 0.0)], ctx)
-        sc = SimpleNamespace(ctx=ctx, state=lambda assumption: None)        # no row law: m read at its mean
+        gain, _ = Norm().predict(op, [Moments(2.0, 0.0, INDEPENDENT)], ctx)
+        sc = SimpleNamespace(ctx=ctx, state=ctx.state)        # no row law: m read at its mean
         step = Norm().first_step(op, [Stat(2.0)], (1.0,), sc).backward(Stat(1.0))[0].rms
         return gain, step
 

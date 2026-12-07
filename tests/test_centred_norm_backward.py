@@ -30,6 +30,7 @@ from tensor_engine.solve import unattained_gradients, unattained_paths
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
+from tests.step_constants_cases import distinct_draws
 
 WIDTHS = (64, 128, 256, 512, 1024)
 BASE_WIDTH, EPS = 64, 1e-12
@@ -128,7 +129,8 @@ def first_step_coefficient(graph, h):
     law: m read at its mean)."""
     op = next(op for op in graph.ops if op.kind == "norm")
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: h.shape[-1], multiplier=lambda op: 1.0,
-                                                  init_scale=lambda op: 1.0), state=lambda assumption: None)
+                                                  init_scale=lambda op: 1.0, distinct=distinct_draws),
+                              state=lambda assumption: None)
     rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item())], None, context)
     return rule.backward(Stat(1.0))[0].rms ** 2
 

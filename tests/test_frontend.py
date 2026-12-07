@@ -46,7 +46,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.act import (SUBGAUSSIAN_LAW, capped, input_regime, nonpositive_claims, nonpositive_read,
                                          range_claims)
 from tensor_engine.graph import Count, Graph, total_size
-from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, NONPOSITIVE, POSITIVE, SUBGAUSSIAN, Tail,
+from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, NONPOSITIVE, POSITIVE, SUBGAUSSIAN, Moments, Tail,
                                           data_premises, entry_ceiling, entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -1989,7 +1989,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     effective = torch.tensor(3.0, requires_grad=True)
     reference = effective.square()
     with caller_mode():
-        assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
+        assert Gain().predict(op, [Moments(1.0, 0.0)], ctx)[0] == reference.item()
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
     with caller_mode():
@@ -2020,7 +2020,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
     x = torch.tensor([[1., -1., 1., -1.]], dtype=torch.float64, requires_grad=True)
     output = model(x)
-    predicted = Gain().predict(op, [(1.0, 0.0)], ctx)
+    predicted = Gain().predict(op, [Moments(1.0, 0.0)], ctx)
     assert predicted[0] == pytest.approx(output.square().mean().sqrt().item())
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None)
@@ -2037,6 +2037,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
+    from tests.step_constants_cases import distinct_draws
 
     class SquaredNormGain(nn.Module):
         def __init__(self, width):
@@ -2049,13 +2050,13 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     traced = trace(SquaredNormGain, lambda m: (torch.randn(2, m.gain.numel()),),
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          multiplier=lambda operation: 3.0, dtype=torch.float64)
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0,
+                          dtype=torch.float64, state=lambda assumption: None, distinct=distinct_draws)
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
-        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
+        assert Norm().predict(op, [Moments(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, state=ctx.state)
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
     effective = torch.tensor(3.0, requires_grad=True)

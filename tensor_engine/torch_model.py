@@ -34,7 +34,7 @@ from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
-from . import roles
+from . import measurable, roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
@@ -150,6 +150,7 @@ class GraphModel(torch.nn.Module):
         for op in graph.ops:
             of(op).validate_shape(op, self.ctx)
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
+        self.init_stated: tuple = ()        # what the rules stated in the last `predicted_rms` or `unit_op_scales`
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self._fixed_buffer_names: dict[tuple[str, int], str] = {}
@@ -208,7 +209,8 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, sign_symmetric=self._sign_symmetric,
+                           draws=self._draws)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -234,6 +236,12 @@ class GraphModel(torch.nn.Module):
         if name not in self._runtime_shapes:
             raise ValueError(f"runtime extent source input {name!r} was not provided")
         return self._runtime_shapes[name][axis]
+
+    def _sign_symmetric(self, t: Tensor) -> bool:
+        return self._facts.sign_symmetric(t)
+
+    def _draws(self):
+        return init_provenance(self.graph, self.derivation_init)
 
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]
@@ -270,6 +278,11 @@ class GraphModel(torch.nn.Module):
         return out
 
     @cached_property
+    def _facts(self) -> measurable.Facts:
+        """The graph's measurable facts at init (`measurable.analyse`): which tensors' laws are sign-symmetric."""
+        return measurable.analyse(self.graph, self.derivation_init)
+
+    @cached_property
     def scalar_maps(self) -> dict[str, ScalarMap]:
         """The ops of `correlated` whose output is a scalar function of one zero-mean Gaussian tensor in their own block
         (`scalar_maps.scalar_maps`), by output name: their init moments are computed under its Gaussian law."""
@@ -282,6 +295,15 @@ class GraphModel(torch.nn.Module):
         dependence = of(op).dependence(op)
         return [c for c in found if not (c.uncorrelated and dependence.sum or c.across and dependence.across_moment)]
 
+    def _along_refusal(self, op: Op, xs: list[Moments]) -> str | None:
+        """Why ``op``'s init moment has no rule at the input moments ``xs``: a record of `_dependent` reading an
+        operand's entries along a fixed axis as uncorrelated, which its rule does not carry there
+        (`Primitive.carries_along`); None: every one is carried."""
+        for c in self._dependent(op):
+            if c.along is not None and not of(op).carries_along(op, xs, c.along[0]):
+                return c.refusal("init moment")
+        return None
+
     @cached_property
     def own_rows(self) -> dict[str, OwnRow]:
         """The linear uses reading their weight's own rows (`own_rows.own_rows`), by output name; their moment reads the
@@ -293,11 +315,13 @@ class GraphModel(torch.nn.Module):
 
     @cached_property
     def unpredicted(self) -> dict[str, str]:
-        """Why each op whose init moment has no rule has none, by output name: dependent operands (not a `scalar_maps`
-        op) through its first dependent record, or an own-row use whose coefficient `own_rows` does not derive.
-        `predicted_rms` rejects them."""
+        """Why each op whose init moment has no rule at any input moments has none, by output name: dependent operands
+        (not a `scalar_maps` op) through its first dependent record, or an own-row use whose coefficient `own_rows`
+        does not derive. `predicted_rms` rejects them; a reading along a fixed axis it decides at the op, on its input
+        moments (`_along_refusal`)."""
         ops = (self.graph.tensors[name].producer for name in self.correlated if name not in self.scalar_maps)
-        out = {op.output.name: found[0].refusal("init moment") for op in ops if (found := self._dependent(op))}
+        out = {op.output.name: found[0].refusal("init moment") for op in ops
+               if (found := [c for c in self._dependent(op) if c.along is None])}
         for name, row in self.own_rows.items():
             out.pop(name, None)
             if row.missing:
@@ -324,36 +348,42 @@ class GraphModel(torch.nn.Module):
         use not already set (`unit_op_scales`), so its predicted output is exactly unit (unit scaling's op constants).
         ``batch``: the sequences (needed by a reduction over the batch axis). ``inputs``: the stated mean square of
         dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
+        Leaves in ``init_stated`` the assumptions its rules applied on this pass (`Context.state`).
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
         state: dict[Tensor, Moments] = {}
-        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=state)
+        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=state, stated={})
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
         out: dict[str, list] = {}
 
         def run(op, layer):
-            xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            if op.output.name in self.unpredicted:
-                raise DerivationError(self.unpredicted[op.output.name])
+            xs = [Moments(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             row = self.own_rows.get(op.output.name)
             scalar = self.scalar_maps.get(op.output.name)
+            ruled = row is None and scalar is None          # its own `predict` gives its moments
+            if refusal := self.unpredicted.get(op.output.name) or ruled and self._along_refusal(op, xs):
+                raise DerivationError(refusal)
             if row is not None:
                 if unit_inputs:
                     raise DerivationError(f"{op.output.name}: its init moment reads its input's own component "
                                           "(`own_rows`), which unit inputs do not carry")
                 c = own.get(op.inputs[0], {}).get(row.source, 0.0)
-                y = row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx)
+                y = Moments(*row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx))
             elif scalar is None or not self._dependent(op):
-                y = of(op).predict(op, xs, ctx)
+                y = of(op).moments(op, xs, ctx)
             else:
-                z = (1.0, 0.0) if unit_inputs else state[scalar.source]
-                y = scalar.moments(z, ctx, lambda o: 1.0 if o is op else
-                                   self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
+                z = Moments(1.0, 0.0) if unit_inputs else state[scalar.source]
+                y = Moments(*scalar.moments(z, ctx, lambda o: 1.0 if o is op else
+                                            self.op_scale.get((o, layer if o in self.in_block else 0), 1.0)))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
-            if make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed:
-                self.op_scale[(op, layer)] = 1.0 / y[0]
+            if make_unit and (of(op).unit_constant or row is not None) and not fixed:
+                if math.isnan(y[0]):
+                    raise DerivationError(f"{op.output.name}: its unit constant needs a unit-scale RMS, which its "
+                                          "input does not have (a NaN predicted RMS: probabilities)")
+                if y[0] > 0:
+                    self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
-            y = (y[0] * factor, y[1])
+            y = y.scaled(factor)
             state[op.output] = y
             out.setdefault(op.output.name, []).append(y if with_rho else y[0])
 
@@ -363,12 +393,13 @@ class GraphModel(torch.nn.Module):
                 continue
             if t.name in stated and t.encoding != DENSE:
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
-            state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
-                        else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho if t.ids is None else
-                                                               self._collision(t, seq_len)))
+            state[t] = Moments(*((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated else
+                                 ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho if t.ids is None
+                                                                   else self._collision(t, seq_len))))
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state, own)
+        self.init_stated = tuple(ctx.stated)
         return out
 
     def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:
@@ -390,16 +421,20 @@ class GraphModel(torch.nn.Module):
         predicted init RMS, correlations across positions included, so it starts at unit scale. A derived own-row use
         (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS with the axes its derived
         multiplier carries held at the base: its constant does not repeat what that multiplier already scales (the
-        width; not a depth the multiplier does not carry, which the constant then absorbs)."""
+        width; not a depth the multiplier does not carry, which the constant then absorbs). Leaves in ``init_stated``
+        what the rules stated in either pass a constant comes from."""
         self.op_scale = {}
+        stated = ()
         derived = [row.target for row in self.own_rows.values() if row.missing is None]
         if derived:
             carried = set().union(*(self._multiplier_scale(op).axes for op in derived))
             with self._base_shape(carried):
                 self.predicted_rms(seq_len, make_unit=True)
+            stated = self.init_stated
             self.op_scale = {key: value for key, value in self.op_scale.items()
                              if key[0].output.name in self.own_rows}
         self.predicted_rms(seq_len, make_unit=True)
+        self.init_stated = tuple(dict.fromkeys(stated + self.init_stated))
         return self.op_scale
 
     def _multiplier_scale(self, op: Op) -> Mono:

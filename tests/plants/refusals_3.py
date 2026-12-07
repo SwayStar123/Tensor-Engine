@@ -36,7 +36,7 @@ from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, Pa
                                       RegionalCertificate)
 from tensor_engine.parametric_verify import atlas_envelope
 from tensor_engine.precision.accumulation import Rounding, _error
-from tensor_engine.primitives.base import Accumulation, GatedStatistic, UnsupportedFirstStepError
+from tensor_engine.primitives.base import Accumulation, GatedStatistic, Moments, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
@@ -259,14 +259,14 @@ NUMERIC = {
 
 
 # ---- the norm primitive -----------------------------------------------------------------------------------------
-def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False):
+def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False, **options):
     """A gainless ``kind`` norm of a dense input over its width (a fixed size-2 dim if ``fixed``), in ``groups`` groups
     with the positions (`Reduction`) when more than one: the graph and the op."""
     g = Graph()
     width = g.dim("two", base_size=2) if fixed else g.dim("width", width=1)
     x = g.input("x", width, encoding="dense")
     over = Reduction.of(g, (width, Count(g.seq)), "norm", ((2, 1), 3), groups=groups) if groups > 1 else None
-    return g, g.norm(x, "norm", gain=False, kind=kind, over=over).producer
+    return g, g.norm(x, "norm", gain=False, kind=kind, over=over, **options).producer
 
 
 def _norm_limit(groups: int):
@@ -274,10 +274,11 @@ def _norm_limit(groups: int):
                         (1, 1, 8), virtual=2)
 
 
-def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False):
-    """`Norm.first_step` on fixed-statistic rows, or on Gaussian rows over a fixed pair (``gaussian``)."""
-    _, op = _normed(kind, groups, fixed=gaussian)
-    x = Stat(1.0, row=GAUSSIAN_ROWS if gaussian else frozenset(op.inputs[0].dims))
+def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False, zero: bool = False):
+    """`Norm.first_step` on fixed-statistic rows, or on Gaussian rows over a fixed pair (``gaussian``); ``zero``: on a
+    zero input without eps."""
+    _, op = _normed(kind, groups, fixed=gaussian, **({"eps": 0.0} if zero else {}))
+    x = Stat(0.0 if zero else 1.0, row=GAUSSIAN_ROWS if gaussian else frozenset(op.inputs[0].dims))
     sc = StepContext(context(size=lambda d: 2 if gaussian else 4), 2, 4, frozenset())
     return primitives.of(op).first_step(op, [x], None, sc)
 
@@ -314,11 +315,13 @@ NORM = {
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"eps": -1.0},), ({"clamp": True},)]),
     "tensor_engine.primitives.norm:Norm.predict": guards(
-        lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
+        lambda groups: (lambda op: primitives.of(op).predict(op, [Moments(1.0, 0.0)], context()))(
+            _normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
-        ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
+        ("l2",), ("rms", 3), ("rms", 1, True), ("rms", 1, False, True)],
+        (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError, FirstStepRefused)),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
         (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),

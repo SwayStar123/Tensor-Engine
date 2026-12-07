@@ -15,7 +15,8 @@ from .calculus import Optimizer
 from .errors import FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
+from .parameterization import (Rule, qualified_stated, require_factor_branch, rule_for, unit_stated,
+                               unreached_stated)
 from .primitives import of
 from .primitives.route import Run
 from .setup_runtime import parameters
@@ -107,7 +108,9 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
         told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
                 + qualified_stated(rules) + unit_stated(rules))
     if multipliers is not None:
-        plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
+        sections, assumed = _multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed)
+        plan.update(sections)
+        told += assumed
     if groups is not None:
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
                                for group in traced._groups(model, rules, scale, groups, confirmed))
@@ -120,8 +123,9 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
 
 
-def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> dict:
-    """The plan's multiplier sections, every factor checked before any is rendered."""
+def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> tuple[dict, tuple]:
+    """(the plan's multiplier sections, every factor checked before any is rendered; what a unit gauge's op constants
+    in them assume)."""
     reached = traced.reached.tensors
     factors = dict(spec.factors)
     markers = [name for name in traced.multiplier_names if name in reached]
@@ -135,11 +139,12 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
         if spec.branches is None:
             raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
         require_factor_branch(spec.branches, list(factors), ratios, confirmed)
-    return {"parameter_multipliers": MappingProxyType(traced.parameter_multipliers(
-                model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed)),
+    multipliers, stated = traced.stated_multipliers(model, rules, ratios, spec.derivation, spec.seq_len, init_law,
+                                                    confirmed)
+    return {"parameter_multipliers": MappingProxyType(multipliers),
             "multipliers": MappingProxyType({name: moved(factors[name], ratios, name) for name in markers}),
             "factors": MappingProxyType({name: moved(factor, ratios, name) for name, factor in factors.items()
-                                         if name not in traced.multiplier_names})}
+                                         if name not in traced.multiplier_names})}, stated
 
 
 def _owners(traced, model, rules, plan: dict, premises) -> dict[str, str]:

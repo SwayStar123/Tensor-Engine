@@ -668,11 +668,11 @@ MISSES += (
          "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
     Miss("unit gauge refusals", "deepseek", "refused: the kv / c norms' width crossovers have no derived location "
-         "(`Rule.past_crossover`), so no width target is applied; behind it, no init moment for the mHC reads",
-         "the mHC stream's base value needs its updates' moments: a hyper_residual mixes the n streams (H_res x + post "
-         "(x) F) with no rule keeping their mean square (`keeps_stream_moment`), and `predict` carries (RMS, correlation "
-         "across positions) only, not second moments along a fixed axis",
-         "todo O26 (the mHC mix moments) and O20 'Init moments along fixed axes'",
+         "(`Rule.past_crossover`), so no width target is applied",
+         "the norms: no base value from the mHC stream on (a floored norm's premised lower side would place the kv "
+         "norms, unconfirmed on the release path; `pool` has no lower side for c_norm). Behind it, no init moment "
+         "for the top-k keymasks, the shared K = V attends and the indexers' head sums (todo O20 a, b, c)",
+         "todo O26 (the norms' locations) and O20 'Init moments along fixed axes'",
          "undetermined past crossover at width an underived ratio"),
 )
 

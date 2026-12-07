@@ -8080,6 +8080,9 @@
  "tests/test_init.py": {
   "fast": 3.5
  },
+ "tests/test_init_along.py": {
+  "fast": 55.5
+ },
  "tests/test_init_coherence.py": {
   "fast": 4.2,
   "slow": 5.6

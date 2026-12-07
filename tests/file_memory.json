@@ -321,6 +321,7 @@
  "tests/test_import_root.py": 1.7,
  "tests/test_imposed_scale.py": 1.5,
  "tests/test_init.py": 1.5,
+ "tests/test_init_along.py": 0.7,
  "tests/test_init_coherence.py": 1.1,
  "tests/test_init_law.py": 1.6,
  "tests/test_input_set.py": 2.1,

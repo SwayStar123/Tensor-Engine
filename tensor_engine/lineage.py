@@ -36,10 +36,18 @@ class Coupling(IntEnum):
 @dataclass(frozen=True)
 class Frame:
     """A contiguous block of a source's entries (row-major, in fractions of them all), laid out as ``dims``, or as
-    rows of ``dims`` along its leading stored axes ``gathered``, read at untracked rows (a table read at fixed rows)."""
+    rows of ``dims`` along its leading stored axes ``gathered``, read at untracked rows (a table read at fixed rows).
+    ``layout``: the dims the source was first read in, where regrouped since (empty: ``dims``); blocks are one
+    coordinate only between frames of one layout (a use with a prefix axis of uncorrelated inputs lays its own out)."""
     dims: tuple
     block: tuple = WHOLE
     gathered: tuple = ()
+    layout: tuple = ()
+
+    def regrouped(self, dims: tuple, block: tuple) -> "Frame":
+        """This frame's ``block`` laid out as ``dims``."""
+        layout = self.layout or self.dims
+        return Frame(dims, block, self.gathered, () if layout == dims else layout)
 
 
 @dataclass(frozen=True)
@@ -155,12 +163,12 @@ def regrouped(lineage: dict, before, after) -> dict:
         if (own and p.axes is None and p.region == whole(before) and p.image[1:] == whole(before[1:])
                 and p.frame.dims[1:] == tuple(before[1:]) and (not p.frame.gathered or (i0, i1) == WHOLE)):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
-            frame = Frame(tuple(after), block, p.frame.gathered)
+            frame = p.frame.regrouped(tuple(after), block)
             return replace(p, frame=frame, region=whole(after), image=whole(after))
         if (own and p.axes is not None and moved and p.axes[-len(moved):] == moved and p.region == whole(before)
                 and p.image == whole(p.frame.dims) and p.frame.dims[-len(moved):] == tuple(before[kept:])):
             frame = p.frame.dims[:-len(moved)] + tuple(after[kept:])
-            return replace(p, frame=replace(p.frame, dims=frame), region=whole(after), image=whole(frame),
+            return replace(p, frame=p.frame.regrouped(frame, p.frame.block), region=whole(after), image=whole(frame),
                            axes=p.axes[:-len(moved)] + tuple(range(kept, len(after))))
         return replace(p, region=whole(after), own=False, axes=None, repeats=frozenset(), image=read_entries(p))
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
@@ -247,6 +255,26 @@ def read_entries(p: Piece) -> tuple:
         return Fraction(math.floor(interval[0] * n), n), Fraction(math.ceil(interval[1] * n), n)
     repeated = {_frame_axis(p, axis) for axis in p.repeats}
     return tuple(entries(f, i) if f in repeated else i for f, i in enumerate(p.image))
+
+
+def read_span(p: Piece) -> tuple:
+    """The entries of its frame's layout a piece may read, a row-major interval in fractions of them: its frame's
+    block, narrowed along the frame's leading axis to the entries read there (a gathered frame's rows are untracked:
+    the block)."""
+    lo, hi = p.frame.block
+    if p.frame.gathered or not p.image:
+        return lo, hi
+    first, last = read_entries(p)[0]
+    return lo + first * (hi - lo), lo + last * (hi - lo)
+
+
+def shares(p: Piece, q: Piece) -> bool:
+    """Whether two pieces of one source may read a common entry, at any coordinates. Frames of different layouts
+    (`Frame.layout`) are not compared, their blocks being no one coordinate; of one layout, overlapping `read_span`s
+    that `read_overlap`."""
+    if (p.frame.layout or p.frame.dims) != (q.frame.layout or q.frame.dims):
+        return True
+    return overlaps(read_span(p), read_span(q)) and read_overlap(p, q)
 
 
 def read_overlap(p: Piece, q: Piece) -> bool:

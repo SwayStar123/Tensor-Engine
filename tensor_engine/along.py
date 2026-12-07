@@ -4,13 +4,20 @@ Sinkhorn matrix, a gate's shared mean."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import numpy as np
 
 from . import certified
+from .assumptions import Stated
 from .checks import Passed
+
+UNDERIVED_MEAN = Stated(
+    "underived mean read zero",
+    "a mean no rule derives is read zero: a sum adds such a summand as orthogonal to the others (the cross term of the "
+    "means, 2 E a E b, read zero; it is zero where another summand's mean is a derived zero, which states nothing), "
+    "and a LayerNorm's centring of such entries removes no mean^2 from their mean square")
 
 # the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
 ALONG_ENTRIES = 1 << 12
@@ -43,10 +50,20 @@ class Along:
 INDEPENDENT = Along(0.0)        # independent zero-mean entries
 
 
+def centred(along: Along | None) -> bool:
+    """Whether the entries are derived independent and zero-mean along the fixed axes."""
+    return along is not None and along.cov is None and along.mean == 0
+
+
 def structured(along: Along | None) -> bool:
     """Whether entries along the fixed axes may be correlated beyond a shared mean (an explicit or underived
     covariance)."""
     return along is None or along.cov is not None
+
+
+def flipped(along: Along | None, factor: float) -> Along | None:
+    """The along of ``factor`` times a tensor of ``along``: a negative factor flips the mean."""
+    return replace(along, mean=-along.mean) if factor < 0 and along is not None and along.mean else along
 
 
 def fixed_dims(dims) -> tuple:
@@ -152,6 +169,15 @@ def sum_rms(parts: list[tuple[Along, float]]) -> float:
     """The RMS of a sum of independent tensors with derived means (each part: its along and RMS), rounded once."""
     ms = _mean_square(parts)
     return certified.product([(ms, Fraction(1, 2))]) if ms > 0 else 0.0
+
+
+def sum_across(parts: list[tuple[Along, float]], rms: float, rho: float) -> tuple[float, float]:
+    """(RMS, correlation across positions) of a sum of two independent tensors with derived means (each part: its along
+    and RMS) from its orthogonal reading (``rms``, ``rho``): both gain the cross term of the means, 2 E a E b."""
+    total, cross = sum_rms(parts), 2.0 * math.prod(a.mean * r for a, r in parts)
+    if not cross:
+        return total, rho
+    return total, max(-1.0, min(1.0, (rho * rms * rms + cross) / total ** 2)) if total else 0.0
 
 
 def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float | None, bool]]:

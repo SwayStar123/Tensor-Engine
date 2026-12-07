@@ -57,6 +57,11 @@ class Facts:
         return frozenset(k for k, facts in self.sliced[t.name].items()
                          if any(a == axis and (alike or not spread) for a, _, alike in facts))
 
+    def sign_symmetric(self, t: Tensor) -> bool:
+        """Whether ``t`` is odd under a certified flip: negating that law-preserving draw negates it, so its law (all
+        entries jointly) is invariant under negation."""
+        return -1 in self.parity[t.name].values()
+
     def symmetric(self, t: Tensor) -> bool:
         """Whether each entry's sign flips alone under a law-preserving slice flip and the entries are alike in law
         given the rest, along a dim growing along every scaling axis ``t`` grows along: a width average of it then

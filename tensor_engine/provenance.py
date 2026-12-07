@@ -761,6 +761,45 @@ def met_sources(a: Tensor, b: Tensor, la: dict, lb: dict) -> list[str]:
                   if any(lineage.meet(p, q) and not distinct_uses(p, q) for p, q in product(la[name], lb[name])))
 
 
+def repeated(t: Tensor, axes, out: InitProvenance, free: tuple[int, ...] = ()) -> list[str]:
+    """The sources two of ``t``'s entries at coordinates differing along its feature ``axes`` (whatever they are along
+    ``free``) may both read an entry of (`lineage.repeated_along`), those it reads through a fixed-size input's norm
+    (`lineage.normed`: uncorrelated only about a mean that is zero by symmetry, `zero_mean`), the pretrained ones it
+    reads (their entries are no independent draws) and those that do not settle: none certifies that such entries
+    read distinct draws."""
+    axes = [k for k in axes if t.dims[k].extent != 1]
+    read = out.lineage.get(t.name, {})
+    found = {name for k in axes for name in lineage.repeated_along(read, k, t.dims[k].extent,
+                                                                   tuple(a for a in axes if a != k) + tuple(free))}
+    normed = lineage.norms(read).keys()
+    if normed and zero_mean(t.name, out):
+        normed = set()
+    return sorted(found | normed | out.pretrained & read.keys() | out.undetermined) if axes else []
+
+
+def copies(t: Tensor, axes, out: InitProvenance) -> bool:
+    """Whether ``t`` reads every source only as copies along each of its feature ``axes`` (`lineage.copied_along`),
+    all settled: its entries along them are one entry."""
+    read = out.lineage.get(t.name, {})
+    return bool(read) and not out.undetermined and all(lineage.copied_along(read, k) == read.keys() for k in axes)
+
+
+def common(a: Tensor, b: Tensor, out: InitProvenance) -> list[str]:
+    """The sources ``a`` and ``b`` may both read an entry of, at any coordinates (`lineage.shares`; not through a
+    fixed-size input's norm, `lineage.normed`, nor at `distinct_uses`), and those that do not settle: none certifies
+    that the two read disjoint draws."""
+    la, lb = (lineage.unnormed(out.lineage.get(t.name, {})) for t in (a, b))
+    met = {name for name in la.keys() & lb.keys()
+           if any(lineage.shares(p, q) and not distinct_uses(p, q) for p, q in product(la[name], lb[name]))}
+    return sorted(met | out.undetermined)
+
+
+def reads_own_draw(op, out: InitProvenance) -> bool:
+    """Whether an input of ``op`` may read an entry of its own parameter (any of them: stored blocks are not compared)
+    or does not settle: nothing then certifies its draw independent of that input."""
+    return bool(out.undetermined) or any(op.param.name in out.lineage.get(t.name, {}) for t in op.inputs)
+
+
 APART = "other entries of "
 
 

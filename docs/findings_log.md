@@ -21,6 +21,16 @@ empty below). The derivation goldens match master's. A traced build below a thre
 layout a position reduction rewrote reads as its recorded axis), or with no recorded size for it, states `build below
 certified reads` (`uncertified_builds`). Enumerating the transfers against concrete extents found two overclaims, both fixed: a lag kept
 an unnamed read it may drop, and a causal read freed missing positions with no certain one after them.
+## 2026-12-02 — Init moments along fixed axes: the mHC reads derive; DeepSeek's unit gauge stops at two other dependences
+
+A weighted sum over streams reads E[y_t y_t'] = Σ_oo' E[w_ot w_o't'] E[x_o x_o'] (`mix.stream_moments`): √n times the
+orthogonal reading over n copies under near-constant gates. On `multi_stream` and the hyper-residual stack every
+tensor's predicted mean square is within the sampling band of 192 executed inits under both gauges; with the
+covariance dropped the check fails at the reads.
+
+DeepSeek-V4.1 (reduced replica): its reads carry. With the top-k keymasks read by their rule and the shared K = V
+attends at their executed mean square, every other tensor but the probabilities is within band of 48 inits. What the
+activations, routes and floored fixed-size norm groups read is stated, not derived (todo O20).
 
 ## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
 

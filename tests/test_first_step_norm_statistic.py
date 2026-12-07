@@ -19,6 +19,7 @@ from scipy import special
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine import step_constants
+from tensor_engine.along import INDEPENDENT, UNDERIVED_MEAN, Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -26,7 +27,7 @@ from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
 from tensor_engine.validate import measure_first_step
-from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import distinct_draws, hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
 BASE = {"feats": 32, "heads": 4, "head": 8, "d": 32, "out": 16}
@@ -51,12 +52,12 @@ def projected_twice(monkeypatch):
     monkeypatch.setattr(Norm, "_radial_share", lambda self, op, g, whole: 1.0)
 
 
-def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0):
-    """The rule's ms(dx) / ms(u) for unit-RMS input entries."""
+def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0, along=INDEPENDENT):
+    """The rule's ms(dx) / ms(u) for unit-RMS input entries (zero-mean, as the measurements draw them)."""
     graph = Graph()
     op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps).producer
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
-    return Norm().first_step(op, [Stat(1.0, row=row)], None, sc).backward(Stat(1.0))[0].rms ** 2
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n, distinct=distinct_draws), state=stated.append)
+    return Norm().first_step(op, [Stat(1.0, row=row, along=along)], None, sc).backward(Stat(1.0))[0].rms ** 2
 
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
@@ -74,6 +75,9 @@ def test_the_backward_averages_the_inverse_statistic_over_the_chi2_law(kind, mon
     stated = []
     assert abs(backward_factor(kind, n, stated) - per_row.mean()) <= margin
     assert stated == []                                 # the chi^2 law is derived, not assumed
+    unread = []
+    backward_factor(kind, n, unread, along=Along())     # a mean no rule derives: a LayerNorm's centring reads it zero
+    assert unread == ([UNDERIVED_MEAN] if kind == "layer" else [])
     concentrated(monkeypatch)
     assert abs(backward_factor(kind, n, []) - per_row.mean()) > margin
 
@@ -141,7 +145,7 @@ def test_a_norm_with_eps_near_its_mean_square_does_not_fix_its_output_statistic(
     graph = Graph()
     d = graph.dim("d", width=1)
     stated, rows, removed = [], {}, {}
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=stated.append)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, distinct=distinct_draws), state=stated.append)
     for eps in (1.0, 1e-6):
         op = graph.norm(graph.input(f"x{eps}", d), f"n{eps}", gain=False, eps=eps).producer
         rule = Norm().first_step(op, [Stat(1.0, row=GAUSSIAN_ROWS)], None, sc)
@@ -436,7 +440,6 @@ def test_sums_and_scalings_carry_the_flags():
     vanish against another nonzero part's; each kind of atom where a part has one (any part at it), its floor the parts' floors (a part without
     one: its other atom's, else its mean square; zero parts ignored). `scaled` scales both floors by the factor squared.
     `varies` reads a mean ratio within rounding of 1 as fixed."""
-    from tensor_engine.along import Along
     atom, plain, gated = Stat(1.0, atom=PointMass(0.5, 0.25)), Stat(2.0), Stat(1.0, gated=True)
     row = Stat(3.0, atom=PointMass(0.5, 0.5), row_atom=PointMass(0.1, 0.2))
     assert step_constants.sum_flags([atom, plain]) == {"gated": False, "random_gram": False,

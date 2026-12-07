@@ -260,11 +260,40 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
-  - **O20 Init moments along fixed axes.** The unit gauge refuses DeepSeek (`tests/known_misses.py`, 'unit gauge
-    refusals'): `predict` carries (RMS, ρ), not second moments along a fixed axis. A read of exact copies is
-    y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
-    `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
-    nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
+  - **O20 Init moments along fixed axes.** `predict` carries `along.Along`; what no rule derives is refused or stated
+    (`tests/test_init_along.py`), but for the readings of (d) left as on master. DeepSeek's unit gauge stays refused
+    ('unit gauge refusals', findings 2026-12-02) at:
+    (a) top-k `keymask`, its selector reading the scores' keys: exact where one score operand is a fresh normed
+    rotation-invariant draw the selector does not read and the other is normed; no rule decides it.
+    (b) `attend` over a shared K = V head: a 1-D quadrature under i.i.d. uniform keys; not derived for selected keys,
+    keys correlated across positions, a finite fan-in.
+    (c) No along (a read needing it refuses) through any op whose rule derives none (`Primitive.moments`), nor
+    independent entries or a covariance of two operands where lineage does not certify distinct draws
+    (`Context.distinct`, `disjoint`). Refused: a LayerNorm over a fixed group whose covariance no rule derives or
+    over several groups of a fixed axis with correlated entries (one group's explicit covariance is read;
+    `centred_mean_square`'s covariance form is no claim yet), a rectangular Sinkhorn, a random bias or score table
+    whose input reads its draw (`refuse_reread_draw`; stored blocks are not compared), DeepSeek's indexer head
+    sums (their weights slice a normed mHC stream: no distinct draws along the heads).
+    (d) Stated, not derived: what a pass leaves in `GraphModel.init_stated` (the Sinkhorn quadrature has no certified
+    bound, O17); a constant or pretrained bias's or score table's mean is not carried (`state_added_mean`); a norm
+    over a growing group of shared draws reads its statistic at its mean (`SHARED_GROUP_AT_MEAN`; exact copies along
+    it are their fixed group). Unstated, as on master: `Bias.first_step`'s draw read zero-mean; the first step's
+    graph inputs read independent along fixed axes (`Stat.along`'s default; a one-hot's entries are one draw, which
+    lineage does not record); the first step's backward alongs (merged paths, gradient times operand); two width-limit
+    readings: a product of two maps of one unnormalised source, a norm over a growing group keeping its input's mean
+    ratio (0.9231 against 0.9251 executed at width 32). An activation of probabilities (a NaN RMS) raises
+    `ValueError`, not a refusal, as on master.
+    `tests/test_init_along.py`'s entry check does not resolve the covariance of near-constant entries.
+    An attend's entries along fixed axes read its probabilities' draws at every coordinate: its first step
+    reads them independent, stated (`ATTENDED_INDEPENDENT`: zero-mean and uncorrelated derived, from centred
+    independent values and probabilities disjoint from them); its init moment derives no along.
+    The certificates read lineage as it is: a use over a prefix axis of uncorrelated inputs counts its entries along
+    it as distinct draws (uncorrelated, though dependent: no law of large numbers at a fixed fan-in), and two tied
+    uses' prefix frames, like `lineage.read_overlap`'s blocks of different layouts in its callers other than
+    `shares` (`meet`, `repeated_along`, `apart_read`, `parts._disjoint`), compare as one coordinate.
+    (e) On the traced path an op constant ahead of a norm with a positive eps does not move exactly into a parameter
+    (`rescaling.absorbed`): traced mHC modules and Kimi K3 refuse there under the unit gauge, as on master;
+    `GraphModel(unit=True)` executes them.
   - **O21 The replica's lr misses along width (findings 2026-11-23).** The decoder router's use changes like
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
@@ -293,9 +322,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
     HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
     lead 84705abf's mix moments, PR #427 comment): DeepSeek-V4.1's kv / c / global-kv norms stay underived and its
-    width targets refuse; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
-    1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
-    1 + 2 / n), which retires `upstream floored rows above eps`.
+    width targets refuse. A floored norm's premised lower side (m / (m + eps) >= 1/2 above eps) holds for any input:
+    `Norm.base_value` giving (g, at most, lower g sqrt(1/2)) there would place the three kv norms under a premise the
+    release path does not confirm; c_norm needs a lower side through `pool`. A premise-free location needs (b) and
+    the sublayer outputs' fourth moments; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz:
+    E m / (m + eps) >= 1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian
+    layer multiplies it by 1 + 2 / n), which retires `upstream floored rows above eps`.
   - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
     constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks

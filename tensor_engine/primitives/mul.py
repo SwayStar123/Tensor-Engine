@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 
 from .. import provenance, rulelang, rules
+from ..along import elementwise_size, product
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw
 from ..capture import Law
 from ..exponents import mono_max
@@ -11,8 +12,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian, weaker, same_axes, NONPOSITIVE)
+from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, Moments, OwnGains, Primitive, Sums,
+                   apart_along, heavier, rescaled, scaled_tail, subgaussian, weaker, same_axes, NONPOSITIVE)
 
 
 class Mul(Primitive):
@@ -166,21 +167,19 @@ class Mul(Primitive):
 
     def predict(self, op, xs, ctx):
         (x, rho), (y, sigma) = xs
-        return x * y, rho * sigma
+        size = elementwise_size(op, [m.along for m in xs], ctx)
+        return Moments(x * y, rho * sigma, apart_along(product(xs[0].along, xs[1].along, size), op, ctx))
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import elementwise_size, product
         from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
-        # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
-        size = elementwise_size(op, (a.along, b.along), sc.ctx)
 
         def backward(g):
             # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
@@ -191,8 +190,7 @@ class Mul(Primitive):
                                  oblique=g.projected)
                          for to, other in zip(op.inputs, (b, a)))
         # E|ab| = E|a| E|b|
-        return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=product(a.along, b.along, size))
+        return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

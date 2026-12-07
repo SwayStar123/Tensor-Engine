@@ -76,11 +76,14 @@ def test_a_gathered_frame_reads_any_row_and_keeps_the_other_coordinates():
 
 
 def test_a_gathered_frame_regroups_only_whole_rows():
-    """Regrouping keeps a gathered frame whose rows it reads whole (its block unchanged); a column slice of them is no
-    contiguous block of the table (each row holds a part), so it is spread and meets a slice of other rows."""
+    """Regrouping keeps a gathered frame whose rows it reads whole (its block unchanged, of the layout it was read
+    in); a column slice of them is no contiguous block of the table (each row holds a part), so it is spread and meets
+    a slice of other rows."""
     read = lineage.source("b", ("heads",), gathered=("rows",))
     regrouped = lineage.regrouped(read, ("heads",), ("h", "d"))
-    assert _piece(regrouped).own and _piece(regrouped).frame == lineage.Frame(("h", "d"), lineage.WHOLE, ("rows",))
+    assert _piece(regrouped).own
+    assert _piece(regrouped).frame == lineage.Frame(("h", "d"), lineage.WHOLE, ("rows",), ("heads",))
+    assert _piece(lineage.regrouped(regrouped, ("h", "d"), ("heads",))) == _piece(read)     # back: its own layout
     half = (Fraction(0), Fraction(1, 2))
     columns = lineage.regrouped(lineage.sliced(read, {0: half}), ("heads",), ("h", "d"))
     assert not _piece(columns).own

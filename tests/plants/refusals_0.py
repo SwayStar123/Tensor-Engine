@@ -849,7 +849,7 @@ def _unit(case: str):
     return traced, parameterize(d, ADAM, gauge=UnitInit()), d
 
 
-def _unit_factors(case="mlp", model=None, derivation=True, apart=False, unmapped=False):
+def _unit_factors(case="mlp", model=None, apart=False, unmapped=False):
     traced, rules, d = _unit(case)
     if unmapped:
         traced = replace(traced, use_names={})
@@ -857,7 +857,12 @@ def _unit_factors(case="mlp", model=None, derivation=True, apart=False, unmapped
     model = model or {"mlp": lambda: MLP(32), "twice": lambda: _Twice(32), "stacked": lambda: _Stacked(16, 2)}[case]()
     with mock.patch("tensor_engine.rescaling.absorbed", lambda graph, scales: _Apart()) if apart \
             else contextlib.nullcontext():
-        return traced.unit_factors(model, rules, ratios, d if derivation else None, 4)
+        return traced.unit_factors(model, rules, ratios, d, 4)
+
+
+def _unit_constants(derivation=True):
+    traced, rules, d = _unit("mlp")
+    return traced._unit_constants(rules, {"width": 2.0}, d if derivation else None, 4, "gaussian")
 
 
 # ---- frontend: the P_eff probe, the stacks' members, the graph check's gradients -----------------------------------
@@ -1193,11 +1198,12 @@ PLANTS = {
         *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
         Plant(_unbranched, _applied, raises=ValueError)),
     "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
-    "tensor_engine.frontend:Traced.unit_factors": (
-        Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
-        *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),
-                  lambda: _unit_factors("stacked", _Branching(16, 2), apart=True),
-                  lambda: _unit_factors("twice", apart=True)), _unit_factors)),
+    "tensor_engine.frontend:Traced._unit_constants": Plant(lambda: _unit_constants(derivation=False), _unit_constants,
+                                                           raises=ValueError),
+    "tensor_engine.frontend:Traced.unit_factors": _faults(
+        (lambda: _unit_factors("twice", apart=True, unmapped=True),
+         lambda: _unit_factors("stacked", _Branching(16, 2), apart=True),
+         lambda: _unit_factors("twice", apart=True)), _unit_factors),
     "tensor_engine.frontend:_probe_effective_positions": _faults(PROBED, _probe),
     "tensor_engine.frontend:_stack_layer": guards(
         lambda members: frontend._stack_layer(_stacked_trace(), "blocks.0.fc.weight", members), (None,),

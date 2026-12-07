@@ -63,8 +63,9 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..index_maps import position_wise
-from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
-                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
+from ..along import INDEPENDENT, centred, fixed_size
+from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Moments, Primitive,
+                   Sums, backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 from .base import ForwardSum, forward_accumulation
 
 SPREAD_ROUTING = Stated(
@@ -341,6 +342,13 @@ NORMALIZER_EPS = Stated(
     "weight of one selected member, the centred change (`selected-mean centering`); with eps far below S these hold "
     "up to eps / S, which the exponents do not see",
     consequence=("route_normalizer",))
+
+TYPICAL_ROUTE_WEIGHTS = Stated(
+    "route weights at a typical value",
+    "a route's init moments read each selected weight at a typical value: normalised 1 / k (s / (k s + eps) with eps, "
+    "s the scores' RMS), unnormalised the scores' RMS. Normalised eps-free weights sum to 1, so E sum w^2 >= 1 / k: a "
+    "lower bound, exact for one member or equal selected scores; the top k's mean square differs from all scores' "
+    "(larger for positive scores), so an unnormalised reading has no derived direction")
 
 SELECTION_BIAS = Stated(
     "selection bias",
@@ -635,8 +643,10 @@ class Route(Primitive):
 
     def dependence(self, op):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
-        # attend's), averaged over the top k
-        return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
+        # attend's), averaged over the top k; over fixed members `predict` reads the values' entries along them as
+        # uncorrelated (`carries_along`: nothing reads their covariance)
+        fixed = not op.inputs[1].dims[0].size.powers
+        return Dependence(((0, 1),), along=((1, 0),) if fixed else (), averaged=op.attrs["top"], given_input=True)
 
     def forward_sums(self, op):
         # sum_e w_e v_e and a normalised weight's denominator add the k selected members of ``over``
@@ -711,11 +721,18 @@ class Route(Primitive):
     def predict(self, op, xs, ctx):
         (s, _), (v, rho) = xs
         k = executed_k(op, ctx)
-        # spread weights: normalised ~1/k each (uniform: the stated assumption; s / (k s + eps) over an eps),
-        # unnormalised ~ the scores' RMS
+        # spread weights: normalised ~1/k each (s / (k s + eps) over an eps), unnormalised ~ the scores' RMS
+        # (`TYPICAL_ROUTE_WEIGHTS`)
         eps = op.attrs["eps"]
+        if not (op.attrs["normalize"] and k == 1 and not eps):      # one normalised weight is 1
+            ctx.state(TYPICAL_ROUTE_WEIGHTS)
         weights = math.sqrt(k) * (s / (k * s + eps) if eps else 1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
-        return executed_scale(op, ctx) * weights * v, rho
+        y = executed_scale(op, ctx) * weights * v, rho
+        # zero-mean values keep a zero mean under weights independent of them (a dependent pair: `dependence`), and
+        # stay independent along the fixed axes where those hold every entry summed: the members', or none but one
+        # entry (across growing members their independence is not derived)
+        whole = not op.inputs[0].dims[0].size.powers or fixed_size(op.output.dims, ctx) == 1
+        return Moments(*y, INDEPENDENT) if centred(xs[1].along) and whole else y
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):
