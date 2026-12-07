@@ -33,6 +33,27 @@ variable {σ φ} in
 lemma meas_rowX (hφ : ∀ a, Measurable (φ a)) : GenX.Meas (rowX σ φ) := fun _ a =>
   measurable_pi_iff.2 fun j => measurable_const.mul ((hφ a).comp (measurable_pi_apply j))
 
+/-- At width n, X is the row-wise input weighted per row, x_a(i) = w_a(i)·x̃_a(u_i), one weight per class. -/
+def RowWeighted (X : GenX.InMap) (n : ℕ) (w : ℕ → ℕ → ℝ) : Prop :=
+  (∀ k (G : Fin n → Fin k → ℝ) a (i : Fin n), GenX.xin X G a i = w a i * inp σ φ k a (G i)) ∧
+    ∀ a b, cls mat tr a = cls mat tr b → w a = w b
+
+variable {mat tr σ φ} in
+lemma rowWeighted_rowX (n : ℕ) : RowWeighted mat tr σ φ (rowX σ φ) n fun _ _ => 1 :=
+  ⟨fun _ G a i => by rw [one_mul, xin_rowX], fun _ _ _ => rfl⟩
+
+variable {mat tr σ φ} in
+/-- A row-wise relation among same-class inputs is a relation among the weighted input vectors. -/
+lemma RowWeighted.xin_comb {X : GenX.InMap} {n : ℕ} {w : ℕ → ℕ → ℝ} (hW : RowWeighted mat tr σ φ X n w)
+    {k s : ℕ} {G : Fin n → Fin k → ℝ} {T : Finset ℕ} (hT : ∀ j ∈ T, cls mat tr j = cls mat tr s) {β : ℕ → ℝ}
+    (h : ∀ i, inp σ φ k s (G i) = ∑ j ∈ T, β j * inp σ φ k j (G i)) :
+    GenX.xin X G s = ∑ j ∈ T, β j • GenX.xin X G j := by
+  funext i
+  simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, hW.1, h i, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun j hj => ?_
+  rw [hW.2 j s (hT j hj)]
+  ring
+
 section Pop
 
 variable {k : ℕ} (ν : Measure (Fin k → ℝ))

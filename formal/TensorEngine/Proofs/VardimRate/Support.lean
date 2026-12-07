@@ -3,6 +3,7 @@ import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.VardimRate.Resampling
 import TensorEngine.Proofs.VardimReal.L2Tendsto
+import TensorEngine.Proofs.VardimReal.RealRowLip
 
 open MeasureTheory
 
@@ -250,7 +251,7 @@ private theorem ae_crop_mem_execute_range (P : PLProgram S T L p) (hf : S.Forwar
     exact MeasurableSet.iUnion fun j => (hK j).measurableSet
   -- Equality of the history laws now gives an executing weight array for almost every crop.
   have hmem := ae_map_mem_range (μ := law S n) hr he.measurable.aemeasurable
-  rw [resampled_law S P hf hk n hn] at hmem
+  rw [resampled_law S P.toMeas hf hk n hn] at hmem
   exact ae_of_ae_map (hcrop.comp hres).aemeasurable hmem
 
 private theorem xin_of_crop_eq_execute (P : PLProgram S T L p) {a k : ℕ} (ha : a < k)

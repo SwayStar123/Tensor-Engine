@@ -55,7 +55,8 @@ def test_registered_claims_and_generated_statements_are_current():
         "vardim_feedback_initial_as_balanced_profiles", "vardim_feedback_initial_as_of_ratio",
         "vardim_feedback_initial_bplike_law", "vardim_feedback_initial_witness",
         "vardim_shared_innovations_as", "vardim_gaussian_shared_innovations_as", "vardim_shared_vs_product",
-        "vardim_shared_innovations_rate",
+        "vardim_shared_innovations_rate", "vardim_borel_forward_rate", "vardim_borel_as_of_summable",
+        "vardim_borel_gaussian_forward_rate", "vardim_borel_step_witness",
     }
 
 

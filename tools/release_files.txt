@@ -1814,6 +1814,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/CondStep.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Controlled.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ControlledSmoothing.lean
 formal/TensorEngine/Proofs/Programs/Measurable/CtrlClass.lean
+formal/TensorEngine/Proofs/Programs/Measurable/Design.lean
 formal/TensorEngine/Proofs/Programs/Measurable/EventSucc.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Flow.lean
 formal/TensorEngine/Proofs/Programs/Measurable/FlowSign.lean
@@ -3098,6 +3099,11 @@ formal/TensorEngine/Proofs/VardimRate/BalancedConcentration.lean
 formal/TensorEngine/Proofs/VardimRate/BalancedProfile.lean
 formal/TensorEngine/Proofs/VardimRate/BalancedProjection.lean
 formal/TensorEngine/Proofs/VardimRate/BalancedTracking.lean
+formal/TensorEngine/Proofs/VardimRate/Borel.lean
+formal/TensorEngine/Proofs/VardimRate/BorelInitial.lean
+formal/TensorEngine/Proofs/VardimRate/BorelLimit.lean
+formal/TensorEngine/Proofs/VardimRate/BorelRate.lean
+formal/TensorEngine/Proofs/VardimRate/BorelWitness.lean
 formal/TensorEngine/Proofs/VardimRate/Defs.lean
 formal/TensorEngine/Proofs/VardimRate/Empirical.lean
 formal/TensorEngine/Proofs/VardimRate/Forward.lean

@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.VardimRate.BorelInitial
 import TensorEngine.Proofs.VardimRate.SharedRate
 
 namespace TensorEngine
@@ -224,5 +225,27 @@ theorem vardim_shared_vs_product_identity_holds : vardim_shared_vs_product_ident
 
 theorem vardim_shared_innovations_rate_identity_holds : vardim_shared_innovations_rate_identity :=
   fun S _ _ _ _ _ P hf c ψ hψ ε hε s => VardimReal.vardim_shared_innovations_rate S P hf c ψ hψ ε hε s
+
+theorem vardim_borel_forward_rate_identity_holds : vardim_borel_forward_rate_identity :=
+  ⟨fun S _ _ _ hmf hm hf hφ _ _ hψm hψ _ hε s =>
+    VardimReal.Forward.vardim_borel_forward_rate S ⟨hmf, hm⟩ hf hφ _ hψm hψ hε s,
+    fun S _ _ _ hmf hm hf hφ _ _ hψm hψ _ hε s =>
+      VardimReal.Forward.vardim_controlled_forward_rate S ⟨hmf, hm⟩ hf hφ _ hψm hψ hε s⟩
+
+theorem vardim_borel_as_of_summable_identity_holds : vardim_borel_as_of_summable_identity :=
+  ⟨fun S _ _ _ hmf hm hf hφ _ _ hψm hψ n hn s hs _ _ μ W hW hlaw => VardimReal.Forward.ae_tendsto_of_profileBound S
+      (fun _ hε => VardimReal.Forward.vardim_borel_forward_rate S ⟨hmf, hm⟩ hf hφ _ hψm hψ hε s) n hn hs μ W hW hlaw,
+    fun S _ _ _ hmf hm hf hφ _ _ hψm hψ n hn s hs _ _ μ W hW hlaw => VardimReal.Forward.ae_tendsto_of_profileBound S
+      (fun _ hε => VardimReal.Forward.vardim_controlled_forward_rate S ⟨hmf, hm⟩ hf hφ _ hψm hψ hε s) n hn hs μ W
+      hW hlaw⟩
+
+theorem vardim_borel_gaussian_forward_rate_identity_holds : vardim_borel_gaussian_forward_rate_identity :=
+  ⟨fun I S φ _ _ _ hf hφm hφ _ _ hψm hψ _ hε s => I.borel_forward_rate S φ hf hφm hφ _ hψm hψ hε s,
+    fun I S φ _ _ _ hf hφm hφ _ _ hψm hψ _ hε s => I.controlled_forward_rate S φ hf hφm hφ _ hψm hψ hε s⟩
+
+theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_identity :=
+  ⟨rfl, rfl, rfl, rfl, by simp [VardimRate.stepSpec], fun _ => ⟨rfl, rfl⟩, rfl, rfl, fun _ => rfl,
+    VardimRate.stepGate_not_pl,
+    fun _ hε s => VardimRate.step_forward_rate hε s, fun μ W hW hlaw => VardimRate.step_as μ W hW hlaw⟩
 
 end TensorEngine

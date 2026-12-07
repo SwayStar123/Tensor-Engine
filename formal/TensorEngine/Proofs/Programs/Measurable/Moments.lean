@@ -59,6 +59,14 @@ lemma PolyBounded.sum {ι : Type*} (S : Finset ι) {F : ι → (Fin k → ℝ) �
     simp_rw [sum_insert ha]
     exact (hF a (mem_insert_self a S)).add (ih fun j hj => hF j (mem_insert_of_mem hj))
 
+/-- f ∘ r is polynomially bounded for a polynomially bounded f and ‖r(u)‖ ≤ ‖u‖. -/
+lemma PolyBounded.comp {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : PolyBounded f) (r : (Fin k → ℝ) → Fin m → ℝ)
+    (hr : ∀ u, ‖r u‖ ≤ ‖u‖) : PolyBounded fun u => f (r u) := by
+  obtain ⟨A, hA, p, h⟩ := hf.exists_nonneg
+  exact ⟨A, p, fun u => (h (r u)).trans (by
+    gcongr
+    exact hr u)⟩
+
 lemma polyBounded_eg (j : ℕ) : PolyBounded fun u : Fin k → ℝ => eg u j := by
   refine ⟨1, 1, fun u => ?_⟩
   unfold eg

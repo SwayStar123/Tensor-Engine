@@ -21,6 +21,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimEpsFree.NormWitness",
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
+    "TensorEngine.Proofs.VardimRate.BorelWitness",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -1433,6 +1434,132 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
 """,
 )
 
+_BOREL_CLASSES = ("Programs.Measurable.PolyBounded", "Programs.Measurable.Controlled")
+_BOREL_PROGRAM = """∀ {{C : Type}} [DecidableEq C] (S : VardimReal.Spec C) {{T : ℕ}} [Fintype C] [Nonempty C],
+  (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  S.Forward T → (∀ k < T, {cls} fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → {cls} ψ →"""
+_BOREL_LIMIT = "S.realLimit (fun _ => 1) c ψ"
+
+
+def _borel_rate(cls: str) -> str:
+    return f"""({_BOREL_PROGRAM.format(cls=cls)} ∀ ε > (0 : ℝ),
+    ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law S n
+      {{W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - {_BOREL_LIMIT}|}})"""
+
+
+def _borel_as(cls: str) -> str:
+    return f"""({_BOREL_PROGRAM.format(cls=cls)}
+  ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+  ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
+  (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+  ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
+    atTop (𝓝 ({_BOREL_LIMIT})))"""
+
+
+def _borel_gaussian(cls: str) -> str:
+    return f"""(∀ {{C : Type}} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
+  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {{T : ℕ}}, S.Forward T →
+  (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, {cls} fun u => S.σ k * φ k u) →
+  ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → {cls} ψ → ∀ ε > (0 : ℝ),
+    ∀ s : ℕ, VardimReal.ProfileBound s fun n => I.inputLaw S n
+      {{q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|}})"""
+
+
+_BOREL_MODE = (
+    "Versus TP1 [L:3771] the mode is weaker: a tail of every order at every profile, not almost-sure convergence "
+    "as all dimensions grow. TP1's almost-sure mode is false in general under its product coupling (tp1 §9a#13, "
+    "vardim_slow_min_not_as); almost-sure convergence follows only on schedules with Σ (min n)⁻ˢ < ∞ for some s "
+    "(vardim_borel_as_of_summable). Order s uses P76 Lemma 4.1 at moments of order 4s + 4. K is not explicit."
+)
+
+VARDIM_BOREL_FORWARD_RATE = Claim(
+    name="vardim_borel_forward_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Forward moment-free NETSOR programs at variable widths with constant initial vectors (TP1 [L:3771] without "
+        "its Gaussian inputs, which vardim_borel_gaussian_forward_rate adds): every gate σ_k φ_k is Borel and either "
+        "polynomially bounded, |f(u)| ≤ A(1 + ‖u‖)^p (class 𝒫, TP3's hypothesis), or controlled, |f(u)| ≤ "
+        "A e^{B‖u‖^β} with 0 < β < 2 (class 𝒞, TP1 `defn:controlled` [L:479] with exponent 2 − ε, TP1's ε read in "
+        "(0, 2); bounded functions are included); the test ψ is Borel and in the same class. Borel "
+        "measurability, implicit in TP1, is a hypothesis; no continuity. For every ε > 0 there is K with "
+        "P(|(1/n_c) Σ_i ψ(Z_i) − ℓ| ≥ ε) ≤ K (min n)⁻ˢ for every s at every positive width profile n, with no ratio or "
+        "balance condition. ℓ = E ψ(Z_c), Z ~ N(0, Σ) the ratio-free Gaussian limit of TP1's recursion "
+        "`eqn:extendedMuSigmaCDC` [L:3806] (`realLimit` at "
+        "unit ratios; P76's regression limit law is identified with it for Borel gates). " + _BOREL_MODE
+    ),
+    terms=(),
+    lean_identity=f"""
+{_borel_rate(_BOREL_CLASSES[0])} ∧
+{_borel_rate(_BOREL_CLASSES[1])}
+""",
+)
+
+VARDIM_BOREL_AS_OF_SUMMABLE = Claim(
+    name="vardim_borel_as_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For the programs and tests of vardim_borel_forward_rate (class 𝒫 or 𝒞) and a width schedule with "
+        "Σ_m (min n_m)⁻ˢ < ∞ for some s, the class average converges almost surely to TP1's limit under every "
+        "coupling of the Gaussian matrix draws (Borel–Cantelli on the order-s tail). Schedules with Σ_m (min n_m)⁻ˢ "
+        "divergent for every s are not covered: there TP1's almost-sure mode fails in general under its product coupling (tp1 §9a#13)."
+    ),
+    terms=(),
+    lean_identity=f"""
+{_borel_as(_BOREL_CLASSES[0])} ∧
+{_borel_as(_BOREL_CLASSES[1])}
+""",
+)
+
+VARDIM_BOREL_GAUSSIAN_FORWARD_RATE = Claim(
+    name="vardim_borel_gaussian_forward_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "vardim_borel_forward_rate with TP1's Gaussian input vectors [L:3763]: per class the rows are i.i.d. "
+        "N(μ^c, Σ^c), any mean and covariance (singular allowed), read by the gates and the test through the affine "
+        "decoder. Gates σ_k φ_k and ψ are Borel and in class 𝒫 or in class 𝒞 [L:479]. The centre is the realLimit "
+        "of the encoded program (TP1's recursion with each Gaussian seed as a fresh matrix on the constant input, "
+        "at unit ratios); its equality with the explicit N(μ^𝒞, Σ^𝒞)-input expectation of TP1 [L:3806] is not a "
+        "Lean theorem. " + _BOREL_MODE
+    ),
+    terms=(),
+    lean_identity=f"""
+{_borel_gaussian(_BOREL_CLASSES[0])} ∧
+{_borel_gaussian(_BOREL_CLASSES[1])}
+""",
+)
+
+_STEP = "VardimRate.stepSpec"
+_STEP_TEST = "(fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0)"
+_STEP_PROFILE = "(fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1)"
+_STEP_LIMIT = "(1 - Ops.normCdf (Real.sqrt 2))"
+
+VARDIM_BOREL_STEP_WITNESS = Claim(
+    name="vardim_borel_step_witness",
+    used_by="Non-vacuity witness for vardim_borel_forward_rate and vardim_borel_as_of_summable; no rule consumes it.",
+    statement=(
+        "A program outside the pseudo-Lipschitz theorems: x⁰ = 1 on the tested class, g⁰ = A x⁰ on the hidden "
+        "class, g¹ = B 1{g⁰ > 0} back on the tested class, with the step gate not pseudo-Lipschitz. The class "
+        "average of 1{g¹ > 1} is within ε of P(N(0, 1/2) > 1) = 1 − Φ(√2) except with probability ≤ K (min n)⁻ˢ "
+        "for every s at every positive profile, and converges almost surely to it under every coupling of the widths "
+        "(m + 1, (m + 1)²) for the tested and hidden classes."
+    ),
+    terms=(),
+    lean_identity=f"""
+{_STEP}.inputClass 0 = false ∧ {_STEP}.outputClass 0 = true ∧ {_STEP}.inputClass 1 = true ∧
+  {_STEP}.outputClass 1 = false ∧ {_STEP}.mat 0 ≠ {_STEP}.mat 1 ∧ (∀ k, {_STEP}.tr k = false ∧ {_STEP}.σ k = 1) ∧
+  {_STEP}.φ = (fun k _ => VardimRate.stepGate k) ∧
+  VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
+  (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧
+  (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law {_STEP} n {{W | ε ≤
+    |VardimReal.empiricalAverage {_STEP} n (VardimReal.execute {_STEP} n W 2) false {_STEP_TEST} - {_STEP_LIMIT}|}}) ∧
+  ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx {_STEP} ({_STEP_PROFILE} m) → ℝ),
+    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law {_STEP} ({_STEP_PROFILE} m)) →
+    ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage {_STEP} ({_STEP_PROFILE} m)
+      (VardimReal.execute {_STEP} ({_STEP_PROFILE} m) (W m ω) 2) false {_STEP_TEST}) atTop (𝓝 {_STEP_LIMIT})
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
@@ -1451,7 +1578,8 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_FEEDBACK_INITIAL_AS_OF_SUMMABLE, VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES,
           VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO, VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW, VARDIM_FEEDBACK_INITIAL_WITNESS,
           VARDIM_SHARED_INNOVATIONS_AS, VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS, VARDIM_SHARED_VS_PRODUCT,
-          VARDIM_SHARED_INNOVATIONS_RATE)
+          VARDIM_SHARED_INNOVATIONS_RATE, VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
+          VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
