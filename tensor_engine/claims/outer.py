@@ -917,17 +917,16 @@ Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
 NEXORT_SCALAR_WASSERSTEIN = Claim(
     name="nexort_scalar_wasserstein",
     used_by="No rule consumes this claim",
-    statement=(_REM_2_6_11 +
-               "Read with Õ in every L^p (`LpRootRate`: n^(1/2-ε) ‖·‖_p → 0 for all real p ≥ 1, ε > 0), it holds "
-               "for scalars: for a polynomially smooth Def 2.6.1 program (`nexort_master_theorem`'s `Nexort`, Avg "
-               "feedback included) on draws of Setup 2.6.4, which contains Setup 2.6.3 "
-               "(`drawLaw_gaussianEntries`), under any coupling of the widths, with a.e.-measurable initial scalars "
-               "Õ(n^-1/2) in every L^p around c₀ and any v satisfying Def 2.6.5's clauses at c₀, the scalars are "
-               "Õ(n^-1/2) in every L^p around v, and their law is within Õ(n^-1/2) of δ_v in W_q for every finite "
-               "real q ≥ 1. Differences from the paper: W_q is rigorous for every q, not only W_2, with any "
-               "coupling and fed-back scalars; the L^p hypothesis replaces Def 1.2.5's a.s. Õ, and "
-               "`nexort_wasserstein_witness` shows some such strengthening is needed; kernels are polynomially "
-               "smooth, so PL kernels and the vector half of the remark are not covered."),
+    statement=(
+        "TP4b Rem 2.6.11 [TP4b:1241-1246] (see nexort_wasserstein_witness) with Õ read in every L^p "
+        "(`LpRootRate`: n^(1/2-ε) ‖·‖_p → 0 for all real p ≥ 1, ε > 0), for scalars: for a polynomially smooth "
+        "Def 2.6.1 program (Avg feedback included) on Setup 2.6.4 draws (which contain Setup 2.6.3), under any "
+        "coupling of the widths, with initial scalars Õ(n^-1/2) around c₀ and any v satisfying Def 2.6.5's clauses "
+        "at c₀ (`KetLimit`, inhabited by nexort_ket_clauses / nexort_master_theorem), the scalars are Õ(n^-1/2) "
+        "around v and their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: every "
+        "W_q, not only W_2; the L^p hypothesis replaces Def 1.2.5's a.s. Õ (some strengthening is needed: "
+        "nexort_wasserstein_witness); kernels are polynomially smooth, so PL kernels and the vector half are not "
+        "covered."),
     terms=(),
     lean_identity=f"""
 ∀ {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} {{M V d : ℕ}} (E : Programs.OuterNG.EntryLaws M)
