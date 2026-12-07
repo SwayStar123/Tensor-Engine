@@ -682,11 +682,12 @@ python -m experiments.coord_check --axis depth
 names, plus pinned ruff; allowances in `tools/code_check_allow.py`). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 
-A merge runs the tests its diff can affect (`--changed-since`); the full suite runs at release.
+A merge runs the tests its diff can affect (`--select-from-map`, the dependency map below); the full suite runs at
+release.
 
 ```bash
-python -m pytest -n 4 --dist loadfile --basetemp=<dir> --changed-since master       # a merge
-python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: at release
+python -m pytest -n 14 --dist loadfile --basetemp=<dir> --select-from-map MAP.json.gz   # a merge
+python -m pytest -n 14 --dist loadfile --basetemp=<dir>                                # full suite: at release
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3
@@ -766,9 +767,13 @@ python tools/dep_map_store.py fetch --out MAP.json.gz   # the newest stored map 
 python tools/dep_map.py select MAP.json.gz --workers 4   # the files --select-from-map MAP.json.gz runs, with reasons
 ```
 
-`--workers` is the train's `-n`; on K machines, `record --part I/K` each, then `merge PART... --out MAP`.
-`--select-from-map MAP` is advisory (a dev loop, or a train comparing it with its full run), never a train's gate:
-it is not yet shown sound and useful.
+`--workers` is the run's `-n` (the map is recorded under its thread share); on K machines, `record --part I/K` each,
+then `merge PART... --out MAP`. A test file is keyed on what it ran: outside the engine by syntax tree, inside it by
+code unit (each function's definition, and the skeleton an import runs: `tools/code_units.py`), and on the outcome
+digest of each derivation it read (`tools/dep_map_derive.py`). An engine change that leaves every derivation it reaches
+identical selects only the files that ran the changed code outside a derivation; selection replays a reached
+derivation from its pickled arguments in a fresh fork. In a run, a derivation made outside a monkeypatch is computed
+once and shared by every worker (`tests/derive_cache.py`).
 `tools/dep_map_mutation.py` checks the rule against injected faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
