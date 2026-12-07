@@ -16,4 +16,3 @@ def test_a_mutant_can_be_planted_after_the_polluter():
     with mutants.planted(mutants.Mutant("act", "forward", Fraction(1, 2))):
         assert "forward" in vars(primitives.PRIMITIVES["act"])
     assert "forward" not in vars(primitives.PRIMITIVES["act"])
-

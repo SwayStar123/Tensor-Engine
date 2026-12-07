@@ -2070,18 +2070,12 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
     "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
     "that average is open. Risks: over the whole sphere the bound can fail polynomially in width for activations whose "
-    "derivative grows polynomially. Trained it is refuted as stated (P55: astra Theorem 2 and the P55 retry's "
-    "Theorem 15, refereed in `pro-answers` verify/codex62_p55.md and verify/p55-retry.md): one Adam step, a fixed "
-    "C^3 activation, a readout and loss fixed before the init, and inputs within O(1/n) of each other give "
-    "S >~ sqrt(n), V >~ n with probability bounded below in n (the width thresholds are astronomical). Every known "
-    "construction needs those nearby inputs and either eps_A = 0 (sign steps) or an output gradient growing with "
-    "width. Only g_n / eps_A matters (g_n the largest tangential output gradient on the sphere): Adam is invariant "
-    "under scaling the loss and eps_A together, so a Lipschitz bound on the output gradient is no premise (P55b, "
-    "verify/p55b.md: eps_A = 1 with a Lipschitz-0 linear loss grown in width still fails). Proved sufficient only "
-    "near init: tN g_n / eps_A small at the rates of P55b (the lazy regime); the engine's own eps rule puts "
-    "maximal-update training outside it, so no a-priori certificate exists there, and whether separated inputs "
-    "suffice is open. Proved: for ReLU at a fixed floor the data certificate Z is width-tight at each fixed depth "
-    ">= 16 (1 + D_a)^2. The engine enforces none of these restrictions",
+    "derivative grows polynomially. Trained it is refuted as stated (P55, findings 2026-11-18): one Adam step, a "
+    "fixed C^3 activation, a readout and loss fixed before the init, and inputs within O(1/n) of each other give "
+    "S >~ sqrt(n), V >~ n with probability bounded below in n. Only g_n / eps_A matters (g_n the largest tangential "
+    "output gradient on the sphere), so a Lipschitz bound on the output gradient is no premise; it is proved "
+    "sufficient only near init (tN g_n / eps_A small, the lazy regime), which the engine's eps rule leaves; whether "
+    "separated inputs suffice is open. The engine enforces none of these restrictions",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(

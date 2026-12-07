@@ -1344,9 +1344,7 @@ def _marked_torch_threads(request):
 
 @pytest.fixture(autouse=True)
 def _primitive_instances_restored():
-    """Every test leaves each registered primitive instance's own attributes as it found them: a monkeypatch of a rule
-    on the instance is undone by setting the old bound method back, which then shadows later patches of the class and
-    reads as a planted mutant (`experiments.fuzz.mutants.planted`)."""
+    """Restores each primitive instance's own attributes (an instance monkeypatch's undo leaves a stale bound method)."""
     from tensor_engine.primitives import PRIMITIVES
     before = {kind: dict(vars(primitive)) for kind, primitive in PRIMITIVES.items()}
     yield

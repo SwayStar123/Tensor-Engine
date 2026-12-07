@@ -377,7 +377,7 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
 
 
 def test_an_executed_output_scale_scales_a_rules_own_rms():
-    """`StepRule.rms` (a feature concatenation's size-weighted output RMS) times an executed output scale of 2 (#320)."""
+    """`StepRule.rms` (a feature concatenation's size-weighted output RMS) times an executed output scale of 2."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.torch_optim import DEFAULT_BETAS
