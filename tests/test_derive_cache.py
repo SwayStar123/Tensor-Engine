@@ -109,3 +109,22 @@ def test_a_derivation_that_warns_is_not_shared_and_its_warning_still_reaches_the
     with pytest.warns(UserWarning, match="a derivation's warning"):
         derive_cache.wrap(warning_original)(mlp(), ADAM)
     assert not list((tmp_path / "derive_cache").glob("*.pkl"))
+
+
+class _Memoed:
+    def __init__(self, value):
+        self.value = value
+
+    @functools.cached_property
+    def doubled(self):
+        return 2 * self.value
+
+
+def test_a_filled_memo_is_no_edit_of_its_object_but_a_changed_field_is():
+    """The first Adam derivation of a process fills its transforms' memos: the call must still be shared."""
+    plain = derive_cache.encode_plain(_Memoed(1))
+    read = _Memoed(1)
+    assert read.doubled == 2
+    assert derive_cache.encode_plain(read) == plain
+    read.value = 3
+    assert derive_cache.encode_plain(read) != plain

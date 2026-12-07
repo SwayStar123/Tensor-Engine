@@ -1,14 +1,15 @@
 """One derivation per run: a `BOUNDARIES` call outside another, made while the engine is as imported (`Pristine`),
 runs in the first process of the run to ask; the others read its outcome from an entry under `tests.disk_cache.ROOT`
-keyed on the engine's sources (`disk_cache.source_key`) and the call's pickled arguments.
+keyed on the engine's sources (`disk_cache.source_key`) and the call's pickled arguments, filled memos aside (`memos`).
 
-An entry is written only when the call left its arguments as it found them (their pickle unchanged), warned of
+An entry is written only when the call left its arguments as it found them (their key's pickle unchanged), warned of
 nothing, and its outcome (the result, or an exception without a cause or context) pickles and unpickles with every
 object it shares with the arguments, or with an engine module's binding, as a reference to the caller's own (by its
 path from the arguments, through containers and attributes but not sets, or by its module and name): a reader gets
 its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
 import ast
 import builtins
+import copyreg
 import functools
 import hashlib
 import importlib
@@ -38,12 +39,32 @@ ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
 depth = [0]
 
 
+@functools.cache
+def memos(cls) -> frozenset[str]:
+    """The `functools.cached_property` names of ``cls``: values of the object's own state, filled on first read."""
+    return frozenset(name for klass in cls.__mro__ for name, found in vars(klass).items()
+                     if isinstance(found, functools.cached_property))
+
+
+class _Plain(pickle.Pickler):
+    """Pickles an object without its filled memos (`memos`), so that a call reading one is not taken to edit it."""
+
+    def reducer_override(self, obj):
+        filled = memos(type(obj)) & getattr(obj, "__dict__", {}).keys()
+        if not filled:
+            return NotImplemented
+        return copyreg.__newobj__, (type(obj),), {k: v for k, v in vars(obj).items() if k not in filled}
+
+
 def encode_plain(value) -> bytes | None:
-    """A pickle of ``value``, or None when it does not pickle as it is."""
+    """A pickle of ``value`` without its filled memos (the cache key, and the check that a call left its arguments as
+    it found them), or None when it does not pickle as it is."""
+    buffer = io.BytesIO()
     try:
-        return pickle.dumps(value, protocol=5)
+        _Plain(buffer, protocol=5).dump(value)
     except Exception:
         return None
+    return buffer.getvalue()
 
 
 @functools.cache
