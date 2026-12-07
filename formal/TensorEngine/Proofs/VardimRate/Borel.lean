@@ -7,7 +7,7 @@
    [L:3771] (`forward_rate_of_class`, instantiated by `vardim_borel_forward_rate` and
    `vardim_controlled_forward_rate`); order s uses moments of order 4s + 4. Proof: the design of
    `borel_class_rate` with P76 Theorems A/B's test classes (masked gates and tests stay in the class), centred by
-   `integral_limLaw_eq_realLimit`. Almost sure convergence follows on every coupling of a schedule with
+   `integral_limLaw_one_eq_realLimit`. Almost sure convergence follows on every coupling of a schedule with
    Σ_m (min n_m)⁻ˢ < ∞ for some s (`ae_tendsto_of_profileBound`); it is not claimed otherwise. -/
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
@@ -67,7 +67,7 @@ theorem forward_rate_of_class (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k 
     ProfileBound s fun n => law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ -
       S.realLimit (fun _ => 1) c ψ|} := by
   have hT := hT (rowGate_mem S h0 hc hφ)
-  rw [← integral_limLaw_eq_realLimit S hf hT (measurable_rowGate S P) c hψm]
+  rw [← integral_limLaw_one_eq_realLimit S (fun k hk => (hf k hk).symm) P hT c hψm]
   exact borel_class_rate S P hf hT c hψm (hc hψ _ (norm_classTest_arg_le S c)) hε s
 
 /-- **TP1's VarDim master theorem, Borel class 𝒫**: `forward_rate_of_class` for polynomially bounded gates and

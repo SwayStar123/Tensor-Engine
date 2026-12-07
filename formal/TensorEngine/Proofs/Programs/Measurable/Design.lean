@@ -43,8 +43,6 @@ lemma winAvg_nonneg (r : ℕ) {g : Fin n → ℝ} (hg : ∀ i, 0 ≤ g i) : 0 �
     split_ifs
     exacts [hg i, le_rfl])
 
-
-
 lemma winAvg_sub (r : ℕ) (g h : Fin n → ℝ) : winAvg r (fun i => g i - h i) = winAvg r g - winAvg r h := by
   simp only [winAvg, ← mul_sub, ← sum_sub_distrib]
   exact congrArg _ (sum_congr rfl fun i _ => by split_ifs <;> ring)
@@ -172,15 +170,6 @@ lemma Design.oIn_opp {t k : ℕ} (h : cls mat tr t = oppClass mat tr k) : D.oIn 
 lemma Design.oOut_opp {t k : ℕ} (h : cls mat tr t = oppClass mat tr k) : D.oOut t = D.oIn k := by
   rw [Design.oOut, Design.oIn, ← GenX.opp_of_opp mat tr h]
 
-lemma Design.κ_eq {a b : ℕ} (h : cls mat tr a = cls mat tr b) (z : D.ι) : D.κ z a = D.κ z b := by
-  rw [Design.κ, Design.κ, D.oIn_eq h, h]
-
-/-- On its window, an input is its weight times the row-wise input. -/
-lemma Design.xin_of_lt (z : D.ι) {k : ℕ} (G : Fin (D.N z) → Fin k → ℝ) {a : ℕ} {i : Fin (D.N z)}
-    (hi : (i : ℕ) < D.r z (D.oIn a)) : GenX.xin (D.X z) G a i = D.ω z (cls mat tr a) * inp σ φ k a (G i) := by
-  simp only [Design.oIn] at hi
-  simp [D.weighted, hi]
-
 variable {D}
 
 lemma Design.RateAt.mono {s : ℕ} {a b : D.ι → ℝ≥0∞} (h : ∀ z, a z ≤ b z) (hb : D.RateAt s b) : D.RateAt s a :=
@@ -245,7 +234,8 @@ lemma Design.ip_xin (z : D.ι) {k : ℕ} (G : Fin (D.N z) → Fin k → ℝ) {a 
 /-- Cross pairs: ip(G_t, x_a) = (ω_a r_a / N) · the window average of G_t x̃_a over a's class window. -/
 lemma Design.ip_colOf (z : D.ι) {k : ℕ} (G : Fin (D.N z) → Fin k → ℝ) (t a : ℕ) :
     ip (GenX.colOf G t) (GenX.xin (D.X z) G a)
-      = D.ω z (cls mat tr a) * D.r z (D.oIn a) / D.N z * winAvg (D.r z (D.oIn a)) fun i => eg (G i) t * inp σ φ k a (G i) := by
+      = D.ω z (cls mat tr a) * D.r z (D.oIn a) / D.N z *
+        winAvg (D.r z (D.oIn a)) fun i => eg (G i) t * inp σ φ k a (G i) := by
   rw [ip, div_eq_inv_mul, ← inv_mul_sum_window (D.r_pos z _)]
   refine congrArg _ (sum_congr rfl fun i _ => ?_)
   rw [D.weighted, Design.oIn]
@@ -282,10 +272,6 @@ lemma Design.adm_mask {k : ℕ} (o : D.O) (f : (Fin k → ℝ) → ℝ) : D.Adm 
     simp only [Design.mask]
     split_ifs with hj
     exacts [h j hj, rfl])
-
-lemma Design.Adm.mask_eq {k : ℕ} {o : D.O} {f : (Fin k → ℝ) → ℝ} (hf : D.Adm o f) (u : Fin k → ℝ) :
-    f (D.mask o u) = f u :=
-  hf _ _ fun j hj => by simp [Design.mask, hj]
 
 lemma Design.norm_mask_le {k : ℕ} (o : D.O) (u : Fin k → ℝ) : ‖D.mask o u‖ ≤ ‖u‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun j => by

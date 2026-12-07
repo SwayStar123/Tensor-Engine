@@ -2,6 +2,7 @@
    (`limitRow`, `limitRow_cov`, gap G5a): the ratio-free limit of the encoded VarDim forward program is E ψ(Z^c)
    (`realLimit_encoded_eq`), read off its class-c reference row through the affine decoder. -/
 import TensorEngine.Proofs.Programs.Initial.BPLike
+import TensorEngine.Proofs.TPCor.GaussianInnovation
 import TensorEngine.Proofs.VardimRate.BorelLimit
 import TensorEngine.Proofs.VardimRate.Initial
 
@@ -15,29 +16,71 @@ open Programs Programs.Measurable
 
 namespace Forward
 
-variable {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-  (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc) (hm : ∀ j, Measurable (rowGate S T j))
-include hT hm
+lemma limStage_false {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) :
+    ∀ k, limStage (cls mat fun _ => false) σ φ k = limStage mat σ φ k
+  | 0 => funext fun a => a.elim0
+  | k + 1 => by
+    funext a t
+    simp only [limStage, limStage_false mat σ φ k, cholRec_false]
 
-/-- The ratio-free limit is the reference mean E ψ_c(L_T ξ), ξ ~ N(0, I). -/
-theorem realLimit_eq_referenceMean (hf : S.Forward T) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Measurable ψ) :
-    S.realLimit (fun _ => 1) c ψ = referenceMean S c ψ := by
-  rw [← integral_limLaw_eq_realLimit S hf hT hm c hψ, limLaw_eq_map_refFactor S hT hm,
-    integral_map (continuous_mv _).measurable.aemeasurable (measurable_classTest S c hψ).aestronglyMeasurable]
-  rfl
+lemma cls_false_ne_oppClass {M : ℕ} (mat : ℕ → Fin M) (s t : ℕ) :
+    cls mat (fun _ => false) s ≠ oppClass mat (fun _ => false) t := fun h =>
+  absurd (congrArg Fin.val h) (by simp [cls, oppClass, bClass]; omega)
+
+variable {C : Type} [Fintype C] [DecidableEq C] (S : Spec C) {T : ℕ} (P : MeasProgram S T)
+  {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc)
+include P hT
+
+local notation "𝒁" => zRow S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T
+
+/-- The regression law is the law of the reference row L_T ξ, ξ ~ N(0, I) (P76 (2.4) is [L:466] here). -/
+theorem limLaw_eq_map_refFactor :
+    limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T = (stdPi T).map (mv (refFactor S T T)) := by
+  have hm := measurable_rowGate S P
+  have h : ∀ k, limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 k =
+      TPCor.choleskyLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) k := fun k => by
+    induction k using Nat.strong_induction_on with
+    | _ k ih =>
+      exact TPCor.regression_law_eq_cholesky _ _ _ _ hm k (fun j hj t _ => ih j hj ▸ hT.memLp_inp (k := j) hm t)
+        fun j _ t ht => absurd (mem_retained_iff.1 ht).2.1 (cls_false_ne_oppClass S.mat t j)
+  rw [h, TPCor.choleskyLaw, limStage_false]
+
+/-- Reference-row expectations are limit-row expectations: both rows have the regression law. -/
+lemma integral_refFactor_eq {F : (Fin T → ℝ) → ℝ} (hF : Measurable F) :
+    ∫ ξ, F (mv (refFactor S T T) ξ) ∂stdPi T = ∫ ξ, F (𝒁 ξ) ∂stdPi T := by
+  have hm := measurable_rowGate S P
+  rw [← integral_map (continuous_mv _).measurable.aemeasurable hF.aestronglyMeasurable,
+    ← limLaw_eq_map_refFactor S P hT, limLaw_eq_map_zRow hm T,
+    integral_map (measurable_zRow hm T).aemeasurable hF.aestronglyMeasurable]
 
 /-- E[(L_T ξ)_a (L_T ξ)_b] is the limit Gram entry within a matrix and 0 across matrices. -/
 lemma integral_refFactor_mul (a b : Fin T) :
     ∫ ξ, mv (refFactor S T T) ξ a * mv (refFactor S T T) ξ b ∂stdPi T =
       if S.mat a = S.mat b then refGram S T T a b else 0 := by
-  rw [integral_mv_mul, refFactor_inner S hm (memLp_inp_refFactor S hT hm T) a b]
+  have hm := measurable_rowGate S P
+  have hz (ξ) (a : Fin T) : 𝒁 ξ a = zHat S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T a ξ := by
+    obtain ⟨b, hb⟩ := zRow_eq_zHat_add hm hT a
+    rw [hb ξ, Fintype.sum_eq_zero _ fun t : oppIdx S.mat (fun _ => false) a =>
+      absurd t.2 (cls_false_ne_oppClass S.mat t a), add_zero]
+  rw [refGram, limGram, integral_refFactor_eq S P hT (F := fun u => u a * u b) ((measurable_pi_apply a).mul (measurable_pi_apply b)),
+    integral_refFactor_eq S P hT (F := fun u => inp (fun _ => 1) (rowGate S T) T a u * inp (fun _ => 1) (rowGate S T) T b u)
+      ((measurable_inp hm T a).mul (measurable_inp hm T b))]
+  simp only [hz]
+  exact (integral_zHat_mul hm hT a b).trans (if_congr (cls_false_iff S.mat) rfl rfl)
 
-/-- Class-c tests of the reference row are integrable. -/
+/-- Class-c tests of the class are integrable on the reference row. -/
 lemma integrable_classTest (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : Tc T (classTest S c ψ)) :
     Integrable (fun ξ => classTest S c ψ (mv (refFactor S T T) ξ)) (stdPi T) := by
   have h := hT.integrable (measurable_classTest S c hψm) hψ
-  rwa [limLaw_eq_map_refFactor S hT hm, integrable_map_measure (measurable_classTest S c hψm).aestronglyMeasurable
+  rwa [limLaw_eq_map_refFactor S P hT, integrable_map_measure (measurable_classTest S c hψm).aestronglyMeasurable
       (continuous_mv _).measurable.aemeasurable] at h
+
+/-- The ratio-free limit is the reference mean E ψ_c(L_T ξ), ξ ~ N(0, I). -/
+theorem realLimit_eq_referenceMean (hf : S.Forward T) (c : C) {ψ : (Fin T → ℝ) → ℝ}
+    (hψ : Measurable ψ) : S.realLimit (fun _ => 1) c ψ = referenceMean S c ψ := by
+  rw [← integral_limLaw_one_eq_realLimit S (fun k hk => (hf k hk).symm) P hT c hψ, limLaw_eq_map_refFactor S P hT,
+    integral_map (continuous_mv _).measurable.aemeasurable (measurable_classTest S c hψ).aestronglyMeasurable]
+  rfl
 
 end Forward
 
@@ -138,10 +181,10 @@ theorem limitRow_affine (c : C) :
     simp only [mv, Fin.val_natAdd, h, ↓reduceDIte, encoded_outputClass_add]
     split_ifs <;> simp
 
-variable {S φ} {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+variable [Fintype C] {S φ} {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
   (hT : TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) 1 Tc)
-  (hm : ∀ j, Measurable (Forward.rowGate (I.encoded S φ) (I.d + T) j))
-include hT hm
+  (P : Forward.MeasProgram (I.encoded S φ) (I.d + T))
+include hT P
 
 /-- `eqn:extendedMuSigmaCDC` [L:3806] for Z^c: Cov(v) = Σ^c, v uncorrelated with the G-vars, and
     E Z^c_s Z^c_t = σ_s σ_t E φ_s φ_t(Z^(c')) for two class-c uses of one matrix (c' its source class), else 0. -/
@@ -156,7 +199,7 @@ theorem limitRow_cov (hf : S.Forward T) :
         ∫ ξ, φ s (fun i => I.limitRow S φ T (S.inputClass s) ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le I.d) i)) *
           φ t (fun i => I.limitRow S φ T (S.inputClass t) ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le I.d) i))
           ∂stdPi (I.d + T) else 0 := by
-  have hK := Forward.integral_refFactor_mul _ hT hm
+  have hK := Forward.integral_refFactor_mul _ P hT
   have hin (l l' : Fin I.d) : ∫ ξ, mv L ξ (Fin.castAdd T l) * mv L ξ (Fin.castAdd T l') ∂stdPi (I.d + T) =
       if l = l' then 1 else 0 := by
     rw [hK]
@@ -199,18 +242,16 @@ theorem limitRow_cov (hf : S.Forward T) :
     · rw [ite_eq_right fun h => hst ⟨h.1, (hout h.2).trans h.1⟩]
       rcases not_and_or.1 hst with h | h <;> simp [h]
 
-variable [Fintype C]
-
 /-- The ratio-free limit of the encoded program is TP1's expectation E ψ(Z^c). -/
 theorem realLimit_encoded_eq (hf : S.Forward T) (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Measurable ψ) :
     (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ) = ∫ ξ, ψ (I.limitRow S φ T c ξ) ∂stdPi (I.d + T) :=
-  Forward.realLimit_eq_referenceMean _ hT hm (I.encoded_forward S φ hf) c (I.measurable_encodedTest c hψ)
+  Forward.realLimit_eq_referenceMean _ P hT (I.encoded_forward S φ hf) c (I.measurable_encodedTest c hψ)
 
 /-- Tests whose class-c encoding lies in the test class are integrable against Z^c. -/
 theorem integrable_limitRow (c : C) {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψm : Measurable ψ)
     (hψ : Tc (I.d + T) (Forward.classTest (I.encoded S φ) c (I.encodedTest c ψ))) :
     Integrable (fun ξ => ψ (I.limitRow S φ T c ξ)) (stdPi (I.d + T)) :=
-  Forward.integrable_classTest _ hT hm c (I.measurable_encodedTest c hψm) hψ
+  Forward.integrable_classTest _ P hT c (I.measurable_encodedTest c hψm) hψ
 
 end GaussianInputs
 

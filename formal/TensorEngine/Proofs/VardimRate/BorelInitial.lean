@@ -75,14 +75,14 @@ theorem forward_limit_of_class (hf : S.Forward T) (hφm : ∀ k < T, Measurable 
         I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - ∫ ξ, ψ (Z c ξ) ∂stdPi (I.d + T)|} := by
   intro Z
   have hT' := I.encoded_testClass S φ hg hT h0 h1 hφ
-  have hm := Forward.measurable_rowGate _ (I.encoded_measProgram S φ hφm)
-  obtain ⟨hv, hx, hgv⟩ := I.limitRow_cov hT' hm hf
-  refine ⟨I.limitRow_affine S φ, hv, hx, hgv, fun c ψ hψm hψ => ⟨I.integrable_limitRow hT' hm c hψm
+  have P := I.encoded_measProgram S φ hφm
+  obtain ⟨hv, hx, hgv⟩ := I.limitRow_cov hT' P hf
+  refine ⟨I.limitRow_affine S φ, hv, hx, hgv, fun c ψ hψm hψ => ⟨I.integrable_limitRow hT' P c hψm
     (mem_select hg (I.mem_decode hg c T hψ) _ (Forward.norm_classTest_arg_le _ c)), fun ε hε s => ?_⟩⟩
-  obtain ⟨K, hK⟩ := Forward.forward_rate_of_class _ (I.encoded_measProgram S φ hφm) (I.encoded_forward S φ hf) hT h0
+  obtain ⟨K, hK⟩ := Forward.forward_rate_of_class _ P (I.encoded_forward S φ hf) hT h0
     (mem_select hg) (I.encoded_gate_mem S φ h1 (I.mem_decode hg) hφ) c (I.measurable_encodedTest c hψm)
     (I.mem_decode hg c T hψ) hε s
-  rw [← I.realLimit_encoded_eq hT' hm hf c hψm]
+  rw [← I.realLimit_encoded_eq hT' P hf c hψm]
   exact ⟨K, fun n hn => (I.input_deviation_eq S φ hf hφm c hψm n hn ε _).trans_le (hK n hn)⟩
 
 omit hg
@@ -93,9 +93,9 @@ theorem realLimit_encoded_eq_pl (hf : S.Forward T)
     (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p) (c : C)
     {ψ : (Fin (I.d + T) → ℝ) → ℝ} (hψ : Measurable ψ) :
     (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ) = ∫ ξ, ψ (I.limitRow S φ T c ξ) ∂stdPi (I.d + T) :=
-  have hm := Forward.measurable_rowGate _ (I.encoded_measProgram S φ (I.measurable_gates S φ hφ))
+  have P := I.encoded_measProgram S φ (I.measurable_gates S φ hφ)
   I.realLimit_encoded_eq (I.encoded_testClass S φ (fun _ _ hA hr hf => TPCor.polynomial_comp_of_growth hf hA hr)
-    (polyClass hm) (fun _ => PolyBounded.const 0) (fun _ => PolyBounded.const 1)
-    fun k hk => PolyBounded.of_pseudoLipschitz (hφ k hk).choose_spec.choose_spec) hm hf c hψ
+    (polyClass (Forward.measurable_rowGate _ P)) (fun _ => PolyBounded.const 0) (fun _ => PolyBounded.const 1)
+    fun k hk => PolyBounded.of_pseudoLipschitz (hφ k hk).choose_spec.choose_spec) P hf c hψ
 
 end TensorEngine.VardimReal.GaussianInputs

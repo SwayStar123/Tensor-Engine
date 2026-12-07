@@ -131,7 +131,7 @@ include hep in
 lemma zEnc_lt {K j : ℕ} (hj : j < d) (ξ : Fin (d + K) → ℝ) :
     zEnc mat tr σ φ μ S K ξ ⟨j, by omega⟩ = ξ ⟨j, by omega⟩ := by
   obtain ⟨b, hb⟩ := Measurable.zRow_eq_zHat_add (mat := encMat mat d) (tr := encTr tr d) (σ := encSig σ d) (θ := 1)
-    hem hep (⟨j, by omega⟩ : Fin (d + K))
+    hem (Measurable.polyClass hem hep) (⟨j, by omega⟩ : Fin (d + K))
   dsimp only [zEnc]
   rw [hb ξ, sum_eq_zero fun t _ => ?_, add_zero]
   · exact zHat_enc_lt hem hj ξ
@@ -324,7 +324,8 @@ theorem zdot_identification_iv (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, P
   · obtain ⟨b, hb⟩ := h3 k
     let Xl : oppIdx mat tr k → l2Fun (d + K) := fun t => ⟨𝑿 t, show MemLp _ 2 _ by
       rw [xRowV_eq (t.1.isLt.trans k.isLt).le]
-      exact memLp_l2Fun (Measurable.xL (encMat mat d) (encTr tr d) (encSig σ d) 1 hem hep (d + K) (d + t))⟩
+      exact memLp_l2Fun (Measurable.xL (encMat mat d) (encTr tr d) (encSig σ d) 1 hem (Measurable.polyClass hem hep)
+        (d + K) (d + t))⟩
     have hD : ((∑ t, b t • Xl t : l2Fun (d + K)) : (Fin (d + K) → ℝ) → ℝ) =
         fun ξ => 𝒁 ξ (Fin.natAdd d k) - 𝑯 (d + k) ξ := by
       funext ξ

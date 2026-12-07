@@ -85,8 +85,8 @@ def Spec.stage : ℕ → Stage
 def Spec.realRow (T : ℕ) (c : C) (h : EuclideanSpace ℝ (Fin T)) : Fin T → ℝ :=
   fun k => if S.outputClass k = c then S.row (S.stage ρ T).coef (padHats h) T k else 0
 
-/-- E ψ(Z_ρ) for the class-c row of the first T instructions (meaningful for `PLProgram` at positive ρ, and for
-    forward Borel programs in a test class at ρ = 1, where the hat covariance is PSD by `map_refFactor`). -/
+/-- E ψ(Z_ρ) for the class-c row of the first T instructions (meaningful where the hat covariance is PSD: for
+    `PLProgram` and for moment-free Borel programs in a test class at every ρ > 0, `integral_limLaw_eq_realLimit`). -/
 def Spec.realLimit {T : ℕ} (c : C) (ψ : (Fin T → ℝ) → ℝ) : ℝ :=
   ∫ h, ψ (S.realRow ρ T c h) ∂multivariateGaussian 0 ((S.stage ρ T).hatCov T)
 

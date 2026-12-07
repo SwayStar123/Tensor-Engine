@@ -1,10 +1,10 @@
 /- Yang's Ẑ / Ż split of the Borel limit row (TP3 ZHat [N:119], ZDot [N:125-131]; gap G5a): Ẑ is centred Gaussian
    with the class covariance, independent across classes; Ż lies in the span of the opposite class's earlier inputs. -/
-import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
-import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.Programs.ClassIndep
 import TensorEngine.Proofs.Gaussian.Basic
+import TensorEngine.Proofs.Programs.ClassIndep
+import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
+import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
+import TensorEngine.Proofs.Programs.Measurable.TestClass
 
 open Finset MeasureTheory ProbabilityTheory
 
@@ -89,8 +89,9 @@ theorem isGaussian_zHat (K : ℕ) : IsGaussian ((stdPi K).map fun ξ (j : Fin K)
   rw [e]
   infer_instance
 
-variable (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a))
-include hφm hφ
+variable (hφm : ∀ a, Measurable (φ a)) {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+  (hT : TestClass mat tr σ φ θ Tc)
+include hφm hT
 
 /-- **Yang's covariance of Ẑ** (TP3 ZHat [N:119]): Cov(Ẑ_i, Ẑ_j) = [same class] E x_i x_j. -/
 theorem integral_zHat_mul {K : ℕ} (i j : Fin K) :
@@ -100,11 +101,11 @@ theorem integral_zHat_mul {K : ℕ} (i j : Fin K) :
   simp_rw [zHat_eq_mv]
   rw [integral_mv_mul]
   split_ifs with hc
-  · rw [sum_cholRec_popGram (fun a => (polyClass hφm hφ).memLp_inp hφm a) j.isLt hc,
+  · rw [sum_cholRec_popGram (fun a => hT.memLp_inp hφm a) j.isLt hc,
       popGram_eq_integral hφm le_rfl i.isLt.le j.isLt.le]
   · exact cholRec_inner_ne (cls mat tr) _ hc
 
-omit hφm hφ in
+omit hφm hT in
 /-- **Ẑ is independent across classes**: the class-w coordinates read only the ξ_s of class w. -/
 theorem indepFun_zHat (K : ℕ) (w : Fin (2 * M)) :
     IndepFun (fun ξ (j : Fin K) => if cls mat tr j = w then zHat mat tr σ φ θ K j ξ else 0)
@@ -113,42 +114,39 @@ theorem indepFun_zHat (K : ℕ) (w : Fin (2 * M)) :
 
 /-! ### The regression step on the limit row -/
 
-/-- A Borel polynomially bounded function of the limit row is in L²(N(0, I_K)). -/
-lemma memLp_comp_zRow {K : ℕ} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f) (hfb : PolyBounded f) :
+/-- A Borel test of the class is in L²(N(0, I_K)) on the limit row. -/
+lemma memLp_comp_zRow {K : ℕ} {f : (Fin K → ℝ) → ℝ} (hf : Measurable f) (hfT : Tc K f) :
     MemLp (fun ξ => f (zRow mat tr σ φ θ K ξ)) 2 (stdPi K) := by
   have h : MemLp f 2 (limLaw mat tr σ φ θ K) := (memLp_two_iff_integrable_sq hf.aestronglyMeasurable).2
-    ((polyClass hφm hφ).integrable (hf.pow_const 2) (by simpa only [sq] using hfb.mul hfb))
+    (hT.integrable (hf.pow_const 2) (by simpa only [sq] using hT.mul_mem hfT hfT))
   rw [limLaw_eq_map_zRow hφm K] at h
   exact (memLp_map_measure_iff h.aestronglyMeasurable (measurable_zRow hφm K).aemeasurable).1 h
 
 variable (mat tr σ θ) in
 /-- The input x_a in L². -/
 def xL (K a : ℕ) : l2Fun K :=
-  ⟨xRow mat tr σ φ θ K a, memLp_comp_zRow hφm hφ (measurable_inp hφm K a) (polyBounded_inp hφ a)⟩
+  ⟨xRow mat tr σ φ θ K a, memLp_comp_zRow hφm hT (measurable_inp hφm K a) (hT.inp_mem a)⟩
 
-lemma coe_xL (K a : ℕ) : (xL mat tr σ θ hφm hφ K a : (Fin K → ℝ) → ℝ) = xRow mat tr σ φ θ K a := rfl
+lemma coe_xL (K a : ℕ) : (xL mat tr σ θ hφm hT K a : (Fin K → ℝ) → ℝ) = xRow mat tr σ φ θ K a := rfl
 
-lemma l2B_xL (K a b : ℕ) : l2B K (xL mat tr σ θ hφm hφ K a) (xL mat tr σ θ hφm hφ K b)
+lemma l2B_xL (K a b : ℕ) : l2B K (xL mat tr σ θ hφm hT K a) (xL mat tr σ θ hφm hT K b)
     = ∫ ξ, xRow mat tr σ φ θ K a ξ * xRow mat tr σ φ θ K b ξ ∂(stdPi K) := rfl
 
 variable (mat tr σ θ) in
 /-- The G-var Z_j in L². -/
 def zL (K j : ℕ) : l2Fun K :=
-  ⟨fun ξ => eg (zRow mat tr σ φ θ K ξ) j, memLp_comp_zRow hφm hφ (measurable_eg K j) (polyBounded_eg j)⟩
+  ⟨fun ξ => eg (zRow mat tr σ φ θ K ξ) j, memLp_comp_zRow hφm hT (measurable_eg K j) (hT.eg_mem j)⟩
 
 variable (mat tr σ θ) in
 /-- Ż_j = Z_j − Ẑ_j in L². -/
-abbrev dotL (K j : ℕ) : l2Fun K := zL mat tr σ θ hφm hφ K j - hatL mat tr σ φ θ K j
+abbrev dotL (K j : ℕ) : l2Fun K := zL mat tr σ θ hφm hT K j - hatL mat tr σ φ θ K j
 
 variable (mat tr σ θ) in
 /-- The span of the inputs of the earlier uses of the class opposite to k. -/
 def oppSpan (K k : ℕ) : Submodule ℝ (l2Fun K) :=
-  Submodule.span ℝ (Set.range fun t : oppIdx mat tr k => xL mat tr σ θ hφm hφ K t)
+  Submodule.span ℝ (Set.range fun t : oppIdx mat tr k => xL mat tr σ θ hφm hT K t)
 
-lemma memLp_inp_limLaw (k a : ℕ) : MemLp (inp σ φ k a) 2 (limLaw mat tr σ φ θ k) :=
-  (polyClass hφm hφ).memLp_inp hφm a
-
-omit hφm hφ in
+omit hφm hT in
 lemma eg_restrRow {k K t : ℕ} (h : k ≤ K) (ht : t < k) (v : Fin K → ℝ) : eg (restrRow h v) t = eg v t := by
   simp only [eg, dite_eq_left ht, dite_eq_left (ht.trans_le h)]
   rfl
@@ -164,7 +162,7 @@ lemma zHat_rec {K j : ℕ} (hj : j < K) (ξ : Fin K → ℝ) :
       = ∑ t ∈ S, C t * cholStar mat tr σ φ θ K t s + if (s : ℕ) = j then cholStar mat tr σ φ θ K j j else 0 := by
     rcases lt_trichotomy (s : ℕ) j with hs | hs | hs
     · rw [ite_eq_right hs.ne, add_zero, ← cholRec_stage hφm hj.le le_rfl,
-        cholRec_eq_sum_cStar (memLp_inp_limLaw hφm hφ j) hs]
+        cholRec_eq_sum_cStar (hT.memLp_inp (k := j) hφm) hs]
       exact sum_congr rfl fun t ht => by rw [cholRec_stage hφm hj.le (hS t ht).le]
     · rw [ite_eq_left hs, sum_eq_zero fun t ht => by rw [cholStar_gt (hs ▸ hS t ht), mul_zero], zero_add, hs]
     · rw [ite_eq_right hs.ne', add_zero, cholStar_gt hs]
@@ -186,7 +184,7 @@ lemma zRow_rec {K j : ℕ} (hj : j < K) (ξ : Fin K → ℝ) :
         dStar mat tr σ φ θ (limLaw mat tr σ φ θ j) t * xRow mat tr σ φ θ K t ξ
       + cholStar mat tr σ φ θ K j j * eg ξ j := by
   have hq : √(qStar mat tr σ φ (limLaw mat tr σ φ θ j)) = cholStar mat tr σ φ θ K j j := by
-    rw [qStar_eq_cholRec_sq (memLp_inp_limLaw hφm hφ j), Real.sqrt_sq (by rw [cholRec_diag]; positivity),
+    rw [qStar_eq_cholRec_sq (hT.memLp_inp (k := j) hφm), Real.sqrt_sq (by rw [cholRec_diag]; positivity),
       cholRec_stage hφm hj.le le_rfl]
   rw [eg, dite_eq_left hj, zRow_apply]
   dsimp only
@@ -197,33 +195,33 @@ lemma zRow_rec {K j : ℕ} (hj : j < K) (ξ : Fin K → ℝ) :
 
 /-- Ż_j = Σ_(t ∈ S) c*_t Ż_t + Σ_(t ∈ O) d*_t x_t. -/
 lemma dotL_rec {K j : ℕ} (hj : j < K) :
-    dotL mat tr σ θ hφm hφ K j = ∑ t ∈ retained mat tr σ φ (limLaw mat tr σ φ θ j) (cls mat tr j),
-        cStar mat tr σ φ (limLaw mat tr σ φ θ j) t • dotL mat tr σ θ hφm hφ K t
+    dotL mat tr σ θ hφm hT K j = ∑ t ∈ retained mat tr σ φ (limLaw mat tr σ φ θ j) (cls mat tr j),
+        cStar mat tr σ φ (limLaw mat tr σ φ θ j) t • dotL mat tr σ θ hφm hT K t
       + ∑ t ∈ retained mat tr σ φ (limLaw mat tr σ φ θ j) (oppClass mat tr j),
-        dStar mat tr σ φ θ (limLaw mat tr σ φ θ j) t • xL mat tr σ θ hφm hφ K t := by
+        dStar mat tr σ φ θ (limLaw mat tr σ φ θ j) t • xL mat tr σ θ hφm hT K t := by
   apply Subtype.ext
   funext ξ
   simp only [dotL, zL, hatL, xL, Submodule.coe_add, Submodule.coe_sub, Submodule.coe_sum, Submodule.coe_smul,
     Pi.add_apply, Pi.sub_apply, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, mul_sub, sum_sub_distrib]
-  rw [zRow_rec hφm hφ hj, zHat_rec hφm hφ hj]
+  rw [zRow_rec hφm hT hj, zHat_rec hφm hT hj]
   ring
 
 lemma oppSpan_mono {K t j : ℕ} (htj : t ≤ j) (hc : cls mat tr t = cls mat tr j) :
-    oppSpan mat tr σ θ hφm hφ K t ≤ oppSpan mat tr σ θ hφm hφ K j := by
+    oppSpan mat tr σ θ hφm hT K t ≤ oppSpan mat tr σ θ hφm hT K j := by
   refine Submodule.span_le.2 ?_
   rintro _ ⟨i, rfl⟩
   exact Submodule.subset_span ⟨⟨⟨i.1, i.1.isLt.trans_le htj⟩, i.2.trans (oppClass_eq_of_cls mat tr hc)⟩, rfl⟩
 
 /-- **Ż_j is a combination of the earlier inputs of the opposite class** (TP3 ZDot [N:125-131]). -/
-theorem dotL_mem_oppSpan {K : ℕ} : ∀ j < K, dotL mat tr σ θ hφm hφ K j ∈ oppSpan mat tr σ θ hφm hφ K j := by
+theorem dotL_mem_oppSpan {K : ℕ} : ∀ j < K, dotL mat tr σ θ hφm hT K j ∈ oppSpan mat tr σ θ hφm hT K j := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
   intro hj
-  rw [dotL_rec hφm hφ hj]
+  rw [dotL_rec hφm hT hj]
   refine Submodule.add_mem _ (Submodule.sum_mem _ fun t ht => ?_) (Submodule.sum_mem _ fun t ht => ?_)
   · obtain ⟨htj, htc, -⟩ := mem_retained_iff.1 ht
-    exact Submodule.smul_mem _ _ (oppSpan_mono hφm hφ htj.le htc (ih t htj (htj.trans hj)))
+    exact Submodule.smul_mem _ _ (oppSpan_mono hφm hT htj.le htc (ih t htj (htj.trans hj)))
   · obtain ⟨htj, htc, -⟩ := mem_retained_iff.1 ht
     exact Submodule.smul_mem _ _ (Submodule.subset_span ⟨⟨⟨t, htj⟩, htc⟩, rfl⟩)
 

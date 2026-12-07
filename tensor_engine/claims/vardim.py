@@ -23,7 +23,6 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
     "TensorEngine.Proofs.VardimRate.BorelWitness",
     "TensorEngine.Proofs.VardimRate.GaussianRow",
-    "TensorEngine.Proofs.VardimRate.BorelLocal",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -1615,16 +1614,23 @@ VARDIM_BOREL_LOCAL_RATE = Claim(
     name="vardim_borel_local_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "Moment-free NETSOR⊤ programs at variable widths with any transposes and matrix reuse, constant initial "
-        "vectors, Borel polynomially bounded gates σ_k φ_k and a Borel polynomially bounded test ψ (TP2 [F:520-541], "
-        "TP3 [A:356-364] without their Gaussian inputs; no continuity). For ratios ρ ∈ (0, ∞)^C, ε > 0 and every s "
-        "there are a neighbourhood U of ρ and one K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − μ^ρ ψ_c| ≥ ε) ≤ K (min n)⁻ˢ at "
-        "every positive profile n whose minimum-normalised ratios n/min n lie in U. μ^ρ is the population "
-        "regression law of the padded square program (P76's μ_T) at class scales σ_c = √(ρ_w/ρ_s) (w the class's "
-        "input window, s its matrix's source) and cross scales θ_k = √(ρ_in/ρ_out); its identification with TP's "
-        "N(μ, Σ) of `eqn:extendedMuSigmaCDC` is not part of this claim. Versus TP2/TP3: a tail of every order, "
-        "uniform near ρ, in place of almost-sure convergence along ratio-convergent schedules (almost-sure "
-        "convergence follows only on schedules with Σ (min n)⁻ˢ < ∞). K is not explicit."
+        "Moment-free NETSOR⊤ programs at variable widths (gates σ_k φ_k ignore their moment argument) with any "
+        "transposes and matrix reuse, Borel polynomially bounded gates and a Borel polynomially bounded test ψ; no "
+        "continuity. Weights are i.i.d. N(0, 1) with the fused factor 1/√n_source in both orientations. For ratios "
+        "ρ ∈ (0, ∞)^C, ε > 0 and every s there are a neighbourhood U of ρ/min ρ and one K ≥ 0 with "
+        "P(|(1/n_c) Σ_i ψ(Z_i) − realLimit ρ c ψ| ≥ ε) ≤ K (min n)⁻ˢ at every positive profile n whose "
+        "minimum-normalised ratios n/min n lie in U; Z_i is row i of the executed G-vars with the coordinates of "
+        "classes other than c set to 0. realLimit ρ c ψ is E ψ of the same masked row under the real-ratio "
+        "Z_VarDim recursion (`Spec.realLimit`): hats with covariance t_B E[X X'] (t_B = 1 for A, "
+        "ρ_target/ρ_source for Aᵀ) and corrections Ż = Σ a_i Y_i with a = γ_B⁻¹ C⁺ b (γ_B = ρ_out/ρ_in), which is "
+        "TP3's `defn:ZVarDim` with `rem:ExpectationPartialDerVarDim` [A:321-352]; with transposes it is not "
+        "Gaussian, so not TP2's N(μ, Σ) of `eqn:extendedMuSigmaCDC`. It depends on ρ only through ρ/min ρ. "
+        "Versus TP2 `thm:netsorMasterTheoremVarDim` [F:520-541]: not only BP-like programs, no input G-vars "
+        "(TP2 samples them from N(μ^𝔠, Σ^𝔠) under `assm:samplingVariableDim`, which also scales weights by "
+        "σ_W² / fan-in; here those scales sit in σ_k). Versus TP3 `thm:NetsorTMasterTheoremVarDim` [A:356-364]: "
+        "no input vectors 𝒱 (TP3 samples them i.i.d. per CDC from Z^{𝔠∩𝒱} under `setup:netsortVarDim`). Versus "
+        "both: a tail of every order, uniform near ρ, in place of almost-sure convergence along ratio-convergent "
+        "schedules (almost-sure convergence follows only on schedules with Σ (min n)⁻ˢ < ∞). K is not explicit."
     ),
     terms=(),
     lean_identity="""
@@ -1633,11 +1639,10 @@ VARDIM_BOREL_LOCAL_RATE = Claim(
   (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
   ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ →
   Programs.Measurable.PolyBounded ψ → ∀ ε > (0 : ℝ), ∀ s : ℕ,
-  ∃ U ∈ 𝓝 ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) → VardimRate.minimumRatios n ∈ U →
-    VardimReal.law S n {W | ε ≤ |VardimRate.executedAverage S n c ψ W -
-      ∫ u, VardimReal.Forward.classTest S c ψ u ∂Programs.Measurable.limLaw S.mat S.tr
-        (fun a => VardimReal.Forward.localScale S ρ (Programs.cls S.mat S.tr a)) (VardimReal.Forward.rowGate S T)
-        (VardimReal.Forward.localTheta S ρ) T|} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+  ∃ U ∈ 𝓝 fun b => ρ b / Finset.univ.inf' Finset.univ_nonempty ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
+    VardimRate.minimumRatios n ∈ U →
+    VardimReal.law S n {W | ε ≤ |VardimRate.executedAverage S n c ψ W - S.realLimit ρ c ψ|}
+      ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
 """,
 )
 

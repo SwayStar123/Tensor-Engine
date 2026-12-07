@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
 import TensorEngine.Proofs.VardimRate.BorelInitial
+import TensorEngine.Proofs.VardimRate.BorelLocal
 import TensorEngine.Proofs.VardimRate.SharedRate
 
 namespace TensorEngine

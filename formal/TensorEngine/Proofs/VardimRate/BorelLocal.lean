@@ -1,12 +1,13 @@
-/- The local VarDim theorem in population form (gaps G5a, G9): for a moment-free program with Borel polynomially
-   bounded gates and any transposes, class averages converge at rate (min n)⁻ˢ, with one constant on a
-   neighbourhood of a ratio vector ρ, to their means under the population law μ^ρ.
+/- The local VarDim theorem (gaps G5a, G9): for a moment-free program with Borel polynomially bounded gates and any
+   transposes, class averages converge at rate (min n)⁻ˢ, with one constant on a neighbourhood of a ratio direction ρ,
+   to the real-ratio recursion's limit `S.realLimit ρ c ψ`.
 
    Along minimum-normalised ratios r = n / min n → ρ, the design `vardimDesign` with σ_c = √(ρ_w/ρ_s) (w the window
    of class c, s the source of its matrix) and θ_k = √(ρ_in/ρ_out) (the windows of k's input and output) has
    κ_a = r_w/(r_s σ_c²) → 1, ω_k ω_U n_in/N = r_in/(r_s σ_c σ_c') → θ_k and N ≤ K n_w (`localLimits`), so
-   `vardimDesign_rate` holds eventually along the filter, that is on a neighbourhood of ρ with one constant
-   (`vardim_borel_local_rate`). -/
+   `vardimDesign_rate` holds eventually along the filter, that is on a neighbourhood of ρ with one constant. Its centre
+   E_μ^ρ ψ_c is `S.realLimit ρ c ψ` (`integral_limLaw_eq_realLimit`), which depends on ρ only through its direction,
+   so any ρ > 0 is reached through its minimum-normalisation ρ / min ρ (`vardim_borel_local_rate`). -/
 import TensorEngine.Proofs.VardimRate.BalancedProfile
 import TensorEngine.Proofs.VardimRate.Borel
 
@@ -20,13 +21,6 @@ namespace TensorEngine.VardimReal.Forward
 open Programs Programs.Measurable VardimRate
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] (S : Spec C) {T : ℕ}
-
-/-- The class scale σ_c = √(ρ_w/ρ_s) at ratios ρ (w the window of c, s the source of its matrix). -/
-def localScale (ρ : C → ℝ) (c : Fin (2 * S.M)) : ℝ := √(ρ (classWin S c) / ρ (S.source (classMat S c)))
-
-/-- The cross scale θ_k = √(ρ_in/ρ_out) at ratios ρ (the windows of k's input and output). -/
-def localTheta (ρ : C → ℝ) (k : ℕ) : ℝ :=
-  √(ρ (classWin S (cls S.mat S.tr k)) / ρ (classWin S (oppClass S.mat S.tr k)))
 
 variable (C) in
 /-- The positive profiles whose minimum-normalised ratios tend to ρ. -/
@@ -46,10 +40,6 @@ lemma div_mul_sqrt_div {a b s : ℝ} (ha : 0 < a) (hb : 0 < b) (hs : 0 < s) :
 
 variable {S} {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c)
 include hρ
-
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
-lemma localScale_ne (c : Fin (2 * S.M)) : localScale S ρ c ≠ 0 :=
-  (Real.sqrt_pos.2 (div_pos (hρ _) (hρ _))).ne'
 
 omit [DecidableEq C] in
 /-- n_w/(n_s x) = r_w/(r_s x) → ρ_w/(ρ_s x) along the ratio filter. -/
@@ -92,48 +82,56 @@ lemma eventually_outerWidth_le (w : C) : ∃ K : ℝ, ∀ᶠ z in ratioFilter C 
     _ ≤ 2 * R / ρ w * z.1 w := mul_le_mul_of_nonneg_left h2 (by positivity [(hρ w)])
 
 /-- The weight limits of the local design along the ratio filter. -/
-lemma localLimits : WeightLimits S S.tr (localScale S ρ) (localTheta S ρ) (ratioFilter C ρ) where
+lemma localLimits : WeightLimits S S.tr (localScale S ρ) (localTheta S S.tr ρ) (ratioFilter C ρ) where
   gram a := by
     set c := cls S.mat S.tr a
     have e : ρ (classWin S c) / (ρ (S.source (classMat S c)) * (localScale S ρ c * localScale S ρ c)) = 1 := by
       rw [localScale, Real.mul_self_sqrt (div_nonneg (hρ _).le (hρ _).le), mul_div_cancel₀ _ (hρ _).ne',
         div_self (hρ _).ne']
     have h := tendsto_ratio_div hρ (classWin S c) (S.source (classMat S c))
-      (mul_ne_zero (localScale_ne hρ c) (localScale_ne hρ c))
+      (mul_ne_zero (localScale_pos hρ c).ne' (localScale_pos hρ c).ne')
     rw [e] at h
-    exact h.congr fun z => by rw [sq, padScale_mul_div (localScale_ne hρ) z.2 rfl]
+    exact h.congr fun z => by rw [sq, padScale_mul_div (fun c => (localScale_pos hρ c).ne') z.2 rfl]
   dscale k _ := by
     have hm := (classMat_cls S S.tr k).trans (classMat_opp S S.tr k).symm
     have e : ρ (classWin S (cls S.mat S.tr k)) / (ρ (S.source (classMat S (cls S.mat S.tr k))) *
-        (localScale S ρ (cls S.mat S.tr k) * localScale S ρ (oppClass S.mat S.tr k))) = localTheta S ρ k := by
+        (localScale S ρ (cls S.mat S.tr k) * localScale S ρ (oppClass S.mat S.tr k))) = localTheta S S.tr ρ k := by
       rw [localScale, localScale, ← hm, div_mul_sqrt_div (hρ _) (hρ _) (hρ _)]
       rfl
     have h := tendsto_ratio_div hρ (classWin S (cls S.mat S.tr k)) (S.source (classMat S (cls S.mat S.tr k)))
-      (mul_ne_zero (localScale_ne hρ (cls S.mat S.tr k)) (localScale_ne hρ (oppClass S.mat S.tr k)))
+      (mul_ne_zero (localScale_pos hρ (cls S.mat S.tr k)).ne' (localScale_pos hρ (oppClass S.mat S.tr k)).ne')
     rw [e] at h
-    exact h.congr fun z => by rw [padScale_mul_div (localScale_ne hρ) z.2 hm]
+    exact h.congr fun z => by rw [padScale_mul_div (fun c => (localScale_pos hρ c).ne') z.2 hm]
   width k _ := eventually_outerWidth_le hρ _
 
 variable (S)
 
-/-- **The local VarDim theorem, Borel class 𝒫**: for a moment-free program with Borel polynomially bounded gates and
-    any transposes, a Borel polynomially bounded test ψ, ratios ρ > 0, ε > 0 and every s, there are a neighbourhood U
-    of ρ and K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − μ^ρ ψ_c| ≥ ε) ≤ K (min n)⁻ˢ at every positive profile n whose
-    minimum-normalised ratios lie in U; μ^ρ is the limit law at σ_c = √(ρ_w/ρ_s) and θ_k = √(ρ_in/ρ_out). -/
+/-- **The local VarDim theorem, Borel class 𝒫**: for a moment-free program (gates ignore their moment argument) with
+    Borel polynomially bounded gates and any transposes, a Borel polynomially bounded test ψ, ratios ρ > 0, ε > 0 and
+    every s, there are a neighbourhood U of ρ / min ρ and K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − realLimit ρ ψ_c| ≥ ε)
+    ≤ K (min n)⁻ˢ at every positive profile n whose minimum-normalised ratios n / min n lie in U. -/
 theorem vardim_borel_local_rate (P : MeasProgram S T)
     (hφ : ∀ k < T, PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) (c : C) {ψ : (Fin T → ℝ) → ℝ}
     (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
-    ∃ U ∈ 𝓝 ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) → minimumRatios n ∈ U →
-      law S n {W | ε ≤ |executedAverage S n c ψ W - ∫ u, classTest S c ψ u
-        ∂limLaw S.mat S.tr (fun a => localScale S ρ (cls S.mat S.tr a)) (rowGate S T) (localTheta S ρ) T|}
+    ∃ U ∈ 𝓝 fun b => ρ b / univ.inf' univ_nonempty ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
+      minimumRatios n ∈ U → law S n {W | ε ≤ |executedAverage S n c ψ W - S.realLimit ρ c ψ|}
         ≤ ENNReal.ofReal (K * (minDim n : ℝ) ^ (-(s : ℤ))) := by
-  obtain ⟨K, hK, h⟩ := vardimDesign_rate (fun _ _ => rfl) P (localScale_ne hρ) (localLimits hρ)
-    (polyClass (measurable_rowGate S P) (rowGate_mem S (fun _ => PolyBounded.const 0)
-      (fun hf r hr => hf.comp r hr) hφ)) c hψm (hψ.comp _ (norm_classTest_arg_le S c)) hε s
+  set m := univ.inf' univ_nonempty ρ
+  have hm0 : 0 < m := (lt_inf'_iff _).2 fun b _ => hρ b
+  have hρ' (b : C) : 0 < ρ b / m := div_pos (hρ b) hm0
+  have hT := polyClass (mat := S.mat) (tr := S.tr) (σ := fun a => localScale S (fun b => ρ b / m) (cls S.mat S.tr a))
+    (θ := localTheta S S.tr fun b => ρ b / m) (measurable_rowGate S P)
+    (rowGate_mem S (fun _ => PolyBounded.const 0) (fun hf r hr => hf.comp r hr) hφ)
+  obtain ⟨K, hK, h⟩ := vardimDesign_rate (fun _ _ => rfl) P (fun c => (localScale_pos hρ' c).ne') (localLimits hρ')
+    hT c hψm (hψ.comp _ (norm_classTest_arg_le S c)) hε s
+  have hc : S.realLimit (fun b => ρ b / m) c ψ = S.realLimit ρ c ψ := by
+    simp only [div_eq_inv_mul]
+    exact S.realLimit_smul ρ (inv_ne_zero hm0.ne') c ψ
+  rw [integral_limLaw_eq_realLimit S (fun _ _ => rfl) P hρ' hT c hψm, hc] at h
   obtain ⟨U, hU, hsub⟩ := mem_comap.1 h
   refine ⟨U, hU, K.toReal, ENNReal.toReal_nonneg, fun n hn hnU => (@hsub ⟨n, hn⟩ hnU).trans_eq ?_⟩
-  have hm : (0 : ℝ) < minDim n := Nat.cast_pos.2 (minDim_pos hn)
-  rw [zpow_neg, zpow_natCast, ← div_eq_mul_inv, ENNReal.ofReal_div_of_pos (pow_pos hm s),
-    ENNReal.ofReal_toReal hK, ENNReal.ofReal_pow hm.le, ENNReal.ofReal_natCast]
+  have hn0 : (0 : ℝ) < minDim n := Nat.cast_pos.2 (minDim_pos hn)
+  rw [zpow_neg, zpow_natCast, ← div_eq_mul_inv, ENNReal.ofReal_div_of_pos (pow_pos hn0 s),
+    ENNReal.ofReal_toReal hK, ENNReal.ofReal_pow hn0.le, ENNReal.ofReal_natCast]
 
 end TensorEngine.VardimReal.Forward

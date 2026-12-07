@@ -16,7 +16,8 @@ open TensorEngine.Programs
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ}
 
 /-- **Z is a function of Ẑ** (TP3 [N:125]): rows with the same Ẑ have the same Z. -/
-theorem zRow_congr (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a)) {K : ℕ} {ξ ξ' : Fin K → ℝ}
+theorem zRow_congr (hφm : ∀ a, Measurable (φ a)) {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) {K : ℕ} {ξ ξ' : Fin K → ℝ}
     (h : ∀ j : Fin K, zHat mat tr σ φ θ K j ξ = zHat mat tr σ φ θ K j ξ') :
     zRow mat tr σ φ θ K ξ = zRow mat tr σ φ θ K ξ' := by
   have key : ∀ k (hk : k < K), zRow mat tr σ φ θ K ξ ⟨k, hk⟩ = zRow mat tr σ φ θ K ξ' ⟨k, hk⟩ := by
@@ -24,7 +25,7 @@ theorem zRow_congr (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (
     induction k using Nat.strong_induction_on with
     | _ k ih =>
     intro hk
-    obtain ⟨b, hb⟩ := zRow_eq_zHat_add (σ := σ) (θ := θ) hφm hφ ⟨k, hk⟩
+    obtain ⟨b, hb⟩ := zRow_eq_zHat_add hφm hT ⟨k, hk⟩
     rw [hb ξ, hb ξ', h ⟨k, hk⟩]
     refine congrArg _ (sum_congr rfl fun t _ => congrArg _ ?_)
     simp only [xRow, inp, dite_eq_left ((t.1.isLt.trans hk).le)]
@@ -67,11 +68,13 @@ theorem zdot_identification (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, Poly
           ∫ ξ, xRow mat tr σ φ 1 K t ξ * xRow mat tr σ φ 1 K t' ξ ∂(stdPi K)) *ᵥ
             fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ 1 K t ξ * xRow mat tr σ φ 1 K k ξ ∂(stdPi K)) t
           * xRow mat tr σ φ 1 K t ξ := by
-  refine ⟨fun _ _ => zRow_congr hφm hφ, isGaussian_zHat K, fun j => integral_zHat K j, integral_zHat_mul hφm hφ,
+  have hT := polyClass (mat := mat) (tr := tr) (σ := σ) (θ := 1) hφm hφ
+  refine ⟨fun _ _ => zRow_congr hφm hT, isGaussian_zHat K, fun j => integral_zHat K j, integral_zHat_mul hφm hT,
     indepFun_zHat K, fun k => ?_⟩
-  obtain ⟨hsol, hpinv⟩ := dot_normal hφm hφ k
-  refine ⟨zRow_eq_zHat_add hφm hφ k, fun t => ?_, hsol, hpinv, hsol _ hpinv⟩
-  have h := adjoint (σ := σ) (θ := 1) hφm hφ (fun _ _ _ => rfl) k k.isLt t (t.1.isLt.trans k.isLt) t.2
+  obtain ⟨hsol, hpinv⟩ := dot_normal hφm hT (fun _ _ _ => rfl) k
+  rw [Pi.one_apply, one_smul] at hsol hpinv
+  refine ⟨zRow_eq_zHat_add hφm hT k, fun t => ?_, hsol, hpinv, hsol _ hpinv⟩
+  have h := adjoint hφm hT (fun _ _ _ => rfl) k k.isLt t (t.1.isLt.trans k.isLt) t.2
   rw [l2B_apply, l2B_apply, Pi.one_apply, one_mul] at h
   refine (integral_congr_ae (ae_of_all _ fun ξ => ?_)).trans h
   rw [coe_dotL]
