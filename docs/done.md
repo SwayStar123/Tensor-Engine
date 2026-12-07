@@ -2401,3 +2401,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the limit law (`VardimRate/Engine.lean`), `vardim_shared_step_witness`, `vardim_controlled_as_poly_profiles` (any
   coupling, max n ≤ (min n)^D), `vardim_feedback_forward_rate` (ratio-free forward centre); Borel-ψ failure and
   transposes for every centre sketched, unproved (tp1 9a#13).
+- **S5 Lemmas 4.9.2-3 (2026-12-07).** `nexort_scalar_partials`, `nexort_vector_partials`, `_random`: Avg feedback,
+  fixed initial scalars; `readout_partials` and `regular_outer` take draw-dependent scalar inputs; witness
+  `copied_raw_entry_partial`.

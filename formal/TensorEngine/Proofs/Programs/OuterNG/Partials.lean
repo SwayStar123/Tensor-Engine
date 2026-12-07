@@ -98,7 +98,7 @@ private def EntryBoundsAt {M d : ℕ} {ι : ℕ → Type} (m : ℕ → ℝ) (R q
       MomLe (prodLaw ν) (spd es (F n i c)) q (C * (1 + ‖c‖) ^ D)
 
 /-- Increasing either the coefficient or the degree enlarges the moment envelope. -/
-private theorem scalarEnvelope_mono {d : ℕ} (c : Fin d → ℝ) {C C' : ℝ} {D D' : ℕ}
+theorem scalarEnvelope_mono {d : ℕ} (c : Fin d → ℝ) {C C' : ℝ} {D D' : ℕ}
     (hC : C ≤ C') (hC' : 0 ≤ C') (hD : D ≤ D') :
     C * (1 + ‖c‖) ^ D ≤ C' * (1 + ‖c‖) ^ D' :=
   (mul_le_mul_of_nonneg_right hC (by positivity)).trans
@@ -464,7 +464,7 @@ structure RowRegular {M d : ℕ} (m : ℕ → ℝ) (F : ScalarFamily M d Fin) : 
     ParamTame m (fun n (e : Idx M n) c W => ∑ i, A n i c W * dir e (F n i c) W)
 
 /-- Changing row labels leaves the bounds uniform. -/
-private theorem ParamTame.reindex {M d : ℕ} {ι ι' : ℕ → Type} {m : ℕ → ℝ}
+theorem ParamTame.reindex {M d : ℕ} {ι ι' : ℕ → Type} {m : ℕ → ℝ}
     {F : ScalarFamily M d ι} (h : ParamTame m F) (g : ∀ n, ι' n → ι n) :
     ParamTame m (fun n i c W => F n (g n i) c W) := by
   refine ⟨fun n i => h.smooth n (g n i), fun l R q => ?_⟩
@@ -488,7 +488,7 @@ private theorem paramTame_pair {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
   exact paramTame_comp hf H hH
 
 /-- Pointwise products preserve the weighted moment bounds. -/
-private theorem ParamTame.mul {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
+theorem ParamTame.mul {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
     {F G : ScalarFamily M d ι} (hF : ParamTame m F) (hG : ParamTame m G) :
     ParamTame m (fun n i c W => F n i c W * G n i c W) :=
   paramTame_pair hF hG ((polySmooth_coord (0 : Fin 2)).mul (polySmooth_coord 1))
@@ -538,7 +538,7 @@ private theorem scalarPartial_const_cons {d : ℕ} (x : ℝ) (j : Fin d) (l : Li
   rw [scalarPartial, hp, hz]
 
 /-- Bounded labels can multiply a field without changing its dependence on the draw. -/
-private theorem paramTame_const {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
+theorem paramTame_const {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
     (v : ∀ n, ι n → ℝ) {C : ℝ} (hC : 0 ≤ C) (hv : ∀ n i, |v n i| ≤ C) :
     ParamTame (M := M) (d := d) m (fun n i _ _ => v n i) := by
   apply paramTame_fixed (fun n i _ => v n i) (fun _ _ => contDiff_const)
@@ -634,7 +634,7 @@ theorem regular_matvec {M d : ℕ} {m : ℕ → ℝ} (w : Fin M) (tr : Bool) (s 
   simp only [hdir, mul_add, Finset.sum_add_distrib, hforce, htrans]
 
 /-- An external coordinate has bounded first jets and vanishing higher jets. -/
-private theorem paramTame_coord {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ} (a : Fin d) :
+theorem paramTame_coord {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ} (a : Fin d) :
     ParamTame (M := M) (ι := ι) m (fun _ _ c _ => c a) := by
   apply paramTame_fixed (fun _ _ c => c a) (fun _ _ => contDiff_apply ℝ ℝ a)
   have hp (j : Fin d) : pdv (fun c => c a) j = fun _ => (Pi.single j (1 : ℝ) : Fin d → ℝ) a := by
@@ -659,6 +659,20 @@ private theorem paramTame_coord {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ
       refine ⟨0, 0, fun _ _ c => ?_⟩
       rw [scalarPartial, hp, scalarPartial_const_cons]
       simp
+
+/-- Draw-dependent scalar inputs: tame, and every scaled entry derivative gains 1/n (Lemma 4.9.3's induction form). -/
+structure ScalarInputs {M d₀ d : ℕ} (m : ℕ → ℝ) (S : Fin d → ScalarFamily M d₀ (fun _ => Unit)) : Prop where
+  values : ∀ a, ParamTame m (S a)
+  gain : ∀ a, ParamTame m (fun n (e : Idx M n) c W => (n : ℝ) * dir e (S a n () c) W)
+
+/-- External scalars read directly do not depend on the draw. -/
+theorem scalarInputs_coord {M d : ℕ} (m : ℕ → ℝ) :
+    ScalarInputs (M := M) m (fun (a : Fin d) _ _ c _ => c a) := by
+  refine ⟨fun a => paramTame_coord a, fun a => ?_⟩
+  convert paramTame_const (M := M) (d := d) (ι := Idx M) (m := m) (fun _ _ => (0 : ℝ)) le_rfl
+    (fun _ _ => by simp) using 1
+  funext n e c W
+  simp [dir]
 
 /-- The number of summands is fixed independently of width. -/
 private theorem paramTame_sum {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ} {J : Type} [Fintype J]
@@ -705,70 +719,99 @@ private theorem sum_fixedSlot {n r : ℕ} (t : Option (Fin r)) (B : (Option (Fin
       simp only [f, ht, div_eq_mul_inv, Finset.sum_mul]
       exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun β _ => by ring
 
-/-- Fixing any differentiated slot leaves exactly r free indices [TP4b:1037-1040]. -/
-theorem regular_outer {M d k : ℕ} {m : ℕ → ℝ} (P : ScalarKernels d)
-    (hs : PolySmooth (flatKernel P k)) (F : Fin (k + k) → ScalarFamily M d Fin)
-    (h : ∀ j, RowRegular m (F j)) :
+/-- Fixing any differentiated slot leaves exactly r free indices [TP4b:1037-1040]; draw-dependent scalar slots add
+    a pull term, an average times their gain. -/
+theorem regular_outer {M d₀ d k : ℕ} {m : ℕ → ℝ} (P : ScalarKernels d)
+    (hs : PolySmooth (flatKernel P k)) {S : Fin d → ScalarFamily M d₀ (fun _ => Unit)} (hS : ScalarInputs m S)
+    (F : Fin (k + k) → ScalarFamily M d₀ Fin) (h : ∀ j, RowRegular m (F j)) :
     RowRegular m (fun n i c W => (∑ β : Fin (P.order k) → Fin n,
-      P.kernel c k (fun j => F j n i c W) (fun t j => F j n (β t) c W)) / (n : ℝ) ^ P.order k) := by
+      P.kernel (fun a => S a n () c W) k (fun j => F j n i c W) (fun t j => F j n (β t) c W)) /
+        (n : ℝ) ^ P.order k) := by
   classical
   let r := P.order k
   let J := Option (Fin r) × Fin (k + k)
   let e := Fintype.equivFin (KernelIndex d k r)
   let E (n : ℕ) := (Equiv.piOptionEquivProd (β := fun _ : Option (Fin r) => Fin n)).symm
-  let input : KernelIndex d k r → ScalarFamily M d (fun n => Option (Fin r) → Fin n) := fun a => match a with
-    | .inl a => fun _ _ c _ => c a
+  let input : KernelIndex d k r → ScalarFamily M d₀ (fun n => Option (Fin r) → Fin n) := fun a => match a with
+    | .inl a => fun n _ c W => S a n () c W
     | .inr a => fun n p c W => F a.2 n (p a.1) c W
   have hinput (a : KernelIndex d k r) : ParamTame m (input a) := by
     cases a with
-    | inl a => exact paramTame_coord a
+    | inl a => exact (hS.values a).reindex (fun _ _ => ())
     | inr a => exact (h a.2).values.reindex (fun n (p : Option (Fin r) → Fin n) => p a.1)
-  let X : Fin (Fintype.card (KernelIndex d k r)) → ScalarFamily M d (fun n => Option (Fin r) → Fin n) :=
+  let X : Fin (Fintype.card (KernelIndex d k r)) → ScalarFamily M d₀ (fun n => Option (Fin r) → Fin n) :=
     fun a => input (e.symm a)
-  let Y : ScalarFamily M d (fun n => Fin n × (Fin r → Fin n)) :=
+  let Y : ScalarFamily M d₀ (fun n => Fin n × (Fin r → Fin n)) :=
     fun n p c W => flatKernel P k (fun a => X a n (E n p) c W)
   have hY : ParamTame m Y := (paramTame_comp hs X (fun a => hinput (e.symm a))).reindex fun n p => E n p
-  have hY_eq (n : ℕ) (i : Fin n) (β : Fin r → Fin n) (c : Fin d → ℝ) (W : Idx M n → ℝ) :
-      Y n (i, β) c W = P.kernel c k (fun j => F j n i c W) (fun t j => F j n (β t) c W) := by
+  have hY_eq (n : ℕ) (i : Fin n) (β : Fin r → Fin n) (c : Fin d₀ → ℝ) (W : Idx M n → ℝ) :
+      Y n (i, β) c W =
+        P.kernel (fun a => S a n () c W) k (fun j => F j n i c W) (fun t j => F j n (β t) c W) := by
     simp [Y, flatKernel, unflatten, X, e, input, E, Equiv.piOptionEquivProd, r]
   have hcard (n : ℕ) : (Fintype.card (Fin r → Fin n) : ℝ) = (n : ℝ) ^ r := by
     simp only [Fintype.card_fun, Fintype.card_fin, Nat.cast_pow]
-  let G : ScalarFamily M d Fin := fun n i c W => (∑ β, Y n (i, β) c W) / (n : ℝ) ^ r
+  let G : ScalarFamily M d₀ Fin := fun n i c W => (∑ β, Y n (i, β) c W) / (n : ℝ) ^ r
   have hG : G = (fun n i c W => (∑ β : Fin (P.order k) → Fin n,
-      P.kernel c k (fun j => F j n i c W) (fun t j => F j n (β t) c W)) / (n : ℝ) ^ P.order k) := by
+      P.kernel (fun a => S a n () c W) k (fun j => F j n i c W) (fun t j => F j n (β t) c W)) /
+        (n : ℝ) ^ P.order k) := by
     funext n i c W
     simp only [G, hY_eq, r]
   rw [← hG]
   refine ⟨?_, fun A hA => ?_⟩
   · have hy := paramTame_average Y hY
     simpa only [G, hcard] using hy
-  let B (a : J) : ScalarFamily M d (fun n => Option (Fin r) → Fin n) := fun n p c W =>
+  -- Row slots: the transpose Jacobian of each differentiated row.
+  let B (a : J) : ScalarFamily M d₀ (fun n => Option (Fin r) → Fin n) := fun n p c W =>
     A n (p none) c W * pdv (flatKernel P k) (e (.inr a)) (fun b => X b n p c W)
   have hB (a : J) : ParamTame m (B a) :=
     (hA.reindex fun _ p => p none).mul (paramTame_comp (hs.pdv (e (.inr a))) X (fun b => hinput (e.symm b)))
-  let Q (a : J) : ScalarFamily M d Fin := fun n i c W =>
+  let Q (a : J) : ScalarFamily M d₀ Fin := fun n i c W =>
     (∑ β, B a n (fixedSlot a.1 (i, β)) c W) / (n : ℝ) ^ r
   have hQ (a : J) : ParamTame m (Q a) := by
     have h := paramTame_average (β := fun n => Fin r → Fin n)
       (fun n p c W => B a n (fixedSlot a.1 p) c W) ((hB a).reindex fun _ p => fixedSlot a.1 p)
     simpa only [Q, hcard] using h
-  let L (a : J) : ScalarFamily M d (Idx M) := fun n u c W =>
+  let L (a : J) : ScalarFamily M d₀ (Idx M) := fun n u c W =>
     ∑ i, Q a n i c W * dir u (F a.2 n i c) W
-  have hL := paramTame_sum L (fun a => (h a.2).pull (Q a) (hQ a))
+  -- Scalar slots: one average over every row and summed tuple, times the slot's gain.
+  let Bs (a : Fin d) : ScalarFamily M d₀ (fun n => Option (Fin r) → Fin n) := fun n p c W =>
+    A n (p none) c W * pdv (flatKernel P k) (e (.inl a)) (fun b => X b n p c W)
+  have hBs (a : Fin d) : ParamTame m (Bs a) :=
+    (hA.reindex fun _ p => p none).mul (paramTame_comp (hs.pdv (e (.inl a))) X (fun b => hinput (e.symm b)))
+  let Qs (a : Fin d) : ScalarFamily M d₀ Fin := fun n i c W => (∑ β, Bs a n (E n (i, β)) c W) / (n : ℝ) ^ r
+  have hQs (a : Fin d) : ParamTame m (Qs a) := by
+    have h := paramTame_average (β := fun n => Fin r → Fin n)
+      (fun n p c W => Bs a n (E n p) c W) ((hBs a).reindex fun n p => E n p)
+    simpa only [Qs, hcard] using h
+  let Ms (a : Fin d) : ScalarFamily M d₀ (fun _ => Unit) := fun n _ c W => (∑ i, Qs a n i c W) / n
+  have hMs (a : Fin d) : ParamTame m (Ms a) := by
+    have h := paramTame_average (ι := fun _ => Unit) (β := Fin)
+      (fun n (p : Unit × Fin n) c W => Qs a n p.2 c W) ((hQs a).reindex fun n (p : Unit × Fin n) => p.2)
+    simpa only [Ms, Fintype.card_fin] using h
+  let Ls (a : Fin d) : ScalarFamily M d₀ (Idx M) := fun n u c W =>
+    Ms a n () c W * ((n : ℝ) * dir u (S a n () c) W)
+  have hL := paramTame_sum (Sum.elim L Ls) fun a => by
+    cases a with
+    | inl a => exact (h a.2).pull (Q a) (hQ a)
+    | inr a => exact ((hMs a).reindex fun _ _ => ()).mul (hS.gain a)
   suffices heq : (fun n (u : Idx M n) c W => ∑ i, A n i c W * dir u (G n i c) W) =
-      (fun n u c W => ∑ a, L a n u c W) by
+      (fun n u c W => ∑ a, Sum.elim L Ls a n u c W) by
     rw [heq]
     exact hL
   funext n u c W
   let z : ℝ := (n : ℝ) ^ r
   let weight (a : J) (p : Option (Fin r) → Fin n) :=
     pdv (flatKernel P k) (e (.inr a)) (fun b => X b n p c W)
+  let sweight (a : Fin d) (p : Option (Fin r) → Fin n) :=
+    pdv (flatKernel P k) (e (.inl a)) (fun b => X b n p c W)
   let D (a : J) (i : Fin n) := dir u (F a.2 n i c) W
+  let dS (a : Fin d) := dir u (S a n () c) W
   have hX (p : Option (Fin r) → Fin n) (a : Fin (Fintype.card (KernelIndex d k r))) :
       ContDiff ℝ ∞ (X a n p c) := ((hinput (e.symm a)).smooth n p).comp
         (contDiff_const.prodMk contDiff_id)
   have hYd (i : Fin n) (β : Fin r → Fin n) : dir u (Y n (i, β) c) W =
-      ∑ a : J, weight a (E n (i, β)) * D a (E n (i, β) a.1) := by
+      ∑ a : Fin d, sweight a (E n (i, β)) * dS a +
+        ∑ a : J, weight a (E n (i, β)) * D a (E n (i, β) a.1) := by
     let p := E n (i, β)
     calc
       _ = ∑ a, pdv (flatKernel P k) a (fun b => X b n p c W) * dir u (X a n p c) W :=
@@ -779,59 +822,73 @@ theorem regular_outer {M d k : ℕ} {m : ℕ → ℝ} (P : ScalarKernels d)
         simp only [Equiv.apply_symm_apply, X]
       _ = _ := by
         rw [Fintype.sum_sum_type]
-        simp only [input, dir, fderiv_const_apply, ContinuousLinearMap.zero_apply, mul_zero, Finset.sum_const_zero,
-          zero_add, weight, D, p]
-        rfl
   have hGd (i : Fin n) : dir u (G n i c) W =
-      (∑ β, ∑ a : J, weight a (E n (i, β)) * D a (E n (i, β) a.1)) / z := by
+      (∑ β, ∑ a : J, weight a (E n (i, β)) * D a (E n (i, β) a.1)) / z +
+        ∑ a : Fin d, (∑ β, sweight a (E n (i, β))) / z * dS a := by
     have hy (β : Fin r → Fin n) : ContDiff ℝ ∞ (Y n (i, β) c) :=
       (hY.smooth n (i, β)).comp (contDiff_const.prodMk contDiff_id)
     have hg : G n i c = fun V => z⁻¹ * ∑ β, Y n (i, β) c V := by
       funext V
       exact div_eq_inv_mul _ _
     rw [hg, dir_const_mul _ (ContDiff.sum fun β _ => hy β), dir_sum _ (fun β _ => hy β) u]
-    simp only [hYd, div_eq_inv_mul]
+    simp only [hYd, Finset.sum_add_distrib, mul_add, div_eq_inv_mul, Finset.mul_sum, Finset.sum_mul]
+    rw [add_comm, Finset.sum_comm (s := Finset.univ) (t := Finset.univ)
+      (f := fun β (a : Fin d) => z⁻¹ * (sweight a (E n (i, β)) * dS a))]
+    congr 1
+    exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun β _ => by ring
   let term (i : Fin n) (β : Fin r → Fin n) (a : J) := B a n (E n (i, β)) c W * D a (E n (i, β) a.1)
   have hanchor (i : Fin n) (β : Fin r → Fin n) : E n (i, β) none = i := rfl
-  change (∑ i, A n i c W * dir u (G n i c) W) = ∑ a : J, ∑ i, Q a n i c W * D a i
-  calc
-    _ = (∑ i, ∑ β, ∑ a : J, term i β a) / z := by
-      simp only [hGd, term, B, weight, hanchor, div_eq_mul_inv, Finset.mul_sum, Finset.sum_mul]
-      exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun β _ =>
-        Finset.sum_congr rfl fun a _ => by ring
-    _ = (∑ a : J, ∑ i, ∑ β, term i β a) / z := by
-      congr 1
-      calc
-        _ = ∑ i, ∑ a : J, ∑ β, term i β a := Finset.sum_congr rfl fun i _ => Finset.sum_comm
-        _ = _ := Finset.sum_comm
-    _ = _ := by
-      rw [Finset.sum_div]
-      exact Finset.sum_congr rfl fun a _ => sum_fixedSlot a.1 (fun p => B a n p c W) (D a) z
+  have hn : (n : ℝ) ≠ 0 := (Nat.cast_pos.2 (Nat.zero_lt_of_lt u.2.1.isLt)).ne'
+  rw [Fintype.sum_sum_type]
+  change (∑ i, A n i c W * dir u (G n i c) W) =
+    (∑ a : J, ∑ i, Q a n i c W * D a i) + ∑ a : Fin d, Ms a n () c W * ((n : ℝ) * dS a)
+  simp only [hGd, mul_add, Finset.sum_add_distrib]
+  congr 1
+  · calc
+      _ = (∑ i, ∑ β, ∑ a : J, term i β a) / z := by
+        simp only [term, B, weight, hanchor, div_eq_mul_inv, Finset.mul_sum, Finset.sum_mul]
+        exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun β _ =>
+          Finset.sum_congr rfl fun a _ => by ring
+      _ = (∑ a : J, ∑ i, ∑ β, term i β a) / z := by
+        congr 1
+        calc
+          _ = ∑ i, ∑ a : J, ∑ β, term i β a := Finset.sum_congr rfl fun i _ => Finset.sum_comm
+          _ = _ := Finset.sum_comm
+      _ = _ := by
+        rw [Finset.sum_div]
+        exact Finset.sum_congr rfl fun a _ => sum_fixedSlot a.1 (fun p => B a n p c W) (D a) z
+  · have hcancel (x y : ℝ) : x / n * ((n : ℝ) * y) = x * y := by
+      field_simp
+    simp only [Ms, Qs, Bs, sweight, hanchor, hcancel, Finset.mul_sum, Finset.sum_div, Finset.sum_mul]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun i _ =>
+      Finset.sum_congr rfl fun β _ => by ring
 
 /-- The encoded rows have uniform jets for each fixed smooth prefix [TP4b:5460-5475]. -/
-theorem regular_prefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) (hs : SmoothPrefix P K)
-    (m : ℕ → ℝ) (j : Fin (K + K)) :
-    RowRegular m (fun n i c W => P.rows K c n W i j) := by
+theorem regular_prefix {M d₀ d : ℕ} (P : ScalarProgram M d) (K : ℕ) (hs : SmoothPrefix P K)
+    {m : ℕ → ℝ} {S : Fin d → ScalarFamily M d₀ (fun _ => Unit)} (hS : ScalarInputs m S) (j : Fin (K + K)) :
+    RowRegular m (fun n i c W => P.rows K (fun a => S a n () c W) n W i j) := by
   induction K with
   | zero => exact Fin.elim0 j
   | succ K ih =>
-    let R (a : Fin (K + K)) : ScalarFamily M d Fin := fun n i c W => P.rows K c n W i a
+    let σ (n : ℕ) (c : Fin d₀ → ℝ) (W : Idx M n → ℝ) : Fin d → ℝ := fun a => S a n () c W
+    let R (a : Fin (K + K)) : ScalarFamily M d₀ Fin := fun n i c W => P.rows K (σ n c W) n W i a
     have hR (a : Fin (K + K)) : RowRegular m (R a) :=
       ih (fun k hk => hs k (Nat.lt_succ_of_lt hk)) a
-    let G (n : ℕ) (c : Fin d → ℝ) (W : Idx M n → ℝ) :=
-      Outer.exG P.mat P.tr P.scale P.order (P.kernel c) n K W
-    let H : ScalarFamily M d Fin := fun n i c W => Outer.reg P.order (P.kernel c) (G n c W) K i
+    let G (n : ℕ) (c : Fin d₀ → ℝ) (W : Idx M n → ℝ) :=
+      Outer.exG P.mat P.tr P.scale P.order (P.kernel (σ n c W)) n K W
+    let H : ScalarFamily M d₀ Fin := fun n i c W => Outer.reg P.order (P.kernel (σ n c W)) (G n c W) K i
     have hH : RowRegular m H := by
       have heq : H = (fun n i c W => (∑ β : Fin (P.order K) → Fin n,
-          P.kernel c K (fun a => R a n i c W) (fun t a => R a n (β t) c W)) / (n : ℝ) ^ P.order K) := by
+          P.kernel (σ n c W) K (fun a => R a n i c W) (fun t a => R a n (β t) c W)) / (n : ℝ) ^ P.order K) := by
         funext n i c W
-        exact Outer.reg_of_le P.order (P.kernel c) (G n c W) le_rfl i
+        exact Outer.reg_of_le P.order (P.kernel (σ n c W)) (G n c W) le_rfl i
       rw [heq]
-      exact regular_outer P.toScalarKernels (hs K (Nat.lt_succ_self K)) R hR
-    let Z : ScalarFamily M d Fin := fun n i c W =>
+      exact regular_outer P.toScalarKernels (hs K (Nat.lt_succ_self K)) hS R hR
+    let Z : ScalarFamily M d₀ Fin := fun n i c W =>
       P.scale K * (∑ j, (if P.tr K then W (P.mat K, j, i) else W (P.mat K, i, j)) * H n j c W) / Real.sqrt n
     have hZ : RowRegular m Z := regular_matvec (P.mat K) (P.tr K) (P.scale K) H hH
-    have hop (n : ℕ) (i : Fin n) (c : Fin d → ℝ) (W : Idx M n → ℝ) :
+    have hop (n : ℕ) (i : Fin n) (c : Fin d₀ → ℝ) (W : Idx M n → ℝ) :
         (if P.tr K then Ops.linearT (1 / Real.sqrt n) (blk W (P.mat K)) (fun j => P.scale K * H n j c W)
           else Ops.linear (1 / Real.sqrt n) (blk W (P.mat K)) (fun j => P.scale K * H n j c W)) i =
           Z n i c W := by
@@ -839,23 +896,24 @@ theorem regular_prefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) (hs : Smoot
         simp only [ht, Bool.false_eq_true, ↓reduceIte, Ops.linear_apply, Ops.linearT_apply, blk,
           Z, div_eq_mul_inv, one_mul, Finset.mul_sum, Finset.sum_mul] <;>
         exact Finset.sum_congr rfl fun j _ => by ring
-    have hG (n : ℕ) (c : Fin d → ℝ) (W : Idx M n → ℝ) :
-        Outer.exG P.mat P.tr P.scale P.order (P.kernel c) n (K + 1) W =
+    have hG (n : ℕ) (c : Fin d₀ → ℝ) (W : Idx M n → ℝ) :
+        Outer.exG P.mat P.tr P.scale P.order (P.kernel (σ n c W)) n (K + 1) W =
           fun i => Fin.snoc (α := fun _ => ℝ) (G n c W i) (Z n i c W) := by
       change (fun i => Fin.snoc (α := fun _ => ℝ) (G n c W i)
         ((if P.tr K then Ops.linearT (1 / Real.sqrt n) (blk W (P.mat K))
-            (GenX.xin (Outer.xO P.order (P.kernel c) P.scale) (G n c W) K)
+            (GenX.xin (Outer.xO P.order (P.kernel (σ n c W)) P.scale) (G n c W) K)
           else Ops.linear (1 / Real.sqrt n) (blk W (P.mat K))
-            (GenX.xin (Outer.xO P.order (P.kernel c) P.scale) (G n c W) K)) i)) = _
+            (GenX.xin (Outer.xO P.order (P.kernel (σ n c W)) P.scale) (G n c W) K)) i)) = _
       rw [Outer.xin_xO P.scale (G n c W) le_rfl]
       exact funext fun i => congrArg (Fin.snoc (α := fun _ => ℝ) (G n c W i)) (hop n i c W)
-    have hreg (n : ℕ) (c : Fin d → ℝ) (W : Idx M n → ℝ) (b : ℕ) (hb : b ≤ K) :
-        Outer.reg P.order (P.kernel c) (Outer.exG P.mat P.tr P.scale P.order (P.kernel c) n (K + 1) W) b =
-          Outer.reg P.order (P.kernel c) (G n c W) b := by
+    have hreg (n : ℕ) (c : Fin d₀ → ℝ) (W : Idx M n → ℝ) (b : ℕ) (hb : b ≤ K) :
+        Outer.reg P.order (P.kernel (σ n c W))
+            (Outer.exG P.mat P.tr P.scale P.order (P.kernel (σ n c W)) n (K + 1) W) b =
+          Outer.reg P.order (P.kernel (σ n c W)) (G n c W) b := by
       rw [hG]
       exact Outer.reg_snoc (G n c W) (fun i => Z n i c W) b hb
-    have hrow (n : ℕ) (i : Fin n) (c : Fin d → ℝ) (W : Idx M n → ℝ) :
-        P.rows (K + 1) c n W i = Fin.append
+    have hrow (n : ℕ) (i : Fin n) (c : Fin d₀ → ℝ) (W : Idx M n → ℝ) :
+        P.rows (K + 1) (σ n c W) n W i = Fin.append
           (Fin.snoc (α := fun _ => ℝ) (fun b : Fin K => R (Fin.castAdd K b) n i c W) (Z n i c W))
           (Fin.snoc (α := fun _ => ℝ) (fun b : Fin K => R (Fin.natAdd K b) n i c W) (H n i c W)) := by
       funext b
@@ -867,6 +925,7 @@ theorem regular_prefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) (hs : Smoot
           exact congrFun (hreg n c W a a.isLt.le) i
         · rw [Fin.snoc_last]
           exact congrFun (hreg n c W K le_rfl) i
+    change RowRegular m (fun n i c W => P.rows (K + 1) (σ n c W) n W i j)
     simp only [hrow]
     refine Fin.addCases (fun a => ?_) (fun a => ?_) j
     · rcases Fin.eq_castSucc_or_eq_last a with ⟨a, rfl⟩ | rfl
@@ -876,17 +935,20 @@ theorem regular_prefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) (hs : Smoot
       · simpa only [Fin.append_right, Fin.snoc_castSucc] using hR (Fin.natAdd K a)
       · simpa only [Fin.append_right, Fin.snoc_last] using hH
 
-/-- Holding the external scalars fixed, every nonempty scaled entry derivative gains 1/n [TP4b:5484-5495]. -/
-theorem readout_partials {M d K : ℕ} (P : ScalarProgram M d) (hs : SmoothPrefix P K)
-    {f : (Fin (K + K) → ℝ) → ℝ} (hf : PolySmooth f) (m : ℕ → ℝ) :
-    ParamTame m (fun n (_ : Unit) c W => P.avg f c n W) ∧
-    ParamTame m (fun n (e : Idx M n) c W => (n : ℝ) * dir e (P.avg f c n) W) := by
-  let row : Fin (K + K) → ScalarFamily M d Fin := fun j n i c W => P.rows K c n W i j
-  have hrow (j : Fin (K + K)) : RowRegular m (row j) := regular_prefix P K hs m j
-  let test : ScalarFamily M d Fin := fun n i c W => f (fun j => row j n i c W)
+/-- An Avg of scalar inputs with the gain is again one: tame, and every nonempty scaled entry derivative gains 1/n,
+    total derivative through the inputs included [TP4b:5484-5495]. -/
+theorem readout_partials {M d₀ d K : ℕ} (P : ScalarProgram M d) (hs : SmoothPrefix P K)
+    {f : (Fin (K + K) → ℝ) → ℝ} (hf : PolySmooth f) {m : ℕ → ℝ}
+    {S : Fin d → ScalarFamily M d₀ (fun _ => Unit)} (hS : ScalarInputs m S) :
+    ParamTame m (fun n (_ : Unit) c W => P.avg f (fun a => S a n () c W) n W) ∧
+    ParamTame m (fun n (e : Idx M n) c W =>
+      (n : ℝ) * dir e (fun V => P.avg f (fun a => S a n () c V) n V) W) := by
+  let row : Fin (K + K) → ScalarFamily M d₀ Fin := fun j n i c W => P.rows K (fun a => S a n () c W) n W i j
+  have hrow (j : Fin (K + K)) : RowRegular m (row j) := regular_prefix P K hs hS j
+  let test : ScalarFamily M d₀ Fin := fun n i c W => f (fun j => row j n i c W)
   have htest : ParamTame m test := paramTame_comp hf row (fun j => (hrow j).values)
   constructor
-  · let terms : ScalarFamily M d (fun n => Unit × Fin n) := fun n i => test n i.2
+  · let terms : ScalarFamily M d₀ (fun n => Unit × Fin n) := fun n i => test n i.2
     have hterms : ParamTame m terms := by
       refine ⟨fun n i => htest.smooth n i.2, ?_⟩
       intro l R q
@@ -894,17 +956,18 @@ theorem readout_partials {M d K : ℕ} (P : ScalarProgram M d) (hs : SmoothPrefi
       exact ⟨C, D, fun n i => hC n i.2⟩
     simpa only [terms, test, row, ScalarProgram.avg, Fintype.card_fin] using
       paramTame_average (ι := fun _ => Unit) (β := Fin) terms hterms
-  · let cotangent (j : Fin (K + K)) : ScalarFamily M d Fin :=
+  · let cotangent (j : Fin (K + K)) : ScalarFamily M d₀ Fin :=
       fun n i c W => pdv f j (fun a => row a n i c W)
     have hcotangent (j : Fin (K + K)) : ParamTame m (cotangent j) :=
       paramTame_comp (hf.pdv j) row (fun a => (hrow a).values)
-    let pullback (j : Fin (K + K)) : ScalarFamily M d (Idx M) :=
+    let pullback (j : Fin (K + K)) : ScalarFamily M d₀ (Idx M) :=
       fun n e c W => ∑ i, cotangent j n i c W * dir e (row j n i c) W
     have hpullback (j : Fin (K + K)) : ParamTame m (pullback j) :=
       (hrow j).pull (cotangent j) (hcotangent j)
     have hsum : PolySmooth (fun v : Fin (K + K) → ℝ => ∑ j, v j) :=
       PolySmooth.sum Finset.univ (fun j _ => polySmooth_coord j)
-    have hscaled : (fun n (e : Idx M n) c W => (n : ℝ) * dir e (P.avg f c n) W) =
+    have hscaled : (fun n (e : Idx M n) c W =>
+        (n : ℝ) * dir e (fun V => P.avg f (fun a => S a n () c V) n V) W) =
         (fun n e c W => ∑ j, pullback j n e c W) := by
       funext n e c W
       have hn : (0 : ℝ) < n := Nat.cast_pos.2 (Nat.zero_lt_of_lt e.2.1.isLt)
@@ -914,11 +977,11 @@ theorem readout_partials {M d K : ℕ} (P : ScalarProgram M d) (hs : SmoothPrefi
         ((hrow j).values.smooth n i).comp hfix
       have htest_fixed (i : Fin n) : ContDiff ℝ ∞ (test n i c) :=
         (htest.smooth n i).comp hfix
-      have havg : P.avg f c n = fun B => (n : ℝ)⁻¹ * ∑ i, test n i c B := by
+      have havg : (fun V => P.avg f (fun a => S a n () c V) n V) = fun B => (n : ℝ)⁻¹ * ∑ i, test n i c B := by
         funext B
         simp only [ScalarProgram.avg, test, row, div_eq_inv_mul]
       calc
-        (n : ℝ) * dir e (P.avg f c n) W = ∑ i, dir e (test n i c) W := by
+        (n : ℝ) * dir e (fun V => P.avg f (fun a => S a n () c V) n V) W = ∑ i, dir e (test n i c) W := by
           rw [havg, dir_const_mul _ (ContDiff.sum fun i _ => htest_fixed i) e,
             dir_sum _ (fun i _ => htest_fixed i) e, ← mul_assoc, mul_inv_cancel₀ hn.ne', one_mul]
         _ = ∑ i, ∑ j, cotangent j n i c W * dir e (row j n i c) W := by
@@ -928,37 +991,58 @@ theorem readout_partials {M d K : ℕ} (P : ScalarProgram M d) (hs : SmoothPrefi
     rw [hscaled]
     exact paramTame_comp hsum pullback hpullback
 
-/-- Broadcast and average one normalized matrix entry supplied as the initial scalar. -/
-def copiedEntry {n : ℕ} (e : Idx 1 n) (B : Idx 1 n → ℝ) : ℝ :=
-  (copyProgram 1 0 (0 : Fin 1)).avg (K := 1) copyTest
-    (fun _ => (Real.sqrt n)⁻¹ * B e) ((fun _ => Fin.elim0), B)
+/-- Broadcast and average one scaled matrix entry supplied as the initial scalar. -/
+def copiedEntry {n : ℕ} (s : ℝ) (e : Idx 1 n) (B : Idx 1 n → ℝ) : ℝ :=
+  (copyProgram 1 0 (0 : Fin 1)).avg (K := 1) copyTest (fun _ => s * B e) ((fun _ => Fin.elim0), B)
 
--- [TP4b:5486,5490] "and any scalar $c$ of the program," and "\EV \left|\partial^\PP c \right|^p = O(n^{-p})".
-/-- The supplied input is ±1/√n a.s., yet differentiating through it gives first absolute derivative moment one. -/
-theorem copied_entry_partial {n : ℕ} (hn : 0 < n) (e : Idx 1 n) :
-    (∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |(Real.sqrt n)⁻¹ * B e| = (Real.sqrt n)⁻¹) ∧
-      dir e (copiedEntry e) = (fun _ => 1) ∧
-      (∫ B, |dir e (copiedEntry e) B| ∂prodLaw ((rademacherEntries 1).law n)) = 1 := by
+/-- The program returns its input, so differentiating through it differentiates the entry. -/
+private theorem dir_copiedEntry {n : ℕ} (hn : 0 < n) (s : ℝ) (e : Idx 1 n) :
+    dir e (copiedEntry s e) = fun _ => s * Real.sqrt n := by
+  have hcopy : copiedEntry s e = (fun B => s * B e) := by
+    funext B
+    exact (copy_values 1 0 (0 : Fin 1) _).1 n hn _
+  rw [hcopy, dir_const_mul _ (contDiff_apply ℝ ℝ e), dir_coord]
+  simp
+
+/-- Every Rademacher entry is ±1 almost surely. -/
+private theorem rademacher_abs_entry {n : ℕ} (e : Idx 1 n) :
+    ∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |B e| = 1 := by
   have hdirac (a : ℝ) (ha : |a| = 1) : ∀ᵐ x ∂Measure.dirac a, |x| = 1 := by
     rw [ae_dirac_eq]
     exact Filter.eventually_pure.2 ha
   have hsign : ∀ᵐ x ∂rademacher, |x| = 1 :=
     ae_add_measure_iff.2 ⟨Measure.ae_smul_measure (hdirac 1 abs_one) _,
       Measure.ae_smul_measure (hdirac (-1) (by norm_num)) _⟩
-  have hinput : ∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n),
-      |(Real.sqrt n)⁻¹ * B e| = (Real.sqrt n)⁻¹ := by
-    change ∀ᵐ B ∂Measure.pi (fun _ : Idx 1 n => rademacher), _
-    filter_upwards [Measure.tendsto_eval_ae_ae.eventually hsign] with B hB
-    rw [abs_mul, hB, mul_one, abs_of_nonneg (inv_nonneg.2 (Real.sqrt_nonneg _))]
-  have hcopy : copiedEntry e = (fun B => (Real.sqrt n)⁻¹ * B e) := by
-    funext B
-    exact (copy_values 1 0 (0 : Fin 1) _).1 n hn _
-  have hdir : dir e (copiedEntry e) = fun _ => 1 := by
-    rw [hcopy, dir_const_mul _ (contDiff_apply ℝ ℝ e), dir_coord]
+  change ∀ᵐ B ∂Measure.pi (fun _ : Idx 1 n => rademacher), _
+  filter_upwards [Measure.tendsto_eval_ae_ae.eventually hsign] with B hB
+  exact hB
+
+-- [TP4b:5486,5490] "and any scalar $c$ of the program," and "\EV \left|\partial^\PP c \right|^p = O(n^{-p})".
+/-- The supplied input is ±1/√n a.s., yet differentiating through it gives first absolute derivative moment one. -/
+theorem copied_entry_partial {n : ℕ} (hn : 0 < n) (e : Idx 1 n) :
+    (∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |(Real.sqrt n)⁻¹ * B e| = (Real.sqrt n)⁻¹) ∧
+      dir e (copiedEntry (Real.sqrt n)⁻¹ e) = (fun _ => 1) ∧
+      (∫ B, |dir e (copiedEntry (Real.sqrt n)⁻¹ e) B| ∂prodLaw ((rademacherEntries 1).law n)) = 1 := by
+  have hdir : dir e (copiedEntry (Real.sqrt n)⁻¹ e) = fun _ => 1 := by
+    rw [dir_copiedEntry hn]
     simp [(Real.sqrt_pos.2 (Nat.cast_pos.2 hn)).ne']
-  refine ⟨hinput, hdir, ?_⟩
+  refine ⟨?_, hdir, ?_⟩
+  · filter_upwards [rademacher_abs_entry e] with B hB
+    rw [abs_mul, hB, mul_one, abs_of_nonneg (inv_nonneg.2 (Real.sqrt_nonneg _))]
   rw [hdir]
   change (∫ _ : Idx 1 n → ℝ, |(1 : ℝ)| ∂iidLaw rademacher 1 n) = 1
+  simp
+
+-- [TP4b:5464] "\sup_{\aalpha \in [n]^r} \EV \left|\partial^\PP \psi(\gb_{\alpha_1}; \cdots; \gb_{\alpha_r}; \cc)\right|^p
+--   = O(1)".
+/-- Lemma 4.9.2's O(1) breaks under the same input read: the raw entry (±1 a.s.) as the supplied scalar gives first
+    absolute derivative moment √n. -/
+theorem copied_raw_entry_partial {n : ℕ} (hn : 0 < n) (e : Idx 1 n) :
+    (∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |B e| = 1) ∧
+      (∫ B, |dir e (copiedEntry 1 e) B| ∂prodLaw ((rademacherEntries 1).law n)) = Real.sqrt n := by
+  refine ⟨rademacher_abs_entry e, ?_⟩
+  rw [dir_copiedEntry hn, one_mul]
+  change (∫ _ : Idx 1 n → ℝ, |Real.sqrt n| ∂iidLaw rademacher 1 n) = Real.sqrt n
   simp
 
 end TensorEngine.Programs.OuterNG

@@ -38,8 +38,8 @@ inductive Nexort (M V d : ℕ) : ℕ → ℕ → Type where
 
 variable {M V r k d a b : ℕ}
 
-/-- ψ's argument (x_α; x_β₁; …; x_β_r; c): block t holds row t, the scalars follow. -/
-def outerArg (rows : Fin (r + 1) → Fin a → ℝ) (c : Fin b → ℝ) : Fin ((r + 1) * a + b) → ℝ :=
+/-- Row blocks then the scalars; an OuterNonlin reads (x_α; x_β₁; …; x_β_r; c). -/
+def outerArg (rows : Fin r → Fin a → ℝ) (c : Fin b → ℝ) : Fin (r * a + b) → ℝ :=
   Fin.append (fun t => rows (finProdFinEquiv.symm t).1 (finProdFinEquiv.symm t).2) c
 
 namespace Nexort

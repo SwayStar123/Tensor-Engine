@@ -63,7 +63,7 @@ theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
       (measurable_id.prodMk (measurable_const (a := (a j).val)))).sub measurable_const).abs
   have hSup (n : ℕ) (x : PrimitiveDraw M V n) (c : L) : F n c.val x ≤ S n x := by
     obtain ⟨lift, _, hmatch⟩ := gaussian_completion M V n
-    have ht := (readout_partials P.encoded hs hf (fun _ => 0)).1.smooth n ()
+    have ht := (readout_partials P.encoded hs hf (scalarInputs_coord (fun _ => 0))).1.smooth n ()
     have hAvg : Continuous (fun u : Fin d → ℝ => P.avg f u x) := by
       have h := ht.continuous.comp (continuous_id.prodMk
         (continuous_const (y := lift (x, 0))))

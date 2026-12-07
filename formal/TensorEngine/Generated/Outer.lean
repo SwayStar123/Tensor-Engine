@@ -467,4 +467,43 @@ def nexort_scalar_wasserstein_identity : Prop :=
           ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
             Programs.OuterNG.wasserstein q (μ.map fun ω => (N.exec (X n ω) (θ n ω)).2) (Measure.dirac v)) atTop (𝓝 0)
 
+/-- TP4b Lemma 4.9.3 [TP4b:5484-5498] (E|∂^𝒫 c|^p = O(n^-p) for nonempty 𝒫 and every scalar c) for a Def 2.6.1 program with polynomially smooth OuterNonlins (`Nexort.Smooth`, Avg feedback included) and fixed initial scalars c. The draw is the entry array Idx((M+1)+V) n: the matrices and the blocks whose row sums are the initial vectors (`readDraw`). `spd es` takes √n ∂/∂W̃ along each listed entry of the standardized array (the paper's ∂/∂W for variance-1/n entries), total derivatives through every fed-back scalar. For each jet order R and moment order q there are C, D such that for every width n, every independent entry law in the moment class m (`InClass`, variance ≤ 1), every c and every entry list es of length ≤ R, every scalar's jet along es has q-th absolute moment ≤ C(1+‖c‖)^D, and its jet along e :: es at most C(1+‖c‖)^D/n^q. Proof: fed-back scalars are tame families of c whose n-scaled entry derivatives are tame (`history_scalarInputs`), closed under Avg (`readout_partials`). Differences: (+) derivatives also along the initial-vector blocks, whose entries may have any class-m law (Setup 2.6.4's Gaussian initial vectors are one case); (+) an explicit polynomial in c, every width; (=) uniform over all entry lists of length ≤ R and all class-m laws (the paper's (p, 𝒫)-obliviousness in 𝒫 and in the entry laws); (=) Setup 4.9.1 with ν₂ = 1: a general ν₂ reduces by rescaling (Wx = W'(√ν₂ x) with an OuterNonlin ×√ν₂ before each MatMul; not formalized), the moment class and the constant changing by powers of ν₂; (−) natural moment orders q (real p ≥ 1 follows from ⌈p⌉ by Lyapunov); (−) initial scalars held fixed: a supplied scalar reading a matrix entry is differentiated too, which breaks both lemmas (tp4b 9a#27, `copied_entry_partial`, `copied_raw_entry_partial`); (−) not oblivious over nonlinearity profiles or finitely many moments (tp3b Def J.1(3a, 3b, 3d)), a proof device of the paper [TP4b:5457-5458] that no conclusion of Thm 2.6.10 carries.
+    Used by: No rule consumes this claim. -/
+def nexort_scalar_partials_identity : Prop :=
+  ∀ {M V d a b : ℕ} (N : Programs.OuterNG.Nexort M V d a b), N.Smooth → ∀ (m : ℕ → ℝ) (i : Fin b) (R q : ℕ),
+      ∃ (C : ℝ) (D : ℕ), ∀ n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),
+        (∀ e, Programs.Univ.InClass m (ν e)) →
+        ∀ (c : Fin d → ℝ) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
+          Programs.Univ.MomLe (Programs.Univ.prodLaw ν)
+              (Programs.Univ.spd es (fun W => (N.exec (Programs.OuterNG.readDraw W) c).2 i)) q (C * (1 + ‖c‖) ^ D) ∧
+            ∀ e, Programs.Univ.MomLe (Programs.Univ.prodLaw ν)
+              (Programs.Univ.spd (e :: es) (fun W => (N.exec (Programs.OuterNG.readDraw W) c).2 i)) q
+              (C * (1 + ‖c‖) ^ D / (n : ℝ) ^ q)
+
+/-- nexort_scalar_partials with random initial scalars θ independent of the draw (any law ρ, the product ρ ⊗ entry laws): for each R, q there are C, D such that every jet of length ≤ R of every scalar has E|jet|^q ≤ C E(1+‖θ‖)^D, and ≤ C E(1+‖θ‖)^D/n^q after one more entry (lower Lebesgue integrals: no integrability hypothesis, the right side may be ∞). The constant depends on the initial scalars only through one moment, tp3b Def J.1(3c). Differences from Lemma 4.9.3 as for nexort_scalar_partials; θ independent of the matrices is the reading under which the lemma holds (tp4b 9a#27).
+    Used by: No rule consumes this claim. -/
+def nexort_scalar_partials_random_identity : Prop :=
+  ∀ {M V d a b : ℕ} (N : Programs.OuterNG.Nexort M V d a b), N.Smooth → ∀ (m : ℕ → ℝ) (i : Fin b) (R q : ℕ),
+      ∃ (C : ℝ) (D : ℕ), ∀ n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),
+        (∀ e, Programs.Univ.InClass m (ν e)) →
+        ∀ (ρ : Measure (Fin d → ℝ)) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
+          ∫⁻ z, ENNReal.ofReal (|Programs.Univ.spd es (fun W => (N.exec (Programs.OuterNG.readDraw W) z.1).2 i) z.2| ^ q)
+              ∂ρ.prod (Programs.Univ.prodLaw ν) ≤
+              ENNReal.ofReal C * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ ∧
+          ∀ e, ∫⁻ z, ENNReal.ofReal (|Programs.Univ.spd (e :: es) (fun W => (N.exec (Programs.OuterNG.readDraw W) z.1).2 i) z.2| ^ q)
+              ∂ρ.prod (Programs.Univ.prodLaw ν) ≤
+              ENNReal.ofReal (C / (n : ℝ) ^ q) * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ
+
+/-- TP4b Lemma 4.9.2 [TP4b:5460-5474] (sup over α ∈ [n]^r of E|∂^𝒫 ψ(g_α₁; …; g_α_r; c)|^p = O(1) for polynomially smooth ψ) for a Def 2.6.1 program with polynomially smooth OuterNonlins (`Nexort.Smooth`, Avg feedback included) and fixed initial scalars c. The draw is the entry array Idx((M+1)+V) n: the matrices and the blocks whose row sums are the initial vectors (`readDraw`). `spd es` takes √n ∂/∂W̃ along each listed entry of the standardized array (the paper's ∂/∂W for variance-1/n entries), total derivatives through every fed-back scalar. For each jet order R and moment order q there are C, D such that for every width n, every independent entry law in the moment class m (`InClass`, variance ≤ 1), every c, every multi-index α ∈ [n]^r (diagonals included) and every entry list of length ≤ R, the jet of ψ(x_α₁; …; x_α_r; scalars) (`outerArg`: every vector's row, then the program's scalars) has q-th absolute moment ≤ C(1+‖c‖)^D. Proof: the rows of the compiled prefix at the fed-back scalars are row-regular (`regular_prefix`), whose Avg-feedback pull term is an average times a scalar's gain. Differences: (+) derivatives also along the initial-vector blocks, whose entries may have any class-m law (Setup 2.6.4's Gaussian initial vectors are one case); (+) an explicit polynomial in c, every width; (=) uniform over all entry lists of length ≤ R and all class-m laws (the paper's (p, 𝒫)-obliviousness in 𝒫 and in the entry laws); (=) Setup 4.9.1 with ν₂ = 1: a general ν₂ reduces by rescaling (Wx = W'(√ν₂ x) with an OuterNonlin ×√ν₂ before each MatMul; not formalized), the moment class and the constant changing by powers of ν₂; (−) natural moment orders q (real p ≥ 1 follows from ⌈p⌉ by Lyapunov); (−) initial scalars held fixed: a supplied scalar reading a matrix entry is differentiated too, which breaks both lemmas (tp4b 9a#27, `copied_entry_partial`, `copied_raw_entry_partial`); (−) not oblivious over nonlinearity profiles or finitely many moments (tp3b Def J.1(3a, 3b, 3d)), a proof device of the paper [TP4b:5457-5458] that no conclusion of Thm 2.6.10 carries.
+    Used by: No rule consumes this claim. -/
+def nexort_vector_partials_identity : Prop :=
+  ∀ {M V d r a b : ℕ} (N : Programs.OuterNG.Nexort M V d a b), N.Smooth →
+    ∀ {ψ : (Fin (r * a + b) → ℝ) → ℝ}, Programs.Univ.PolySmooth ψ → ∀ (m : ℕ → ℝ) (R q : ℕ),
+      ∃ (C : ℝ) (D : ℕ), ∀ n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),
+        (∀ e, Programs.Univ.InClass m (ν e)) →
+        ∀ (c : Fin d → ℝ) (α : Fin r → Fin n) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
+          Programs.Univ.MomLe (Programs.Univ.prodLaw ν) (Programs.Univ.spd es (fun W =>
+            ψ (Programs.OuterNG.outerArg (fun t => (N.exec (Programs.OuterNG.readDraw W) c).1 (α t))
+              (N.exec (Programs.OuterNG.readDraw W) c).2))) q (C * (1 + ‖c‖) ^ D)
+
 end TensorEngine

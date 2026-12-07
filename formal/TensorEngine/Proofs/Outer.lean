@@ -3,6 +3,7 @@
 import TensorEngine.Generated.Outer
 import TensorEngine.Proofs.Programs.OuterNG.InterleavedMaster
 import TensorEngine.Proofs.Programs.OuterNG.RateReplacements
+import TensorEngine.Proofs.Programs.OuterNG.ScalarPartials
 
 namespace TensorEngine
 
@@ -121,5 +122,14 @@ theorem nexort_wasserstein_witness_identity_holds : nexort_wasserstein_witness_i
 
 theorem nexort_scalar_wasserstein_identity_holds : nexort_scalar_wasserstein_identity :=
   @Programs.OuterNG.nexort_scalar_wasserstein
+
+theorem nexort_scalar_partials_identity_holds : nexort_scalar_partials_identity :=
+  @Programs.OuterNG.nexort_scalar_partials
+
+theorem nexort_scalar_partials_random_identity_holds : nexort_scalar_partials_random_identity :=
+  @Programs.OuterNG.nexort_scalar_partials_random
+
+theorem nexort_vector_partials_identity_holds : nexort_vector_partials_identity :=
+  @Programs.OuterNG.nexort_vector_partials
 
 end TensorEngine
