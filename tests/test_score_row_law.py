@@ -315,7 +315,7 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     """Block causality leaves the first block's queries without a key (`softmax.visible_rows`): with a sink their
     weight is all on it, a defined row with no key energy or mass, so the forward prediction reads them (its values:
     `test_attend_output_with_a_sink_reads_each_rows_mass`); without one the row is undefined, and the derivation refuses
-    the whole-tensor RMS of the heads' merge it feeds (`RuleSet.finite_rms_inputs`)."""
+    the whole-tensor RMS of the heads' merge it feeds (`RuleSet.finite_rms_inputs`), and its moments are refused."""
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.errors import DerivationError
     from tensor_engine.primitives.attend import attend_moments
@@ -329,6 +329,8 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     if not sink:
         with pytest.raises(DerivationError, match="merge: input may be nonfinite"):
             derive_for(graph, ADAM)
+        with pytest.raises(DerivationError, match="query row 0 sees no key and no sink"):
+            attend_moments(8, 4, 1.0, Visibility("blocks", block=2))
         return
     d = derive_for(graph, ADAM)
     model = GraphModel(graph, d, parameterize(d, ADAM), Shape(

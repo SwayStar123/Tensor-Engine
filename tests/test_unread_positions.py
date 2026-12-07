@@ -3,6 +3,7 @@ stack's branches send, summed over the blocks. A class token prepended to embedd
 LayerScale, the head on the class token (first, appended last, between a prefix token and the patches, or as the mean
 of a one-position slice): the embedding's init gradient (its eps) carries L^-1/2, measured in plain torch at the
 engine's inits; read through the mean over positions it carries none (blind wave 7, N3)."""
+import functools
 import itertools
 import math
 from dataclasses import replace
@@ -469,29 +470,35 @@ def test_a_placed_reading_through_an_upper_only_path_is_not_a_lower_bound():
 
 
 class Split(nn.Module):
-    """p reaches the loss on two paths of one order: a clamped slice of a positions concat (not placed: at these
-    lengths it reads q's last position; not attained: its slices are not derived, `concat.alike_slices`) and zero-init
-    r (placed, only bounded above)."""
+    """p reaches the loss on two paths of one order: a clamped slice of p padded at its end (attained; not placed: at
+    these lengths it reads the padding) and zero-init r (placed, only bounded above). ``concat``: the slice reads a
+    positions concat with q instead (not placed: it reads q's last position; not attained: its slices are not derived,
+    `concat.alike_slices`)."""
 
-    def __init__(self, width):
+    def __init__(self, width, concat=False):
         super().__init__()
         self.p = nn.Linear(FEATURES, width)
-        self.q = nn.Linear(FEATURES, width)
+        self.q = nn.Linear(FEATURES, width) if concat else None
         self.r = nn.Linear(width, width, bias=False)
 
     def forward(self, x):
-        p, q = self.p(x), self.q(x)
-        return (torch.cat([p, q], dim=1)[:, :16][:, -1] + self.r(p[:, 0])).sum(-1)
+        p = self.p(x)
+        joined = F.pad(p, (0, 0, 0, 8)) if self.q is None else torch.cat([p, self.q(x)], dim=1)
+        return (joined[:, :16][:, -1] + self.r(p[:, 0])).sum(-1)
 
 
-def test_a_lower_bound_is_read_on_paths_both_placed_and_attained():
+@pytest.mark.parametrize("concat", [False, True], ids=["padded", "positions_concat"])
+def test_a_lower_bound_is_read_on_paths_both_placed_and_attained(concat):
     """Neither of p's paths is both placed and attained, so its gradient is only bounded above, with no lower end: in
-    torch it is exactly zero at init. No attained path reaches its order, so withholding the unplaced read changes
-    nothing and attainment alone is the cause."""
-    traced = trace(Split, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"}, axes={"width": (32, 64)})
+    torch it is exactly zero at init. Padded, each sweep alone reaches the full order (the full one attained, the
+    placed one through r), so placement is the cause; through a positions concat no attained path reaches it, so
+    withholding the unplaced read changes nothing and attainment alone is the cause."""
+    build = functools.partial(Split, concat=concat)
+    traced = trace(build, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"}, axes={"width": (32, 64)})
     r = derive_for(traced.graph, ADAM, init={"r.weight": "zero"}).params["p.weight"].reading
-    assert r.bound is Bounds.UPPER and r.lower is None and r.causes == {Cause.UNATTAINED}
-    model = Split(32).double()
+    assert r.bound is Bounds.UPPER and r.lower is None
+    assert r.causes == {Cause.UNATTAINED if concat else Cause.UNPLACED}
+    model = build(32).double()
     nn.init.zeros_(model.r.weight)
     model(torch.randn(4, 5, FEATURES, dtype=torch.float64)).sum().backward()
     assert not model.p.weight.grad.any()

@@ -12,6 +12,7 @@ from tensor_engine.input_set import distinct_inputs, use_bound
 from tensor_engine.param_geometry import is_lookup_input, param_geometry
 from tensor_engine.parameterization import Rule, Status
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import key_axis
 from tensor_engine.roles import parameter_roles
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -208,6 +209,7 @@ def test_a_cycle_leaves_its_tensors_unread_and_a_matrix_use_of_them_refused():
     product = g.mul(value, value, "product")
     activated = g.act(product, "relu", "activated")
     product.producer.inputs = (value, activated)        # product reads activated, produced after it
+    assert key_axis(activated) is None                  # read through the cycle: not determined
     readout = g.linear(activated, d, "W_out")
     bounds = distinct_inputs(g)
     assert bounds["embed"] == _set(vocab)

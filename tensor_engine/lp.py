@@ -51,7 +51,7 @@ class Certificate:
 class SearchNode:
     """One node of an exhaustive disjunction search: a leaf, or a split on a `merged` group of disjunctions (child k
     adds every member's k-th alternative). A ``bound`` leaf cuts a subtree that cannot beat the result: its certificate
-    is the maximum of its path's rows, where a remaining disjunction need not hold (Lean's checker reads any leaf so)."""
+    is the maximum of its path's rows, where a remaining disjunction need not hold (`searchTreeOk` checks every leaf so)."""
 
     split: tuple[int, ...] | None = None
     children: list["SearchNode"] = field(default_factory=list)

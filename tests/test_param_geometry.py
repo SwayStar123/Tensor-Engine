@@ -334,7 +334,10 @@ def test_preset_assignments_equal_the_sphere_constructor(preset, graph):
     # each derivation steps its own copy of a graph it prunes (`Param` compares by identity): compare by name
     assert ({n: replace(r, param=n) for n, r in by_preset.params.items()}
             == {n: replace(r, param=n) for n, r in d.params.items()})
-    assert parameterize(d, assignment) == parameterize(d, sphere)
+    # premises compared as sets: re-sizing d's eps for the assignment (`solve.eps_sized_for`) may state them in another
+    # order
+    assert ({n: replace(r, assumes=frozenset(r.assumes)) for n, r in parameterize(d, assignment).items()}
+            == {n: replace(r, assumes=frozenset(r.assumes)) for n, r in parameterize(d, sphere).items()})
 
 
 @pytest.mark.parametrize("eps", [0.0, 1e-5])

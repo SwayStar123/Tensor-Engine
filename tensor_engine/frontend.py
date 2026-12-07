@@ -9894,10 +9894,10 @@ class _Builder:
         if inserted_axes and position_index is None and not select and metadata_only_insert:
             return replace(x, axes=axes)
         if position_index is not None or (select and inserted_axes):
-            if position_index is not None and not inserted and x.tensor.physical_layout is None:
-                x.tensor.layout = tuple(self.physical_shape(n.args[0], x.axes))     # the extent the selection reads
+            read = position_index is not None and not inserted and x.tensor.physical_layout is None
             output = self.g.slice(x.tensor, self.feat_dims(axes), n.name, select or None,
-                                  position_index=position_index)
+                                  position_index=position_index,       # the extent the selection reads, x's none
+                                  input_shape=tuple(self.physical_shape(n.args[0], x.axes)) if read else None)
             storage_axes = list(x.storage_axes)
             if position_index is not None and isinstance(position_index[1], int):
                 storage_axes.pop(position_index[0])

@@ -631,6 +631,22 @@ def test_the_descent_is_kept_where_the_changes_differ_with_nothing_built(monkeyp
     assert calls == [Propagation(), Propagation((("u", None),)), Propagation((("u", W * F(-1, 2)),))]
 
 
+def test_the_descent_is_kept_where_nothing_built_does_not_settle(monkeypatch):
+    """Negative control: the step with nothing built is refused unsettled (`solve.Unsettled`), so no ascent starts
+    there: the descent's fixed point is returned."""
+    monkeypatch.setattr(solve, "derive_propagation", _clipped(lambda u: W))
+    step, calls = _step(None)
+    bottom = Propagation((("u", None),))
+
+    def unsettled_at_bottom(a):
+        if a.propagation == bottom:
+            raise solve.Unsettled(("planted",))
+        return step(a)
+    result = solve._derived_propagation(Assumptions(), unsettled_at_bottom)
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    assert calls == [Propagation(), Propagation((("u", W * F(-1, 2)),))]
+
+
 def test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it():
     """The shipped rule (`rules.propagation_gain`) on a built input of size d, read at the share h - c: with CLT gain
     0 and coherent gain n^2, raising the whole change c from 1 to n at fixed h = d = n^-1 lowers the output from 1 to

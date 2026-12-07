@@ -19,7 +19,7 @@ from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
-from tensor_engine.errors import FirstStepRefused
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, step_constants
@@ -449,13 +449,17 @@ def test_shared_pool_refuses_a_shared_output_gradient():
         predict(pool_graph(shared=True, zero_logits=True), SGD, BASE, {}, BATCH, SEQ, data=data)
 
 
-def test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances():
+@pytest.mark.parametrize("name,index,error,match", [
+    ("first", 0, UnsupportedFirstStepError, "requires equal per-row output gradient variances"),
+    ("strided", slice(0, None, 2), DerivationError, "strided: the executed scatter cardinality ratio is undetermined")],
+    ids=["first", "strided"])
+def test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances(name, index, error, match):
+    """An independent gradient on the kept rows, zero gradients on the dropped ones: refused for the unequal variances;
+    a strided slice keeps a rounded quotient of rows, whose scatter ratio is undetermined: refused first."""
     graph = pool_graph(shared=True, zero_logits=True)
     logits = graph.loss_inputs.pop()
-    # the first pooled row: a strided slice keeps a rounded quotient of rows, whose scatter ratio is undetermined
-    selected = graph.slice(logits, logits.dims, "first", position_index=(1, 0))
-    graph.loss(selected, CROSS_ENTROPY)    # an independent gradient on the kept row, zero gradients on the dropped rows
-    with pytest.raises(UnsupportedFirstStepError, match="requires equal per-row output gradient variances"):
+    graph.loss(graph.slice(logits, logits.dims, name, position_index=(1, index)), CROSS_ENTROPY)
+    with pytest.raises(error, match=match):
         predict(graph, SGD, BASE, {}, BATCH, SEQ)
 
 
