@@ -99,13 +99,31 @@ def _cached(cls) -> frozenset[str]:
                      if isinstance(item, functools.cached_property))
 
 
+def _state(value):
+    """What an object holds, as the digest reads it: its `__reduce_ex__` when its class defines one, else its
+    `__getstate__` when its class defines one (a lazily cached hash it leaves out is not read), else its attributes but
+    its `cached_property` values, and its slots."""
+    cls = type(value)
+    if cls.__reduce_ex__ is not object.__reduce_ex__ or cls.__reduce__ is not object.__reduce__:
+        try:
+            reduced = value.__reduce_ex__(4)
+        except Exception as error:
+            raise Undigestable(f"{cls.__qualname__}: {error}") from None
+        return reduced if isinstance(reduced, tuple) else (reduced,)
+    if cls.__getstate__ is not object.__getstate__:
+        return value.__getstate__()
+    state = {key: item for key, item in vars(value).items() if key not in _cached(cls)} if hasattr(
+        value, "__dict__") else {}
+    slots = [name for klass in cls.__mro__ for name in getattr(klass, "__slots__", ())
+             if isinstance(name, str) and name not in ("__dict__", "__weakref__")]
+    return state | {f"slot {name}": getattr(value, name, Undigestable) for name in slots} if slots else state
+
+
 class _Structure:
     """A digest of what a value holds, blind to which equal parts are one object (an earlier call's interned values
     share differently): atoms by value; dicts, lists and tuples in order; sets by their sorted items' digests; a
-    function or class by its name (a `Placeholder` as its function); an object by its class and state (its
-    `__reduce_ex__`'s or `__getstate__`'s when its class defines one, so a lazily cached hash its class leaves out of
-    its state is not read; else its attributes but its `cached_property` values, and its slots); a cycle by its depth
-    on the path."""
+    function or class by its name (a `Placeholder` as its function); an object by its class and `_state`; a cycle by
+    its depth on the path."""
 
     def __init__(self):
         self.done: dict[int, bytes] = {}
@@ -136,8 +154,9 @@ class _Structure:
         if type(value) in (tuple, frozenset):
             return repr(sorted(_Structure._shallow(item) for item in value) if type(value) is frozenset
                         else [_Structure._shallow(item) for item in value])
-        state = vars(value) if hasattr(value, "__dict__") else {}
-        return f"{type(value).__qualname__}{sorted((k, repr(v)) for k, v in state.items() if type(v) in atoms)}"
+        state = _state(value)
+        return f"{type(value).__qualname__}{sorted((k, repr(v)) for k, v in state.items() if type(v) in atoms)}" if (
+            isinstance(state, dict)) else type(value).__qualname__
 
     def _ordered(self, items) -> list:
         """A set's items in an order independent of its iteration order (which follows addresses for identity-hashed
@@ -167,19 +186,7 @@ class _Structure:
             owner = self(value.__self__) if isinstance(value, types.MethodType) else b""
             return f"named:{getattr(value, '__module__', '')}.{value.__qualname__}".encode() + owner
         head = f"{cls.__module__}.{cls.__qualname__}".encode()
-        if cls.__reduce_ex__ is not object.__reduce_ex__ or cls.__reduce__ is not object.__reduce__:
-            try:
-                reduced = value.__reduce_ex__(4)
-            except Exception as error:
-                raise Undigestable(f"{head!r}: {error}") from None
-            return head + self(reduced if isinstance(reduced, tuple) else (reduced,))
-        if cls.__getstate__ is not object.__getstate__:
-            return head + self(value.__getstate__())
-        state = {key: item for key, item in vars(value).items() if key not in _cached(cls)} if hasattr(
-            value, "__dict__") else {}
-        slots = [name for klass in cls.__mro__ for name in getattr(klass, "__slots__", ())
-                 if isinstance(name, str) and name not in ("__dict__", "__weakref__")]
-        return head + self(dict(state)) + self(tuple(getattr(value, name, Undigestable) for name in slots))
+        return head + self(_state(value))
 
 
 def outcome_digest(raised: bool, value, args, kwargs) -> str | None:
