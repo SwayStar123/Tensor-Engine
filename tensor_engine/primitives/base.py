@@ -1793,6 +1793,7 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
     state = provenance.memoized_state()
     if state is None or rule_memo.must_run():
         return _walked_bases(t, graph)
+    provenance.mark_read(state, graph)
     memo = state.setdefault("bases", {})
     entry = memo.get((id(t), id(graph)))
     if entry is not None and entry[1].replayable():
@@ -2207,7 +2208,7 @@ def _upstream_params(t: Tensor) -> frozenset[str]:
     """The parameters ``t`` is computed from: once per tensor within a `provenance.memoized` derive (producers and
     inputs are fixed at trace)."""
     params = lambda: frozenset(op.param.name for op in _upstream_ops(t) if op.param is not None)     # noqa: E731
-    return provenance.once_in_scope("upstream_params", id(t), t, params)
+    return provenance.once_in_scope("upstream_params", id(t), t, params, False)
 
 
 def fresh_use(op: Op) -> bool:

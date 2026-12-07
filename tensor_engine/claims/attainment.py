@@ -208,7 +208,7 @@ class Unattained:
 
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
-        self.rows = provenance.once_in_scope("attains_table", None, None, _by_reading)     # fixed within a derive
+        self.rows = provenance.once_in_scope("attains_table", None, None, _by_reading, False)
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
