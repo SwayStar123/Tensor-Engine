@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-07 — Release models certify no write mean zero yet, and why
+
+The verified core certifies a write mean zero at init when the joint sign flip of a set of the block's own draws
+negates it and leaves the stream input and the earlier layers' state unchanged (`certify_integral_given`). It certifies
+every residual write of the deep, hdit and post_norm grid graphs, but no write of a release model:
+- Llama is traced along width only: it has no stream over depth, so nothing is read as mean zero over depth.
+- DeepSeek: its balance-bias buffers are now fixed at init (`Graph.fixed_buffers`: equal under two seeds, no shared
+  storage, never written by a forward). Its attention writes still fail totality: keymask emits -inf, and the MoE
+  route normalises at eps = 0 over scores whose executed floor is only nonnegative. The MoE writes have no exact
+  linear own rule, so they are stated before the parity is asked.
+- attnres's push: `depth_read` is not odd in its partial-sum input, so the sublayers after the first are of unknown
+  parity under every flip tried.
+Open pieces: todo task 101's "Mean-zero certificate".
+
 ## 2026-12-05 — A read is certain over a closed count class from a derived length L0, possible at every length
 
 `index_maps.Reads` is sound by construction (reviews of 8edd71a and b1796a3). `may` holds what is read at some length.

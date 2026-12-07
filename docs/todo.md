@@ -909,6 +909,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   A random bias whose entries another use reads is a parity source (`provenance.reread_params`): sound, but slices of
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.
+  Mean-zero certificate (`write_parity`, `Core/MeanZero.lean`): a write read as mean zero states "writes mean zero
+  over depth" unless the core certifies it. Uncertified, each a missing piece:
+  - DeepSeek's attention writes: keymask emits -inf (outside the real-valued model: total only if every consumer up
+    to the softmax keeps the mask), and the MoE route normalises at eps = 0 over sqrt_softplus scores whose executed
+    floor is only nonnegative (softplus underflows).
+  - Routes over softmax scores: the normaliser is not shown nonzero (softmax's floor is nonnegative).
+  - A carried part plus a mean-zero rest (`_split_write` "injected"): the carried part is even.
+  - Noise ops (dropout) declare no checked facts, so they are opaque.
+  - Graph-API buffers carry no init provenance (only a traced module's are fixed: `Graph.fixed_buffers`).
+  - attnres's push: `depth_read` is not odd in its partial-sum input, so later sublayers are top under every flip.
+  - `_sets` tries singletons and the outermost set only; an odd subset beside an even branch is not tried.
   Zoo sweep blockers (stack, 231 runs, 162 ran; each a missing piece, none a `limit_reference` verdict):
   - G10 width-growing graph inputs (14): hdit `fourier` (adam, sgd), `lookup_mlp*` and `prenorm_attention_block` `x`
     refused at `program.py` (no particle draw for an input with a width-growing dim);

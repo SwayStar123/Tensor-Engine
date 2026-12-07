@@ -110,7 +110,8 @@ def _routed() -> Graph:
 def _plain(kind: str) -> Graph:
     """W norm(h) ("linear"), W2 relu(W1 norm(h)) ("mlp"), W2 sqrt(sigmoid(tanh(W1 norm(h)))) ("sqrt": on its
     positive floor), relu(W norm(h)) ("relu"), a zero-initialised W norm(h) ("zero"), W_c c + W norm(h) ("projected":
-    odd only in the joint flip) and W_c c + W2 relu(W1 norm(h)) ("mlp projected": in that of each outermost map)."""
+    odd only in the joint flip), W_c c + W2 relu(W1 norm(h)) ("mlp projected": in that of each outermost map) and
+    W_c c + relu(W norm(h)) ("relu projected": an even branch beside an odd one, odd in no flip)."""
     g = Graph()
     d, h = _block(g)
     hn = g.norm(h, "h_n")
@@ -124,7 +125,9 @@ def _plain(kind: str) -> Graph:
                                         g.linear(hn, d, "W"), "w"),
              "mlp projected": lambda: g.add(g.linear(g.input("c", g.dim("cin"), encoding="dense"), d, "W_c"),
                                             g.linear(g.act(g.linear(hn, g.dim("ff", width=1), "W1"), "relu",
-                                                           name="a"), d, "W2"), "w")}[kind]()
+                                                           name="a"), d, "W2"), "w"),
+             "relu projected": lambda: g.add(g.linear(g.input("c", g.dim("cin"), encoding="dense"), d, "W_c"),
+                                             g.act(g.linear(hn, d, "W"), "relu", name="a"), "w")}[kind]()
     return _head(g, g.residual(h, write, "res", scale=Mono.of(depth=-1)))
 
 
@@ -181,6 +184,7 @@ REFUSED = {
     "correlated hyper-residual gate": lambda: (g := _hyper(True), _update(g, "res")),
     "normaliser that may vanish": lambda: (g := _routed(), _update(g, "res")),
     "bare relu": lambda: (g := _plain("relu"), _update(g, "res")),
+    "joint set with an even branch": lambda: (g := _plain("relu projected"), _update(g, "res")),
     "traced bare relu": lambda: _traced_update(_ReluBlock),
     "traced dependent route": lambda: _traced_update(_RoutedBlock),
 }
@@ -226,12 +230,15 @@ def test_a_traced_write_odd_in_its_own_draw_is_certified():
 
 class _BiasedRouteBlock(nn.Module):
     """x + route(sigmoid(router x) + bias, values), values W_e x per member, top-1 unnormalised, the selection bias a
-    module buffer: zeros, or a view of the router's storage (``aliased``)."""
-    def __init__(self, width, aliased=False, members=2):
+    module buffer: zeros, a view of the router's storage (``aliased``) or drawn under the build's seed (``seeded``: the
+    same in every block, so the stack check passes)."""
+    def __init__(self, width, bias="zeros", members=2):
         super().__init__()
         self.proj = nn.Linear(width, members * width, bias=False)
         self.router = nn.Linear(width, members, bias=False)
-        self.register_buffer("bias", self.router.weight.data[:, 0] if aliased else torch.zeros(members))
+        drawn = {"zeros": lambda: torch.zeros(members), "aliased": lambda: self.router.weight.data[:, 0],
+                 "seeded": lambda: torch.randn(members, generator=torch.Generator().manual_seed(torch.initial_seed()))}
+        self.register_buffer("bias", drawn[bias]())
         self.members = members
 
     def forward(self, x):
@@ -251,7 +258,7 @@ def test_a_traced_selection_bias_buffer_is_fixed_and_the_write_through_it_certif
 
 def test_a_buffer_sharing_a_parameter_s_storage_is_not_fixed():
     """`Traced.init_` rewrites a parameter in place, so a buffer viewing its storage follows the redraw."""
-    shared, own = _BiasedRouteBlock(4, aliased=True), _BiasedRouteBlock(4)
+    shared, own = _BiasedRouteBlock(4, bias="aliased"), _BiasedRouteBlock(4)
     names = {"bias"}
     assert frontend._fixed_buffers([shared], str, names) == frozenset()
     assert frontend._fixed_buffers([own], str, names) == names
@@ -270,6 +277,36 @@ def test_traced_init_writes_no_buffer():
     traced.init_(model, rules, {"width": 8, "depth": 2})
     assert all(torch.equal(b, buffers[name]) for name, b in model.named_buffers())
     assert all(not torch.equal(p, weights[name]) for name, p in model.named_parameters())
+
+
+@needs_core
+def test_a_buffer_drawn_at_build_is_not_fixed_and_the_write_through_it_not_certified():
+    """Its value moves with the seed, so the trace cannot tell it independent of the draws."""
+    g, update = _traced_update(partial(_BiasedRouteBlock, bias="seeded"))
+    assert _read_mean_zero(g, update)
+    assert g.fixed_buffers == frozenset()
+    assert write_parity.certified(g, update) is None
+
+
+def initialised(bias: str):
+    """`Traced.init_` of a stack whose route bias is ``bias``, traced with a zero one."""
+    traced = trace(partial(_Stack, block=_BiasedRouteBlock),
+                   lambda m: (torch.randn(2, 4, m.blocks[0].proj.in_features),), None, {"x": "BTF"},
+                   axes={"width": (8, 16), "depth": (1, 2)}, objective=CROSS_ENTROPY)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    return traced.init_(_Stack(8, 2, partial(_BiasedRouteBlock, bias=bias)), rules, {"width": 8, "depth": 2})
+
+
+def test_traced_init_refuses_a_model_whose_fixed_buffer_shares_a_parameter_s_storage():
+    with pytest.raises(frontend.FrontendError, match="fixed at init"):
+        initialised("aliased")
+
+
+@pytest.mark.parametrize("answer", ["odd 2 param%09W", "odd 0", "odd x param%09W", "odd 1 W", "odd 1 noise%09W",
+                                    "odd 1 param%09", "zero param%09W", "none 1", "odd 1 param%09W param%09V", ""])
+def test_a_malformed_answer_raises(answer):
+    with pytest.raises(core.CoreError):
+        write_parity._read(answer)
 
 
 @needs_core

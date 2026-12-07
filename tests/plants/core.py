@@ -9,7 +9,9 @@ from unittest import mock
 
 from tensor_engine import core, index_maps, write_parity
 from tensor_engine.exponents import ONE
+from tensor_engine.errors import FrontendError
 from tests.plants import Plant
+from tests.test_core_mean_zero import _plain, _update, initialised
 
 
 class _Library:
@@ -68,6 +70,12 @@ def _parity_answer(reply: str):
         write_parity._ask.cache_clear()
 
 
+def _requested(op: str):
+    """`write_parity.request` for the plain linear write's update ("res") or its stream's start ("stream": none)."""
+    g = _plain("linear")
+    return write_parity.request(g, _update(g, op))
+
+
 PLANTS = {
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
@@ -86,8 +94,11 @@ PLANTS = {
                                                   lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
     "tensor_engine.write_parity:_ask": Plant(lambda: _parity_answer("error bad request"),
                                             lambda: _parity_answer("ok none"), raises=core.CoreError),
+    "tensor_engine.write_parity:request": Plant(lambda: _requested("res"), lambda: _requested("stream")),
+    "tensor_engine.frontend:Traced.init_": Plant(lambda: initialised("aliased"), lambda: initialised("zeros"),
+                                                 raises=FrontendError),
     "tensor_engine.write_parity:_read": (
         Plant(lambda: write_parity._read("odd W"), lambda: write_parity._read("zero"), raises=core.CoreError),
-        Plant(lambda: write_parity._read("odd param%09W"), lambda: write_parity._read("none"),
-              fired=lambda name: name == "W", silent=lambda name: name is None)),
+        Plant(lambda: write_parity._read("odd 1 param%09W"), lambda: write_parity._read("none"),
+              fired=lambda names: names == {"W"}, silent=lambda names: names is None)),
 }

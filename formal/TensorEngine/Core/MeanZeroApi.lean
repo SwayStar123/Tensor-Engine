@@ -2,8 +2,9 @@
    it).
 
    `meanzero.certify <k> <node>… <target> <k> <node index>… <k> (<k> <key>…)…`: the graph, the target, the
-   conditioning nodes and the candidate key sets; answers `zero`, `odd <k> <key>…` or `none` (`certify`). A node is `k <key>`, `z`, `t` or
-   `o <k> <input>… <k> <position>… <k> (<k> <position>…)… <total 0|1>`; a key is a token without whitespace. -/
+   conditioning nodes and the candidate key sets; answers `zero`, `odd <k> <key>…` or `none` (`certify`). A node is
+   `k <key>`, `z`, `t` or `o <k> <input>… <k> <position>… <k> (<k> <position>…)… <total 0|1>`; a key is a token
+   without whitespace. -/
 import TensorEngine.Core.MeanZero
 import TensorEngine.Core.Protocol
 

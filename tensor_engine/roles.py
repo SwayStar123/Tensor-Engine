@@ -512,8 +512,8 @@ UNCERTIFIED = ("its part read as mean zero has no certificate from the verified 
 def unproved_writes(graph: Graph) -> dict[str, str]:
     """By stream update, why a part of its summed writes is not shown to be either identical in every block or mean
     zero given the earlier blocks (read as a CLT sum over depth), is read coherently at an upper bound of its scale
-    (`_block_means`), or is mean zero only if the per-layer buffers feeding it, other than fixed ones
-    (`Graph.fixed_buffers`), are independent of the block's draws (the parity reads them as fixed). A part read as mean zero is shown so (at init) only by the verified core's
+    (`_block_means`), or is mean zero only if the per-layer buffers feeding it (other than `Graph.fixed_buffers`) are
+    independent of the block's draws. A part read as mean zero is shown so (at init) only by the verified core's
     certificate (`write_parity.certified`)."""
     from .write_parity import certified     # cycle: write_parity reads the blocks
     out = {}

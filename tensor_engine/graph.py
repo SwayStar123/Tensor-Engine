@@ -452,8 +452,8 @@ class Graph:
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's entry value
-        # buffers a traced module holds, sharing no storage with a parameter: set before `Traced.init_` redraws the
-        # parameters (it writes no buffer), so at init independent of every redrawn draw (`write_parity`)
+        # a traced module's buffers built equal under two seeds and sharing no storage with a parameter (`Traced.init_`
+        # writes no buffer; the trace refuses a forward's write into a read one): constants at init (`write_parity`)
         self.fixed_buffers: frozenset[str] = frozenset()
 
     # ----- declarations -------------------------------------------------------------

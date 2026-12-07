@@ -1166,6 +1166,9 @@ class Traced:
         `torch_bridge.param_groups` takes it.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True)
+        if (fixed := self.graph.fixed_buffers) != _fixed_buffers([model], self.engine_name, set(fixed)):
+            raise FrontendError("a buffer the trace found fixed at init is missing from this model or shares a "
+                                "parameter's storage (`Graph.fixed_buffers`)")
         setup_runtime.init_(model, plan.init)
         return plan.stated
 
@@ -1551,6 +1554,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     outside = {prefix: names | _own_tensors(models[0].get_submodule(prefix)) for prefix, names in outside.items()}
     with _fixed_rng(1):
         redraw = call(base)
+    redrawn = dict(redraw.named_buffers(remove_duplicate=False))
+    constant = {name for name, b in models[0].named_buffers(remove_duplicate=False)        # before any forward runs
+                if name in redrawn and b.shape == redrawn[name].shape and torch.equal(b, redrawn[name])}
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
@@ -1619,8 +1625,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
                                     for name, p in models[0].named_parameters(remove_duplicate=False)}
     loaded = {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
-    builder.g.fixed_buffers = _fixed_buffers(models, builder.result.engine_name,
-                                             {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs})
+    builder.g.fixed_buffers = _fixed_buffers(models, builder.result.engine_name, set(map(
+        builder.result.engine_name, constant)) & {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs})
     builder.result.buffers = {engine: (initial[name], builder.extents(
                                   [dict(model.named_buffers(remove_duplicate=False))[name].shape for model in models]))
                               for name in initial if (engine := builder.result.engine_name(name)) in loaded
@@ -1734,17 +1740,15 @@ def _check_stack_edges(calls: Mapping[str, list], leaves: Mapping[str, tuple[tup
 
 
 def _fixed_buffers(models, engine_name, read: set[str]) -> frozenset[str]:
-    """The buffers the graph reads that every build holds as module buffers sharing no storage with a parameter
-    (`Graph.fixed_buffers`); one aliasing a parameter is rewritten by `Traced.init_`, so not fixed."""
-    held, aliased = set(), set()
+    """Of the buffers ``read``, those every build holds sharing no storage with a parameter (one that does is rewritten
+    by `Traced.init_`)."""
+    held, aliased = [], set()
     for model in models:
         storages = {p.untyped_storage().data_ptr() for p in model.parameters()}
-        for name, b in model.named_buffers(remove_duplicate=False):
-            engine = engine_name(name)
-            held.add(engine)
-            if b.untyped_storage().data_ptr() in storages:
-                aliased.add(engine)
-    return frozenset(read & held - aliased)
+        buffers = {engine_name(name): b for name, b in model.named_buffers(remove_duplicate=False)}
+        held.append(set(buffers))
+        aliased |= {name for name, b in buffers.items() if b.untyped_storage().data_ptr() in storages}
+    return frozenset(read.intersection(*held) - aliased)
 
 
 def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:

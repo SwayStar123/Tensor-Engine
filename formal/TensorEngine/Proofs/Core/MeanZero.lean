@@ -1,8 +1,9 @@
 /- Soundness of the verified core's mean-zero certificate (`Core/MeanZero.lean`).
 
    The model. An environment gives every key a value in a real vector space (`Env`); `flip θ` negates the keys of `θ`
-   jointly (empty: nothing). A semantics gives each op node a function of its inputs' values (`Sem.fn`, `none` where undefined) and
-   each `top` leaf an arbitrary function of the whole environment (`Sem.topv`); `eval` evaluates a node. `Holds` states
+   jointly (empty: nothing). A semantics gives each op node a function of its inputs' values (`Sem.fn`, `none` where
+   undefined) and each `top` leaf an arbitrary function of the whole environment (`Sem.topv`); `eval` evaluates a
+   node. `Holds` states
    the declared facts of each op's function: negating its input at one `odd` position alone, or at every position of a
    `joint` set, negates its value (`none` staying `none`); a `total` op is defined at every input.
 
@@ -582,11 +583,12 @@ end Algebra
 
 section Probability
 
-variable {V : Type*} [NormedAddCommGroup V] [NormedSpace ℝ V] [CompleteSpace V]
+variable {V : Type*} [NormedAddCommGroup V] [NormedSpace ℝ V]
 
 /-- An `odd k` answer under the stated law: a measure-preserving involution `τ` acting on the environment as the
-    joint flip of the keys `k` (their joint law symmetric under it, the rest left in law). The target's integral against any `τ`-invariant
-    function is zero: where it is integrable, its mean given any `τ`-invariant σ-algebra is zero. -/
+    joint flip of the keys `k` (the joint law of all keys unchanged by negating those of `k` alone, as independence of
+    the rest plus sign symmetry gives). The target's integral against any `τ`-invariant function is zero: where it is
+    integrable, its mean given any `τ`-invariant σ-algebra is zero. -/
 theorem certify_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {τ : Ω → Ω}
     (hτm : Measurable τ) (hτi : Function.Involutive τ) (hτ : MeasurePreserving τ μ μ)
     {g : List Node} {t : Nat} {cs : List Nat} {ks : List (List String)} {k : List String}

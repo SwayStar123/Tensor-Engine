@@ -4,8 +4,8 @@ A stream update adds a term jointly odd in its summed writes (`roles.summed_writ
 core, whether the joint sign flip of a set of the block's own sign-symmetric draws negates that term and leaves the
 update's stream input and the earlier layers' state unchanged (`certify_integral_given`: then at init the term, where
 integrable, is mean zero given them). Every op is a node with its declared facts; the earlier layers' state is one
-opaque function of everything they read, and a buffer other than a traced module's fixed one (`Graph.fixed_buffers`)
-one of unknown dependence. Without the core nothing is certified."""
+opaque function of everything they read. A fixed buffer (`Graph.fixed_buffers`) is a key; any other buffer is of
+unknown dependence. Without the core nothing is certified."""
 from __future__ import annotations
 
 import functools
@@ -103,7 +103,7 @@ class _Encoder:
         return self._add(_op(reads, (), (), all(of(op).defined(op) for op in block.ops)))
 
     def _slots(self, op: Op) -> list[int]:
-        """``op``'s inputs' nodes, then its parameter's (`PARAM`), its noise draw's and its buffer's where it has them."""
+        """``op``'s inputs' nodes, then its parameter's (`PARAM`), noise draw's and buffer's where it has them."""
         nodes = [self._at(x) for x in op.inputs]
         if (p := op.param) is not None:
             own = id(op) in self.inside
@@ -116,7 +116,7 @@ class _Encoder:
         return nodes
 
     def _buffer(self, op: Op, key: tuple[str, ...]) -> int:
-        """A fixed buffer's key; any other buffer's value is unknown (`t`)."""
+        """A fixed buffer's key (one value for every read); any other buffer is unknown (`t`, fresh per read)."""
         return self.key(*key) if op.attrs["buffer"] in self.graph.fixed_buffers else self._add("t")
 
     def op(self, op: Op) -> int:
@@ -159,27 +159,29 @@ def _candidates(graph: Graph, block) -> list[str]:
 
 
 def _sets(block, update: Op, keys: list[str]) -> list[tuple[str, ...]]:
-    """The key sets the core tries: each draw alone, and the outermost draws (no other of ``keys`` read after them)
-    among those the update's writes read inside the block: each sublayer's last map."""
+    """The key sets the core tries: each draw alone, and the outermost draws of the update's writes (those in ``keys``
+    after which no other is read on the way to the update). A set mixing an odd branch with an even one fails whole;
+    its odd subsets are not tried."""
     inside, cone, todo = {id(op.output): op for op in block.ops}, {}, [update.inputs[i] for i in summed_writes(update)]
     while todo:
         op = inside.get(id(todo.pop()))
         if op is not None and id(op) not in cone:
             cone[id(op)] = op
             todo += op.inputs
-    ops = [op for op in block.ops if id(op) in cone]
+    ops = [op for op in block.ops if id(op) in cone]        # in execution order: a use comes after its input
     uses: dict[int, list[Op]] = {}
     for op in ops:
         for x in op.inputs:
             uses.setdefault(id(x), []).append(op)
-    below: dict[int, set[str]] = {}     # op -> the draws read at it or after it
+    after: dict[int, set[str]] = {}     # op -> the draws read strictly after it
     for op in reversed(ops):
-        own = {op.param.name} if op.param is not None and op.param.name in keys else set()
-        below[id(op)] = own.union(*(below[id(use)] for use in uses.get(id(op.output), ())))
-    read = {op.param.name for op in ops if op.param is not None} & set(keys)
-    last = tuple(k for k in keys if k in read and not any(
-        below[id(use)] - {k} for op in ops if op.param is not None and op.param.name == k
-        for use in uses.get(id(op.output), ())))
+        after[id(op)] = set().union(*(after[id(u)] | ({u.param.name} if u.param is not None else set())
+                                      for u in uses.get(id(op.output), ())))
+    reads: dict[str, set[str]] = {}     # a key read here -> the keys read after any of its reads
+    for op in ops:
+        if op.param is not None and op.param.name in keys:
+            reads.setdefault(op.param.name, set()).update(after[id(op)] & set(keys))
+    last = tuple(k for k in keys if k in reads and not reads[k] - {k})
     return list(dict.fromkeys([*((k,) for k in keys), *((last,) if last else ())]))
 
 
