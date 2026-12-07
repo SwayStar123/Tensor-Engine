@@ -854,7 +854,6 @@ def _release_gdn():
                             objective=CROSS_ENTROPY).graph, ADAM)
 
 
-@pytest.mark.slow       # the release model's trace alone takes ~30 s
 def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its_derived_slopes(monkeypatch):
     """C: the mixer's output RMS norm (eps `OUTPUT_NORM_EPS`), read on the declared drawn ids: at every width a share
     of position-0 heads sits below eps, the diagnostic refutes at the base build, confirmed with eps below its
@@ -1426,7 +1425,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
     from experiments.release import arms
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import PastCrossover
-    from tests.test_demos_dryrun import tiny
+    from experiments.demos.plan import tiny
     cfg = replace(tiny("dense"), width=64)
     traced, derivation, rules = arms.engine(cfg)
     name = next(n for n, rule in rules.items() if rule.init_std is not None and rule.lr is not None)

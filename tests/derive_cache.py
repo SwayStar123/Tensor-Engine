@@ -1,13 +1,13 @@
-"""One derivation per run: a `tools.dep_map_derive.BOUNDARIES` call outside another, made while the engine is as
-imported (`tools.dep_map_derive.Pristine`), runs in the first process of the run to ask; the others read its outcome
-from an entry under `tests.disk_cache.ROOT` keyed on the engine's sources (`disk_cache.source_key`) and the call's
-pickled arguments.
+"""One derivation per run: a `BOUNDARIES` call outside another, made while the engine is as imported (`Pristine`),
+runs in the first process of the run to ask; the others read its outcome from an entry under `tests.disk_cache.ROOT`
+keyed on the engine's sources (`disk_cache.source_key`) and the call's pickled arguments.
 
 An entry is written only when the call left its arguments as it found them (their pickle unchanged), warned of
 nothing, and its outcome (the result, or an exception without a cause or context) pickles and unpickles with every
 object it shares with the arguments, or with an engine module's binding, as a reference to the caller's own (by its
 path from the arguments, through containers and attributes but not sets, or by its module and name): a reader gets
 its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
+import ast
 import builtins
 import functools
 import hashlib
@@ -21,16 +21,175 @@ import time
 import types
 import warnings
 from fractions import Fraction
+from pathlib import Path
 
 import filelock
 
 from tests import disk_cache
-from tools import dep_map_derive
 
+BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"))
+ENGINE = "tensor_engine"
+REPO = Path(__file__).resolve().parents[1]
 MIN_SECONDS = 0.2
 ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
 depth = [0]
-pristine = dep_map_derive.Pristine()
+
+
+def encode_plain(value) -> bytes | None:
+    """A pickle of ``value``, or None when it does not pickle as it is."""
+    try:
+        return pickle.dumps(value, protocol=5)
+    except Exception:
+        return None
+
+
+@functools.cache
+def own_globals(file: str | None) -> frozenset[str]:
+    """The names a module's functions declare ``global``."""
+    if file is None or not file.endswith(".py"):
+        return frozenset()
+    tree = ast.parse(Path(file).read_text(encoding="utf-8"))
+    return frozenset(name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names)
+
+
+def rewrapped(now, before) -> bool:
+    """Whether ``now`` is a wrapper (`functools.wraps`) whose code lies outside the repository around ``before``, as
+    torch rebinds an optimizer class's ``step`` on its first instance; a repository-defined one (a test's spy) is not."""
+    code = getattr(now, "__code__", None)
+    if code is None or Path(code.co_filename).resolve().is_relative_to(REPO):
+        return False
+    seen = set()
+    while hasattr(now, "__wrapped__") and id(now) not in seen:
+        seen.add(id(now))
+        now = now.__wrapped__
+        if now is before:
+            return True
+    return False
+
+
+class Pristine:
+    """The engine's module and class bindings as imported (kept alive, compared by identity), no engine module,
+    class or container patched through the test runner's monkeypatch or `mock.patch.dict` (`watch`: also a name
+    added), the suite's steering variables (`variables`) and torch's default dtype: a call made otherwise is not a
+    function of its input alone."""
+
+    def __init__(self):
+        self.seen: dict[str, dict] = {}
+        self.environ = self.variables()
+        self.pending = False    # an engine module was still being imported at the last note
+        self.noting = False     # (a snapshot's own imports note nothing)
+        self.patching: dict[int, object] = {}    # id -> a patcher holding an engine container patched
+
+    def watch(self) -> None:
+        """Note patches of engine modules, classes and containers by `MonkeyPatch.setattr` / `delattr` / `setitem` /
+        `delitem` and `mock.patch.dict`, until undone."""
+        from _pytest.monkeypatch import MonkeyPatch, derive_importpath
+        from unittest import mock
+        pristine = self
+
+        def attribute(original):
+            @functools.wraps(original)
+            def patched(patcher, target, *args, **kwargs):
+                owner = derive_importpath(target, False)[1] if isinstance(target, str) else target
+                if pristine.engine_owner(owner):
+                    pristine.patching[id(patcher)] = patcher
+                return original(patcher, target, *args, **kwargs)
+            return patched
+
+        def item(original):
+            @functools.wraps(original)
+            def patched(patcher, dic, *args, **kwargs):
+                if pristine.engine_container(dic):
+                    pristine.patching[id(patcher)] = patcher
+                return original(patcher, dic, *args, **kwargs)
+            return patched
+
+        def undo(original):
+            @functools.wraps(original)
+            def undone(patcher, *args, **kwargs):
+                pristine.patching.pop(id(patcher), None)
+                return original(patcher, *args, **kwargs)
+            return undone
+
+        def entering(original):
+            @functools.wraps(original)
+            def entered(patcher):
+                found = original(patcher)
+                if pristine.engine_container(patcher.in_dict):
+                    pristine.patching[id(patcher)] = patcher
+                return found
+            return entered
+        MonkeyPatch.setitem, MonkeyPatch.delitem = item(MonkeyPatch.setitem), item(MonkeyPatch.delitem)
+        MonkeyPatch.setattr, MonkeyPatch.delattr = attribute(MonkeyPatch.setattr), attribute(MonkeyPatch.delattr)
+        MonkeyPatch.undo = undo(MonkeyPatch.undo)
+        patch_dict = type(mock.patch.dict({}))
+        patch_dict._patch_dict = entering(patch_dict._patch_dict)
+        patch_dict._unpatch_dict = undo(patch_dict._unpatch_dict)
+
+    def engine_container(self, value) -> bool:
+        return any(binding is value for bindings in self.seen.values() for binding in bindings.values())
+
+    def engine_owner(self, value) -> bool:
+        """An engine module, or a class or container one binds."""
+        return getattr(value, "__name__", None) in self.seen or self.engine_container(value)
+
+    def note(self) -> list[str]:
+        """Snapshot each engine module whose import finished since the last note; their names."""
+        if self.noting:
+            return []
+        self.noting = True
+        try:
+            return self._note()
+        finally:
+            self.noting = False
+
+    def _note(self) -> list[str]:
+        new, self.pending = [], False
+        for name, module in list(sys.modules.items()):
+            if name in self.seen or not (name == ENGINE or name.startswith(ENGINE + ".")) or module is None:
+                continue
+            spec = getattr(module, "__spec__", None)
+            if spec is not None and getattr(spec, "_initializing", False):
+                self.pending = True
+                continue
+            self.seen[name] = self.bindings(module)
+            new.append(name)
+        return new
+
+    @staticmethod
+    def bindings(module) -> dict:
+        """Each binding, the module's class attributes too, but the names its own code declares global (its state: a
+        counter, a lazily bound import)."""
+        found, managed = {}, own_globals(getattr(module, "__file__", None))
+        for key, value in list(vars(module).items()):
+            if key in managed:
+                continue
+            found[key] = value
+            if isinstance(value, type) and value.__module__ == module.__name__:
+                found.update({(key, attribute): item for attribute, item in list(vars(value).items())})
+        return found
+
+    @staticmethod
+    def variables() -> dict:
+        """The variables steering the suite (PYTHONHASHSEED, TE_*); the engine reads none."""
+        return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")}
+
+    def intact(self) -> bool:
+        torch = sys.modules.get("torch")
+        if self.patching or self.variables() != self.environ or (
+                torch is not None and torch.get_default_dtype() is not torch.float32):     # torch's own default
+            return False
+        for name, before in self.seen.items():
+            module = sys.modules.get(name)
+            if module is None:
+                return False
+            now = self.bindings(module)
+            if any(now.get(key, before) is not value and not rewrapped(now.get(key, before), value)
+                   for key, value in before.items()):
+                return False
+        return True
+
+pristine = Pristine()
 
 
 def paths(root) -> dict[int, tuple]:
@@ -122,7 +281,7 @@ def wrap(original):
         root = disk_cache.ROOT
         if depth[0] or root is None:
             return original(*args, **kwargs)
-        blob = dep_map_derive.encode_plain((module, name, args, kwargs))
+        blob = encode_plain((module, name, args, kwargs))
         if blob is None or not pristine.intact():
             return original(*args, **kwargs)
         folder = root / "derive_cache"
@@ -145,7 +304,7 @@ def wrap(original):
                 for warned in caught:   # (shown again under the caller's filters)
                     warnings.warn_explicit(warned.message, warned.category, warned.filename, warned.lineno,
                                            source=warned.source)
-                untouched = dep_map_derive.encode_plain((module, name, args, kwargs)) == blob
+                untouched = encode_plain((module, name, args, kwargs)) == blob
                 if untouched and not caught and time.perf_counter() - start >= MIN_SECONDS:
                     store(path, raised, value, (module, name, args, kwargs))
         if raised:
@@ -175,7 +334,7 @@ def install() -> None:
     pristine.watch()
     builtins.__import__ = noting(builtins.__import__)
     bootstrap._gcd_import = noting(bootstrap._gcd_import)
-    for module_name, function in dep_map_derive.BOUNDARIES:
+    for module_name, function in BOUNDARIES:
         module = importlib.import_module(module_name)
         setattr(module, function, wrap(getattr(module, function)))
         pristine.note()

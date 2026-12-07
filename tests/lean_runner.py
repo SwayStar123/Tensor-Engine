@@ -1,8 +1,7 @@
 """Everything the tests need to run Lean: the `lake` subprocess helpers and the differential-test runner.
 
 Skipping: a test (or module, as `pytestmark = requires_lean`) that calls lake carries `requires_lean`, which skips
-it where the toolchain is not installed. `tests/conftest.py` derives the `lean` marker from it, so
-`-m "not lean"` selects everything that does not need Lean.
+it where the toolchain is not installed (``TE_REQUIRE_LEAN=1``: `tests/conftest.py` aborts the run instead).
 
 Differential tests (`tests/test_lean_differential*.py`) run a `primcheck*` executable (the executable Lean ops
 evaluated on Float) and compare its outputs with `tensor_engine.torch_ops`. Inputs and outputs cross the process

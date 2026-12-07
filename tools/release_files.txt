@@ -181,6 +181,7 @@ experiments/release/gates.py
 experiments/release/gpt2_reference.py
 experiments/release/pack.py
 experiments/release/premises.py
+experiments/release/replica_gate.py
 experiments/release/preprocess.py
 experiments/release/seeds.py
 experiments/release/slurm/advance.sh
@@ -210,8 +211,6 @@ experiments/routed_rstar.py
 experiments/router_change_terms.py
 experiments/router_gradient_alignment.py
 experiments/sde_post_filter.py
-experiments/seeded_escape_curved.py
-experiments/seeded_escape_shipped.py
 experiments/sgd_adapter_onset.py
 experiments/sgd_onset_check.py
 experiments/sign_update_theory.py
@@ -3633,9 +3632,9 @@ tests/delta_lm.py
 tests/delta_mixer_helpers.py
 tests/depth_read_coherence.py
 tests/derivation_grid.py
+tests/derive_cache.py
 tests/diagnosed.py
 tests/disk_cache.py
-tests/expected_skips.txt
 tests/fake_leantar.py
 tests/file_memory.json
 tests/file_times.json
@@ -3705,7 +3704,6 @@ tests/patching.py
 tests/plants/__init__.py
 tests/plants/bound_types.py
 tests/plants/copies.py
-tests/plants/coverage.py
 tests/plants/damped.py
 tests/plants/engine.py
 tests/plants/engine_rest.py
@@ -3737,13 +3735,10 @@ tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/setup.py
-tests/plants/softmax_change.py
 tests/plants/streams.py
 tests/plants/tp_rows.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
-tests/prebuild.py
-tests/prebuild_watchdog.py
 tests/prenorm_scaffolding.py
 tests/primcheck_audit.py
 tests/primcheck_replay.py
@@ -3822,10 +3817,7 @@ tests/test_claims_limits.py
 tests/test_claims_linear.py
 tests/test_claims_lora_onset.py
 tests/test_claims_muon_batch.py
-tests/test_claims_muon_limit.py
 tests/test_claims_net_law.py
-tests/test_claims_no_rank.py
-tests/test_claims_nonsmooth.py
 tests/test_claims_norm.py
 tests/test_claims_norm_adam.py
 tests/test_claims_norm_limit.py
@@ -3836,7 +3828,6 @@ tests/test_claims_post_filter.py
 tests/test_claims_precision.py
 tests/test_claims_prenorm_depth.py
 tests/test_claims_prenorm_limit.py
-tests/test_claims_programs.py
 tests/test_claims_programs_as.py
 tests/test_claims_rates.py
 tests/test_claims_rates_general.py
@@ -3853,8 +3844,6 @@ tests/test_claims_shift_exp.py
 tests/test_claims_sinkhorn_sensitivity.py
 tests/test_claims_solver.py
 tests/test_claims_soundness.py
-tests/test_claims_stability.py
-tests/test_claims_stable_degree.py
 tests/test_claims_step_constants.py
 tests/test_claims_step_share.py
 tests/test_claims_steps.py
@@ -3872,7 +3861,6 @@ tests/test_claims_training_noatom.py
 tests/test_claims_transformer_adam.py
 tests/test_claims_transpose_limit.py
 tests/test_claims_uniform_in_time.py
-tests/test_claims_universality.py
 tests/test_claims_update_actions.py
 tests/test_claims_update_norms.py
 tests/test_claims_updates.py
@@ -3907,7 +3895,6 @@ tests/test_delta_mixers.py
 tests/test_delta_mixers_gate.py
 tests/test_delta_rule_gate_laws.py
 tests/test_delta_rule_memory_laws.py
-tests/test_demos_dryrun.py
 tests/test_depth.py
 tests/test_depth_coherence.py
 tests/test_depth_law.py
@@ -3915,6 +3902,7 @@ tests/test_depth_read_moment.py
 tests/test_depth_tied.py
 tests/test_depth_zero_init.py
 tests/test_depthmix.py
+tests/test_derive_cache.py
 tests/test_desiderata.py
 tests/test_desiderata_scan.py
 tests/test_disk_cache.py
@@ -3935,6 +3923,7 @@ tests/test_exact_arithmetic.py
 tests/test_exchange.py
 tests/test_executor.py
 tests/test_feature_softmax.py
+tests/test_file_times.py
 tests/test_filter_transforms.py
 tests/test_finite_width.py
 tests/test_first_step_alignment.py
@@ -3950,7 +3939,7 @@ tests/test_float_decisions_coefficients.py
 tests/test_float_decisions_lp.py
 tests/test_float_decisions_numeric.py
 tests/test_forward_check.py
-tests/test_forward_fuzz.py
+tests/test_forward_state.py
 tests/test_frontend.py
 tests/test_frontend_cases.py
 tests/test_frontend_cases_broadcast.py
@@ -4027,14 +4016,12 @@ tests/test_lint_precision.py
 tests/test_lipschitz.py
 tests/test_liveness.py
 tests/test_liveness_heldout.py
-tests/test_liveness_random.py
 tests/test_liveness_zeros.py
 tests/test_lookup_growth.py
 tests/test_measurable_breakit.py
 tests/test_measurable_controls.py
 tests/test_measurable_traps.py
 tests/test_measure_signals_batched.py
-tests/test_mhc_grown_coherence.py
 tests/test_min_width.py
 tests/test_mlp_width.py
 tests/test_module_conformance.py
@@ -4051,7 +4038,6 @@ tests/test_null_blocks.py
 tests/test_numeric_constants.py
 tests/test_objectives.py
 tests/test_observed.py
-tests/test_on_change.py
 tests/test_onset_step_breakit.py
 tests/test_op_order.py
 tests/test_optimizer_references.py
@@ -4071,7 +4057,6 @@ tests/test_position_means.py
 tests/test_position_reduce.py
 tests/test_position_wise.py
 tests/test_post_filter_descriptor.py
-tests/test_prebuild.py
 tests/test_precision_accumulation.py
 tests/test_precision_range.py
 tests/test_precision_rounding.py
@@ -4086,7 +4071,6 @@ tests/test_primcheck_coverage_c.py
 tests/test_primcheck_coverage_d.py
 tests/test_primitives.py
 tests/test_probes.py
-tests/test_programs_stein_k4.py
 tests/test_programs_training.py
 tests/test_propagation.py
 tests/test_propagation_prereg.py
@@ -4110,13 +4094,7 @@ tests/test_rule_findings_grid.py
 tests/test_rule_memo.py
 tests/test_rulecheck.py
 tests/test_rulecheck_differential_attributes_core.py
-tests/test_rulecheck_differential_attributes_finite_rank.py
-tests/test_rulecheck_differential_attributes_helpers_a.py
-tests/test_rulecheck_differential_attributes_helpers_b.py
-tests/test_rulecheck_differential_attributes_helpers_c.py
 tests/test_rulecheck_differential_attributes_helpers_d.py
-tests/test_rulecheck_differential_attributes_mutation.py
-tests/test_rulecheck_differential_attributes_other_owner.py
 tests/test_rulecheck_differential_branches.py
 tests/test_rulecheck_differential_deltas.py
 tests/test_rulecheck_differential_grouped.py
@@ -4136,8 +4114,6 @@ tests/test_sequence.py
 tests/test_setup_oracle.py
 tests/test_setup_path.py
 tests/test_sgd_adapter_onset.py
-tests/test_shard.py
-tests/test_shard_run.py
 tests/test_share_bound_properties.py
 tests/test_sharing.py
 tests/test_sign_response.py
@@ -4188,7 +4164,6 @@ tests/test_two_step_cert.py
 tests/test_typed_refusals.py
 tests/test_uniform_ids.py
 tests/test_uniqueness.py
-tests/test_uniqueness_anomalies.py
 tests/test_unit_traced.py
 tests/test_unread_positions.py
 tests/test_update_norms.py
@@ -4207,6 +4182,7 @@ tests/tp_helpers.py
 tests/tp_kappa_helpers.py
 tests/tp_models.py
 tests/tp_primitive_cases.py
+tests/tp_programs.py
 tests/vardim_stats.py
 tests/witnessed_rows.py
 tools/absint_deps.lean
@@ -4219,9 +4195,6 @@ tools/bootstrap.sh
 tools/code_check.py
 tools/code_check_allow.py
 tools/coefficient_certificates.py
-tools/dep_map.py
-tools/dep_map_mutation.py
-tools/dep_map_store.py
 tools/desiderata_scan.py
 tools/formalization_map.py
 tools/golden_diff.py
@@ -4241,15 +4214,11 @@ tools/order_one_cert/two_step.py
 tools/order_one_cert/two_step_cert.py
 tools/order_one_cert/two_step_reference.py
 tools/package_check.py
-tools/peak_rss.py
 tools/positivity_init_survey.py
 tools/propagation_prereg.py
 tools/regen.py
 tools/release_files.txt
 tools/release_tree.py
-tools/replica_digests.py
 tools/rulecheck_payload_hash.py
-tools/shard_run.py
 tools/solver_certificates.py
-tools/test_select.py
 tools/verify_power_lines_decay.py

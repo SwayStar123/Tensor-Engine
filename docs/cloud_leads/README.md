@@ -233,12 +233,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   Verification runs set `TE_REQUIRE_LEAN=1` (a missing `lake` aborts instead of skipping) and paste the `lean skips:` line.
   A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
-- **Python tests.** Task PRs run the fast tier (`-m "not slow and not lean" --replicas reduced`) plus every touched or
-  added test file in full (slow tests included, `--replicas reduced`), at the final head; paste the real summary lines,
-  with the header's `frontier replicas:` line, into the PR. The full suite (`python -m pytest -n auto --dist loadfile`,
-  default `--replicas full`) runs once per integration train, at its final head; a task whose file says to run it, or
-  that changes a frontier replica, does too. `--select-from-map MAP` (README) is advisory: a train may run it to
-  compare, never in place of the full suite.
+- **Python tests.** One suite, one command (README "Running the tests"): `python -m pytest -n 14 --dist loadfile
+  --basetemp=<dir>`, at the final head, for a task PR, a train and the release alike; paste the real summary lines into
+  the PR. A change to a frontier replica also runs `python -m experiments.release.replica_gate` (README).
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**

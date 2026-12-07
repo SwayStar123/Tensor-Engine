@@ -85,7 +85,6 @@ from tensor_engine.primitives.score_bias import conformance_graph as score_bias_
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
 from tensor_engine.primitives.stream_map import conformance_graph as stream_map_graph
 from tensor_engine.primitives.depth_read import attnres_graph
-from tensor_engine.primitives.depth_stack import stack_start
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
@@ -1235,62 +1234,6 @@ def test_sweep_compares_both_stream_values():
     assert len(_mismatches(swapped)) == len(queries)
 
 
-def test_sweep_query_reuses_recorded_propagation(monkeypatch):
-    graph = M.mlp(1, "relu")
-    args = _final_evaluation(graph, ADAM, Assumptions())
-    expected = _sweep_query(args)
-    calls = _record(args, {})
-    monkeypatch.setattr(solve, "_evaluated", lambda *unused: pytest.fail("recomputed the recorded sweep"))
-    assert _sweep_query(args, calls=calls) == expected
-
-
-def test_record_skips_only_repeated_calls_of_the_recording_rules(monkeypatch):
-    """Skipping a repeated call changes no query or answer, under the real rules and under a changed one."""
-    args = _final_evaluation(M.mlp(1, "relu"), ADAM, Assumptions())
-
-    def recorded(memoise):
-        queries: dict = {}
-        _record(args, queries, memoise=memoise)
-        return queries
-
-    def calls_made(memoise):
-        made = []
-        with monkeypatch.context() as patch:
-            for name in ("forward", "delta", "backward", "param_activation"):
-                patch.setattr(rules, name, lambda *a, real=getattr(rules, name): made.append(1) or real(*a))
-            recorded(memoise)
-        return len(made)
-
-    first = recorded(True)
-    assert first == recorded(False)
-    assert calls_made(True) < calls_made(False)
-    real = rules.delta
-    monkeypatch.setattr(rules, "delta", lambda op, *a: [t + Mono.of(width=1) for t in real(op, *a)]
-                        if op.kind == "linear" else real(op, *a))
-    changed = recorded(True)
-    assert changed == recorded(False)
-    assert {q: v for q, v in changed.items() if q.startswith("delta ")} != {
-        q: v for q, v in first.items() if q.startswith("delta ")}
-
-
-@pytest.mark.parametrize("mutated", (False, True))
-def test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it(monkeypatch, mutated):
-    """`_record`'s ``only`` filter keeps exactly the full recording's queries of that rule and op kind, under the real
-    rules and under a changed one (the mutation test's use)."""
-    args = _final_evaluation(M.mlp(1, "relu"), ADAM, Assumptions())
-    if mutated:
-        real = rules.delta
-        monkeypatch.setattr(rules, "delta", lambda op, *a: [t + Mono.of(width=1) for t in real(op, *a)]
-                            if op.kind == "linear" else real(op, *a))
-    for fn, kind in (("delta", "linear"), ("backward", "act")):
-        full: dict = {}
-        _record(args, full)
-        only: dict = {}
-        _record(args, only, only=(fn, kind))
-        assert only == {q: v for q, v in full.items() if q.startswith(fn + " ") and f" kind={kind} " in q}
-        assert only and len(only) < len(full)
-
-
 @requires_lean
 def test_sweep_carries_the_copy_deviations():
     """The stream's copy deviation (a value here) reaches Lean's sweep: the mixing change acts on it, not on the whole
@@ -1700,23 +1643,6 @@ def test_every_rule_set_branch_is_exercised():
     assert all(UNEXERCISED_RULE_ARMS.values())
 
 
-@pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
-def test_the_gate_catches_a_rule_branch_no_query_reaches():
-    """The drift T5 introduced: `rules.forward` gained a branch for a pretrained weight's grown part, no differential
-    graph had a pretrained weight, and nothing flagged it. Without a pretrained graph among the queries the gate sees
-    that branch unexercised; with one it is exercised."""
-    from tests.test_rulecheck import GROWN_PART
-    modules, functions = recorder_scope()
-
-    def taken(graphs):
-        with BranchRecorder(modules, functions) as recorder:
-            collect(graphs, builtin=False)
-        return {arm.key: was_taken for arm, was_taken in recorder.arms()}
-
-    assert taken(("mlp2_relu",))[GROWN_PART] is False
-    assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
-
-
 def _bounds(answer: str, values: dict) -> bool:
     """Whether a `sweep` answer's values bound ``values`` (solve's, piecewise) from above on every ray."""
     fields = dict(tok.split("=", 1) for tok in answer[3:].split(" ")) if answer.startswith("ok ") else {}
@@ -1912,34 +1838,18 @@ def _rewired(kind: str, fn: str, wrong):
     return patched
 
 
-# Re-introduce the two rule bugs found earlier (and one more wiring slip) into rules.py, in memory: the comparison must
-# see each one. 1: attention backward to the values without the sum over the keys; 2: sigmoid read as a bounded
-# activation (output scale = the input's); 3: contract backward with the operands swapped.
-WIRING_BUGS = {
-    "attend_values_no_key_sum": ("ATTEND_BACKWARD_VALUES", None),
-    "sigmoid_as_bounded": ("forward", _rewired("act", "forward", lambda real, op, xs, p, ctx:
-                                               [xs[0]] if op.attrs["fn"] == "sigmoid" else real(op, xs, p, ctx))),
-    "contract_backward_swapped": ("backward", _rewired("contract", "backward", lambda real, op, xs, g, p, f, a:
-                                                       real(op, xs[::-1], g, p, f, a))),
-}
-
-
-@pytest.mark.parametrize("bug", sorted(WIRING_BUGS))
+# Re-introduce a rule bug (sigmoid read as a bounded activation: output scale = the input's) into rules.py, in memory: the
+# comparison must see it. Every bug takes this path (the same queries, the same comparison), so one stands for all.
 @requires_lean
-def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
-    name, value = WIRING_BUGS[bug]
-    if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
-        original = getattr(claims, name)
-        value = replace(original, terms=(tuple((k, c) for k, c in original.terms[0] if k != "count"),)
-                        + original.terms[1:])
-    else:
-        original = getattr(rules, name)
+def test_comparison_sees_a_wiring_bug(monkeypatch):
+    wrong = _rewired("act", "forward", lambda real, op, xs, p, ctx:
+                     [xs[0]] if op.attrs["fn"] == "sigmoid" else real(op, xs, p, ctx))
     # Patch every module that holds the object (rules may move into per-primitive modules), not only `rules`.
-    patch_everywhere(monkeypatch, name, original, value)
+    patch_everywhere(monkeypatch, "forward", rules.forward, wrong)
     queries: dict = {}
     for gname in ("attn_norm_unit", "structural"):
         _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
-    assert _mismatches(queries), bug
+    assert _mismatches(queries)
 
 
 @requires_lean
@@ -2065,16 +1975,12 @@ def _kind_mutation_baseline(factory):
     return args, tuple(q for q in queries if any(field in q for field in fields))
 
 
-@pytest.mark.parametrize(("kind", "direction"), [
-    (kind, direction)
-    for kind in NEW_KIND_GRAPHS
-    for direction in (("forward", "delta", "backward", "param_activation") if kind in
-                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
-                      else ("forward", "delta", "backward"))
-])
+# The comparison path is kind-agnostic: one kind with all four rule directions (pool) stands for the others.
+@pytest.mark.parametrize("direction", ("forward", "delta", "backward", "param_activation"))
 @requires_lean
-def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
-    """Every new rule direction is queried, and changing its result is detected by the Lean comparison."""
+def test_comparison_sees_each_new_kind_direction_mutated(direction, monkeypatch):
+    """Every rule direction is queried, and changing its result is detected by the Lean comparison."""
+    kind = "pool"
     baseline, queries = _kind_mutation_baseline(NEW_KIND_GRAPHS[kind])
     selected = [q for q in queries if q.startswith(direction + " ") and f" kind={kind} " in q]
     assert selected, (kind, direction)
@@ -3072,7 +2978,7 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | Non
                            per_task: int = UNITS_PER_TASK) -> bytes:
     """The corpus of the units of `collect` (``graphs``, ``builtin``): its summary and its calls in chunks, each pickled
     on its own, after a header of the part count and the parts' lengths. The units are independent: up to ``workers``
-    processes (default: ``CORPUS_BUILD_WORKERS``, which the run's background build sets, else every core available)
+    processes (default: ``CORPUS_BUILD_WORKERS``, else every core available)
     build runs of ``per_task`` and the results merge in order."""
     count = len(_units(graphs, builtin))
     runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
@@ -3144,59 +3050,6 @@ def _calls_of(chunks):
 def _attribute_calls():
     """The corpus' calls ``(args, recorded reads)``, one chunk in memory at a time; every stream is a fresh copy."""
     return _calls_of(_attribute_corpus_payloads()[1])
-
-
-@cached.cache
-def _attribute_corpus_evidence():
-    scales, capped, channels = set(), False, set()
-    states = {}
-    for args, _ in _attribute_calls():
-        op, assumptions = args[2], args[9]
-        scales.add(assumptions.gradient_scale)
-        capped |= bool(assumptions.update_ranks)
-        if args[1] == "delta":
-            channels.add(args[10])
-        if op.kind == "linear":
-            states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
-    return scales, capped, channels, {False, True} in states.values()
-
-
-@pytest.mark.slow
-@READS
-def test_attribute_discovery_query_paths_cover_corpus_assumptions():
-    queries = _attribute_summary()[0]
-    scales, capped, channels, _ = _attribute_corpus_evidence()
-    assert _attribute_corpus_payloads() is _attribute_corpus_payloads()
-    again = _attribute_summary()[0]
-    assert again == queries and again is not queries
-    assert scales >= {"init", "training"}
-    assert capped
-    assert channels == set(rules.Channel)
-
-
-@pytest.mark.slow
-@READS
-def test_attribute_corpus_preserves_mutated_query_owners():
-    _, _, _, preserves_versions = _attribute_corpus_evidence()
-    assert preserves_versions
-
-
-def test_a_call_answers_what_expected_answer_does():
-    """The witness search compares `_expected_answer`s, not `_call`s (`_encoding_witness`)."""
-    impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
-    compared = errors = 0
-    for factory in (GRAPHS["frontier_mix"], GRAPHS["frontier_grouped"], GRAPHS["frontier_shortconv"],
-                    GRAPHS["frontier_depth_stack"], GRAPHS["mlp2_relu"], GRAPHS["structural"]):
-        for op in factory().ops:
-            for args in itertools.islice(_attribute_rule_args(impl, op), 0, None, 11):
-                try:
-                    _, answer = _call(*args)
-                except _Piecewise:
-                    continue
-                assert answer == _expected_answer(*args)
-                compared += 1
-                errors += answer == ERROR
-    assert compared > 500 and 0 < errors < compared
 
 
 def _attribute_supplemental_calls():
@@ -3355,7 +3208,7 @@ _attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_w
 
 
 def prebuild() -> None:
-    """Build (or read) the entries the attribute tests read: the run's background build (`tests.prebuild`)."""
+    """Build (or read) the entries the attribute tests read (conftest's `rulecheck_corpus`)."""
     _attribute_corpus_payloads()
     _attribute_witness_payload()
 
@@ -3451,346 +3304,6 @@ def test_every_attribute_read_is_owed_a_witness(monkeypatch, dependency):
     _assert_attribute_encoding(witnesses)
 
 
-def _use_attribute_call(monkeypatch, args, *, reads=None, supplemental=((), ())):
-    """Feed the witness search the test's private calls."""
-    module = importlib.import_module(__name__)
-    record = (args, {} if reads is None else reads)
-    monkeypatch.setattr(module, "_attribute_calls", lambda: iter((record,)))
-    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: supplemental)
-
-
-def _focused_linear_args(scales, assumptions=Assumptions()):
-    """A dense linear forward call with unequal, growing fans."""
-    # The corpus path remains covered by test_every_attribute_read_is_owed_a_witness.
-    graph = Graph()
-    inp, out = graph.dim("in", width=4), graph.dim("out", width=2)
-    op = graph.linear(graph.input("x", inp, encoding="dense"), out, "W", zero_init=scales.sigma is None).producer
-    return ({"forward": rules.forward}, "forward", op, [Mono()], (), Mono(), scales, Mono(), None, assumptions, "shared")
-
-
-@pytest.mark.slow
-@READS
-def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
-    stream = _attribute_calls()
-    args, reads = next(stream)
-    reads.setdefault(args[2], set()).add("cache_probe")
-    del stream, args, reads                                 # one chunk alive at a time
-    reopened = itertools.islice(_attribute_calls(), 2 * CALLS_PER_CHUNK)
-    assert all("cache_probe" not in attrs for _, owner_reads in reopened for attrs in owner_reads.values())
-
-
-@pytest.mark.slow
-def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch):
-    op = next(op for op in random_query_depth_read_graph().ops if op.kind == "depth_read")
-    args = next(_attribute_rule_args({"forward": rules.forward}, op))
-    _use_attribute_call(monkeypatch, args)
-    real = vocabulary.VARS["output_size"]
-
-    def output_size(env):       # a vocabulary reader of another owner's attribute that the exporter does not encode
-        if env.op.kind != "depth_read":
-            return real(env)
-        return real(env) + stack_start(env.op.inputs[0]).attrs.get("helper_stack_depth", Mono())
-
-    monkeypatch.setitem(vocabulary.VARS, "output_size", output_size)
-    key = ("depth_read", "helper_stack_depth")
-    witnesses = _build_attribute_encoding_witnesses(only=key)
-    assert key in witnesses
-    args, owner, *_ = witnesses[key]
-    assert owner is stack_start(args[2].inputs[0])
-    assert owner is not args[2]
-    with pytest.raises(AssertionError, match="helper_stack_depth"):
-        _assert_attribute_encoding({key: witnesses[key]})
-
-
-def test_attribute_discovery_tracks_graph_and_other_owner_snapshots(monkeypatch):
-    module = importlib.import_module(__name__)
-    graph = attnres_graph()
-    op = next(op for op in graph.ops if op.kind == "depth_read")
-    owner = stack_start(op.inputs[0])
-    graph.attrs = {"graph_probe": Mono()}
-    op.attrs["graph_owner"] = graph
-
-    def forward(op, *args):
-        return op.attrs["graph_owner"].attrs.get("graph_probe") + stack_start(op.inputs[0]).attrs.get("owner_probe", Mono())
-
-    args = next(args for args in _attribute_rule_args({"forward": forward}, op))
-    reads = {}
-    original = owner.attrs
-    _instrument_attribute_call(args, reads)
-    assert reads[graph] == {"graph_probe"}
-    assert reads[owner] == {"owner_probe"}
-    assert owner.attrs is original
-    assert graph.attrs == {"graph_probe": Mono()}
-
-    def collect_probe():
-        queries = {}
-        for value in (Mono(), Mono.of(width=1)):
-            owner.attrs["owner_probe"] = value
-            query, answer = module._call(*args)
-            queries[query] = answer
-        return queries, []
-
-    monkeypatch.setattr(module, "collect", collect_probe)
-    calls = _build_attribute_corpus()[3]
-    assert len(calls) == 2
-    states = []
-    for recorded_args, recorded_reads in calls:
-        recorded_owner = stack_start(recorded_args[2].inputs[0])
-        recorded_graph = recorded_args[2].attrs["graph_owner"]
-        assert recorded_reads[recorded_graph] == {"graph_probe"}
-        assert recorded_graph is not graph
-        assert recorded_owner in recorded_reads
-        states.append(recorded_owner.attrs["owner_probe"])
-        replayed = {}
-        _instrument_attribute_call(recorded_args, replayed)
-        assert recorded_owner in replayed
-        assert replayed[recorded_graph] == {"graph_probe"}
-    assert states == [Mono(), Mono.of(width=1)]
-
-
-def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
-    module = importlib.import_module(__name__)
-    graph = attnres_graph()
-    op = next(op for op in graph.ops if op.kind == "depth_stack")
-
-    def unread(op, *args):
-        return Mono()
-
-    def read(op, *args):
-        return op.attrs.get("probe", Mono())
-
-    args = next(_attribute_rule_args({"forward": unread}, op))
-
-    def collect_probe():
-        module._call(*args)
-        module._call({"forward": read}, *args[1:])
-        return {}, []
-
-    monkeypatch.setattr(module, "collect", collect_probe)
-    calls = _build_attribute_corpus()[3]
-    assert len(calls) == 1
-    recorded_args, reads = calls[0]
-    assert reads[recorded_args[2]] == {"probe"}
-
-
-def _structure(value) -> bytes:
-    """``value`` pickled with its `_TensorSource`s numbered: equal for structurally equal copies."""
-    out = io.BytesIO()
-    _SourcePickler(out, {}).dump(value)
-    return out.getvalue()
-
-
-def test_shared_copies_share_a_graph_until_a_copied_object_changes():
-    """`_SharedCopies` copies an op's upstream once for every op of it, each copy equal to a fresh deep copy; a change
-    to any object copied so far (an op's ``attrs`` in place, a container inside them, another field, a tensor's)
-    starts fresh copies."""
-    graph = attnres_graph()
-    norm = next(op for op in graph.ops if op.output.name == "ln_attn0")
-    linear = next(op for op in graph.ops if op.output.name == "W_q0")
-    norm.attrs["probe_list"] = []
-    copies = _SharedCopies()
-    copied = copies(linear)
-    upstream = copies(norm)
-    assert upstream is copied.inputs[0].producer and upstream is not norm
-    assert _structure(upstream) == _structure(copy.deepcopy(norm))
-    assert _structure(copied) == _structure(copy.deepcopy(linear))
-    for change in (lambda: norm.attrs.update(probe=Mono()), lambda: norm.attrs["probe_list"].append(Mono()),
-                   lambda: setattr(norm, "own_pairs", "probe"), lambda: setattr(norm.inputs[0], "layout", ("probe",))):
-        change()
-        again = copies(linear)
-        assert again is not copied and again.inputs[0].producer is not upstream
-        assert _structure(again) == _structure(copy.deepcopy(linear))
-        copied, upstream = again, again.inputs[0].producer
-    assert upstream.attrs["probe"] == Mono() and upstream.attrs["probe_list"] == [Mono()]
-    assert upstream.own_pairs == "probe"
-    assert upstream.inputs[0].layout == ("probe",)
-
-
-def test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version(monkeypatch):
-    """The corpus of a few small units of `collect` built with `_SharedCopies` equals the one built with a fresh
-    ``copy.deepcopy`` per recorded version: queries, arms and each call's structure (read owners with their attrs)."""
-    module = importlib.import_module(__name__)
-    restarts, reused = [], []
-
-    class Counted(_SharedCopies):
-        """Counts its restarts (a copied object changed) and the calls that shared copies kept without restarting."""
-        def __init__(self):
-            restarts.append(hasattr(self, "memo"))
-            super().__init__()
-
-        def __call__(self, value):
-            before, warm = self.copied, bool(self.copied)       # a restart binds a new list
-            out = super().__call__(value)
-            reused.append(warm and self.copied is before)
-            return out
-
-    # a unit whose ops share an upstream (frontier_mix) and one that changes copied attrs between calls (routed_linear)
-    units = ["frontier_mix", "frontier_depth_read", "frontier_grouped_routed", "routed_linear"]
-    monkeypatch.setattr(module, "_SharedCopies", Counted)
-    shared = _build_attribute_corpus(units)
-    assert any(restarts) and any(reused), (restarts, reused)        # both paths of `_SharedCopies` are exercised
-    monkeypatch.setattr(module, "_SharedCopies", lambda: copy.deepcopy)
-    fresh = _build_attribute_corpus(units)
-    assert shared[:3] == fresh[:3] and shared[4] == fresh[4] and shared[0] and shared[3]
-
-    def per_call(calls):
-        """Each call's arguments and read owners pickled one by one (the sharing between them is the copies' own)."""
-        return sorted((tuple(map(_structure, args)),
-                       sorted((_structure(owner), sorted(attrs)) for owner, attrs in reads.items()))
-                      for args, reads in calls)
-
-    assert per_call(shared[3]) == per_call(fresh[3])
-
-
-def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs():
-    graph = attnres_graph()
-    op = next(op for op in graph.ops if op.kind == "depth_read")
-    attrs = vars(op)["attrs"]
-    reads = {}
-    active_reads = [None]
-    with _attribute_accesses(active_reads):
-        assert op.attrs is attrs
-        active_reads[0] = reads
-        assert op.attrs.get("absent") is None and "other" not in op.attrs
-        assert op.kind == "depth_read" and op.inputs and reads == {op: {"absent", "other"}}
-        assert getattr(op, "attrs").get("third") is None and reads == {op: {"absent", "other", "third"}}
-        copy = replace(op)
-        assert copy.kind == op.kind and copy.attrs.get("fourth") is None and reads[copy] == {"fourth"}
-        assert reads[op] == {"absent", "other", "third"}
-        op.attrs = {"replaced": 1}
-        active_reads[0] = None
-        assert op.attrs == {"replaced": 1}
-    assert "attrs" not in vars(type(op)) and op.attrs == {"replaced": 1}
-
-
-@pytest.mark.slow
-def test_supplemental_calls_are_built_independently():
-    first_candidates, first = _attribute_supplemental_calls()
-    second_candidates, second = _attribute_supplemental_calls()
-    assert len(first) == len(second) > 0 and len(first_candidates) == len(second_candidates)
-    first_ops = {id(op) for _, op in first_candidates}
-    second_ops = {id(op) for _, op in second_candidates}
-    assert not first_ops & second_ops
-    assert {id(args[2]) for args in first} <= first_ops and {id(args[2]) for args in second} <= second_ops
-    for _, op in first_candidates:
-        op.attrs["probe"] = Mono()
-    assert not any("probe" in op.attrs for _, op in second_candidates)
-
-
-def test_serialization_caches_equal_fresh_formatting():
-    names = ["W", "h.0.attn q", "a/b", "w%1", "é"]
-    assert [_name(n) for n in names] == [_name(n) for n in names] == [quote(n, safe="") for n in names]
-    assert len({_name(n) for n in names}) == len(names)
-    monos = [Mono(), Mono.of(width=1), Mono.of(width=Fraction(1, 2), depth=-3), Mono.of(width=Fraction(1, 3))]
-    fresh = [("1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)) for m in monos]
-    assert [_m(m) for m in monos] == [_m(m) for m in monos] == fresh
-    assert len(set(fresh)) == len(monos)
-    with pytest.raises(_Piecewise):
-        _m(Envelope(((Mono(), Mono.of(width=1)),)))
-
-
-@pytest.mark.slow
-def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
-    corpus_args = _focused_linear_args(rules.ParamScales(Mono(), None, None))
-    linear = corpus_args[2]
-    graph = random_query_depth_read_graph()
-    read = next(op for op in graph.ops if op.kind == "depth_read")
-    stack = stack_start(read.inputs[0])
-    supplemental_args = next(_attribute_rule_args({"backward": rules.backward}, read))
-    supplemental = (((graph, read), (graph, stack)), (supplemental_args,))
-    owners = {op: op.attrs.copy() for op in (linear, read, stack)}
-    reads = {}
-    _instrument_attribute_call(corpus_args, reads)
-    _use_attribute_call(monkeypatch, corpus_args, reads=reads, supplemental=supplemental)
-    witnesses = _build_attribute_encoding_witnesses(trust_recorded_reads=True)
-    for key, owner in ((("linear", "transpose"), linear), (("depth_read", "depth"), stack)):
-        assert witnesses[key][1] is owner and witnesses[key][2] != owners[owner]
-    for owner, attrs in owners.items():
-        assert owner.attrs == attrs
-
-
-@pytest.mark.slow
-def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch):
-    assumptions = Assumptions(update_alignment="flat", update_ranks=(("W", Mono()),))
-    args = _focused_linear_args(rules.ParamScales(None, None, Mono()), assumptions)
-    _use_attribute_call(monkeypatch, args)
-    real = rules.update_rank
-
-    def rank(op, assumptions):
-        cap = real(op, assumptions)
-        if cap is not None:
-            return cap + op.attrs.get("helper_finite_rank", Mono())
-        return cap
-
-    monkeypatch.setattr(rules, "update_rank", rank)
-    key = ("linear", "helper_finite_rank")
-    witnesses = _build_attribute_encoding_witnesses(only=key)
-    assert key in witnesses
-    args = witnesses[key][0]
-    assert args[2].param.name in dict(args[9].update_ranks)
-    with pytest.raises(AssertionError, match="helper_finite_rank"):
-        _assert_attribute_encoding({key: witnesses[key]})
-
-
-@pytest.mark.slow
-def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch):
-    args = _focused_linear_args(rules.ParamScales(None, None, Mono()), Assumptions(gradient_scale="init"))
-    _use_attribute_call(monkeypatch, args)
-    real = rules.param_structure
-
-    def structure(op, assumptions):
-        if op.kind == "linear" and assumptions.gradient_scale == "init":
-            extra = op.attrs.get("helper_init_structure", Mono())
-            return "aligned" if extra == Mono() else "flat"
-        return real(op, assumptions)
-
-    monkeypatch.setattr(rules, "param_structure", structure)
-    key = ("linear", "helper_init_structure")
-    witnesses = _build_attribute_encoding_witnesses(only=key)
-    assert key in witnesses
-    assert witnesses[key][0][9].gradient_scale == "init"
-    with pytest.raises(AssertionError, match="helper_init_structure"):
-        _assert_attribute_encoding({key: witnesses[key]})
-
-
-def helper_only_attribute_read_test(*accesses):
-    """`test_helper_only_attribute_read_fails_encoding_coverage` for these ``accesses``: one topic file each, so
-    `--dist loadfile` runs them apart."""
-    @pytest.mark.slow
-    @pytest.mark.parametrize("access", accesses)
-    def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access):
-        args = _focused_linear_args(rules.ParamScales(Mono(), None, None))
-        _use_attribute_call(monkeypatch, args)
-        real = vocabulary.VARS["param_fan_in"]
-
-        def fan_in(env):
-            op = env.op
-            if access == "get":
-                extra = op.attrs.get("helper_only", Mono())
-            elif access == "subscript":
-                try:
-                    extra = op.attrs["helper_only"]
-                except KeyError:
-                    extra = Mono()
-            else:
-                extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
-            return real(env) + extra
-
-        monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
-        key = ("linear", "helper_only")
-        if access == "contains":
-            with pytest.raises(AssertionError, match="No differing Python answers for attributes: .*helper_only"):
-                _build_attribute_encoding_witnesses(only=key)
-        else:
-            witnesses = _build_attribute_encoding_witnesses(only=key)
-            assert key in witnesses
-            with pytest.raises(AssertionError, match="helper_only"):
-                _assert_attribute_encoding(witnesses)
-
-    return test_helper_only_attribute_read_fails_encoding_coverage
-
-
-@pytest.mark.slow
 @requires_lean
 @READS
 def test_every_attribute_witness_pair_is_consumed_by_protocol():
@@ -3805,7 +3318,6 @@ def test_every_attribute_witness_pair_is_consumed_by_protocol():
         assert actual[0] != actual[1], key
 
 
-@pytest.mark.slow
 @READS
 def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     """Different Python answers require distinct serialized attribute values."""

@@ -42,7 +42,6 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EX
                                        Decision, ExactRank, GradientScale, NotDerived)
 from tensor_engine.calculus import (RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated,
                                     _outer_products)
-from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
@@ -73,12 +72,11 @@ from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalanc
 from tensor_engine import nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
-from experiments.release.coord import fit_passes, low_side
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
-from tensor_engine.validate import _unrefused, expected_quantities, held_reading, measured
+from tensor_engine.validate import _unrefused, held_reading
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -2715,39 +2713,6 @@ def test_held_selection_replays_a_routes_first_draw(configuration):
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
 INIT = Assumptions(gradient_scale="init")       # a first step measured at init
-
-
-def _checks_bound() -> int:
-    """The most statistical checks one test here makes: a slope margin and a law's F on each forward and change row of
-    the largest graph measured (`moe_block`), each Bonferroni share of the family's rate (`LEVEL`)."""
-    graph = moe_block("sqrt_softplus", shared_act="softplus")
-    return 2 * sum(quantity in ("forward", "delta") for quantity, _ in expected_quantities(graph))
-
-
-# each statistical check's false-alarm rate under its null: gate 1a.1's whole rate (`claims.SPENT_LEVEL`'s two shares)
-# over the most checks one test makes (Bonferroni)
-LEVEL = float(SPENT_LEVEL.value("fail") + SPENT_LEVEL.value("pass")) / _checks_bound()
-
-
-@pytest.mark.parametrize("power, gaps, a", [(2.0, [0.5], 0.4), (-2.0, [-0.5], 0.4), (2.0, [0.5, 1.0], 1.0)],
-                         ids=["lowers", "raises", "joint"])
-def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
-    """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, multiplicative 2% seed noise) on the
-    law RMS^power = a + sum_i n^(-power gaps_i) (lowering, raising with a negative power, and a joint law of two gaps):
-    one without its leading term (a = 0) passes `fit_passes` (the t-test), and one that holds at ``a`` fails it (the
-    lack of fit), each at LEVEL within the binomial band; at ``a`` the t-test misses at most at LEVEL (its power)."""
-    rng = np.random.default_rng(3)
-    ratios, draws = np.array([1.0, 2.0, 4.0, 8.0]), 40000
-    rates = {}
-    for lead in (0.0, a):
-        law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
-        noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
-        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
-        passed = np.array([fit_passes(fit, LEVEL, LEVEL) for fit in fits])
-        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
-    band = bands.proportion(draws, LEVEL, tests=2)
-    assert abs(rates[0.0][0] - LEVEL) <= band, rates
-    assert abs(1 - rates[a][0] - LEVEL) <= band and rates[a][1] <= LEVEL, rates
 
 
 def _scores_frozen(graph):

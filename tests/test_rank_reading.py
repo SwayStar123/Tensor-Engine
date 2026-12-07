@@ -1007,7 +1007,6 @@ def test_a_declared_rank_one_holds_where_a_fixed_fan_of_one_caps_the_rank(transf
     assert RANK_ONE_GRADIENT in derive_for(g, Chain(transform)).param_stated["head"]
 
 
-@pytest.mark.slow
 def test_a_normalised_sphere_steps_change_follows_the_vocabularys_fixed_rank_past_its_crossover():
     """A1 measured: the vocabulary caps the hidden gradients' rank in the limit, and HyperP's hidden changes follow the
     fixed-rank rule read there (a normalised step's spectral norm ~ 1 / sqrt(r) at a fixed r; the full-rank rule grew

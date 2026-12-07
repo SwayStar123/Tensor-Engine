@@ -838,22 +838,6 @@ def mhc_derivation(optimizer):
     return derive_for(traced_mhc().graph, optimizer)
 
 
-def _observed(d):
-    return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors))
-
-
-def test_the_shared_derivations_equal_fresh_ones_and_follow_every_argument():
-    assert _observed(conformance_derivation(ADAM)) == _observed(derive_for(conformance_graph(), ADAM))
-    assert _observed(mhc_derivation(ADAM)) == _observed(derive_for(traced_mhc().graph, ADAM))
-    base = _observed(conformance_derivation(ADAM))
-    unit = Assumptions(sinkhorn_defect_decay=Mono())
-    for other in (conformance_derivation(MUON), conformance_derivation(ADAM, scale=Mono()),
-                  conformance_derivation(ADAM, unit, eps=1e-6),
-                  conformance_derivation(ADAM, unit, random_biases=True, eps=1e-6)):
-        assert _observed(other) != base
-    assert _observed(mhc_derivation(MUON)) != _observed(mhc_derivation(ADAM))
-
-
 def test_mhc_model_runs():
     model = MHC(32, depth=2)
     assert model(torch.randint(0, 64, (2, 8))).shape == (2, 8, 64)

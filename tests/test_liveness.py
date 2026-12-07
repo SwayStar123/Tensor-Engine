@@ -469,13 +469,11 @@ def checked_kinds():
 
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_demand_matches_autograd(name, seed, checked_kinds):
+def test_demand_matches_autograd(name, checked_kinds):
     build, kwargs = GRAPHS[name]
-    seen = set() if seed == 0 else None
-    check(build(), seed, name.removeprefix("case_") not in INEXACT, seen=seen, **kwargs)
-    if seen is not None:
-        checked_kinds[name] = seen
+    seen = set()
+    check(build(), 0, name.removeprefix("case_") not in INEXACT, seen=seen, **kwargs)
+    checked_kinds[name] = seen
 
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))

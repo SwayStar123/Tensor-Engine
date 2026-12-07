@@ -1,0 +1,78 @@
+"""`tests/derive_cache.py`: a derivation made after a monkeypatch or one that warns is not shared, and a shared one is
+bound to the caller's arguments."""
+import contextlib
+import functools
+import warnings
+
+import pytest
+
+from tensor_engine import ADAM, derive_for, solve
+from tensor_engine.model_zoo.models import mlp
+from tests import derive_cache, disk_cache
+
+
+def test_a_monkeypatch_leaves_the_engine_not_pristine_but_a_library_rewrap_does_not(monkeypatch):
+    pristine = derive_cache.Pristine()
+    pristine.note()
+    assert pristine.intact()
+    monkeypatch.setattr(solve.Derivation, "settled", property(lambda self: True))
+    assert not pristine.intact()
+    monkeypatch.undo()
+    assert pristine.intact()
+    monkeypatch.setattr(solve, "derive_for", contextlib.contextmanager(solve.derive_for))    # a stdlib wrapper
+    assert pristine.intact()
+    monkeypatch.setattr(solve, "derive_for", functools.wraps(solve.derive_for)(lambda *args, **kwargs: None))
+    assert not pristine.intact()     # a wrapper defined in the repository is a test's spy
+
+
+def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_not_pristine(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    pristine = derive_cache.pristine      # the run's, watching the run's patchers
+    assert pristine.intact()
+    with monkeypatch.context() as patched:
+        patched.setitem(ACTIVATIONS, "silu", ACTIVATIONS["relu"])
+        assert not pristine.intact()
+    assert pristine.intact()
+    with monkeypatch.context() as patched:
+        patched.setattr(solve, "hook_read_by_getattr", object(), raising=False)
+        assert not pristine.intact()
+    assert pristine.intact()
+
+
+def exponents(derivation):
+    return derivation.params, derivation.forward, derivation.delta, derivation.own, derivation.grad
+
+
+def test_the_run_shares_a_derivation_and_binds_what_it_shares_to_the_callers_arguments(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    graph = mlp()
+    shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
+    computed = shared(graph, ADAM)
+    assert len(list((tmp_path / "derive_cache").glob("*.pkl"))) == 1
+    again = shared(graph, ADAM)
+    assert again is not computed
+    assert exponents(again) == exponents(computed)
+    assert (again.graph is graph) == (computed.graph is graph)
+
+
+def test_a_derivation_made_after_a_monkeypatch_is_not_shared(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
+    monkeypatch.setattr(solve.Derivation, "settled", property(lambda self: True))
+    shared(mlp(), ADAM)
+    assert not list((tmp_path / "derive_cache").glob("*.pkl"))
+
+
+def warning_original(graph, optimizer):
+    warnings.warn("a derivation's warning", UserWarning)
+    return derive_for(graph, optimizer)
+
+
+def test_a_derivation_that_warns_is_not_shared_and_its_warning_still_reaches_the_caller(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    with pytest.warns(UserWarning, match="a derivation's warning"):
+        derive_cache.wrap(warning_original)(mlp(), ADAM)
+    assert not list((tmp_path / "derive_cache").glob("*.pkl"))

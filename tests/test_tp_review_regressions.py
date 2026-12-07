@@ -369,7 +369,6 @@ def test_limit_detached_parameter_use_has_no_tape_gradient():
     torch.testing.assert_close(model.params["gain__0"].grad.coef(0), torch.full((3,), 4.0, dtype=torch.float64))
 
 
-@pytest.mark.slow
 def test_sigmoid_vjp_fills_a_degree_twelve_window_with_exact_derivatives():
     """The Tape pullback uses sigmoid's Taylor recurrence through degrees 9--12."""
     graph = Graph()

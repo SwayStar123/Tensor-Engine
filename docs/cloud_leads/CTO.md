@@ -82,8 +82,7 @@ transfer, reached by keeping the engine general and principled.
    - Anything else blocks the merge.
 2. **Overlapping PRs land through one integration train,** like tasks 9 and 19: one cloud lead merges them in order,
    integrates them semantically, and runs the full suite and the Lean build once. Per-PR merges of overlapping work
-   have broken master before. Before committing each squash (`git merge --squash`), it runs the files that
-   `python tools/test_select.py --train <train base>` lists on the combined tree.
+   have broken master before. Before committing each squash (`git merge --squash`), it runs the touched test files on the combined tree.
    Its last step, on the verified head with a clean tree, is
    `python -m tools.formalization_map --write` (after `lake build TwoStepCert`), committed alone: the map is a
    whole-repo aggregate no task PR touches. Generated files are never hand-merged: `python tools/regen.py` rewrites

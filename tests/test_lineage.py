@@ -1752,12 +1752,14 @@ def _copied_and_repeated(g, x, c):
     return g.contract(copied, g.expand(s, (a, c), "repeated", new=()), over=(c,), name="summed"), "W_s"
 
 
-@pytest.mark.parametrize("build, coherent", [
-    (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True),
-    (_rotated_normed_heads, False), (_rotated_self, True), (_tied_scaled_heads, True), (_broadcast_bias, True),
-    (_scaled_self, True), (_scaled_pair, False), (_scaled_sum, False), (_repeated_self, True),
-    (_copied_and_repeated, True)])
-def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
+# executed: the first build of each (excess formula, verdict); the other builds repeat its executed growth and still
+# check their verdict
+@pytest.mark.parametrize("build, coherent, executed", [
+    (_contracted_copies, True, True), (_normed_copies, True, False), (_rotated_normed_copies, True, False),
+    (_rotated_normed_heads, False, True), (_rotated_self, True, True), (_tied_scaled_heads, True, True),
+    (_broadcast_bias, True, False), (_scaled_self, True, True), (_scaled_pair, False, False),
+    (_scaled_sum, False, False), (_repeated_self, True, False), (_copied_and_repeated, True, False)])
+def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent, executed):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
     rotated or not, a rotated self product, two uses of one tied weight multiplied, a broadcast random bias, a copied
     or repeated scale of a self product, one copied and one repeated) is coherent; independent rotated heads through a fixed-head norm or copied scales of
@@ -1767,6 +1769,10 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     vocab, d, c = g.dim("vocab"), g.dim("d"), g.dim("c", width=1)
     summed, ref = build(g, g.linear(g.input("tokens", vocab), d, "embed"), c)
     g.loss(g.linear(summed, vocab, "head"))
+    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
+    assert verdict.coherent == (verdict.over if coherent else ())
+    if not executed:
+        return
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
     # a self Gram's finite-C excess (an odd scale leaves its square alone), rotated or not
@@ -1776,8 +1782,6 @@ def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     # tied heads: each c adds s (w.z)^2 terms over h, variance 2 sum_h V_h^2 against (sum_h V_h)^2 in mean: k = 2
     _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"a": 16, "b": 16, "e": 16, "h": 4, "one": 1},
               excess=excess)
-    (verdict,) = [r for r in provenance.init_coherence(g) if r.op == "summed"]
-    assert verdict.coherent == (verdict.over if coherent else ())
 
 
 def _over_two(op: str, source: str):
@@ -1842,12 +1846,14 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
     assert [d.name for d in verdict.over] == ["c", "b"] and "".join(d.name for d in verdict.coherent) == coherent
     derivation = derive_for(g, ADAM)
     assert dict((t.name, dims) for t, dims in derivation.assumptions.init_coherent).get("summed", ()) == tuple(coherent)
+    if source != "shared_mean":     # executed on the one source every op kind has, which carries its own excess formula
+        return
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
     # a relu's shared mean over C B = C^2 terms: Var / mean^2 is pi - 1 for relu(z), pi^2 - 1 for relu(z) relu(z'),
     # E[s^2] E[relu^2] / (E[s] E[relu])^2 - 1 = 4 pi E[sigmoid(u)^2] - 1 for sigmoid(u) relu(z) (u, z independent)
     noise = {"feature_reduce": lambda: math.pi - 1, "contract": lambda: math.pi ** 2 - 1,
              "mix": lambda: 4 * math.pi * _gaussian(lambda u: 1 / (1 + math.exp(-u)) ** 2, 1.0, ()) - 1
-             }.get(op, float)() if source == "shared_mean" else 0.0
+             }.get(op, float)()
     _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"b": 16, "a": 16, "h": 2, "o": 16},
               excess=lambda count: 1 + noise / count ** 2)
 

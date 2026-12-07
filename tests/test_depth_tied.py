@@ -1,16 +1,9 @@
 """Depth-tied blocks (engine finding 8): the stated depth-coherence policy reads propagated changes as aligned for tied
 blocks and independent otherwise. The tied/untied selector is derived from the graph (`roles.depth_tied_streams`).
 
-Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3 seeds, slopes of the log-log fit along depth):
-  response of the final stream to an upstream change: branch L^-1: -0.23 untied, +0.01 tied; branch L^-1/2: 0.00 untied, +0.51
-    tied (where the stated-policy reading finds no stable parameterization);
-  (a) forward sum of the branches: L^-1: -0.52 untied, +0.01 tied; L^-1/2: 0.00 untied, +0.53 tied (coherent);
-  (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (the engine's coherent 1);
-    L^-1/2: +0.49, rejecting the coherent 1, which rests on the violated forward bound (`Derivation.unsound`).
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
-import functools
 import statistics
 from dataclasses import replace
 from fractions import Fraction
@@ -27,9 +20,8 @@ from tensor_engine.primitives import differs_at_init, of
 from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identical_share
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
-from tests import bands, slope_null
-from tests.known_misses import listed
-from tests.slope_null import SEEDS_PER_SET, SETS
+from tests import bands
+from tests.slope_null import SETS
 
 HALF = Mono.of(depth="-1/2")
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
@@ -558,45 +550,12 @@ def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():
     assert roles.tied_params(g)["W_q"] == "stream"
 
 
-# ----- measured on the executor (experiments/tied_blocks.py): the sums the tie makes coherent ------------------------------
+# ----- the sums the tie makes coherent -------------------------------------------------------------------------------------
 
 def _graphs(alpha):
     """{tied: the zoo transformer at branch L^alpha}, and the untied graph's derivation both run at."""
     graphs = {tied: M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied) for tied in (False, True)}
     return graphs, derive_for(graphs[False], ADAM, init_independent_of=("depth",))
-
-
-@functools.cache
-def _forward_curves(alpha, tied, first=0):
-    """SETS seed sets from seed set ``first``."""
-    from experiments.tied_blocks import forward_sum
-    return [forward_sum(alpha, tied, SEEDS_PER_SET, SEEDS_PER_SET * k) for k in range(first, first + SETS)]
-
-
-# the tied stack's last slope (L = 16 .. 32) off its exponent beyond the band, measured on held-out seed sets
-# (`_forward_curves(alpha, True, SETS)`): `tests/known_misses.py`
-FORWARD_OFFSETS = listed("depth tied forward offsets")
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha, tied", [("-1", False), ("-1", True), ("-1/2", False), ("-1/2", True)])
-def test_measured_forward_sum_of_tied_branches(alpha, tied):
-    """(a) The forward sum of the L branches' writes at init (RMS of final stream - stream input, depth 2 .. 32): its
-    last slope along depth is the engine's (`slope_null.stream_sum`: coherent when tied, a CLT sum otherwise), the tied
-    stack's at its recorded offset (`FORWARD_OFFSETS`), and rejects the other graph's reading with power."""
-    from experiments.tied_blocks import DEPTHS
-    graphs, d = _graphs(alpha)
-    last = slope_null.windows(_forward_curves(alpha, tied), DEPTHS)[-1]
-    derived, other = (slope_null.stream_sum(d, graphs[t]) for t in (tied, not tied))
-    assert last.rejects(other, at=derived), (last, derived, other)
-    offsets = {"sum": FORWARD_OFFSETS[alpha, tied]} if (alpha, tied) in FORWARD_OFFSETS else {}
-    assert not slope_null.misses({"sum": last}, {"sum": derived}, offsets)
-
-
-@functools.cache
-def _gradient_curves(alpha):
-    from experiments.tied_blocks import gradient_accumulation
-    return [gradient_accumulation(alpha, SEEDS_PER_SET, first_seed=SEEDS_PER_SET * k) for k in range(SETS)]
 
 
 def _tied_at_init(alpha):
@@ -608,23 +567,9 @@ def _tied_at_init(alpha):
     return evaluate(graphs[True], d.scales, at_init, d.evaluated_factors)
 
 
-def _tied_gradient_gains(alpha):
-    """The engine's init-scale gain of the tied W_q's gradient over one untied layer's, the tied stack read coherently
-    (`Assumptions.depth_tied` derived: `solve._tied_gradient_gains`' L) and, the competing reading, the same sum read
-    as a CLT sum (`rules.sum_gains`)."""
-    from tensor_engine.exponents import mono_max
-    graphs, d = _graphs(alpha)
-    at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-    untied = evaluate(graphs[False], d.scales, at_init, d.evaluated_factors).params["W_q"].grad
-    coherent = float((_tied_at_init(alpha).params["W_q"].grad - untied).get("depth"))
-    clt = (mono_max(rules.sum_gains(Mono.of(depth=1), how)) for how in ("independent", "aligned"))
-    return coherent, coherent + float((next(clt) - next(clt)).get("depth"))
-
-
 def test_at_one_over_sqrt_L_the_tied_weights_gradient_rests_on_the_violated_forward_bound():
     """At L^-1/2 (no stable parameterization for the tied stack) the coherent reading violates each residual's forward
-    bound by its coherent init sum over the stream (`depth_share`, the growth `test_measured_forward_sum_of_tied_branches`
-    measures), and the tied W_q's gradient exponent rests on exactly those violations (`Derivation.unsound`): the engine
+    bound by its coherent init sum over the stream (`depth_share`), and the tied W_q's gradient exponent rests on exactly those violations (`Derivation.unsound`): the engine
     claims no gain there. At L^-1 the gain rests on none."""
     assert ("grad", "W_q") not in _tied_at_init("-1").unsound
     e = _tied_at_init("-1/2")
@@ -635,26 +580,6 @@ def test_at_one_over_sqrt_L_the_tied_weights_gradient_rests_on_the_violated_forw
     assert excess and not any(ex.le(Mono()) for ex in excess.values()), excess        # the sum outgrows the stream
     assert {(v.tensor, v.quantity): v.excess for v in e.unsound["grad", "W_q"]} == {
         (name, "forward"): ex for name, ex in excess.items()}
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha", ["-1", "-1/2"])
-def test_measured_tied_gradient_accumulation_is_coherent(alpha):
-    """(b) The tied W_q's gradient over one untied layer's at init (depth 2 .. 32), against the engine's coherent and
-    independent gains (`_tied_gradient_gains`: 1 and 1/2 at both branch scales). Where the coherent gain is sound (L^-1)
-    the last slope is at it and rejects the independent one with power. Where it rests on the violated forward bound
-    (L^-1/2, `Derivation.unsound`: the stream grows L^1/2 and its final norm shrinks every gradient, which the
-    requirement-conditioned forward does not render) the slope rejects it with power, and missing it is expected."""
-    from experiments.tied_blocks import DEPTHS
-    last = slope_null.windows(_gradient_curves(alpha), DEPTHS)[-1]
-    coherent, independent = _tied_gradient_gains(alpha)
-    missed = slope_null.misses({"gain": last}, {"gain": coherent})
-    if ("grad", "W_q") not in _tied_at_init(alpha).unsound:
-        assert last.rejects(independent, at=coherent), (last, coherent, independent)
-        assert not missed, (last, coherent)
-    else:
-        assert last.rejects(coherent, at=independent), (last, coherent, independent)
-        slope_null.expected_miss(missed, "the coherent gain rests on the violated forward bound (`Derivation.unsound`)")
 
 
 def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:

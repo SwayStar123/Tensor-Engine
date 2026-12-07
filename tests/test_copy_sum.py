@@ -551,7 +551,6 @@ def _exponents(case, optimizer, steps):
 
 
 # base lrs (O(1) constants): SGD's 0.8 is 0.1 on the 8-position summed loss, as the mean loss's step
-@pytest.mark.slow
 @pytest.mark.parametrize("optimizer, lr", [(ADAM, 0.1), (SGD, 0.8)], ids=["adam", "sgd"])
 @pytest.mark.parametrize("case, steps", [("copy_sum", 0), ("copy_sum_frozen", 0), ("copy_sum", 2),
                                          ("copy_sum_frozen", 2)])

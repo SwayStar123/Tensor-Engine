@@ -243,7 +243,6 @@ def _executed_overlaps(case, traced, d, rules, stating, ratios, seeds):
     return found
 
 
-@pytest.mark.slow
 def test_the_release_proxy_s_own_rows_read_through_it():
     """The release Llama-dense proxy under Adam (128 rows per step, fans 32 to 352): the alignment verdicts, read from nu
     computed independently on each stating class's executed inputs at the result's level, are the result's: the own

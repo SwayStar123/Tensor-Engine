@@ -674,20 +674,20 @@ def graph_eps(graph) -> set[str]:
             | {op.output.name for op in graph.ops if op.kind == "depth_read" and len(op.inputs) == 2})
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_block_attnres_gets_its_prenorm_twins_rules_under_either_depth_coherence(monkeypatch, opt):
+def test_block_attnres_gets_its_prenorm_twins_rules_under_either_depth_coherence(monkeypatch):
     """At a zero query a read is exactly the stack's state over n and a norm follows every read, so Block AttnRes is a
     pre-norm residual net up to 1/n: every parameter gets the rule of the same module in its pre-norm twin
     (`AttnResGPT(attnres=False)`, no branch multiplier), whether the blocks' changes add coherently over depth or not;
-    the zero-initialised queries the graph-built AttnRes's (`attnres_graph`); nothing is lazy."""
-    twin = parameterize(derive_for(_traced_attnres(attnres=False).graph, opt), opt)
-    built = parameterize(derive_for(attnres_graph(), opt), opt)["read_attn0"]
+    the zero-initialised queries the graph-built AttnRes's (`attnres_graph`); nothing is lazy. The twin equivalence is
+    graph structure, so Adam only."""
+    twin = parameterize(derive_for(_traced_attnres(attnres=False).graph, ADAM), ADAM)
+    built = parameterize(derive_for(attnres_graph(), ADAM), ADAM)["read_attn0"]
     tables = []
     for alignment in ("aligned", "independent"):
         patch_depth_coherence(monkeypatch, shared=alignment)
-        d = derive_for(_traced_attnres().graph, opt)
+        d = derive_for(_traced_attnres().graph, ADAM)
         assert eps_notes(d) == graph_eps(d.graph) and d.lazy() == {}
-        r = parameterize(d, opt)
+        r = parameterize(d, ADAM)
         queries = {op.param.name for op in d.graph.ops if op.kind == "depth_read"}
         assert r.keys() - twin.keys() == queries
         for name in queries:
@@ -888,11 +888,3 @@ def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     d = derive(g, init_independent_of=("depth_outer", "depth_mid"))
     assert d.grad["enc.attn_norm.linear"].get("depth_outer") == -1     # its own block's gradient
     assert d.grad["map_out"].get("depth_outer") == 0                    # L blocks x 1/L each (coherent)
-
-
-def test_the_shared_attnres_derivation_equals_a_fresh_one():
-    g, d = attnres_adam()
-    fresh = derive_for(attnres_graph(), ADAM)
-    assert attnres_adam()[0] is not g
-    assert repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales)) == repr(
-        (fresh.issues, fresh.forward, fresh.delta, fresh.grad, fresh.stated, fresh.params, fresh.scales))

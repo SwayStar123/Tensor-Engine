@@ -255,7 +255,6 @@ def test_clt_provenance_survives_the_lora_program():
     assert rms_truncation(delta, (4,)).retained_orders == (delta.lead, delta.lead - Fraction(1, 2))
 
 
-@pytest.mark.slow
 def test_zero_init_adapter_steps_are_eps_damped_only_with_eps_at_the_trained_gradient():
     """The engine's eps (the run's smallest gradient, `solve.size_eps`) damps no adapter step: each first update is at
     its lr order. eps at the trained gradient damps B's first step by B's smallest over trained gradient, and A's next

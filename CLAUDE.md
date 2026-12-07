@@ -98,7 +98,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
   - Codex on this PC runs no pytest, `lake` or `lean`; Codex in a sandbox runs them there.
   - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
-    it only to run tests on a pushed branch (change tier, full suites, Lean builds; raw summary lines in its reply):
+    it only to run tests on a pushed branch (the suite, Lean builds; raw summary lines in its reply):
     `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> "<run these commands>"`, then `codex cloud
     status|diff <id>`. Code and review with local Codex.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
@@ -160,18 +160,21 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Always pass the sandbox id: `current` does not work in a non-interactive shell.
 - When done: `boat stop "$id"` (keeps the disk for at least 14 days) or `boat delete "$id" --yes` (erases it).
 
-## Test tiers and experiment protocol
+## Tests and experiment protocol
 
+- One suite, one command, no tiers: every verification run (a change, a train, the release) is the whole suite and
+  fits 15 min on one xlarge box at `-n 14`; `tests/test_file_times.py` fails a file above 600 s.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API,
-  generated Lean/claims currency); a test that cannot is deleted.
-- A merge runs the tests its diff can affect: the dependency map of a recent master commit (`tools/dep_map.py`,
-  `--select-from-map`) keys each test file on the code it ran and the outcomes of the derivations it read; the full
-  suite runs at release.
+  generated Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests
+  of the test harness, detector power of a test-local detector, audits of `experiments/` code, Monte Carlo of a
+  Lean-proved claim no engine rule reads, one rule repeated over sizes, seeds or optimizers it does not read.
 - Experiments that validated a finding are not kept as tests; the finding stays in `docs/findings*`. The release
-  replicas' rules are frozen by a per-change derivation golden (`tests/golden/`).
+  replicas' rules are frozen by the derivation golden (`tests/golden/`); their width gate is an experiment
+  (`experiments/release/replica_gate.py`).
 - Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`). A primitive's case retires once its rule is Lean-credited and its torch op is
-  primcheck-differentially checked.
-- A shipped Python check has a planted fault and a clean case (`tests/plants/`); a bool verdict names its
+  primcheck-differentially checked. A case's power to see its rule is the conformance check's plant, not a
+  per-case mutant.
+- A shipped check (`tensor_engine`) has a planted fault and a clean case (`tests/plants/`); a bool verdict names its
   polarity (`tensor_engine.checks`). A check in the verified core has its soundness proof instead.
 - A shipped check's statistic is calibrated against its null at the operating point; a closed-form null replaces the
   simulation. No fuzzers: a bug class worth hunting gets a decision procedure proved in the verified core.
@@ -214,8 +217,8 @@ paper's rule from memory.
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
-- Tests: per change `python -m pytest -n 14 --dist loadfile --basetemp=<dir> --select-from-map <map>` (README: the
-  dependency map); the full suite (without it) at release; markers `lean`, `slow` (README).
+- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
+  `tests/file_times.json`.
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.

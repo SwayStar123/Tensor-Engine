@@ -87,7 +87,6 @@ def test_qsa_runs_eagerly_with_an_incomplete_tail(positions):
     assert torch.isfinite(QwenFlashNext(qsa=True, gdn_layers=1)(torch.randint(0, 256, (2, positions)))).all()
 
 
-@pytest.mark.slow
 @pytest.mark.corpus
 def test_released_model_refuses_at_the_qsa_indexer():
     """The pinned transformers' model refuses at the indexer's per-query loop."""
@@ -97,7 +96,6 @@ def test_released_model_refuses_at_the_qsa_indexer():
     assert HF_INDEXER in str(error.value)
 
 
-@pytest.mark.slow
 def test_structural_split_puts_the_sources_adamw_matrices_on_muon():
     """findings 2026-11-26: the source keeps GR's W_d / W_u, the output gates and the router on AdamW (report p16);
     `BLOCK_UNIT_RMS` gives them RMS-matched Muon (the router while experts grow with width), and AdamW to the

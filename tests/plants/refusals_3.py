@@ -425,7 +425,7 @@ TRACES = {
         ("grouped_buffer",), ("grouped_rank4",), ("grouped_batched",), ("grouped_fan_in",), ("grouped_extra",)],
         FrontendError),
     "tensor_engine.primitives.shortconv:ShortConv.trace": guards(_traced, ("conv",), [
-        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError, slow=True),
+        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError),
 }
 
 

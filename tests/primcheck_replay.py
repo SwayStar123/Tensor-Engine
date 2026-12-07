@@ -18,7 +18,7 @@ def lean_build_fingerprint(expected=None):
     from tests.lean_runner import FORMAL
 
     sources = [FORMAL / name for name in ("lakefile.toml", "lake-manifest.json", "lean-toolchain")]
-    for folder, dirs, files in os.walk(FORMAL):  # test-select: Lean build inputs only
+    for folder, dirs, files in os.walk(FORMAL):
         dirs[:] = [name for name in dirs if name != ".lake"]
         sources.extend(Path(folder, name) for name in files if name.endswith(".lean"))
     digest = disk_cache.build_key(sources)
@@ -97,7 +97,7 @@ sys.exit(status)
 """
     env = os.environ | {"TE_PRIMCHECK_CASES_DIR": str(recorded)}
     env.pop("PYTEST_ADDOPTS", None)
-    proc = subprocess.run(  # test-select: the caller supplies the differential files collected by pytest
+    proc = subprocess.run(
         [sys.executable, "-c", driver, "-q", "-n", "0", "-p", "no:cacheprovider",
          f"--basetemp={tmp_path / 'differential'}", *(f"--deselect={nodeid}" for nodeid in eval_only),
          *differential], cwd=ROOT, env=env,

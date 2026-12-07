@@ -10,7 +10,6 @@ residual stream, multi-stream mixing with deferred parameters), a scale read twi
 with, swapped operands of a contraction, attention scores, a product and a sum."""
 from tensor_engine.objectives import CROSS_ENTROPY
 import copy
-import random
 from dataclasses import replace
 from fractions import Fraction
 
@@ -29,8 +28,6 @@ from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHEC
 from tests import delta_lm as delta
 from tests import test_fused_slices as fused
 from tests.test_tied_head_gauge import TwoReads, V, T
-
-SEEDS = range(6)
 
 
 class HeadFirst(nn.Module):
@@ -137,21 +134,25 @@ GRAPHS = {"two_reads": two_reads, "head_first": lambda: two_reads(HeadFirst), "t
 WITH_ISSUES = {"fused_no_out", "multi_stream", "delta_rule", "deep_key"}     # delta: an uncertified sigmoid decay
 
 
-def shuffled(graph, seed):
-    """A copy of ``graph`` with its ops in a random topological order other than the given one."""
+def reordered(graph, latest, backward):
+    """A copy of ``graph`` with its ops in a topological order: Kahn's, taking the earliest- or latest-listed ready op,
+    producers first or (``backward``) consumers first, then reversed."""
     g = copy.deepcopy(graph)
-    rng = random.Random(seed)
-    needs = {id(op): {id(t.producer) for t in op.inputs if t.producer is not None} for op in g.ops}
-    for _ in range(100):
-        order, placed = [], set()
-        while len(order) < len(g.ops):
-            op = rng.choice([op for op in g.ops if id(op) not in placed and needs[id(op)] <= placed])
-            order.append(op)
-            placed.add(id(op))
-        if list(map(id, order)) != list(map(id, g.ops)):
-            g.ops[:] = order
-            return g
-    raise AssertionError("the graph has one topological order")
+    place = {id(op): i for i, op in enumerate(g.ops)}
+    needs = {id(op): set() for op in g.ops}
+    for op in g.ops:
+        for t in op.inputs:
+            if t.producer is not None:
+                before, after = (op, t.producer) if backward else (t.producer, op)
+                needs[id(after)].add(id(before))
+    order, placed = [], set()
+    while len(order) < len(g.ops):
+        ready = [op for op in g.ops if id(op) not in placed and needs[id(op)] <= placed]
+        op = (max if latest else min)(ready, key=lambda o: place[id(o)])
+        order.append(op)
+        placed.add(id(op))
+    g.ops[:] = order[::-1] if backward else order
+    return g
 
 
 def rules(graph, optimizer, texts=True):
@@ -167,11 +168,12 @@ def rules(graph, optimizer, texts=True):
 
 @pytest.mark.parametrize("name", GRAPHS)
 def test_every_topological_order_derives_the_same_rules(name):
+    """The listed order (earliest-ready first) and the two extremes: latest-ready first, and consumers-first reversed."""
     graph = GRAPHS[name]()
     expected = rules(graph, ADAM)
     assert bool(expected[2]) == (name in WITH_ISSUES)
-    for seed in SEEDS:
-        assert rules(shuffled(graph, seed), ADAM) == expected, seed
+    for latest, backward in ((True, False), (False, True)):
+        assert rules(reordered(graph, latest, backward), ADAM) == expected, (latest, backward)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=["adam", "muon", "sgd"])

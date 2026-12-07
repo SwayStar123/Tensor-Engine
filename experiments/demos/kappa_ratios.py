@@ -1,4 +1,4 @@
-"""Arm (d)'s κ ratios on CPU-sized models: dense against a hybrid at `tests.test_demos_dryrun.tiny`'s shape (depth 4),
+"""Arm (d)'s κ ratios on CPU-sized models: dense against a hybrid at `plan.tiny`'s shape (depth 4),
 each group's width-limit κ (`tp.kappa.first_steps`) on both and κ_dense / κ_hybrid paired over the shared replicas
 (`tp.kappa.ratio`), for the readout, every block's w2 and wo, and the hybrid's delta-layer groups (κ on the hybrid
 only). A validation of the estimator's precision, never an input.
@@ -22,7 +22,7 @@ from experiments.demos import architecture_part
 from tensor_engine import ADAM
 from tensor_engine.sde import Undetermined
 from tensor_engine.tp.kappa import FirstStep, Unbounded, first_steps, ratio
-from tests.test_demos_dryrun import tiny
+from experiments.demos.plan import tiny
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "kappa_ratios"
 DEPTH = 4

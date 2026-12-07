@@ -8,9 +8,7 @@ import pytest
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.solve import Infeasible
 from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS
-from tests.prebuild import default_derivation_case
 from tests.test_rule_findings import _first_order
-
 
 
 def _grid(make) -> dict:
@@ -34,8 +32,17 @@ CHANGES = {  # graph -> the rule fields dropping the second-order terms changes 
 
 
 @pytest.mark.parametrize("name", list(GRAPHS))
+def test_grid_carried_terms_dominate_except_where_the_logit_scale_changes(name, default_derivation_case):
+    """`carried_terms_dominated` holds on every grid graph and optimizer except deep_normalized_logit and
+    pretrained_ngpt, the two the ablation below shows the dropped terms change."""
+    for opt in OPTIMIZERS:
+        assert default_derivation_case(name, opt).carried_terms_dominated == (name not in CHANGES), opt
+
+
+@pytest.mark.parametrize("name", sorted(CHANGES) + sorted(INFEASIBLE))
 def test_grid_second_order_terms_change_only_the_logit_scale(monkeypatch, name, default_derivation_case):
-    """The derivation grid (tests/derivation_grid.py graphs x optimizers, default assumptions, MultiplierFree) with
+    """The ablation on the positive case (deep_normalized_logit) and the Infeasible control (pretrained_ngpt) of the
+    derivation grid (tests/derivation_grid.py graphs x optimizers, default assumptions, MultiplierFree) with
     the gain and lerp grown terms dropped: every emitted Rule field is unchanged except deep_normalized_logit's logit
     scale lr (n^1/2) and decay (n^-1/2, lr * wd fixed), and pretrained_ngpt is infeasible: its frozen logit scale's
     grown part comes from pretraining that same graph, which without the term grows it to n^1/2 against "O(1) at
@@ -49,7 +56,6 @@ def test_grid_second_order_terms_change_only_the_logit_scale(monkeypatch, name, 
     expected = CHANGES.get(name, {})
     for opt in OPTIMIZERS:
         case, dropped = engine[opt], first_order[opt]
-        assert case.carried_terms_dominated == (name not in CHANGES), opt
         if name in INFEASIBLE:
             assert isinstance(dropped, Infeasible), opt
             continue

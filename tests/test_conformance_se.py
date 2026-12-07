@@ -105,7 +105,6 @@ def test_each_reading_is_centred_at_its_level_in_its_regime(entries, scale, vary
     assert off_by_one.tolist() == [1.0]
 
 
-@pytest.mark.slow
 def test_the_pooled_reading_s_tails_run_above_the_level_under_a_shared_seed_scale():
     """Why a pooled row is marked (`Check.pooled`, `POOLED_TAILS`): pooled copies varying along the axis and a seed
     scale shared across the depths (log-sd 1, the 99th percentile of real rows), 48 seeds, 200000 runs. At 1e-3 the

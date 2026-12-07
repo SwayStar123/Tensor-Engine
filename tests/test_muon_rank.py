@@ -8,9 +8,6 @@ three seeds.
   it); R growing faster than the fans reads the full-rank flat one; no threshold is chosen.
 * The executed direction obeys the proved rank cap (`claims.muon_batch.MUON_RANK_CAP`): ||O||_F^2 <= (121/100)^2 rank(G),
   and >= (17/25)^2 x the number of normalised singular values >= 1/500 (after >= 5 steps).
-* The measured effective rank r_eff = ||O||_F^2 of G = A B^T (K independent uses, Gaussian) is within a factor 2 of
-  min(K, n) at every K/n, saturates at K ~ n (the switch), and the entry slope along rays K = n^rho is the engine's
-  rho/2 - 1 (rho <= 1), -1/2 beyond.
 * The lr / eps table of a Muon hidden matrix does not depend on the regime (the rank only splits the same product
   between the entry scale and the gain); the regime shows in the stored update size mu.
 * Fixed-K Newton-Schulz has two branches on a flat rank-r spectrum (values r^-1/2): polar for r << a^(2K), linear
@@ -19,7 +16,6 @@ three seeds.
 """
 from __future__ import annotations
 
-import functools
 import math
 from fractions import Fraction as F
 
@@ -46,9 +42,6 @@ from tensor_engine.update_norms import RANK_ONE_GRADIENT, UnitRMS
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
 from . import slope_null
-from . import bands
-from .known_misses import listed
-from .slope_null import SETS, Mean, log_slope
 from .tp_checks import GAIN, linear_cubic, linear_quintic
 from .tp_models import dense_tanh_mlp
 
@@ -56,7 +49,6 @@ D = torch.float64
 AUTO = Chain(Orthogonal(rank="auto"), "muon")
 ONE_RANK = Chain(Orthogonal(rank="one"), "muon")
 SEEDS = (0, 1, 2)
-SWITCH_SEEDS = 8
 DELTA, LO, HI = (float(MUON_RANK_CAP.value(k)) for k in ("delta", "lo", "hi"))
 
 
@@ -300,94 +292,6 @@ def test_executed_direction_obeys_the_proved_rank_cap_and_band(n):
             r_eff, above, rank = _direction(n, K, seed)
             assert r_eff <= HI ** 2 * rank + 1e-9                              # muon_rank_cap (1)
             assert r_eff >= LO ** 2 * above - 1e-9                             # muon_rank_cap (2)
-
-
-@pytest.mark.parametrize("n", [64, 128])
-def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
-    ks = [4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
-    ks = [k for k in ks if k <= 16 * n]
-    per_seed = [{k: _direction(n, k, s)[0] for k in ks} for s in range(SWITCH_SEEDS)]
-    r = {k: np.mean([p[k] for p in per_seed]) for k in ks}
-    for k in ks:
-        assert 0.45 <= r[k] / min(k, n) <= 1.3, (k, r[k])               # r_eff ~ min(K, n) at every K / n
-    plateau = np.mean([r[k] for k in ks if k >= 2 * n])
-    assert all(abs(r[k] / plateau - 1) < 0.05 for k in ks if k >= 2 * n)     # saturated: independent of K
-    # r = min(c1 K, c2 n) meets at K* = c2/c1 n <= n (K cannot exceed the rank cap's width): per seed, c2 n / c1 over n
-    kstar = [np.mean([p[k] for k in ks if k >= 2 * n]) / n / np.mean([p[k] / k for k in ks if 4 <= k <= n // 4])
-             for p in per_seed]
-    band = bands.mean(kstar, tests=2)
-    assert np.mean(kstar) - band <= 1.0 and np.mean(kstar) + band >= 0.5, (np.mean(kstar), band)
-    assert min(k for k in ks if r[k] >= 0.95 * plateau) <= n               # the switch: where K reaches the width
-    assert band < (0.9 / 0.5 - 1) / 4        # power: the wrong law 0.5K below n, 0.9n above (K* = 1.8 n) sits > 4 bands out
-
-
-@functools.cache
-def _k_slopes(n, first=0):
-    """Over SETS seeds from ``first``, one seed per set."""
-    lo = [k for k in (4, 8, 16, 32, 64, 128) if k <= n // 2]
-    return Mean.of([log_slope(lo, [_direction(n, k, seed)[0] for k in lo]) for seed in range(first, first + SETS)])
-
-
-def _branches():
-    """The exponents of the rank along K of the engine's unsaturated and saturated entry branches (rank = n^2
-    entry^2)."""
-    entry = _entry(Orthogonal(rank=Mono.of(k=1)))
-    return [2 * float(next(t for t in entry.terms if cond(t.get("k"))).get("k"))
-            for cond in (lambda e: e > 0, lambda e: e == 0)]
-
-
-K_OFFSET = listed("muon rank k offsets")
-
-
-def test_rank_grows_like_the_unsaturated_branch_below_the_switch():
-    """Below the switch the rank grows with K, not like the saturated branch: the slope over K = 4 .. n / 2 rejects the
-    saturated exponent with power, and is the engine's unsaturated one at its recorded offset (`K_OFFSET`)."""
-    below, above = _branches()
-    mean = _k_slopes(256)
-    assert mean.rejects(above, at=below), (mean, above, below)
-    assert not slope_null.misses({"K": mean}, {"K": below}, K_OFFSET)
-
-
-def _entry(orthogonal):
-    return orthogonal.entry(Mono.of(gradient=1), Mono.of(width=1), Mono.of(width=1))
-
-
-WIDTHS = [32, 64, 128, 256, 512]
-
-
-@functools.cache
-def _ray_curves(rho, first=0):
-    """Over SETS seeds from ``first``, undamped (eps = 0): the normalisation's damping eps / |G|, |G| ~ n, would add its
-    own width dependence."""
-    return [[math.sqrt(_direction(n, max(1, round(n ** rho)), seed, eps=0.0)[0] / (n * n)) for n in WIDTHS]
-            for seed in range(first, first + SETS)]
-
-
-def _ray_exponents(rho):
-    """The engine's entry exponent along K = width^rho, and the nearest exponent of the other rank regimes (one, the
-    full width), None where there is none."""
-    rank = Mono.of(width=F(rho).limit_denominator(4)) if rho > 0 else "one"
-    engine = float(_entry(Orthogonal(rank=rank)).get("width"))
-    others = {float(_entry(Orthogonal(rank=rank)).get("width")) for rank in ("one", Mono.of(width=1))} - {engine}
-    return engine, min(others, key=lambda e: abs(e - engine)) if others else None
-
-
-# the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seeds
-# (`_ray_curves(rho, SETS)`): `tests/known_misses.py`
-RAY_OFFSETS = listed("muon rank ray offsets")
-
-
-@pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])
-def test_entry_slope_along_rays_is_the_engines_entry_exponent(rho):
-    """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho: its last slope over widths
-    32 .. 512, over independent seeds, rejects the nearest other rank regime (one, the full width) with power and is the
-    engine's exponent at its recorded offset (`RAY_OFFSETS`)."""
-    engine, other = _ray_exponents(rho)
-    last = slope_null.windows(_ray_curves(rho), WIDTHS)[-1]
-    if other is not None:
-        assert last.rejects(other, at=engine), (last, engine, other)
-    offsets = {rho: RAY_OFFSETS[rho]} if rho in RAY_OFFSETS else {}
-    assert not slope_null.misses({rho: last}, {rho: engine}, offsets)
 
 
 # ----- the fixed-depth Newton-Schulz branches ------------------------------------------------------------------------

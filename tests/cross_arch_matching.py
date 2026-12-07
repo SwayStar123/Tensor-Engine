@@ -11,6 +11,12 @@ def _kappa(model) -> dict:
     return {"replicas": 2, "virtual": 8, "data": data_law(model)}
 
 
+def _matching_only(model) -> dict:
+    """Matching tests: no first steps (`test_matching_without_first_steps_is_the_matching_with_them` shows matching,
+    shares, gates and unmatched reasons identical without them)."""
+    return {"data": data_law(model), "kappa": False}
+
+
 def _model_from_setup(setup, base, depth=None):
     return GraphModel(*setup, Shape(base, _ratios_of({"width": 1.0}), depth or {}))
 
@@ -20,8 +26,9 @@ def _model(graph, base, depth=None):
     return _model_from_setup((graph, derivation, parameterize(derivation, ADAM)), base, depth)
 
 
-def _part_for_models(source, target, batch=2, seq_len=8):
-    return architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=batch, seq_len=seq_len, **_kappa(source))
+def _part_for_models(source, target, batch=2, seq_len=8, **options):
+    return architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=batch, seq_len=seq_len,
+                             **(options or _matching_only(source)))
 
 
 def _part(source, target, base, batch=2, seq_len=8, depth=None):

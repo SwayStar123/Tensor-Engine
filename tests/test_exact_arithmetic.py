@@ -225,11 +225,16 @@ def test_coupled_l2_steps_a_zero_gradient_parameter_from_step_one():
     assert ZERO_PRODUCTS in _coupled_readout(False)[2].param_stated["first"]
 
 
+ZERO_INIT_MODELS = [name for name, build in MODEL_ZOO.items()
+                    if any(p.zero_init and not p.pretrained for p in build().params.values())]
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-@pytest.mark.parametrize("model", MODEL_ZOO)
+@pytest.mark.parametrize("model", ZERO_INIT_MODELS)
 def test_zero_products_are_stated_on_no_zoo_parameter_without_a_delayed_first_update(model, optimizer):
     """`ZERO_PRODUCTS` is stated exactly on the parameters whose first update waits for a zero-init's dependents
-    (`onset`'s update > 1), and globally only if on one of them."""
+    (`onset`'s update > 1), and globally only if on one of them; over the zoo's models with a zero-init parameter (a
+    model without one has no delayed update)."""
     graph = MODEL_ZOO[model]()
     d = derive_for(graph, optimizer)
     zero = {name for name, p in graph.params.items() if p.zero_init and not p.pretrained}

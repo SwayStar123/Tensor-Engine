@@ -225,7 +225,6 @@ def test_engine_gain_rule():
         assert _gain_group(width) == pytest.approx({"lr": ETA_G, "eps": EPS0 / width}, rel=1e-12)
 
 
-@pytest.mark.slow
 def test_norm_adam_t_steps_limit():
     """`norm_mlp_adam_t_steps_limit` / `norm_mlp_adam_tanh_logistic`: the executed outputs f_1, f_2 approach the ideal
     program's Monte Carlo limit, and the limits computed without the norm scale s(μ_t) or with a frozen gain are

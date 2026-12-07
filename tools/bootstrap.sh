@@ -48,9 +48,9 @@ for line in open("tests/requirements-corpus.txt"):
 assert checked, "no pinned package found in tests/requirements-corpus.txt"
 PY
 
-collected=$(python -m pytest --collect-only -q -m 'not on_change' 2>&1) || {
+collected=$(python -m pytest --collect-only -q 2>&1) || {
     printf '%s\n' "$collected" | tail -30
-    echo "BOOTSTRAP FAILED: change-tier collection" >&2
+    echo "BOOTSTRAP FAILED: test collection" >&2
     exit 1
 }
 printf '%s\n' "$collected" | tail -1

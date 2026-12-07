@@ -20,7 +20,6 @@ from functools import lru_cache
 from typing import NamedTuple
 
 import numpy as np
-import pytest
 import torch
 from mpmath import log10, mp, mpf, sqrt as msqrt
 
@@ -310,7 +309,6 @@ def _gaussian_mean_errors(widths, seeds):
     return errs
 
 
-@pytest.mark.slow
 def test_witness_z2_mean_tends_to_one_at_rate_n_minus_half():
     """netsor_master_rate_witness: E Z2 = 1 (the Ż term) and the executed mean of g2 = χ²_n/n has error² of mean 2/n;
     the bound (A ~ 1e115) is trivially satisfied at these n, so only the n^-1/2 decay is checked."""
@@ -370,7 +368,6 @@ def _train_f1(n, seed, cases, check):
     return outputs
 
 
-@pytest.mark.slow
 def test_t1_training_witness_output_tends_to_3_eta_y_at_rate_n_minus_half():
     """netsor_mlp_t_steps_rate_witness: the executed step is the Lean update rule, f_1 → 3 η y (one η y per trained
     layer) with error decaying like n^-1/2; the bound (A ~ 10^(6.4e7)) is trivially satisfied at these n, so only the n^-1/2 decay is checked."""

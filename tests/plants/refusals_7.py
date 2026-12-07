@@ -416,16 +416,15 @@ def _drawn_probe(targets):
 
 KAPPA = {
     "tensor_engine.tp.kappa:_Line.forward": Plant(lambda: _kappa_run("W_h", "tanh", edit={"W_h": ("lr",)}),
-                                                  lambda: _kappa_run("W_out"), raises=LimitRefusal, slow=True),
+                                                  lambda: _kappa_run("W_out"), raises=LimitRefusal),
     "tensor_engine.tp.kappa:_admissible": guards(kappa._admissible, (_fake_line(0.0, 0.5), 0.1),
                                                  [(_fake_line(0.0, 1.5), 0.1)], LimitRefusal),
-    "tensor_engine.tp.kappa:_group": Plant(lambda: _group(True), lambda: _group(False), raises=LimitRefusal,
-                                           slow=True),
+    "tensor_engine.tp.kappa:_group": Plant(lambda: _group(True), lambda: _group(False), raises=LimitRefusal),
     "tensor_engine.tp.kappa:_logits": guards(
         lambda group, tail, optimizer, edit: _kappa_run(group, tail, optimizer, edit=edit),
         ("W_out", "sphere", SGD, None),
         [("Z", "vanishing", ADAM, None), ("W_out", "tanh", SGD, {"W_out": ("lr",)}), ("W_out", "pooled", SGD, None)],
-        LimitRefusal, slow=True),
+        LimitRefusal),
     "tensor_engine.tp.kappa:_perp": guards(_perp, ("W",), [("norm",)], LimitRefusal),
     "tensor_engine.tp.kappa:_pilot": (Plant(lambda: _kappa_run("W_in", "zero"), lambda: _kappa_run("W_out"),
                                             raises=LimitRefusal),
@@ -444,7 +443,7 @@ KAPPA = {
     "tensor_engine.tp.kappa:_stepped": guards(
         lambda tail, data, edit: _kappa_run("W_out", tail, data=data, edit=edit), ("sphere", None, None),
         [("sphere", DataLaw(), None), ("tanh", None, {"W_h": ("init_std",)}),
-         ("tanh", None, {"W_out": ("init_std", Fraction(1, 2))})], LimitRefusal, slow=True),
+         ("tanh", None, {"W_out": ("init_std", Fraction(1, 2))})], LimitRefusal),
     "tensor_engine.tp.kappa:executed": (
         Plant(lambda: _executed(tail="zero", data=DataLaw()), _executed, raises=UnsupportedMeasurementError),
         Plant(lambda: _executed("W_in", "zero"), _executed, raises=UnsupportedMeasurementError),

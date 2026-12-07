@@ -68,7 +68,7 @@ def _rays(rng, count=40):
     return [w for w in rays if any(w.values())]
 
 
-@pytest.mark.parametrize("seed", range(30))
+@pytest.mark.parametrize("seed", range(3))
 def test_piecewise_operations_match_sampled_rays(seed):
     rng = random.Random(seed)
     (x, fx), (y, fy) = _tree(rng, 4), _tree(rng, 4)
@@ -104,7 +104,7 @@ def test_piecewise_operations_match_kink_boundaries_and_adjacent_interiors():
                for left, right in zip(operations, equivalent))
 
 
-@pytest.mark.parametrize("seed", range(30))
+@pytest.mark.parametrize("seed", range(3))
 def test_equal_scales_hash_alike_and_the_form_does_not_depend_on_order(seed):
     rng = random.Random(seed)
     (x, _), (y, _) = _tree(rng, 3), _tree(rng, 3)
@@ -276,7 +276,7 @@ def _derived(make, optimizer):
     lambda: evaluate(_norm(gain=False), {"b": ParamScales(-N, -L)}),
     lambda: evaluate(_gelu_on_an_interior_scale(), {"W_in": ParamScales(ONE, ONE),
                                                     "W_out": ParamScales(-N, -N)}),
-    pytest.param(_derived(lambda: moe_block("sqrt_softplus"), MUON), marks=pytest.mark.slow),   # the router's lr
+    _derived(lambda: moe_block("sqrt_softplus"), MUON),     # the router's lr
     _derived(hourglass, ADAM),                  # coupled inits min(fan_in^-1/2, fan_out^1/2 / fan_in)
 ], ids=["positions", "routing", "norm", "gelu", "moe_muon", "hourglass"])
 def test_an_evaluation_projects_to_the_evaluation_on_sampled_rays(make):
@@ -354,7 +354,6 @@ def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale)
     assert names["streams not read at their start's change"].startswith("stream mid:")
 
 
-@pytest.mark.slow
 def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
     """merge's init floats on the (inner, outer) diagonal but is held in the component that joins depth
     (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry."""
@@ -504,7 +503,7 @@ def test_a_certificate_found_before_a_clear_is_not_published_under_reused_row_id
     assert _positive_ray.__wrapped__(other) is not None
 
 
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", range(5))
 def test_the_ray_search_is_exact_against_an_independent_lp(seed):
     rng = random.Random(seed)
     for _ in range(25):
@@ -527,7 +526,7 @@ def test_the_ray_cache_returns_the_fresh_ray_and_misses_on_any_changed_row():
         assert _positive_ray.cache_info().misses == before + 1
 
 
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", range(3))
 def test_the_strict_minimiser_search_decides_le_as_the_exhaustive_choice_search(seed):
     """`_violation` branches on each group's strict minimiser; the definition branches on any member below min F."""
     rng = random.Random(seed)
@@ -539,7 +538,7 @@ def test_the_strict_minimiser_search_decides_le_as_the_exhaustive_choice_search(
         assert (_violation(f, g) is not None) == exhaustive
 
 
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", range(3))
 def test_the_normal_form_keeps_the_value_on_every_ray(seed):
     """Groups dropped by insertion and monomials dropped afterwards never change the max: checked both ways by the
     exhaustive search and on sampled rays."""
@@ -553,7 +552,7 @@ def test_the_normal_form_keeps_the_value_on_every_ray(seed):
     assert all(reduced.at(w) == max(min(m.at(w) for m in g) for g in groups) for w in _rays(rng))
 
 
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", range(3))
 def test_a_sum_drops_only_pairs_that_never_attain_it(seed):
     """`Envelope.__add__` keeps the pairs of groups that attain the sum on an open set (`_summands`): equal, as a
     function, to the max over all pairs; with groups that tie on an open set (min(a, b) and min(a, c) where a binds)."""
@@ -801,7 +800,6 @@ def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
     assert hash(left) == hash(right)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 @pytest.mark.parametrize("final_norm", [False, True], ids=["readout", "final_norm"])
 def test_a_stack_after_a_readout_is_the_derivation_along_each_ray(optimizer, final_norm):

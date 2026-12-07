@@ -68,7 +68,6 @@ P155_CELLS = {"mapping": ("time_in.weight", "mapping_in.weight", "mapping.norm.w
               "split.fac": ("split.fac",)}
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("cell", P155_CELLS)
 def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
     """Blind test P155: these gradients are exactly zero until the zero-init gate has stepped, and from then on carry
@@ -82,7 +81,6 @@ def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
         assert r.eps_gradient == r.grad == at_init.params[name].grad, name
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("cell", P155_CELLS)
 def test_hdit_random_gates_keep_the_init_reading(cell):
     """Negative control: with the AdaRMSNorm linears and the readout random, the init reading is the first steps'
@@ -94,7 +92,6 @@ def test_hdit_random_gates_keep_the_init_reading(cell):
         assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
 
 
-@pytest.mark.slow
 def test_hdit_traces_and_gets_consistent_width_rules():
     """Token merge/split, AdaRMSNorm from a mapping network, cosine attention with per-head
     scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code.
@@ -147,7 +144,6 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
     assert r["merge"].lr == r["split"].lr == n(-1)
 
 
-@pytest.mark.slow
 def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
     """From ordinary code with the stacks declared: each stack's zero-initialised output projections
     get lr ~ 1/L of that stack's own depth; nothing else carries a depth factor in its lr."""
@@ -161,7 +157,6 @@ def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
         assert r[name].lr == n(-1), name
 
 
-@pytest.mark.slow
 def test_hdit_stacks_found_by_building_two_depths():
     """Building at depth_outer 1 and 2 adds down.1 and up.1 (two stacks on one axis), depth_mid adds mid.1:
     the stacks found are the ones declared above, with the same rules."""
@@ -193,7 +188,6 @@ def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, h
     assert shared and all(r.grad == expected for r in shared)
 
 
-@pytest.mark.slow
 def test_independent_level_widths_derive_cross_level_rules():
     """width_outer and width_mid as separate axes: merge (outer -> middle) is a readout along the
     outer axis and an input layer along the middle axis, so lr ~ 1/width_outer and, per axis, init ~ 1/width_outer;
@@ -216,7 +210,6 @@ def test_independent_level_widths_derive_cross_level_rules():
     assert r["mid.0.attn.norm.linear.weight"].lr == o(-1)       # fan-in: the (outer-width) conditioning
 
 
-@pytest.mark.slow
 def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
     along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
@@ -236,7 +229,6 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     assert r["split.proj.weight"].init_std == mono_min([m("-1/2"), m(-1) + o("1/2")])
 
 
-@pytest.mark.slow
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
     # the (B, F) feature slice executes since task 68; what remains is a slice whose kept features are not recorded
     with pytest.raises(FrontendError, match=r"graph check could not run an engine op: slice getitem_11 changes the "
@@ -245,7 +237,6 @@ def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
               (32, 64), {"x": "BCHW", "c_noise": "BF"})
 
 
-@pytest.mark.slow
 def test_hdit_rotary_executes_after_zero_projection_is_perturbed():
     from tensor_engine.model_zoo.hdit import SelfAttentionBlock
 
@@ -265,7 +256,6 @@ def test_hdit_rotary_executes_after_zero_projection_is_perturbed():
     assert any(op.kind == "scale" and op.attrs.get("base_factor") == -1 for op in traced.graph.ops)
 
 
-@pytest.mark.slow
 def test_hdit_attention_remaining_slice_diagnostic_names_op():
     from tensor_engine.model_zoo.hdit import SelfAttentionBlock
 

@@ -31,13 +31,12 @@ from tensor_engine.claims import (ADAM_EPS0_DEGENERATE_NO_LIMIT, ADAM_EPS0_NETWO
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, D, ETA, EPS0, SingleInputMlp, adam_hist, check_limit, o_instr, run_program
-from .adam_programs import T  # noqa: F401  (tests/test_claims_stable_degree.py imports it from here)
 from .tp_helpers import _limit_m
 from tensor_engine import ADAM
 
 
 PROGRAM = SingleInputMlp("tanh")
-_prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps   # (tests/test_claims_stable_degree.py)
+_prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps
 
 
 def test_claims_have_no_exponent_reading():

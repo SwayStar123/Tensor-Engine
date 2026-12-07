@@ -154,7 +154,6 @@ def test_an_onset_below_the_peak_is_decided_bounded_not_a_gap(monkeypatch):
     assert derived.reason.startswith("W_out: ") and "W_gate" not in derived.reason
 
 
-@pytest.mark.slow
 def test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset():
     """The transformer on the shipped path (`experiments.sgd_onset_check`), widths 1..8x, 8 seeds, 4 steps. Plain SGD:
     no parameter's stored change grows faster with width than its upper bracket at any step (the peak-sized lr
@@ -307,7 +306,6 @@ def _first_step_means(quantity):
     return means, predicted(d, {})[key], predicted(d, sized_by_training_gradient(d))[key]
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("quantity", ["W_r", "embed"])
 def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
     """The first step's change has the derived exponent under the peak rule and rejects the exponent derived for the lr
@@ -325,7 +323,6 @@ def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
 UNATTAINED = listed("gradient peak unattained")     # the worst-case bound not attained (`tests/known_misses.py`)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("quantity", ["embed", "W_r"])
 def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
     """Without the peak rule the first step's slope is the exponent derived for that lr; `UNATTAINED`: a strict expected
@@ -337,7 +334,6 @@ def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
     assert not missed
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 def test_adam_and_muon_first_steps_are_the_same_with_or_without_the_peak_rule(optimizer):
     assert first_step_slope(optimizer, "W_r") == first_step_slope(optimizer, "W_r", peak=False)

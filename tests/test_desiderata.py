@@ -165,9 +165,12 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
         assert ONE.le(r.scale(d))          # its bound reaches Theta(1): open, not degenerate
 
 
+# The conflict (the softmax scores' L^-1/2 read) is the same issue under all five grid optimizers
+# (`tests/golden/derivation/deep_alpha_half.txt`, `deep_normalized_alpha_half.txt`): the gradient-linear and the
+# scale-invariant one stand for them
 HALF_DEPTH = [case[:4] for case in derivation_cases()
               if case[0].split(" / ")[0] in ("deep_alpha_half", "deep_normalized_alpha_half")
-              and case[0].endswith(" / default")]
+              and case[0].split(" / ")[1] in ("sgd", "adam") and case[0].endswith(" / default")]
 
 
 @pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])
@@ -443,9 +446,7 @@ def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
 def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desiderata_can_be_met():
     """A dropout MLP with an SP-style init pinned (every matrix at 1 / sqrt(fan_in)): the pure order leaves every hidden
     layer lazy (their change falls like width^-1/2: the kernel regime); the solver finds a point where nothing is lazy
-    (larger learning rates) and keeps it because it satisfies the desiderata exactly. Measured along the width
-    (`tests/test_dropout.py::test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata`, 3 seeds):
-    the features' relative change falls like width^-0.45 (pure) and stays at width^+0.07 (default)."""
+    (larger learning rates) and keeps it because it satisfies the desiderata exactly."""
     from tensor_engine.model_zoo.models import dropout_mlp
     sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
     on, off = derive_for(dropout_mlp(p=0.2), ADAM, init=sp), derive_for(dropout_mlp(p=0.2), ADAM, OFF, init=sp)

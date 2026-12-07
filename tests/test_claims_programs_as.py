@@ -15,8 +15,9 @@ import torch
 from tensor_engine import torch_ops
 from tests import bands
 
-from .test_claims_programs import (D, XBAR, _limit_deg, _limit_g, _limit_m, _mlp_forward, _mlp_sgd_step, _prog_mlp,
-                                   _run_g, _run_m, _stats_g, _stats_mlp)
+from .tp_helpers import _limit_m
+from .tp_programs import (D, XBAR, _limit_deg, _limit_g, _mlp_forward, _mlp_sgd_step, _prog_mlp, _run_g, _run_m,
+                          _stats_g, _stats_mlp)
 
 
 

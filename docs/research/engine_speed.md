@@ -21,7 +21,7 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
 - Small graphs (task 103): `_couplings` 30-60 % of each derivation (sampled-fallback ray solves 26 % of `_solve`, the
   atlas 19 %), HiGHS ~12 % (~0.2 ms a solve; warm starts may change the vertex); conformance cases ~83 % derivation.
 - Test-process costs found (task 103): fx's patch table grown by recompiles, leaked torch thread counts, GC walking
-  earlier modules' survivors (~9 %), AST trees retained while parsing the repository (GC 70 % of `test_select.Graph`).
+  earlier modules' survivors (~9 %), AST trees retained while parsing the repository (GC 70 % of the deleted `test_select.Graph`).
 - Diverging sweeps stop at a proved constant growth (`solve._constant_growth`, `_jump`). Not covered: `copies.deviations`'
   own sweeps and the gradient / noise stream loops.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars).
@@ -34,9 +34,8 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
     `train`, the replica files: one or two 70-120 s derivations each, already shared);
   - `rule_findings_grid` (35 derivations, half patched), `behaviour_dump` (the golden), `routing` (flat).
 - `coord_check_axes`, `hdit_jupiter`, `damping_regime`: HDiT and replica derivation time (the items above).
-- `--changed-since` selects nearly every file for an engine edit (imports inside functions).
-- Harness: `_SharedCopies` detects changes one container level deep; the real `--shard` command line is run on one
-  shard per selection (the rest through `select_shard`).
+- Harness: `_SharedCopies` detects changes one container level deep; the sharded run (deleted since) was exercised on one
+  shard per selection.
 
 ## Engine speed (roadmap, 2026-11-05)
 

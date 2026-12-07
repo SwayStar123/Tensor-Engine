@@ -23,7 +23,6 @@ from tensor_engine.tp.reference import limit_reference
 
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
 ZOO = {name: fn for name, fn in inspect.getmembers(models, inspect.isfunction) if fn.__module__ == models.__name__}
-EVERY_OPTIMIZER = tuple(OPTIMIZERS.values())
 
 
 def refusal_or_none(graph, optimizer):
@@ -42,10 +41,10 @@ def zoo_graph(name):
     return built[0] if isinstance(built, tuple) else built    # slow_stream also returns its scales
 
 
-@pytest.mark.parametrize("optimizer", EVERY_OPTIMIZER, ids=lambda o: o.name)
 @pytest.mark.parametrize("name", sorted(ZOO))
-def test_zoo_models_derive_or_refuse_with_a_reason(name, optimizer):
-    refusal_or_none(zoo_graph(name), optimizer)
+def test_zoo_models_derive_or_refuse_with_a_reason(name):
+    """Adam only: the optimizer-specific refusals are the single-site tests and `FAST_CASES`'s."""
+    refusal_or_none(zoo_graph(name), ADAM)
 
 
 # Executed base sizes: 8 where a dim declares none; a model whose dims constrain each other (heads * head_dim =

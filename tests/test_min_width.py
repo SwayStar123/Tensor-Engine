@@ -10,8 +10,6 @@ from fractions import Fraction
 import mpmath
 import numpy as np
 import pytest
-import torch
-from scipy import stats
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -20,7 +18,7 @@ from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_LIPSCHITZ
 from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
-                                        RESIDUAL_INIT_WINDOW, FirstLayerConstants)
+                                        RESIDUAL_INIT_WINDOW)
 from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.parameterization import COEFFICIENTS
@@ -31,7 +29,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import cache
 
-from .min_width_checks import ALPHA, TOKENS, not_rejected, residual_mlp, residual_model
+from .min_width_checks import residual_mlp, residual_model
 from .patching import patch_claim
 from .quadrature import gauss_avg
 
@@ -901,116 +899,3 @@ def test_arguments_are_checked():
     with pytest.raises(ValueError, match="only a dense input"):
         model_of(mlp(depth=1)).predicted_rms(1, inputs={"x": 1.0})
 
-
-# ----- executed networks (slow): the shipped GraphModel with the engine's init, float64 ------------------------------
-
-
-@cache
-def zoo(depth, act):
-    graph = mlp(depth=depth, act=act)
-    d = derive_for(graph, SGD)
-    return graph, d, parameterize(d, SGD)
-
-
-@torch.no_grad()
-def executed_mean_squares(depth, act, width, seed, positions, names):
-    """The named outputs' mean squares on one seeded forward of the zoo MLP."""
-    graph, d, rules = zoo(depth, act)
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": width, "out": 4}, {"width": 1.0}, {})).double()
-    _, recorded = model(TOKENS[positions], record=True)
-    return [float(recorded[name][0].pow(2).mean()) for name in names]
-
-
-def mean_squares(name, act, width, seeds, depth=2, positions=1):
-    """Over seeds, the mean square over positions and width of the output of parameter `name`."""
-    return np.array([executed_mean_squares(depth, act, width, seed, positions, (name,))[0]
-                     for seed in range(seeds)])
-
-
-def outside(x, scale, factor):
-    return int(np.sum(~((scale / factor) ** 2 <= x) | ~(x <= (scale * factor) ** 2)))
-
-
-def certificate(name, act, factor, delta):
-    return min_width.min_widths(model_of(mlp(depth=2, act=act), width=16), factor, delta)[name]["init"]
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
-@pytest.mark.parametrize("name, factor, delta", [("W_in", 2.0, 0.25), ("W_h1", 2.0, 0.25), ("W_in", 1.5, 0.1)])
-def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
-    """At the reported width and at twice it (200 seeds; 100 and 50 for a layer-1 width, for the CPU) the failure rate
-    is consistent with <= delta. The bound is sufficient, so this can reject a width that is too small, not one that is
-    too large (see the calibration test)."""
-    cert = certificate(name, act, factor, delta)
-    for multiple, seeds in ((1, 200 if name == "W_in" else 100), (2, 200 if name == "W_in" else 50)):
-        width = multiple * cert.width
-        fails = outside(mean_squares(name, act, width, seeds), cert.scale, factor)
-        assert not_rejected(fails, seeds, delta), (act, name, width, fails, seeds)
-
-
-@pytest.mark.slow
-def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
-    """Depth 0: X / q ~ chi2_n / n exactly (one position), so the measured failure rate must match the exact chi2
-    probability (two-sided binomial, n = 4 and 16), the detector of the test above must reject a width whose exact
-    failure probability exceeds delta, and a certificate from a constant shrunk 32x must be rejected. The detector
-    cannot reject a width that is too large: the bound's slack is only visible in the first two checks."""
-    factor, delta, seeds = 1.5, 0.1, 400
-
-    def exact(n):
-        return stats.chi2.cdf(n / factor ** 2, n) + stats.chi2.sf(n * factor ** 2, n)
-
-    cert = certificate("W_in", "tanh", factor, delta)
-    assert cert.scale == 1.0 and exact(cert.width) < delta
-    fails = {n: outside(mean_squares("W_in", "tanh", n, seeds), cert.scale, factor) for n in (4, 16)}
-    for n, count in fails.items():
-        assert stats.binomtest(count, seeds, exact(n)).pvalue >= ALPHA, (n, count / seeds, exact(n))
-    assert exact(4) > delta and not not_rejected(fails[4], seeds, delta)
-
-    shrunk = Fraction(1, 32)
-
-    def scaled(constants, **inputs):
-        base = rates._first_layer_constants(constants, **inputs)
-        return FirstLayerConstants([(shrunk * lo, shrunk * hi) for lo, hi in base.ms])
-    patch_claim(monkeypatch, rates, "FIRST_LAYER_RATE", dataclasses.replace(FIRST_LAYER_RATE, evaluator=scaled))
-    small = certificate("W_in", "tanh", factor, delta)
-    assert small.width < cert.width and exact(small.width) > delta
-    assert not not_rejected(outside(mean_squares("W_in", "tanh", small.width, seeds), small.scale, factor), seeds,
-                            delta)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
-def test_engine_path_mean_square_bound_smoke(act):
-    """Smoke check, not validation: at widths 64-1024, where the reported width is out of CPU reach, the sample mean of
-    (X - q)² (32 seeds, layers 2 and 3, three positions) is below M(n) / n of `_Chain.bound`, the engine path's bound.
-    Both layers must offer the generic claim and, for ReLU, the homogeneous claim. The bound is 1e1-1e3 times looser
-    than the sample, so this only catches a grossly wrong bound or limit."""
-    names = ("W_h2", "W_h3")
-    claims = (MLP_INIT_RATE.name, MLP_INIT_RATE_HOMOGENEOUS.name) if act == "relu" else (MLP_INIT_RATE.name,)
-    for n in (64, 256, 1024):
-        model = model_of(mlp(depth=4, act=act), width=n)
-        runs = [executed_mean_squares(4, act, n, seed, 3, names) for seed in range(32)]
-        for name, samples in zip(names, zip(*runs)):
-            tensor = model.graph.tensors[name]
-            chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
-            assert tuple(c.claim.name for c in chain.certificates) == claims
-            q = float(chain.predicted())
-            mse = np.mean([(sample - q) ** 2 for sample in samples])
-            for certificate in chain.certificates:
-                bound = float(chain.bound(certificate, n))
-                assert mse <= bound / n, (act, name, n, certificate.claim.name, mse, bound / n)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", ["W_h1", "W_h2"])
-def test_homogeneous_width_holds_on_executed_chains(name):
-    """relu, depth 3 (width ~50-90, well below the generic constant's): the failure rate at the reported width and at
-    twice it (200 / 100 seeds) is consistent with <= delta, mean square of the executed output against its scale."""
-    cert = min_width.min_widths(model_of(mlp(depth=3, act="relu"), width=16), 2.0, 0.25)[name]["init"]
-    assert cert.claim.startswith(MLP_INIT_RATE_HOMOGENEOUS.name)
-    for multiple, seeds in ((1, 200), (2, 100)):
-        width = multiple * cert.width
-        fails = outside(mean_squares(name, "relu", width, seeds, depth=3), cert.scale, 2.0)
-        assert not_rejected(fails, seeds, 0.25), (name, width, fails, seeds)

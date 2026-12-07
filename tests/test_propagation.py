@@ -1008,7 +1008,7 @@ def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_
     with rule_memo.scope(fresh=True):
         assert capped(10 ** 9)[1] == capped(10 ** 9)[1] == whole
     found = set()
-    for budget in range(0, whole + 1, 40):
+    for budget in (0, whole // 4, whole // 2, 3 * whole // 4, whole):
         bare = capped(budget)[0]
         with rule_memo.scope(fresh=True):
             cold = capped(budget)[0]

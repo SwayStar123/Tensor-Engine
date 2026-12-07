@@ -1147,7 +1147,7 @@ def test_a_zero_rate_stays_derived_and_a_zero_depth_rate_is_the_width_only_ray()
 
 GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32, 64, 128), False,
                         id="mlp"),
-           *(pytest.param(*case, id=case[0], marks=pytest.mark.slow) for case in (
+           *(pytest.param(*case, id=case[0]) for case in (
                ("gpt", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), False),
                ("gpt_typical", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), True),
                ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (8, 16, 32, 64, 128), False)))]

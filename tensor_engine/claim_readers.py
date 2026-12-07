@@ -23,7 +23,7 @@ def _label(path: Path) -> str:
 
 
 def _all_sources() -> list[Path]:
-    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]  # test-select: tensor_engine
+    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]
 
 
 def engine_sources() -> list[Path]:
@@ -125,7 +125,7 @@ def _attributes(obj, attrs: list[str]) -> bool:
 
 
 def _engine_module(name: str):
-    return importlib.import_module("tensor_engine." + name)  # test-select: tensor_engine
+    return importlib.import_module("tensor_engine." + name)
 
 
 def resolves(dotted: str) -> bool:

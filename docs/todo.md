@@ -130,10 +130,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
   misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
   write-back in `hyper_residual`.
-- **R9 Release replica width coverage (owner, 2026-12-01): a release blocker.** The gate (`tests/test_conformance_
-  coverage_replica.py`) loses coverage on DeepSeek-V4.1 and Kimi K3 rows measured across their meetings until the
-  second sweep is past every one and its run verifies it (O21, O31); until then it fails, not listed. Closes only on
-  a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
+- **R9 Release replica width coverage (owner, 2026-12-01): a release blocker.** The gate
+  (`python -m experiments.release.replica_gate --model deepseek_v41|kimi_k3`) loses coverage on DeepSeek-V4.1 and Kimi
+  K3 rows measured across their meetings until the second sweep is past every one and its run verifies it (O21, O31);
+  until then it exits non-zero, not listed. Closes only on a run with `--widest inf`.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -635,11 +635,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
-  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
-  test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
-  The slow / lean classes of the 51 files above `SPLIT_SECONDS` get per-test rows from the next full
-  `--write-file-times` train run; until then their split units are even-share guesses.
-  The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
+  `tests/file_times.json` holds one flat row per file, rewritten by a complete `--record-times` run.
+  The replica width gate (an experiment now): alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   Release conformance (lead ae65z5): the checker's symbolic work is now under half of a DeepSeek-V4.1 axis; module
   measurement leads (depth 2.3 h of 3.0 h, width 3.5 h of 3.9 h: class probes, the fused-reference float64 checks,
@@ -687,7 +684,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
+- **#484's fallout, failing on master 33432264b (found 2026-11-29).** Adjudicate
   each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
   engine or the expectation:
   - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
@@ -730,7 +727,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     3. Drop the bounds filter in `Unattained.upper` so every claim's rows type; the meta-test term half's
        `EXPOSED` must be empty (strict xfail flips to a pass).
     4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
-       entry. Run the change tier as 4 cloud shards; break-it on 3 classes.
+       entry. Break-it on 3 classes.
   - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
     `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
     function (drops `_PAIRED_FUNCTIONS`).
@@ -779,7 +776,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   positions are fixed), a grouped softmax over a growing axis (`group_softmax` takes fixed extents), a pairwise
   physical index or moved position axis, a mask through a packed physical layout, a masked op without a limit rule, an
   empty masked softmax group or row (NaNs in execution).
-- **Test-result cache (task 111).** The change tier is 20 min of real computing per PR: reuse a pass only when all the test
+- **Test-result cache (task 111).** A suite run is 15 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.

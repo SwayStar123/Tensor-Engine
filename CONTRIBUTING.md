@@ -36,13 +36,12 @@ or stated, never filled in empirically. Results resting on an approximation say 
 
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API,
   generated Lean/claims currency); a test that cannot is deleted.
-- A merge runs the per-change tests its diff can affect (`--changed-since <base>`), and each `on_change` test only when
-  the diff touches its own file or key paths; the full suite runs at release.
+- One suite, one command for every verification run (a change, a train, the release); it fits 15 minutes on one box.
 - Experiments that validated a finding are not kept as tests. The release replicas' rules are frozen by a per-change
   derivation golden (`tests/golden/`).
-- Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`, on-change). A
+- Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`). A
   primitive's case retires once its rule is Lean-credited and its torch op is differentially checked against Lean.
-- A shipped check has a planted fault and a clean case (`tests/plants/`, on-change); a bool verdict names its polarity
+- A shipped check has a planted fault and a clean case (`tests/plants/`); a bool verdict names its polarity
   (`tensor_engine.checks`).
 - A shipped check's statistic is calibrated against its null at the operating point; a closed-form null replaces the
   simulation. No fuzzers: a bug class worth hunting gets a proved decision procedure.
@@ -60,5 +59,5 @@ Check every rule you attribute to a paper against the paper itself; never state 
 
 ## Running
 
-See the README: setup, the test tiers (`python -m pytest`), the source checker (`python -m tools.code_check --list`,
+See the README: setup, the test command (`python -m pytest`), the source checker (`python -m tools.code_check --list`,
 these rules as AST invariants) and the Lean build.

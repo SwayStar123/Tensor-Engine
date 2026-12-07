@@ -23,6 +23,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
 from experiments.demos import arm_d
+from experiments.models import llama
 from experiments.release import analyze, sweep
 from experiments.release.config import RunConfig
 
@@ -120,6 +121,17 @@ def config(variant, arm, width, log2_lr, seed):
     if set(shape["mixers"]) != {"attention"}:
         c["micro_seqs"] = max(1, c["micro_seqs"] // 2)
     return c
+
+
+def tiny(variant, arm="engine", depth=None):
+    """The variant's run config at CPU sizes: width 32 (heads of 8), one layer pattern of blocks unless ``depth``, 2
+    scan tiles of positions."""
+    c = config(variant, arm, PROXY, sweep.PROTOCOL["centres"]["llama"][arm], 1)
+    tokens = 2 * 4 * 2 * llama.SCAN_CHUNK
+    c.update(width=32, depth=depth or len(c["mixers"]), vocab=64, seq=2 * llama.SCAN_CHUNK, head_dim=8, batch_seqs=4,
+             micro_seqs=4, tokens=tokens, reference={"width": 32, "batch_seqs": 4, "tokens": tokens}, mup_base_width=32,
+             compile=False, trace_axes={**c["trace_axes"], "width": [32, 64]})
+    return RunConfig(**c)
 
 
 def smoke(variant):

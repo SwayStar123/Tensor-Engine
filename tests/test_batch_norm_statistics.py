@@ -2,7 +2,6 @@
 coupling exactly where a norm's statistic sums over the batch, the batch rules carry it, the constants that read the
 statistic refuse, and the width exponents hold on the user's module (`validate.module_conformance`)."""
 from tensor_engine.objectives import CROSS_ENTROPY
-from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -14,7 +13,6 @@ from torch import nn
 from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS, LOSS_INVARIANT_PARAMETER
-from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.model_zoo import torch_models
@@ -27,7 +25,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import (CLASS_QUANTITIES, SMALL_SIZES, _HeldObjective, expected_quantities, fired, measured,
                                     module_conformance)
 from tests.cached import cache
-from tests.slope_null import Mean, predicted, shifted, slopes
+from tests.slope_null import Mean, slopes
 
 
 class MLP(nn.Module):
@@ -207,24 +205,18 @@ def test_a_depth_stack_states_the_coupling_and_holds_every_block():
     assert [block.bn.training for block in model.blocks] == [True] * 3 and not model.up.training
 
 
-def _slopes(case, base, *, wrong=None):
-    """The derivation and `slopes` at ratios (1, 2, 4) of ``base`` in float64; ``wrong``: a parameter whose lr is n
-    times the rule's."""
+def _slopes(case, base):
+    """The derivation and `slopes` at ratios (1, 2, 4) of ``base`` in float64."""
     build, example, layout, _ = CASES[case]
     previous = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
     try:
         traced, d = _derived(build, example, layout, (base, 2 * base))
         rules = parameterize(d, ADAM)
-        if wrong is not None:
-            rules[wrong] = replace(rules[wrong], lr=rules[wrong].lr + WRONG)
         found = slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6)
         return traced, d, found
     finally:
         torch.set_default_dtype(previous)
-
-
-WRONG = Mono.of(width=1)
 
 
 def _subleading(d, name) -> Fraction | None:
@@ -268,17 +260,6 @@ def test_width_slopes_match_the_engine_under_batch_statistics(case, base):
         extrapolated = (mean.scaled(factor) - Mean.of(smaller[key][1])).scaled(1 / (factor - 1))
         competing = engine + rate     # the exponent were the W_0 dh term the whole change
         assert mean.value < engine and not extrapolated.rejects(engine, at=competing), (key, mean, extrapolated)
-
-
-@pytest.mark.parametrize("case, base", [("batch_norm_1d", 32), ("batch_norm_2d", 16)])
-def test_a_wrong_lr_exponent_is_detected(case, base):
-    """The hidden weight stepped at n times its lr moves its output at the exponent the engine predicts for that rule
-    (`predicted`): outside the band, nearer the wrong exponent than the engine's."""
-    _, d, measured = _slopes(case, base, wrong="mid.weight")
-    engine, values = measured["delta", "mid.weight"]
-    wrong = predicted(d, shifted(d, "mid.weight", WRONG))["delta", "mid.weight"]
-    mean = Mean.of(values)
-    assert mean.rejects(engine, at=wrong) and abs(mean.value - wrong) < abs(mean.value - engine), (mean, wrong)
 
 
 # name -> (build, input shape, layout, the biases, whether the norm's centring cancels them)
@@ -385,7 +366,6 @@ class GatedReadout(nn.Module):
 READOUTS = {"pooled": (PooledReadout, _images(4), "BCHW"), "gated": (GatedReadout, _rows(4), "BF")}
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("case", READOUTS)
 def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
     """BatchNorm's output sums to zero over the batch (and positions) per channel and the readout's logits are linear

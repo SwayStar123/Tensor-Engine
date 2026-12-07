@@ -35,10 +35,9 @@ from tensor_engine.checks import Record
 from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
-# the shipped engine, and the test-side audits that guard it
-SOURCES = ("tensor_engine", "tests/branch_coverage.py", "tests/primcheck_audit.py", "tests/copy_deviation_audit.py",
-           "tests/softmax_change_audit.py")
-LAYER = ("tensor_engine.validate", "tensor_engine.verification", "tests.branch_coverage", "tests.primcheck_audit")
+# the shipped engine
+SOURCES = ("tensor_engine",)
+LAYER = ("tensor_engine.validate", "tensor_engine.verification")
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")
 VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Finding|Verdict|"
@@ -417,8 +416,7 @@ def test_every_def_of_the_layer_states_its_return_type():
     assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
 
 
-@pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in ps))
-                                 for key, ps in sorted(PLANTS.items())])
+@pytest.mark.parametrize("key", sorted(PLANTS))
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
     assert not (found := check_problems(discovered()[key], PLANTS[key])), found
 

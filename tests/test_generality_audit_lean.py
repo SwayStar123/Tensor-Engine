@@ -244,7 +244,6 @@ def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
     assert attainment.attains_table()[key] == ("lower", claim)
 
 
-@pytest.mark.slow
 def test_every_witness_row_reads_an_attains_role():
     """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
     positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""

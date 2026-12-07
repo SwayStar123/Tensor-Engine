@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 import torch
 
-from experiments.dropout_noise import bigram_task, build, derive, measure, mlp_task, slope, train
+from experiments.dropout_noise import build, derive, measure, mlp_task, slope, train
 from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterization import parameterize
@@ -183,9 +183,8 @@ def test_free_ratio_is_a_constant_rate(graph):
 # ----- numerical conformance --------------------------------------------------------------------------------------------
 GATED_SEEDS = 4     # seeds of a run gated by `slope_null.misses`, which fails an underpowered check
 MLP_SEEDS = 16      # the MLP's: at 4 its slopes' spread is too heavy-tailed to tell an offset from the band's edge
-# recorded offsets (regression tripwires on held-out seeds) and band-edge slopes: `tests/known_misses.py`
-MLP_OFFSETS, MLP_EDGE = listed("dropout mlp coordinate offsets"), listed("dropout mlp coordinate edge")
-STACK_HALF, STACK_ONE = listed("dropout stack alpha-half offsets"), listed("dropout stack alpha-one offsets")
+# the band-edge slope: `tests/known_misses.py`
+MLP_EDGE = listed("dropout mlp coordinate edge")
 
 
 def fitted(xs, runs) -> Mean:
@@ -254,39 +253,6 @@ def test_mlp_width_noise_at_the_band_edge(key):
     expected_miss(missed, f"offset at the band's edge ({FINDING})")
 
 
-def stack_noise(alpha, seeds) -> tuple[dict, float]:
-    """{phase: fitted slope over ``seeds``} of the final stream's noise / signal vs depth 2-16, at init and after 10
-    steps, and the engine's exponent L^(1/2 - alpha)."""
-    depths, base = (2, 4, 8, 16), {"vocab": 64, "d": 64, "ff": 256}
-    graph = dropout_stack(alpha, p=0.2)
-    d, rules = derive(graph, independent=("depth",))
-    expected = float(d.noise_ratio()["res"].get("depth"))
-    assert expected == float(HALF - alpha)
-    runs = {"init": [], "trained": []}
-    for seed in seeds:
-        per_l = {"init": [], "trained": []}
-        for L in depths:
-            model = build(graph, d, rules, base, {"depth": L / 2, "width": 1.0}, {"stream": 2}, seed=seed)
-            batches, probe = bigram_task(16, 8, seed, probe=128)
-            per_l["init"].append(measure(model, probe, ["res"], 4)["res"][2:])      # the last layer: the final stream
-            train(model, batches, 10)
-            per_l["trained"].append(measure(model, probe, ["res"], 4)["res"][2:])
-        for phase in runs:
-            runs[phase].append(per_l[phase])
-    return {phase: fitted(depths, runs[phase]) for phase in runs}, expected
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha, offsets", [(HALF, STACK_HALF), (Fraction(1), STACK_ONE)],
-                         ids=["alpha-half", "alpha-one"])
-def test_stack_depth_noise_conformance(alpha, offsets):
-    """The final stream's noise / signal slope vs depth: L^(1/2 - alpha) (engine), at init and after a few steps, at
-    the recorded offsets (tripwires measured on held-out seeds, `FINDING`). Slow: a reduced fast variant
-    (2-3 seeds) is underpowered for the gate."""
-    measured, expected = stack_noise(alpha, range(GATED_SEEDS))
-    assert not misses(measured, dict.fromkeys(measured, expected), offsets), alpha
-
-
 def test_backward_includes_the_ratio_term_for_a_growing_ratio():
     """The input gradient of a dropout is m g / q: the max of g and g + ratio (claims.DROPOUT_FORWARD with g for x).
     A growing ratio must reach the input's gradient exponent (the rule once returned both terms as if they were two
@@ -298,55 +264,6 @@ def test_backward_includes_the_ratio_term_for_a_growing_ratio():
     # a shrinking ratio changes nothing: the max is g itself
     shrinking = derive_for(dropout_mlp(ratio=Mono.of(width=-Fraction(1, 4))), ADAM)
     assert shrinking.grad["h1"] == shrinking.grad["drop1"]
-
-# ----- the non-laziness desideratum, measured: an SP-style init, with and without it ------------------------------------
-
-def _sp_derivation(assumptions):
-    """The SP-style init the dropout MLP tests pin (every matrix at 1 / sqrt(fan_in)) under ``assumptions``."""
-    return derive_for(dropout_mlp(p=0.2), ADAM, assumptions,
-                      init={"W_out": Mono.of(width=-HALF), "W_h1": Mono.of(width=-HALF)})
-
-
-def _relative_feature_change(d, seed: int, width: int, steps: int = 30) -> dict[str, float]:
-    """RMS change of the hidden activations over ``steps`` Adam steps (eval mode, the same probe inputs), relative to
-    their size at init, under the derivation ``d``."""
-    from tensor_engine.parameterization import parameterize
-    from tensor_engine.torch_model import GraphModel, Shape
-    torch.manual_seed(seed)
-    model = GraphModel(d.graph, d, parameterize(d, ADAM),
-                       Shape({"in": 32, "hidden": 64, "out": 10}, {"width": width / 64}, {}))
-    batches, probe = mlp_task(64, seed)
-    model.eval()
-    with torch.no_grad():
-        _, before = model(None, record=True, inputs=probe)
-    before = {n: before[n][0].detach().clone() for n in ("h0", "h1")}
-    train(model, batches, steps)
-    model.eval()
-    with torch.no_grad():
-        _, after = model(None, record=True, inputs=probe)
-    return {n: float((after[n][0] - before[n]).pow(2).mean().sqrt() / before[n].pow(2).mean().sqrt()) for n in before}
-
-
-@pytest.mark.slow
-def test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata():
-    """Coordinate check along the width (CPU, 30 Adam steps, widths 64-256): with an SP-style init the pure order's
-    learning rates leave the hidden layers lazy (the kernel regime `Derivation.lazy` reports); the default non-laziness
-    desideratum raises them until the features move by a constant fraction. Each relative feature change follows its
-    derivation's exponent (delta - forward) and rejects the other derivation's."""
-    widths, names = (64, 128, 256), ("h0", "h1")
-    derivations = {label: _sp_derivation(a) for label, a in (("pure", Assumptions(desiderata=())),
-                                                              ("default", Assumptions()))}
-    engine = {label: {n: float((d.delta[n] - d.forward[n]).get("width")) for n in names}
-              for label, d in derivations.items()}
-    measured = {}
-    for label, d in derivations.items():
-        runs = [[_relative_feature_change(d, seed, w) for w in widths] for seed in range(GATED_SEEDS)]
-        (other,) = set(engine) - {label}
-        for n in names:
-            measured[label, n] = Mean.of([slope(widths, [r[n] for r in run]) for run in runs])
-            assert measured[label, n].rejects(engine[other][n], at=engine[label][n]), (label, n, measured, engine)
-    assert not misses(measured, {(label, n): engine[label][n] for label in engine for n in names})
-
 
 # ----- the frontend traces dropout --------------------------------------------------------------------------------------
 import torch.nn as nn

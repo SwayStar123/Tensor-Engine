@@ -10,7 +10,7 @@ from importlib import import_module
 from . import graph  # noqa: F401  (first: it anchors the import cycle through the primitives it installs)
 from ._version import __version__
 
-# submodule -> the public names it defines (literal: tools/test_select.py reads it)
+# submodule -> the public names it defines
 _EXPORTS = {
     "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "GradientScale", "Propagation", "Structure"),
     "graph": ("Graph",),
@@ -55,7 +55,7 @@ def __getattr__(name):
         raise AttributeError(name)
     module, attribute = _LAZY[name]
     try:
-        value = import_module(f".{module}", __name__)  # test-select: the targets are _EXPORTS and _MODULES
+        value = import_module(f".{module}", __name__)
     except ModuleNotFoundError as error:
         if error.name != "torch":
             raise

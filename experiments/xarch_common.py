@@ -151,7 +151,7 @@ def python_source() -> Text:
     == 0 test, == 1 val, else train."""
     lib = Path(os.__file__).parent
     parts = {"train": [], "val": [], "test": []}
-    for path in sorted(lib.rglob("*.py")):  # test-select: the standard library's sources, read as data
+    for path in sorted(lib.rglob("*.py")):
         rel = path.relative_to(lib).as_posix()
         if rel.startswith("site-packages"):
             continue
@@ -422,7 +422,7 @@ def load(paths) -> list[dict]:
     """Records of one JSON-lines file, or of several (comma-separated, glob patterns allowed)."""
     out = []
     for pattern in str(paths).split(","):
-        for path in sorted(glob.glob(pattern)) or [pattern]:  # test-select: the caller's data files, read as JSON
+        for path in sorted(glob.glob(pattern)) or [pattern]:
             path = Path(path)
             if path.exists():
                 out += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]

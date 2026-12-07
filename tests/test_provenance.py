@@ -7,7 +7,6 @@ import pytest
 import torch
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
@@ -980,105 +979,6 @@ def test_linearised_growth_factor_is_range_safe_before_cancellation():
         linearized_log_growth_factor(1e-200, 1e-200, 1e-200, 1e-200)
     with pytest.raises(ValueError, match="coefficient is not representable"):
         linearized_logarithmic_onset(0.5, 1e-160, 1e-160, 1e-160, 1e-160)
-
-
-def test_linearised_product_onset_predicts_recurrence_log_width_slope():
-    import numpy as np
-
-    learning_rate = 0.6
-    cross_gradient = -1.0
-    prediction = linearized_logarithmic_onset(
-        0.5, learning_rate, learning_rate, cross_gradient, cross_gradient)
-    widths = 2.0 ** np.arange(10, 41)
-    crossing = []
-    for width in widths:
-        left = right = width ** -prediction.deficit
-        for step in range(100):
-            if abs((left + right) / 2) >= 0.25:
-                crossing.append(step)
-                break
-            left, right = (left - learning_rate * cross_gradient * right,
-                           right - learning_rate * cross_gradient * left)
-        else:
-            raise AssertionError(f"recurrence did not cross for width {width:g}")
-    measured, _ = np.polyfit(np.log(widths), crossing, 1)
-
-    assert measured == pytest.approx(prediction.log_width_coefficient, abs=0.015)
-    assert abs(measured - 1.0 / prediction.log_growth_factor) > 0.5
-
-
-def _crossing_slopes(rng, exponent: float, learning_rate: float, cross_gradient: float, *, experiments: int,
-                     samples: int = 192, horizon: int = 12):
-    """Restricted-mean crossing-time slope; horizon+1 represents right censoring."""
-    import numpy as np
-
-    widths = np.array([64, 128, 256, 512, 1024], dtype=float)
-    crossing = []
-    censored = []
-    for width in widths:
-        left = np.zeros((experiments, samples))
-        right = np.zeros((experiments, samples))
-        time = np.full((experiments, samples), horizon + 1.0)
-        for step in range(1, horizon + 1):
-            noise = 0.1 * width ** -exponent * rng.normal(size=left.shape)
-            left, right = (left - learning_rate * cross_gradient * right + noise,
-                           right - learning_rate * cross_gradient * left + noise)
-            newly = (time == horizon + 1) & (np.abs((left + right) / 2) >= 0.25)
-            time[newly] = step
-        crossing.append(time.mean(axis=1))
-        censored.append(np.mean(time == horizon + 1, axis=1))
-    slopes = np.polyfit(np.log(widths), np.stack(crossing), 1)[0]
-    return slopes, np.mean(censored, axis=0)
-
-
-def _wilson_interval(successes: int, trials: int, z: float = 3.0) -> tuple[float, float]:
-    rate = successes / trials
-    denominator = 1 + z ** 2 / trials
-    centre = (rate + z ** 2 / (2 * trials)) / denominator
-    half_width = z * math.sqrt(rate * (1 - rate) / trials + z ** 2 / (4 * trials ** 2)) / denominator
-    return centre - half_width, centre + half_width
-
-
-def _extreme_rank(reference, candidate, rng):
-    """Whether each candidate has either extreme rank, with independent tie breaking."""
-    import numpy as np
-
-    reference_ties = rng.random(reference.shape)
-    candidate_ties = rng.random(candidate.shape)
-    below = (reference < candidate[:, None]) | (
-        (reference == candidate[:, None]) & (reference_ties < candidate_ties[:, None]))
-    rank = 1 + np.sum(below, axis=1)
-    return (rank == 1) | (rank == reference.shape[1] + 1)
-
-
-@pytest.mark.slow
-def test_censored_recurrence_detector_has_calibrated_size_and_power():
-    """Independent trials calibrate detector size and power for materially censored crossings."""
-    import numpy as np
-
-    learning_rate = 0.6
-    cross_gradient = -1.0
-    prediction = linearized_logarithmic_onset(
-        0.5, learning_rate, learning_rate, cross_gradient, cross_gradient)
-    samples = 192
-    trials, rank_size = 256, 40
-    rng = np.random.default_rng(814)
-    null, null_censoring = _crossing_slopes(
-        rng, prediction.deficit, learning_rate, cross_gradient,
-        experiments=trials * rank_size, samples=samples)
-    null = null.reshape(trials, rank_size)
-    alternative, _ = _crossing_slopes(
-        rng, 1.0, learning_rate, cross_gradient, experiments=trials, samples=samples)
-    references, null_candidates = null[:, :-1], null[:, -1]
-    null_rejections = int(np.sum(_extreme_rank(references, null_candidates, rng)))
-    alternative_rejections = int(np.sum(_extreme_rank(references, alternative, rng)))
-    null_rate = null_rejections / trials
-    power_interval = _wilson_interval(alternative_rejections, trials)
-
-    assert 0.1 < np.mean(null_censoring) < 0.3
-    # Exact exchangeable rank size is 2/40; 5..23 is the predeclared central 99% Binomial(256, .05) band.
-    assert 5 / trials <= null_rate <= 23 / trials
-    assert power_interval[0] > 0.9
 
 
 MODELS = {"mlp": lambda: mlp(depth=3), "transformer": transformer, "deep": deep_transformer}

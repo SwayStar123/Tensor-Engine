@@ -455,7 +455,6 @@ def _adam_rules(name):
     return derivation, parameterize(derivation, ADAM)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 def test_community_model_corpus(case, record_property):
     """Each model traces and derives Adam coefficients for every parameter, or rejects with its exact reason."""
@@ -481,7 +480,6 @@ def test_community_model_corpus(case, record_property):
         assert moved == list(case.placed)    # lint orders its findings by parameters
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("name, fused", [("hf_gpt2", ["model.transformer.h.0.attn.c_attn.weight"]),
                                          ("hf_llama_growing_head_dim", [])])
 def test_attention_projections_bind_every_slice(name, fused):
@@ -496,7 +494,6 @@ def test_attention_projections_bind_every_slice(name, fused):
     assert "slice maximality unchecked" not in [s.name for s in derivation.stated]
 
 
-@pytest.mark.slow
 def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
     """`UserModule.live` executes GPT-2 at its example's shapes (the position axis no FX node records): softmax's shift
     invariance proves the key third of c_attn.bias dead, so the dense check refutes it, resting on exact cancellation."""
@@ -512,7 +509,6 @@ def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
     assert bias in found.refuted and found.failures[bias].endswith("assumes: exact cancellation")
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("name", TIED_HEAD_CASES)
 def test_tied_head_resolves_through_every_setup_entry(name):
     """Setup at another width resolves both names for the shared embedding and groups it once under its canonical
@@ -544,7 +540,6 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     traced.apply_multipliers(model, rules, scale)
 
 
-@pytest.mark.slow
 def test_gemma3_eps_dominated_norms_read_width_constant_moments():
     """Gemma 3's absolute init std (0.02) at the base width 8 puts the norms after o_proj and down_proj below eps at
     init on its example ids, which the test declares the data (`validate.norm_eps_dominance` refutes there; undeclared,

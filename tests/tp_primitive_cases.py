@@ -10,7 +10,6 @@ backward pass through it and the update rules acting on its parameters at once. 
 """
 from fractions import Fraction
 
-import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
@@ -20,7 +19,6 @@ from tensor_engine.physical_layout import PhysicalLayout
 from .cached import cache
 from .tp_checks import data
 
-pytestmark = pytest.mark.slow
 
 
 def pairwise_scores(g, heads):

@@ -12,7 +12,7 @@ SHARD = "hub/datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-va
 
 def path() -> str:
     pattern = os.path.join(os.path.expanduser(os.environ.get("HF_HOME", "~/.cache/huggingface")), SHARD)
-    matches = sorted(glob.glob(pattern))  # test-select: the Hugging Face cache, outside the repository
+    matches = sorted(glob.glob(pattern))
     if not matches:
         raise FileNotFoundError(f"TinyStories shard not found: {pattern}")
     if len(matches) != 1:

@@ -92,7 +92,7 @@ def reordered_sum_seed(u: float, terms: int, coherent: bool) -> float:
     ``terms`` addends, relative to the sum's own scale (K mu if ``coherent``, else sqrt(K) sigma):
     2 kappa u^2 sum_k E S_k^2 / E S_K^2, kappa = E[1/m^2] / 3, ~0.35 sqrt(K) u and ~0.42 sqrt(K) u. The two orders'
     errors are treated as independent, so the measured ratio is 0.70-0.97 of this on float32 sums, with the same K^(1/2)
-    (`tests/test_seeded.py`, `test_shuffled_escape_shift_is_the_reduction_seed_ratio`)."""
+    (`tests/test_seeded.py::test_reordered_float32_sums_follow_the_seed_estimate`)."""
     if terms < 2:
         raise ValueError("a reordered sum needs at least two terms")
     k = terms

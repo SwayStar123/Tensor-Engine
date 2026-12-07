@@ -272,7 +272,6 @@ def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
         smooth(torch.sigmoid, [x], [None], all_orders=True)
 
 
-@pytest.mark.slow
 def test_a_rational_map_has_exact_geometric_series_coefficients():
     from tensor_engine.tp.series import smooth
 
@@ -301,7 +300,6 @@ def _tokens(positions=6):
 MHC_BASE = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("optimizer, lr", [(SGD, 0.1), (ADAM, 0.02)], ids=["sgd", "adam"])
 def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optimizer, lr):
     """mHC's first block reads n copies of the embedding, read = (sum A) x, into a norm with eps = 0: the read weights

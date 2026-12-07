@@ -1,4 +1,4 @@
-"""Arm (d)'s κ against the executed first step: per group of a variant's tiny trace (`tests.test_demos_dryrun.tiny`),
+"""Arm (d)'s κ against the executed first step: per group of a variant's tiny trace (`plan.tiny`),
 `tp.kappa.first_steps`' width-limit κ with its error estimate beside `tp.kappa.executed` at growing width, and the
 gap = (|executed - limit| - z se_exec) / error at each width, z the Student-t quantile at `tp.kappa.TAIL` for the
 executed seeds; the limit is consistent with the run iff gap <= 1. A validation, never an input.
@@ -24,7 +24,7 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import REPLICAS, TAIL, VIRTUAL, executed, first_steps
-from tests.test_demos_dryrun import tiny
+from experiments.demos.plan import tiny
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "kappa_check"
 

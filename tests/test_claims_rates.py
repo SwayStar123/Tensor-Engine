@@ -405,7 +405,6 @@ def _uo_inputs(sigma, act, lip, forms, nodes=301):
     return dict(sigma=sigma, lipschitz=[0] + [lip] * (len(sigma) - 1), weights=[{}] + forms[1:], moments=moments)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("act, lip, sigma", _UO_ACTS)
 @pytest.mark.parametrize("shape", _UO_SHAPES)
 def test_used_once_rate_numeric(act, lip, sigma, shape, used_once_rms):

@@ -42,11 +42,11 @@ REFUSED_GATED = {**{case: POSITIVE for case in ("written_tanh", "written_tanh_tw
                  "relu_read": r"its entries have an atom"}
 
 
-@pytest.mark.parametrize("case", DERIVED_GATED)
-@pytest.mark.parametrize("name", ["adam", "sgd"])
+@pytest.mark.parametrize("case, name", [(case, "adam") for case in DERIVED_GATED] + [("written_whole", "sgd")])
 def test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent(case, name):
     """Gates kept positive by their op weigh the streams or a read of copies: the normalisation's statistic varies per
-    use, read conditioned on the gates' latent, every gain within budget of the executed step."""
+    use, read conditioned on the gates' latent, every gain within budget of the executed step. The latent
+    (`latent.py`) reads no optimizer: Adam covers every case, SGD's own gains one."""
     predicted = _predict(case, name)
     assert LATENT_QUADRATURE in predicted.stated
     assert all(0 <= step.quadrature_error <= TOLERANCE for step in predicted.params.values())
@@ -57,10 +57,9 @@ def test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent(case
 def test_a_statistic_of_per_use_factors_outside_the_latent_is_refused(case):
     """Gates that can vanish or change sign let the conditioned statistic reach 0 (its inverse moments are not
     bounded); a bias drawn at init is shared by every use, not part of the per-use latent; elsewhere a rule after the
-    latent refuses its own reading."""
-    for name in ("sgd", "adam"):
-        with pytest.raises(UnsupportedFirstStepError, match=REFUSED_GATED[case]):
-            _predict(case, name)
+    latent refuses its own reading. The refusals come from the gradient laws, which read no optimizer."""
+    with pytest.raises(UnsupportedFirstStepError, match=REFUSED_GATED[case]):
+        _predict(case, "adam")
 
 
 @pytest.mark.parametrize("shared", [False, True])

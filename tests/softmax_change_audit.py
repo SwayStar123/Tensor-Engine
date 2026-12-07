@@ -6,7 +6,7 @@ positions sharing one input sharing logits; inputs Gaussian of RMS 1, independen
 weights' cotangent g i.i.d. Gaussian, independent of p and of the inputs; the logits' gradient J_p g; ds = U x with U
 the transform's executed first step at eps = 0. Its cotangent premise is assumed, not checked: a cross-entropy readout
 of p (as in `joint_router`) makes g depend on p, so the model is conditional there. The change through the logits'
-input (its own change) is outside it. Planted faults: `tests/plants/softmax_change.py`, `tests/plants/refusals_9.py`.
+input (its own change) is outside it.
 """
 from __future__ import annotations
 

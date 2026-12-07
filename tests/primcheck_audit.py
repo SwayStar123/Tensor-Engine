@@ -13,8 +13,8 @@ import filelock
 import pytest
 
 from tests import disk_cache
+from tests.disk_cache import RUN_NONCE, run_root
 from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
-from tests.prebuild import RUN_NONCE, run_root
 from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
 
 GROUPS = 4
@@ -209,7 +209,6 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
 
 def replay_test(group) -> Callable:
     @requires_lean
-    @pytest.mark.slow
     def test_checked_replays(replay_group) -> None:
         for dump in replay_group(group):
             checked_witnesses(dump)

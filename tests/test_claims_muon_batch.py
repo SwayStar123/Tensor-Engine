@@ -21,29 +21,75 @@ The network is the engine's Muon μP parameterization of the hidden matrix (lr a
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
 (a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
 (no sphere). That this network is the engine's derivation for the regime run (the mixed
-optimizer `_MIXED` of tests/test_claims_muon_limit.py: rank-capped Muon on the hidden matrix, SGD on the input and
-readout layers; multiplier-free gauge init std 1, n^-1/2, n^-1, lr n, 1, n^-1, Muon eps 1) is checked once, there:
-same optimizer, same network.
+optimizer `_MIXED`: rank-capped Muon on the hidden matrix, SGD on the input and readout layers; multiplier-free gauge
+init std 1, n^-1/2, n^-1, lr n, 1, n^-1, Muon eps 1) is checked by `test_network_is_the_engines_muon_parameterization`.
 """
 import math
 
 import numpy as np
 import torch
 
-from tensor_engine import torch_ops
+from tensor_engine import ADAM, Mono, derive_for, parameterize, torch_ops
+from tensor_engine.calculus import SGD, Assignment, Chain, Orthogonal
 from tensor_engine.claims import (MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_PIVOTS,
                                   MUON_BATCH_WITNESS, NEWTON_SCHULZ_BAND)
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
+from tensor_engine.param_geometry import both_fans_grow
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tests.conftest import torch_threads
-from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
+from .test_claims_norm_limit import _fns
 from .tp_helpers import _cls_g, _limit_m, _moment
-from tensor_engine import ADAM
 
 
 D = torch.float64
 T_B, B_B = 2, 2
 MU, ETA, LAM, EPS0 = 0.5, 0.5, 0.5, 0.05
+KS = NEWTON_SCHULZ_STEPS
+
+
+def _ns_core(P, Q, R, steps=KS):
+    """`nsCore` iterated: R ← a R + (b S + (c S) S) R, S = R Q Rᵀ P."""
+    a, b, c = NEWTON_SCHULZ
+    for _ in range(steps):
+        S = R @ Q @ R.T @ P
+        R = a * R + (b * S + (c * S) @ S) @ R
+    return R
+
+
+def _core_iter(P, Q, C, eps0=EPS0, steps=KS):
+    """`coreIter steps (nzExec eps0) P Q C`: start from C/(√τ + eps0), τ = tr(Cᵀ P C Q)."""
+    tau = float(np.trace(C.T @ P @ C @ Q))
+    return _ns_core(P, Q, C / (math.sqrt(max(tau, 0.0)) + eps0), steps)
+
+
+def _psd_sqrt(S):
+    """The PSD square root of a symmetric PSD matrix (eigenvalues clipped at 0)."""
+    e, v = np.linalg.eigh(S)
+    return v @ np.diag(np.sqrt(np.clip(e, 0, None))) @ v.T
+
+
+# The regime trained here, as data: Muon with rank-one updates (`Orthogonal(rank="one")`, the batch-size-1 Tensor Programs
+# limit) on operators whose fans both grow (the hidden matrix), SGD elsewhere (input and readout layers, vectors).
+_MIXED = Assignment([(both_fans_grow, Chain(Orthogonal(rank="one"), "muon_rank_one"), None),
+                     (lambda _param, _geometry: True, SGD, None)],
+                    "muon_hidden_sgd_edges")
+
+
+def test_network_is_the_engines_muon_parameterization():
+    """The trained network is the engine's derivation for the regime actually run (one mixed optimizer: rank-one Muon
+    on the hidden matrix, SGD on the input and readout layers), multiplier-free gauge: init std 1, n^-1/2, n^-1 for
+    W_in, W_h1, W_out; lr n, 1, n^-1; Muon eps 1. In the stored gauge of the test (W = √n W_h1, v = n W_out, U = W_in):
+    U, W, v have iid N(0, 1) entries, lr η n on U, λ√n and eps ε0/√n on W, η n on v."""
+    opt = _MIXED
+    rules = parameterize(derive_for(mlp(act="tanh", biases=False), opt), opt)
+    n = lambda p: Mono.of(width=p)  # noqa: E731
+    expected = {"W_in": (Mono(), Mono(), n(1)), "W_h1": (Mono(), n(-0.5), Mono()), "W_out": (Mono(), n(-1), n(-1))}
+    for name, (mult, init, lr) in expected.items():
+        r = rules[name]
+        assert (r.multiplier, r.init_std, r.lr) == (mult, init, lr), (name, r)
+    assert rules["W_h1"].eps == Mono()
 XS = np.array([[1.0, 0.3, -0.2], [-0.4, 0.9, 0.5]])          # B = 2 inputs in R^3 (Gram matrix nonsingular)
 
 

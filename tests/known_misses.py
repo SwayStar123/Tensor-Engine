@@ -16,7 +16,7 @@ RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41", "kimi
 
 
 def replica_group(model: str) -> str:
-    """The group of a release replica's failed width coverage cells (`tests/test_conformance_coverage_replica.py`)."""
+    """The group of a release replica's failed width coverage cells (`experiments/release/replica_gate.py`)."""
     return f"{model} replica width coverage"
 
 
@@ -62,30 +62,12 @@ _ROUTER = ("not a refutation of the rule (findings 2026-12-02): the router's own
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (
-    Miss("hyper depth tied offsets", "sum", "-0.00034 ± 0.000033 (held-out seed sets SETS .. 2 SETS - 1)",
-         "the tied sum's last slope (L = 16 .. 32): " + SUBLEADING, SLOPES, Mean(-0.00034, 0.000033, 7)),
-    Miss("muon rank k offsets", "K", "-0.050 ± 0.0070 (held-out seeds SETS .. 2 SETS - 1)",
-         "the slope over K = 4 .. n / 2 below the unsaturated exponent: " + SUBLEADING, SLOPES,
-         Mean(-0.050, 0.0070, 7)),
     Miss("second moment rows offsets", "rows", "-0.0005 ± 0.000083 (held-out seed sets 5 + SETS .. 4 + 2 SETS)",
          "the rows estimator's fluctuation term, P / n = 1 / (16 P)", SLOPES, Mean(-0.0005, 0.000083, 7)),
-    # test_dropout: noise / signal slopes along width (MLP, per-coordinate masks; per-example ones conform)
-    Miss("dropout mlp coordinate offsets", ("trained", "h1"), "-0.070 ± 0.0050 (held-out seeds 16..31)",
-         f"{SUBLEADING} (open)", SLOPES, Mean(-0.070, 0.0050, 15)),
-    Miss("dropout mlp coordinate offsets", ("trained", "drop1"), "-0.035 ± 0.0028 (held-out seeds 16..31)",
-         f"{SUBLEADING} (open)", SLOPES, Mean(-0.035, 0.0028, 15)),
-    Miss("dropout mlp coordinate offsets", ("trained", "W_out"), "+0.150 ± 0.0071 (held-out seeds 16..31)",
-         f"{SUBLEADING} (open)", SLOPES, Mean(0.150, 0.0071, 15)),
+    # test_dropout: noise / signal slope along width (MLP, per-coordinate masks; per-example ones conform)
     Miss("dropout mlp coordinate edge", ("trained", "W_h1"),
          "-0.026 ± 0.0040 beyond the band on held-out seeds 16..31, within it on the gated 0..15",
          f"{EDGE}; {SUBLEADING} (open)", SLOPES, Mean(-0.026, 0.0040, 15)),
-    # test_dropout: the final stream's noise / signal slope along depth 2..16
-    Miss("dropout stack alpha-half offsets", "trained", "-0.109 ± 0.0097 (held-out seeds 4..7)",
-         f"{SUBLEADING} (open)", SLOPES, Mean(-0.109, 0.0097, 3)),
-    Miss("dropout stack alpha-one offsets", "init", "+0.132 ± 0.0062 (held-out seeds 4..7)",
-         f"{SUBLEADING} (open)", SLOPES, Mean(0.132, 0.0062, 3)),
-    Miss("dropout stack alpha-one offsets", "trained", "+0.096 ± 0.0029 (held-out seeds 4..7)",
-         f"{SUBLEADING} (open)", SLOPES, Mean(0.096, 0.0029, 3)),
     Miss("dropout attention seq", "attn", "-0.124 ± 0.008 against 0 (seq 16..128 at init, 4 seeds)",
          "nearby positions' values are correlated (`Assumptions.value_independence` beta < 1); beta is not measured, "
          "so the slope is not derived (open)", SLOPES),
@@ -93,16 +75,6 @@ MISSES: tuple[Miss, ...] = (
     Miss("gradient peak unattained", "W_r", "0.47 ± 0.011 against the derived 1.0",
          "the exponent derived for that lr is a worst-case bound (`solve.evaluate` without `Assumptions.propagation`), "
          "not attained by W_r (embed attains it)", SLOPES),
-    # test_depth_tied: the tied stack's last forward-sum slope (L = 16..32)
-    Miss("depth tied forward offsets", ("-1", True), "+0.0063 ± 0.00092 (held-out seed sets 8..15)", SUBLEADING,
-         SLOPES, Mean(0.0063, 0.00092, 7)),
-    Miss("depth tied forward offsets", ("-1/2", True), "+0.046 ± 0.0063 (held-out seed sets 8..15)", SUBLEADING,
-         SLOPES, Mean(0.046, 0.0063, 7)),
-    # test_muon_rank: the executed direction's last entry slope (widths 256..512) along K = width^rho
-    Miss("muon rank ray offsets", 1.0, "+0.019 ± 0.0011 (held-out seeds 8..15)", "the rank's finite-K terms", SLOPES,
-         Mean(0.019, 0.0011, 7)),
-    Miss("muon rank ray offsets", 1.5, "+0.052 ± 0.0017 (held-out seeds 8..15)", "the rank's finite-K terms", SLOPES,
-         Mean(0.052, 0.0017, 7)),
     # ----- primitive conformance cases: (kind, axis, quantity, name) -> cap (None: open on its side) -----------------
     Miss("primitive deviations", ("route", "experts", "delta", "routed"),
          "Adam +0.27 +- 0.02 against the engine's 0 (Muon +0.09 +- 0.02, conforms); cap 0.3 at held-out seeds 1000+, "
@@ -172,13 +144,6 @@ MISSES: tuple[Miss, ...] = (
     Miss("score row law sink attend", 1.0, "correlation 0.665 against the covariance ratio 0.652 (beyond 4 SE)",
          "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean",
          "docs/todo.md (cited by the xfail; no item names it)"),
-    *(Miss("primitive mutation misses", key, measured, cause,
-           "findings 2026-11-06 'A wrong rule of a primitive’s own fails its case except in seven directions'")
-      for key, measured, cause in (
-          (("feature_reduce", "backward", -1), "no detection at 10 seeds; about 400 needed",
-           "W_in's shifted gradient stays within the allowance and margin"),
-          (("depth_read", "delta", -1), "zero checked exponent shifts under -1/2",
-           "the derivation changes its own-change exponents, which the case does not check"))),
     Miss("sequence beta half read", "attn / W_v out", "-0.21 vs the engine's flat 0 (slack 0.1)",
          "tokens over seq^1/2 ids (beta = 1/2) at d = 64 are below the crossover, seq^-beta > var(scores) / width, so "
          "the read keeps seq^-1/4 where the engine reads its asymptote over the fixed vocabulary: flat (P36)",
@@ -233,7 +198,7 @@ MISSES: tuple[Miss, ...] = (
           ("sgd", 2, 32, "ln_in", 0.418, 0.0882), ("sgd", 2, 32, "W_up", 0.371, 0.0778),
           ("sgd", 2, 32, "W_down", 0.463, 0.0727), ("sgd", 2, 32, "ln_f", 0.324, 0.0931),
           ("sgd", 2, 32, "head", 0.454, 0.0676))),
-    # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
+    # experiments/release/replica_gate.py: the replica's failed coverage cells along width (8 seeds, widths
     # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
     *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
            model="deepseek_v41")

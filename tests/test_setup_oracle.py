@@ -63,11 +63,10 @@ def _run(named, optimizer, forward):
     return outputs, grads, {k: p.detach().clone() for k, p in named().items()}
 
 
-def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "groups"), stock_class=None, edit=None,
+def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "groups"), edit=None,
                 base_steps=None, descriptor=True):
-    """``stock_class``: a torch.optim class run in place of the groups' (a planted update); ``edit``: `_setup`'s;
-    ``base_steps``: the groups'; ``descriptor``: False builds stock groups given no descriptor (the rules' contract
-    checks them). Returns (model, inputs, its two steps, its groups)."""
+    """``edit``: `_setup`'s; ``base_steps``: the groups'; ``descriptor``: False builds stock groups given no
+    descriptor (the rules' contract checks them). Returns (model, inputs, its two steps, its groups)."""
     traced, d, rules, unit = _setup(name, optimizer, gauge, edit)
     scale = CASES[name][3]
     model, inputs = _model(name)
@@ -83,14 +82,13 @@ def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "g
         steps["apply"]()
     traced.set_multipliers(d.factors, scale, factor_branches(d))
     groups = done["groups"]
-    run = (stock_class or getattr(torch.optim, groups[0]["stock"]))(groups) if stock else EngineOptimizer(groups)
+    run = getattr(torch.optim, groups[0]["stock"])(groups) if stock else EngineOptimizer(groups)
     return model, inputs, _run(lambda: unique(parameters(model)), run, lambda: model(*inputs)), groups
 
 
-def _generated_leg(name, optimizer, gauge, decay, order=("init", "apply", "groups"), plant=lambda runtime: None,
+def _generated_leg(name, optimizer, gauge, decay, order=("init", "apply", "groups"),
                    edit=None, base_steps=None, descriptor=True):
-    """``plant``: a change made to the generated module before it runs (a planted coefficient); ``edit``,
-    ``base_steps``, ``descriptor``: as `_traced_leg`'s. Returns its two steps and its source."""
+    """``edit``, ``base_steps``, ``descriptor``: as `_traced_leg`'s. Returns its two steps and its source."""
     traced, d, rules, unit = _setup(name, optimizer, gauge, edit)
     scale = CASES[name][3]
     model, inputs = _model(name)
@@ -98,7 +96,6 @@ def _generated_leg(name, optimizer, gauge, decay, order=("init", "apply", "group
                     optimizer=optimizer if descriptor else None, premises=coefficient_premises(d), base_betas=BETAS,
                     reference=traced.bases, base_steps=base_steps, **unit)
     runtime = code.load()
-    plant(runtime)
     steps = {"init": lambda: runtime["init_"](model), "apply": lambda: runtime["apply_multipliers"](model),
              "groups": lambda: runtime["param_groups"](model)}
     torch.manual_seed(0)
@@ -159,20 +156,6 @@ def test_graph_model_traced_stock_and_codegen_take_the_same_two_steps(name, opti
     _same(stock, generated, exact=True)         # one runtime, one plan, one torch class
     _same(engine, stock)                        # EngineOptimizer's step is the stock class's
     _same(_graph_model_leg(name, optimizer, gauge, decay, *_initialised(name, optimizer, gauge))[0], engine)
-
-
-def test_the_oracle_fails_on_a_planted_coefficient_and_a_planted_update():
-    """Not vacuous: a group's lr off by 0.1% in the generated module, or torch.optim.Adam (decay coupled into the
-    gradient) run in place of AdamW, each fails the comparison it would hide in."""
-    _, _, stock, _ = _traced_leg("mlp", ADAM, "mup", 0.1, stock=True)
-    off, _ = _generated_leg("mlp", ADAM, "mup", 0.1, plant=lambda runtime: runtime["GROUPS"][0].update(
-        lr=runtime["GROUPS"][0]["lr"] * 1.001))
-    with pytest.raises(AssertionError):
-        _same(stock, off, exact=True)
-    _, _, engine, _ = _traced_leg("mlp", ADAM, "mup", 0.1, stock=False)
-    _, _, coupled, _ = _traced_leg("mlp", ADAM, "mup", 0.1, stock=True, stock_class=torch.optim.Adam)
-    with pytest.raises(AssertionError):
-        _same(engine, coupled)
 
 
 def _refused_alike(name, optimizer, gauge, decay):

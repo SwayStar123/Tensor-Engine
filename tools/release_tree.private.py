@@ -7,10 +7,10 @@ CITATIONS = PAPERS + "licences.md"
 # dirs whose files are cited, never pointed at, and ignored by the public tree's .gitignore
 CITED_DIRS = (PAPERS,)
 # files reviewed as private (the manifest never lists them): agent instructions, task briefs, pro prompts
-# and answers, the working notes (research notes, todo, done), a generated coverage snapshot, the merge trains'
-# full-tier record (private commits), the transcriptions and the tests that read them, and this list
+# and answers, the working notes (research notes, todo, done), a generated coverage snapshot, the transcriptions and
+# the tests that read them, and this list
 EXCLUDE = ("CLAUDE.md", "AGENTS.md", "results/", "docs/cloud_leads/", "docs/cloud_tasks.md", "docs/research/",
-           "docs/todo.md", "docs/done.md", "docs/coverage_unchecked.md", "tests/full_tier.json", PAPERS,
+           "docs/todo.md", "docs/done.md", "docs/coverage_unchecked.md", PAPERS,
            "tests/test_paper_references.py", "tests/test_reverse_audit.py", "tools/release_tree.private.py")
 # the .gitignore blocks naming private local material: dropped from the public one
 LOCAL_IGNORES = ("# Local reference material, not part of this project\nsignal_engine_case_a_source_verified1/\n"

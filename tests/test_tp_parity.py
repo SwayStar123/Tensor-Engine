@@ -815,7 +815,7 @@ def test_an_untracked_selector_refuses_the_rows_reading_the_selection():
     assert any(r.quantity == "limit" and UNTRACKED in r.verdict for r in rows)
 
 
-@pytest.mark.parametrize("virtual", [64, pytest.param(16384, marks=pytest.mark.slow)])
+@pytest.mark.parametrize("virtual", [64, 16384])
 def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual):
     """Frozen selector ancestors after one SGD step still have no coordinate covariance certificate."""
     from tensor_engine import SGD, derive_for, parameterize
@@ -1500,7 +1500,6 @@ print(mask_bytes, hwm[0])
 """
 
 
-@pytest.mark.slow
 def test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
     """One SGD step of GPT-2's 50257-row embedding at the default virtual width: one source per row, every row's init
     part a view of one weight (`slices.SliceView`, no storage of its own), the step's products split per row from one

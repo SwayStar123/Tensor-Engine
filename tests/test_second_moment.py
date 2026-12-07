@@ -210,7 +210,6 @@ def test_a_row_normalised_step_is_diluted_like_a_sign_step():
     assert not misses({"rows": last}, {"rows": exponent}, ROWS_OFFSET)
 
 
-@pytest.mark.slow
 def test_a_factored_step_is_diluted_like_a_sign_step():
     """The factored estimator's last slope along P (32 .. 64), over independent seed sets, rejects the aligned
     structure's exponent with power. Its local slopes fall onto the sign law's (offset +0.08 at P = 2 .. 4, +0.004 at

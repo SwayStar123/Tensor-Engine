@@ -21,7 +21,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests.cached import cache
 from tests.cross_arch_gpt import GPT_BASE, _gpt
-from tests.cross_arch_matching import _kappa, _model, _model_from_setup, _part, _part_for_models
+from tests.cross_arch_matching import _kappa, _matching_only, _model, _model_from_setup, _part, _part_for_models
 
 
 def _readout(added: bool = False, second: bool = False, factor: float | None = None) -> Graph:
@@ -209,7 +209,7 @@ def test_routed_experts_match_the_dense_mlp_up_to_their_exposure():
     source, target = _model(_dense_twin(stream=False), base), _model(routed_graph, base)
     experts, top = routed_graph.dims["experts"], routed_graph.dims["topk"]
     routing = Exposure(top.size - experts.size, Fraction(top.base_size, experts.base_size))
-    part = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1, **_kappa(source))
+    part = _part_for_models(source, target, batch=4, seq_len=1)
     for routed, dense in (("expert_up", "W_up"), ("expert_down", "W_down")):
         group, (match,) = part.groups[routed], part.groups[routed].matches
         assert match.name == dense and match.exposure == group.exposure == routing != Exposure()
@@ -349,9 +349,9 @@ def test_matching_without_first_steps_is_the_matching_with_them():
     unmatched reasons are those of the run with first steps: a Monte Carlo kappa is never shown equal either way."""
     base = {"vocab": 64, "d": 32, "ff": 32}
     source, target = (_model(_gated_blocks(order, 2), base) for order in (["mixer", "glu"], ["extra", "mixer", "glu"]))
-    with_steps = _part_for_models(source, target, seq_len=4)
+    with_steps = _part_for_models(source, target, seq_len=4, **_kappa(source))
     without = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4,
-                                data=_kappa(source)["data"], kappa=False)
+                                **_matching_only(source))
     def matching(part):
         return {name: ([m.name for m in g.matches], g.unmatched, g.gates, g.shares, g.share, g.factors)
                 for name, g in part.groups.items()}, part.unmatched_sources
@@ -463,7 +463,7 @@ def test_an_optimizer_mismatch_is_refused_on_either_model(side):
     sgd = GraphModel(other_graph, other_derivation, other_rules, shape)
     source, target = (sgd, adam) if side == "source" else (adam, sgd)
     with pytest.raises(ValueError, match="optimizer does not match the one recorded by parameterize"):
-        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(source))
+        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_matching_only(source))
 
 
 @pytest.mark.parametrize("optimizer, equivalent", [(ADAM, Chain(ADAM.transform)),
@@ -473,7 +473,8 @@ def test_an_equivalent_optimizer_descriptor_is_accepted(optimizer, equivalent):
     graph, derivation, rules = _readout_setup(optimizer)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
     model = GraphModel(graph, derivation, rules, shape)
-    part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
+    part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1,
+                             **_matching_only(model))
     assert all([match.name for match in group.matches] == [name] for name, group in part.groups.items())
 
 
@@ -488,7 +489,7 @@ def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer
     restored = GraphModel(graph, derivation, loaded, shape)
     source, target = (restored, rendered) if side == "source" else (rendered, restored)
     with pytest.raises(ValueError, match="no recorded optimizer.*loaded rules"):
-        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(source))
+        architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_matching_only(source))
 
 
 def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
@@ -525,7 +526,8 @@ def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     g.loss(g.linear(g.act(g.linear(h, n, "Z", zero_init=True), "tanh"), g.dim("out"), "W_out"), CROSS_ENTROPY)
-    part = _part(g, g, {"in": 8, "hidden": 16, "out": 8}, seq_len=1)
+    model = _model(g, {"in": 8, "hidden": 16, "out": 8})
+    part = _part_for_models(model, model, seq_len=1, **_kappa(model))
     assert list(part.groups) == ["W_in", "Z", "W_out"]
     flat = Undetermined("its first step does not move the logits at leading order (a -> 0 in the limit)")
     assert part.groups["W_out"].first_step == flat

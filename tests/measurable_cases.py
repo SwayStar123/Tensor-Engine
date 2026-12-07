@@ -122,13 +122,17 @@ def fixed_ops_graph():
     return g
 
 
-def case_tapes():
+def case_tapes(keep=lambda graph: True):
     """(label, model, tape) of every conformance case's forward and of every executed grid graph's (which reach the
-    kinds no case has: gain, residual, rope; and a small graph for lerp, offset, scale), each tape entry (op, layer, inputs, output)."""
+    kinds no case has: gain, residual, rope; and a small graph for lerp, offset, scale) whose unbuilt graph satisfies
+    ``keep``, each tape entry (op, layer, inputs, output)."""
     cases = [(f"case {kind}", c.graph, dict(c.kwargs)) for kind, c in sorted(conformance_cases().items())]
     graphs = [(f"graph {name}", GRAPHS[name], {}) for name in EXECUTED] + [("graph fixed_ops", fixed_ops_graph, {})]
     for label, graph, kwargs in cases + graphs:
-        model, inputs = build(graph(), kwargs.get("base"), kwargs.get("base_depth"),
+        graph = graph()
+        if not keep(graph):
+            continue
+        model, inputs = build(graph, kwargs.get("base"), kwargs.get("base_depth"),
                               kwargs.get("batch", BATCH), kwargs.get("seq", SEQ))
         model.tape = []
         with torch.no_grad():

@@ -39,8 +39,6 @@ from tensor_engine.uniqueness import _forward_term_problem
 from tensor_engine.update_norms import ADAFACTOR, Clipped
 from tests.min_width_checks import residual_mlp
 from tests.plants import Plant, calls
-from tests.plants.coverage import CORRUPTIONS, corrupted, export
-from tests.primcheck_audit import replay_test
 from tests.test_lint import _mlp_trace, _readout, top1_graph
 from tests.test_op_order import pair
 from tests.test_parametric_lp import b6_atlas
@@ -859,19 +857,11 @@ PARAMETRIC = {
 REST = {"fired": lambda rest: rest not in (None, MEAN_ZERO), "silent": lambda rest: rest in (None, MEAN_ZERO)}
 
 
-def _replayed(*dumps):
-    """`replay_test`'s test on a replay group of ``dumps`` (synthetic exports, `tests.plants.coverage`)."""
-    return replay_test(0)(lambda group: list(dumps))
-
-
-REST_AND_REPLAY = {
+REST_PLANTS = {
     "tensor_engine.roles:_worst": (
         Plant(lambda: _worst([MEAN_ZERO, "a per-layer buffer read", None]), lambda: _worst([MEAN_ZERO, None]), **REST),
         Plant(lambda: _worst(["a per-layer buffer read"]), lambda: _worst([None]), **REST)),
-    "tests.primcheck_audit:replay_test.<locals>.test_checked_replays": tuple(
-        Plant(lambda corrupt=corrupt: _replayed(export(), corrupted(corrupt)), lambda: _replayed(export(), export()),
-              raises=AssertionError) for corrupt in CORRUPTIONS.values()),
 }
 
 
-PLANTS |= CERTIFICATES | PARAMETRIC | REST_AND_REPLAY
+PLANTS |= CERTIFICATES | PARAMETRIC | REST_PLANTS

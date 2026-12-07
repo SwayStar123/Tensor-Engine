@@ -487,7 +487,6 @@ class Joint(nn.Module):
         return self.head(streams[0] + self.o(a[:, :count]))
 
 
-@pytest.mark.slow
 def test_joint_attention_over_streams_concatenated_per_head_derives_the_one_sequence_rules():
     example = lambda m: (torch.randn(2, 4, 3), torch.randn(2, 3, 5), torch.randn(2, 6))  # noqa: E731
     layouts = {"image": "BTF", "text": "BTF", "cond": "BF"}

@@ -415,7 +415,6 @@ def _check_limit(x, y, T, keys, zero_keys, samples, seeds_lim, seeds_exec):
                        zero_keys, samples, seeds_lim, seeds_exec, shared=(0, 1, 2, 3))
 
 
-@pytest.mark.slow
 def test_attention_adam_limit_one_position():
     """`attention_adam_limit` at S = 1 (d = 2, T = 2, squared loss with target 1): the executed outputs f_1, f_2
     approach the ideal program's Monte Carlo limit (|f*_1| ≈ 0.9, |f*_2| ≈ 1.6), f_0 and the scores (W_Q, W_K never
@@ -427,7 +426,6 @@ def test_attention_adam_limit_one_position():
     assert np.all(np.abs(mean - mut) > 3 * bound), (mean, mut, bound)
 
 
-@pytest.mark.slow
 def test_attention_adam_limit_two_positions_step1():
     """`attention_adam_limit` at S = d = 2, T = 1 (squared loss, targets y = (0.5, -1)): the executed program
     approaches the Monte Carlo of the ideal program. Discriminating key f_11 (|f*_11| ≈ 0.45,
@@ -441,7 +439,6 @@ def test_attention_adam_limit_two_positions_step1():
     assert np.all(np.abs(mean - mut) > 1.5 * bound), (mean, mut, bound)
 
 
-@pytest.mark.slow
 def test_attention_adam_limit_dependent_tokens():
     """`attention_adam_limit` where the pivot-conditioned limit did not apply: S = 3 positions, d = 2 (dependent
     tokens), T = 2, loss at every position (squared loss, targets (1, -1, 1)). The executed outputs approach the Monte

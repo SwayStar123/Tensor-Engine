@@ -420,7 +420,7 @@ fixed scale or a shared loss scale, growing sums in a low-precision accumulator,
 against the batch noise. They rank below every structural finding, and `Precision.gauge` must be the gauge the
 user's code stores weights in. Crossing sizes need base values, in the analyses' own calls (`tensor_engine.precision`).
 
-**Demo** (`python -m experiments.lint_demo`, asserted by `tests/test_lint_demo.py`; small CPU traces at the versions of
+**Demo** (`python -m experiments.lint_demo`, its real-model numeric checks are `tests/test_lint_demo.py`; small CPU traces at the versions of
 `tests/requirements-corpus.txt`):
 
 - **HF Llama:** nothing dead, fading, lazy or conflicting; two gauge components (the final norm's gain against
@@ -550,7 +550,7 @@ changes:
 Arms: Engine, SP and μP, with base constants tuned on a d = 256 proxy and reused at d up to 2048, plus a cross-variant
 arm (variant A's tuned constants used on variant B). The predictions come from the engine's rule diffs between paired
 variants, never hand-written. Planned interface: the models in `experiments/models/llama.py`, the protocol in
-`experiments/demos/PROTOCOL.md`, a CPU dry run in `tests/test_demos_dryrun.py` (every variant traces, derives, builds
+`experiments/demos/PROTOCOL.md`, a CPU dry run (every variant traces, derives, builds
 its groups and takes two steps) and the GPU bundle in `experiments/demos/vast/`. Not landed yet; no results.
 
 ## Cross-architecture transfer: the architecture part (pending)
@@ -682,99 +682,31 @@ python -m experiments.coord_check --axis depth
 names, plus pinned ruff; allowances in `tools/code_check_allow.py`). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 
-A merge runs the tests its diff can affect (`--select-from-map`, the dependency map below); the full suite runs at
-release.
+One suite, one command, for every verification run (a change, a train, the release); it must fit 15 minutes on one
+16-vCPU box:
 
 ```bash
-python -m pytest -n 14 --dist loadfile --basetemp=<dir> --select-from-map MAP.json.gz   # a merge
-python -m pytest -n 14 --dist loadfile --basetemp=<dir>                                # full suite: at release
-python -m pytest                                                                    # serial
-python -m pytest -m "not lean"                                                      # without the Lean toolchain
-python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3
-# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run
-python -m pytest -n 4 --dist loadfile --write-file-times \
-    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden \
-    "Failed: execution.txt dump differs from its golden"
+CORPUS_BUILD_WORKERS=8 python -m pytest -n 14 --dist loadfile --basetemp=<dir>
+python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG   # also refreshes the time and memory tables
+python -m pytest                                                              # serial
 ```
 
-An integration train runs the change tier on its frozen merged head as K cloud machines
-(`tools/shard_run.py --tier change`); the release runs the full tier.
-A full-tier `collect --write-times` records its run (sha, invocation, each failure's class from `--base`, which
-`rerun` upgrades to `passed on rerun` and `rerun --at` to its base class) in `tests/full_tier.json`:
+`CORPUS_BUILD_WORKERS` bounds the rulecheck corpus build inside a worker. The suite is CPU-bound. Shared builds (the
+rulecheck corpus, `rulecheck_corpus`) are session fixtures: the first reader builds through `tests/disk_cache.py`'s
+file lock, the others wait and read. `tests/derive_cache.py` computes each derivation once per run across workers.
 
-```bash
-python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session
-python tools/shard_run.py run I/12 --tier full --invocation ID              # what each prompt runs: tests, upload
-python tools/shard_run.py collect --sha SHA --ref <branch> --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
-python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation ID [--at origin/master]   # bar (b) / bar (a)
-```
+`--dist loadfile` keeps each file on one worker and hands files out longest first (`tests/file_times.json`, flat
+`{file: seconds}`) while the sum of the running files' recorded peak RSS (`tests/file_memory.json`, GiB) fits
+`--memory-budget GiB` (Linux default: MemTotal minus 1.5 GiB; elsewhere required). Each worker's intra-op threads
+default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale per-user temp
+directory. `--record-times LOG` streams each test's file, seconds and peak RSS to LOG as it goes; a complete run
+rewrites both tables. `tests/test_file_times.py` fails a file above 600 s.
 
-Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`: same phase, crash
-`file:line: Type` and normalised message); (b) every failed id and the affected tests (every test in a failed id's file)
-pass on rerun (`rerun`, which keeps pytest's exit code; an unrun or uncalled target fails, a skip passes only for a
-listed id that did not fail; a failed id must pass, not xfail).
-
-A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
-collected and ran ids and table rows (both tiers: the change tier's `-m` selects whole time classes), and every train
-commits `collect --write-times`' tables, so the shard weights follow the suite. `collect`
-fails a shard where a collected id has no or more than one JUnit outcome, never ran its test function (an
-`xfail(run=False)`: no `called` property) or skips an id not in `tests/expected_skips.txt`. It checks that the shards
-together are the inventory (`--collect-only -q` without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are
-refused), each test once. It classifies each failure against a complete
-base run, and `--write-times` (refused unless the run is complete and every shard wrote tables; a file with an
-unexcused failure on any shard keeps its old rows, so a file that keeps failing keeps stale ones) merges the rows.
-
-A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
-heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is
-below 300 s. A shard weighs each file by the classes its run executes (`run_classes`: all, release only under
-`--release`); `--write-file-times` rebuilds those classes' rows and keeps the others. A
-machine still takes at least its longest unit and all readers of a shared build; memory-heavy files stay whole on one
-worker. The machines must collect the same node ids and `shares` keys (`collect`'s partition check).
-
-`--write-file-times` records such a file per test; machines' rows merge by the machine that collected the test, and a
-split file's peak is the largest.
-
-The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
-other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
-a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
-the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard (a `per_machine`
-build, which every machine reproduces bit-identically, lets them split). `--dist loadfile` keeps each file (or unit)
-on one worker and schedules light ones by duration for the selected test classes (fast, slow, lean). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
-`tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
-first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
-workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
-`--dist loadfile` requires `--memory-budget`.
-With a budget, the summary reports how many collected files have no recorded peak and are counted as light.
-Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
-avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
-(`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs
-`tests/requirements-corpus.txt` (aborts when missing). The release replicas' rules are frozen per change by their
-derivation goldens (`tools/behaviour_dump.py`, shards `replica_<model>_<optimizer>`, on the reduced replicas of
-`experiments.models.frontier.REDUCED`). `--changed-since REF` (`tools/test_select.py`) runs the test files whose static
-import closure holds a file changed since REF, every file for a non-Python change, (it cannot see state one test file
-leaves for another). It helps for edits to
-tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
-modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
-preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
-reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
-
-The dependency map (`tools/dep_map.py`, whose docstring has what it records, the selection rule and its assumptions):
-
-```bash
-PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python tools/dep_map.py record --out MAP.json.gz -j N --workers 4   # lake on PATH
-python tools/dep_map_store.py upload MAP.json.gz        # nightly, on master: the bucket's dep-maps/<commit>.json.gz
-python tools/dep_map_store.py fetch --out MAP.json.gz   # the newest stored map at most 20 first-parent commits back
-python tools/dep_map.py select MAP.json.gz --workers 4   # the files --select-from-map MAP.json.gz runs, with reasons
-```
-
-`--workers` is the run's `-n` (the map is recorded under its thread share); on K machines, `record --part I/K` each,
-then `merge PART... --out MAP`. A test file is keyed on what it ran: outside the engine by syntax tree, inside it by
-code unit (each function's definition, and the skeleton an import runs: `tools/code_units.py`), and on the outcome
-digest of each derivation it read (`tools/dep_map_derive.py`). An engine change that leaves every derivation it reaches
-identical selects only the files that ran the changed code outside a derivation; selection replays a reached
-derivation from its pickled arguments in a fresh fork. In a run, a derivation made outside a monkeypatch is computed
-once and shared by every worker (`tests/derive_cache.py`).
-`tools/dep_map_mutation.py` checks the rule against injected faults.
+The `corpus` marker needs `tests/requirements-corpus.txt` (the run aborts when missing). The release replicas' rules
+are frozen per change by their derivation goldens (`tools/behaviour_dump.py`, shards `replica_<model>_<optimizer>`, on
+the reduced replicas of `experiments.models.frontier.REDUCED`); their width gate is an experiment:
+`python -m experiments.release.replica_gate --model deepseek_v41|kimi_k3 [--widest inf]` (exits non-zero on an unlisted
+or lost cell).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts
@@ -836,17 +768,10 @@ a secret-shaped string, a local path or a mention of a file the export drops.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux:
-   - the full suite: `pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`;
-   - the release tier, left out of that run, over ~8 VMs (each building its own pinned measurement of every release
-     replica, one after another: DeepSeek-V4.1's ~2.5 h, Kimi K3's ~4.5 h at 12.7 GB, plus the second sweep). The
-     VM's declared memory caps that sweep's widest build (`TENSOR_ENGINE_RUNNER_MEMORY_GB`, default 16: ratio 16;
-     64 or more: uncapped), refused where the process's cgroup or physical memory is below the tier's need; a sweep
-     capped below its widest meeting fails the gate and R9 stays open. VM I of 8
-     runs `TENSOR_ENGINE_RUNNER_MEMORY_GB=64 python -m pytest --release -m release -n 3 --dist loadfile --shard I/8
-     --junitxml=<file>`
-     (`tools/shard_run.py` runs train tiers only);
-   - `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find one digest per replica, the same on
-     every VM that read it;
+   - the suite: `pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`
+     (Lean tests need `lake`; `TE_REQUIRE_LEAN=1` aborts without it);
+   - the replica width gate on each release model: `python -m experiments.release.replica_gate --model deepseek_v41`
+     and `--model kimi_k3` (each builds its own pinned measurement; `--widest inf` for the uncapped sweep);
    - `python tools/package_check.py`: builds the sdist and wheel twice, checks they reproduce, installs each into fresh
      venvs with and without `[torch]` and runs this README's library workflow (active pip configuration; never uploads);
    - Lean: `python tools/lean_cache.py build --no-cache`, then `lake build TwoStepCert` in `formal/`;

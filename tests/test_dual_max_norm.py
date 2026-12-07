@@ -666,7 +666,6 @@ TIED_SEEDS, PARTS_SEEDS = powered_seeds(32), 12
 _TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
 
-@pytest.mark.slow
 def test_tied_transformer_conformance_across_widths():
     """deep_transformer(tied=True) under DUAL on the shipped path at d_model 32-128, vocab 512 (sqrt(vocab) <= d <<
     vocab: the head's own step, rescaled), 4 positions per step: every expected quantity is measured, and has the
@@ -683,7 +682,6 @@ def test_tied_transformer_conformance_across_widths():
     assert off(clt, TIED_SIZES) == []
 
 
-@pytest.mark.slow
 def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
     """The crossover's two parts, measured apart on the shipped path (d_model 32-256, vocab 512, 4 positions): the
     input token's own logit at init and the batch's tokens' logit changes in a step have the engine's exponent for the

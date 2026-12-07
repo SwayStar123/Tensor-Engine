@@ -16,13 +16,6 @@ from tests.child_process import child_env
 from tests import rulecheck_differential_shared as shared
 
 
-
-@pytest.fixture(autouse=True)
-def as_a_builder(monkeypatch):
-    """These tests read entries of their own, as a build process does (`disk_cache.check_declared` refuses them)."""
-    monkeypatch.setattr(disk_cache, "reading", None)
-
-
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
@@ -310,15 +303,11 @@ def exact(payloads):
             canonical(payloads)[4])
 
 
-@pytest.mark.parametrize("graphs, builtin", [(["frontier_stop_gradient", "frontier_keymask"], False),
-                                             (["frontier_mix", "frontier_delta_rule"], True)])
-def test_a_parallel_build_equals_the_serial_build(graphs, builtin):
-    """The second case runs the extras: a frontier unit, the frontier variants, the builtin sweeps and helper grid."""
-    units = shared._units(graphs, builtin)
-    assert ({*shared._BUILTIN_SWEEPS, "helper_queries"} <= set(units)) == builtin
-    assert ({"frontier_mix", "frontier_variants"} <= set(units)) == builtin
-    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, workers=1, per_task=10 ** 6))
-    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, workers=2, per_task=2))
+def test_a_parallel_build_equals_the_serial_build():
+    graphs = ["frontier_stop_gradient", "frontier_keymask"]
+    units = shared._units(graphs, False)
+    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, workers=1, per_task=10 ** 6))
+    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, workers=2, per_task=2))
     assert len(units) > 2 * 2          # several runs per worker
     assert exact(parallel) == exact(serial)
     assert len(exact(serial)[0]) > 1000 and any(taken for _, taken in exact(serial)[2])

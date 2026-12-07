@@ -197,7 +197,7 @@ PLANTS = {
         LimitRefusal),
     "tensor_engine.tp.compare:copy_deviation_rows": guards(
         lambda fault: fault(), (_deviation,), [(lambda: _deviation(_deviating("tokens")),), (_off_axis,),
-                                                (lambda: _deviation(_absent),)], slow=True),
+                                                (lambda: _deviation(_absent),)]),
     "tensor_engine.tp.compare:particle_noise": guards(_noise, ({("delta", "real", 1)},), [({("delta", "zero", 1)},)]),
     "tensor_engine.tp.updates:leading_common": guards(
         _gradient, ((Series.of(_D) + Series.of(_E, HALF), _X), (-_D, _X)), [

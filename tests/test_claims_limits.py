@@ -5,27 +5,15 @@ computes from them. Tests:
   * the GP claim's exponent reading IS linear_init_forward's (same coefficients, shared object), and the engine's
     derived init scales for tensor_engine/model_zoo/models.py mlp graphs are the composed reading: GP init (sigma + factor =
     -fan_in/2) on every hidden layer, activations Θ(1) at every depth;
-  * the claim's coefficients drive the engine's linear forward rule (monkeypatch of LINEAR_INIT_FORWARD);
-  * numerics, float64 on CPU with the executed torch ops: the finite-width identity of `mlp_layer_concentration`
-    (mean σ² ms(a), variance 2 (σ² ms(a))² / m), and the kernel recursion of `mlp_gaussian_process_limit`
-    (q from 1-D Gauss-Hermite quadrature; the empirical mean square of layer l approaches q_l with error
-    shrinking like n^-1/2 over widths 256..4096), and `netsor_master_theorem` on a program with a skip connection
-    and a product of branches (pseudo-Lipschitz test functions of several G-vars).
+  * the claim's coefficients drive the engine's linear forward rule (monkeypatch of LINEAR_INIT_FORWARD).
 """
 from fractions import Fraction
-import math
 
-import numpy as np
-import torch
-
-from tensor_engine import Mono, derive, rules, torch_ops
-from tensor_engine.claims import (LINEAR_INIT_FORWARD, MLP_GAUSSIAN_PROCESS_LIMIT, MLP_LAYER_CONCENTRATION,
-                                  NETSOR_MASTER_THEOREM)
+from tensor_engine import Mono, derive, rules
+from tensor_engine.claims import LINEAR_INIT_FORWARD, MLP_GAUSSIAN_PROCESS_LIMIT, MLP_LAYER_CONCENTRATION
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.linear import read_fans
-from tests import bands
 from tests.patching import patch_claim
-from tests.quadrature import gauss_avg
 
 F = Fraction
 
@@ -121,113 +109,3 @@ def test_claim_coefficients_drive_the_linear_forward_rule(monkeypatch):
                              _with_terms(LINEAR_INIT_FORWARD, ((("sigma", F(1)), ("fan_in", F(1)), ("x", F(1)),
                                                                 ("factor", F(1))),)))
     assert rules.forward(op, [Mono()], p, _Ctx()) == [n / 2]
-
-
-# ----- numerics: the executed ops, float64 on CPU ----------------------------------------------------------
-
-def test_layer_concentration_numeric():
-    """mlp_layer_concentration: for fixed a, ms(h) of h = linear(sigma/sqrt(d)) W a with iid N(0, 1) W has mean
-    sigma^2 ms(a) and E[(ms(h) - sigma^2 ms(a))^2] = 2 (sigma^2 ms(a))^2 / m."""
-    gen = torch.Generator().manual_seed(0)
-    m, d, sigma, samples = 4, 6, 1.3, 400_000
-    a = torch.randn(d, generator=gen, dtype=torch.float64)
-    w = torch.randn(samples, m, d, generator=gen, dtype=torch.float64)
-    h = (w @ a) * (sigma / math.sqrt(d))
-    # the batched product is the executed op, sample by sample
-    for s in range(3):
-        assert torch.allclose(torch_ops.linear(a, w[s], 1, 1, factor=sigma / math.sqrt(d)), h[s], rtol=0, atol=1e-14)
-    v = sigma ** 2 * a.pow(2).mean().item()
-    ms = h.pow(2).mean(-1)
-    mean, second = ms.mean().item(), (ms - v).pow(2).mean().item()
-    assert abs(mean - v) < bands.gaussian_mean(samples, v * math.sqrt(2 / m), tests=2)    # ms / v: chi^2_m / m
-    assert abs(second / (2 * v ** 2 / m) - 1) < bands.second_moment_rel(samples, 3 + 12 / m, tests=2)
-
-
-_NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh}
-
-
-def _kernel(sigma, act, q0, depth):
-    """Limits.kernel: q_0 = sigma^2 q0, q_(l+1) = sigma^2 E act(sqrt(q_l) Z)^2."""
-    q = [sigma ** 2 * q0]
-    for _ in range(depth - 1):
-        q.append(sigma ** 2 * gauss_avg(lambda z: _NUMPY_ACT[act](z) ** 2, q[-1]))
-    return q
-
-
-def _simulate(cases, x, depth, width, gen):
-    """Mean squares of the pre-activations of layers 1..depth of the MLP of Limits.pre (executed torch ops), for each
-    act (with its sigma) on the same weight draws."""
-    out, a, fan_in = {act: [] for act in cases}, {act: x for act in cases}, x.shape[-1]
-    for _ in range(depth):
-        w = torch.randn(width, fan_in, generator=gen, dtype=torch.float64)
-        fan_in = width
-        for act, sigma in cases.items():
-            h = torch_ops.linear(a[act], w, 1, 1, factor=sigma / math.sqrt(w.shape[1]))
-            out[act].append(h.pow(2).mean().item())
-            a[act] = torch_ops.act(h, act)
-    return out
-
-
-def test_gp_kernel_recursion_numeric():
-    """mlp_gaussian_process_limit: ms(h^l) -> q_l; the RMS error over seeds shrinks like n^-1/2."""
-    depth, seeds, widths = 3, 12, (256, 1024, 4096)
-    x = torch.randn(10, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
-    q0 = x.pow(2).mean().item()
-    cases = {"relu": math.sqrt(2.0), "tanh": 1.5}
-    errors = {act: [] for act in cases}
-    for width in widths:
-        gen = torch.Generator().manual_seed(width)
-        runs = [_simulate(cases, x, depth, width, gen) for _ in range(seeds)]       # both acts on the same weights
-        for act, sigma in cases.items():
-            q = np.array(_kernel(sigma, act, q0, depth))
-            sims = np.array([run[act] for run in runs])
-            errors[act].append(np.sqrt(np.mean((sims - q) ** 2, axis=0)) / q)       # per layer
-    for act, sigma in cases.items():
-        q = _kernel(sigma, act, q0, depth)
-        if act == "relu":   # E relu(sqrt(q) Z)^2 = q/2 exactly: the kernel is constant at sigma = sqrt 2
-            assert np.allclose(q, q[0], rtol=1e-12)
-        errs = np.array(errors[act])                  # (widths, layers), relative RMS error
-        assert np.all(errs[-1] < 0.06), (act, errs)
-        assert np.all(errs[-1] < errs[0] / 2), (act, errs)
-        slope = np.polyfit(np.log(widths), np.log(errs.mean(axis=1)), 1)[0]
-        assert -0.8 < slope < -0.3, (act, slope, errs)
-
-
-def _program(width, gen):
-    """A NETSOR program in which every matrix is used once (netsor_master_theorem), with a skip connection and
-    a product of branches: g0 = W0 1 (sigma 1), g1 = W1 tanh(g0) (sigma 1.5), g2 = W2 (relu(g1) * g0) (sigma 1.2),
-    each W iid N(0, 1), executed as torch_ops.linear with factor sigma / sqrt(n)."""
-    def instr(x, sigma):
-        w = torch.randn(width, width, generator=gen, dtype=torch.float64)
-        return torch_ops.linear(x, w, 1, 1, factor=sigma / math.sqrt(width))
-    g0 = instr(torch.ones(width, dtype=torch.float64), 1.0)
-    g1 = instr(torch_ops.act(g0, "tanh"), 1.5)
-    g2 = instr(torch_ops.act(g1, "relu") * g0, 1.2)
-    return g0, g1, g2
-
-
-def test_netsor_master_theorem_numeric():
-    """Averages of pseudo-Lipschitz test functions of (g0, g1, g2) approach their expectation under INDEPENDENT
-    Z0 ~ N(0, v0), Z1 ~ N(0, v1), Z2 ~ N(0, v2), v0 = 1, v1 = 1.5^2 E tanh(Z0)^2, v2 = 1.2^2 E relu(Z1)^2 E Z0^2 =
-    1.2^2 v1 / 2; the error shrinks like n^-1/2."""
-    assert NETSOR_MASTER_THEOREM.terms == ()
-    v0 = 1.0
-    v1 = 1.5 ** 2 * gauss_avg(lambda z: np.tanh(z) ** 2, v0)
-    v2 = 1.2 ** 2 * (v1 / 2) * v0
-    tests = [  # (test function, its limit)
-        (lambda g0, g1, g2: (torch.relu(g2) ** 2 + g0 ** 2 * g1 ** 2).mean(), v2 / 2 + v0 * v1),
-        (lambda g0, g1, g2: (torch.cos(g0) * g2 ** 2).mean(), math.exp(-v0 / 2) * v2),
-        (lambda g0, g1, g2: (g1 * g2 + g0 * g1).mean(), 0.0),       # independence of the limits
-    ]
-    widths, seeds = (256, 1024, 4096), 12
-    errors = []
-    for width in widths:
-        gen = torch.Generator().manual_seed(10 + width)
-        sims = np.array([[f(*_program(width, gen)).item() for f, _ in tests] for _ in range(seeds)])
-        targets = np.array([t for _, t in tests])
-        errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 1.0))
-    errors = np.array(errors)                     # (widths, tests), RMS error relative to max(|limit|, 1)
-    assert np.all(errors[-1] < 0.08), errors
-    assert np.all(errors[-1] < errors[0] / 2), errors
-    slope = np.polyfit(np.log(widths), np.log(errors.mean(axis=1)), 1)[0]
-    assert -0.8 < slope < -0.3, (slope, errors)

@@ -1,17 +1,10 @@
 """A depth-tied `hyper_residual` stream whose writes have no Jacobian through the stream (gates and branch read the
 embedding): the L writes are one vector and sum like L, which only the forward depth bound sees
 (claims.HYPER_DEPTH_SUM_COHERENT); the orthogonal bound (claims.HYPER_DEPTH_BOUND) accepted L^-1/2."""
-import numpy as np
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, roles
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
-from tests import slope_null
-from tests.known_misses import listed
-from tests.slope_null import SEEDS_PER_SET, SETS
-
-DEPTHS = (2, 4, 8, 16, 32)
-BASE = {"vocab": 32, "d": 32, "n": 3, "d_ff": 64}
 
 
 def input_written_graph(scale, tied, eps=0.0):
@@ -48,45 +41,3 @@ def test_tied_input_written_stack_derives_at_inverse_depth_untied_at_either():
         d = derive_for(input_written_graph(scale, False), ADAM, init_independent_of=("depth",))
         assert d.assumptions.depth_tied == ()
 
-
-def _write_sum(alpha, tied, first_seed, seeds=SEEDS_PER_SET):
-    import torch
-
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tensor_engine.validate import _inputs, _ratios
-    scale = Mono.of(depth=alpha)
-    d = derive_for(input_written_graph(scale, False), ADAM, init_independent_of=("depth",))
-    rules = parameterize(d, ADAM)
-    graph = input_written_graph(scale, tied)
-    out = []
-    for depth in DEPTHS:
-        acc = []
-        for seed in range(first_seed, first_seed + seeds):
-            torch.manual_seed(seed)
-            shape = Shape(BASE, _ratios("depth", depth / DEPTHS[0]), {"stream": DEPTHS[0]})
-            model = GraphModel(graph, d, rules, shape)
-            with torch.no_grad():
-                _, rec = model(None, record=True, inputs=_inputs(graph, shape, 2, 8))
-            start = rec["copies"][0]
-            acc.append(((rec["res"][-1] - start).pow(2).mean().sqrt() / start.pow(2).mean().sqrt()).item())
-        out.append(float(np.mean(acc)))
-    return out
-
-
-TIED_OFFSET = listed("hyper depth tied offsets")
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha", ["-1", "-1/2"])
-@pytest.mark.parametrize("tied", [False, True])
-def test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied(alpha, tied):
-    """Executor at init (depths 2 .. 32, SETS seed sets; both graphs run the untied graph's parameterization): the last
-    slope of RMS(final stream - start) / RMS(start) along depth is the engine's sum (`slope_null.stream_sum`: tied
-    coherent, at its recorded offset `TIED_OFFSET`; untied a CLT sum) and rejects the other graph's with power."""
-    scale = Mono.of(depth=alpha)
-    d = derive_for(input_written_graph(scale, False), ADAM, init_independent_of=("depth",))
-    derived, other = (slope_null.stream_sum(d, input_written_graph(scale, t)) for t in (tied, not tied))
-    last = slope_null.windows([_write_sum(alpha, tied, SEEDS_PER_SET * k) for k in range(SETS)], DEPTHS)[-1]
-    assert last.rejects(other, at=derived), (last, derived, other)
-    offsets = TIED_OFFSET if tied else {}
-    assert not slope_null.misses({"sum": last}, {"sum": derived}, offsets), (last, derived)

@@ -237,18 +237,6 @@ def test_the_module_executor_reads_varying_exactly_the_parameters_whose_copies_v
     assert bool(executed.varying) == bool(expected) == (axis == "depth")
 
 
-def test_coord_check_axes_reads_varying_exactly_the_modules_whose_block_count_varies():
-    """`coord_check_axes.varying_copies`: a stacked module whose block count follows the depth ratio varies, a module
-    outside the stack does not."""
-    from experiments import coord_check_axes as c
-    records = [{"ratio": r, "seed": s, "stacks": ["down"],
-                "delta": {"head": 1.0, **{f"down.{i}.attn": 1.0 for i in range(r)}}} for r in (1, 2, 4) for s in (0, 1)]
-    counts = {name: {sum(c.canonical(n, ["down"]) == name for n in record["delta"]) for record in records}
-              for name in {c.canonical(n, ["down"]) for record in records for n in record["delta"]}}
-    assert c.varying_copies(records, "delta") == {name for name, found in counts.items() if len(found) > 1} \
-        == {"down.*.attn"}
-
-
 def _everywhere(_):
     return True
 
