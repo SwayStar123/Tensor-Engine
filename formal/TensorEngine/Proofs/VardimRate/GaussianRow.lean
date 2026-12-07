@@ -1,9 +1,6 @@
-/- TP1's explicit Gaussian limit row for the VarDim forward theorem with Gaussian inputs (gap G5a): per class c,
-   Z^c = (v, g^(<T)) = (μ^c, 0) + Bξ, ξ ~ N(0, I), with Cov(v) = Σ^c, v uncorrelated with the G-vars, and
-   E Z^c_s Z^c_t = σ_s σ_t E φ_s φ_t(Z^(c')) for two class-c uses of one matrix with source class c', else 0
-   (TP1 `eqn:extendedMuSigmaCDC` [L:3806]; `limitRow`, `limitRow_affine`, `limitRow_cov`). The ratio-free limit of
-   the encoded program is E ψ(Z^c) (`realLimit_encoded_eq`): it is the reference mean of the encoding
-   (`integral_limLaw_eq_realLimit`), whose class-c reference row decodes to Z^c. -/
+/- TP1's Gaussian limit row Z^c = (μ^c, 0) + Bξ with Gaussian inputs, `eqn:extendedMuSigmaCDC` [L:3806]
+   (`limitRow`, `limitRow_cov`, gap G5a): the ratio-free limit of the encoded VarDim forward program is E ψ(Z^c)
+   (`realLimit_encoded_eq`), read off its class-c reference row through the affine decoder. -/
 import TensorEngine.Proofs.Programs.Initial.BPLike
 import TensorEngine.Proofs.VardimRate.BorelLimit
 import TensorEngine.Proofs.VardimRate.Initial
@@ -25,9 +22,8 @@ include hT hm
 /-- The ratio-free limit is the reference mean E ψ_c(L_T ξ), ξ ~ N(0, I). -/
 theorem realLimit_eq_referenceMean (hf : S.Forward T) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Measurable ψ) :
     S.realLimit (fun _ => 1) c ψ = referenceMean S c ψ := by
-  rw [← integral_limLaw_eq_realLimit S hf hT hm c hψ, limLaw_eq_choleskyLaw S hT hm, TPCor.choleskyLaw,
-    limStage_false, integral_map (continuous_mv _).measurable.aemeasurable
-      (measurable_classTest S c hψ).aestronglyMeasurable]
+  rw [← integral_limLaw_eq_realLimit S hf hT hm c hψ, limLaw_eq_map_refFactor S hT hm,
+    integral_map (continuous_mv _).measurable.aemeasurable (measurable_classTest S c hψ).aestronglyMeasurable]
   rfl
 
 /-- E[(L_T ξ)_a (L_T ξ)_b] is the limit Gram entry within a matrix and 0 across matrices. -/
@@ -40,8 +36,7 @@ lemma integral_refFactor_mul (a b : Fin T) :
 lemma integrable_classTest (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : Tc T (classTest S c ψ)) :
     Integrable (fun ξ => classTest S c ψ (mv (refFactor S T T) ξ)) (stdPi T) := by
   have h := hT.integrable (measurable_classTest S c hψm) hψ
-  rwa [limLaw_eq_choleskyLaw S hT hm, TPCor.choleskyLaw, limStage_false,
-    integrable_map_measure (measurable_classTest S c hψm).aestronglyMeasurable
+  rwa [limLaw_eq_map_refFactor S hT hm, integrable_map_measure (measurable_classTest S c hψm).aestronglyMeasurable
       (continuous_mv _).measurable.aemeasurable] at h
 
 end Forward
@@ -150,14 +145,14 @@ include hT hm
 
 /-- `eqn:extendedMuSigmaCDC` [L:3806] for Z^c: Cov(v) = Σ^c, v uncorrelated with the G-vars, and
     E Z^c_s Z^c_t = σ_s σ_t E φ_s φ_t(Z^(c')) for two class-c uses of one matrix (c' its source class), else 0. -/
-theorem limitRow_cov :
+theorem limitRow_cov (hf : S.Forward T) :
     (∀ (c : C) (i j : Fin I.d), ∫ ξ, (I.limitRow S φ T c ξ (Fin.castAdd T i) - I.classMean c i) *
       (I.limitRow S φ T c ξ (Fin.castAdd T j) - I.classMean c j) ∂stdPi (I.d + T) =
         ∑ l, I.classLoading c i l * I.classLoading c j l) ∧
     (∀ (c : C) (i : Fin I.d) (t : Fin T), ∫ ξ, (I.limitRow S φ T c ξ (Fin.castAdd T i) - I.classMean c i) *
       I.limitRow S φ T c ξ (Fin.natAdd I.d t) ∂stdPi (I.d + T) = 0) ∧
     ∀ (c : C) (s t : Fin T), ∫ ξ, I.limitRow S φ T c ξ (Fin.natAdd I.d s) * I.limitRow S φ T c ξ (Fin.natAdd I.d t)
-      ∂stdPi (I.d + T) = if S.outputClass s = c ∧ S.outputClass t = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
+      ∂stdPi (I.d + T) = if S.outputClass s = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
         ∫ ξ, φ s (fun i => I.limitRow S φ T (S.inputClass s) ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le I.d) i)) *
           φ t (fun i => I.limitRow S φ T (S.inputClass t) ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le I.d) i))
           ∂stdPi (I.d + T) else 0 := by
@@ -186,6 +181,8 @@ theorem limitRow_cov :
       exact sum_eq_zero fun l _ => by rw [hx, mul_zero]
     · exact integral_zero _ _
   · simp only [limitRow_gvar]
+    have hout (h : S.mat s = S.mat t) : S.outputClass t = S.outputClass s := by
+      simp only [Spec.outputClass, hf s s.isLt, hf t t.isLt, h, Bool.false_eq_true, ↓reduceIte]
     by_cases hst : S.outputClass s = c ∧ S.outputClass t = c
     · simp only [hst.1, hst.2, ↓reduceIte, true_and]
       have hmat : (I.encoded S φ).mat (Fin.natAdd I.d s) = (I.encoded S φ).mat (Fin.natAdd I.d t) ↔
@@ -199,7 +196,7 @@ theorem limitRow_cov :
         simp only [Fin.val_natAdd, inp_gvar]
         ring
       · rfl
-    · rw [ite_eq_right fun h => hst ⟨h.1, h.2.1⟩]
+    · rw [ite_eq_right fun h => hst ⟨h.1, (hout h.2).trans h.1⟩]
       rcases not_and_or.1 hst with h | h <;> simp [h]
 
 variable [Fintype C]

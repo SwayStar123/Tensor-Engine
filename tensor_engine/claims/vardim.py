@@ -746,7 +746,8 @@ VARDIM_GAUSSIAN_FORWARD_RATE = Claim(
     statement=(
         "P72 Thm 1 and repair R2 extend the forward rate to independent Gaussian input rows with arbitrary "
         "within-class mean and covariance. Pseudo-Lipschitz tests may read those inputs. Their deviation "
-        "probabilities from TP1's E ψ(Z^c) (Z^c = `limitRow`, characterised in vardim_borel_gaussian_forward_rate) "
+        "probabilities from TP1's E ψ(Z^c) (Z^c = `limitRow` = (μ^c, 0) + Bξ with the [L:3806] covariance, see "
+        "vardim_borel_gaussian_forward_rate) "
         "decay at every polynomial order in the minimum width, uniformly over positive profiles."
     ),
     terms=(),
@@ -766,7 +767,8 @@ VARDIM_GAUSSIAN_AS_OF_SUMMABLE = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "For the Gaussian-input forward programs of vardim_gaussian_forward_rate, assume a summable inverse "
-        "power of the minimum width. Native class averages converge almost surely to TP1's E ψ(Z^c) under "
+        "power of the minimum width. Native class averages converge almost surely to TP1's E ψ(Z^c) (Z^c = "
+        "`limitRow` = (μ^c, 0) + Bξ with the [L:3806] covariance, see vardim_borel_gaussian_forward_rate) under "
         "every coupling of the joint input and matrix laws (P72 Thm 1, R2)."
     ),
     terms=(),
@@ -1373,7 +1375,8 @@ VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
         "once. This quantifier order is the content: a single fixed test converging a.s. under some "
         "exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every "
         "positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every test converges to "
-        "TP1's E ψ(Z^c) (`limitRow`), uniformly over the width lattice."
+        "TP1's E ψ(Z^c) (Z^c = `limitRow` = (μ^c, 0) + Bξ with the [L:3806] covariance, see "
+        "vardim_borel_gaussian_forward_rate), uniformly over the width lattice."
     ),
     terms=(),
     lean_identity=f"""
@@ -1472,7 +1475,7 @@ def _borel_gaussian(cls: str) -> str:
   (∀ (c : C) (i : Fin I.d) (t : Fin T),
     ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) * Z c ξ (Fin.natAdd I.d t) ∂{_STD_PI} = 0) ∧
   (∀ (c : C) (s t : Fin T), ∫ ξ, Z c ξ (Fin.natAdd I.d s) * Z c ξ (Fin.natAdd I.d t) ∂{_STD_PI} =
-    if S.outputClass s = c ∧ S.outputClass t = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
+    if S.outputClass s = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
       ∫ ξ, φ s (fun i => Z (S.inputClass s) ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le I.d) i)) *
         φ t (fun i => Z (S.inputClass t) ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le I.d) i)) ∂{_STD_PI}
     else 0) ∧
@@ -1547,6 +1550,17 @@ VARDIM_BOREL_GAUSSIAN_FORWARD_RATE = Claim(
 """,
 )
 
+def _borel_gaussian_as(cls: str) -> str:
+    return f"""(∀ {{C : Type}} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
+  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {{T : ℕ}}, S.Forward T →
+  (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, {cls} fun u => S.σ k * φ k u) →
+  ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → {cls} ψ →
+  ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+  ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ)),
+  (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
+  ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop (𝓝 ({_GAUSS_CENTRE})))"""
+
+
 _STEP = "VardimRate.stepSpec"
 _STEP_TEST = "(fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0)"
 _STEP_PROFILE = "(fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1)"
@@ -1578,6 +1592,23 @@ VARDIM_BOREL_STEP_WITNESS = Claim(
 """,
 )
 
+VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE = Claim(
+    name="vardim_borel_gaussian_as_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For the programs and tests of vardim_borel_gaussian_forward_rate (Gaussian inputs, class 𝒫 or 𝒞) and a "
+        "width schedule with Σ_m (min n_m)⁻ˢ < ∞ for some s, the native class average converges almost surely to "
+        "TP1's E ψ(Z^c) (Z^c = `limitRow`, [L:3806]) under every coupling of the input rows and matrix draws with "
+        "the program's marginals (Borel–Cantelli on the order-s tail). Other schedules are not covered: there TP1's "
+        "almost-sure mode fails in general under its product coupling (tp1 §9a#13)."
+    ),
+    terms=(),
+    lean_identity=f"""
+{_borel_gaussian_as(_BOREL_CLASSES[0])} ∧
+{_borel_gaussian_as(_BOREL_CLASSES[1])}
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
@@ -1597,7 +1628,8 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO, VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW, VARDIM_FEEDBACK_INITIAL_WITNESS,
           VARDIM_SHARED_INNOVATIONS_AS, VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS, VARDIM_SHARED_VS_PRODUCT,
           VARDIM_SHARED_INNOVATIONS_RATE, VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
-          VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS)
+          VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS,
+          VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",

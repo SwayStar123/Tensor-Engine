@@ -66,7 +66,7 @@ theorem forward_limit_of_class (hf : S.Forward T) (hφm : ∀ k < T, Measurable 
     (∀ (c : C) (i : Fin I.d) (t : Fin T), ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) * Z c ξ (Fin.natAdd I.d t)
       ∂stdPi (I.d + T) = 0) ∧
     (∀ (c : C) (s t : Fin T), ∫ ξ, Z c ξ (Fin.natAdd I.d s) * Z c ξ (Fin.natAdd I.d t) ∂stdPi (I.d + T) =
-      if S.outputClass s = c ∧ S.outputClass t = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
+      if S.outputClass s = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
         ∫ ξ, φ s (fun i => Z (S.inputClass s) ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le I.d) i)) *
           φ t (fun i => Z (S.inputClass t) ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le I.d) i)) ∂stdPi (I.d + T)
       else 0) ∧
@@ -76,7 +76,7 @@ theorem forward_limit_of_class (hf : S.Forward T) (hφm : ∀ k < T, Measurable 
   intro Z
   have hT' := I.encoded_testClass S φ hg hT h0 h1 hφ
   have hm := Forward.measurable_rowGate _ (I.encoded_measProgram S φ hφm)
-  obtain ⟨hv, hx, hgv⟩ := I.limitRow_cov hT' hm
+  obtain ⟨hv, hx, hgv⟩ := I.limitRow_cov hT' hm hf
   refine ⟨I.limitRow_affine S φ, hv, hx, hgv, fun c ψ hψm hψ => ⟨I.integrable_limitRow hT' hm c hψm
     (mem_select hg (I.mem_decode hg c T hψ) _ (Forward.norm_classTest_arg_le _ c)), fun ε hε s => ?_⟩⟩
   obtain ⟨K, hK⟩ := Forward.forward_rate_of_class _ (I.encoded_measProgram S φ hφm) (I.encoded_forward S φ hf) hT h0

@@ -42,15 +42,19 @@ theorem limLaw_eq_choleskyLaw {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → 
     exact TPCor.regression_law_eq_cholesky _ _ _ _ hm k (fun j hj t _ => ih j hj ▸ hT.memLp_inp (k := j) hm t)
       fun j _ t ht => absurd (mem_retained_iff.1 ht).2.1 (cls_false_ne_oppClass S.mat t j)
 
+/-- The regression law is the law of the reference row L_k ξ, ξ ~ N(0, I). -/
+theorem limLaw_eq_map_refFactor {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc) (hm : ∀ j, Measurable (rowGate S T j))
+    (k : ℕ) : limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) k = (stdPi k).map (mv (refFactor S T k)) := by
+  rw [limLaw_eq_choleskyLaw S hT hm, TPCor.choleskyLaw, limStage_false]
+
 /-- The inputs on the reference rows L_k ξ are in L², from a test class containing them. -/
 lemma memLp_inp_refFactor {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
     (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc) (hm : ∀ j, Measurable (rowGate S T j))
     (k a : ℕ) : MemLp (fun ξ => inp (fun _ => 1) (rowGate S T) k a (mv (refFactor S T k) ξ)) 2 (stdPi k) := by
   have h := hT.memLp_inp (k := k) hm a
-  rw [limLaw_eq_choleskyLaw S hT hm, TPCor.choleskyLaw, memLp_map_measure_iff
-    (measurable_inp hm k a).aestronglyMeasurable (continuous_mv _).measurable.aemeasurable,
-    limStage_false] at h
-  exact h
+  rwa [limLaw_eq_map_refFactor S hT hm, memLp_map_measure_iff (measurable_inp hm k a).aestronglyMeasurable
+    (continuous_mv _).measurable.aemeasurable] at h
 
 /-- Σ_s L_as L_bs is the within-matrix limit Gram entry and 0 across matrices (Gram–Schmidt in L²). -/
 theorem refFactor_inner (hm : ∀ j, Measurable (rowGate S T j)) {k : ℕ}
@@ -212,7 +216,7 @@ theorem integral_limLaw_eq_realLimit (hf : S.Forward T) {Tc : (k : ℕ) → ((Fi
   have hcm := measurable_classTest S c hψ
   have hrow : ∀ h : EuclideanSpace ℝ (Fin T), ψ (S.realRow (fun _ => 1) T c h) = classTest S c ψ (WithLp.ofLp h) :=
     fun h => congrArg ψ (funext fun t => by simp [Spec.realRow, stage_row S hf le_rfl, padHats])
-  rw [limLaw_eq_choleskyLaw S hT hm, TPCor.choleskyLaw, limStage_false, Spec.realLimit, ← hmap,
+  rw [limLaw_eq_map_refFactor S hT hm, Spec.realLimit, ← hmap,
     integral_map (continuous_mv _).measurable.aemeasurable hcm.aestronglyMeasurable, funext hrow,
     integral_map (f := fun x : EuclideanSpace ℝ (Fin T) => classTest S c ψ (WithLp.ofLp x))
       (measurable_toLp_mv _).aemeasurable (hcm.comp (WithLp.measurable_ofLp 2 _)).aestronglyMeasurable]

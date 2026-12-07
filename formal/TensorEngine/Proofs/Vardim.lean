@@ -254,6 +254,15 @@ theorem vardim_borel_gaussian_forward_rate_identity_holds : vardim_borel_gaussia
         (VardimReal.Forward.measurable_rowGate _ (I.encoded_measProgram S φ hφm)))
       (fun _ => Programs.Measurable.controlled_const 0) (fun _ => Programs.Measurable.controlled_const 1) hφ⟩
 
+theorem vardim_borel_gaussian_as_of_summable_identity_holds : vardim_borel_gaussian_as_of_summable_identity :=
+  have h := vardim_borel_gaussian_forward_rate_identity_holds
+  ⟨fun I S φ _ _ _ hf hφm hφ c ψ hψm hψ n hn s hs _ _ μ q hq hlaw =>
+    ProgramsAS.ae_tendsto_of_summable (X := fun m => I.inputAverage S φ (n m) c ψ) (fun ε hε =>
+      (((h.1 I S φ hf hφm hφ).2.2.2.2 c ψ hψm hψ).2 ε hε s).tsum_ne_top n hn hs) μ q hq hlaw,
+    fun I S φ _ _ _ hf hφm hφ c ψ hψm hψ n hn s hs _ _ μ q hq hlaw =>
+    ProgramsAS.ae_tendsto_of_summable (X := fun m => I.inputAverage S φ (n m) c ψ) (fun ε hε =>
+      (((h.2 I S φ hf hφm hφ).2.2.2.2 c ψ hψm hψ).2 ε hε s).tsum_ne_top n hn hs) μ q hq hlaw⟩
+
 theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_identity :=
   ⟨rfl, rfl, rfl, rfl, by simp [VardimRate.stepSpec], fun _ => ⟨rfl, rfl⟩, rfl, rfl, fun _ => rfl,
     VardimRate.stepGate_not_pl,

@@ -67,6 +67,7 @@ namespace TensorEngine
 #print axioms vardim_borel_as_of_summable_identity_holds
 #print axioms vardim_borel_gaussian_forward_rate_identity_holds
 #print axioms vardim_borel_step_witness_identity_holds
+#print axioms vardim_borel_gaussian_as_of_summable_identity_holds
 #print axioms VardimReal.ClassSeeds.bplike_of_signed
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy
