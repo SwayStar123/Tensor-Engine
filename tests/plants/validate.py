@@ -358,7 +358,10 @@ PLANTS = {
     "tensor_engine.validate:gate": Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
                                          fired=lambda found: found != ([], [])),
     "tensor_engine.validate:off": Plant(lambda: off([NOISY], MODULE_SIZES), lambda: off([AT], MODULE_SIZES)),
-    "tensor_engine.validate:misses": Plant(lambda: misses([NOISY], MODULE_SIZES), lambda: misses([AT], MODULE_SIZES)),
+    "tensor_engine.validate:misses": (
+        Plant(lambda: misses([NOISY], MODULE_SIZES), lambda: misses([AT], MODULE_SIZES)),
+        Plant(lambda: misses([replace(OFF, undetermined="open", refuted="refuted")], MODULE_SIZES),
+              lambda: misses([replace(OFF, undetermined="open")], MODULE_SIZES))),
     "tensor_engine.validate:fired": Plant(lambda: validate.fired([OFF], MODULE_SIZES),
                                           lambda: validate.fired([AT], MODULE_SIZES)),
     "tensor_engine.validate:expect": (

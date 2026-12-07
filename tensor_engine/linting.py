@@ -46,7 +46,7 @@ from .verification import Level, failed
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
          seq: int | None = None, derivation=None, precision: Precision | None = None,
-         conformance=(), scale: Mapping[str, float] | None = None, limit=None) -> list[Finding]:
+         conformance=(), unchecked=(), scale: Mapping[str, float] | None = None, limit=None) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
@@ -54,9 +54,10 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     else 4; ``sizes`` per-dim overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two
     blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked
     against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses
-    (`validate.misses`), charged to the coefficients (`verification.failed`). ``scale``: the target's axis values, as
-    `generate` takes them (a trace only; an axis left out is read at its base): findings that depend on the target are
-    read at it. ``limit``: a Tensor Programs limit run's `tp.program.Trace`, whose saturated Gaussian bases
+    (`validate.misses`), charged to the coefficients (`verification.failed`); ``unchecked``: its undetermined rows
+    (`validate.unchecked`), reported apart with their obligations and charged to nothing. ``scale``: the target's axis
+    values, as `generate` takes them (a trace only; an axis left out is read at its base): findings that depend on the
+    target are read at it. ``limit``: a Tensor Programs limit run's `tp.program.Trace`, whose saturated Gaussian bases
     (`Trace.rank_saturated`) it reports (the run is never made here)."""
     from .parameterization import parameterize
     from .solve import derive_for
@@ -82,7 +83,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
               *_rank_saturated(limit),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
               *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules),
-              *_not_derived(derivation), *_conformance(rules), *_finite_width(graph, derivation, ratios)]
+              *_not_derived(derivation), *_conformance(rules), *_conformance_unchecked(unchecked),
+              *_finite_width(graph, derivation, ratios)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
     live = [(f, f if f.kind in ("dead", "redundant") else
              replace(f, params=tuple(p for p in f.params if p not in whole))) for f in found]
@@ -599,6 +601,13 @@ def _conformance(rules) -> list[Finding]:
     misses = tuple(dict.fromkeys(m for rule in rules.values() for v in rule.verification.values() for m in v.misses))
     return [Finding("conformance", tuple(failed), "; ".join(misses), "the executed coefficients miss their derived "
                     "scaling", "diagnose the miss, then fix the rule or list it (tests/known_misses.py)")] if failed         else []
+
+
+def _conformance_unchecked(rows) -> list[Finding]:
+    """The executed rows no exponent was compared on (`validate.unchecked`): not checked, not a fault."""
+    rows = tuple(dict.fromkeys(rows))
+    return [Finding("conformance unchecked", (), "; ".join(rows), "no exponent compared on these executed rows: they "
+                    "are unchecked, and charge no coefficient", "derive what each row's reason names")] if rows else []
 
 
 ONE_SIDED_SCALING = {       # the clause each gradient-read coefficient adds to a one-sided finding's scaling

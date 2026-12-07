@@ -489,15 +489,27 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
     return failing, unresolved
 
 
+def _compared(checks: Sequence[Check]) -> list[Check]:
+    """The checks with an exponent compared (or a refuted premise): an undetermined one is unchecked, not a miss."""
+    return [c for c in checks if c.undetermined is None or c.refuted is not None]
+
+
 def off(checks: Sequence[Check], allowance: float) -> list[str]:
-    """Every check `gate` fails, underpowered ones included."""
-    failing, underpowered = gate(checks, allowance)
-    return failing + underpowered
+    """Every compared check `gate` fails, underpowered ones included (at the whole run's level)."""
+    return misses(checks, allowance)
 
 
 def misses(checks: Sequence[Check], allowance: float, level: float | None = None) -> list[str]:
-    """`gate`'s failures, underpowered ones included (unresolved, so not passed): what `verification.failed` charges."""
-    return [*itertools.chain(*gate(checks, allowance, level))]
+    """`gate`'s failures and its unresolved compared checks (underpowered, units unread: not passed), at the whole
+    run's level: what `verification.failed` charges. Undetermined checks are not misses (`unchecked`)."""
+    level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
+    return [*itertools.chain(*gate(_compared(checks), allowance, level))]
+
+
+def unchecked(checks: Sequence[Check]) -> list[str]:
+    """The undetermined checks, each with its named obligation: rows left unchecked, which `lint` reports apart and
+    nothing charges."""
+    return [str(c) for c in checks if c.undetermined is not None and c.refuted is None]
 
 
 def fired(checks: Sequence[Check], allowance: float) -> list[str]:

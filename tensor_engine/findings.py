@@ -8,9 +8,11 @@ from .primitives import of
 
 KINDS = ("unchecked", "dead", "conflict", "conformance", "size_scalar", "vanishing", "fading", "lazy", "seeded",
          "starved", "finite_width", "one_sided", "rank_saturation", "not_maximal", "selection", "gauge", "undetermined",
-         "redundant", "stagnation", "range", "accumulation", "rounding", "precision unchecked", "exposure")  # by severity
+         "redundant", "stagnation", "range", "accumulation", "rounding", "precision unchecked",
+         "conformance unchecked", "exposure")  # by severity
 # "unchecked" may hide dead parameters, so first; "redundant" is harmless to the loss in exact arithmetic (its rounding
-# residue may be stepped); "precision unchecked" notes analyses not run, not model defects; "exposure" is
+# residue may be stepped); "precision unchecked" and "conformance unchecked" note analyses not run or rows no exponent
+# was compared on, not model defects; "exposure" is
 # informational (the rules follow it): last
 
 
