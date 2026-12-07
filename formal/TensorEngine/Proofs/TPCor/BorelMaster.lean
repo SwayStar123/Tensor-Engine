@@ -164,7 +164,7 @@ theorem integrable_zBP (K : ℕ) {ψ : (Fin (d + K) → ℝ) → ℝ} (hψm : Me
   have e : IV.zBP mat tr σ φ μ A K = fun ξ => m + mv B ξ := funext hB
   rw [e]
   refine RowProgram.controlled_integrable_stdPi (hψm.comp (continuous_const.add (continuous_mv B)).measurable)
-    (RowProgram.controlled_comp_of_growth hψ (add_nonneg (norm_nonneg m) hC) fun ξ => ?_)
+    (controlled_comp_of_growth hψ (add_nonneg (norm_nonneg m) hC) fun ξ => ?_)
   calc ‖m + mv B ξ‖ ≤ ‖m‖ + C * ‖ξ‖ := (norm_add_le _ _).trans (add_le_add le_rfl (norm_mv_le B ξ))
     _ ≤ (‖m‖ + C) * (1 + ‖ξ‖) := by nlinarith [norm_nonneg m, norm_nonneg ξ, mul_nonneg (norm_nonneg m) (norm_nonneg ξ)]
 

@@ -2,11 +2,12 @@
    `tensor_engine/claims/programs_measurable.py`): P76 Theorems A and B (`Programs/Measurable/Master.lean`), a.s.
    under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
    limit (`PLLimit.lean`), the witnesses (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z
-   (`Identify.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
+   (`Identify.lean`), with initial vectors (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars
+   (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
-import TensorEngine.Proofs.Programs.Measurable.Identify
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.TPCor.BorelMaster
+import TensorEngine.Proofs.TPCor.BorelZInit
 
 namespace TensorEngine
 
@@ -22,7 +23,8 @@ lemma Programs.Measurable.as_of_rate {M : ℕ} {X : ∀ n, (Programs.Idx M n →
     (fun ε hε => Rate.invSq_summable (fun _ => prob_le_one) (h ε hε)) P W hW hlaw
 
 theorem netsor_measurable_master_rate_identity_holds : netsor_measurable_master_rate_identity := by
-  intro M mat tr σ φ hφm hφ K ψ hψm hψ
+  intro M mat tr σ φ hφm hφ K
+  refine ⟨Programs.Measurable.limLaw_eq_map_zRow hφm K, fun ψ hψm hψ => ?_⟩
   have h := fun ε (hε : 0 < ε) => Programs.Measurable.netsor_measurable_master_rate (mat := mat) (tr := tr)
     (σ := σ) hφm hφ hψm hψ hε
   exact ⟨(Programs.Measurable.polyClass hφm hφ).integrable hψm hψ, h,
@@ -50,12 +52,13 @@ theorem netsor_controlled_witness_identity_holds : netsor_controlled_witness_ide
     Programs.Measurable.witnessCtrl_innovation.2⟩
 
 theorem netsor_measurable_zdot_identification_identity_holds : netsor_measurable_zdot_identification_identity :=
-  fun _ _ _ _ hφm hφ K => Programs.Measurable.zdot_identification hφm hφ K
+  fun _ _ _ _ _ _ _ hφm hφ K => Programs.IV.zdot_identification_iv hφm hφ K
 
 theorem netsor_measurable_master_tp3_identity_holds : netsor_measurable_master_tp3_identity := by
-  intro M mat tr σ φ hφm hφ K ψ hψm hψ
-  obtain ⟨hint, h⟩ := Programs.Measurable.netsor_measurable_master_zRow (mat := mat) (tr := tr) (σ := σ) hφm hφ hψm hψ
-  exact ⟨hint, h, fun P W hW hlaw => Programs.Measurable.as_of_rate h P W hW hlaw⟩
+  intro M d mat tr σ φ μ S _ hφm hφ K ψ hψm hψ
+  obtain ⟨hint, h⟩ := Programs.IV.master_zRowV (mat := mat) (tr := tr) (σ := σ) (μ := μ) (S := S) hφm hφ hψm hψ
+  exact ⟨hint, h, fun P q hq hlaw => ProgramsAS.ae_tendsto_of_summable (μ := fun n => Programs.IV.ivLaw M n μ S)
+    (fun ε hε => Rate.invSq_summable (fun _ => prob_le_one) (h ε hε)) P q hq hlaw⟩
 
 theorem zdot_ae_derivative_counterexample_identity_holds : zdot_ae_derivative_counterexample_identity := by
   obtain ⟨hd, hz, hr, hpos⟩ := Programs.Measurable.zdot_ae_derivative_counterexample

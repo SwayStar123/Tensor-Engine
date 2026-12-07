@@ -1796,6 +1796,7 @@ formal/TensorEngine/Proofs/Programs/Initial/Encode.lean
 formal/TensorEngine/Proofs/Programs/Initial/Law.lean
 formal/TensorEngine/Proofs/Programs/Initial/Limit.lean
 formal/TensorEngine/Proofs/Programs/Initial/PL.lean
+formal/TensorEngine/Proofs/Programs/Initial/ZDefs.lean
 formal/TensorEngine/Proofs/Programs/K4.lean
 formal/TensorEngine/Proofs/Programs/Kernel.lean
 formal/TensorEngine/Proofs/Programs/Master.lean
@@ -2750,6 +2751,7 @@ formal/TensorEngine/Proofs/TP4bLimits/NT/Limit.lean
 formal/TensorEngine/Proofs/TP4bMu.lean
 formal/TensorEngine/Proofs/TPCor.lean
 formal/TensorEngine/Proofs/TPCor/BorelMaster.lean
+formal/TensorEngine/Proofs/TPCor/BorelZInit.lean
 formal/TensorEngine/Proofs/TPCor/GP/Readout.lean
 formal/TensorEngine/Proofs/TPCor/GP/VariableWidth.lean
 formal/TensorEngine/Proofs/TPCor/GaussianInnovation.lean

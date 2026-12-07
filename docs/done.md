@@ -2302,6 +2302,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `RowModel` takes its test class.
 - **VarDim⁺ a.s. and Ż (task 136, G2⁺/G3/G9, 2026-12-05).** VarDim⁺ a.s. with Gaussian 𝒱 on proportional schedules (`cdc_plus_initial_master_as`, `cdc_bplike_plus_master_as`); VarDim Ż for local feedback and 𝒱 (`local_feedback_zdot_identification`, `class_zdot_identification`).
 - **VarDim random initial scalars (task 136, G1, 2026-12-05).** `vardim_initial_scalars_as`: θ_m → c₀ a.s. gives a.s. VarDim class averages and moments on proportional schedules; one P71 Lemma 6 recursion (`outVec_outMoment_sub_le_with`).
+- **TP3 with initial vectors (task 136, G5a, 2026-12-05).** `netsor_measurable_master_tp3` and `netsor_measurable_zdot_identification` now cover Gaussian initial vectors (ZInit) for Borel φ; TP3's row is COVERED. IdentifyAdjoint's four Gram lemmas are one `gram_normal`.
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).

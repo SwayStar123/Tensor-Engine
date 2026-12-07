@@ -7,9 +7,10 @@ Lean: statements generated into `formal/TensorEngine/Generated/ProgramsMeasurabl
 Area Programs and ProgramsAS need pseudo-Lipschitz nonlinearities and tests; these claims drop continuity: relu's
 derivative 𝟏{x > 0} in a backward pass and indicator tests are covered. The limit is the population-regression law
 μ_K of the resampled program (`Programs.Measurable.limLaw`), constructed by recursion over the instructions. For
-pseudo-Lipschitz φ it is the law of the PL theory's Z (`netsor_measurable_pl_limit`); for Borel φ with any transposes
-it is the law of TP3's Z read through eq:ExpectationPartialDer (`netsor_measurable_zdot_identification`); TP1's / TP2's
-N(μ, Σ) with input G-vars, one orientation per matrix or BP-like, is `netsor_controlled_gaussian_limit` /
+pseudo-Lipschitz φ it is the law of the PL theory's Z (`netsor_measurable_pl_limit`); for Borel φ, any transposes
+and Gaussian initial vectors, TP3's Z read through eq:ExpectationPartialDer is `netsor_measurable_zdot_identification`
+and TP3's master theorem with it `netsor_measurable_master_tp3`; TP1's / TP2's N(μ, Σ) with input G-vars, one
+orientation per matrix or BP-like, is `netsor_controlled_gaussian_limit` /
 `netsor_bplike_gaussian_limit`. No rule computes from them and they have no exponent reading.
 """
 from __future__ import annotations
@@ -17,11 +18,10 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Measurable.IdentifyRow",
-                                 "TensorEngine.Proofs.Programs.Initial.BPLikeDefs",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order")
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("Programs.IV.zdot_witness",)
 
 
 def _poly(f: str) -> str:
@@ -65,18 +65,21 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
                "Z ~ μ_K the limit row law: μ_(k+1) is the law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, "
                "N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained "
                "same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein "
-               "correction), q_* its residual variance. Hence a.s. convergence under any coupling of the widths (any "
-               "probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of "
-               "non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially "
-               "bounded. C is not explicit. Initial vectors 𝒱 and LinComb are not separate instructions: covered by encoding them "
-               "as G-vars and nonlinearities. μ_K is the law of TP3's Z read through eq:ExpectationPartialDer "
+               "correction), q_* its residual variance; μ_K is the law of Z = `zRow K`(ξ), ξ ~ N(0, I_K), the same "
+               "recursion run on the innovations: Z_k = m_*(Z_<k) + √q_* ξ_k. Hence a.s. convergence under any "
+               "coupling of the widths (any probability space with measurable maps W_n of law `matsLaw M n`), for "
+               "each fixed test. Tests of non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is "
+               "again Borel and polynomially bounded. C is not explicit. Initial vectors 𝒱 are not a separate "
+               "instruction: they are G-vars of fresh matrices on the input 1, and TP3's Z with them is read from "
+               "this Z of that encoding "
                "(`netsor_measurable_zdot_identification`, `netsor_measurable_master_tp3`); for pseudo-Lipschitz φ "
-               "also the PL theory's Z (`netsor_measurable_pl_limit`)."),
+               "μ_K is also the law of the PL theory's Z (`netsor_measurable_pl_limit`)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
-  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) →
-  ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
+  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
+  Programs.Measurable.limLaw mat tr σ φ K = (Programs.stdPi K).map (Programs.Measurable.zRow mat tr σ φ K) ∧
+  ∀ (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
     Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
     {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
@@ -177,87 +180,102 @@ let ψ : (Fin 2 → ℝ) → ℝ := fun u => Real.exp |u 1|
 """,
 )
 
-_Z, _H, _X = ("Programs.Measurable.zRow mat tr σ φ K", "Programs.Measurable.zHat mat tr σ φ K",
-              "Programs.Measurable.xRow mat tr σ φ K")
-_IDX, _G = "Programs.Measurable.oppIdx mat tr k", "(Programs.stdPi K)"
-_C = f"(Matrix.of fun t t' : {_IDX} => ∫ ξ, {_X} t ξ * {_X} t' ξ ∂{_G})"
-_B = f"(fun t : {_IDX} => ∫ ξ, {_H} t ξ * {_X} k ξ ∂{_G})"
-_DOT = f"(fun ξ => {_Z} ξ k - {_H} k ξ)"
+_ZV, _HV, _XV = ("Programs.IV.zRowV mat tr σ φ μ S K", "Programs.IV.zHatV mat tr σ φ μ S K",
+                 "Programs.IV.xRowV mat tr σ φ μ S K")
+_GV = "(Programs.stdPi (d + K))"
+_OPPV = "Programs.Measurable.oppIdx mat tr k"
+_CV = f"(Matrix.of fun t t' : {_OPPV} => ∫ ξ, {_XV} t ξ * {_XV} t' ξ ∂{_GV})"
+_BV = f"(fun t : {_OPPV} => ∫ ξ, {_HV} (d + t) ξ * {_XV} k ξ ∂{_GV})"
+_DOTV = f"(fun ξ => {_ZV} ξ (Fin.natAdd d k) - {_HV} (d + k) ξ)"
+_PREDV = "d ≤ (c : ℕ) ∧ Programs.cls mat tr (c - d) = w"
+_IV_HYPS = """∀ {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
+  (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ),
+  S.PosSemidef → (∀ k, Measurable (φ k)) → (∀ k, """ + _poly("φ k") + ") →"
+_IV_SETTING = ("TP3 setup:netsort [N:54] with initial vectors: d initial vectors with iid N(μ, S) rows independent "
+               "of M matrices with iid N(0, 1) entries (`IV.ivLaw`; S ⪰ 0, possibly singular, unused by the proofs "
+               "but needed for the rows to be N(μ, S)); K G-vars g_k = W x_k/√n, W = W_(mat k) or its transpose when "
+               "tr k (transposes in any order), x_k = σ_k φ_k(v, g_(<k)); every φ_k Borel with |φ_k(u)| <= "
+               "A(1 + ‖u‖)^p. The hypotheses range over every k, including the unexecuted k >= K, which makes this "
+               "weaker than TP3, whose hypotheses constrain only the program's own φ_k. ")
 
 NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
     name="netsor_measurable_zdot_identification",
-    used_by=("No rule reads it: identifies the limit μ_K of `netsor_measurable_master_rate` with TP3's Z (defn:Z "
-             "[N:108-134] read through eq:ExpectationPartialDer [N:222-231]) for Borel polynomially bounded φ, any "
-             "transposes"),
-    statement=("Setting: Borel polynomially bounded φ_k, any transposes, no nondegeneracy, every K, programs without "
-               "initial vectors 𝒱 (TP3's ZInit is not covered, so this identifies Z only for 𝒱-free programs). "
-               "Z = `zRow K`(ξ), ξ ~ N(0, I_K), with Z_k = m_*(Z_<k) + √q_* ξ_k. "
-               "x_a = `xRow K a` = σ_a φ_a(Z_<a) is TP3's σ_W Z^x when σ_a = σ_W(mat a); Lean allows per-use σ_a, "
-               "which is more general. "
-               "Ẑ_j = `zHat K j` = Σ_s L_js ξ_s, with L the population Cholesky factor of the inputs per class "
-               "(matrix, orientation). "
-               "`oppIdx k` is all earlier uses of the class opposite to k, a superset of TP3's \"W^⊤y introduced "
-               "before x\"; this is harmless because every solution of the normal equations gives the same Ż. "
-               "(0) μ_K is the law of Z, and Z is a function of Ẑ ([N:125]). "
-               "(1) Ẑ is centred Gaussian with Cov(Ẑ_i, Ẑ_j) = [same class] E x_i x_j (ZHat [N:119]). "
-               "(2) The Ẑ of each class are independent of the others. "
-               "(3) Ż_k = Z_k − Ẑ_k = Σ_t b_t x_t at every row. "
-               "(4) E[x_t Ż_k] = E[Ẑ_t x_k] (lemma:DtrxAdjunction). "
-               "(5) Every a with C a = b (C_tt' = E x_t x_t', b_t = E Ẑ_t x_k) gives Ż_k = Σ_t a_t x_t a.s. "
-               "(6) C C⁺b = b, so TP3's a = C⁺b solves it, where C⁺ = cfc (x ↦ x⁻¹) C is the Moore–Penrose inverse "
-               "of the symmetric PSD C. "
+    used_by=("No rule reads it: TP3's Z (defn:Z [N:108-134] with ZInit [N:111], ZDot read through "
+             "eq:ExpectationPartialDer [N:222-231]) for programs with Gaussian initial vectors, the limit of "
+             "`netsor_measurable_master_tp3`"),
+    statement=(_IV_SETTING + "Z = `IV.zRowV K`(ξ), ξ ~ N(0, I_(d+K)), is the row (Z^v, Z^g) read from Theorem A's "
+               "limit row of the encoding whose first d G-vars are fresh matrices on the input 1; Ẑ = `IV.zHatV K` "
+               "(Ẑ^v = Z^v; Ẑ^g the encoding's population-Cholesky Ẑ); x_a = `IV.xRowV K a` = σ_a φ_a(Z^v, Z^g_(<a)), "
+               "TP3's σ_W Z^x when σ_a = σ_W(mat a) (Lean allows per-use σ_a). "
+               "(ZInit) Z^v ~ N(μ, S) and Ẑ^v = Z^v (so Ż^v = 0). "
+               "(0) Z is a function of Ẑ ([N:125]). "
+               "(1) Ẑ is jointly Gaussian; Ẑ^g is centred with Cov(Ẑ^g_s, Ẑ^g_t) = [same class] E x_s x_t "
+               "(ZHat [N:119]). "
+               "(2) The Ẑ^g of each class (matrix, orientation) is independent of (Ẑ^v, the Ẑ^g of the other classes) "
+               "(ZHat [N:124]); applied to every class this makes all classes and Ẑ^v mutually independent. "
+               "For each G-var k, over `oppIdx k`, all earlier uses of the opposite class (a superset of TP3's "
+               "\"W^⊤y introduced before x\", same Ż since every solution of the normal equations gives the same Ż): "
+               "(3) Ż_k = Z^g_k − Ẑ^g_k = Σ_t b_t x_t at every row. "
+               "(4) E[x_t Ż_k] = E[Ẑ^g_t x_k] (lemma:DtrxAdjunction). "
+               "(5) Every a with C a = b (C_tt' = E x_t x_t', b_t = E Ẑ^g_t x_k) gives Ż_k = Σ_t a_t x_t a.s. "
+               "(6) C C⁺b = b for C⁺ = cfc (x ↦ x⁻¹) C, the Moore–Penrose inverse, so TP3's a = C⁺b solves it. "
                "With x carrying σ_W, C, b and a are TP3's scaled by σ_W², σ_W and σ_W⁻¹, and Σ_t a_t x_t is TP3's "
-               "Ż^{Wx}. "
-               "(0)–(6) are defn:Z with ZDot's E ∂Z^x/∂Ẑ read as eq:ExpectationPartialDer (which, by the paper's "
-               "rem:ExpectationPartialDer, not formalised here, agrees with the symbolic derivative where defined). "
-               "ZDot as printed is undefined for non-differentiable φ; reading it with a.e. derivatives (not the paper's "
-               "text) is false for a discontinuous φ (`zdot_ae_derivative_counterexample`, tp3 9a#20)."),
+               "Ż^{Wx}. Z is read from `zRow` of the encoding, whose law is Theorem A's limit μ_K "
+               "(`netsor_measurable_master_rate`). "
+               "(ZInit)–(6) are defn:Z with ZDot's E ∂Z^x/∂Ẑ read as eq:ExpectationPartialDer. Its agreement with "
+               "TP3's symbolic ∂Z^x/∂Ẑ where that is defined (rem:ExpectationPartialDer) is not formalised, and the "
+               "symbolic ∂ depends on how the program is written (rem:PartialDer [N:207]). ZDot as printed is "
+               "undefined for non-differentiable φ; reading it with a.e. derivatives (not the paper's text) is false "
+               "for a discontinuous φ (`zdot_ae_derivative_counterexample`, tp3 9a#20). Witness with a live Stein "
+               "term: `Programs.IV.zdot_witness` (v ~ N(0, 1), g⁰ = Wv/√n, g¹ = Wᵀg⁰/√n: E[Z^v Ż^{g¹}] = 1)."),
     terms=(),
     lean_identity=f"""
-∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
-  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
-    Programs.Measurable.limLaw mat tr σ φ K = {_G}.map ({_Z}) ∧
-    (∀ ξ ξ' : Fin K → ℝ, (∀ j : Fin K, {_H} j ξ = {_H} j ξ') → {_Z} ξ = {_Z} ξ') ∧
-    ProbabilityTheory.IsGaussian ({_G}.map fun ξ (j : Fin K) => {_H} j ξ) ∧
-    (∀ j : Fin K, ∫ ξ, {_H} j ξ ∂{_G} = 0) ∧
-    (∀ i j : Fin K, ∫ ξ, {_H} i ξ * {_H} j ξ ∂{_G}
-      = if Programs.cls mat tr i = Programs.cls mat tr j then ∫ ξ, {_X} i ξ * {_X} j ξ ∂{_G} else 0) ∧
+{_IV_HYPS} ∀ K : ℕ,
+    {_GV}.map (fun ξ (i : Fin d) => {_ZV} ξ (Fin.castAdd K i)) = Programs.IV.ivRow μ S ∧
+    (∀ ξ (i : Fin d), {_HV} i ξ = {_ZV} ξ (Fin.castAdd K i)) ∧
+    (∀ ξ ξ' : Fin (d + K) → ℝ, (∀ c : Fin (d + K), {_HV} c ξ = {_HV} c ξ') → {_ZV} ξ = {_ZV} ξ') ∧
+    ProbabilityTheory.IsGaussian ({_GV}.map fun ξ (c : Fin (d + K)) => {_HV} c ξ) ∧
+    (∀ j : Fin K, ∫ ξ, {_HV} (d + j) ξ ∂{_GV} = 0) ∧
+    (∀ s t : Fin K, ∫ ξ, {_HV} (d + s) ξ * {_HV} (d + t) ξ ∂{_GV}
+      = if Programs.cls mat tr s = Programs.cls mat tr t then ∫ ξ, {_XV} s ξ * {_XV} t ξ ∂{_GV} else 0) ∧
     (∀ w : Fin (2 * M),
-      ProbabilityTheory.IndepFun (fun ξ (j : Fin K) => if Programs.cls mat tr j = w then {_H} j ξ else 0)
-        (fun ξ (j : Fin K) => if Programs.cls mat tr j = w then 0 else {_H} j ξ) {_G}) ∧
+      ProbabilityTheory.IndepFun (fun ξ (c : Fin (d + K)) => if {_PREDV} then {_HV} c ξ else 0)
+        (fun ξ (c : Fin (d + K)) => if {_PREDV} then 0 else {_HV} c ξ) {_GV}) ∧
     ∀ k : Fin K,
-      (∃ b : {_IDX} → ℝ, ∀ ξ, {_Z} ξ k = {_H} k ξ + ∑ t, b t * {_X} t ξ) ∧
-      (∀ t : {_IDX}, ∫ ξ, {_X} t ξ * ({_Z} ξ k - {_H} k ξ) ∂{_G} = ∫ ξ, {_H} t ξ * {_X} k ξ ∂{_G}) ∧
-      (∀ a : {_IDX} → ℝ, {_C} *ᵥ a = {_B} → {_DOT} =ᵐ[{_G}] fun ξ => ∑ t, a t * {_X} t ξ) ∧
-      {_C} *ᵥ (cfc (·⁻¹ : ℝ → ℝ) {_C} *ᵥ {_B}) = {_B} ∧
-      {_DOT} =ᵐ[{_G}] fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) {_C} *ᵥ {_B}) t * {_X} t ξ
+      (∃ b : {_OPPV} → ℝ, ∀ ξ, {_ZV} ξ (Fin.natAdd d k) = {_HV} (d + k) ξ + ∑ t, b t * {_XV} t ξ) ∧
+      (∀ t : {_OPPV}, ∫ ξ, {_XV} t ξ * {_DOTV} ξ ∂{_GV} = ∫ ξ, {_HV} (d + t) ξ * {_XV} k ξ ∂{_GV}) ∧
+      (∀ a : {_OPPV} → ℝ, {_CV} *ᵥ a = {_BV} → {_DOTV} =ᵐ[{_GV}] fun ξ => ∑ t, a t * {_XV} t ξ) ∧
+      {_CV} *ᵥ (cfc (·⁻¹ : ℝ → ℝ) {_CV} *ᵥ {_BV}) = {_BV} ∧
+      {_DOTV} =ᵐ[{_GV}] fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) {_CV} *ᵥ {_BV}) t * {_XV} t ξ
 """,
 )
 
-_ZLIM = "∫ ξ, ψ (Programs.Measurable.zRow mat tr σ φ K ξ) ∂(Programs.stdPi K)"
+_AVGV = ("(∑ j, ψ (Fin.append ({0}.1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n {0}.1 K "
+         "{0}.2 j))) / n")
+_LIMV = f"∫ ξ, ψ ({_ZV} ξ) ∂{_GV}"
 
 NETSOR_MEASURABLE_MASTER_TP3 = Claim(
     name="netsor_measurable_master_tp3",
-    used_by=("No rule reads it: TP3's NETSOR⊤ Master Theorem thm:NetsorTMasterTheorem [N:186-200] for programs "
-             "without initial vectors, with the limit Z of `netsor_measurable_zdot_identification`"),
-    statement=("thm:NetsorTMasterTheorem [N:186-200] without initial vectors 𝒱: Borel polynomially bounded φ_k, any transposes, Gaussian n x n "
-               "matrices; for every Borel polynomially bounded test ψ, ψ(Z) is integrable and for every ε > 0 there is "
-               "C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, hence a.s. convergence under "
-               "any coupling of the widths, for Z = `zRow K`(ξ), ξ ~ N(0, I_K); that this Z is TP3's Z read through "
-               "eq:ExpectationPartialDer is `netsor_measurable_zdot_identification`, not this statement. Stronger than TP3: rate C/n², any "
-               "coupling. Tests of non-G vectors h = φ(g) are tests ψ∘φ; LinComb by encoding."),
+    used_by=("No rule reads it: TP3's NETSOR⊤ Master Theorem thm:NetsorTMasterTheorem [N:186-200] with Gaussian "
+             "initial vectors, with the limit Z of `netsor_measurable_zdot_identification`"),
+    statement=("thm:NetsorTMasterTheorem [N:186-200] with initial vectors 𝒱. " + _IV_SETTING + "For every Borel "
+               "polynomially bounded test ψ of (v, g_(<K)), ψ(Z) is integrable and for every ε > 0 there is C < ∞ with "
+               "P(|(1/n) Σ_α ψ(v_α, g_α) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, hence a.s. convergence under any "
+               "coupling of the widths, for Z = `IV.zRowV K`(ξ), ξ ~ N(0, I_(d+K)); that this Z is TP3's Z (with "
+               "ZInit) read through eq:ExpectationPartialDer is `netsor_measurable_zdot_identification`, not this "
+               "statement. Stronger than TP3: rate C/n², any coupling, σ per use. Tests of non-G vectors h = φ(g) are "
+               "tests ψ∘φ. C is not explicit."),
     terms=(),
     lean_identity=f"""
-∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
-  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) →
-  ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
-    Integrable (fun ξ => ψ (Programs.Measurable.zRow mat tr σ φ K ξ)) (Programs.stdPi K) ∧
-    (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
-      Programs.matsLaw M n {{Ws | ε ≤ |{_avg("mat", "tr", "σ", "φ", "ψ", "K", "Ws")} - {_ZLIM}|}} ≤ C / (n : ENNReal) ^ 2) ∧
-    (∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
-      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_avg("mat", "tr", "σ", "φ", "ψ", "K", "(W n ω)")}) Filter.atTop
-        (nhds ({_ZLIM})))
+{_IV_HYPS}
+  ∀ (K : ℕ) (ψ : (Fin (d + K) → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
+    Integrable (fun ξ => ψ ({_ZV} ξ)) {_GV} ∧
+    (∀ ε : ℝ, 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+      Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_AVGV.format("q")} - {_LIMV}|}} ≤ C / (n : ENNReal) ^ 2) ∧
+    ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
+      (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
+      (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_AVGV.format("(q n ω)")}) Filter.atTop (nhds ({_LIMV}))
 """,
 )
 

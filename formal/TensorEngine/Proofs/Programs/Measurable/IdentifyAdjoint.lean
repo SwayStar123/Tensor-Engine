@@ -176,12 +176,44 @@ theorem adjoint {K : ℕ} : ∀ k < K, ∀ a < K, cls mat tr a = oppClass mat tr
     base hφm hφ hk ha hac]
   ring
 
-/-- (C a)_t = E[x_t Σ_t' a_t' x_t'] for TP3's C_tt' = E x_t x_t'. -/
-lemma gram_mulVec {K k : ℕ} (a : oppIdx mat tr k → ℝ) (t : oppIdx mat tr k) :
-    ((Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ a) t
-      = l2B K (xL mat tr σ hφm hφ K t) (∑ t', a t' • xL mat tr σ hφm hφ K t') := by
-  simp only [Matrix.mulVec, dotProduct, Matrix.of_apply, map_sum, map_smul, smul_eq_mul, l2B_xL]
-  exact sum_congr rfl fun t' _ => mul_comm _ _
+omit hφm hφ in
+/-- **Normal equations of a Gram system** in L²(N(0, I_K)): if D = Σ_t b_t X_t and E[X_t D] = B_t, then for
+    C_tt' = E X_t X_t' every solution a of C a = B gives D = Σ_t a_t X_t a.s., and C C⁺B = B for the Moore–Penrose
+    inverse C⁺ = cfc (·⁻¹) C of the symmetric PSD C. -/
+theorem gram_normal {K : ℕ} {ι : Type*} [Fintype ι] [DecidableEq ι] (X : ι → l2Fun K) {D : l2Fun K}
+    {b B : ι → ℝ} (hD : D = ∑ t, b t • X t) (hB : ∀ t, l2B K (X t) D = B t) :
+    (∀ a, (Matrix.of fun t t' => l2B K (X t) (X t')) *ᵥ a = B →
+      (D : (Fin K → ℝ) → ℝ) =ᵐ[stdPi K] fun ξ => ∑ t, a t * (X t : (Fin K → ℝ) → ℝ) ξ) ∧
+    (Matrix.of fun t t' => l2B K (X t) (X t')) *ᵥ
+      (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' => l2B K (X t) (X t')) *ᵥ B) = B := by
+  set C := Matrix.of fun t t' => l2B K (X t) (X t')
+  have hC (a : ι → ℝ) (t : ι) : (C *ᵥ a) t = l2B K (X t) (∑ t', a t' • X t') := by
+    simp only [C, Matrix.mulVec, dotProduct, Matrix.of_apply, map_sum, map_smul, smul_eq_mul]
+    exact sum_congr rfl fun t' _ => mul_comm _ _
+  refine ⟨fun a ha => ?_, ?_⟩
+  · set V := D - ∑ t, a t • X t with hVdef
+    have h0 (t : ι) : l2B K (X t) V = 0 := by rw [hVdef, map_sub, hB, ← hC, ha, sub_self]
+    have hV : V = ∑ t, (b t - a t) • X t := by
+      rw [hVdef, hD, ← sum_sub_distrib]
+      exact sum_congr rfl fun t _ => (sub_smul _ _ _).symm
+    have hsq : l2B K V V = 0 := by
+      calc l2B K V V = ∑ t, (b t - a t) * l2B K (X t) V := by
+            nth_rewrite 1 [hV]
+            simp only [map_sum, map_smul, LinearMap.sum_apply, LinearMap.smul_apply, smul_eq_mul]
+        _ = 0 := by simp only [h0, mul_zero, sum_const_zero]
+    rw [l2B_apply] at hsq
+    filter_upwards [(integral_eq_zero_iff_of_nonneg
+      (f := fun ξ => (V : (Fin K → ℝ) → ℝ) ξ * (V : (Fin K → ℝ) → ℝ) ξ) (fun ξ => mul_self_nonneg _)
+      ((memLp_l2Fun V).integrable_mul (memLp_l2Fun V))).1 hsq] with ξ hξ
+    have h := mul_self_eq_zero.1 hξ
+    rw [hVdef, Submodule.coe_sub, Pi.sub_apply, Submodule.coe_sum, Finset.sum_apply] at h
+    simp only [Submodule.coe_smul, Pi.smul_apply, smul_eq_mul] at h
+    exact sub_eq_zero.1 h
+  · have hS : IsSelfAdjoint C := by
+      ext t t'
+      simp only [C, Matrix.star_apply, Matrix.of_apply, star_trivial, l2B_apply, mul_comm]
+    simpa only [one_smul] using
+      VardimReal.mulVec_cfc_inv_normal hS (w := b) (funext fun t => by rw [hC, ← hD, hB]) 1
 
 /-- Ż_k as a function of the row. -/
 lemma coe_dotL {K : ℕ} (k : Fin K) (ξ : Fin K → ℝ) :
@@ -202,31 +234,14 @@ theorem zRow_eq_zHat_add {K : ℕ} (k : Fin K) :
   linarith
 
 /-- **TP3 eq:ExpectationPartialDer** [N:222-231]: every solution a of C a = b (C_tt' = E x_t x_t', b_t = E Ẑ_t x_k over
-    the earlier uses of the opposite class) gives Ż_k = Σ_t a_t x_t a.s. -/
-theorem dot_ae_eq_of_normal {K : ℕ} (k : Fin K) (a : oppIdx mat tr k → ℝ)
-    (ha : (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ a
-      = fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) :
-    (fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ) =ᵐ[stdPi K]
-      fun ξ => ∑ t, a t * xRow mat tr σ φ K t ξ := by
-  have hV : dotL mat tr σ hφm hφ K k - ∑ t, a t • xL mat tr σ hφm hφ K t ∈ oppSpan mat tr σ hφm hφ K k :=
-    Submodule.sub_mem _ (dotL_mem_oppSpan hφm hφ k k.isLt)
-      (Submodule.sum_mem _ fun t _ => Submodule.smul_mem _ _ (Submodule.subset_span ⟨t, rfl⟩))
-  obtain ⟨V, hVdef⟩ : ∃ V, V = dotL mat tr σ hφm hφ K k - ∑ t, a t • xL mat tr σ hφm hφ K t := ⟨_, rfl⟩
-  rw [← hVdef] at hV
-  have hsq := l2B_eq_zero_of_mem_span hV (g := V) <| by
-    rintro _ ⟨t, rfl⟩
-    rw [hVdef, map_sub, adjoint hφm hφ k k.isLt t (t.1.isLt.trans k.isLt) t.2, ← gram_mulVec, ha]
-    exact sub_eq_zero.2 rfl
-  rw [l2B_apply] at hsq
-  filter_upwards [(integral_eq_zero_iff_of_nonneg (f := fun ξ => (V : (Fin K → ℝ) → ℝ) ξ * (V : (Fin K → ℝ) → ℝ) ξ)
-    (fun ξ => mul_self_nonneg _) ((memLp_l2Fun V).integrable_mul (memLp_l2Fun V))).1 hsq] with ξ hξ
-  have h := mul_self_eq_zero.1 hξ
-  rw [hVdef, Submodule.coe_sub, Pi.sub_apply, coe_dotL, Submodule.coe_sum, Finset.sum_apply] at h
-  simp only [Submodule.coe_smul, Pi.smul_apply, smul_eq_mul] at h
-  exact sub_eq_zero.1 h
-
-/-- C⁺ = cfc (·⁻¹) C, the Moore–Penrose inverse of the symmetric PSD Gram matrix C, solves C a = b at a = C⁺b. -/
-theorem gram_mulVec_pinv {K : ℕ} (k : Fin K) :
+    the earlier uses of the opposite class) gives Ż_k = Σ_t a_t x_t a.s., and C C⁺b = b. -/
+theorem dot_normal {K : ℕ} (k : Fin K) :
+    (∀ a : oppIdx mat tr k → ℝ,
+      (Matrix.of fun t t' : oppIdx mat tr k =>
+        ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ a =
+        (fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) →
+      (fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ) =ᵐ[stdPi K]
+        fun ξ => ∑ t, a t * xRow mat tr σ φ K t ξ) ∧
     (Matrix.of fun t t' : oppIdx mat tr k => ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
       (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k =>
         ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
@@ -234,23 +249,10 @@ theorem gram_mulVec_pinv {K : ℕ} (k : Fin K) :
       = fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K) := by
   obtain ⟨w, hw⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1
     (dotL_mem_oppSpan (mat := mat) (tr := tr) (σ := σ) hφm hφ k k.isLt)
-  have hC : IsSelfAdjoint (Matrix.of fun t t' : oppIdx mat tr k =>
-      ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) := by
-    ext t t'
-    simp only [Matrix.star_apply, Matrix.of_apply, star_trivial, mul_comm]
-  have h := VardimReal.mulVec_cfc_inv_normal hC (b := fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ
-    * xRow mat tr σ φ K k ξ ∂(stdPi K)) (w := w) (funext fun t => by
-      rw [gram_mulVec hφm hφ, hw, adjoint hφm hφ k k.isLt t (t.1.isLt.trans k.isLt) t.2]
-      rfl) 1
-  simpa only [one_smul] using h
-
-/-- **TP3's a = C⁺b** (rem:ExpectationPartialDer [N:222-231]) gives Ż_k = Σ_t a_t x_t a.s. -/
-theorem dot_ae_eq_pinv {K : ℕ} (k : Fin K) :
-    (fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ) =ᵐ[stdPi K]
-      fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) (Matrix.of fun t t' : oppIdx mat tr k =>
-        ∫ ξ, xRow mat tr σ φ K t ξ * xRow mat tr σ φ K t' ξ ∂(stdPi K)) *ᵥ
-          fun t : oppIdx mat tr k => ∫ ξ, zHat mat tr σ φ K t ξ * xRow mat tr σ φ K k ξ ∂(stdPi K)) t
-        * xRow mat tr σ φ K t ξ :=
-  dot_ae_eq_of_normal hφm hφ k _ (gram_mulVec_pinv hφm hφ k)
+  have h := gram_normal (fun t : oppIdx mat tr k => xL mat tr σ hφm hφ K t) hw.symm fun t => by
+    rw [adjoint hφm hφ k k.isLt t (t.1.isLt.trans k.isLt) t.2]
+  have hD : (dotL mat tr σ hφm hφ K k : (Fin K → ℝ) → ℝ) =
+      fun ξ => zRow mat tr σ φ K ξ k - zHat mat tr σ φ K k ξ := funext (coe_dotL hφm hφ k)
+  exact ⟨fun a ha => hD ▸ h.1 a ha, h.2⟩
 
 end TensorEngine.Programs.Measurable
