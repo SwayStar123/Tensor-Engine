@@ -38,14 +38,15 @@ def baseOf (O Z odd : List Nat) (joint : List (List Nat)) : Par :=
   else if joint.any (fun J => O.all J.contains && J.all fun j => O.contains j || Z.contains j) then .odd
   else .top
 
-/-- A known parity is zero where a zero input sits in an odd slot, or a joint set holds only zero inputs (`z`). -/
+/-- A known parity is zero where a zero input sits in an odd slot, or a nonempty joint set holds only zero inputs
+    (`z`). -/
 def refine (b : Par) (z : Bool) : Par := if b != .top && z then .zero else b
 
 /-- An op's parity from its inputs' (`ps`). -/
 def opPar (ps : List Par) (odd : List Nat) (joint : List (List Nat)) : Par :=
   if ps.contains .top then .top
   else refine (baseOf (oddAt ps) (zeroAt ps) odd joint)
-    ((zeroAt ps).any odd.contains || joint.any (·.all (zeroAt ps).contains))
+    ((zeroAt ps).any odd.contains || joint.any fun J => !J.isEmpty && J.all (zeroAt ps).contains)
 
 /-- A node's parity, the earlier nodes' given (`ps`; an input outside them is unknown). -/
 def nodePar (θ : Option String) (ps : List Par) : Node → Par

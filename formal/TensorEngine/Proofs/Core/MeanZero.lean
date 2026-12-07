@@ -10,7 +10,9 @@
    unchanged), `certify_zero` (the target is zero at every environment) and `certify_integral`: where a
    measure-preserving involution of the probability space acts on the environment as the flip (the key's law is
    symmetric and independent of the rest), the target's integral against any function of the conditioning nodes'
-   values is zero, its mean given them. Not covered: the encoding (`tensor_engine/write_parity.py`: which ops become
+   values is zero: where the target is integrable, its mean given them is zero (a non-integrable target's integral is
+   zero by convention, so nothing is said of it). The law is the one at init (a zero leaf is a zero-initialised
+   parameter). Not covered: the encoding (`tensor_engine/write_parity.py`: which ops become
    which nodes, the earlier layers' state as one opaque node), the primitives' declared facts (checked numerically,
    `tests/test_core_mean_zero.py`) and the text protocol. -/
 import Mathlib
@@ -334,7 +336,7 @@ theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List
   generalize baseOf (oddAt (ins.map P)) (zeroAt (ins.map P)) odd joint = b at hsound hne ⊢
   unfold refine
   by_cases hz : (b != .top && ((zeroAt (ins.map P)).any odd.contains
-      || joint.any (·.all (zeroAt (ins.map P)).contains))) = true
+      || joint.any fun J => !J.isEmpty && J.all (zeroAt (ins.map P)).contains)) = true
   · rw [if_pos hz]
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hz
     obtain ⟨hbt, hzs⟩ := hz
@@ -348,7 +350,7 @@ theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List
         rw [hik]
         simpa using hkZ
       · refine ⟨(J.contains ·), fun i hi => ?_, fun xs hxs => hjoint xs hxs J hJ⟩
-        exact (List.all_eq_true.mp hJZ) i (by simpa using hi)
+        exact (List.all_eq_true.mp ((Bool.and_eq_true _ _).mp hJZ).2) i (by simpa using hi)
     obtain ⟨Q, hQZ, hQ⟩ := hfact
     -- every value is its own negative, so zero
     have hvz : ∀ e xs, allSome (ins.map (u e)) = some xs → ∀ x, fn xs = some x → x = 0 := by
@@ -584,7 +586,7 @@ variable {V : Type*} [NormedAddCommGroup V] [NormedSpace ℝ V]
 
 /-- An `odd k` answer under the stated law: a measure-preserving involution `τ` acting on the environment as the
     flip of `k` (the key's law symmetric, the rest left in law). The target's integral against any function of the
-    conditioning nodes' values is zero: its mean given them is zero. -/
+    conditioning nodes' values is zero: where it is integrable, its mean given them is zero. -/
 theorem certify_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {τ : Ω → Ω}
     (hτm : Measurable τ) (hτi : Function.Involutive τ) (hτ : MeasurePreserving τ μ μ)
     {g : List Node} {t : Nat} {cs : List Nat} {ks : List String} {k : String}

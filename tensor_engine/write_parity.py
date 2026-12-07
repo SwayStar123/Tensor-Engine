@@ -1,9 +1,10 @@
 """Mean-zero residual writes, certified by the verified core (`formal/TensorEngine/Core/MeanZero.lean`).
 
-A stream update adds to its carry a term its summed writes (`roles.summed_writes`) enter affinely (u(.., -w) +
-u(.., w) = 2 u(.., 0), `tests/test_core_mean_zero.py`), so the term is odd in them jointly. It is mean zero given the
-earlier blocks where a sign flip of one of the block's own sign-symmetric draws negates it and leaves the update's
-stream input unchanged (`certify_integral`). This module encodes that question: every op a node with its declared
+A stream update's term is its increment over its carry, u(.., w) - u(.., 0) in its summed writes w
+(`roles.summed_writes`), which enter it affinely (u(.., -w) + u(.., w) = 2 u(.., 0), `tests/test_core_mean_zero.py`):
+the term is odd in them jointly. At init it is mean zero given the earlier blocks where a sign flip of one of the
+block's own sign-symmetric draws negates it and leaves the update's stream input and the earlier layers' state
+unchanged (`certify_integral`, where it is integrable). This module encodes that question: every op a node with its declared
 facts (`Primitive.odd_slots`, `Primitive.flip_sum`, `Primitive.defined`); a parameter read in the update's block a
 key of its own name, read anywhere else a key of that read alone; a zero-initialised parameter a zero; a graph input or
 a noise draw a key; a per-layer buffer, whose values the graph does not hold, a node of unknown dependence; a stream's
@@ -113,7 +114,7 @@ class _Encoder:
         position = {**{i: i for i in range(len(op.inputs))}, **({PARAM: len(op.inputs)} if op.param else {})}
         noisy = prim.noise_channel(op) is not None
         odd = () if noisy else tuple(position[s] for s in prim.odd_slots(op) if s in position)
-        joint = ((tuple(position.values()),) if prim.flip_sum and not noisy else ())
+        joint = ((tuple(position.values()),) if prim.flip_sum and position and not noisy else ())
         return self._add(_op(slots, odd, joint, prim.defined(op)))
 
     def term(self, op: Op, writes: tuple[int, ...]) -> int:
@@ -146,11 +147,11 @@ def request(graph: Graph, update: Op) -> str | None:
     if not writes or block is None or update not in block.updates:
         return None
     e = _Encoder(graph, block)
-    given = e.tensor(update.inputs[0])
+    given = (e.tensor(update.inputs[0]), e.tensor(block.stream))     # the stream input, the earlier layers' state
     target = e.term(update, writes)
     keys = _candidates(graph, block)
-    return " ".join(["meanzero.certify", str(len(e.nodes)), *e.nodes, str(target), "1", str(given), str(len(keys)),
-                     *map(core._name, keys)])
+    return " ".join(["meanzero.certify", str(len(e.nodes)), *e.nodes, str(target), "2", *map(str, given),
+                     str(len(keys)), *map(core._name, keys)])
 
 
 @functools.lru_cache(maxsize=1 << 12)
