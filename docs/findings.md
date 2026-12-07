@@ -716,6 +716,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Optimizer claims follow derived step properties: what moved when the family checks went](findings_log.md#2026-12-07--optimizer-claims-follow-derived-step-properties-what-moved-when-the-family-checks-went)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)
 - [The replica router's width slope is its own step plus its input's change through the init weight](findings_log.md#2026-12-02--the-replica-routers-width-slope-is-its-own-step-plus-its-inputs-change-through-the-init-weight)
 - [A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)](findings_log.md#2026-12-02--a-routed-routers-gradient-carries-the-selections-order-statistic-proposed-below-any-power-of-n-checked-at-n--4--16)

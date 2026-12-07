@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-07 — Optimizer claims follow derived step properties: what moved when the family checks went
+
+`StepForm`, the whole-filter bias flag, AdEMAMix's type check, the probes' class sniff, the declared fused-slice shares
+and the per-class lag responses are replaced by derived properties (`ratio_form`, `linear_filter.Part`,
+`grades.row_scaling`, `calculus.fixed_filter`). No coefficient moved (derivation golden byte-identical). Where a
+property decided differently from the family check:
+
+- AdEMAMix at alpha = 0 is `Ops.adamUpdate`'s form: it gains Adam's AdamSde claims, the clock-bound records, the "adam"
+  first-step certificate form and the probe's diagonal metric. Over a row or column second moment it gains
+  `adam_sde_centring` (a numerator linear in g over a block's mean of squares, tied to execution). At alpha > 0 the
+  probe reads its Adam diagonal (was refused); MARS-SGD's linear step is Euclidean there (was refused).
+- The probe recognises torch optimizers by the stock classes only (SGD, AdamW, and Adam, which AdamW only adds decay
+  coupling to); an unregistered class with `exp_avg_sq` state and amsgrad (whose divisor is the running max) are now
+  refused instead of read as Adam.
+- Fused slices: AdaMuon is derived exactly invariant under slice scaling (unequal slices derived, its eps no longer read
+  per slice, dropping "eps below the trained gradient"); Grafted(Lion, Adam), UnitRMS("actual") over Adam and a
+  normalised Relative over an own-row step are derived up to their eps (unequal slices derived, eps at the smallest
+  slice; `ROW_BLOCK_SPECTRA` still stated). Adafactor's factored estimator was declared own-row but does not rescale
+  with its rows (executed check): kept as a declared share; its slice constants rest on an unstated comparable-column
+  premise.
+- An equal-parts `Grafted` with rank "auto" derives its direction's lag lift (was "no per-lag response"). Shampoo and
+  SOAP still read no rank one: their filters run the group's betas, so no filter is fixed.
+- `AlibiSlopes` is accepted only on an op that adds its table (it was also accepted on any one-axis scale).
+
 ## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 
 A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Where the rule drops the rest at a crossover

@@ -840,8 +840,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
 - **Rank-one gaps left by the fixed-rank reading** (break-it, 2026-11-19): a `Grafted` "auto" part lets a declared
   "one" part skip `check_rank_one`; `counted_uses` skips a SignOrthogonal whose declared count chose "full"; Balanced
-  at fixed R > 1 states nothing on the rows tau keeps; a transform without `lag_response` (Shampoo, SOAP, Balanced)
-  never reads "one", even at momentum 0 (one-sided SOAP "auto" is refused).
+  at fixed R > 1 states nothing on the rows tau keeps; Shampoo and SOAP never read "one": their filters run the
+  group's betas (no fixed filter, `calculus.fixed_filter`), and SOAP's rotated second moment mixes lags.
 - **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
 - **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to
@@ -946,7 +946,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     below `ROUNDING` × the reference, so an exactly computed small-scale gradient (a 1e-11 scale) is deleted unrefused
     (pre-existing); the leading-order update approximation (Adam/Muon) represents no floor for the gradient orders it
     does not read (breakit adam_break (b): a nonzero r^-1/2 step term read as absent, pre-existing); flooring them
-    refuses Adam rows broadly (8 TP tests), so it needs its own design (e.g. derive the next-order step term).
+    refuses Adam rows broadly (8 TP tests), so it needs its own design (e.g. derive the next-order step term). Branch
+    `cl-calculus-general-floor` has one `LimitRule.floor` and Adam's first-order lower-order terms (TP tests pass) but
+    failed review: an entry with no known lead under another's lead is floored at the wrong scale, sparse provenance
+    can raise `KeyError`, accumulated updates keep only the latest floors, exact polar at rank-deficient inputs adds a
+    unit direction the smooth floor misses, near-cancellations are zeroed without a floor.
 - **A sliced SGD step's per-slice peak still reads the init-scale state at no one time** (`parts._slice_gradients`);
   SGD's lr and step damping now read onset's recurrence (`onset.peak_gradients`). `derive_for` still switches grown
   starts off wherever a step grows with the gradient (`solve._grown_starts_off`), which the peak may not need (the
