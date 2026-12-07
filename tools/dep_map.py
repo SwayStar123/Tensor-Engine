@@ -10,14 +10,19 @@ whose collection changes shared state (`fingerprint`). Then it runs each file as
 with a worker's thread share, its own temp dir and `DISK_CACHE_ROOT`, importing the flagged modules in collection order
 around its own (then the files that wrote a repository path, and those that saw one, again one at a time). The child
 records from its start, so everything that process does belongs to that file: the functions it ran (file and qualified
-name, `sys.monitoring`; a module's import runs its `<module>`, and a change to a module's syntax tree selects every file
-that imported it), the module names it imported or tried to (`missed`: not loaded; for one added later), where its
+name, `sys.monitoring`; a module's import runs its `<module>`), the module names it imported or tried to (`missed`: not
+loaded; for one added later), where its
 `importlib.util.find_spec` probes of repository names pointed (`specs`, answered again by `select`), the repository
 paths it opened to read, or stat'd or `os.access`ed as files (content digests), asked only whether and what they are or
 stat'd as directories (`probed`) or listed (name digests), and the processes it started: a `lake` / `lean` one depends
 on `formal/`, a `tests.disk_cache` build on its entry's key sources (the cache's contract), a package's at its own
-import is the environment's, any other on everything. The map also holds each file's exit status (a pass without a call
-phase is refused); `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD
+import is the environment's, any other on everything. A change to a module outside the engine selects every file that
+imported it (its syntax tree). An engine module is read in code units (`tools/code_units.py`): a file is selected when
+it imported a module whose skeleton changed, ran a function whose definition changed, read from engine code a name whose
+binding changed (`Watched`), or read a changed module's namespace. The engine code a derivation (`tools/dep_map_derive.py`)
+runs is its call's, not the file's: the file is selected when a changed unit's call replays to another outcome digest,
+or when it ran a changed unit in a call that is not replayable. The map also holds each file's exit status (a pass
+without a call phase is refused); `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD
 within `MAX_BEHIND` first-parent commits selects everything: a test failing at a map's commit is always selected, so a
 miss lasts until the next recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest
 (`newest`).
@@ -29,7 +34,10 @@ files; outside the repository, only what `environment` digests (interpreter, pla
 thread share, PYTHONHASHSEED, TE_*) matters, GPU / CUDA availability included; repository files read without an `open`
 audit event (C readers such as mmap or safetensors) and the stats of `os.scandir` entries are unchanged; an outcome does
 not depend on line numbers of code it does not read as text, nor on a path's times, owner or permissions but the
-executable bit; the checkout is reached by its own path. Known limit: a module's source read without importing it
+executable bit; the checkout is reached by its own path; outside a derivation, engine code reads no other engine
+function's code or docstring without running it (test code is seen doing so, through the names it reads); a
+derivation's outcome is a function of its pickled arguments, the engine's bindings and the steering variables
+(checked at recording by replaying every call). Known limit: a module's source read without importing it
 (`find_spec(...).loader.get_source(...)`, through the import system's reader) is not seen.
 """
 import argparse
@@ -301,7 +309,15 @@ class Recorder:
             seconds = time.perf_counter() - start
             outcome = dep_map_derive.outcome_digest(raised, value, args, kwargs)
             if os.environ.get("DEP_MAP_DUMP") and blob is not None:
-                Path(f"/tmp/dbg/out_{key[:10]}.pkl").write_bytes(dep_map_derive.encode((raised, value, args, kwargs)))
+                dumped = dep_map_derive.encode((raised, value, args, kwargs))
+                again = dep_map_derive.outcome_digest(*pickle.loads(dumped))
+                if again != outcome:
+                    sys.path.insert(0, "/home/user/ts")
+                    import dump_diff
+                    out = []
+                    dump_diff.diff((raised, value, args, kwargs), pickle.loads(dumped), "live", out)
+                    with open("/tmp/dbg/live.txt", "a") as log:
+                        log.write(key[:10] + chr(10) + chr(10).join(out) + chr(10))
             record = self.derives.setdefault(key, {"call": f"{module}:{name}", "outcome": outcome, "functions": set(),
                                                    "seconds": round(seconds, 3), "replayable": True})
             record["functions"] |= functions
