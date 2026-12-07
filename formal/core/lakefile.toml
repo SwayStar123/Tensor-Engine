@@ -7,4 +7,5 @@ defaultTargets = ["TensorEngineCore"]
 [[lean_lib]]
 name = "TensorEngineCore"
 roots = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Protocol", "TensorEngine.Core.Reads",
-         "TensorEngine.Core.ReadsApi", "TensorEngine.Core.Api"]
+         "TensorEngine.Core.ReadsApi", "TensorEngine.Core.MeanZero",
+         "TensorEngine.Core.MeanZeroApi", "TensorEngine.Core.Api"]

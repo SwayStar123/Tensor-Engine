@@ -4,9 +4,10 @@
    or `error <message>`. A scale is `<groups>`, then per group `<monomials>`, then per monomial `<axes>`, then per axis
    `<name> <num> <den>`; a name is UTF-8 with `%`, whitespace and control bytes written `%XX`. Ops: `le f g` answers
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
-   scale. Read ops (`reads.*`): `Core/ReadsApi.lean`. -/
+   scale. Read ops (`reads.*`): `Core/ReadsApi.lean`; the mean-zero op (`meanzero.*`): `Core/MeanZeroApi.lean`. -/
 import TensorEngine.Core.Scale
 import TensorEngine.Core.ReadsApi
+import TensorEngine.Core.MeanZeroApi
 
 namespace TensorEngine.Core.Api
 
@@ -73,7 +74,9 @@ def run : Parser String := do
 @[export te_core_call]
 def call (request : String) : String :=
   let tokens := (request.splitOn " ").filter (!·.isEmpty)
-  match (if tokens.head?.any (·.startsWith "reads.") then ReadsApi.run.run' tokens else run.run' tokens) with
+  let parser := if tokens.head?.any (·.startsWith "reads.") then ReadsApi.run
+    else if tokens.head?.any (·.startsWith "meanzero.") then MeanZeroApi.run else run
+  match parser.run' tokens with
   | .ok answer => "ok " ++ answer
   | .error e => "error " ++ e
 

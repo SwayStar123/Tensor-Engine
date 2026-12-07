@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.ReadsPull
+import TensorEngine.Proofs.Core.MeanZero
 
 namespace TensorEngine.Core.Scale
 
@@ -45,3 +46,13 @@ namespace TensorEngine.Core.Reads
 #print axioms seedEventually_sound
 
 end TensorEngine.Core.Reads
+
+namespace TensorEngine.Core.MeanZero
+
+#print axioms holdsAt_sound
+#print axioms certify_zero
+#print axioms certify_odd
+#print axioms certify_integral
+#print axioms certify_zero_integral
+
+end TensorEngine.Core.MeanZero
