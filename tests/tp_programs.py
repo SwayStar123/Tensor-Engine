@@ -1,4 +1,4 @@
-"""Executable NETSOR programs (stage-3 backprop, general NETSOR-T, one muP SGD step of an MLP) and their Monte Carlo
+"""Executable NETSOR programs (general NETSOR-T, one muP SGD step of an MLP) and their Monte Carlo
 limits, in the spec format of tp_helpers; shared by the Tensor Programs numerics."""
 import math
 
@@ -12,52 +12,8 @@ from .tp_helpers import _chol_rec_c, _cls_g, _moment, _opp_g
 D = torch.float64
 
 
-def _prog_t(kind):
-    """Backprop through a 2-layer tanh MLP at init, as a NETSOR⊤ program of class FwdThenBwd:
-        g0 = W0 1, g1 = W1 tanh(g0)                         (forward pass)
-      "reuse" (loss ½‖g1‖²: the backward signal is the forward output):
-        g2 = W1ᵀ g1, g3 = W0ᵀ (tanh'(g0) g2)              (backward pass)
-      "fresh" (linear readout with a fresh vector v = W2 1):
-        g2 = W2 1, g3 = W1ᵀ g2, g4 = W0ᵀ (tanh'(g0) g3)
-    Returns (mat, tr, sigma, inputs) with inputs(g, k, lib) = x^k (unscaled)."""
-    th = lambda lib, v: lib.tanh(v)
-    if kind == "reuse":
-        mat, tr, sig = (0, 1, 1, 0), (False, False, True, True), (1.0, 1.2, 0.9, 1.1)
-
-        def inputs(g, k, n, lib):
-            return [lambda: lib.ones(n) if lib is np else torch.ones(n, dtype=D), lambda: th(lib, g[0]),
-                    lambda: g[1], lambda: (1 - th(lib, g[0]) ** 2) * g[2]][k]()
-    else:
-        mat, tr, sig = (0, 1, 2, 1, 0), (False, False, False, True, True), (1.0, 1.2, 1.0, 0.9, 1.1)
-
-        def inputs(g, k, n, lib):
-            one = (lambda: np.ones(n)) if lib is np else (lambda: torch.ones(n, dtype=D))
-            return [one, lambda: th(lib, g[0]), one, lambda: g[2], lambda: (1 - th(lib, g[0]) ** 2) * g[3]][k]()
-    return mat, tr, sig, inputs
-
-
-def _limit_t(kind, samples=2_000_000, seed=0):
-    """The limit Z = phiT θ* ξ (`Programs.thetaStar`) by Monte Carlo over ξ."""
-    mat, tr, sig, inputs = _prog_t(kind)
-    xi = np.random.default_rng(seed).standard_normal((len(mat), samples))
-    z, theta = [], []
-    for k in range(len(mat)):
-        x = sig[k] * inputs(z, k, samples, np)
-        a = math.sqrt(np.mean(x ** 2))
-        b, part = 0.0, [s for s in range(k) if mat[s] == mat[k]]
-        if tr[k] and part:
-            s = part[0]
-            xs = sig[s] * inputs(z, s, samples, np)
-            b = float(np.mean(z[s] * x) / np.mean(xs ** 2))
-            z.append(b * xs + a * xi[k])
-        else:
-            z.append(a * xi[k])
-        theta.append((a, b))
-    return theta, z
-
-
 def _prog_g():
-    """A training-step-like general NETSOR⊤ program (not in class FwdThenBwd): the backprop program "reuse" above
+    """A training-step-like general NETSOR⊤ program (not in class FwdThenBwd): the backprop of a 2-layer tanh MLP
     (g0 = W0 1, g1 = W1 tanh(g0), g2 = W1ᵀ g1, g3 = W0ᵀ (tanh'(g0) g2)), then
         g4 = W1 tanh(g0 + 0.5 g3)   (W1 forward again, on an input that depends on the backward pass)
         g5 = W0 g3                  (W0 forward again, on its own transposed output)."""

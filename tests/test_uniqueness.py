@@ -31,11 +31,6 @@ F = Fraction
 
 # ----- every certified derivation --------------------------------------------------------------------
 
-# The random-order smoke checks: the MLP and the deep transformer, two sampled orders per solve (the exhaustive
-# statements are Lean's `Uniqueness.Sound`).
-RANDOM_ORDER_CASES = ["MlpAdam", "DeepTransformerAdam"]
-ORDERS = 2
-
 # Expected lexicographic choices after regime-read scales are pinned.
 CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]}}
 
@@ -306,7 +301,8 @@ def test_the_gauge_cone_stays_in_S_with_the_slack_of_every_exact_row(name):
                     assert sum(k * z[i] for i, k in form.items()) == sum(k * x[i] for i, k in form.items())
 
 
-@pytest.mark.parametrize("name", RANDOM_ORDER_CASES)
+@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "DeepTiedAdam", "AttentionScaledAdam",
+                                  "PrenormTanhHalfSgd"])
 def test_maximising_the_pivots_first_returns_the_engine_point(name):
     """For the solve's actual feasible set, maximising its analysed pivots first and the remaining objectives in any
     order gives the engine point (the pivots are maximised, not fixed)."""
@@ -318,7 +314,7 @@ def test_maximising_the_pivots_first_returns_the_engine_point(name):
         choices = tuple(d for d in call.requested if len(d.alternatives) > 1)
         pivots = [call.variables[p] for p in a.certificate.pivots]
         others = [v for v in call.order if v not in pivots and v not in call.pinned]
-        for _ in range(ORDERS):
+        for _ in range(4):
             order = pivots + rng.sample(others, len(others))
             got = solve._solve_axis(call.rows + plain, call.variables, order, call.axis, call.pinned, choices)
             assert all(got[v] == call.solution[v] for v in call.order if v not in call.pinned), (name, order[:3])
@@ -343,7 +339,7 @@ def test_imposed_scale_remains_in_the_certified_solve_feasible_set():
     assert at_shifted == [Fraction(1, 2)]
 
 
-@pytest.mark.parametrize("name", RANDOM_ORDER_CASES)
+@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "AttentionScaledAdam"])
 def test_sampled_orders_that_have_an_optimum_land_on_the_gauge_cone(name):
     """A measurement on shipped derivations, not the false general all-orders claim."""
     rng = random.Random(7)
@@ -354,8 +350,6 @@ def test_sampled_orders_that_have_an_optimum_land_on_the_gauge_cone(name):
         choices = tuple(d for d in call.desiderata if len(d.alternatives) > 1)
         checked = unbounded = 0
         for _ in range(40):
-            if checked == ORDERS:
-                break
             order = list(call.order)
             for _ in range(rng.randint(1, 12)):
                 k = rng.randrange(len(order) - 1)
@@ -500,7 +494,7 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
     assert tested >= 3, tested
 
 
-@pytest.mark.parametrize("name", RANDOM_ORDER_CASES)
+@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "DeepTiedAdam"])
 def test_the_gauge_fixed_corollary_holds_for_the_engines_solver(name):
     """Lean's `Sound`, last clause, run through `solve._solve_axis`: with the pivots fixed at x*, random priority orders
     over the other objectives return x* (over the rows and the desiderata)."""
@@ -511,13 +505,13 @@ def test_the_gauge_fixed_corollary_holds_for_the_engines_solver(name):
         choices = tuple(d for d in call.desiderata if len(d.alternatives) > 1)
         pivots = {call.variables[p]: a.lp.point[p] for p in a.certificate.pivots}
         free = [v for v in call.order if v not in call.pinned and v not in pivots]
-        for _ in range(ORDERS):
+        for _ in range(4):
             order = rng.sample(free, len(free))
             got = solve._solve_axis(call.rows + plain, call.variables, order, call.axis, {**call.pinned, **pivots},
                                     choices)
             assert all(got[v] == call.solution[v] for v in order), (name, call.axis, order)
             checked += 1
-    assert checked >= ORDERS
+    assert checked >= 3
 
 
 def test_an_order_that_maximises_a_gauge_partner_first_is_unbounded():

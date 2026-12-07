@@ -189,6 +189,7 @@ class Pristine:
                 return False
         return True
 
+
 pristine = Pristine()
 
 

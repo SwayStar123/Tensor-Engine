@@ -102,14 +102,15 @@ def suite_files():
 
 
 class RecordTimes:
-    """The controller's (or a serial run's) `--record-times`. A file keeps its old rows when a test of it failed or
-    has no report (a crashed worker): a failure can stop a test early. A worker's peak conservatively includes memory
+    """The controller's (or a serial run's) `--record-times`: each report streams to LOG as it ends. A file keeps its
+    old rows when a test of it failed, skipped for want of Lean, has no report (a crashed worker), or none of its
+    tests ran (a skip is not its cost). A worker's peak conservatively includes memory
     retained from its earlier files."""
 
     def __init__(self, log):
         self.log = open(log, "a", encoding="utf-8")
         self.seconds, self.peaks = {}, {}
-        self.collected, self.reported, self.failed = set(), set(), set()
+        self.collected, self.reported, self.failed, self.ran = set(), set(), set(), set()
         self.rss_reset_failed = False
 
     def pytest_collection_finish(self, session):
@@ -132,8 +133,10 @@ class RecordTimes:
         self.log.flush()
         self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
         self.reported.add(report.nodeid)
-        if report.failed:
+        if report.failed or (report.skipped and LEAN_SKIP_REASON in str(report.longrepr)):
             self.failed.add(file)
+        if report.when == "call" and report.passed:
+            self.ran.add(file)
 
     def pytest_collectreport(self, report):
         if report.failed:
@@ -150,13 +153,16 @@ class RecordTimes:
             writer.line(f"--record-times: not a run of whole files ({', '.join(partial)}), tables not written",
                         yellow=True)
             return
-        unsettled = self.failed | {file_of(nodeid) for nodeid in self.collected - self.reported}
+        unsettled = (self.failed | {file_of(nodeid) for nodeid in self.collected - self.reported}
+                     | self.seconds.keys() - self.ran)
         suite = set(suite_files())
         for table, rows in ((FILE_TIMES, {file: max(round(seconds, 1), 0.1) for file, seconds in self.seconds.items()}),
                             (FILE_MEMORY, {file: round(peak, 1) for file, peak in self.peaks.items()})):
             merged = json.loads(table.read_text()) | {file: v for file, v in rows.items() if file not in unsettled}
-            table.write_text(json.dumps({file: merged[file] for file in sorted(merged) if file in suite}, indent=1)
-                             + "\n")
+            temp = table.with_suffix(".tmp")
+            temp.write_text(json.dumps({file: merged[file] for file in sorted(merged) if file in suite}, indent=1)
+                            + "\n")
+            os.replace(temp, table)
         writer.line("--record-times: tables written"
                     + (f", kept the old rows of {sorted(unsettled)}" if unsettled else ""), yellow=True)
 

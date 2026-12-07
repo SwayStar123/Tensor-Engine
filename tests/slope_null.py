@@ -10,7 +10,6 @@ from scipy import integrate, stats
 from tensor_engine import roles
 from tensor_engine.assumptions import name_fields
 from tensor_engine.bounds import LOWER, UPPER
-from tensor_engine.primitives import of
 from tensor_engine.solve import evaluate
 from tensor_engine.validate import SMALL_SIZES, Check, Deviation, expect, module_conformance, stale
 
@@ -208,15 +207,6 @@ def _stream(graph):
     """The graph's one stream's repeated block (`roles.blocks`) and the tensor its start reads (the stream's input)."""
     (block,) = roles.blocks(graph).values()
     return block, block.stream.producer.inputs[0]
-
-
-def stream_sum(derivation, graph=None) -> float:
-    """The depth exponent of the L blocks' writes summed at init, over the stream's input, as the stream updates' own
-    rule sums them (`Primitive.depth_share`, the largest over the block's updates) at the derivation's
-    parameterization on ``graph`` (`evaluated`)."""
-    e = evaluated(derivation, {}, graph)
-    block, start = _stream(e.graph)
-    return max(float((of(op).depth_share(op, e).init - e.forward[start.name]).get("depth")) for op in block.updates)
 
 
 def shifted(derivation, name: str, lr) -> dict:

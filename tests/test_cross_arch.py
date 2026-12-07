@@ -334,8 +334,9 @@ def test_layers_alike_by_structure_do_not_pair_in_graph_order(target_order):
     """Two layers interchangeable by structure differ in their first steps (depth moves them), which a Monte Carlo
     kappa can neither show equal nor rule out, so a graph-order pairing would be a choice: ambiguous with the reason,
     even between identical models. Deep models lose per-layer matching."""
-    source = _gated_blocks(["mixer", "glu"], 2)
-    part = _part(source, _gated_blocks(target_order, 2), {"vocab": 64, "d": 32, "ff": 32}, seq_len=4)
+    base = {"vocab": 64, "d": 32, "ff": 32}
+    source, target = _model(_gated_blocks(["mixer", "glu"], 2), base), _model(_gated_blocks(target_order, 2), base)
+    part = _part_for_models(source, target, seq_len=4, **_kappa(source))
     for stem in ("mx_a", "mx_g", "mx_o", "w1_", "w3_", "w2_"):
         pair = [f"{stem}0", f"{stem}1"]
         assert part.groups[pair[0]].unmatched == (

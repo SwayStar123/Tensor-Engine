@@ -181,8 +181,8 @@ experiments/release/gates.py
 experiments/release/gpt2_reference.py
 experiments/release/pack.py
 experiments/release/premises.py
-experiments/release/replica_gate.py
 experiments/release/preprocess.py
+experiments/release/replica_gate.py
 experiments/release/seeds.py
 experiments/release/slurm/advance.sh
 experiments/release/slurm/check_env.sbatch
@@ -3704,6 +3704,7 @@ tests/patching.py
 tests/plants/__init__.py
 tests/plants/bound_types.py
 tests/plants/copies.py
+tests/plants/coverage.py
 tests/plants/damped.py
 tests/plants/engine.py
 tests/plants/engine_rest.py
@@ -3735,6 +3736,7 @@ tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/setup.py
+tests/plants/softmax_change.py
 tests/plants/streams.py
 tests/plants/tp_rows.py
 tests/plants/validate.py

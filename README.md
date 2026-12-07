@@ -768,7 +768,7 @@ a secret-shaped string, a local path or a mention of a file the export drops.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux:
-   - the suite: `pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`
+   - the suite: `pip install -r tests/requirements-corpus.txt`, then the one command above
      (Lean tests need `lake`; `TE_REQUIRE_LEAN=1` aborts without it);
    - the replica width gate on each release model: `python -m experiments.release.replica_gate --model deepseek_v41`
      and `--model kimi_k3` (each builds its own pinned measurement; `--widest inf` for the uncapped sweep);

@@ -1,5 +1,6 @@
 """Copy-deviation audits (`tensor_engine.copies`): a derived deviation against its exact value or the executed one, the
-LP's deviation variables against the evaluation's deviations, and a fixed-sum mixing's surviving product."""
+LP's deviation variables against the evaluation's deviations, and a fixed-sum mixing's surviving product. Their planted
+faults are the engine with one reading reverted (`tests/plants/copies.py`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace

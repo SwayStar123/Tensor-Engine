@@ -44,7 +44,7 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
         cell = Cell(Outcome.UNDETERMINED, "", (row,), lost=((kind, row),))
         assert [p.split(":")[0] for p in gate(unlisted, {unlisted: {"lr": {"width": cell}}}, run)] == [
             "coverage lost"], kind
-    # a second sweep the runner's memory caps (`coverage_replica.past_widest`) leaves its rows lost, and says why, in
+    # a second sweep the runner's memory caps (`replica_gate`'s `past_widest`) leaves its rows lost, and says why, in
     # a listed failing cell too; refused, it fails the model's gate with no cell losing a row (a gradient-only meeting)
     capped = SimpleNamespace(ratios=run.ratios, past={}, sweeps={"width": PastSweep(
         (("w", "open lr", 32.0),), None, "its widest build, 128x, exceeds the 16x allowed")})

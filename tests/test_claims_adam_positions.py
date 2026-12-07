@@ -1,9 +1,10 @@
 """Area AdamPositions (tensor_engine/claims/adam_positions.py): Adam / sign updates of a weight used at K > 1 positions.
 
-The Lean theorems are exact for the Gaussian positions model, and no engine rule reads them: the exact checks stay (the
-shipped Adam direction against an outer-product reference, the damping epsilon's gradient scale, the coherent mean's
-sign, Cauchy-Schwarz and the size certificate, the shipped tested-use probe against its null); their Monte Carlo is not
-kept.
+The Lean theorems are exact for the Gaussian positions model; the checks kept are exact or run the shipped code: the
+damping epsilon's gradient scale and the coherent mean's sign, the shipped Adam direction against an outer-product
+reference, Cauchy-Schwarz and the size certificate, and the shipped tested-use probe against its null. The Monte Carlo
+of the exact second-moment formulas and of the engine's gain exponent (`rules.update_gains('sign')`) against the
+measured gain along rays is not kept.
 """
 from __future__ import annotations
 
