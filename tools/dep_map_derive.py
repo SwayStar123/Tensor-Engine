@@ -283,10 +283,10 @@ def rewrapped(now, before) -> bool:
 
 
 class Pristine:
-    """The engine's module and class bindings as imported (kept alive, compared by identity; a name added since must
-    be a module or an object an engine module binds), no engine module's container patched in place by the test
-    runner's monkeypatch or `mock.patch.dict` (`watch`), and the suite's steering variables (`variables`): a call made
-    otherwise is not a function of its input alone."""
+    """The engine's module and class bindings as imported (kept alive, compared by identity), no engine module,
+    class or container patched through the test runner's monkeypatch or `mock.patch.dict` (`watch`: also a name
+    added), the suite's steering variables (`variables`) and torch's default dtype: a call made otherwise is not a
+    function of its input alone."""
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
@@ -296,11 +296,20 @@ class Pristine:
         self.patching: dict[int, object] = {}    # id -> a patcher holding an engine container patched
 
     def watch(self) -> None:
-        """Note in-place patches of engine containers by `MonkeyPatch.setitem` / `delitem` and `mock.patch.dict`, until
-        undone."""
-        from _pytest.monkeypatch import MonkeyPatch
+        """Note patches of engine modules, classes and containers by `MonkeyPatch.setattr` / `delattr` / `setitem` /
+        `delitem` and `mock.patch.dict`, until undone."""
+        from _pytest.monkeypatch import MonkeyPatch, derive_importpath
         from unittest import mock
         pristine = self
+
+        def attribute(original):
+            @functools.wraps(original)
+            def patched(patcher, target, *args, **kwargs):
+                owner = derive_importpath(target, False)[1] if isinstance(target, str) else target
+                if pristine.engine_owner(owner):
+                    pristine.patching[id(patcher)] = patcher
+                return original(patcher, target, *args, **kwargs)
+            return patched
 
         def item(original):
             @functools.wraps(original)
@@ -326,6 +335,7 @@ class Pristine:
                 return found
             return entered
         MonkeyPatch.setitem, MonkeyPatch.delitem = item(MonkeyPatch.setitem), item(MonkeyPatch.delitem)
+        MonkeyPatch.setattr, MonkeyPatch.delattr = attribute(MonkeyPatch.setattr), attribute(MonkeyPatch.delattr)
         MonkeyPatch.undo = undo(MonkeyPatch.undo)
         patch_dict = type(mock.patch.dict({}))
         patch_dict._patch_dict = entering(patch_dict._patch_dict)
@@ -333,6 +343,10 @@ class Pristine:
 
     def engine_container(self, value) -> bool:
         return any(binding is value for bindings in self.seen.values() for binding in bindings.values())
+
+    def engine_owner(self, value) -> bool:
+        """An engine module, or a class or container one binds."""
+        return getattr(value, "__name__", None) in self.seen or self.engine_container(value)
 
     def note(self) -> list[str]:
         """Snapshot each engine module whose import finished since the last note; their names."""
@@ -380,7 +394,6 @@ class Pristine:
         if self.patching or self.variables() != self.environ or (
                 torch is not None and torch.get_default_dtype() is not torch.float32):     # torch's own default
             return False
-        bound = None
         for name, before in self.seen.items():
             module = sys.modules.get(name)
             if module is None:
@@ -389,13 +402,6 @@ class Pristine:
             if any(now.get(key, before) is not value and not rewrapped(now.get(key, before), value)
                    for key, value in before.items()):
                 return False
-            for key in now.keys() - before.keys():
-                if isinstance(now[key], types.ModuleType):
-                    continue
-                if bound is None:
-                    bound = {id(value) for found in self.seen.values() for value in found.values()}
-                if id(now[key]) not in bound:
-                    return False
         return True
 
 
