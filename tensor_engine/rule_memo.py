@@ -1,8 +1,9 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
 `solve.derive_for`, `solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes
-inside; the routed-support refresh precedes every rule evaluation). `recorded` also serves `provenance.built_parts`; `forward_terms` the forward rules; `once` other rule
-evaluations that read only their key (and the graph and claims, which nothing changes inside a scope). Assumptions are
-keyed by representation (`token`)."""
+inside; the routed-support refresh precedes every rule evaluation). `delta_terms` and `typed_delta` serve the sweeps,
+`recorded` also `provenance.built_parts`, `forward_terms` the forward rules, `once` other rule evaluations that read
+only their key (and the graph and claims, which nothing changes inside a scope). Assumptions are keyed by
+representation (`token`)."""
 from __future__ import annotations
 
 import contextlib
@@ -358,24 +359,25 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     held = token(ctx.assumptions)
-    key = (op, id(held), ctx.deviation_axis, exact_key(xs),
-           tuple(exact_key(change[t][c]) for t in operands(op) for c in CHANGE_CHANNELS),
-           param_key(live), param_key(frozen))
+    key = _delta_key(op, held, ctx, xs, change, live, frozen)
     replayed, terms = _call(key, held, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
     return terms if replayed is None else {c: list(by) for c, by in replayed}
 
 
-def typed_delta(typed, op, xs: list, change: dict, live, frozen, ctx, zero: tuple):
-    """``typed(view)`` (`bound_types.typed_run` of `solve._delta_terms` at op on ``ctx``, a scratch context, through
-    ``view``), replayed with its effects where recorded, as `delta_terms` is. ``zero``: the parameters zero at init,
-    which with the graph fix the `attainment.Unattained` the tags read."""
+def _delta_key(op, held, ctx, xs: list, change: dict, live, frozen) -> tuple:
+    return (op, id(held), ctx.deviation_axis, exact_key(xs),
+            tuple(exact_key(change[t][c]) for t in operands(op) for c in CHANGE_CHANNELS), param_key(live),
+            param_key(frozen))
+
+
+def typed_delta(typed, op, xs: list, change: dict, live, frozen, ctx, zero_inits: tuple):
+    """`delta_terms` for ``typed`` (`bound_types.typed_run` of `solve._delta_terms` on a scratch context); with the
+    graph, ``zero_inits`` (the parameters zero at init) fixes the `attainment.Unattained` its tags read."""
     memo = _MEMO.get()
     if memo is None or must_run():
         return typed(ctx)
     held = token(ctx.assumptions)
-    key = ("typed", op, id(held), zero, requirement_read(), ctx.deviation_axis, exact_key(xs),
-           tuple(exact_key(change[t][c]) for t in operands(op) for c in CHANGE_CHANNELS), param_key(live),
-           param_key(frozen))
+    key = ("typed", zero_inits, requirement_read()) + _delta_key(op, held, ctx, xs, change, live, frozen)
     replayed, found = _call(key, held, ctx, typed, _frozen_typed, False)
     if replayed is None:
         return found

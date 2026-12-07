@@ -183,22 +183,6 @@ def _names_operands(op: Op, role: str) -> bool:
     return all(m is None or m[1] in names for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])))
 
 
-def _listed(claim, op: Op, direction: str) -> dict[int, list[tuple[Key, tuple[str, str]]]]:
-    """By term index of a reading of ``claim`` at op, the `attains_table` entries naming it: once per op, direction and
-    claim within a `provenance.memoized` derive (the table and op's slots and variant are fixed there)."""
-    state = provenance.memoized_state()
-    indices = claim.term_indices or tuple(range(len(claim.terms)))
-    if state is None:
-        return _entries(_by_reading(), claim.name, indices, op, direction)
-    memo = state.setdefault("attains", {})
-    key = (id(op), direction, claim.name, indices)
-    if key not in memo:
-        if "table" not in state:
-            state["table"] = _by_reading()
-        memo[key] = _entries(state["table"], claim.name, indices, op, direction), op      # op kept: its id
-    return memo[key][0]
-
-
 def _by_reading() -> dict[tuple, list[tuple[Key, tuple[str, str]]]]:
     """`attains_table`'s entries by (op kind, direction, source, index)."""
     rows: dict[tuple, list[tuple[Key, tuple[str, str]]]] = {}
@@ -208,6 +192,7 @@ def _by_reading() -> dict[tuple, list[tuple[Key, tuple[str, str]]]]:
 
 
 def _entries(table: dict, name: str, indices: tuple[int, ...], op: Op, direction: str) -> dict[int, list]:
+    """By term index of a reading of ``name`` at op, ``table``'s entries naming it."""
     prefix = role_prefix(op)
     return {i: [(key, value) for key, value in table.get((op.kind, direction, name, i), ())
                 if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
@@ -223,13 +208,16 @@ class Unattained:
 
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
+        self.rows = provenance.once_in_scope("attains_table", None, None, _by_reading)     # fixed within a derive
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
         with `Claim.unattained`); a reading no term of which has an entry raises."""
         if claim.bounds is not Bounds.UPPER or claim.unattained or not claim.terms or requirement_read():
             return frozenset()          # no term read, or a requirement's: it reaches no result
-        rows = _listed(claim, op, direction)
+        indices = claim.term_indices or tuple(range(len(claim.terms)))
+        rows = provenance.once_in_scope("attains", (id(op), direction, claim.name, indices), op,
+                                         lambda: _entries(self.rows, claim.name, indices, op, direction))
         if not any(rows.values()):
             raise DerivationError(f"{op.output.name}: {op.kind}'s {direction} rule reads {claim.name}, an upper bound "
                                   "with no positivity.ATTAINS entry there")

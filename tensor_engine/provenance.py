@@ -469,18 +469,23 @@ def memoized(init: dict):
         _memo.reset(token)
 
 
-def read_graph(memo: dict, graph: Graph) -> None:
-    """Record that a memo of the open `memoized` scope (``memo``, its state) reads ``graph``: `refreshing` then checks
-    every refresh of it leaves it unchanged."""
-    memo.setdefault("graphs", {})[id(graph)] = graph       # kept: its id is not reused
+def once_in_scope(name: str, key, kept, compute):
+    """``compute()`` once per ``name`` and ``key`` within the open `memoized` scope; ``kept`` holds what ``key``'s ids
+    name, so they are not reused."""
+    memo = _memo.get()
+    if memo is None:
+        return compute()
+    held = memo.setdefault(name, {})
+    if key not in held:
+        held[key] = compute(), kept
+    return held[key][0]
 
 
 @contextmanager
 def refreshing(graph: Graph, attrs: tuple[str, ...]):
-    """A refresh of ``graph``'s op attributes ``attrs``: once the open `memoized` scope's memos read the graph
-    (`read_graph`), which assume it unchanged, the refresh must leave those attributes as it found them."""
-    memo = _memo.get()
-    if memo is None or id(graph) not in memo.get("graphs", {}):
+    """A refresh of ``graph``'s op attributes ``attrs``: inside a `memoized` scope, whose memos assume the graph
+    unchanged, it must leave them as it found them."""
+    if _memo.get() is None:
         yield
         return
 
@@ -489,7 +494,7 @@ def refreshing(graph: Graph, attrs: tuple[str, ...]):
     before = held()
     yield
     if held() != before:
-        raise AssertionError(f"a refresh changed the ops' {', '.join(attrs)} inside a memoized derive that read them")
+        raise RuntimeError(f"a refresh changed the ops' {', '.join(attrs)} inside a memoized derive")
 
 
 def _cached(kind: str, graph: Graph, init: dict | None, compute):
@@ -498,7 +503,6 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
         init = {} if memo is None else memo["init"]
     if memo is None:
         return compute(init)
-    read_graph(memo, graph)
     key = (kind, id(graph), zero_params(graph, init))
     if key not in memo:
         memo[key] = (graph, compute(init))          # the graph is kept so its id is not reused

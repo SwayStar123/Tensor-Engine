@@ -205,14 +205,8 @@ def deviation_rule(op: Op, axis: str) -> bool:
     `FixedSums`), a reading its forward rule does not know (the copies' exact cancellation). Refused where that arm is
     not monotone in its slots: the whole rule as the deviation run executes it, the guards op decides taken
     (`_monotone`). Once per op and axis within a `provenance.memoized` derive: it reads op's rule set and the dims and
-    producers its trace recorded, which no refresh changes."""
-    state = provenance.memoized_state()
-    if state is None:
-        return _own_deviation_rule(op, axis)
-    memo = state.setdefault("deviation_rule", {})
-    if (id(op), axis) not in memo:
-        memo[id(op), axis] = _own_deviation_rule(op, axis), op      # op kept: its id is not reused
-    return memo[id(op), axis][0]
+    producers its trace recorded, fixed there (`provenance.refreshing`)."""
+    return provenance.once_in_scope("deviation_rule", (id(op), axis), op, lambda: _own_deviation_rule(op, axis))
 
 
 def _own_deviation_rule(op: Op, axis: str) -> bool:

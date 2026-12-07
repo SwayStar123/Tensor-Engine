@@ -1788,13 +1788,11 @@ def premised_base(t: Tensor, graph) -> Base | None:
 
 def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
     """``t``'s `declared_base` and `premised_base`: once per tensor and graph within a `provenance.memoized` derive
-    (the graph unchanged: `provenance.refreshing` checks it), its claim logs replayed where it is reused
-    (`rule_memo.recorded`)."""
+    (the graph unchanged: `provenance.refreshing`), its claim logs replayed where reused (`rule_memo.recorded`)."""
     from .. import rule_memo
     state = provenance.memoized_state()
     if state is None or rule_memo.must_run():
         return _walked_bases(t, graph)
-    provenance.read_graph(state, graph)
     memo = state.setdefault("bases", {})
     entry = memo.get((id(t), id(graph)))
     if entry is not None and entry[1].replayable():
@@ -2208,13 +2206,8 @@ def _upstream_ops(t: Tensor) -> list[Op]:
 def _upstream_params(t: Tensor) -> frozenset[str]:
     """The parameters ``t`` is computed from: once per tensor within a `provenance.memoized` derive (producers and
     inputs are fixed at trace)."""
-    state = provenance.memoized_state()
-    if state is None:
-        return frozenset(op.param.name for op in _upstream_ops(t) if op.param is not None)
-    memo = state.setdefault("upstream_params", {})
-    if id(t) not in memo:
-        memo[id(t)] = frozenset(op.param.name for op in _upstream_ops(t) if op.param is not None), t    # t kept alive
-    return memo[id(t)][0]
+    params = lambda: frozenset(op.param.name for op in _upstream_ops(t) if op.param is not None)     # noqa: E731
+    return provenance.once_in_scope("upstream_params", id(t), t, params)
 
 
 def fresh_use(op: Op) -> bool:
