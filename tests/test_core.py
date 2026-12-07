@@ -109,7 +109,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, and read operations make no new certainty claims."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "certify",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs] if core.available() else None

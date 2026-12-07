@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from tensor_engine import core, index_maps
+from tensor_engine import core, index_maps, write_parity
 from tensor_engine.exponents import ONE
 from tests.plants import Plant
 
@@ -58,6 +58,16 @@ def _read_answer(reply: str):
         index_maps._ask.cache_clear()
 
 
+def _parity_answer(reply: str):
+    """A stand-in reply to a mean-zero request, kept out of the request cache."""
+    write_parity._ask.cache_clear()
+    try:
+        with mock.patch.object(core, "request", return_value=reply):
+            return write_parity._ask("meanzero.certify 0 0 0 0")
+    finally:
+        write_parity._ask.cache_clear()
+
+
 PLANTS = {
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
@@ -74,4 +84,8 @@ PLANTS = {
         lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),
     "tensor_engine.index_maps:_Encoder.rel": Plant(lambda: index_maps._Encoder().rel(("unknown", 0)),
                                                   lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
+    "tensor_engine.write_parity:_ask": Plant(lambda: _parity_answer("error bad request"),
+                                            lambda: _parity_answer("ok none"), raises=core.CoreError),
+    "tensor_engine.write_parity:_read": Plant(lambda: write_parity._read("odd"), lambda: write_parity._read("odd W"),
+                                             raises=core.CoreError),
 }

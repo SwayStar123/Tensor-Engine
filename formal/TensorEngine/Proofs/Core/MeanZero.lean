@@ -143,18 +143,19 @@ theorem allSome_isSome : ∀ os : List (Option V), (∀ o ∈ os, o.isSome = tru
     exact allSome_isSome os (fun o ho => h o (by simp [ho]))
 
 /-- A defined list's entries are its inputs' values. -/
-theorem allSome_getElem? : ∀ (os : List (Option V)) (xs : List V), allSome os = some xs →
+theorem allSome_get : ∀ (os : List (Option V)) (xs : List V), allSome os = some xs →
     ∀ i, os[i]? = xs[i]?.map some
   | [], xs, h, i => by
-    simp only [allSome, Option.some.injEq] at h
-    simp [← h]
+    have hx : xs = [] := by simpa [allSome] using h.symm
+    subst hx
+    simp
   | none :: _, _, h, _ => by simp [allSome] at h
   | some y :: os, xs, h, i => by
     simp only [allSome, Option.map_eq_some_iff] at h
     obtain ⟨ys, hys, rfl⟩ := h
     cases i with
     | zero => simp
-    | succ i => simpa using allSome_getElem? os ys hys i
+    | succ i => simpa using allSome_get os ys hys i
 
 /-! ### One op -/
 
@@ -207,10 +208,11 @@ theorem fn_negBy_odd (fn : List V → Option V) (n : Nat) (odd : List Nat)
       by_cases hi : i = k
       · subst hi
         simp [hk]
-      · simp [hi]
+      · have hik : (i == k) = false := by simpa using hi
+        simp [hik]
     rw [hsplit, h _ (by rw [length_negBy, hxs]) k (hsub k (by simp)),
       fn_negBy_odd fn n odd h O (List.nodup_cons.mp hnd).2 (fun k' hk' => hsub k' (by simp [hk'])) xs hxs]
-    cases fn xs <;> simp [pow_succ, mul_smul]
+    cases fn xs <;> simp [pow_succ]
 
 theorem eq_zero_of_eq_neg {x : V} (h : x = -x) : x = 0 := by
   have h2 : (2 : ℝ) • x = 0 := by
@@ -267,11 +269,13 @@ theorem baseOf_sound (fn : List V → Option V) (n : Nat) (O Z odd : List Nat) (
   · exact ⟨fun h => by simp at h, fun h => by simp at h⟩
 
 theorem oddAt_contains (ps : List Par) (i : Nat) : (oddAt ps).contains i = (ps[i]? == some .odd) := by
+  rw [Bool.eq_iff_iff]
   by_cases hi : i < ps.length
   · simp [oddAt, hi]
   · simp [oddAt, hi, List.getElem?_eq_none_iff.mpr (Nat.le_of_not_lt hi)]
 
 theorem zeroAt_contains (ps : List Par) (i : Nat) : (zeroAt ps).contains i = (ps[i]? == some .zero) := by
+  rw [Bool.eq_iff_iff]
   by_cases hi : i < ps.length
   · simp [zeroAt, hi]
   · simp [zeroAt, hi, List.getElem?_eq_none_iff.mpr (Nat.le_of_not_lt hi)]
@@ -284,7 +288,8 @@ theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List
       fn (negBy (J.contains ·) xs) = (fn xs).map (-·)) :
     Means θ (opPar (ins.map P) odd joint) (fun e => (allSome (ins.map (u e))).bind fn) := by
   by_cases htop : (ins.map P).contains .top = true
-  · simp [opPar, htop, Means]
+  · rw [opPar, if_pos htop]
+    simp [Means]
   have hnotop : ∀ j ∈ ins, P j ≠ .top := by
     intro j hj hP
     apply htop
@@ -298,7 +303,7 @@ theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List
     have hm := hu j
     rw [hPj] at hm
     simp only [Means] at hm
-    have hget := allSome_getElem? _ xs hxs i
+    have hget := allSome_get _ xs hxs i
     rw [List.getElem?_map, hj, Option.map_some] at hget
     rw [List.getD_eq_getElem?_getD]
     cases hx : xs[i]? with
@@ -356,7 +361,8 @@ theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List
       rw [hk0, hx] at h
       exact eq_zero_of_eq_neg (Option.some.inj h)
     refine ⟨fun e => ?_, fun e x hx => ?_⟩
-    · rw [hflip]
+    · beta_reduce
+      rw [hflip]
       cases hxs : allSome (ins.map (u e)) with
       | none => rfl
       | some xs =>
@@ -381,12 +387,14 @@ theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List
     | zero => exact absurd rfl hne
     | even =>
       intro e
+      beta_reduce
       rw [hflip]
       cases hxs : allSome (ins.map (u e)) with
       | none => rfl
       | some xs => exact (hsound e xs hxs).1 rfl
     | odd =>
       intro e
+      beta_reduce
       rw [hflip]
       cases hxs : allSome (ins.map (u e)) with
       | none => rfl
@@ -438,7 +446,7 @@ theorem inv_node (θ : Option String) (s : Sem V) (g : List Node) (n : Node) (hi
   | key k =>
     refine ⟨?_, fun _ e => rfl⟩
     by_cases hk : some k = θ
-    · simp only [nodePar, hk, beq_self_eq_true, if_true, Means, nodeVal]
+    · simp only [nodePar, hk, beq_self_eq_true, ite_true, Means, nodeVal]
       intro e
       simp [flip, hk]
     · have hk' : (some k == θ) = false := by simpa using hk
@@ -474,7 +482,7 @@ theorem inv_prefix (θ : Option String) (s : Sem V) (G : List Node) (hs : Holds 
   induction g using List.reverseRecOn with
   | nil =>
     intro _ i
-    simp [Inv, parities, totals, evalAll, Means]
+    simp [parities, totals, evalAll, Means]
   | append_singleton g n ih =>
     intro hpre
     have hinv := ih ((List.prefix_append g [n]).trans hpre)
