@@ -134,12 +134,16 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   Boat API key. Never print any of them.
 - **One sandbox per lead, shared with its workers.** The lead creates it, puts its id in every worker's prompt, and
   decides how many heavy jobs run at once on it.
-- **Boat time is paid.** Never more than one box per lead (no shard fleets); stop it the moment it idles. Until the
-  per-change tier runs in 15 min on one box, run no test tier, full suite or long run: targeted test files only.
+- **Boat time is paid** (the $100 plan went in two days on 2026-12-06/07, 65% on a 17-box train fleet left up ~20 h).
+  One box per lead, never a fleet; stop it the moment it idles. Until the per-change tier runs in 15 min on one box, run
+  no test tier, full suite or long run: targeted test files only. A user hook (`D:/tools/claude-hooks/boat-guard.js`)
+  refuses creating or resuming a box past 3 up or a $3.50 rolling-24 h budget, extending past 2 h, and disabling
+  auto-stop; never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
-  the repo at master; set the lifetime with `boat extend "$id" --hours N`.
+  the repo at master; it auto-stops 1 h after create or resume. Extend by 2 h at most, and only while a job still
+  runs.
 - Codex worker: `boat prompt "$id" --provider codex --model gpt-6.2-sol --reasoning-effort high --new "<prompt>"`
   (streams until the turn ends; `--json` for events). Each `--new` is its own conversation, and several run in parallel
   on one box. `boat conversations "$id"` lists them, `boat events "$id"` follows one, `--resume <id>` continues one.
