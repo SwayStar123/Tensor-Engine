@@ -142,12 +142,12 @@ theorem mem_le_greatest : ∀ (a : ℚ) (es : List ℚ), ∀ e ∈ es, e ≤ gre
 theorem certify_lower {ts : List (Option ℚ)} {nonneg : Bool} {L : ℚ} (h : (certify ts nonneg).1 = .bound L) :
     ∀ e, some e ∈ ts → L ≤ e := by
   intro e he
-  have hmem : e ∈ ts.filterMap id := List.mem_filterMap.mpr ⟨some e, he, rfl⟩
+  have hmem : e ∈ ts.filterMap (fun x => x) := List.mem_filterMap.mpr ⟨some e, he, rfl⟩
   unfold certify at h
   cases hm : firstMissing ts 0 with
   | some i => simp [hm] at h
   | none =>
-    cases hf : ts.filterMap id with
+    cases hf : ts.filterMap (fun x => x) with
     | nil => rw [hf] at hmem; cases hmem
     | cons e₀ es =>
       cases nonneg with
@@ -164,12 +164,12 @@ theorem certify_lower {ts : List (Option ℚ)} {nonneg : Bool} {L : ℚ} (h : (c
 theorem certify_upper {ts : List (Option ℚ)} {nonneg : Bool} {U : ℚ} (h : (certify ts nonneg).2 = .bound U) :
     ∀ e, some e ∈ ts → e ≤ U := by
   intro e he
-  have hmem : e ∈ ts.filterMap id := List.mem_filterMap.mpr ⟨some e, he, rfl⟩
+  have hmem : e ∈ ts.filterMap (fun x => x) := List.mem_filterMap.mpr ⟨some e, he, rfl⟩
   unfold certify at h
   cases hm : firstMissing ts 0 with
   | some i => simp [hm] at h
   | none =>
-    cases hf : ts.filterMap id with
+    cases hf : ts.filterMap (fun x => x) with
     | nil => rw [hf] at hmem; cases hmem
     | cons e₀ es =>
       cases nonneg with
