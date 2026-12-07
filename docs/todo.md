@@ -694,8 +694,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `rule_memo._View` records the context's, before it is sound;
   - HiGHS (18 % of DeepSeek: desiderata lexicographic solves, atlas regions): cold by design, a warm basis may return
     another optimal vertex;
-  - the replica trace (about 10 s a shard) is optimizer-independent (`trace` takes none), but golden shards run in
-    separate processes (`tests/conftest.py` `PER_TEST`) and the traced graph does not pickle (a local lambda in
+  - the replica trace (about 10 s a shard) is optimizer-independent (`trace` takes none), but golden shards are
+    separate scheduling units (`tests/conftest.py` `split_units`) and the traced graph does not pickle (a local lambda in
     `frontend._Builder.embedding_module`).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
