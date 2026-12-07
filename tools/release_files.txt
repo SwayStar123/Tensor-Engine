@@ -1699,6 +1699,7 @@ formal/TensorEngine/Proofs/Programs/BPLikePlus/YangDerivative.lean
 formal/TensorEngine/Proofs/Programs/Chol.lean
 formal/TensorEngine/Proofs/Programs/ClipMom/Feedback.lean
 formal/TensorEngine/Proofs/Programs/ClipMom/FeedbackDefect.lean
+formal/TensorEngine/Proofs/Programs/ClipMom/FeedbackGap.lean
 formal/TensorEngine/Proofs/Programs/ClipMom/FeedbackGrowth.lean
 formal/TensorEngine/Proofs/Programs/ClipMom/FeedbackMoments.lean
 formal/TensorEngine/Proofs/Programs/ClipMom/Gap.lean
@@ -3041,7 +3042,6 @@ formal/TensorEngine/Proofs/VardimPL.lean
 formal/TensorEngine/Proofs/VardimPL/Bridge.lean
 formal/TensorEngine/Proofs/VardimPL/Clip.lean
 formal/TensorEngine/Proofs/VardimPL/ClipError.lean
-formal/TensorEngine/Proofs/VardimPL/ClipGap.lean
 formal/TensorEngine/Proofs/VardimPL/Defs.lean
 formal/TensorEngine/Proofs/VardimPL/Energy.lean
 formal/TensorEngine/Proofs/VardimPL/FeedbackStep.lean
