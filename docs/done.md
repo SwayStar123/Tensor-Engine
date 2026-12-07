@@ -2353,3 +2353,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **O6 credit pass: `weight_decay_equilibrium` declared exact; the init decay radius capped at the step (2026-12-07).**
+  The claim's (b) pins lr wd on both sides where the step is at most the radius; `weight_decay_equilibrium_nonvacuous`
+  shows (a)'s hypotheses hold off the equilibrium. The cap fixes findings 2026-12-07 'The init decay radius read a
+  radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
+  premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
+  now states `unbuilt change independence`. The credit table is regenerated.

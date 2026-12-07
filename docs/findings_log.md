@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-07 — The init decay radius read a radius below the step
+
+`decay_radius="init"` set wd = 2 (mu - sigma) - lr, holding the init radius. Where a group's step outgrows its init
+(mu > sigma on some ray), no coupled decay holds that radius: by `weight_decay_equilibrium` (a), (d) the equilibrium is
+r*^2 = step^2 / (1 - a^2) >= step^2. The rule then gave lr wd growing without bound. Cases on the grid: the unembedding
+under Adam with positions (lr wd ~ min(positions, n)), the MoE `W_down` under SGD (along granularity), the MoE router
+under Muon. The ratio is now capped at 1. The default `update` radius (ratio 1) and the release models (no group steps
+above its init) are unchanged.
+
 ## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 
 A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Where the rule drops the rest at a crossover
