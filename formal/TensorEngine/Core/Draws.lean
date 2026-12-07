@@ -5,8 +5,9 @@
    `Proofs/Core/Draws.lean`.
 
    A port of `lineage.py`'s coordinate tests, sound where it was not: blocks of frames of different layouts are not
-   compared (`readOverlap`), two centred pieces never read as one (`oneRead`), copies need a whole region along the
-   axis (`copiesAlong`), and a degenerate piece (`Piece.wf`) is refused. Pretrained and undetermined sources are
+   compared (`readOverlap`), two centred pieces never read as one (`oneRead`), copies need an uncoupled piece over the
+   whole axis (`copiesAlong`), disjoint compares reads through a fixed-size norm too, and a degenerate piece or a
+   repeated source (`Lineage.wf`) is refused. Pretrained and undetermined sources are
    opaque: no decision certifies through them. -/
 
 namespace TensorEngine.Core.Draws
@@ -161,10 +162,10 @@ def distinct (L : Lineage) (ns : List (Option Nat)) (axes free : List Nat) (zero
     && !L.any (fun (s, _) => pretrained.contains s) && (zeroMean || !hasNormed L)
     && A.all fun k => !repeatedAlong L k (ns.getD k none) (A.filter (· != k) ++ free))
 
-/-- `copied_along`, along a whole region: an own piece reading one entry at every coordinate of `k`, or a fixed
+/-- `copied_along`, along a whole region and coupled to no group statistic: an own piece reading one entry at every coordinate of `k`, or a fixed
     number of them by a repeat. -/
 def copiesAlong (p : Piece) (k : Nat) : Bool :=
-  p.own && p.region.getD k whole == whole && match p.frameAxis k with
+  p.own && p.coupled == .none && p.region.getD k whole == whole && match p.frameAxis k with
     | none => true
     | some f => p.repeats.contains k && (p.frame.dims.getD f default).fixed
 
@@ -172,11 +173,12 @@ def copiesAlong (p : Piece) (k : Nat) : Bool :=
 def copies (L : Lineage) (axes : List Nat) (undetermined : List String) : Bool :=
   !L.isEmpty && undetermined.isEmpty && L.wf && axes.all fun k => L.all fun (_, ps) => ps.all (copiesAlong · k)
 
-/-- `Context.disjoint`: two tensors read no common draw outside reads through a fixed-size norm and distinct uses. -/
+/-- `Context.disjoint`: two tensors read no common draw but through distinct uses (reads through a fixed-size norm
+    included: uncorrelated only about a zero mean). -/
 def disjoint (La Lb : Lineage) (undetermined : List String) : Bool :=
   undetermined.isEmpty && La.wf && Lb.wf && La.all fun (s, ps) => Lb.all fun (s', qs) =>
     s != s' || ps.all fun p => qs.all fun q =>
-      p.coupled == .normed || q.coupled == .normed || !shares p q || distinctUses p q
+      !shares p q || distinctUses p q
 
 /-- `Context.fresh`: no input reads source `param` (inputs given by the sources they read). -/
 def fresh (param : String) (inputs : List (List String)) (undetermined : List String) : Bool :=

@@ -603,7 +603,7 @@ theorem copies_sound {L : Lineage} {axes : List Nat} {undetermined : List String
   refine ⟨by rintro rfl; simp at hne, hu, fun k hk s ps p hps hp => ?_⟩
   have hc := h k hk _ hps p hp
   simp only [copiesAlong, Bool.and_eq_true, beq_iff_eq] at hc
-  obtain ⟨⟨hown, hreg⟩, hm⟩ := hc
+  obtain ⟨⟨⟨hown, -⟩, hreg⟩, hm⟩ := hc
   refine ⟨hown, ?_⟩
   cases hfa : p.frameAxis k with
   | none =>
@@ -621,16 +621,15 @@ theorem disjoint_sound {La Lb : Lineage} {undetermined : List String} (h : disjo
     undetermined = [] ∧ ∀ {E : Type} (P : Placement E) (ρ ρ' : Piece → Nat) (x x' : List Rat) (d : Draw E),
       d ∈ La.Reads P ρ x → d ∈ Lb.Reads P ρ' x' →
       ∃ ps qs p q, (d.1, ps) ∈ La ∧ (d.1, qs) ∈ Lb ∧ p ∈ ps ∧ q ∈ qs ∧ distinctUses p q = true := by
-  simp only [disjoint, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
-    List.isEmpty_iff, beq_iff_eq] at h
+  simp only [disjoint, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq,
+    List.isEmpty_iff] at h
   obtain ⟨⟨⟨hu, hwa⟩, hwb⟩, h⟩ := h
   refine ⟨hu, fun P ρ ρ' x x' d ⟨ps, p, hps, hp, hrp⟩ ⟨qs, q, hqs, hq, hrq⟩ => ⟨ps, qs, p, q, hps, hqs, hp, hq, ?_⟩⟩
   rcases h _ hps _ hqs with h0 | this
   · exact absurd rfl h0
-  rcases this p hp q hq with ((h1 | h1) | h1) | h1
-  · exact absurd h1 hrp.2.1
-  · exact absurd h1 hrq.2.1
-  · simp [shares_of_reads (Lineage.wf_piece hwa hps hp) (Lineage.wf_piece hwb hqs hq) hrp hrq] at h1
+  rcases this p hp q hq with h1 | h1
+  · rw [shares_of_reads (Lineage.wf_piece hwa hps hp) (Lineage.wf_piece hwb hqs hq) hrp hrq] at h1
+    simp at h1
   · exact h1
 
 /-- Certified fresh: nothing undetermined, and no input (given by the sources its lineage reads) reads `param`. -/
