@@ -727,18 +727,22 @@ def vardim_feedback_initial_witness_identity : Prop :=
     ∀ᵐ ω ∂Pr, Tendsto (fun m => E.average (n m) (q m ω) 0 (fun _ u => u 3 ^ 2) - 18 * (1 + m % 2 : ℕ)) atTop
       (𝓝 0)
 
-/-- P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free forward programs with constant initial vectors and continuous controlled gates (|f(u)| ≤ A e^{B‖u‖^β}, β < 2, TP1's class [L:479]), every profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, so every profile's marginal is the exact program law. One null set serves every class, continuous controlled test and width profile at once. This quantifier order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every class average converges as the minimum width grows. The proof is rank-free: no pivot condition, only convergence of ΛΛᵀ for the sample Cholesky factors Λ. Versus TP1 [L:3771, L:3811] it is stronger (uniform over the whole width lattice, no ratio or summability condition), narrower (continuous maps and tests; TP1's controlled class has no continuity, and a Borel controlled test fails even under this coupling, tp1 9a#13, proved on paper only; Gaussian input rows only with pseudo-Lipschitz maps, vardim_gaussian_shared_innovations_as) and differently coupled: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as).
+/-- P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free forward programs with constant initial vectors and Borel controlled gates (|f(u)| ≤ A e^{B‖u‖^β}, β < 2, TP1's class [L:479]), each continuous at almost every point of the limit law of the rows it reads (L_k ξ, ξ ~ N(0, I), L_k the reference Cholesky factor `refFactor`), every profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, so every profile's marginal is the exact program law. One null set serves every class, width profile and Borel controlled test continuous at almost every point of the class limit row at once. This quantifier order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every class average converges as the minimum width grows. The proof is rank-free: no pivot condition, only convergence of ΛΛᵀ for the sample Cholesky factors Λ. Versus TP1 [L:3771, L:3811] it is stronger (uniform over the whole width lattice, no ratio or summability condition), narrower (maps and tests continuous a.e. under the limit law; TP1's controlled class asks no continuity, and a Borel controlled test discontinuous on a set of positive limit mass fails even under this coupling, tp1 9a#13, proved on paper only; Gaussian input rows only with pseudo-Lipschitz maps, vardim_gaussian_shared_innovations_as) and differently coupled: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as).
     Used by: No rule consumes this claim. -/
 def vardim_shared_innovations_as_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} (P : VardimReal.Forward.MeasProgram S T) (hf : S.Forward T)
-    (hφc : ∀ k < T, Continuous fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
-    (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
+    (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+    (hφc : ∀ k < T, ∀ᵐ ξ ∂Programs.stdPi k,
+      ContinuousAt (fun u => S.rowInput u k) (Programs.mv (VardimReal.Forward.refFactor S T k) ξ)),
     (∀ n : C → ℕ, (∀ b, 0 < n b) →
       (VardimReal.Forward.sharedLaw T).map (VardimReal.Forward.sharedHistory S n) =
         (VardimReal.law S n).map (fun W => VardimReal.execute S n W T)) ∧
     ∀ᵐ E ∂VardimReal.Forward.sharedLaw T, ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ),
-      Continuous ψ → Programs.Measurable.Controlled ψ → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
+      Measurable ψ → Programs.Measurable.Controlled ψ →
+      (∀ᵐ ξ ∂Programs.stdPi T, ContinuousAt ψ fun t : Fin T =>
+        if S.outputClass t = c then Programs.mv (VardimReal.Forward.refFactor S T T) ξ t else 0) →
+      ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
         N ≤ VardimReal.minDim n →
         |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
           S.realLimit (fun _ => 1) c ψ| < ε

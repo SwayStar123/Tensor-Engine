@@ -1,9 +1,10 @@
 /- The rank-free engine for P72's shared-innovation coupling (gap G9). On one test-free event of the innovation
    sequence (`Typical`: grid-cell frequencies and the envelopes e^{m‖u‖^β} have their Gaussian limits) prefix
-   averages of a continuous test family with a uniform controlled envelope converge jointly in the prefix length
-   and the parameter (`Typical.tendsto_param`). Averages of f(Λu) along any Λ whose ΛΛᵀ converges then reach
-   E f(Aξ) for every A with that limit AAᵀ (`Typical.tendsto_mv`): ΛΛᵀ bounds Λ, every cluster point has the same
-   Gaussian image (`integral_mv_congr`), and no pivot or rank condition enters. -/
+   averages of a measurable test family with a uniform controlled envelope, jointly continuous at almost every
+   point, converge jointly in the prefix length and the parameter (`Typical.tendsto_param`). Averages of f(Λu)
+   along any Λ whose ΛΛᵀ converges then reach E f(Aξ) for every A with that limit AAᵀ and f continuous at a.e. point
+   of the law of Aξ (`Typical.tendsto_mv`): ΛΛᵀ bounds Λ, every cluster point has the same Gaussian image
+   (`map_mv_congr`), and no pivot or rank condition enters. -/
 import Mathlib.MeasureTheory.Function.Floor
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.TPCor.Rows
@@ -99,13 +100,15 @@ lemma _root_.TensorEngine.Limits.PseudoLipschitz.controlled {g : (Fin k → ℝ)
       rw [Real.rpow_one, one_mul, Real.exp_add]
       ring
 
-/-- E g(Λξ) depends on Λ only through ΛΛᵀ (`map_rows_eq`). -/
+/-- The Gaussian image Λξ depends on Λ only through ΛΛᵀ (`map_rows_eq`). -/
+lemma map_mv_congr {Λ A : Fin k → Fin k → ℝ} (h : ∀ a b, ∑ t, Λ a t * Λ b t = ∑ t, A a t * A b t) :
+    (stdPi k).map (mv Λ) = (stdPi k).map (mv A) :=
+  Blocks.map_rows_eq (Matrix.of Λ) (Matrix.of A) (Matrix.ext fun a b => by
+    simpa only [Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply] using h a b)
+
 lemma integral_mv_congr {Λ A : Fin k → Fin k → ℝ} (h : ∀ a b, ∑ t, Λ a t * Λ b t = ∑ t, A a t * A b t)
     {g : (Fin k → ℝ) → ℝ} (hg : Measurable g) : ∫ ξ, g (mv Λ ξ) ∂stdPi k = ∫ ξ, g (mv A ξ) ∂stdPi k := by
-  have hm : (stdPi k).map (mv Λ) = (stdPi k).map (mv A) :=
-    Blocks.map_rows_eq (Matrix.of Λ) (Matrix.of A) (Matrix.ext fun a b => by
-      simpa only [Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply] using h a b)
-  rw [← integral_map (continuous_mv Λ).measurable.aemeasurable hg.aestronglyMeasurable, hm,
+  rw [← integral_map (continuous_mv Λ).measurable.aemeasurable hg.aestronglyMeasurable, map_mv_congr h,
     integral_map (continuous_mv A).measurable.aemeasurable hg.aestronglyMeasurable]
 
 /-- The Cholesky identity Σ_t L_at L_bt = [mat a = mat b] E[X_a X_b] for square-integrable X, any pivots. -/
@@ -119,11 +122,11 @@ lemma cholRec_l2_sum {M : ℕ} (mat : ℕ → Fin M) {Ω : Type*} [MeasurableSpa
   have h := cholRec_gram_sum mat (innerₗ (Lp ℝ 2 μ)) (fun a => (hX a).toLp (X a)) innerₗ_symm innerₗ_self_nonneg ha hb
   rwa [← hΓ] at h
 
-/-- A sequence converges if, for every ε, it is eventually ε-close to a convergent one relative to a convergent
-bound. -/
-lemma tendsto_of_approx {ι : Type*} {l : Filter ι} {F B : ι → ℝ} {x b : ℝ} (hB : Tendsto B l (𝓝 b))
-    (h : ∀ ε > 0, ∃ (Y : ι → ℝ) (y : ℝ), Tendsto Y l (𝓝 y) ∧ (∀ᶠ z in l, |F z - Y z| ≤ ε * B z) ∧
-      |x - y| ≤ ε * b) :
+/-- F converges to x if, for every ε, it is eventually squeezed between two convergent sequences up to ε times a
+convergent bound, and their limits are within ε times the bound's limit of x. -/
+lemma tendsto_of_sandwich {ι : Type*} {l : Filter ι} {F B : ι → ℝ} {x b : ℝ} (hB : Tendsto B l (𝓝 b))
+    (h : ∀ ε > 0, ∃ (Y Z : ι → ℝ) (y w : ℝ), Tendsto Y l (𝓝 y) ∧ Tendsto Z l (𝓝 w) ∧
+      (∀ᶠ z in l, Y z - ε * B z ≤ F z ∧ F z ≤ Z z + ε * B z) ∧ x - ε * b ≤ y ∧ w ≤ x + ε * b) :
     Tendsto F l (𝓝 x) := by
   refine Metric.tendsto_nhds.2 fun δ hδ => ?_
   let ε := δ / (3 * (|b| + 1))
@@ -131,20 +134,18 @@ lemma tendsto_of_approx {ι : Type*} {l : Filter ι} {F B : ι → ℝ} {x b : �
   have hεb : ε * (|b| + 1) = δ / 3 := by
     simp only [ε]
     field_simp
-  obtain ⟨Y, y, hY, hFY, hxy⟩ := h ε hε
-  filter_upwards [Metric.tendsto_nhds.1 hY (δ / 3) (by positivity), Metric.tendsto_nhds.1 hB 1 one_pos, hFY]
-    with z h1 h2 h3
-  rw [Real.dist_eq] at h1 h2 ⊢
+  obtain ⟨Y, Z, y, w, hY, hZ, hF, hy, hw⟩ := h ε hε
+  filter_upwards [Metric.tendsto_nhds.1 hY (δ / 3) (by positivity), Metric.tendsto_nhds.1 hZ (δ / 3) (by positivity),
+    Metric.tendsto_nhds.1 hB 1 one_pos, hF] with z h1 h2 h3 h4
+  rw [Real.dist_eq] at h1 h2 h3 ⊢
   have hBz : ε * B z ≤ δ / 3 := by
     rw [← hεb]
-    exact mul_le_mul_of_nonneg_left (by linarith [(abs_lt.mp h2).2, le_abs_self b]) hε.le
+    exact mul_le_mul_of_nonneg_left (by linarith [(abs_lt.mp h3).2, le_abs_self b]) hε.le
   have hyb : ε * b ≤ δ / 3 := by
     rw [← hεb]
     exact mul_le_mul_of_nonneg_left (by linarith [le_abs_self b]) hε.le
-  have t1 := abs_sub_le (F z) (Y z) x
-  have t2 := abs_sub_le (Y z) y x
-  rw [abs_sub_comm y x] at t2
-  linarith
+  rw [abs_lt]
+  constructor <;> linarith [(abs_lt.mp h1).1, (abs_lt.mp h2).2, h4.1, h4.2]
 
 /-- F converges along l if it does along l restricted near each point of a compact set that Λ eventually enters. -/
 lemma tendsto_of_clusterPt {ι X : Type*} [TopologicalSpace X] {l : Filter ι} {Λ : ι → X} {K : Set X}
@@ -252,24 +253,38 @@ theorem ae_typical : ∀ᵐ E ∂sharedLaw T, ∀ k ≤ T, Typical k E := by
 
 variable {E : ℕ → Fin T → ℝ}
 
-/-- **Lemma AB.** On a typical prefix, averages of a continuous test family with an envelope bound uniform near x
-converge jointly as the prefix length grows and the parameter tends to x. -/
-theorem Typical.tendsto_param (hE : Typical k E) {X : Type*} [PseudoMetricSpace X] [ProperSpace X]
-    {G : X → (Fin k → ℝ) → ℝ} (hG : Continuous (Function.uncurry G)) {x : X} {A : ℝ} {m j : ℕ}
+lemma prefixAverage_le_add {f g h : (Fin k → ℝ) → ℝ} {c : ℝ} (hle : ∀ u, f u ≤ g u + c * h u) (M : ℕ) :
+    prefixAverage k f E M ≤ prefixAverage k g E M + c * prefixAverage k h E M := by
+  simp only [prefixAverage]
+  rw [mul_div_assoc', ← add_div, mul_sum, ← sum_add_distrib]
+  exact div_le_div_of_nonneg_right (sum_le_sum fun i _ => hle _) (Nat.cast_nonneg M)
+
+/-- The values of G at parameters within 1/q of x and points within 2/q of the grid point w/q. -/
+def nearValues {X : Type*} [PseudoMetricSpace X] (G : X → (Fin k → ℝ) → ℝ) (x : X) (q : ℕ) (w : Fin k → ℤ) :
+    Set ℝ :=
+  {r | ∃ y v, dist y x ≤ 1 / q ∧ ‖v - fun t => (w t : ℝ) / q‖ ≤ 2 / q ∧ G y v = r}
+
+/-- **Lemma AB.** On a typical prefix, averages of a measurable test family with an envelope bound uniform near x,
+jointly continuous at (x, u) for almost every u, converge jointly as the prefix length grows and the parameter tends
+to x (a Riemann sandwich between cell-wise sup and inf step functions). -/
+theorem Typical.tendsto_param (hE : Typical k E) {X : Type*} [PseudoMetricSpace X]
+    {G : X → (Fin k → ℝ) → ℝ} {x : X} (hm : Measurable (G x))
+    (hc : ∀ᵐ u ∂stdPi k, ContinuousAt (Function.uncurry G) (x, u)) {A : ℝ} {m j : ℕ}
     (hA : ∀ y ∈ Metric.closedBall x 1, ∀ u, |G y u| ≤ A * expEnv m j u) {ι : Type*} {l : Filter ι}
     {N : ι → ℕ} {θ : ι → X} (hN : Tendsto N l atTop) (hθ : Tendsto θ l (𝓝 x)) :
     Tendsto (fun z => prefixAverage k (G (θ z)) E (N z)) l (𝓝 (∫ ξ, G x ξ ∂stdPi k)) := by
-  let H : (Fin k → ℝ) → ℝ := expEnv (m + 1) j
+  have hH (u : Fin k → ℝ) : 0 ≤ expEnv (m + 1) j u := (Real.exp_pos _).le
+  have hHi : Integrable (expEnv (m + 1) j) (stdPi k) := integrable_expEnv (m + 1) j
   have hx1 : x ∈ Metric.closedBall x 1 := Metric.mem_closedBall_self zero_le_one
   have hGi : Integrable (G x) (stdPi k) :=
-    ((integrable_expEnv m j).const_mul A).mono' (hG.comp (continuous_const.prodMk continuous_id)).aestronglyMeasurable
+    ((integrable_expEnv m j).const_mul A).mono' hm.aestronglyMeasurable
       (Eventually.of_forall fun u => (Real.norm_eq_abs _).trans_le (hA x hx1 u))
-  refine tendsto_of_approx ((hE.2 (m + 1) j).comp hN) fun ε hε => ?_
-  -- Beyond the radius R the envelope bound is ε-small against H.
+  refine tendsto_of_sandwich (((hE.2 (m + 1) j).comp hN).add_const 1) fun ε hε => ?_
+  -- Beyond the radius R the envelope bound is ε-small against e^{(m+1)‖u‖^β}.
   obtain ⟨R₀, hR₀⟩ := exists_nat_ge (A / ε)
   let R := R₀ + 1
   have htail (y : X) (hy : y ∈ Metric.closedBall x 1) (u : Fin k → ℝ) (hu : (R : ℝ) ≤ ‖u‖) :
-      |G y u| ≤ ε * H u := by
+      |G y u| ≤ ε * expEnv (m + 1) j u := by
     have h1 : 1 ≤ ‖u‖ := (Nat.one_le_cast.2 (Nat.succ_pos R₀)).trans hu
     have hpow := Real.self_le_rpow_of_one_le h1 (one_le_envExp j)
     have hexp := Real.add_one_le_exp (‖u‖ ^ envExp j)
@@ -284,65 +299,153 @@ theorem Typical.tendsto_param (hE : Typical k E) {X : Type*} [PseudoMetricSpace 
     calc
       |G y u| ≤ A * expEnv m j u := hA y hy u
       _ ≤ ε * Real.exp (‖u‖ ^ envExp j) * expEnv m j u := mul_le_mul_of_nonneg_right hAε (Real.exp_pos _).le
-      _ = ε * H u := by
-        simp only [H, expEnv, Nat.cast_succ]
+      _ = ε * expEnv (m + 1) j u := by
+        simp only [expEnv, Nat.cast_succ]
         rw [mul_assoc, ← Real.exp_add]
         ring_nf
-  -- Uniform continuity on the compact window gives the mesh.
-  have hK : IsCompact (Metric.closedBall x 1 ×ˢ Metric.closedBall (0 : Fin k → ℝ) (R + 1)) :=
-    (isCompact_closedBall x 1).prod (isCompact_closedBall 0 _)
-  obtain ⟨δ, hδ, hδG⟩ := Metric.uniformContinuousOn_iff.1 (hK.uniformContinuousOn_of_continuous hG.continuousOn) ε hε
-  obtain ⟨q₀, hq₀⟩ := exists_nat_one_div_lt hδ
-  let q := q₀ + 1
-  have hq : 0 < q := Nat.succ_pos q₀
-  have hqδ : 1 / (q : ℝ) < δ := by simpa only [q, Nat.cast_succ] using hq₀
-  have hq1 : 1 / (q : ℝ) ≤ 1 := (div_le_one (by positivity)).2 (by simp [q])
-  let a (u : Fin k → ℝ) := ∑ z ∈ gridBox k q R, G x (fun t => z t / q) * (cell q z).indicator 1 u
-  have hpt (y : X) (hy : dist y x < min δ 1) (u : Fin k → ℝ) : |G y u - a u| ≤ ε * H u := by
-    have hy1 : y ∈ Metric.closedBall x 1 := (hy.trans_le (min_le_right _ _)).le
-    simp only [a, sum_cell_indicator]
-    split_ifs with hw
-    · -- Inside the box, u and its grid point are δ-close in the compact window.
-      have hd := norm_sub_grid_le hq u
-      have hv := norm_grid_le hq hw
-      have hu : ‖u‖ ≤ R + 1 := by
-        have := norm_sub_norm_le u fun t => (⌊(q : ℝ) * u t⌋ : ℝ) / q
-        linarith
-      have hclose := hδG (y, u) ⟨hy1, mem_closedBall_zero_iff.2 hu⟩ (x, fun t => (⌊(q : ℝ) * u t⌋ : ℝ) / q)
-        ⟨hx1, mem_closedBall_zero_iff.2 (hv.trans (by linarith))⟩
-        (by
-          rw [Prod.dist_eq, dist_eq_norm u]
-          exact max_lt (hy.trans_le (min_le_left _ _)) (hd.trans_lt hqδ))
-      rw [Real.dist_eq] at hclose
-      exact hclose.le.trans (le_mul_of_one_le_right hε.le (one_le_expEnv _ _ u))
-    · rw [sub_zero]
-      exact htail y hy1 u (le_norm_of_grid_not_mem hq hw)
-  have hci (z : Fin k → ℤ) : Integrable ((cell q z).indicator (1 : (Fin k → ℝ) → ℝ)) (stdPi k) :=
-    (integrable_const (1 : ℝ)).indicator (measurableSet_cell q z)
-  have hai : Integrable a (stdPi k) := integrable_finsetSum _ fun z _ => (hci z).const_mul _
-  refine ⟨fun z => prefixAverage k a E (N z), ∫ ξ, a ξ ∂stdPi k, ?_, ?_, ?_⟩
-  · -- The approximant is a finite combination of cell frequencies.
-    have hsplit (M : ℕ) : prefixAverage k a E M =
-        ∑ z ∈ gridBox k q R, G x (fun t => z t / q) * prefixAverage k ((cell q z).indicator 1) E M := by
-      simp only [prefixAverage, a, mul_sum, ← sum_div, mul_div_assoc']
+  have hq1 {q : ℕ} (hq : 0 < q) : 1 / (q : ℝ) ≤ 1 := (div_le_one (Nat.cast_pos.2 hq)).2 (Nat.one_le_cast.2 hq)
+  have hnb (q : ℕ) (w : Fin k → ℤ) : G x (fun t => (w t : ℝ) / q) ∈ nearValues G x q w :=
+    ⟨x, _, by rw [dist_self]; positivity, by rw [sub_self, norm_zero]; positivity, rfl⟩
+  -- On the box the near values are bounded by the envelope at radius R + 2.
+  let M := |A| * Real.exp (m * ((R : ℝ) + 2) ^ envExp j)
+  have hM : 0 ≤ M := mul_nonneg (abs_nonneg A) (Real.exp_pos _).le
+  have hbound {q : ℕ} (hq : 0 < q) {w : Fin k → ℤ} (hw : w ∈ gridBox k q R) {r : ℝ} (hr : r ∈ nearValues G x q w) :
+      |r| ≤ M := by
+    obtain ⟨y, v, hy, hv, rfl⟩ := hr
+    have hv' : ‖v‖ ≤ R + 2 := by
+      have h1 := norm_sub_norm_le v fun t => (w t : ℝ) / q
+      have h2 := norm_grid_le hq hw
+      have h3 : 2 / (q : ℝ) ≤ 2 := div_le_self zero_le_two (Nat.one_le_cast.2 hq)
+      linarith
+    calc
+      |G y v| ≤ A * expEnv m j v := hA y (Metric.mem_closedBall.2 (hy.trans (hq1 hq))) v
+      _ ≤ |A| * expEnv m j v := mul_le_mul_of_nonneg_right (le_abs_self A) (Real.exp_pos _).le
+      _ ≤ M := mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (mul_le_mul_of_nonneg_left
+          (Real.rpow_le_rpow (norm_nonneg v) hv' (by linarith [one_le_envExp j])) (Nat.cast_nonneg m)))
+          (abs_nonneg A)
+  have hbdd {q : ℕ} (hq : 0 < q) {w : Fin k → ℤ} (hw : w ∈ gridBox k q R) :
+      BddAbove (nearValues G x q w) ∧ BddBelow (nearValues G x q w) :=
+    ⟨⟨M, fun r hr => (abs_le.1 (hbound hq hw hr)).2⟩, ⟨-M, fun r hr => (abs_le.1 (hbound hq hw hr)).1⟩⟩
+  have hmem {q : ℕ} (hq : 0 < q) {w : Fin k → ℤ} (hw : w ∈ gridBox k q R) {r : ℝ}
+      (hr : r ∈ nearValues G x q w) : sInf (nearValues G x q w) ≤ r ∧ r ≤ sSup (nearValues G x q w) :=
+    ⟨csInf_le (hbdd hq hw).2 hr, le_csSup (hbdd hq hw).1 hr⟩
+  have henv {q : ℕ} (hq : 0 < q) {w : Fin k → ℤ} (hw : w ∈ gridBox k q R) :
+      sInf (nearValues G x q w) ≤ sSup (nearValues G x q w) ∧ sSup (nearValues G x q w) ≤ M ∧
+        -M ≤ sInf (nearValues G x q w) :=
+    ⟨(hmem hq hw (hnb q w)).1.trans (hmem hq hw (hnb q w)).2,
+      csSup_le ⟨_, hnb q w⟩ fun r hr => (abs_le.1 (hbound hq hw hr)).2,
+      le_csInf ⟨_, hnb q w⟩ fun r hr => (abs_le.1 (hbound hq hw hr)).1⟩
+  -- The upper and lower step functions, and their cell-frequency limits.
+  let U (q : ℕ) (u : Fin k → ℝ) := ∑ w ∈ gridBox k q R, sSup (nearValues G x q w) * (cell q w).indicator 1 u
+  let L (q : ℕ) (u : Fin k → ℝ) := ∑ w ∈ gridBox k q R, sInf (nearValues G x q w) * (cell q w).indicator 1 u
+  have hci (q : ℕ) (w : Fin k → ℤ) : Integrable ((cell q w).indicator (1 : (Fin k → ℝ) → ℝ)) (stdPi k) :=
+    (integrable_const (1 : ℝ)).indicator (measurableSet_cell q w)
+  have hgi (q : ℕ) (v : (Fin k → ℤ) → ℝ) :
+      Integrable (fun u => ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u) (stdPi k) :=
+    integrable_finsetSum _ fun w _ => (hci q w).const_mul _
+  have hgrid (q : ℕ) (v : (Fin k → ℤ) → ℝ) :
+      Tendsto (fun z => prefixAverage k (fun u => ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u) E (N z)) l
+        (𝓝 (∫ u, ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u ∂stdPi k)) := by
+    have hsplit (M : ℕ) : prefixAverage k (fun u => ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u) E M =
+        ∑ w ∈ gridBox k q R, v w * prefixAverage k ((cell q w).indicator 1) E M := by
+      simp only [prefixAverage, mul_sum, ← sum_div, mul_div_assoc']
       rw [sum_comm]
     simp only [hsplit]
-    rw [integral_finsetSum _ fun z _ => (hci z).const_mul _]
+    rw [integral_finsetSum _ fun w _ => (hci q w).const_mul _]
     simp only [integral_const_mul]
-    exact tendsto_finsetSum _ fun z _ => ((hE.1 q z).comp hN).const_mul _
-  · filter_upwards [Metric.tendsto_nhds.1 hθ (min δ 1) (lt_min hδ one_pos)] with z hz
-    simp only [prefixAverage, Function.comp_apply]
-    exact Outer.avg_sub_le_mul _ _ _ fun i => hpt (θ z) hz _
-  · rw [← integral_sub hGi hai, ← integral_const_mul]
-    exact abs_integral_le_integral_abs.trans (integral_mono (hGi.sub hai).abs
-      ((integrable_expEnv (m + 1) j).const_mul ε) fun u => hpt x (by simpa only [dist_self] using lt_min hδ one_pos) u)
+    exact tendsto_finsetSum _ fun w _ => ((hE.1 q w).comp hN).const_mul _
+  -- Every parameter 1/q-near x is sandwiched, up to the tail.
+  have hsand {q : ℕ} (hq : 0 < q) {y : X} (hy : dist y x ≤ 1 / q) (u : Fin k → ℝ) :
+      L q u - ε * expEnv (m + 1) j u ≤ G y u ∧ G y u ≤ U q u + ε * expEnv (m + 1) j u := by
+    have hεH := mul_nonneg hε.le (hH u)
+    simp only [U, L, sum_cell_indicator]
+    split_ifs with hw
+    · have h := hmem hq hw (r := G y u) ⟨y, u, hy, (norm_sub_grid_le hq u).trans
+        (div_le_div_of_nonneg_right (by norm_num) (Nat.cast_nonneg q)), rfl⟩
+      constructor <;> linarith [h.1, h.2]
+    · have h := abs_le.1 (htail y (Metric.mem_closedBall.2 (hy.trans (hq1 hq))) u (le_norm_of_grid_not_mem hq hw))
+      constructor <;> linarith [h.1, h.2]
+  -- The sandwich closes in mean: U_q - L_q → 0 at every continuity point, dominated by 2M.
+  have hgap : Tendsto (fun q : ℕ => ∫ u, (U (q + 1) u - L (q + 1) u) ∂stdPi k) atTop (𝓝 0) := by
+    have hb (q : ℕ) (u : Fin k → ℝ) : ‖U (q + 1) u - L (q + 1) u‖ ≤ 2 * M := by
+      simp only [U, L, sum_cell_indicator, Real.norm_eq_abs]
+      split_ifs with hw
+      · obtain ⟨h1, h2, h3⟩ := henv (by omega) hw
+        rw [abs_le]
+        constructor <;> linarith
+      · simp only [sub_self, abs_zero]
+        linarith
+    have hl : ∀ᵐ u ∂stdPi k, Tendsto (fun q : ℕ => U (q + 1) u - L (q + 1) u) atTop (𝓝 0) := by
+      filter_upwards [hc] with u hu
+      refine Metric.tendsto_atTop.2 fun η hη => ?_
+      obtain ⟨δ, hδ, hδG⟩ := Metric.continuousAt_iff.1 hu (η / 3) (by positivity)
+      obtain ⟨q₀, hq₀⟩ := exists_nat_one_div_lt (show 0 < δ / 3 by positivity)
+      refine ⟨q₀, fun q hq => ?_⟩
+      have hqδ : 1 / ((q + 1 : ℕ) : ℝ) < δ / 3 := lt_of_le_of_lt (one_div_le_one_div_of_le (by positivity)
+        (by push_cast; linarith [(Nat.cast_le.2 hq : (q₀ : ℝ) ≤ q)])) hq₀
+      have hnear {g : Fin k → ℝ} (hg : ‖u - g‖ ≤ 1 / ((q + 1 : ℕ) : ℝ)) {y : X} {v : Fin k → ℝ}
+          (hy : dist y x ≤ 1 / ((q + 1 : ℕ) : ℝ)) (hv : ‖v - g‖ ≤ 2 / ((q + 1 : ℕ) : ℝ)) :
+          |G y v - G x u| < η / 3 := by
+        have h1 := norm_sub_le_norm_sub_add_norm_sub v g u
+        rw [norm_sub_rev g u] at h1
+        have h2 : 2 / ((q + 1 : ℕ) : ℝ) = 2 * (1 / ((q + 1 : ℕ) : ℝ)) := by ring
+        have h3 : dist (y, v) (x, u) < δ := by
+          rw [Prod.dist_eq, dist_eq_norm v u]
+          exact max_lt (by linarith) (by linarith)
+        simpa only [Real.dist_eq, Function.uncurry_apply_pair] using hδG h3
+      simp only [U, L, sum_cell_indicator, Real.dist_eq, sub_zero]
+      split_ifs with hw
+      · have hg := norm_sub_grid_le (by omega : 0 < q + 1) u
+        have hup : sSup (nearValues G x (q + 1) fun t => ⌊((q + 1 : ℕ) : ℝ) * u t⌋) ≤ G x u + η / 3 :=
+          csSup_le ⟨_, hnb _ _⟩ fun r hr => by
+            obtain ⟨y, v, hy, hv, rfl⟩ := hr
+            linarith [(abs_lt.1 (hnear hg hy hv)).2]
+        have hlo : G x u - η / 3 ≤ sInf (nearValues G x (q + 1) fun t => ⌊((q + 1 : ℕ) : ℝ) * u t⌋) :=
+          le_csInf ⟨_, hnb _ _⟩ fun r hr => by
+            obtain ⟨y, v, hy, hv, rfl⟩ := hr
+            linarith [(abs_lt.1 (hnear hg hy hv)).1]
+        have h := (henv (by omega) hw).1
+        rw [abs_lt]
+        constructor <;> linarith
+      · simpa using hη
+    simpa only [integral_zero] using tendsto_integral_of_dominated_convergence (μ := stdPi k)
+      (F := fun q u => U (q + 1) u - L (q + 1) u) (f := fun _ => 0) (fun _ => 2 * M)
+      (fun q => ((hgi _ _).sub (hgi _ _)).aestronglyMeasurable) (integrable_const _)
+      (fun q => ae_of_all _ (hb q)) hl
+  obtain ⟨q₀, hq₀⟩ := (hgap.eventually (Iic_mem_nhds hε)).exists
+  have hq : 0 < q₀ + 1 := by omega
+  have hUi : Integrable (U (q₀ + 1)) (stdPi k) := hgi _ _
+  have hLi : Integrable (L (q₀ + 1)) (stdPi k) := hgi _ _
+  have hint : ∫ u, U (q₀ + 1) u ∂stdPi k - ∫ u, L (q₀ + 1) u ∂stdPi k ≤ ε := by
+    rw [← integral_sub hUi hLi]
+    exact hq₀
+  have hgx := hsand hq (y := x) (by rw [dist_self]; positivity)
+  have hL := integral_mono hLi (hGi.add (hHi.const_mul ε)) fun u => by
+    simp only [Pi.add_apply]
+    linarith [(hgx u).1]
+  have hU := integral_mono (hGi.sub (hHi.const_mul ε)) hUi fun u => by
+    simp only [Pi.sub_apply]
+    linarith [(hgx u).2]
+  rw [integral_add' hGi (hHi.const_mul ε), integral_const_mul] at hL
+  rw [integral_sub' hGi (hHi.const_mul ε), integral_const_mul] at hU
+  refine ⟨fun z => prefixAverage k (L (q₀ + 1)) E (N z), fun z => prefixAverage k (U (q₀ + 1)) E (N z),
+    ∫ u, L (q₀ + 1) u ∂stdPi k, ∫ u, U (q₀ + 1) u ∂stdPi k, hgrid (q₀ + 1) fun w => sInf (nearValues G x (q₀ + 1) w),
+    hgrid (q₀ + 1) fun w => sSup (nearValues G x (q₀ + 1) w), ?_, by rw [mul_add_one]; linarith,
+    by rw [mul_add_one]; linarith⟩
+  filter_upwards [Metric.tendsto_nhds.1 hθ (1 / ((q₀ + 1 : ℕ) : ℝ)) (by positivity)] with z hz
+  have h1 := prefixAverage_le_add (E := E) (fun u => (hsand hq hz.le u).2) (N z)
+  have h2 := prefixAverage_le_add (E := E) (f := L (q₀ + 1)) (g := G (θ z)) (h := expEnv (m + 1) j) (c := ε)
+    (fun u => by linarith [(hsand hq hz.le u).1]) (N z)
+  simp only [Function.comp_apply]
+  rw [mul_add_one]
+  constructor <;> linarith
 
-/-- On a typical prefix, averages of f(Λu) for continuous controlled f converge to E f(Aξ) along any Λ whose ΛΛᵀ
-tends to AAᵀ: no convergence of Λ itself and no pivot condition. -/
+/-- On a typical prefix, averages of f(Λu) for Borel controlled f, continuous at a.e. point of the law of Aξ,
+converge to E f(Aξ) along any Λ whose ΛΛᵀ tends to AAᵀ: no convergence of Λ itself and no pivot condition. -/
 theorem Typical.tendsto_mv (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : ι → ℕ} (hN : Tendsto N l atTop)
     {Λ : ι → Fin k → Fin k → ℝ} {A : Fin k → Fin k → ℝ}
     (hg : ∀ a b, Tendsto (fun z => ∑ t, Λ z a t * Λ z b t) l (𝓝 (∑ t, A a t * A b t)))
-    {f : (Fin k → ℝ) → ℝ} (hc : Continuous f) (hf : Controlled f) :
+    {f : (Fin k → ℝ) → ℝ} (hm : Measurable f) (hf : Controlled f) (hc : ∀ᵐ ξ ∂stdPi k, ContinuousAt f (mv A ξ)) :
     Tendsto (fun z => prefixAverage k (fun u => f (mv (Λ z) u)) E (N z)) l (𝓝 (∫ ξ, f (mv A ξ) ∂stdPi k)) := by
   have hsq (B : Fin k → Fin k → ℝ) (a s : Fin k) : B a s ^ 2 ≤ ∑ t, B a t * B a t := by
     rw [sq]
@@ -369,15 +472,24 @@ theorem Typical.tendsto_mv (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : 
     tendsto_nhds_unique ((((continuous_finsetSum _ fun t _ => ((continuous_apply t).comp (continuous_apply a)).mul
       ((continuous_apply t).comp (continuous_apply b))).tendsto x).comp hθ))
       ((hg a b).mono_left inf_le_left)
-  rw [← integral_mv_congr hx hc.measurable]
+  rw [← integral_mv_congr hx hm]
+  -- The discontinuity set is Borel, so continuity a.e. passes to the common Gaussian image of x.
+  have hs : MeasurableSet {w | ContinuousAt f w} := (IsGδ.setOfPred_continuousAt f).measurableSet
+  have hcx : ∀ᵐ ξ ∂stdPi k, ContinuousAt f (mv x ξ) := by
+    refine (ae_map_iff (continuous_mv x).measurable.aemeasurable hs).1 ?_
+    rw [map_mv_congr hx]
+    exact (ae_map_iff (continuous_mv A).measurable.aemeasurable hs).2 hc
   obtain ⟨β, h0, h2, hβ⟩ := hf.exists_bound
   obtain ⟨A₁, B, hA₁, hB, hfb⟩ := hβ β le_rfl
   let R := (k : ℝ) * (‖x‖ + 1)
   obtain ⟨A', m, j, hle⟩ := le_expEnv (k := k) (B := B * R ^ β) hA₁
     (mul_nonneg hB (Real.rpow_nonneg (by positivity) β)) h0.le h2
-  refine hE.tendsto_param (G := fun θ u => f (mv θ u)) (A := A') (m := m) (j := j) (hc.comp (continuous_pi fun a =>
-    continuous_finsetSum _ fun b _ => ((continuous_apply b).comp ((continuous_apply a).comp continuous_fst)).mul
-      ((continuous_apply b).comp continuous_snd))) (fun y hy u => ?_) (hN.mono_left inf_le_left) hθ
+  have hmv : Continuous fun p : (Fin k → Fin k → ℝ) × (Fin k → ℝ) => mv p.1 p.2 :=
+    continuous_pi fun a => continuous_finsetSum _ fun b _ =>
+      ((continuous_apply b).comp ((continuous_apply a).comp continuous_fst)).mul ((continuous_apply b).comp continuous_snd)
+  refine hE.tendsto_param (G := fun θ u => f (mv θ u)) (A := A') (m := m) (j := j) (hm.comp (continuous_mv x).measurable)
+    (hcx.mono fun ξ h => ContinuousAt.comp (f := fun p : (Fin k → Fin k → ℝ) × (Fin k → ℝ) => mv p.1 p.2)
+      (x := (x, ξ)) h hmv.continuousAt) (fun y hy u => ?_) (hN.mono_left inf_le_left) hθ
   have hmv : ‖mv y u‖ ≤ R * ‖u‖ := (norm_mv_le y u).trans (mul_le_mul_of_nonneg_right
     (mul_le_mul_of_nonneg_left (norm_le_of_mem_closedBall hy) (Nat.cast_nonneg k)) (norm_nonneg u))
   calc
