@@ -1,4 +1,6 @@
 # Done
+- **Path composition (task 126, 2026-11-11).** Refuted for the gate: every mixed-reach pair of Llama's block has a
+  nonzero second difference (`tests/test_stream_reaches_compose.py`), so no pairwise factorisation drops an atom.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change

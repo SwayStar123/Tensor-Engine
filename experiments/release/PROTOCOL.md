@@ -1665,6 +1665,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   where structure certifies a Jacobian-only rescale (its rms closure omits use correlations, so equal alignment is
   never derived otherwise). U and the run condition follow: a match without a determined ratio is unconverted, and
   d-init runs only with at least one determined ratio, which Llama → DeepSeek does not have.
+- 2026-11-11, before any release stage ran (task 126; no rule change): `PATH_MIX`'s products stay; every mixed-reach pair
+  of Llama's block has a nonzero second difference (`tests/test_stream_reaches_compose.py`).
 - 2026-11-15, before any release stage ran (lack-of-fit certificate, a ~13 s search per rejecting draw): a certificate's
   shift now comes from K⁺'s certified slopes (`coord.family_slopes`: c·f / f_W = a w₀ + w₁ g is affine in the slope g,
   so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a
