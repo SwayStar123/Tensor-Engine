@@ -1,4 +1,10 @@
 # Done
+- **Optimizer-generic Lean limits over one update map (2026-12-07).** `Programs.EntMap`/`MatMap` (from the top-k R) now
+  carry the batch limit (`SpanBatch`: span-form updates with coefficients continuous at the limit Gram; SGD, heavy
+  ball, Muon corollaries), the Adam programs (entry forms with a bounded Lipschitz history map; Adam the instance),
+  the attention / head limits and LR transfer (linear filters: SGD, heavy ball, decoupled decay), dedup (any causal
+  update of the batch-mean gradient) and top-k (R). Six Lean claims on NS Muon's susceptibility (isotropic χ = jI,
+  j > 0, Stein stated) from P440. No coefficient moved.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
