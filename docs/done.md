@@ -2359,11 +2359,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
-- **Test suite cut from 44.5 to 14.3 worker-hours (2026-12-06).** The triage's rounds 1 and 2 deleted the fuzzers and
-  their code, the release-gate, tooling and statistic-calibration tests, executed experiments (13 cheap cases folded into
-  `test_conformance.py`), credited claims numerics, primcheck controls and tool tests; the 14 replica files became a
-  per-change replica derivation golden (9 shards, 0.5 h). `pytest.mark.on_change(paths)` tests run under
-  `--changed-since` only when touched. Per change 8.9 h (golden included), on change 5.1 h, release-only 0.85 h.
-- **Derivations 1.38x faster, byte-identical (2026-12-07, `cl-solver-speed`).** Typed delta runs replayed by the rule
+- **Derivations 1.47x faster, byte-identical (2026-12-07, `cl-solver-speed-m`).** Typed delta runs replayed by the rule
   memo; per-derive memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a
   refresh that changes attributes a scoped memo read raises (`provenance.refreshing`). All 36 golden shards identical.
