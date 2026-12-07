@@ -476,8 +476,8 @@ def mark_read(memo: dict, kept) -> None:
 
 
 def once_in_scope(name: str, key, kept, compute, attrs: bool = True):
-    """``compute()`` once per ``name`` and ``key`` within the open `memoized` scope; ``kept`` is the object ``key``'s id
-    names, read (`mark_read`) where ``compute`` reads op attributes (``attrs``)."""
+    """``compute()`` once per ``name`` and ``key`` within the open `memoized` scope; ``kept``, the object ``key``'s
+    id names, is read (`mark_read`) where ``compute`` reads op attributes (``attrs``)."""
     memo = _memo.get()
     if memo is None:
         return compute()
