@@ -75,15 +75,20 @@ def _measure(kwargs: dict) -> tuple:
     return validate.measure(M.mlp(), ADAM, "width", kwargs.pop("ratios"), kwargs.pop("base"), {}, step=1, **kwargs)
 
 
+# Adam's rows need no more than 9 seeds (the pilot's `Check.seeds_needed`, as `test_mlp_width_tangent_step`); the
+# 29 behind `MLP_KWARGS` is a relative Adafactor's damped W_in. The clean cases' gate still fails an underpowered run.
+ADAM_MLP = {**MLP_KWARGS, "seeds": validate.powered_seeds(9)}
+
+
 @cache
 def _mlp_measured() -> tuple:
-    return _measure(MLP_KWARGS)
+    return _measure(ADAM_MLP)
 
 
 @cache
 def _mlp_mutated() -> tuple:
     """`_mlp_measured` with `_shifted`'s rule (called under it)."""
-    return _measure(MLP_KWARGS)
+    return _measure(ADAM_MLP)
 
 
 @cache
@@ -140,7 +145,7 @@ def _own(undetermined: bool) -> tuple:
 
 @contextmanager
 def _shifted(mutated: bool, edit=lambda data: data):
-    """`validate.measure` replaced by `test_conformance`'s MLP width run (`MLP_KWARGS`, cached), its data through
+    """`validate.measure` replaced by `test_conformance`'s MLP width run (`ADAM_MLP`, cached), its data through
     ``edit``; with ``mutated``, act's forward rule raised by width^1/2 throughout."""
     with pytest.MonkeyPatch.context() as patch:
         if mutated:
@@ -152,12 +157,12 @@ def _shifted(mutated: bool, edit=lambda data: data):
 
 def _mlp_conformance(mutated: bool) -> list[Check]:
     with _shifted(mutated):
-        return conformance(M.mlp(), ADAM, "width", **MLP_KWARGS)
+        return conformance(M.mlp(), ADAM, "width", **ADAM_MLP)
 
 
 def _case_measure(mutated: bool = False, edit=lambda data: data, graph=M.mlp) -> list[Check]:
     with _shifted(mutated, edit):
-        return ConformanceCase(graph, MLP_SIZES, kwargs=tuple(MLP_KWARGS.items())).measure("width", ADAM)
+        return ConformanceCase(graph, MLP_SIZES, kwargs=tuple(ADAM_MLP.items())).measure("width", ADAM)
 
 
 def _bare_loss() -> Graph:

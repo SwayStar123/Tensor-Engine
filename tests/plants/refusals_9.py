@@ -31,7 +31,7 @@ from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import parameterize
+from tensor_engine.parameterization import MultiplierFree, parameterize
 from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
@@ -584,13 +584,20 @@ def _stack_derived(coherence: Coherence = Coherence.ALIGNED):
     return derive_for(prenorm_mlp_stack(), ADAM, Assumptions(depth_coherence=coherence))
 
 
+_REAL_SOLUTION = depth_law._solution
+
+
+@functools.cache
+def _stack_solution(how: Coherence):
+    """The pre-norm stack's end of the blocks' change sum at ``how``, as `depth_law` solves it for `_depth_factors`."""
+    return _REAL_SOLUTION(_stack_derived(), ADAM, MultiplierFree(), how)
+
+
 def _depth_factors(*depths: int, coherence: Coherence = Coherence.ALIGNED, solution=None):
     """`depth_factors` of the pre-norm stack from ``depths`` (default 4 to 32), the ends' exponents changed by
     ``solution(how, exponents)``."""
-    real = depth_law._solution
-
     def solved(d, optimizer, gauge, how):
-        found, exponents = real(d, optimizer, gauge, how)
+        found, exponents = _stack_solution(how)     # the unplanted ends, solved once: the plant edits copies
         return found, exponents if solution is None else solution(how, exponents)
     with mock.patch.object(depth_law, "_solution", solved):
         return depth_law.depth_factors(_stack_derived(coherence), ADAM, *(depths or (4, 32)))
@@ -932,14 +939,32 @@ def _absent(d):
     return dataclasses.replace(d, pruning=dataclasses.replace(d.pruning, before=d.pruning.before + (ABSENT,)))
 
 
+def _conditioned_norms() -> Graph:
+    """Two conditioned norms (scale = offset of a linear of a conditioning, as HDiT's AdaRMSNorm) in a residual stack."""
+    g = Graph()
+    d_cond, d, d_in, d_out = g.dim("d_cond", width=1), g.dim("d", width=1), g.dim("in"), g.dim("out")
+    cond = g.norm(g.linear(g.input("cond", d_cond, encoding="dense"), d_cond, "cond_in"), "cond_norm")
+    h = g.linear(g.input("x", d_in, encoding="dense"), d, "embed")
+    for k in range(2):
+        scale = g.offset(g.linear(cond, d, f"n{k}.linear"), f"n{k}.one_plus")
+        branch = g.mul(g.norm(h, f"n{k}.rms", gain=False), scale, f"n{k}.out")
+        h = g.add(h, g.linear(branch, d, f"b{k}"), f"res{k}")
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+# No certified derivation prunes an alternative or a desideratum. Each graph is the smallest reaching its step kind
+# at the solver's pruning site: a routed block's duplicated router alternatives; norms conditioned like HDiT's
+# (the grid's `hdit` is the same site at 40x the cost).
+PRUNING_GRAPHS = {"routed": lambda: moe_block(shared_act=None, normalize=False), "conditioned": _conditioned_norms}
+
+
 @functools.cache
 def _solves(name: str) -> list:
-    """The solves of certified derivation ``name``; of the grid graph ``name`` where it is one (no certified derivation
-    prunes an alternative or a desideratum)."""
-    from tests.derivation_grid import GRAPHS
-    if name not in GRAPHS:
+    """The solves of certified derivation ``name``; of `PRUNING_GRAPHS`'s ``name`` where it is one."""
+    if name not in PRUNING_GRAPHS:
         return certificates(name)[2]
-    return SC.capture(lambda: derive_for(GRAPHS[name](), ADAM))
+    return SC.capture(lambda: derive_for(PRUNING_GRAPHS[name](), ADAM))
 
 
 def _pruned(name: str, kind: str, change=lambda step, call: step, last: bool = False):
@@ -979,14 +1004,14 @@ def _unimplied(step, call):
 PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("moe", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
-    (("moe", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
+    (("routed", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
+    (("routed", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
      ValueError),
-    (("moe", "alternative", _misremoved), ValueError),
+    (("routed", "alternative", _misremoved), ValueError),
     (("MlpSgd", "always", _self_implied), ValueError),
-    (("hdit", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
+    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
      AssertionError),
-    (("hdit", "desideratum", lambda step, call: dataclasses.replace(
+    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(
         step, target=dataclasses.replace(step.target, why="in no current state"))), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
     (("MlpSgd", "always", lambda step, call: None, True), ValueError),
@@ -999,7 +1024,7 @@ def _lean_pruning(*fault):
     return SC._lean_pruning(0, call)
 
 
-def _shifted_witnesses(name: str = "hdit"):
+def _shifted_witnesses(name: str = "conditioned"):
     """`_lean_pruning` of ``name``'s first desideratum pruning, each witness's target row shifted by one."""
     call = _pruned(name, "desideratum")
     shifted = [dataclasses.replace(w, target=(w.target[0], w.target[1] + 1)) for w in SC.pruning_witnesses(call)]
@@ -1083,11 +1108,11 @@ SOLVER_CERTIFICATES = {
               raises=ValueError),
         *(Plant(lambda fault=fault: _lean_pruning(*fault), _lean_pruning, raises=raises)
           for fault, raises in PRUNING_FAULTS),
-        Plant(_shifted_witnesses, lambda: _lean_pruning("hdit", "desideratum"), raises=ValueError)),
+        Plant(_shifted_witnesses, lambda: _lean_pruning("conditioned", "desideratum"), raises=ValueError)),
     "tensor_engine.claims.solver_certificates:_lean_pruning.<locals>.removed_index": Plant(
-        lambda: _lean_pruning("moe", "alternative",
+        lambda: _lean_pruning("routed", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
-        lambda: _lean_pruning("moe", "alternative"), raises=ValueError),
+        lambda: _lean_pruning("routed", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [
