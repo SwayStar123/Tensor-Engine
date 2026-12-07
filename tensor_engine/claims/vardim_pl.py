@@ -423,10 +423,10 @@ VARDIM_INITIAL_SCALARS_BALANCED_RATE = Claim(
         "VarDim+ with Gaussian initial vectors and initial scalars near c0, as a rate uniform in the registers "
         "(against TP2 VarDim+ [F:577-636] under [F:298-301], TP3 [A:366-379] with [A:31], [A:311]). "
         + _SCALARS_SETUP +
-        "For every jointly PL test, class c and tolerance eps > 0 there is delta > 0 such that, at every order s and "
+        "For every jointly PL test, class c, tolerance eps > 0 and order s there are delta > 0 and K such that, "
         "uniformly on each balanced box, the seed draws for which SOME register within delta of c0 moves the class "
         "average eps away from the decoded frozen class-row limit of E.setScalars c0 at the profile's own ratios "
-        "have outer probability O((min n)^-s); the set need not be measurable. Proof: clip at U, the clipping error "
+        "have outer probability at most K (min n)^-s; the set need not be measurable. Proof: clip at U, the clipping error "
         "is small uniformly over registers in a ball off an O((min n)^-s) event (grid of mesh 1/min n, P68 (27)), "
         "the clipped average is Lipschitz in the registers on the operator event, and "
         "vardim_feedback_balanced_rate at c0. Differences: a moving limit (no ratio convergence) and a rate, "
@@ -456,7 +456,7 @@ VARDIM_INITIAL_SCALARS_AS_OF_SUMMABLE = Claim(
         "external parameters Theta_m track their limits frozen at c0 at the profile's own ratios. TP assumes "
         "ratio convergence and states a.s. along every schedule, which fails without some summability "
         "(vardim_slow_min_not_as). Proof: Borel-Cantelli on the outer bad sets (no measurability needed) at "
-        "tolerances 1/(j+1), intersected with theta_m -> c0. Witness "
+        "tolerances 1/(j+1), intersected with theta_m -> c0. Witness for the class-average clause "
         "(VardimReal.VarDimWitness.random_scalars_alternating): the seeds of vardim_initial_scalars_as on the "
         "widths (m + 1, (m + 1)(1 + m mod 2)), whose ratios do not converge."),
     terms=(),
@@ -522,12 +522,13 @@ VARDIM_INITIAL_SCALARS_AS = Claim(
         "convergent external parameters converge too. Differences: a.s. needs the summability (TP's a.s. along "
         "every ratio schedule fails, vardim_slow_min_not_as); " + _SCALARS_DIFF + " Proof: "
         "vardim_initial_scalars_as_of_summable on the eventually balanced schedule (eventually min n >= a w), and "
-        "the frozen limit is continuous in the ratios. Witness (VardimReal.VarDimWitness.random_scalars): the "
+        "the frozen limit is continuous in the ratios. Witness for the class-average clause "
+        "(VardimReal.VarDimWitness.random_scalars): the "
         "two-class seeds with a mean-1 input, r = 3, register 2 read by the encoded instruction 3, widths m, under "
         "the independent coupling with registers moved on an arbitrary set of draws."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T r : ℕ}
   (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
   ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ},
   (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
