@@ -60,7 +60,7 @@ def test_every_pair_of_llamas_stream_reaches_shares_a_term(steps):
     torch_names = {traced.engine_name(n): n for n, _ in model0.named_parameters()}
     params = {op.output.name: torch_names[op.param.name] for op in graph.ops if op.param is not None}
     carriers = [params[r.crossover.tensor] for r in reached]
-    assert len(set(carriers)) == len(reached) > 1     # one distinct parameter per mixed reach the derivation reports
+    assert len(set(carriers)) == len(reached) == 5    # one distinct parameter per mixed reach the derivation reports
     tokens = coord.draw_tokens(cfg, "cpu")
     inputs, targets = tokens[:, :-1], tokens[:, 1:]
     changes = {}
