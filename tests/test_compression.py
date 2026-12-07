@@ -7,8 +7,8 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.attend import attend_moments
-from tensor_engine.assumptions import (AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, SPREAD_POOLING, WEIGHTS_APART,
-                                       Decision)
+from tensor_engine.assumptions import (AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, POOL_KEEPS_A_BLOCK,
+                                       SPREAD_POOLING, WEIGHTS_APART, Decision)
 from tensor_engine.claims import CONVEX_COMBINATION_DIAMETER
 
 import math
@@ -245,6 +245,24 @@ def test_pool_derivation_states_spread_pooling_and_reads_the_compression_axis():
     h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
     g.loss(g.linear(g.linear(h, d, "W_v"), g.dim("classes"), "W_out"))
     assert r["W_v"].eps == parameterize(derive_for(g, ADAM), ADAM)["W_v"].eps
+
+
+def test_a_pool_states_it_keeps_a_block_only_where_its_block_grows():
+    """`POOL_KEEPS_A_BLOCK`: no count of positions proves floor(T / r) >= 1 for a block growing along compression, so
+    the derivation states it and what is read past the pool rests on it (no read unproven, `solve.unproven_edges`); a
+    block of fixed extent states nothing; the executor refuses a pool holding no block."""
+    from tensor_engine.primitives.pool import conformance_graph
+    from tensor_engine.solve import unproven_edges
+    graph = conformance_graph()
+    assert POOL_KEEPS_A_BLOCK in derive_for(graph, ADAM).stated and not unproven_edges(graph)
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", g.dim("feats"), encoding="dense")
+    y = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), g.dim("block", base_size=4), "pooled")
+    g.loss(g.linear(y, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    assert POOL_KEEPS_A_BLOCK not in derive_for(g, ADAM).stated
+    with pytest.raises(ValueError, match="hold no block"):
+        pool(torch.zeros(1, 3, 2), torch.zeros(1, 3, 2), 4)
 
 
 # ----- keymask: torch computation --------------------------------------------------------------------------------------

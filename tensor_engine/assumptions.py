@@ -904,6 +904,12 @@ NONEMPTY_SELECTION = Stated(
     "one entry at the base build and at every executed extent: the graph declares no base extent to check it against "
     "(a declared one is checked, `reshape._effective_selection`; the executor refuses an empty output).")
 
+POOL_KEEPS_A_BLOCK = Stated(
+    "pool keeps a block",
+    "A softmax pool whose block r has no fixed extent (it grows along a scaling axis) keeps at least one block at "
+    "every executed extent, r <= T: floor(T / r) >= 1 follows from no count of positions, and what is read past the "
+    "pool rests on it (`index_maps.IndexMap.kept`; the executor refuses an empty pool, `pool.blocks`).")
+
 SELECTION_ENERGY = Stated(
     "selection energy",
     "For a reshape selection, the energy of the selected entries, counting copies, is at least c times the "

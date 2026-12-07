@@ -116,9 +116,11 @@ class Map:
 @dataclass(frozen=True)
 class IndexMap:
     """`Primitive.index_map`: per input its `Map`; ``rows``: with every input read at its own position, the distinct
-    rows of a fixed table it also reads by position (1: none; None: uncounted, or fresh randomness)."""
+    rows of a fixed table it also reads by position (1: none; None: uncounted, or fresh randomness); ``kept``: the
+    output keeps a position at every executed extent, stated by its op where not proven (`kept_unproven`)."""
     inputs: tuple[Map, ...]
     rows: int | None = 1
+    kept: bool = False
 
 
 def unknown(op: Op) -> IndexMap:
@@ -540,6 +542,13 @@ def _at_least(extent, c: int) -> bool:
     return _ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
 
 
+def kept_unproven(graph: Graph, op: Op) -> bool:
+    """Whether ``op``'s output, which its op keeps a position of (`IndexMap.kept`), is not proven to have one at every
+    shape: the floor `_floors` gives it then rests on the op's stated premise."""
+    span = _spans(graph)[op.output]
+    return span is not FREE and (span is None or not _at_least(span, 1))
+
+
 # ----- what the loss reads (backward) ---------------------------------------------------------------------------------
 def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
     """Per input of ``op``, what its `Primitive.index_map` reads of it for the output's ``out``, at every length."""
@@ -554,15 +563,21 @@ def _spans(graph: Graph) -> dict:
 
 def _floors(graph: Graph, spans: dict) -> dict:
     """Per tensor, a lower bound on its position count, as an expression in the free counts (None: no positions). An
-    underived input's is a free count; an op's underived axis has an input's where it keeps its positions, one where
-    it regroups or covers with windows an input's that has one."""
+    underived input's is a free count; an op's derived axis an input's of that extent (the same count), else its
+    `_Bound`; an underived one an input's where it keeps its positions, one where it regroups or covers with windows an
+    input's that has one; either at least one where the op keeps one (`IndexMap.kept`)."""
     def least(op, ins):
         from .primitives import of
-        if spans[op.output] is not None:
-            return None if spans[op.output] is FREE else _Bound(spans[op.output])
+        m, span = of(op).index_map(op), spans[op.output]
+        if span is FREE:
+            return None
+        if span is not None:
+            found = next((n for x, n in zip(op.inputs, ins) if n is not None and spans[x] == span), _Bound(span))
+            return ("max", found, 1) if m.kept else found
         # a kept input's positions are the output's; a regroup or covering windows leave at least one
-        found = [n if m.keeps else ("min", n, 1) for m, n in zip(of(op).index_map(op).inputs, ins)
-                 if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))]
+        found = [n if x.keeps else ("min", n, 1) for x, n in zip(m.inputs, ins)
+                 if n is not None and (x.keeps or x.kind == "regroup" or x.positions == ("window", True))]
+        found += [1] if m.kept else []
         return 0 if not found else found[0] if len(found) == 1 else ("max", *found)
     return dataflow.forward(graph, "position floors", lambda t: None if spans[t] is FREE else _Count(t.name)
                             if spans[t] is None else _Bound(spans[t]), least)
