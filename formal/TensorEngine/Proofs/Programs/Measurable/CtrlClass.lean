@@ -128,6 +128,7 @@ theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ θ f
     exact ⟨A * subquadM 0 (Bf * cBeta β * √(qStar mat tr σ φ (limLaw mat tr σ φ θ k)) ^ β) β, _, β, h0, h2,
       fun u => (abs_smoothK_ctrl_le (abs_snoc_ctrl_le hA hBf h0.le h) hBf h0 h2 (Nat.cast_nonneg _)
         (norm_regVec_le h1 _) le_rfl (Real.sqrt_nonneg _) le_rfl u).trans_eq (by ring)⟩
+  comp_mem hf r hr := hf.comp r hr
   envelope {k f} hf hfc r B s₀ S hs₀ := by
     obtain ⟨β, h0, h2, hb⟩ := hfc.exists_bound
     obtain ⟨A, Bf, hA, hBf, h⟩ := hb β le_rfl

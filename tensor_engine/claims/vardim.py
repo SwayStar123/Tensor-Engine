@@ -23,6 +23,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
     "TensorEngine.Proofs.VardimRate.BorelWitness",
     "TensorEngine.Proofs.VardimRate.GaussianRow",
+    "TensorEngine.Proofs.VardimRate.BorelLocal",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -1609,6 +1610,37 @@ VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE = Claim(
 """,
 )
 
+
+VARDIM_BOREL_LOCAL_RATE = Claim(
+    name="vardim_borel_local_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Moment-free NETSOR⊤ programs at variable widths with any transposes and matrix reuse, constant initial "
+        "vectors, Borel polynomially bounded gates σ_k φ_k and a Borel polynomially bounded test ψ (TP2 [F:520-541], "
+        "TP3 [A:356-364] without their Gaussian inputs; no continuity). For ratios ρ ∈ (0, ∞)^C, ε > 0 and every s "
+        "there are a neighbourhood U of ρ and one K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − μ^ρ ψ_c| ≥ ε) ≤ K (min n)⁻ˢ at "
+        "every positive profile n whose minimum-normalised ratios n/min n lie in U. μ^ρ is the population "
+        "regression law of the padded square program (P76's μ_T) at class scales σ_c = √(ρ_w/ρ_s) (w the class's "
+        "input window, s its matrix's source) and cross scales θ_k = √(ρ_in/ρ_out); its identification with TP's "
+        "N(μ, Σ) of `eqn:extendedMuSigmaCDC` is not part of this claim. Versus TP2/TP3: a tail of every order, "
+        "uniform near ρ, in place of almost-sure convergence along ratio-convergent schedules (almost-sure "
+        "convergence follows only on schedules with Σ (min n)⁻ˢ < ∞). K is not explicit."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+  (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ →
+  Programs.Measurable.PolyBounded ψ → ∀ ε > (0 : ℝ), ∀ s : ℕ,
+  ∃ U ∈ 𝓝 ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) → VardimRate.minimumRatios n ∈ U →
+    VardimReal.law S n {W | ε ≤ |VardimRate.executedAverage S n c ψ W -
+      ∫ u, VardimReal.Forward.classTest S c ψ u ∂Programs.Measurable.limLaw S.mat S.tr
+        (fun a => VardimReal.Forward.localScale S ρ (Programs.cls S.mat S.tr a)) (VardimReal.Forward.rowGate S T)
+        (VardimReal.Forward.localTheta S ρ) T|} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
@@ -1629,7 +1661,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_SHARED_INNOVATIONS_AS, VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS, VARDIM_SHARED_VS_PRODUCT,
           VARDIM_SHARED_INNOVATIONS_RATE, VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
           VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS,
-          VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE)
+          VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",

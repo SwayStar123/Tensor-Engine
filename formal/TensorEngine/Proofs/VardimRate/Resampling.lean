@@ -3,7 +3,6 @@ import TensorEngine.Proofs.Programs.General.Special
 import TensorEngine.Proofs.Programs.Measurable.RegressionForm
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.TransposeBounds.Chronology
-import TensorEngine.Proofs.VardimRate.Defs
 import TensorEngine.Proofs.VardimReal.RealRecursion
 
 open MeasureTheory Finset
@@ -65,23 +64,24 @@ def cropHistory (n : C → ℕ) {k : ℕ} (G : Seeds n k) (t : Fin k) (i : ℕ) 
 def rowGate (T k : ℕ) (u : Fin k → ℝ) : ℝ :=
   if k < T then S.rowInput u k else 0
 
-/-- Padding the query preserves its source-normalized inner products within each matrix. -/
+/-- The padded query: √q/√n_s times the row input on the rows of its class (s the source of its matrix), so the
+    square product (1/√q) W x̃ is the fan-in-normalized product in either orientation. -/
 def paddedInput (T : ℕ) (n : C → ℕ) : GenX.InMap :=
   fun {q} k G i => if i.val < n (S.inputClass k) then
-    (Real.sqrt q / Real.sqrt (n (S.inputClass k))) * rowGate S T k (G i) else 0
+    (Real.sqrt q / Real.sqrt (n (S.source (S.mat k)))) * rowGate S T k (G i) else 0
 
 private theorem xin_paddedInput {T k : ℕ} (P : MeasProgram S T)
     (hk : k < T) (n : C → ℕ) (G : Seeds n k) (j : Fin (outerWidth n)) :
     GenX.xin (paddedInput S T n) G k j =
       if j.val < n (S.inputClass k) then
-        scale (n (S.inputClass k)) (outerWidth n) * input S n (cropHistory S n G) j else 0 := by
+        scale (n (S.source (S.mat k))) (outerWidth n) * input S n (cropHistory S n G) j else 0 := by
   simp only [GenX.xin, dite_eq_left le_rfl, Fin.castLE_refl, paddedInput]
   by_cases hj : j.val < n (S.inputClass k)
   · simp only [if_pos hj, rowGate, if_pos hk, scale, Real.sqrt_div (Nat.cast_nonneg _),
       input, Spec.rowInput]
     -- Moment freedom lets the rectangular query use the square query's zero moment vector.
     rw [P.momentFree k hk (fun b => moments S n (cropHistory S n G) b) 0]
-    apply congrArg (fun u => (Real.sqrt (outerWidth n) / Real.sqrt (n (S.inputClass k))) *
+    apply congrArg (fun u => (Real.sqrt (outerWidth n) / Real.sqrt (n (S.source (S.mat k)))) *
       (S.σ k * S.φ k 0 u))
     funext t
     rw [dif_pos t.isLt]
@@ -124,37 +124,67 @@ private theorem crop_linear {T k : ℕ} (P : MeasProgram S T)
       rw [← hscale]
       ring
 
-theorem crop_execution {T k : ℕ} (P : MeasProgram S T)
-    (hf : S.Forward T) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c)
+/-- The transposed use: the target rows of the square transpose product are the rectangular one. -/
+private theorem crop_linearT {T k : ℕ} (P : MeasProgram S T)
+    (hk : k < T) (htr : S.tr k = true) (n : C → ℕ) (hn : ∀ c, 0 < n c)
+    (W : Idx S.M (outerWidth n) → ℝ) (G : Seeds n k) (i : Fin (n (S.source (S.mat k)))) :
+    Ops.linearT (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k))
+        (GenX.xin (paddedInput S T n) G k) (rowIndex n (S.source (S.mat k)) i) =
+      Ops.linearT (factor S n (S.mat k)) (matrix S (cropWeights S n W) (S.mat k))
+        (fun j => input S n (cropHistory S n G) j) i := by
+  let c := S.target (S.mat k)
+  let q := outerWidth n
+  let σ := scale (n (S.source (S.mat k))) q
+  let a := fun j => blk W (S.mat k) j (rowIndex n (S.source (S.mat k)) i)
+  let x := input S n (cropHistory S n G)
+  have hc : S.inputClass k = c := by simp [Spec.inputClass, htr, c]
+  have hle : n c ≤ q := Finset.le_sup (mem_univ c)
+  have hscale : σ * (1 / Real.sqrt q) = factor S n (S.mat k) :=
+    (factor_ratio ((hn (S.source (S.mat k))).trans_le (Finset.le_sup (mem_univ _)))).symm
+  simp only [Ops.linearT_apply, xin_paddedInput S P hk n G, hc, ite_mul, zero_mul]
+  change (∑ j : Fin q, if j.val < n c then σ * x j * a j else 0) * (1 / Real.sqrt q)
+    = (∑ j : Fin (n c), x j * a (Fin.castLE hle j)) * factor S n (S.mat k)
+  rw [sum_pad hle, ← hscale, Finset.sum_mul, Finset.sum_mul]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  simp only [Fin.coe_castLE]
+  ring
+
+/-- Cropping the square padded program with the transposes tr of S below T executes S. -/
+theorem crop_execution {T k : ℕ} (P : MeasProgram S T) {tr : ℕ → Bool}
+    (htr : ∀ k < T, tr k = S.tr k) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c)
     (W : Idx S.M (outerWidth n) → ℝ) :
-    cropHistory S n (GenX.gvarsT S.mat (fun _ => false) (paddedInput S T n) (outerWidth n) k W) =
+    cropHistory S n (GenX.gvarsT S.mat tr (paddedInput S T n) (outerWidth n) k W) =
       execute S n (cropWeights S n W) k := by
   induction k with
   | zero => exact funext fun t => t.elim0
   | succ k ih =>
     have hlt : k < T := hk
-    have htr := hf k hlt
-    let G := GenX.gvarsT S.mat (fun _ => false) (paddedInput S T n) (outerWidth n) k W
+    let G := GenX.gvarsT S.mat tr (paddedInput S T n) (outerWidth n) k W
     have hG : cropHistory S n G = execute S n (cropWeights S n W) k := ih (Nat.le_of_succ_le hk)
     funext t
     refine Fin.lastCases ?_ (fun s => ?_) t
     · rw [execute, Fin.snoc_last, ← hG]
-      let y := Ops.linear (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k))
-        (GenX.xin (paddedInput S T n) G k)
-      have hout : S.outputClass k = S.target (S.mat k) := by simp [Spec.outputClass, htr]
-      -- Both histories extend the new target vector by zero on natural coordinates.
+      let x := GenX.xin (paddedInput S T n) G k
+      let y := if S.tr k then Ops.linearT (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k)) x
+        else Ops.linear (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k)) x
+      -- Both histories extend the new output vector by zero on natural coordinates.
       calc
         _ = eg (fun i : Fin (n (S.outputClass k)) => y (rowIndex n (S.outputClass k) i)) := by
           funext i
           by_cases hi : i < n (S.outputClass k)
-          · simp only [cropHistory, Fin.val_last, eg, dif_pos hi, GenX.gvarsT, Fin.snoc_last,
-              Bool.false_eq_true, ite_false, y, G]
+          · simp only [cropHistory, Fin.val_last, eg, dif_pos hi, GenX.gvarsT, Fin.snoc_last, htr k hlt, y, x, G]
           · simp only [cropHistory, Fin.val_last, eg, dif_neg hi]
         _ = _ := by
-          rw [hout]
-          simp only [next, htr, Bool.false_eq_true, ite_false]
-          apply congrArg (fun v : Fin (n (S.target (S.mat k))) → ℝ => eg v)
-          exact funext fun i => crop_linear S P hlt htr n hn W G i
+          unfold next
+          cases h : S.tr k
+          · have hout : S.outputClass k = S.target (S.mat k) := by simp [Spec.outputClass, h]
+            simp only [y, h, Bool.false_eq_true, ite_false]
+            rw [hout]
+            exact congrArg eg (funext fun i => crop_linear S P hlt h n hn W G i)
+          · have hout : S.outputClass k = S.source (S.mat k) := by simp [Spec.outputClass, h]
+            simp only [y, h, ite_true]
+            rw [hout]
+            exact congrArg eg (funext fun i => crop_linearT S P hlt h n hn W G i)
     · rw [execute, Fin.snoc_castSucc]
       refine Eq.trans ?_ (congrFun hG s)
       funext i
@@ -168,8 +198,9 @@ theorem crop_execution {T k : ℕ} (P : MeasProgram S T)
 def prefixRows {T : ℕ} (k : ℕ) {n : C → ℕ} (E : Seeds n T) : Seeds n k :=
   fun i t => eg (E i) t
 
-def resampled (n : C → ℕ) (T k : ℕ) (E : Seeds n T) : Seeds n k :=
-  GenX.resGen S.mat (fun _ => false) (paddedInput S T n) k (prefixRows (n := n) k E)
+/-- The resampled rows of the square padded program with transposes tr. -/
+def resampled (tr : ℕ → Bool) (n : C → ℕ) (T k : ℕ) (E : Seeds n T) : Seeds n k :=
+  GenX.resGen S.mat tr (paddedInput S T n) k (prefixRows (n := n) k E)
 
 theorem measurable_rowGate {T : ℕ} (P : MeasProgram S T) (a : ℕ) : Measurable (rowGate S T a) := by
   unfold rowGate Spec.rowInput
@@ -228,18 +259,18 @@ theorem measurable_execute {T : ℕ} (P : MeasProgram S T) (n : C → ℕ) {k : 
         | exact (measurable_pi_apply _).mul (hI _)
     · simpa only [execute, Fin.snoc_castSucc] using hH j i
 
-/-- P72 Lemma 6, (21) specialized to forward queries, including singular empirical histories. -/
-theorem resampled_law {T k : ℕ} (P : MeasProgram S T)
-    (hf : S.Forward T) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
-    (law S n).map (fun W => execute S n W k) =
-      (Limits.weightLaw (outerWidth n) T).map (fun E => cropHistory S n (resampled S n T k E)) := by
+/-- P72 Lemma 6, (21), with the transposes tr of S below T, including singular empirical histories. -/
+theorem resampled_law {T k : ℕ} (P : MeasProgram S T) {tr : ℕ → Bool}
+    (htr : ∀ k < T, tr k = S.tr k) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
+    (law S n).map (fun W => execute S n W k) = (Limits.weightLaw (outerWidth n) T).map
+      (fun E => cropHistory S n (resampled S tr n T k E)) := by
   let q := outerWidth n
   let X : GenX.InMap := paddedInput S T n
-  let g := GenX.gvarsT S.mat (fun _ => false) X q k
-  let r := GenX.resGen S.mat (fun _ => false) X (n := q) k
+  let g := GenX.gvarsT S.mat tr X q k
+  let r := GenX.resGen S.mat tr X (n := q) k
   have hX : GenX.Meas X := measurable_paddedInput S P n
-  have hg : Measurable g := ClipMom.measurable_gvarsT (mat := S.mat) (tr := fun _ => false) hX k
-  have hr : Measurable r := GenX.measurable_resGen S.mat (fun _ => false) X hX k
+  have hg : Measurable g := ClipMom.measurable_gvarsT (mat := S.mat) (tr := tr) hX k
+  have hr : Measurable r := GenX.measurable_resGen S.mat tr X hX k
   have hw : Measurable (cropWeights S n) := measurable_pi_iff.2 fun _ => measurable_pi_apply _
   have hexec : Measurable (fun W => execute S n W k) := measurable_execute S P n hk
   have hc : Measurable (cropHistory S n (k := k)) := by
@@ -262,11 +293,11 @@ theorem resampled_law {T k : ℕ} (P : MeasProgram S T)
     _ = ((matsLaw S.M q).map g).map (cropHistory S n) := by
       rw [Measure.map_map hc hg]
       exact congrArg (fun f => (matsLaw S.M q).map f)
-        (funext fun W => (crop_execution S P hf hk n hn W).symm)
+        (funext fun W => (crop_execution S P htr hk n hn W).symm)
     -- Apply exact square resampling before discarding the padded history coordinates.
     _ = ((Limits.weightLaw q k).map r).map (cropHistory S n) :=
       congrArg (Measure.map (cropHistory S n (k := k)))
-        (GenX.resampleGen_law S.mat (fun _ => false) X hX (n := q) k)
+        (GenX.resampleGen_law S.mat tr X hX (n := q) k)
     _ = (Limits.weightLaw q k).map (cropHistory S n ∘ r) := Measure.map_map hc hr
     -- The first k columns of the horizon-T array have exactly the width-q, length-k law.
     _ = _ := by
@@ -274,7 +305,7 @@ theorem resampled_law {T k : ℕ} (P : MeasProgram S T)
         StableDeg.weightLaw_map_firstCols]
 
 def sampleGram (n : C → ℕ) (T k : ℕ) (E : Seeds n T) : ℕ → ℕ → ℝ :=
-  GenX.empGram (paddedInput S T n) (resampled S n T k E)
+  GenX.empGram (paddedInput S T n) (resampled S (fun _ => false) n T k E)
 
 def sampleFactor (n : C → ℕ) (T k : ℕ) (E : Seeds n T) (a b : Fin k) : ℝ :=
   cholRec S.mat (sampleGram S n T k E) a b
@@ -282,7 +313,7 @@ def sampleFactor (n : C → ℕ) (T k : ℕ) (E : Seeds n T) (a b : Fin k) : ℝ
 /-- P72 (22) in orthogonal innovation coordinates, before cropping the output class. -/
 theorem resampled_row (n : C → ℕ) {T k : ℕ} (hk : k ≤ T) (E : Seeds n T)
     (i : Fin (outerWidth n)) :
-    resampled S n T k E i = mv (sampleFactor S n T k E) (prefixRows (n := n) k E i) := by
+    resampled S (fun _ => false) n T k E i = mv (sampleFactor S n T k E) (prefixRows (n := n) k E i) := by
   classical
   let X : GenX.InMap := paddedInput S T n
   let U := prefixRows (n := n) k E

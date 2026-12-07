@@ -36,8 +36,8 @@ theorem rate_of_prefixInvariant (hφm : ∀ a, Measurable (φ a)) {T : (k : ℕ)
     (hψm : Measurable ψ) (hψ : T K ψ) {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
       {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} := fun s => by
-  obtain ⟨C, hC, h⟩ := hI.rate ψ hψm hψ () ε hε s
-  refine ⟨C, hC, fun n hn => le_of_eq_of_le ?_ (h ⟨n, hn⟩)⟩
+  obtain ⟨C, hC, h⟩ := hI.rate ψ hψm hψ () (fun u v h => congrArg ψ (funext fun j => h j rfl)) ε hε s
+  refine ⟨C, hC, fun n hn => le_of_eq_of_le ?_ (Filter.eventually_top.1 h ⟨n, hn⟩)⟩
   show matsLaw M n _ = Limits.weightLaw n K (devEvent (squareDesign hφm) K ⟨n, hn⟩ () ψ ε)
   set B : Set (Fin n → Fin K → ℝ) := {G | ε ≤ |(n : ℝ)⁻¹ * ∑ i, ψ (G i) - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|}
   have hB : MeasurableSet B := measurableSet_le measurable_const (continuous_abs.measurable.comp

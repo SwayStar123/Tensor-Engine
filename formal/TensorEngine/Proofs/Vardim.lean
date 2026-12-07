@@ -268,4 +268,8 @@ theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_ide
     VardimRate.stepGate_not_pl,
     fun _ hε s => VardimRate.step_forward_rate hε s, fun μ W hW hlaw => VardimRate.step_as μ W hW hlaw⟩
 
+theorem vardim_borel_local_rate_identity_holds : vardim_borel_local_rate_identity :=
+  fun S _ hmf hm hφ _ hρ c _ hψm hψ _ hε s =>
+    VardimReal.Forward.vardim_borel_local_rate S hρ ⟨hmf, hm⟩ hφ c hψm hψ hε s
+
 end TensorEngine

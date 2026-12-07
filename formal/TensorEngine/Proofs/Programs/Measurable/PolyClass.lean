@@ -42,6 +42,7 @@ theorem polyClass (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (�
   inp_mem := polyBounded_inp hφ
   integrable hf hfb := (polyMoments_limLaw hφm hφ _).integrable hf.aestronglyMeasurable hfb
   smoothStar_mem _ hfb := polyBounded_smoothStar hφ hfb
+  comp_mem hf r hr := hf.comp r hr
   envelope {k f} hf hfb r B s₀ S hs₀ := by
     obtain ⟨A, hA, p, hp⟩ := hfb.exists_nonneg
     have hf' := abs_comp_snoc_le hA hp

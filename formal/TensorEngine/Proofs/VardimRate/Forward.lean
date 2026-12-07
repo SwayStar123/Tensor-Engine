@@ -48,11 +48,14 @@ theorem sampleGram_eq_linearAverage (hf : S.Forward T) {k : ℕ} (hk : k < T) {a
   have hr : r ^ 2 = (outerWidth n : ℝ) / n c := by
     simp only [r, div_pow, Real.sq_sqrt (Nat.cast_nonneg (outerWidth n)),
       Real.sq_sqrt (Nat.cast_nonneg (n c))]
-  let G := resampled S n T k E
+  let G := resampled S (fun _ => false) n T k E
   -- Each padded input carries one width factor on the active rows.
   have hx (j : ℕ) (hj : j ≤ k) (hc : S.inputClass j = c) (i : Fin (outerWidth n)) :
       GenX.xin (paddedInput S T n) G j i = if i.val < n c then r * x j (G i) else 0 := by
-    simp only [GenX.xin, dif_pos hj, paddedInput, hc, r, x, inp, one_mul]
+    have hs : S.source (S.mat j) = c := by
+      rw [← hc]
+      simp [Spec.inputClass, hf j (hj.trans_lt hk)]
+    simp only [GenX.xin, dif_pos hj, paddedInput, hc, hs, r, x, inp, one_mul]
   have hprod (i : Fin (outerWidth n)) :
       GenX.xin (paddedInput S T n) G a i * GenX.xin (paddedInput S T n) G b i =
         if i.val < n c then r ^ 2 * gramTest S T k a b (G i) else 0 := by
@@ -81,8 +84,8 @@ private theorem sampleFactor_succ_entry (n : C → ℕ) {k : ℕ} (E : Seeds n T
     sampleFactor S n T (k + 1) E a t = cholRec S.mat (sampleGram S n T k E) a t := by
   -- Dropping the last innovation column recovers the same prefix of E.
   have hx (b : ℕ) (hb : b ≤ k) :
-      GenX.xin (paddedInput S T n) (resampled S n T (k + 1) E) b =
-        GenX.xin (paddedInput S T n) (resampled S n T k E) b :=
+      GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T (k + 1) E) b =
+        GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T k E) b :=
     StableDeg.xin_resGen_succ S.mat (fun _ => false) (X := paddedInput S T n)
       hb (prefixRows (n := n) (k + 1) E)
   -- Row a reads only inner products of inputs through a, including the case a = k.
@@ -182,15 +185,15 @@ theorem classTest_pl (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.Pseudo
   gcongr
   exacts [hm u, hm v, hm _]
 
-theorem measurable_cropped_resampled (P : MeasProgram S T) (n : C → ℕ) :
-    Measurable (fun E : Seeds n T => cropHistory S n (resampled S n T T E)) := by
+theorem measurable_cropped_resampled (P : MeasProgram S T) (tr : ℕ → Bool) (n : C → ℕ) :
+    Measurable (fun E : Seeds n T => cropHistory S n (resampled S tr n T T E)) := by
   have hX := measurable_paddedInput S P n
   -- Restrict the innovations to the prefix expected by the resampling map.
   have hpref : Measurable (prefixRows (T := T) (n := n) T) :=
     measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun t =>
       (continuous_eg (k := T) t).measurable.comp (measurable_pi_apply i)
-  have hres : Measurable (resampled S n T T) :=
-    (GenX.measurable_resGen S.mat (fun _ => false) (paddedInput S T n) hX T).comp hpref
+  have hres : Measurable (resampled S tr n T T) :=
+    (GenX.measurable_resGen S.mat tr (paddedInput S T n) hX T).comp hpref
   refine measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i => ?_
   -- On an active output row the width bound supplies the index for the projection.
   by_cases hi : i < n (S.outputClass t)
@@ -203,7 +206,7 @@ theorem measurable_cropped_resampled (P : MeasProgram S T) (n : C → ℕ) :
 omit [Nonempty C] in
 /-- On each class row, cropping keeps exactly the coordinates selected by the test. -/
 theorem empiricalAverage_crop_resampled (n : C → ℕ) (E : Seeds n T) (c : C) (ψ : (Fin T → ℝ) → ℝ) :
-    empiricalAverage S n (cropHistory S n (resampled S n T T E)) c ψ =
+    empiricalAverage S n (cropHistory S n (resampled S (fun _ => false) n T T E)) c ψ =
       linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E := by
   unfold empiricalAverage linearAverage
   apply congrArg (fun x : ℝ => x / n c)
@@ -217,7 +220,7 @@ theorem empiricalAverage_crop_resampled (n : C → ℕ) (E : Seeds n T) (c : C) 
     -- Both embeddings select the same natural coordinate in the padded array.
     have hrow : rowIndex n (S.outputClass t) ⟨i, hi⟩ = rowIndex n c i := Fin.ext rfl
     simpa only [history, if_pos ht, cropHistory, dif_pos hi] using
-      congrArg (fun j : Fin (outerWidth n) => resampled S n T T E j t) hrow
+      congrArg (fun j : Fin (outerWidth n) => resampled S (fun _ => false) n T T E j t) hrow
   · simp only [history, if_neg ht]
 
 omit [Fintype C] [Nonempty C] in
@@ -253,8 +256,8 @@ theorem executed_deviation_eq (P : MeasProgram S T) (hf : S.Forward T) (c : C)
     ((measurable_empiricalAverage_history S n c hψ).sub_const a).abs
   -- Evaluate the common history law on the deviation set and identify its seed preimage.
   change law S n ((fun W => execute S n W T) ⁻¹' B) = _
-  rw [← Measure.map_apply (measurable_execute S P n le_rfl) hB, resampled_law S P hf le_rfl n hn,
-    Measure.map_apply (measurable_cropped_resampled S P n) hB]
+  rw [← Measure.map_apply (measurable_execute S P n le_rfl) hB,
+    resampled_law S P (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl n hn, Measure.map_apply (measurable_cropped_resampled S P _ n) hB]
   simp only [B, Set.preimage_ofPred_eq, empiricalAverage_crop_resampled, Real.norm_eq_abs]
 
 /-- P72 (26) for the executed test against the triangular Gaussian reference. -/

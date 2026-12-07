@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.Programs.Degenerate.RankAny
 import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Measurable.PopGS
+import TensorEngine.Proofs.VardimRate.Defs
 import TensorEngine.Proofs.VardimRate.Resampling
 import TensorEngine.Proofs.VardimReal.L2Tendsto
 import TensorEngine.Proofs.VardimReal.RealRowLip
@@ -219,7 +220,7 @@ theorem forward_zero_pivot_identity (P : PLProgram S T L p) (hf : S.Forward T) {
 
 private theorem ae_crop_mem_execute_range (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ}
     (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c) (hgate : ∀ a, Continuous (rowGate S T a)) :
-    ∀ᵐ E ∂Limits.weightLaw (outerWidth n) T, cropHistory S n (resampled S n T k E) ∈
+    ∀ᵐ E ∂Limits.weightLaw (outerWidth n) T, cropHistory S n (resampled S (fun _ => false) n T k E) ∈
       Set.range (fun W => execute S n W k) := by
   have hX : GenX.Meas (paddedInput S T n) := by
     intro q a
@@ -232,7 +233,7 @@ private theorem ae_crop_mem_execute_range (P : PLProgram S T L p) (hf : S.Forwar
   have hpre : Measurable (prefixRows (T := T) (n := n) k) :=
     measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun t =>
       (continuous_eg (k := T) t).measurable.comp (measurable_pi_apply i)
-  have hres : Measurable (resampled S n T k) :=
+  have hres : Measurable (resampled S (fun _ => false) n T k) :=
     (GenX.measurable_resGen S.mat (fun _ => false) (paddedInput S T n) hX k).comp hpre
   have hcrop : Measurable (cropHistory S n (k := k)) := by
     refine measurable_pi_iff.2 fun t => measurable_pi_iff.2 fun i => ?_
@@ -251,19 +252,19 @@ private theorem ae_crop_mem_execute_range (P : PLProgram S T L p) (hf : S.Forwar
     exact MeasurableSet.iUnion fun j => (hK j).measurableSet
   -- Equality of the history laws now gives an executing weight array for almost every crop.
   have hmem := ae_map_mem_range (μ := law S n) hr he.measurable.aemeasurable
-  rw [resampled_law S P.toMeas hf hk n hn] at hmem
+  rw [resampled_law S P.toMeas (tr := fun _ => false) (fun k hk => (hf k hk).symm) hk n hn] at hmem
   exact ae_of_ae_map (hcrop.comp hres).aemeasurable hmem
 
 private theorem xin_of_crop_eq_execute (P : PLProgram S T L p) {a k : ℕ} (ha : a < k)
     (hk : k ≤ T) {n : C → ℕ} (G : Seeds n k) (W : WIdx S n → ℝ)
     (hG : execute S n W k = cropHistory S n G) (i : Fin (outerWidth n)) :
     GenX.xin (paddedInput S T n) G a i =
-      (if i.val < n (S.inputClass a) then Real.sqrt (outerWidth n) / Real.sqrt (n (S.inputClass a))
+      (if i.val < n (S.inputClass a) then Real.sqrt (outerWidth n) / Real.sqrt (n (S.source (S.mat a)))
        else 0) * input S n (execute S n W a) i := by
   have haT : a < T := ha.trans_le hk
   by_cases hi : i.val < n (S.inputClass a)
   · simp only [GenX.xin, dif_pos ha.le, paddedInput, if_pos hi, rowGate, if_pos haT]
-    apply congrArg (fun x : ℝ => (Real.sqrt (outerWidth n) / Real.sqrt (n (S.inputClass a))) * x)
+    apply congrArg (fun x : ℝ => (Real.sqrt (outerWidth n) / Real.sqrt (n (S.source (S.mat a)))) * x)
     unfold Spec.rowInput input
     rw [P.momentFree a haT (fun b => moments S n (execute S n W a) b) 0 _]
     apply congrArg (fun v : Fin a → ℝ => S.σ a * S.φ a 0 v)
@@ -306,7 +307,7 @@ theorem ae_sample_zero_pivot (P : PLProgram S T L p) (hf : S.Forward T)
   obtain ⟨b, hb, hcomb⟩ := forward_zero_pivot_identity S P hf huT (hstage.symm.trans hz)
   filter_upwards [ae_crop_mem_execute_range S P hf hk n hn hgate] with E hE
   obtain ⟨W, hW⟩ := hE
-  let X := GenX.xin (paddedInput S T n) (resampled S n T k E)
+  let X := GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T k E)
   let β (a : ℕ) : ℝ := if h : a < u then b ⟨a, h⟩ else 0
   -- It suffices to exhibit the same-matrix span relation for the empirical inner product.
   change cholRec S.mat (gramB (GenX.ipForm (outerWidth n)) X) u u = 0
@@ -315,8 +316,10 @@ theorem ae_sample_zero_pivot (P : PLProgram S T L p) (hf : S.Forward T)
   funext i
   let d (c : C) : ℝ := if i.val < n c then Real.sqrt (outerWidth n) / Real.sqrt (n c) else 0
   have hX (a : ℕ) (ha : a < k) :
-      X a i = d (S.inputClass a) * input S n (execute S n W a) i :=
-    xin_of_crop_eq_execute S P ha hk _ W hW i
+      X a i = d (S.inputClass a) * input S n (execute S n W a) i := by
+    have h := xin_of_crop_eq_execute S P ha hk _ W hW i
+    simp only [Spec.inputClass, hf a (ha.trans_le hk), Bool.false_eq_true, ite_false] at h ⊢
+    exact h
   -- A padded row outside the source contributes zero on both sides.
   have hsum : d (S.inputClass u) * input S n (execute S n W u) i =
       d (S.inputClass u) * ∑ t : Fin u, b t * input S n (execute S n W t) i := by

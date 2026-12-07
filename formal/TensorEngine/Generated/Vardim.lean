@@ -15,6 +15,7 @@ import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness
 import TensorEngine.Proofs.VardimRate.BorelWitness
 import TensorEngine.Proofs.VardimRate.GaussianRow
+import TensorEngine.Proofs.VardimRate.BorelLocal
 open MeasureTheory
 open Filter
 open Topology
@@ -881,5 +882,19 @@ def vardim_borel_gaussian_as_of_summable_identity : Prop :=
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ)),
     (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop (𝓝 (∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T))))
+
+/-- Moment-free NETSOR⊤ programs at variable widths with any transposes and matrix reuse, constant initial vectors, Borel polynomially bounded gates σ_k φ_k and a Borel polynomially bounded test ψ (TP2 [F:520-541], TP3 [A:356-364] without their Gaussian inputs; no continuity). For ratios ρ ∈ (0, ∞)^C, ε > 0 and every s there are a neighbourhood U of ρ and one K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − μ^ρ ψ_c| ≥ ε) ≤ K (min n)⁻ˢ at every positive profile n whose minimum-normalised ratios n/min n lie in U. μ^ρ is the population regression law of the padded square program (P76's μ_T) at class scales σ_c = √(ρ_w/ρ_s) (w the class's input window, s its matrix's source) and cross scales θ_k = √(ρ_in/ρ_out); its identification with TP's N(μ, Σ) of `eqn:extendedMuSigmaCDC` is not part of this claim. Versus TP2/TP3: a tail of every order, uniform near ρ, in place of almost-sure convergence along ratio-convergent schedules (almost-sure convergence follows only on schedules with Σ (min n)⁻ˢ < ∞). K is not explicit.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_local_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ →
+    Programs.Measurable.PolyBounded ψ → ∀ ε > (0 : ℝ), ∀ s : ℕ,
+    ∃ U ∈ 𝓝 ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) → VardimRate.minimumRatios n ∈ U →
+      VardimReal.law S n {W | ε ≤ |VardimRate.executedAverage S n c ψ W -
+        ∫ u, VardimReal.Forward.classTest S c ψ u ∂Programs.Measurable.limLaw S.mat S.tr
+          (fun a => VardimReal.Forward.localScale S ρ (Programs.cls S.mat S.tr a)) (VardimReal.Forward.rowGate S T)
+          (VardimReal.Forward.localTheta S ρ) T|} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
 
 end TensorEngine

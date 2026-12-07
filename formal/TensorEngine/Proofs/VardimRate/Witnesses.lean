@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.Outer.Vstat
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Moment
 import TensorEngine.Proofs.Programs.Univ.Markov
+import TensorEngine.Proofs.VardimRate.Defs
 import TensorEngine.Proofs.VardimRate.Resampling
 
 open MeasureTheory Finset

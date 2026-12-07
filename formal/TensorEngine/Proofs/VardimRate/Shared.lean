@@ -44,13 +44,14 @@ theorem restrictSeeds_measurePreserving (n : C → ℕ) :
 
 /-- P72's shared-innovation construction (Prop 20): every profile's history built from the same rows. -/
 def sharedHistory (n : C → ℕ) (E : ℕ → Fin T → ℝ) : Fin T → ℕ → ℝ :=
-  cropHistory S n (resampled S n T T (restrictSeeds n E))
+  cropHistory S n (resampled S (fun _ => false) n T T (restrictSeeds n E))
 
 /-- At each positive profile the coupled history has the exact program law. -/
 theorem sharedHistory_law (P : PLProgram S T L p) (hf : S.Forward T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (sharedLaw T).map (sharedHistory S n) = (law S n).map (fun W => execute S n W T) := by
-  rw [resampled_law S P.toMeas hf le_rfl n hn, ← (restrictSeeds_measurePreserving n).map_eq,
-    Measure.map_map (measurable_cropped_resampled S P.toMeas n) (restrictSeeds_measurePreserving n).measurable]
+  rw [resampled_law S P.toMeas (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl n hn,
+    ← (restrictSeeds_measurePreserving n).map_eq,
+    Measure.map_map (measurable_cropped_resampled S P.toMeas _ n) (restrictSeeds_measurePreserving n).measurable]
   rfl
 
 omit [Nonempty C] in
@@ -88,7 +89,7 @@ theorem empiricalAverage_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
     (hzero : ∀ k ≤ T, ∀ u < k, cholRec S.mat (refGram S T k) u u = 0 →
       ∀ᶠ z in l, cholRec S.mat (sampleGram S (n z) T k (E z)) u u = 0)
     (c : C) {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
-    Tendsto (fun z => empiricalAverage S (n z) (cropHistory S (n z) (resampled S (n z) T T (E z))) c ψ) l
+    Tendsto (fun z => empiricalAverage S (n z) (cropHistory S (n z) (resampled S (fun _ => false) (n z) T T (E z))) c ψ) l
       (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
   rw [forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => one_pos)]
   simp only [empiricalAverage_crop_resampled]
@@ -147,7 +148,7 @@ theorem shared_innovations_as (hf : S.Forward T)
       measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i => (continuous_execute A n P.momentFree
         (fun k hk => (P.pl k hk).continuous) (I.d + T) le_rfl t i).measurable
     have hshared : Measurable (Forward.sharedHistory A n) :=
-      (Forward.measurable_cropped_resampled A P.toMeas n).comp (Forward.restrictSeeds_measurePreserving n).measurable
+      (Forward.measurable_cropped_resampled A P.toMeas _ n).comp (Forward.restrictSeeds_measurePreserving n).measurable
     -- Push the exact history law of the coupling through the continuous class average.
     rw [I.inputAverage_law S φ hf (I.measurable_gates S φ hφ) c hψ.continuous.measurable n hn]
     calc

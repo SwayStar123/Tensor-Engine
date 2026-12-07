@@ -5,7 +5,7 @@
    through Cor. 4.2 bounds, prefix by prefix, the deviation of (1/n) Σ_i F(row_i) from its conditional mean
    (1/n) Σ_i K_i, K_i = E F(u_i, a_i + σ_i N) (`condK`), by 𝒢(s, M, η)/nˢ when the average moment of order 4s + 4 is
    ≤ M (`stdPi_projected_le`); integrating over the prefix gives the same bound on S (`cond_fluct_le`). Both hold for
-   the average over the first r ≤ n rows with r in place of n. -/
+   the average over the first r ≤ n rows with r in place of n, the moments needed on those rows only. -/
 import TensorEngine.Proofs.Programs.Measurable.ACStep
 import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 
@@ -86,14 +86,15 @@ lemma measurable_condK {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F) (
 /-- **The conditional fluctuation** (P76 (5.35)) on the first r rows: on a measurable set S of good prefixes with
     leverages ≤ ½ and window-average moment of order 4s + 4 of the new-coordinate tests ≤ M,
     P(S, |winAvg_r (F(row_i) − K_i)| ≥ η) ≤ 𝒢(s, M, η)/rˢ. -/
-theorem cond_fluct_le {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S)
+theorem cond_fluct_le {S : Set (Fin n → Fin k → ℝ)} {r : ℕ} (hS : MeasurableSet S)
     (hSX : ∀ j ∈ SX, j < k ∧ cls mat tr j = cls mat tr k)
     (hSU : ∀ t ∈ SU, t < k ∧ cls mat tr t = oppClass mat tr k)
     (hgood : ∀ f ∈ S, GoodPrefix (k := k) mat tr X SX SU f)
     (hlev : ∀ f ∈ S, ∀ i, projU (GenX.xin X (GenX.resGen mat tr X k f)) SU i i ≤ 1 / 2)
     {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F) (s : ℕ)
-    (hm : ∀ f ∈ S, ∀ i, MemLp (condF mat tr X SX SU F f i) (4 * s + 4 : ℕ) (gaussianReal 0 1)) {Mb η : ℝ}
-    (hη : 0 < η) {r : ℕ} (hr : r ≤ n)
+    (hm : ∀ f ∈ S, ∀ i : Fin n, (i : ℕ) < r → MemLp (condF mat tr X SX SU F f i) (4 * s + 4 : ℕ) (gaussianReal 0 1))
+    {Mb η : ℝ}
+    (hη : 0 < η) (hr : r ≤ n)
     (hM : ∀ f ∈ S, winAvg r (fun i => ∫ z, |condF mat tr X SX SU F f i z| ^ (4 * s + 4) ∂gaussianReal 0 1) ≤ Mb) :
     Limits.weightLaw n (k + 1) (initCol ⁻¹' S ∩ {E | η ≤ |winAvg r fun i =>
       F (GenX.resGen mat tr X (k + 1) E i) - condK mat tr X SX SU F (initCol E) i|}) ≤
@@ -108,11 +109,21 @@ theorem cond_fluct_le {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S)
   refine (lintegral_mono fun f => ?_).trans_eq (by rw [lintegral_const, measure_univ, mul_one])
   by_cases hf : f ∈ S
   · obtain ⟨-, -, -, hD, -, -⟩ := hgood f hf
-    refine (measure_mono fun e he => ?_).trans (stdPi_projected_le (g := fun i z => condF mat tr X SX SU F f i z)
-      (projU_transpose _ _) (projU_mul_self _ _ hD)
-      (hlev f hf) s (fun i => measurable_condF_left hF f i) (hm f hf) hη hr (hM f hf))
-    simp only [Set.mem_preimage, Set.mem_inter_iff, Set.mem_ofPred_eq, initCol_snocCol] at he ⊢
-    simpa only [resGen_snocCol_row (p := (f, e)) hSX hSU hf (hgood f hf), condK, condF] using he.2
+    -- the rows beyond the window are replaced by 0, which the window average does not read
+    set g : Fin n → ℝ → ℝ := fun i z => if (i : ℕ) < r then condF mat tr X SX SU F f i z else 0
+    have hg : ∀ i : Fin n, (i : ℕ) < r → g i = condF mat tr X SX SU F f i := fun i hi => funext fun z => by simp [g, hi]
+    refine (measure_mono fun e he => ?_).trans (stdPi_projected_le (g := g) (projU_transpose _ _)
+      (projU_mul_self _ _ hD) (hlev f hf) s (fun i => Measurable.ite (MeasurableSet.const _)
+        (measurable_condF_left hF f i) measurable_const) (fun i => ?_) hη hr
+      ((winAvg_congr r fun i hi => by rw [hg i hi]).trans_le (hM f hf)))
+    · simp only [Set.mem_preimage, Set.mem_inter_iff, Set.mem_ofPred_eq, initCol_snocCol] at he ⊢
+      rw [winAvg_congr r fun i hi => by rw [hg i hi]]
+      simpa only [resGen_snocCol_row (p := (f, e)) hSX hSU hf (hgood f hf), condK, condF] using he.2
+    · by_cases hi : (i : ℕ) < r
+      · rw [hg i hi]
+        exact hm f hf i hi
+      · simp only [g, hi, ite_false]
+        exact MemLp.zero
   · refine le_of_eq_of_le (measure_mono_null (fun e he => ?_) measure_empty) bot_le
     simp only [Set.mem_preimage, Set.mem_inter_iff, initCol_snocCol] at he
     exact absurd he.1 hf

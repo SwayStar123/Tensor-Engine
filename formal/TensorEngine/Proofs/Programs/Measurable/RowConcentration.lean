@@ -36,6 +36,12 @@ theorem projected_gaussian_measurable_concentration (hR : R.PosSemidef) (hdiag :
 /-- The average of the first r of n values. -/
 def winAvg (r : ℕ) (g : Fin n → ℝ) : ℝ := (r : ℝ)⁻¹ * ∑ i, if i.val < r then g i else 0
 
+lemma winAvg_congr (r : ℕ) {g h : Fin n → ℝ} (hgh : ∀ i : Fin n, (i : ℕ) < r → g i = h i) :
+    winAvg r g = winAvg r h :=
+  congrArg (HMul.hMul _) (Finset.sum_congr rfl fun i _ => by
+    split_ifs with hi
+    exacts [hgh i hi, rfl])
+
 lemma filter_val_lt {r : ℕ} (hr : r ≤ n) :
     (Finset.univ.filter fun j : Fin n => j.val < r) = Finset.univ.map (Fin.castLEEmb hr) := by
   ext j

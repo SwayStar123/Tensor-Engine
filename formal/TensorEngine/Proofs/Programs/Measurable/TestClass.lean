@@ -2,7 +2,8 @@
 
    The invariant is stated for the Borel tests of a class T (`PrefixInvariant`). The induction step needs: T contains
    the constants, the coordinates and the inputs and is closed under sums and products (the seeds (5.10), (6.8)), its
-   Borel members are μ_k-integrable, the smoothed test F_* of a member is a member, and a member at k + 1 has moment
+   Borel members are μ_k-integrable, the smoothed test F_* of a member is a member, it is closed under composition with
+   norm-nonincreasing maps between lengths (masks and f ↦ f(·, 0)), and a member at k + 1 has moment
    envelopes of every order and Lipschitz envelopes in T on every parameter box ((4.13)–(4.14), (6.11)–(6.14);
    `Envelope`).
    Polynomially bounded functions (Theorem A, `polyClass`) and controlled functions without transposes (Theorem B,
@@ -28,6 +29,17 @@ def Envelope {k : ℕ} {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ
     ∀ a' s', ‖a'‖ ≤ B → s₀ ≤ s' → s' ≤ S →
       |smoothK (fun u y => f (Fin.snoc (α := fun _ => ℝ) u y)) v a s u
         - smoothK (fun u y => f (Fin.snoc (α := fun _ => ℝ) u y)) v a' s' u| ≤ L u * (‖a - a'‖ + |s - s'|)
+
+/-- Envelopes at m(u) are envelopes at u when f(m(u), y) = f(u, y) and v(m(u)) = v(u). -/
+lemma Envelope.comp {k : ℕ} {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {v : (Fin k → ℝ) → E}
+    {f : (Fin (k + 1) → ℝ) → ℝ} {r : ℕ} {B s₀ S : ℝ} {H L : (Fin k → ℝ) → ℝ} (h : Envelope v f r B s₀ S H L)
+    (m : (Fin k → ℝ) → Fin k → ℝ)
+    (hf : ∀ u y, f (Fin.snoc (α := fun _ => ℝ) (m u) y) = f (Fin.snoc (α := fun _ => ℝ) u y))
+    (hv : ∀ u, v (m u) = v u) : Envelope v f r B s₀ S (fun u => H (m u)) fun u => L (m u) :=
+  fun u a s ha hs hsS => by
+    obtain ⟨h1, h2, h3⟩ := h (m u) a s ha hs hsS
+    simp only [hf, hv] at h1 h2
+    exact ⟨h1, h2, fun a' s' ha' hs' hs'S => by simpa only [smoothK, hf, hv] using h3 a' s' ha' hs' hs'S⟩
 
 /-- A Borel g with |g| ≤ C|b|, b continuous with ∫|b|^r dN(0, 1) < ∞, is in L^r(N(0, 1)). -/
 lemma memLp_of_abs_le {g b : ℝ → ℝ} (hg : Measurable g) (hb : Continuous b) {C : ℝ} {r : ℕ}
@@ -56,6 +68,7 @@ structure TestClass (T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) : Pro
   inp_mem : ∀ {k} (a : ℕ), T k (inp σ φ k a)
   integrable : ∀ {k f}, Measurable f → T k f → Integrable f (limLaw mat tr σ φ θ k)
   smoothStar_mem : ∀ {k f}, Measurable f → T (k + 1) f → T k (smoothStar mat tr σ φ θ (limLaw mat tr σ φ θ k) f)
+  comp_mem : ∀ {k m f}, T m f → ∀ r : (Fin k → ℝ) → Fin m → ℝ, (∀ u, ‖r u‖ ≤ ‖u‖) → T k fun u => f (r u)
   envelope : ∀ {k f}, Measurable f → T (k + 1) f → ∀ (r : ℕ) (B s₀ S : ℝ), 0 < s₀ →
     ∃ H L, Measurable H ∧ T k H ∧ Measurable L ∧ T k L ∧ (∀ u, 0 ≤ L u) ∧
       Envelope (regVec mat tr σ φ (limLaw mat tr σ φ θ k)) f r B s₀ S H L

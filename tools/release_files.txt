@@ -3102,6 +3102,7 @@ formal/TensorEngine/Proofs/VardimRate/BalancedTracking.lean
 formal/TensorEngine/Proofs/VardimRate/Borel.lean
 formal/TensorEngine/Proofs/VardimRate/BorelInitial.lean
 formal/TensorEngine/Proofs/VardimRate/BorelLimit.lean
+formal/TensorEngine/Proofs/VardimRate/BorelLocal.lean
 formal/TensorEngine/Proofs/VardimRate/BorelRate.lean
 formal/TensorEngine/Proofs/VardimRate/BorelWitness.lean
 formal/TensorEngine/Proofs/VardimRate/Defs.lean
