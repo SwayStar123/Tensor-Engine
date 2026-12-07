@@ -4,6 +4,8 @@ tests/test_frontend.py::test_graph_check_loads_parameters_on_cuda
 tests/test_lint.py::test_liveness_loads_a_held_buffer_on_its_executor_keeping_integer_and_bool_dtypes[dtype0-cuda]
 tests/test_lint.py::test_liveness_loads_a_held_buffer_on_its_executor_keeping_integer_and_bool_dtypes[dtype1-cuda]
 tests/test_lint.py::test_liveness_loads_a_held_buffer_on_its_executor_keeping_integer_and_bool_dtypes[dtype2-cuda]
+tests/test_release_train.py::test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast
+tests/test_release_train.py::test_the_observers_step0_cost_at_the_release_micro_batch
 # A growing window exists for sliding visibility only.
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[full-mask_dtype0-True-sdpa]
 tests/test_frontend.py::test_fixed_attention_masks_execute_at_changed_extents[full-mask_dtype0-True-mha]

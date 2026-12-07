@@ -222,6 +222,7 @@ CLASS_READS = {
     "le": lambda x, y: x.le(y),
     "strictly_below": lambda x, y: x.strictly_below(y),
     "value": lambda x, y: x.value(defaultdict(lambda: 2.0)),
+    "factor": lambda x, y: x.factor({"width": 2.0}),
     "count": lambda x, y: x.count(defaultdict(lambda: 2), 3),
     "power_terms": lambda x, y: x.power_terms(defaultdict(lambda: 2)),
 }
