@@ -423,17 +423,6 @@ def _experts():                                     # a broadcast then a batched
     return g
 
 
-def _routed():                                      # a router on the routed experts dim, a trained V upstream
-    from tensor_engine import Graph
-    g = Graph(positions=Mono.of(positions=1))
-    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
-    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-    scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
-    g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
-    return g
-
-
 def _routed_linear():                               # zero-init members as one linear map onto (experts, hidden): its
     from tensor_engine import Graph
     g = Graph(positions=Mono.of(positions=1))       # grown part acts at init (linear's claims.SPARSE_ALIGNED_SUM)

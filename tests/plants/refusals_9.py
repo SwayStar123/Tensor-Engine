@@ -588,16 +588,18 @@ _REAL_SOLUTION = depth_law._solution
 
 
 @functools.cache
-def _stack_solution(how: Coherence):
-    """The pre-norm stack's end of the blocks' change sum at ``how``, as `depth_law` solves it for `_depth_factors`."""
-    return _REAL_SOLUTION(_stack_derived(), ADAM, MultiplierFree(), how)
+def _stack_solution(coherence: Coherence, how: Coherence):
+    """The pre-norm stack's (derived at ``coherence``) end of the blocks' change sum at ``how``, as `depth_law` solves
+    it for `_depth_factors`."""
+    return _REAL_SOLUTION(_stack_derived(coherence), ADAM, MultiplierFree(), how)
 
 
 def _depth_factors(*depths: int, coherence: Coherence = Coherence.ALIGNED, solution=None):
     """`depth_factors` of the pre-norm stack from ``depths`` (default 4 to 32), the ends' exponents changed by
     ``solution(how, exponents)``."""
     def solved(d, optimizer, gauge, how):
-        found, exponents = _stack_solution(how)     # the unplanted ends, solved once: the plant edits copies
+        assert d is _stack_derived(coherence) and optimizer is ADAM and type(gauge) is MultiplierFree
+        found, exponents = _stack_solution(coherence, how)  # the unplanted ends, solved once: the plant edits copies
         return found, exponents if solution is None else solution(how, exponents)
     with mock.patch.object(depth_law, "_solution", solved):
         return depth_law.depth_factors(_stack_derived(coherence), ADAM, *(depths or (4, 32)))
@@ -953,9 +955,8 @@ def _conditioned_norms() -> Graph:
     return g
 
 
-# No certified derivation prunes an alternative or a desideratum. Each graph is the smallest reaching its step kind
-# at the solver's pruning site: a routed block's duplicated router alternatives; norms conditioned like HDiT's
-# (the grid's `hdit` is the same site at 40x the cost).
+# No certified derivation prunes an alternative or a desideratum. Each graph is a small one reaching its step kind at
+# the solver's pruning site: a routed block's duplicated router alternatives; norms conditioned like HDiT's.
 PRUNING_GRAPHS = {"routed": lambda: moe_block(shared_act=None, normalize=False), "conditioned": _conditioned_norms}
 
 

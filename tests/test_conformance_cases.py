@@ -102,7 +102,7 @@ def retired(kind) -> bool:
     from tensor_engine import claims
     from tensor_engine.verification import credited
     declared = primitives.PRIMITIVES[kind].claims
-    return (LAKE is not None and bool(primchecked.checked(kind)) and bool(declared)
+    return (LAKE is not None and bool(primchecked.checked(type(primitives.PRIMITIVES[kind]).run)) and bool(declared)
             and all(credited(getattr(claims, c).name) for c in declared))
 
 

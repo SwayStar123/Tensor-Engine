@@ -10,14 +10,18 @@ from tensor_engine import ADAM, derive_for
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_LIPSCHITZ, attainment
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import dropout_attention, mlp, transformer
 from tests.lean_runner import FORMAL, executed_activations
 from tests.test_claims_elementwise import _act_routes, _states, act_arms
+from tests.test_claims_positivity import GRAPHS
 
 
 def _routed(direction: str, claim: str) -> list[str]:
     """The activations whose generated act rule reads ``claim`` in ``direction``."""
     return [fn for d, c, fns in _act_routes() if (d, c) == (direction, claim) for fn in fns]
+
+
+AUDITED = GRAPHS + [dropout_attention, transformer]       # the witness audit's graphs
 
 
 # GA2-L-9: the rule-check links do not yet cover the leaky_relu family (`Rules.OpInfo` carries no slope, so
@@ -244,16 +248,12 @@ def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
     assert attainment.attains_table()[key] == ("lower", claim)
 
 
-def test_every_witness_row_reads_an_attains_role():
+@pytest.mark.parametrize("make", AUDITED, ids=[str(i) for i in range(len(AUDITED))])
+def test_every_witness_row_reads_an_attains_role(make):
     """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
-    positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent. A row
-    is a rule's term at an op, so graphs adding no op key (`covering_makers`) add no row."""
-    from tests.test_claims_positivity import GRAPHS, covering_makers
-    from tensor_engine.model_zoo.models import dropout_attention, transformer
+    positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
     table = attainment.attains_table()
-    gaps = set()
-    for make in covering_makers(GRAPHS + [dropout_attention, transformer]):
-        _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
-        gaps |= {(r.op_kind, r.channel, r.symbols, r.cited)
-                 for s in sets for r in s.rows if nd.row_status(r, table)[0] == "uncited"}
+    _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+    gaps = {(r.op_kind, r.channel, r.symbols, r.cited)
+            for s in sets for r in s.rows if nd.row_status(r, table)[0] == "uncited"}
     assert not gaps, sorted(gaps, key=str)[:20]

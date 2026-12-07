@@ -776,19 +776,6 @@ def distinct_ops(ops, defaults) -> list:
     return list(first.values())
 
 
-def covering_makers(makers) -> list:
-    """A subset of the graph ``makers`` (chosen greedily, the most uncovered keys first; returned in their order) whose
-    graphs hold an op of every `op_key` the whole set holds: ops with equal keys return the same rule terms."""
-    defaults = {}
-    held = [{op_key(op, graph, defaults) for op in graph.ops} for graph in (make() for make in makers)]
-    left, chosen = set().union(*held), []
-    while left:
-        best = max(range(len(held)), key=lambda i: len(held[i] & left))
-        chosen.append(best)
-        left -= held[best]
-    return [makers[i] for i in sorted(chosen)]
-
-
 @pytest.fixture(scope="module")
 def returned():
     defaults = {}

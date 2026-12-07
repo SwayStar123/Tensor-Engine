@@ -70,13 +70,13 @@ def _gated(checks) -> bool:
 
 
 def _measure(kwargs: dict) -> tuple:
-    """`validate.measure` of `test_conformance`'s MLP width run at ``kwargs``: (d, rules, data, executed)."""
+    """`validate.measure` of the MLP width run at ``kwargs``: (d, rules, data, executed)."""
     kwargs = dict(kwargs)
     return validate.measure(M.mlp(), ADAM, "width", kwargs.pop("ratios"), kwargs.pop("base"), {}, step=1, **kwargs)
 
 
-# Adam's rows need no more than 9 seeds (the pilot's `Check.seeds_needed`, as `test_mlp_width_tangent_step`); the
-# 29 behind `MLP_KWARGS` is a relative Adafactor's damped W_in. The clean cases' gate still fails an underpowered run.
+# a measurement: Adam's rows needed at most 9 seeds in a pilot (`Check.seeds_needed`); the 29 behind `MLP_KWARGS` is a
+# relative Adafactor's damped W_in. The clean cases' power gate fails a run this underpowers.
 ADAM_MLP = {**MLP_KWARGS, "seeds": validate.powered_seeds(9)}
 
 
@@ -145,7 +145,7 @@ def _own(undetermined: bool) -> tuple:
 
 @contextmanager
 def _shifted(mutated: bool, edit=lambda data: data):
-    """`validate.measure` replaced by `test_conformance`'s MLP width run (`ADAM_MLP`, cached), its data through
+    """`validate.measure` replaced by the MLP width run (`ADAM_MLP`, cached), its data through
     ``edit``; with ``mutated``, act's forward rule raised by width^1/2 throughout."""
     with pytest.MonkeyPatch.context() as patch:
         if mutated:
