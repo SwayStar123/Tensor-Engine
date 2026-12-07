@@ -656,12 +656,14 @@ def partner (part : Rat × Rat) : Parts :=
   [(a, Min.min b (1/2)), (Max.max a (1/2), b)].filterMap fun (lo, hi) =>
     if hi > lo then some (if hi ≤ 1/2 then (lo + 1/2, hi + 1/2) else (lo - 1/2, hi - 1/2)) else none
 
+/-- The parts of dim `d` the output's `out` reads, clipped to [0, 1). -/
+def outParts (out : Flat) (d : String) : Parts :=
+  merged ((((featDict out.features).lookup d).getD [(0, 1)]).map fun (a, b) => (Max.max a 0, Min.min b 1))
+
 /-- `_features`: the input's feature parts `mp` reads for the output's `out`. -/
 def features (mp : Map) (out : Flat) (xDims yDims : List String) : List (String × Parts) :=
-  let outParts (d : String) : Parts := merged ((((featDict out.features).lookup d).getD [(0, 1)]).map fun (a, b) =>
-    (Max.max a 0, Min.min b 1))
   let found := mp.features.filterMap fun f =>
-    let parts := outParts f.outDim
+    let parts := outParts out f.outDim
     if xDims.count f.inDim != 1 || yDims.count f.outDim != 1 then none else
     some (f.inDim, match f.kind with
       | "place" => merged (parts.filterMap fun (a, b) =>
@@ -682,6 +684,15 @@ def features (mp : Map) (out : Flat) (xDims yDims : List String) : List (String 
 def Map.active (mp : Map) (xDims yDims : List String) : List Feature :=
   mp.features.filter fun f => xDims.count f.inDim == 1 && yDims.count f.outDim == 1
 
+/-- Every part's partner lies within one part. -/
+def partnerClosed (ps : Parts) : Bool :=
+  (ps.flatMap partner).all fun (lo, hi) => ps.any fun (a, b) => a ≤ lo && hi ≤ b
+
+/-- A rotation reading partners outside its output's parts: at position 0 (the identity) it reads fewer, so no read
+    is certain there. -/
+def Map.rotateLags (mp : Map) (out : Flat) (xDims yDims : List String) : Bool :=
+  (mp.active xDims yDims).any fun f => f.kind == "rotate" && !partnerClosed (outParts out f.outDim)
+
 /-- `_proven`: `read` claiming some position only where one is proven (a position-free tensor's one position). -/
 def proven (read : Flat) (least : Option CExpr) : m Flat := do
   match read.must, read.anyRead with
@@ -701,7 +712,7 @@ def pullFlat (ins : List Input) (outSpan : Span) (yDims : List String) (out : Fl
     let mut reads ← lagged C (← positions C mp out x.span outSpan parts (positioned == 1)) mp.lag x.span
     if mp.unsure && !reads.unread then reads := ⟨some [], reads.may, false, [], []⟩
     let rotated := match out.may with | none => true | some ks => ks.any (· != 0)
-    if !reads.unread && mp.features.any (·.kind == "rotate") && rotated then
+    if !reads.unread && mp.rotateLags out x.dims yDims && rotated then
       let l ← lagged C reads 1 x.span
       reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
     reads ← proven C reads x.floor

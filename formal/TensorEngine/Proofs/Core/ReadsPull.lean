@@ -1403,9 +1403,6 @@ private theorem partner_parts_iff {a b y : Rat} :
 -- normalization and dictionary lookup laws.
 open private inParts_merged lookup_featDict_mem lookup_featDict_of_mem from TensorEngine.Proofs.Core.ReadsJoin
 
-private def outFeatureParts (out : Flat) (d : String) : Parts :=
-  merged ((((featDict out.features).lookup d).getD [(0, 1)]).map fun (a, b) => (max a 0, min b 1))
-
 private theorem clip_parts_iff {ps : Parts} {v : Rat} :
     inParts (merged (ps.map fun (a, b) => (max a 0, min b 1))) v ↔ inParts ps v ∧ 0 ≤ v ∧ v < 1 := by
   rw [inParts_merged]
@@ -1417,28 +1414,28 @@ private theorem clip_parts_iff {ps : Parts} {v : Rat} :
   · rintro ⟨⟨⟨a, b⟩, hab, hlo, hhi⟩, h0, h1⟩
     exact ⟨_, List.mem_map.mpr ⟨(a, b), hab, rfl⟩, max_le hlo h0, lt_min hhi h1⟩
 
-private theorem outFeatureParts_of_box {out : Flat} {dims : List String} {x : String → Rat}
+private theorem outParts_of_box {out : Flat} {dims : List String} {x : String → Rat}
     (hx : out.InBox dims x) {d : String} (hd : d ∈ dims) :
-    inParts (outFeatureParts out d) (x d) := by
-  rw [outFeatureParts, clip_parts_iff]
+    inParts (outParts out d) (x d) := by
+  rw [outParts, clip_parts_iff]
   cases h : (featDict out.features).lookup d with
   | none => exact ⟨⟨(0, 1), List.mem_cons_self, hx.1 d hd⟩, hx.1 d hd⟩
   | some ps => exact hx.2 (d, ps) (lookup_featDict_mem h)
 
-private theorem box_of_outFeatureParts {out : Flat} {dims : List String} {x : String → Rat}
+private theorem box_of_outParts {out : Flat} {dims : List String} {x : String → Rat}
     (hn : (out.features.map (·.1)).Nodup)
-    (hx : ∀ d, inParts (outFeatureParts out d) (x d)) : out.InBox dims x := by
+    (hx : ∀ d, inParts (outParts out d) (x d)) : out.InBox dims x := by
   refine ⟨fun d _ => (clip_parts_iff.mp (hx d)).2, ?_⟩
   rintro ⟨d, ps⟩ hp
   have hh := clip_parts_iff.mp (hx d)
   simpa only [lookup_featDict_of_mem hn hp, Option.getD_some] using hh
 
-private theorem outFeatureParts_exists {out : Flat} (hv : out.void = false) (d : String) :
-    ∃ v, inParts (outFeatureParts out d) v := by
+private theorem outParts_exists {out : Flat} (hv : out.void = false) (d : String) :
+    ∃ v, inParts (outParts out d) v := by
   cases h : (featDict out.features).lookup d with
   | none =>
     refine ⟨0, ?_⟩
-    rw [outFeatureParts, clip_parts_iff, h, Option.getD_none]
+    rw [outParts, clip_parts_iff, h, Option.getD_none]
     exact ⟨⟨(0, 1), List.mem_cons_self, le_rfl, by norm_num⟩, le_rfl, by norm_num⟩
   | some ps =>
     have hmem := lookup_featDict_mem h
@@ -1604,7 +1601,7 @@ private theorem links_mapsFeature {f : Feature} {p : Nat} {x y : String → Rat}
 private def projectedFeature (out : Flat) (xd yd : List String) (f : Feature) :
     Option (String × Parts) :=
   if xd.count f.inDim != 1 || yd.count f.outDim != 1 then none
-  else some (f.inDim, projectedParts f (rotatedMay out) (outFeatureParts out f.outDim))
+  else some (f.inDim, projectedParts f (rotatedMay out) (outParts out f.outDim))
 
 private def isShared (mp : Map) (xd yd : List String) (d : String) : Bool :=
   mp.passes && xd.count d == 1 && yd.count d == 1 && !(mp.features.map (·.inDim)).contains d
@@ -1621,14 +1618,14 @@ private theorem features_form (mp : Map) (out : Flat) (xd yd : List String) :
 
 private theorem active_projected {mp : Map} {out : Flat} {xd yd : List String} {f : Feature}
     (hf : f ∈ mp.active xd yd) :
-    (f.inDim, projectedParts f (rotatedMay out) (outFeatureParts out f.outDim)) ∈ features mp out xd yd := by
+    (f.inDim, projectedParts f (rotatedMay out) (outParts out f.outDim)) ∈ features mp out xd yd := by
   rw [features_form]
   obtain ⟨hm, hx, hy⟩ := active_counts hf
   exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨f, hm, by simp [projectedFeature, hx, hy]⟩)
 
 private theorem projected_active {mp : Map} {out : Flat} {xd yd : List String} {f : Feature}
     (hf : f ∈ mp.features) {dp : String × Parts} (hdp : projectedFeature out xd yd f = some dp) :
-    f ∈ mp.active xd yd ∧ dp = (f.inDim, projectedParts f (rotatedMay out) (outFeatureParts out f.outDim)) := by
+    f ∈ mp.active xd yd ∧ dp = (f.inDim, projectedParts f (rotatedMay out) (outParts out f.outDim)) := by
   unfold projectedFeature at hdp
   split at hdp
   · contradiction
@@ -1650,7 +1647,7 @@ theorem features_upper {mp : Map} {out r : Flat} {xd yd : List String} {x y : St
     obtain ⟨_, hxd, hyd⟩ := active_counts hf'
     obtain ⟨h0, h1⟩ := hy _ (dim_of_count hxd)
     have hΔ := (hw.1 f hm).2.1
-    have hbox := outFeatureParts_of_box hx (dim_of_count hyd)
+    have hbox := outParts_of_box hx (dim_of_count hyd)
     have hmap := mapsFeature_link (hf.1 f hf') (rotatedMay_at hp)
     exact ⟨(projectedParts_iff hΔ h0 h1 merged_positive).mpr ⟨_, hbox, hmap⟩, h0, h1⟩
   · obtain ⟨hd, hs⟩ := List.mem_filter.mp hd
@@ -1676,9 +1673,9 @@ private theorem nodup_key_unique {α β : Type} {key : α → β} {l : List α}
 private theorem shared_coordinate {mp : Map} {out r : Flat} {xd yd : List String} {y : String → Rat}
     (hn : r.features = features mp out xd yd)
     (hy : r.InBox xd y) {d : String} (hs : mp.Shared xd yd d) :
-    inParts (outFeatureParts out d) (y d) := by
+    inParts (outParts out d) (y d) := by
   have hunit := hy.1 d (dim_of_count hs.2.1)
-  rw [outFeatureParts, clip_parts_iff]
+  rw [outParts, clip_parts_iff]
   cases h : (featDict out.features).lookup d with
   | none => exact ⟨⟨(0, 1), List.mem_cons_self, hunit⟩, hunit⟩
   | some ps =>
@@ -1687,20 +1684,34 @@ private theorem shared_coordinate {mp : Map} {out r : Flat} {xd yd : List String
       exact List.mem_append_right _ (List.mem_filter.mpr ⟨lookup_featDict_mem h, isShared_spec.mpr hs⟩)
     exact hy.2 (d, ps) (hn ▸ hp)
 
+/-- A rotation of partner-closed parts reads only points of those parts. -/
+private theorem closed_rotate_point {ps : Parts} (hc : partnerClosed ps = true) {x y : Rat}
+    (hx : inParts ps x) (h : y = x ∨ y = partnerPt x) : inParts ps y := by
+  rcases h with rfl | rfl
+  · exact hx
+  obtain ⟨⟨a, b⟩, hab, hlo, hhi⟩ := hx
+  obtain ⟨⟨lo, hi⟩, hq, hql, hqh⟩ := partner_parts_iff.mpr ⟨x, hlo, hhi, rfl⟩
+  have hall : ps.any (fun (a, b) => a ≤ lo && hi ≤ b) = true :=
+    List.all_eq_true.mp hc (lo, hi) (List.mem_flatMap.mpr ⟨(a, b), hab, hq⟩)
+  obtain ⟨⟨a', b'⟩, hm, hle⟩ := List.any_eq_true.mp hall
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hle
+  exact ⟨(a', b'), hm, le_trans hle.1 hql, lt_of_lt_of_le hqh hle.2⟩
+
 /-- If output coordinates are not both passed and consumed by a feature,
     a point in the feature box has a single compatible output point. This
-    point works at every position in the effective rotation mode. -/
+    point works at every position in the effective rotation mode (position 0 too where no rotation lags). -/
 theorem features_lower {mp : Map} {out r : Flat} {xd yd : List String} {y : String → Rat}
     (hn : r.features = features mp out xd yd) (hw : mp.WF)
     (hkeys : (out.features.map (·.1)).Nodup) (hv : out.void = false)
     (hc : ∀ f ∈ mp.active xd yd, ¬ mp.Shared xd yd f.outDim)
     (hy : r.InBox xd y) :
     ∃ x, out.InBox yd x ∧ ∀ p : Nat,
-      (rotatedMay out = true → mp.features.any (·.kind == "rotate") = true → p ≠ 0) →
+      (rotatedMay out = true → mp.rotateLags out xd yd = true → p ≠ 0) →
       mp.Feat xd yd p x y := by
   classical
-  have one (d : String) : ∃ v, inParts (outFeatureParts out d) v ∧
-      (∀ f ∈ mp.active xd yd, f.outDim = d → mapsFeature f (rotatedMay out) v (y f.inDim)) ∧
+  have one (d : String) : ∃ v, inParts (outParts out d) v ∧
+      (∀ f ∈ mp.active xd yd, f.outDim = d → mapsFeature f (rotatedMay out) v (y f.inDim) ∧
+        (f.kind = "rotate" → partnerClosed (outParts out d) = true → y f.inDim = v)) ∧
       (mp.Shared xd yd d → v = y d) := by
     by_cases h : ∃ f ∈ mp.active xd yd, f.outDim = d
     · obtain ⟨f, hf, rfl⟩ := h
@@ -1708,23 +1719,45 @@ theorem features_lower {mp : Map} {out r : Flat} {xd yd : List String} {y : Stri
       have hp := hy.2 _ (hn ▸ active_projected (out := out) hf)
       have hΔ := (hw.1 f hm).2.1
       obtain ⟨x, hbox, hlink⟩ := (projectedParts_iff hΔ hp.2.1 hp.2.2 merged_positive).mp hp.1
-      refine ⟨x, hbox, ?_, fun h => (hc f hf h).elim⟩
-      intro g hg he
-      have hf' : g = f := nodup_key_unique hw.2.2.1 (active_counts hg).1 hm he
-      simpa only [hf'] using hlink
+      have huniq (g : Feature) (hg : g ∈ mp.active xd yd) (he : g.outDim = f.outDim) : g = f :=
+        nodup_key_unique hw.2.2.1 (active_counts hg).1 hm he
+      by_cases hk : f.kind = "rotate" ∧ partnerClosed (outParts out f.outDim) = true
+      · have hr : y f.inDim = x ∨ y f.inDim = partnerPt x := by
+          have hh : y f.inDim = x ∨ (rotatedMay out = true ∧ y f.inDim = partnerPt x) := by
+            simpa [mapsFeature, hk.1] using hlink
+          exact hh.imp id And.right
+        refine ⟨y f.inDim, closed_rotate_point hk.2 hbox hr, ?_, fun h => (hc f hf h).elim⟩
+        intro g hg he
+        rw [huniq g hg he]
+        exact ⟨by simp [mapsFeature, hk.1], fun _ _ => rfl⟩
+      · refine ⟨x, hbox, ?_, fun h => (hc f hf h).elim⟩
+        intro g hg he
+        rw [huniq g hg he]
+        exact ⟨hlink, fun h₁ h₂ => (hk ⟨h₁, h₂⟩).elim⟩
     · by_cases hs : mp.Shared xd yd d
       · exact ⟨y d, shared_coordinate hn hy hs, fun f hf he => (h ⟨f, hf, he⟩).elim, fun _ => rfl⟩
-      · obtain ⟨x, hx⟩ := outFeatureParts_exists hv d
+      · obtain ⟨x, hx⟩ := outParts_exists hv d
         exact ⟨x, hx, fun f hf he => (h ⟨f, hf, he⟩).elim, fun h => (hs h).elim⟩
   let x (d : String) := Classical.choose (one d)
   have hx (d : String) := Classical.choose_spec (one d)
-  refine ⟨x, box_of_outFeatureParts hkeys (fun d => (hx d).1), ?_⟩
+  refine ⟨x, box_of_outParts hkeys (fun d => (hx d).1), ?_⟩
   intro p hp
   refine ⟨?_, fun d hd => ((hx d).2.2 hd).symm⟩
   intro f hf
-  apply links_mapsFeature ((hx f.outDim).2.1 f hf rfl)
+  obtain ⟨hmap, hsame⟩ := (hx f.outDim).2.1 f hf rfl
+  by_cases hk : f.kind = "rotate" ∧ partnerClosed (outParts out f.outDim) = true
+  · have he := hsame hk.1 hk.2
+    simp only [Feature.Links, hk.1]
+    simp only [show ("rotate" = "place") = False by decide, show ("rotate" = "prefix") = False by decide,
+      ite_true, ite_false]
+    exact Or.inl he
+  apply links_mapsFeature hmap
   intro hkind hr
-  exact hp hr (List.any_eq_true.mpr ⟨f, (active_counts hf).1, by simp [hkind]⟩)
+  have hopen : partnerClosed (outParts out f.outDim) = false := by
+    cases h : partnerClosed (outParts out f.outDim)
+    · rfl
+    · exact (hk ⟨hkind, h⟩).elim
+  exact hp hr (List.any_eq_true.mpr ⟨f, hf, by simp [hkind, hopen]⟩)
 
 private def readSection (yd : List String) (E : Set Entry) (x : String → Rat) : Set Nat :=
   {p | ReadAt yd E p x}
@@ -1732,8 +1765,9 @@ private def readSection (yd : List String) (E : Set Entry) (x : String → Rat) 
 private def lagRel (mp : Map) (R : Nat → Nat → Prop) (p q : Nat) : Prop :=
   R p q ∧ mp.lag ≤ q
 
-private def safeRotationRel (out : Flat) (mp : Map) (R : Nat → Nat → Prop) (p q : Nat) : Prop :=
-  lagRel mp R p q ∧ (rotatedMay out = true → mp.features.any (·.kind == "rotate") = true → p ≠ 0)
+private def safeRotationRel (out : Flat) (mp : Map) (xd yd : List String) (R : Nat → Nat → Prop) (p q : Nat) :
+    Prop :=
+  lagRel mp R p q ∧ (rotatedMay out = true → mp.rotateLags out xd yd = true → p ≠ 0)
 
 /-- Combine the positional transfer on each output readSection with the feature
     box projection. Untrusted lower claims can be discarded independently. -/
@@ -1749,9 +1783,9 @@ theorem flat_covers_of_sections {mp : Map} {out r : Flat} {xd yd : List String} 
        (∀ p x q, R p q → mp.lag ≤ q → ∀ y, (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) →
           mp.Feat xd yd p x y → ∃ z, (∀ d ∈ xd, z d = y d) ∧ D (p,x) (q,z)) ∧
        ∀ x, out.InBox yd x →
-         (∀ q, r.Certain n q → q ∈ posPull (safeRotationRel out mp R) (readSection yd E x)) ∧
+         (∀ q, r.Certain n q → q ∈ posPull (safeRotationRel out mp xd yd R) (readSection yd E x)) ∧
          (r.anyRead = true → r.unread = false →
-           (posPull (safeRotationRel out mp R) (readSection yd E x)).Nonempty))) :
+           (posPull (safeRotationRel out mp xd yd R) (readSection yd E x)).Nonempty))) :
     r.Covers xd n (pullSet D E) := by
   refine ⟨?_, ?_⟩
   · intro e he
@@ -1765,7 +1799,7 @@ theorem flat_covers_of_sections {mp : Map} {out r : Flat} {xd yd : List String} 
           (∀ q, r.Certain n q → ReadAt xd (pullSet D E) q y) ∧
           (r.anyRead = true → r.unread = false → ∃ q, ReadAt xd (pullSet D E) q y) := by
         obtain ⟨x, hx, hlinks⟩ := features_lower hfeat hw hkeys hv hc hy
-        have hread : ∀ q ∈ posPull (safeRotationRel out mp R) (readSection yd E x),
+        have hread : ∀ q ∈ posPull (safeRotationRel out mp xd yd R) (readSection yd E x),
             ReadAt xd (pullSet D E) q y := by
           rintro q ⟨p, hp, ⟨⟨hR, hl⟩, hrot⟩⟩
           exact readAt_pull_of_section hdl hR hl hp hy.1 (hlinks p hrot)
@@ -3461,7 +3495,7 @@ private def pullOneFlat (C : Cmp Id) (x : Input) (outSpan : Span) (yd : List Str
   let mut reads ← lagged C (← positions C mp out x.span outSpan parts alone) mp.lag x.span
   if mp.unsure && !reads.unread then reads := ⟨some [], reads.may, false, [], []⟩
   let rotated := rotatedMay out
-  if !reads.unread && mp.features.any (·.kind == "rotate") && rotated then
+  if !reads.unread && mp.rotateLags out x.dims yd && rotated then
     let l ← lagged C reads 1 x.span
     reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
   reads ← proven C reads x.floor
@@ -3855,8 +3889,8 @@ private theorem raw_unread_cover {out r : Flat} {xd yd : List String} {R : Nat �
       (hq : q ∈ posPull R (readSection yd E x)) : False := by
     obtain ⟨k,hk,_⟩ := ((hpos x hx).upper q hq).2 [] hm
     simp at hk
-  let x (d : String) := (outFeatureParts_exists hv d).choose
-  have hx : out.InBox yd x := box_of_outFeatureParts hkeys (fun d => (outFeatureParts_exists hv d).choose_spec)
+  let x (d : String) := (outParts_exists hv d).choose
+  have hx : out.InBox yd x := box_of_outParts hkeys (fun d => (outParts_exists hv d).choose_spec)
   refine ⟨?_, ?_, ?_⟩
   · intro e he
     obtain ⟨⟨p,x⟩,hp,hd⟩ := he
@@ -3869,7 +3903,7 @@ private def finishLagFlat (C : Cmp Id) (x : Input) (yd : List String) (out lag :
   let mp := x.map
   let mut reads := lag
   if mp.unsure && !reads.unread then reads := stripUncertainty reads
-  if !reads.unread && mp.features.any (·.kind == "rotate") && rotatedMay out then
+  if !reads.unread && mp.rotateLags out x.dims yd && rotatedMay out then
     let l ← lagged C reads 1 x.span
     reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
   reads ← proven C reads x.floor
@@ -3879,7 +3913,7 @@ private def finishLagFlat (C : Cmp Id) (x : Input) (yd : List String) (out lag :
 private def finishKnownLag (C : Cmp Id) (x : Input) (yd : List String) (out lag : Flat) : Flat := Id.run do
   let mp := x.map
   let mut reads := lag
-  if !reads.unread && mp.features.any (·.kind == "rotate") && rotatedMay out then
+  if !reads.unread && mp.rotateLags out x.dims yd && rotatedMay out then
     let l ← lagged C reads 1 x.span
     reads := { reads with must := l.must, anyRead := l.anyRead, missing := l.missing }
   reads ← proven C reads x.floor
@@ -3907,7 +3941,7 @@ private theorem finishLagFlat_cover {C : Cmp Id} {x : Input} {out lag : Flat} {y
       ∀ p < nOut, ∀ q, R p q → 1 ≤ q → p ≠ 0) :
     (finishLagFlat C x yd out lag).Covers x.dims n (pullSet D E) := by
   let un := if x.map.unsure then stripUncertainty lag else lag
-  let flag := x.map.features.any (·.kind == "rotate") && rotatedMay out
+  let flag := x.map.rotateLags out x.dims yd && rotatedMay out
   let pr := proven C (rotateWrite C x.span flag un) x.floor
   let cr := if crossedMap x.map x.dims yd then clearPositions pr else pr
   have hun : un.unread = false := by
@@ -3928,7 +3962,7 @@ private theorem finishLagFlat_cover {C : Cmp Id} {x : Input} {out lag : Flat} {y
         simp only [finishLagFlat,finishKnownLag,un,ha,hu,Bool.not_false,Bool.and_true,Bool.false_eq_true,
           ite_true,ite_false,Id.run]
     rw [hh]
-    have hflag : (!un.unread && x.map.features.any (·.kind == "rotate") && rotatedMay out) = flag := by
+    have hflag : (!un.unread && x.map.rotateLags out x.dims yd && rotatedMay out) = flag := by
       simp only [hun,Bool.not_false,Bool.true_and,flag]
     unfold finishKnownLag
     simp only [Id.run,hflag,bind,pure]
@@ -3975,12 +4009,15 @@ private theorem finishLagFlat_cover {C : Cmp Id} {x : Input} {out lag : Flat} {y
     split <;> exact hh
   have safe (y : String → Rat) (hy : out.InBox yd y) (q : Nat)
       (hq : q ∈ posPull (lagRel x.map R) (readSection yd E y) ∧ (flag = true → 1 ≤ q)) :
-      q ∈ posPull (safeRotationRel out x.map R) (readSection yd E y) := by
+      q ∈ posPull (safeRotationRel out x.map x.dims yd R) (readSection yd E y) := by
     obtain ⟨⟨p,hp,hR,hl⟩,hpos⟩ := hq
     refine ⟨p,hp,⟨hR,hl⟩,?_⟩
     intro hm hr
     obtain ⟨_,_,he⟩ := hp
-    exact hrot hr p (hout.1 _ he).1.1 q hR (hpos (by simp [flag,hm,hr]))
+    obtain ⟨f,hf,hk⟩ := List.any_eq_true.mp hr
+    have hany : x.map.features.any (·.kind == "rotate") = true :=
+      List.any_eq_true.mpr ⟨f, (active_counts hf).1, ((Bool.and_eq_true _ _).mp hk).1⟩
+    exact hrot hany p (hout.1 _ he).1.1 q hR (hpos (by simp [flag,hm,hr]))
   apply flat_covers_of_sections hout hw hkeys hv rfl hdu hUpper
   by_cases hc : crossedMap x.map x.dims yd = true
   · exact Or.inl (by simp [r,cr,hc,clearPositions])
