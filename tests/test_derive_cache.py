@@ -8,6 +8,7 @@ import warnings
 import pytest
 
 from tensor_engine import ADAM, derive_for, solve
+from tensor_engine.exponents import _counter, search_budget
 from tensor_engine.model_zoo.models import mlp
 from tests import derive_cache, disk_cache
 
@@ -40,12 +41,20 @@ def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_
     assert pristine.intact()
 
 
-def test_an_open_engine_log_or_a_monitoring_tool_leaves_the_engine_not_pristine():
+def test_an_open_engine_log_or_budget_leaves_the_engine_not_pristine():
     pristine = derive_cache.pristine
+    _counter()        # the step meter a derive sets and keeps
     assert pristine.intact()
     with solve.solve_log():
         assert not pristine.intact()
+    with search_budget(10):
+        assert not pristine.intact()
     assert pristine.intact()
+
+
+@pytest.mark.skipif(not hasattr(sys, "monitoring"), reason="sys.monitoring is Python 3.12+")
+def test_a_monitoring_tool_leaves_the_engine_not_pristine():
+    pristine = derive_cache.pristine
     tool = next(t for t in range(6) if sys.monitoring.get_tool(t) is None)
     sys.monitoring.use_tool_id(tool, "watch")
     try:

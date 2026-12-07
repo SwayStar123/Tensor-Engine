@@ -32,6 +32,8 @@ BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive
 ENGINE = "tensor_engine"
 REPO = Path(__file__).resolve().parents[1]
 MIN_SECONDS = 0.2
+# the step meter the engine sets once per context and keeps (`exponents._counter`): an open budget is its state
+METERS = {("tensor_engine.exponents", "_STEPS")}
 ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
 depth = [0]
 
@@ -81,7 +83,7 @@ class Pristine:
         self.pending = False    # an engine module was still being imported at the last note
         self.noting = False     # (a snapshot's own imports note nothing)
         self.patching: dict[int, object] = {}    # id -> a patcher holding an engine container patched
-        self.contexts: dict[ContextVar, object] = {}     # each engine module's context variable -> its value as imported
+        self.contexts: dict[ContextVar, object] = {}     # engine context variable -> its value as imported
 
     def watch(self) -> None:
         """Note patches of engine modules, classes and containers by `MonkeyPatch.setattr` / `delattr` / `setitem` /
@@ -156,7 +158,8 @@ class Pristine:
                 self.pending = True
                 continue
             self.seen[name] = self.bindings(module)
-            self.contexts |= {var: var.get(None) for var in vars(module).values() if isinstance(var, ContextVar)}
+            self.contexts |= {var: var.get(None) for key, var in vars(module).items()
+                              if isinstance(var, ContextVar) and (name, key) not in METERS}
             new.append(name)
         return new
 
@@ -179,11 +182,13 @@ class Pristine:
         return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")}
 
     def intact(self) -> bool:
-        torch = sys.modules.get("torch")
+        torch, monitoring, exponents = (sys.modules.get("torch"), getattr(sys, "monitoring", None),
+                                        sys.modules.get("tensor_engine.exponents"))
         if self.patching or self.variables() != self.environ or (
                 torch is not None and torch.get_default_dtype() is not torch.float32) or any(     # torch's own default
-                sys.monitoring.get_tool(tool) is not None for tool in range(6)) or any(
-                var.get(None) is not value for var, value in self.contexts.items()):
+                monitoring is not None and monitoring.get_tool(tool) is not None for tool in range(6)) or any(
+                var.get(None) is not value for var, value in self.contexts.items()) or (
+                exponents is not None and exponents.search_steps_remaining() is not None):
             return False
         for name, before in self.seen.items():
             module = sys.modules.get(name)

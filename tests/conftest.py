@@ -7,8 +7,8 @@ Markers: ``corpus`` (needs `tests/requirements-corpus.txt`; selecting one with a
 ``torch_threads(n)`` (the test runs with n torch threads). A Lean test carries `tests.lean_runner.requires_lean` and
 skips without `lake`; ``TE_REQUIRE_LEAN=1`` aborts instead.
 
-Under `--dist loadfile` the files go out longest first by `file_times.json` (`{file: seconds}`), each only while the
-workers' files' peak RSS (`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal minus 1.5 GiB;
+Under `--dist loadfile` the units (files; each test of a `PER_TEST` file) go out longest first by `file_times.json`
+(`{unit: seconds}`), each only while the workers' units' peak RSS (`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal minus 1.5 GiB;
 required elsewhere).
 `--record-times LOG` appends each report's file and seconds (and a file's Linux peak RSS) to LOG as the run goes, so a
 killed run keeps them; at the end of a run of whole files it rewrites the rows of each file that ran without a failure.
@@ -97,6 +97,16 @@ def file_of(nodeid):
     return nodeid.split("::", 1)[0]
 
 
+# files whose tests share no process state (each derivation-golden shard derives on its own): scheduled, timed and
+# capped test by test
+PER_TEST = frozenset({"tests/test_behaviour_dump.py"})
+
+
+def unit_of(nodeid):
+    """The scheduling unit of a test: its file, or itself in a `PER_TEST` file."""
+    return nodeid if file_of(nodeid) in PER_TEST else file_of(nodeid)
+
+
 def suite_files():
     return [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").glob("test_*.py")]
 
@@ -121,8 +131,8 @@ class RecordTimes:
         self.collected.update(ids)      # the xdist controller collects nothing itself
 
     def pytest_runtest_logreport(self, report):
-        file = file_of(report.nodeid)
-        record = {"file": file, "test": report.nodeid, "when": report.when, "seconds": report.duration}
+        file = unit_of(report.nodeid)
+        record = {"file": file_of(report.nodeid), "test": report.nodeid, "when": report.when, "seconds": report.duration}
         for name, peak in report.user_properties:
             if name == PEAK_RSS:
                 if peak is None:
@@ -140,7 +150,7 @@ class RecordTimes:
 
     def pytest_collectreport(self, report):
         if report.failed:
-            self.failed.add(file_of(report.nodeid))
+            self.failed.add(unit_of(report.nodeid))
 
     def pytest_sessionfinish(self, session, exitstatus):
         self.log.close()
@@ -153,14 +163,19 @@ class RecordTimes:
             writer.line(f"--record-times: not a run of whole files ({', '.join(partial)}), tables not written",
                         yellow=True)
             return
-        unsettled = (self.failed | {file_of(nodeid) for nodeid in self.collected - self.reported}
+        unsettled = (self.failed | {unit_of(nodeid) for nodeid in self.collected - self.reported}
                      | self.seconds.keys() - self.ran)
-        suite = set(suite_files())
-        for table, rows in ((FILE_TIMES, {file: max(round(seconds, 1), 0.1) for file, seconds in self.seconds.items()}),
-                            (FILE_MEMORY, {file: round(peak, 1) for file, peak in self.peaks.items()})):
-            merged = json.loads(table.read_text()) | {file: v for file, v in rows.items() if file not in unsettled}
+        # a row per unit: a suite file's, or a test's of a `PER_TEST` file (of one this run collected, a collected one's)
+        ran = {file_of(nodeid) for nodeid in self.collected}
+        current = (set(suite_files()) - PER_TEST) | self.collected
+
+        def kept(unit):
+            return unit in current or file_of(unit) in PER_TEST - ran and unit != file_of(unit)
+        for table, rows in ((FILE_TIMES, {unit: max(round(seconds, 1), 0.1) for unit, seconds in self.seconds.items()}),
+                            (FILE_MEMORY, {unit: round(peak, 1) for unit, peak in self.peaks.items()})):
+            merged = json.loads(table.read_text()) | {unit: v for unit, v in rows.items() if unit not in unsettled}
             temp = table.with_suffix(".tmp")
-            temp.write_text(json.dumps({file: merged[file] for file in sorted(merged) if file in suite}, indent=1)
+            temp.write_text(json.dumps({unit: merged[unit] for unit in sorted(merged) if kept(unit)}, indent=1)
                             + "\n")
             os.replace(temp, table)
         writer.line("--record-times: tables written"
@@ -291,10 +306,13 @@ def pytest_xdist_make_scheduler(config, log):
         def _plan(self):
             """Weigh the collected files, once."""
             if self.weights is None:
-                files = {file_of(nodeid) for nodeid in self.collection}
+                files = {unit_of(nodeid) for nodeid in self.collection}
                 self.weights = file_weights(files)
                 self.default_peak = statistics.median(self.peaks.values()) if self.peaks else 0.0
                 self.config.stash[UNPEAKED] = len(files - self.peaks.keys())
+
+        def _split_scope(self, nodeid):
+            return unit_of(nodeid)
 
         def _load(self, node):
             """The largest peak among the node's unfinished files (it runs them one after another)."""
