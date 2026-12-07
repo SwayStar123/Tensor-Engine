@@ -15,6 +15,8 @@ sys.path.insert(0, str(REPO))
 
 
 def run(job):
+    job, _, env = job.partition("@")
+    os.environ.update(dict(kv.split("=") for kv in env.split(",") if kv))
     kind, name = job.split(":")
     prof = cProfile.Profile() if os.environ.get("PROFILE", "1") == "1" else None
     if kind == "golden":
@@ -34,7 +36,7 @@ def run(job):
     if kind == "golden":
         from tools import behaviour_dump
         same = "SAME" if result == (behaviour_dump.DERIVATION / f"{name}.txt").read_text(encoding="utf-8") else "DIFF"
-    tag = job.replace(":", "_")
+    tag = (job + env).replace(":", "_").replace("=", "").replace(",", "_")
     if prof:
         prof.dump_stats(OUT / f"{tag}.prof")
         for key in ("cumulative", "tottime"):
@@ -42,7 +44,7 @@ def run(job):
             pstats.Stats(str(OUT / f"{tag}.prof"), stream=s).sort_stats(key).print_stats(70)
             (OUT / f"{tag}_{key}.txt").write_text(s.getvalue())
         (OUT / f"{tag}.prof").unlink()
-    line = f"{wall:8.1f}s {same} {job}"
+    line = f"{wall:8.1f}s {same} {job}@{env}"
     with open(OUT / "jobs.txt", "a") as f:
         f.write(line + "\n")
     return line
@@ -50,7 +52,7 @@ def run(job):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    with ProcessPoolExecutor(int(os.environ.get("PROF_WORKERS", "3"))) as pool:
+    with ProcessPoolExecutor(int(os.environ.get("PROF_WORKERS", "3")), max_tasks_per_child=1) as pool:
         for line in pool.map(run, sys.argv[1:]):
             print(line, flush=True)
 

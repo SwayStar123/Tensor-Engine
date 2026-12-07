@@ -1791,7 +1791,8 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
     (the graph unchanged), its claim logs replayed where it is reused (`rule_memo.recorded`)."""
     from .. import rule_memo
     state = provenance.memoized_state()
-    if state is None or rule_memo.must_run():
+    import os
+    if state is None or rule_memo.must_run() or os.environ.get("TE_SCRATCH_NOBASES"):
         return _walked_bases(t, graph)
     memo = state.setdefault("bases", {})
     entry = memo.get((id(t), id(graph)))
