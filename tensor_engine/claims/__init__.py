@@ -130,7 +130,9 @@ from .limits import *             # noqa: F401,F403
 from .linear import *             # noqa: F401,F403
 from .muon_limit import *        # noqa: F401,F403
 from .nonsmooth import *         # noqa: F401,F403
-from .topk_limit import *        # noqa: F401,F403
+from .topk_limit import (ROUTE_HISTORY_TRANSFER, ROUTE_LEX_HISTORY_TRANSFER, FRESH_READOUT_CLT, MOE_TOPK_INIT,
+    MOE_ROUTER_FIRST_STEP_TIE, MOE_ROUTER_ONSET_EPS, GAUSSIAN_CONTRAST_NULL, NO_REACHABLE_SPLIT_IFF,
+    MOE_TOPK_TWO_SCALE, MOE_FROZEN_GAUSSIAN_CLT, MOE_SGD_COARSE_KEYS, MOE_REGULAR_UPDATES)  # noqa: F401
 from .norm import *               # noqa: F401,F403
 from .pairing import *           # noqa: F401,F403
 from .positivity import *        # noqa: F401,F403
@@ -153,7 +155,7 @@ from .attention_limit import *  # noqa: F401,F403
 from .batch_limit import *  # noqa: F401,F403
 from .erf_bridge import *  # noqa: F401,F403
 from .muon_batch import *  # noqa: F401,F403
-from .span_batch import *  # noqa: F401,F403
+from .span_batch import SPAN_BATCH_LIMIT, SPAN_BATCH_LINEAR_FILTERS  # noqa: F401
 from .norm_limit import *  # noqa: F401,F403
 from .norm_adam import *  # noqa: F401,F403
 from .rates_pair import *  # noqa: F401,F403
@@ -198,7 +200,8 @@ from .soundness import *  # noqa: F401,F403
 from .adam_sde import *  # noqa: F401,F403
 from .adam_sde_limit import *  # noqa: F401,F403
 from .adam_sde_variants import *  # noqa: F401,F403
-from .muon_susceptibility import *  # noqa: F401,F403
+from .muon_susceptibility import (NS_QUINTIC_POSITIVE, WHITENED_REGRESSION, SIGNED_PERMUTATION_COMMUTANT,
+    NS_GRAM_ALIGNMENT, NS_ISOTROPIC_STEIN)  # noqa: F401
 from .uniform_in_time import *  # noqa: F401,F403
 from .stream_transport import *  # noqa: F401,F403
 from .transpose_bounds import *  # noqa: F401,F403
