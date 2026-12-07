@@ -73,7 +73,7 @@ class Pristine:
     class or container patched through the test runner's monkeypatch or `mock.patch.dict` (`watch`: also a name
     added), every engine `ContextVar` at its import-time value (no log, memo or probe of a caller's open), no
     `sys.monitoring` tool watching (a plant's or a branch recorder's), the suite's steering variables (`variables`)
-    and torch's default dtype: a call made otherwise is not a function of its input alone, or is observed.
+    and torch's default dtype: a call made otherwise is not a function of its input alone, or is observed."""
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
