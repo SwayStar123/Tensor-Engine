@@ -119,6 +119,14 @@ class _Memoed:
     def doubled(self):
         return 2 * self.value
 
+    @functools.cached_property
+    def pair(self):
+        return [self.value, self.value]
+
+
+def memo_of(held):
+    return held.pair
+
 
 def test_a_filled_memo_is_no_edit_of_its_object_but_a_changed_field_is():
     """The first Adam derivation of a process fills its transforms' memos: the call must still be shared."""
@@ -128,3 +136,15 @@ def test_a_filled_memo_is_no_edit_of_its_object_but_a_changed_field_is():
     assert derive_cache.encode_plain(read) == plain
     read.value = 3
     assert derive_cache.encode_plain(read) != plain
+
+
+def test_a_result_held_by_a_filled_memo_loads_for_a_caller_whose_memo_is_unfilled(tmp_path, monkeypatch):
+    """A shared result is never bound to the caller through a memo: an equal key need not have it filled."""
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    shared = derive_cache.wrap(memo_of)
+    assert shared(_Memoed(1)) == [1, 1]
+    assert len(list((tmp_path / "derive_cache").glob("*.pkl"))) == 1
+    fresh = _Memoed(1)
+    assert shared(fresh) == [1, 1]
+    assert "pair" not in vars(fresh)

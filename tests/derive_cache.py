@@ -47,7 +47,8 @@ def memos(cls) -> frozenset[str]:
 
 
 class _Plain(pickle.Pickler):
-    """Pickles an object without its filled memos (`memos`), so that a call reading one is not taken to edit it."""
+    """Pickles an object without its filled memos (`memos`), so that a call reading one is not taken to edit it (nor
+    one editing a memo's value in place: a memo is the object's own state, not an argument)."""
 
     def reducer_override(self, obj):
         filled = memos(type(obj)) & getattr(obj, "__dict__", {}).keys()
@@ -229,7 +230,8 @@ pristine = Pristine()
 
 def paths(root) -> dict[int, tuple]:
     """id -> the first path (breadth first) from ``root`` to each object reachable through tuples, lists, dicts
-    (key or value by position) and instance attributes; atoms are not tracked."""
+    (key or value by position) and instance attributes other than filled memos (`memos`: an equal key need not have
+    them); atoms are not tracked."""
     found, queue = {}, [(root, ())]
     for value, path in queue:
         if isinstance(value, ATOMS) or isinstance(value, type) or id(value) in found:
@@ -241,7 +243,8 @@ def paths(root) -> dict[int, tuple]:
             for index, (key, item) in enumerate(value.items()):
                 queue.extend([(key, (*path, ("k", index))), (item, (*path, ("v", index)))])
         elif hasattr(value, "__dict__") and not callable(value):
-            queue.extend((item, (*path, ("a", name))) for name, item in vars(value).items())
+            queue.extend((item, (*path, ("a", name))) for name, item in vars(value).items()
+                         if name not in memos(type(value)))
     return found
 
 

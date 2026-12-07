@@ -760,15 +760,19 @@ def op_signature(op) -> tuple:
             tuple(map(entry_ceiling, op.inputs)))
 
 
+def op_key(op, graph, defaults) -> tuple:
+    """What decides an op's rule keys: its signature and what the graph's resolved assumptions hold for the op's
+    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `init_coherent` changes its rule's terms)."""
+    a = _default_assumptions(graph, defaults)
+    names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
+    return op_signature(op), tuple(a.held_for(name) for name in names)
+
+
 def distinct_ops(ops, defaults) -> list:
-    """The first (op, graph) pair of each op signature and what the graph's resolved assumptions hold for the op's
-    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `init_coherent` changes its rule's
-    terms), in order."""
+    """The first (op, graph) pair of each `op_key`, in order."""
     first = {}
     for op, graph in ops:
-        a = _default_assumptions(graph, defaults)
-        names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
-        first.setdefault((op_signature(op), tuple(a.held_for(name) for name in names)), (op, graph))
+        first.setdefault(op_key(op, graph, defaults), (op, graph))
     return list(first.values())
 
 

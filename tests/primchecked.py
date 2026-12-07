@@ -1,12 +1,13 @@
 """Which primitive kinds' executed ops a Lean differential test runs (`tests/test_lean_differential*.py`), read from the
-sources: a kind's ops are the public engine functions its `run` calls; a differential test runs the engine functions it
-(or a helper of its module it calls) calls, if it takes the `lean` fixture and so compares them with a `primcheck`
-executable. A kind is checked when every op of its `run` is run by some differential test. Conservative: a `run` that
-executes torch directly (no engine function) or calls a public helper no test runs is unchecked; a test calling an op
-on another branch than the kind's counts (it runs the op, not the kind's attributes)."""
+sources. A differential test (one taking the `lean` fixture, so comparing with a `primcheck` executable) runs the public
+engine functions it, or a helper of its module it calls, calls. A kind is checked when its `run` is plain (no branch,
+loop or handler; every call a builtin, a read of ``op`` or ``ctx``, or a public engine function) and a differential
+test runs each engine function it calls. Conservative otherwise: a direct torch or private-helper call, or any branch
+over the kind's attributes, leaves it unchecked."""
 from __future__ import annotations
 
 import ast
+import builtins
 import importlib
 import inspect
 import textwrap
@@ -54,13 +55,31 @@ def _engine(fn) -> bool:
             and not fn.__name__.startswith("_"))
 
 
-def ops(kind: str) -> frozenset:
-    """The public engine functions `run` of ``kind`` calls."""
-    from tensor_engine import primitives
-    run = type(primitives.PRIMITIVES[kind]).run
+BRANCHES = (ast.If, ast.IfExp, ast.Match, ast.Try, ast.For, ast.While, ast.BoolOp, ast.comprehension, ast.Raise)
+
+
+def _rooted(func: ast.expr, roots: set) -> bool:
+    while isinstance(func, (ast.Attribute, ast.Subscript, ast.Call)):
+        func = func.func if isinstance(func, ast.Call) else func.value
+    return isinstance(func, ast.Name) and func.id in roots
+
+
+def ops(run) -> frozenset | None:
+    """The public engine functions ``run`` calls, or None when it is not plain."""
     node = ast.parse(textwrap.dedent(inspect.getsource(run))).body[0]
-    names = run.__globals__ | _imported(node, run.__module__.rpartition(".")[0])
-    return frozenset(fn for fn in _calls(node, names) if _engine(fn))
+    if any(isinstance(found, BRANCHES) for found in ast.walk(node)):
+        return None
+    names = vars(builtins) | run.__globals__ | _imported(node, run.__module__.rpartition(".")[0])
+    _, op, _, _, ctx = (arg.arg for arg in node.args.args)
+    called = set()
+    for call in (c for c in ast.walk(node) if isinstance(c, ast.Call)):
+        fn = _resolve(call.func, names)
+        if _engine(fn):
+            called.add(fn)
+        elif not (inspect.isbuiltin(fn) or isinstance(fn, type) and fn.__module__ == "builtins"
+                  or _rooted(call.func, {op, ctx})):
+            return None
+    return frozenset(called)
 
 
 @cache
@@ -90,9 +109,10 @@ def differential_runs() -> dict:
     return runs
 
 
-def checked(kind: str) -> tuple[str, ...]:
-    """The differential tests running ``kind``'s ops, if they run every one of them, else ()."""
-    found = ops(kind)
+def checked(run) -> tuple[str, ...]:
+    """The differential tests running the ops of a kind's ``run`` if it is plain and they run every one of them, else
+    ()."""
+    found = ops(run)
     runs = differential_runs()
     if not found or not found <= runs.keys():
         return ()

@@ -98,9 +98,19 @@ def file_of(nodeid):
     return nodeid.split("::", 1)[0]
 
 
-# files whose tests share no process state (each derivation-golden shard derives on its own): scheduled, timed and
-# capped test by test
-PER_TEST = frozenset({"tests/test_behaviour_dump.py"})
+# files over one worker's share whose tests share at most a few in-process caches (derivations are shared on disk,
+# `tests/derive_cache.py`): scheduled, timed and capped test by test
+PER_TEST = frozenset({
+    "tests/test_behaviour_dump.py",
+    "tests/test_conformance.py",
+    "tests/test_conformance_coverage_replica.py",
+    "tests/test_damped.py",
+    "tests/test_generality_audit_lean.py",
+    "tests/test_lineage.py",
+    "tests/test_plants.py",
+    "tests/test_rule_findings_grid.py",
+    "tests/test_rulecheck_differential_attributes_core.py",
+})
 # files whose tests share process state by their first parameter (a conformance case's runs): a unit per first
 # parameter id (up to its first "-"), and one for the tests without parameters
 BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
@@ -177,10 +187,13 @@ class RecordTimes:
                      | self.seconds.keys() - self.ran)
         # a row per unit: a suite file's, or a part's of a split file (of a file this run collected, a collected one's)
         ran = {file_of(nodeid) for nodeid in self.collected}
-        current = (set(suite_files()) - PER_TEST) | {unit_of(nodeid) for nodeid in self.collected}
+        split = PER_TEST | BY_FIRST_PARAMETER
+        current = (set(suite_files()) - split) | {unit_of(nodeid) for nodeid in self.collected}
 
         def kept(unit):
-            return unit in current or unit != file_of(unit) and file_of(unit) in set(suite_files()) - ran
+            # a split file that did not run keeps its parts' rows (and a `BY_FIRST_PARAMETER` file its own)
+            return unit in current or file_of(unit) in split - ran and (unit != file_of(unit)
+                                                                        or unit in BY_FIRST_PARAMETER)
         for table, rows in ((FILE_TIMES, {unit: max(round(seconds, 1), 0.1) for unit, seconds in self.seconds.items()}),
                             (FILE_MEMORY, {unit: round(peak, 1) for unit, peak in self.peaks.items()})):
             merged = json.loads(table.read_text()) | {unit: v for unit, v in rows.items() if unit not in unsettled}
