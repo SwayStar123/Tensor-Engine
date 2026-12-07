@@ -90,8 +90,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at Θ(1) scores is refused earlier, with no gate branch.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
-  - limit identifications (G5a, G1, G10): TP1 / TP2 Borel N(μ, Σ) (proved in `TPCor`, stated by no master claim),
-    TP3 Borel Ż (eq:ExpectationPartialDer), TP4 Def 7.3 for `Program.limit`, TP4b Def 2.6.5 and the Def 2.6.1 syntax;
+  - limit identifications (G5a, G1, G10): TP3 Borel Z with initial vectors 𝒱,
+    TP4 Def 7.3 for `Program.limit`, TP4b Def 2.6.5 and the Def 2.6.1 syntax;
   - non-PL test modes (G6);
   - TP2 ⁺ / VarDim⁺ with PL ψ (G2⁺, G9, G1 at VarDim): a.s. with Gaussian 𝒱, input C-vars and external parameters,
     TP3 VarDim Ż for local feedback and 𝒱 (G3), feedback a.s. beyond proportional schedules;

@@ -2292,6 +2292,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   one PR against another assert the combined truths.
 - **R3 (task 136).** P71 Lemma 8 proved once in ClipMom (`ProfileRun.Executes.mean_square_gap_le`); `VardimPL/ClipGap`
   deleted, claim statements unchanged.
+- **R3 G5a (task 136).** Borel limits as stated: TP1 / TP2 N(μ, Σ) (`netsor_controlled_gaussian_limit`,
+  `netsor_bplike_gaussian_limit`), TP3's Z without 𝒱 (`netsor_measurable_zdot_identification`, `_master_tp3`); tp3 9a#20.
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
