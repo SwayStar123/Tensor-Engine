@@ -289,8 +289,8 @@ ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE = Claim(
                "Borel and bounded, so admitted by thm:NetsorTMasterTheorem [N:186-200]). φ_1 has derivative 0 at every "
                "u with u_0 ≠ 0 (all but a Ẑ^{g⁰}-null set), so ZDot read with a.e. derivatives gives Ż^{g¹} = "
                "Z^1 E[∂φ_1/∂Ẑ^{g⁰}] = 0 and E Z^{g¹} = E Ẑ^{g¹} = 0 (Ẑ centred). But for the test ψ(u) = u_1 the "
-               "averages (1/n) Σ_α g¹_α converge at rate n⁻², hence a.s. under any coupling, to E_μ₂ g¹ > 0. The symbolic "
-               "derivative of rem:PartialDer [N:207] is undefined here."),
+               "averages (1/n) Σ_α g¹_α converge at rate n⁻ˢ for every s, hence a.s. under any coupling, to "
+               "E_μ₂ g¹ > 0. The symbolic derivative of rem:PartialDer [N:207] is undefined here."),
     terms=(),
     lean_identity=f"""
 let φ : (k : ℕ) → (Fin k → ℝ) → ℝ := fun k u => if h : 0 < k then (if 0 < u ⟨0, h⟩ then 1 else 0) else 1

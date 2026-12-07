@@ -87,7 +87,7 @@ theorem feedback_mean_tendsto_at_minima (P : FeedbackPLProgram S T L p) (hf : Li
   obtain ⟨a, ha, har⟩ := extend_profiles_at_minima hN hρ hr
   let A (m : ℕ) := classAverage S T c (a m) f
   let ℓ := S.classRowLimit T ρ c f
-  obtain ⟨hint, hL1⟩ := classAverage_powerMeans c P hρ har f Lf pf hf 1 le_rfl
+  obtain ⟨hint, hL1⟩ := classAverage_powerMeans c P hρ har f ⟨Lf, pf, hf⟩ 1 le_rfl
   simp only [pow_one, classRowModel_expectation] at hint hL1
   have hmean : Tendsto (fun m => ∫ W, A m W ∂law S (a m)) atTop (𝓝 ℓ) := by
     refine Metric.tendsto_nhds.2 fun ε hε => ?_

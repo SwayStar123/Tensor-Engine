@@ -60,7 +60,7 @@ lemma opp_enc_add (k : ℕ) : (oppClass (encMat mat d) (encTr tr d) (d + k) : �
     Nat.add_sub_cancel_left]
   split <;> simp [fClass, bClass]
 
-lemma cls_enc_fresh {s : ℕ} (hs : s < d) : 2 * M ≤ (cls (encMat mat d) (encTr tr d) s : ℕ) := by
+lemma cls_enc_fresh_ge {s : ℕ} (hs : s < d) : 2 * M ≤ (cls (encMat mat d) (encTr tr d) s : ℕ) := by
   simp only [cls, encMat, dif_pos hs]
   omega
 
@@ -78,7 +78,7 @@ lemma cls_fresh_ne_opp {s : ℕ} (hs : s < d) (k : ℕ) :
     cls (encMat mat d) (encTr tr d) s ≠ oppClass (encMat mat d) (encTr tr d) (d + k) := fun h => by
   have h1 := congrArg Fin.val h
   rw [opp_enc_add] at h1
-  have := cls_enc_fresh mat tr hs
+  have := cls_enc_fresh_ge mat tr hs
   have := (oppClass mat tr k).isLt
   omega
 
@@ -102,7 +102,7 @@ def truncV (φ : (k : ℕ) → (Fin k → ℝ) → (Fin (d + k) → ℝ) → ℝ
   fun k => if k < K then φ k else fun _ _ => 0
 
 /-- Ẑ of instruction k: the Gaussian part of G-var d + k of the truncated encoding. -/
-abbrev zHatV (k : ℕ) (ξ : Fin (d + K) → ℝ) : ℝ :=
+abbrev zHatTV (k : ℕ) (ξ : Fin (d + K) → ℝ) : ℝ :=
   GenX.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhi μ A (truncV φ K)) (encPsi μ A ψ) (d + K) (d + k) ξ
 
 lemma eg_restrict {a b : ℕ} (h : b ≤ a) (z : Fin a → ℝ) : (fun l : Fin b => eg z l) = fun l => z (Fin.castLE h l) := by
@@ -218,9 +218,9 @@ lemma zHat_fresh {l : ℕ} (hl : l < d) (ξ : Fin (d + K) → ℝ) :
   simp [hpiv]
 
 /-- Ẑ_k reads only the Gaussian coordinates s ≥ d. -/
-lemma zHatV_congr {ξ ξ' : Fin (d + K) → ℝ} (h : ∀ i : Fin K, ξ (Fin.natAdd d i) = ξ' (Fin.natAdd d i)) (k : ℕ) :
-    zHatV mat tr σ φ ψ μ A K k ξ = zHatV mat tr σ φ ψ μ A K k ξ' := by
-  unfold zHatV GenX.zHat
+lemma zHatTV_congr {ξ ξ' : Fin (d + K) → ℝ} (h : ∀ i : Fin K, ξ (Fin.natAdd d i) = ξ' (Fin.natAdd d i)) (k : ℕ) :
+    zHatTV mat tr σ φ ψ μ A K k ξ = zHatTV mat tr σ φ ψ μ A K k ξ' := by
+  unfold zHatTV GenX.zHat
   rw [Fin.sum_univ_add, Fin.sum_univ_add]
   congr 1
   · refine Finset.sum_congr rfl fun l _ => ?_
@@ -232,7 +232,7 @@ lemma zHatV_congr {ξ ξ' : Fin (d + K) → ℝ} (h : ∀ i : Fin K, ξ (Fin.nat
 lemma zHat_row {k : ℕ} (ξ : Fin (d + K) → ℝ) :
     (fun j : Fin (d + k) => GenX.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhi μ A (truncV φ K))
         (encPsi μ A ψ) (d + K) j ξ)
-      = Fin.append (fun l : Fin d => ξ (Fin.castAdd K l)) fun j : Fin k => zHatV mat tr σ φ ψ μ A K j ξ := by
+      = Fin.append (fun l : Fin d => ξ (Fin.castAdd K l)) fun j : Fin k => zHatTV mat tr σ φ ψ μ A K j ξ := by
   funext j
   refine Fin.addCases (fun l => ?_) (fun j => ?_) j
   · rw [Fin.append_left]
@@ -311,8 +311,8 @@ theorem zV_init_law :
   rw [h, ← Measure.map_map (measurable_mulVec_add μ A) (measurable_restrict_castLE _), stdPi_map_castLE]
 
 /-- **ZHat, covariance.** Cov(Ẑ_i, Ẑ_j) = [same class] E x̃^i x̃^j. -/
-theorem zHatV_cov (hφ : JointPLV (truncV φ K)) {i j : ℕ} (hi : i < K) (hj : j < K) :
-    ∫ ξ, zHatV mat tr σ φ ψ μ A K i ξ * zHatV mat tr σ φ ψ μ A K j ξ ∂(stdPi (d + K))
+theorem zHatTV_cov (hφ : JointPLV (truncV φ K)) {i j : ℕ} (hi : i < K) (hj : j < K) :
+    ∫ ξ, zHatTV mat tr σ φ ψ μ A K i ξ * zHatTV mat tr σ φ ψ μ A K j ξ ∂(stdPi (d + K))
       = if cls mat tr i = cls mat tr j then
           ∫ ξ, xV mat tr σ φ ψ μ A K i ξ * xV mat tr σ φ ψ μ A K j ξ ∂(stdPi (d + K)) else 0 := by
   rw [GenX.zHat_cov (encMat mat d) (encTr tr d) (encSig σ d) (encPsi μ A ψ) (jointPL_encPhi μ A hφ)
@@ -320,16 +320,16 @@ theorem zHatV_cov (hφ : JointPLV (truncV φ K)) {i j : ℕ} (hi : i < K) (hj : 
   exact if_congr (cls_enc_iff mat tr) rfl rfl
 
 /-- **ZHat, independence.** The Ẑ of one class are independent of the initial vectors and of the other classes. -/
-theorem zHatV_indep (cc : Fin (2 * M)) :
-    IndepFun (fun ξ (j : Fin K) => if cls mat tr j = cc then zHatV mat tr σ φ ψ μ A K j ξ else 0)
+theorem zHatTV_indep (cc : Fin (2 * M)) :
+    IndepFun (fun ξ (j : Fin K) => if cls mat tr j = cc then zHatTV mat tr σ φ ψ μ A K j ξ else 0)
       (fun ξ => ((fun i : Fin d => zV mat tr σ φ ψ μ A K ξ (Fin.castAdd K i)),
-        fun j : Fin K => if cls mat tr j = cc then 0 else zHatV mat tr σ φ ψ μ A K j ξ)) (stdPi (d + K)) := by
+        fun j : Fin K => if cls mat tr j = cc then 0 else zHatTV mat tr σ φ ψ μ A K j ξ)) (stdPi (d + K)) := by
   set c' : Fin (2 * (M + d)) := ⟨cc, by omega⟩
   have hc : ∀ j : ℕ, cls (encMat mat d) (encTr tr d) (d + j) = c' ↔ cls mat tr j = cc := fun j => by
     rw [Fin.ext_iff, Fin.ext_iff, cls_enc_add]
   have hf : ∀ l : ℕ, l < d → cls (encMat mat d) (encTr tr d) l ≠ c' := fun l hl h => by
     have h1 := congrArg Fin.val h
-    have := cls_enc_fresh mat tr hl
+    have := cls_enc_fresh_ge mat tr hl
     have := cc.isLt
     simp only [c'] at h1
     omega
@@ -339,12 +339,12 @@ theorem zHatV_indep (cc : Fin (2 * M)) :
     GenX.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhi μ A (truncV φ K)) (encPsi μ A ψ) (d + K) j ξ else 0
   set G := fun ξ (j : Fin (d + K)) => if cls (encMat mat d) (encTr tr d) j = c' then 0 else
     GenX.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhi μ A (truncV φ K)) (encPsi μ A ψ) (d + K) j ξ
-  have e1 : (fun ξ (j : Fin K) => if cls mat tr j = cc then zHatV mat tr σ φ ψ μ A K j ξ else 0)
+  have e1 : (fun ξ (j : Fin K) => if cls mat tr j = cc then zHatTV mat tr σ φ ψ μ A K j ξ else 0)
       = (fun g (j : Fin K) => g (Fin.natAdd d j)) ∘ F := by
     funext ξ j
     exact if_congr (hc j).symm rfl rfl
   have e2 : (fun ξ => ((fun i : Fin d => zV mat tr σ φ ψ μ A K ξ (Fin.castAdd K i)),
-        fun j : Fin K => if cls mat tr j = cc then 0 else zHatV mat tr σ φ ψ μ A K j ξ))
+        fun j : Fin K => if cls mat tr j = cc then 0 else zHatTV mat tr σ φ ψ μ A K j ξ))
       = (fun g => ((fun i : Fin d => μ i + ∑ l : Fin d, A i l * g (Fin.castAdd K l)),
           fun j : Fin K => g (Fin.natAdd d j))) ∘ G := by
     funext ξ
@@ -363,7 +363,7 @@ def NormalEq (k : ℕ) (a : ℕ → ℝ) : Prop :=
   ∀ t < k, cls mat tr t = oppClass mat tr k →
     ∑ t' : Fin k, (if cls mat tr t' = oppClass mat tr k then
         a t' * ∫ ξ, xV mat tr σ φ ψ μ A K t ξ * xV mat tr σ φ ψ μ A K t' ξ ∂(stdPi (d + K)) else 0)
-      = ∫ ξ, zHatV mat tr σ φ ψ μ A K t ξ * xV mat tr σ φ ψ μ A K k ξ ∂(stdPi (d + K))
+      = ∫ ξ, zHatTV mat tr σ φ ψ μ A K t ξ * xV mat tr σ φ ψ μ A K k ξ ∂(stdPi (d + K))
 
 lemma normalEq_enc {k : ℕ} (hk : k < K) (a : ℕ → ℝ) :
     (∀ t < d + k, cls (encMat mat d) (encTr tr d) t = oppClass (encMat mat d) (encTr tr d) (d + k) →
@@ -402,7 +402,7 @@ theorem zdotV_normal_exists (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K
 /-- **ZDot (Remark F.2).** A normal-equation solution a gives Z_(d+k) = Ẑ_k + Σ_(t<k, opposite) a_t x̃^t. -/
 theorem zV_dot (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) (a : ℕ → ℝ) (ha : NormalEq mat tr σ φ ψ μ A K k a)
     (ξ : Fin (d + K) → ℝ) :
-    zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) = zHatV mat tr σ φ ψ μ A K k ξ
+    zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) = zHatTV mat tr σ φ ψ μ A K k ξ
       + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then a t * xV mat tr σ φ ψ μ A K t ξ else 0 := by
   have hU := ((GenX.zdot_identification (encMat mat d) (encTr tr d) (encSig σ d) (encPsi μ A ψ)
     (jointPL_encPhi μ A hφ) (d + K)).2.2 (d + k) (by omega)).2.2.1
@@ -420,8 +420,8 @@ theorem zV_dot (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) (a : ℕ �
 theorem zV_adjoint (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) {t : ℕ} (ht : t < k)
     (htc : cls mat tr t = oppClass mat tr k) :
     ∫ ξ, xV mat tr σ φ ψ μ A K t ξ
-        * (zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) - zHatV mat tr σ φ ψ μ A K k ξ) ∂(stdPi (d + K))
-      = ∫ ξ, zHatV mat tr σ φ ψ μ A K t ξ * xV mat tr σ φ ψ μ A K k ξ ∂(stdPi (d + K)) := by
+        * (zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) - zHatTV mat tr σ φ ψ μ A K k ξ) ∂(stdPi (d + K))
+      = ∫ ξ, zHatTV mat tr σ φ ψ μ A K t ξ * xV mat tr σ φ ψ μ A K k ξ ∂(stdPi (d + K)) := by
   have h := ((GenX.zdot_identification (encMat mat d) (encTr tr d) (encSig σ d) (encPsi μ A ψ)
     (jointPL_encPhi μ A hφ) (d + K)).2.2 (d + k) (by omega)).2.1 (d + t) (by omega) ((cls_opp_enc_iff mat tr).2 htc)
   rw [xStar_truncV mat tr σ φ ψ μ A K (ht.trans hk), xStar_truncV mat tr σ φ ψ μ A K hk] at h
@@ -432,7 +432,7 @@ lemma zHat_unwind_row {k : ℕ} (η : Fin (d + K) → ℝ) :
     encRow μ A (fun j : Fin (d + k) => GenX.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhi μ A (truncV φ K))
         (encPsi μ A ψ) (d + K) j η) k
       = Fin.append (fun i : Fin d => zV mat tr σ φ ψ μ A K η (Fin.castAdd K i))
-          fun j : Fin k => zHatV mat tr σ φ ψ μ A K j η := by
+          fun j : Fin k => zHatTV mat tr σ φ ψ μ A K j η := by
   rw [zHat_row, encRow_append]
   congr 1
   funext i
@@ -443,11 +443,11 @@ lemma zHat_unwind_row {k : ℕ} (η : Fin (d + K) → ℝ) :
 theorem zV_unwind (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) (Φ : (Fin (d + k) → ℝ) → ℝ)
     (hd : Differentiable ℝ Φ) (hpl : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz Φ L p)
     (hΦ : ∀ ξ, xV mat tr σ φ ψ μ A K k ξ = Φ (Fin.append (fun i : Fin d => zV mat tr σ φ ψ μ A K ξ (Fin.castAdd K i))
-      fun j : Fin k => zHatV mat tr σ φ ψ μ A K j ξ)) (ξ : Fin (d + K) → ℝ) :
-    zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) = zHatV mat tr σ φ ψ μ A K k ξ
+      fun j : Fin k => zHatTV mat tr σ φ ψ μ A K j ξ)) (ξ : Fin (d + K) → ℝ) :
+    zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) = zHatTV mat tr σ φ ψ μ A K k ξ
       + ∑ t : Fin k, if cls mat tr t = oppClass mat tr k then
           (∫ η, fderiv ℝ Φ (Fin.append (fun i : Fin d => zV mat tr σ φ ψ μ A K η (Fin.castAdd K i))
-              fun j : Fin k => zHatV mat tr σ φ ψ μ A K j η) (Pi.single (Fin.natAdd d t) 1) ∂(stdPi (d + K)))
+              fun j : Fin k => zHatTV mat tr σ φ ψ μ A K j η) (Pi.single (Fin.natAdd d t) 1) ∂(stdPi (d + K)))
             * xV mat tr σ φ ψ μ A K t ξ else 0 := by
   obtain ⟨L, p, hL⟩ := hpl
   have h := ((GenX.zdot_identification (encMat mat d) (encTr tr d) (encSig σ d) (encPsi μ A ψ)
@@ -470,7 +470,7 @@ theorem zV_unwind_exists (hφ : JointPLV (truncV φ K)) (hdiff : ∀ k < K, ∀ 
     (hk : k < K) :
     ∃ Φ : (Fin (d + k) → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), PseudoLipschitz Φ L p) ∧
       ∀ ξ, xV mat tr σ φ ψ μ A K k ξ = Φ (Fin.append (fun i : Fin d => zV mat tr σ φ ψ μ A K ξ (Fin.castAdd K i))
-        fun j : Fin k => zHatV mat tr σ φ ψ μ A K j ξ) := by
+        fun j : Fin k => zHatTV mat tr σ φ ψ μ A K j ξ) := by
   have hdE : ∀ a (u : Fin a → ℝ), Differentiable ℝ (encPhi μ A (truncV φ K) a u) := fun a u => by
     by_cases ha : d ≤ a
     · obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le ha
@@ -518,8 +518,8 @@ theorem zV_unwind_exists (hφ : JointPLV (truncV φ K)) (hdiff : ∀ k < K, ∀ 
   have hZ : zV mat tr σ φ ψ μ A K ξ' = zV mat tr σ φ ψ μ A K ξ :=
     zV_congr mat tr σ φ ψ μ A K ξ' ξ (fun i => by simp only [ξ', Fin.append_right]) hA
   have hxv : xV mat tr σ φ ψ μ A K k ξ' = xV mat tr σ φ ψ μ A K k ξ := by simp only [xV, hZ]
-  have hzh : ∀ j, zHatV mat tr σ φ ψ μ A K j ξ' = zHatV mat tr σ φ ψ μ A K j ξ :=
-    zHatV_congr mat tr σ φ ψ μ A K fun i => by simp only [ξ', Fin.append_right]
+  have hzh : ∀ j, zHatTV mat tr σ φ ψ μ A K j ξ' = zHatTV mat tr σ φ ψ μ A K j ξ :=
+    zHatTV_congr mat tr σ φ ψ μ A K fun i => by simp only [ξ', Fin.append_right]
   rw [← hxv, ← xStar_truncV mat tr σ φ ψ μ A K hk, hΦ' ξ', zHat_row]
   congr 1
   funext c
@@ -585,11 +585,11 @@ theorem momLimV_moment (hφ : JointPLV (truncV φ K)) {b : ℕ} (hb : b ≤ K)
 /-- A matrix-free slot (x̃^k = 0) has Z_(d+k) = 0. -/
 theorem zV_null (hφ : JointPLV (truncV φ K)) {k : ℕ} (hk : k < K) (hx : ∀ ξ, xV mat tr σ φ ψ μ A K k ξ = 0)
     (ξ : Fin (d + K) → ℝ) : zV mat tr σ φ ψ μ A K ξ (Fin.natAdd d ⟨k, hk⟩) = 0 := by
-  have hpl : GenX.Plx (zHatV mat tr σ φ ψ μ A K k) := by
-    unfold zHatV GenX.zHat
+  have hpl : GenX.Plx (zHatTV mat tr σ φ ψ μ A K k) := by
+    unfold zHatTV GenX.zHat
     exact LocPL.finset_sum _ fun s _ => (plx_const _).mul (plx_coord s)
   obtain ⟨L, p, hL⟩ := hpl.pl
-  have hcov := zHatV_cov mat tr σ ψ μ A K hφ hk hk
+  have hcov := zHatTV_cov mat tr σ ψ μ A K hφ hk hk
   simp only [hx, mul_zero, integral_zero, ite_self] at hcov
   rw [zV_dot mat tr σ ψ μ A K hφ hk 0 (fun t _ _ => by simp [hx]) ξ, eq_zero_of_integral_mul_self hL hcov ξ]
   simp
@@ -678,8 +678,8 @@ theorem master_initial_identification (P : Program M d r) (μ : Fin d → ℝ) (
       (d + k) then GenX.cholK (IV.encMat P.matIndex d) (IV.encTr P.tr d) (IV.encSig P.σ d)
         (IV.encPhi μ (CFC.sqrt S) (IV.truncV (fixed P.input c) K)) (IV.encPsi μ (CFC.sqrt S) (fixed P.ψ c)) (d + K)
         (d + K) (d + k) s else 0,
-    fun i hi j hj => IV.zHatV_cov P.matIndex P.tr P.σ (fixed P.ψ c) μ (CFC.sqrt S) K hφ' hi hj,
-    fun cc => IV.zHatV_indep (φ := fixed P.input c) P.matIndex P.tr P.σ (fixed P.ψ c) μ (CFC.sqrt S) K cc,
+    fun i hi j hj => IV.zHatTV_cov P.matIndex P.tr P.σ (fixed P.ψ c) μ (CFC.sqrt S) K hφ' hi hj,
+    fun cc => IV.zHatTV_indep (φ := fixed P.input c) P.matIndex P.tr P.σ (fixed P.ψ c) μ (CFC.sqrt S) K cc,
     fun k hk => ⟨fun hm ξ => IV.zV_null P.matIndex P.tr P.σ (fixed P.ψ c) μ (CFC.sqrt S) K hφ' hk (fun ξ => ?_) ξ,
       fun t ht htc => IV.zV_adjoint P.matIndex P.tr P.σ (fixed P.ψ c) μ (CFC.sqrt S) K hφ' hk ht htc,
       IV.zdotV_normal_exists P.matIndex P.tr P.σ (fixed P.ψ c) μ (CFC.sqrt S) K hφ' hk,

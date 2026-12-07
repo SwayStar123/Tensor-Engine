@@ -87,7 +87,7 @@ theorem netsor_measurable_master_zRow (hφm : ∀ a, Measurable (φ a)) (hφ : �
   rw [limLaw_eq_map_zRow hφm K] at hint
   refine ⟨(integrable_map_measure hψm.aestronglyMeasurable hz.aemeasurable).1 hint, fun ε hε => ?_⟩
   rw [← e]
-  exact netsor_measurable_master_rate hφm hφ hψm hψ hε
+  exact (netsor_measurable_master_rate hφm hφ hψm hψ hε).invSqRate
 
 /-- 𝟏{u₀ > 0} has derivative 0 off the hyperplane u₀ = 0. -/
 lemma hasFDerivAt_phiW_one {v : Fin 1 → ℝ} (hv : v 0 ≠ 0) :
@@ -103,11 +103,11 @@ lemma hasFDerivAt_phiW_one {v : Fin 1 → ℝ} (hv : v 0 ≠ 0) :
 
 /-- **The a.e.-derivative reading of TP3's ZDot is false** (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n): the a.e. derivative of
     φ₁ = 𝟏{u₀ > 0} is 0 and Ẑ^{g¹} is centred, so that reading gives E Z^{g¹} = 0, while the averages of g¹ converge at
-    rate n⁻² to E_μ₂ g¹ > 0. -/
+    rate n⁻ˢ, every s, to E_μ₂ g¹ > 0. -/
 theorem zdot_ae_derivative_counterexample :
     (∀ v : Fin 1 → ℝ, v 0 ≠ 0 → HasFDerivAt (phiW 1) (0 : (Fin 1 → ℝ) →L[ℝ] ℝ) v) ∧
     ∫ ξ, zHat (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW 2 1 ξ ∂(stdPi 2) = 0 ∧
-    (∀ ε, 0 < ε → Rate.InvSqRate fun n => matsLaw 1 n {Ws | ε ≤
+    (∀ ε, 0 < ε → Rate.FastRate fun n => matsLaw 1 n {Ws | ε ≤
       |(∑ i, gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW n 2 Ws i 1) / n
         - ∫ u, u 1 ∂(limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW 2)|}) ∧
     0 < ∫ u, u 1 ∂(limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW 2) := by

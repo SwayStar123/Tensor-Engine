@@ -62,7 +62,8 @@ theorem netsor_measurable_master_tp3_identity_holds : netsor_measurable_master_t
 
 theorem zdot_ae_derivative_counterexample_identity_holds : zdot_ae_derivative_counterexample_identity := by
   obtain ⟨hd, hz, hr, hpos⟩ := Programs.Measurable.zdot_ae_derivative_counterexample
-  exact ⟨hd, hz, hr, fun P W hW hlaw => Programs.Measurable.as_of_rate hr P W hW hlaw, hpos⟩
+  exact ⟨hd, hz, hr, fun P W hW hlaw => Programs.Measurable.as_of_rate (fun ε hε => (hr ε hε).invSqRate) P W hW hlaw,
+    hpos⟩
 
 theorem netsor_controlled_gaussian_limit_identity_holds : netsor_controlled_gaussian_limit_identity := by
   intro M d mat tr σ φ μ S K h1 hS hm hφ
