@@ -311,14 +311,10 @@ class Recorder:
             if os.environ.get("DEP_MAP_DUMP") and blob is not None:
                 dumped = dep_map_derive.encode((raised, value, args, kwargs))
                 Path(f"/tmp/dbg/out_{key[:10]}.pkl").write_bytes(dumped)
-                again = dep_map_derive.outcome_digest(*pickle.loads(dumped))
-                if again != outcome:
-                    sys.path.insert(0, "/home/user/ts")
-                    import dump_diff
-                    out = []
-                    dump_diff.diff((raised, value, args, kwargs), pickle.loads(dumped), "live", out)
-                    with open("/tmp/dbg/live.txt", "a") as log:
-                        log.write(key[:10] + chr(10) + chr(10).join(out) + chr(10))
+                sys.path.insert(0, "/home/user/ts")
+                import dump_diff
+                dump_diff.TREE = dep_map_derive._Structure()
+                Path(f"/tmp/dbg/tree_{key[:10]}.json").write_text(json.dumps(dump_diff.tree((raised, value, args, kwargs))))
             record = self.derives.setdefault(key, {"call": f"{module}:{name}", "outcome": outcome, "functions": set(),
                                                    "seconds": round(seconds, 3), "replayable": True})
             record["functions"] |= functions
