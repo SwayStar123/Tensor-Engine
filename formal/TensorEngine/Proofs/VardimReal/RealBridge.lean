@@ -60,20 +60,6 @@ theorem map_cdcHat {m : ℕ} {Q : Matrix (Fin m) (Fin m) ℝ} (hQ : Q.PosSemidef
   map_toLp_eq_multivariateGaussian (fun t ξ => cdcHat S T hD hs hle ξ t) (hasGaussianLaw_cdcHat S T hD hs hle m)
     (fun t => integral_cdcHat S T hD hs hle t) hQ hcov
 
-/-- If the first m hats have stage law, a function of them has the stage expectation. -/
-theorem integral_cdcHat_eq_expect {m : ℕ} (st : Stage)
-    (hmap : (stdPi (T * (D * D))).map (fun ξ => WithLp.toLp 2 fun t : Fin m => cdcHat S T hD hs hle ξ t) =
-      multivariateGaussian 0 (st.hatCov m))
-    (F : (ℕ → ℝ) → ℝ) (hF : ∀ h h', (∀ i < m, h i = h' i) → F h = F h')
-    (hc : Continuous fun h : EuclideanSpace ℝ (Fin m) => F (padHats h)) :
-    ∫ ξ, F (cdcHat S T hD hs hle ξ) ∂stdPi (T * (D * D)) = st.expect m F := by
-  have he : ∀ ξ, F (cdcHat S T hD hs hle ξ) =
-      F (padHats (WithLp.toLp 2 fun t : Fin m => cdcHat S T hD hs hle ξ t)) := fun ξ =>
-    hF _ _ fun i hi => by simp [padHats, hi]
-  simp_rw [he]
-  rw [Stage.expect, ← hmap, integral_map (hasGaussianLaw_cdcHat S T hD hs hle m).aemeasurable
-    hc.aestronglyMeasurable]
-
 /-- The real recursion's rows evaluated at the CDC hats, at ρ = s. -/
 def cdcRealRow (ξ : Fin (T * (D * D)) → ℝ) : Fin T → ℝ :=
   S.row (S.stage ρₛ T).coef (cdcHat S T hD hs hle ξ) T
@@ -97,11 +83,6 @@ theorem continuous_stageInput {k i : ℕ} (hk : k ≤ T) (hik : i ≤ k) (hi : i
     Continuous fun h : EuclideanSpace ℝ (Fin k) => (S.stage ρₛ k).input S k i (padHats h) := by
   obtain ⟨K, e, hX⟩ := S.exists_prefixPL_rowInput P.toPL (S.stage ρₛ k).coef hk hik hi
   exact hX.continuous k
-
-theorem stageInput_congr (ρ : C → ℝ) {k : ℕ} (i : ℕ) {h h' : ℕ → ℝ} (hh : ∀ j < k, h j = h' j) :
-    (S.stage ρ k).input S k i h = (S.stage ρ k).input S k i h' := by
-  unfold Stage.input
-  rw [S.row_congr (fun _ _ _ => rfl) hh]
 
 /-- Rows of the canonical CDC limit below k agree with the real rows at the CDC hats. -/
 def RowsAgree (k : ℕ) : Prop :=
@@ -141,19 +122,20 @@ theorem integral_stageInput_mul {k i j : ℕ} (hk : k ≤ T) (hik : i ≤ k) (hj
         (S.stage ρₛ k).input S k j (cdcHat S T hD hs hle ξ) ∂stdPi (T * (D * D)) =
       (S.stage ρₛ k).expect k
         (fun h => (S.stage ρₛ k).input S k i h * (S.stage ρₛ k).input S k j h) :=
-  integral_cdcHat_eq_expect S T hD hs hle _ hmap
-    (fun h => (S.stage ρₛ k).input S k i h * (S.stage ρₛ k).input S k j h)
-    (fun _ _ hh => by rw [stageInput_congr _ i hh, stageInput_congr _ j hh])
-    ((continuous_stageInput P hk hik hi).mul (continuous_stageInput P hk hjk hj))
+  (S.stage ρₛ k).integral_eq_expect (hasGaussianLaw_cdcHat S T hD hs hle k).aemeasurable hmap
+    (F := fun h => (S.stage ρₛ k).input S k i h * (S.stage ρₛ k).input S k j h)
+    (fun _ _ hh => by rw [(S.stage ρₛ k).input_congr S i hh, (S.stage ρₛ k).input_congr S j hh])
+    ((continuous_stageInput P hk hik hi).mul (continuous_stageInput P hk hjk hj)).aestronglyMeasurable
 
 include P in
 theorem integral_cdcHat_mul_stageInput {k i : ℕ} (hk : k < T) (hi : i < k) (hmap : HatsAgree S T hD hs hle k) :
     ∫ ξ, cdcHat S T hD hs hle ξ i * (S.stage ρₛ k).input S k k (cdcHat S T hD hs hle ξ)
         ∂stdPi (T * (D * D)) =
-      (S.stage ρₛ k).expect k (fun h => h i * (S.stage ρₛ k).input S k k h) := by
-  refine integral_cdcHat_eq_expect S T hD hs hle _ hmap (fun h => h i * _)
-    (fun _ _ hh => by rw [hh i hi, stageInput_congr _ k hh]) ?_
-  exact ((prefixPL_coord hi).continuous k).mul (continuous_stageInput P hk.le le_rfl hk)
+      (S.stage ρₛ k).expect k (fun h => h i * (S.stage ρₛ k).input S k k h) :=
+  (S.stage ρₛ k).integral_eq_expect (hasGaussianLaw_cdcHat S T hD hs hle k).aemeasurable hmap
+    (F := fun h => h i * (S.stage ρₛ k).input S k k h)
+    (fun _ _ hh => by rw [hh i hi, (S.stage ρₛ k).input_congr S k hh])
+    (((prefixPL_coord hi).continuous k).mul (continuous_stageInput P hk.le le_rfl hk)).aestronglyMeasurable
 
 include P in
 /-- The new hat covariances of stage k + 1 are the CDC hat covariances. -/
@@ -283,24 +265,22 @@ theorem cross_mem_range_gram {k : ℕ} (hk : k < T) (hrow : RowsAgree hPL k) (hm
   have hγ0 : γ ≠ 0 := aspect_sizes_ne_zero S hs k
   obtain ⟨cc, hcc⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).mp
     (canonicalDot_mem_selectedSpan 𝒞 hPL (⟨k, hk⟩ : Fin T))
-  refine ⟨(γ * r⁻¹) • cc, funext fun i => ?_⟩
-  by_cases hi : S.reverse k i
-  · have h1 := hnormal i hi
-    rw [← hcc, map_sum] at h1
-    have h2 : ∀ j : Fin k, l2Form (T * (D * D)) (regressionInput 𝒞 hPL T i)
-        (cc j • if cls (𝒞).mat (𝒞).tr j = oppClass (𝒞).mat (𝒞).tr k then regressionInput 𝒞 hPL T j else 0) =
-        cc j * (r⁻¹ ^ 2 * G i j) := fun j => by
-      rw [map_smul, smul_eq_mul, ← l2Form_regressionInput P hPL hk hrow hmap i j hi]
-      simp only [cls_eq_opp_iff_reverse S T hD hs hle k j]
-      split_ifs <;> simp
-    simp_rw [h2] at h1
-    have hb : b i = r * γ * (γ⁻¹ * (r⁻¹ * b i)) := by field_simp
-    simp only [Matrix.mulVec, dotProduct, Pi.smul_apply, smul_eq_mul]
-    rw [hb, ← h1, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun j _ => ?_
-    field_simp
-  · have hG0 : ∀ j, G i j = 0 := (S.stage ρₛ k).gram_row_eq_zero S hi
-    simp only [b, Stage.cross, ite_eq_right hi, Matrix.mulVec, dotProduct, hG0, zero_mul, Finset.sum_const_zero]
+  refine ⟨(γ * r⁻¹) • cc, (S.stage ρₛ k).cross_eq_gram_mulVec S fun i hi => ?_⟩
+  have h1 := hnormal i hi
+  rw [← hcc, map_sum] at h1
+  have h2 : ∀ j : Fin k, l2Form (T * (D * D)) (regressionInput 𝒞 hPL T i)
+      (cc j • if cls (𝒞).mat (𝒞).tr j = oppClass (𝒞).mat (𝒞).tr k then regressionInput 𝒞 hPL T j else 0) =
+      cc j * (r⁻¹ ^ 2 * G i j) := fun j => by
+    rw [map_smul, smul_eq_mul, ← l2Form_regressionInput P hPL hk hrow hmap i j hi]
+    simp only [cls_eq_opp_iff_reverse S T hD hs hle k j]
+    split_ifs <;> simp
+  simp_rw [h2] at h1
+  change b i = (G *ᵥ _) i
+  have hb : b i = r * γ * (γ⁻¹ * (r⁻¹ * b i)) := by field_simp
+  simp only [Matrix.mulVec, dotProduct, Pi.smul_apply, smul_eq_mul]
+  rw [hb, ← h1, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  field_simp
 
 include P in
 /-- The canonical CDC correction is the real recursion's correction γ⁻¹ G⁺ b at the CDC hats. -/

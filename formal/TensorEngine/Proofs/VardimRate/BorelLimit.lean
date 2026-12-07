@@ -97,12 +97,6 @@ lemma measurable_stageInput (P : MeasProgram S T) {k i : ℕ} (hk : k ≤ T) (hi
     Measurable fun v : EuclideanSpace ℝ (Fin k) => (S.stage ρ k).input S k i (padHats v) :=
   (measurable_rowInput S P hi).comp ((measurable_row S P _ k hk).comp (measurable_padHats k))
 
-omit [Fintype C] in
-lemma stageInput_congr {k : ℕ} (i : ℕ) {h h' : ℕ → ℝ} (hh : ∀ j < k, h j = h' j) :
-    (S.stage ρ k).input S k i h = (S.stage ρ k).input S k i h' := by
-  unfold Stage.input
-  rw [S.row_congr (fun _ _ _ => rfl) hh]
-
 section Bridge
 
 variable (htr : ∀ k < T, tr k = S.tr k) (P : MeasProgram S T) (hρ : ∀ c, 0 < ρ c)
@@ -127,16 +121,21 @@ variable (tr ρ) in
 def hatRow (ξ : Fin T → ℝ) : Fin T → ℝ := S.row (S.stage ρ T).coef (hatVec S tr ρ ξ) T
 
 omit [Fintype C] in
-lemma measurable_hats (k : ℕ) : Measurable fun ξ : Fin T → ℝ => WithLp.toLp 2 fun t : Fin k => 𝑯 t ξ :=
-  (WithLp.measurable_toLp 2 _).comp (measurable_pi_iff.2 fun _ =>
-    Finset.measurable_sum _ fun s _ => (measurable_pi_apply s).const_mul _)
+lemma measurable_hats (k : ℕ) : Measurable fun ξ : Fin T → ℝ => WithLp.toLp 2 fun t : Fin k => hatVec S tr ρ ξ t :=
+  (WithLp.measurable_toLp 2 _).comp (measurable_pi_iff.2 fun t => by
+    unfold hatVec
+    split_ifs
+    exacts [Finset.measurable_sum _ fun s _ => (measurable_pi_apply s).const_mul _, measurable_const])
 
 omit [Fintype C] in
 /-- The first k hats are a centred Gaussian vector; with stage k's second moments they have its law. -/
 lemma map_hats {k : ℕ} (hk : k ≤ T)
     (hcov : ∀ i < k, ∀ j < k, ∫ ξ, 𝑯 i ξ * 𝑯 j ξ ∂stdPi T = (S.stage ρ k).cov i j) :
-    (stdPi T).map (fun ξ => WithLp.toLp 2 fun t : Fin k => 𝑯 t ξ) =
+    (stdPi T).map (fun ξ => WithLp.toLp 2 fun t : Fin k => hatVec S tr ρ ξ t) =
       multivariateGaussian 0 ((S.stage ρ k).hatCov k) := by
+  have e : (fun ξ => WithLp.toLp 2 fun t : Fin k => hatVec S tr ρ ξ t) = fun ξ => WithLp.toLp 2 fun t : Fin k => 𝑯 t ξ :=
+    funext fun ξ => congrArg _ (funext fun t => by simp [hatVec, t.isLt.trans_le hk])
+  rw [e]
   have hm : Measurable fun ξ (j : Fin T) => 𝑯 j ξ :=
     measurable_pi_iff.2 fun j => Finset.measurable_sum _ fun s _ => (measurable_pi_apply s).const_mul _
   have := isGaussian_zHat (mat := S.mat) (tr := tr) (σ := fun a => localScale S ρ (cls S.mat tr a))
@@ -153,19 +152,6 @@ lemma map_hats {k : ℕ} (hk : k ≤ T)
   convert h using 1
   ext a b
   simp [Stage.hatCov, hcov a a.isLt b b.isLt]
-
-omit [Fintype C] in
-/-- A function of the first k hats has the stage-k expectation. -/
-lemma integral_hatVec_eq_expect {k : ℕ} (hk : k ≤ T)
-    (hmap : (stdPi T).map (fun ξ => WithLp.toLp 2 fun t : Fin k => 𝑯 t ξ) =
-      multivariateGaussian 0 ((S.stage ρ k).hatCov k))
-    (F : (ℕ → ℝ) → ℝ) (hF : ∀ h h', (∀ i < k, h i = h' i) → F h = F h')
-    (hFm : Measurable fun v : EuclideanSpace ℝ (Fin k) => F (padHats v)) :
-    ∫ ξ, F (hatVec S tr ρ ξ) ∂stdPi T = (S.stage ρ k).expect k F := by
-  have he : ∀ ξ, F (hatVec S tr ρ ξ) = F (padHats (WithLp.toLp 2 fun t : Fin k => 𝑯 t ξ)) := fun ξ =>
-    hF _ _ fun i hi => by simp [hatVec, padHats, hi, hi.trans_le hk]
-  simp_rw [he]
-  rw [Stage.expect, ← hmap, integral_map (measurable_hats S k).aemeasurable hFm.aestronglyMeasurable]
 
 omit [Fintype C] in
 /-- Where the limit rows below k are the real rows, the prefixes of length i ≤ k are the stage-k rows. -/
@@ -189,7 +175,7 @@ include htr P hρ hT
 /-- The new hat covariances of stage k + 1 are those of Ẑ. -/
 lemma integral_hat_mul_new {k : ℕ} (hk : k < T)
     (hrow : ∀ᵐ ξ ∂stdPi T, ∀ t : Fin T, (t : ℕ) < k → 𝒁 ξ t = hatRow S tr ρ ξ t)
-    (hmap : (stdPi T).map (fun ξ => WithLp.toLp 2 fun t : Fin k => 𝑯 t ξ) =
+    (hmap : (stdPi T).map (fun ξ => WithLp.toLp 2 fun t : Fin k => hatVec S tr ρ ξ t) =
       multivariateGaussian 0 ((S.stage ρ k).hatCov k))
     {t l : ℕ} (htl : (t = k ∧ l ≤ k) ∨ (l = k ∧ t ≤ k)) :
     ∫ ξ, 𝑯 t ξ * 𝑯 l ξ ∂stdPi T = (S.stage ρ (k + 1)).cov t l := by
@@ -208,10 +194,10 @@ lemma integral_hat_mul_new {k : ℕ} (hk : k < T)
       rw [xRow_eq S hk.le hξ (by omega) ht, xRow_eq S hk.le hξ (by omega) hl, ← hcls]
       ring
     rw [integral_congr_ae hae, integral_const_mul]
-    refine congrArg _ (integral_hatVec_eq_expect S hk.le hmap
-      (fun h => (S.stage ρ k).input S k t h * (S.stage ρ k).input S k l h)
-      (fun _ _ hh => by rw [stageInput_congr S t hh, stageInput_congr S l hh]) ?_)
-    exact (measurable_stageInput S P hk.le ht).mul (measurable_stageInput S P hk.le hl)
+    exact congrArg _ ((S.stage ρ k).integral_eq_expect (measurable_hats S k).aemeasurable hmap
+      (F := fun h => (S.stage ρ k).input S k t h * (S.stage ρ k).input S k l h)
+      (fun _ _ hh => by rw [(S.stage ρ k).input_congr S t hh, (S.stage ρ k).input_congr S l hh])
+      ((measurable_stageInput S P hk.le ht).mul (measurable_stageInput S P hk.le hl)).aestronglyMeasurable)
   · have hcls : cls S.mat tr t ≠ cls S.mat tr l := fun h => hc (by
       obtain ⟨h1, h2⟩ := (cls_eq_iff _ _).1 h
       exact ⟨h1, by rw [← htr t ht, ← htr l hl]; exact h2⟩)
@@ -220,7 +206,7 @@ lemma integral_hat_mul_new {k : ℕ} (hk : k < T)
 /-- Instruction k's limit row is a.s. its real row: Ż_k = θ_k Σ_t a_t x_t at a = γ⁻¹ G⁺ b / σ_U. -/
 lemma row_step {k : ℕ} (hk : k < T)
     (hrow : ∀ᵐ ξ ∂stdPi T, ∀ t : Fin T, (t : ℕ) < k → 𝒁 ξ t = hatRow S tr ρ ξ t)
-    (hmap : (stdPi T).map (fun ξ => WithLp.toLp 2 fun t : Fin k => 𝑯 t ξ) =
+    (hmap : (stdPi T).map (fun ξ => WithLp.toLp 2 fun t : Fin k => hatVec S tr ρ ξ t) =
       multivariateGaussian 0 ((S.stage ρ k).hatCov k)) :
     ∀ᵐ ξ ∂stdPi T, 𝒁 ξ ⟨k, hk⟩ = hatRow S tr ρ ξ ⟨k, hk⟩ := by
   have hm := measurable_rowGate S P
@@ -244,10 +230,12 @@ lemma row_step {k : ℕ} (hk : k < T)
       filter_upwards [hrow] with ξ hξ
       rw [xRow_eq S hk.le hξ t.1.isLt.le (by omega), xRow_eq S hk.le hξ t'.1.isLt.le (by omega), hscale, hscale]
       ring
-    rw [integral_congr_ae hae, integral_const_mul, integral_hatVec_eq_expect S hk.le hmap
-      (fun h => (S.stage ρ k).input S k t h * (S.stage ρ k).input S k t' h)
-      (fun _ _ hh => by rw [stageInput_congr S _ hh, stageInput_congr S _ hh])
-      ((measurable_stageInput S P hk.le (by omega)).mul (measurable_stageInput S P hk.le (by omega)))]
+    rw [integral_congr_ae hae, integral_const_mul, (S.stage ρ k).integral_eq_expect
+      (measurable_hats S k).aemeasurable hmap
+      (F := fun h => (S.stage ρ k).input S k t h * (S.stage ρ k).input S k t' h)
+      (fun _ _ hh => by rw [(S.stage ρ k).input_congr S _ hh, (S.stage ρ k).input_congr S _ hh])
+      ((measurable_stageInput S P hk.le (by omega)).mul
+        (measurable_stageInput S P hk.le (by omega))).aestronglyMeasurable]
     simp only [G, Stage.gram, Matrix.of_apply,
       ite_eq_left (And.intro ((hopp t t.1.isLt).1 t.2) ((hopp t' t'.1.isLt).1 t'.2))]
   have hb (t : oppIdx S.mat tr k) : ∫ ξ, 𝑯 t ξ * 𝑿 k ξ ∂stdPi T = σk * b t.1 := by
@@ -256,9 +244,11 @@ lemma row_step {k : ℕ} (hk : k < T)
       filter_upwards [hrow] with ξ hξ
       rw [xRow_eq S hk.le hξ le_rfl hk, hatVec, ite_eq_left (by omega : (t : ℕ) < T)]
       ring
-    rw [integral_congr_ae hae, integral_const_mul, integral_hatVec_eq_expect S hk.le hmap
-      (fun h => h t * (S.stage ρ k).input S k k h) (fun _ _ hh => by rw [hh t t.1.isLt, stageInput_congr S _ hh])
-      (((measurable_pi_apply _).comp (measurable_padHats k)).mul (measurable_stageInput S P hk.le hk))]
+    rw [integral_congr_ae hae, integral_const_mul, (S.stage ρ k).integral_eq_expect
+      (measurable_hats S k).aemeasurable hmap (F := fun h => h t * (S.stage ρ k).input S k k h)
+      (fun _ _ hh => by rw [hh t t.1.isLt, (S.stage ρ k).input_congr S _ hh])
+      (((measurable_pi_apply _).comp (measurable_padHats k)).mul
+        (measurable_stageInput S P hk.le hk)).aestronglyMeasurable]
     simp only [b, Stage.cross, ite_eq_left ((hopp t t.1.isLt).1 t.2)]
   simp only [hC, hb] at hsol hpinv
   -- b lies in the range of G
@@ -266,23 +256,20 @@ lemma row_step {k : ℕ} (hk : k < T)
     θk • fun t : oppIdx S.mat tr k => σk * b t.1
   have hw : b = G *ᵥ fun j =>
       if h : cls S.mat tr j = oppClass S.mat tr k then σU ^ 2 / (θk * σk) * v ⟨j, h⟩ else 0 := by
-    funext i
-    by_cases hi : S.reverse k i
-    · have hpi := congrFun hpinv ⟨i, (hopp i i.isLt).2 hi⟩
-      simp only [Matrix.mulVec, dotProduct, Matrix.of_apply, Pi.smul_apply, smul_eq_mul] at hpi
-      rw [Matrix.mulVec, dotProduct,
-        ← sum_oppIdx _ fun j hj => by rw [dite_eq_right_of_eq_false (eq_false hj), mul_zero]]
-      calc b i = (θk * σk)⁻¹ * ∑ t : oppIdx S.mat tr k, σU ^ 2 * G i t.1 * v t := by
-            rw [hpi]
+    refine (S.stage ρ k).cross_eq_gram_mulVec S fun i hi => ?_
+    change b i = (G *ᵥ _) i
+    have hpi := congrFun hpinv ⟨i, (hopp i i.isLt).2 hi⟩
+    simp only [Matrix.mulVec, dotProduct, Matrix.of_apply, Pi.smul_apply, smul_eq_mul] at hpi
+    rw [Matrix.mulVec, dotProduct,
+      ← sum_oppIdx _ fun j hj => by rw [dite_eq_right_of_eq_false (eq_false hj), mul_zero]]
+    calc b i = (θk * σk)⁻¹ * ∑ t : oppIdx S.mat tr k, σU ^ 2 * G i t.1 * v t := by
+          rw [hpi]
+          field_simp
+      _ = _ := by
+          rw [mul_sum]
+          exact sum_congr rfl fun t _ => by
+            rw [dite_eq_left t.2, Subtype.coe_eta]
             field_simp
-        _ = _ := by
-            rw [mul_sum]
-            exact sum_congr rfl fun t _ => by
-              rw [dite_eq_left t.2, Subtype.coe_eta]
-              field_simp
-    · rw [Matrix.mulVec, dotProduct]
-      simp only [b, Stage.cross, ite_eq_right hi]
-      exact (sum_eq_zero fun j _ => by rw [show G i j = 0 from (S.stage ρ k).gram_row_eq_zero S hi j, zero_mul]).symm
   have hG := (S.stage ρ k).gram_isSelfAdjoint S k
   have hGa : G *ᵥ (S.stage ρ k).coefVec S ρ k = (S.aspect ρ k)⁻¹ • b := mulVec_cfc_inv_normal hG hw _
   have ha0 (j : Fin k) (hj : cls S.mat tr j ≠ oppClass S.mat tr k) : (S.stage ρ k).coefVec S ρ k j = 0 := by
@@ -338,9 +325,12 @@ theorem integral_limLaw_eq_realLimit (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ
       (localTheta S tr ρ) T = S.realLimit ρ c ψ := by
   obtain ⟨hrow, hcov⟩ := hatRow_agree S htr P hρ hT T le_rfl
   have hm := measurable_rowGate S P
-  have hpad : ∀ ξ, padHats (WithLp.toLp 2 fun t : Fin T => 𝑯 t ξ) = hatVec S tr ρ ξ := fun ξ =>
-    funext fun i => by simp [padHats, hatVec]
-  have hrr : ∀ ξ, classTest S c ψ (hatRow S tr ρ ξ) = ψ (S.realRow ρ T c (WithLp.toLp 2 fun t : Fin T => 𝑯 t ξ)) :=
+  have hpad : ∀ ξ, padHats (WithLp.toLp 2 fun t : Fin T => hatVec S tr ρ ξ t) = hatVec S tr ρ ξ := fun ξ =>
+    funext fun i => by
+      by_cases hi : i < T
+      · rw [padHats, dite_eq_left hi]
+      · rw [padHats, dite_eq_right hi, hatVec, ite_eq_right hi]
+  have hrr : ∀ ξ, classTest S c ψ (hatRow S tr ρ ξ) = ψ (S.realRow ρ T c (WithLp.toLp 2 fun t : Fin T => hatVec S tr ρ ξ t)) :=
     fun ξ => by
       unfold Spec.realRow
       rw [classTest, hpad, hatRow]
