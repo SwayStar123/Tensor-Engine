@@ -22,6 +22,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
     "TensorEngine.Proofs.VardimRate.BorelWitness",
+    "TensorEngine.Proofs.VardimRate.GaussianRow",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -736,24 +737,27 @@ VARDIM_AS_BALANCED_PROFILES = Claim(
 """,
 )
 
+_STD_PI = "Programs.stdPi (I.d + T)"
+_GAUSS_CENTRE = f"∫ ξ, ψ (I.limitRow S φ T c ξ) ∂{_STD_PI}"
+
 VARDIM_GAUSSIAN_FORWARD_RATE = Claim(
     name="vardim_gaussian_forward_rate",
     used_by="No rule consumes this claim",
     statement=(
         "P72 Thm 1 and repair R2 extend the forward rate to independent Gaussian input rows with arbitrary "
         "within-class mean and covariance. Pseudo-Lipschitz tests may read those inputs. Their deviation "
-        "probabilities decay at every polynomial order in the minimum width, uniformly over positive "
-        "profiles."
+        "probabilities from TP1's E ψ(Z^c) (Z^c = `limitRow`, characterised in vardim_borel_gaussian_forward_rate) "
+        "decay at every polynomial order in the minimum width, uniformly over positive profiles."
     ),
     terms=(),
-    lean_identity="""
-∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ} (hf : S.Forward T)
+    lean_identity=f"""
+∀ {{C : Type}} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
+  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {{T : ℕ}} (hf : S.Forward T)
   (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
-  (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ}
+  (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {{Lψ : ℝ}} {{pψ : ℕ}}
   (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
   VardimReal.ProfileBound s fun n => I.inputLaw S n
-    {q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|}
+    {{q | ε ≤ |I.inputAverage S φ n c ψ q - {_GAUSS_CENTRE}|}}
 """,
 )
 
@@ -762,21 +766,21 @@ VARDIM_GAUSSIAN_AS_OF_SUMMABLE = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "For the Gaussian-input forward programs of vardim_gaussian_forward_rate, assume a summable inverse "
-        "power of the minimum width. Native class averages converge almost surely to the encoded limit under "
+        "power of the minimum width. Native class averages converge almost surely to TP1's E ψ(Z^c) under "
         "every coupling of the joint input and matrix laws (P72 Thm 1, R2)."
     ),
     terms=(),
-    lean_identity="""
-∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ} (hf : S.Forward T)
+    lean_identity=f"""
+∀ {{C : Type}} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
+  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {{T : ℕ}} (hf : S.Forward T)
   (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
-  (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
+  (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {{Lψ : ℝ}} {{pψ : ℕ}} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+  (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {{s : ℕ}}
   (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
-  {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ))
+  {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ))
   (hq : ∀ m, Measurable (q m)) (hlaw : ∀ m, μ.map (q m) = I.inputLaw S (n m)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop
-    (𝓝 ((I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)))
+    (𝓝 ({_GAUSS_CENTRE}))
 """,
 )
 
@@ -1369,11 +1373,11 @@ VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
         "once. This quantifier order is the content: a single fixed test converging a.s. under some "
         "exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every "
         "positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every test converges to "
-        "the encoded limit, uniformly over the width lattice."
+        "TP1's E ψ(Z^c) (`limitRow`), uniformly over the width lattice."
     ),
     terms=(),
-    lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ}
+    lean_identity=f"""
+∀ {{C : Type}} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {{T : ℕ}}
   (I : VardimReal.GaussianInputs C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) (hf : S.Forward T)
   (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p),
   (∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) →
@@ -1385,7 +1389,7 @@ VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
     (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
       N ≤ VardimReal.minDim n →
       |VardimReal.empiricalAverage (I.encoded S φ) n (VardimReal.Forward.sharedHistory (I.encoded S φ) n E) c
-          (I.encodedTest c ψ) - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)| < ε
+          (I.encodedTest c ψ) - {_GAUSS_CENTRE}| < ε
 """,
 )
 
@@ -1461,9 +1465,20 @@ def _borel_gaussian(cls: str) -> str:
     return f"""(∀ {{C : Type}} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
   (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {{T : ℕ}}, S.Forward T →
   (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, {cls} fun u => S.σ k * φ k u) →
-  ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → {cls} ψ → ∀ ε > (0 : ℝ),
-    ∀ s : ℕ, VardimReal.ProfileBound s fun n => I.inputLaw S n
-      {{q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|}})"""
+  let Z := I.limitRow S φ T
+  (∀ c, ∃ B : Fin (I.d + T) → Fin (I.d + T) → ℝ, ∀ ξ, Z c ξ = Fin.append (I.classMean c) 0 + Programs.mv B ξ) ∧
+  (∀ (c : C) (i j : Fin I.d), ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) *
+    (Z c ξ (Fin.castAdd T j) - I.classMean c j) ∂{_STD_PI} = ∑ l, I.classLoading c i l * I.classLoading c j l) ∧
+  (∀ (c : C) (i : Fin I.d) (t : Fin T),
+    ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) * Z c ξ (Fin.natAdd I.d t) ∂{_STD_PI} = 0) ∧
+  (∀ (c : C) (s t : Fin T), ∫ ξ, Z c ξ (Fin.natAdd I.d s) * Z c ξ (Fin.natAdd I.d t) ∂{_STD_PI} =
+    if S.outputClass s = c ∧ S.outputClass t = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
+      ∫ ξ, φ s (fun i => Z (S.inputClass s) ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le I.d) i)) *
+        φ t (fun i => Z (S.inputClass t) ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le I.d) i)) ∂{_STD_PI}
+    else 0) ∧
+  ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → {cls} ψ →
+    Integrable (fun ξ => ψ (Z c ξ)) ({_STD_PI}) ∧ ∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n =>
+      I.inputLaw S n {{q | ε ≤ |I.inputAverage S φ n c ψ q - ∫ ξ, ψ (Z c ξ) ∂{_STD_PI}|}})"""
 
 
 _BOREL_MODE = (
@@ -1515,12 +1530,15 @@ VARDIM_BOREL_GAUSSIAN_FORWARD_RATE = Claim(
     name="vardim_borel_gaussian_forward_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "vardim_borel_forward_rate with TP1's Gaussian input vectors [L:3763]: per class the rows are i.i.d. "
-        "N(μ^c, Σ^c), any mean and covariance (singular allowed), read by the gates and the test through the affine "
-        "decoder. Gates σ_k φ_k and ψ are Borel and in class 𝒫 or in class 𝒞 [L:479]. The centre is the realLimit "
-        "of the encoded program (TP1's recursion with each Gaussian seed as a fresh matrix on the constant input, "
-        "at unit ratios); its equality with the explicit N(μ^𝒞, Σ^𝒞)-input expectation of TP1 [L:3806] is not a "
-        "Lean theorem. " + _BOREL_MODE
+        "vardim_borel_forward_rate with TP1's Gaussian input vectors [L:3763]: per class c the rows are i.i.d. "
+        "N(μ^c, Σ^c), Σ^c = Λ_cΛ_cᵀ for any loading (singular allowed), read by the gates and the test through the "
+        "affine decoder; gates σ_k φ_k and ψ Borel and in class 𝒫 or in class 𝒞 [L:479]. The centre is TP1's "
+        "E ψ(Z^c), Z ~ N(μ^𝒞, Σ^𝒞) of `eqn:extendedMuSigmaCDC` [L:3806]: Z^c = `limitRow` = (μ^c, 0) + Bξ, "
+        "ξ ~ N(0, I), with Cov(v) = Σ^c, v uncorrelated with the G-vars, and E Z^c_s Z^c_t = σ_sσ_t E φ_sφ_t(Z^c') "
+        "for two class-c uses of one matrix of source class c', else 0; ψ(Z^c) is integrable. Versus TP1: Z^c lists "
+        "every input and G-var, 0 off class c (TP1 lists class 𝒞 only); one ξ couples the classes (only each Z^c's "
+        "law enters); σ per use (0 allowed) for TP1's σ_W per matrix; fan-in normalisation makes the forward limit "
+        "ratio-free (`stage_eq_one`). " + _BOREL_MODE
     ),
     terms=(),
     lean_identity=f"""

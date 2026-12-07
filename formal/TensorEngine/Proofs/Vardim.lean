@@ -106,10 +106,13 @@ theorem vardim_as_balanced_profiles_identity_holds : vardim_as_balanced_profiles
   @VardimReal.vardim_as_balanced_profiles
 
 theorem vardim_gaussian_forward_rate_identity_holds : vardim_gaussian_forward_rate_identity :=
-  @VardimReal.GaussianInputs.forward_rate
+  fun I S φ _ _ _ hf hφ c ψ _ _ hψ ε hε s => I.realLimit_encoded_eq_pl S φ hf hφ c hψ.continuous.measurable ▸
+    I.forward_rate S φ hf hφ c ψ hψ ε hε s
 
 theorem vardim_gaussian_as_of_summable_identity_holds : vardim_gaussian_as_of_summable_identity :=
-  @VardimReal.GaussianInputs.as_of_summable
+  fun I S φ _ _ _ hf hφ c ψ _ _ hψ n hn _ hs _ _ μ q hq hlaw =>
+    I.realLimit_encoded_eq_pl S φ hf hφ c hψ.continuous.measurable ▸
+      I.as_of_summable S φ hf hφ c ψ hψ n hn hs μ q hq hlaw
 
 theorem vardim_balanced_rate_identity_holds : vardim_balanced_rate_identity :=
   @VardimReal.vardim_balanced_rate
@@ -218,7 +221,8 @@ theorem vardim_shared_innovations_as_identity_holds : vardim_shared_innovations_
   @VardimReal.vardim_shared_innovations_as
 
 theorem vardim_gaussian_shared_innovations_as_identity_holds : vardim_gaussian_shared_innovations_as_identity :=
-  fun S _ I φ hf hφ => I.shared_innovations_as S φ hf hφ
+  fun S _ I φ hf hφ => (I.shared_innovations_as S φ hf hφ).imp_right fun h => h.mono fun _ hE c ψ hψ =>
+    I.realLimit_encoded_eq_pl S φ hf hφ c hψ.choose_spec.choose_spec.continuous.measurable ▸ hE c ψ hψ
 
 theorem vardim_shared_vs_product_identity_holds : vardim_shared_vs_product_identity :=
   VardimRate.vardim_shared_vs_product
@@ -240,8 +244,15 @@ theorem vardim_borel_as_of_summable_identity_holds : vardim_borel_as_of_summable
       hW hlaw⟩
 
 theorem vardim_borel_gaussian_forward_rate_identity_holds : vardim_borel_gaussian_forward_rate_identity :=
-  ⟨fun I S φ _ _ _ hf hφm hφ _ _ hψm hψ _ hε s => I.borel_forward_rate S φ hf hφm hφ _ hψm hψ hε s,
-    fun I S φ _ _ _ hf hφm hφ _ _ hψm hψ _ hε s => I.controlled_forward_rate S φ hf hφm hφ _ hψm hψ hε s⟩
+  ⟨fun I S φ _ _ _ hf hφm hφ => I.forward_limit_of_class S φ
+      (fun _ _ hA hr hf => TPCor.polynomial_comp_of_growth hf hA hr) hf hφm
+      (Programs.Measurable.polyClass (VardimReal.Forward.measurable_rowGate _ (I.encoded_measProgram S φ hφm)))
+      (fun _ => Programs.Measurable.PolyBounded.const 0) (fun _ => Programs.Measurable.PolyBounded.const 1) hφ,
+    fun I S φ _ _ _ hf hφm hφ => I.forward_limit_of_class S φ
+      (fun _ _ hA hr hf => TPCor.controlled_comp_of_growth hf hA hr) hf hφm
+      (Programs.Measurable.ctrlClass (fun _ _ _ => rfl)
+        (VardimReal.Forward.measurable_rowGate _ (I.encoded_measProgram S φ hφm)))
+      (fun _ => Programs.Measurable.controlled_const 0) (fun _ => Programs.Measurable.controlled_const 1) hφ⟩
 
 theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_identity :=
   ⟨rfl, rfl, rfl, rfl, by simp [VardimRate.stepSpec], fun _ => ⟨rfl, rfl⟩, rfl, rfl, fun _ => rfl,

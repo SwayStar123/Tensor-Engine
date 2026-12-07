@@ -91,7 +91,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - VarDim random initial scalars together with initial vectors beyond proportional schedules (G1, G9);
-  - VarDim Borel limit with Gaussian inputs as the explicit N(μ^𝒞, Σ^𝒞) expectation (G5a);
   - controlled tests and moment feedback under shared innovations (G9);
   - G10: a population W₂ rate, constants uniform over program families, Lemma 4.9.3 for fed-back scalars.
   Open in mathematics: VarDim Borel with transposes (ratio continuity refereed on paper; balanced-box rate a

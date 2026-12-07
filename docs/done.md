@@ -2384,3 +2384,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **G5a VarDim Gaussian inputs (2026-12-07).** Borel and PL centres are TP1's E ψ(Z^c), Z^c = `limitRow` [L:3806].

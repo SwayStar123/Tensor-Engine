@@ -14,6 +14,7 @@ import TensorEngine.Proofs.VardimEpsFree.NormWitness
 import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness
 import TensorEngine.Proofs.VardimRate.BorelWitness
+import TensorEngine.Proofs.VardimRate.GaussianRow
 open MeasureTheory
 open Filter
 open Topology
@@ -378,7 +379,7 @@ def vardim_as_balanced_profiles_identity : Prop :=
         |VardimReal.empiricalAverage S n.val (VardimReal.execute S n.val (W n ω) T) c ψ -
           S.realLimit (fun _ => 1) c ψ| < ε
 
-/-- P72 Thm 1 and repair R2 extend the forward rate to independent Gaussian input rows with arbitrary within-class mean and covariance. Pseudo-Lipschitz tests may read those inputs. Their deviation probabilities decay at every polynomial order in the minimum width, uniformly over positive profiles.
+/-- P72 Thm 1 and repair R2 extend the forward rate to independent Gaussian input rows with arbitrary within-class mean and covariance. Pseudo-Lipschitz tests may read those inputs. Their deviation probabilities from TP1's E ψ(Z^c) (Z^c = `limitRow`, characterised in vardim_borel_gaussian_forward_rate) decay at every polynomial order in the minimum width, uniformly over positive profiles.
     Used by: No rule consumes this claim. -/
 def vardim_gaussian_forward_rate_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
@@ -387,9 +388,9 @@ def vardim_gaussian_forward_rate_identity : Prop :=
     (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ}
     (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
     VardimReal.ProfileBound s fun n => I.inputLaw S n
-      {q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|}
+      {q | ε ≤ |I.inputAverage S φ n c ψ q - ∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T)|}
 
-/-- For the Gaussian-input forward programs of vardim_gaussian_forward_rate, assume a summable inverse power of the minimum width. Native class averages converge almost surely to the encoded limit under every coupling of the joint input and matrix laws (P72 Thm 1, R2).
+/-- For the Gaussian-input forward programs of vardim_gaussian_forward_rate, assume a summable inverse power of the minimum width. Native class averages converge almost surely to TP1's E ψ(Z^c) under every coupling of the joint input and matrix laws (P72 Thm 1, R2).
     Used by: No rule consumes this claim. -/
 def vardim_gaussian_as_of_summable_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
@@ -401,7 +402,7 @@ def vardim_gaussian_as_of_summable_identity : Prop :=
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ))
     (hq : ∀ m, Measurable (q m)) (hlaw : ∀ m, μ.map (q m) = I.inputLaw S (n m)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop
-      (𝓝 ((I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)))
+      (𝓝 (∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T)))
 
 /-- P72 Thm 1 gives a rate for the moment-free pseudo-Lipschitz specialization of TP3 [A:356-364], allowing transposes and matrix reuse. At each tolerance, deviations from the current profile’s prediction have probability O((min n)⁻ˢ) at every order s, uniformly on each balanced box.
     Used by: No rule consumes this claim. -/
@@ -728,7 +729,7 @@ def vardim_shared_innovations_as_identity : Prop :=
         |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
           S.realLimit (fun _ => 1) c ψ| < ε
 
-/-- vardim_shared_innovations_as with independent Gaussian input rows of any within-class mean and covariance, singular allowed (R2), drawn as extra innovation columns of P72's shared-innovation construction (Prop 20). Conjunct 1 is only the scalar-average law: at every positive profile, for each class and test, the coupled class average has the law of the native class average; no joint law of histories is identified. One null set serves every class, pseudo-Lipschitz test and width profile at once. This quantifier order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every test converges to the encoded limit, uniformly over the width lattice.
+/-- vardim_shared_innovations_as with independent Gaussian input rows of any within-class mean and covariance, singular allowed (R2), drawn as extra innovation columns of P72's shared-innovation construction (Prop 20). Conjunct 1 is only the scalar-average law: at every positive profile, for each class and test, the coupled class average has the law of the native class average; no joint law of histories is identified. One null set serves every class, pseudo-Lipschitz test and width profile at once. This quantifier order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every test converges to TP1's E ψ(Z^c) (`limitRow`), uniformly over the width lattice.
     Used by: No rule consumes this claim. -/
 def vardim_gaussian_shared_innovations_as_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ}
@@ -743,7 +744,7 @@ def vardim_gaussian_shared_innovations_as_identity : Prop :=
       (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
         N ≤ VardimReal.minDim n →
         |VardimReal.empiricalAverage (I.encoded S φ) n (VardimReal.Forward.sharedHistory (I.encoded S φ) n E) c
-            (I.encodedTest c ψ) - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)| < ε
+            (I.encodedTest c ψ) - ∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T)| < ε
 
 /-- The coupling decides TP1's almost-sure claim: for the two-layer ReLU program of vardim_slow_min_not_as (squared-output average, limit 1/2), TP1's product coupling slowMinProduct, whose k-th coordinate has law inputLaw (slowMinProfile k) by construction, fails almost surely along the slow schedule, while P72's shared-innovation construction (Prop 20) has the same law at every profile and converges almost surely, on the whole width lattice and along that schedule.
     Used by: Nondegenerate witness for vardim_gaussian_shared_innovations_as; no rule consumes it.. -/
@@ -808,21 +809,43 @@ def vardim_borel_as_of_summable_identity : Prop :=
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
       atTop (𝓝 (S.realLimit (fun _ => 1) c ψ)))
 
-/-- vardim_borel_forward_rate with TP1's Gaussian input vectors [L:3763]: per class the rows are i.i.d. N(μ^c, Σ^c), any mean and covariance (singular allowed), read by the gates and the test through the affine decoder. Gates σ_k φ_k and ψ are Borel and in class 𝒫 or in class 𝒞 [L:479]. The centre is the realLimit of the encoded program (TP1's recursion with each Gaussian seed as a fresh matrix on the constant input, at unit ratios); its equality with the explicit N(μ^𝒞, Σ^𝒞)-input expectation of TP1 [L:3806] is not a Lean theorem. Versus TP1 [L:3771] the mode is weaker: a tail of every order at every profile, not almost-sure convergence as all dimensions grow. TP1's almost-sure mode is false in general under its product coupling (tp1 §9a#13, vardim_slow_min_not_as); almost-sure convergence follows only on schedules with Σ (min n)⁻ˢ < ∞ for some s (vardim_borel_as_of_summable). Order s uses P76 Lemma 4.1 at moments of order 4s + 4. K is not explicit.
+/-- vardim_borel_forward_rate with TP1's Gaussian input vectors [L:3763]: per class c the rows are i.i.d. N(μ^c, Σ^c), Σ^c = Λ_cΛ_cᵀ for any loading (singular allowed), read by the gates and the test through the affine decoder; gates σ_k φ_k and ψ Borel and in class 𝒫 or in class 𝒞 [L:479]. The centre is TP1's E ψ(Z^c), Z ~ N(μ^𝒞, Σ^𝒞) of `eqn:extendedMuSigmaCDC` [L:3806]: Z^c = `limitRow` = (μ^c, 0) + Bξ, ξ ~ N(0, I), with Cov(v) = Σ^c, v uncorrelated with the G-vars, and E Z^c_s Z^c_t = σ_sσ_t E φ_sφ_t(Z^c') for two class-c uses of one matrix of source class c', else 0; ψ(Z^c) is integrable. Versus TP1: Z^c lists every input and G-var, 0 off class c (TP1 lists class 𝒞 only); one ξ couples the classes (only each Z^c's law enters); σ per use (0 allowed) for TP1's σ_W per matrix; fan-in normalisation makes the forward limit ratio-free (`stage_eq_one`). Versus TP1 [L:3771] the mode is weaker: a tail of every order at every profile, not almost-sure convergence as all dimensions grow. TP1's almost-sure mode is false in general under its product coupling (tp1 §9a#13, vardim_slow_min_not_as); almost-sure convergence follows only on schedules with Σ (min n)⁻ˢ < ∞ for some s (vardim_borel_as_of_summable). Order s uses P76 Lemma 4.1 at moments of order 4s + 4. K is not explicit.
     Used by: No rule consumes this claim. -/
 def vardim_borel_gaussian_forward_rate_identity : Prop :=
   (∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
     (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ}, S.Forward T →
     (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, Programs.Measurable.PolyBounded fun u => S.σ k * φ k u) →
-    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ → ∀ ε > (0 : ℝ),
-      ∀ s : ℕ, VardimReal.ProfileBound s fun n => I.inputLaw S n
-        {q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|}) ∧
+    let Z := I.limitRow S φ T
+    (∀ c, ∃ B : Fin (I.d + T) → Fin (I.d + T) → ℝ, ∀ ξ, Z c ξ = Fin.append (I.classMean c) 0 + Programs.mv B ξ) ∧
+    (∀ (c : C) (i j : Fin I.d), ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) *
+      (Z c ξ (Fin.castAdd T j) - I.classMean c j) ∂Programs.stdPi (I.d + T) = ∑ l, I.classLoading c i l * I.classLoading c j l) ∧
+    (∀ (c : C) (i : Fin I.d) (t : Fin T),
+      ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) * Z c ξ (Fin.natAdd I.d t) ∂Programs.stdPi (I.d + T) = 0) ∧
+    (∀ (c : C) (s t : Fin T), ∫ ξ, Z c ξ (Fin.natAdd I.d s) * Z c ξ (Fin.natAdd I.d t) ∂Programs.stdPi (I.d + T) =
+      if S.outputClass s = c ∧ S.outputClass t = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
+        ∫ ξ, φ s (fun i => Z (S.inputClass s) ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le I.d) i)) *
+          φ t (fun i => Z (S.inputClass t) ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le I.d) i)) ∂Programs.stdPi (I.d + T)
+      else 0) ∧
+    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+      Integrable (fun ξ => ψ (Z c ξ)) (Programs.stdPi (I.d + T)) ∧ ∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n =>
+        I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - ∫ ξ, ψ (Z c ξ) ∂Programs.stdPi (I.d + T)|}) ∧
   (∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
     (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ}, S.Forward T →
     (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, Programs.Measurable.Controlled fun u => S.σ k * φ k u) →
-    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ → ∀ ε > (0 : ℝ),
-      ∀ s : ℕ, VardimReal.ProfileBound s fun n => I.inputLaw S n
-        {q | ε ≤ |I.inputAverage S φ n c ψ q - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)|})
+    let Z := I.limitRow S φ T
+    (∀ c, ∃ B : Fin (I.d + T) → Fin (I.d + T) → ℝ, ∀ ξ, Z c ξ = Fin.append (I.classMean c) 0 + Programs.mv B ξ) ∧
+    (∀ (c : C) (i j : Fin I.d), ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) *
+      (Z c ξ (Fin.castAdd T j) - I.classMean c j) ∂Programs.stdPi (I.d + T) = ∑ l, I.classLoading c i l * I.classLoading c j l) ∧
+    (∀ (c : C) (i : Fin I.d) (t : Fin T),
+      ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) * Z c ξ (Fin.natAdd I.d t) ∂Programs.stdPi (I.d + T) = 0) ∧
+    (∀ (c : C) (s t : Fin T), ∫ ξ, Z c ξ (Fin.natAdd I.d s) * Z c ξ (Fin.natAdd I.d t) ∂Programs.stdPi (I.d + T) =
+      if S.outputClass s = c ∧ S.outputClass t = c ∧ S.mat s = S.mat t then S.σ s * S.σ t *
+        ∫ ξ, φ s (fun i => Z (S.inputClass s) ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le I.d) i)) *
+          φ t (fun i => Z (S.inputClass t) ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le I.d) i)) ∂Programs.stdPi (I.d + T)
+      else 0) ∧
+    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ →
+      Integrable (fun ξ => ψ (Z c ξ)) (Programs.stdPi (I.d + T)) ∧ ∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n =>
+        I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - ∫ ξ, ψ (Z c ξ) ∂Programs.stdPi (I.d + T)|})
 
 /-- A program outside the pseudo-Lipschitz theorems: x⁰ = 1 on the tested class, g⁰ = A x⁰ on the hidden class, g¹ = B 1{g⁰ > 0} back on the tested class, with the step gate not pseudo-Lipschitz. The class average of 1{g¹ > 1} is within ε of P(N(0, 1/2) > 1) = 1 − Φ(√2) except with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges almost surely to it under every coupling of the widths (m + 1, (m + 1)²) for the tested and hidden classes.
     Used by: Non-vacuity witness for vardim_borel_forward_rate and vardim_borel_as_of_summable; no rule consumes it.. -/
