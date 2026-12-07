@@ -121,6 +121,16 @@ theorem minDim_widths (m : ℕ) : minDim (widths m) = m + 1 := by
   · exact le_rfl
   · exact Nat.le_mul_of_pos_right _ (by omega)
 
+theorem widths_balanced (m : ℕ) : Balanced (widths m) 2 (minDim (widths m)) := by
+  have h2 : m % 2 ≤ 1 := Nat.lt_succ_iff.1 (Nat.mod_lt m two_pos)
+  rw [minDim_widths]
+  refine ⟨by simp, by norm_num, fun c => ?_, fun c => ?_⟩ <;> fin_cases c <;> simp [widths, altWidths]
+  all_goals nlinarith [(Nat.cast_nonneg m : (0 : ℝ) ≤ m), (by exact_mod_cast h2 : ((m % 2 : ℕ) : ℝ) ≤ 1)]
+
+theorem widths_summable : (∑' m, ((minDim (widths m) : ℝ≥0∞)⁻¹) ^ 2) ≠ ∞ := by
+  simpa only [minDim_widths, Nat.cast_add_one, one_div, ENNReal.inv_pow] using
+    Rate.tsum_inv_sq_ne_top ENNReal.one_ne_top
+
 /-- On `widths` the class-0 energy of g₁ = Wᵀ((1 + θ) v g₀) tracks 18 (1 + m mod 2) a.s., any coupling. -/
 theorem initial_alternating_as {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω)
     (q : ∀ m, Ω → seeds.Sample (widths m)) (hq : ∀ m, Measurable (q m))
@@ -128,17 +138,9 @@ theorem initial_alternating_as {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure �
     ∀ᵐ ω ∂Pr, Tendsto (fun m => seeds.average (widths m) (q m ω) 0 (fun _ u => u 3 ^ 2) -
       18 * (1 + m % 2 : ℕ)) atTop (𝓝 0) := by
   obtain ⟨⟨L, p, P⟩, -⟩ := regular
-  have hbal (m : ℕ) : Balanced (widths m) 2 (minDim (widths m)) := by
-    have h2 : m % 2 ≤ 1 := Nat.lt_succ_iff.1 (Nat.mod_lt m two_pos)
-    rw [minDim_widths]
-    refine ⟨by simp, by norm_num, fun c => ?_, fun c => ?_⟩ <;> fin_cases c <;> simp [widths, altWidths]
-    all_goals nlinarith [(Nat.cast_nonneg m : (0 : ℝ) ≤ m), (by exact_mod_cast h2 : ((m % 2 : ℕ) : ℝ) ≤ 1)]
-  have hs : (∑' m, ((minDim (widths m) : ℝ≥0∞)⁻¹) ^ 2) ≠ ∞ := by
-    simpa only [minDim_widths, Nat.cast_add_one, one_div, ENNReal.inv_pow] using
-      Rate.tsum_inv_sq_ne_top ENNReal.one_ne_top
   have hf : JointRowPL (fun (_ u : Fin 4 → ℝ) => u 3 ^ 2) :=
     ⟨1, 1, by simpa only [pow_two] using pseudoLipschitz_mul_coord (Fin.natAdd 4 (3 : Fin 4)) (Fin.natAdd 4 3)⟩
-  filter_upwards [(vardim_feedback_initial_as_of_summable seeds P 0 widths hbal hs Pr q hq hlaw).1 _ hf] with ω h
+  filter_upwards [(vardim_feedback_initial_as_of_summable seeds P 0 widths widths_balanced widths_summable Pr q hq hlaw).1 _ hf] with ω h
   refine h.congr fun m => congrArg₂ (· - ·) rfl ?_
   -- The normalized ratios are (1, 1 + m mod 2), where TP2's class Gaussian gives energy 18 (1 + m mod 2).
   have hmin : (minDim (widths m) : ℝ) = m + 1 := by rw [minDim_widths, Nat.cast_add_one]
@@ -147,7 +149,7 @@ theorem initial_alternating_as {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure �
     funext c
     fin_cases c <;> simp [minimumRatios, hmin, widths, altWidths, hm1]
   have hpos : ∀ c, 0 < minimumRatios (widths m) c := fun c =>
-    div_pos (Nat.cast_pos.2 ((hbal m).pos c)) (zero_lt_one.trans_le (hbal m).one_le)
+    div_pos (Nat.cast_pos.2 ((widths_balanced m).pos c)) (zero_lt_one.trans_le (widths_balanced m).one_le)
   rw [(seeds.rowLimit_bplike P hpos rd bplike).2 0 _ hf, hρ]
   exact (population _ (by positivity)).2.2.2.2.2
 

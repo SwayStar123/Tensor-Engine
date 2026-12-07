@@ -90,7 +90,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at Θ(1) scores is refused earlier, with no gate branch.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
-  - VarDim random initial scalars together with initial vectors beyond proportional schedules (G1, G9);
   - controlled tests and moment feedback under shared innovations (G9);
   - G10: a population W₂ rate, constants uniform over program families, Lemma 4.9.3 for fed-back scalars.
   → `cloud_leads/136.md`

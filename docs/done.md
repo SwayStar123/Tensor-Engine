@@ -2392,3 +2392,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   retired.
 - **S2 stage 3 (2026-12-07).** Borel VarDim with transposes: `vardim_borel_balanced_rate`, `_balanced_as_of_summable`,
   `_ratio_tendsto`, `_reallimit_continuous`, witness `vardim_borel_witness` ((ρ_true/ρ_false)/√(2π)).
+- **S3 (2026-12-07).** VarDim random initial scalars with Gaussian 𝒱 beyond proportional schedules:
+  `vardim_initial_scalars_balanced_rate`, `_as_of_summable`, `_in_probability`; `vardim_initial_scalars_as` on ratio
+  schedules.

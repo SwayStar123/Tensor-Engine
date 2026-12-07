@@ -69,6 +69,7 @@ theorem tsum_ne_top_of_box_rate {bad : (C → ℕ) → ℝ≥0∞} {K : ℝ} (hK
     simpa only [ofReal_mul_zpow_neg hK (zero_lt_one.trans_le (hbox m).one_le), ENNReal.ofReal_natCast] using
       h _ (hbox m)
 
+omit [DecidableEq C] in
 /-- A box rate of order s at every tolerance gives a.s. convergence to 0 under every coupling of a box schedule with
     Σ (min n)⁻ˢ < ∞. -/
 theorem ae_tendsto_of_box_rate {X : ∀ n : C → ℕ, (WIdx S n → ℝ) → ℝ} {s : ℕ}
@@ -153,6 +154,22 @@ theorem tail_le_of_minDim {n : ℕ → C → ℕ} {w : ℕ → ℝ} {bad : ℕ �
     _ ≤ ENNReal.ofReal K * (ENNReal.ofReal a⁻¹ * (ENNReal.ofReal (w m))⁻¹) ^ s := by gcongr
     _ = _ := by rw [mul_pow, mul_assoc]
 
+/-- Along ratios `n_c / w → ρ_c > 0`, the limit at the profile's own ratios tends to the limit at ρ. -/
+theorem classRowLimit_minimumRatios_tendsto (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+    (c : C) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) :
+    Tendsto (fun m => S.classRowLimit T (minimumRatios (n m)) c f) atTop (𝓝 (S.classRowLimit T ρ c f)) := by
+  obtain ⟨R, a, -, hev⟩ := eventually_balanced_minDim hρ hn
+  refine ((P.classRowLimit_continuousAt hf c hρ).tendsto.comp (tendsto_pi_nhds.2 hn)).congr' ?_
+  filter_upwards [hev] with m ⟨hbal, hw, _⟩
+  have hmin : (0 : ℝ) < minDim (n m) := zero_lt_one.trans_le hbal.one_le
+  -- Only the ratios enter the limit, so the limit at the ratios to `w` is the moving limit.
+  have hr : minimumRatios (n m) = fun d => w m / minDim (n m) * ((n m d : ℝ) / w m) :=
+    funext fun d => by
+      simp only [minimumRatios]
+      field_simp [hw.ne', hmin.ne']
+  rw [Function.comp_apply, hr, S.classRowLimit_smul (div_pos hw hmin).ne']
+
 /-- Along ratios `n_c / w → ρ_c > 0`, deviations from the limit at ρ are eventually `O(w^(-s))` at every order. -/
 theorem feedback_ratio_tail (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
@@ -162,20 +179,10 @@ theorem feedback_ratio_tail (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoL
         K * ((ENNReal.ofReal (w m))⁻¹) ^ s := by
   obtain ⟨R, a, ha, hev⟩ := eventually_balanced_minDim hρ hn
   obtain ⟨K, hK, htail⟩ := vardim_feedback_balanced_rate S P hf c (half_pos hε) s
-  -- The limit at the ratios to `w` tends to the limit at ρ.
-  have hlim : Tendsto (fun m => S.classRowLimit T (fun d => (n m d : ℝ) / w m) c f) atTop
-      (𝓝 (S.classRowLimit T ρ c f)) := (P.classRowLimit_continuousAt hf c hρ).tendsto.comp (tendsto_pi_nhds.2 hn)
   refine tail_le_of_minDim (n := n) hK ha ?_
-  filter_upwards [hev, hlim.eventually (Metric.ball_mem_nhds _ (half_pos hε))] with m ⟨hbal, hw, haw⟩ hball
-  have hmin : (0 : ℝ) < minDim (n m) := zero_lt_one.trans_le hbal.one_le
-  -- Only the ratios enter the limit, so the moving limit is the limit at the ratios to `w`.
-  have hr : minimumRatios (n m) = fun d => w m / minDim (n m) * ((n m d : ℝ) / w m) :=
-    funext fun d => by
-      simp only [minimumRatios]
-      field_simp [hw.ne', hmin.ne']
-  have hmove : |S.classRowLimit T (minimumRatios (n m)) c f - S.classRowLimit T ρ c f| < ε / 2 := by
-    rw [hr, S.classRowLimit_smul (div_pos hw hmin).ne', ← Real.dist_eq]
-    exact hball
+  filter_upwards [hev, (classRowLimit_minimumRatios_tendsto S P hf c hρ n hn).eventually
+    (Metric.ball_mem_nhds _ (half_pos hε))] with m ⟨hbal, hw, haw⟩ hmove
+  rw [Real.dist_eq] at hmove
   refine ⟨hw, haw, (measure_mono fun W hW => ?_).trans (htail _ hbal)⟩
   change ε ≤ |_ - _| at hW
   change ε / 2 ≤ |_ - _|

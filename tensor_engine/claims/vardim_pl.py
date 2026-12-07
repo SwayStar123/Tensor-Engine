@@ -401,38 +401,137 @@ EXECUTED_FROZEN_GAP = Claim(
 """,
 )
 
+_SCALARS_SETUP = (
+    "Initial vectors: VardimReal.ClassSeeds E, N(mean_c, cov_c) per class, possibly singular, as in "
+    "cdc_plus_initial_master_as. Initial scalars: E.setScalars c reads the registers c as the first r moments "
+    "(VardimReal.Spec.setScalars), so register b is readable from instruction b + 1 on; only registers with index "
+    "b >= D are live (those below D sit on input slots and are discarded), so r <= D reduces to "
+    "cdc_plus_initial_master_as. Program: jointly pseudo-Lipschitz feedback (VardimReal.FeedbackPLProgram on "
+    "E.body), so parameter-controlled phi (e.g. z / theta) is excluded; no rank or BP-like hypothesis. ")
+_SCALARS_DIFF = (
+    "TP2's computed C-vars (eqn:mathringthetaVarDim) are covered only as the moments b < T, and the terminal read "
+    "b = T is not included; PL tests rather than polynomially bounded ones (as corrected in tp2 9a#22, tp3 9a#16); "
+    "couplings of the seed W rather than of the sampled inputs (the register-uniform bad events are seed events). "
+    "Identifying the limit at E.setScalars c0 (ClassSeeds.feedbackPL_setScalars, then cdc_plus_initial_master_as, "
+    "and class_zdot_identification for TP3's Z recursion) needs E.body.MomentPL T; TP2's N(mu^c, Sigma^c) form "
+    "(cdc_bplike_plus_master_as) also needs BP-like.")
+
+VARDIM_INITIAL_SCALARS_BALANCED_RATE = Claim(
+    name="vardim_initial_scalars_balanced_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "VarDim+ with Gaussian initial vectors and initial scalars near c0, as a rate uniform in the registers "
+        "(against TP2 VarDim+ [F:577-636] under [F:298-301], TP3 [A:366-379] with [A:31], [A:311]). "
+        + _SCALARS_SETUP +
+        "For every jointly PL test, class c and tolerance eps > 0 there is delta > 0 such that, at every order s and "
+        "uniformly on each balanced box, the seed draws for which SOME register within delta of c0 moves the class "
+        "average eps away from the decoded frozen class-row limit of E.setScalars c0 at the profile's own ratios "
+        "have outer probability O((min n)^-s); the set need not be measurable. Proof: clip at U, the clipping error "
+        "is small uniformly over registers in a ball off an O((min n)^-s) event (grid of mesh 1/min n, P68 (27)), "
+        "the clipped average is Lipschitz in the registers on the operator event, and "
+        "vardim_feedback_balanced_rate at c0. Differences: a moving limit (no ratio convergence) and a rate, "
+        "neither in TP; " + _SCALARS_DIFF),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  ∀ (c₀ : Fin r → ℝ) (c : C) {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}, VardimReal.JointRowPL f →
+  ∀ {R ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ δ : ℝ, 0 < δ ∧ ∃ K : ℝ, 0 ≤ K ∧
+    ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minDim N) →
+      VardimReal.law S N {W | ∃ θ : Fin r → ℝ, ‖θ - c₀‖ ≤ δ ∧
+        ε ≤ |(E.setScalars θ).average N (E.sample N W) c f -
+          (E.setScalars c₀).rowLimit (VardimRate.minimumRatios N) c f|} ≤
+        ENNReal.ofReal (K * (VardimReal.minDim N : ℝ) ^ (-(s : ℤ)))
+""",
+)
+
+VARDIM_INITIAL_SCALARS_AS_OF_SUMMABLE = Claim(
+    name="vardim_initial_scalars_as_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "vardim_initial_scalars_balanced_rate (same setup and differences) almost surely: on every balanced schedule "
+        "with summable (min n_m)^-s, even with oscillating ratios, for any coupling W_m of the Gaussian seed and "
+        "registers theta_m -> c0 almost surely (theta may depend on the draws and needs no measurability), a.s. "
+        "class averages under E.setScalars (theta_m), moments b < T, and tests jointly PL in a.s. convergent "
+        "external parameters Theta_m track their limits frozen at c0 at the profile's own ratios. TP assumes "
+        "ratio convergence and states a.s. along every schedule, which fails without some summability "
+        "(vardim_slow_min_not_as). Proof: Borel-Cantelli on the outer bad sets (no measurability needed) at "
+        "tolerances 1/(j+1), intersected with theta_m -> c0. Witness "
+        "(VardimReal.VarDimWitness.random_scalars_alternating): the seeds of vardim_initial_scalars_as on the "
+        "widths (m + 1, (m + 1)(1 + m mod 2)), whose ratios do not converge."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  ∀ (n : ℕ → C → ℕ) {R : ℝ}, (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
+  ∀ {s : ℕ}, (∑' m, ((VardimReal.minDim (n m) : ENNReal)⁻¹) ^ s) ≠ ⊤ → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
+  [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
+  (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+  ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
+  let E₀ := E.setScalars c₀
+  let ρ := fun m => VardimRate.minimumRatios (n m)
+  (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+    ∀ᵐ ω ∂Pr, Tendsto (fun m => (E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c f -
+      E₀.rowLimit (ρ m) c f) atTop (𝓝 0)) ∧
+  (∀ᵐ ω ∂Pr, ∀ b < T, Tendsto (fun m => (E.setScalars (θ m ω)).moment (n m) (E.sample (n m) (W m ω)) b -
+    E₀.encoded.alpha (ρ m) b) atTop (𝓝 0)) ∧
+  ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ),
+    (∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀)) →
+    ∀ (c : C) (f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.ParamRowPL f →
+      ∀ᵐ ω ∂Pr, Tendsto (fun m => (E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c (f (Θ m ω)) -
+        E₀.rowLimit (ρ m) c (f Θ₀)) atTop (𝓝 0)
+""",
+)
+
+VARDIM_INITIAL_SCALARS_IN_PROBABILITY = Claim(
+    name="vardim_initial_scalars_in_probability",
+    used_by="No rule consumes this claim",
+    statement=(
+        "vardim_initial_scalars_balanced_rate (same setup and differences) in probability, with no summability: on "
+        "every balanced schedule with min n_m -> infinity, for any coupling W_m of the Gaussian seed and registers "
+        "theta_m -> c0 in outer probability (no measurability), the outer probability that a class average under "
+        "E.setScalars (theta_m) is eps away from its limit frozen at c0 at the profile's own ratios tends to 0. "
+        "Proof: subadditivity of outer measure over {|theta_m - c0| > delta} and the box bad set."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  ∀ (n : ℕ → C → ℕ) {R : ℝ}, (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
+  Tendsto (fun m => VardimReal.minDim (n m)) atTop atTop → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
+  [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
+  (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
+  ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ δ > (0 : ℝ), Tendsto (fun m => Pr {ω | δ < ‖θ m ω - c₀‖}) atTop (𝓝 0)) →
+  ∀ (c : C) {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}, VardimReal.JointRowPL f → ∀ {ε : ℝ}, 0 < ε →
+    Tendsto (fun m => Pr {ω | ε ≤ |(E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c f -
+      (E.setScalars c₀).rowLimit (VardimRate.minimumRatios (n m)) c f|}) atTop (𝓝 0)
+""",
+)
+
 VARDIM_INITIAL_SCALARS_AS = Claim(
     name="vardim_initial_scalars_as",
     used_by="No rule consumes this claim",
     statement=(
         "VarDim+ with Gaussian initial vectors and random initial scalars, almost surely (TP2 VarDim+ [F:577-636] "
-        "under [F:298-301], TP3 [A:366-379] with [A:31]). Initial vectors: VardimReal.ClassSeeds E, N(mean_c, cov_c) "
-        "per class, possibly singular, as in cdc_plus_initial_master_as. Initial scalars: E.setScalars c reads the "
-        "registers c as the first r moments (VardimReal.Spec.setScalars), so register b is readable from instruction "
-        "b + 1 on; only registers with index b >= D are live (those below D sit on input slots and are discarded), "
-        "so r <= D reduces to cdc_plus_initial_master_as. TP2's computed C-vars (eqn:mathringthetaVarDim) are "
-        "covered only as the moments b < T, not as separate C-vars. Program: jointly pseudo-Lipschitz feedback "
-        "(VardimReal.FeedbackPLProgram on E.body), so parameter-controlled phi (e.g. z / theta) is excluded; no rank "
-        "or BP-like hypothesis. Widths n_c(m)/m -> rho_c > 0. For any coupling W_m of the full Gaussian seed, whose "
-        "image E.sample is the initial vectors and matrices with law E.sampleLaw, and registers theta_m -> c0 almost "
-        "surely, where theta may depend on the draws and needs no measurability: a.s., for every class and jointly "
-        "PL test of (moments, class row), the class average under E.setScalars (theta_m) converges to the frozen "
-        "limit of E.setScalars c0, every moment b < T converges to its alpha, and tests jointly PL in a.s. "
-        "convergent external parameters converge too. Differences: proportional schedules only; couplings of the "
-        "seed W rather than of the sampled inputs; PL tests rather than polynomially bounded ones (as corrected in "
-        "tp2 9a#22, tp3 9a#16); the terminal read b = T is not included. Identifying the limit at E.setScalars c0 "
-        "(ClassSeeds.feedbackPL_setScalars, then cdc_plus_initial_master_as, and class_zdot_identification for TP3's "
-        "Z recursion) needs E.body.MomentPL T; TP2's N(mu^c, Sigma^c) form (cdc_bplike_plus_master_as) also needs "
-        "BP-like. Proof: encoded_setScalars masks the registers below D, then classAverage_random_scalars and "
-        "moment_random_scalars apply to E.encoded. Witness (VardimReal.VarDimWitness.random_scalars): the two-class "
-        "seeds with a mean-1 input, r = 3, register 2 read by the encoded instruction 3, under the independent "
-        "coupling with registers moved on an arbitrary set of draws."),
+        "under [F:298-301], TP3 [A:366-379] with [A:31], [A:311]). " + _SCALARS_SETUP +
+        "Widths n_c(m)/w_m -> rho_c > 0 for a normaliser w with summable w_m^-s for some s; proportional schedules "
+        "are w = m + 1, s = 2. For any coupling W_m of the full Gaussian seed, whose image E.sample is the initial "
+        "vectors and matrices with law E.sampleLaw, and registers theta_m -> c0 almost surely, where theta may "
+        "depend on the draws and needs no measurability: a.s., for every class and jointly PL test of (moments, "
+        "class row), the class average under E.setScalars (theta_m) converges to the frozen limit of "
+        "E.setScalars c0 at rho, every moment b < T converges to its alpha, and tests jointly PL in a.s. "
+        "convergent external parameters converge too. Differences: a.s. needs the summability (TP's a.s. along "
+        "every ratio schedule fails, vardim_slow_min_not_as); " + _SCALARS_DIFF + " Proof: "
+        "vardim_initial_scalars_as_of_summable on the eventually balanced schedule (eventually min n >= a w), and "
+        "the frozen limit is continuous in the ratios. Witness (VardimReal.VarDimWitness.random_scalars): the "
+        "two-class seeds with a mean-1 input, r = 3, register 2 read by the encoded instruction 3, widths m, under "
+        "the independent coupling with registers moved on an arbitrary set of draws."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T r : ℕ}
-  (E : VardimReal.ClassSeeds S D T) (ρ : C → ℝ) {L : ℝ} {p : ℕ} {n : ℕ → C → ℕ},
-  VardimReal.FeedbackPLProgram E.body T L p → (∀ c, 0 < ρ c) →
-  (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
+∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T r : ℕ}
+  (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
+  ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ},
+  (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
+  ∀ {s : ℕ}, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ⊤ → ∀ (c₀ : Fin r → ℝ) {Ω : Type u}
   [MeasurableSpace Ω] (Pr : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
   (∀ m, Measurable (W m)) → (∀ m, Pr.map (W m) = VardimReal.law S (n m)) →
   ∀ θ : ℕ → Ω → Fin r → ℝ, (∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) →
@@ -457,10 +556,12 @@ VARDIM_INITIAL_SCALARS_AS = Claim(
 CLAIMS = (NETSOR_MASTER_VARDIM_REAL_PL, VARDIM_PL_LAW_STABILITY, TRUNCATION_L1, PL_MASTER_WITNESSES,
           UNIFORM_MOMENTS_FEEDBACK, FEEDBACK_WITNESS_MOMENTS, UNIFORM_MOMENTS_PL, PL_WITNESS_MOMENTS,
           LIPSCHITZ_PROGRAM_MOMENTS, CLIPPING_DEFECT, ADAPTIVE_CLIPPING, EVENT_POINCARE, PROGRAM_ESTIMATES,
-          EXECUTED_FROZEN_GAP, VARDIM_INITIAL_SCALARS_AS)
+          EXECUTED_FROZEN_GAP, VARDIM_INITIAL_SCALARS_BALANCED_RATE, VARDIM_INITIAL_SCALARS_AS_OF_SUMMABLE,
+          VARDIM_INITIAL_SCALARS_IN_PROBABILITY, VARDIM_INITIAL_SCALARS_AS)
 EXTRA_THEOREMS = ("VardimReal.rowGap_sq_le", "VardimReal.avg_transfer_sq_le", "VardimReal.FeedbackPLProgram.freeze_pl",
                   "VardimReal.FeedbackPLProgram.freeze", "VardimReal.frozenGap_cvp_pl",
                   "VardimReal.VarDimWitness.random_scalars",
+                  "VardimReal.VarDimWitness.random_scalars_alternating",
                   "VardimReal.ClassSeeds.feedbackPL_setScalars")
 
 __all__ = claim_exports(globals())

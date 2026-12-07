@@ -1,12 +1,13 @@
-/- VarDim programs with random initial scalar registers, almost surely, with no initial vectors; the claim
-   `vardim_initial_scalars_as` adds them (`BPLikePlus/VarDimScalars.lean`). Proof: clipping costs `D / K` in L¹
+/- VarDim programs with random initial scalar registers, with no initial vectors; the `vardim_initial_scalars_*`
+   claims add them (`BPLikePlus/VarDimScalars.lean`). Proof: clipping costs `D / K` in L¹
    uniformly over registers (`classAverage_clip_l1`); P68 (27) on a grid of the register ball, the clipped
-   programs' register-Lipschitz bounds and Borel–Cantelli give an a.s. uniform clipping error
-   (`clip_error_uniform`); the clipped average is Lipschitz in the registers and converges at `c₀`
-   (`classAverage_complete`). -/
-import TensorEngine.Proofs.ProgramsModes.VarDimModes
+   programs' register-Lipschitz bounds give a clipping error uniform over registers off an event of mass
+   `O((min N)⁻ˢ)` on balanced boxes (`clip_error_box`); the clipped average is Lipschitz in the registers and tracks
+   the moving limit at `c₀` (`scalars_balanced_rate`). Borel–Cantelli on these outer bad events needs no
+   measurability of the registers (`ae_tendsto_of_register_tails`). -/
 import TensorEngine.Proofs.Programs.NoRank.ScalarTight
 import TensorEngine.Proofs.VardimPL.ScalarsClip
+import TensorEngine.Proofs.VardimRate.BalancedTracking
 
 open MeasureTheory Filter Topology Finset
 open scoped ENNReal
@@ -15,7 +16,8 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-open ProgramsModes (classRows boundedReads)
+open ProgramsModes (classAverage classRows boundedReads)
+open VardimRate (minimumRatios)
 open Programs.NoRank (gridPt exists_gridPt norm_gridPt_le grid_card_le)
 
 variable {C : Type} [DecidableEq C] {r : ℕ} {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
@@ -164,20 +166,18 @@ theorem avg_eq_clipAvg_of_near (P : FeedbackPLProgram S T L p) (R₀ J : ℝ) (h
       (outVec ((S.setScalars c').clipped U) N W k i)]
 
 omit [DecidableEq C] in
-/-- With `m = x^{4E}`, `x ≥ 1` and `e ≤ E`: `M x^e √(a m) / m ≤ M √a / x`. -/
-private theorem scale_sqrt_le {x a M : ℝ} (hx : 1 ≤ x) (ha : 0 < a) (hM : 0 ≤ M) {E e : ℕ} (hE : 1 ≤ E)
-    (he : e ≤ E) : M * x ^ e * (Real.sqrt (a * x ^ (4 * E)) / x ^ (4 * E)) ≤ M * Real.sqrt a / x := by
+/-- With `x ≥ 1` and `e ≤ E`: `M x^e √(x^{4E}) / x^{4E} ≤ M / x`. -/
+private theorem scale_sqrt_le {x M : ℝ} (hx : 1 ≤ x) (hM : 0 ≤ M) {E e : ℕ} (hE : 1 ≤ E) (he : e ≤ E) :
+    M * x ^ e * (Real.sqrt (x ^ (4 * E)) / x ^ (4 * E)) ≤ M / x := by
   have hy : x ≤ x ^ E := le_self_pow₀ hx (by omega)
   have hxe : x ^ e ≤ x ^ E := pow_le_pow_right₀ hx he
-  have h4 : x ^ (4 * E) = (x ^ E) ^ 4 := by rw [← pow_mul, mul_comm]
-  have hs : Real.sqrt (a * (x ^ E) ^ 4) = Real.sqrt a * (x ^ E) ^ 2 := by
-    rw [Real.sqrt_mul ha.le, show (x ^ E) ^ 4 = ((x ^ E) ^ 2) ^ 2 by ring, Real.sqrt_sq (by positivity)]
-  rw [h4, hs]
+  have h4 : x ^ (4 * E) = ((x ^ E) ^ 2) ^ 2 := by rw [← pow_mul, ← pow_mul, show E * (2 * 2) = 4 * E by ring]
+  rw [h4, Real.sqrt_sq (by positivity)]
   have hy0 : 0 < x ^ E := by linarith
-  calc M * x ^ e * (Real.sqrt a * (x ^ E) ^ 2 / (x ^ E) ^ 4)
-      ≤ M * x ^ E * (Real.sqrt a * (x ^ E) ^ 2 / (x ^ E) ^ 4) := by gcongr
-    _ = M * Real.sqrt a / x ^ E := by field_simp
-    _ ≤ _ := div_le_div_of_nonneg_left (by positivity) (by linarith) hy
+  calc M * x ^ e * ((x ^ E) ^ 2 / ((x ^ E) ^ 2) ^ 2)
+      ≤ M * x ^ E * ((x ^ E) ^ 2 / ((x ^ E) ^ 2) ^ 2) := by gcongr
+    _ = M / x ^ E := by field_simp
+    _ ≤ _ := div_le_div_of_nonneg_left hM (by linarith) hy
 
 omit [DecidableEq C] in
 /-- With `x ≥ 1` and `e ≤ E`: `M x^e / x^{4E} ≤ M / x`. -/
@@ -189,47 +189,49 @@ private theorem scale_le {x M : ℝ} (hx : 1 ≤ x) (hM : 0 ≤ M) {E e : ℕ} (
   rw [h4, div_le_div_iff₀ (by positivity) hx0]
   nlinarith [mul_le_mul_of_nonneg_left hxe hM, pow_pos hx0 (4 * E - 1)]
 
-variable [Fintype C] {ρ : C → ℝ} {n : ℕ → C → ℕ}
+variable [Fintype C] [Nonempty C]
 
-/-- The step write-up's (5): under any coupling, a.s. eventually and uniformly over registers in a ball, the class
-    average is within `D / K` of its `K`-clipped version. -/
-theorem clip_error_uniform (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf) (cl : C)
-    (hρ : ∀ a, 0 < ρ a) (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) {Rc : ℝ} (hRc : 0 ≤ Rc)
-    {Ω : Type*} [MeasurableSpace Ω] (ℙ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ)
-    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, ℙ.map (W m) = law S (n m)) :
-    ∃ D : ℝ, ∀ K : ℝ, 1 ≤ K → ∀ᵐ ω ∂ℙ, ∀ᶠ m in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ Rc →
-      |(∑ i : Fin (n m cl), f (classRows (S.setScalars c) T cl (n m) (W m ω) i)) / n m cl -
-        clipAvg S T cl f K c (n m) (W m ω)| ≤ D / K := by
-  obtain ⟨a, R₀, J, ha, hJ, hbal, htail⟩ := ProgramsModes.classReads_localization P hρ hn
+/-- The step write-up's (5) on a balanced box: at every order `s`, outside an event of mass `O((min N)⁻ˢ)` the class
+    average is within `D / K` of its `K`-clipped version for all registers in a ball. -/
+theorem clip_error_box (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf) (cl : C) (R : ℝ)
+    {Rc : ℝ} (hRc : 0 ≤ Rc) :
+    ∃ D : ℝ, 0 ≤ D ∧ ∀ K : ℝ, 1 ≤ K → ∀ s : ℕ, ∃ K' : ℝ, 0 ≤ K' ∧ ∀ N : C → ℕ, Balanced N R (minDim N) →
+      law S N {W | ∃ c : Fin r → ℝ, ‖c‖ ≤ Rc ∧
+        D / K < |classAverage (S.setScalars c) T cl N f W - clipAvg S T cl f K c N W|} ≤
+        ENNReal.ofReal (K' * (minDim N : ℝ) ^ (-(s : ℤ))) := by
+  by_cases hR : 1 ≤ R
+  swap
+  · exact ⟨0, le_rfl, fun _ _ _ => ⟨0, le_rfl, fun N hN => absurd hN.R_one_le hR⟩⟩
+  set J := Kstar R ((S.M : ℝ) + 1)
+  have hJ : 0 ≤ J := Kstar_nonneg _ _
   set Rad := Rc + 2
   set Bc := ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|) + Rad
-  obtain ⟨D, hD, hl1⟩ := classAverage_clip_l1 (J := S.M) (B := Bc) (R₀ := R₀) (L := L) (p := p) hf cl
-  obtain ⟨Hs, hHs, hseed⟩ := clipAvg_seed_poly P hf cl R₀ J Rad hJ (r := r)
-  obtain ⟨Hc, hHc, hscal⟩ := clipAvg_scalars_poly P hf cl R₀ J hJ (r := r)
-  obtain ⟨Hn, hHn, hnear⟩ := avg_eq_clipAvg_of_near P R₀ J hJ (r := r) (f := f)
+  obtain ⟨D, hD, hl1⟩ := classAverage_clip_l1 (J := S.M) (B := Bc) (R₀ := R) (L := L) (p := p) hf cl
+  obtain ⟨Hs, hHs, hseed⟩ := clipAvg_seed_poly P hf cl R J Rad hJ (r := r)
+  obtain ⟨Hc, hHc, hscal⟩ := clipAvg_scalars_poly P hf cl R J hJ (r := r)
+  obtain ⟨Hn, hHn, hnear⟩ := avg_eq_clipAvg_of_near P R J hJ (r := r) (f := f)
   set E := pf + p * T + 1
-  set q := 4 * E * (r + 3) with hq
-  set k := 2 * (r + 2)
+  refine ⟨8 * D + 3, by positivity, fun K hK s => ?_⟩
+  set q := 4 * E * (r + s + 2) with hq
+  set k := 2 * (r + s + 1)
   obtain ⟨Hq, hHq, hBR⟩ := boundedReads_compl_case (C := C) (T := T) (J := S.M) (p := p) (L := L) (B := Bc)
-    (R₀ := R₀) q
-  refine ⟨8 * D + 3, fun K hK => ?_⟩
+    (R₀ := R) q
   have hK0 : 0 < K := by linarith
   have hE : 1 ≤ E := by omega
-  have hR₀ : 1 ≤ R₀ := hbal.exists.choose_spec.R_one_le
   set t := (8 * D + 1) / K
   set ε := 1 / K
   have hε : 0 < ε := by positivity
   have ht : 0 < t := by positivity
   -- Each register in the enlarged ball gives a member of the feedback family.
-  have hl1' {N : C → ℕ} {ν : ℝ} (hB : Balanced N R₀ ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) (U : ℝ) (hU : 1 ≤ U) :
+  have hl1' {N : C → ℕ} {ν : ℝ} (hB : Balanced N R ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) (U : ℝ) (hU : 1 ≤ U) :
       ∫⁻ V, ENNReal.ofReal |(∑ i : Fin (N cl), f (classRows (S.setScalars c) T cl N V i)) / N cl -
         clipAvg S T cl f U c N V| ∂law S N ≤ ENNReal.ofReal (D / U) :=
     hl1 ⟨S.setScalars c, N, ν, hB, le_rfl, P.setScalars c, setScalars_bias hc⟩ U hU
-  have hBR' {N : C → ℕ} {ν : ℝ} (hB : Balanced N R₀ ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) (U : ℝ) (hU : 0 < U) :
-      law S N (boundedReads (S.setScalars c) T N U)ᶜ ≤ ENNReal.ofReal (R₀ * ν * Hq / U ^ q) :=
+  have hBR' {N : C → ℕ} {ν : ℝ} (hB : Balanced N R ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) (U : ℝ) (hU : 0 < U) :
+      law S N (boundedReads (S.setScalars c) T N U)ᶜ ≤ ENNReal.ofReal (R * ν * Hq / U ^ q) :=
     hBR ⟨S.setScalars c, N, ν, hB, le_rfl, P.setScalars c, setScalars_bias hc⟩ U hU
   -- Markov: the gap of two clipped averages exceeds `t` with probability at most `1/4`.
-  have hmarkov {N : C → ℕ} {ν : ℝ} (hB : Balanced N R₀ ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) {U : ℝ}
+  have hmarkov {N : C → ℕ} {ν : ℝ} (hB : Balanced N R ν) (c : Fin r → ℝ) (hc : ‖c‖ ≤ Rad) {U : ℝ}
       (hKU : K ≤ U) : law S N {V | t ≤ |clipAvg S T cl f U c N V - clipAvg S T cl f K c N V|} ≤
         ENNReal.ofReal (1 / 4) := by
     have hU : 1 ≤ U := hK.trans hKU
@@ -258,271 +260,286 @@ theorem clip_error_uniform (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLi
     rw [div_le_iff₀ ht]
     calc 2 * D / K ≤ (2 * D + 1 / 4) / K := div_le_div_of_nonneg_right (by linarith) hK0.le
       _ = 1 / 4 * ((8 * D + 1) / K) := by ring
-  -- The cutoff `s_m = m^{1/(4E)}`, with `s_m^{4E} = m`.
-  let s (m : ℕ) : ℝ := (m : ℝ) ^ (1 / ((4 * E : ℕ) : ℝ))
-  have hs4 (m : ℕ) : s m ^ (4 * E) = m := by
+  -- The cutoff `σ_ν = ν^{1/(4E)}`, with `σ_ν^{4E} = ν`.
+  let σ (m : ℕ) : ℝ := (m : ℝ) ^ (1 / ((4 * E : ℕ) : ℝ))
+  have hs4 (m : ℕ) : σ m ^ (4 * E) = m := by
     rw [← Real.rpow_mul_natCast (Nat.cast_nonneg m), one_div_mul_cancel (by positivity), Real.rpow_one]
-  have hstend : Tendsto s atTop atTop :=
+  have hstend : Tendsto σ atTop atTop :=
     (tendsto_rpow_atTop (by positivity)).comp tendsto_natCast_atTop_atTop
-  let op (m : ℕ) := operatorEvent S (n m) J
-  let X (m : ℕ) (c : Fin r → ℝ) (V : WIdx S (n m) → ℝ) :=
-    clipAvg S T cl f (s m) c (n m) V - clipAvg S T cl f K c (n m) V
-  let Bad (m : ℕ) : Set (WIdx S (n m) → ℝ) := (op m)ᶜ ∪ ⋃ z : Fin r → Fin (2 * ⌈(m : ℝ) * Rc⌉₊ + 1),
-    ((boundedReads (S.setScalars (gridPt m Rc z)) T (n m) (s m / 2))ᶜ ∪
-      (op m ∩ {V | t + ε ≤ |X m (gridPt m Rc z) V|}))
-  have hop : Rate.InvSqRate fun m => law S (n m) (op m)ᶜ :=
-    Rate.rateIdeal_invSqRate.mono (fun m => measure_mono (Set.compl_subset_compl.2 Set.inter_subset_left))
-      (htail 1 one_pos)
-  have hop4 : ∀ᶠ m in atTop, law S (n m) (op m)ᶜ ≤ ENNReal.ofReal (1 / 4) :=
-    (Rate.rateIdeal_invSqRate.null hop).eventually (Iic_mem_nhds (ENNReal.ofReal_pos.2 (by norm_num)))
-  set C₂ := (k + Real.sqrt 2) ^ (2 * k) * (K * (2 * Hs + 1)) ^ (2 * k) / a ^ k
-  set y := R₀ * a * Hq * 2 ^ q + C₂
+  -- The cutoffs are small against `√ν` and `ν` from some minimum width `ν₀` on.
+  have hd2 : ∀ᶠ m : ℕ in atTop, Hn * σ m ^ (p * T) * (Real.sqrt m * (r / m)) ≤ 1 / 2 := by
+    filter_upwards [hstend.eventually_ge_atTop (max 1 (2 * (Hn * r) + 1))] with m hsm
+    have hx1 : 1 ≤ σ m := (le_max_left _ _).trans hsm
+    have hb := (le_max_right _ _).trans hsm
+    rw [← hs4 m]
+    calc _ = Hn * r * σ m ^ (p * T) * (Real.sqrt (σ m ^ (4 * E)) / σ m ^ (4 * E)) := by ring
+      _ ≤ Hn * r / σ m := scale_sqrt_le hx1 (by positivity) hE (by omega)
+      _ ≤ 1 / 2 := by
+          rw [div_le_iff₀ (by linarith)]
+          nlinarith
+  have hd3 : ∀ᶠ m : ℕ in atTop, Hc * σ m ^ (pf + p * T) * (r / m) + Hc * K ^ (pf + p * T) * (r / m) ≤ ε := by
+    filter_upwards [hstend.eventually_ge_atTop (max K (2 * Hc * r * K + 1))] with m hsm
+    have hKs : K ≤ σ m := (le_max_left _ _).trans hsm
+    have hx1 : 1 ≤ σ m := hK.trans hKs
+    have hb := (le_max_right _ _).trans hsm
+    have hpow : K ^ (pf + p * T) ≤ σ m ^ (pf + p * T) := pow_le_pow_left₀ hK0.le hKs _
+    rw [← hs4 m]
+    calc _ ≤ 2 * Hc * r * σ m ^ (pf + p * T) / σ m ^ (4 * E) := by
+          rw [mul_div_assoc', mul_div_assoc', ← add_div]
+          gcongr
+          nlinarith [mul_le_mul_of_nonneg_left hpow (show 0 ≤ Hc * r by positivity)]
+      _ ≤ 2 * Hc * r / σ m := scale_le hx1 (by positivity) hE (by omega)
+      _ ≤ ε := by
+          rw [div_le_div_iff₀ (by linarith) hK0]
+          nlinarith
+  obtain ⟨ν₀, hν₀⟩ := eventually_atTop.1 ((hstend.eventually_ge_atTop K).and
+    (hd2.and (hd3.and (eventually_ge_atTop 4))))
+  set C₂ := (k + Real.sqrt 2) ^ (2 * k) * (K * (2 * Hs + 1)) ^ (2 * k)
+  set y := R * Hq * 2 ^ q + C₂
   have hy0 : 0 ≤ y := by positivity
-  -- Each grid point's two bad events have mass `O(m^{-(r+2)})`.
-  have hpt : ∀ᶠ m : ℕ in atTop, ∀ z : Fin r → Fin (2 * ⌈(m : ℝ) * Rc⌉₊ + 1),
-      law S (n m) ((boundedReads (S.setScalars (gridPt m Rc z)) T (n m) (s m / 2))ᶜ ∪
-        (op m ∩ {V | t + ε ≤ |X m (gridPt m Rc z) V|})) ≤ ENNReal.ofReal (y / (m : ℝ) ^ (r + 2)) := by
-    filter_upwards [hbal, hop4, hstend.eventually_ge_atTop K, eventually_ge_atTop 1] with m hB hop4 hKs hm1 z
-    have hs1 : 1 ≤ s m := hK.trans hKs
-    have hs0 : 0 < s m := by linarith
-    have hcz := norm_gridPt_le hm1 hRc z
-    set cz := gridPt m Rc z
-    have hm0 : (0 : ℝ) < m := by exact_mod_cast hm1
-    have hsq : Real.sqrt (a * m) = Real.sqrt a * s m ^ (2 * E) := by
-      rw [← hs4 m, Real.sqrt_mul ha.le, show 4 * E = 2 * E * 2 by ring, pow_mul, Real.sqrt_sq (by positivity)]
-    have hν : 0 < Real.sqrt (a * m) := Real.sqrt_pos.2 (by positivity)
-    set Λ := (2 * Hs + 1) * s m ^ E / Real.sqrt (a * m) with hΛdef
+  refine ⟨(s : ℝ) ^ s + (2 * Rc + 3) ^ r * y + (ν₀ : ℝ) ^ s, by positivity, fun N hB => ?_⟩
+  set ν := minDim N
+  have hν1 : (1 : ℝ) ≤ ν := hB.one_le
+  have hν0 : (0 : ℝ) < ν := by linarith
+  have hνs : 0 ≤ (ν : ℝ) ^ (-(s : ℤ)) := zpow_nonneg hν0.le _
+  have hνinv : (ν : ℝ) ^ (-(s : ℤ)) = 1 / (ν : ℝ) ^ s := by rw [zpow_neg, zpow_natCast, one_div]
+  by_cases hsmall : ν < ν₀
+  · -- Below `ν₀` the bound exceeds 1.
+    refine prob_le_one.trans (ENNReal.one_le_ofReal.2 ?_)
+    calc (1 : ℝ) = (ν : ℝ) ^ s * (ν : ℝ) ^ (-(s : ℤ)) := by
+          rw [hνinv, mul_one_div_cancel (by positivity)]
+      _ ≤ (ν₀ : ℝ) ^ s * (ν : ℝ) ^ (-(s : ℤ)) :=
+          mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hν0.le (by exact_mod_cast hsmall.le) s) hνs
+      _ ≤ _ := mul_le_mul_of_nonneg_right (le_add_of_nonneg_left (by positivity)) hνs
+  obtain ⟨hKs, hd2ν, hd3ν, hν4⟩ := hν₀ ν (not_lt.1 hsmall)
+  have hs1 : 1 ≤ σ ν := hK.trans hKs
+  have hs0 : 0 < σ ν := by linarith
+  have hνn : 1 ≤ ν := by omega
+  set op := operatorEvent S N J
+  let X (c : Fin r → ℝ) (V : WIdx S N → ℝ) := clipAvg S T cl f (σ ν) c N V - clipAvg S T cl f K c N V
+  let Bad : Set (WIdx S N → ℝ) := opᶜ ∪ ⋃ z : Fin r → Fin (2 * ⌈(ν : ℝ) * Rc⌉₊ + 1),
+    ((boundedReads (S.setScalars (gridPt ν Rc z)) T N (σ ν / 2))ᶜ ∪
+      (op ∩ {V | t + ε ≤ |X (gridPt ν Rc z) V|}))
+  have hop4 : law S N opᶜ ≤ ENNReal.ofReal (1 / 4) := by
+    refine (VardimRate.operatorEvent_compl_rate S hB 1).trans (ENNReal.ofReal_le_ofReal ?_)
+    have h4 : (4 : ℝ) ≤ ν := by exact_mod_cast hν4
+    rw [zpow_neg, zpow_natCast, pow_one, Nat.cast_one, pow_one, one_mul, one_div]
+    exact inv_anti₀ (by norm_num) h4
+  have hsq : Real.sqrt ν = σ ν ^ (2 * E) := by
+    rw [← hs4 ν, show 4 * E = 2 * E * 2 by ring, pow_mul, Real.sqrt_sq (by positivity)]
+  -- Each grid point's two bad events have mass `O(ν^{-(r+s+1)})`.
+  have hpt (z : Fin r → Fin (2 * ⌈(ν : ℝ) * Rc⌉₊ + 1)) :
+      law S N ((boundedReads (S.setScalars (gridPt ν Rc z)) T N (σ ν / 2))ᶜ ∪
+        (op ∩ {V | t + ε ≤ |X (gridPt ν Rc z) V|})) ≤ ENNReal.ofReal (y / (ν : ℝ) ^ (r + s + 1)) := by
+    have hcz := norm_gridPt_le hνn hRc z
+    set cz := gridPt ν Rc z
+    set Λ := (2 * Hs + 1) * σ ν ^ E / Real.sqrt ν with hΛdef
     have hΛ : 0 < Λ := by positivity
-    have hlip : ∀ V ∈ op m, ∀ V' ∈ op m, |X m cz V - X m cz V'| ≤ Λ * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by
+    have hlip : ∀ V ∈ op, ∀ V' ∈ op, |X cz V - X cz V'| ≤ Λ * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by
       intro V hV V' hV'
       have h1 := hseed hB hs1 V hV V' hV' cz hcz
       have h2 := hseed hB hK V hV V' hV' cz hcz
-      have hpow1 : s m ^ (pf + p * T) ≤ s m ^ E := pow_le_pow_right₀ hs1 (by omega)
-      have hpow2 : K ^ (pf + p * T) ≤ s m ^ E := (pow_le_pow_left₀ hK0.le hKs _).trans hpow1
+      have hpow1 : σ ν ^ (pf + p * T) ≤ σ ν ^ E := pow_le_pow_right₀ hs1 (by omega)
+      have hpow2 : K ^ (pf + p * T) ≤ σ ν ^ E := (pow_le_pow_left₀ hK0.le hKs _).trans hpow1
       have hd := Real.sqrt_nonneg (∑ x, (V x - V' x) ^ 2)
-      have hX : X m cz V - X m cz V' = (clipAvg S T cl f (s m) cz (n m) V - clipAvg S T cl f (s m) cz (n m) V') -
-          (clipAvg S T cl f K cz (n m) V - clipAvg S T cl f K cz (n m) V') := by
+      have hX : X cz V - X cz V' = (clipAvg S T cl f (σ ν) cz N V - clipAvg S T cl f (σ ν) cz N V') -
+          (clipAvg S T cl f K cz N V - clipAvg S T cl f K cz N V') := by
         simp only [X]
         ring
       rw [hX]
-      calc _ ≤ |clipAvg S T cl f (s m) cz (n m) V - clipAvg S T cl f (s m) cz (n m) V'| +
-            |clipAvg S T cl f K cz (n m) V - clipAvg S T cl f K cz (n m) V'| := abs_sub _ _
-        _ ≤ Hs * s m ^ (pf + p * T) / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) +
-            Hs * K ^ (pf + p * T) / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) := add_le_add h1 h2
-        _ ≤ Hs * s m ^ E / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) +
-            Hs * s m ^ E / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by gcongr
-        _ = 2 * Hs * s m ^ E / Real.sqrt (a * m) * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by ring
+      calc _ ≤ |clipAvg S T cl f (σ ν) cz N V - clipAvg S T cl f (σ ν) cz N V'| +
+            |clipAvg S T cl f K cz N V - clipAvg S T cl f K cz N V'| := abs_sub _ _
+        _ ≤ Hs * σ ν ^ (pf + p * T) / Real.sqrt ν * Real.sqrt (∑ x, (V x - V' x) ^ 2) +
+            Hs * K ^ (pf + p * T) / Real.sqrt ν * Real.sqrt (∑ x, (V x - V' x) ^ 2) := add_le_add h1 h2
+        _ ≤ Hs * σ ν ^ E / Real.sqrt ν * Real.sqrt (∑ x, (V x - V' x) ^ 2) +
+            Hs * σ ν ^ E / Real.sqrt ν * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by gcongr
+        _ = 2 * Hs * σ ν ^ E / Real.sqrt ν * Real.sqrt (∑ x, (V x - V' x) ^ 2) := by ring
         _ ≤ _ := by
             rw [hΛdef]
             gcongr
             linarith
-    have hconc := concentration_of_typical (X := X m cz) hε hΛ hop4 (hmarkov hB cz hcz hKs) hlip k
-    have hbr := hBR' hB cz hcz (s m / 2) (by positivity)
-    have e1 : R₀ * (a * m) * Hq / (s m / 2) ^ q = R₀ * a * Hq * 2 ^ q / (m : ℝ) ^ (r + 2) := by
-      rw [← hs4 m, div_pow, hq]
+    have hconc := concentration_of_typical (X := X cz) hε hΛ hop4 (hmarkov hB cz hcz hKs) hlip k
+    have hbr := hBR' hB cz hcz (σ ν / 2) (by positivity)
+    have e1 : R * ν * Hq / (σ ν / 2) ^ q = R * Hq * 2 ^ q / (ν : ℝ) ^ (r + s + 1) := by
+      rw [← hs4 ν, div_pow, hq]
       field_simp
       ring
-    have hratio : ε / Λ = Real.sqrt a * s m ^ E / (K * (2 * Hs + 1)) := by
+    have hratio : ε / Λ = σ ν ^ E / (K * (2 * Hs + 1)) := by
       simp only [ε, Λ]
       rw [hsq]
       field_simp
       ring
-    have e2 : (k + Real.sqrt 2) ^ (2 * k) / (ε / Λ) ^ (2 * k) = C₂ / (m : ℝ) ^ (r + 2) := by
-      rw [hratio, div_pow, mul_pow, pow_mul (Real.sqrt a), Real.sq_sqrt ha.le, ← hs4 m]
+    have e2 : (k + Real.sqrt 2) ^ (2 * k) / (ε / Λ) ^ (2 * k) = C₂ / (ν : ℝ) ^ (r + s + 1) := by
+      rw [hratio, div_pow, ← hs4 ν]
       simp only [C₂, k]
       field_simp
       ring
     refine (measure_union_le _ _).trans ((add_le_add hbr hconc).trans_eq ?_)
     rw [e1, e2, ← ENNReal.ofReal_add (by positivity) (by positivity), ← add_div]
-  have hbad : ∀ᶠ m in atTop,
-      law S (n m) (Bad m) ≤ law S (n m) (op m)ᶜ + ENNReal.ofReal ((2 * Rc + 3) ^ r * y / (m : ℝ) ^ 2) := by
-    filter_upwards [hpt, eventually_ge_atTop 1] with m hm hm1
-    have hm0 : (0 : ℝ) < m := by exact_mod_cast hm1
-    refine (measure_union_le _ _).trans (add_le_add le_rfl ((measure_iUnion_fintype_le _ _).trans
-      ((sum_le_sum fun z _ => hm z).trans ?_)))
+  have hbad : law S N Bad ≤ ENNReal.ofReal ((s : ℝ) ^ s * (ν : ℝ) ^ (-(s : ℤ))) +
+      ENNReal.ofReal ((2 * Rc + 3) ^ r * y * (ν : ℝ) ^ (-(s : ℤ))) := by
+    refine (measure_union_le _ _).trans (add_le_add (VardimRate.operatorEvent_compl_rate S hB s)
+      ((measure_iUnion_fintype_le _ _).trans ((sum_le_sum fun z _ => hpt z).trans ?_)))
     rw [sum_const, card_univ, nsmul_eq_mul, Fintype.card_fun, Fintype.card_fin, Fintype.card_fin,
       ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (Nat.cast_nonneg _)]
     refine ENNReal.ofReal_le_ofReal ?_
-    have hg := grid_card_le hm1 hRc (r := r) (div_nonneg hy0 hm0.le)
-    calc _ = (((2 * ⌈(m : ℝ) * Rc⌉₊ + 1 : ℕ) : ℝ)) ^ r * (y / m / (m : ℝ) ^ (r + 1)) := by
+    have hg := grid_card_le hνn hRc (r := r) (div_nonneg hy0 (pow_nonneg hν0.le s))
+    calc _ = (((2 * ⌈(ν : ℝ) * Rc⌉₊ + 1 : ℕ) : ℝ)) ^ r * (y / (ν : ℝ) ^ s / (ν : ℝ) ^ (r + 1)) := by
           push_cast
-          rw [div_div, ← pow_succ']
-      _ ≤ _ := hg
-      _ = _ := by
-          rw [mul_div_assoc', div_div, ← sq]
-  have hsum : ∑' m, law S (n m) (Bad m) ≠ ∞ :=
-    Rate.invSq_summable (fun _ => prob_le_one) (Rate.rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one)
-      hbad (Rate.rateIdeal_invSqRate.add hop ⟨ENNReal.ofReal ((2 * Rc + 3) ^ r * y), ENNReal.ofReal_ne_top,
-        fun m hm => (Rate.ofReal_div_sq _ (Nat.one_le_iff_ne_zero.1 hm)).le⟩))
-  -- The cutoffs are small against `√m` and `m` eventually.
-  have hd2 : ∀ᶠ m in atTop, Hn * s m ^ (p * T) * (Real.sqrt (a * m) * (r / m)) ≤ 1 / 2 := by
-    filter_upwards [hstend.eventually_ge_atTop (max 1 (2 * (Hn * r * Real.sqrt a) + 1))] with m hsm
-    have hx1 : 1 ≤ s m := (le_max_left _ _).trans hsm
-    have hb := (le_max_right _ _).trans hsm
-    rw [← hs4 m]
-    calc _ = Hn * r * s m ^ (p * T) * (Real.sqrt (a * s m ^ (4 * E)) / s m ^ (4 * E)) := by ring
-      _ ≤ Hn * r * Real.sqrt a / s m := scale_sqrt_le hx1 ha (by positivity) hE (by omega)
-      _ ≤ 1 / 2 := by
-          rw [div_le_iff₀ (by linarith)]
-          nlinarith
-  have hd3 : ∀ᶠ m in atTop, Hc * s m ^ (pf + p * T) * (r / m) + Hc * K ^ (pf + p * T) * (r / m) ≤ ε := by
-    filter_upwards [hstend.eventually_ge_atTop (max K (2 * Hc * r * K + 1))] with m hsm
-    have hKs : K ≤ s m := (le_max_left _ _).trans hsm
-    have hx1 : 1 ≤ s m := hK.trans hKs
-    have hb := (le_max_right _ _).trans hsm
-    have hpow : K ^ (pf + p * T) ≤ s m ^ (pf + p * T) := pow_le_pow_left₀ hK0.le hKs _
-    rw [← hs4 m]
-    calc _ ≤ 2 * Hc * r * s m ^ (pf + p * T) / s m ^ (4 * E) := by
-          rw [mul_div_assoc', mul_div_assoc', ← add_div]
-          gcongr
-          nlinarith [mul_le_mul_of_nonneg_left hpow (show 0 ≤ Hc * r by positivity)]
-      _ ≤ 2 * Hc * r / s m := scale_le hx1 (by positivity) hE (by omega)
-      _ ≤ ε := by
-          rw [div_le_div_iff₀ (by linarith) hK0]
-          nlinarith
-  filter_upwards [ProgramsAS.ae_eventually_of_summable hsum ℙ W hW hlaw] with ω hω
-  filter_upwards [hω, hbal, eventually_ge_atTop 1, hstend.eventually_ge_atTop K, hd2, hd3] with
-    m hm hB hm1 hKs hd2 hd3 c hc
-  obtain ⟨z, hz⟩ := exists_gridPt hm1 hc
-  have hcz := norm_gridPt_le hm1 hRc z
-  set cz := gridPt m Rc z
-  have hs1 : 1 ≤ s m := hK.trans hKs
-  have hWop : W m ω ∈ op m := by
+          rw [div_div, ← pow_add, show s + (r + 1) = r + s + 1 by ring]
+      _ ≤ (2 * Rc + 3) ^ r * (y / (ν : ℝ) ^ s) / ν := hg
+      _ ≤ (2 * Rc + 3) ^ r * (y / (ν : ℝ) ^ s) := div_le_self (by positivity) hν1
+      _ = _ := by rw [hνinv, mul_one_div, mul_div_assoc]
+  refine (measure_mono fun W hW => ?_).trans (hbad.trans ?_)
+  swap
+  · rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← add_mul]
+    exact ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right (le_add_of_nonneg_right (by positivity)) hνs)
+  -- Off `Bad`, the clipping error is uniformly small (the original argument at the width `ν`).
+  obtain ⟨c, hc, hlt⟩ := hW
+  by_contra hm
+  refine (not_lt.2 ?_) hlt
+  obtain ⟨z, hz⟩ := exists_gridPt hνn hc
+  have hcz := norm_gridPt_le hνn hRc z
+  set cz := gridPt ν Rc z
+  have hWop : W ∈ op := by
     by_contra h
     exact hm (Or.inl h)
-  have hWz : W m ω ∉ (boundedReads (S.setScalars cz) T (n m) (s m / 2))ᶜ ∪
-      (op m ∩ {V | t + ε ≤ |X m cz V|}) := fun h => hm (Or.inr (Set.mem_iUnion.2 ⟨z, h⟩))
-  have hBRz : W m ω ∈ boundedReads (S.setScalars cz) T (n m) (s m / 2) := by
+  have hWz : W ∉ (boundedReads (S.setScalars cz) T N (σ ν / 2))ᶜ ∪ (op ∩ {V | t + ε ≤ |X cz V|}) :=
+    fun h => hm (Or.inr (Set.mem_iUnion.2 ⟨z, h⟩))
+  have hBRz : W ∈ boundedReads (S.setScalars cz) T N (σ ν / 2) := by
     by_contra h
     exact hWz (Or.inl h)
-  have hXz : |clipAvg S T cl f (s m) cz (n m) (W m ω) - clipAvg S T cl f K cz (n m) (W m ω)| < t + ε := by
+  have hXz : |clipAvg S T cl f (σ ν) cz N W - clipAvg S T cl f K cz N W| < t + ε := by
     by_contra h
     exact hWz (Or.inr ⟨hWop, not_lt.1 h⟩)
-  have hsc : ∑ b, |c b - cz b| ≤ r / m := by
-    have hb (b : Fin r) : |c b - cz b| ≤ 1 / m := by
+  have hsc : ∑ b, |c b - cz b| ≤ r / ν := by
+    have hb (b : Fin r) : |c b - cz b| ≤ 1 / ν := by
       simpa only [Pi.sub_apply, Real.norm_eq_abs] using (norm_le_pi_norm (c - cz) b).trans hz
-    calc _ ≤ ∑ _b : Fin r, 1 / (m : ℝ) := sum_le_sum fun b _ => hb b
-      _ = r / m := by
+    calc _ ≤ ∑ _b : Fin r, 1 / (ν : ℝ) := sum_le_sum fun b _ => hb b
+      _ = r / ν := by
           rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
           ring
-  have hcond : Hn * s m ^ (p * T) * (Real.sqrt (a * m) * ∑ b, |c b - cz b|) ≤ s m / 2 :=
+  have hcond : Hn * σ ν ^ (p * T) * (Real.sqrt ν * ∑ b, |c b - cz b|) ≤ σ ν / 2 :=
     (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hsc (Real.sqrt_nonneg _)) (by positivity)).trans
-      (hd2.trans (by linarith))
-  rw [hnear hB hs1 (W m ω) hWop c cz hBRz hcond cl]
-  have h1 := hscal hB hs1 (W m ω) hWop c cz
-  have h2 := hscal hB hK (W m ω) hWop c cz
+      (hd2ν.trans (by linarith))
+  change |(∑ i : Fin (N cl), f (classRows (S.setScalars c) T cl N W i)) / N cl - _| ≤ _
+  rw [hnear hB hs1 W hWop c cz hBRz hcond cl]
+  have h1 := hscal hB hs1 W hWop c cz
+  have h2 := hscal hB hK W hWop c cz
   have h12 := (add_le_add (h1.trans (mul_le_mul_of_nonneg_left hsc (by positivity)))
-    (h2.trans (mul_le_mul_of_nonneg_left hsc (by positivity)))).trans hd3
-  have key := abs_add_three (clipAvg S T cl f (s m) cz (n m) (W m ω) - clipAvg S T cl f K cz (n m) (W m ω))
-    (clipAvg S T cl f (s m) c (n m) (W m ω) - clipAvg S T cl f (s m) cz (n m) (W m ω))
-    (clipAvg S T cl f K cz (n m) (W m ω) - clipAvg S T cl f K c (n m) (W m ω))
-  rw [abs_sub_comm (clipAvg S T cl f K cz (n m) (W m ω))] at key
-  calc _ = |(clipAvg S T cl f (s m) cz (n m) (W m ω) - clipAvg S T cl f K cz (n m) (W m ω)) +
-        (clipAvg S T cl f (s m) c (n m) (W m ω) - clipAvg S T cl f (s m) cz (n m) (W m ω)) +
-        (clipAvg S T cl f K cz (n m) (W m ω) - clipAvg S T cl f K c (n m) (W m ω))| := congrArg abs (by ring)
+    (h2.trans (mul_le_mul_of_nonneg_left hsc (by positivity)))).trans hd3ν
+  have key := abs_add_three (clipAvg S T cl f (σ ν) cz N W - clipAvg S T cl f K cz N W)
+    (clipAvg S T cl f (σ ν) c N W - clipAvg S T cl f (σ ν) cz N W)
+    (clipAvg S T cl f K cz N W - clipAvg S T cl f K c N W)
+  rw [abs_sub_comm (clipAvg S T cl f K cz N W)] at key
+  calc _ = |(clipAvg S T cl f (σ ν) cz N W - clipAvg S T cl f K cz N W) +
+        (clipAvg S T cl f (σ ν) c N W - clipAvg S T cl f (σ ν) cz N W) +
+        (clipAvg S T cl f K cz N W - clipAvg S T cl f K c N W)| := congrArg abs (by ring)
     _ ≤ t + ε + ε := by linarith
     _ = (8 * D + 3) / K := by ring
 
-open ProgramsModes (classRowModel) in
-/-- **VarDim random initial scalars** (TP2 [F:577-636] under `assm:netsorplusScalarLimit` [F:298-301]; TP3
-    [A:366-379]): under any coupling, for registers `θ_m → c₀` a.s. with no measurability, every pseudo-Lipschitz
-    class average of `S.setScalars θ_m` converges a.s. to its limit for the program frozen at `c₀`. -/
-theorem classAverage_random_scalars (P : FeedbackPLProgram S T L p) (hρ : ∀ a, 0 < ρ a)
-    (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) (c₀ : Fin r → ℝ) {Ω : Type*}
-    [MeasurableSpace Ω] (ℙ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ) (hW : ∀ m, Measurable (W m))
-    (hlaw : ∀ m, ℙ.map (W m) = law S (n m)) (θ : ℕ → Ω → Fin r → ℝ)
-    (hθ : ∀ᵐ ω ∂ℙ, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) (cl : C) (hf : Limits.PseudoLipschitz f Lf pf) :
-    ∀ᵐ ω ∂ℙ, Tendsto (fun m => (classRowModel (S.setScalars (θ m ω)) T cl ρ n).average f m (W m ω)) atTop
-      (𝓝 ((classRowModel (S.setScalars c₀) T cl ρ n).expectation f)) := by
-  obtain ⟨a, R₀, J, ha, hJ, hbal, htail⟩ := ProgramsModes.classReads_localization P hρ hn
-  obtain ⟨D, hunif⟩ := clip_error_uniform P hf cl hρ hn (Rc := ‖c₀‖ + 1) (by positivity) ℙ W hW hlaw (r := r)
-  obtain ⟨Hc, hHc, hscal⟩ := clipAvg_scalars_poly P hf cl R₀ J hJ (r := r)
-  set E₀ := (classRowModel (S.setScalars c₀) T cl ρ n).expectation f
-  have hop : ∀ᵐ ω ∂ℙ, ∀ᶠ m in atTop, W m ω ∉ (operatorEvent S (n m) J)ᶜ :=
-    ProgramsAS.ae_eventually_of_summable (Rate.invSq_summable (fun _ => prob_le_one)
-      (Rate.rateIdeal_invSqRate.mono (fun m => measure_mono (Set.compl_subset_compl.2 Set.inter_subset_left))
-        (htail 1 one_pos))) ℙ W hW hlaw
-  have hc0 : ∀ᵐ ω ∂ℙ, Tendsto (fun m => (∑ i : Fin (n m cl), f (classRows (S.setScalars c₀) T cl (n m) (W m ω) i)) /
-      n m cl) atTop (𝓝 E₀) :=
-    ProgramsAS.ae_tendsto_of_summable (fun ε hε => Rate.invSq_summable (fun m => by
-      have := (classRowModel (S.setScalars c₀) T cl ρ n).law_prob m
-      exact prob_le_one)
-      (ProgramsModes.classAverage_complete (P.setScalars c₀) hρ hn cl f ⟨Lf, pf, hf⟩ ε hε)) ℙ W hW hlaw
-  have hK : ∀ᵐ ω ∂ℙ, ∀ K : ℕ, ∀ᶠ m in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ ‖c₀‖ + 1 →
-      |(∑ i : Fin (n m cl), f (classRows (S.setScalars c) T cl (n m) (W m ω) i)) / n m cl -
-        clipAvg S T cl f (K + 1) c (n m) (W m ω)| ≤ D / (K + 1) :=
-    ae_all_iff.2 fun K => hunif (K + 1) (by linarith [K.cast_nonneg (α := ℝ)])
-  filter_upwards [hθ, hop, hc0, hK] with ω hθω hopω hc0ω hKω
-  refine Metric.tendsto_nhds.2 fun η hη => ?_
-  obtain ⟨K, hKη⟩ := exists_nat_gt (8 * D / η)
-  have hK1 : 1 ≤ (K : ℝ) + 1 := by linarith [K.cast_nonneg (α := ℝ)]
-  have hDK : D / ((K : ℝ) + 1) < η / 8 := by
-    rw [div_lt_iff₀ (by linarith)]
-    have := (div_lt_iff₀ hη).1 (hKη.trans (by linarith : (K : ℝ) < ((K : ℝ) + 1)))
+/-- **Registers near `c₀` on a balanced box**: at every order `s` there is `δ > 0` such that, outside an event of mass
+    `O((min N)⁻ˢ)`, every register within `δ` of `c₀` gives a class average within `ε` of the limit frozen at `c₀` at
+    the profile's own ratios. -/
+theorem scalars_balanced_rate (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf) (cl : C)
+    (c₀ : Fin r → ℝ) {R ε : ℝ} (hε : 0 < ε) (s : ℕ) :
+    ∃ δ : ℝ, 0 < δ ∧ ∃ K : ℝ, 0 ≤ K ∧ ∀ N : C → ℕ, Balanced N R (minDim N) →
+      law S N {W | ∃ c : Fin r → ℝ, ‖c - c₀‖ ≤ δ ∧ ε ≤ |classAverage (S.setScalars c) T cl N f W -
+        (S.setScalars c₀).classRowLimit T (minimumRatios N) cl f|} ≤
+        ENNReal.ofReal (K * (minDim N : ℝ) ^ (-(s : ℤ))) := by
+  by_cases hR : 1 ≤ R
+  swap
+  · exact ⟨1, one_pos, 0, le_rfl, fun N hN => absurd hN.R_one_le hR⟩
+  set J := Kstar R ((S.M : ℝ) + 1)
+  obtain ⟨D, hD, hclip⟩ := clip_error_box P hf cl R (Rc := ‖c₀‖ + 1) (by positivity) (r := r)
+  set U := max 1 (8 * D / ε)
+  have hU : 1 ≤ U := le_max_left _ _
+  have hU0 : 0 < U := by linarith
+  have hDU : D / U ≤ ε / 8 := by
+    rw [div_le_iff₀ hU0]
+    have := (div_le_iff₀ hε).1 (le_max_right 1 (8 * D / ε))
     linarith
-  set M := Hc * ((K : ℝ) + 1) ^ (pf + p * T) * r + 1
+  obtain ⟨K₁, hK₁, h₁⟩ := hclip U hU s
+  obtain ⟨Hc, hHc, hscal⟩ := clipAvg_scalars_poly P hf cl R J (Kstar_nonneg _ _) (r := r)
+  obtain ⟨K₂, hK₂, h₂⟩ := vardim_feedback_balanced_rate (S.setScalars c₀) (P.setScalars c₀) hf cl (R := R)
+    (ε := ε / 4) (by positivity) s
+  set M := Hc * U ^ (pf + p * T) * r + 1
   have hM : 0 < M := by positivity
-  set δ := min 1 (η / (8 * M))
-  have hδ : 0 < δ := lt_min one_pos (by positivity)
-  filter_upwards [hopω, Metric.tendsto_nhds.1 hc0ω (η / 8) (by positivity), hKω K,
-    Metric.tendsto_nhds.1 hθω δ hδ, hbal] with m hWop hc0m hKm hθm hB
-  have hWop' : W m ω ∈ operatorEvent S (n m) J := not_not.1 hWop
-  rw [dist_eq_norm] at hθm
-  have hθn : ‖θ m ω‖ ≤ ‖c₀‖ + 1 := by
-    have := norm_le_norm_add_norm_sub' (θ m ω) c₀
-    linarith [min_le_left 1 (η / (8 * M))]
-  have hsum : ∑ b, |θ m ω b - c₀ b| ≤ r * δ := by
-    have hb (b : Fin r) : |θ m ω b - c₀ b| ≤ δ := by
-      simpa only [Pi.sub_apply, Real.norm_eq_abs] using (norm_le_pi_norm (θ m ω - c₀) b).trans hθm.le
-    calc _ ≤ ∑ _b : Fin r, δ := sum_le_sum fun b _ => hb b
-      _ = r * δ := by rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
-  have h1 := hKm (θ m ω) hθn
-  have h3 := hKm c₀ (by linarith)
-  have h2 := hscal hB hK1 (W m ω) hWop' (θ m ω) c₀
-  have h2' : Hc * ((K : ℝ) + 1) ^ (pf + p * T) * ∑ b, |θ m ω b - c₀ b| ≤ η / 8 := by
-    calc _ ≤ Hc * ((K : ℝ) + 1) ^ (pf + p * T) * (r * δ) := mul_le_mul_of_nonneg_left hsum (by positivity)
-      _ ≤ M * δ := by nlinarith
-      _ ≤ M * (η / (8 * M)) := mul_le_mul_of_nonneg_left (min_le_right _ _) hM.le
-      _ = η / 8 := by field_simp
-  rw [Real.dist_eq] at hc0m ⊢
-  change |(∑ i : Fin (n m cl), f (classRows (S.setScalars (θ m ω)) T cl (n m) (W m ω) i)) / n m cl - E₀| < η
-  have key := abs_sub_le ((∑ i : Fin (n m cl), f (classRows (S.setScalars (θ m ω)) T cl (n m) (W m ω) i)) / n m cl)
-    (clipAvg S T cl f ((K : ℝ) + 1) (θ m ω) (n m) (W m ω)) E₀
-  have key2 := abs_sub_le (clipAvg S T cl f ((K : ℝ) + 1) (θ m ω) (n m) (W m ω))
-    (clipAvg S T cl f ((K : ℝ) + 1) c₀ (n m) (W m ω)) E₀
-  have key3 := abs_sub_le (clipAvg S T cl f ((K : ℝ) + 1) c₀ (n m) (W m ω))
-    ((∑ i : Fin (n m cl), f (classRows (S.setScalars c₀) T cl (n m) (W m ω) i)) / n m cl) E₀
-  rw [abs_sub_comm (clipAvg S T cl f ((K : ℝ) + 1) c₀ (n m) (W m ω))
-    ((∑ i : Fin (n m cl), f (classRows (S.setScalars c₀) T cl (n m) (W m ω) i)) / n m cl)] at key3
-  linarith
+  set δ := min 1 (ε / (4 * M))
+  refine ⟨δ, lt_min one_pos (by positivity), K₁ + s ^ s + K₂, by positivity, fun N hB => ?_⟩
+  set ℓ := (S.setScalars c₀).classRowLimit T (minimumRatios N) cl f
+  let A (c : Fin r → ℝ) (W : WIdx S N → ℝ) := classAverage (S.setScalars c) T cl N f W
+  have hsub : {W | ∃ c : Fin r → ℝ, ‖c - c₀‖ ≤ δ ∧ ε ≤ |A c W - ℓ|} ⊆
+      {W | ∃ c : Fin r → ℝ, ‖c‖ ≤ ‖c₀‖ + 1 ∧ D / U < |A c W - clipAvg S T cl f U c N W|} ∪
+        (operatorEvent S N J)ᶜ ∪ {W | ε / 4 ≤ |A c₀ W - ℓ|} := by
+    rintro W ⟨c, hc, hdev⟩
+    by_contra hW
+    simp only [Set.mem_union, Set.mem_ofPred_eq, Set.mem_compl_iff, not_or, not_exists, not_and, not_lt,
+      not_le, not_not] at hW
+    obtain ⟨⟨hclipW, hop⟩, h0⟩ := hW
+    have hcn : ‖c‖ ≤ ‖c₀‖ + 1 := by
+      have := norm_le_norm_add_norm_sub' c c₀
+      linarith [min_le_left 1 (ε / (4 * M))]
+    have hsum : ∑ b, |c b - c₀ b| ≤ r * δ := by
+      have hb (b : Fin r) : |c b - c₀ b| ≤ δ := by
+        simpa only [Pi.sub_apply, Real.norm_eq_abs] using (norm_le_pi_norm (c - c₀) b).trans hc
+      calc _ ≤ ∑ _b : Fin r, δ := sum_le_sum fun b _ => hb b
+        _ = r * δ := by rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+    have h2 : |clipAvg S T cl f U c N W - clipAvg S T cl f U c₀ N W| ≤ ε / 4 := by
+      calc _ ≤ Hc * U ^ (pf + p * T) * ∑ b, |c b - c₀ b| := hscal hB hU W hop c c₀
+        _ ≤ Hc * U ^ (pf + p * T) * (r * δ) := mul_le_mul_of_nonneg_left hsum (by positivity)
+        _ ≤ M * δ := by nlinarith [lt_min one_pos (show 0 < ε / (4 * M) by positivity)]
+        _ ≤ M * (ε / (4 * M)) := mul_le_mul_of_nonneg_left (min_le_right _ _) hM.le
+        _ = ε / 4 := by field_simp
+    have h1 := hclipW c hcn
+    have h3 := hclipW c₀ (by linarith [norm_nonneg c₀])
+    have key := abs_sub_le (A c W) (clipAvg S T cl f U c N W) ℓ
+    have key2 := abs_sub_le (clipAvg S T cl f U c N W) (clipAvg S T cl f U c₀ N W) ℓ
+    have key3 := abs_sub_le (clipAvg S T cl f U c₀ N W) (A c₀ W) ℓ
+    rw [abs_sub_comm (clipAvg S T cl f U c₀ N W) (A c₀ W)] at key3
+    linarith
+  refine (measure_mono hsub).trans ((measure_union_le _ _).trans ((add_le_add ((measure_union_le _ _).trans
+    (add_le_add (h₁ N hB) (VardimRate.operatorEvent_compl_rate S hB s))) (h₂ N hB)).trans_eq ?_))
+  rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← ENNReal.ofReal_add (by positivity) (by positivity),
+    ← add_mul, ← add_mul]
 
-open ProgramsModes (classRowModel) in
-/-- The registers' moments: a.s. every moment of `S.setScalars θ_m` converges to its value frozen at `c₀`. -/
-theorem moment_random_scalars (P : FeedbackPLProgram S T L p) (hρ : ∀ a, 0 < ρ a)
-    (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) (c₀ : Fin r → ℝ) {Ω : Type*}
-    [MeasurableSpace Ω] (ℙ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ) (hW : ∀ m, Measurable (W m))
-    (hlaw : ∀ m, ℙ.map (W m) = law S (n m)) (θ : ℕ → Ω → Fin r → ℝ)
-    (hθ : ∀ᵐ ω ∂ℙ, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) :
-    ∀ᵐ ω ∂ℙ, ∀ b : Fin T, Tendsto (fun m => outMoment (S.setScalars (θ m ω)) (n m) (W m ω) b) atTop
-      (𝓝 ((S.setScalars c₀).alpha ρ b)) := by
-  obtain ⟨a, R₀, J, ha, hJ, hbal, htail⟩ := ProgramsModes.classReads_localization P hρ hn
-  let cl := S.momentClass 0
-  refine ae_all_iff.2 fun b => ?_
-  filter_upwards [classAverage_random_scalars P hρ hn c₀ ℙ W hW hlaw θ hθ cl
-    (Programs.pseudoLipschitz_coord (Fin.castAdd T b))] with ω hω
-  have he : (classRowModel (S.setScalars c₀) T cl ρ n).expectation (fun u => u (Fin.castAdd T b)) =
-      (S.setScalars c₀).alpha ρ b := by
-    change ∫ h, Fin.append (fun j : Fin T => (S.setScalars c₀).alpha ρ j) _ (Fin.castAdd T b) ∂_ = _
-    have := (classRowModel (S.setScalars c₀) T cl ρ n).noise_prob
-    simp only [Fin.append_left, integral_const, probReal_univ, one_smul]
-  rw [he] at hω
-  refine (tendsto_congr' ?_).1 hω
-  filter_upwards [hbal] with m hB
-  have hn0 : (n m cl : ℝ) ≠ 0 := by exact_mod_cast (hB.pos cl).ne'
-  change (∑ i : Fin (n m cl), Fin.append (fun b : Fin T => outMoment (S.setScalars (θ m ω)) (n m) (W m ω) b)
-    (history (S.setScalars (θ m ω)) cl (execute (S.setScalars (θ m ω)) (n m) (W m ω) T) i) (Fin.castAdd T b)) /
-      n m cl = _
-  simp only [Fin.append_left, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
-  field_simp
+omit [DecidableEq C] [Fintype C] [Nonempty C] in
+/-- Borel–Cantelli on register-uniform bad events: summable tails at every tolerance and registers `θ_m → c₀` a.s.,
+    with no measurability, give `X_m(θ_m, W_m) - ℓ_m → 0` a.s. -/
+theorem ae_tendsto_of_register_tails {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m, Measure (Ω m)}
+    {X : ∀ m, (Fin r → ℝ) → Ω m → ℝ} {ℓ : ℕ → ℝ} {c₀ : Fin r → ℝ}
+    (h : ∀ ε > (0 : ℝ), ∃ δ > (0 : ℝ), ∑' m, μ m {W | ∃ c, ‖c - c₀‖ ≤ δ ∧ ε ≤ |X m c W - ℓ m|} ≠ ∞)
+    {Ω' : Type*} [MeasurableSpace Ω'] (Pr : Measure Ω') (W : ∀ m, Ω' → Ω m) (hW : ∀ m, Measurable (W m))
+    (hlaw : ∀ m, Pr.map (W m) = μ m) (θ : ℕ → Ω' → Fin r → ℝ)
+    (hθ : ∀ᵐ ω ∂Pr, Tendsto (fun m => θ m ω) atTop (𝓝 c₀)) :
+    ∀ᵐ ω ∂Pr, Tendsto (fun m => X m (θ m ω) (W m ω) - ℓ m) atTop (𝓝 0) := by
+  choose δ hδ hsum using fun j : ℕ => h (1 / ((j : ℝ) + 1)) (by positivity)
+  have hae (j : ℕ) := ProgramsAS.ae_eventually_of_summable (hsum j) Pr W hW hlaw
+  filter_upwards [hθ, ae_all_iff.2 hae] with ω hθω hω
+  refine Metric.tendsto_nhds.2 fun η hη => ?_
+  obtain ⟨j, hj⟩ := exists_nat_one_div_lt hη
+  filter_upwards [hω j, Metric.tendsto_nhds.1 hθω (δ j) (hδ j)] with m hm hθm
+  rw [Real.dist_eq, sub_zero]
+  by_contra hge
+  exact hm ⟨θ m ω, (dist_eq_norm (θ m ω) c₀ ▸ hθm).le, hj.le.trans (not_lt.1 hge)⟩
+
+omit [DecidableEq C] [Fintype C] [Nonempty C] in
+/-- In probability: register-uniform tails tending to 0 and `θ_m → c₀` in outer probability give outer
+    probabilities of an `ε`-deviation of `X_m(θ_m, W_m) - ℓ_m` tending to 0. -/
+theorem tendsto_measure_of_register_tails {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m, Measure (Ω m)}
+    {X : ∀ m, (Fin r → ℝ) → Ω m → ℝ} {ℓ : ℕ → ℝ} {c₀ : Fin r → ℝ}
+    (h : ∀ ε > (0 : ℝ), ∃ δ > (0 : ℝ),
+      Tendsto (fun m => μ m {W | ∃ c, ‖c - c₀‖ ≤ δ ∧ ε ≤ |X m c W - ℓ m|}) atTop (𝓝 0))
+    {Ω' : Type*} [MeasurableSpace Ω'] (Pr : Measure Ω') (W : ∀ m, Ω' → Ω m) (hW : ∀ m, Measurable (W m))
+    (hlaw : ∀ m, Pr.map (W m) = μ m) (θ : ℕ → Ω' → Fin r → ℝ)
+    (hθ : ∀ δ > (0 : ℝ), Tendsto (fun m => Pr {ω | δ < ‖θ m ω - c₀‖}) atTop (𝓝 0)) {ε : ℝ} (hε : 0 < ε) :
+    Tendsto (fun m => Pr {ω | ε ≤ |X m (θ m ω) (W m ω) - ℓ m|}) atTop (𝓝 0) := by
+  obtain ⟨δ, hδ, hbad⟩ := h ε hε
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (by simpa using (hθ δ hδ).add hbad)
+    (fun _ => zero_le) fun m => (measure_mono fun ω hω => ?_).trans ((measure_union_le _ _).trans
+      (add_le_add le_rfl ((Measure.le_map_apply (hW m).aemeasurable _).trans_eq (by rw [hlaw m]))))
+  rcases le_or_gt ‖θ m ω - c₀‖ δ with hθm | hθm
+  · exact Or.inr ⟨θ m ω, hθm, hω⟩
+  · exact Or.inl hθm
 
 end TensorEngine.VardimReal

@@ -126,6 +126,20 @@ theorem measurableSet_boundedReads (P : FeedbackPLProgram S T L p) (N : C → �
     measurable_const).inter (MeasurableSet.iInter fun i =>
       measurableSet_le (continuous_outVec_of N hφ hψ k.isLt i).abs.measurable measurable_const)
 
+omit [DecidableEq C] in
+/-- The operator tail e^(-2ν) is `O(ν^(-a))` at every order. -/
+theorem operatorEvent_compl_rate {N : C → ℕ} {ν : ℝ} (hB : Balanced N R ν) (a : ℕ) :
+    law S N (operatorEvent S N (Kstar R ((S.M : ℝ) + 1)))ᶜ ≤ ENNReal.ofReal ((a : ℝ) ^ a * ν ^ (-(a : ℤ))) := by
+  have hν : 0 < ν := zero_lt_one.trans_le hB.one_le
+  have hνa : 0 < ν ^ a := pow_pos hν a
+  have hexp : 1 / 2 * Real.exp (-(2 * ν)) ≤ (a : ℝ) ^ a * ν ^ (-(a : ℤ)) := by
+    have h := pow_mul_exp_neg_le_pow a (ν := 2 * ν) (by positivity)
+    have h2 : ν ^ a ≤ (2 * ν) ^ a := pow_le_pow_left₀ hν.le (by linarith) a
+    rw [zpow_neg, zpow_natCast, ← div_eq_mul_inv, le_div_iff₀ hνa]
+    nlinarith [Real.exp_pos (-(2 * ν)), mul_le_mul_of_nonneg_right h2 (Real.exp_pos (-(2 * ν))).le]
+  exact (operatorEvent_compl_Kstar S N hB (J := (S.M : ℝ) + 1) (le_add_of_nonneg_right zero_le_one)
+    (le_add_of_nonneg_left (Nat.cast_nonneg _))).trans (ENNReal.ofReal_le_ofReal hexp)
+
 /-- The operator tail and Markov on the read moments: the surrogate disagrees with the average with probability
     `O(ν^(-a))` once `U^q ≥ ν^(a+1)`. -/
 theorem feedback_localization_failure (P : FeedbackPLProgram S T L p) (hR : 1 ≤ R) (q a : ℕ) :
@@ -135,16 +149,7 @@ theorem feedback_localization_failure (P : FeedbackPLProgram S T L p) (hR : 1 �
   obtain ⟨H, hH, hreads⟩ := boundedReads_compl_le P R q
   refine ⟨(a : ℝ) ^ a + R * H, by positivity, fun N ν U hB hU hq => ?_⟩
   have hν : 0 < ν := zero_lt_one.trans_le hB.one_le
-  have hνa : 0 < ν ^ a := pow_pos hν a
   have hinv : ν ^ (-(a : ℤ)) = (ν ^ a)⁻¹ := by rw [zpow_neg, zpow_natCast]
-  -- The operator tail is e^(-2ν), far below every inverse power of ν.
-  have hexp : 1 / 2 * Real.exp (-(2 * ν)) ≤ (a : ℝ) ^ a * ν ^ (-(a : ℤ)) := by
-    have h := pow_mul_exp_neg_le_pow a (ν := 2 * ν) (by positivity)
-    have h2 : ν ^ a ≤ (2 * ν) ^ a := pow_le_pow_left₀ hν.le (by linarith) a
-    rw [hinv, ← div_eq_mul_inv, le_div_iff₀ hνa]
-    nlinarith [Real.exp_pos (-(2 * ν)), mul_le_mul_of_nonneg_right h2 (Real.exp_pos (-(2 * ν))).le]
-  have hop := operatorEvent_compl_Kstar S N hB (J := (S.M : ℝ) + 1) (le_add_of_nonneg_right zero_le_one)
-    (le_add_of_nonneg_left (Nat.cast_nonneg _))
   -- The cutoff's q-th power pays for the width factor of the union over coordinates.
   have hread : R * ν * H / U ^ q ≤ R * H * ν ^ (-(a : ℤ)) := by
     rw [hinv, div_le_iff₀ (pow_pos hU q)]
@@ -154,7 +159,7 @@ theorem feedback_localization_failure (P : FeedbackPLProgram S T L p) (hR : 1 �
         ring
       _ ≤ _ := mul_le_mul_of_nonneg_left hq (by positivity)
   rw [Set.compl_inter]
-  refine (measure_union_le _ _).trans ((add_le_add (hop.trans (ENNReal.ofReal_le_ofReal hexp))
+  refine (measure_union_le _ _).trans ((add_le_add (operatorEvent_compl_rate S hB a)
     ((hreads N ν U hB hU).trans (ENNReal.ofReal_le_ofReal hread))).trans_eq ?_)
   rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_mul]
 
