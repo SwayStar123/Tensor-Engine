@@ -1,6 +1,5 @@
-"""The verified core's draw decisions (`tensor_engine.draws`, `Core/Draws.lean`): agreement with #556's Python
-deciders on the corpus (the oracle, recorded before they were deleted), the cases where the core refuses what they
-certified, the protocol's refusals and the fallback."""
+"""The verified core's draw decisions (`tensor_engine.draws`, `Core/Draws.lean`): agreement with the recorded oracle,
+the cases the core refuses, the protocol's refusals and the fallback."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -16,7 +15,7 @@ from tensor_engine.graph import Dim, Op, Param, Tensor
 from tensor_engine.provenance import InitProvenance
 
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
-ORACLE = Path(__file__).parent / "golden" / "core_draws_oracle.txt"   # request, tab, #556's answer
+ORACLE = Path(__file__).parent / "golden" / "core_draws_oracle.txt"   # request, tab, the former Python deciders' answer
 
 WIDE, HEADS, PAIR = Dim("d", Mono.of(width=1), 8), Dim("h", ONE, 4), Dim("k", ONE, 2)
 HALF = (Fraction(0), Fraction(1, 2)), (Fraction(1, 2), Fraction(1))
@@ -36,10 +35,11 @@ def _pieces(read: dict, name: str) -> list:
 
 @needs_core
 def test_the_core_agrees_with_the_oracle():
-    """Every recorded call of #556's deciders over the corpus (`tests/test_init_along.py`, the first-step mHC cases,
-    the lineage and provenance tests, the frontier replicas' fast tier, the derivation golden) answers alike."""
+    """The core answers every request the former Python deciders answered over the corpus (`tests/test_init_along.py`,
+    the first-step mHC cases, the frontier replicas' fast tier) as they did; the corpus decides each op both ways."""
     rows = [line.split("\t") for line in ORACLE.read_text(encoding="utf-8").splitlines()]
-    assert len(rows) > 100 and {r[0].split()[0] for r in rows} >= {"draws.distinct", "draws.copies"}
+    ops = {"draws.distinct", "draws.copies", "draws.disjoint", "draws.fresh"}
+    assert {(text.split()[0], answer) for text, answer in rows} == {(op, a) for op in ops for a in ("true", "false")}
     differ = [(text.split()[0], answer, core.request(text)) for text, answer in rows
               if core.request(text) != f"ok {answer}"]
     assert not differ, differ[:5]
@@ -74,7 +74,8 @@ def test_a_normed_read_needs_a_zero_mean():
 @needs_core
 def test_two_centred_pieces_on_one_line_are_not_one_read():
     """Two own pieces of one frame and line read distinct entries along it, but not when centred (correlated through
-    their group's mean): #556 certified these two, each one coordinate of a fixed axis, with overlapping images."""
+    their group's mean): the former deciders certified these two, each one coordinate of a fixed axis, with
+    overlapping images."""
     piece = _pieces(lineage.source("W", (PAIR,)), "W")[0]
     parts = [((Fraction(0), Fraction(1, 2)),), ((Fraction(1, 4), Fraction(3, 4)),)]
     centred = [replace(piece, region=r, image=r, coupled=lineage.Coupling.CENTRED) for r in parts]
@@ -86,7 +87,7 @@ def test_two_centred_pieces_on_one_line_are_not_one_read():
 @needs_core
 def test_blocks_of_different_layouts_are_not_compared():
     """A block is a coordinate of its layout only: two frames of different layouts may read one entry whatever their
-    blocks (#556 compared them along an axis, and certified these two halves distinct)."""
+    blocks (the former deciders compared them along an axis, and certified these two halves distinct)."""
     piece = _pieces(lineage.source("W", (WIDE,)), "W")[0]
     a = replace(piece, region=(HALF[0],), frame=lineage.Frame((WIDE,), HALF[0]))
     b = replace(piece, region=(HALF[1],), frame=lineage.Frame((WIDE,), HALF[1], layout=(HEADS, WIDE)))
@@ -97,9 +98,12 @@ def test_blocks_of_different_layouts_are_not_compared():
 
 @needs_core
 def test_copies_need_the_whole_axis():
-    """A broadcast covering half the axis leaves the other half reading nothing of it: no copies (#556 said copies)."""
-    piece = _pieces(lineage.copied(lineage.source("b", ()), (None,)), "b")[0]
+    """A broadcast covering half the axis leaves the other half reading nothing of it: no copies (the former deciders
+    said copies); nor along an axis the pieces do not have."""
+    broadcast = lineage.copied(lineage.source("b", ()), (None,))
+    piece = _pieces(broadcast, "b")[0]
     assert not draws.copies(_tensor(WIDE), [0], _out({"b": frozenset({replace(piece, region=(HALF[0],))})}))
+    assert draws.copies(_tensor(WIDE), [0], _out(broadcast)) and not draws.copies(_tensor(WIDE), [1], _out(broadcast))
 
 
 @needs_core
@@ -134,3 +138,6 @@ def test_without_the_core_nothing_is_certified():
     with mock.patch.object(core, "_LIB", None):
         assert not draws.distinct(_tensor(WIDE), [0], _out(own))
         assert not draws.copies(_tensor(WIDE), [0], _out(lineage.copied(lineage.source("b", ()), (None,))))
+        assert not draws.disjoint(_tensor(WIDE), Tensor("u", (WIDE,)), _out(own))
+        assert not draws.fresh(Op("add", (Tensor("x", (WIDE,)),), _tensor(WIDE), param=Param("W", (WIDE,))),
+                               InitProvenance())

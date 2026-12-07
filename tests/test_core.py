@@ -8,7 +8,7 @@ from itertools import product
 
 import pytest
 
-from tensor_engine import ADAM, core, derive_for, index_maps, rule_memo, solve
+from tensor_engine import ADAM, core, derive_for, draws, index_maps, rule_memo, solve
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -110,7 +110,10 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     a max or sum is exact, and read operations make no new certainty claims."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
+        "distinct", "copies", "disjoint", "fresh",
     }
+    decisions = draws.distinct, draws.copies, draws.disjoint, draws.fresh
+    assert all(core.FALLBACKS[f.__name__]() is False for f in decisions)
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs] if core.available() else None
     core.clear_cache()

@@ -603,7 +603,7 @@ theorem copies_sound {L : Lineage} {axes : List Nat} {undetermined : List String
   refine ⟨by rintro rfl; simp at hne, hu, fun k hk s ps p hps hp => ?_⟩
   have hc := h k hk _ hps p hp
   simp only [copiesAlong, Bool.and_eq_true, beq_iff_eq] at hc
-  obtain ⟨⟨⟨hown, -⟩, hreg⟩, hm⟩ := hc
+  obtain ⟨⟨⟨⟨-, hown⟩, -⟩, hreg⟩, hm⟩ := hc
   refine ⟨hown, ?_⟩
   cases hfa : p.frameAxis k with
   | none =>

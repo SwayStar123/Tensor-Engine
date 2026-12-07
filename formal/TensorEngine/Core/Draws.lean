@@ -2,13 +2,7 @@
    (`tensor_engine/draws.py` encodes them): whether a tensor's entries at coordinates differing along some axes read
    distinct draws (`distinct`), whether they are copies along them (`copies`), whether two tensors read no common draw
    (`disjoint`), whether an op's inputs read its parameter (`fresh`). Lean core only; soundness:
-   `Proofs/Core/Draws.lean`.
-
-   A port of `lineage.py`'s coordinate tests, sound where it was not: blocks of frames of different layouts are not
-   compared (`readOverlap`), two centred pieces never read as one (`oneRead`), copies need an uncoupled piece over the
-   whole axis (`copiesAlong`), disjoint compares reads through a fixed-size norm too, and a degenerate piece or a
-   repeated source (`Lineage.wf`) is refused. Pretrained and undetermined sources are
-   opaque: no decision certifies through them. -/
+   `Proofs/Core/Draws.lean`. Pretrained and undetermined sources are opaque: no decision certifies through them. -/
 
 namespace TensorEngine.Core.Draws
 
@@ -162,11 +156,12 @@ def distinct (L : Lineage) (ns : List (Option Nat)) (axes free : List Nat) (zero
     && !L.any (fun (s, _) => pretrained.contains s) && (zeroMean || !hasNormed L)
     && A.all fun k => !repeatedAlong L k (ns.getD k none) (A.filter (· != k) ++ free))
 
-/-- `copied_along`, along a whole region and coupled to no group statistic: an own piece reading one entry at every coordinate of `k`, or a fixed
-    number of them by a repeat. -/
+/-- `copied_along` over the whole of tensor axis `k`, coupled to no group statistic: an own piece reading one entry
+    at every coordinate of `k`, or a fixed number of them by a repeat. -/
 def copiesAlong (p : Piece) (k : Nat) : Bool :=
-  p.own && p.coupled == .none && p.region.getD k whole == whole && match p.frameAxis k with
-    | none => true
+  decide (k < p.region.length) && p.own && p.coupled == .none && p.region.getD k whole == whole
+    && match p.frameAxis k with
+      | none => true
     | some f => p.repeats.contains k && (p.frame.dims.getD f default).fixed
 
 /-- `Context.copies`: every source read only as copies along each of `axes`. -/

@@ -54,7 +54,7 @@ class _Encoder:
         return _list(f"{self.id(name)} {_list(map(self.piece, pieces))}" for name, pieces in read.items())
 
 
-@functools.lru_cache(maxsize=1 << 16)
+@functools.lru_cache(maxsize=1 << 12)
 def _ask(text: str) -> bool:
     """The core's answer to a draw request; a refusal raises and is not cached."""
     status, _, answer = core.request(text).partition(" ")
@@ -109,7 +109,7 @@ def copies(t: Tensor, axes, out: InitProvenance) -> Passed:
 
 @core.verified(_uncertified)
 def disjoint(a: Tensor, b: Tensor, out: InitProvenance) -> Passed:
-    """Whether ``a`` and ``b`` read no common draw (outside reads through a fixed-size norm and distinct uses)."""
+    """Whether every draw ``a`` and ``b`` both read is read through distinct uses of one matrix."""
     return _ask(disjoint_request(a, b, out))
 
 
