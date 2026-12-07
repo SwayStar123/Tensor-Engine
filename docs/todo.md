@@ -1076,7 +1076,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - p30: the decay horizon is invariant to its claim at a fixed gap; the aligned count and the trained-key lower
     bound are read from `EFFECTIVE_MEMORY`, not derived (the state cap bounds the weights' energy, not their sum); the
     aligned count: P54.
-  - p31 / p32: trained transport along executed streams: P55.
+  - p31 / p32: trained transport along executed streams: refuted as stated (P55, findings 2026-11-18). Open: which
+    hypothesis suffices for the trained signed sum S (P55b gives only the lazy regime; separated inputs are open).
   - p33: explicit-parameter Adam / Muon read the gradient's leading order without a cancellation check; the Lipschitz
     noise bound uses sup|φ'| (conservative); a shared-matrix pair's CLT is refused, not computed (P56), and its Lean
     joint CLT is open beyond the second moment; the particle-noise flags' boundary level is anti-conservative (11 of 120

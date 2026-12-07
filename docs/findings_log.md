@@ -2143,6 +2143,31 @@ d ln g / d ln D is not graph-determined, and loss or noise-growth power laws do 
 - A mean-dominated drift-only rule and a declared response read their own D power: no premise, and an asserted γ_D is
   refused (`UNREAD_DURATION_EXPONENT`). Open: O19.
 
+## 2026-11-18 — Trained normalised-stream transport is refuted as stated (P55)
+
+Astra Theorem 2 (`pro-answers`, `results/codex62/p55/gpt-6.2-astra.md`; referee `cl-verify-codex62-p55`,
+`verify/codex62_p55.md`) refutes the trained clause of `NORMALIZED_STREAM_TRANSPORT`. The readout and loss are fixed
+before the init and the loss reads the output only, as P55 required; the loss derivatives grow like n¹⁰, which P55
+allowed. One Adam step, a C³ activation (astra's φ, not every smooth one) and five inputs within O(1/n) of each other
+(a fourth difference of output cotangents isolates one row) give S ≳ √n and V ≳ n with probability bounded below. At
+astra's literal constants the width threshold is ~10¹⁹⁰. The referee checked the mechanism in 320-bit arithmetic
+(isolated row, steering, n-free forward-event rate; with a larger amplitude and c = 1/2, L = 4, S ~ √n and V ~ n over
+n = 64–4096). At the theorem's own constants no finite width shows the growth.
+- **Counterexample still applies:** loss derivatives bounded uniformly in width with ε_A = 0 (sign step); ε_A > 0
+  with a readout growing in width.
+- **Does not apply:** separated inputs; ε_A > 0 with an output gradient bounded and Lipschitz uniformly in width.
+  P55b (refereed 2026-11-19, `pro-answers` `verify/p55b.md`) shows the second does not suffice either: only
+  g_n/ε_A matters, since Adam is invariant under scaling the loss and ε together (ε_A = 1 and a Lipschitz-0 linear
+  loss grown in width still fail). The P55 retry's Theorem 15 (`verify/p55-retry.md`) is a second, cleaner
+  refutation (explicit readout, linear loss, ε_A = 0); it too needs inputs within O(1/n).
+- **Sufficient, near init only:** tN·g_n/ε_A small at P55b's rates (lazy regime). The engine's ε rule puts
+  maximal-update training outside it, so there is no a-priori certificate there; separated inputs alone are open.
+- **Still proved:** Z ≤ exp(S + 8(1+D_a)²V); for ReLU at a fixed floor V is tight jointly in width and depth,
+  |S| ≤ √(L·V), so Z is tight in width at each fixed depth L ≥ 16(1+D_a)².
+
+The engine's depth-free step at α = ½ still rests on the stated assumption, now with no a-priori certificate for
+feature learning.
+
 ## 2026-11-18 — The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime
 
 Refines the entry below. Pre-registered regime test, `cl-batch-duration-regime`, `research/batch_duration_regime/REPORT.md`

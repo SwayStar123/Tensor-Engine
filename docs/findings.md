@@ -332,7 +332,8 @@ depth-independent step (lr L^−½), resting on a stated pathwise tangent operat
 (`NORMALIZED_STREAM_TRANSPORT`, one clause along the interpolation, init included; its inverse branch RMS is that of the
 floored normaliser ending each branch). Init transport is proved at fixed
 width with numerical constants (width-uniformity up to n^o(1) is asymptotic and numerically useless); the trained case
-is open, its decoupling lemma refuted; the first-step movement's fall in L is a finite-depth correction on a heuristic
+is open, its decoupling lemma refuted, and refuted as stated for output losses with growing derivatives
+(findings 2026-11-18, P55); the first-step movement's fall in L is a finite-depth correction on a heuristic
 width-first calculation (findings log 2026-10-29: init transport, trained transport, alpha-half drift).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
@@ -829,6 +830,7 @@ before they are relied on.
 - [A polar router step concentrates on its selected rows](findings_log.md#2026-11-19--a-polar-router-step-concentrates-on-its-selected-rows-the-unsplit-router-refusal-was-a-missing-nk12)
 - [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)
 - [P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed](findings_log.md#2026-11-19--p60b-and-p60c-certify-product-scales-by-shape-or-within-a-query-budget-which-realistic-runs-exceed)
+- [Trained normalised-stream transport is refuted as stated (P55)](findings_log.md#2026-11-18--trained-normalised-stream-transport-is-refuted-as-stated-p55)
 - [The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime)
 - [Adam's batch and duration lr optima miss the engine's rule at the tiny-model operating point; the cause is open](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)
 - [A model-level loss-rate κ does not predict optimal-lr shifts](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)
