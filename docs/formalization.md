@@ -1161,7 +1161,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     `uniform_moments_feedback` uses `ClipMom.profile_moment_tables` on balanced profiles; truncation uses
     `ClipMom.mean_square_col_gap`. ClipMom proves P71 Lemma 8 once (`ProfileRun.Executes.mean_square_gap_le` on
     `GapRec`); `mean_square_col_gap` and, bias-free with the exact `clipErr`,
-    `prefix_clipping_error_from_predecessor_moments` (`ClipMom/FeedbackGap`) are its instances.
+    `prefix_clipping_error_from_predecessor_moments` (`ClipMom/FeedbackGap`) are its instances, and so is NETSOR⊤⁺'s
+    `OuterAS` clipping via `Outer.clippable_xO` at width-indexed kernels (`KernPLU`).
     `cdc_bplike_plus_master_real_ratios` adds BP-like Gaussian initial rows and classwise Gaussian limits at real
     ratios in probability and integral Lʳ (G2⁺). `cdc_plus_initial_master_as` / `cdc_bplike_plus_master_as` make both
     a.s. on proportional schedules with Gaussian initial vectors, rate O(m⁻²) in probability.

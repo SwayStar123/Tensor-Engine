@@ -93,8 +93,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - limit identifications (G5a, G1): TP1 / TP2 Borel N(μ, Σ) (proved in `TPCor`, stated by no master claim),
     TP3 Borel Ż (eq:ExpectationPartialDer), TP4 Def 7.3 for `Program.limit`;
   - non-PL test modes (G6);
-  - VarDim⁺ beyond proportional schedules (G9);
-  - one clipping proof: `OuterAS/Clipping` still proves P71 Lemma 8 apart from `ClipMom`.
+  - TP2 ⁺ / VarDim⁺ with PL ψ (G2⁺, G9, G1 at VarDim): a.s. with Gaussian 𝒱, input C-vars and external parameters,
+    TP3 VarDim Ż for local feedback and 𝒱 (G3), feedback a.s. beyond proportional schedules;
   Open in mathematics: non-PL VarDim (P76 at rectangular widths), P72 Prop 20 (shared innovations on the profile
   lattice). → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
