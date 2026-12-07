@@ -130,14 +130,20 @@ def _selected(op) -> tuple:
     return selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
 
 
+def source_layout(op):
+    """The layout ``op`` reads its input in: the one its position selection was traced at (``input_shape``), else the
+    input's recorded one."""
+    return op.attrs["input_shape"] if "input_shape" in op.attrs else op.inputs[0].physical_layout
+
+
 def _keeps_positions(op) -> bool:
     """Whether the output at each position regroups the input's entries at that position only."""
-    x, attrs = op.inputs[0], op.attrs
+    attrs = op.attrs
     if attrs.get("physical_identity"):
         return True
     if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not _crops(attrs)):
         return False                        # may select positions
-    layout = x.physical_layout
+    layout = source_layout(op)
     if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
             attrs["order"], layout)):
         return False                        # moves a position axis
@@ -155,7 +161,7 @@ def _positions_from_positions(op) -> bool:
     """Whether each output position axis (no feature `Dim`) reads input position axes only: `_keeps_positions`, but an
     axis order moves whole axes, keeping every entry's features, recorded layout or not (refused where its length is
     not the recorded layout's)."""
-    attrs, layout = op.attrs, op.inputs[0].physical_layout
+    attrs, layout = op.attrs, source_layout(op)
     if "order" not in attrs or {"physical_identity", "position_index", "physical_index", "physical_shape"} & set(attrs):
         return _keeps_positions(op)
     return layout is None or len(attrs["order"]) == len(layout)
@@ -198,14 +204,14 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(x.dims, y.dims)]
         if not {"order", "physical_shape", "physical_index"} & set(op.attrs):
             # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
-            layout = x.physical_layout
+            layout = source_layout(op)
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise DerivationError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             selected = set(_crops(op.attrs))
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
-        if x.physical_layout is not None:
-            return self._executed_links(op, tuple(x.physical_layout))
+        if (layout := source_layout(op)) is not None:
+            return self._executed_links(op, tuple(layout))
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
             raise DerivationError(f"{why}cannot tell its repeated dims apart")
@@ -258,8 +264,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         # somewhere; a feature select reads each selected dim's kept fraction
         attrs, x = op.attrs, op.inputs[0]
         axis, index = _selected(op)
-        ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
-        if axis is not None and axis == position_axis(x.physical_layout, x.dims):
+        layout = source_layout(op)
+        ordered = "order" in attrs and layout is not None and len(attrs["order"]) == len(layout)
+        if axis is not None and axis == position_axis(layout, x.dims):
             # an integer picks one, a slice keeps the positions it picks, a list gathers (its length the output's)
             relation = Map(("pick", index) if isinstance(index, Integral) else ("slice", index)
                            if isinstance(index, slice) else ("gather", len(index)) if _literal(index) else "gather")
@@ -281,8 +288,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None)
 
     def output_layout(self, op):
-        x = op.inputs[0]
-        layout = x.physical_layout
+        x, layout = op.inputs[0], source_layout(op)
         if layout is None:
             return None
         if op.attrs.get("physical_identity"):
@@ -344,13 +350,14 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
-              position_index=None, physical_index=None) -> Tensor:
+              position_index=None, physical_index=None, input_shape=None) -> Tensor:
         """Select fractional feature ranges or positions (or one entry of a physical axis), then regroup into the output
-        dimensions."""
+        dimensions. ``input_shape``: the layout the selection reads ``x`` in, where ``x`` records none."""
         attrs = {} if select is None else {"select": dict(select)}
-        for key, index in (("position_index", position_index), ("physical_index", physical_index)):
-            if index is not None:
-                attrs[key] = index
+        for key, value in (("position_index", position_index), ("physical_index", physical_index),
+                           ("input_shape", input_shape)):
+            if value is not None:
+                attrs[key] = value
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
@@ -386,7 +393,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return self.slice_local_along(op, dim)
         if op.attrs.get("slice") or "physical_index" in op.attrs:
             return None
-        before, after = ((x.physical_layout, op.attrs["physical_shape"]) if "physical_shape" in op.attrs
+        before, after = ((source_layout(op), op.attrs["physical_shape"]) if "physical_shape" in op.attrs
                          else (x.dims, op.output.dims))
         if before is None or dim not in before or dim not in after:
             return None if before is None else False
@@ -464,7 +471,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return tuple(held[p] for p in order) if order is not None else None
         try:
             if "physical_shape" in op.attrs:
-                _features(x, x.physical_layout)
+                _features(x, source_layout(op))
                 _features(y, op.attrs["physical_shape"])
         except DerivationError:
             return None                     # an executed layout the links cannot read: no exact map
@@ -522,7 +529,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return None
         if "source_shape" in op.attrs:
             return self._feature_order(op, tuple(op.attrs["source_shape"]))
-        if "physical_shape" in op.attrs and op.inputs[0].physical_layout is None:
+        if "physical_shape" in op.attrs and source_layout(op) is None:
             return None
         return self._feature_order(op)
 
@@ -641,7 +648,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if {"physical_index", "position_index"} & op.attrs.keys():
             selection = effective_selection(op)
             if selection is not None and selection.axis is not None:
-                layout = op.inputs[0].physical_layout
+                layout = source_layout(op)
                 rank = len(layout)
                 if value.ndim != rank:
                     raise ValueError(f"{op.output.name}: selection requires rank {rank}, got {value.ndim}")
@@ -691,7 +698,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                         raise ValueError(f"{op.output.name}: feature crop selects no entries at the {build}'s extent "
                                          f"{extent}")
             axis, index = _selected(op)
-            layout = op.inputs[0].physical_layout
+            layout = source_layout(op)
             if ctx.guard_shape_counts and isinstance(index, slice) and layout is not None and _is_integer(axis):
                 for build in ("reference", "build"):        # an undeclared extent: run checks it
                     extent = ctx.declared_extent(op, f"selected axis {axis}", layout[axis], build == "reference")
@@ -801,14 +808,14 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         kept = np.ones(shape, dtype=bool)
         if "physical_index" in op.attrs:
             axis, index = op.attrs["physical_index"]
-            k = _feature_axis(x, axis)
+            k = _feature_axis(op, axis)
             if k is None:
                 raise self._unsupported(op, f"an index on executed axis {axis}, which is not one of its features")
             mask = np.zeros(shape[k], dtype=bool)
             mask[index] = True
             kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
         elif _crops(op.attrs):
-            layout = x.physical_layout
+            layout = source_layout(op)
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
                 raise self._unsupported(op, f"{x.name}'s features are not its trailing axes in {layout}")
             for k, (start, stop) in op.attrs["select"].items():
@@ -860,10 +867,11 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return exponent, coef
 
 
-def _feature_axis(x, axis: int) -> int | None:
-    """The feature axis of ``x`` at executed axis ``axis`` (its recorded layout, else the canonical (batch, position,
-    *dims)), or None where that axis is not a feature dim placed once."""
-    layout = x.physical_layout or ("batch", "position", *x.dims)
+def _feature_axis(op, axis: int) -> int | None:
+    """The feature axis of ``op``'s input at executed axis ``axis`` (`source_layout`, else the canonical (batch,
+    position, *dims)), or None where that axis is not a feature dim placed once."""
+    x = op.inputs[0]
+    layout = source_layout(op) or ("batch", "position", *x.dims)
     entry = layout[axis] if -len(layout) <= axis < len(layout) else None
     return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
 
@@ -949,7 +957,7 @@ def _effective_selection(op) -> Selection | None:
     if any(not _is_integer(k) or not 0 <= k < len(x.dims) or not 0 <= lo < hi <= 1
            for k, (lo, hi) in select.items()):
         return None
-    layout = x.physical_layout
+    layout = source_layout(op)
     if select and layout is not None and layout[len(layout) - len(x.dims):] != x.dims:
         return None
     if index is None and x.size != y.size:
@@ -979,9 +987,9 @@ def _effective_selection(op) -> Selection | None:
         source = ONE
     else:
         analysis = None if graph is None else CountAnalysis(graph)
-        scales = None if analysis is None else analysis.positive(extent)
-        if scales is None and analysis is not None and not isinstance(selector, slice):
-            scales = analysis.nonempty(extent)  # a successful integer or nonempty table selection: a positive count
+        # a successful integer or nonempty table selection: a nonempty count
+        scales = (None if analysis is None else analysis.positive(extent) if isinstance(selector, slice)
+                  else analysis.nonempty(extent))
         if not scales:
             return None
         source = next((s for s in scales if ONE.le(s) and all(t.le(s) for t in scales)), None)
@@ -1098,13 +1106,13 @@ def _kept(op) -> dict | None:
     x = op.inputs[0]
     kept = dict(op.attrs.get("feature_select", {}))
     for k, interval in _crops(op.attrs).items():
-        axis = _feature_axis(x, 2 + k)
+        axis = _feature_axis(op, 2 + k)
         if axis is None:
             return None
         kept[axis] = tuple(interval)
     if "physical_index" in op.attrs:
         position, index = op.attrs["physical_index"]
-        axis = _feature_axis(x, position)
+        axis = _feature_axis(op, position)
         n = None if axis is None else x.dims[axis].base_size
         if n is None or not isinstance(index, int):
             return None

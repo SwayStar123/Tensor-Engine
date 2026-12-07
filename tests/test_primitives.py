@@ -483,9 +483,9 @@ def test_tested_use_conditions_are_stated_only_over_a_growing_fan_in(grows):
     for op in (op for op in g.ops if op.param is not None):
         stated = primitives.of(op).stated(op, d.assumptions)
         assert (TESTED_USE_NONCANCELLATION in stated) == (grows or op.param.name == "R")
-    # V's rule states it at either fan-in: R's use states it on every rule reading R's rows, V's included
-    # (`solve._export_premises`, over-inclusive: todo O32)
-    assert TESTED_USE_NONCANCELLATION in d.param_stated["V"]
+    # V's gradient rests on it at neither fan-in (through R^T, R's fan-out fixed); V's rule states it at both only
+    # through R's use, as every rule reading R's rows does (`solve._export_premises`, over-inclusive: todo O32)
+    assert _regime_carriers(g, TESTED_USE_NONCANCELLATION) == set()
 
 
 @pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_out", "fixed_fan_out"])

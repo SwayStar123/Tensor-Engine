@@ -23,9 +23,8 @@ class CountAnalysis:
         return self._read(count, True)
 
     def nonempty(self, count) -> tuple[Mono, ...] | None:
-        """The attained scale of a count known to be at least one (an executed pick succeeded on it): its certified
-        positive scale, else an O(1) bound's, else that of a forward tail slice of a positive source from int start
-        s >= 0, since E - s >= 1 gives E - s >= E / (s + 1)."""
+        """The attained scale of a count known to be at least one (an executed pick succeeded on it): its positive
+        scale, an O(1) bound's, or a tail slice's from int s >= 0 (E - s >= 1 gives E - s >= E / (s + 1))."""
         if (scale := self.positive(count)) is not None:
             return scale
         if self.raw(count) == (ONE,):

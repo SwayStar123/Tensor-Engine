@@ -1178,8 +1178,8 @@ def _two_branch_concat() -> Graph:
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_each_part_s_rendered_rule_states_the_concat_part_energy_its_slice_reads(optimizer):
     """Each attained part's scatter read rests on its energy (`CONCAT_PART_ENERGY`), so its parameters' rendered rules
-    state it: both of two equal trained branches, and W_h beside a fixed part. The head reads no part's slice: it
-    states it only through its input's change, which those parts' steps move (the export's over-inclusive closure,
+    state it: both of two equal trained branches, and W_h beside a fixed part. The head reads no part's slice: it may
+    state it only through its input's change, which those parts' steps move (the export's over-inclusive closure,
     `solve._premises_by_rule`, todo O32), so not with those parts frozen."""
     for build, parts in ((_two_branch_concat, ("W_a", "W_b")), (lambda: _concat_graph({}, None), ("W_h",))):
         d = derive_for(build(), optimizer, init_independent_of=("depth",))
@@ -1187,7 +1187,6 @@ def test_each_part_s_rendered_rule_states_the_concat_part_energy_its_slice_reads
         for name in parts:
             assert CONCAT_PART_ENERGY in d.param_stated[name] and CONCAT_PART_ENERGY in rules[name].assumes, name
         head = "head" if "head" in rules else "W_out"
-        assert CONCAT_PART_ENERGY in rules[head].assumes
         frozen = build()
         frozen.freeze(*parts)
         d = derive_for(frozen, optimizer, init_independent_of=("depth",))

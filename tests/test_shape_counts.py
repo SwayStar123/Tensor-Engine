@@ -394,9 +394,7 @@ def _trained_slice(index, base) -> Graph:
 def test_selection_uses_its_fixed_traced_reference_extent():
     graph = Graph()
     d = graph.dim("d", base_size=1)
-    x = graph.input("x", d, encoding="dense")
-    graph.position_extents[("x", 1)] = (4, ONE)
-    x.layout = ("batch", ("input", "x", 1), d)
+    x = graph.input("x", d, encoding="dense", positions=(4, ONE))
     op = graph.slice(x, (d,), "picked", position_index=(1, slice(1, 3))).producer
     with claims_used() as used:
         assert rules.backward(op, [ONE], ONE, None, None, Assumptions()) == [ONE]
@@ -409,6 +407,27 @@ def test_selection_uses_its_fixed_traced_reference_extent():
     torch.testing.assert_close(grad.flatten(), torch.tensor([0.0, 1.0, 1.0, 0.0]))
     with pytest.raises(ValueError, match="selected axis 1 has extent 3, expected 4"):
         model.execute(op, [value[:, :3]], 0)
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["own_positions", "extent_only"])
+def test_an_input_of_its_own_positions_is_selected_at_their_extent(own):
+    """An input declared on its own positions (`Graph.input`'s ``positions``: an encoder's memory) is laid out on them,
+    so a selection reads its extent (6), not the sequence's (4). Negative control: its extent recorded in
+    `position_extents` alone leaves it laid out on the sequence's positions, which the selection then reads."""
+    graph = Graph()
+    d = graph.dim("d", base_size=1)
+    x = graph.input("x", d, encoding="dense", positions=(6, ONE) if own else None)
+    if not own:
+        graph.position_extents[("x", 1)] = (6, ONE)
+    assert x.layout[1] == (("input", "x", 1) if own else graph.seq)
+    op = graph.slice(x, (d,), "picked", position_index=(1, slice(0, 1))).producer
+    model = GraphModel(graph, None, {}, Shape({"d": 1}, {}, {}, base_seq=4))
+    value = torch.randn(1, 6, 1)
+    if own:
+        torch.testing.assert_close(model.execute(op, [value], 0), value[:, :1])
+    else:
+        with pytest.raises(ValueError, match="selected axis 1 has extent 6, expected 4"):
+            model.execute(op, [value], 0)
 
 
 def test_rounded_feature_crop_at_the_reference_build_has_no_rms_rule():

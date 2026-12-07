@@ -3230,9 +3230,8 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                 chosen = projected.unbounded_group(remaining, unbounded.ray)
             else:
                 certificate = emitted[-1]
-                key = tuple(solution[v] for v in order if v not in pinned)
-                if bounded(key, incumbent[0]):
-                    certificate.pins = sorted(certificate.pins)
+                certificate.pins = sorted(certificate.pins)
+                if bounded(tuple(solution[v] for v in order if v not in pinned), incumbent[0]):
                     return SearchNode(leaf=certificate, bound=True), None
                 completion = projected.complete(path, remaining, order, pinned, solution, certificate.point)
                 if completion is not None:
@@ -3245,8 +3244,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
         finally:
             _solve_certificates.reset(token)
         if chosen is None:
-            certificate = emitted[-1]
-            certificate.pins = sorted(certificate.pins)
+            certificate = emitted[-1]           # the solve's, its pins sorted
             certified = {v: certificate.point[index[v]] for v in variables}
             incumbent[0] = tuple(certified[v] for v in order if v not in pinned)
             return SearchNode(leaf=certificate), (incumbent[0], certified)
@@ -4030,16 +4028,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     out.param_stated = {name: tuple(s for s in items if s not in sized) for name, items in d.param_stated.items()}
     out.stated = tuple(s for s in d.stated if s not in sized)
     _size_all_eps(out, optimizer)
-    # a premise stated again keeps its place: a sizing that agrees with ``d``'s states its premises in ``d``'s order
-    out.param_stated = {name: _in_order(d.param_stated.get(name, ()), items)
-                        for name, items in out.param_stated.items()}
-    out.stated = _in_order(d.stated, out.stated)
     return out
-
-
-def _in_order(old: tuple, new: tuple) -> tuple:
-    """``new``, those also in ``old`` in ``old``'s order first."""
-    return _union(tuple(s for s in old if s in new), new)
 
 
 OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")   # what `_for` sets per parameter

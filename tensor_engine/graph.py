@@ -534,12 +534,14 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data",
+              positions: tuple[int, Mono | None] | None = None) -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
         of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
         derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from
-        the encoding."""
+        the encoding. ``positions``: its own position extent (base, scale: `position_extents`), not the sequence's (an
+        encoder's memory); its layout then names it."""
         if encoding not in INPUT_ENCODINGS:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         if origin not in INPUT_ORIGINS:
@@ -547,7 +549,9 @@ class Graph:
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
         t.origin = origin
-        t.layout = ("batch", self.seq, *t.dims)
+        t.layout = ("batch", self.seq if positions is None else ("input", name, 1), *t.dims)
+        if positions is not None:
+            self.position_extents[(name, 1)] = positions
         return t
 
     # ----- streams ------------------------------------------------------------------

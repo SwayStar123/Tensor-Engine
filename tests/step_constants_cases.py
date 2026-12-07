@@ -406,9 +406,7 @@ def _rectangular_attention(cap=False, query_extent=None, keys=6):
     x = g.input("query", width, encoding="dense")
     if query_extent is not None:
         g.position_extents[("query", 1)] = (query_extent, Mono())
-    memory = g.input("memory", width, encoding="dense")
-    g.position_extents[("memory", 1)] = (keys, Mono())
-    count = ("input", "memory", 1)
+    memory, count = g.input("memory", width, encoding="dense", positions=(keys, Mono())), ("input", "memory", 1)
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", key_count=count)
     if cap:
         scores = g.act(scores, "tanh", "capped")
@@ -702,9 +700,8 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
         "x", width, encoding="dense")
     memory, count = None, None
     if keys is not None:
-        memory, count = g.input("memory", width, encoding="dense"), ("input", "memory", 1)
-        g.position_extents[("memory", 1)] = (keys, Mono())
-        memory.layout = ("batch", count, width)     # its own positions, not the queries' (as the frontend records)
+        memory = g.input("memory", width, encoding="dense", positions=(keys, Mono()))     # its own positions
+        count = ("input", "memory", 1)
     if zero_slot:
         if window is not None:
             raise ValueError("a zero slot is appended to unwindowed keys only")
