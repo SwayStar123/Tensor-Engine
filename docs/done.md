@@ -2358,3 +2358,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `test_conformance.py`), credited claims numerics, primcheck controls and tool tests; the 14 replica files became a
   per-change replica derivation golden (9 shards, 0.5 h). `pytest.mark.on_change(paths)` tests run under
   `--changed-since` only when touched. Per change 8.9 h (golden included), on change 5.1 h, release-only 0.85 h.
+- **Derivations 1.38x faster, byte-identical (2026-12-07, `cl-solver-speed`).** Typed delta runs replayed by the rule
+  memo; per-derive memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a
+  refresh that changes attributes a scoped memo read raises (`provenance.refreshing`). All 36 golden shards identical.

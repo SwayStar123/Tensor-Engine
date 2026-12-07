@@ -643,6 +643,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
   critical path). Next: a paired first-step seed design (fewer seeds, its band re-calibrated at the operating point),
   one trace per build size.
+  Derivation golden (`cl-solver-speed`, byte-identical): 1.38x on a 4-core VM. Open, each measured to be the cost:
+  - per-ray evaluations in `_couplings` and the 2^k points of `_sampled_readers` (52 % and 28 % of Kimi hyperp): no
+    two rays' `Graph.along` copies are equal, and a key over the whole graph's scales leaves 95 % of the distinct rule
+    evaluations (44.9k of 47.3k); an op-local key (11.2k) needs each rule's graph reads recorded, as `rule_memo._View` records the
+    context's, before it is sound;
+  - HiGHS (18 % of DeepSeek: desiderata lexicographic solves, atlas regions): cold by design, a warm basis may return
+    another optimal vertex;
+  - the replica trace (about 10 s a shard) is optimizer-independent (`trace` takes none), but golden shards run in
+    separate processes (`tests/conftest.py` `PER_TEST`) and the traced graph does not pickle (a local lambda in
+    `frontend._Builder.embedding_module`).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
