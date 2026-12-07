@@ -30,6 +30,7 @@ from pathlib import Path
 
 BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"))
 ENGINE = "tensor_engine"
+REPO = Path(__file__).resolve().parents[1]
 UNKNOWN = "unknown"     # a replay's digest when it could not run the call as recorded
 
 
@@ -237,10 +238,10 @@ def own_globals(file: str | None) -> frozenset[str]:
 
 
 def rewrapped(now, before) -> bool:
-    """Whether ``now`` is a third-party wrapper (`functools.wraps`) around ``before``, as torch rebinds an optimizer
-    class's ``step`` on its first instance; a repository-defined wrapper (a test's spy) is not."""
-    module = getattr(now, "__module__", None) or ""
-    if module.partition(".")[0] in ("tensor_engine", "tests", "tools", "experiments", "__main__"):
+    """Whether ``now`` is a wrapper (`functools.wraps`) whose code lies outside the repository around ``before``, as
+    torch rebinds an optimizer class's ``step`` on its first instance; a repository-defined one (a test's spy) is not."""
+    code = getattr(now, "__code__", None)
+    if code is None or Path(code.co_filename).resolve().is_relative_to(REPO):
         return False
     seen = set()
     while hasattr(now, "__wrapped__") and id(now) not in seen:
