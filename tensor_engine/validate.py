@@ -62,8 +62,8 @@ from . import finite_width, fork_locks, roles, rule_memo
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK,
                           PREMISE_CHECKS, SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
-                          Stated, Structure)
+                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, Assumptions, DataLaw, GradientScale,
+                          SpectralProbe, Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
 from .input_set import further_uses
@@ -2220,7 +2220,8 @@ def held_reading(d: Derivation, scales: Mapping | None = None, **changed) -> Der
         delta = {k: tuple(dict.fromkeys(theirs.get(k, ()) + added.get(k, ()))) for k in added.keys() | theirs.keys()}
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
-    return replace(d, assumptions=assumptions, delta=held.delta, attained_delta=held.attained_delta,
+    return replace(d, assumptions=assumptions if scales is None else held.assumptions, delta=held.delta,
+                   attained_delta=held.attained_delta,
                    unattained_delta=held.unattained_delta, own=held.own,
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
@@ -2683,7 +2684,8 @@ _FORKING = Lock()       # torch's thread count is held at one across one `_own_r
 OWN_ROW_BUDGET = 12_000.0
 
 
-def _own_rows(names: list[str], *args, budget: float | None = None, row: Callable | None = None) -> dict:
+def _own_rows(names: list[str], *args, budget: float | None = None, row: Callable | None = None,
+              reread: bool = True) -> dict:
     """The rows ``names`` (``row``, default `_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay what
     they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a recording
@@ -2693,7 +2695,8 @@ def _own_rows(names: list[str], *args, budget: float | None = None, row: Callabl
     ``budget`` seconds (default `OWN_ROW_BUDGET`) is stopped and the row fails (a worker stuck on a lock or pool another
     thread held at the fork, inside torch, HiGHS or an import, or mid-message: results are read as they come, framed,
     and every join waits by the deadline). A row whose worker is killed by SIGKILL (the kernel for memory, or an
-    external kill: not told apart) is left to be read here, with a warning; the first row in order that fails otherwise
+    external kill: not told apart) is left to be read here (``reread``; else returned as None), with a warning; the
+    first row in order that fails otherwise
     raises (a message that does not unpickle, or any other end, fails its row), the rows after it unread."""
     names, budget, row = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget, row or _own_row
     if not 0 < budget < math.inf:
@@ -2840,9 +2843,10 @@ def _own_rows(names: list[str], *args, budget: float | None = None, row: Callabl
     if failed:
         raise failed[min(failed, key=order.get)]
     if lost:
-        warnings.warn(f"own rows {sorted(lost)} read here: worker killed by SIGKILL; cause not attributed (memory "
-                      "pressure or an external kill)", RuntimeWarning, stacklevel=2)
-    return found
+        warnings.warn(f"own rows {sorted(lost)} {'read here' if reread else 'returned None'}: worker killed by "
+                      "SIGKILL; cause not attributed (memory pressure or an external kill)", RuntimeWarning,
+                      stacklevel=2)
+    return found if reread else {**found, **dict.fromkeys(lost)}
 
 
 def _own_at(name: str, own_rows: dict, *args, row: Callable | None = None) -> tuple | dict | str:
@@ -2872,24 +2876,34 @@ def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = N
         for other, s in scales.items()})
 
 
-def _class_part(name: str, d: Derivation, scales: Mapping, assumptions: Mapping, first: bool) -> dict | str:
+def _class_part(name: str, d: Derivation, scales: Mapping, assumptions: Mapping, first: bool,
+                whole: Assumptions | None = None) -> dict | str:
     """Class ``name``'s part of every change row: ``d`` read at ``scales`` with every other class not stepping (at a
-    ``first`` step also at its init, without its grown part, unless it is zero there), or why that reading does not
-    evaluate."""
+    ``first`` step also at its init, without its grown part, unless it is zero there), its built shares re-derived, or
+    held at the whole step's (``whole``: `CLASS_PART_SHARES`); or why that reading does not evaluate."""
     frozen = {other: replace(s, mu=None, grown=None) if first and s.sigma is not None else replace(s, mu=None)
               for other, s in scales.items() if other != name}
     try:
-        return reading(d, {**scales, **frozen}, **assumptions).delta
+        if whole is None:
+            return reading(d, {**scales, **frozen}, **assumptions).delta
+        with scoped(zero_set(d)):
+            return evaluate_resolved(d.graph, {**scales, **frozen}, whole, d.evaluated_factors).delta
     except UNSOLVED as error:
         return f"{type(error).__name__}: {error}"
+
+
+# what a class part read at the whole step's built shares rests on (`class_meetings`)
+CLASS_PART_SHARES = ("its own reading's worker was killed (memory), so it is read at the whole step's built shares, "
+                     "not its own")
 
 
 def class_meetings(d: Derivation, axis: str, ratios, optimizer=None, budget: float | None = None) -> dict:
     """By change row of ``d``'s reading (its first step's under ``optimizer``, else `held_reading`), why it has no
     exponent over ``ratios``: to first order in the steps a change sums one part per stepped class (`_class_part`, in
     forked workers of ``budget`` s per class, `_own_rows`); a part strictly below the row meets the leading ones where
-    their classes' base constants put them, which the theory leaves open. A class whose reading fails leaves every
-    change row downstream of its uses unread."""
+    their classes' base constants put them, which the theory leaves open. A class whose worker is killed (memory) is
+    read at the whole step's built shares, named in the reason (`CLASS_PART_SHARES`); one whose reading fails leaves
+    every change row downstream of its uses unread."""
     if optimizer is None:
         scales, whole, assumptions = d.scales, held_reading(d), {}
     else:
@@ -2898,17 +2912,20 @@ def class_meetings(d: Derivation, axis: str, ratios, optimizer=None, budget: flo
     if key not in d.orders_memo:
         names = [name for name, s in scales.items() if s.mu is not None]
         args = (d, scales, assumptions, optimizer is not None)
-        ahead = _own_rows(names, *args, budget=budget, row=_class_part)
-        d.orders_memo[key] = {name: _own_at(name, ahead, *args, row=_class_part) for name in names}
-    parts, met = d.orders_memo[key], {}
+        ahead = _own_rows(names, *args, budget=budget, row=_class_part, reread=False)
+        killed = {name for name in names if name in ahead and ahead[name] is None}
+        d.orders_memo[key] = killed, {name: _class_part(name, *args, whole.assumptions) if name in killed
+                                      else _own_at(name, ahead, *args, row=_class_part) for name in names}
+    (killed, parts), met = d.orders_memo[key], {}
     unread = {name: {t.name for t in d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])}
               for name, part in parts.items() if isinstance(part, str)}
     for t, change in whole.delta.items():
         if change is None:
             continue
         top = engine_slope(change, axis, ratios)
-        below = [f"{name} ({slope:+.3g})" for name, part in parts.items() if not isinstance(part, str)
-                 and part.get(t) is not None and (slope := engine_slope(part[t], axis, ratios)) < top - SLOPE_ROUNDING]
+        below = [f"{name} ({slope:+.3g}{'; ' + CLASS_PART_SHARES if name in killed else ''})"
+                 for name, part in parts.items() if not isinstance(part, str) and part.get(t) is not None
+                 and (slope := engine_slope(part[t], axis, ratios)) < top - SLOPE_ROUNDING]
         failed = [f"{name} ({parts[name]})" for name, reached in unread.items() if t in reached]
         why = []
         if below:
