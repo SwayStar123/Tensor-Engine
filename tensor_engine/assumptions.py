@@ -8,6 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
@@ -2586,6 +2587,7 @@ class NamedField(NamedTuple):
     fallback: str | None         # sibling attribute read for an unlisted name
 
 
+@functools.cache          # pure in the class declarations
 def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
     """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
     ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).

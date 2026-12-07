@@ -5,7 +5,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
-from . import rules
+from . import provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
 from .exponents import Mono, message, mono_max
 from .errors import DerivationError
@@ -204,7 +204,18 @@ def deviation_rule(op: Op, axis: str) -> bool:
     `DeviatingAlong` along it selects, its guards holding for op (e.g. a mixing whose weights fix their sums,
     `FixedSums`), a reading its forward rule does not know (the copies' exact cancellation). Refused where that arm is
     not monotone in its slots: the whole rule as the deviation run executes it, the guards op decides taken
-    (`_monotone`)."""
+    (`_monotone`). Once per op and axis within a `provenance.memoized` derive: it reads op's rule set and the dims and
+    producers its trace recorded, which no refresh changes."""
+    state = provenance.memoized_state()
+    if state is None:
+        return _own_deviation_rule(op, axis)
+    memo = state.setdefault("deviation_rule", {})
+    if (id(op), axis) not in memo:
+        memo[id(op), axis] = _own_deviation_rule(op, axis), op      # op kept: its id is not reused
+    return memo[id(op), axis][0]
+
+
+def _own_deviation_rule(op: Op, axis: str) -> bool:
     rs = of(op).rule_set
     arms = [] if rs is None else _own_arms(rs.delta, op, axis)
     decide = lambda c: _holds(c, op, axis, True)     # noqa: E731

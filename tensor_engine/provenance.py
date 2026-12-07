@@ -469,12 +469,36 @@ def memoized(init: dict):
         _memo.reset(token)
 
 
+def read_graph(memo: dict, graph: Graph) -> None:
+    """Record that a memo of the open `memoized` scope (``memo``, its state) reads ``graph``: `refreshing` then checks
+    every refresh of it leaves it unchanged."""
+    memo.setdefault("graphs", {})[id(graph)] = graph       # kept: its id is not reused
+
+
+@contextmanager
+def refreshing(graph: Graph, attrs: tuple[str, ...]):
+    """A refresh of ``graph``'s op attributes ``attrs``: once the open `memoized` scope's memos read the graph
+    (`read_graph`), which assume it unchanged, the refresh must leave those attributes as it found them."""
+    memo = _memo.get()
+    if memo is None or id(graph) not in memo.get("graphs", {}):
+        yield
+        return
+
+    def held() -> list:
+        return [{a: op.attrs[a] for a in attrs if a in op.attrs} for op in graph.ops]
+    before = held()
+    yield
+    if held() != before:
+        raise AssertionError(f"a refresh changed the ops' {', '.join(attrs)} inside a memoized derive that read them")
+
+
 def _cached(kind: str, graph: Graph, init: dict | None, compute):
     memo = _memo.get()
     if init is None:
         init = {} if memo is None else memo["init"]
     if memo is None:
         return compute(init)
+    read_graph(memo, graph)
     key = (kind, id(graph), zero_params(graph, init))
     if key not in memo:
         memo[key] = (graph, compute(init))          # the graph is kept so its id is not reused
