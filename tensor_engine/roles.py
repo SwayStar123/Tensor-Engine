@@ -505,8 +505,8 @@ def _jacobian_mean(op: Op, path: list[tuple[_Mean, frozenset[str]]], means: dict
     return _Mean(False, f"{op.kind} {op.output.name}'s Jacobian reads values that differ per block"), frozenset()
 
 
-UNCERTIFIED = ("its part read as mean zero has no certificate from the verified core (no draw of the block's own whose "
-               "sign flip negates the term it adds and leaves its stream input unchanged: `write_parity`)")
+UNCERTIFIED = ("its part read as mean zero has no certificate from the verified core (no set of the block's own draws "
+               "whose joint sign flip negates the term it adds and leaves its stream input unchanged: `write_parity`)")
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:

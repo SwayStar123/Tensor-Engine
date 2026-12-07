@@ -227,7 +227,7 @@ def _uncertified(text: str) -> frozenset[str] | None:
 @core.verified(_uncertified)
 def certify(text: str) -> frozenset[str] | None:
     """The core's certificate for a request (`certify_integral_given`, `certify_zero_integral`): the draws whose joint
-    flip makes the term mean zero at init given its stream input, `ZERO`, or None."""
+    flip makes the term mean zero at init (where integrable) given its stream input, `ZERO`, or None."""
     return _read(_ask(text))
 
 
