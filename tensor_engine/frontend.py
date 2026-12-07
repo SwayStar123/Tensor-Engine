@@ -9722,10 +9722,7 @@ class _Builder:
             remaining = [x.axes[k].role for k in kept]
             tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), name + "_copies_source")
             tensor.producer.attrs["source_batch_axis"] = 0
-            tensor.producer.attrs["physical_shape"] = tuple(
-                "batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
-                else self.sizes(source, k)[0]
-                for k, axis in enumerate(x.axes) if k not in copied)
+            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
             x = replace(x, tensor=tensor)
             if remaining != sorted(remaining, key=("batch", "pos", "feat").index):
                 if remaining.count("batch") != 1 or remaining[0] != "batch":

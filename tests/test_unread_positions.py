@@ -796,6 +796,13 @@ class RopeJoined(nn.Module):
         return rotary(joint, position_scale=self.scale)[:, self.start:self.stop, :self.width].sum(-1)
 
 
+class RopeWhole(RopeJoined):
+    """`RopeJoined` read at every feature."""
+
+    def read(self, joint):
+        return rotary(joint, position_scale=self.scale)[:, self.start:self.stop].sum(-1)
+
+
 def _joined_reads(module, *args):
     """Per concat part: whether the derivation reads it at no feature part, the positions it reads it at certainly
     (None: every one), and the positions autograd reaches it at."""
@@ -825,6 +832,15 @@ def test_a_feature_scan_or_rotation_reads_only_the_features_it_reaches(module, a
         assert unread == (not hit), found
         certain = set(range(4)) - set(missing) if must is None else {k % 4 for k in must}
         assert unread or certain <= hit, found
+
+
+def test_a_rotation_reading_every_partner_is_certain_at_its_identity_position():
+    """RoPE is the identity at the first position: read at every feature (each with its partner), each part is read
+    there certainly, as at the positions it rotates."""
+    found = _joined_reads(RopeWhole, 0, 2)
+    for unread, must, missing, hit in found:
+        certain = set(range(4)) - set(missing) if must is None else {k % 4 for k in must}
+        assert not unread and certain == hit == {0, 1}, found
 
 
 # ----- soundness by enumeration: at each concrete extent, certain ⊆ actually read ⊆ possible ---------------------------

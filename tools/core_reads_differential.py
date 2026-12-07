@@ -27,15 +27,31 @@ calls, mismatched, seconds = Counter(), Counter(), Counter()
 examples: dict[str, list[str]] = {}
 _graph = [None]
 
+# the core's narrowings since the replaced module, ported to it: a rotation lags only where its output's parts lack
+# their partners (`Map.rotateLags`)
+_ROTATE = 'any(kind == "rotate" for kind, *_ in m.features)'
+_ROTATE_LAGS = '''
+def _rotate_lags(m, out, x, y):
+    def closed(parts):
+        return all(any(a <= lo and hi <= b for a, b in parts) for part in parts for lo, hi in _partner(part))
+    return any(kind == "rotate" and x.dims.count(i) == 1 and y.dims.count(o) == 1
+               and not closed(_merged((max(a, 0), min(b, 1)) for a, b in dict(out.features).get(o, ((0, 1),))))
+               for kind, o, i, *_ in m.features)
+'''
+
 
 def python_reads(ref: str) -> types.ModuleType:
-    """The replaced module, its memo names moved off the core's and its data shared with it."""
+    """The replaced module, its memo names moved off the core's, the core's narrowings ported and its data shared
+    with it."""
     source = subprocess.run(["git", "show", f"{ref}:tensor_engine/index_maps.py"], cwd=REPO, check=True,
                             capture_output=True, text=True).stdout
     graph = subprocess.run(["git", "show", f"{ref}:tensor_engine/graph.py"], cwd=REPO, check=True,
                            capture_output=True, text=True).stdout
     selected = re.search(r"^def selected_positions.*?(?=^\S)", graph, re.S | re.M).group(0)
-    source = source.replace(", selected_positions\n", "\n") + "\n\n" + selected
+    if source.count(_ROTATE) != 1:
+        sys.exit(f"{ref}: no single rotation lag to port")
+    source = source.replace(_ROTATE, "_rotate_lags(m, out, x, op.output)")
+    source = source.replace(", selected_positions\n", "\n") + "\n\n" + selected + "\n" + _ROTATE_LAGS
     for name in ("position floors", "index reads", "eventual index reads"):
         source = source.replace(f'"{name}', f'"python {name}')
     module = types.ModuleType("tensor_engine._python_index_maps")
