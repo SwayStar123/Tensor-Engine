@@ -130,7 +130,7 @@ theorem random_scalars_as (P : FeedbackPLProgram E.body T L p) (hρ : ∀ c, 0 <
         (𝓝 ((E.setScalars c₀).frozenLimit ρ c f)) := by
     obtain ⟨Lg, pg, hg⟩ := E.decode_test c f hf
     filter_upwards [classAverage_random_scalars PE hρ hn (inputMask D c₀) Pr W hW hlaw _ hθm c hg] with ω hω
-    rw [frozenLimit, hE₀, ← classRowModel_expectation (S := E.encoded.setScalars (inputMask D c₀)) ρ c n
+    rw [frozenLimit, hE₀, ← classRowModel_feedbackHats (S := E.encoded.setScalars (inputMask D c₀)) ρ c n
       (fun μ u => f μ ((E.setScalars c₀).decode c u))]
     exact hω.congr fun m => (classRowModel_average (S := E.encoded.setScalars (inputMask D (θ m ω))) ρ c n
       (fun μ u => f μ (E.decode c u)) m (W m ω)).trans (E.average_setScalars (θ m ω) (n m) (W m ω) c f).symm

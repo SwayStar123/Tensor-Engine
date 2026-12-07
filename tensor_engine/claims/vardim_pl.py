@@ -8,7 +8,8 @@ from .vardim_recursion import real_ratio_limit
 
 AREA = "VardimPL"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.BPLikePlus.VarDimScalars",
-                "TensorEngine.Proofs.VardimPL.FeedbackWitness", "TensorEngine.Proofs.VardimPL.MasterWitness")
+                "TensorEngine.Proofs.VardimPL.FeedbackWitness", "TensorEngine.Proofs.VardimPL.MasterWitness",
+                "TensorEngine.Proofs.VardimPL.Transfer")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
 LEAN_UNIVERSES = ("u",)
 _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and "

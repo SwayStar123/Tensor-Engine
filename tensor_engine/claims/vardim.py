@@ -586,9 +586,10 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
         "netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of "
         "uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. For locally pseudo-Lipschitz feedback, "
         "including ε-free normalisation with positive limiting denominators, local_feedback_master_real_ratios "
-        "gives convergence in probability at a fixed ratio. The P72 claims below give moment-free rates and "
-        "almost-sure convergence; `vardim_modes` gives the almost-sure modes for these proportional schedules. "
-        "Initial arrays and almost-sure convergence with feedback remain open. The BP-like specialization with Gaussian initial rows and "
+        "gives convergence in probability at a fixed ratio. The P72 claims below give rates and almost-sure "
+        "convergence, with this feedback on balanced boxes (vardim_feedback_as_of_summable) and ratio schedules "
+        "(vardim_feedback_as_of_ratio); `vardim_modes` gives the almost-sure modes for these proportional "
+        "schedules. Initial arrays remain open. The BP-like specialization with Gaussian initial rows and "
         "TP2's extended covariance is cdc_bplike_plus_master_real_ratios."
     ),
     terms=(),
@@ -603,8 +604,9 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
     (∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
       (S.alpha ρ b)) ∧
     ∀ r : ℕ, 1 ≤ r →
-      ((∀ᶠ m in atTop, Integrable (fun W => |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
-          (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
+      ((∀ᶠ m in atTop, Integrable (fun W =>
+          |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
+            (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
         Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
           (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r ∂VardimReal.law S (n m)) atTop (𝓝 0)) ∧
       ∀ b < T, (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r)
@@ -793,7 +795,7 @@ VARDIM_BALANCED_RATE = Claim(
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+  (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
   ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
     VardimReal.Balanced n R (VardimReal.minDim n) →
     VardimReal.law S n {W | ε ≤
@@ -815,7 +817,7 @@ VARDIM_BALANCED_COMPLETE = Claim(
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+  (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
   (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε),
   (∑' m, VardimReal.law S (n m) {W | ε ≤ |VardimRate.executedAverage S (n m) c ψ W -
     S.realLimit (VardimRate.minimumRatios (n m)) c ψ|}) ≠ ⊤
@@ -835,12 +837,132 @@ VARDIM_BALANCED_AS_OF_SUMMABLE = Claim(
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+  (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
   (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
   {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
   (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
     S.realLimit (VardimRate.minimumRatios (n m)) c ψ) atTop (𝓝 0)
+""",
+)
+
+VARDIM_FEEDBACK_BALANCED_RATE = Claim(
+    name="vardim_feedback_balanced_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For jointly pseudo-Lipschitz feedback programs (moment maps read by the inputs, transposes and matrix reuse "
+        "allowed, constant initial vectors), a class average of a pseudo-Lipschitz test of the moments and the class "
+        "row deviates from its moving limit (the program frozen at its limit scalars, at the profile's own ratios) "
+        "with probability O((min n)^-s) at every order s, uniformly on each balanced box. Against TP3 [A:366-379] "
+        "and TP2 [F:577-636]: stronger, no rank stability or ratio convergence; weaker, pseudo-Lipschitz maps, "
+        "bounded ratios, constant initial vectors, a rate in probability; different, the limit moves with the "
+        "ratios."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+  (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+  (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+  ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+    VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
+      S.classRowLimit T (VardimRate.minimumRatios n) c f|} ≤
+      ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+""",
+)
+
+VARDIM_FEEDBACK_AS_OF_SUMMABLE = Claim(
+    name="vardim_feedback_as_of_summable",
+    used_by="No rule consumes this claim",
+    statement=(
+        "On any balanced schedule with one summable inverse power of the minimum width, the class averages of "
+        "vardim_feedback_balanced_rate track their moving limits almost surely under every coupling of the draws, "
+        "even when the ratios oscillate. Summability is sufficient; vardim_slow_min_not_as (TP1 9a#13) shows some "
+        "summability is required under the product coupling. Against TP3 and TP2: as vardim_feedback_balanced_rate, "
+        "and stronger, any coupling given that summability."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+  (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+  (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
+  {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
+  (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+  ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω) -
+    S.classRowLimit T (VardimRate.minimumRatios (n m)) c f) atTop (𝓝 0)
+""",
+)
+
+VARDIM_FEEDBACK_AS_BALANCED_PROFILES = Claim(
+    name="vardim_feedback_as_balanced_profiles",
+    used_by="No rule consumes this claim",
+    statement=(
+        "With one draw per balanced profile under any joint law, almost surely every profile of large enough minimum "
+        "width has its feedback class average within any tolerance of its moving limit (P72 Prop 19 form, no "
+        "repetition or growth condition). Against TP1 [L:3771] and TP3 [A:366-379]: stronger, rank-free, feedback, "
+        "any coupling, uniform over the box; weaker, pseudo-Lipschitz, balanced profiles; different, a moving limit."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+  (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+  (hR : 1 ≤ R) (c : C) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+  (W : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → VardimReal.WIdx S n.val → ℝ)
+  (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
+  ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ,
+    ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, N ≤ VardimReal.minDim n.val →
+    |ProgramsModes.classAverage S T c n.val f (W n ω) - S.classRowLimit T (VardimRate.minimumRatios n.val) c f| < ε
+""",
+)
+
+VARDIM_FEEDBACK_AS_OF_RATIO = Claim(
+    name="vardim_feedback_as_of_ratio",
+    used_by="No rule consumes this claim",
+    statement=(
+        "If n_c / w converges to rho_c > 0 for every class and w^-s is summable for some s (no proportional "
+        "schedule, no monotonicity), a feedback class average converges almost surely, under every coupling, to the "
+        "class-row limit of the program frozen at its limit scalars at rho, which is continuous in rho. Summability "
+        "is sufficient; vardim_slow_min_not_as (TP1 9a#13) shows some summability is required under the product "
+        "coupling. Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, rank-free, and any coupling given summable "
+        "w^-s; weaker, pseudo-Lipschitz only; different, the limit is the frozen program's class-row limit."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T p : ℕ} {L : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+  (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+  (c : C) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
+  (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) {s : ℕ}
+  (hs : (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞)
+  {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
+  (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+  ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω)) atTop
+    (𝓝 (S.classRowLimit T ρ c f))
+""",
+)
+
+VARDIM_FEEDBACK_BALANCED_WITNESS = Claim(
+    name="vardim_feedback_balanced_witness",
+    used_by="Nondegenerate witness for vardim_feedback_as_of_summable; no rule consumes it.",
+    statement=(
+        "vardim_feedback_as_of_summable applies with genuine degree-3 moment feedback on a schedule whose ratio does "
+        "not converge: on VardimReal.altWidths (n_false = m + 1, n_true alternating between m + 1 and 2 (m + 1)), "
+        "the class-false energy of VardimReal.feedbackSpec tracks 9 (1 + m mod 2) tanh^8 1 almost surely under every "
+        "coupling. The ratio enters only through the transposed matrix: the feedback scalar alpha_1 = 3 tanh^4 1 "
+        "does not depend on it."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+  (W : ∀ m, Ω → VardimReal.WIdx VardimReal.feedbackSpec (VardimReal.altWidths m) → ℝ)
+  (hW : ∀ m, Measurable (W m))
+  (hlaw : ∀ m, μ.map (W m) = VardimReal.law VardimReal.feedbackSpec (VardimReal.altWidths m)),
+  ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimReal.feedbackSpec (VardimReal.altWidths m)
+    (VardimReal.execute VardimReal.feedbackSpec (VardimReal.altWidths m) (W m ω) 3) false (fun u => u 2 * u 2) -
+      9 * (1 + m % 2 : ℕ) * Real.tanh 1 ^ 8) atTop (𝓝 0)
 """,
 )
 
@@ -1061,7 +1183,9 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           CDC_MASTER_REAL_RATIOS, CDC_PLUS_MASTER_REAL_RATIOS,
           CDC_PLUS_REAL_RATIO_WITNESS, VARDIM_FORWARD_RATE, VARDIM_COMPLETE_OF_SUMMABLE, VARDIM_AS_OF_SUMMABLE,
           VARDIM_AS_BALANCED_PROFILES, VARDIM_GAUSSIAN_FORWARD_RATE, VARDIM_GAUSSIAN_AS_OF_SUMMABLE,
-          VARDIM_BALANCED_RATE, VARDIM_BALANCED_COMPLETE, VARDIM_BALANCED_AS_OF_SUMMABLE, VARDIM_SLOW_MIN_NOT_AS,
+          VARDIM_BALANCED_RATE, VARDIM_BALANCED_COMPLETE, VARDIM_BALANCED_AS_OF_SUMMABLE,
+          VARDIM_FEEDBACK_BALANCED_RATE, VARDIM_FEEDBACK_AS_OF_SUMMABLE, VARDIM_FEEDBACK_AS_BALANCED_PROFILES,
+          VARDIM_FEEDBACK_AS_OF_RATIO, VARDIM_FEEDBACK_BALANCED_WITNESS, VARDIM_SLOW_MIN_NOT_AS,
           VARDIM_UNBALANCED_TRANSPOSE_NOT_PROB, LOCALIZE_MOMENT_FEEDBACK, LOCAL_FEEDBACK_MASTER_REAL_RATIOS,
           RMS_NORM_LAYER_NORM_REAL_RATIOS, UNIFORM_TIGHT_EMPIRICAL_ABS_POWER,
           CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS, CDC_BPLIKE_PLUS_WITNESS)
@@ -1120,6 +1244,10 @@ EXTRA_THEOREMS = (
     "VardimReal.Identify.gaussian_covariance_solution", "VardimReal.Identify.normalEquations_L2",
     "VardimReal.Identify.psd_sqrt_coupling", "VardimReal.Identify.singular_gaussian_witness",
     "VardimReal.Identify.rank_change_witness", "VardimReal.tanh_real_ratio_limit", "VardimReal.tanhCross_pos",
+    "VardimReal.FeedbackPLProgram.alpha_continuousAt", "VardimReal.FeedbackPLProgram.classRowLimit_continuousAt",
+    "VardimReal.Spec.classRowLimit_smul", "VardimReal.Spec.realLimit_congr_input",
+    "VardimReal.vardim_feedback_balanced_complete", "VardimReal.vardim_feedback_complete_of_ratio",
+    "VardimReal.feedbackSpec_energy_limit",
 )
 
 __all__ = claim_exports(globals())

@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimMaster
 import TensorEngine.Proofs.ProgramsAS.InvSq
-import TensorEngine.Proofs.ProgramsModes.VarDim
+import TensorEngine.Proofs.ProgramsModes.VarDimModes
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped Matrix MatrixOrder
@@ -47,7 +47,7 @@ theorem classRowModel_average (c : C) (n : ℕ → C → ℕ) (g : (Fin T → �
 
 omit [Fintype C] in
 /-- Its limit seed is the frozen hat law and class row of P71 Theorem 1. -/
-theorem classRowModel_expectation (c : C) (n : ℕ → C → ℕ)
+theorem classRowModel_feedbackHats (c : C) (n : ℕ → C → ℕ)
     (g : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) :
     (ProgramsModes.classRowModel S T c ρ n).expectation
       (fun w => g (fun b => w (Fin.castAdd T b)) (fun j => w (Fin.natAdd T j))) =
@@ -183,7 +183,7 @@ theorem cdc_plus_initial_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.
         (∫ h, f (fun b => α b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T)) :=
       (CvI.congr (classRowModel_average ρ c n _)
         (ProgramsModes.classAverage_complete PE hρ hn c _ Lg pg hg)).congr_lim
-        (classRowModel_expectation (S := E.encoded) ρ c n fun μ u => f μ (E.decode c u))
+        (classRowModel_feedbackHats (S := E.encoded) ρ c n fun μ u => f μ (E.decode c u))
     exact E.transfer_invSq ρ hρ hn (fun N q => E.average N q c f)
       (fun N => E.measurable_average P N c f hf.continuous) (CvI.congr (fun m W => (E.average_sample _ W c f).symm) hc)
   have hmom (b : ℕ) (hb : b ≤ T) :

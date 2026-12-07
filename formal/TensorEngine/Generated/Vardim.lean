@@ -285,7 +285,7 @@ def cdc_master_real_ratios_identity : Prop :=
       Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
 
-/-- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in (moments, history row) (VardimReal.FeedbackPLProgram, sup norm on R^(k+k); arbitrary matrix reuse and transposes), a test psi pseudo-Lipschitz of any degree and widths n_c(m)/m -> rho_c > 0: the class average of psi converges to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every scalar mu_b converges to alpha_b, in probability and in every L^r (r >= 1 natural; the r-th absolute deviations are eventually integrable). No rank hypothesis. The l1 feedback class VardimReal.FeedbackProgram (inputs l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1), moment maps jointly degree-1 pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. For locally pseudo-Lipschitz feedback, including ε-free normalisation with positive limiting denominators, local_feedback_master_real_ratios gives convergence in probability at a fixed ratio. The P72 claims below give moment-free rates and almost-sure convergence; `vardim_modes` gives the almost-sure modes for these proportional schedules. Initial arrays and almost-sure convergence with feedback remain open. The BP-like specialization with Gaussian initial rows and TP2's extended covariance is cdc_bplike_plus_master_real_ratios.
+/-- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in (moments, history row) (VardimReal.FeedbackPLProgram, sup norm on R^(k+k); arbitrary matrix reuse and transposes), a test psi pseudo-Lipschitz of any degree and widths n_c(m)/m -> rho_c > 0: the class average of psi converges to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every scalar mu_b converges to alpha_b, in probability and in every L^r (r >= 1 natural; the r-th absolute deviations are eventually integrable). No rank hypothesis. The l1 feedback class VardimReal.FeedbackProgram (inputs l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1), moment maps jointly degree-1 pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. For locally pseudo-Lipschitz feedback, including ε-free normalisation with positive limiting denominators, local_feedback_master_real_ratios gives convergence in probability at a fixed ratio. The P72 claims below give rates and almost-sure convergence, with this feedback on balanced boxes (vardim_feedback_as_of_summable) and ratio schedules (vardim_feedback_as_of_ratio); `vardim_modes` gives the almost-sure modes for these proportional schedules. Initial arrays remain open. The BP-like specialization with Gaussian initial rows and TP2's extended covariance is cdc_bplike_plus_master_real_ratios.
     Used by: No rule consumes this claim; it extends cdc_master_real_ratios and netsor_master_vardim_real_pl to scalar moment feedback (normalisation statistics read back by the nonlinearities).. -/
 def cdc_plus_master_real_ratios_identity : Prop :=
   (∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
@@ -298,8 +298,9 @@ def cdc_plus_master_real_ratios_identity : Prop :=
       (∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
         (S.alpha ρ b)) ∧
       ∀ r : ℕ, 1 ≤ r →
-        ((∀ᶠ m in atTop, Integrable (fun W => |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
-            (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
+        ((∀ᶠ m in atTop, Integrable (fun W =>
+            |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
+              (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
           Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
             (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r ∂VardimReal.law S (n m)) atTop (𝓝 0)) ∧
         ∀ b < T, (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r)
@@ -410,7 +411,7 @@ def vardim_balanced_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
     (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+    (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
       VardimReal.Balanced n R (VardimReal.minDim n) →
       VardimReal.law S n {W | ε ≤
@@ -423,7 +424,7 @@ def vardim_balanced_complete_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
     (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+    (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
     (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε),
     (∑' m, VardimReal.law S (n m) {W | ε ≤ |VardimRate.executedAverage S (n m) c ψ W -
       S.realLimit (VardimRate.minimumRatios (n m)) c ψ|}) ≠ ⊤
@@ -434,12 +435,75 @@ def vardim_balanced_as_of_summable_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
     (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+    (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
     (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
     (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
       S.realLimit (VardimRate.minimumRatios (n m)) c ψ) atTop (𝓝 0)
+
+/-- For jointly pseudo-Lipschitz feedback programs (moment maps read by the inputs, transposes and matrix reuse allowed, constant initial vectors), a class average of a pseudo-Lipschitz test of the moments and the class row deviates from its moving limit (the program frozen at its limit scalars, at the profile's own ratios) with probability O((min n)^-s) at every order s, uniformly on each balanced box. Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, no rank stability or ratio convergence; weaker, pseudo-Lipschitz maps, bounded ratios, constant initial vectors, a rate in probability; different, the limit moves with the ratios.
+    Used by: No rule consumes this claim. -/
+def vardim_feedback_balanced_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+    {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+    (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+    (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+    ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+      VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
+        S.classRowLimit T (VardimRate.minimumRatios n) c f|} ≤
+        ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+
+/-- On any balanced schedule with one summable inverse power of the minimum width, the class averages of vardim_feedback_balanced_rate track their moving limits almost surely under every coupling of the draws, even when the ratios oscillate. Summability is sufficient; vardim_slow_min_not_as (TP1 9a#13) shows some summability is required under the product coupling. Against TP3 and TP2: as vardim_feedback_balanced_rate, and stronger, any coupling given that summability.
+    Used by: No rule consumes this claim. -/
+def vardim_feedback_as_of_summable_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+    {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+    (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+    (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+    (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
+    {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
+    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+    ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω) -
+      S.classRowLimit T (VardimRate.minimumRatios (n m)) c f) atTop (𝓝 0)
+
+/-- With one draw per balanced profile under any joint law, almost surely every profile of large enough minimum width has its feedback class average within any tolerance of its moving limit (P72 Prop 19 form, no repetition or growth condition). Against TP1 [L:3771] and TP3 [A:366-379]: stronger, rank-free, feedback, any coupling, uniform over the box; weaker, pseudo-Lipschitz, balanced profiles; different, a moving limit.
+    Used by: No rule consumes this claim. -/
+def vardim_feedback_as_balanced_profiles_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+    {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+    (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+    (hR : 1 ≤ R) (c : C) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (W : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → VardimReal.WIdx S n.val → ℝ)
+    (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
+    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ,
+      ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, N ≤ VardimReal.minDim n.val →
+      |ProgramsModes.classAverage S T c n.val f (W n ω) - S.classRowLimit T (VardimRate.minimumRatios n.val) c f| < ε
+
+/-- If n_c / w converges to rho_c > 0 for every class and w^-s is summable for some s (no proportional schedule, no monotonicity), a feedback class average converges almost surely, under every coupling, to the class-row limit of the program frozen at its limit scalars at rho, which is continuous in rho. Summability is sufficient; vardim_slow_min_not_as (TP1 9a#13) shows some summability is required under the product coupling. Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, rank-free, and any coupling given summable w^-s; weaker, pseudo-Lipschitz only; different, the limit is the frozen program's class-row limit.
+    Used by: No rule consumes this claim. -/
+def vardim_feedback_as_of_ratio_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+    {T p : ℕ} {L : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+    (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
+    (c : C) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) {s : ℕ}
+    (hs : (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞)
+    {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
+    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+    ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω)) atTop
+      (𝓝 (S.classRowLimit T ρ c f))
+
+/-- vardim_feedback_as_of_summable applies with genuine degree-3 moment feedback on a schedule whose ratio does not converge: on VardimReal.altWidths (n_false = m + 1, n_true alternating between m + 1 and 2 (m + 1)), the class-false energy of VardimReal.feedbackSpec tracks 9 (1 + m mod 2) tanh^8 1 almost surely under every coupling. The ratio enters only through the transposed matrix: the feedback scalar alpha_1 = 3 tanh^4 1 does not depend on it.
+    Used by: Nondegenerate witness for vardim_feedback_as_of_summable; no rule consumes it.. -/
+def vardim_feedback_balanced_witness_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (W : ∀ m, Ω → VardimReal.WIdx VardimReal.feedbackSpec (VardimReal.altWidths m) → ℝ)
+    (hW : ∀ m, Measurable (W m))
+    (hlaw : ∀ m, μ.map (W m) = VardimReal.law VardimReal.feedbackSpec (VardimReal.altWidths m)),
+    ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimReal.feedbackSpec (VardimReal.altWidths m)
+      (VardimReal.execute VardimReal.feedbackSpec (VardimReal.altWidths m) (W m ω) 3) false (fun u => u 2 * u 2) -
+        9 * (1 + m % 2 : ℕ) * Real.tanh 1 ^ 8) atTop (𝓝 0)
 
 /-- TP1’s minimum-width assertion [L:3811] is false as an almost-sure statement on its own product space [L:4104]. CE18 uses one Gaussian input, and its two-layer ReLU variant tests each width m exactly once. For forward pseudo-Lipschitz programs the conclusion holds in probability and almost surely under shared innovations (P72 Prop 20).
     Used by: No rule consumes this claim. -/

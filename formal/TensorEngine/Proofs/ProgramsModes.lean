@@ -4,7 +4,7 @@ import TensorEngine.Generated.ProgramsModes
 import TensorEngine.Proofs.ProgramsModes.Initial
 import TensorEngine.Proofs.ProgramsModes.Mean
 import TensorEngine.Proofs.ProgramsModes.MeasurableWitness
-import TensorEngine.Proofs.ProgramsModes.VarDim
+import TensorEngine.Proofs.ProgramsModes.VarDimModes
 
 namespace TensorEngine
 

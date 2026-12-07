@@ -150,7 +150,70 @@ theorem Spec.realLimit_smul {κ : ℝ} (hκ : κ ≠ 0) {T : ℕ} (c : C) (ψ : 
   unfold Spec.realLimit Spec.realRow
   simp only [S.stage_smul ρ hκ]
 
+/-- The limit reads only the matrix data and the inputs `σ_i φ_i(0, ·)`, `i < k`: changing the nonlinearities
+    elsewhere and the moment maps leaves it unchanged. -/
+theorem Spec.realLimit_congr_input (φ' ψ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ}
+    (h : ∀ i < k, ∀ u, S.σ i * φ' i 0 u = S.σ i * S.φ i 0 u) (c : C) (f : (Fin k → ℝ) → ℝ) :
+    ({ S with φ := φ', ψ := ψ' } : Spec C).realLimit ρ c f = S.realLimit ρ c f := by
+  set S' : Spec C := { S with φ := φ', ψ := ψ' }
+  have hinput {n i : ℕ} (hi : i < k) (z : Fin n → ℝ) : S'.rowInput z i = S.rowInput z i := h i hi _
+  -- With the coefficients fixed, snoc uses only inputs from the preceding row.
+  have hrow (q : ℕ → ℕ → ℝ) (x : ℕ → ℝ) (n : ℕ) (hn : n ≤ k) : S'.row q x n = S.row q x n := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      have hn' : n ≤ k := (Nat.le_succ n).trans hn
+      have ht (i : Fin n) := hinput (i.isLt.trans_le hn') (S.row q x n)
+      simp only [Spec.row, ih hn', ht]
+  have hstage (n : ℕ) (hn : n ≤ k) : S'.stage ρ n = S.stage ρ n := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      have hn' : n ≤ k := (Nat.le_succ n).trans hn
+      let st := S.stage ρ n
+      simp only [Spec.stage, ih hn']
+      change st.step S' ρ n = st.step S ρ n
+      have hx (i : ℕ) (hi : i ≤ n) : st.input S' n i = st.input S n i := by
+        funext x
+        rw [Stage.input, hrow st.coef x n hn']
+        exact hinput (hi.trans_lt hn) _
+      -- The two fits use the same reverse Gram matrix and cross moments, including at singular stages.
+      have hg : st.gram S' n = st.gram S n := by
+        ext i j
+        simp only [Stage.gram, Matrix.of_apply, hx i i.isLt.le, hx j j.isLt.le]
+        rfl
+      have hb : st.cross S' n = st.cross S n := by
+        funext i
+        simp only [Stage.cross, hx n le_rfl]
+        rfl
+      have hq : st.coefVec S' ρ n = st.coefVec S ρ n := by
+        simp only [Stage.coefVec, hg, hb]
+        rfl
+      unfold Stage.step
+      apply congrArg₂ Stage.mk
+      · funext i j
+        by_cases hij : (i = n ∧ j ≤ n) ∨ (j = n ∧ i ≤ n)
+        · obtain ⟨hi, hj⟩ : i ≤ n ∧ j ≤ n := by
+            rcases hij with ⟨rfl, hj⟩ | ⟨rfl, hi⟩
+            · exact ⟨le_rfl, hj⟩
+            · exact ⟨hi, le_rfl⟩
+          simp only [ite_eq_left hij, hx i hi, hx j hj]
+          rfl
+        · simp only [ite_eq_right hij]
+      · funext i j
+        simp only [hq]
+  -- Both the Gaussian measure and the tested class row now agree pointwise.
+  unfold Spec.realLimit
+  rw [hstage k le_rfl]
+  refine integral_congr_ae (ae_of_all _ fun x => ?_)
+  apply congrArg f
+  funext i
+  change (if S.outputClass i = c then S'.row (S'.stage ρ k).coef (padHats x) k i else 0) =
+    (if S.outputClass i = c then S.row (S.stage ρ k).coef (padHats x) k i else 0)
+  rw [hstage k le_rfl, hrow _ _ k le_rfl]
+
 #print axioms Spec.stage_posSemidef
+#print axioms Spec.realLimit_congr_input
 #print axioms Spec.realLimit_smul
 
 end TensorEngine.VardimReal

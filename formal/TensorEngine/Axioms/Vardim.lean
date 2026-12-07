@@ -40,6 +40,11 @@ namespace TensorEngine
 #print axioms vardim_balanced_rate_identity_holds
 #print axioms vardim_balanced_complete_identity_holds
 #print axioms vardim_balanced_as_of_summable_identity_holds
+#print axioms vardim_feedback_balanced_rate_identity_holds
+#print axioms vardim_feedback_as_of_summable_identity_holds
+#print axioms vardim_feedback_as_balanced_profiles_identity_holds
+#print axioms vardim_feedback_as_of_ratio_identity_holds
+#print axioms vardim_feedback_balanced_witness_identity_holds
 #print axioms vardim_slow_min_not_as_identity_holds
 #print axioms vardim_unbalanced_transpose_not_prob_identity_holds
 #print axioms localize_moment_feedback_identity_holds
@@ -150,5 +155,12 @@ namespace TensorEngine
 #print axioms VardimReal.Identify.rank_change_witness
 #print axioms VardimReal.tanh_real_ratio_limit
 #print axioms VardimReal.tanhCross_pos
+#print axioms VardimReal.FeedbackPLProgram.alpha_continuousAt
+#print axioms VardimReal.FeedbackPLProgram.classRowLimit_continuousAt
+#print axioms VardimReal.Spec.classRowLimit_smul
+#print axioms VardimReal.Spec.realLimit_congr_input
+#print axioms VardimReal.vardim_feedback_balanced_complete
+#print axioms VardimReal.vardim_feedback_complete_of_ratio
+#print axioms VardimReal.feedbackSpec_energy_limit
 
 end TensorEngine
