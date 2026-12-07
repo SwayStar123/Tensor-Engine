@@ -2,8 +2,9 @@
 
    The invariant is stated for the Borel tests of a class T (`PrefixInvariant`). The induction step needs: T contains
    the constants, the coordinates and the inputs and is closed under sums and products (the seeds (5.10), (6.8)), its
-   Borel members are μ_k-integrable, the smoothed test F_* of a member is a member, and a member at k + 1 has
-   twelfth-moment and Lipschitz envelopes in T on every parameter box ((4.13)–(4.14), (6.11)–(6.14); `Envelope`).
+   Borel members are μ_k-integrable, the smoothed test F_* of a member is a member, and a member at k + 1 has moment
+   envelopes of every order and Lipschitz envelopes in T on every parameter box ((4.13)–(4.14), (6.11)–(6.14);
+   `Envelope`).
    Polynomially bounded functions (Theorem A, `polyClass`) and controlled functions without transposes (Theorem B,
    `ctrlClass`) form such classes. -/
 import TensorEngine.Proofs.Programs.Measurable.SmoothStar
@@ -18,25 +19,29 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-/-- Twelfth-moment and Lipschitz envelopes H, L of f at k + 1 on the box ‖a‖ ≤ B, s ∈ [s₀, S] (P76 (4.13)–(4.14)). -/
+/-- Order-r moment and Lipschitz envelopes H, L of f at k + 1 on the box ‖a‖ ≤ B, s ∈ [s₀, S] (P76 (4.13)–(4.14)). -/
 def Envelope {k : ℕ} {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (v : (Fin k → ℝ) → E)
-    (f : (Fin (k + 1) → ℝ) → ℝ) (B s₀ S : ℝ) (H L : (Fin k → ℝ) → ℝ) : Prop :=
+    (f : (Fin (k + 1) → ℝ) → ℝ) (r : ℕ) (B s₀ S : ℝ) (H L : (Fin k → ℝ) → ℝ) : Prop :=
   ∀ u a s, ‖a‖ ≤ B → s₀ ≤ s → s ≤ S →
-    MemLp (fun z => f (Fin.snoc (α := fun _ => ℝ) u (⟪a, v u⟫ + s * z))) 12 (gaussianReal 0 1) ∧
-    ∫ z, |f (Fin.snoc (α := fun _ => ℝ) u (⟪a, v u⟫ + s * z))| ^ 12 ∂gaussianReal 0 1 ≤ H u ∧
+    MemLp (fun z => f (Fin.snoc (α := fun _ => ℝ) u (⟪a, v u⟫ + s * z))) r (gaussianReal 0 1) ∧
+    ∫ z, |f (Fin.snoc (α := fun _ => ℝ) u (⟪a, v u⟫ + s * z))| ^ r ∂gaussianReal 0 1 ≤ H u ∧
     ∀ a' s', ‖a'‖ ≤ B → s₀ ≤ s' → s' ≤ S →
       |smoothK (fun u y => f (Fin.snoc (α := fun _ => ℝ) u y)) v a s u
         - smoothK (fun u y => f (Fin.snoc (α := fun _ => ℝ) u y)) v a' s' u| ≤ L u * (‖a - a'‖ + |s - s'|)
 
-/-- A Borel g with |g| ≤ C|b|, b continuous with ∫|b|¹² dN(0, 1) < ∞, is in L¹²(N(0, 1)). -/
-lemma memLp_twelve_of_abs_le {g b : ℝ → ℝ} (hg : Measurable g) (hb : Continuous b) {C : ℝ}
-    (hi : Integrable (fun x => |b x| ^ 12) (gaussianReal 0 1)) (h : ∀ x, |g x| ≤ C * |b x|) :
-    MemLp g 12 (gaussianReal 0 1) := by
-  have hm : MemLp b 12 (gaussianReal 0 1) := by
-    refine (integrable_norm_rpow_iff hb.aestronglyMeasurable (by norm_num) (by norm_num)).1 (hi.congr ?_)
+/-- A Borel g with |g| ≤ C|b|, b continuous with ∫|b|^r dN(0, 1) < ∞, is in L^r(N(0, 1)). -/
+lemma memLp_of_abs_le {g b : ℝ → ℝ} (hg : Measurable g) (hb : Continuous b) {C : ℝ} {r : ℕ}
+    (hi : Integrable (fun x => |b x| ^ r) (gaussianReal 0 1)) (h : ∀ x, |g x| ≤ C * |b x|) :
+    MemLp g r (gaussianReal 0 1) := by
+  rcases Nat.eq_zero_or_pos r with rfl | hr
+  · rw [Nat.cast_zero, memLp_zero_iff_aestronglyMeasurable]
+    exact hg.aestronglyMeasurable
+  have hm : MemLp b r (gaussianReal 0 1) := by
+    refine (integrable_norm_rpow_iff hb.aestronglyMeasurable (Nat.cast_ne_zero.2 hr.ne')
+      (ENNReal.natCast_ne_top r)).1 (hi.congr ?_)
     refine Filter.Eventually.of_forall fun x => ?_
-    show |b x| ^ 12 = ‖b x‖ ^ (12 : ENNReal).toReal
-    rw [Real.norm_eq_abs, show (12 : ENNReal).toReal = ((12 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
+    show |b x| ^ r = ‖b x‖ ^ (r : ENNReal).toReal
+    rw [Real.norm_eq_abs, ENNReal.toReal_natCast, Real.rpow_natCast]
   exact hm.of_le_mul hg.aestronglyMeasurable (Filter.Eventually.of_forall fun x => by
     simpa only [Real.norm_eq_abs] using h x)
 
@@ -51,9 +56,9 @@ structure TestClass (T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) : Pro
   inp_mem : ∀ {k} (a : ℕ), T k (inp σ φ k a)
   integrable : ∀ {k f}, Measurable f → T k f → Integrable f (limLaw mat tr σ φ k)
   smoothStar_mem : ∀ {k f}, Measurable f → T (k + 1) f → T k (smoothStar mat tr σ φ (limLaw mat tr σ φ k) f)
-  envelope : ∀ {k f}, Measurable f → T (k + 1) f → ∀ B s₀ S : ℝ, 0 < s₀ →
+  envelope : ∀ {k f}, Measurable f → T (k + 1) f → ∀ (r : ℕ) (B s₀ S : ℝ), 0 < s₀ →
     ∃ H L, Measurable H ∧ T k H ∧ Measurable L ∧ T k L ∧ (∀ u, 0 ≤ L u) ∧
-      Envelope (regVec mat tr σ φ (limLaw mat tr σ φ k)) f B s₀ S H L
+      Envelope (regVec mat tr σ φ (limLaw mat tr σ φ k)) f r B s₀ S H L
 
 namespace TestClass
 

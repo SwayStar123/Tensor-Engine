@@ -1975,6 +1975,7 @@ formal/TensorEngine/Proofs/Programs/OuterRate/Witness.lean
 formal/TensorEngine/Proofs/Programs/Plumbing.lean
 formal/TensorEngine/Proofs/Programs/Rate/CvI.lean
 formal/TensorEngine/Proofs/Programs/Rate/Defs.lean
+formal/TensorEngine/Proofs/Programs/Rate/Fast.lean
 formal/TensorEngine/Proofs/Programs/Rate/Fourth.lean
 formal/TensorEngine/Proofs/Programs/Rate/Frozen.lean
 formal/TensorEngine/Proofs/Programs/Rate/Ideal.lean
@@ -2149,7 +2150,8 @@ formal/TensorEngine/Proofs/ProgramsModes/Feedback.lean
 formal/TensorEngine/Proofs/ProgramsModes/Initial.lean
 formal/TensorEngine/Proofs/ProgramsModes/Mean.lean
 formal/TensorEngine/Proofs/ProgramsModes/Measurable.lean
-formal/TensorEngine/Proofs/ProgramsModes/MeasurableQuad.lean
+formal/TensorEngine/Proofs/ProgramsModes/MeasurablePoly.lean
+formal/TensorEngine/Proofs/ProgramsModes/MeasurableWitness.lean
 formal/TensorEngine/Proofs/ProgramsModes/Models.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowLimits.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowModel.lean

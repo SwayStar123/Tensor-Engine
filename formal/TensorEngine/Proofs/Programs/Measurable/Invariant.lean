@@ -1,10 +1,12 @@
 /- The induction invariant of Theorems A and B (P76 §5.1, (5.1)–(5.3), §6.4; gap G5a) and its base case.
 
    At prefix length k, for the resampled row-wise program on the iid array: prefix events Ω_n with
-   P(Ω_nᶜ) ≤ 𝖠/n² on which the rows are restrictedly absolutely continuous w.r.t. the limit law μ_k ((5.1)–(5.2)),
-   and the C/n² rate for every Borel test of the rows in a class T ((5.3); polynomially bounded for Theorem A,
-   controlled for Theorem B). The empty prefix satisfies it with Ω_n = everything (`prefixInvariant_zero`). -/
+   P(Ω_nᶜ) = O(n⁻ˢ) for every s on which the rows are restrictedly absolutely continuous w.r.t. the limit law μ_k
+   ((5.1)–(5.2)), and the rate O(n⁻ˢ) for every s and every Borel test of the rows in a class T ((5.3) at every
+   order, P76 takes s = 2; polynomially bounded for Theorem A, controlled for Theorem B). The empty prefix satisfies
+   it with Ω_n = everything (`prefixInvariant_zero`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACZero
+import TensorEngine.Proofs.Programs.Rate.Fast
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -22,11 +24,11 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 def devEvent (k n : ℕ) (f : (Fin k → ℝ) → ℝ) (ε : ℝ) : Set (Fin n → Fin k → ℝ) :=
   {E | ε ≤ |(n : ℝ)⁻¹ * ∑ i, f (GenX.resGen mat tr (rowX σ φ) k E i) - ∫ u, f u ∂(limLaw mat tr σ φ k)|}
 
-/-- (5.1)–(5.2) at prefix length k: prefix events Ω_n with P(Ω_nᶜ) ≤ 𝖠/n² on which the rows are restrictedly
-    absolutely continuous w.r.t. μ_k. -/
+/-- (5.1)–(5.2) at prefix length k: prefix events Ω_n, with P(Ω_nᶜ) = O(n⁻ˢ) for every s, on which the rows
+    are restrictedly absolutely continuous w.r.t. μ_k. -/
 def PrefixEvent (k : ℕ) : Prop :=
-  ∃ (Ω : ∀ n, Set (Fin n → Fin k → ℝ)) (A : ℝ≥0∞), A ≠ ∞ ∧ (∀ n, MeasurableSet (Ω n)) ∧
-    (∀ n, 1 ≤ n → Limits.weightLaw n k (Ω n)ᶜ ≤ A / (n : ℝ≥0∞) ^ 2) ∧
+  ∃ Ω : ∀ n, Set (Fin n → Fin k → ℝ), (∀ n, MeasurableSet (Ω n)) ∧
+    Rate.FastRate (fun n => Limits.weightLaw n k (Ω n)ᶜ) ∧
     ∀ n, RestrictedAC (Limits.weightLaw n k) (limLaw mat tr σ φ k) (Ω n)
       fun i E => GenX.resGen mat tr (rowX σ φ) k E i
 
@@ -34,14 +36,14 @@ def PrefixEvent (k : ℕ) : Prop :=
 structure PrefixInvariant (k : ℕ) : Prop where
   event : PrefixEvent mat tr σ φ k
   rate : ∀ f : (Fin k → ℝ) → ℝ, Measurable f → T k f → ∀ ε > 0,
-    Rate.InvSqRate fun n => Limits.weightLaw n k (devEvent mat tr σ φ k n f ε)
+    Rate.FastRate fun n => Limits.weightLaw n k (devEvent mat tr σ φ k n f ε)
 
 /-- **Base case**: the empty prefix (every row is the empty vector, μ_0 = δ). -/
 theorem prefixInvariant_zero : PrefixInvariant mat tr σ φ T 0 := by
   have hrow : ∀ {n : ℕ} (E : Fin n → Fin 0 → ℝ) i, GenX.resGen mat tr (rowX σ φ) 0 E i = Fin.elim0 :=
     fun _ _ => Subsingleton.elim _ _
-  refine ⟨⟨fun _ => Set.univ, 0, ENNReal.zero_ne_top, fun _ => MeasurableSet.univ, fun n _ => by simp,
-    fun n B hB h0 i => ?_⟩, fun f _ _ ε hε => ⟨0, ENNReal.zero_ne_top, fun n hn => ?_⟩⟩
+  refine ⟨⟨fun _ => Set.univ, fun _ => MeasurableSet.univ, Rate.FastRate.zero.mono fun n _ => by simp,
+    fun n B hB h0 i => ?_⟩, fun f _ _ ε hε => Rate.FastRate.zero.mono fun n hn => ?_⟩
   · rw [limLaw, Measure.dirac_apply' _ hB, Set.indicator_apply_eq_zero] at h0
     have hB0 : Fin.elim0 ∉ B := fun h => one_ne_zero (h0 h)
     simp [hrow, hB0]

@@ -3,9 +3,9 @@
    From the invariant at k for a test class T: if q_* = 0, Ω_(k+1) = Ω_k (P76 (5.9)); if q_* > 0,
    Ω_(k+1) = Ω_k ∩ 𝒩ᶜ ∩ S(δ) ∩ {P P₄ ≤ μP₄ + 1} ∩ {n ≥ N_str} (P76 (5.16), `exists_struct_event`): the zero-pivot
    relations cost 0 on Ω_k ((5.7)), the Gram seeds x_a x_b (a, b ≤ k) at the tolerance of `exists_seed_tol` and the
-   fourth-moment test P₄ = (Σ_(t ∈ S_U) x_t²)² cost their rates at k, and the small widths N_str²/n² ((5.22)); on this
-   event every prefix is good (`goodPrefix_of_seeds`) with leverages ≤ J₀/√n and ≤ ½ (Lemma 3.2), so
-   `restrictedAC_succ` gives (5.2) at k + 1 (`prefixEvent_succ`). -/
+   fourth-moment test P₄ = (Σ_(t ∈ S_U) x_t²)² cost their rates at k, and the small widths cost 0 beyond N_str
+   ((5.22)); on this event every prefix is good (`goodPrefix_of_seeds`) with leverages ≤ J₀/√n and ≤ ½ (Lemma 3.2),
+   so `restrictedAC_succ` gives (5.2) at k + 1 (`prefixEvent_succ`). -/
 import TensorEngine.Proofs.Programs.Measurable.SeedGood
 import TensorEngine.Proofs.Programs.Measurable.StructuralEvent
 import TensorEngine.Proofs.Programs.Measurable.TestClass
@@ -33,7 +33,7 @@ lemma weightLaw_initCol_compl {n k : ℕ} {S : Set (Fin n → Fin k → ℝ)} (h
 variable {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a)) (hT : TestClass mat tr σ φ T)
 include hφm hT
 
-/-- **The structural event** at k + 1 for q_* > 0 (P76 (5.16), (5.22)): prefix events of rate n⁻² on which the rows
+/-- **The structural event** at k + 1 for q_* > 0 (P76 (5.16), (5.22)): rate events on which the rows
     are restrictedly absolutely continuous w.r.t. μ_k, every prefix is good and every leverage is ≤ J₀/√n and ≤ ½. -/
 theorem exists_struct_event {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ k)) :
@@ -46,7 +46,7 @@ theorem exists_struct_event {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
           (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) i i ≤ J₀ / √n ∧
           projU (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f))
           (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) i i ≤ 1 / 2 := by
-  obtain ⟨Ω, A, hA, hΩm, hΩ, hac⟩ := hI.event
+  obtain ⟨Ω, hΩm, hΩ, hac⟩ := hI.event
   set ν := limLaw mat tr σ φ k
   have hL2 := hT.memLp_inp (k := k) hφm
   have hX := meas_rowX (σ := σ) hφm
@@ -73,14 +73,13 @@ theorem exists_struct_event {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
       ((hrelm s).comp ((measurable_pi_apply i).comp (GenX.measurable_resGen mat tr _ hX k)))
         (MeasurableSet.singleton 0).compl
   have hS0 : RateEvent k fun n => Ω n ∩ (Nrel n)ᶜ := by
-    refine ⟨fun n => (hΩm n).inter (hNm n).compl, A, hA, fun n hn => ?_⟩
+    refine ⟨fun n => (hΩm n).inter (hNm n).compl, hΩ.mono fun n _ => ?_⟩
     have hsub : (Ω n ∩ (Nrel n)ᶜ)ᶜ ⊆ (Ω n)ᶜ ∪ (Ω n ∩ Nrel n) := fun f hf => by
       by_cases h : f ∈ Ω n
       · exact Or.inr ⟨h, by simpa [h] using hf⟩
       · exact Or.inl h
     refine (measure_mono hsub).trans ((measure_union_le _ _).trans ?_)
     rw [relations_hold_on_event (hac n) hrelm hrel0, add_zero]
-    exact hΩ n hn
   refine ⟨fun n => Ω n ∩ (Nrel n)ᶜ ∩ (⋂ p ∈ Q, (devEvent mat tr σ φ k n (h2 p) δ)ᶜ) ∩
     (devEvent mat tr σ φ k n P4 1)ᶜ ∩ {_f | Nstr ≤ n}, 2 * H * √Mf,
     (((hS0.inter (RateEvent.biInter Q fun p _ => hI.rateEvent hφm
@@ -109,15 +108,13 @@ theorem exists_struct_event {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
 theorem prefixEvent_succ {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k) : PrefixEvent mat tr σ φ (k + 1) := by
   have hint := hT.integrable_resStar_sq (k := k) hφm
   by_cases hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ k)
-  · obtain ⟨S, J₀, ⟨hSm, A, hA, hS⟩, hac, hgood⟩ := exists_struct_event hφm hT hI hq
-    refine ⟨fun n => initCol ⁻¹' S n, A, hA, fun n => measurable_initCol n k (hSm n), fun n hn => ?_, fun n =>
-      restrictedAC_succ hφm (hSm n) subset_rfl (hac n) hint fun _ f hf => (hgood n f hf).1⟩
-    rw [weightLaw_initCol_compl (hSm n)]
-    exact hS n hn
-  obtain ⟨Ω, A, hA, hΩm, hΩ, hac⟩ := hI.event
-  refine ⟨fun n => initCol ⁻¹' Ω n, A, hA, fun n => measurable_initCol n k (hΩm n), fun n hn => ?_, fun n =>
-    restrictedAC_succ hφm (hΩm n) subset_rfl (hac n) hint fun h => absurd h hq⟩
-  rw [weightLaw_initCol_compl (hΩm n)]
-  exact hΩ n hn
+  · obtain ⟨S, J₀, ⟨hSm, hS⟩, hac, hgood⟩ := exists_struct_event hφm hT hI hq
+    exact ⟨fun n => initCol ⁻¹' S n, fun n => measurable_initCol n k (hSm n),
+      hS.mono fun n _ => (weightLaw_initCol_compl (hSm n)).le, fun n =>
+        restrictedAC_succ hφm (hSm n) subset_rfl (hac n) hint fun _ f hf => (hgood n f hf).1⟩
+  obtain ⟨Ω, hΩm, hΩ, hac⟩ := hI.event
+  exact ⟨fun n => initCol ⁻¹' Ω n, fun n => measurable_initCol n k (hΩm n),
+    hΩ.mono fun n _ => (weightLaw_initCol_compl (hΩm n)).le, fun n =>
+      restrictedAC_succ hφm (hΩm n) subset_rfl (hac n) hint fun h => absurd h hq⟩
 
 end TensorEngine.Programs.Measurable

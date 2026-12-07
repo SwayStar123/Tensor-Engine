@@ -1,7 +1,8 @@
-/- Prefix events of rate n⁻² and their failure constants (P76 (5.22), (5.31); gap G5a).
+/- Prefix events of rate n⁻ˢ for every s and their failure constants (P76 (5.22), (5.31) at every order; gap G5a).
 
-   A `RateEvent` is a family of measurable prefix events S_n with P(S_nᶜ) = O(n⁻²). They are closed under finite
-   intersections (the failure constants add, as in (5.22) and (5.31)); {n ≥ N} costs O(n⁻²) (`rateEvent_ge`), and
+   A `RateEvent` is a family of measurable prefix events S_n with P(S_nᶜ) = O(n⁻ˢ) for every s. They are closed under
+   finite intersections (the failure constants add, as in (5.22) and (5.31)); {n ≥ N} costs 0 for n ≥ N
+   (`rateEvent_ge`), and
    under the invariant at k every prefix test within its tolerance costs the test's rate
    (`PrefixInvariant.rateEvent`). -/
 import TensorEngine.Proofs.Programs.Measurable.Invariant
@@ -17,27 +18,30 @@ open TensorEngine.Programs
 
 variable {k : ℕ}
 
-/-- Measurable prefix events with P(S_nᶜ) = O(n⁻²). -/
+/-- Measurable prefix events with P(S_nᶜ) = O(n⁻ˢ) for every s. -/
 def RateEvent (k : ℕ) (S : ∀ n, Set (Fin n → Fin k → ℝ)) : Prop :=
-  (∀ n, MeasurableSet (S n)) ∧ Rate.InvSqRate fun n => Limits.weightLaw n k (S n)ᶜ
+  (∀ n, MeasurableSet (S n)) ∧ Rate.FastRate fun n => Limits.weightLaw n k (S n)ᶜ
 
 lemma RateEvent.biInter {ι : Type*} (Q : Finset ι) {S : ι → ∀ n, Set (Fin n → Fin k → ℝ)}
     (h : ∀ j ∈ Q, RateEvent k (S j)) : RateEvent k fun n => ⋂ j ∈ Q, S j n := by
-  refine ⟨fun n => Finset.measurableSet_biInter Q fun j hj => (h j hj).1 n, Rate.rateIdeal_invSqRate.mono
-    (fun n => ?_) (Rate.rateIdeal_invSqRate.finset_sum Q fun j hj => (h j hj).2)⟩
+  refine ⟨fun n => Finset.measurableSet_biInter Q fun j hj => (h j hj).1 n,
+    (Rate.FastRate.finset_sum Q fun j hj => (h j hj).2).mono fun n _ => ?_⟩
   rw [Set.compl_iInter₂]
   exact measure_biUnion_finset_le Q _
 
 lemma RateEvent.inter {S₁ S₂ : ∀ n, Set (Fin n → Fin k → ℝ)} (h₁ : RateEvent k S₁) (h₂ : RateEvent k S₂) :
     RateEvent k fun n => S₁ n ∩ S₂ n :=
-  ⟨fun n => (h₁.1 n).inter (h₂.1 n), Rate.rateIdeal_invSqRate.mono (fun n => by
+  ⟨fun n => (h₁.1 n).inter (h₂.1 n), (h₁.2.add h₂.2).mono fun n _ => by
     rw [Set.compl_inter]
-    exact measure_union_le _ _) (Rate.rateIdeal_invSqRate.add h₁.2 h₂.2)⟩
+    exact measure_union_le _ _⟩
 
-/-- **{n ≥ N}** costs O(n⁻²). -/
+/-- **{n ≥ N}** is a rate event. -/
 lemma rateEvent_ge (N : ℕ) : RateEvent k fun n => {_f | N ≤ n} :=
-  ⟨fun n => MeasurableSet.const _, Rate.rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one)
-    (Filter.eventually_atTop.2 ⟨N, fun n hn => by simp [hn]⟩) Rate.rateIdeal_invSqRate.zero⟩
+  ⟨fun n => MeasurableSet.const _, (Rate.FastRate.below N).mono fun n _ => by
+    dsimp only
+    split_ifs with h
+    · exact prob_le_one
+    · simp [not_lt.1 h]⟩
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
 

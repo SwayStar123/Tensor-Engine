@@ -2,7 +2,7 @@
 
    φ_0 = 1 and φ_k(u) = e^{|u_0|} (k ≥ 1), test ψ(u) = e^{|u_1|}: Borel and controlled (β = 1), φ_1 and ψ are not
    polynomially bounded (`witnessCtrl_hyps`). With one matrix used forward twice (g⁰ = W1/√n, g¹ = We^{|g⁰|}/√n),
-   Theorem B gives the n⁻² rate (`witnessCtrl_rate`). -/
+   Theorem B gives the rate n⁻ˢ for every s (`witnessCtrl_rate`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 
 open MeasureTheory Real Filter
@@ -60,7 +60,7 @@ theorem witnessCtrl_hyps : (∀ k, Measurable (phiE k)) ∧ (∀ k, Controlled (
 
 /-- **Theorem B on the witness**: one matrix, used forward twice (g⁰ then g¹). -/
 theorem witnessCtrl_rate {ε : ℝ} (hε : 0 < ε) :
-    Rate.InvSqRate fun n => matsLaw 1 n {Ws | ε ≤ |(∑ i, psiE (gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun _ => false)
+    Rate.FastRate fun n => matsLaw 1 n {Ws | ε ≤ |(∑ i, psiE (gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun _ => false)
       (fun _ => 1) phiE n 2 Ws i)) / n - ∫ u, psiE u ∂(limLaw (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1)
         phiE 2)|} :=
   netsor_controlled_master_rate (fun _ _ _ => rfl) witnessCtrl_hyps.1 witnessCtrl_hyps.2.1 witnessCtrl_hyps.2.2.1

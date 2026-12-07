@@ -2305,6 +2305,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **TP3 with initial vectors (task 136, G5a, 2026-12-05).** `netsor_measurable_master_tp3` and `netsor_measurable_zdot_identification` now cover Gaussian initial vectors (ZInit) for Borel φ; TP3's row is COVERED. IdentifyAdjoint's four Gram lemmas are one `gram_normal`.
 - **VarDim initial scalars with initial vectors (task 136, G1, 2026-12-05).** `vardim_initial_scalars_as` strengthened in place: random θ_m → c₀ together with Gaussian 𝒱 and external Θ, a.s. on proportional schedules.
 - **TP4b ket law (task 136, G10, 2026-12-06).** Def 2.6.5's clauses fix the kets' joint law on any probability space, with the eqn:dotket bridge (`nexort_ket_law`); `nexort_master_theorem` converges to the c̊ of any kets satisfying them (`KetLimit`, `ketLimit_iff`).
+- **R3 G6 / G5a (task 136).** P76 Theorems A/B at every rate n⁻ˢ (`FastRate`, moment order 4s+4); TP3's conjecture
+  [X:80] for square NETSOR⊤ with Borel polynomially bounded φ and tests (`netsor_measurable_modes`, replacing
+  `_quad_modes` and `netsor_pl_poly_modes`; discontinuous witness `netsor_measurable_modes_witness`).
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).

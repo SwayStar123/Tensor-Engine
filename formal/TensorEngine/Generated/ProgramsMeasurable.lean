@@ -9,7 +9,7 @@ open scoped Matrix
 
 namespace TensorEngine
 
-/-- NETSOR⊤ with Gaussian n x n matrices, each used any number of times in either orientation (transposes in any order), no nondegeneracy; every nonlinearity φ_k Borel with |φ_k(u)| <= A(1 + ‖u‖)^p (P76 Theorem A, TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial bounds, no continuity). For every Borel polynomially bounded test ψ, ψ is μ_K-integrable and for every ε > 0 there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, Z ~ μ_K the limit row law: μ_(k+1) is the law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein correction), q_* its residual variance; μ_K is the law of Z = `zRow K`(ξ), ξ ~ N(0, I_K), the same recursion run on the innovations: Z_k = m_*(Z_<k) + √q_* ξ_k. Hence a.s. convergence under any coupling of the widths (any probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially bounded. C is not explicit. Initial vectors 𝒱 are not a separate instruction: they are G-vars of fresh matrices on the input 1, and TP3's Z with them is read from this Z of that encoding (`netsor_measurable_zdot_identification`, `netsor_measurable_master_tp3`); for pseudo-Lipschitz φ μ_K is also the law of the PL theory's Z (`netsor_measurable_pl_limit`).
+/-- NETSOR⊤ with Gaussian n x n matrices, each used any number of times in either orientation (transposes in any order), no nondegeneracy; every nonlinearity φ_k Borel with |φ_k(u)| <= A(1 + ‖u‖)^p (P76 Theorem A, TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial bounds, no continuity). For every Borel polynomially bounded test ψ, ψ is μ_K-integrable and for every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every n >= 1 (P76 states s = 2; the proof runs at moment order 4s + 4), Z ~ μ_K the limit row law: μ_(k+1) is the law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein correction), q_* its residual variance; μ_K is the law of Z = `zRow K`(ξ), ξ ~ N(0, I_K), the same recursion run on the innovations: Z_k = m_*(Z_<k) + √q_* ξ_k. Hence a.s. convergence under any coupling of the widths (any probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially bounded. C is not explicit. Initial vectors 𝒱 are not a separate instruction: they are G-vars of fresh matrices on the input 1, and TP3's Z with them is read from this Z of that encoding (`netsor_measurable_zdot_identification`, `netsor_measurable_master_tp3`); for pseudo-Lipschitz φ μ_K is also the law of the PL theory's Z (`netsor_measurable_pl_limit`).
     Used by: No rule reads it: research on discontinuous nonlinearities (relu's derivative 𝟏{x > 0}, sign) and tests (indicators) beyond the pseudo-Lipschitz class of `netsor_general_master_as`. -/
 def netsor_measurable_master_rate_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -17,10 +17,10 @@ def netsor_measurable_master_rate_identity : Prop :=
     Programs.Measurable.limLaw mat tr σ φ K = (Programs.stdPi K).map (Programs.Measurable.zRow mat tr σ φ K) ∧
     ∀ (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → (∃ (A : ℝ) (p : ℕ), ∀ u, |ψ u| ≤ A * (1 + ‖u‖) ^ p) →
       Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
-      (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+      (∀ (ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤
             |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
-            - ∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ K)|} ≤ C / (n : ENNReal) ^ 2) ∧
+            - ∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ K)|} ≤ C / (n : ENNReal) ^ s) ∧
       (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
         (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
@@ -37,7 +37,7 @@ def netsor_measurable_pl_limit_identity : Prop :=
       Programs.Measurable.limLaw mat tr σ φ K
         = (Programs.stdPi K).map (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K))
 
-/-- φ_0 = 1, φ_k(u) = 𝟏{u_0 > 0} (k >= 1) and the test ψ(u) = 𝟏{u_1 > 0} are Borel and polynomially bounded (A = 1, p = 0), φ_1 is not pseudo-Lipschitz of any degree and ψ is not continuous; for the program with one matrix used forward then transposed (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n) the O(n⁻²) bound of `netsor_measurable_master_rate` holds for ψ, and the limit mean of g¹ is positive: E_μ₂ g¹ = d_* = E[N𝟏{N > 0}] > 0, the Stein term of the transposed use (the gradient-independence reading gives 0).
+/-- φ_0 = 1, φ_k(u) = 𝟏{u_0 > 0} (k >= 1) and the test ψ(u) = 𝟏{u_1 > 0} are Borel and polynomially bounded (A = 1, p = 0), φ_1 is not pseudo-Lipschitz of any degree and ψ is not continuous; for the program with one matrix used forward then transposed (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n) the O(n⁻ˢ) bounds of `netsor_measurable_master_rate` hold for ψ, and the limit mean of g¹ is positive: E_μ₂ g¹ = d_* = E[N𝟏{N > 0}] > 0, the Stein term of the transposed use (the gradient-independence reading gives 0).
     Used by: non-vacuity of `netsor_measurable_master_rate` beyond the pseudo-Lipschitz class. -/
 def netsor_measurable_witness_identity : Prop :=
   let φ : (k : ℕ) → (Fin k → ℝ) → ℝ := fun k u => if h : 0 < k then (if 0 < u ⟨0, h⟩ then 1 else 0) else 1
@@ -45,13 +45,13 @@ def netsor_measurable_witness_identity : Prop :=
   (∀ k, Measurable (φ k)) ∧ (∀ k, ∃ (A : ℝ) (p : ℕ), ∀ u, |φ k u| ≤ A * (1 + ‖u‖) ^ p) ∧
     Measurable ψ ∧ (∃ (A : ℝ) (p : ℕ), ∀ u, |ψ u| ≤ A * (1 + ‖u‖) ^ p) ∧
     (¬ ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ 1) L p) ∧ ¬ Continuous ψ ∧
-    (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+    (∀ (ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw 1 n {Ws | ε ≤
             |(∑ i, ψ (Programs.gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ n 2 Ws i)) / n
-            - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 2)|} ≤ C / (n : ENNReal) ^ 2) ∧
+            - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 2)|} ≤ C / (n : ENNReal) ^ s) ∧
     0 < ∫ u, u 1 ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 2)
 
-/-- NETSOR with Gaussian n x n matrices, each used any number of times in one orientation only (a matrix used only transposed counts as its transpose); every nonlinearity φ_k Borel and controlled, |φ_k(u)| <= A e^{B‖u‖^β} with 0 < β < 2 (TP1 `defn:controlled` with exponent 2 − ε, 0 < ε <= 2: ε = 2 is the bounded case, covered with any β; a literal ε > 2 is ill-posed, P76 §9.3; P76 Theorem B, no continuity). For every Borel controlled test ψ of the G-vars, ψ is μ_K-integrable and for every ε > 0 there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/n² for every n >= 1, Z ~ μ_K the limit row law of `netsor_measurable_master_rate` (here with no Stein correction: no input is retained in the opposite class). Hence a.s. convergence under any coupling of the widths, for each fixed test. C is not explicit. TP1's initial G-vars with means (N6) are reached by a shift: the later φ_k and ψ read g + μ, still controlled. μ_K is TP1's Gaussian N(μ, Σ) (`netsor_controlled_gaussian_limit`, with input G-vars of any mean and covariance).
+/-- NETSOR with Gaussian n x n matrices, each used any number of times in one orientation only (a matrix used only transposed counts as its transpose); every nonlinearity φ_k Borel and controlled, |φ_k(u)| <= A e^{B‖u‖^β} with 0 < β < 2 (TP1 `defn:controlled` with exponent 2 − ε, 0 < ε <= 2: ε = 2 is the bounded case, covered with any β; a literal ε > 2 is ill-posed, P76 §9.3; P76 Theorem B, no continuity). For every Borel controlled test ψ of the G-vars, ψ is μ_K-integrable and for every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every n >= 1 (P76 states s = 2), Z ~ μ_K the limit row law of `netsor_measurable_master_rate` (here with no Stein correction: no input is retained in the opposite class). Hence a.s. convergence under any coupling of the widths, for each fixed test. C is not explicit. TP1's initial G-vars with means (N6) are reached by a shift: the later φ_k and ψ read g + μ, still controlled. μ_K is TP1's Gaussian N(μ, Σ) (`netsor_controlled_gaussian_limit`, with input G-vars of any mean and covariance).
     Used by: No rule reads it: research on nonlinearities and tests of subquadratic-exponential growth (e^{|x|}, discontinuous ones included) beyond the polynomially bounded class of `netsor_measurable_master_rate`. -/
 def netsor_controlled_master_rate_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -59,16 +59,16 @@ def netsor_controlled_master_rate_identity : Prop :=
     (∀ k, Measurable (φ k)) → (∀ k, ∃ (A B β : ℝ), 0 < β ∧ β < 2 ∧ ∀ u, |φ k u| ≤ A * Real.exp (B * ‖u‖ ^ β)) →
     ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → (∃ (A B β : ℝ), 0 < β ∧ β < 2 ∧ ∀ u, |ψ u| ≤ A * Real.exp (B * ‖u‖ ^ β)) →
       Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
-      (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+      (∀ (ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤
             |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
-            - ∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ K)|} ≤ C / (n : ENNReal) ^ 2) ∧
+            - ∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ K)|} ≤ C / (n : ENNReal) ^ s) ∧
       (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
         (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
           (nhds (∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ K))))
 
-/-- φ_0 = 1, φ_k(u) = e^{|u_0|} (k >= 1) and the test ψ(u) = e^{|u_1|} are Borel and controlled (β = 1), φ_1 and ψ are not polynomially bounded; the program with one matrix used forward twice (g⁰ = W1/√n, g¹ = We^{|g⁰|}/√n) uses it in one orientation, and the O(n⁻²) bound of `netsor_controlled_master_rate` holds for ψ. In the limit g¹ = c_*g⁰ + √q_* N' with innovation variance q_* = Var e^{|N|} > 0, so its law is not a function of g⁰.
+/-- φ_0 = 1, φ_k(u) = e^{|u_0|} (k >= 1) and the test ψ(u) = e^{|u_1|} are Borel and controlled (β = 1), φ_1 and ψ are not polynomially bounded; the program with one matrix used forward twice (g⁰ = W1/√n, g¹ = We^{|g⁰|}/√n) uses it in one orientation, and the O(n⁻ˢ) bounds of `netsor_controlled_master_rate` hold for ψ. In the limit g¹ = c_*g⁰ + √q_* N' with innovation variance q_* = Var e^{|N|} > 0, so its law is not a function of g⁰.
     Used by: non-vacuity of `netsor_controlled_master_rate` beyond the polynomially bounded class. -/
 def netsor_controlled_witness_identity : Prop :=
   let φ : (k : ℕ) → (Fin k → ℝ) → ℝ := fun k u => if h : 0 < k then Real.exp |u ⟨0, h⟩| else 1
@@ -77,10 +77,10 @@ def netsor_controlled_witness_identity : Prop :=
     (∀ k, Measurable (φ k)) ∧ (∀ k, ∃ (A B β : ℝ), 0 < β ∧ β < 2 ∧ ∀ u, |φ k u| ≤ A * Real.exp (B * ‖u‖ ^ β)) ∧
     Measurable ψ ∧ (∃ (A B β : ℝ), 0 < β ∧ β < 2 ∧ ∀ u, |ψ u| ≤ A * Real.exp (B * ‖u‖ ^ β)) ∧
     (¬ ∃ (A : ℝ) (p : ℕ), ∀ u, |φ 1 u| ≤ A * (1 + ‖u‖) ^ p) ∧ (¬ ∃ (A : ℝ) (p : ℕ), ∀ u, |ψ u| ≤ A * (1 + ‖u‖) ^ p) ∧
-    (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+    (∀ (ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw 1 n {Ws | ε ≤
             |(∑ i, ψ (Programs.gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ n 2 Ws i)) / n
-            - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ 2)|} ≤ C / (n : ENNReal) ^ 2) ∧
+            - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ 2)|} ≤ C / (n : ENNReal) ^ s) ∧
     0 < Programs.Measurable.qStar (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ (Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun _ => false) (fun _ => 1) φ 1)
 
 /-- TP3 setup:netsort [N:54] with initial vectors: d initial vectors with iid N(μ, S) rows independent of M matrices with iid N(0, 1) entries (`IV.ivLaw`; S ⪰ 0, possibly singular, unused by the proofs but needed for the rows to be N(μ, S)); K G-vars g_k = W x_k/√n, W = W_(mat k) or its transpose when tr k (transposes in any order), x_k = σ_k φ_k(v, g_(<k)); every φ_k Borel with |φ_k(u)| <= A(1 + ‖u‖)^p. The hypotheses range over every k, including the unexecuted k >= K, which makes this weaker than TP3, whose hypotheses constrain only the program's own φ_k. Z = `IV.zRowV K`(ξ), ξ ~ N(0, I_(d+K)), is the row (Z^v, Z^g) read from Theorem A's limit row of the encoding whose first d G-vars are fresh matrices on the input 1; Ẑ = `IV.zHatV K` (Ẑ^v = Z^v; Ẑ^g the encoding's population-Cholesky Ẑ); x_a = `IV.xRowV K a` = σ_a φ_a(Z^v, Z^g_(<a)), TP3's σ_W Z^x when σ_a = σ_W(mat a) (Lean allows per-use σ_a). (ZInit) Z^v ~ N(μ, S) and Ẑ^v = Z^v (so Ż^v = 0). (0) Z is a function of Ẑ ([N:125]). (1) Ẑ is jointly Gaussian; Ẑ^g is centred with Cov(Ẑ^g_s, Ẑ^g_t) = [same class] E x_s x_t (ZHat [N:119]). (2) The Ẑ^g of each class (matrix, orientation) is independent of (Ẑ^v, the Ẑ^g of the other classes) (ZHat [N:124]); applied to every class this makes all classes and Ẑ^v mutually independent. For each G-var k, over `oppIdx k`, all earlier uses of the opposite class (a superset of TP3's "W^⊤y introduced before x", same Ż since every solution of the normal equations gives the same Ż): (3) Ż_k = Z^g_k − Ẑ^g_k = Σ_t b_t x_t at every row. (4) E[x_t Ż_k] = E[Ẑ^g_t x_k] (lemma:DtrxAdjunction). (5) Every a with C a = b (C_tt' = E x_t x_t', b_t = E Ẑ^g_t x_k) gives Ż_k = Σ_t a_t x_t a.s. (6) C C⁺b = b for C⁺ = cfc (x ↦ x⁻¹) C, the Moore–Penrose inverse, so TP3's a = C⁺b solves it. With x carrying σ_W, C, b and a are TP3's scaled by σ_W², σ_W and σ_W⁻¹, and Σ_t a_t x_t is TP3's Ż^{Wx}. Z is read from `zRow` of the encoding, whose law is Theorem A's limit μ_K (`netsor_measurable_master_rate`). (ZInit)–(6) are defn:Z with ZDot's E ∂Z^x/∂Ẑ read as eq:ExpectationPartialDer. Its agreement with TP3's symbolic ∂Z^x/∂Ẑ where that is defined (rem:ExpectationPartialDer) is not formalised, and the symbolic ∂ depends on how the program is written (rem:PartialDer [N:207]). ZDot as printed is undefined for non-differentiable φ; reading it with a.e. derivatives (not the paper's text) is false for a discontinuous φ (`zdot_ae_derivative_counterexample`, tp3 9a#20). Witness with a live Stein term: `Programs.IV.zdot_witness` (v ~ N(0, 1), g⁰ = Wv/√n, g¹ = Wᵀg⁰/√n: E[Z^v Ż^{g¹}] = 1).
@@ -128,10 +128,10 @@ def zdot_ae_derivative_counterexample_identity : Prop :=
   let ψ : (Fin 2 → ℝ) → ℝ := fun u => u 1
   (∀ v : Fin 1 → ℝ, v 0 ≠ 0 → HasFDerivAt (φ 1) (0 : (Fin 1 → ℝ) →L[ℝ] ℝ) v) ∧
     ∫ ξ, Programs.Measurable.zHat (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 2 1 ξ ∂(Programs.stdPi 2) = 0 ∧
-    (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+    (∀ (ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw 1 n {Ws | ε ≤
             |(∑ i, ψ (Programs.gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ n 2 Ws i)) / n
-            - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 2)|} ≤ C / (n : ENNReal) ^ 2) ∧
+            - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 2)|} ≤ C / (n : ENNReal) ^ s) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx 1 n → ℝ),
         (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw 1 n) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ n 2 (W n ω) i)) / n) Filter.atTop

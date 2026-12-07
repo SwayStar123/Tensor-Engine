@@ -386,10 +386,10 @@ theorem controlled_test_rate {k : ℕ} {tr' : ℕ → Bool} (h1 : Programs.Measu
     P.TestRate f (P.regressionMean f) := by
   obtain ⟨C, hC, hrow⟩ := encRow_growth P.μ (CFC.sqrt P.S) k
   exact P.testRate_of_prefix hm htr fun ε hε =>
-    Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale) h1
+    (Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale) h1
       (prefixGate_measurable (encPhiP_measurable P.μ (CFC.sqrt P.S) P.borel)) (P.prefixGate_controlled hφ)
       (hm.comp (measurable_encRow P.μ (CFC.sqrt P.S) k))
-      (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
+      (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε).invSqRate
 
 /-- TP2 [F:157-165] with joint-flip parity and a centred readout block independent of the other inputs. -/
 structure BackpropLike (ro : Fin d → Bool) (k : ℕ) : Prop where
@@ -509,10 +509,10 @@ theorem polynomial_test_rate {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Pol
     P.TestRate f (P.regressionMean f) := by
   obtain ⟨C, hC, hrow⟩ := encRow_growth P.μ (CFC.sqrt P.S) k
   exact P.testRate_of_prefix (tr' := P.encTr) hm (fun _ _ => rfl) fun ε hε =>
-    Programs.Measurable.netsor_measurable_master_rate (mat := P.encMat) (tr := P.encTr) (σ := P.encScale)
+    (Programs.Measurable.netsor_measurable_master_rate (mat := P.encMat) (tr := P.encTr) (σ := P.encScale)
       (prefixGate_measurable (encPhiP_measurable P.μ (CFC.sqrt P.S) P.borel)) (P.prefixGate_polyBounded hφ)
       (hm.comp (measurable_encRow P.μ (CFC.sqrt P.S) k))
-      (polynomial_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
+      (polynomial_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε).invSqRate
 
 /-- Joint sign symmetry kills the opposite-orientation regression in TP2's Gaussian recursion [F:179-189]. -/
 theorem backprop_row_law {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))

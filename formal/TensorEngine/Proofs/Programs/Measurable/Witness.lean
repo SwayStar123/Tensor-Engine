@@ -2,7 +2,7 @@
 
    φ_0 = 1 and φ_k(u) = 𝟏{u_0 > 0} (k ≥ 1), test ψ(u) = 𝟏{u_1 > 0}: Borel and polynomially bounded, φ_1 is not
    pseudo-Lipschitz and ψ is not continuous (`witness_hyps`). With one matrix used forward then transposed
-   (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n), Theorem A gives the n⁻² rate (`witness_rate`). -/
+   (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n), Theorem A gives the rate n⁻ˢ for every s (`witness_rate`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 
 open MeasureTheory
@@ -50,7 +50,7 @@ theorem witness_hyps : (∀ k, Measurable (phiW k)) ∧ (∀ k, PolyBounded (phi
 
 /-- **Theorem A on the witness**: one matrix, used forward (g⁰) then transposed (g¹). -/
 theorem witness_rate {ε : ℝ} (hε : 0 < ε) :
-    Rate.InvSqRate fun n => matsLaw 1 n {Ws | ε ≤
+    Rate.FastRate fun n => matsLaw 1 n {Ws | ε ≤
       |(∑ i, psiW (gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW n 2 Ws i)) / n
         - ∫ u, psiW u ∂(limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW 2)|} :=
   netsor_measurable_master_rate witness_hyps.1 witness_hyps.2.1 witness_hyps.2.2.1 witness_hyps.2.2.2.1 hε

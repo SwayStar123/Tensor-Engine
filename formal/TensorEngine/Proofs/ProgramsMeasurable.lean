@@ -28,7 +28,7 @@ theorem netsor_measurable_master_rate_identity_holds : netsor_measurable_master_
   have h := fun ε (hε : 0 < ε) => Programs.Measurable.netsor_measurable_master_rate (mat := mat) (tr := tr)
     (σ := σ) hφm hφ hψm hψ hε
   exact ⟨(Programs.Measurable.polyClass hφm hφ).integrable hψm hψ, h,
-    fun P W hW hlaw => Programs.Measurable.as_of_rate h P W hW hlaw⟩
+    fun P W hW hlaw => Programs.Measurable.as_of_rate (fun ε hε => (h ε hε).invSqRate) P W hW hlaw⟩
 
 theorem netsor_measurable_pl_limit_identity_holds : netsor_measurable_pl_limit_identity :=
   fun _ _ _ _ hφ K => ⟨fun _ _ _ hψ => Programs.Measurable.integral_limLaw_eq_zG hφ hψ,
@@ -44,7 +44,7 @@ theorem netsor_controlled_master_rate_identity_holds : netsor_controlled_master_
   have h := fun ε (hε : 0 < ε) => Programs.Measurable.netsor_controlled_master_rate (mat := mat) (tr := tr)
     (σ := σ) h1 hφm hφ hψm hψ hε
   exact ⟨(Programs.Measurable.ctrlClass h1 hφm hφ).integrable hψm hψ, h,
-    fun P W hW hlaw => Programs.Measurable.as_of_rate h P W hW hlaw⟩
+    fun P W hW hlaw => Programs.Measurable.as_of_rate (fun ε hε => (h ε hε).invSqRate) P W hW hlaw⟩
 
 theorem netsor_controlled_witness_identity_holds : netsor_controlled_witness_identity := by
   obtain ⟨hm, hb, hψm, hψb, hpφ, hpψ⟩ := Programs.Measurable.witnessCtrl_hyps

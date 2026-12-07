@@ -3,8 +3,8 @@
    On a measurable set S of good prefixes with leverages ≤ ½, row i of the new array is (u_i, a_i + σ_i ζ_i) with
    ζ = D^{-1/2}(I − P_U)e for the fresh column e ~ N(0, I_n) (`resGen_snocCol_row`). For a Borel test F, Lemma 4.1
    through Cor. 4.2 bounds, prefix by prefix, the deviation of (1/n) Σ_i F(row_i) from its conditional mean
-   (1/n) Σ_i K_i, K_i = E F(u_i, a_i + σ_i N) (`condK`), by 𝒢(M, η)/n² when the average twelfth moment is ≤ M
-   (`stdPi_projected_le`); integrating over the prefix gives the same bound on S (`cond_fluct_le`). -/
+   (1/n) Σ_i K_i, K_i = E F(u_i, a_i + σ_i N) (`condK`), by 𝒢(s, M, η)/nˢ when the average moment of order 4s + 4 is
+   ≤ M (`stdPi_projected_le`); integrating over the prefix gives the same bound on S (`cond_fluct_le`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACStep
 import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 
@@ -17,14 +17,14 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-/-- Lemma 4.1 through Cor. 4.2 on N(0, I_n): P(|(1/n)Σ (g_i((D^{-1/2}(I − P)e)_i) − E g_i(N))| ≥ η) ≤ 𝒢(M, η)/n². -/
+/-- Lemma 4.1 through Cor. 4.2 on N(0, I_n): P(|(1/n)Σ (g_i((D^{-1/2}(I − P)e)_i) − E g_i(N))| ≥ η) ≤ 𝒢(s, M, η)/nˢ. -/
 lemma stdPi_projected_le {n : ℕ} {P : Matrix (Fin n) (Fin n) ℝ} (hs : Pᵀ = P) (hP : P * P = P)
-    (hlev : ∀ i, P i i ≤ 1 / 2) {g : Fin n → ℝ → ℝ} (hg : ∀ i, Measurable (g i))
-    (h12 : ∀ i, MemLp (g i) 12 (gaussianReal 0 1)) {Mb η : ℝ} (hη : 0 < η)
-    (hM : (n : ℝ)⁻¹ * ∑ i, ∫ x, |g i x| ^ 12 ∂gaussianReal 0 1 ≤ Mb) :
+    (hlev : ∀ i, P i i ≤ 1 / 2) (s : ℕ) {g : Fin n → ℝ → ℝ} (hg : ∀ i, Measurable (g i))
+    (hm : ∀ i, MemLp (g i) (4 * s + 4 : ℕ) (gaussianReal 0 1)) {Mb η : ℝ} (hη : 0 < η)
+    (hM : (n : ℝ)⁻¹ * ∑ i, ∫ x, |g i x| ^ (4 * s + 4) ∂gaussianReal 0 1 ≤ Mb) :
     stdPi n {e | η ≤ |(n : ℝ)⁻¹ * ∑ i, (g i ((projStd P *ᵥ e) i) - ∫ x, g i x ∂gaussianReal 0 1)|} ≤
-      ENNReal.ofReal (concG Mb η / n ^ 2) := by
-  have h := projected_innovation_concentration hs hP hlev hg h12 hη hM
+      ENNReal.ofReal (concG s Mb η / n ^ s) := by
+  have h := projected_innovation_concentration hs hP hlev s hg hm hη hM
   set B := {x : EuclideanSpace ℝ (Fin n) | η ≤ |(n : ℝ)⁻¹ *
     ∑ i, (g i (toEuclideanCLM (𝕜 := ℝ) (projStd P) x i) - ∫ x, g i x ∂gaussianReal 0 1)|}
   have hB : MeasurableSet B :=
@@ -82,18 +82,19 @@ lemma measurable_condK {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F) (
   (measurable_condF hX hF i).stronglyMeasurable.integral_prod_right'.measurable
 
 /-- **The conditional fluctuation** (P76 (5.35)): on a measurable set S of good prefixes with leverages ≤ ½ and
-    average twelfth moment of the new-coordinate tests ≤ M, P(S, |(1/n)Σ_i (F(row_i) − K_i)| ≥ η) ≤ 𝒢(M, η)/n². -/
+    average moment of order 4s + 4 of the new-coordinate tests ≤ M, P(S, |(1/n)Σ_i (F(row_i) − K_i)| ≥ η) ≤
+    𝒢(s, M, η)/nˢ. -/
 theorem cond_fluct_le {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S)
     (hSX : ∀ j ∈ SX, j < k ∧ cls mat tr j = cls mat tr k)
     (hSU : ∀ t ∈ SU, t < k ∧ cls mat tr t = oppClass mat tr k)
     (hgood : ∀ f ∈ S, GoodPrefix (k := k) mat tr X SX SU f)
     (hlev : ∀ f ∈ S, ∀ i, projU (GenX.xin X (GenX.resGen mat tr X k f)) SU i i ≤ 1 / 2)
-    {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F)
-    (h12 : ∀ f ∈ S, ∀ i, MemLp (condF mat tr X SX SU F f i) 12 (gaussianReal 0 1)) {Mb η : ℝ} (hη : 0 < η)
-    (hM : ∀ f ∈ S, (n : ℝ)⁻¹ * ∑ i, ∫ z, |condF mat tr X SX SU F f i z| ^ 12 ∂gaussianReal 0 1 ≤ Mb) :
+    {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F) (s : ℕ)
+    (hm : ∀ f ∈ S, ∀ i, MemLp (condF mat tr X SX SU F f i) (4 * s + 4 : ℕ) (gaussianReal 0 1)) {Mb η : ℝ} (hη : 0 < η)
+    (hM : ∀ f ∈ S, (n : ℝ)⁻¹ * ∑ i, ∫ z, |condF mat tr X SX SU F f i z| ^ (4 * s + 4) ∂gaussianReal 0 1 ≤ Mb) :
     Limits.weightLaw n (k + 1) (initCol ⁻¹' S ∩ {E | η ≤ |(n : ℝ)⁻¹ *
       ∑ i, (F (GenX.resGen mat tr X (k + 1) E i) - condK mat tr X SX SU F (initCol E) i)|}) ≤
-      ENNReal.ofReal (concG Mb η / n ^ 2) := by
+      ENNReal.ofReal (concG s Mb η / n ^ s) := by
   have hT : MeasurableSet (initCol ⁻¹' S ∩ {E | η ≤ |(n : ℝ)⁻¹ *
       ∑ i, (F (GenX.resGen mat tr X (k + 1) E i) - condK mat tr X SX SU F (initCol E) i)|}) :=
     ((measurable_initCol n k) hS).inter (measurableSet_le measurable_const (measurable_const.mul
@@ -107,7 +108,7 @@ theorem cond_fluct_le {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S)
   · obtain ⟨-, -, -, hD, -, -⟩ := hgood f hf
     refine (measure_mono fun e he => ?_).trans (stdPi_projected_le (g := fun i z => condF mat tr X SX SU F f i z)
       (projU_transpose _ _) (projU_mul_self _ _ hD)
-      (hlev f hf) (fun i => measurable_condF_left hF f i) (h12 f hf) hη (hM f hf))
+      (hlev f hf) s (fun i => measurable_condF_left hF f i) (hm f hf) hη (hM f hf))
     simp only [Set.mem_preimage, Set.mem_inter_iff, Set.mem_ofPred_eq, initCol_snocCol] at he ⊢
     simpa only [resGen_snocCol_row (p := (f, e)) hSX hSU hf (hgood f hf), condK, condF] using he.2
   · refine le_of_eq_of_le (measure_mono_null (fun e he => ?_) measure_empty) bot_le

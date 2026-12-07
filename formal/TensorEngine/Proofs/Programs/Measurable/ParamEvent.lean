@@ -3,8 +3,8 @@
    For a Borel test F of the class at k + 1 and η > 0, with q_* > 0: on the structural event intersected with
    the Gram and cross-Gram seeds at the tolerance of `exists_param_tol`, {P L_F ≤ μL_F + 1}, {P H_F ≤ μH_F + 1} and
    {n ≥ N_F} ((5.30)), the scales σ_i = s_n√(1 − ℓ_i) lie in [s_*/2, 2s_*] and ‖a_n − a_*‖ + |σ_i − s_*| ≤ η/L̄ ((5.32)–
-   (5.33)), so (1/n)Σ_i |K_i − F_*(u_i)| ≤ η by (4.14) ((5.34)); the new-coordinate tests are in L¹² with average
-   twelfth moment ≤ H̄ (4.13). This event has rate n⁻² ((5.31), `exists_param_event`). -/
+   (5.33)), so (1/n)Σ_i |K_i − F_*(u_i)| ≤ η by (4.14) ((5.34)); for a given order s the new-coordinate tests are in
+   L^(4s+4) with average moment of that order ≤ H̄ (4.13). This is a rate event ((5.31), `exists_param_event`). -/
 import TensorEngine.Proofs.Programs.Measurable.EventSucc
 import TensorEngine.Proofs.Programs.Measurable.ParamError
 
@@ -31,21 +31,21 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
   {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a)) (hT : TestClass mat tr σ φ T)
 include hφm hT
 
-/-- **The test-specific event** (P76 (5.30)–(5.34)): for q_* > 0, a Borel test F of the class and η > 0, prefix
-    events of rate n⁻² on which the prefix is good with leverages ≤ ½, the new-coordinate tests are in L¹² with
-    average twelfth moment ≤ H̄, and the parameter error (1/n)Σ_i |K_i − F_*(u_i)| is ≤ η. -/
+/-- **The test-specific event** (P76 (5.30)–(5.34)): for q_* > 0, a Borel test F of the class, an order s and η > 0,
+    rate events on which the prefix is good with leverages ≤ ½, the new-coordinate tests are in L^(4s+4) with
+    average moment of that order ≤ H̄, and the parameter error (1/n)Σ_i |K_i − F_*(u_i)| is ≤ η. -/
 theorem exists_param_event {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ k)) {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F)
-    (hFT : T (k + 1) F) {η : ℝ} (hη : 0 < η) :
+    (hFT : T (k + 1) F) (s : ℕ) {η : ℝ} (hη : 0 < η) :
     ∃ (S : ∀ n, Set (Fin n → Fin k → ℝ)) (Hb : ℝ), RateEvent k S ∧ ∀ n, ∀ g ∈ S n,
       GoodPrefix mat tr (rowX σ φ) (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
         (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) g ∧
       (∀ i, projU (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k g))
         (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) i i ≤ 1 / 2) ∧
       (∀ i, MemLp (condF mat tr (rowX σ φ) (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
-        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) F g i) 12 (gaussianReal 0 1)) ∧
+        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) F g i) (4 * s + 4 : ℕ) (gaussianReal 0 1)) ∧
       (n : ℝ)⁻¹ * ∑ i, ∫ z, |condF mat tr (rowX σ φ) (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
-        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) F g i z| ^ 12 ∂gaussianReal 0 1 ≤ Hb ∧
+        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) F g i z| ^ (4 * s + 4) ∂gaussianReal 0 1 ≤ Hb ∧
       (n : ℝ)⁻¹ * ∑ i, |condK mat tr (rowX σ φ) (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
         (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) F g i
           - smoothStar mat tr σ φ (limLaw mat tr σ φ k) F (GenX.resGen mat tr (rowX σ φ) k g i)| ≤ η := by
@@ -57,7 +57,7 @@ theorem exists_param_event {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
   set s₀ := √(qStar mat tr σ φ ν)
   have hs₀ : 0 < s₀ := Real.sqrt_pos.2 hq
   set B := ‖a₀‖ + 1
-  obtain ⟨Hf, Lf, hHm, hHT, hLm, hLT, hL0, henv⟩ := hT.envelope hF hFT B (s₀ / 2) (2 * s₀) (by positivity)
+  obtain ⟨Hf, Lf, hHm, hHT, hLm, hLT, hL0, henv⟩ := hT.envelope hF hFT (4 * s + 4) B (s₀ / 2) (2 * s₀) (by positivity)
   set Lb := ∫ u, Lf u ∂ν + 1
   have hLb : 0 < Lb := by
     have : 0 ≤ ∫ u, Lf u ∂ν := integral_nonneg hL0

@@ -68,28 +68,23 @@ def vardim_moment_free_modes_reindex_identity : Prop :=
     (Q : VardimReal.PLProgram S T L p) (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop),
     ProgramsModes.RowModel.MeanModes.{u} (ProgramsModes.historyRowModel S T c ρ (n ∘ s))
 
-/-- TP3's modes [X:11-32], [X:89-96] and [X:103-116] for every bounded Borel test of square NETSOR⊤ (any reuse of each matrix in either orientation) with Borel polynomially bounded nonlinearities, with the limit row law μ_K of P76 (2.4). The executed rows are exchangeable. For every bounded Borel ψ the average converges to E_μ_K ψ in every finite L^r, r ≥ 1, and the single-row means converge uniformly in the row index, so each row's law converges setwise (stronger than convergence in law, [X:89-96]). Under any coupling, the conditional averages given any sequence of sub-σ-algebras B_n converge in L¹ and almost surely, extending the fixed sub-σ-algebra of [X:24]. Any fixed number of distinct rows converges jointly in law to iid μ_K rows, uniformly over the selected indices. That μ_K is the law of TP3's Z is a separate result. The program has no initial vectors 𝒱; Gaussian 𝒱 encodes exactly, since a spare matrix applied to the constant vector (φ_k ≡ 1) gives iid N(0, σ_k²) coordinates that later nonlinearities combine linearly. Each step k has its own σ_k, more general than TP3's per-matrix σ_W.
+/-- TP3's conjecture `conj:NetsorTMeanConvergence` [X:80] for square NETSOR⊤ (any reuse of each matrix in either orientation): `thm:NetsorTMeanConvergence` [X:11-32], with [X:89-96] and [X:103-116], for every polynomially bounded test, with limit μ_K (identified with TP3's Z for pseudo-Lipschitz φ, below). The nonlinearities are Borel with |φ_k(u)| ≤ A(1 + ‖u‖)^p (TP3's |φ(x)| ≤ C‖x‖^p + c [N:190] up to constants and integer p; TP3 states no measurability), and so are the tests ψ. The executed rows are exchangeable. For every such ψ the average converges to E_μ_K ψ in every finite L^r, r ≥ 1 (TP3 states L¹), and the single-row means converge uniformly in the row index, so each row's law converges setwise (stronger than convergence in law, [X:89-96]). Under any coupling, the conditional averages given any sequence of sub-σ-algebras B_n converge in L¹ and almost surely, extending the fixed sub-σ-algebra of [X:24]. Any fixed number of distinct rows converges jointly in law to iid μ_K rows, uniformly over the selected indices. With 𝒱 encoded as below, this contains `thm:NetsorTMeanConvergenceLinearlyBounded` [X:50-71] (linearly bounded φ, quadratically bounded ψ; TP3 [X:40] prints both bounds one-sided, 9a#11) and the bounded and pseudo-Lipschitz cases. The limit is the row law μ_K of P76 (2.4); that it is the law of TP3's Z is `netsor_measurable_pl_limit` for pseudo-Lipschitz φ and on paper otherwise. The proof uses P76 Theorem A at every polynomial rate and Gaussian operator-norm tails, not the sub-Weibull tails TP3 expects [X:83-85]. The program has no initial vectors 𝒱; Gaussian 𝒱 encodes exactly, since a spare matrix applied to the constant vector (φ_k ≡ 1) gives iid N(0, σ_k²) coordinates that later nonlinearities combine linearly. Each step k has its own σ_k, more general than TP3's per-matrix σ_W.
     Used by: No rule consumes this claim. -/
 def netsor_measurable_modes_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
     (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, Programs.Measurable.PolyBounded (φ k)) (K : ℕ),
     ProgramsModes.RowModel.Modes.{u} (ProgramsModes.measurableRowModel mat tr σ hφm K)
-      {f : (Fin K → ℝ) → ℝ | Measurable f ∧ ∃ C, ∀ x, |f x| ≤ C}
-
-/-- TP3 `thm:NetsorTMeanConvergenceLinearlyBounded` [X:50-71] for square NETSOR⊤ (any transposes) with Borel nonlinearities |φ(u)| ≤ C(1 + ‖u‖) and every Borel test |ψ(x)| ≤ C(1 + ‖x‖²), with the limit row law μ_K. The bounds are two-sided: TP3 [X:40] prints them one-sided, the linear bound in ℓ¹ and the quadratic one as a sum of squares (9a#11); the sup norm changes only the constants. Every mode of `netsor_measurable_modes` holds for these tests: L^r convergence of the averages for every finite r ≥ 1, uniform single-row means, conditional L¹ and almost-sure convergence under any coupling and any B_n (TP3 states one fixed conditioning), and distinct rows jointly in law to iid μ_K rows. The program has no initial vectors 𝒱; Gaussian 𝒱 encodes exactly, since a spare matrix applied to the constant vector (φ_k ≡ 1) gives iid N(0, σ_k²) coordinates that later nonlinearities combine linearly. Each step k has its own σ_k, more general than TP3's per-matrix σ_W.
-    Used by: No rule consumes this claim. -/
-def netsor_measurable_quad_modes_identity : Prop :=
-  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
-    (hφm : ∀ k, Measurable (φ k)) (K : ℕ) (hφ : ∀ k, ∃ C, ∀ u, |φ k u| ≤ C * (1 + ‖u‖)),
-    ProgramsModes.RowModel.Modes.{u} (ProgramsModes.measurableRowModel mat tr σ hφm K)
-      {f : (Fin K → ℝ) → ℝ | Measurable f ∧ ∃ C, ∀ x, |f x| ≤ C * (1 + ‖x‖ ^ 2)}
-
-/-- TP3's conjecture `conj:NetsorTMeanConvergence` [X:79-85] (mean convergence for every polynomially bounded test) for pseudo-Lipschitz nonlinearities: in square NETSOR⊤ (any transposes), every Borel test with |ψ(x)| ≤ A(1 + ‖x‖)^p has every mode of `netsor_measurable_modes`, with the limit row law μ_K (hφm follows from hφ and only fixes the model). The conjecture with Borel polynomially bounded nonlinearities remains open. The program has no initial vectors 𝒱; Gaussian 𝒱 encodes exactly, since a spare matrix applied to the constant vector (φ_k ≡ 1) gives iid N(0, σ_k²) coordinates that later nonlinearities combine linearly. Each step k has its own σ_k, more general than TP3's per-matrix σ_W.
-    Used by: No rule consumes this claim. -/
-def netsor_pl_poly_modes_identity : Prop :=
-  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
-    (hφm : ∀ k, Measurable (φ k)) (K : ℕ) (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p),
-    ProgramsModes.RowModel.Modes.{u} (ProgramsModes.measurableRowModel mat tr σ hφm K)
       {f : (Fin K → ℝ) → ℝ | Measurable f ∧ Programs.Measurable.PolyBounded f}
+
+/-- φ_0 = 1 and φ_k(u) = 𝟏{u_0 > 0}(1 + u_0²) (k ≥ 1) are Borel and polynomially bounded (A = 1, p = 2); φ_1 is discontinuous, so not pseudo-Lipschitz, and not linearly bounded, so outside TP3 [X:50-71]. For the program with one matrix used forward then transposed (g⁰ = W1/√n, g¹ = Wᵀφ_1(g⁰)/√n), every Borel polynomially bounded test of the rows (g⁰_i, g¹_i) has every mode of `netsor_measurable_modes`.
+    Used by: non-vacuity of `netsor_measurable_modes` beyond linearly bounded and pseudo-Lipschitz nonlinearities. -/
+def netsor_measurable_modes_witness_identity : Prop :=
+  let φ : (k : ℕ) → (Fin k → ℝ) → ℝ :=
+    fun k u => if h : 0 < k then (if 0 < u ⟨0, h⟩ then 1 + u ⟨0, h⟩ ^ 2 else 0) else 1
+  ∃ hφm : ∀ k, Measurable (φ k), (∀ k, Programs.Measurable.PolyBounded (φ k)) ∧ ¬ Continuous (φ 1) ∧
+    (¬ ∃ C, ∀ u, |φ 1 u| ≤ C * (1 + ‖u‖)) ∧
+    ProgramsModes.RowModel.Modes.{u} (ProgramsModes.measurableRowModel (fun _ : ℕ => (0 : Fin 1))
+        (fun k => decide (k = 1)) (fun _ => 1) hφm 2)
+      {f : (Fin 2 → ℝ) → ℝ | Measurable f ∧ Programs.Measurable.PolyBounded f}
 
 end TensorEngine

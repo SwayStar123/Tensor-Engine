@@ -908,8 +908,8 @@ theorem diagonal_joint_moments (X : SquareDraw P M)
     let bad (n : ℕ) := Programs.matsLaw M n {G | ε ≤ |avg n G - c|}
     change (∑' n, bad (n + 1)) ≠ ∞
     have hrate : Rate.InvSqRate bad :=
-      Programs.Measurable.netsor_measurable_master_rate (mat := mat) (tr := tr) (σ := σ)
-        hφm hφ hfm hfb hε
+      (Programs.Measurable.netsor_measurable_master_rate (mat := mat) (tr := tr) (σ := σ)
+        hφm hφ hfm hfb hε).invSqRate
     exact ne_top_of_le_ne_top (Rate.invSq_summable (fun _ => prob_le_one) hrate)
       (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective bad)
   refine ⟨hlim, ?_⟩

@@ -62,8 +62,8 @@ theorem integral_limLaw_eq_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.Pseu
   have hφb : ∀ k, PolyBounded (φ k) := fun k =>
     PolyBounded.of_pseudoLipschitz (Exists.choose_spec (Exists.choose_spec (hφ k)))
   exact eq_of_invSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n)
-    (fun ε hε => netsor_measurable_master_rate hφm hφb hψ.continuous.measurable
-      (PolyBounded.of_pseudoLipschitz hψ) hε)
+    (fun ε hε => (netsor_measurable_master_rate hφm hφb hψ.continuous.measurable
+      (PolyBounded.of_pseudoLipschitz hψ) hε).invSqRate)
     (fun ε hε => (ProgramsAS.netsor_general_master_as.{0} mat tr σ φ hφ K ψ L p hψ).1 ε hε)
 
 /-- **μ_K is the law of Z = `zG K θ*` ξ** for pseudo-Lipschitz φ. -/

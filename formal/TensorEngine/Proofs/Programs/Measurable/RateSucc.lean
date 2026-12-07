@@ -2,10 +2,11 @@
 
    For a Borel test f of a test class T at k + 1, F_* = K_f(a_*, √q_*) is a Borel prefix test in T with
    μ_k F_* = μ_(k+1) f ((2.4)). If q_* > 0, the error split (5.36) bounds the deviation by the failure of the
-   test-specific event (5.31), the conditional fluctuation 𝒢(H̄, η)/n² ((5.35), `cond_fluct_le`) and the prefix rate of
-   F_* at η = ε/3 ((5.37), `rate_succ_pos`). If q_* = 0, the new row is (u_i, c_*ᵀY(u_i)) on Ω_k almost surely, so
-   P_(k+1) f = P_k F_* there ((5.9), `rate_succ_zero`). Hence the invariant passes from k to k + 1
-   (`prefixInvariant_succ`) and holds at every prefix length (`prefixInvariant_all`). -/
+   test-specific event (5.31) at order s, the conditional fluctuation 𝒢(s, H̄, η)/nˢ ((5.35), `cond_fluct_le`) and the
+   prefix rate of F_* at η = ε/3 ((5.37), `rate_succ_pos`), for every s. If q_* = 0, the new row is
+   (u_i, c_*ᵀY(u_i)) on Ω_k almost surely, so P_(k+1) f = P_k F_* there ((5.9), `rate_succ_zero`). Hence the
+   invariant passes from k to k + 1 (`prefixInvariant_succ`) and holds at every prefix length
+   (`prefixInvariant_all`). -/
 import TensorEngine.Proofs.Programs.Measurable.ParamEvent
 
 open Finset MeasureTheory ProbabilityTheory
@@ -30,26 +31,27 @@ include hφm hT
 theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ k)) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
     (hfT : T (k + 1) f) {ε : ℝ} (hε : 0 < ε) :
-    Rate.InvSqRate fun n => Limits.weightLaw n (k + 1) (devEvent mat tr σ φ (k + 1) n f ε) := by
+    Rate.FastRate fun n => Limits.weightLaw n (k + 1) (devEvent mat tr σ φ (k + 1) n f ε) := fun s => by
   set ν := limLaw mat tr σ φ k
   set η := ε / 3
   have hη : 0 < η := by positivity
   have hηe : ε = 3 * η := by
     simp only [η]
     ring
-  obtain ⟨S, Hb, ⟨hSm, CS, hCS, hS⟩, hprop⟩ := exists_param_event hφm hT hI hq hf hfT hη
+  obtain ⟨S, Hb, ⟨hSm, hSr⟩, hprop⟩ := exists_param_event hφm hT hI hq hf hfT s hη
+  obtain ⟨CS, hCS, hS⟩ := hSr s
   set Fs := smoothStar mat tr σ φ ν f
   have hFm : Measurable Fs := measurable_smoothStar hφm hf
-  obtain ⟨CF, hCF, hFr⟩ := hI.rate Fs hFm (hT.smoothStar_mem hf hfT) η hη
+  obtain ⟨CF, hCF, hFr⟩ := hI.rate Fs hFm (hT.smoothStar_mem hf hfT) η hη s
   have hμ := hT.integral_limLaw_succ hφm hf hfT
-  refine ⟨CS + ENNReal.ofReal (concG Hb η) + CF, by simp [hCS, hCF], fun n hn => ?_⟩
+  refine ⟨CS + ENNReal.ofReal (concG s Hb η) + CF, by simp [hCS, hCF], fun n hn => ?_⟩
   set Fl := initCol ⁻¹' S n ∩ {E | η ≤ |(n : ℝ)⁻¹ * ∑ i, (f (GenX.resGen mat tr (rowX σ φ) (k + 1) E i) -
     condK mat tr (rowX σ φ) (retained mat tr σ φ ν (cls mat tr k)) (retained mat tr σ φ ν (oppClass mat tr k)) f
       (initCol E) i)|}
-  have hfl : Limits.weightLaw n (k + 1) Fl ≤ ENNReal.ofReal (concG Hb η / n ^ 2) :=
+  have hfl : Limits.weightLaw n (k + 1) Fl ≤ ENNReal.ofReal (concG s Hb η / n ^ s) :=
     cond_fluct_le (meas_rowX hφm) (hSm n) (fun j hj => (mem_retained_iff.1 hj).imp_right And.left)
       (fun t ht => (mem_retained_iff.1 ht).imp_right And.left)
-      (fun g hg => (hprop n g hg).1) (fun g hg => (hprop n g hg).2.1) hf (fun g hg => (hprop n g hg).2.2.1) hη
+      (fun g hg => (hprop n g hg).1) (fun g hg => (hprop n g hg).2.1) hf s (fun g hg => (hprop n g hg).2.2.1) hη
       fun g hg => (hprop n g hg).2.2.2.1
   have hsub : devEvent mat tr σ φ (k + 1) n f ε ⊆
       (initCol ⁻¹' S n)ᶜ ∪ Fl ∪ initCol ⁻¹' devEvent mat tr σ φ k n Fs η := by
@@ -81,21 +83,22 @@ theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
       ≤ Limits.weightLaw n (k + 1) (initCol ⁻¹' S n)ᶜ + Limits.weightLaw n (k + 1) Fl
         + Limits.weightLaw n (k + 1) (initCol ⁻¹' devEvent mat tr σ φ k n Fs η) :=
         (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _))
-    _ ≤ CS / (n : ℝ≥0∞) ^ 2 + ENNReal.ofReal (concG Hb η) / (n : ℝ≥0∞) ^ 2 + CF / (n : ℝ≥0∞) ^ 2 := by
+    _ ≤ CS / (n : ℝ≥0∞) ^ s + ENNReal.ofReal (concG s Hb η) / (n : ℝ≥0∞) ^ s + CF / (n : ℝ≥0∞) ^ s := by
         rw [weightLaw_initCol_compl (hSm n), weightLaw_initCol_preimage hFsm]
-        exact add_le_add (add_le_add (hS n hn) (hfl.trans (Rate.ofReal_div_sq _ (by omega)).le)) (hFr n hn)
+        exact add_le_add (add_le_add (hS n hn) (hfl.trans (Rate.ofReal_div_pow _ (by omega) s).le)) (hFr n hn)
     _ = _ := by rw [ENNReal.add_div, ENNReal.add_div]
 
 /-- **The rate at k + 1 for q_* = 0** (P76 (5.9)): P_(k+1) f = P_k F_* on Ω_k almost surely. -/
 theorem rate_succ_zero {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
     (hq : qStar mat tr σ φ (limLaw mat tr σ φ k) = 0) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
     (hfT : T (k + 1) f) {ε : ℝ} (hε : 0 < ε) :
-    Rate.InvSqRate fun n => Limits.weightLaw n (k + 1) (devEvent mat tr σ φ (k + 1) n f ε) := by
-  obtain ⟨Ω, A, hA, hΩm, hΩ, hac⟩ := hI.event
+    Rate.FastRate fun n => Limits.weightLaw n (k + 1) (devEvent mat tr σ φ (k + 1) n f ε) := fun s => by
+  obtain ⟨Ω, hΩm, hΩr, hac⟩ := hI.event
+  obtain ⟨A, hA, hΩ⟩ := hΩr s
   have hint := hT.integrable_resStar_sq (k := k) hφm
   set Fs := smoothStar mat tr σ φ (limLaw mat tr σ φ k) f
   have hFm : Measurable Fs := measurable_smoothStar hφm hf
-  obtain ⟨CF, hCF, hFr⟩ := hI.rate Fs hFm (hT.smoothStar_mem hf hfT) ε hε
+  obtain ⟨CF, hCF, hFr⟩ := hI.rate Fs hFm (hT.smoothStar_mem hf hfT) ε hε s
   have hμ := hT.integral_limLaw_succ hφm hf hfT
   have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) hφm k
   have hFz : ∀ u, Fs u = f (zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) (limLaw mat tr σ φ k) u) := fun u => by
@@ -123,7 +126,7 @@ theorem rate_succ_zero {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k)
         + Limits.weightLaw n (k + 1) (initCol ⁻¹' devEvent mat tr σ φ k n Fs ε) := by
         rw [← resGen_zero_col_null hφm (hac n) hint hq]
         exact (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _))
-    _ ≤ A / (n : ℝ≥0∞) ^ 2 + CF / (n : ℝ≥0∞) ^ 2 := by
+    _ ≤ A / (n : ℝ≥0∞) ^ s + CF / (n : ℝ≥0∞) ^ s := by
         rw [weightLaw_initCol_compl (hΩm n), add_zero,
           weightLaw_initCol_preimage (measurableSet_devEvent (meas_rowX (σ := σ) hφm) hFm ε)]
         exact add_le_add (hΩ n hn) (hFr n hn)
@@ -137,8 +140,8 @@ theorem prefixInvariant_succ {k : ℕ} (hI : PrefixInvariant mat tr σ φ T k) :
     · exact rate_succ_zero hφm hT hI hq.symm hf hfT hε
     · exact rate_succ_pos hφm hT hI hq hf hfT hε⟩
 
-/-- **The invariant at every prefix length** (P76 §5.8): Ω_k with rate n⁻², restricted absolute continuity, and the
-    C/n² rate for every Borel test of the class T of the resampled rows. -/
+/-- **The invariant at every prefix length** (P76 §5.8): Ω_k with rate n⁻ˢ, restricted absolute continuity, and the
+    rate n⁻ˢ for every Borel test of the class T of the resampled rows, for every s. -/
 theorem prefixInvariant_all : ∀ k, PrefixInvariant mat tr σ φ T k
   | 0 => prefixInvariant_zero mat tr σ φ T
   | k + 1 => prefixInvariant_succ hφm hT (prefixInvariant_all k)
