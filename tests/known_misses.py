@@ -57,14 +57,16 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-_ALPHA_POST = ("the first step reads m at init (n^-1/2): m dalpha leads alpha0 dm at alpha0 = 0.01; alpha's lr n^0 is "
-               "derived under sign-coherent steps (cumulative movement Theta(t lr)) and confirmed over 30 steps, the "
-               "step-one check compares trained-scale exponents (todo O21)")
-_ALPHA_PRE = ("enc.0.attn: fn's own step on the pre rows is null (copies), dm is the input's n^-1/2 change; the others "
-              "not separated (findings 2026-12-01)")
-_ROUTER = ("not a refutation of the rule (findings 2026-12-02): the router's own step (-0.26, the declared P_eff's -0.30 "
-           "off by 2.6-8.9 SE) plus its input's change through the init weight (n^-1/2, no lr in it); listed until the "
-           "own step's P_eff is derived and a check reads a row led by its input's change (todo O21)")
+_P442 = ("P442 (findings 2026-12-07): the whole use change has several sources and no growth certificate, so it "
+         "bounds neither side (now undetermined); ")
+_ALPHA_POST = (_P442 + "alpha's lr is judged on its own term m0 dalpha (step one: n^-1/2, its fault lr x width^-1/2; "
+               "the trained n^0 rests on sign-coherent steps, confirmed over 30 steps by a cumulative run no one-step "
+               "check judges); listed until that check has run and passes with its plant's power (todo O21)")
+_ALPHA_PRE = (_P442 + "the lr is judged on its own term (enc.0.attn: fn's own step on the pre rows is null, copies; "
+              "the others not separated, findings 2026-12-01); listed until that check has run and passes with its "
+              "plant's power (todo O21)")
+_ROUTER = (_P442 + "its own term dW x0 is the identifying check and misses the declared P_eff's -0.30 by 2.6-8.9 SE "
+           "(findings 2026-12-02, open): listed until the own step's P_eff is derived and that check passes (todo O21)")
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 

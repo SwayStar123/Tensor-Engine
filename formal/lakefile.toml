@@ -17,7 +17,7 @@ name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
          "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
-         "TensorEngine.Rules.Protocol"]
+         "TensorEngine.Rules.Protocol", "TensorEngine.Proofs.Core.Slope"]
 
 # The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
 # `Axioms.LrTransferTwoStepCert`, from `Claim.library`). Not a default target: `TensorEngine` does not import it.

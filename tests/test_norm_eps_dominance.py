@@ -1914,7 +1914,7 @@ def test_a_class_probe_reads_the_branch_at_its_own_endpoints(monkeypatch):
         return [h], {}, {"scaled": [h]}
     groups, decayed = ([{"params": [model.weight], "lr": 1e-3, "weight_decay": wd}] for wd in (0.0, 1.0))
     _, _, probed = validate._class_changes(model, {id(model.weight): "W_in"}, parameterize(d, ADAM), groups,
-                                           decayed, probe, {}, d.graph)
+                                           decayed, probe, {}, frozenset(), d.graph)
     assert probed == {("step", "W_in"): set(), ("decay", "W_in"): {"norm"}}
 
 

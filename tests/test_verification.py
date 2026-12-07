@@ -1,5 +1,6 @@
 """Each emitted coefficient's verification status (`tensor_engine.verification`): its weakest link, never stronger than
 what its derivation read."""
+import math
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -118,6 +119,21 @@ def test_executed_misses_are_the_failing_checks_of_a_run():
               for q, name, measured in (("delta", "W_out", 1.0), ("param", "W_out", 1.0), ("delta", "h", 0.0))]
     found = validate.misses(checks, 0.25)
     assert len(found) == 2 and {line.split()[0] for line in found} == {"delta", "param"}
+
+
+def test_an_undetermined_check_is_unchecked_never_a_miss(mlp):
+    """An undetermined row (no exponent compared) is reported apart with its obligation and charges no coefficient;
+    a refuted premise stays a miss."""
+    d, rules = mlp
+    failing = validate.Check("delta", "W_out", 0.0, 1.0, 0.01, 8)
+    open_row = validate.Check("delta", "h", math.nan, -0.4, 0.01, 8, undetermined="its change has several sources")
+    refuted = replace(open_row, name="g", refuted="a premise the run refutes")
+    assert validate.misses([failing, open_row, refuted], 0.25) == [str(failing), str(refuted)]
+    assert validate.unchecked([failing, open_row, refuted]) == [str(open_row)]
+    found = lint(d.source, SGD, derivation=d, unchecked=validate.unchecked([open_row]))
+    assert [(f.params, f.reason) for f in found if f.kind == "conformance unchecked"] == [((), str(open_row))]
+    assert not [f for f in found if f.kind == "conformance"]
+    assert verification.failed(rules, validate.misses([open_row], 0.25)) == dict(rules)
 
 
 def test_lint_reports_the_coefficients_a_conformance_run_fails(mlp):
