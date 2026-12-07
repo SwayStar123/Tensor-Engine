@@ -98,9 +98,18 @@ def file_of(nodeid):
     return nodeid.split("::", 1)[0]
 
 
-# files whose tests share no process state (each derivation-golden shard derives on its own): scheduled, timed and
-# capped test by test
-PER_TEST = frozenset({"tests/test_behaviour_dump.py"})
+# files over one worker's share whose tests share no costly process state (derivations are shared on disk,
+# `tests/derive_cache.py`): scheduled, timed and capped test by test
+PER_TEST = frozenset({
+    "tests/test_behaviour_dump.py",
+    "tests/test_conformance.py",
+    "tests/test_conformance_coverage_replica.py",
+    "tests/test_damped.py",
+    "tests/test_lineage.py",
+    "tests/test_plants.py",
+    "tests/test_rule_findings_grid.py",
+    "tests/test_rulecheck_differential_attributes_core.py",
+})
 # files whose tests share process state by their first parameter (a conformance case's runs): a unit per first
 # parameter id (up to its first "-"), and one for the tests without parameters
 BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
