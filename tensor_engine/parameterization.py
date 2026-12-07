@@ -436,7 +436,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and lr wd is one horizon for every group; "init" holds the random-walk radius. A
-    zero-init weight under "init" falls back to "update".
+    zero-init weight, or a step above its init, under "init" holds the step's scale as "update" does.
     Under "update", a group whose step share is below 1 keeps the horizon reading and states its box without ``run``;
     with it, `decay_reading.readings` chooses. Weight-relative steps and gradient-coupled L2 keep their own decay.
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a

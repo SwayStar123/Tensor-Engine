@@ -392,6 +392,7 @@ GRADIENT_NOISE_SCALE = Claim(
 
 WEIGHT_DECAY_EQUILIBRIUM = Claim(
     name="weight_decay_equilibrium",
+    bounds=Bounds.EXACT,
     used_by=("calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
@@ -420,6 +421,10 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "W-independent gradients; its use in training, where gradients depend on W, is an "
                "assumption. For rho_d = kappa r^d (d >= 1), 0 <= r < 1, "
                "K_a = 1 + 2 kappa a r/(1-a r). "
+               "No decay holds a radius below the long-run step: by (a), (d) r*^2 = step^2 / (1 - a^2) >= step^2, so "
+               "the engine reads step / radius <= 1 only (exponent <= 0), where (b) pins eta lambda on both sides: "
+               "eta U < r0 along a negative exponent, and at exponent 0 the base-constant condition 0 < lr wd < 1 "
+               "(assumptions.DECAY_STEP_STATIONARITY). "
                "Exponent reading: the radius is the weight's entry scale sigma and step = eta U sqrt(K), the "
                "long-run step; U sqrt(K) is the total update contribution (TUC; Kosson et al.) norm for linear "
                "filters. K = Theta(1) is proved for W-independent i.i.d. mean zero gradients through a fixed-beta filter "
