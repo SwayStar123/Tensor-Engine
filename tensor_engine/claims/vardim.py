@@ -880,12 +880,14 @@ VARDIM_FEEDBACK_FORWARD_RATE = Claim(
     statement=(
         "For forward jointly pseudo-Lipschitz feedback programs (no transposes; moment maps read by the inputs, "
         "matrix reuse allowed, constant initial vectors), the limit scalars and the class-row limit E f(α, Z_ρ) are "
-        "the same at every positive ratio vector ρ (P72 (25): forward hats have unit scale and no reverse "
-        "correction; induction over the moments). So the moving centre of vardim_feedback_balanced_rate is the one "
-        "ratio-free value classRowLimit T 1: on each balanced box the deviation from it has probability "
-        "O((min n)^-s) at every order s. Against TP3 [A:366-379] (whose setup [A:311] needs converging ratios): "
-        "stronger for forward programs, no ratio limit and no rank stability; weaker, pseudo-Lipschitz maps, a "
-        "balanced box, constant initial vectors, a rate in probability."
+        "the same at every positive ratio vector ρ (our derivation: the frozen moment-free program of a forward "
+        "program has a ratio-free limit, `realLimit_eq_one`, and induction over the moments carries this to the "
+        "feedback scalars). So the "
+        "moving centre of vardim_feedback_balanced_rate is the one ratio-free value classRowLimit T 1: on each "
+        "balanced box the deviation from it has probability O((min n)^-s) at every order s. Against TP3's "
+        "pseudo-Lipschitz NETSOR⊤⁺ VarDim theorem [A:366-379] (setup [A:311]: converging ratios n/m → ρ; rank "
+        "stability): for forward programs no ratio limit and no rank stability are needed; the mode differs, a "
+        "tail rate in probability on balanced boxes rather than almost-sure convergence; constant initial vectors."
     ),
     terms=(),
     lean_identity="""
@@ -1376,7 +1378,7 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
         "stronger (uniform over the whole width lattice, no ratio or summability condition), narrower (maps and "
         "tests continuous a.e. under the limit law; TP1's controlled class asks no continuity, and a Borel "
         "controlled test discontinuous on a set of positive limit mass fails even under this coupling, tp1 9a#13, "
-        "proved on paper only; Gaussian input rows only with pseudo-Lipschitz maps, "
+        "sketched, unproved; Gaussian input rows only with pseudo-Lipschitz maps, "
         "vardim_gaussian_shared_innovations_as) and differently coupled: TP1's product space "
         "[L:4102-4113] makes it false (vardim_slow_min_not_as)."
     ),
@@ -1579,7 +1581,7 @@ VARDIM_CONTROLLED_AS_POLY_PROFILES = Claim(
         "order-((D + 1)(|C| − 1) + 2) tail, polynomially many profiles per minimum width). Versus TP1 [L:3771, "
         "L:3811]: the a.s. mode holds on this polynomial-ratio sub-lattice, not on the whole lattice, where it fails "
         "for a bounded Borel test even under shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} "
-        "(tp1 §9a#13, proved on paper only)."
+        "(tp1 §9a#13, sketched, unproved)."
     ),
     terms=(),
     lean_identity=_BOREL_PROGRAM.format(cls=_BOREL_CLASSES[1]) + f"""

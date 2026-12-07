@@ -45,9 +45,6 @@ lemma integrable_expEnv (m j : ℕ) : Integrable (expEnv (k := k) m j) (stdPi k)
   TPCor.RowProgram.controlled_integrable_stdPi (continuous_expEnv m j).measurable
     (controlled_exp _ (zero_lt_one.trans_le (one_le_envExp j)) (envExp_lt_two j))
 
-lemma one_le_expEnv (m j : ℕ) (u : Fin k → ℝ) : 1 ≤ expEnv m j u :=
-  Real.one_le_exp (mul_nonneg (Nat.cast_nonneg m) (Real.rpow_nonneg (norm_nonneg u) _))
-
 /-- A controlled bound with nonnegative constants is dominated by one envelope of the family. -/
 lemma le_expEnv {A B β : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B) (hβ0 : 0 ≤ β) (hβ : β < 2) :
     ∃ (A' : ℝ) (m j : ℕ), ∀ u : Fin k → ℝ, A * Real.exp (B * ‖u‖ ^ β) ≤ A' * expEnv m j u := by

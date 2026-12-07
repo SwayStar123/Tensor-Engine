@@ -33,7 +33,7 @@ theorem alpha_eq_one (hf : S.Forward T) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c)
     -- The frozen program has the matrix data of S, so it is forward below b.
     exact realLimit_eq_one (S.freeze _) (fun k hk => hf k (hk.trans hb)) hρ _ _
 
-/-- P72 (25) with moment feedback: a forward program's class-row limit does not depend on the ratios. -/
+/-- With moment feedback, a forward program's class-row limit does not depend on the ratios (our derivation). -/
 theorem classRowLimit_eq_one (hf : S.Forward T) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (c : C)
     (f : (Fin (T + T) → ℝ) → ℝ) : S.classRowLimit T ρ c f = S.classRowLimit T (fun _ => 1) c f := by
   have hα : (fun b : Fin T => S.alpha ρ b) = fun b : Fin T => S.alpha (fun _ => 1) b :=
