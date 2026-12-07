@@ -20,7 +20,6 @@ from collections import Counter
 from contextlib import contextmanager
 from fractions import Fraction
 from functools import partial
-from itertools import product
 from typing import Callable, NamedTuple
 from unittest import mock
 
@@ -626,11 +625,9 @@ SIGNATURE_CONFIGURATIONS, UNCALLED_BUILDERS, LITERAL_MEMBERS = _signature_config
 CONFIGURATIONS = (
     SIGNATURE_CONFIGURATIONS
     | {_act_name(fn, before): partial(_act, fn, before) for fn in ACTIVATIONS for before in _act_inputs(fn)}
-    # the even-parity half of the decay x beta x shared x erase product: every value of each factor, and every pair of
-    # values of any two, still appears in some configuration
     | {f"delta_rule-beta{beta}-{decay}-shared{shared}-erase{erase}": partial(_delta_rule, beta, decay, shared, erase)
-       for i, decay in enumerate(("none", "bounded_channel", "bounded_head", "linear_channel"))
-       for beta, shared, erase in product((True, False), repeat=3) if (i + beta + shared + erase) % 2 == 0})
+       for beta in (True, False) for decay in ("none", "bounded_channel", "bounded_head", "linear_channel")
+       for shared in (False, True) for erase in (True, False)})
 # configurations refused for a reason their builder or the derivation gives (not an attainment-table gap)
 REFUSED = {
     "zero.zero[as built]": "identically zero at every step",          # a norm of an exact zero: an exact saddle
