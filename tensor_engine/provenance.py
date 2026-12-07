@@ -1593,6 +1593,7 @@ def built_parts(d) -> list[BuiltPart]:
     uses = contractions(graph)
     if not uses:
         return []
+    # no regime stated here: the shares' sweeps; the evaluation at the derived shares states its own (`solve._resolved`)
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
