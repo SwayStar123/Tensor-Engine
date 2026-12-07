@@ -18,7 +18,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine.errors import DerivationError
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules, write_parity
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
 from tensor_engine.solve import DerivationError, evaluate
@@ -696,17 +696,21 @@ def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_r
     values the graph does not hold, is read as the same in every block (the coherent upper bound: the attained init sum
     reads the buffers differing, and ln_f's division by the bound is stated); the stream itself is not shown either, and
     is stated. The buffered write's mean-zero part (W_l's) sits beside a per-layer buffer, which the parity reads as
-    independent of W_l: stated, conservatively, though here the buffer only adds (`writes mean zero over depth`)."""
+    independent of W_l: stated, conservatively, though here the buffer only adds (`writes mean zero over depth`). A part
+    read as mean zero is stated too unless the verified core certifies the write (`write_parity.certified`)."""
     g = _split_write(kind)
     op = g.tensors["res"].producer
     mean = roles.write_means(g, op)[id(op.inputs[1])]
     assert mean.carries == carries
     assert (op.output.name in roles.mean_zero_writes(g)) == mean_zero
+    expected = [why for why, holds in ((unproved, unproved is not None),
+                                       (roles.UNCERTIFIED, mean.rest == roles.MEAN_ZERO
+                                        and write_parity.certified(g, op) is None)) if holds]
     why = roles.unproved_writes(g).get("res")
-    assert (why is None) == (unproved is None) and (unproved is None or unproved in why), why
+    assert (why is None) == (not expected) and all(e in why for e in expected), why
     d = derive_for(g, ADAM)
     stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
-    assert bool(stated) == (unproved is not None)
+    assert bool(stated) == bool(expected)
     buffered = kind == "buffer"
     assert roles.buffered_parts(g) == (["res"] if buffered else [])
     assert any(s.name == "per-layer buffers coincide" for s in d.stated) == buffered

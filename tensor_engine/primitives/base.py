@@ -1278,7 +1278,7 @@ class Primitive:
         wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
         return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
 
-    # executes no divisor that can vanish whatever its inputs (`tests/test_soundness.py` checks it against `run`)
+    # defined at every real input: no vanishing divisor, no log or root of a value that can reach 0
     total: bool = False         # Top: may be undefined somewhere, so no mean is certified through it (`write_parity`)
 
     def defined(self, op: Op) -> bool:

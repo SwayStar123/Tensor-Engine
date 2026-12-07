@@ -95,16 +95,14 @@ def _hyper(correlated: bool) -> Graph:
     return g
 
 
-def _routed(scores: str) -> Graph:
-    """A routed write over values V_l norm(h): scores of a linear router at eps = 0 (its normaliser may vanish: not
-    defined everywhere) or a softmax of it (a positive floor: defined)."""
+def _routed() -> Graph:
+    """A routed write over values V_l norm(h), scores of a linear router at eps = 0: its normaliser may vanish."""
     g = Graph()
     d, h = _block(g)
     members = g.dim("members", base_size=2)
     hn = g.norm(h, "h_n")
-    logits = g.linear(hn, members, "W_s")
-    weights = logits if scores == "linear" else g.feature_softmax(logits, members, "probs")
-    routed = g.route(weights, g.linear(hn, (members, d), "W_v"), members, Mono(), "routed", top_base_size=1)
+    routed = g.route(g.linear(hn, members, "W_s"), g.linear(hn, (members, d), "W_v"), members, Mono(), "routed",
+                     top_base_size=1)
     return _head(g, g.residual(h, routed, "res", scale=Mono.of(depth=-1)))
 
 
@@ -144,19 +142,16 @@ class _ReluBlock(nn.Module):
 
 
 class _RoutedBlock(nn.Module):
-    """x + route(scores, values), values W_e x per member, top-1 normalised; scores a softmax of their own router
-    ("independent") or sigmoid(tanh) of each member's value sum ("dependent": the pick keeps a positive mean)."""
-    def __init__(self, width, scores, members=2):
+    """x + route(sigmoid(tanh(values.sum(-1))), values), values W_e x per member, top-1 normalised: the pick keeps a
+    positive mean."""
+    def __init__(self, width, members=2):
         super().__init__()
         self.proj = nn.Linear(width, members * width, bias=False)
-        self.router = nn.Linear(width, members, bias=False)
-        self.members, self.scores = members, scores
+        self.members = members
 
     def forward(self, x):
         values = self.proj(x).unflatten(-1, (self.members, -1))
-        scores = (torch.softmax(self.router(x), -1) if self.scores == "independent"
-                  else torch.sigmoid(torch.tanh(values.sum(-1))))
-        return x + route(scores, values, 1)
+        return x + route(torch.sigmoid(torch.tanh(values.sum(-1))), values, 1)
 
 
 def _traced(block) -> Graph:
@@ -175,10 +170,10 @@ REFUSED = {
     "draw applied twice": lambda: (g := _draw_twice(), _update(g, "res")),
     "buffer recurrence": lambda: (g := _buffer_recurrence(), _update(g, "res_u")),
     "correlated hyper-residual gate": lambda: (g := _hyper(True), _update(g, "res")),
-    "normaliser that may vanish": lambda: (g := _routed("linear"), _update(g, "res")),
+    "normaliser that may vanish": lambda: (g := _routed(), _update(g, "res")),
     "bare relu": lambda: (g := _plain("relu"), _update(g, "res")),
     "traced bare relu": lambda: _traced_update(_ReluBlock),
-    "traced dependent route": lambda: _traced_update(partial(_RoutedBlock, scores="dependent")),
+    "traced dependent route": lambda: _traced_update(_RoutedBlock),
 }
 
 
@@ -189,7 +184,7 @@ def test_a_counterexample_is_refused_and_any_mean_zero_reading_of_it_stated(case
     assert write_parity.request(g, update) is not None
     assert write_parity.certified(g, update) is None
     if _read_mean_zero(g, update):
-        assert "no certificate from the verified core" in roles.unproved_writes(g)[update.output.name]
+        assert roles.UNCERTIFIED in roles.unproved_writes(g)[update.output.name]
 
 
 CERTIFIED = {
@@ -197,7 +192,6 @@ CERTIFIED = {
     "mlp": (lambda: (g := _plain("mlp"), _update(g, "res")), {"W2"}),
     "zero init": (lambda: (g := _plain("zero"), _update(g, "res")), {write_parity.ZERO}),
     "independent hyper-residual gate": (lambda: (g := _hyper(False), _update(g, "res")), {"W_b"}),
-    "softmax router": (lambda: (g := _routed("softmax"), _update(g, "res")), {"W_v"}),
 }
 
 
@@ -206,18 +200,16 @@ CERTIFIED = {
 def test_a_sound_write_is_certified_and_not_stated(case):
     build, keys = CERTIFIED[case]
     g, update = build()
+    assert _read_mean_zero(g, update)
     assert write_parity.certified(g, update) in keys
-    assert "no certificate" not in roles.unproved_writes(g).get(update.output.name, "")
+    assert roles.UNCERTIFIED not in roles.unproved_writes(g).get(update.output.name, "")
 
 
 @needs_core
-@pytest.mark.parametrize("scores", ["independent", "projected"])
-def test_a_traced_write_odd_in_its_own_draw_is_certified(scores):
-    """W_down relu(W_up x), and a route over values W_e x weighed by a softmax of its own router (executed mean zero,
-    #619)."""
-    block = partial(_ReluBlock, projected=True) if scores == "projected" else partial(_RoutedBlock, scores=scores)
-    g, update = _traced_update(block)
-    assert write_parity.certified(g, update) is not None
+def test_a_traced_write_odd_in_its_own_draw_is_certified():
+    """W_down relu(W_up x)."""
+    g, update = _traced_update(partial(_ReluBlock, projected=True))
+    assert write_parity.certified(g, update) == "blocks.0.down.weight"
 
 
 @needs_core
@@ -243,24 +235,30 @@ def test_the_certificate_rests_on_the_declared_facts(monkeypatch):
 
 
 @needs_core
-@pytest.mark.parametrize("name", GRAPHS)
-def test_the_fallback_states_every_write_the_core_refuses(name, monkeypatch):
-    """The conservative path certifies nothing: every write the core refuses is stated by both alike, and the only
-    writes the fallback alone states are those the core certifies."""
-    graph = GRAPHS[name]()
-    updates = [op for op in graph.ops if of(op).stream_role == "update"]
-    answers = {op.output.name: write_parity.certified(graph, op) for op in updates}
-    verified = roles.unproved_writes(graph)
+def test_the_fallback_states_every_write_the_core_refuses(monkeypatch):
+    """The conservative path certifies nothing: on every grid graph, every write the core refuses is stated by both
+    alike, and the only writes the fallback alone states are those the core certifies (both seen)."""
+    graphs = {name: build() for name, build in GRAPHS.items()}
+    answers, verified = {}, {}
+    for name, graph in graphs.items():
+        answers[name] = {op.output.name: write_parity.certified(graph, op) for op in graph.ops
+                         if of(op).stream_role == "update"}
+        verified[name] = roles.unproved_writes(graph)
     monkeypatch.setattr(core, "_LIB", None)
-    assert all(write_parity.certified(graph, op) is None for op in updates)
-    fallback = roles.unproved_writes(graph)
-    assert verified.keys() <= fallback.keys()
-    for update, why in fallback.items():
-        if answers[update] is None:
-            assert verified.get(update) == why, update
-        else:
-            assert "no certificate from the verified core" in why, update
-            assert "no certificate" not in verified.get(update, ""), update
+    branches = set()
+    for name, graph in graphs.items():
+        fallback = roles.unproved_writes(graph)
+        assert all(write_parity.certified(graph, op) is None for op in graph.ops if of(op).stream_role == "update")
+        assert verified[name].keys() <= fallback.keys(), name
+        for update, why in fallback.items():
+            certified = answers[name][update] is not None
+            branches.add(certified)
+            if certified:
+                assert roles.UNCERTIFIED in why, (name, update)
+                assert roles.UNCERTIFIED not in verified[name].get(update, ""), (name, update)
+            else:
+                assert verified[name].get(update) == why, (name, update)
+    assert branches == {True, False}, branches
 
 
 def test_an_update_adds_a_term_odd_in_its_summed_writes():

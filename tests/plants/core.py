@@ -86,6 +86,8 @@ PLANTS = {
                                                   lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
     "tensor_engine.write_parity:_ask": Plant(lambda: _parity_answer("error bad request"),
                                             lambda: _parity_answer("ok none"), raises=core.CoreError),
-    "tensor_engine.write_parity:_read": Plant(lambda: write_parity._read("odd"), lambda: write_parity._read("odd W"),
-                                             raises=core.CoreError),
+    "tensor_engine.write_parity:_read": (
+        Plant(lambda: write_parity._read("odd W"), lambda: write_parity._read("zero"), raises=core.CoreError),
+        Plant(lambda: write_parity._read("odd param%09W"), lambda: write_parity._read("none"),
+              fired=lambda name: name == "W", silent=lambda name: name is None)),
 }
