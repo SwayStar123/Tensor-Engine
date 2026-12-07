@@ -1498,15 +1498,13 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         raise FrontendError(f"axis 'width': two distinct widths needed, got {tuple(widths)}")
     if objective is not None and not isinstance(objective, Objective):
         raise TypeError(f"objective must be an Objective, e.g. tensor_engine.MSE or CROSS_ENTROPY, not {objective!r}")
-    build_with_keywords = axes is not None
-    axes = axes or {"width": tuple(widths)}
-
-    def call(config):
-        """A build, run once as built (the buffers its first forward writes recorded: `_state_restored`)."""
-        model = build(**config) if build_with_keywords else build(config["width"])
-        with torch.no_grad(), _fixed_rng(4), _state_restored(model):
-            model(*example(model))
-        return model
+    if axes is None:
+        axes = {"width": tuple(widths)}
+        call = lambda config: build(config["width"])  # noqa: E731
+        build_with_keywords = False
+    else:
+        call = lambda config: build(**config)  # noqa: E731
+        build_with_keywords = True
     base = {a: v[0] for a, v in axes.items()}
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
     initial = {name: value.detach().clone() for name, value in built[None].named_buffers(remove_duplicate=False)}
@@ -1529,7 +1527,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         so a build traced twice would name them unlike the others."""
         own = vars(model).keys() | model._buffers.keys()
         with _fixed_rng(3):         # the builds' draws and examples stay those of a trace that never asks for it
-            gm = _symbolic_trace(model, example(model))
+            inputs = example(model)
+            _run_as_built(model, inputs)
+            gm = _symbolic_trace(model, inputs)
         for name in (vars(model).keys() | model._buffers.keys()) - own:
             delattr(model, name)
         return gm
@@ -1558,6 +1558,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         redraw = call(base)
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
+    for m, inputs in zip(models, examples):
+        _run_as_built(m, inputs)
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
         gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     def block_of(node):
@@ -1876,6 +1878,18 @@ def _state_restored(model: nn.Module):
                 tensor.data.copy_(value)        # the same storage: views of it stay views
             else:
                 tensor.data = value
+
+
+def _run_as_built(model: nn.Module, inputs: tuple) -> None:
+    """``model``'s first forward (before any trace of it), eager on copies of ``inputs``: the buffers it writes recorded
+    (`_state_restored`), all of them where it raises (the trace reports the failure)."""
+    if model in _WRITTEN:
+        return
+    try:
+        with torch.no_grad(), _fixed_rng(4), _state_restored(model):
+            model(*(x.clone() if isinstance(x, torch.Tensor) else x for x in inputs))
+    except Exception:
+        _WRITTEN.setdefault(model, set()).update(name for name, _ in model.named_buffers(remove_duplicate=False))
 
 
 def _same_tensor(tensor: torch.Tensor, saved: torch.Tensor | None) -> bool:
