@@ -7,6 +7,7 @@
 """
 import itertools
 import math
+import re
 from fractions import Fraction
 
 import pytest
@@ -59,8 +60,8 @@ def _with_terms(claim, terms):
 def test_area_and_claim_names():
     assert AREA == "Compression"
     assert [c.name for c in CLAIMS] == ["block_softmax_weights", "block_softmax_derivative", "convex_mean_plus_noise",
-                                        "pooled_base_lower", "sink_softmax_normalisation", "keymask_restriction", "keymask_visible_counts",
-                                        "keymask_attending_counts"]
+                                        "pooled_base_lower", "sink_softmax_normalisation", "keymask_restriction",
+                                        "keymask_hidden_diagonal", "keymask_visible_counts", "keymask_attending_counts"]
 
 
 def test_readings():
@@ -70,6 +71,7 @@ def test_readings():
     assert CONVEX_MEAN_PLUS_NOISE.exponent(size=n, mean=v, noise=v) == [v, v - n / 2]
     assert SINK_SOFTMAX_NORMALISATION.exponent(keys=k) == [-k]
     assert KEYMASK_RESTRICTION.exponent(x=v) == [v]
+    assert C.KEYMASK_HIDDEN_DIAGONAL.exponent(x=k, overlap=v) == [k + v]
     assert KEYMASK_VISIBLE_COUNTS.exponent(seq=k, ratio=n) == [k - n]
     assert KEYMASK_ATTENDING_COUNTS.exponent(window=n, queries=k) == [n, k]
 
@@ -262,7 +264,9 @@ def test_lean_templates_fill(claim):
     for template in templates:
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
-    assert "Ops." not in claim.lean_identity                        # self-contained Mathlib statements
+    # Mathlib statements, or on executed ops bridged to the reals (`OpsReal`), imported with the area
+    used = set(re.findall(r"\bOps\.(\w+)", claim.lean_identity))
+    assert used <= {"contract", "linear"} and (not used or "TensorEngine.Ops" in C.LEAN_IMPORTS), used
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     for i, term in enumerate(claim.terms):
         for name, _ in term:
