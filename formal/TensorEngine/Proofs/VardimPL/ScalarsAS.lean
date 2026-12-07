@@ -447,7 +447,7 @@ theorem classAverage_random_scalars (P : FeedbackPLProgram S T L p) (hρ : ∀ a
     ProgramsAS.ae_tendsto_of_summable (fun ε hε => Rate.invSq_summable (fun m => by
       have := (classRowModel (S.setScalars c₀) T cl ρ n).law_prob m
       exact prob_le_one)
-      (ProgramsModes.classAverage_complete (P.setScalars c₀) hρ hn cl f Lf pf hf ε hε)) ℙ W hW hlaw
+      (ProgramsModes.classAverage_complete (P.setScalars c₀) hρ hn cl f ⟨Lf, pf, hf⟩ ε hε)) ℙ W hW hlaw
   have hK : ∀ᵐ ω ∂ℙ, ∀ K : ℕ, ∀ᶠ m in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ ‖c₀‖ + 1 →
       |(∑ i : Fin (n m cl), f (classRows (S.setScalars c) T cl (n m) (W m ω) i)) / n m cl -
         clipAvg S T cl f (K + 1) c (n m) (W m ω)| ≤ D / (K + 1) :=

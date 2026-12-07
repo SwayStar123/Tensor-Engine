@@ -122,34 +122,44 @@ theorem ClassSeeds.average_sub_le (N : C → ℕ) (q : E.Sample N) (c : C)
     (Finset.sum_le_sum fun i _ => h _ _)) (Nat.cast_nonneg _)
 
 omit [DecidableEq C] [Fintype C] in
-/-- Averages that are monotone in the test and converge a.s. on joint tests also converge on a.s. convergent
-    external parameters. -/
+/-- Averages monotone in the test whose PL tests track bounded targets a.s. also track them on tests PL in external
+    Θ_m → Θ₀ a.s., at the frozen Θ₀. -/
 theorem ParamRowPL.ae_tendsto {Ω : Type*} [MeasurableSpace Ω] {Pr : Measure Ω}
     {A : ℕ → Ω → ((Fin T → ℝ) → (Fin T → ℝ) → ℝ) → ℝ}
     (hA : ∀ m ω {f g w : (Fin T → ℝ) → (Fin T → ℝ) → ℝ} {K : ℝ},
       (∀ μ u, |f μ u - g μ u| ≤ K * w μ u) → |A m ω f - A m ω g| ≤ K * A m ω w)
-    {lim : ((Fin T → ℝ) → (Fin T → ℝ) → ℝ) → ℝ}
-    (h : ∀ f, JointRowPL f → ∀ᵐ ω ∂Pr, Tendsto (fun m => A m ω f) atTop (𝓝 (lim f)))
-    {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ)
-    (hΘ : ∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀))
+    (ℓ : ℕ → ((Fin T → ℝ) → (Fin T → ℝ) → ℝ) → ℝ)
+    (hℓ : ∀ f, JointRowPL f → IsBoundedUnder (· ≤ ·) atTop (fun m => ‖ℓ m f‖))
+    (h : ∀ f, JointRowPL f → ∀ᵐ ω ∂Pr, Tendsto (fun m => A m ω f - ℓ m f) atTop (𝓝 0))
+    {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ) (hΘ : ∀ᵐ ω ∂Pr, Tendsto (fun m => Θ m ω) atTop (𝓝 Θ₀))
     {f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ} (hf : ParamRowPL f) :
-    ∀ᵐ ω ∂Pr, Tendsto (fun m => A m ω (f (Θ m ω))) atTop (𝓝 (lim (f Θ₀))) := by
+    ∀ᵐ ω ∂Pr, Tendsto (fun m => A m ω (f (Θ m ω)) - ℓ m (f Θ₀)) atTop (𝓝 0) := by
   obtain ⟨K, e, hgap⟩ := hf.gap
   let g : (Fin T → ℝ) → (Fin T → ℝ) → ℝ :=
     fun μ u => (1 + ‖(Fin.append μ u : Fin (T + T) → ℝ)‖) ^ (e + 1)
   have hg : JointRowPL g := ⟨_, _, by
     simpa only [g, Fin.append_castAdd_natAdd] using Limits.pseudoLipschitz_one_add_norm_pow (k := T + T) e⟩
   filter_upwards [hΘ, h _ (hf.freeze Θ₀), h g hg] with ω hθ h0 hw
-  -- The parameter factor vanishes while the weighted row average converges.
-  have hK : Tendsto (fun m => K * (2 * (1 + ‖Θ m ω‖ + ‖Θ₀‖)) ^ e * ‖Θ m ω - Θ₀‖ * A m ω g) atTop
-      (𝓝 0) := by
+  -- The weighted row average stays within a bounded distance of its bounded target.
+  have hb : IsBoundedUnder (· ≤ ·) atTop (fun m => ‖A m ω g‖) := by
+    obtain ⟨b₁, h₁⟩ := hw.norm.isBoundedUnder_le
+    obtain ⟨b₂, h₂⟩ := hℓ g hg
+    refine isBoundedUnder_of_eventually_le (a := b₁ + b₂) ?_
+    filter_upwards [eventually_map.1 h₁, eventually_map.1 h₂] with m hm₁ hm₂
+    calc
+      _ = ‖(A m ω g - ℓ m g) + ℓ m g‖ := by rw [sub_add_cancel]
+      _ ≤ _ := (norm_add_le _ _).trans (add_le_add hm₁ hm₂)
+  -- The parameter factor vanishes while the weighted row average stays bounded.
+  have hθ₀ : Tendsto (fun m => K * (2 * (1 + ‖Θ m ω‖ + ‖Θ₀‖)) ^ e * ‖Θ m ω - Θ₀‖) atTop (𝓝 0) := by
     have hn0 : Tendsto (fun m => ‖Θ m ω - Θ₀‖) atTop (𝓝 0) := tendsto_iff_norm_sub_tendsto_zero.1 hθ
     have hA := ((((tendsto_const_nhds (x := (1 : ℝ))).add hθ.norm).add
       (tendsto_const_nhds (x := ‖Θ₀‖))).const_mul 2).pow e
-    simpa using ((tendsto_const_nhds (x := K)).mul hA |>.mul hn0).mul hw
+    simpa using (tendsto_const_nhds (x := K)).mul hA |>.mul hn0
+  have hK : Tendsto (fun m => K * (2 * (1 + ‖Θ m ω‖ + ‖Θ₀‖)) ^ e * ‖Θ m ω - Θ₀‖ * A m ω g) atTop (𝓝 0) :=
+    hθ₀.zero_mul_isBoundedUnder_le hb
   have hdiff : Tendsto (fun m => A m ω (f (Θ m ω)) - A m ω (f Θ₀)) atTop (𝓝 0) :=
     squeeze_zero_norm (fun m => (Real.norm_eq_abs _).trans_le (hA m ω fun μ u => hgap _ _ μ u)) hK
-  simpa only [sub_add_cancel, zero_add] using hdiff.add h0
+  simpa only [sub_add_sub_cancel, add_zero] using hdiff.add h0
 
 /-- TP3 PL VarDim⁺ [A:366-379] (9a#16) with initial vectors, proportional schedules only: InvSqRate and a.s. -/
 theorem cdc_plus_initial_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.body.MomentPL T)
@@ -182,7 +192,7 @@ theorem cdc_plus_initial_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.
         (fun m W => E.encoded.feedbackAverage (n m) W T c (fun μ u => f μ (E.decode c u)))
         (∫ h, f (fun b => α b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T)) :=
       (CvI.congr (classRowModel_average ρ c n _)
-        (ProgramsModes.classAverage_complete PE hρ hn c _ Lg pg hg)).congr_lim
+        (ProgramsModes.classAverage_complete PE hρ hn c _ ⟨Lg, pg, hg⟩)).congr_lim
         (classRowModel_feedbackHats (S := E.encoded) ρ c n fun μ u => f μ (E.decode c u))
     exact E.transfer_invSq ρ hρ hn (fun N q => E.average N q c f)
       (fun N => E.measurable_average P N c f hf.continuous) (CvI.congr (fun m W => (E.average_sample _ W c f).symm) hc)
@@ -196,9 +206,14 @@ theorem cdc_plus_initial_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.
   refine ⟨havg, hmom, fun Pr q hq hlaw => ?_⟩
   have has (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) (hf : JointRowPL f) :=
     ProgramsAS.ae_tendsto_of_invSq (havg c f hf) Pr q hq hlaw
-  exact ⟨has, ProgramsAS.ae_all_tendsto_of_invSq (fun b hb => hmom b hb) Pr q hq hlaw, fun Θ Θ₀ hΘ c f hf =>
-    ParamRowPL.ae_tendsto (A := fun m ω => E.average (n m) (q m ω) c)
-      (fun m ω _ _ _ _ h => E.average_sub_le _ _ c h) (has c) Θ Θ₀ hΘ hf⟩
+  refine ⟨has, ProgramsAS.ae_all_tendsto_of_invSq (fun b hb => hmom b hb) Pr q hq hlaw, fun Θ Θ₀ hΘ c f hf => ?_⟩
+  -- The target does not move, so it is bounded.
+  filter_upwards [ParamRowPL.ae_tendsto (A := fun m ω => E.average (n m) (q m ω) c)
+    (fun m ω _ _ _ _ h => E.average_sub_le _ _ c h)
+    (fun _ f => ∫ h, f (fun b => α b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T))
+    (fun _ _ => isBoundedUnder_const) (fun f hf => (has c f hf).mono fun _ h => tendsto_sub_nhds_zero_iff.2 h)
+    Θ Θ₀ hΘ hf] with ω h
+  exact tendsto_sub_nhds_zero_iff.1 h
 
 /-- TP2 BP-like VarDim⁺ [F:577-636] (9a#22), PL form, proportional schedules only: InvSqRate and a.s. -/
 theorem cdc_bplike_plus_master_as (P : FeedbackPLProgram E.body T L p) (hT : E.body.MomentPL T)

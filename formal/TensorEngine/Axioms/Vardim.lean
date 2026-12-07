@@ -53,6 +53,12 @@ namespace TensorEngine
 #print axioms uniform_tight_empirical_abs_power_identity_holds
 #print axioms cdc_bplike_plus_master_real_ratios_identity_holds
 #print axioms cdc_bplike_plus_witness_identity_holds
+#print axioms vardim_feedback_initial_balanced_rate_identity_holds
+#print axioms vardim_feedback_initial_as_of_summable_identity_holds
+#print axioms vardim_feedback_initial_as_balanced_profiles_identity_holds
+#print axioms vardim_feedback_initial_as_of_ratio_identity_holds
+#print axioms vardim_feedback_initial_bplike_law_identity_holds
+#print axioms vardim_feedback_initial_witness_identity_holds
 #print axioms VardimReal.ClassSeeds.bplike_of_signed
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy

@@ -134,12 +134,17 @@ theorem random_scalars_as (P : FeedbackPLProgram E.body T L p) (hρ : ∀ c, 0 <
       (fun μ u => f μ ((E.setScalars c₀).decode c u))]
     exact hω.congr fun m => (classRowModel_average (S := E.encoded.setScalars (inputMask D (θ m ω))) ρ c n
       (fun μ u => f μ (E.decode c u)) m (W m ω)).trans (E.average_setScalars (θ m ω) (n m) (W m ω) c f).symm
-  refine ⟨havg, ?_, fun Θ Θ₀ hΘ c f hf => ParamRowPL.ae_tendsto
+  refine ⟨havg, ?_, fun Θ Θ₀ hΘ c f hf => ?_⟩
+  · filter_upwards [moment_random_scalars PE hρ hn (inputMask D c₀) Pr W hW hlaw _ hθm] with ω hω b hb
+    rw [hE₀]
+    exact (hω ⟨b, hb⟩).congr fun m => (E.moment_setScalars (θ m ω) (n m) (W m ω) hb.le).symm
+  -- The target does not move, so it is bounded.
+  filter_upwards [ParamRowPL.ae_tendsto
     (A := fun m ω => (E.setScalars (θ m ω)).average (n m) (E.sample (n m) (W m ω)) c)
-    (fun m ω _ _ _ _ h => (E.setScalars (θ m ω)).average_sub_le _ _ c h) (havg c) Θ Θ₀ hΘ hf⟩
-  filter_upwards [moment_random_scalars PE hρ hn (inputMask D c₀) Pr W hW hlaw _ hθm] with ω hω b hb
-  rw [hE₀]
-  exact (hω ⟨b, hb⟩).congr fun m => (E.moment_setScalars (θ m ω) (n m) (W m ω) hb.le).symm
+    (fun m ω _ _ _ _ h => (E.setScalars (θ m ω)).average_sub_le _ _ c h)
+    (fun _ f => (E.setScalars c₀).frozenLimit ρ c f) (fun _ _ => isBoundedUnder_const)
+    (fun f hf => (havg c f hf).mono fun _ h => tendsto_sub_nhds_zero_iff.2 h) Θ Θ₀ hΘ hf] with ω h
+  exact tendsto_sub_nhds_zero_iff.1 h
 
 end ClassSeeds
 
