@@ -695,8 +695,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - HiGHS (18 % of DeepSeek: desiderata lexicographic solves, atlas regions): cold by design, a warm basis may return
     another optimal vertex;
   - the replica trace (about 10 s a shard) is optimizer-independent (`trace` takes none), but golden shards are
-    separate scheduling units (`tests/conftest.py` `split_units`) and the traced graph does not pickle (a local lambda in
-    `frontend._Builder.embedding_module`).
+    separate scheduling units (`tests/conftest.py` `split_units`) and the traced graph does not pickle (a local
+    lambda in `frontend._Builder.embedding_module`).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
