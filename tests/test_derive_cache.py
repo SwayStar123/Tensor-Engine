@@ -9,6 +9,7 @@ import pytest
 
 from tensor_engine import ADAM, derive_for, solve
 from tensor_engine.exponents import _counter, search_budget
+from tensor_engine.rulelang.semantics import record_branches
 from tensor_engine.model_zoo.models import mlp
 from tests import derive_cache, disk_cache
 
@@ -41,7 +42,7 @@ def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_
     assert pristine.intact()
 
 
-def test_an_open_engine_log_or_budget_leaves_the_engine_not_pristine():
+def test_an_observer_or_an_open_budget_leaves_the_engine_not_pristine():
     pristine = derive_cache.pristine
     _counter()        # the step meter a derive sets and keeps
     assert pristine.intact()
@@ -49,6 +50,13 @@ def test_an_open_engine_log_or_budget_leaves_the_engine_not_pristine():
         assert not pristine.intact()
     with search_budget(10):
         assert not pristine.intact()
+    with record_branches():
+        assert not pristine.intact()
+    sys.setprofile(lambda *args: None)
+    try:
+        assert not pristine.intact()
+    finally:
+        sys.setprofile(None)
     assert pristine.intact()
 
 

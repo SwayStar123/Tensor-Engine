@@ -1804,7 +1804,6 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
 
 
 def _walked_bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
-    """`_bases` computed, upstream tensors first."""
     from . import of
     plain: dict[Tensor, Base | None] = {}
     under: dict[Tensor, Base | None] = {}

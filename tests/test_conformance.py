@@ -56,6 +56,7 @@ from tests import bands
 from tests.cached import cache, copied
 from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.known_misses import listed
+from tests.lean_runner import LAKE
 from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
@@ -1982,11 +1983,12 @@ PRIMCHECKED = {"shortconv": "tests/test_lean_differential_recurrence.py::test_sh
 
 
 def retired(kind) -> bool:
-    """A case retires once every claim its kind declares is Lean-credited and its op is primcheck-checked (CLAUDE.md)."""
+    """A case retires once every claim its kind declares is Lean-credited and its op is primcheck-checked (CLAUDE.md):
+    in a run that has Lean, where that check runs."""
     from tensor_engine import claims
     from tensor_engine.verification import credited
     declared = primitives.PRIMITIVES[kind].claims
-    return kind in PRIMCHECKED and bool(declared) and all(credited(getattr(claims, c).name) for c in declared)
+    return LAKE is not None and kind in PRIMCHECKED and bool(declared) and all(credited(getattr(claims, c).name) for c in declared)
 
 
 def test_a_retired_case_names_a_differential_test_that_exists():

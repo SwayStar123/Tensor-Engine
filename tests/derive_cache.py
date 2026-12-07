@@ -73,9 +73,10 @@ def rewrapped(now, before) -> bool:
 class Pristine:
     """The engine's module and class bindings as imported (kept alive, compared by identity), no engine module,
     class or container patched through the test runner's monkeypatch or `mock.patch.dict` (`watch`: also a name
-    added), every engine `ContextVar` at its import-time value (no log, memo or probe of a caller's open), no
-    `sys.monitoring` tool watching (a plant's or a branch recorder's), the suite's steering variables (`variables`)
-    and torch's default dtype: a call made otherwise is not a function of its input alone, or is observed."""
+    added), every engine `ContextVar` at its import-time value (no log, memo or probe of a caller's open) and no
+    search budget or branch recording open, no profile, trace or `sys.monitoring` tool watching, the suite's steering
+    variables (`variables`) and torch's default dtype: a call made otherwise is not a function of its input alone, or
+    is observed."""
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
@@ -182,11 +183,12 @@ class Pristine:
         return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")}
 
     def intact(self) -> bool:
-        torch, monitoring, exponents = (sys.modules.get("torch"), getattr(sys, "monitoring", None),
-                                        sys.modules.get("tensor_engine.exponents"))
+        torch, monitoring = sys.modules.get("torch"), getattr(sys, "monitoring", None)
+        exponents, semantics = sys.modules.get(f"{ENGINE}.exponents"), sys.modules.get(f"{ENGINE}.rulelang.semantics")
         if self.patching or self.variables() != self.environ or (
                 torch is not None and torch.get_default_dtype() is not torch.float32) or any(     # torch's own default
-                monitoring is not None and monitoring.get_tool(tool) is not None for tool in range(6)) or any(
+                monitoring is not None and monitoring.get_tool(tool) is not None for tool in range(6)) or (
+                sys.getprofile() or sys.gettrace() or semantics is not None and semantics._recording) or any(
                 var.get(None) is not value for var, value in self.contexts.items()) or (
                 exponents is not None and exponents.search_steps_remaining() is not None):
             return False
