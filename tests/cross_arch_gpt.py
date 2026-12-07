@@ -1,7 +1,6 @@
 """The plain and factorised query graphs shared by the architecture matching tests."""
 from tensor_engine.objectives import CROSS_ENTROPY
 import pickle
-from dataclasses import replace
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.graph import POSITION_INDEX
@@ -38,9 +37,6 @@ def build_gpt_setup(latent: bool) -> bytes:
     graph = _gpt(1, latent=latent)
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    # Materialize the local builder's result and discard the process-local identity cache and row memo.
-    derivation = replace(derivation, desiderata_built=derivation.desiderata, desiderata_builder=None,
-                         row_floors=None)
     return pickle.dumps((graph, derivation, rules))
 
 

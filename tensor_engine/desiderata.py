@@ -129,15 +129,13 @@ class Desideratum:
 
 
 class DesiderataReport:
-    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`, `desiderata_builder`,
-    `desiderata_built`, `uniqueness_report` are declared there): what the derivation says about the desiderata."""
+    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`, `desiderata_built`,
+    `uniqueness_report` are declared there): what the derivation says about the desiderata."""
 
     @property
     def desiderata(self) -> tuple[Desideratum, ...]:
         """The requirements beyond stability (`Assumptions.desiderata`) over the final solve's LP variables: the LP
         rows of `uniqueness` are the final solve's; these are what its solutions must also satisfy."""
-        if self.desiderata_built is None:
-            self.desiderata_built = self.desiderata_builder() if self.desiderata_builder else ()
         return self.desiderata_built
 
     def uniqueness(self):

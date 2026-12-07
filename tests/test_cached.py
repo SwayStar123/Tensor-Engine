@@ -64,7 +64,11 @@ def _walk_alike(original, ours, theirs, seen):
     seen[id(original)] = (id(ours), id(theirs))
     assert (ours is original) == (theirs is original)
     if isinstance(original, dict):
-        assert list(map(type, ours)) == list(map(type, theirs)) == list(map(type, original))
+        assert list(map(type, ours)) == list(map(type, theirs))
+        if not ours and original:   # a memo whose copies start empty (`solve.IdMemo`)
+            assert type(original).__reduce__ is not dict.__reduce__
+            return
+        assert list(map(type, ours)) == list(map(type, original))
         for k, a, b in zip(original, ours, theirs):
             _walk_alike(k, a, b, seen)
         for k, a, b in zip(original.values(), ours.values(), theirs.values()):
