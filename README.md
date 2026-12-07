@@ -179,8 +179,8 @@ Every coefficient says how it is verified (`Rule.verification`; exported as each
 (some claim it reads has no Lean credit), `stated` (it rests on named assumptions or the derivation's unresolved
 issues), `conformance-failed` (an executed check misses: `validate.misses` of a conformance run, applied by
 `verification.failed` or `lint(..., conformance=...)`) or `undetermined`. An undetermined check is never a miss:
-`validate.unchecked` lists it with its named obligation, and `lint(..., unchecked=...)` reports it apart. `verification.summary(rules)` prints the
-counts per level and the parameters at each.
+`validate.unchecked` lists it with its named obligation, and `lint(..., unchecked=...)` reports it apart.
+`verification.summary(rules)` prints the counts per level and the parameters at each.
 
 For a hand-built IR, the same path starts with a `Graph`:
 
