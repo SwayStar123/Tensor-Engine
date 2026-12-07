@@ -90,12 +90,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at Θ(1) scores is refused earlier, with no gate branch.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
-  - limit identifications (G5a, G1): TP1 / TP2 Borel N(μ, Σ) (proved in `TPCor`, stated by no master claim),
-    TP3 Borel Ż (eq:ExpectationPartialDer), TP4 Def 7.3 for `Program.limit`;
-  - non-PL test modes (G6);
   - VarDim random initial scalars together with initial vectors beyond proportional schedules (G1, G9);
   - VarDim Borel limit with Gaussian inputs as the explicit N(μ^𝒞, Σ^𝒞) expectation (G5a);
-  - one clipping proof: `OuterAS/Clipping` still proves P71 Lemma 8 apart from `ClipMom`.
+  - controlled tests and moment feedback under shared innovations (G9);
+  - G10: a population W₂ rate, constants uniform over program families, Lemma 4.9.3 for fed-back scalars.
   Open in mathematics: VarDim Borel with transposes (ratio continuity refereed on paper; balanced-box rate a
   sketch). → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
