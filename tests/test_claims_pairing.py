@@ -18,7 +18,7 @@ from tensor_engine.claims import (ADAM_FIRST_STEP_PAIRING, AREAS, BATCH_GRADIENT
                                   NEWTON_SCHULZ_BAND, ORTHOGONAL_PAIRING, ROTATED_PAIRING, SGD_PAIRING,
                                   SIGN_PAIRING, ZERO_GRADIENT_FIXED_POINT)
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.calculus import Chain, Kronecker, transform_named
+from tensor_engine.calculus import Chain, Kronecker, transform_named, with_settings
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.calculus import executed_transforms
 
@@ -234,22 +234,27 @@ def test_grafted_pairing():
 
 # ------------------------------------------------------------------------------------------ the limits
 
-def _momentum_counterexample(kind):
-    """g_0 = G, g_1 = -c G (c small); returns <g_1, u_2> for the executed transform with momentum."""
-    G = _randn(5, 4, seed=80)
-    b1, b2, mu = BETAS[0], BETAS[1], 0.95
-    c = {"sgd": b1 / 2, "adam": b1 / 2, "lion": b1 * (1 - b2) / 2, "muon": mu ** 2 / (1 + mu) / 2}[kind]
+def _late_step_hypotheses(transform) -> bool:
+    """The claim's filter hypotheses: positive weights now and one step back, the zero-state run the filter's own."""
+    h = transform.momentum_filter(BETAS)
+    return h(0) > 0 and h(1) > 0 and transform.zero_state_term(BETAS) is None
+
+
+MOMENTUM = tuple(t for t in (with_settings(t, momentum=0.95) for t in executed_transforms()) if _late_step_hypotheses(t))
+
+
+@pytest.mark.parametrize("transform", MOMENTUM, ids=lambda t: t.name)
+def test_momentum_late_step_does_not_pair(transform):
+    """`momentum_late_step_no_pairing` (risk R5) executed on every transform whose filter meets its hypotheses (strict
+    pairing is each step's own claim): g_0 = G, g_1 = -c G with c = h1 / (2 h0) read from the transform's
+    `momentum_filter` (so the filter's weights are those of the executed step input, e.g. Nesterov's 1 + mu and mu^2)
+    moves the second step against the current gradient."""
+    G, weight = _randn(5, 4, seed=80), _randn(5, 4, seed=81)
+    h = transform.momentum_filter(BETAS)
+    c = h(1) / (2 * h(0))
     state = {}
-    transform_named(kind, momentum=mu).execute(G, state, 1, BETAS, 1e-8)
-    u2 = transform_named(kind, momentum=mu).execute(-c * G, state, 2, BETAS, 1e-8)
-    return _inner(-c * G, u2)
-
-
-@pytest.mark.parametrize("kind", ["sgd", "adam", "lion", "muon"])
-def test_momentum_late_step_does_not_pair(kind):
-    """`momentum_late_step_no_pairing` (risk R5): with momentum the second step moves against the current gradient
-    (proved for SGD, Adam, Lion; Muon's Nesterov momentum checked here only)."""
-    assert _momentum_counterexample(kind) < 0
+    transform.execute(G, state, 1, BETAS, 1e-8, weight=weight)
+    assert _inner(-c * G, transform.execute(-c * G, state, 2, BETAS, 1e-8, weight=weight)) < 0
 
 
 def test_zero_gradient_is_a_fixed_point_of_every_executor():
