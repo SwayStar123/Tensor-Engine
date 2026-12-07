@@ -28,6 +28,7 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 
 class Rope(Primitive):
     kind = "rope"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

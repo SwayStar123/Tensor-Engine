@@ -119,6 +119,7 @@ def _windows(op, shape, out_shape):
 class SpatialPool(Primitive):
     limit_masked = False
     kind = "spatial_pool"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

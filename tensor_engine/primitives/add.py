@@ -16,6 +16,7 @@ from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED
 
 class Add(BaseValue, InitRows, Primitive):
     kind = "add"
+    total = True
     assumes = ()
     unit_constant = False
     gradient_order = first_order

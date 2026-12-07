@@ -77,6 +77,7 @@ def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
 
 class Contract(Primitive):
     kind = "contract"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

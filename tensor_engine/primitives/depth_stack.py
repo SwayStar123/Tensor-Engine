@@ -42,6 +42,7 @@ def stack_depth(t: Tensor) -> Mono:
 
 class DepthStack(Gather, Primitive):
     kind = "depth_stack"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

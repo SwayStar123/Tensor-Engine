@@ -86,6 +86,7 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
 
 class Concat(Gather, Primitive):
     kind = "concat"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

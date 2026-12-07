@@ -488,6 +488,7 @@ def _state(op, step):
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

@@ -105,6 +105,7 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
 
 class Keymask(Primitive):
     kind = "keymask"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

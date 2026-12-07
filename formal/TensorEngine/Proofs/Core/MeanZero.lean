@@ -327,20 +327,32 @@ theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List
   have hne := baseOf_ne_zero (oddAt (ins.map P)) (zeroAt (ins.map P)) odd joint
   generalize baseOf (oddAt (ins.map P)) (zeroAt (ins.map P)) odd joint = b at hsound hne ⊢
   unfold refine
-  by_cases hz : (b != .top && (zeroAt (ins.map P)).any odd.contains) = true
+  by_cases hz : (b != .top && ((zeroAt (ins.map P)).any odd.contains
+      || joint.any (·.all (zeroAt (ins.map P)).contains))) = true
   · rw [if_pos hz]
-    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.any_eq_true] at hz
-    obtain ⟨hbt, k, hkZ, hkodd⟩ := hz
-    -- a zero input in an odd slot: every value is its own negative, so zero
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hz
+    obtain ⟨hbt, hzs⟩ := hz
+    -- negating only zero inputs negates the value: a fact whose positions hold zero inputs
+    have hfact : ∃ Q : Nat → Bool, (∀ i, Q i = true → (zeroAt (ins.map P)).contains i = true) ∧
+        ∀ xs : List V, xs.length = ins.length → fn (negBy Q xs) = (fn xs).map (-·) := by
+      simp only [Bool.or_eq_true, List.any_eq_true] at hzs
+      rcases hzs with ⟨k, hkZ, hkodd⟩ | ⟨J, hJ, hJZ⟩
+      · refine ⟨(· == k), fun i hi => ?_, fun xs hxs => hodd xs hxs k (by simpa using hkodd)⟩
+        have hik : i = k := by simpa using hi
+        rw [hik]
+        simpa using hkZ
+      · refine ⟨(J.contains ·), fun i hi => ?_, fun xs hxs => hjoint xs hxs J hJ⟩
+        exact (List.all_eq_true.mp hJZ) i (by simpa using hi)
+    obtain ⟨Q, hQZ, hQ⟩ := hfact
+    -- every value is its own negative, so zero
     have hvz : ∀ e xs, allSome (ins.map (u e)) = some xs → ∀ x, fn xs = some x → x = 0 := by
       intro e xs hxs x hx
-      have hk0 : negBy (· == k) xs = xs := by
-        rw [negBy_congr (· == k) (fun _ => false) xs (fun i hne => by
-          have hik : i = k := by simpa using hne
-          rw [hik]
-          exact hzero e xs hxs k (by simpa using hkZ))]
+      have hk0 : negBy Q xs = xs := by
+        rw [negBy_congr Q (fun _ => false) xs (fun i hne => by
+          have hi : Q i = true := by simpa using hne
+          exact hzero e xs hxs i (hQZ i hi))]
         exact negBy_of_false _ xs (fun _ => rfl)
-      have h := hodd xs (hlen e xs hxs) k (by simpa using hkodd)
+      have h := hQ xs (hlen e xs hxs)
       rw [hk0, hx] at h
       exact eq_zero_of_eq_neg (Option.some.inj h)
     refine ⟨fun e => ?_, fun e x hx => ?_⟩

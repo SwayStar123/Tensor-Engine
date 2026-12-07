@@ -51,6 +51,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
+    total = True
     sums_operands = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it

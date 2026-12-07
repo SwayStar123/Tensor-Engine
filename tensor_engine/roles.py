@@ -509,10 +509,16 @@ def unproved_writes(graph: Graph) -> dict[str, str]:
     """By stream update, why a part of its summed writes is not shown to be either identical in every block or mean
     zero given the earlier blocks (read as a CLT sum over depth), is read coherently at an upper bound of its scale
     (`_block_means`), or is mean zero only if the per-layer buffers feeding it are independent of the block's draws
-    (the parity reads them as fixed)."""
+    (the parity reads them as fixed). A part read as mean zero is shown so only by the verified core's certificate
+    (`write_parity.certified`)."""
+    from .write_parity import certified     # cycle: write_parity reads the blocks
     out = {}
     for block, op, means, others in _update_means(graph):
         whys = [m.rest for m in means if m.rest not in (None, MEAN_ZERO)] + [b for m in means for b in m.bounds]
+        if any(m.rest == MEAN_ZERO for m in means) and certified(graph, op) is None:
+            whys.append("its part read as mean zero has no certificate from the verified core (no draw of the "
+                        "block's own whose sign flip negates the term it adds and leaves its stream input unchanged: "
+                        "`write_parity`)")
         if any(m.carries for m in means) and any(m != WHOLE for m in others):
             whys.append(f"{op.kind} {op.output.name} weighs its writes by inputs that differ per block")
         buffers = [o.output.name for o in block.ops if "buffer" in o.attrs

@@ -46,6 +46,7 @@ TRANSPORT = Stated(
 
 class StreamMap(Primitive):
     kind = "stream_map"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

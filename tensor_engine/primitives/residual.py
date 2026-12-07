@@ -132,6 +132,7 @@ class _DerivedScales(dict):
 
 class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     kind = "residual"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

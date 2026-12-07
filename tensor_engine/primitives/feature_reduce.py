@@ -54,6 +54,7 @@ OPERATIONS = get_args(Operation)
 
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

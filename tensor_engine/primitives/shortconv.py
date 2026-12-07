@@ -84,6 +84,7 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 
 class ShortConv(Primitive):
     kind = "shortconv"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

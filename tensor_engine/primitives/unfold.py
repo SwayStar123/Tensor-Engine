@@ -24,6 +24,7 @@ def _require_layouts(op, *layouts, refusal=DerivationError):
 class Unfold(Gather, Primitive):
     limit_masked = False
     kind = "unfold"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

@@ -42,6 +42,7 @@ UNCORRELATED = Stated(
 
 class DepthPush(Gather, Primitive):
     kind = "depth_push"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

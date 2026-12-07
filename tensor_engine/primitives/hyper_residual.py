@@ -101,6 +101,7 @@ def coefficient_gradient(operand, factor):
 
 class HyperResidual(Primitive):
     kind = "hyper_residual"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

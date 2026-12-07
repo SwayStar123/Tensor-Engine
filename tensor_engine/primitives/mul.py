@@ -17,6 +17,7 @@ from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, Ow
 
 class Mul(Primitive):
     kind = "mul"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

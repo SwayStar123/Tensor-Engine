@@ -73,6 +73,7 @@ QUADRATURE_COST = 1 << 31       # SAMPLES n^8: the shift-averaged Jacobian momen
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
+    total = True
     sums_operands = False
     unit_constant = False
     layout_preserving = True

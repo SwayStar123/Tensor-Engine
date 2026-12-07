@@ -177,6 +177,7 @@ def _partial(op) -> bool:
 
 class DepthRead(Primitive):
     kind = "depth_read"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

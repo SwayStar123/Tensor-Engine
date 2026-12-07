@@ -43,6 +43,7 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

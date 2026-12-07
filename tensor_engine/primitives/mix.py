@@ -211,6 +211,7 @@ def mix(weights, values):
 
 class Mix(Primitive):
     kind = "mix"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

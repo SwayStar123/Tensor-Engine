@@ -141,6 +141,7 @@ def _positions_from_positions(op) -> bool:
 
 class Reshape(BaseValue, InitRows, Gather, Primitive):
     kind = "reshape"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

@@ -25,6 +25,7 @@ from .dependence import Gather
 
 class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

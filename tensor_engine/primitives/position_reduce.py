@@ -43,6 +43,7 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

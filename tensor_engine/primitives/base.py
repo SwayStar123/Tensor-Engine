@@ -1278,6 +1278,14 @@ class Primitive:
         wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
         return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
 
+    # executes no divisor that can vanish whatever its inputs (`tests/test_soundness.py` checks it against `run`)
+    total: bool = False         # Top: may be undefined somewhere, so no mean is certified through it (`write_parity`)
+
+    def defined(self, op: Op) -> bool:
+        """Whether the op is defined at every input value: `total`, or every divisor provably nonzero whatever the
+        inputs (`divisor_nonzero` with none known zero)."""
+        return self.total or bool(self.divisor_nonzero(op, [False] * len(op.inputs)))
+
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
     # the output is a sum of one term per slot, each odd in its own slot (copies count)
     flip_sum: bool = False      # Top: flip parity falls back to `odd_slots` (`check_odd_slots`)

@@ -26,6 +26,7 @@ SEQ = 5                                     # the conformance graph's (query, ke
 
 class ScoreBias(AddedParameter):
     kind = "score_bias"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

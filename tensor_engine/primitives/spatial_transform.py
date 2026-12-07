@@ -33,6 +33,7 @@ def _window(transform, rank: int):
 
 class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

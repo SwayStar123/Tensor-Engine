@@ -14,6 +14,7 @@ from .base import ForwardSum
 
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

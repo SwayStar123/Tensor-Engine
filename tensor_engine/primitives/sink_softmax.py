@@ -50,6 +50,7 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
+    total = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

@@ -532,6 +532,7 @@ class MatrixUse(Primitive):
 
 class Linear(BaseValue, InitRows, MatrixUse):
     kind = "linear"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

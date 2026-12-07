@@ -19,6 +19,7 @@ from .base import (first_order, CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFT
 
 class Offset(Primitive):
     kind = "offset"
+    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False

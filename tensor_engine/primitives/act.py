@@ -200,6 +200,7 @@ def _registered() -> rulelang.RuleSet:
 
 class Act(BaseValue, Primitive):
     kind = "act"
+    total = True
     assumes = ()
     sums_operands = False
     gradient_order = first_order
