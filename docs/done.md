@@ -2397,3 +2397,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   schedules.
 - **S5 1a/1b (2026-12-07).** Rem 2.6.11's scalar W_q rate: `nexort_scalar_wasserstein` (L^p initial rate, smooth
   kernels); `nexort_wasserstein_witness` refutes it under the a.s. Õ (tp4b 9a#30).
+- **S4 docs (2026-12-07).** G9 shared innovations beyond PL settled on paper; Borel controlled ψ fails on the lattice
+  (tp1 9a#13); transposes false for every centre (CE 21).
