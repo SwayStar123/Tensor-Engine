@@ -134,6 +134,8 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   Boat API key. Never print any of them.
 - **One sandbox per lead, shared with its workers.** The lead creates it, puts its id in every worker's prompt, and
   decides how many heavy jobs run at once on it.
+- **Boat time is paid.** Never more than one box per lead (no shard fleets); stop it the moment it idles. Until the
+  per-change tier runs in 15 min on one box, run no test tier, full suite or long run: targeted test files only.
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
