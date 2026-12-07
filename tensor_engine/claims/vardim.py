@@ -22,7 +22,6 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
     "TensorEngine.Proofs.VardimRate.BorelWitness",
-    "TensorEngine.Proofs.VardimRate.GaussianRow",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -1363,27 +1362,32 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
     name="vardim_shared_innovations_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free "
-        "pseudo-Lipschitz forward programs with constant initial vectors, every profile n reads the first max_c "
-        "n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, so every "
-        "profile's marginal is the exact program law. One null set serves every class, pseudo-Lipschitz test and "
-        "width profile at once. This quantifier order is the content: a single fixed test converging a.s. under "
-        "some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at "
-        "every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every class average "
-        "converges as the minimum width grows. Versus TP1 [L:3771, L:3811] it is stronger (uniform over the whole "
-        "width lattice, no ratio or summability condition), narrower (pseudo-Lipschitz, not controlled, maps and "
-        "tests) and differently coupled: TP1's product space [L:4102-4113] makes it false "
-        "(vardim_slow_min_not_as)."
+        "P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free forward "
+        "programs with constant initial vectors and continuous controlled gates (|f(u)| ≤ A e^{B‖u‖^β}, β < 2, "
+        "TP1's class [L:479]), every profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian "
+        "innovation sequence through a Cholesky resampling, so every profile's marginal is the exact program law. "
+        "One null set serves every class, continuous controlled test and width profile at once. This quantifier "
+        "order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by "
+        "the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is "
+        "what excludes that. Off that null set every class average converges as the minimum width grows. The proof "
+        "is rank-free: no pivot condition, only convergence of ΛΛᵀ for the sample Cholesky factors Λ. Versus TP1 "
+        "[L:3771, L:3811] it is stronger (uniform over the whole width lattice, no ratio or summability condition), "
+        "narrower (continuous maps and tests; TP1's controlled class has no continuity, and a Borel controlled test "
+        "fails even under this coupling, tp1 9a#13, proved on paper only; Gaussian input rows only with "
+        "pseudo-Lipschitz maps, vardim_gaussian_shared_innovations_as) and differently coupled: TP1's product space "
+        "[L:4102-4113] makes it false (vardim_slow_min_not_as)."
     ),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
-  {T : ℕ} {L : ℝ} {p : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T),
+  {T : ℕ} (P : VardimReal.Forward.MeasProgram S T) (hf : S.Forward T)
+  (hφc : ∀ k < T, Continuous fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+  (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
   (∀ n : C → ℕ, (∀ b, 0 < n b) →
     (VardimReal.Forward.sharedLaw T).map (VardimReal.Forward.sharedHistory S n) =
       (VardimReal.law S n).map (fun W => VardimReal.execute S n W T)) ∧
   ∀ᵐ E ∂VardimReal.Forward.sharedLaw T, ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ),
-    (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
+    Continuous ψ → Programs.Measurable.Controlled ψ → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
       N ≤ VardimReal.minDim n →
       |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
         S.realLimit (fun _ => 1) c ψ| < ε
@@ -1553,6 +1557,30 @@ VARDIM_BOREL_AS_OF_SUMMABLE = Claim(
     lean_identity=f"""
 {_borel_as(_BOREL_CLASSES[0])} ∧
 {_borel_as(_BOREL_CLASSES[1])}
+""",
+)
+
+_POLY_PROFILE = "{n : C → ℕ // 0 < VardimReal.minDim n ∧ ∀ b, n b ≤ VardimReal.minDim n ^ D}"
+
+VARDIM_CONTROLLED_AS_POLY_PROFILES = Claim(
+    name="vardim_controlled_as_poly_profiles",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For the programs and tests of vardim_borel_forward_rate in class 𝒞 and any D, one draw per width profile "
+        "with max n ≤ (min n)^D, under every coupling with exact marginals: almost surely the class average is "
+        "within ε of TP1's limit at every such profile of large enough minimum width (Borel–Cantelli on the "
+        "order-((D + 1)(|C| − 1) + 2) tail, polynomially many profiles per minimum width). Versus TP1 [L:3771, "
+        "L:3811]: the a.s. mode holds on this polynomial-ratio sub-lattice, not on the whole lattice, where it fails "
+        "for a bounded Borel test even under shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} "
+        "(tp1 §9a#13, proved on paper only)."
+    ),
+    terms=(),
+    lean_identity=_BOREL_PROGRAM.format(cls=_BOREL_CLASSES[1]) + f"""
+  ∀ (D : ℕ) {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω)
+    (W : ∀ n : {_POLY_PROFILE}, Ω → VardimReal.WIdx S n.val → ℝ),
+  (∀ n, Measurable (W n)) → (∀ n, μ.map (W n) = VardimReal.law S n.val) →
+  ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {_POLY_PROFILE}, N ≤ VardimReal.minDim n.val →
+    |VardimReal.empiricalAverage S n.val (VardimReal.execute S n.val (W n ω) T) c ψ - {_BOREL_LIMIT}| < ε
 """,
 )
 
@@ -1810,6 +1838,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO, VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW, VARDIM_FEEDBACK_INITIAL_WITNESS,
           VARDIM_SHARED_INNOVATIONS_AS, VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS, VARDIM_SHARED_VS_PRODUCT,
           VARDIM_SHARED_INNOVATIONS_RATE, VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
+          VARDIM_CONTROLLED_AS_POLY_PROFILES,
           VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,

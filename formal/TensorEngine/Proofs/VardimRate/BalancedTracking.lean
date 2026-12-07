@@ -118,7 +118,8 @@ theorem vardim_feedback_as_balanced_profiles (P : FeedbackPLProgram S T L p) (hf
         |classAverage S T c n.val f (W n ω) - S.classRowLimit T (minimumRatios n.val) c f| < ε := by
   let error (n : C → ℕ) (w : WIdx S n → ℝ) :=
     |classAverage S T c n f w - S.classRowLimit T (minimumRatios n) c f|
-  refine ae_uniform_of_balanced_tails hR μ (fun n ω => error n.val (W n ω)) fun ε hε => ?_
+  refine ae_uniform_of_profile_tails (balanced_profile_sum R hR _ (Nat.lt_succ_self _)) μ
+    (fun n ω => error n.val (W n ω)) fun ε hε => ?_
   obtain ⟨K, hK, htail⟩ := vardim_feedback_balanced_rate S P hf c hε (Fintype.card C + 1)
   refine ⟨ENNReal.ofReal K, ENNReal.ofReal_ne_top, fun n => ?_⟩
   have hpos : (0 : ℝ) < minDim n.val := zero_lt_one.trans_le n.property.one_le

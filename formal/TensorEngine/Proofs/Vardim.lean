@@ -248,6 +248,10 @@ theorem vardim_borel_as_of_summable_identity_holds : vardim_borel_as_of_summable
       (fun _ hε => VardimReal.Forward.vardim_controlled_forward_rate S ⟨hmf, hm⟩ hf hφ _ hψm hψ hε s) n hn hs μ W
       hW hlaw⟩
 
+theorem vardim_controlled_as_poly_profiles_identity_holds : vardim_controlled_as_poly_profiles_identity :=
+  fun S _ _ _ hmf hm hf hφ c _ hψm hψ D _ _ μ W hW hlaw =>
+    VardimReal.Forward.vardim_controlled_as_poly_profiles S ⟨hmf, hm⟩ hf hφ c hψm hψ D μ W hW hlaw
+
 theorem vardim_borel_gaussian_forward_rate_identity_holds : vardim_borel_gaussian_forward_rate_identity :=
   ⟨fun I S φ _ _ _ hf hφm hφ => I.forward_limit_of_class S φ
       (fun _ _ hA hr hf => TPCor.polynomial_comp_of_growth hf hA hr) hf hφm

@@ -129,7 +129,8 @@ theorem vardim_feedback_initial_as_balanced_profiles (P : FeedbackPLProgram E.bo
     ∀ᵐ ω ∂Pr, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // Balanced n R (minDim n)}, N ≤ minDim n.val →
       |E.average n.val (q n ω) c f - E.rowLimit (minimumRatios n.val) c f| < ε := by
   let error (n : C → ℕ) (x : E.Sample n) := |E.average n x c f - E.rowLimit (minimumRatios n) c f|
-  refine ae_uniform_of_balanced_tails hR Pr (fun n ω => error n.val (q n ω)) fun ε hε => ?_
+  refine ae_uniform_of_profile_tails (balanced_profile_sum R hR _ (Nat.lt_succ_self _)) Pr
+    (fun n ω => error n.val (q n ω)) fun ε hε => ?_
   obtain ⟨K, hK, htail⟩ := vardim_feedback_initial_balanced_rate (R := R) E P c hf hε (Fintype.card C + 1)
   refine ⟨ENNReal.ofReal K, ENNReal.ofReal_ne_top, fun n => ?_⟩
   have hpos : (0 : ℝ) < minDim n.val := zero_lt_one.trans_le n.property.one_le

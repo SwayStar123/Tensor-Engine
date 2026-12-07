@@ -66,6 +66,7 @@ namespace TensorEngine
 #print axioms vardim_shared_innovations_rate_identity_holds
 #print axioms vardim_borel_forward_rate_identity_holds
 #print axioms vardim_borel_as_of_summable_identity_holds
+#print axioms vardim_controlled_as_poly_profiles_identity_holds
 #print axioms vardim_borel_gaussian_forward_rate_identity_holds
 #print axioms vardim_borel_step_witness_identity_holds
 #print axioms vardim_borel_gaussian_as_of_summable_identity_holds

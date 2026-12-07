@@ -90,8 +90,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at Θ(1) scores is refused earlier, with no gate branch.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
-  - G9 under shared innovations (maths settled): continuous / limit-a.e.-continuous 𝒞 tests, PL moment feedback,
-    Borel 𝒞 on polynomial-ratio sub-lattices;
+  - G9 under shared innovations (maths settled): limit-a.e.-continuous Borel 𝒞 maps, PL moment feedback;
   - G10: a population W rate for PL kernels and vectors, constants uniform over program families, Lemma 4.9.3 for fed-back scalars.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped

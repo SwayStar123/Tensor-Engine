@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.CLT.Transfer
-import TensorEngine.Proofs.VardimRate.Empirical
-import TensorEngine.Proofs.VardimRate.Initial
+import TensorEngine.Proofs.VardimRate.Borel
+import TensorEngine.Proofs.VardimRate.Engine
+import TensorEngine.Proofs.VardimRate.GaussianRow
 
 open MeasureTheory Filter
 open scoped Topology
@@ -9,7 +10,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-open Programs
+open Programs Programs.Measurable
 
 variable {C : Type} [Fintype C] [Nonempty C]
 
@@ -47,11 +48,11 @@ def sharedHistory (n : C → ℕ) (E : ℕ → Fin T → ℝ) : Fin T → ℕ �
   cropHistory S n (resampled S (fun _ => false) n T T (restrictSeeds n E))
 
 /-- At each positive profile the coupled history has the exact program law. -/
-theorem sharedHistory_law (P : PLProgram S T L p) (hf : S.Forward T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
+theorem sharedHistory_law (P : MeasProgram S T) (hf : S.Forward T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (sharedLaw T).map (sharedHistory S n) = (law S n).map (fun W => execute S n W T) := by
-  rw [resampled_law S P.toMeas (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl n hn,
+  rw [resampled_law S P (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl n hn,
     ← (restrictSeeds_measurePreserving n).map_eq,
-    Measure.map_map (measurable_cropped_resampled S P.toMeas _ n) (restrictSeeds_measurePreserving n).measurable]
+    Measure.map_map (measurable_cropped_resampled S P _ n) (restrictSeeds_measurePreserving n).measurable]
   rfl
 
 omit [Nonempty C] in
@@ -98,28 +99,118 @@ theorem empiricalAverage_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
 
 end Generic
 
+section Engine
+
+variable (hφc : ∀ k < T, Continuous fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+  (hφ : ∀ k < T, Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+
+omit [Nonempty C] in
+include hφc in
+theorem continuous_rowGate (j : ℕ) : Continuous (rowGate S T j) := by
+  unfold rowGate Spec.rowInput
+  by_cases hj : j < T
+  · simp only [if_pos hj]
+    refine (hφc j hj).comp (continuous_pi fun t => ?_)
+    split_ifs
+    exacts [continuous_apply _, continuous_const, continuous_const]
+  · simp only [if_neg hj]
+    exact continuous_const
+
+omit [Nonempty C] in
+include hφ in
+theorem controlled_rowGate (j : ℕ) : Controlled (rowGate S T j) :=
+  rowGate_mem S (fun _ => controlled_const 0) (fun hf r hr => hf.comp r hr) hφ j
+
+omit [Nonempty C] in
+include hφc hφ in
+/-- The prefix inputs are continuous and controlled. -/
+theorem inp_regular (k c : ℕ) :
+    Continuous (inp (fun _ => 1) (rowGate S T) k c) ∧ Controlled (inp (fun _ => 1) (rowGate S T) k c) := by
+  unfold inp
+  split_ifs with h
+  · exact ⟨continuous_const.mul ((continuous_rowGate S hφc c).comp (continuous_pi fun _ => continuous_apply _)),
+      (controlled_const 1).mul ((controlled_rowGate S hφ c).comp _ fun u =>
+        (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun _ => norm_le_pi_norm u _)⟩
+  · exact ⟨continuous_const, controlled_const 0⟩
+
+omit [Nonempty C] in
+include hφc hφ in
+/-- Σ_t L_at L_bt = [mat a = mat b] Γ_ab for the reference factor of every stage, any pivots. -/
+theorem refFactor_gram_sum (k : ℕ) (a b : Fin k) :
+    ∑ t, refFactor S T k a t * refFactor S T k b t = if S.mat a = S.mat b then refGram S T k a b else 0 := by
+  have hx (c : ℕ) := inp_regular S hφc hφ k c
+  simp_rw [refFactor, limStage_eq_cholRec S.mat (fun _ => 1) (rowGate S T) (continuous_rowGate S hφc) k]
+  exact cholRec_l2_sum S.mat (X := fun c ξ => inp (fun _ => 1) (rowGate S T) k c (mv (refFactor S T k) ξ))
+    (μ := stdPi k) (fun c => ((hx c).2.comp_mv _).memLp_two ((hx c).1.comp (continuous_mv _)).measurable)
+    a.isLt b.isLt
+
+omit [Nonempty C] in
+/-- Σ_t Λ_at Λ_bt = [mat a = mat b] Γ_ab for the sample factor, any pivots. -/
+theorem sampleFactor_gram_sum (n : C → ℕ) {k : ℕ} (E : Seeds n T) (a b : Fin k) :
+    ∑ t, sampleFactor S n T k E a t * sampleFactor S n T k E b t =
+      if S.mat a = S.mat b then sampleGram S n T k E a b else 0 :=
+  cholRec_gram_sum S.mat (GenX.ipForm (outerWidth n))
+    (GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T k E)) (GenX.ipForm_symm _) (GenX.ipForm_pos _)
+    a.isLt b.isLt
+
+include hφc hφ in
+/-- On a typical innovation sequence, ΛΛᵀ of every stage's sample factor tends to the reference along the whole
+profile lattice, with no pivot condition (the rank-free stage induction). -/
+theorem sampleFactor_mul_tendsto (hf : S.Forward T) {E : ℕ → Fin T → ℝ} (hE : ∀ k ≤ T, Typical k E) :
+    ∀ k ≤ T, ∀ a b : Fin k, Tendsto (fun n => ∑ t, sampleFactor S n T k (restrictSeeds n E) a t *
+      sampleFactor S n T k (restrictSeeds n E) b t) (profileAtTop C)
+        (𝓝 (∑ t, refFactor S T k a t * refFactor S T k b t)) := by
+  intro k
+  induction k with
+  | zero => exact fun _ a => a.elim0
+  | succ k ih =>
+    intro hk a b
+    have hkT : k < T := hk
+    simp only [sampleFactor_gram_sum S, refFactor_gram_sum S hφc hφ]
+    split_ifs with hm
+    · -- The stage-(k+1) entry is a stage-k Gram entry: a class average along the stage-k factor.
+      have ha : (a : ℕ) ≤ k := Nat.le_of_lt_succ a.isLt
+      have hb : (b : ℕ) ≤ k := Nat.le_of_lt_succ b.isLt
+      rw [show refGram S T (k + 1) a b = refGram S T k a b from
+        limGram_succ S.mat _ _ (continuous_rowGate S hφc) ha hb]
+      have hx (c : ℕ) := inp_regular S hφc hφ k c
+      refine ((hE k hkT.le).tendsto_mv (tendsto_apply_profileAtTop (S.inputClass a)) (ih hkT.le)
+        (f := gramTest S T k a b) ((hx a).1.mul (hx b).1) ((hx a).2.mul (hx b).2)).congr' ?_
+      filter_upwards [eventually_pos_profileAtTop] with n hn
+      rw [sampleGram_succ S n _ ha hb, sampleGram_eq_linearAverage S hf hkT ha hb hm n hn]
+      rfl
+    · exact tendsto_const_nhds (x := (0 : ℝ))
+
+end Engine
+
 end Forward
 
 variable [DecidableEq C] (S : Spec C) {T : ℕ} {L : ℝ} {p : ℕ}
 
-/-- TP1 [L:3771] for PL forward programs on the whole profile lattice, all PL tests on one event (P72 Prop 20). -/
-theorem vardim_shared_innovations_as (P : PLProgram S T L p) (hf : S.Forward T) :
+omit [Fintype C] [Nonempty C] in
+theorem Forward.continuous_classTest {k : ℕ} (c : C) {ψ : (Fin k → ℝ) → ℝ} (hψ : Continuous ψ) :
+    Continuous (Forward.classTest S c ψ) :=
+  hψ.comp (continuous_pi fun t => continuous_if_const _ (fun _ => continuous_apply t) fun _ => continuous_const)
+
+/-- TP1 [L:3771] on the whole profile lattice under P72's shared-innovation coupling (Prop 20): forward
+moment-free programs with continuous controlled gates, all continuous controlled tests on one event. -/
+theorem vardim_shared_innovations_as (P : Forward.MeasProgram S T) (hf : S.Forward T)
+    (hφc : ∀ k < T, Continuous fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+    (hφ : ∀ k < T, Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) :
     (∀ n : C → ℕ, (∀ b, 0 < n b) →
       (Forward.sharedLaw T).map (Forward.sharedHistory S n) = (law S n).map (fun W => execute S n W T)) ∧
-    ∀ᵐ E ∂Forward.sharedLaw T, ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ),
-      (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ, N ≤ minDim n →
+    ∀ᵐ E ∂Forward.sharedLaw T, ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Continuous ψ → Controlled ψ →
+      ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ, N ≤ minDim n →
         |empiricalAverage S n (Forward.sharedHistory S n E) c ψ - S.realLimit (fun _ => 1) c ψ| < ε := by
   refine ⟨Forward.sharedHistory_law S P hf, ?_⟩
-  filter_upwards [Forward.ae_prefixAverage_pl (T := T), Forward.ae_shared_zero_pivot S P hf] with E hU hZ
-  rintro c ψ ⟨Lψ, pψ, hψ⟩
-  rw [← tendsto_profileAtTop_iff]
-  -- On this one test-free event, every class average along every profile reads the strong-law limits.
-  refine Forward.empiricalAverage_tendsto_of S (l := profileAtTop C) (fun n => n)
-    (fun n => Forward.restrictSeeds n E) P hf (fun k hk c g L p hg => ?_) eventually_pos_profileAtTop
-    (fun k hk u hu h0 => ?_) c hψ
-  · exact (hU k hk g L p hg).comp (tendsto_apply_profileAtTop c)
-  · filter_upwards [eventually_pos_profileAtTop] with n hn
-    exact hZ n hn k hk u hu h0
+  filter_upwards [Forward.ae_typical (T := T)] with E hE c ψ hψc hψ
+  rw [← tendsto_profileAtTop_iff, Forward.realLimit_eq_referenceMean S P (ctrlClass (fun _ _ _ => rfl)
+    (Forward.measurable_rowGate S P) (Forward.controlled_rowGate S hφ)) hf c hψc.measurable]
+  simp only [Forward.sharedHistory, Forward.empiricalAverage_crop_resampled]
+  -- On this one test-free event the class average is a typical average along a factor with converging ΛΛᵀ.
+  exact (hE T le_rfl).tendsto_mv (tendsto_apply_profileAtTop c)
+    (Forward.sampleFactor_mul_tendsto S hφc hφ hf hE T le_rfl) (Forward.continuous_classTest S c hψc)
+    (hψ.comp _ (Forward.norm_classTest_arg_le S c))
 
 namespace GaussianInputs
 
@@ -155,11 +246,13 @@ theorem shared_innovations_as (hf : S.Forward T)
       _ = ((Forward.sharedLaw (I.d + T)).map (Forward.sharedHistory A n)).map
             fun H => empiricalAverage A n H c (I.encodedTest c ψ) := (Measure.map_map havg.measurable hshared).symm
       _ = ((law A n).map fun W => execute A n W (I.d + T)).map
-            fun H => empiricalAverage A n H c (I.encodedTest c ψ) := by rw [Forward.sharedHistory_law A P hf' n hn]
+            fun H => empiricalAverage A n H c (I.encodedTest c ψ) := by rw [Forward.sharedHistory_law A P.toMeas hf' n hn]
       _ = _ := Measure.map_map havg.measurable hexec
-  · filter_upwards [(vardim_shared_innovations_as _ P hf').2] with E hE
+  · filter_upwards [(vardim_shared_innovations_as _ P.toMeas hf' (fun k hk => (P.pl k hk).continuous)
+      fun k hk => (P.pl k hk).controlled).2] with E hE
     rintro c ψ ⟨Lψ, pψ, hψ⟩
-    exact hE c _ (IV.pl_test_enc (I.classMean c) (I.classLoading c) hψ)
+    obtain ⟨_, _, hψ'⟩ := IV.pl_test_enc (I.classMean c) (I.classLoading c) hψ
+    exact hE c _ hψ'.continuous hψ'.controlled
 
 end GaussianInputs
 

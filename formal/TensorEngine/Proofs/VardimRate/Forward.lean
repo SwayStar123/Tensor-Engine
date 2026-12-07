@@ -80,19 +80,23 @@ theorem sampleGram_eq_linearAverage (hf : S.Forward T) {k : ℕ} (hk : k < T) {a
       simp only [linearAverage, G, resampled_row S n hk.le E]
       rfl
 
+omit [Nonempty C] in
+/-- Appending an instruction leaves the earlier Gram entries unchanged. -/
+theorem sampleGram_succ (n : C → ℕ) {k : ℕ} (E : Seeds n T) {a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
+    sampleGram S n T (k + 1) E a b = sampleGram S n T k E a b := by
+  -- Dropping the last innovation column recovers the same prefix of E.
+  have hx (c : ℕ) (hc : c ≤ k) :
+      GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T (k + 1) E) c =
+        GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T k E) c :=
+    StableDeg.xin_resGen_succ S.mat (fun _ => false) (X := paddedInput S T n) hc (prefixRows (n := n) (k + 1) E)
+  exact congrArg₂ (ip (n := outerWidth n)) (hx a ha) (hx b hb)
+
+omit [Nonempty C] in
 private theorem sampleFactor_succ_entry (n : C → ℕ) {k : ℕ} (E : Seeds n T) (a t : Fin (k + 1)) :
     sampleFactor S n T (k + 1) E a t = cholRec S.mat (sampleGram S n T k E) a t := by
-  -- Dropping the last innovation column recovers the same prefix of E.
-  have hx (b : ℕ) (hb : b ≤ k) :
-      GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T (k + 1) E) b =
-        GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T k E) b :=
-    StableDeg.xin_resGen_succ S.mat (fun _ => false) (X := paddedInput S T n)
-      hb (prefixRows (n := n) (k + 1) E)
   -- Row a reads only inner products of inputs through a, including the case a = k.
   have ha : (a : ℕ) ≤ k := Nat.le_of_lt_succ a.isLt
-  refine cholRec_congr S.mat (Γ := sampleGram S n T (k + 1) E) (Γ' := sampleGram S n T k E)
-    a (fun c d hc hd => ?_) t
-  exact congrArg₂ (ip (n := outerWidth n)) (hx c (hc.trans ha)) (hx d (hd.trans ha))
+  exact cholRec_congr S.mat a (fun c d hc hd => sampleGram_succ S n E (hc.trans ha) (hd.trans ha)) t
 
 /-- Assemble an appended coefficient row and the previous block along any filter. -/
 theorem sampleFactor_succ_tendsto {ι : Type*} {l : Filter ι} {k : ℕ} (n : ι → C → ℕ)

@@ -2401,3 +2401,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (tp1 9a#13); transposes false for every centre (CE 21).
 - **S4 Q3(iii) (2026-12-07).** `vardim_feedback_forward_rate`: forward feedback limits are ratio-free, so the
   balanced-box centre is the constant `classRowLimit T 1`.
+- **S4 Q1 (2026-12-07).** Rank-free shared-innovation engine (`VardimRate/Engine.lean`: typical event, Lemma AB,
+  cluster points, ΛΛᵀ invariance); `vardim_shared_innovations_as` now covers continuous 𝒞 gates and tests.
+- **S4 Q2d (2026-12-07).** `vardim_controlled_as_poly_profiles`: Borel 𝒞, any coupling, a.s. on max n ≤ (min n)^D;
+  `profile_sum_of_pow_bound` and `ae_uniform_of_profile_tails` generalise the balanced-box count in place.

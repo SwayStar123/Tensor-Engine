@@ -11,9 +11,8 @@
    Σ_m (min n_m)⁻ˢ < ∞ for some s (`ae_tendsto_of_profileBound`); it is not claimed otherwise. -/
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.VardimRate.BorelLimit
-import TensorEngine.Proofs.VardimRate.RateSummability
+import TensorEngine.Proofs.VardimRate.Summability
 
 open MeasureTheory Filter
 open scoped ENNReal Topology
@@ -89,6 +88,32 @@ theorem vardim_controlled_forward_rate (P : MeasProgram S T) (hf : S.Forward T)
       S.realLimit (fun _ => 1) c ψ|} :=
   forward_rate_of_class S P hf (ctrlClass (fun _ _ _ => rfl) (measurable_rowGate S P))
     (fun _ => controlled_const 0) (fun hf r hr => hf.comp r hr) hφ c hψm hψ hε s
+
+/-- **Borel class 𝒞 on a polynomial-ratio sub-lattice**: with one draw per profile with max n ≤ (min n)^D, under every
+    coupling with exact marginals, a.s. the class average is within ε of TP1's ratio-free limit once min n is large. -/
+theorem vardim_controlled_as_poly_profiles (P : MeasProgram S T) (hf : S.Forward T)
+    (hφ : ∀ k < T, Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) (c : C) {ψ : (Fin T → ℝ) → ℝ}
+    (hψm : Measurable ψ) (hψ : Controlled ψ) (D : ℕ) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (W : ∀ n : {n : C → ℕ // 0 < minDim n ∧ ∀ b, n b ≤ minDim n ^ D}, Ω → WIdx S n.val → ℝ)
+    (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = law S n.val) :
+    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // 0 < minDim n ∧ ∀ b, n b ≤ minDim n ^ D},
+      N ≤ minDim n.val →
+        |empiricalAverage S n.val (execute S n.val (W n ω) T) c ψ - S.realLimit (fun _ => 1) c ψ| < ε := by
+  let error (n : C → ℕ) (w : WIdx S n → ℝ) :=
+    |empiricalAverage S n (execute S n w T) c ψ - S.realLimit (fun _ => 1) c ψ|
+  -- Every class is below 2 (min n)^(D+1), so the profile count is polynomial in the minimum width.
+  have hsum := profile_sum_of_pow_bound (fun n : C → ℕ => 0 < minDim n ∧ ∀ b, n b ≤ minDim n ^ D) one_lt_two
+    (Nat.le_add_left 1 D) (fun n hn => ⟨hn.1, fun b => (hn.2 b).trans_lt (by
+      calc
+        minDim n ^ D ≤ minDim n ^ (D + 1) := Nat.pow_le_pow_right hn.1 (Nat.le_succ D)
+        _ < 2 * minDim n ^ (D + 1) := by
+          have := Nat.pow_pos (n := D + 1) hn.1
+          omega)⟩) le_rfl
+  refine ae_uniform_of_profile_tails hsum μ (fun n ω => error n.val (W n ω)) fun ε hε => ?_
+  obtain ⟨K, hK⟩ := vardim_controlled_forward_rate S P hf hφ c hψm hψ hε ((D + 1) * (Fintype.card C - 1) + 2)
+  refine ⟨K, ENNReal.coe_ne_top, fun n => ?_⟩
+  exact ((Measure.le_map_apply (hW n).aemeasurable {w | ε ≤ error n.val w}).trans_eq (by rw [hlaw n])).trans
+    (hK n.val fun b => n.property.1.trans_le (Finset.inf'_le n.val (Finset.mem_univ b)))
 
 omit [DecidableEq C] in
 /-- A profile rate of order s gives almost sure convergence on every coupling of a schedule with

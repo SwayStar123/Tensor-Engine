@@ -14,7 +14,6 @@ import TensorEngine.Proofs.VardimEpsFree.NormWitness
 import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness
 import TensorEngine.Proofs.VardimRate.BorelWitness
-import TensorEngine.Proofs.VardimRate.GaussianRow
 open MeasureTheory
 open Filter
 open Topology
@@ -728,16 +727,18 @@ def vardim_feedback_initial_witness_identity : Prop :=
     ∀ᵐ ω ∂Pr, Tendsto (fun m => E.average (n m) (q m ω) 0 (fun _ u => u 3 ^ 2) - 18 * (1 + m % 2 : ℕ)) atTop
       (𝓝 0)
 
-/-- P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free pseudo-Lipschitz forward programs with constant initial vectors, every profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, so every profile's marginal is the exact program law. One null set serves every class, pseudo-Lipschitz test and width profile at once. This quantifier order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every class average converges as the minimum width grows. Versus TP1 [L:3771, L:3811] it is stronger (uniform over the whole width lattice, no ratio or summability condition), narrower (pseudo-Lipschitz, not controlled, maps and tests) and differently coupled: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as).
+/-- P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free forward programs with constant initial vectors and continuous controlled gates (|f(u)| ≤ A e^{B‖u‖^β}, β < 2, TP1's class [L:479]), every profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, so every profile's marginal is the exact program law. One null set serves every class, continuous controlled test and width profile at once. This quantifier order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every class average converges as the minimum width grows. The proof is rank-free: no pivot condition, only convergence of ΛΛᵀ for the sample Cholesky factors Λ. Versus TP1 [L:3771, L:3811] it is stronger (uniform over the whole width lattice, no ratio or summability condition), narrower (continuous maps and tests; TP1's controlled class has no continuity, and a Borel controlled test fails even under this coupling, tp1 9a#13, proved on paper only; Gaussian input rows only with pseudo-Lipschitz maps, vardim_gaussian_shared_innovations_as) and differently coupled: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as).
     Used by: No rule consumes this claim. -/
 def vardim_shared_innovations_as_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
-    {T : ℕ} {L : ℝ} {p : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T),
+    {T : ℕ} (P : VardimReal.Forward.MeasProgram S T) (hf : S.Forward T)
+    (hφc : ∀ k < T, Continuous fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+    (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     (∀ n : C → ℕ, (∀ b, 0 < n b) →
       (VardimReal.Forward.sharedLaw T).map (VardimReal.Forward.sharedHistory S n) =
         (VardimReal.law S n).map (fun W => VardimReal.execute S n W T)) ∧
     ∀ᵐ E ∂VardimReal.Forward.sharedLaw T, ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ),
-      (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
+      Continuous ψ → Programs.Measurable.Controlled ψ → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
         N ≤ VardimReal.minDim n →
         |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
           S.realLimit (fun _ => 1) c ψ| < ε
@@ -821,6 +822,19 @@ def vardim_borel_as_of_summable_identity : Prop :=
     (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
       atTop (𝓝 (S.realLimit (fun _ => 1) c ψ)))
+
+/-- For the programs and tests of vardim_borel_forward_rate in class 𝒞 and any D, one draw per width profile with max n ≤ (min n)^D, under every coupling with exact marginals: almost surely the class average is within ε of TP1's limit at every such profile of large enough minimum width (Borel–Cantelli on the order-((D + 1)(|C| − 1) + 2) tail, polynomially many profiles per minimum width). Versus TP1 [L:3771, L:3811]: the a.s. mode holds on this polynomial-ratio sub-lattice, not on the whole lattice, where it fails for a bounded Borel test even under shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} (tp1 §9a#13, proved on paper only).
+    Used by: No rule consumes this claim. -/
+def vardim_controlled_as_poly_profiles_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    S.Forward T → (∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ →
+    ∀ (D : ℕ) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+      (W : ∀ n : {n : C → ℕ // 0 < VardimReal.minDim n ∧ ∀ b, n b ≤ VardimReal.minDim n ^ D}, Ω → VardimReal.WIdx S n.val → ℝ),
+    (∀ n, Measurable (W n)) → (∀ n, μ.map (W n) = VardimReal.law S n.val) →
+    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // 0 < VardimReal.minDim n ∧ ∀ b, n b ≤ VardimReal.minDim n ^ D}, N ≤ VardimReal.minDim n.val →
+      |VardimReal.empiricalAverage S n.val (VardimReal.execute S n.val (W n ω) T) c ψ - S.realLimit (fun _ => 1) c ψ| < ε
 
 /-- vardim_borel_forward_rate with TP1's Gaussian input vectors [L:3763]: per class c the rows are i.i.d. N(μ^c, Σ^c), Σ^c = Λ_cΛ_cᵀ for any loading (singular allowed), read by the gates and the test through the affine decoder; gates σ_k φ_k and ψ Borel and in class 𝒫 or in class 𝒞 [L:479]. The centre is TP1's E ψ(Z^c), Z ~ N(μ^𝒞, Σ^𝒞) of `eqn:extendedMuSigmaCDC` [L:3806]: Z^c = `limitRow` = (μ^c, 0) + Bξ, ξ ~ N(0, I), with Cov(v) = Σ^c, v uncorrelated with the G-vars, and E Z^c_s Z^c_t = σ_sσ_t E φ_sφ_t(Z^c') for two class-c uses of one matrix of source class c', else 0; ψ(Z^c) is integrable. Versus TP1: Z^c lists every input and G-var, 0 off class c (TP1 lists class 𝒞 only); one ξ couples the classes (only each Z^c's law enters); σ per use (0 allowed) for TP1's σ_W per matrix; fan-in normalisation makes the forward limit ratio-free (`stage_eq_one`). Versus TP1 [L:3771] the mode is weaker: a tail of every order at every profile, not almost-sure convergence as all dimensions grow. TP1's almost-sure mode is false in general under its product coupling (tp1 §9a#13, vardim_slow_min_not_as); almost-sure convergence follows only on schedules with Σ (min n)⁻ˢ < ∞ for some s (vardim_borel_as_of_summable). Order s uses P76 Lemma 4.1 at moments of order 4s + 4. K is not explicit.
     Used by: No rule consumes this claim. -/
