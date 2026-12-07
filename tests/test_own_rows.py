@@ -183,6 +183,17 @@ def test_a_worker_killed_by_sigkill_loses_only_its_row_and_logs_replay_in_row_or
 
 
 @forking
+def test_a_row_its_worker_was_killed_on_comes_back_none_without_reread():
+    """With ``reread`` off (`class_meetings`), the row whose worker SIGKILL ended is returned None, not read here; the
+    others are read in their workers."""
+    serial = []
+    with reading(serial), pytest.warns(RuntimeWarning, match=r"\['killed'\] returned None: worker killed by SIGKILL"):
+        ahead = validate._own_rows(["a", "killed", "b"], reread=False)
+    assert ahead["killed"] is None and serial == []
+    assert sorted(name for name, found in ahead.items() if found is not None) == ["a", "b"]
+
+
+@forking
 def test_a_worker_killed_before_reading_the_row_it_was_sent_loses_only_that_row(monkeypatch):
     """The first worker to start is killed by SIGKILL before its first read: the row sent to it (unread, or refused by
     its closed pipe) is left to be read here; every other row comes from the other worker."""
