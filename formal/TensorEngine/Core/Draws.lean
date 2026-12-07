@@ -162,7 +162,7 @@ def copiesAlong (p : Piece) (k : Nat) : Bool :=
   decide (k < p.region.length) && p.own && p.coupled == .none && p.region.getD k whole == whole
     && match p.frameAxis k with
       | none => true
-    | some f => p.repeats.contains k && (p.frame.dims.getD f default).fixed
+      | some f => p.repeats.contains k && (p.frame.dims.getD f default).fixed
 
 /-- `Context.copies`: every source read only as copies along each of `axes`. -/
 def copies (L : Lineage) (axes : List Nat) (undetermined : List String) : Bool :=
