@@ -1282,8 +1282,7 @@ class Primitive:
     total: bool = False         # Top: may be undefined somewhere, so no mean is certified through it (`write_parity`)
 
     def defined(self, op: Op) -> bool:
-        """Whether the op is defined at every input value: `total`, or every divisor provably nonzero whatever the
-        inputs (`divisor_nonzero` with none known zero)."""
+        """Whether the op is defined at every value its inputs can reach (`total`, or `divisor_nonzero`)."""
         return self.total or bool(self.divisor_nonzero(op, [False] * len(op.inputs)))
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------

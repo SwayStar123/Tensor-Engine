@@ -200,7 +200,6 @@ def _registered() -> rulelang.RuleSet:
 
 class Act(BaseValue, Primitive):
     kind = "act"
-    total = True
     assumes = ()
     sums_operands = False
     gradient_order = first_order
@@ -208,6 +207,10 @@ class Act(BaseValue, Primitive):
     elementwise = True
     equivariant = True
     unit_constant = True
+
+    def defined(self, op):
+        # a floored activation (sqrt) is defined only on its input's positive floor (`act` refuses it without one)
+        return not ACTIVATIONS[op.attrs["fn"]].floored or entry_floor(op.inputs[0]) == POSITIVE
 
     def keeps_entries(self, op):
         return False

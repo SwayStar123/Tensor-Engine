@@ -513,8 +513,8 @@ def unproved_writes(graph: Graph) -> dict[str, str]:
     """By stream update, why a part of its summed writes is not shown to be either identical in every block or mean
     zero given the earlier blocks (read as a CLT sum over depth), is read coherently at an upper bound of its scale
     (`_block_means`), or is mean zero only if the per-layer buffers feeding it are independent of the block's draws
-    (the parity reads them as fixed). A part read as mean zero is shown so only by the verified core's certificate
-    (`write_parity.certified`)."""
+    (the parity reads them as fixed). A part read as mean zero is shown so (at init) only by the verified core's
+    certificate (`write_parity.certified`)."""
     from .write_parity import certified     # cycle: write_parity reads the blocks
     out = {}
     for block, op, means, others in _update_means(graph):

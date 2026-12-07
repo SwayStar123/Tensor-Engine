@@ -623,8 +623,8 @@ def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_van
     claims nothing at all, as the sinkhorn's)."""
     dividing = {kind for kind, p in PRIMITIVES.items() if _divides(type(p).run, set(), type(p))}
     assert set(NONVANISHING) <= dividing, sorted(set(NONVANISHING) - dividing)
-    # `Primitive.total`: a dividing op is total exactly where its divisor cannot vanish
-    assert {kind for kind in dividing if PRIMITIVES[kind].total} == set(NONVANISHING)
+    # `Primitive.total`: a dividing op is total only where its divisor cannot vanish
+    assert {kind for kind in dividing if PRIMITIVES[kind].total} <= set(NONVANISHING)
     guarded = dividing - set(NONVANISHING)
     sites = _all_sites()
     for kind in guarded:

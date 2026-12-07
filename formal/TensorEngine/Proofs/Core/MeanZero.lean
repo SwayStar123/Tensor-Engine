@@ -9,8 +9,9 @@
    The theorems: `holdsAt_sound` (the target is defined everywhere and negated by the flip, every conditioning node
    unchanged), `certify_zero` (the target is zero at every environment) and `certify_integral`: where a
    measure-preserving involution of the probability space acts on the environment as the flip (the key's law is
-   symmetric and independent of the rest), the target's integral against any function of the conditioning nodes'
-   values is zero: where the target is integrable, its mean given them is zero (a non-integrable target's integral is
+   symmetric and independent of the rest), the target's integral against any function the involution leaves unchanged
+   is zero (`certify_integral_given`: any function of the conditioning nodes' values): where the target is integrable,
+   its mean given them is zero (a non-integrable target's integral is
    zero by convention, so nothing is said of it). The law is the one at init (a zero leaf is a zero-initialised
    parameter). Not covered: the encoding (`tensor_engine/write_parity.py`: which ops become
    which nodes, the earlier layers' state as one opaque node), the primitives' declared facts (checked numerically,
@@ -582,27 +583,25 @@ end Algebra
 
 section Probability
 
-variable {V : Type*} [NormedAddCommGroup V] [NormedSpace ℝ V]
+variable {V : Type*} [NormedAddCommGroup V] [NormedSpace ℝ V] [CompleteSpace V]
 
 /-- An `odd k` answer under the stated law: a measure-preserving involution `τ` acting on the environment as the
-    flip of `k` (the key's law symmetric, the rest left in law). The target's integral against any function of the
-    conditioning nodes' values is zero: where it is integrable, its mean given them is zero. -/
+    flip of `k` (the key's law symmetric, the rest left in law). The target's integral against any `τ`-invariant
+    function is zero: where it is integrable, its mean given any `τ`-invariant σ-algebra is zero. -/
 theorem certify_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {τ : Ω → Ω}
     (hτm : Measurable τ) (hτi : Function.Involutive τ) (hτ : MeasurePreserving τ μ μ)
     {g : List Node} {t : Nat} {cs : List Nat} {ks : List String} {k : String}
     (h : certify g t cs ks = .odd k) (s : Sem V) (hs : Holds s g)
-    (env : Ω → Env V) (henv : ∀ ω, env (τ ω) = flip (some k) (env ω)) (ψ : List (Option V) → ℝ) :
-    ∫ ω, ψ (cs.map (eval s (env ω) g)) • (eval s (env ω) g t).getD 0 ∂μ = 0 := by
+    (env : Ω → Env V) (henv : ∀ ω, env (τ ω) = flip (some k) (env ω)) (ψ : Ω → ℝ) (hψ : ∀ ω, ψ (τ ω) = ψ ω) :
+    ∫ ω, ψ ω • (eval s (env ω) g t).getD 0 ∂μ = 0 := by
   obtain ⟨-, hk⟩ := certify_odd h
-  obtain ⟨hodd, hcond⟩ := holdsAt_sound hk s hs
-  set F : Ω → V := fun ω => ψ (cs.map (eval s (env ω) g)) • (eval s (env ω) g t).getD 0 with hF
+  obtain ⟨hodd, -⟩ := holdsAt_sound hk s hs
+  set F : Ω → V := fun ω => ψ ω • (eval s (env ω) g t).getD 0 with hF
   have hneg : ∀ ω, F (τ ω) = -F ω := by
     intro ω
-    simp only [hF, henv]
-    have hc : cs.map (eval s (flip (some k) (env ω)) g) = cs.map (eval s (env ω) g) :=
-      List.map_congr_left (fun c hc => hcond c hc (env ω))
+    simp only [hF, henv, hψ]
     obtain ⟨v, hv, hv'⟩ := hodd (env ω)
-    rw [hc, hv, hv']
+    rw [hv, hv']
     simp [smul_neg]
   let E : Ω ≃ᵐ Ω :=
     { toFun := τ, invFun := τ, left_inv := hτi, right_inv := hτi, measurable_toFun := hτm,
@@ -610,6 +609,20 @@ theorem certify_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {τ
   have hcomp : ∫ ω, F (τ ω) ∂μ = ∫ ω, F ω ∂μ := hτ.integral_comp E.measurableEmbedding F
   rw [show (fun ω => F (τ ω)) = fun ω => -F ω from funext hneg, integral_neg] at hcomp
   exact eq_zero_of_eq_neg hcomp.symm
+
+/-- `certify_integral` against any function of the conditioning nodes' values, which the flip leaves unchanged:
+    where the target is integrable, its mean given the update's stream input and the earlier layers' state is zero. -/
+theorem certify_integral_given {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {τ : Ω → Ω}
+    (hτm : Measurable τ) (hτi : Function.Involutive τ) (hτ : MeasurePreserving τ μ μ)
+    {g : List Node} {t : Nat} {cs : List Nat} {ks : List String} {k : String}
+    (h : certify g t cs ks = .odd k) (s : Sem V) (hs : Holds s g)
+    (env : Ω → Env V) (henv : ∀ ω, env (τ ω) = flip (some k) (env ω)) (ψ : List (Option V) → ℝ) :
+    ∫ ω, ψ (cs.map (eval s (env ω) g)) • (eval s (env ω) g t).getD 0 ∂μ = 0 := by
+  obtain ⟨-, hk⟩ := certify_odd h
+  obtain ⟨-, hcond⟩ := holdsAt_sound hk s hs
+  refine certify_integral hτm hτi hτ h s hs env henv (fun ω => ψ (cs.map (eval s (env ω) g))) fun ω => ?_
+  simp only [henv]
+  exact congrArg ψ (List.map_congr_left fun c hc => hcond c hc (env ω))
 
 /-- A `zero` answer: the target's integral against any function is zero. -/
 theorem certify_zero_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}

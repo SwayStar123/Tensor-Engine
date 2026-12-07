@@ -52,7 +52,6 @@ def _multiplier_sign(op) -> int | None:
 
 class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
-    total = True
     assumes = ()
     sums_operands = False
     unit_constant = False
@@ -63,6 +62,9 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     equivariant = True
     affine = True
     output_factor = True
+
+    def defined(self, op):
+        return not (op.attrs.get("table_divide") or "buffer_rsqrt_shift" in op.attrs)   # a table that may hold 0
 
     def axis_links(self, op):
         return same_axes(op, [0])

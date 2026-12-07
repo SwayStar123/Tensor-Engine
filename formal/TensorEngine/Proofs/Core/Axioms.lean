@@ -53,6 +53,7 @@ namespace TensorEngine.Core.MeanZero
 #print axioms certify_zero
 #print axioms certify_odd
 #print axioms certify_integral
+#print axioms certify_integral_given
 #print axioms certify_zero_integral
 
 end TensorEngine.Core.MeanZero

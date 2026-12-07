@@ -107,13 +107,15 @@ def _routed() -> Graph:
 
 
 def _plain(kind: str) -> Graph:
-    """W norm(h) ("linear"), W2 relu(W1 norm(h)) ("mlp"), relu(W norm(h)) ("relu"), a zero-initialised W norm(h)
-    ("zero")."""
+    """W norm(h) ("linear"), W2 relu(W1 norm(h)) ("mlp"), W2 sqrt(sigmoid(tanh(W1 norm(h)))) ("sqrt": on its
+    positive floor), relu(W norm(h)) ("relu"), a zero-initialised W norm(h) ("zero")."""
     g = Graph()
     d, h = _block(g)
     hn = g.norm(h, "h_n")
     write = {"linear": lambda: g.linear(hn, d, "W"),
              "mlp": lambda: g.linear(g.act(g.linear(hn, g.dim("ff", width=1), "W1"), "relu", name="a"), d, "W2"),
+             "sqrt": lambda: g.linear(g.act(g.act(g.act(g.linear(hn, g.dim("ff", width=1), "W1"), "tanh", name="t"),
+                                                 "sigmoid", name="s"), "sqrt", name="a"), d, "W2"),
              "relu": lambda: g.act(g.linear(hn, d, "W"), "relu", name="a"),
              "zero": lambda: g.linear(hn, d, "W", zero_init=True)}[kind]()
     return _head(g, g.residual(h, write, "res", scale=Mono.of(depth=-1)))
@@ -190,6 +192,7 @@ def test_a_counterexample_is_refused_and_any_mean_zero_reading_of_it_stated(case
 CERTIFIED = {
     "linear": (lambda: (g := _plain("linear"), _update(g, "res")), {"W"}),
     "mlp": (lambda: (g := _plain("mlp"), _update(g, "res")), {"W2"}),
+    "root on its positive floor": (lambda: (g := _plain("sqrt"), _update(g, "res")), {"W2"}),
     "zero init": (lambda: (g := _plain("zero"), _update(g, "res")), {write_parity.ZERO}),
     "independent hyper-residual gate": (lambda: (g := _hyper(False), _update(g, "res")), {"W_b"}),
 }

@@ -2,7 +2,8 @@
 
 A stream update adds a term jointly odd in its summed writes (`roles.summed_writes`). This module encodes, for the
 core, whether a sign flip of one of the block's own sign-symmetric draws negates that term and leaves the update's
-stream input and the earlier layers' state unchanged (`certify_integral`: then the term is mean zero given them). Every
+stream input and the earlier layers' state unchanged (`certify_integral_given`: then at init the term, where
+integrable, is mean zero given them). Every
 op is a node with its declared facts; a per-layer buffer, whose values the graph does not hold, and the earlier layers'
 state (one opaque function of everything they read) carry no facts. Without the core nothing is certified."""
 from __future__ import annotations
@@ -192,8 +193,8 @@ def _uncertified(text: str) -> str | None:
 
 @core.verified(_uncertified)
 def certify(text: str) -> str | None:
-    """The core's certificate for a request (`certify_integral`, `certify_zero_integral`): the draw whose flip makes
-    the term mean zero given its stream input, `ZERO`, or None."""
+    """The core's certificate for a request (`certify_integral_given`, `certify_zero_integral`): the draw whose flip
+    makes the term mean zero at init given its stream input, `ZERO`, or None."""
     return _read(_ask(text))
 
 
