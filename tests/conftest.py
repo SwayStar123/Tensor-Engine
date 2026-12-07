@@ -122,7 +122,7 @@ class RecordTimes:
 
     def pytest_runtest_logreport(self, report):
         file = file_of(report.nodeid)
-        record = {"file": file, "seconds": report.duration}
+        record = {"file": file, "test": report.nodeid, "when": report.when, "seconds": report.duration}
         for name, peak in report.user_properties:
             if name == PEAK_RSS:
                 if peak is None:

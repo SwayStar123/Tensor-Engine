@@ -1977,18 +1977,34 @@ CASE_MISSES = {
 UNDECIDED = {("grouped", "width", "adam"): {"W_block", "W_o", "unembed"}}
 
 
+# by kind, the differential test checking its torch op against its Lean executable (primcheck)
+PRIMCHECKED = {"shortconv": "tests/test_lean_differential_recurrence.py::test_short_conv_forward"}
+
+
+def retired(kind) -> bool:
+    """A case retires once every claim its kind declares is Lean-credited and its op is primcheck-checked (CLAUDE.md)."""
+    from tensor_engine import claims
+    from tensor_engine.verification import credited
+    declared = primitives.PRIMITIVES[kind].claims
+    return kind in PRIMCHECKED and bool(declared) and all(credited(getattr(claims, c).name) for c in declared)
+
+
+def test_a_retired_case_names_a_differential_test_that_exists():
+    for kind, test in PRIMCHECKED.items():
+        path, name = test.split("::")
+        assert re.search(rf"^def {name}\(", (ROOT / path).read_text(encoding="utf-8"), re.M), (kind, test)
+
+
 def _case_ids():
-    from tensor_engine.primitives import conformance_cases
-    return [(kind, axis, opt)
-            for kind, case in sorted(conformance_cases().items()) for axis, opt in _runs(case)]
+    return [(kind, axis, opt) for kind, case in sorted(_cases().items()) for axis, opt in _runs(case)]
 
 
 @cache
 def _cases():
-    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`); a case's
-    deviations derive its graph through `_plain_derivation`."""
+    """The unretired cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`); a
+    case's deviations derive its graph through `_plain_derivation`."""
     from tensor_engine.primitives import conformance_cases
-    return {kind: _sharing_deviations(case) for kind, case in conformance_cases().items()}
+    return {kind: _sharing_deviations(case) for kind, case in conformance_cases().items() if not retired(kind)}
 
 
 def _sharing_deviations(case):

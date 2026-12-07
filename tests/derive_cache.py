@@ -20,6 +20,7 @@ import tempfile
 import time
 import types
 import warnings
+from contextvars import ContextVar
 from fractions import Fraction
 from pathlib import Path
 
@@ -70,8 +71,9 @@ def rewrapped(now, before) -> bool:
 class Pristine:
     """The engine's module and class bindings as imported (kept alive, compared by identity), no engine module,
     class or container patched through the test runner's monkeypatch or `mock.patch.dict` (`watch`: also a name
-    added), the suite's steering variables (`variables`) and torch's default dtype: a call made otherwise is not a
-    function of its input alone."""
+    added), every engine `ContextVar` at its import-time value (no log, memo or probe of a caller's open), no
+    `sys.monitoring` tool watching (a plant's or a branch recorder's), the suite's steering variables (`variables`)
+    and torch's default dtype: a call made otherwise is not a function of its input alone, or is observed.
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
@@ -79,6 +81,7 @@ class Pristine:
         self.pending = False    # an engine module was still being imported at the last note
         self.noting = False     # (a snapshot's own imports note nothing)
         self.patching: dict[int, object] = {}    # id -> a patcher holding an engine container patched
+        self.contexts: dict[ContextVar, object] = {}     # each engine module's context variable -> its value as imported
 
     def watch(self) -> None:
         """Note patches of engine modules, classes and containers by `MonkeyPatch.setattr` / `delattr` / `setitem` /
@@ -153,6 +156,7 @@ class Pristine:
                 self.pending = True
                 continue
             self.seen[name] = self.bindings(module)
+            self.contexts |= {var: var.get(None) for var in vars(module).values() if isinstance(var, ContextVar)}
             new.append(name)
         return new
 
@@ -177,7 +181,9 @@ class Pristine:
     def intact(self) -> bool:
         torch = sys.modules.get("torch")
         if self.patching or self.variables() != self.environ or (
-                torch is not None and torch.get_default_dtype() is not torch.float32):     # torch's own default
+                torch is not None and torch.get_default_dtype() is not torch.float32) or any(     # torch's own default
+                sys.monitoring.get_tool(tool) is not None for tool in range(6)) or any(
+                var.get(None) is not value for var, value in self.contexts.items()):
             return False
         for name, before in self.seen.items():
             module = sys.modules.get(name)

@@ -1,7 +1,8 @@
-"""`tests/derive_cache.py`: a derivation made after a monkeypatch or one that warns is not shared, and a shared one is
-bound to the caller's arguments."""
+"""`tests/derive_cache.py`: a derivation made after a monkeypatch, under an observer or one that warns is not shared,
+and a shared one is bound to the caller's arguments."""
 import contextlib
 import functools
+import sys
 import warnings
 
 import pytest
@@ -36,6 +37,21 @@ def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_
     with monkeypatch.context() as patched:
         patched.setattr(solve, "hook_read_by_getattr", object(), raising=False)
         assert not pristine.intact()
+    assert pristine.intact()
+
+
+def test_an_open_engine_log_or_a_monitoring_tool_leaves_the_engine_not_pristine():
+    pristine = derive_cache.pristine
+    assert pristine.intact()
+    with solve.solve_log():
+        assert not pristine.intact()
+    assert pristine.intact()
+    tool = next(t for t in range(6) if sys.monitoring.get_tool(t) is None)
+    sys.monitoring.use_tool_id(tool, "watch")
+    try:
+        assert not pristine.intact()
+    finally:
+        sys.monitoring.free_tool_id(tool)
     assert pristine.intact()
 
 
