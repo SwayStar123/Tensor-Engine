@@ -3076,6 +3076,9 @@ formal/TensorEngine/Proofs/VardimPL/Moments.lean
 formal/TensorEngine/Proofs/VardimPL/PLCovariance.lean
 formal/TensorEngine/Proofs/VardimPL/PlusMaster.lean
 formal/TensorEngine/Proofs/VardimPL/PlusWitness.lean
+formal/TensorEngine/Proofs/VardimPL/Scalars.lean
+formal/TensorEngine/Proofs/VardimPL/ScalarsAS.lean
+formal/TensorEngine/Proofs/VardimPL/ScalarsClip.lean
 formal/TensorEngine/Proofs/VardimPL/Transfer.lean
 formal/TensorEngine/Proofs/VardimPL/Truncation.lean
 formal/TensorEngine/Proofs/VardimPL/Witness.lean

@@ -15,57 +15,61 @@ variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ}
 def boundedReads (S : Spec C) (T : ℕ) (N : C → ℕ) (U : ℝ) : Set (WIdx S N → ℝ) :=
   {W | ∀ k : Fin T, |outMoment S N W k| ≤ U ∧ ∀ i, |outVec S N W k i| ≤ U}
 
+variable (S) in
+/-- While the original reads before `k - 1` lie in `[-U, U]`, the clipped program executes every instruction before `k`
+    and its moments exactly as the original. -/
+theorem clipped_agree {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) (W : WIdx S N → ℝ) : ∀ k : ℕ,
+    (∀ j, j + 1 < k → |outMoment S N W j| ≤ U ∧ ∀ i, |outVec S N W j i| ≤ U) →
+      execute (S.clipped U) N W k = execute S N W k ∧
+        ∀ b < k, outMoment (S.clipped U) N W b = outMoment S N W b := by
+  intro k
+  induction k with
+  | zero => exact fun _ => ⟨rfl, fun b hb => absurd hb (Nat.not_lt_zero b)⟩
+  | succ k ih =>
+    intro hb
+    obtain ⟨he, hm⟩ := ih fun j hj => hb j (by omega)
+    have hμ : (fun b : Fin k => Limits.clip U (outMoment (S.clipped U) N W b)) =
+        fun b : Fin k => outMoment S N W b := by
+      funext b
+      rw [hm b b.isLt]
+      exact Limits.clip_of_abs_le (hb b (by omega)).1
+    have hh (a : C) (i : ℕ) :
+        (fun j => Limits.clip U (history (S.clipped U) a (execute (S.clipped U) N W k) i j)) =
+          history S a (execute S N W k) i := by
+      rw [he]
+      funext j
+      refine Limits.clip_of_abs_le (x := history S a (execute S N W k) i j) ?_
+      -- Off-class reads and coordinates beyond the output width both read zero.
+      unfold history
+      split_ifs
+      · rw [execute_eq_outVec S (N := N) W j]
+        unfold Programs.eg
+        split_ifs with hi
+        · exact (hb j (by omega)).2 ⟨i, hi⟩
+        · simpa only [abs_zero] using hU
+      · simpa only [abs_zero] using hU
+    have hx : input (S.clipped U) N (execute (S.clipped U) N W k) = input S N (execute S N W k) := by
+      funext i
+      rw [input_execute (S.clipped U) N W k i, input_execute S N W k i]
+      exact congrArg₂ (fun μ u => S.σ k * S.φ k μ u) hμ (hh (S.inputClass k) i)
+    have hk : outMoment (S.clipped U) N W k = outMoment S N W k := by
+      rw [outMoment_eq (S.clipped U) N W k, outMoment_eq S N W k]
+      apply congrArg (fun z : ℝ => z / N (S.momentClass k))
+      exact Finset.sum_congr rfl fun i _ => congrArg₂ (S.ψ k) hμ (hh (S.momentClass k) i)
+    refine ⟨congrArg₂ (Fin.snoc (α := fun _ : Fin (k + 1) => ℕ → ℝ)) he (congrArg (applyOp S N W k) hx),
+      fun b hb' => ?_⟩
+    rcases Nat.lt_succ_iff_lt_or_eq.1 hb' with hb' | rfl
+    · exact hm b hb'
+    · exact hk
+
 /-- Exact agreement with the doubly clipped evaluator on its unclipped trajectory. -/
 theorem classRows_clipped {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) {W : WIdx S N → ℝ}
     (hW : W ∈ boundedReads S T N U) (c : C) :
     classRows (S.clipped U) T c N W = classRows S T c N W := by
-  -- Keep the scalar reads alongside the padded execution at each prefix.
-  have run (k : ℕ) : k ≤ T → execute (S.clipped U) N W k = execute S N W k ∧
-      ∀ b : Fin k, outMoment (S.clipped U) N W b = outMoment S N W b := by
-    induction k with
-    | zero => exact fun _ => ⟨rfl, fun b => Fin.elim0 b⟩
-    | succ k ih =>
-      intro hk
-      have hkT : k < T := hk
-      obtain ⟨he, hm⟩ := ih hkT.le
-      have hμ : (fun b : Fin k => Limits.clip U (outMoment (S.clipped U) N W b)) =
-          fun b : Fin k => outMoment S N W b := by
-        funext b
-        rw [hm b]
-        exact Limits.clip_of_abs_le (hW ⟨b, b.isLt.trans hkT⟩).1
-      have hh (a : C) (r : ℕ) :
-          (fun j => Limits.clip U (history (S.clipped U) a (execute (S.clipped U) N W k) r j)) =
-            history S a (execute S N W k) r := by
-        rw [he]
-        funext j
-        refine Limits.clip_of_abs_le (x := history S a (execute S N W k) r j) ?_
-        -- Off-class reads and coordinates beyond the output width both read zero.
-        unfold history
-        split_ifs
-        · rw [execute_eq_outVec S (N := N) W j]
-          unfold Programs.eg
-          split_ifs with hr
-          · exact (hW ⟨j, j.isLt.trans hkT⟩).2 ⟨r, hr⟩
-          · simpa only [abs_zero] using hU
-        · simpa only [abs_zero] using hU
-      have hx : input (S.clipped U) N (execute (S.clipped U) N W k) =
-          input S N (execute S N W k) := by
-        funext r
-        rw [input_execute (S.clipped U) N W k r, input_execute S N W k r]
-        exact congrArg₂ (fun μ u => S.σ k * S.φ k μ u) hμ (hh (S.inputClass k) r)
-      have hm' : outMoment (S.clipped U) N W k = outMoment S N W k := by
-        rw [outMoment_eq (S.clipped U) N W k, outMoment_eq S N W k]
-        apply congrArg (fun z : ℝ => z / N (S.momentClass k))
-        exact Finset.sum_congr rfl fun r _ => congrArg₂ (S.ψ k) hμ (hh (S.momentClass k) r)
-      constructor
-      · -- Both last vectors apply the same oriented matrix to the same input.
-        exact congrArg₂ (Fin.snoc (α := fun _ : Fin (k + 1) => ℕ → ℝ)) he
-          (congrArg (applyOp S N W k) hx)
-      · exact fun b => Fin.lastCases hm' (fun j => hm j) b
-  obtain ⟨he, hm⟩ := run T le_rfl
+  obtain ⟨he, hm⟩ := clipped_agree S hU W T fun j hj => hW ⟨j, by omega⟩
   funext i
   exact congrArg₂ (fun (μ : Fin T → ℝ) (G : Fin T → ℕ → ℝ) => Fin.append μ (history S c G i))
-    (funext hm) he
+    (funext fun b => hm b b.isLt) he
 
 variable {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p)
 
@@ -236,6 +240,36 @@ theorem classAverage_local_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
       rw [← sum_mul, mul_pow, pow_add]
       ring
 
+/-- A failed read has `q`-th power at most the width bound times the summed `q`-th read moments. -/
+theorem boundedReads_compl_subset {N : C → ℕ} {R ν U : ℝ} (hB : Balanced N R ν) (hU : 0 < U) (q : ℕ) :
+    (boundedReads S T N U)ᶜ ⊆
+      {W | U ^ q ≤ R * ν * ∑ k : Fin T, (|outMoment S N W k| ^ q + empMoment S N W k q)} := by
+  let X (k : Fin T) (W : WIdx S N → ℝ) := |outMoment S N W k| ^ q + empMoment S N W k q
+  have hx (k : Fin T) (W : WIdx S N → ℝ) : 0 ≤ X k W :=
+    add_nonneg (pow_nonneg (abs_nonneg _) _) (empMoment_nonneg N W k q)
+  have hwidth : 1 ≤ R * ν := one_le_mul_of_one_le_of_one_le hB.R_one_le hB.one_le
+  intro W hW
+  by_contra hnW
+  have hsmall : R * ν * ∑ k, X k W < U ^ q := lt_of_not_ge hnW
+  apply hW
+  intro k
+  have hk : X k W ≤ ∑ j, X j W := single_le_sum (fun j _ => hx j W) (mem_univ k)
+  have bound (x : ℝ) (h : |x| ^ q ≤ R * ν * ∑ j, X j W) : |x| ≤ U := by
+    by_contra! hgt
+    exact (not_lt_of_ge (pow_le_pow_left₀ hU.le hgt.le q)) (h.trans_lt hsmall)
+  refine ⟨bound _ (((le_add_of_nonneg_right (empMoment_nonneg N W k q)).trans hk).trans
+    (le_mul_of_one_le_left (sum_nonneg fun j _ => hx j W) hwidth)), fun i => bound _ ?_⟩
+  -- The full output-class sum contains the power at the selected coordinate.
+  calc
+    |outVec S N W k i| ^ q ≤ ∑ j, |outVec S N W k j| ^ q :=
+      single_le_sum (f := fun j : Fin (N (S.outputClass k)) => |outVec S N W k j| ^ q)
+        (fun j _ => pow_nonneg (abs_nonneg (outVec S N W k j)) q) (mem_univ i)
+    _ = (N (S.outputClass k) : ℝ) * empMoment S N W k q := by
+      rw [empMoment, mul_div_cancel₀ _ (Nat.cast_ne_zero.mpr (hB.pos _).ne')]
+    _ ≤ R * ν * ∑ j, X j W := mul_le_mul (hB.upper _)
+      ((le_add_of_nonneg_left (pow_nonneg (abs_nonneg _) q)).trans hk)
+      (empMoment_nonneg N W k q) (zero_le_one.trans hwidth)
+
 include P in
 /-- One Markov bound covers all reads, at a cost of at most the largest class width. -/
 private theorem boundedReads_compl_le (R : ℝ) (q : ℕ) :
@@ -264,31 +298,8 @@ private theorem boundedReads_compl_le (R : ℝ) (q : ℕ) :
     rw [integral_add (hs N ν hB k k.isLt q).1 (hv N ν hB k k.isLt q).1]
     exact add_le_add ((hs N ν hB k k.isLt q).2.trans (le_abs_self _))
       ((hv N ν hB k k.isLt q).2.trans (le_abs_self _))
-  have hwidth : 1 ≤ R * ν := one_le_mul_of_one_le_of_one_le hB.R_one_le hB.one_le
-  have hwidth0 := zero_le_one.trans hwidth
-  -- A failed read contributes its full power after multiplying by the width bound.
-  have hsub : (boundedReads S T N U)ᶜ ⊆ {W | U ^ q ≤ R * ν * Y W} := by
-    intro W hW
-    by_contra hnW
-    have hsmall : R * ν * Y W < U ^ q := lt_of_not_ge hnW
-    apply hW
-    intro k
-    have hk : X k W ≤ Y W := single_le_sum (fun j _ => hx j W) (mem_univ k)
-    have bound (x : ℝ) (h : |x| ^ q ≤ R * ν * Y W) : |x| ≤ U := by
-      by_contra! hgt
-      exact (not_lt_of_ge (pow_le_pow_left₀ hU.le hgt.le q)) (h.trans_lt hsmall)
-    refine ⟨bound _ (((le_add_of_nonneg_right (empMoment_nonneg N W k q)).trans hk).trans
-      (le_mul_of_one_le_left (hy W) hwidth)), fun i => bound _ ?_⟩
-    -- The full output-class sum contains the power at the selected coordinate.
-    calc
-      |outVec S N W k i| ^ q ≤ ∑ j, |outVec S N W k j| ^ q :=
-        single_le_sum (f := fun j : Fin (N (S.outputClass k)) => |outVec S N W k j| ^ q)
-          (fun j _ => pow_nonneg (abs_nonneg (outVec S N W k j)) q) (mem_univ i)
-      _ = (N (S.outputClass k) : ℝ) * empMoment S N W k q := by
-        rw [empMoment, mul_div_cancel₀ _ (Nat.cast_ne_zero.mpr (hB.pos _).ne')]
-      _ ≤ R * ν * Y W := mul_le_mul (hB.upper _)
-        ((le_add_of_nonneg_left (pow_nonneg (abs_nonneg _) q)).trans hk)
-        (empMoment_nonneg N W k q) hwidth0
+  have hwidth0 : 0 ≤ R * ν := zero_le_one.trans (one_le_mul_of_one_le_of_one_le hB.R_one_le hB.one_le)
+  have hsub := boundedReads_compl_subset (S := S) (T := T) hB hU q
   refine (measure_mono hsub).trans ((Univ.meas_ge_le_ofReal_integral
     (hY.const_mul (R * ν)) (fun W => mul_nonneg hwidth0 (hy W)) (pow_pos hU q)).trans ?_)
   apply ENNReal.ofReal_le_ofReal
@@ -373,12 +384,13 @@ theorem classReads_localization :
   refine (measure_union_le _ _).trans ((add_le_add hop' hread).trans_eq ?_)
   rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← add_div]
 
+omit [DecidableEq C] [Fintype C] in
 open ProbabilityTheory Metric in
-/-- P68 (27) bounds the mass of raw seeds separated from a half-mass set. -/
-private lemma measureReal_le_of_separated_seeds {N : C → ℕ} {A B : Set (WIdx S N → ℝ)}
+/-- P68 (27) at order `2k` bounds the mass of raw seeds `r`-separated from a half-mass set. -/
+theorem measureReal_le_of_separated_seeds {N : C → ℕ} {A B : Set (WIdx S N → ℝ)} (k : ℕ)
     {r : ℝ} (hr : 0 < r) (hA : 1 / 2 ≤ (law S N).real A)
     (hsep : ∀ V ∈ B, ∀ W ∈ A, r ≤ Real.sqrt (∑ i, (V i - W i) ^ 2)) :
-    (law S N).real B ≤ (4 + Real.sqrt 2) ^ 8 / r ^ 8 := by
+    (law S N).real B ≤ (k + Real.sqrt 2) ^ (2 * k) / r ^ (2 * k) := by
   let e := MeasurableEquiv.toLp 2 (WIdx S N → ℝ)
   let A' := e.symm ⁻¹' A
   -- A measurable equivalence transports the measure of every set, including the typical set.
@@ -407,7 +419,7 @@ private lemma measureReal_le_of_separated_seeds {N : C → ℕ} {A B : Set (WIdx
   calc
     (law S N).real B ≤ (law S N).real (e ⁻¹' F) := measureReal_mono hsub
     _ = (stdGaussian _).real F := (hmap F).symm
-    _ ≤ _ := by simpa using ProgramsAS.measureReal_le_infDist_le hA' 4 hr
+    _ ≤ _ := ProgramsAS.measureReal_le_infDist_le hA' k hr
 
 /-- P68 (24), (27) on rectangular Gaussian seeds, allowing an inverse-square exceptional set. -/
 theorem invSq_of_local_lipschitz {X : ∀ m, (WIdx S (n m) → ℝ) → ℝ} {ℓ : ℝ}
@@ -454,7 +466,8 @@ theorem invSq_of_local_lipschitz {X : ∀ m, (WIdx S (n m) → ℝ) → ℝ} {�
     have hLip := hmX V hV.1 W hWG
     rw [Real.rpow_neg hm0.le, inv_mul_eq_div] at hLip
     exact (le_div_iff₀ hroot).mp (hgap.trans hLip)
-  have htail := measureReal_le_of_separated_seeds (mul_pos (half_pos hε) hroot) hA hsep
+  have htail := measureReal_le_of_separated_seeds 4 (mul_pos (half_pos hε) hroot) hA hsep
+  simp only [Nat.reduceMul, Nat.cast_ofNat] at htail
   -- The eighth power of the separation radius supplies exactly two powers of m.
   have hpow : ((m : ℝ) ^ (1 / 4 : ℝ)) ^ (8 : ℕ) = (m : ℝ) ^ (2 : ℕ) := by
     rw [← Real.rpow_mul_natCast hm0.le, ← Real.rpow_natCast (m : ℝ) 2]

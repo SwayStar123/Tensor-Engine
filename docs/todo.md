@@ -90,10 +90,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at Θ(1) scores is refused earlier, with no gate branch.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
-  - limit identifications (G5a, G1, G10): TP3 Borel Z with initial vectors 𝒱, TP4b Def 2.6.5's uniqueness in law
-    (Lean's ket satisfies its clauses);
-  - test modes for Borel polynomially bounded φ and tests ([X:79-85], G6);
-  - VarDim⁺ beyond proportional schedules (G9) and internal C-var parameters at VarDim (G1);
+  - limit identifications (G5a, G1, G10): TP1 / TP2 Borel N(μ, Σ) (proved in `TPCor`, stated by no master claim),
+    TP3 Borel Ż (eq:ExpectationPartialDer), TP4 Def 7.3 for `Program.limit`, TP4b Def 2.6.5 and the Def 2.6.1 syntax;
+  - non-PL test modes (G6);
+  - VarDim⁺ beyond proportional schedules (G9), and VarDim initial scalars together with initial vectors (G1);
   - one clipping proof: `OuterAS/Clipping` still proves P71 Lemma 8 apart from `ClipMom`.
   Open in mathematics: non-PL VarDim (P76 at rectangular widths), P72 Prop 20 (shared innovations on the profile
   lattice). → `cloud_leads/136.md`
