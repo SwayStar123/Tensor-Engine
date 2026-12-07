@@ -567,10 +567,16 @@ def changed_selection(ref):
     return test_select.Graph(ROOT).select(changed)
 
 
+def run_workers(config) -> int:
+    """The run's xdist workers (`-n`, else its `--tx` specs; 0: serial): the thread share a map is recorded under."""
+    count = config.getoption("numprocesses", None)
+    return count if isinstance(count, int) else len(config.getoption("tx", None) or ())
+
+
 def map_selection(path, config):
     """The test files the dependency map at ``path`` selects (the map is the full suite's)."""
     try:
-        return list(dep_map.map_select(dep_map.read_map(path), len(config.getoption("tx", None) or ()), ROOT))
+        return list(dep_map.map_select(dep_map.read_map(path), run_workers(config), ROOT))
     except (subprocess.CalledProcessError, RuntimeError, ValueError) as error:
         raise pytest.UsageError(f"--select-from-map: {getattr(error, 'stderr', None) or error}") from None
 

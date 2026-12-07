@@ -2771,6 +2771,9 @@
  "tests/test_demos_dryrun.py": {
   "fast": 47.8
  },
+ "tests/test_dep_map_keying.py": {
+  "fast": 2.4
+ },
  "tests/test_depth.py": {
   "fast": 51.5
  },
