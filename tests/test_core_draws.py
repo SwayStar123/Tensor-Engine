@@ -13,6 +13,7 @@ from tensor_engine import core, draws, lineage
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Dim, Op, Param, Tensor
 from tensor_engine.provenance import InitProvenance
+from tensor_engine.torch_ops import Context
 
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 ORACLE = Path(__file__).parent / "golden" / "core_draws_oracle.txt"   # request, tab, the former Python deciders' answer
@@ -133,11 +134,54 @@ def test_a_degenerate_piece_certifies_nothing():
     assert not draws.distinct(_tensor(WIDE), [0], _out({"W": frozenset({flat})}))
 
 
-def test_without_the_core_nothing_is_certified():
-    own = lineage.source("W", (WIDE,))
+def _context(out: InitProvenance) -> Context:
+    return Context(size=lambda d: 1, base_size=None, factor=lambda op: 1.0, init_scale=None, multiplier=None,
+                   base_residuals=None, base_std={}, draws=lambda: out)
+
+
+def _decisions(ctx: Context) -> list[bool]:
+    """Each decision on a case the core certifies (`test_each_decision_is_certified_in_the_core`)."""
+    t, u, x = _tensor(WIDE), Tensor("u", (WIDE,)), Tensor("x", (WIDE,))
+    return [ctx.distinct(t, [0]), ctx.copies(u, [0]), ctx.disjoint(t, u),
+            ctx.fresh(Op("add", (x,), t, param=Param("V", (WIDE,))))]
+
+
+CASES = InitProvenance(lineage={"t": lineage.source("W", (WIDE,)), "x": lineage.source("W", (WIDE,)),
+                                "u": lineage.copied(lineage.source("b", ()), (None,))})
+
+
+@needs_core
+def test_each_decision_is_certified_in_the_core():
+    ctx = _context(CASES)
+    assert _decisions(ctx) == [True] * 4 and not ctx.stated
+
+
+def test_without_the_core_nothing_is_certified_and_it_is_stated():
+    """With the core forced off, every decision on the cases the core certifies is False and `UNAVAILABLE` stated."""
+    ctx = _context(CASES)
     with mock.patch.object(core, "_LIB", None):
-        assert not draws.distinct(_tensor(WIDE), [0], _out(own))
-        assert not draws.copies(_tensor(WIDE), [0], _out(lineage.copied(lineage.source("b", ()), (None,))))
-        assert not draws.disjoint(_tensor(WIDE), Tensor("u", (WIDE,)), _out(own))
-        assert not draws.fresh(Op("add", (Tensor("x", (WIDE,)),), _tensor(WIDE), param=Param("W", (WIDE,))),
-                               InitProvenance())
+        assert _decisions(ctx) == [False] * 4
+    assert list(ctx.stated) == [core.UNAVAILABLE]
+
+
+@needs_core
+def test_a_tensor_whose_lineage_is_not_recorded_certifies_nothing():
+    """A tensor missing from the init provenance reads as unknown, not as reading no draw."""
+    ctx = _context(InitProvenance(lineage={}))
+    assert _decisions(ctx) == [False] * 4
+
+
+@needs_core
+def test_distinct_uses_certify_disjoint_only_stated():
+    """Two uses of one matrix W, on inputs odd and even in a source s: no common draw but through distinct uses,
+    certified as `DISTINCT_USES`; on inputs both odd in s (an even product), not."""
+    def uses(*parities):
+        return InitProvenance(lineage={name: lineage.source("W", (WIDE,), frozenset(p))
+                                       for name, p in zip("tu", parities)})
+    t, u = _tensor(WIDE), Tensor("u", (WIDE,))
+    odd = uses({("s", -1)}, set())
+    assert not draws.disjoint(t, u, odd, False) and draws.disjoint(t, u, odd, True)
+    ctx = _context(odd)
+    assert ctx.disjoint(t, u) and list(ctx.stated) == [draws.DISTINCT_USES]
+    both = uses({("s", -1)}, {("s", -1)})
+    assert not draws.disjoint(t, u, both, True) and not draws.disjoint(t, u, uses({("s", 0)}, set()), True)

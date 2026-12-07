@@ -7,7 +7,8 @@
 
    Ops, each answering `true` / `false`: `draws.distinct <lineage> <k> (<extent | _>)… <k> <axis>… <k> <free>…
    <zero mean> <pretrained ids> <undetermined ids>`; `draws.copies <lineage> <k> <axis>… <undetermined ids>`;
-   `draws.disjoint <lineage> <lineage> <undetermined ids>`; `draws.fresh <param> <k> <ids>… <undetermined ids>`. -/
+   `draws.disjoint <by uses> <lineage> <lineage> <undetermined ids>`; `draws.fresh <param> <k> <ids | _>…
+   <undetermined ids>`. A lineage (an input's ids) not recorded is `_`: the op answers `false`. -/
 import TensorEngine.Core.Draws
 import TensorEngine.Core.ReadsApi
 
@@ -18,10 +19,11 @@ open TensorEngine.Core.ReadsApi (bit rat)
 
 def ids : Parser (List String) := do repeatP token (← nat)
 
-def optNat : Parser (Option Nat) := do
+/-- A value, or `_`: none (unknown, not recorded). -/
+def recorded {α : Type} (p : Parser α) : Parser (Option α) := do
   match ← get with
   | "_" :: ts => set ts; pure none
-  | _ => some <$> nat
+  | _ => some <$> p
 
 def iv : Parser Iv := do
   let lo ← rat
@@ -29,7 +31,7 @@ def iv : Parser Iv := do
 
 def fdim : Parser FDim := do
   let id ← token
-  let base ← optNat
+  let base ← recorded nat
   if base == some 0 then throw "a zero base size"
   pure ⟨id, base, ← bit⟩
 
@@ -39,10 +41,8 @@ def frame : Parser Frame := do
   let gathered ← ids
   pure ⟨dims, block, gathered, ← ids⟩
 
-def via : Parser (Option (List (String × Bool))) := do
-  match ← get with
-  | "_" :: ts => set ts; pure none
-  | _ => some <$> repeatP (do let s ← token; pure (s, ← bit)) (← nat)
+def via : Parser (Option (List (String × Bool))) :=
+  recorded do repeatP (do let s ← token; pure (s, ← bit)) (← nat)
 
 def coupling : Parser Coupling := do
   match ← nat with
@@ -67,25 +67,34 @@ def lineage : Parser Lineage := do repeatP (do let s ← token; pure (s, ← rep
 def op : Parser Bool := do
   match ← token with
   | "draws.distinct" =>
-      let L ← lineage
-      let ns ← repeatP optNat (← nat)
+      let L ← recorded lineage
+      let ns ← repeatP (recorded nat) (← nat)
       let axes ← repeatP nat (← nat)
       let free ← repeatP nat (← nat)
       let zeroMean ← bit
       let pretrained ← ids
-      pure (distinct L ns axes free zeroMean pretrained (← ids))
+      let und ← ids
+      pure (L.any (distinct · ns axes free zeroMean pretrained und))
   | "draws.copies" => do
-      let L ← lineage
+      let L ← recorded lineage
       let axes ← repeatP nat (← nat)
-      pure (copies L axes (← ids))
+      let und ← ids
+      pure (L.any (copies · axes und))
   | "draws.disjoint" => do
-      let La ← lineage
-      let Lb ← lineage
-      pure (disjoint La Lb (← ids))
+      let byUses ← bit
+      let La ← recorded lineage
+      let Lb ← recorded lineage
+      let und ← ids
+      pure (match La, Lb with
+        | some La, some Lb => disjoint byUses La Lb und
+        | _, _ => false)
   | "draws.fresh" => do
       let param ← token
-      let inputs ← repeatP ids (← nat)
-      pure (fresh param inputs (← ids))
+      let inputs ← repeatP (recorded ids) (← nat)
+      let und ← ids
+      pure (match inputs.mapM id with
+        | some inputs => fresh param inputs und
+        | none => false)
   | t => throw s!"unknown op '{t}'"
 
 def run : Parser String := do

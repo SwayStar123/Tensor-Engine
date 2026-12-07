@@ -52,6 +52,8 @@ namespace TensorEngine.Core.Draws
 #print axioms distinct_sound
 #print axioms copies_sound
 #print axioms disjoint_sound
+#print axioms disjoint_exact
+#print axioms integral_mul_eq_zero_of_oddProduct
 #print axioms fresh_sound
 #print axioms indepFun_of_disjoint
 

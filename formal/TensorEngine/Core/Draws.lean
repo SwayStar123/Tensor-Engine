@@ -168,12 +168,12 @@ def copiesAlong (p : Piece) (k : Nat) : Bool :=
 def copies (L : Lineage) (axes : List Nat) (undetermined : List String) : Bool :=
   !L.isEmpty && undetermined.isEmpty && L.wf && axes.all fun k => L.all fun (_, ps) => ps.all (copiesAlong · k)
 
-/-- `Context.disjoint`: two tensors read no common draw but through distinct uses (reads through a fixed-size norm
-    included: uncorrelated only about a zero mean). -/
-def disjoint (La Lb : Lineage) (undetermined : List String) : Bool :=
+/-- `Context.disjoint`: two tensors read no common draw (reads through a fixed-size norm included), or with
+    `byUses`, none but through distinct uses of one matrix. -/
+def disjoint (byUses : Bool) (La Lb : Lineage) (undetermined : List String) : Bool :=
   undetermined.isEmpty && La.wf && Lb.wf && La.all fun (s, ps) => Lb.all fun (s', qs) =>
     s != s' || ps.all fun p => qs.all fun q =>
-      !shares p q || distinctUses p q
+      !shares p q || (byUses && distinctUses p q)
 
 /-- `Context.fresh`: no input reads source `param` (inputs given by the sources they read). -/
 def fresh (param : String) (inputs : List (List String)) (undetermined : List String) : Bool :=

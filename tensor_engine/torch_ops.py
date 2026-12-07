@@ -447,26 +447,42 @@ class Context:
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
 
+    def certified(self, decide: Callable) -> bool:
+        """``decide`` (a `draws` decision) on the graph's init provenance; nothing is certified without one, nor without
+        the core (stated: `core.UNAVAILABLE`)."""
+        from . import core
+        if self.draws is None:
+            return False
+        if not core.available():
+            self.state(core.UNAVAILABLE)
+        return decide(self.draws())
+
     def distinct(self, t: Tensor, axes, free: tuple[int, ...] = ()) -> bool:
         """Whether ``t``'s entries at coordinates differing along its feature ``axes`` (whatever they are along
         ``free``) are certified to read distinct init draws (`draws.distinct`): independent along them."""
         from . import draws
-        return self.draws is not None and draws.distinct(t, axes, self.draws(), free)
+        return self.certified(lambda out: draws.distinct(t, axes, out, free))
 
     def copies(self, t: Tensor, axes) -> bool:
         """Whether ``t``'s entries along its feature ``axes`` are certified copies (`draws.copies`)."""
         from . import draws
-        return self.draws is not None and draws.copies(t, axes, self.draws())
+        return self.certified(lambda out: draws.copies(t, axes, out))
 
     def fresh(self, op: Op) -> bool:
         """Whether ``op``'s parameter is certified a draw none of its inputs reads (`draws.fresh`)."""
         from . import draws
-        return self.draws is not None and draws.fresh(op, self.draws())
+        return self.certified(lambda out: draws.fresh(op, out))
 
     def disjoint(self, a: Tensor, b: Tensor) -> bool:
-        """Whether ``a`` and ``b`` are certified to read no common init draw (`draws.disjoint`): independent."""
+        """Whether ``a`` and ``b`` are certified independent (`draws.disjoint`): they read no common init draw, or
+        none but through distinct uses of one matrix, stated (`draws.DISTINCT_USES`)."""
         from . import draws
-        return self.draws is not None and draws.disjoint(a, b, self.draws())
+        if self.certified(lambda out: draws.disjoint(a, b, out, False)):
+            return True
+        if self.certified(lambda out: draws.disjoint(a, b, out, True)):
+            self.state(draws.DISTINCT_USES)
+            return True
+        return False
 
     def position_count(self, expr: CountExpr) -> int:
         """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent

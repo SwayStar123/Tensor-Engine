@@ -1,16 +1,24 @@
 """Init-draw decisions on tensors' lineages (`lineage`, `provenance.init_provenance`), decided by the verified core
-(`Core/Draws.lean`, the protocol in `Core/DrawsApi.lean`). Without the core nothing is certified: every decision is
-False (`core.UNAVAILABLE` is stated)."""
+(`Core/Draws.lean`, the protocol in `Core/DrawsApi.lean`). A tensor whose lineage is not recorded certifies nothing.
+Without the core nothing is certified: every decision is False (`core.UNAVAILABLE` is stated)."""
 from __future__ import annotations
 
 import functools
 from fractions import Fraction
 
 from . import core, lineage
+from .assumptions import Stated
 from .checks import Passed
 from .exponents import ONE
 from .graph import Tensor
 from .provenance import InitProvenance, zero_mean
+
+DISTINCT_USES = Stated(
+    "distinct uses of one matrix independent",
+    "two tensors read as independent although both read one random matrix W (not pretrained, over a growing summed "
+    "side): only through uses W x and W y whose inputs have an odd product in a sign-symmetric source, so E[x y] = 0 "
+    "exactly (`Proofs/Core/Draws.lean`: `integral_mul_eq_zero_of_oddProduct`); W x, W y and functions of them are read "
+    "independent, Gaussian conditioning's width limit (not proved; at a finite width they share W's rows)")
 
 _COUPLING = {lineage.Coupling.NONE: 0, lineage.Coupling.SCALED: 1, lineage.Coupling.NORMED: 2,
              lineage.Coupling.CENTRED: 3}
@@ -50,7 +58,10 @@ class _Encoder:
                          _list(f"{_rat(lo)} {_rat(hi)}" for lo, hi in p.image), str(int(p.own)), via,
                          str(_COUPLING[p.coupled]), _list(map(str, axes)), _list(map(str, sorted(p.repeats)))])
 
-    def lineage(self, read: dict) -> str:
+    def lineage(self, read: dict | None) -> str:
+        """A lineage, or `_`: not recorded."""
+        if read is None:
+            return "_"
         return _list(f"{self.id(name)} {_list(map(self.piece, pieces))}" for name, pieces in read.items())
 
 
@@ -68,29 +79,29 @@ def _uncertified(*args) -> bool:
 
 
 def distinct_request(t: Tensor, axes, out: InitProvenance, free: tuple[int, ...] = ()) -> str:
-    e, read = _Encoder(), out.lineage.get(t.name, {})
-    zero = bool(lineage.norms(read)) and zero_mean(t.name, out)
+    e, read = _Encoder(), out.lineage.get(t.name)
+    zero = read is not None and bool(lineage.norms(read)) and zero_mean(t.name, out)
     extents = _list("_" if d.extent is None else str(d.extent) for d in t.dims)
     return " ".join(["draws.distinct", e.lineage(read), extents, _list(map(str, axes)), _list(map(str, free)),
-                     str(int(zero)), e.ids_of(sorted(out.pretrained & read.keys())),
+                     str(int(zero)), e.ids_of(sorted(out.pretrained & (read or {}).keys())),
                      e.ids_of(sorted(out.undetermined))])
 
 
 def copies_request(t: Tensor, axes, out: InitProvenance) -> str:
     e = _Encoder()
-    return " ".join(["draws.copies", e.lineage(out.lineage.get(t.name, {})), _list(map(str, axes)),
+    return " ".join(["draws.copies", e.lineage(out.lineage.get(t.name)), _list(map(str, axes)),
                      e.ids_of(sorted(out.undetermined))])
 
 
-def disjoint_request(a: Tensor, b: Tensor, out: InitProvenance) -> str:
+def disjoint_request(a: Tensor, b: Tensor, out: InitProvenance, uses: bool) -> str:
     e = _Encoder()
-    return " ".join(["draws.disjoint", *(e.lineage(out.lineage.get(t.name, {})) for t in (a, b)),
+    return " ".join(["draws.disjoint", str(int(uses)), *(e.lineage(out.lineage.get(t.name)) for t in (a, b)),
                      e.ids_of(sorted(out.undetermined))])
 
 
 def fresh_request(op, out: InitProvenance) -> str:
     e = _Encoder()
-    inputs = _list(e.ids_of(out.lineage.get(t.name, {})) for t in op.inputs)
+    inputs = _list("_" if t.name not in out.lineage else e.ids_of(out.lineage[t.name]) for t in op.inputs)
     return " ".join(["draws.fresh", e.id(op.param.name), inputs, e.ids_of(sorted(out.undetermined))])
 
 
@@ -108,9 +119,10 @@ def copies(t: Tensor, axes, out: InitProvenance) -> Passed:
 
 
 @core.verified(_uncertified)
-def disjoint(a: Tensor, b: Tensor, out: InitProvenance) -> Passed:
-    """Whether every draw ``a`` and ``b`` both read is read through distinct uses of one matrix."""
-    return _ask(disjoint_request(a, b, out))
+def disjoint(a: Tensor, b: Tensor, out: InitProvenance, uses: bool) -> Passed:
+    """Whether ``a`` and ``b`` read no common draw, or with ``uses`` none but through distinct uses of one matrix
+    (`DISTINCT_USES`)."""
+    return _ask(disjoint_request(a, b, out, uses))
 
 
 @core.verified(_uncertified)

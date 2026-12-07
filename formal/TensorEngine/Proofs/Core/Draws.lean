@@ -4,7 +4,8 @@
    (a gathered frame's untracked row) and frame point `y` (a point of `[0, 1)` per frame dim, `InUnit`), and where an
    entry sits in each layout, in fractions of the source's entries row-major (`pos`). It states what the lineage's
    coordinate algebra rests on: one frame's distinct points are distinct entries (`inj`), a frame's points lie in
-   its block of its layout, when nonempty (`block`), a non-gathered frame lays its leading axis out row-major (`lead`). Nothing
+   its block of its layout, when nonempty (`block`), a non-gathered frame lays its leading axis out row-major
+   (`lead`). Nothing
    relates the positions of different layouts. A tensor's entry is a point of `[0, 1)` per feature axis, a grid
    point `i / n` along an axis of known extent `n` (`OnGrid`); positions are not modelled (the rows `ρ` are any).
 
@@ -17,11 +18,13 @@
 
    The theorems, per call: `distinct_sound` (entries differing along the axes read disjoint draws), `copies_sound`
    (along each axis every piece reads the same draws at every coordinate, or a fixed-size axis by a repeat),
-   `disjoint_sound` (every draw two tensors share is read through distinct uses of a matrix), `fresh_sound` (no input
-   reads the op's parameter). `indepFun_of_disjoint`: functions of disjoint sets of independent draws are
-   independent; that distinct draws are independent and that entries are measurable functions of the draws their
-   lineage lists is the premise the engine states, distinct uses (width-limit Gaussian products with uncorrelated
-   inputs) being taken as distinct draws. Not covered: `init_provenance`'s lineage, `zero_mean`, and the protocol. -/
+   `disjoint_sound` (every draw two tensors share is read through distinct uses of a matrix, only `byUses`;
+   `disjoint_exact`: none without), `fresh_sound` (no input reads the op's parameter). `indepFun_of_disjoint`:
+   functions of disjoint sets of independent draws are independent; that distinct draws are independent and that
+   entries are measurable functions of the draws their lineage lists is the premise the engine states. Distinct uses:
+   `integral_mul_eq_zero_of_oddProduct` proves their inputs' product mean zero; that `W x` and `W y` (and functions of
+   them) are then independent in the width limit is Gaussian conditioning, stated (`draws.DISTINCT_USES`), not
+   proved. Not covered: `init_provenance`'s lineage and parities, `zero_mean`, and the protocol. -/
 import Mathlib
 import TensorEngine.Core.Draws
 
@@ -182,7 +185,8 @@ theorem cellOf_sub {n : Option Nat} (hn : n ≠ some 0) {u : Rat} {i : Iv} (h : 
 
 theorem readEntries_getD {p : Piece} {f : Nat} (hf : f < p.image.length) :
     p.readEntries.getD f whole =
-      if (p.repeats.filterMap p.frameAxis).contains f then cells (p.frame.dims.getD f default).base (p.image.getD f whole)
+      if (p.repeats.filterMap p.frameAxis).contains f then
+        cells (p.frame.dims.getD f default).base (p.image.getD f whole)
       else p.image.getD f whole := by
   have : f < p.readEntries.length := by simpa [Piece.readEntries] using hf
   rw [List.getD_eq_getElem _ _ this]
@@ -204,7 +208,8 @@ theorem reads_entries {E : Type} {P : Placement E} {p : Piece} {r : Nat} {x : Li
   have hfi : f < p.image.length := hl ▸ hf
   have hfa : f < p.axes.length := haxl ▸ hfi
   obtain ⟨hnd, hlt, hsub⟩ := hown hc.1
-  have hk : p.axes.getD f 0 < p.region.length := hlt _ (by rw [List.getD_eq_getElem _ _ hfa]; exact List.getElem_mem hfa)
+  have hk : p.axes.getD f 0 < p.region.length :=
+    hlt _ (by rw [List.getD_eq_getElem _ _ hfa]; exact List.getElem_mem hfa)
   have hu := line_mem (getD_iv_ok hr (p.axes.getD f 0)) (getD_iv_ok hi f) (hreg _ hk)
   have hrep : (p.repeats.filterMap p.frameAxis).contains f = decide (p.axes.getD f 0 ∈ p.repeats) := by
     rw [Bool.eq_iff_iff, List.contains_iff_mem, decide_eq_true_eq, List.mem_filterMap]
@@ -616,21 +621,64 @@ theorem copies_sound {L : Lineage} {axes : List Nat} {undetermined : List String
     exact Or.inr ⟨hm.1, f, rfl, hm.2⟩
 
 /-- Certified disjoint: nothing undetermined, and every draw `a` and `b` both read, at any points and rows, is read
-    by a piece of each that are distinct uses of one matrix. -/
-theorem disjoint_sound {La Lb : Lineage} {undetermined : List String} (h : disjoint La Lb undetermined = true) :
+    by a piece of each that are distinct uses of one matrix, certified only `byUses`. -/
+theorem disjoint_sound {byUses : Bool} {La Lb : Lineage} {undetermined : List String}
+    (h : disjoint byUses La Lb undetermined = true) :
     undetermined = [] ∧ ∀ {E : Type} (P : Placement E) (ρ ρ' : Piece → Nat) (x x' : List Rat) (d : Draw E),
       d ∈ La.Reads P ρ x → d ∈ Lb.Reads P ρ' x' →
-      ∃ ps qs p q, (d.1, ps) ∈ La ∧ (d.1, qs) ∈ Lb ∧ p ∈ ps ∧ q ∈ qs ∧ distinctUses p q = true := by
+      byUses = true ∧ ∃ ps qs p q, (d.1, ps) ∈ La ∧ (d.1, qs) ∈ Lb ∧ p ∈ ps ∧ q ∈ qs ∧ distinctUses p q = true := by
   simp only [disjoint, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq,
     List.isEmpty_iff] at h
   obtain ⟨⟨⟨hu, hwa⟩, hwb⟩, h⟩ := h
-  refine ⟨hu, fun P ρ ρ' x x' d ⟨ps, p, hps, hp, hrp⟩ ⟨qs, q, hqs, hq, hrq⟩ => ⟨ps, qs, p, q, hps, hqs, hp, hq, ?_⟩⟩
+  refine ⟨hu, fun P ρ ρ' x x' d ⟨ps, p, hps, hp, hrp⟩ ⟨qs, q, hqs, hq, hrq⟩ => ?_⟩
   rcases h _ hps _ hqs with h0 | this
   · exact absurd rfl h0
-  rcases this p hp q hq with h1 | h1
+  rcases this p hp q hq with h1 | ⟨hb, h1⟩
   · rw [shares_of_reads (Lineage.wf_piece hwa hps hp) (Lineage.wf_piece hwb hqs hq) hrp hrq] at h1
     simp at h1
-  · exact h1
+  · exact ⟨hb, ps, qs, p, q, hps, hqs, hp, hq, h1⟩
+
+/-- Certified disjoint without distinct uses: the two tensors read no common draw, at any points and rows. -/
+theorem disjoint_exact {La Lb : Lineage} {undetermined : List String}
+    (h : disjoint false La Lb undetermined = true) :
+    undetermined = [] ∧ ∀ {E : Type} (P : Placement E) (ρ ρ' : Piece → Nat) (x x' : List Rat),
+      Disjoint (La.Reads P ρ x) (Lb.Reads P ρ' x') := by
+  refine ⟨(disjoint_sound h).1, fun P ρ ρ' x x' => Set.disjoint_left.2 fun d ha hb => ?_⟩
+  exact absurd ((disjoint_sound h).2 P ρ ρ' x x' d ha hb).1 Bool.false_ne_true
+
+/-! ### Distinct uses: an odd product has mean zero
+
+A use's `via` records its input's parity in each source (`provenance.Parity`, encoded by `tensor_engine/draws.py`):
+odd (`true`), mixed (`false`) or, absent, even, under the source's sign flip `σ s`. -/
+
+/-- `f` has the parities `a` records under the sign flips `σ`. -/
+def HasParity {Ω : Type*} (σ : String → Ω → Ω) (f : Ω → ℝ) (a : List (String × Bool)) : Prop :=
+  ∀ s, ((s, true) ∈ a → ∀ ω, f (σ s ω) = -f ω) ∧ ((s, true) ∉ a → (s, false) ∉ a → ∀ ω, f (σ s ω) = f ω)
+
+/-- Two uses' inputs `f`, `g` of parities `a`, `b` with an odd product (`oddProduct`, what `distinctUses` checks) have
+    `E[f g] = 0` exactly, at any width, where each source's sign flip preserves the law (a sign-symmetric source drawn
+    independently of the rest): the covariance Gaussian conditioning gives `W x` and `W y` in the width limit. -/
+theorem integral_mul_eq_zero_of_oddProduct {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    (σ : String → Ω ≃ᵐ Ω) (hσ : ∀ s, MeasurePreserving (σ s) μ μ) {f g : Ω → ℝ} {a b : List (String × Bool)}
+    (hf : HasParity (fun s => σ s) f a) (hg : HasParity (fun s => σ s) g b) (h : oddProduct a b = true) :
+    ∫ ω, f ω * g ω ∂μ = 0 := by
+  simp only [oddProduct, List.any_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true',
+    List.contains_eq_false_iff_not_mem, Bool.decide_eq_true] at h
+  obtain ⟨⟨s, -⟩, -, hne, hna, hnb⟩ := h
+  simp only [List.contains_iff_mem] at hne hna hnb
+  have flip : ∀ ω, f (σ s ω) * g (σ s ω) = -(f ω * g ω) := by
+    by_cases ha : (s, true) ∈ a
+    · have hb : (s, true) ∉ b := fun hb => hne (by simp [ha, hb])
+      intro ω
+      rw [(hf s).1 ha, (hg s).2 hb (by simpa using hnb)]
+      ring
+    · have hb : (s, true) ∈ b := by by_contra hb; exact hne (by simp [ha, hb])
+      intro ω
+      rw [(hf s).2 ha (by simpa using hna), (hg s).1 hb]
+      ring
+  have := (hσ s).integral_comp' (g := fun ω => f ω * g ω)
+  simp only [flip, integral_neg] at this
+  linarith
 
 /-- Certified fresh: nothing undetermined, and no input (given by the sources its lineage reads) reads `param`. -/
 theorem fresh_sound {param : String} {inputs : List Lineage} {undetermined : List String}

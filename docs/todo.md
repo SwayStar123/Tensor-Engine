@@ -353,6 +353,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Over-inclusive, never omitting one of those: a row read need not move an exponent (a route's premises reach a
     shared expert). `upstream_stated` premises (two-scale selection) go by their own reach, outside the closure. The
     exact export is per-row premise provenance, the infrastructure of #551's tagged rows (its narrowing, todo there).
+  - **O33 Distinct uses' width-limit independence (#635, 2026-12-07).** `Context.disjoint` certifies two tensors
+    reading one random matrix W only through uses W x, W y whose inputs have an odd product in a sign-symmetric
+    source, stated (`draws.DISTINCT_USES`). Proved: E[x y] = 0 exactly (`integral_mul_eq_zero_of_oddProduct`).
+    Missing: the NETSOR⊤ Master Theorem's reading (`docs/papers/tp3.md` A1, Gaussian conditioning): (W x, W y) tend to
+    independent Gaussians when E[x y] = 0 and x, y are built without W (Z-dot terms vanishing), and so do functions
+    of them. Consumers needing more than a zero covariance: `apart_along` (a product's covariance) and attend.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
