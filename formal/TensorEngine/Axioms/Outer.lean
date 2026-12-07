@@ -52,7 +52,6 @@ namespace TensorEngine
 #print axioms Programs.OuterAS.nexort_copy_product_diverges
 #print axioms Programs.OuterNG.Nexort.compile_exec
 #print axioms Programs.OuterNG.copied_entry_partial
-#print axioms Programs.OuterNG.copied_raw_entry_partial
 #print axioms Programs.OuterNG.logCopy_scaled_moments
 #print axioms Programs.OuterNG.wasserstein_sampling_comparison
 

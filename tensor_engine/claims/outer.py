@@ -25,7 +25,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.OuterAS.nexort_copy_product_diverges",
     "Programs.OuterNG.Nexort.compile_exec",
     "Programs.OuterNG.copied_entry_partial",
-    "Programs.OuterNG.copied_raw_entry_partial",
     "Programs.OuterNG.logCopy_scaled_moments",
     "Programs.OuterNG.wasserstein_sampling_comparison",
 )
@@ -945,22 +944,22 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
 
 _PARTIALS_SETUP = (
     "for a Def 2.6.1 program with polynomially smooth OuterNonlins (`Nexort.Smooth`, Avg feedback included) and "
-    "fixed initial scalars c. The draw is the entry array Idx((M+1)+V) n: the matrices and the blocks whose row sums "
-    "are the initial vectors (`readDraw`). `spd es` takes √n ∂/∂W̃ along each listed entry of the standardized "
+    "fixed initial scalars c. The draw is the entry array Idx((M+1)+V) n: the M matrices, a dummy matrix at index M "
+    "that `readDraw` discards, and the V blocks whose row sums are the initial vectors. `spd es` takes √n ∂/∂W̃ along each listed entry of the standardized "
     "array (the paper's ∂/∂W for variance-1/n entries), total derivatives through every fed-back scalar. For each "
     "jet order R and moment order q there are C, D such that for every width n, every independent entry law in the "
     "moment class m (`InClass`, variance ≤ 1), every c")
 _PARTIALS_DIFFS = (
     "(+) derivatives also along the initial-vector blocks, whose entries may have any class-m law (Setup 2.6.4's "
-    "Gaussian initial vectors are one case); (+) an explicit polynomial in c, every width; (=) uniform over all "
-    "entry lists of length ≤ R and all class-m laws (the paper's (p, 𝒫)-obliviousness in 𝒫 and in the entry "
-    "laws); (=) Setup 4.9.1 with ν₂ = 1: a general ν₂ reduces by rescaling (Wx = W'(√ν₂ x) with an OuterNonlin "
-    "×√ν₂ before each MatMul; not formalized), the moment class and the constant changing by powers of ν₂; "
-    "(−) natural moment orders q (real p ≥ 1 follows "
-    "from ⌈p⌉ by Lyapunov); (−) initial scalars held fixed: a supplied scalar reading a matrix entry is "
-    "differentiated too, which breaks both lemmas (tp4b 9a#27, `copied_entry_partial`, `copied_raw_entry_partial`); "
-    "(−) not oblivious over nonlinearity profiles or finitely many moments (tp3b Def J.1(3a, 3b, 3d)), a proof "
-    "device of the paper [TP4b:5457-5458] that no conclusion of Thm 2.6.10 carries.")
+    "Gaussian initial vectors are one case); (+) an explicit polynomial in c, every width; (=) uniform over entry "
+    "lists of length ≤ R and over the moment class m; (=) Setup 4.9.1 with ν₂ = 1: a general ν₂ reduces by "
+    "rescaling (Wx = W'(√ν₂ x) with an OuterNonlin ×√ν₂ before each MatMul; sketched, not formalized); "
+    "(−) natural moment orders q (real p ≥ 1 follows from ⌈p⌉ by Lyapunov); (−) initial scalars held fixed: a "
+    "supplied scalar reading a matrix entry is differentiated too, which breaks Lemma 4.9.3 (tp4b 9a#27, "
+    "`copied_entry_partial`); (−) not oblivious in the paper's sense (nongaussian_tp Def J.1 "
+    "(TP4b: Defn I.1)): the constant is not shown to depend on the entry laws, nonlinearities and initial scalars "
+    "only through finitely many moment and smoothness bounds (items 3a, 3b, 3d), a proof device of the paper "
+    "[TP4b:5457-5458] that no conclusion of Thm 2.6.10 carries.")
 _PARTIALS_SPACE = """∀ {M V d a b : ℕ} (N : Programs.OuterNG.Nexort M V d a b), N.Smooth →"""
 _PARTIALS_LAWS = """∃ (C : ℝ) (D : ℕ), ∀ n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),
       (∀ e, Programs.Univ.InClass m (ν e)) →"""
@@ -971,7 +970,8 @@ NEXORT_SCALAR_PARTIALS = Claim(
     statement=(
         "TP4b Lemma 4.9.3 [TP4b:5484-5498] (E|∂^𝒫 c|^p = O(n^-p) for nonempty 𝒫 and every scalar c) "
         + _PARTIALS_SETUP + " and every entry list es of length ≤ R, every scalar's jet along es has q-th absolute "
-        "moment ≤ C(1+‖c‖)^D, and its jet along e :: es at most C(1+‖c‖)^D/n^q. Proof: fed-back scalars are tame "
+        "moment ≤ C(1+‖c‖)^D, and its jet along e :: es at most C(1+‖c‖)^D/n^q (trivial for an initial scalar, "
+        "whose entry derivatives vanish). Proof: fed-back scalars are tame "
         "families of c whose n-scaled entry derivatives are tame (`history_scalarInputs`), closed under Avg "
         "(`readout_partials`). Differences: " + _PARTIALS_DIFFS),
     terms=(),
@@ -1016,12 +1016,15 @@ NEXORT_SCALAR_PARTIALS_RANDOM = Claim(
     name="nexort_scalar_partials_random",
     used_by="No rule consumes this claim",
     statement=(
-        "nexort_scalar_partials with random initial scalars θ independent of the draw (any law ρ, the product "
-        "ρ ⊗ entry laws): for each R, q there are C, D such that every jet of length ≤ R of every scalar has "
-        "E|jet|^q ≤ C E(1+‖θ‖)^D, and ≤ C E(1+‖θ‖)^D/n^q after one more entry (lower Lebesgue integrals: no "
-        "integrability hypothesis, the right side may be ∞). The constant depends on the initial scalars only through "
-        "one moment, tp3b Def J.1(3c). Differences from Lemma 4.9.3 as for nexort_scalar_partials; θ independent "
-        "of the matrices is the reading under which the lemma holds (tp4b 9a#27)."),
+        "nexort_scalar_partials with random initial scalars θ independent of the draw: ρ is any measure on the "
+        "initial scalars (not necessarily a probability, no s-finiteness), integrated against ρ.prod (entry laws). "
+        "For each R, q there are C, D such that every jet of length ≤ R of every scalar has ∫|jet|^q ≤ "
+        "C ∫(1+‖θ‖)^D dρ, and ≤ C ∫(1+‖θ‖)^D dρ / n^q after one more entry, as lower Lebesgue integrals: the bound "
+        "may be ∞, and no integrability is assumed. The integrand is jointly measurable (smooth in (θ, W)); the proof "
+        "is Tonelli's inequality for Mathlib's product, which needs neither that nor s-finiteness of ρ (only of the "
+        "probability entry law). The constant depends on the initial scalars only through one moment, item 3c of "
+        "nongaussian_tp Def J.1 (TP4b: Defn I.1). Differences from Lemma 4.9.3 as for nexort_scalar_partials; θ "
+        "independent of the matrices is Setup 2.6.4's reading (tp4b 9a#27)."),
     terms=(),
     lean_identity=f"""
 {_PARTIALS_SPACE} ∀ (m : ℕ → ℝ) (i : Fin b) (R q : ℕ),

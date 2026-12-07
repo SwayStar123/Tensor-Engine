@@ -1244,7 +1244,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   4.9.2–3 hold with Avg feedback and initial scalars held fixed (`nexort_vector_partials`, `nexort_scalar_partials`:
   total derivatives through fed-back scalars, uniform in n, in jets of bounded order, in the multi-index and in
   class-m entry laws, polynomial in c; `nexort_scalar_partials_random`: independent random initial scalars through
-  one moment); a supplied scalar reading an entry breaks both (tp4b 9a#27). Open: that
+  one moment); a supplied scalar reading an entry breaks Lemma 4.9.3 (tp4b 9a#27). Open: that
   rate for PL kernels and for vectors (a population W rate to the ket rows), and constants uniform over program
   families with common smoothness bounds (Lemmas 4.9.2–3).
 

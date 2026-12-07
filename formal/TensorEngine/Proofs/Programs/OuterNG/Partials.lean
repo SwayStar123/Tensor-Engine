@@ -488,7 +488,7 @@ private theorem paramTame_pair {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
   exact paramTame_comp hf H hH
 
 /-- Pointwise products preserve the weighted moment bounds. -/
-theorem ParamTame.mul {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
+private theorem ParamTame.mul {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
     {F G : ScalarFamily M d ι} (hF : ParamTame m F) (hG : ParamTame m G) :
     ParamTame m (fun n i c W => F n i c W * G n i c W) :=
   paramTame_pair hF hG ((polySmooth_coord (0 : Fin 2)).mul (polySmooth_coord 1))
@@ -538,7 +538,7 @@ private theorem scalarPartial_const_cons {d : ℕ} (x : ℝ) (j : Fin d) (l : Li
   rw [scalarPartial, hp, hz]
 
 /-- Bounded labels can multiply a field without changing its dependence on the draw. -/
-theorem paramTame_const {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
+private theorem paramTame_const {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
     (v : ∀ n, ι n → ℝ) {C : ℝ} (hC : 0 ≤ C) (hv : ∀ n i, |v n i| ≤ C) :
     ParamTame (M := M) (d := d) m (fun n i _ _ => v n i) := by
   apply paramTame_fixed (fun n i _ => v n i) (fun _ _ => contDiff_const)
@@ -634,7 +634,7 @@ theorem regular_matvec {M d : ℕ} {m : ℕ → ℝ} (w : Fin M) (tr : Bool) (s 
   simp only [hdir, mul_add, Finset.sum_add_distrib, hforce, htrans]
 
 /-- An external coordinate has bounded first jets and vanishing higher jets. -/
-theorem paramTame_coord {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ} (a : Fin d) :
+private theorem paramTame_coord {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ} (a : Fin d) :
     ParamTame (M := M) (ι := ι) m (fun _ _ c _ => c a) := by
   apply paramTame_fixed (fun _ _ c => c a) (fun _ _ => contDiff_apply ℝ ℝ a)
   have hp (j : Fin d) : pdv (fun c => c a) j = fun _ => (Pi.single j (1 : ℝ) : Fin d → ℝ) a := by
@@ -991,58 +991,37 @@ theorem readout_partials {M d₀ d K : ℕ} (P : ScalarProgram M d) (hs : Smooth
     rw [hscaled]
     exact paramTame_comp hsum pullback hpullback
 
-/-- Broadcast and average one scaled matrix entry supplied as the initial scalar. -/
-def copiedEntry {n : ℕ} (s : ℝ) (e : Idx 1 n) (B : Idx 1 n → ℝ) : ℝ :=
-  (copyProgram 1 0 (0 : Fin 1)).avg (K := 1) copyTest (fun _ => s * B e) ((fun _ => Fin.elim0), B)
+/-- Broadcast and average one normalized matrix entry supplied as the initial scalar. -/
+def copiedEntry {n : ℕ} (e : Idx 1 n) (B : Idx 1 n → ℝ) : ℝ :=
+  (copyProgram 1 0 (0 : Fin 1)).avg (K := 1) copyTest
+    (fun _ => (Real.sqrt n)⁻¹ * B e) ((fun _ => Fin.elim0), B)
 
-/-- The program returns its input, so differentiating through it differentiates the entry. -/
-private theorem dir_copiedEntry {n : ℕ} (hn : 0 < n) (s : ℝ) (e : Idx 1 n) :
-    dir e (copiedEntry s e) = fun _ => s * Real.sqrt n := by
-  have hcopy : copiedEntry s e = (fun B => s * B e) := by
-    funext B
-    exact (copy_values 1 0 (0 : Fin 1) _).1 n hn _
-  rw [hcopy, dir_const_mul _ (contDiff_apply ℝ ℝ e), dir_coord]
-  simp
-
-/-- Every Rademacher entry is ±1 almost surely. -/
-private theorem rademacher_abs_entry {n : ℕ} (e : Idx 1 n) :
-    ∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |B e| = 1 := by
+-- [TP4b:5486,5490] "and any scalar $c$ of the program," and "\EV \left|\partial^\PP c \right|^p = O(n^{-p})".
+/-- The supplied input is ±1/√n a.s., yet differentiating through it gives first absolute derivative moment one. -/
+theorem copied_entry_partial {n : ℕ} (hn : 0 < n) (e : Idx 1 n) :
+    (∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |(Real.sqrt n)⁻¹ * B e| = (Real.sqrt n)⁻¹) ∧
+      dir e (copiedEntry e) = (fun _ => 1) ∧
+      (∫ B, |dir e (copiedEntry e) B| ∂prodLaw ((rademacherEntries 1).law n)) = 1 := by
   have hdirac (a : ℝ) (ha : |a| = 1) : ∀ᵐ x ∂Measure.dirac a, |x| = 1 := by
     rw [ae_dirac_eq]
     exact Filter.eventually_pure.2 ha
   have hsign : ∀ᵐ x ∂rademacher, |x| = 1 :=
     ae_add_measure_iff.2 ⟨Measure.ae_smul_measure (hdirac 1 abs_one) _,
       Measure.ae_smul_measure (hdirac (-1) (by norm_num)) _⟩
-  change ∀ᵐ B ∂Measure.pi (fun _ : Idx 1 n => rademacher), _
-  filter_upwards [Measure.tendsto_eval_ae_ae.eventually hsign] with B hB
-  exact hB
-
--- [TP4b:5486,5490] "and any scalar $c$ of the program," and "\EV \left|\partial^\PP c \right|^p = O(n^{-p})".
-/-- The supplied input is ±1/√n a.s., yet differentiating through it gives first absolute derivative moment one. -/
-theorem copied_entry_partial {n : ℕ} (hn : 0 < n) (e : Idx 1 n) :
-    (∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |(Real.sqrt n)⁻¹ * B e| = (Real.sqrt n)⁻¹) ∧
-      dir e (copiedEntry (Real.sqrt n)⁻¹ e) = (fun _ => 1) ∧
-      (∫ B, |dir e (copiedEntry (Real.sqrt n)⁻¹ e) B| ∂prodLaw ((rademacherEntries 1).law n)) = 1 := by
-  have hdir : dir e (copiedEntry (Real.sqrt n)⁻¹ e) = fun _ => 1 := by
-    rw [dir_copiedEntry hn]
-    simp [(Real.sqrt_pos.2 (Nat.cast_pos.2 hn)).ne']
-  refine ⟨?_, hdir, ?_⟩
-  · filter_upwards [rademacher_abs_entry e] with B hB
+  have hinput : ∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n),
+      |(Real.sqrt n)⁻¹ * B e| = (Real.sqrt n)⁻¹ := by
+    change ∀ᵐ B ∂Measure.pi (fun _ : Idx 1 n => rademacher), _
+    filter_upwards [Measure.tendsto_eval_ae_ae.eventually hsign] with B hB
     rw [abs_mul, hB, mul_one, abs_of_nonneg (inv_nonneg.2 (Real.sqrt_nonneg _))]
+  have hcopy : copiedEntry e = (fun B => (Real.sqrt n)⁻¹ * B e) := by
+    funext B
+    exact (copy_values 1 0 (0 : Fin 1) _).1 n hn _
+  have hdir : dir e (copiedEntry e) = fun _ => 1 := by
+    rw [hcopy, dir_const_mul _ (contDiff_apply ℝ ℝ e), dir_coord]
+    simp [(Real.sqrt_pos.2 (Nat.cast_pos.2 hn)).ne']
+  refine ⟨hinput, hdir, ?_⟩
   rw [hdir]
   change (∫ _ : Idx 1 n → ℝ, |(1 : ℝ)| ∂iidLaw rademacher 1 n) = 1
-  simp
-
--- [TP4b:5464] "\sup_{\aalpha \in [n]^r} \EV \left|\partial^\PP \psi(\gb_{\alpha_1}; \cdots; \gb_{\alpha_r}; \cc)\right|^p
---   = O(1)".
-/-- Lemma 4.9.2's O(1) breaks under the same input read: the raw entry (±1 a.s.) as the supplied scalar gives first
-    absolute derivative moment √n. -/
-theorem copied_raw_entry_partial {n : ℕ} (hn : 0 < n) (e : Idx 1 n) :
-    (∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |B e| = 1) ∧
-      (∫ B, |dir e (copiedEntry 1 e) B| ∂prodLaw ((rademacherEntries 1).law n)) = Real.sqrt n := by
-  refine ⟨rademacher_abs_entry e, ?_⟩
-  rw [dir_copiedEntry hn, one_mul]
-  change (∫ _ : Idx 1 n → ℝ, |Real.sqrt n| ∂iidLaw rademacher 1 n) = Real.sqrt n
   simp
 
 end TensorEngine.Programs.OuterNG

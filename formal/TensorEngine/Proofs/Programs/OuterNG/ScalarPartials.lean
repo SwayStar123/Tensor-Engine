@@ -77,7 +77,8 @@ theorem nexort_scalar_partials (N : Nexort M V d a b) (hS : N.Smooth) (m : ℕ �
   exact scalarEnvelope_mono c ((le_abs_self C₂).trans (le_max_right _ _)) hC (le_max_right _ _)
 
 /-- Lemma 4.9.3 with initial scalars θ independent of the draw (any law ρ): the bounds pass through E(1 + ‖θ‖)^D,
-    tp3b Def J.1(3c)'s dependence on the initial scalars through finitely many moments. -/
+    the dependence on the initial scalars through finitely many moments of nongaussian_tp Def J.1, item 3c
+    (TP4b: Defn I.1). -/
 theorem nexort_scalar_partials_random (N : Nexort M V d a b) (hS : N.Smooth) (m : ℕ → ℝ) (i : Fin b) (R q : ℕ) :
     ∃ (C : ℝ) (D : ℕ), ∀ n (ν : Idx ((M + 1) + V) n → Measure ℝ), (∀ e, InClass m (ν e)) →
       ∀ (ρ : Measure (Fin d → ℝ)) (es : List (Idx ((M + 1) + V) n)), es.length ≤ R →
