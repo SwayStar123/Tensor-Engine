@@ -372,14 +372,13 @@ class Pristine:
 
     @staticmethod
     def variables() -> dict:
-        """The variables steering the suite (the map's `environment`: PYTHONHASHSEED, TE_*; the engine reads none) and
-        torch's default dtype."""
-        torch = sys.modules.get("torch")
-        return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")} | (
-            {"torch dtype": str(torch.get_default_dtype())} if torch is not None else {})
+        """The variables steering the suite (the map's `environment`: PYTHONHASHSEED, TE_*); the engine reads none."""
+        return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")}
 
     def intact(self) -> bool:
-        if self.patching or self.variables() != self.environ:
+        torch = sys.modules.get("torch")
+        if self.patching or self.variables() != self.environ or (
+                torch is not None and torch.get_default_dtype() is not torch.float32):     # torch's own default
             return False
         bound = None
         for name, before in self.seen.items():
