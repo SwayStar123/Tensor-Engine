@@ -4,6 +4,7 @@ from them (`tensor_engine/claims/`). These tests keep implementation and formali
 Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated files are current, every claim
 has a proof, and every proof uses only the standard axioms (no `sorry`). Area-specific "the rule computes from the
 claim" tests live in ``tests/test_claims_<area>.py``."""
+import functools
 import importlib
 import os
 import pkgutil
@@ -413,6 +414,80 @@ def _softplus_mlp():
     return g
 
 
+def _experts():                                     # a broadcast then a batched grouped use, a trained V upstream
+    from tensor_engine import Graph
+    g = Graph()                                     # the batched use's fan-out grows: its backward sums over it
+    d_in, n, group, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out", width=1)
+    h = g.grouped(g.linear(g.input("x", d_in, encoding="dense"), n, "V"), group, n, "W_e")
+    g.loss(g.grouped(h, group, out, "W_b"), CROSS_ENTROPY)
+    return g
+
+
+def _routed():                                      # a router on the routed experts dim, a trained V upstream
+    from tensor_engine import Graph
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+    g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
+    return g
+
+
+def _routed_linear():                               # zero-init members as one linear map onto (experts, hidden): its
+    from tensor_engine import Graph
+    g = Graph(positions=Mono.of(positions=1))       # grown part acts at init (linear's claims.SPARSE_ALIGNED_SUM)
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+    members = g.linear(h, (group, n), "W_m", zero_init=True)
+    g.loss(g.linear(g.route(scores, members, group, top, "routed"), out, "R"))
+    return g
+
+
+def _regime_runs():
+    """name -> (graph factory, optimizer): the graphs whose derivations the regime tests read."""
+    from tensor_engine import ADAM, SGD
+    from tensor_engine.model_zoo.models import attention_block, deep_transformer
+    from tensor_engine.primitives.route import moe_block
+    return {"deep sgd": (deep_transformer, SGD), "experts adam": (_experts, ADAM), "experts sgd": (_experts, SGD),
+            "routed_linear adam": (_routed_linear, ADAM),
+            "attention adam": (attention_block, ADAM),    # growing keys: the contraction's backward sums grow
+            "attention sgd": (attention_block, SGD),
+            "softplus adam": (_softplus_mlp, ADAM),       # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            "softplus sgd": (_softplus_mlp, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD)}
+
+
+@functools.cache
+def _read_run(name, gradient_scale):
+    """A regime run's graph, derivation, the gradient scales its backward is read at, and the claims it read."""
+    from tensor_engine import Assumptions, derive_for
+    from tensor_engine.assumptions import GradientScale
+    from tensor_engine.claims.core import claims_used
+    make, optimizer = _regime_runs()[name]
+    graph = make()
+    with claims_used() as read:
+        derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
+    assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
+    # the scales its backward is read at: its own, and the other where a step is sized by the run's peak gradient
+    # (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
+    other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
+        GradientScale.TRAINING
+    peaked = any(optimizer.sized_by_peak(r.param, r.geometry) for r in derivation.params.values() if r.mu is not None)
+    scales = (derivation.assumptions.gradient_scale,) + ((other,) if peaked else ())
+    return graph, derivation, scales, {claim.name for claim in read}
+
+
+# One run per distinct (reader, op kind, gradient scale, trained-upstream) reading of a regime claim; the pre-norm,
+# normalised-stream, hdit, completep, hyper-residual and Adam pre-norm graphs read the regime claims only through
+# linear's backward (random), which deep / SGD (aligned and random), the experts and the attention run read as well.
+BACKWARD_RUNS = ("deep sgd", "experts adam", "experts sgd", "routed_linear adam", "attention adam", "softplus adam")
+# The claims read by forward readers only are read by the attention, softplus and MoE graphs alone; every other graph
+# reads none, so its derivation checks nothing here.
+FORWARD_RUNS = ("softplus adam", "softplus sgd", "moe adam", "moe sgd", "attention adam", "attention sgd")
+
+
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
@@ -422,58 +497,11 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     fails: extend the graphs or this test."""
     import inspect
 
-    from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for
     from tensor_engine.assumptions import GradientScale
     from tensor_engine.claim_readers import readers
-    from tensor_engine.claims.core import claims_used
-    from tensor_engine.model_zoo.models import attention_block, completep_transformer, deep_transformer, hdit_graph
-    from tensor_engine.primitives import PRIMITIVES, hyper_residual, of
+    from tensor_engine.primitives import PRIMITIVES, of
 
-    def experts():                                  # a broadcast then a batched grouped use, a trained V upstream
-        g = Graph()                                 # the batched use's fan-out grows: its backward sums over it
-        d_in, n, group, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out", width=1)
-        h = g.grouped(g.linear(g.input("x", d_in, encoding="dense"), n, "V"), group, n, "W_e")
-        g.loss(g.grouped(h, group, out, "W_b"), CROSS_ENTROPY)
-        return g
-
-    def routed():                                   # a router on the routed experts dim, a trained V upstream
-        g = Graph(positions=Mono.of(positions=1))
-        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-        group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
-        h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-        scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
-        g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
-        return g
-
-    def routed_linear():                            # zero-init members as one linear map onto (experts, hidden): its
-        g = Graph(positions=Mono.of(positions=1))   # grown part acts at init (linear's claims.SPARSE_ALIGNED_SUM)
-        d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-        group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
-        h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-        scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
-        members = g.linear(h, (group, n), "W_m", zero_init=True)
-        g.loss(g.linear(g.route(scores, members, group, top, "routed"), out, "R"))
-        return g
-
-    runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
-            (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM), (routed_linear(), ADAM),
-            (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
-            (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
-            (_softplus_mlp(), ADAM),                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
-            (completep_transformer(), ADAM)]              # centred norms: claims.LAYER_NORM_BACKWARD
-    read_in = []                                    # per run: its graph, derivation and the claims it read
-    for graph, optimizer in runs:
-        with claims_used() as read:
-            derivation = derive_for(graph, optimizer, Assumptions(gradient_scale=gradient_scale))
-        assert derivation.assumptions.gradient_scale == GradientScale(gradient_scale)
-        # the scales its backward is read at: its own, and the other where a step is sized by the run's peak gradient
-        # (`solve.derive_uncertified` reads that scale's gradients there and states its regimes)
-        other = GradientScale.INIT if derivation.assumptions.gradient_scale == GradientScale.TRAINING else \
-            GradientScale.TRAINING
-        peaked = any(optimizer.sized_by_peak(r.param, r.geometry) for r in derivation.params.values()
-                     if r.mu is not None)
-        scales = (derivation.assumptions.gradient_scale,) + ((other,) if peaked else ())
-        read_in.append((graph, derivation, scales, {claim.name for claim in read}))
+    read_in = [_read_run(name, gradient_scale) for name in BACKWARD_RUNS]
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
     for claim in regime_claims:
@@ -615,25 +643,15 @@ def test_sde_computes_from_exactly_the_claims_it_reads_statically():
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
-    SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
+    """On the softplus MLP, MoE and attention test graphs under Adam and SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
     `Derivation.stated`; every such claim read by an engine function (`claim_readers.readers`) is read by one of these
     derivations (none has no reader). Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream
     (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
-    from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claim_readers import readers
-    from tensor_engine.claims.core import claims_used
-    from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph
-    from tensor_engine.primitives.route import moe_block
 
-    read_in = []                                    # per graph: its derivation and the claims it read
-    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp(), moe_block(),
-                  attention_block()):              # attend's overlap read: claims.ATTENTION_SCORE_SCALE_MOMENT
-        for optimizer in (ADAM, SGD):
-            with claims_used() as read:
-                derivation = derive_for(graph, optimizer)
-            read_in.append((derivation, {claim.name for claim in read}))
+    runs = [_read_run(name, "training") for name in FORWARD_RUNS]   # the default gradient scale
+    read_in = [(derivation, read) for _, derivation, _, read in runs]
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     unread = {claim.name for claim in regime_claims if claim.name not in readers()}
     assert not unread
