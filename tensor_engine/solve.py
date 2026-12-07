@@ -431,7 +431,6 @@ class Derivation(DesiderataReport):
     # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
     # equal to ``forward``: its scale is attained at init. Empty for an evaluation
     attained_forward: dict[str, Mono] = field(default_factory=dict)
-    row_floors: object | None = field(default=None, repr=False, compare=False)     # `measurable.rows`' memo
     # the stepped parameters a coefficient of whose step is read from the gradient's scale (`_use_crossovers`)
     gradient_sized: frozenset[str] = frozenset()
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
@@ -511,6 +510,12 @@ class Derivation(DesiderataReport):
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
+
+    @cached_property
+    def row_floors(self):
+        """`measurable.Rows` of this derivation, built once (a copy builds its own)."""
+        from .measurable import Rows    # cycle: measurable imports provenance, which imports this module
+        return Rows(self)
 
     @property
     def settled(self) -> bool:
