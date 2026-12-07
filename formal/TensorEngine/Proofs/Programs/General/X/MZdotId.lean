@@ -237,37 +237,14 @@ lemma zHat_eq_sum (K j : ℕ) (ξ : Fin K → ℝ) :
 theorem zHat_cov {K i j : ℕ} (hi : i < K) (hj : j < K) :
     ∫ ξ, zHat mat tr σ φ ψ K i ξ * zHat mat tr σ φ ψ K j ξ ∂(stdPi K)
       = if cls mat tr i = cls mat tr j then gramG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) i j else 0 := by
-  set Γ := gramG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) with hΓ
   rw [zHat_cov_sum mat tr σ ψ hi hj]
   have hL0 : ∀ (a : ℕ) (s : Fin K), (if cls mat tr s = cls mat tr a then cholK mat tr σ φ ψ K K a s else 0)
       = cholK mat tr σ φ ψ K K a s := fun a s => by
     split_ifs with h
     · rfl
     · exact (cholRec_eq_zero_of_ne (cls mat tr) _ h).symm
-  have hsym : ∀ x y, Γ x y = Γ y x := fun x y => by
-    simp only [hΓ, gramG]
-    congr 1
-    funext ξ
-    ring
-  have hB := l2Form_symm K
-  have hP := l2Form_self_nonneg K
-  by_cases hc : cls mat tr i = cls mat tr j
-  · rw [if_pos hc]
-    simp only [hL0]
-    rcases lt_trichotomy j i with hji | rfl | hij
-    · exact cholRec_inner_offdiag0 (cls mat tr) (l2Form K) (xP mat tr σ ψ hφ K) hB hP hji hi hc.symm
-    · exact cholRec_inner_diag (cls mat tr) _ hi
-        (gram_radicand_nonneg (l2Form K) (cls mat tr) (xP mat tr σ ψ hφ K) hB hP j)
-    · simp_rw [mul_comm (cholK mat tr σ φ ψ K K i _)]
-      rw [hsym]
-      exact cholRec_inner_offdiag0 (cls mat tr) (l2Form K) (xP mat tr σ ψ hφ K) hB hP hij hj hc
-  · rw [if_neg hc]
-    refine Finset.sum_eq_zero fun s _ => ?_
-    split_ifs with h1 h2
-    · exact absurd (h1.symm.trans h2) hc
-    · rw [mul_zero]
-    · rw [zero_mul]
-    · rw [zero_mul]
+  simp only [hL0]
+  exact cholRec_gram_sum (cls mat tr) (l2Form K) (xP mat tr σ ψ hφ K) (l2Form_symm K) (l2Form_self_nonneg K) hi hj
 
 omit hφ in
 /-- **Ẑ is independent across classes**: the Ẑ of class c are functions of the coordinates ξ_s, s in c, the others of
