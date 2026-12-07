@@ -655,6 +655,17 @@ odd (`true`), mixed (`false`) or, absent, even, under the source's sign flip `σ
 def HasParity {Ω : Type*} (σ : String → Ω → Ω) (f : Ω → ℝ) (a : List (String × Bool)) : Prop :=
   ∀ s, ((s, true) ∈ a → ∀ ω, f (σ s ω) = -f ω) ∧ ((s, true) ∉ a → (s, false) ∉ a → ∀ ω, f (σ s ω) = f ω)
 
+/-- An odd product names a source odd in exactly one parity, mixed in neither. -/
+theorem oddProduct_source {a b : List (String × Bool)} (h : oddProduct a b = true) : ∃ s,
+    ((s, true) ∈ a ↔ (s, true) ∉ b) ∧ (s, false) ∉ a ∧ (s, false) ∉ b := by
+  unfold oddProduct at h
+  rw [List.any_eq_true] at h
+  obtain ⟨⟨s, _⟩, -, hc⟩ := h
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true'] at hc
+  obtain ⟨⟨hne, ha⟩, hb⟩ := hc
+  simp at hne ha hb
+  exact ⟨s, by tauto, ha, hb⟩
+
 /-- Two uses' inputs `f`, `g` of parities `a`, `b` with an odd product (`oddProduct`, what `distinctUses` checks) have
     `E[f g] = 0` exactly, at any width, where each source's sign flip preserves the law (a sign-symmetric source drawn
     independently of the rest): the covariance Gaussian conditioning gives `W x` and `W y` in the width limit. -/
@@ -662,19 +673,13 @@ theorem integral_mul_eq_zero_of_oddProduct {Ω : Type*} [MeasurableSpace Ω] {μ
     (σ : String → Ω ≃ᵐ Ω) (hσ : ∀ s, MeasurePreserving (σ s) μ μ) {f g : Ω → ℝ} {a b : List (String × Bool)}
     (hf : HasParity (fun s => σ s) f a) (hg : HasParity (fun s => σ s) g b) (h : oddProduct a b = true) :
     ∫ ω, f ω * g ω ∂μ = 0 := by
-  simp only [oddProduct, List.any_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true',
-    List.contains_eq_false_iff_not_mem, Bool.decide_eq_true] at h
-  obtain ⟨⟨s, -⟩, -, hne, hna, hnb⟩ := h
-  simp only [List.contains_iff_mem] at hne hna hnb
+  obtain ⟨s, hne, hna, hnb⟩ := oddProduct_source h
   have flip : ∀ ω, f (σ s ω) * g (σ s ω) = -(f ω * g ω) := by
+    intro ω
     by_cases ha : (s, true) ∈ a
-    · have hb : (s, true) ∉ b := fun hb => hne (by simp [ha, hb])
-      intro ω
-      rw [(hf s).1 ha, (hg s).2 hb (by simpa using hnb)]
+    · rw [(hf s).1 ha, (hg s).2 (hne.1 ha) hnb]
       ring
-    · have hb : (s, true) ∈ b := by by_contra hb; exact hne (by simp [ha, hb])
-      intro ω
-      rw [(hf s).2 ha (by simpa using hna), (hg s).1 hb]
+    · rw [(hf s).2 ha hna, (hg s).1 (by by_contra hb; exact ha (hne.2 hb))]
       ring
   have := (hσ s).integral_comp' (g := fun ω => f ω * g ω)
   simp only [flip, integral_neg] at this
