@@ -311,14 +311,14 @@ theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ)
     have hi : Integrable (D.average f n) (D.law n) := by
       have hirow : D.IntegrableRows := ProgramsModes.historyRows_integrable hp true
       unfold ProgramsModes.RowModel.average
-      exact (integrable_finsetSum _ fun i _ => hirow f 1 1 hf n i).div_const _
+      exact (integrable_finsetSum _ fun i _ => hirow f ⟨1, 1, hf⟩ n i).div_const _
     exact (condExp_prod_fst Q (hm.comp (hW n).measurable) ((hW n).integrable_comp_of_integrable hi)).trans
       (Eventually.of_forall fun w => hmean n w.1)
   have hall := ae_all_iff.mpr hcond
   have hAS : ∀ᵐ w ∂P.prod Q, Tendsto (fun n => normalizedTrace (A n w.1)) atTop
       (𝓝 (wishartLimit ρ k)) := by
-    filter_upwards [modes.conditionalAS f 1 1 hf (P.prod Q) W hW (fun _ => (MeasurableSpace.comap (Prod.fst : Ω × Ξ → Ω) ‹MeasurableSpace Ω›))
-      (fun _ => measurable_fst.comap_le),
+    filter_upwards [modes.conditionalAS f ⟨1, 1, hf⟩ (P.prod Q) W hW
+      (fun _ => (MeasurableSpace.comap (Prod.fst : Ω × Ξ → Ω) ‹MeasurableSpace Ω›)) (fun _ => measurable_fst.comap_le),
       hall] with w hlim he
     exact hlim.congr he
   rw [ASLimit, ae_iff]

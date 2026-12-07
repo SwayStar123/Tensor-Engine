@@ -2298,6 +2298,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Def 2.6.5's clauses (`nexort_ket_clauses`); one `stepValue` / `stepKernel` and row API in `OuterAS/Primitive`.
 - **R3 G1 (task 136).** `Program.limit` is TP4 Def 7.3's Z and θ̊ (`master_initial_identification`); Setup 7.2's
   missing 𝒱 ⟂ 𝒲 is needed (`master_initial_dependent_witness`, tp4 9a#20).
+- **R3 G6 (task 136).** TP3's modes for Borel tests (`netsor_measurable_modes`, `_quad_modes`, `netsor_pl_poly_modes`);
+  `RowModel` takes its test class.
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).

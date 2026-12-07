@@ -92,7 +92,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Master Theorem coverage". Open in Lean:
   - limit identifications (G5a, G1, G10): TP3 Borel Z with initial vectors 𝒱, TP4b Def 2.6.5's uniqueness in law
     (Lean's ket satisfies its clauses);
-  - non-PL test modes (G6);
+  - test modes for Borel polynomially bounded φ and tests ([X:79-85], G6);
   - TP2 ⁺ / VarDim⁺ with PL ψ (G2⁺, G9, G1 at VarDim): a.s. with Gaussian 𝒱, input C-vars and external parameters,
     TP3 VarDim Ż for local feedback and 𝒱 (G3), feedback a.s. beyond proportional schedules;
   - one clipping proof: `OuterAS/Clipping` still proves P71 Lemma 8 apart from `ClipMom`.

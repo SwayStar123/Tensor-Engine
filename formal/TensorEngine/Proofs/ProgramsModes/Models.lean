@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
+import TensorEngine.Proofs.Programs.Initial.Defs
+import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.ProgramsAS.ExecArrays
 import TensorEngine.Proofs.ProgramsModes.RowModel
 import TensorEngine.Proofs.VardimReal.Plus
@@ -26,6 +27,16 @@ def momentFreeRowModel (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (K : ℕ) :
   limitRow := zG mat tr σ φ K (thetaStarG mat tr σ φ K K)
   law_prob _ := inferInstance
   noise_prob := inferInstance
+
+/-- The executed G-vars of a Borel program with the limit row law μ_K of P76 (2.4). -/
+def measurableRowModel {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} (hφ : ∀ k, Measurable (φ k)) (K : ℕ) :
+    RowModel (fun n => Idx M n → ℝ) (Fin K → ℝ) id K where
+  law := matsLaw M
+  row n := gvarsT mat tr σ φ n K
+  noise := Programs.Measurable.limLaw mat tr σ φ K
+  limitRow := id
+  law_prob _ := inferInstance
+  noise_prob := Programs.Measurable.isProbabilityMeasure_limLaw hφ K
 
 variable (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ)
 

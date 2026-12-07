@@ -13,5 +13,8 @@ namespace TensorEngine
 #print axioms vardim_modes_reindex_identity_holds
 #print axioms vardim_moment_free_modes_identity_holds
 #print axioms vardim_moment_free_modes_reindex_identity_holds
+#print axioms netsor_measurable_modes_identity_holds
+#print axioms netsor_measurable_quad_modes_identity_holds
+#print axioms netsor_pl_poly_modes_identity_holds
 
 end TensorEngine
