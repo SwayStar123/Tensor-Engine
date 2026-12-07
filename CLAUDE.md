@@ -137,9 +137,10 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - **Boat time is paid** (the $100 plan went in two days on 2026-12-06/07, 65% on a 17-box train fleet left up ~20 h).
   One box per lead, never a fleet; stop it the moment it idles. **Every verification run (a change, a train, the
   release) fits 15 min on one box**; a test that cannot fit is cut or made cheaper, never sharded. Until the suite fits,
-  run targeted test files only. A user hook (`D:/tools/claude-hooks/boat-guard.js`)
-  refuses creating or resuming a box past 3 up or a $3.50 rolling-24 h budget, extending past 2 h, and disabling
-  auto-stop; never route around it (scripts calling the CLI included).
+  run targeted test files only. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
+  box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
+  session's box, fork/run/rename, more than 3 boxes up, a $3.50 rolling-24 h budget, extends past 2 h and disabled
+  auto-stop. Never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
