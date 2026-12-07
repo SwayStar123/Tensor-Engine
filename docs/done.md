@@ -2296,6 +2296,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `netsor_bplike_gaussian_limit`), TP3's Z without 𝒱 (`netsor_measurable_zdot_identification`, `_master_tp3`); tp3 9a#20.
 - **R3 G10 (task 136).** TP4b Thm 2.6.10 for Def 2.6.1's syntax (`nexort_master_theorem`); Lean's ket satisfies
   Def 2.6.5's clauses (`nexort_ket_clauses`); one `stepValue` / `stepKernel` and row API in `OuterAS/Primitive`.
+- **R3 G1 (task 136).** `Program.limit` is TP4 Def 7.3's Z and θ̊ (`master_initial_identification`); Setup 7.2's
+  missing 𝒱 ⟂ 𝒲 is needed (`master_initial_dependent_witness`, tp4 9a#20).
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).

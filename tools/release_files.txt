@@ -1537,7 +1537,9 @@ formal/TensorEngine/Proofs/NetLaw/Sgd.lean
 formal/TensorEngine/Proofs/NetLaw/Sym.lean
 formal/TensorEngine/Proofs/NetLaw/Transport.lean
 formal/TensorEngine/Proofs/NoRank.lean
+formal/TensorEngine/Proofs/NoRank/Initial/DependentWitness.lean
 formal/TensorEngine/Proofs/NoRank/Initial/Encoding.lean
+formal/TensorEngine/Proofs/NoRank/Initial/Identify.lean
 formal/TensorEngine/Proofs/NoRank/Initial/Master.lean
 formal/TensorEngine/Proofs/NoRank/Initial/ParameterMoment.lean
 formal/TensorEngine/Proofs/NoRank/Initial/Program.lean
