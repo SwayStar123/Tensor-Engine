@@ -41,6 +41,8 @@ namespace TensorEngine
 #print axioms nexort_master_theorem_identity_holds
 #print axioms nexort_ket_clauses_identity_holds
 #print axioms nexort_ket_law_identity_holds
+#print axioms nexort_wasserstein_witness_identity_holds
+#print axioms nexort_scalar_wasserstein_identity_holds
 #print axioms Programs.OuterAS.copy_values
 #print axioms Programs.OuterAS.complete_inputs_of_all_programs
 #print axioms Programs.OuterAS.nexort_as_init_not_complete

@@ -1951,10 +1951,14 @@ private theorem bounded_mul_moment {N n q : ℕ} {μ : Measure (Idx N n → ℝ)
     exact mul_le_mul_of_nonneg_left hm.2 (pow_nonneg hA _)
 
 /-- The Gaussian entry family uses the primitive Gaussian law after decoding. -/
-private def gaussianEntries (M : ℕ) : EntryLaws M where
+def gaussianEntries (M : ℕ) : EntryLaws M where
   law _ _ := gaussianReal 0 1
   std _ _ := std_gaussian
   moments := ⟨_, fun _ _ => inClass_of_std std_gaussian subG_gaussian.integrable_abs_pow⟩
+
+/-- Setup 2.6.3's draw is the Gaussian instance of Setup 2.6.4's. -/
+theorem drawLaw_gaussianEntries (M V n : ℕ) : drawLaw (gaussianEntries M) V n = primitiveLaw M V n :=
+  rfl
 
 /-- Decoding independent Gaussian blocks retains the prescribed vector and matrix law. -/
 private theorem readDraw_gaussian (M V n : ℕ) :

@@ -116,4 +116,10 @@ theorem nexort_ket_clauses_identity_holds : nexort_ket_clauses_identity :=
 theorem nexort_ket_law_identity_holds : nexort_ket_law_identity :=
   @Programs.OuterNG.nexort_ket_law
 
+theorem nexort_wasserstein_witness_identity_holds : nexort_wasserstein_witness_identity :=
+  Programs.OuterNG.nexort_wasserstein_witness
+
+theorem nexort_scalar_wasserstein_identity_holds : nexort_scalar_wasserstein_identity :=
+  @Programs.OuterNG.nexort_scalar_wasserstein
+
 end TensorEngine

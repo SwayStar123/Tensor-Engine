@@ -54,6 +54,16 @@ private lemma scalarMoments_cons {v : ℕ → S → Fin r → ℝ} {y : ℕ → 
       rw [integral_add hi hj]
       exact add_le_add ha hb
 
+/-- A prepended coordinate adds at most its own error to the sup-norm error. -/
+theorem norm_cons_sub_le (y a : ℝ) (v b : Fin r → ℝ) :
+    ‖Fin.cons (α := fun _ => ℝ) y v - Fin.cons a b‖ ≤ |y - a| + ‖v - b‖ := by
+  have heq : Fin.cons (α := fun _ => ℝ) y v - Fin.cons a b = Fin.cons (y - a) (v - b) := by
+    funext i
+    exact Fin.cases rfl (fun _ => rfl) i
+  rw [heq]
+  exact (norm_cons_le _ _).trans (max_le
+    (le_add_of_nonneg_right (norm_nonneg _)) (le_add_of_nonneg_left (abs_nonneg _)))
+
 private lemma asRootRate_cons {v : ℕ → S → Fin r → ℝ} {b : Fin r → ℝ} {y : ℕ → S → ℝ} {a : ℝ}
     (hv : ASRootRate μ (fun n ω => ‖v n ω - b‖)) (hy : ASRootRate μ (fun n ω => y n ω - a)) :
     ASRootRate μ (fun n ω => ‖Fin.cons (α := fun _ => ℝ) (y n ω) (v n ω) - Fin.cons a b‖) := by
@@ -65,13 +75,8 @@ private lemma asRootRate_cons {v : ℕ → S → Fin r → ℝ} {b : Fin r → �
     simpa only [abs_zero, zero_add] using ((hyω ε hε).abs.add (hvω ε hε))
   refine squeeze_zero (fun n => mul_nonneg (hw n) (norm_nonneg _)) ?_ hsum
   intro n
-  have heq : Fin.cons (α := fun _ => ℝ) (y n ω) (v n ω) - Fin.cons a b =
-      Fin.cons (y n ω - a) (v n ω - b) := by
-    funext i
-    exact Fin.cases rfl (fun _ => rfl) i
-  rw [heq, abs_mul, abs_of_nonneg (hw n), ← mul_add]
-  exact mul_le_mul_of_nonneg_left ((norm_cons_le _ _).trans (max_le
-    (le_add_of_nonneg_right (norm_nonneg _)) (le_add_of_nonneg_left (abs_nonneg _)))) (hw n)
+  rw [abs_mul, abs_of_nonneg (hw n), ← mul_add]
+  exact mul_le_mul_of_nonneg_left (norm_cons_sub_le _ _ _ _) (hw n)
 
 /-- A space carried onto a probability law by a measure-preserving draw is a probability space. -/
 theorem isProbabilityMeasure_of_preserving {T : Type*} [MeasurableSpace T] {ν : Measure T}

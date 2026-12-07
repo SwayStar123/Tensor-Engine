@@ -4,17 +4,16 @@ Lean: statements generated into `formal/TensorEngine/Generated/Outer.lean`; proo
 `formal/TensorEngine/Proofs/Outer.lean` link to the program proofs. P73 covers readout and empirical
 Wasserstein convergence. P74 gives Gaussian coupled-row rates. A quantization floor bounds empirical W_q below.
 Thm 2.6.10's scalar conclusions hold with Avg feedback: a.s. and the a.s. root rate in both setups, every
-finite real L^p (p ≥ 1) in Setup 2.6.4. No rule consumes these claims.
+finite real L^p (p ≥ 1) in Setup 2.6.4. Rem 2.6.11's W_q rate holds for smooth-kernel scalars under an L^p initial
+rate and fails under the a.s. one. No rule consumes these claims.
 """
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "Outer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
-                                 "TensorEngine.Proofs.Programs.OuterNG.Interleaved",
-                                 "TensorEngine.Proofs.Programs.OuterNG.KetLaw",
-                                 "TensorEngine.Proofs.Programs.OuterNG.Rademacher",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterNG.Rademacher",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Wasserstein",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
@@ -287,13 +286,18 @@ NEXORT_AS_INIT_NOT_COMPLETE = Claim(
 Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
   (∀ n, MeasurePreserving (fun ω : Programs.OuterAS.CopySpace => ω.2 n) Programs.OuterAS.copyLaw
     (Programs.OuterAS.primitiveLaw 1 0 n)) ∧
-  (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyParam n ω) atTop (𝓝 0)) ∧
-  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw (fun n ω => ‖Programs.OuterAS.copyParam n ω‖) ∧
-  (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyAvg n ω) atTop
+  (∀ᵐ ω ∂Programs.OuterAS.copyLaw,
+    Tendsto (fun n => Programs.OuterAS.copyParam Programs.OuterAS.harmonicCutoff n ω) atTop (𝓝 0)) ∧
+  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw
+    (fun n ω => ‖Programs.OuterAS.copyParam Programs.OuterAS.harmonicCutoff n ω‖) ∧
+  (∀ᵐ ω ∂Programs.OuterAS.copyLaw,
+    Tendsto (fun n => Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n ω) atTop
     (𝓝 ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0))) ∧
-  (∀ n, 1 ≤ n → Programs.OuterAS.copyLaw {ω | (1 / 2 : ℝ) ≤ |Programs.OuterAS.copyAvg n ω -
+  (∀ n, 1 ≤ n → Programs.OuterAS.copyLaw
+    {ω | (1 / 2 : ℝ) ≤ |Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n ω -
     ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)|} = ENNReal.ofReal (1 / ((n : ℝ) + 1))) ∧
-  ¬ Rate.CvI Rate.SummableRate (fun _ => Programs.OuterAS.copyLaw) Programs.OuterAS.copyAvg
+  ¬ Rate.CvI Rate.SummableRate (fun _ => Programs.OuterAS.copyLaw)
+    (Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff)
     ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)
 """,
 )
@@ -310,7 +314,7 @@ NEXORT_COPY_PRODUCT_DIVERGES = Claim(
     terms=(),
     lean_identity="""
 ∀ᵐ ω ∂(Measure.infinitePi fun _ : ℕ => Programs.OuterAS.copyLaw), ¬ ∃ c : ℝ,
-  Tendsto (fun n => Programs.OuterAS.copyAvg n (ω n)) atTop (𝓝 c)
+  Tendsto (fun n => Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n (ω n)) atTop (𝓝 c)
 """,
 )
 
@@ -872,6 +876,71 @@ NEXORT_KET_LAW = Claim(
 """,
 )
 
+_REM_2_6_11 = (
+    "TP4b Rem 2.6.11 [TP4b:1241-1246] says the laws of the scalars “almost” converge to δ at c̊ in Wasserstein "
+    "distance at rate Õ(n^-1/2) when the initial scalars are Õ(n^-1/2); §sec:Wasserstein_dequiv [TP4b:4413-4423] "
+    "calls this moral, since W_2 measures expected movement and Õ (Def 1.2.5 [TP4b:433]) is almost sure, and says "
+    "Õ via expectations would sidestep it. The remark is about laws, not empirical measures. "
+)
+_LP_RATE = "Programs.OuterNG.LpRootRate"
+_COPY_KET = "(Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0"
+
+NEXORT_WASSERSTEIN_WITNESS = Claim(
+    name="nexort_wasserstein_witness",
+    used_by="No rule consumes this claim",
+    statement=(_REM_2_6_11 +
+               "Under Def 1.2.5 the rate fails (tp4b 9a#30). In the Gaussian copy program of "
+               "`nexort_as_init_not_complete` (PL and polynomially smooth test, smooth prefix, Setup 2.6.3 draws) "
+               "the bounded initial scalar 1{0 < U ≤ 1/log(n+3)} and its Avg are a.s. Õ(n^-1/2), yet for every "
+               "finite real q ≥ 1 and n ≥ 1 the Avg's law is at W_q distance exactly log(n+3)^(-1/q) from δ at its "
+               "ket value, and n^ε log(n+3)^(-1/q) → ∞ for every ε > 0: no power rate holds."),
+    terms=(),
+    lean_identity=f"""
+Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
+  Programs.OuterNG.SmoothPrefix (Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded 1 ∧
+  Programs.Univ.PolySmooth Programs.OuterAS.copyTest ∧
+  (∀ n, MeasurePreserving (fun ω : Programs.OuterAS.CopySpace => ω.2 n) Programs.OuterAS.copyLaw
+    (Programs.OuterAS.primitiveLaw 1 0 n)) ∧
+  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw
+    (fun n ω => ‖Programs.OuterAS.copyParam Programs.OuterNG.logCutoff n ω‖) ∧
+  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw
+    (fun n ω => Programs.OuterAS.copyAvg Programs.OuterNG.logCutoff n ω - {_COPY_KET}) ∧
+  ∀ q : ℝ, 1 ≤ q →
+    (∀ n, 1 ≤ n → Programs.OuterNG.wasserstein q
+        (Programs.OuterAS.copyLaw.map fun ω (_ : Fin 1) => Programs.OuterAS.copyAvg Programs.OuterNG.logCutoff n ω)
+        (Measure.dirac fun _ => {_COPY_KET}) =
+      ENNReal.ofReal (Real.log ((n : ℝ) + 3) ^ (-(1 / q)))) ∧
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ℝ) ^ ε * Real.log ((n : ℝ) + 3) ^ (-(1 / q))) atTop atTop
+""",
+)
+
+NEXORT_SCALAR_WASSERSTEIN = Claim(
+    name="nexort_scalar_wasserstein",
+    used_by="No rule consumes this claim",
+    statement=(_REM_2_6_11 +
+               "Read with Õ in every L^p (`LpRootRate`: n^(1/2-ε) ‖·‖_p → 0 for all real p ≥ 1, ε > 0), it holds "
+               "for scalars: for a polynomially smooth Def 2.6.1 program (`nexort_master_theorem`'s `Nexort`, Avg "
+               "feedback included) on draws of Setup 2.6.4, which contains Setup 2.6.3 "
+               "(`drawLaw_gaussianEntries`), under any coupling of the widths, with a.e.-measurable initial scalars "
+               "Õ(n^-1/2) in every L^p around c₀ and any v satisfying Def 2.6.5's clauses at c₀, the scalars are "
+               "Õ(n^-1/2) in every L^p around v, and their law is within Õ(n^-1/2) of δ_v in W_q for every finite "
+               "real q ≥ 1. Differences from the paper: W_q is rigorous for every q, not only W_2, with any "
+               "coupling and fed-back scalars; the L^p hypothesis replaces Def 1.2.5's a.s. Õ, and "
+               "`nexort_wasserstein_witness` shows some such strengthening is needed; kernels are polynomially "
+               "smooth, so PL kernels and the vector half of the remark are not covered."),
+    terms=(),
+    lean_identity=f"""
+∀ {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} {{M V d : ℕ}} (E : Programs.OuterNG.EntryLaws M)
+    {{c₀ : Fin d → ℝ}} [IsProbabilityMeasure μ] {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}}
+    {{θ : ℕ → S → Fin d → ℝ}} {{a b : ℕ}} (N : Programs.OuterNG.Nexort M V d a b) (hS : N.Smooth),
+    {_NG_GIVEN_LAW} → (∀ n, AEMeasurable (θ n) μ) → {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) →
+    ∀ {{v : Fin b → ℝ}}, (N.hist hS.pl).KetLimit c₀ v →
+      {_LP_RATE} μ (fun n ω => ‖{_NEXORT_EXEC} - v‖) ∧
+        ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
+          Programs.OuterNG.wasserstein q (μ.map fun ω => {_NEXORT_EXEC}) (Measure.dirac v)) atTop (𝓝 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS,
     NEXORT_DETERMINISTIC, NEXORT_TIGHT_MOMENTS, NEXORT_IN_PROBABILITY, NEXORT_COMPLETE,
@@ -887,6 +956,7 @@ CLAIMS: tuple[Claim, ...] = (
     NEXORT_MASTER_THEOREM,
     NEXORT_KET_CLAUSES,
     NEXORT_KET_LAW,
+    NEXORT_WASSERSTEIN_WITNESS, NEXORT_SCALAR_WASSERSTEIN,
 )
 
 __all__ = claim_exports(globals())
