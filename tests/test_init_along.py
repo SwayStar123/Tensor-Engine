@@ -938,7 +938,7 @@ def test_a_sum_of_overlapping_slices_derives_no_along(monkeypatch):
 def test_a_sum_of_copies_of_overlapping_slices_derives_no_covariance(monkeypatch):
     """`_overlapping_copies`: each summand's covariance is its copies', and their sum's would be the two added; they
     read Z1 at different coordinates, so none is derived. `_apart_blocks`' summands read disjoint entries of one map
-    in different frames (`lineage.read_span`): past the pass's refusal of operands it does not compare across frames,
+    in different frames (`draws.disjoint`): past the pass's refusal of operands it does not compare across frames,
     their sum's covariance is derived and met. Certified disjoint unasked, the overlapping slices' added covariances
     miss the executed one between the sum's two rows."""
     copies = _model("overlapping_copies", False).predicted_rms(SEQ, with_rho=True)
@@ -956,7 +956,7 @@ def test_a_sum_of_copies_of_overlapping_slices_derives_no_covariance(monkeypatch
 def test_two_uses_of_one_map_laid_out_differently_are_not_certified_disjoint():
     """`_tied_uses`: ``a`` reads the first half of its use's leading axis (the input's rows) and ``b`` the second half
     of its own (the map's rows), yet ``b`` is an entry of ``a``: blocks of frames of different layouts are no one
-    coordinate (`lineage.shares`), where `_apart_blocks`' two frames, one regrouped from the other's, are."""
+    coordinate (`draws.disjoint`), where `_apart_blocks`' two frames, one regrouped from the other's, are."""
     tied, apart = _model("tied_uses", False), _model("apart_blocks", False)
     for a, b in (("a", "b"), ("row", "entry")):
         assert not tied.ctx.disjoint(tied.graph.tensors[a], tied.graph.tensors[b])

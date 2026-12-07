@@ -449,24 +449,24 @@ class Context:
 
     def distinct(self, t: Tensor, axes, free: tuple[int, ...] = ()) -> bool:
         """Whether ``t``'s entries at coordinates differing along its feature ``axes`` (whatever they are along
-        ``free``) are certified to read distinct init draws (`provenance.repeated`): independent along them."""
-        from .provenance import repeated
-        return self.draws is not None and not repeated(t, axes, self.draws(), free)
+        ``free``) are certified to read distinct init draws (`draws.distinct`): independent along them."""
+        from . import draws
+        return self.draws is not None and draws.distinct(t, axes, self.draws(), free)
 
     def copies(self, t: Tensor, axes) -> bool:
-        """Whether ``t``'s entries along its feature ``axes`` are certified copies of one (`provenance.copies`)."""
-        from .provenance import copies
-        return self.draws is not None and copies(t, axes, self.draws())
+        """Whether ``t``'s entries along its feature ``axes`` are certified copies (`draws.copies`)."""
+        from . import draws
+        return self.draws is not None and draws.copies(t, axes, self.draws())
 
     def fresh(self, op: Op) -> bool:
-        """Whether ``op``'s parameter is certified a draw none of its inputs reads (`provenance.reads_own_draw`)."""
-        from .provenance import reads_own_draw
-        return self.draws is not None and not reads_own_draw(op, self.draws())
+        """Whether ``op``'s parameter is certified a draw none of its inputs reads (`draws.fresh`)."""
+        from . import draws
+        return self.draws is not None and draws.fresh(op, self.draws())
 
     def disjoint(self, a: Tensor, b: Tensor) -> bool:
-        """Whether ``a`` and ``b`` are certified to read no common init draw (`provenance.common`): independent."""
-        from .provenance import common
-        return self.draws is not None and not common(a, b, self.draws())
+        """Whether ``a`` and ``b`` are certified to read no common init draw (`draws.disjoint`): independent."""
+        from . import draws
+        return self.draws is not None and draws.disjoint(a, b, self.draws())
 
     def position_count(self, expr: CountExpr) -> int:
         """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent

@@ -257,26 +257,6 @@ def read_entries(p: Piece) -> tuple:
     return tuple(entries(f, i) if f in repeated else i for f, i in enumerate(p.image))
 
 
-def read_span(p: Piece) -> tuple:
-    """The entries of its frame's layout a piece may read, a row-major interval in fractions of them: its frame's
-    block, narrowed along the frame's leading axis to the entries read there (a gathered frame's rows are untracked:
-    the block)."""
-    lo, hi = p.frame.block
-    if p.frame.gathered or not p.image:
-        return lo, hi
-    first, last = read_entries(p)[0]
-    return lo + first * (hi - lo), lo + last * (hi - lo)
-
-
-def shares(p: Piece, q: Piece) -> bool:
-    """Whether two pieces of one source may read a common entry, at any coordinates. Frames of different layouts
-    (`Frame.layout`) are not compared, their blocks being no one coordinate; of one layout, overlapping `read_span`s
-    that `read_overlap`."""
-    if (p.frame.layout or p.frame.dims) != (q.frame.layout or q.frame.dims):
-        return True
-    return overlaps(read_span(p), read_span(q)) and read_overlap(p, q)
-
-
 def read_overlap(p: Piece, q: Piece) -> bool:
     """Whether two pieces may read a common source entry: overlapping blocks, read in different frames (not compared)
     or at overlapping entries of one frame (`read_entries`)."""
