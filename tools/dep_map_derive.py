@@ -236,9 +236,25 @@ def own_globals(file: str | None) -> frozenset[str]:
     return frozenset(name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names)
 
 
+def rewrapped(now, before) -> bool:
+    """Whether ``now`` is a third-party wrapper (`functools.wraps`) around ``before``, as torch rebinds an optimizer
+    class's ``step`` on its first instance; a repository-defined wrapper (a test's spy) is not."""
+    module = getattr(now, "__module__", None) or ""
+    if module.partition(".")[0] in ("tensor_engine", "tests", "tools", "experiments", "__main__"):
+        return False
+    seen = set()
+    while hasattr(now, "__wrapped__") and id(now) not in seen:
+        seen.add(id(now))
+        now = now.__wrapped__
+        if now is before:
+            return True
+    return False
+
+
 class Pristine:
-    """The engine's module and class bindings as imported and the suite's steering variables (`variables`): a call
-    made after a test rebound or set one (a monkeypatch) is not a function of its input alone."""
+    """The engine's module and class bindings as imported (kept alive, compared by identity) and the suite's steering
+    variables (`variables`): a call made after a test rebound or set one (a monkeypatch) is not a function of its input
+    alone."""
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
@@ -271,15 +287,15 @@ class Pristine:
 
     @staticmethod
     def bindings(module) -> dict:
-        """Each binding's identity, the module's class attributes' too, but the names its own code declares global
-        (its state: a counter, a lazily bound import)."""
+        """Each binding, the module's class attributes too, but the names its own code declares global (its state: a
+        counter, a lazily bound import)."""
         found, managed = {}, own_globals(getattr(module, "__file__", None))
         for key, value in list(vars(module).items()):
             if key in managed:
                 continue
-            found[key] = id(value)
+            found[key] = value
             if isinstance(value, type) and value.__module__ == module.__name__:
-                found.update({(key, attribute): id(item) for attribute, item in list(vars(value).items())})
+                found.update({(key, attribute): item for attribute, item in list(vars(value).items())})
         return found
 
     @staticmethod
@@ -295,7 +311,8 @@ class Pristine:
             if module is None:
                 return False
             now = self.bindings(module)
-            if any(now.get(key) != value for key, value in before.items()):
+            if any(now.get(key, before) is not value and not rewrapped(now.get(key, before), value)
+                   for key, value in before.items()):
                 return False
         return True
 
