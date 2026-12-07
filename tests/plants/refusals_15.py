@@ -43,11 +43,18 @@ def _built(name: str) -> list:
     return soundness.sites(model, model.tape)
 
 
+@functools.cache
+def _kinds(name: str) -> frozenset[str]:
+    """The op kinds corpus graph ``name`` builds (nothing derived)."""
+    return frozenset(op.kind for op in _entries()[name][0]().ops)
+
+
 def _first(call, stop, kind=None, first=(), patch=contextlib.nullcontext):
-    """``call`` on the corpus' sites (of ``kind``; graphs ``first`` first), each graph built before ``patch`` is
-    entered, until ``stop`` holds of its return: that return (else the last)."""
+    """``call`` on the corpus' sites (of ``kind``; graphs ``first`` first, then those building ``kind``), each graph
+    built before ``patch`` is entered, until ``stop`` holds of its return: that return (else the last)."""
     found = None
-    for name in dict.fromkeys((*first, *_entries())):
+    holding = (name for name in _entries() if kind is None or kind in _kinds(name))
+    for name in dict.fromkeys((*first, *holding, *_entries())):
         sites = [site for site in _built(name) if kind is None or site.op.kind == kind]
         with patch():
             for site in sites:
