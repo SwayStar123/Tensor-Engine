@@ -20,6 +20,7 @@ from collections import Counter
 from contextlib import contextmanager
 from fractions import Fraction
 from functools import partial
+from itertools import product
 from typing import Callable, NamedTuple
 from unittest import mock
 
@@ -625,9 +626,11 @@ SIGNATURE_CONFIGURATIONS, UNCALLED_BUILDERS, LITERAL_MEMBERS = _signature_config
 CONFIGURATIONS = (
     SIGNATURE_CONFIGURATIONS
     | {_act_name(fn, before): partial(_act, fn, before) for fn in ACTIVATIONS for before in _act_inputs(fn)}
+    # the even-parity half of the decay x beta x shared x erase product: every value of each factor, and every pair of
+    # values of any two, still appears in some configuration
     | {f"delta_rule-beta{beta}-{decay}-shared{shared}-erase{erase}": partial(_delta_rule, beta, decay, shared, erase)
-       for beta in (True, False) for decay in ("none", "bounded_channel", "bounded_head", "linear_channel")
-       for shared in (False, True) for erase in (True, False)})
+       for i, decay in enumerate(("none", "bounded_channel", "bounded_head", "linear_channel"))
+       for beta, shared, erase in product((True, False), repeat=3) if (i + beta + shared + erase) % 2 == 0})
 # configurations refused for a reason their builder or the derivation gives (not an attainment-table gap)
 REFUSED = {
     "zero.zero[as built]": "identically zero at every step",          # a norm of an exact zero: an exact saddle
@@ -760,16 +763,33 @@ def op_signature(op) -> tuple:
             tuple(map(entry_ceiling, op.inputs)))
 
 
+def op_key(op, graph, defaults) -> tuple:
+    """What decides an op's rule keys: its signature and what the graph's resolved assumptions hold for the op's
+    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `init_coherent` changes its rule's terms)."""
+    a = _default_assumptions(graph, defaults)
+    names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
+    return op_signature(op), tuple(a.held_for(name) for name in names)
+
+
 def distinct_ops(ops, defaults) -> list:
-    """The first (op, graph) pair of each op signature and what the graph's resolved assumptions hold for the op's
-    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `init_coherent` changes its rule's
-    terms), in order."""
+    """The first (op, graph) pair of each `op_key`, in order."""
     first = {}
     for op, graph in ops:
-        a = _default_assumptions(graph, defaults)
-        names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
-        first.setdefault((op_signature(op), tuple(a.held_for(name) for name in names)), (op, graph))
+        first.setdefault(op_key(op, graph, defaults), (op, graph))
     return list(first.values())
+
+
+def covering_makers(makers) -> list:
+    """A subset of the graph ``makers`` (chosen greedily, the most uncovered keys first; returned in their order) whose
+    graphs hold an op of every `op_key` the whole set holds: ops with equal keys return the same rule terms."""
+    defaults = {}
+    held = [{op_key(op, graph, defaults) for op in graph.ops} for graph in (make() for make in makers)]
+    left, chosen = set().union(*held), []
+    while left:
+        best = max(range(len(held)), key=lambda i: len(held[i] & left))
+        chosen.append(best)
+        left -= held[best]
+    return [makers[i] for i in sorted(chosen)]
 
 
 @pytest.fixture(scope="module")

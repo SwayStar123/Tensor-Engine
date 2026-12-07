@@ -246,12 +246,13 @@ def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
 
 def test_every_witness_row_reads_an_attains_role():
     """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
-    positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
-    from tests.test_claims_positivity import GRAPHS
+    positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent. A row
+    is a rule's term at an op, so graphs adding no op key (`covering_makers`) add no row."""
+    from tests.test_claims_positivity import GRAPHS, covering_makers
     from tensor_engine.model_zoo.models import dropout_attention, transformer
     table = attainment.attains_table()
     gaps = set()
-    for make in GRAPHS + [dropout_attention, transformer]:
+    for make in covering_makers(GRAPHS + [dropout_attention, transformer]):
         _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
         gaps |= {(r.op_kind, r.channel, r.symbols, r.cited)
                  for s in sets for r in s.rows if nd.row_status(r, table)[0] == "uncited"}
