@@ -2406,4 +2406,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **S4 Q2d (2026-12-07).** `vardim_controlled_as_poly_profiles`: Borel 𝒞, any coupling, a.s. on max n ≤ (min n)^D;
   `profile_sum_of_pow_bound` and `ae_uniform_of_profile_tails` generalise the balanced-box count in place.
 - **S4 Q2c (2026-12-07).** `vardim_shared_innovations_as` now takes Borel 𝒞 gates and tests continuous at a.e. point
-  of the limit law (Lemma AB by a cell-wise sup/inf sandwich; a.e. continuity passes to cluster factors).
+  of the limit law (Lemma AB by a cell-wise sup/inf sandwich; a.e. continuity passes to cluster factors);
+  `vardim_shared_step_witness`: discontinuous step gate and test.

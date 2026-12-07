@@ -893,6 +893,20 @@ def vardim_borel_step_witness_identity : Prop :=
       ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)
         (VardimReal.execute VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) (W m ω) 2) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0)) atTop (𝓝 (1 - Ops.normCdf (Real.sqrt 2)))
 
+/-- vardim_borel_step_witness's program under P72's shared-innovation coupling (Prop 20): the gate 1{g⁰ > 0} and the test 1{g¹ > 1} are not continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2, so each is continuous at almost every point of its limit law. Off one null set of the shared innovations the class average of 1{g¹ > 1} converges to 1 − Φ(√2) uniformly over the whole width lattice.
+    Used by: Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it.. -/
+def vardim_shared_step_witness_identity : Prop :=
+  ¬ Continuous (VardimRate.stepGate 1) ∧ ¬ Continuous (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) ∧
+    VardimReal.Forward.refFactor VardimRate.stepSpec 2 1 0 0 = 1 ∧ VardimReal.Forward.refFactor VardimRate.stepSpec 2 2 1 0 = 0 ∧
+    VardimReal.Forward.refFactor VardimRate.stepSpec 2 2 1 1 = Real.sqrt (1 / 2) ∧
+    (∀ k < 2, ∀ᵐ ξ ∂Programs.stdPi k, ContinuousAt (fun u => VardimRate.stepSpec.rowInput u k)
+      (Programs.mv (VardimReal.Forward.refFactor VardimRate.stepSpec 2 k) ξ)) ∧
+    (∀ᵐ ξ ∂Programs.stdPi 2, ContinuousAt (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) fun t : Fin 2 =>
+      if VardimRate.stepSpec.outputClass t = false then Programs.mv (VardimReal.Forward.refFactor VardimRate.stepSpec 2 2) ξ t else 0) ∧
+    ∀ᵐ E ∂VardimReal.Forward.sharedLaw 2, ∀ ε > 0, ∃ N : ℕ, ∀ n : Bool → ℕ, N ≤ VardimReal.minDim n →
+      |VardimReal.empiricalAverage VardimRate.stepSpec n (VardimReal.Forward.sharedHistory VardimRate.stepSpec n E) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) -
+        (1 - Ops.normCdf (Real.sqrt 2))| < ε
+
 /-- For the programs and tests of vardim_borel_gaussian_forward_rate (Gaussian inputs, class 𝒫 or 𝒞) and a width schedule with Σ_m (min n_m)⁻ˢ < ∞ for some s, the native class average converges almost surely to TP1's E ψ(Z^c) (Z^c = `limitRow`, [L:3806]) under every coupling of the input rows and matrix draws with the program's marginals (Borel–Cantelli on the order-s tail). Other schedules are not covered: there TP1's almost-sure mode fails in general under its product coupling (tp1 §9a#13).
     Used by: No rule consumes this claim. -/
 def vardim_borel_gaussian_as_of_summable_identity : Prop :=

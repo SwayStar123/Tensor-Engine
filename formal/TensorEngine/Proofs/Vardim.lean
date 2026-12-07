@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Blocks.UniversalWitness
 import TensorEngine.Proofs.VardimRate.BorelInitial
 import TensorEngine.Proofs.VardimRate.ForwardFeedback
 import TensorEngine.Proofs.VardimRate.SharedRate
+import TensorEngine.Proofs.VardimRate.SharedStepWitness
 
 namespace TensorEngine
 
@@ -276,6 +277,9 @@ theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_ide
   ⟨rfl, rfl, rfl, rfl, by simp [VardimRate.stepSpec], fun _ => ⟨rfl, rfl⟩, rfl, rfl, fun _ => rfl,
     VardimRate.stepGate_not_pl,
     fun _ hε s => VardimRate.step_forward_rate hε s, fun μ W hW hlaw => VardimRate.step_as μ W hW hlaw⟩
+
+theorem vardim_shared_step_witness_identity_holds : vardim_shared_step_witness_identity :=
+  VardimRate.step_shared_as
 
 theorem vardim_borel_local_rate_identity_holds : vardim_borel_local_rate_identity :=
   fun S _ hmf hm hφ c _ hψm hψ _ hρ _ hε s =>

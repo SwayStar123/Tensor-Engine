@@ -3118,6 +3118,7 @@ formal/TensorEngine/Proofs/VardimRate/RateSummability.lean
 formal/TensorEngine/Proofs/VardimRate/Resampling.lean
 formal/TensorEngine/Proofs/VardimRate/Shared.lean
 formal/TensorEngine/Proofs/VardimRate/SharedRate.lean
+formal/TensorEngine/Proofs/VardimRate/SharedStepWitness.lean
 formal/TensorEngine/Proofs/VardimRate/SharedWitness.lean
 formal/TensorEngine/Proofs/VardimRate/SlowMin.lean
 formal/TensorEngine/Proofs/VardimRate/SlowMinTwoLayer.lean

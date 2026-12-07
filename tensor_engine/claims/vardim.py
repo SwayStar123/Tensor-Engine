@@ -1654,6 +1654,30 @@ VARDIM_BOREL_STEP_WITNESS = Claim(
 """,
 )
 
+VARDIM_SHARED_STEP_WITNESS = Claim(
+    name="vardim_shared_step_witness",
+    used_by="Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it.",
+    statement=(
+        "vardim_borel_step_witness's program under P72's shared-innovation coupling (Prop 20): the gate 1{g⁰ > 0} "
+        "and the test 1{g¹ > 1} are not continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2, so each is "
+        "continuous at almost every point of its limit law. Off one null set of the shared innovations the class "
+        "average of 1{g¹ > 1} converges to 1 − Φ(√2) uniformly over the whole width lattice."
+    ),
+    terms=(),
+    lean_identity=f"""
+¬ Continuous (VardimRate.stepGate 1) ∧ ¬ Continuous {_STEP_TEST} ∧
+  VardimReal.Forward.refFactor {_STEP} 2 1 0 0 = 1 ∧ VardimReal.Forward.refFactor {_STEP} 2 2 1 0 = 0 ∧
+  VardimReal.Forward.refFactor {_STEP} 2 2 1 1 = Real.sqrt (1 / 2) ∧
+  (∀ k < 2, ∀ᵐ ξ ∂Programs.stdPi k, ContinuousAt (fun u => {_STEP}.rowInput u k)
+    (Programs.mv (VardimReal.Forward.refFactor {_STEP} 2 k) ξ)) ∧
+  (∀ᵐ ξ ∂Programs.stdPi 2, ContinuousAt {_STEP_TEST} fun t : Fin 2 =>
+    if {_STEP}.outputClass t = false then Programs.mv (VardimReal.Forward.refFactor {_STEP} 2 2) ξ t else 0) ∧
+  ∀ᵐ E ∂VardimReal.Forward.sharedLaw 2, ∀ ε > 0, ∃ N : ℕ, ∀ n : Bool → ℕ, N ≤ VardimReal.minDim n →
+    |VardimReal.empiricalAverage {_STEP} n (VardimReal.Forward.sharedHistory {_STEP} n E) false {_STEP_TEST} -
+      {_STEP_LIMIT}| < ε
+""",
+)
+
 VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE = Claim(
     name="vardim_borel_gaussian_as_of_summable",
     used_by="No rule consumes this claim",
@@ -1846,7 +1870,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_SHARED_INNOVATIONS_AS, VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS, VARDIM_SHARED_VS_PRODUCT,
           VARDIM_SHARED_INNOVATIONS_RATE, VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
           VARDIM_CONTROLLED_AS_POLY_PROFILES,
-          VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS,
+          VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS, VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
           VARDIM_BOREL_WITNESS)

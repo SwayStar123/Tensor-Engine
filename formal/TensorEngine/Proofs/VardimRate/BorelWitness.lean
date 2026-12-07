@@ -51,21 +51,24 @@ lemma polyBounded_step (a : ℝ) {k : ℕ} (i : Fin k) : PolyBounded fun u : Fin
 lemma step_sq (a x : ℝ) : ((if a < x then (1 : ℝ) else 0) * if a < x then 1 else 0) = if a < x then 1 else 0 := by
   split_ifs <;> norm_num
 
-/-- The step gate is not pseudo-Lipschitz (not even continuous), so the PL theorems do not apply. -/
-theorem stepGate_not_pl : ¬ ∃ L p, Limits.PseudoLipschitz (stepGate 1) L p := by
-  rintro ⟨L, p, h⟩
-  have hc : IsClosed {t : ℝ | 1 / 2 ≤ stepGate 1 fun _ => t} :=
-    isClosed_le continuous_const (h.continuous.comp (continuous_pi fun _ => continuous_id))
-  have e : {t : ℝ | 1 / 2 ≤ stepGate 1 fun _ => t} = Set.Ioi 0 := by
+/-- The step t ↦ 1{a < t} is not continuous. -/
+lemma not_continuous_step (a : ℝ) : ¬ Continuous fun t : ℝ => if a < t then (1 : ℝ) else 0 := by
+  intro h
+  have hc : IsClosed {t : ℝ | 1 / 2 ≤ if a < t then (1 : ℝ) else 0} := isClosed_le continuous_const h
+  have e : {t : ℝ | 1 / 2 ≤ if a < t then (1 : ℝ) else 0} = Set.Ioi a := by
     ext t
-    simp only [stepGate, Set.mem_ofPred_eq, Set.mem_Ioi]
+    simp only [Set.mem_ofPred_eq, Set.mem_Ioi]
     split_ifs with ht <;> norm_num [ht]
   rw [e] at hc
-  have h0 : (0 : ℝ) ∈ closure (Set.Ioi 0) := by
+  have h0 : a ∈ closure (Set.Ioi a) := by
     rw [closure_Ioi]
     exact Set.mem_Ici.2 le_rfl
   rw [hc.closure_eq] at h0
-  exact lt_irrefl (0 : ℝ) (Set.mem_Ioi.1 h0)
+  exact lt_irrefl a (Set.mem_Ioi.1 h0)
+
+/-- The step gate is not pseudo-Lipschitz (not even continuous), so the PL theorems do not apply. -/
+theorem stepGate_not_pl : ¬ ∃ L p, Limits.PseudoLipschitz (stepGate 1) L p := fun ⟨_, _, h⟩ =>
+  not_continuous_step 0 (h.continuous.comp (continuous_pi fun _ => continuous_id))
 
 /-- A program with unit scales and the gates `stepGate` is moment-free with Borel polynomially bounded gates. -/
 theorem stepGate_program {S : Spec Bool} (hσ : ∀ k, S.σ k = 1) (hφ : S.φ = fun k _ => stepGate k) :
