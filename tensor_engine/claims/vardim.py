@@ -875,6 +875,33 @@ VARDIM_FEEDBACK_BALANCED_RATE = Claim(
 """,
 )
 
+VARDIM_FEEDBACK_FORWARD_RATE = Claim(
+    name="vardim_feedback_forward_rate",
+    used_by="No rule consumes this claim",
+    statement=(
+        "For forward jointly pseudo-Lipschitz feedback programs (no transposes; moment maps read by the inputs, "
+        "matrix reuse allowed, constant initial vectors), the limit scalars and the class-row limit E f(α, Z_ρ) are "
+        "the same at every positive ratio vector ρ (P72 (25): forward hats have unit scale and no reverse "
+        "correction; induction over the moments). So the moving centre of vardim_feedback_balanced_rate is the one "
+        "ratio-free value classRowLimit T 1: on each balanced box the deviation from it has probability "
+        "O((min n)^-s) at every order s. Against TP3 [A:366-379] (whose setup [A:311] needs converging ratios): "
+        "stronger for forward programs, no ratio limit and no rank stability; weaker, pseudo-Lipschitz maps, a "
+        "balanced box, constant initial vectors, a rate in probability."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+  (P : VardimReal.FeedbackPLProgram S T L p) (hfw : S.Forward T) (hf : Limits.PseudoLipschitz f Lf pf) (c : C),
+  (∀ ρ : C → ℝ, (∀ b, 0 < ρ b) → S.classRowLimit T ρ c f = S.classRowLimit T (fun _ => 1) c f) ∧
+  ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ,
+  ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+    VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
+      S.classRowLimit T (fun _ => 1) c f|} ≤
+      ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+""",
+)
+
 VARDIM_FEEDBACK_AS_OF_SUMMABLE = Claim(
     name="vardim_feedback_as_of_summable",
     used_by="No rule consumes this claim",
@@ -1773,7 +1800,8 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           CDC_PLUS_REAL_RATIO_WITNESS, VARDIM_FORWARD_RATE, VARDIM_COMPLETE_OF_SUMMABLE, VARDIM_AS_OF_SUMMABLE,
           VARDIM_AS_BALANCED_PROFILES, VARDIM_GAUSSIAN_FORWARD_RATE, VARDIM_GAUSSIAN_AS_OF_SUMMABLE,
           VARDIM_BALANCED_RATE, VARDIM_BALANCED_COMPLETE, VARDIM_BALANCED_AS_OF_SUMMABLE,
-          VARDIM_FEEDBACK_BALANCED_RATE, VARDIM_FEEDBACK_AS_OF_SUMMABLE, VARDIM_FEEDBACK_AS_BALANCED_PROFILES,
+          VARDIM_FEEDBACK_BALANCED_RATE, VARDIM_FEEDBACK_FORWARD_RATE, VARDIM_FEEDBACK_AS_OF_SUMMABLE,
+          VARDIM_FEEDBACK_AS_BALANCED_PROFILES,
           VARDIM_FEEDBACK_AS_OF_RATIO, VARDIM_FEEDBACK_BALANCED_WITNESS, VARDIM_SLOW_MIN_NOT_AS,
           VARDIM_UNBALANCED_TRANSPOSE_NOT_PROB, LOCALIZE_MOMENT_FEEDBACK, LOCAL_FEEDBACK_MASTER_REAL_RATIOS,
           RMS_NORM_LAYER_NORM_REAL_RATIOS, UNIFORM_TIGHT_EMPIRICAL_ABS_POWER,

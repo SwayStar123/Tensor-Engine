@@ -41,6 +41,7 @@ namespace TensorEngine
 #print axioms vardim_balanced_complete_identity_holds
 #print axioms vardim_balanced_as_of_summable_identity_holds
 #print axioms vardim_feedback_balanced_rate_identity_holds
+#print axioms vardim_feedback_forward_rate_identity_holds
 #print axioms vardim_feedback_as_of_summable_identity_holds
 #print axioms vardim_feedback_as_balanced_profiles_identity_holds
 #print axioms vardim_feedback_as_of_ratio_identity_holds

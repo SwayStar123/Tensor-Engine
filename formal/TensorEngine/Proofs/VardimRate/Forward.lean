@@ -327,6 +327,13 @@ theorem stage_eq_one (hf : S.Forward T) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
       · simp only [if_neg hij]
     · rw [hcoef]
 
+/-- A forward program's limit does not depend on the ratios, whatever its nonlinearities. -/
+theorem realLimit_eq_one (hf : S.Forward T) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (c : C) (ψ : (Fin T → ℝ) → ℝ) :
+    S.realLimit ρ c ψ = S.realLimit (fun _ => 1) c ψ := by
+  -- Expose the stage in both the integrand and the Gaussian covariance.
+  unfold Spec.realLimit Spec.realRow
+  rw [stage_eq_one S hf ρ hρ]
+
 end Forward
 
 /-- P72 Theorem 1(2), the forward Gaussian reference at every ratio (TP1 [L:3774], [L:3806]). -/
@@ -334,13 +341,9 @@ theorem forward_realLimit_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) :
     S.realLimit ρ c ψ = Forward.referenceMean S c ψ := by
-  calc
-    _ = S.realLimit (fun _ => 1) c ψ := by
-      -- Expose the stage in both the integrand and the Gaussian covariance.
-      unfold Spec.realLimit Spec.realRow
-      rw [Forward.stage_eq_one S hf ρ hρ]
-    _ = _ := Forward.unit_realLimit_eq_of_profile_rate S P c ψ hψ _ (fun ε hε =>
-      Forward.executed_reference_rate S P hf c ψ hψ ε hε 1)
+  rw [Forward.realLimit_eq_one S hf hρ]
+  exact Forward.unit_realLimit_eq_of_profile_rate S P c ψ hψ _ (fun ε hε =>
+    Forward.executed_reference_rate S P hf c ψ hψ ε hε 1)
 
 /-- P72 Theorem 1(2), the PL rate for TP1 `thm:netsorMasterTheoremVarDim` [L:3771], [L:3774]. -/
 theorem vardim_forward_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)

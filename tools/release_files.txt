@@ -3110,6 +3110,7 @@ formal/TensorEngine/Proofs/VardimRate/BorelWitness.lean
 formal/TensorEngine/Proofs/VardimRate/Defs.lean
 formal/TensorEngine/Proofs/VardimRate/Empirical.lean
 formal/TensorEngine/Proofs/VardimRate/Forward.lean
+formal/TensorEngine/Proofs/VardimRate/ForwardFeedback.lean
 formal/TensorEngine/Proofs/VardimRate/GaussianRow.lean
 formal/TensorEngine/Proofs/VardimRate/Initial.lean
 formal/TensorEngine/Proofs/VardimRate/RateSummability.lean

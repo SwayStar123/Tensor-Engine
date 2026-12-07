@@ -2399,3 +2399,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   kernels); `nexort_wasserstein_witness` refutes it under the a.s. Õ (tp4b 9a#30).
 - **S4 docs (2026-12-07).** G9 shared innovations beyond PL settled on paper; Borel controlled ψ fails on the lattice
   (tp1 9a#13); transposes false for every centre (CE 21).
+- **S4 Q3(iii) (2026-12-07).** `vardim_feedback_forward_rate`: forward feedback limits are ratio-free, so the
+  balanced-box centre is the constant `classRowLimit T 1`.

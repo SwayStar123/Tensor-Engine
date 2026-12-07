@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
 import TensorEngine.Proofs.VardimRate.BorelInitial
+import TensorEngine.Proofs.VardimRate.ForwardFeedback
 import TensorEngine.Proofs.VardimRate.SharedRate
 
 namespace TensorEngine
@@ -125,6 +126,10 @@ theorem vardim_balanced_as_of_summable_identity_holds : vardim_balanced_as_of_su
 
 theorem vardim_feedback_balanced_rate_identity_holds : vardim_feedback_balanced_rate_identity :=
   @VardimReal.vardim_feedback_balanced_rate
+
+theorem vardim_feedback_forward_rate_identity_holds : vardim_feedback_forward_rate_identity :=
+  fun S _ _ _ _ _ _ _ P hfw hf c => ⟨fun _ hρ => VardimReal.Forward.classRowLimit_eq_one S hfw hρ c _,
+    fun hε s => VardimReal.vardim_feedback_forward_rate S P hfw hf c hε s⟩
 
 theorem vardim_feedback_as_of_summable_identity_holds : vardim_feedback_as_of_summable_identity :=
   @VardimReal.vardim_feedback_as_of_summable

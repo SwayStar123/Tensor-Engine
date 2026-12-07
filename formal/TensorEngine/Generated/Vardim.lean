@@ -453,6 +453,19 @@ def vardim_feedback_balanced_rate_identity : Prop :=
         S.classRowLimit T (VardimRate.minimumRatios n) c f|} ≤
         ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
 
+/-- For forward jointly pseudo-Lipschitz feedback programs (no transposes; moment maps read by the inputs, matrix reuse allowed, constant initial vectors), the limit scalars and the class-row limit E f(α, Z_ρ) are the same at every positive ratio vector ρ (P72 (25): forward hats have unit scale and no reverse correction; induction over the moments). So the moving centre of vardim_feedback_balanced_rate is the one ratio-free value classRowLimit T 1: on each balanced box the deviation from it has probability O((min n)^-s) at every order s. Against TP3 [A:366-379] (whose setup [A:311] needs converging ratios): stronger for forward programs, no ratio limit and no rank stability; weaker, pseudo-Lipschitz maps, a balanced box, constant initial vectors, a rate in probability.
+    Used by: No rule consumes this claim. -/
+def vardim_feedback_forward_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+    {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
+    (P : VardimReal.FeedbackPLProgram S T L p) (hfw : S.Forward T) (hf : Limits.PseudoLipschitz f Lf pf) (c : C),
+    (∀ ρ : C → ℝ, (∀ b, 0 < ρ b) → S.classRowLimit T ρ c f = S.classRowLimit T (fun _ => 1) c f) ∧
+    ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ,
+    ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+      VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
+        S.classRowLimit T (fun _ => 1) c f|} ≤
+        ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+
 /-- On any balanced schedule with one summable inverse power of the minimum width, the class averages of vardim_feedback_balanced_rate track their moving limits almost surely under every coupling of the draws, even when the ratios oscillate. Summability is sufficient; vardim_slow_min_not_as (TP1 9a#13) shows some summability is required under the product coupling. Against TP3 and TP2: as vardim_feedback_balanced_rate, and stronger, any coupling given that summability.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_as_of_summable_identity : Prop :=
