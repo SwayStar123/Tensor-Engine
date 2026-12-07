@@ -16,7 +16,8 @@ import pytest
 import torch
 
 from experiments.dropout_noise import bigram_task, build, derive, measure, mlp_task, slope, train
-from tensor_engine import Assumptions, Graph, Mono
+from tensor_engine import Assumptions, Graph, Mono, Propagation
+from tensor_engine.assumptions import UNBUILT_CHANGE_INDEPENDENCE
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterization import parameterize
 from tensor_engine.solve import derive_for
@@ -651,3 +652,18 @@ def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit
     with pytest.raises(DerivationError, match="dropout on attention probabilities"):
         model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=4)
         step_constants(model, ADAM, seq_len=4, betas=DEFAULT_BETAS)
+
+
+
+@pytest.mark.parametrize("graph, assumptions", [
+    (dropout_mlp(), Assumptions()), (dropout_stack(1, per="example"), Assumptions()),
+    (dropout_mlp(dropout=False), Assumptions(propagation=Propagation(default=None)))],
+    ids=("coordinate noise", "example noise", "declared unbuilt"))
+def test_a_read_through_an_init_weight_of_an_unbuilt_change_states_its_independence(graph, assumptions):
+    """W's init on a change nothing built through W^T (`rules.propagation_gain`, share None: a noise channel's, or a
+    declared one) reads `linear_init_forward`'s CLT gain, resting on the change's independence of W."""
+    assert UNBUILT_CHANGE_INDEPENDENCE in derive_for(graph, ADAM, assumptions).stated
+
+
+def test_a_derivation_with_every_change_built_does_not_state_unbuilt_independence():
+    assert UNBUILT_CHANGE_INDEPENDENCE not in derive_for(dropout_mlp(dropout=False), ADAM).stated

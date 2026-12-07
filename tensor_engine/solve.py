@@ -7422,6 +7422,14 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
     return (ctx, *out)
 
 
+@contextmanager
+def _regimes_into(ctx):
+    """Adds the regimes the readings inside rest on to ``ctx.regimes`` (a pass after `_pass` logged its own)."""
+    with regimes_read(None) as log:
+        yield
+    ctx.regimes = tuple(dict.fromkeys(ctx.regimes + tuple(regime for _, regime in log)))
+
+
 def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: dict[str, ParamScales], ctx,
                         sweeps: int | None = None, previous: dict | None = None) -> dict:
     """By (tensor, copy axis) the trained deviation (`copies.deviations` at the init scales and changes within
@@ -7429,13 +7437,14 @@ def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: di
     ``deviation_parts`` of the context it was found in), one sweep of it from there (`copies.deviation_pass`). The
     parts are kept in ``ctx.deviation_parts``."""
     out, ctx.deviation_parts = {}, {}
-    for flow in flows:
-        updates = {name: scales[name].mu for name in flow.per_copy}
-        found = (copies.deviations(graph, flow, fwd, change, scales, updates, ctx, sweeps) if previous is None
-                 else copies.deviation_pass(graph, flow, fwd, change, scales, updates, ctx,
-                                            {t: v for (t, axis), v in previous.items() if axis == flow.axis}))
-        ctx.deviation_parts.update({(t, flow.axis): v for t, v in found.items()})
-        out.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
+    with _regimes_into(ctx):
+        for flow in flows:
+            updates = {name: scales[name].mu for name in flow.per_copy}
+            found = (copies.deviations(graph, flow, fwd, change, scales, updates, ctx, sweeps) if previous is None
+                     else copies.deviation_pass(graph, flow, fwd, change, scales, updates, ctx,
+                                                {t: v for (t, axis), v in previous.items() if axis == flow.axis}))
+            ctx.deviation_parts.update({(t, flow.axis): v for t, v in found.items()})
+            out.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
     return out
 
 
@@ -9281,38 +9290,39 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                      change: dict) -> dict:
     """Every tensor's noise in each noise channel the graph injects into (`_noise_terms`), the residual streams'
     noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``."""
-    frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
-    trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
-    result = {}
-    for c in _noise_channels(graph):
-        streams: dict[str, Mono | None] = {}
-        for _ in range(MAX_STREAM_ITERATIONS):
-            noise = {t: None for t in graph.tensors.values() if t.producer is None}
-            updated = dict(streams)
-            for op in graph.ops:
-                name = op.param.name if op.param else None
-                operands = rules.operands(op)
-                terms = _noise_terms(op, [trained[t] for t in operands], [noise[t] for t in operands],
-                                     frozen.get(name), ctx, c)
-                if _in_stream(op):
-                    stream = graph.stream_of(op.output).name
-                    updated[stream] = mono_max(terms + [v for v in (streams.get(stream), updated.get(stream))
-                                                        if v is not None])
-                    noise[op.output] = streams.get(stream, updated[stream])
-                else:
-                    noise[op.output] = mono_max(terms)
-            if updated == streams:
-                break
-            streams = updated
-        else:
-            ctx.unsettle(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
-                         f"sweeps; last state: {updated}")
-        for t, value in noise.items():
-            if value is not None:
-                # its row: the change's, whose closure (`rests_on`) covers the changes the noise reads
-                ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
-        result[c] = noise
-    return result
+    with _regimes_into(ctx):
+        frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
+        trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
+        result = {}
+        for c in _noise_channels(graph):
+            streams: dict[str, Mono | None] = {}
+            for _ in range(MAX_STREAM_ITERATIONS):
+                noise = {t: None for t in graph.tensors.values() if t.producer is None}
+                updated = dict(streams)
+                for op in graph.ops:
+                    name = op.param.name if op.param else None
+                    operands = rules.operands(op)
+                    terms = _noise_terms(op, [trained[t] for t in operands], [noise[t] for t in operands],
+                                         frozen.get(name), ctx, c)
+                    if _in_stream(op):
+                        stream = graph.stream_of(op.output).name
+                        updated[stream] = mono_max(terms + [v for v in (streams.get(stream), updated.get(stream))
+                                                            if v is not None])
+                        noise[op.output] = streams.get(stream, updated[stream])
+                    else:
+                        noise[op.output] = mono_max(terms)
+                if updated == streams:
+                    break
+                streams = updated
+            else:
+                ctx.unsettle(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                             f"sweeps; last state: {updated}")
+            for t, value in noise.items():
+                if value is not None:
+                    # its row: the change's, whose closure (`rests_on`) covers the changes the noise reads
+                    ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
+            result[c] = noise
+        return result
 
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

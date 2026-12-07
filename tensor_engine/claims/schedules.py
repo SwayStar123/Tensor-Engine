@@ -501,7 +501,7 @@ CLAIMS: tuple[Claim, ...] = (
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("weight_decay_equilibrium_nonvacuous",)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

@@ -635,6 +635,15 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     consequence=("linear_init_forward",),
 )
 
+UNBUILT_CHANGE_INDEPENDENCE = Stated(
+    "unbuilt change independence",
+    "A change no part of which is built through W^T (a `Propagation` share of None, declared or derived; a dropout "
+    "mask's noise) is read as independent of W, so W's init acts on it with the CLT gain over a growing fan-in. Exact "
+    "for a fresh mask on an input independent of W at init; in training the change's history depends on W through "
+    "the forward pass.",
+    consequence=("linear_init_forward",),
+)
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "

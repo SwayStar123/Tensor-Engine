@@ -31,13 +31,14 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
-                          SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
-                          VALUE_CHANGE_COHERENCE, Assumptions, Beta, Choice, Coherence, ExactRank, GradientScale,
-                          Propagation, Stated, Structure, coherence, declared_positions)
+                          SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UNBUILT_CHANGE_INDEPENDENCE,
+                          UPDATE_INPUT_ALIGNMENT, VALUE_CHANGE_COHERENCE, Assumptions, Beta, Choice, Coherence,
+                          ExactRank, GradientScale, Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
+from .claims.core import read_under
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
 from .graph import AVERAGED, COUNT, Op, Tensor, total_size
@@ -439,7 +440,8 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
     if share is None:
         if part == "built":
             raise ValueError("no part of the change is built through W^T (share None)")
-        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
+        read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
+        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
     terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
     return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
 

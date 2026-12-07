@@ -1,14 +1,16 @@
 /- Proof of the claim `weight_decay_equilibrium` (area Schedules, `tensor_engine/claims/schedules.py`): weight decay from
    the principle "equilibrium radius = the weight's own scale". (a) the exact norm recursion of coupled decay with
    orthogonal updates of constant norm and its limit, (b) the decay that puts the equilibrium at a given radius and its
-   two-sided bound, (c) on a sphere coupled decay is a pure lr rescaling. Imported by `Proofs/Schedules.lean`. -/
+   two-sided bound, (c) on a sphere coupled decay is a pure lr rescaling; (a)'s hypotheses hold off the equilibrium
+   (`weight_decay_equilibrium_nonvacuous`). Imported by `Proofs/Schedules.lean`. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.Analysis.Complex.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Schedules
 import TensorEngine.Proofs.Common
 
-open Filter Topology
+open Filter Topology ComplexConjugate
 
 namespace TensorEngine
 namespace SchedWd
@@ -319,5 +321,64 @@ theorem scaling : weight_decay_equilibrium_scaling := by
   congr 1
   ring
 
+/-- The witness's step size U = sqrt 3 / 2, at which a = 1/2 and eta = 1 put the equilibrium at radius 1. -/
+noncomputable def witU : ℝ := Real.sqrt 3 / 2
+
+/-- The witness's weights: W 0 = 2 off the equilibrium, then one coupled-decay step (eta = 1, wd = 1/2) with the update
+i (U / |W|) W, orthogonal to W and of norm U: a = 1/2, r* = 1. -/
+noncomputable def witW : ℕ → ℂ
+  | 0 => 2
+  | t + 1 => ((1 / 2 : ℝ) : ℂ) * witW t - Complex.I * ((witU / ‖witW t‖ : ℝ) : ℂ) * witW t
+
+/-- W never vanishes, so U / |W| is a true quotient and the update has norm U. -/
+lemma witW_ne_zero : ∀ t, witW t ≠ 0
+  | 0 => by simp [witW]
+  | t + 1 => by
+    have h := witW_ne_zero t
+    have hf : ((1 / 2 : ℝ) : ℂ) - Complex.I * ((witU / ‖witW t‖ : ℝ) : ℂ) ≠ 0 := by
+      intro h0
+      have := congrArg Complex.re h0
+      simp at this
+    have : witW (t + 1) = (((1 / 2 : ℝ) : ℂ) - Complex.I * ((witU / ‖witW t‖ : ℝ) : ℂ)) * witW t := by
+      simp only [witW]; ring
+    rw [this]
+    exact mul_ne_zero hf h
+
 end SchedWd
+
+/-- Part (a)'s hypotheses hold with a nonzero step and a start off the equilibrium: in ℂ, eta = 1, wd = 1/2,
+U = sqrt 3 / 2, |W 0|^2 = 4 against r*^2 = 1, every update i (U / |W|) W orthogonal to W. -/
+theorem weight_decay_equilibrium_nonvacuous :
+    ∃ (η wd U : ℝ) (W u : ℕ → ℂ),
+      (∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t) ∧
+      (∀ t, inner ℝ (W t) (u t) = 0) ∧
+      (∀ t, ‖u t‖ = U) ∧
+      0 < η * wd ∧ η * wd < 2 ∧ 0 < U ∧
+      ‖W 0‖ ^ 2 ≠ η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) := by
+  refine ⟨1, 1 / 2, SchedWd.witU, SchedWd.witW,
+    fun t => Complex.I * ((SchedWd.witU / ‖SchedWd.witW t‖ : ℝ) : ℂ) * SchedWd.witW t,
+    ?_, ?_, ?_, by norm_num, by norm_num, ?_, ?_⟩
+  · intro t
+    simp only [SchedWd.witW, Complex.real_smul, one_smul]
+    push_cast
+    ring
+  · intro t
+    rw [Complex.inner]
+    have : SchedWd.witW t * conj (SchedWd.witW t) = ((‖SchedWd.witW t‖ ^ 2 : ℝ) : ℂ) := by
+      rw [Complex.mul_conj, Complex.normSq_eq_norm_sq]
+    calc (Complex.I * ((SchedWd.witU / ‖SchedWd.witW t‖ : ℝ) : ℂ) * SchedWd.witW t * conj (SchedWd.witW t)).re
+        = (Complex.I * (((SchedWd.witU / ‖SchedWd.witW t‖) * ‖SchedWd.witW t‖ ^ 2 : ℝ) : ℂ)).re := by
+          rw [mul_assoc, this]; push_cast; ring_nf
+      _ = 0 := by simp [-Complex.ofReal_pow]
+  · intro t
+    have h : ‖SchedWd.witW t‖ ≠ 0 := norm_ne_zero_iff.mpr (SchedWd.witW_ne_zero t)
+    rw [norm_mul, norm_mul, Complex.norm_I, Complex.norm_real, Real.norm_eq_abs,
+      abs_of_nonneg (div_nonneg (by unfold SchedWd.witU; positivity) (norm_nonneg _))]
+    field_simp
+  · unfold SchedWd.witU; positivity
+  · have h3 : Real.sqrt 3 ^ 2 = 3 := Real.sq_sqrt (by norm_num)
+    simp only [SchedWd.witW, SchedWd.witU]
+    rw [div_pow, h3]
+    norm_num
+
 end TensorEngine

@@ -883,6 +883,8 @@ ASSUMPTION_DISPOSITIONS = {
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
     "random forward independence": "conditional modelling assumption — parity does not prove weight-input independence or factorisation of joint second products",
+    "unbuilt change independence": ("conditional modelling assumption — a change nothing built through W^T can "
+                                    "still depend on W through the forward pass in training"),
     "multiplier scale bounds": ("conditional modelling assumption — positive lower and finite upper bounds on "
                                  "squared multipliers at their declared scale, uniform over entries and sizes; "
                                  "a multiplier's RMS alone gives no attained product scale"),

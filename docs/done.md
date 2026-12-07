@@ -2354,9 +2354,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
 - **O6 credit pass: `weight_decay_equilibrium` declared exact; the init decay radius capped at the step (2026-12-07).**
-  The claim's (b) pins lr wd on both sides where the step is at most the radius; by (a), (d) no decay holds a radius
-  below the step. `decay_radius="init"` read wd = 2 (mu - sigma) - lr even where the step outgrew the init (the
-  unembedding under Adam with positions, MoE down projections under SGD, the router under Muon), so lr wd grew without
-  bound. `Optimizer.weight_decay` now caps the ratio at 1. The claim goes from undeclared to conditional (`decay
-  equilibrium`). `linear_init_forward` and `equicorrelated_sum` stay conditional: tied/pretrained graphs state its
-  premises, and reductions read c as aligned. The credit table is regenerated.
+  The claim's (b) pins lr wd on both sides where the step is at most the radius; `weight_decay_equilibrium_nonvacuous`
+  shows (a)'s hypotheses hold off the equilibrium. The cap fixes findings 2026-12-07 'The init decay radius read a
+  radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
+  premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
+  now states `unbuilt change independence`. The credit table is regenerated.
