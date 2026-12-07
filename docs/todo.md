@@ -721,6 +721,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Rescue queue (unlanded PRs, triaged 2026-12-07).** Finished work that never landed; port each by hand onto
+  master (the code moved). Each item's port plan and master-failing test are in PR #634's body. Soundness first:
+  - #301: `measurable.independent_of_weight` / `symmetric_input` lack a grown check (a zero-init bias decides
+    independence).
+  - #313: `add_forward` / `residual_forward` read without a use-site premise; a stream start read after its block.
+  - #318, then #321: init coherence reads width growth only (`provenance.grows`); rotated operands certified.
+  - #330: a keymask hiding a self-contraction's diagonal is read exact.
+  - #319: Muon's capture entails attained step magnitude (claim-based entailment).
+  - #322, then #332: one copy-sum reading (slice flip, matrix prefixes, bound refusals); group members, span rank.
+  - #328: base betas / eps on the optimizer (`adam_clock_bound` unreachable on the shipped path).
+  - #326: EXACT claims' upper-only rows (or master's typing plan below), sde / rounding / lerp premises.
+  - O6 credit: #262, #274, #278, #292, #310, #327 (claims, Lean, regenerate, rerun goldens: #484 moved attainment).
+  - #314 (Lean forward split), #315 (routed first step), #320 (clamped L2 first step, per-use refusals), then #347
+    (mHC lost directions; reconcile with #320's `Stat.direction`) and #317 (latent interval).
+  - #335 (limit-test tolerance on `tests/bands.py`), cl-revive-203 (Muon Frobenius bound), cl-revive-232 (research
+    Lean, read by no rule).
+
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
