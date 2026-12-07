@@ -406,6 +406,10 @@ POOL = {
         lambda: _pooled(pool_graph(shared=True), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
+    # positions holding no block of 4, and a block's
+    "tensor_engine.primitives.pool:blocks": guards(
+        lambda positions: pool_module.blocks(torch.zeros(1, positions, 2), torch.zeros(1, positions, 2), 4), (4,),
+        [(3,)]),
     "tensor_engine.primitives.pool:_slot_kurtoses": guards(
         pool_module._slot_kurtoses, (softmax.row_law([[True, True]], 1.0, 2), np.ones(2), 3.0),
         [(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), 3.0)]),

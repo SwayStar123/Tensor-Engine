@@ -38,14 +38,14 @@ import sys
 import numpy as np
 
 from .. import measurable, provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
-                           TRAINED_GAIN_READING, WEIGHTS_APART, Coherence, JointLaw, Stated)
+from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_KEEPS_A_BLOCK, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS,
+                           SPREAD_POOLING, TRAINED_GAIN_READING, WEIGHTS_APART, Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, kept_unproven
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    Sums, UnsupportedFirstStepError, backward_coherence, fixed_weights, rescaled, sign_symmetric_draw,
                    stored_std, weight_gradient, weight_std, use_positions, unmasked)
@@ -144,9 +144,17 @@ class Pool(BaseValue, Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        # T / r blocks of the values' and logits' T positions; one slot a block: the weights are 1, no logit read
+        # T / r blocks of the values' and logits' T positions; one slot a block: the weights are 1, no logit read. A
+        # block of no fixed extent keeps one (`POOL_KEEPS_A_BLOCK`): no count of positions ever proves floor(T / r) >= 1
         values = Map(("block", op.attrs["block"]), "all")
-        return IndexMap((values, replace(values, detached=one_slot(op))), None)
+        return IndexMap((values, replace(values, detached=one_slot(op))), None, kept=op.attrs["block"].extent is None)
+
+    def upstream_stated(self, op, d, optimizer):
+        return (POOL_KEEPS_A_BLOCK,) if self.index_map(op).kept and kept_unproven(d.graph, op) else ()
+
+    def premise_reach(self, op, graph):
+        # the pool's backward reaches the parameters upstream, its output every coefficient downstream
+        return tuple(graph.downstream_tensors([op.output]))
 
     def gradient_order(self, op, i):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
@@ -797,6 +805,8 @@ def blocks(values, logits, ratio: int, bias=None, overlap: bool = False):
     import torch
     B, T = values.shape[:2]
     blocks = T // ratio
+    if not blocks:
+        raise ValueError(f"pool: {T} positions hold no block of {ratio} (`assumptions.POOL_KEEPS_A_BLOCK`)")
     shape = (B, blocks, ratio) + tuple(values.shape[2:])
     v = values[:, :blocks * ratio].reshape(shape)
     z = logits[:, :blocks * ratio].reshape(shape)

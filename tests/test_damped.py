@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, SPREAD_POOLING
+from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, POOL_KEEPS_A_BLOCK, SPREAD_POOLING
 from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
@@ -259,7 +259,7 @@ def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
     gradient terms the pool merges into its T / r blocks (`solve.merged_counts`: its maps, its bias, the readout after
     it) has a row one-sided at the coherent reading, naming that open mean, and passing: the maps building the logits
     and the pools' biases too, their gradient passing the pooling weights' `block_softmax_derivative`, attained under
-    the stated `spread pooling`."""
+    the stated `spread pooling`; read past its growing blocks under the stated `pool keeps a block`."""
     from tensor_engine.primitives.pool import Pool
     case = Pool().conformance_case()
     checks = case.measure("compression", ADAM)
@@ -271,7 +271,7 @@ def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
     logits = {op.param.name for pool in graph.ops if pool.kind == "pool" for op in (pool, pool.inputs[1].producer)}
     assert logits == {"W_z", "W_z2", "pooled_bias", "pooled_overlap_bias"}
     d = derive_for(graph, ADAM)
-    assert SPREAD_POOLING in d.stated and not logits & d.unattained_grads[0]
+    assert {SPREAD_POOLING, POOL_KEEPS_A_BLOCK} <= set(d.stated) and not logits & d.unattained_grads[0]
     assert all(not c.undetermined and c.bound.side == "lower" and "is not derived" in c.incomplete
                for c in rows.values())
     level = ERROR_RATE / n_tests(checks)
