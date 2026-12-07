@@ -109,4 +109,8 @@ def certify(exponents: Sequence[Fraction | None], nonneg: bool) -> tuple[Fractio
     if status != "ok":
         raise CoreError(f"certify: {answer}")
     sides = iter(answer.split())
-    return _side(sides), _side(sides)
+    found = _side(sides), _side(sides)
+    if next(sides, None) is not None or any(isinstance(s, Open) and s.term is not None and not 0 <= s.term < len(
+            exponents) for s in found):
+        raise CoreError(f"certify answered {answer!r} for {len(exponents)} terms")
+    return found

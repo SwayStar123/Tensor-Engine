@@ -47,8 +47,10 @@ PLANTS = {
     "tensor_engine.core:_load": (
         Plant(lambda: _loaded(_file(b"not a shared library")), lambda: _loaded(_file(None)), raises=CoreError),
         Plant(lambda: _loaded(_file(b""), _initialising(1)), lambda: _loaded(_file(None)), raises=CoreError)),
-    "tensor_engine.core:certify": Plant(lambda: _certified("error refused"),
-                                        lambda: _certified("ok missing 1 missing 1"), raises=CoreError),
+    "tensor_engine.core:certify": (
+        Plant(lambda: _certified("error refused"), lambda: _certified("ok missing 1 missing 1"), raises=CoreError),
+        Plant(lambda: _certified("ok missing 2 missing 2"), lambda: _certified("ok missing 1 missing 1"),
+              raises=CoreError)),
     "tensor_engine.core:_side": Plant(lambda: core._side(iter(["sideways"])),
                                       lambda: core._side(iter(["bound", "1", "2"])), raises=CoreError),
 }

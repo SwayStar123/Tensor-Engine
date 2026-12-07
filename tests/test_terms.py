@@ -2,13 +2,11 @@
 the verified core and without it, the measured mixed term's identity, and the MLP run's rows read by structure."""
 import math
 from fractions import Fraction
-from functools import cache, partial
 from unittest import mock
 
 import torch
 
 from tensor_engine import core, terms
-from tensor_engine.onset import changed_alone
 from tensor_engine.validate import Check, _class_uses, _mixed
 from tests.plants.validate import _fitted, _mlp_measured
 
@@ -52,22 +50,35 @@ def test_the_mixed_term_completes_the_joint_change():
     assert math.isinf(_mixed(joint, own, inherited, masked)[0, 0])
 
 
+def _reached(graph, name: str) -> set[str]:
+    """What parameter ``name`` reaches, walked here from its uses through every op reading a reached tensor."""
+    frontier = [op.output.name for op in graph.ops if op.param is not None and op.param.name == name]
+    seen = set()
+    while frontier:
+        t = frontier.pop()
+        if t not in seen:
+            seen.add(t)
+            frontier += [op.output.name for op in graph.ops if t in {i.name for i in op.inputs}]
+    return seen
+
+
 def test_the_mlp_run_reads_term_rows_and_opens_whole_rows_by_structure():
     d, rules, data, _ = _mlp_measured()
-    changed = cache(partial(changed_alone, d.graph))
-    uses = _class_uses(d, rules)
-    several = terms.several_sources(uses, changed)
-    assert several, "the MLP's output layer reads a hidden change"
-    measured = {name for quantity, name in next(iter(data.values())) if quantity in terms.TERM_QUANTITIES}
-    assert measured == several
     stepped = [name for name, s in d.scales.items() if s.mu is not None and name not in d.unstepped]
-    checks = _fitted()
+    reached = {name: _reached(d.graph, name) for name in stepped}
+    uses = _class_uses(d, rules)
+    several = {p for p, outs in uses.items() if any(t in reached[q] for t in outs for q in uses if q != p)}
+    assert several, "the MLP's output layer reads a hidden change"
+    rows = {key for key in next(iter(data.values())) if key[0] in terms.TERM_QUANTITIES}
+    assert rows == {(q, p) for q in terms.TERM_QUANTITIES for p in several}
+    checks = [c for c in _fitted() if isinstance(c, Check)]
     for c in checks:
-        if isinstance(c, Check) and c.quantity == "delta":
-            opened = len(terms.change_sources(c.name, stepped, changed)) > 1
+        if c.quantity == "delta":
+            opened = sum(c.name in reached[p] for p in stepped) > 1
             assert (c.undetermined or "").startswith(terms.HEAD) == opened, c
-        if isinstance(c, Check) and c.quantity in terms.TERM_QUANTITIES:
-            assert c.undetermined == terms.OPEN[c.quantity] and c.name in several
+        if c.quantity in terms.TERM_QUANTITIES:
+            assert c.undetermined == terms.OPEN[c.quantity], c
+        if c.quantity in ("step", "decay"):
+            assert c.undetermined is not None and "P442" in c.undetermined, c
     # the lr-sensitive own term of a class with several sources is still checked against its derived law
-    assert any(isinstance(c, Check) and c.quantity == "own" and c.name in several and c.undetermined is None
-               for c in checks)
+    assert any(c.quantity == "own" and c.name in several and c.undetermined is None for c in checks)

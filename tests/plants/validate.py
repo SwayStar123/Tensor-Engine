@@ -30,7 +30,7 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, n_tests, norm_eps_dominance, off,
                                     own_bounded, spread_attention, stale, uniform_ids, use_sum_noncancellation)
-from tensor_engine.terms import HEAD, TERM_QUANTITIES
+from tensor_engine.terms import TERM_QUANTITIES
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
@@ -57,8 +57,9 @@ def _mlp_fired(checks) -> bool:
 
 
 def _p442_open(c) -> bool:
-    """A row open by construction (`terms`): a same-draw term row, or a whole change of several sources."""
-    return c.undetermined is not None and (c.quantity in TERM_QUANTITIES or c.undetermined.startswith(HEAD))
+    """A row open by construction (P442, `validate._checks`' ``opened``): a term row, or a change row no certificate
+    bounds (several sources, several steps, one class against the whole change)."""
+    return c.undetermined is not None and (c.quantity in TERM_QUANTITIES or "(P442)" in c.undetermined)
 
 
 def _clean(allowance: float, graph):

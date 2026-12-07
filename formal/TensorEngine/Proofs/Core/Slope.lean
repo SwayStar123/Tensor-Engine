@@ -1,7 +1,8 @@
 /- Soundness of the whole-row slope decision (`Core/Slope.lean`, P442).
 
-   A row whose energy at width `exp x` is a nonnegative combination of powers `exp (p a_k x)` has every pairwise
-   secant of its log, and so its least-squares log-log slope, between the least and greatest power
+   A row whose energy (its RMS `exp y` to the power `p`) at width `exp x` is a nonnegative combination of powers
+   `exp (p a_k x)` has every pairwise secant of its log RMS `y`, and so its least-squares log-log slope, between the
+   least and greatest RMS exponent
    (`expansion_lower`, `expansion_upper`, `pairSlope_lower`, `pairSlope_upper`, `ols_eq_pairSlope`). `certify`'s bounds
    are its terms' least and greatest exponents (`certify_lower`, `certify_upper`), and a side a judge rejects is never
    a true bound's, given the measured slope within the error bound (`judgeLower_sound`, `judgeUpper_sound`). `sound`
@@ -20,7 +21,8 @@ open Finset
 
 /-- The least-squares slope of `y` on `x` over `m` points (`np.polyfit`'s degree-one coefficient). -/
 noncomputable def ols {m : ℕ} (x y : Fin m → ℝ) : ℝ :=
-  ((m : ℝ) * ∑ i, x i * y i - (∑ i, x i) * ∑ i, y i) / ((m : ℝ) * ∑ i, x i * x i - (∑ i, x i) * ∑ i, x i)
+  ((m : ℝ) * ∑ i, x i * y i - (∑ i, x i) * ∑ i, y i) /
+    ((m : ℝ) * ∑ i, x i * x i - (∑ i, x i) * ∑ i, x i)
 
 /-- Every ordered pair's product of spreads. -/
 noncomputable def pairSlope {m : ℕ} (x y : Fin m → ℝ) : ℝ :=
@@ -148,15 +150,15 @@ theorem certify_lower {ts : List (Option ℚ)} {nonneg : Bool} {L : ℚ} (h : (c
     cases hf : ts.filterMap id with
     | nil => rw [hf] at hmem; cases hmem
     | cons e₀ es =>
-      simp only [hm, hf] at h
-      split_ifs at h
-      · simp only [Side.bound.injEq] at h
+      cases nonneg with
+      | false => simp [hm, hf] at h
+      | true =>
+        simp [hm, hf] at h
         subst h
         rw [hf] at hmem
         rcases List.mem_cons.mp hmem with rfl | hes
         · exact least_le_self _ _
         · exact least_le_mem _ _ _ hes
-      · simp at h
 
 /-- A certified upper bound is at least every term's exponent. -/
 theorem certify_upper {ts : List (Option ℚ)} {nonneg : Bool} {U : ℚ} (h : (certify ts nonneg).2 = .bound U) :
@@ -170,15 +172,15 @@ theorem certify_upper {ts : List (Option ℚ)} {nonneg : Bool} {U : ℚ} (h : (c
     cases hf : ts.filterMap id with
     | nil => rw [hf] at hmem; cases hmem
     | cons e₀ es =>
-      simp only [hm, hf] at h
-      split_ifs at h
-      · simp only [Side.bound.injEq] at h
+      cases nonneg with
+      | false => simp [hm, hf] at h
+      | true =>
+        simp [hm, hf] at h
         subst h
         rw [hf] at hmem
         rcases List.mem_cons.mp hmem with rfl | hes
         · exact self_le_greatest _ _
         · exact mem_le_greatest _ _ _ hes
-      · simp at h
 
 /-- The lower side never rejects a slope whose true value is at least its bound. -/
 theorem judgeLower_sound {L lo hi tol err : ℚ} {S Ŝ : ℝ} (hL : (L : ℝ) ≤ S) (htol : 0 ≤ tol)

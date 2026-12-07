@@ -298,6 +298,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (f) the verified core's library, dispatcher and build are on the core branches only, so `core.certify` runs its
     fallback; `Core/Slope.lean`'s `judge` is proved but has no caller: a certified row's band moves from
     `Check.failure` to it.
+    (g) review leftovers: release preflight (`design.certificate`) still reads cumulative rows; the module probes'
+    RNG and buffer state is the step's, not the whole row's eval draw; the inherited probes repeat P(P - 1) group steps
+    per seed and width (capture the joint displacements once).
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's

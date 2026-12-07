@@ -1406,7 +1406,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     residues, pooled, units_unread, dropped = ({s: {} for s in steps} for _ in range(4))
     unfed = unfed_first_layer(graph)
     uses = _class_uses(d, rules)
-    several = several_sources(uses, cache(partial(changed_alone, graph)))
+    several = several_sources(uses, cache(partial(downstream, graph)))
     blocks, keyed, wide = slice_rows(d), {s: set() for s in steps}, []
     # per measured step, the floored divisors' evidence (`_evidence`: off, below, unread) and its class probes'
     evidence = {s: Evidence.empty() for s in steps}
@@ -1893,6 +1893,7 @@ class Executed:
     row_keyed: frozenset[str] = frozenset()     # the parameters whose damped quantity is per entry as executed
     optimizer: Optimizer | None = None      # the optimizer executed (its eps is what the damped rows check)
     steps: int = 1          # the steps the damped statistic is the smallest over
+    cumulative: bool = False    # the change rows span every step from before the first (else the last step's)
     unmeasured: Mapping[str, str] = field(default_factory=dict)     # a damped row's units not read (`Check.unmeasured`)
     earliest: frozenset[str] = frozenset()      # the gradient rows measured at their earliest live copy (`earliest_on`)
     # per stream whose depth moves along the axis, the fewest blocks executed (`solve.EARLIEST_DEPTH`)
@@ -2435,6 +2436,22 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if found[0] is None or not is_mono(found[0]):
             return None, f"its own row's derived change {found[0]} is not one power along {axis}"
         return found[0].get(axis), ""
+
+    def opened(quantity: str, name: str) -> str:
+        """Why a change row has no certified side (P442, `terms`; "" where it is compared): a term row, a change
+        spanning several steps, a change of several sources, or one class's against the whole change's exponent."""
+        if quantity in TERM_QUANTITIES:
+            return OPEN[quantity]
+        if quantity not in ("delta", *CLASS_QUANTITIES):
+            return ""
+        if executed.cumulative:
+            return (f"its change over {executed.steps} steps is cumulative: a one-step law does not judge it, and no "
+                    f"{executed.steps}-step certificate is derived (P442)")
+        if quantity in CLASS_QUANTITIES:
+            return ("one class's change of the loss inputs against the whole change's leading exponent: a leading "
+                    "exponent certifies no side of a finite-window slope (P442)")
+        found = sources_of(name)
+        return open_row(found, use_of.get(name), *own_term(use_of.get(name))) if len(found) > 1 else ""
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -2446,6 +2463,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
         ys = [float(np.mean(v)) for v in seeds]
+        if why := opened(quantity, name):     # no certified side: open, its slope reported where it has one
+            if quantity in TERM_QUANTITIES or not (all(y == 0 for y in ys) and structural_zero(quantity, name)):
+                g = fit(x, seeds, 1, varying=key in executed.varying) if all(y > 0 for v in seeds for y in v) else None
+                checks.append(Check(quantity, name, math.nan, g.slope if g else math.nan, g.se if g else math.nan,
+                                    len(seeds[0]), share=g.share if g else 1.0, undetermined=why))
+            continue
         if any(y == 0 for y in ys):
             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
             # exactly zero at every ratio
@@ -2470,12 +2493,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                          crossings: tuple = ()) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
                          unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
-        if quantity in TERM_QUANTITIES:
-            checks.append(undetermined(OPEN[quantity]))
-            continue
-        if quantity == "delta" and len(found := sources_of(name)) > 1:
-            checks.append(undetermined(open_row(found, use_of.get(name), *own_term(use_of.get(name)))))
-            continue
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
@@ -3367,7 +3384,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                  if name in d.graph.tensors}
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     uses = _class_uses(d, rules)        # where a node records them
-    several = several_sources(uses, cache(partial(changed_alone, d.graph)))
+    several = several_sources(uses, cache(partial(downstream, d.graph)))
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     # the class probes read step 1 in every run, so its rank-one lifts' use counts are checked at any step count
@@ -3663,7 +3680,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                         "cannot be matched draw for draw" for name in unmatched})
     return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, True, NullCheck(), _varying(pooled),
                           _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios),
-                          row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps,
+                          row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps, cumulative=steps > 1,
                           unmeasured=_unmeasured(units_unread), stepped=optimizer if steps == 1 else None,
                           probed=optimizer, probed_first=probed_first, earliest=earliest,
                           on_branch=evidence.on_branch(d.graph), above_eps=evidence.above_eps(d.graph),
@@ -3892,11 +3909,21 @@ def _class_uses(d: Derivation, rules) -> dict[str, list[str]]:
             if rule.lr is not None and name not in d.unstepped}
 
 
+def downstream(graph, name: str) -> frozenset[str]:
+    """The tensors parameter ``name``'s value reaches through the forward (every use, detached ones too): what its
+    step can change, alone or jointly with others (over-counting a step that is zero at the measured step)."""
+    found, size = {op.output.name for op in graph.ops if op.param is not None and op.param.name == name}, -1
+    while size != len(found):       # to the fixed point, whatever order the ops are in
+        size = len(found)
+        found |= {op.output.name for op in graph.ops if any(t.name in found for t in op.inputs)}
+    return frozenset(found)
+
+
 def row_sources(d: Derivation) -> tuple[Callable[[str], list[str]], dict[str, str]]:
-    """(each tensor's stepped sources, `terms.change_sources`; each stepped parameter's use outputs' parameter)."""
+    """(each tensor's stepped sources, `terms.change_sources` over `downstream`; each stepped use output's
+    parameter)."""
     stepped = [name for name, s in d.scales.items() if s.mu is not None and name not in d.unstepped]
-    changed = cache(partial(changed_alone, d.graph))
-    return (partial(change_sources, stepped=stepped, changed=changed),
+    return (partial(change_sources, stepped=stepped, changed=cache(partial(downstream, d.graph))),
             {op.output.name: name for name in stepped for op in param_uses(d.graph, name)})
 
 
