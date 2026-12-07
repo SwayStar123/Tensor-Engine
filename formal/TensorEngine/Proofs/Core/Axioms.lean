@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.ReadsPull
+import TensorEngine.Proofs.Core.Draws
 
 namespace TensorEngine.Core.Scale
 
@@ -45,3 +46,13 @@ namespace TensorEngine.Core.Reads
 #print axioms seedEventually_sound
 
 end TensorEngine.Core.Reads
+
+namespace TensorEngine.Core.Draws
+
+#print axioms distinct_sound
+#print axioms copies_sound
+#print axioms disjoint_sound
+#print axioms fresh_sound
+#print axioms indepFun_of_disjoint
+
+end TensorEngine.Core.Draws

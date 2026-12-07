@@ -234,7 +234,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith("reads."):       # a read request: its reply as logged (`index_maps`)
+        if text.startswith(("reads.", "draws.")):   # a read or draw request: its reply as logged
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

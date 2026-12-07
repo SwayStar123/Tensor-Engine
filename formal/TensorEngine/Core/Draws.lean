@@ -64,7 +64,8 @@ def Piece.wf (p : Piece) : Bool :=
     && p.axes.length == p.image.length && p.frame.dims.all (fun d => d.base != some 0)
     && (!p.own || (p.axes.Nodup && p.axes.all (· < p.region.length) && p.repeats.all (p.axes.contains ·)))
 
-def Lineage.wf (L : Lineage) : Bool := L.all fun (_, ps) => ps.all Piece.wf
+/-- Each source listed once, every piece well formed. -/
+def Lineage.wf (L : Lineage) : Bool := (L.map (·.1)).Nodup && L.all fun (_, ps) => ps.all Piece.wf
 
 def overlaps (a b : Iv) : Bool := decide (max a.1 b.1 < min a.2 b.2)
 

@@ -1,0 +1,136 @@
+"""The verified core's draw decisions (`tensor_engine.draws`, `Core/Draws.lean`): agreement with #556's Python
+deciders on the corpus (the oracle, recorded before they were deleted), the cases where the core refuses what they
+certified, the protocol's refusals and the fallback."""
+from __future__ import annotations
+
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from tensor_engine import core, draws, lineage
+from tensor_engine.exponents import ONE, Mono
+from tensor_engine.graph import Dim, Op, Param, Tensor
+from tensor_engine.provenance import InitProvenance
+
+needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
+ORACLE = Path(__file__).parent / "golden" / "core_draws_oracle.txt"   # request, tab, #556's answer
+
+WIDE, HEADS, PAIR = Dim("d", Mono.of(width=1), 8), Dim("h", ONE, 4), Dim("k", ONE, 2)
+HALF = (Fraction(0), Fraction(1, 2)), (Fraction(1, 2), Fraction(1))
+
+
+def _tensor(*dims: Dim) -> Tensor:
+    return Tensor("t", dims)
+
+
+def _out(*reads: dict, **fields) -> InitProvenance:
+    return InitProvenance(lineage={f"t{i}" if i else "t": read for i, read in enumerate(reads)}, **fields)
+
+
+def _pieces(read: dict, name: str) -> list:
+    return list(read[name])
+
+
+@needs_core
+def test_the_core_agrees_with_the_oracle():
+    """Every recorded call of #556's deciders over the corpus (`tests/test_init_along.py`, the first-step mHC cases,
+    the lineage and provenance tests, the frontier replicas' fast tier, the derivation golden) answers alike."""
+    rows = [line.split("\t") for line in ORACLE.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) > 100 and {r[0].split()[0] for r in rows} >= {"draws.distinct", "draws.copies"}
+    differ = [(text.split()[0], answer, core.request(text)) for text, answer in rows
+              if core.request(text) != f"ok {answer}"]
+    assert not differ, differ[:5]
+
+
+@needs_core
+def test_an_own_read_is_distinct_along_its_axis_and_a_broadcast_is_not():
+    own = lineage.source("W", (WIDE,))
+    broadcast = lineage.copied(lineage.source("b", ()), (None,))
+    assert draws.distinct(_tensor(WIDE), [0], _out(own))
+    assert not draws.distinct(_tensor(WIDE), [0], _out(broadcast))
+    assert draws.copies(_tensor(WIDE), [0], _out(broadcast)) and not draws.copies(_tensor(WIDE), [0], _out(own))
+
+
+@needs_core
+def test_nothing_is_certified_through_an_undetermined_or_pretrained_source():
+    own = lineage.source("W", (WIDE,))
+    assert not draws.distinct(_tensor(WIDE), [0], _out(own, unsettled={"s": ["W"]}))
+    assert not draws.distinct(_tensor(WIDE), [0], _out(own, pretrained=frozenset({"W"})))
+    assert draws.distinct(_tensor(HEADS), [], _out(own, pretrained=frozenset({"W"})))     # no axis: nothing to certify
+
+
+@needs_core
+def test_a_normed_read_needs_a_zero_mean():
+    """Read through a fixed-size input's norm, entries are uncorrelated only about a zero mean (`zero_mean`)."""
+    read = lineage.normed(lineage.source("x", (HEADS,)), (WIDE,))
+    out = _out(read, law={}, parity={"t": {}})
+    assert not draws.distinct(_tensor(WIDE), [0], out)
+    assert draws.distinct(_tensor(WIDE), [0], replace(out, law={"t": "gaussian"}))
+
+
+@needs_core
+def test_two_centred_pieces_on_one_line_are_not_one_read():
+    """Two own pieces of one frame and line read distinct entries along it, but not when centred (correlated through
+    their group's mean): #556 certified these two, each one coordinate of a fixed axis, with overlapping images."""
+    piece = _pieces(lineage.source("W", (PAIR,)), "W")[0]
+    parts = [((Fraction(0), Fraction(1, 2)),), ((Fraction(1, 4), Fraction(3, 4)),)]
+    centred = [replace(piece, region=r, image=r, coupled=lineage.Coupling.CENTRED) for r in parts]
+    assert not draws.distinct(_tensor(PAIR), [0], _out({"W": frozenset(centred)}))
+    plain = [replace(p, coupled=lineage.Coupling.SCALED) for p in centred]
+    assert draws.distinct(_tensor(PAIR), [0], _out({"W": frozenset(plain)}))
+
+
+@needs_core
+def test_blocks_of_different_layouts_are_not_compared():
+    """A block is a coordinate of its layout only: two frames of different layouts may read one entry whatever their
+    blocks (#556 compared them along an axis, and certified these two halves distinct)."""
+    piece = _pieces(lineage.source("W", (WIDE,)), "W")[0]
+    a = replace(piece, region=(HALF[0],), frame=lineage.Frame((WIDE,), HALF[0]))
+    b = replace(piece, region=(HALF[1],), frame=lineage.Frame((WIDE,), HALF[1], layout=(HEADS, WIDE)))
+    assert not draws.distinct(_tensor(WIDE), [0], _out({"W": frozenset({a, b})}))
+    one = replace(b, frame=lineage.Frame((WIDE,), HALF[1]))
+    assert draws.distinct(_tensor(WIDE), [0], _out({"W": frozenset({a, one})}))
+
+
+@needs_core
+def test_copies_need_the_whole_axis():
+    """A broadcast covering half the axis leaves the other half reading nothing of it: no copies (#556 said copies)."""
+    piece = _pieces(lineage.copied(lineage.source("b", ()), (None,)), "b")[0]
+    assert not draws.copies(_tensor(WIDE), [0], _out({"b": frozenset({replace(piece, region=(HALF[0],))})}))
+
+
+@needs_core
+def test_an_input_reading_the_parameter_is_not_fresh():
+    w = Param("W", (WIDE,))
+    x, y = Tensor("x", (WIDE,)), Tensor("y", (WIDE,))
+    op = Op("add", (x,), y, param=w)
+    assert draws.fresh(op, InitProvenance(lineage={"x": lineage.source("V", (WIDE,))}))
+    assert not draws.fresh(op, InitProvenance(lineage={"x": lineage.source("W", (WIDE,))}))
+
+
+@needs_core
+def test_malformed_requests_are_refused():
+    assert core.request("draws.copies 0 1").startswith("error ")                       # truncated
+    assert core.request("draws.fresh 0 0 0 extra").startswith("error ")                # trailing input
+    assert core.request("draws.distinct 0 0 0 0 2 0 0").startswith("error ")           # a bit of 2
+    assert core.request("draws.copies 1 0 1 0 0 1 0 1 0 0 0 0 1 _ 0 0 0 0 0 0").startswith("error ")  # bad coupling
+    with pytest.raises(core.CoreError):
+        draws._ask("draws.nope")
+
+
+@needs_core
+def test_a_degenerate_piece_certifies_nothing():
+    """An empty image interval maps every coordinate to one entry: never distinct."""
+    piece = _pieces(lineage.source("W", (WIDE,)), "W")[0]
+    flat = replace(piece, image=((Fraction(1, 2), Fraction(1, 2)),))
+    assert not draws.distinct(_tensor(WIDE), [0], _out({"W": frozenset({flat})}))
+
+
+def test_without_the_core_nothing_is_certified():
+    own = lineage.source("W", (WIDE,))
+    with mock.patch.object(core, "_LIB", None):
+        assert not draws.distinct(_tensor(WIDE), [0], _out(own))
+        assert not draws.copies(_tensor(WIDE), [0], _out(lineage.copied(lineage.source("b", ()), (None,))))

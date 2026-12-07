@@ -24,7 +24,8 @@ FORMAL = ROOT / "formal"
 PACKAGE = FORMAL / "core"           # the core-only Lake package: its sources are the main tree's
 # the core's modules, in dependency order: they import only each other and Lean core (`_check_imports`)
 MODULES = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Protocol", "TensorEngine.Core.Reads",
-           "TensorEngine.Core.ReadsApi", "TensorEngine.Core.Api"]
+           "TensorEngine.Core.ReadsApi", "TensorEngine.Core.Draws", "TensorEngine.Core.DrawsApi",
+           "TensorEngine.Core.Api"]
 SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
 OUT = ROOT / "tensor_engine" / "_core"
 CACHE = Path(os.environ.get("TE_CORE_CACHE", Path.home() / ".cache" / "tensor-engine-core"))
