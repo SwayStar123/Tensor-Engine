@@ -645,9 +645,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   one trace per build size.
   Derivation golden (`cl-solver-speed`, byte-identical): 1.38x on a 4-core VM. Open, each measured to be the cost:
   - per-ray evaluations in `_couplings` and the 2^k points of `_sampled_readers` (52 % and 28 % of Kimi hyperp): no
-    two rays' `Graph.along` copies are equal, and a key over the whole graph's scales leaves 95 % of the distinct rule
-    evaluations (44.9k of 47.3k); an op-local key (11.2k) needs each rule's graph reads recorded, as `rule_memo._View` records the
-    context's, before it is sound;
+    two rays' `Graph.along` copies are equal, and a key over the whole graph's scales leaves 95 % of the distinct
+    rule evaluations (44.9k of 47.3k); an op-local key (11.2k) needs each rule's graph reads recorded, as
+    `rule_memo._View` records the context's, before it is sound;
   - HiGHS (18 % of DeepSeek: desiderata lexicographic solves, atlas regions): cold by design, a warm basis may return
     another optimal vertex;
   - the replica trace (about 10 s a shard) is optimizer-independent (`trace` takes none), but golden shards run in
