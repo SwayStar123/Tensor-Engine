@@ -59,6 +59,30 @@ theorem vardim_feedback_balanced_rate (P : FeedbackPLProgram S T L p) (hf : Limi
       _ ≤ D ^ s * a := mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hNpos.le hND s) ha
       _ ≤ (K + D ^ s) * a := mul_le_mul_of_nonneg_right (le_add_of_nonneg_left hK) ha
 
+omit [DecidableEq C] in
+/-- A box rate of order s sums along every box schedule with Σ (min n)⁻ˢ < ∞. -/
+theorem tsum_ne_top_of_box_rate {bad : (C → ℕ) → ℝ≥0∞} {K : ℝ} (hK : 0 ≤ K) {s : ℕ}
+    (h : ∀ n, Balanced n R (minDim n) → bad n ≤ ENNReal.ofReal (K * (minDim n : ℝ) ^ (-(s : ℤ))))
+    (n : ℕ → C → ℕ) (hbox : ∀ m, Balanced (n m) R (minDim (n m)))
+    (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) : (∑' m, bad (n m)) ≠ ⊤ :=
+  tsum_ne_top_of_mul_bound ENNReal.ofReal_ne_top hs fun m => by
+    simpa only [ofReal_mul_zpow_neg hK (zero_lt_one.trans_le (hbox m).one_le), ENNReal.ofReal_natCast] using
+      h _ (hbox m)
+
+/-- A box rate of order s at every tolerance gives a.s. convergence to 0 under every coupling of a box schedule with
+    Σ (min n)⁻ˢ < ∞. -/
+theorem ae_tendsto_of_box_rate {X : ∀ n : C → ℕ, (WIdx S n → ℝ) → ℝ} {s : ℕ}
+    (h : ∀ ε > 0, ∃ K : ℝ, 0 ≤ K ∧ ∀ n, Balanced n R (minDim n) →
+      law S n {W | ε ≤ |X n W|} ≤ ENNReal.ofReal (K * (minDim n : ℝ) ^ (-(s : ℤ))))
+    (n : ℕ → C → ℕ) (hbox : ∀ m, Balanced (n m) R (minDim (n m)))
+    (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
+    {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ)
+    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = law S (n m)) :
+    ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) (W m ω)) atTop (𝓝 0) :=
+  ProgramsAS.ae_tendsto_of_summable (μ := fun m => law S (n m)) (X := fun m => X (n m)) (fun ε hε => by
+    obtain ⟨K, hK, hb⟩ := h ε hε
+    simpa only [sub_zero] using tsum_ne_top_of_box_rate hK hb n hbox hs) μ W hW hlaw
+
 /-- P72 Theorem 1(3) for feedback programs: complete convergence to the moving limit along every box schedule
     with summable inverse minimum powers. -/
 theorem vardim_feedback_balanced_complete (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
@@ -67,9 +91,8 @@ theorem vardim_feedback_balanced_complete (P : FeedbackPLProgram S T L p) (hf : 
     (∑' m, law S (n m)
       {W | ε ≤ |classAverage S T c (n m) f W - S.classRowLimit T (minimumRatios (n m)) c f|}) ≠ ⊤ := by
   obtain ⟨K, hK, htail⟩ := vardim_feedback_balanced_rate S P hf c hε s
-  refine tsum_ne_top_of_mul_bound (K := ENNReal.ofReal K) ENNReal.ofReal_ne_top hs fun m => ?_
-  have hpos : (0 : ℝ) < minDim (n m) := zero_lt_one.trans_le (hbox m).one_le
-  simpa only [ofReal_mul_zpow_neg hK hpos, ENNReal.ofReal_natCast] using htail (n m) (hbox m)
+  exact tsum_ne_top_of_box_rate (bad := fun n => law S n
+    {W | ε ≤ |classAverage S T c n f W - S.classRowLimit T (minimumRatios n) c f|}) hK htail n hbox hs
 
 /-- P72 Theorem 1(3) for feedback programs: under every coupling, a.s. tracking of the moving limit along those
     schedules. -/
@@ -79,12 +102,9 @@ theorem vardim_feedback_as_of_summable (P : FeedbackPLProgram S T L p) (hf : Lim
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ)
     (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = law S (n m)) :
     ∀ᵐ ω ∂μ, Tendsto (fun m => classAverage S T c (n m) f (W m ω) -
-      S.classRowLimit T (minimumRatios (n m)) c f) atTop (𝓝 0) := by
-  refine ProgramsAS.ae_tendsto_of_summable (μ := fun m => law S (n m))
-    (X := fun m w => classAverage S T c (n m) f w - S.classRowLimit T (minimumRatios (n m)) c f)
-    (c := 0) ?_ μ W hW hlaw
-  intro ε hε
-  simpa only [sub_zero] using vardim_feedback_balanced_complete S P hf c n hbox hs hε
+      S.classRowLimit T (minimumRatios (n m)) c f) atTop (𝓝 0) :=
+  ae_tendsto_of_box_rate S (X := fun n W => classAverage S T c n f W - S.classRowLimit T (minimumRatios n) c f)
+    (fun _ hε => vardim_feedback_balanced_rate S P hf c hε s) n hbox hs μ W hW hlaw
 
 /-- P72 Proposition 19 for feedback programs: with one experiment per box profile under any coupling, a.s. the
     class average tracks its moving limit uniformly in the minimum width. -/
@@ -113,6 +133,26 @@ theorem tsum_ne_top_of_eventually_le {a b : ℕ → ℝ≥0∞} (ha : ∀ m, a m
   exact ne_top_of_le_ne_top hb ((ENNReal.tsum_le_tsum fun m => hN (m + N) (Nat.le_add_left N m)).trans
     (ENNReal.tsum_comp_le_tsum_of_injective (add_left_injective N) _))
 
+omit [DecidableEq C] in
+/-- Tails of order s in the minimum width are tails of order s in any normaliser w with eventually a w ≤ min n. -/
+theorem tail_le_of_minDim {n : ℕ → C → ℕ} {w : ℕ → ℝ} {bad : ℕ → ℝ≥0∞} {K a : ℝ} (hK : 0 ≤ K) (ha : 0 < a)
+    {s : ℕ} (h : ∀ᶠ m in atTop, 0 < w m ∧ a * w m ≤ minDim (n m) ∧
+      bad m ≤ ENNReal.ofReal (K * (minDim (n m) : ℝ) ^ (-(s : ℤ)))) :
+    ∃ K' : ℝ≥0∞, K' ≠ ∞ ∧ ∀ᶠ m in atTop, bad m ≤ K' * ((ENNReal.ofReal (w m))⁻¹) ^ s := by
+  refine ⟨ENNReal.ofReal K * ENNReal.ofReal a⁻¹ ^ s,
+    ENNReal.mul_ne_top ENNReal.ofReal_ne_top (ENNReal.pow_ne_top ENNReal.ofReal_ne_top), ?_⟩
+  filter_upwards [h] with m ⟨hw, haw, hb⟩
+  have hmin : (0 : ℝ) < minDim (n m) := (mul_pos ha hw).trans_le haw
+  have hinv : ((minDim (n m) : ℝ≥0∞))⁻¹ ≤ ENNReal.ofReal a⁻¹ * (ENNReal.ofReal (w m))⁻¹ := by
+    rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_inv_of_pos hmin, ← ENNReal.ofReal_inv_of_pos hw,
+      ← ENNReal.ofReal_mul (inv_nonneg.2 ha.le), ← mul_inv]
+    exact ENNReal.ofReal_le_ofReal (inv_anti₀ (mul_pos ha hw) haw)
+  calc
+    _ ≤ ENNReal.ofReal K * ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s :=
+      hb.trans_eq (by rw [ofReal_mul_zpow_neg hK hmin, ENNReal.ofReal_natCast])
+    _ ≤ ENNReal.ofReal K * (ENNReal.ofReal a⁻¹ * (ENNReal.ofReal (w m))⁻¹) ^ s := by gcongr
+    _ = _ := by rw [mul_pow, mul_assoc]
+
 /-- Along ratios `n_c / w → ρ_c > 0`, deviations from the limit at ρ are eventually `O(w^(-s))` at every order. -/
 theorem feedback_ratio_tail (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
@@ -125,8 +165,7 @@ theorem feedback_ratio_tail (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoL
   -- The limit at the ratios to `w` tends to the limit at ρ.
   have hlim : Tendsto (fun m => S.classRowLimit T (fun d => (n m d : ℝ) / w m) c f) atTop
       (𝓝 (S.classRowLimit T ρ c f)) := (P.classRowLimit_continuousAt hf c hρ).tendsto.comp (tendsto_pi_nhds.2 hn)
-  refine ⟨ENNReal.ofReal K * ENNReal.ofReal a⁻¹ ^ s,
-    ENNReal.mul_ne_top ENNReal.ofReal_ne_top (ENNReal.pow_ne_top ENNReal.ofReal_ne_top), ?_⟩
+  refine tail_le_of_minDim (n := n) hK ha ?_
   filter_upwards [hev, hlim.eventually (Metric.ball_mem_nhds _ (half_pos hε))] with m ⟨hbal, hw, haw⟩ hball
   have hmin : (0 : ℝ) < minDim (n m) := zero_lt_one.trans_le hbal.one_le
   -- Only the ratios enter the limit, so the moving limit is the limit at the ratios to `w`.
@@ -137,21 +176,11 @@ theorem feedback_ratio_tail (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoL
   have hmove : |S.classRowLimit T (minimumRatios (n m)) c f - S.classRowLimit T ρ c f| < ε / 2 := by
     rw [hr, S.classRowLimit_smul (div_pos hw hmin).ne', ← Real.dist_eq]
     exact hball
-  have hinv : ((minDim (n m) : ℝ≥0∞))⁻¹ ≤ ENNReal.ofReal a⁻¹ * (ENNReal.ofReal (w m))⁻¹ := by
-    rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_inv_of_pos hmin, ← ENNReal.ofReal_inv_of_pos hw,
-      ← ENNReal.ofReal_mul (inv_nonneg.2 ha.le), ← mul_inv]
-    exact ENNReal.ofReal_le_ofReal (inv_anti₀ (mul_pos ha hw) haw)
-  calc
-    _ ≤ law S (n m) {W | ε / 2 ≤ |classAverage S T c (n m) f W - S.classRowLimit T (minimumRatios (n m)) c f|} :=
-      measure_mono fun W hW => by
-        change ε ≤ |_ - _| at hW
-        change ε / 2 ≤ |_ - _|
-        linarith [abs_sub_le (classAverage S T c (n m) f W) (S.classRowLimit T (minimumRatios (n m)) c f)
-          (S.classRowLimit T ρ c f)]
-    _ ≤ ENNReal.ofReal K * ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s :=
-      (htail _ hbal).trans_eq (by rw [ofReal_mul_zpow_neg hK hmin, ENNReal.ofReal_natCast])
-    _ ≤ ENNReal.ofReal K * (ENNReal.ofReal a⁻¹ * (ENNReal.ofReal (w m))⁻¹) ^ s := by gcongr
-    _ = _ := by rw [mul_pow, mul_assoc]
+  refine ⟨hw, haw, (measure_mono fun W hW => ?_).trans (htail _ hbal)⟩
+  change ε ≤ |_ - _| at hW
+  change ε / 2 ≤ |_ - _|
+  linarith [abs_sub_le (classAverage S T c (n m) f W) (S.classRowLimit T (minimumRatios (n m)) c f)
+    (S.classRowLimit T ρ c f)]
 
 /-- A3a for feedback programs, rank-free: along a schedule with ratios `n_c / w → ρ_c > 0` and summable `w^(-s)`,
     complete convergence to the limit at ρ (TP3 [A:356-399] beyond proportional widths). -/
@@ -236,6 +265,9 @@ theorem vardim_balanced_as_of_summable (P : PLProgram S T L p) (hψ : Limits.Pse
     congrArg₂ (· - ·) (P.classAverage_dropMoments _ _ _ _) (P.classRowLimit_dropMoments _ _ _)
 
 #print axioms vardim_feedback_balanced_rate
+#print axioms tsum_ne_top_of_box_rate
+#print axioms ae_tendsto_of_box_rate
+#print axioms tail_le_of_minDim
 #print axioms vardim_feedback_balanced_complete
 #print axioms vardim_feedback_as_of_summable
 #print axioms vardim_feedback_as_balanced_profiles

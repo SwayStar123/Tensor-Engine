@@ -6,8 +6,7 @@
    of class c, s the source of its matrix) and θ_k = √(ρ_in/ρ_out) (the windows of k's input and output) has
    κ_a = r_w/(r_s σ_c²) → 1, ω_k ω_U n_in/N = r_in/(r_s σ_c σ_c') → θ_k and N ≤ K n_w (`localLimits`), so
    `vardimDesign_rate` holds eventually along the filter, that is on a neighbourhood of ρ with one constant. Its centre
-   E_μ^ρ ψ_c is `S.realLimit ρ c ψ` (`integral_limLaw_eq_realLimit`), which depends on ρ only through its direction,
-   so any ρ > 0 is reached through its minimum-normalisation ρ / min ρ (`vardim_borel_local_rate`). -/
+   E_μ^ρ ψ_c is `S.realLimit ρ c ψ` (`integral_limLaw_eq_realLimit`). -/
 import TensorEngine.Proofs.VardimRate.BalancedProfile
 import TensorEngine.Proofs.VardimRate.Borel
 
@@ -21,6 +20,18 @@ namespace TensorEngine.VardimReal.Forward
 open Programs Programs.Measurable VardimRate
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] (S : Spec C) {T : ℕ}
+
+/-- The minimum-normalised ratios ρ / min ρ. -/
+abbrev normalise (ρ : C → ℝ) : C → ℝ := fun b => ρ b / univ.inf' univ_nonempty ρ
+
+omit [DecidableEq C] in
+lemma inf'_pos {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) : 0 < univ.inf' univ_nonempty ρ := (lt_inf'_iff _).2 fun b _ => hρ b
+
+/-- The limit depends on ρ only through ρ / min ρ. -/
+lemma realLimit_normalise {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (c : C) (ψ : (Fin T → ℝ) → ℝ) :
+    S.realLimit (normalise ρ) c ψ = S.realLimit ρ c ψ := by
+  rw [show normalise ρ = fun b => (univ.inf' univ_nonempty ρ)⁻¹ * ρ b from funext fun b => div_eq_inv_mul _ _]
+  exact S.realLimit_smul ρ (inv_ne_zero (inf'_pos hρ).ne') c ψ
 
 variable (C) in
 /-- The positive profiles whose minimum-normalised ratios tend to ρ. -/
@@ -113,21 +124,16 @@ variable (S)
 theorem vardim_borel_local_rate (P : MeasProgram S T)
     (hφ : ∀ k < T, PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) (c : C) {ψ : (Fin T → ℝ) → ℝ}
     (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
-    ∃ U ∈ 𝓝 fun b => ρ b / univ.inf' univ_nonempty ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
+    ∃ U ∈ 𝓝 (normalise ρ), ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
       minimumRatios n ∈ U → law S n {W | ε ≤ |executedAverage S n c ψ W - S.realLimit ρ c ψ|}
         ≤ ENNReal.ofReal (K * (minDim n : ℝ) ^ (-(s : ℤ))) := by
-  set m := univ.inf' univ_nonempty ρ
-  have hm0 : 0 < m := (lt_inf'_iff _).2 fun b _ => hρ b
-  have hρ' (b : C) : 0 < ρ b / m := div_pos (hρ b) hm0
-  have hT := polyClass (mat := S.mat) (tr := S.tr) (σ := fun a => localScale S (fun b => ρ b / m) (cls S.mat S.tr a))
-    (θ := localTheta S S.tr fun b => ρ b / m) (measurable_rowGate S P)
+  have hρ' (b : C) : 0 < normalise ρ b := div_pos (hρ b) (inf'_pos hρ)
+  have hT := polyClass (mat := S.mat) (tr := S.tr) (σ := fun a => localScale S (normalise ρ) (cls S.mat S.tr a))
+    (θ := localTheta S S.tr (normalise ρ)) (measurable_rowGate S P)
     (rowGate_mem S (fun _ => PolyBounded.const 0) (fun hf r hr => hf.comp r hr) hφ)
   obtain ⟨K, hK, h⟩ := vardimDesign_rate (fun _ _ => rfl) P (fun c => (localScale_pos hρ' c).ne') (localLimits hρ')
     hT c hψm (hψ.comp _ (norm_classTest_arg_le S c)) hε s
-  have hc : S.realLimit (fun b => ρ b / m) c ψ = S.realLimit ρ c ψ := by
-    simp only [div_eq_inv_mul]
-    exact S.realLimit_smul ρ (inv_ne_zero hm0.ne') c ψ
-  rw [integral_limLaw_eq_realLimit S (fun _ _ => rfl) P hρ' hT c hψm, hc] at h
+  rw [integral_limLaw_eq_realLimit S (fun _ _ => rfl) P hρ' hT c hψm, realLimit_normalise S hρ] at h
   obtain ⟨U, hU, hsub⟩ := mem_comap.1 h
   refine ⟨U, hU, K.toReal, ENNReal.toReal_nonneg, fun n hn hnU => (@hsub ⟨n, hn⟩ hnU).trans_eq ?_⟩
   have hn0 : (0 : ℝ) < minDim n := Nat.cast_pos.2 (minDim_pos hn)
