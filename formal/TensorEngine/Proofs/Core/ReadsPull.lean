@@ -1747,9 +1747,9 @@ theorem features_lower {mp : Map} {out r : Flat} {xd yd : List String} {y : Stri
   obtain ⟨hmap, hsame⟩ := (hx f.outDim).2.1 f hf rfl
   by_cases hk : f.kind = "rotate" ∧ partnerClosed (outParts out f.outDim) = true
   · have he := hsame hk.1 hk.2
-    simp only [Feature.Links, hk.1]
-    simp only [show ("rotate" = "place") = False by decide, show ("rotate" = "prefix") = False by decide,
-      ite_true, ite_false]
+    have h₁ : f.kind ≠ "place" := by rw [hk.1]; decide
+    have h₂ : f.kind ≠ "prefix" := by rw [hk.1]; decide
+    rw [Feature.Links, if_neg h₁, if_neg h₂, if_pos hk.1]
     exact Or.inl he
   apply links_mapsFeature hmap
   intro hkind hr

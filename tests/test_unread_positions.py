@@ -803,11 +803,16 @@ class RopeJoined(nn.Module):
         return rotary(joint, position_scale=self.scale)[:, self.start:self.stop, :self.width].sum(-1)
 
 
-class RopeWhole(RopeJoined):
-    """`RopeJoined` read at every feature."""
+class RopeSpans(RopeJoined):
+    """`RopeJoined` read at the joint's feature ``spans`` (fractions of it), at positions [0, 2)."""
+
+    def __init__(self, width, spans):
+        super().__init__(width, 0, 2)
+        self.spans = spans
 
     def read(self, joint):
-        return rotary(joint, position_scale=self.scale)[:, self.start:self.stop].sum(-1)
+        n, rotated = 2 * self.width, rotary(joint)
+        return sum(rotated[:, self.start:self.stop, int(a * n):int(b * n)].sum(-1) for a, b in self.spans)
 
 
 def _joined_reads(module, *args):
@@ -841,13 +846,19 @@ def test_a_feature_scan_or_rotation_reads_only_the_features_it_reaches(module, a
         assert unread or certain <= hit, found
 
 
-def test_a_rotation_reading_every_partner_is_certain_at_its_identity_position():
-    """RoPE is the identity at the first position: read at every feature (each with its partner), each part is read
-    there certainly, as at the positions it rotates."""
-    found = _joined_reads(RopeWhole, 0, 2)
-    for unread, must, missing, hit in found:
-        certain = set(range(4)) - set(missing) if must is None else {k % 4 for k in must}
-        assert not unread and certain == hit == {0, 1}, found
+@pytest.mark.parametrize("spans, expected", [
+    (((0, 1),), [({0, 1}, {0, 1}), ({0, 1}, {0, 1})]),
+    (((0, 1 / 4), (1 / 2, 3 / 4)), [({0, 1}, {0, 1}), ({0, 1}, {0, 1})]),
+    (((0, 1 / 2),), [({1}, {0, 1}), ({1}, {1})])], ids=["every feature", "two quarters", "first half"])
+def test_a_rotation_is_certain_at_its_identity_position_where_its_parts_hold_their_partners(spans, expected):
+    """RoPE is the identity at the first position. Read at parts holding their partners (every feature; [0, 1/4) and
+    [1/2, 3/4), each the other's), each concat part is read there certainly, as where it rotates; read at the first
+    half only, the right part is reached only where it rotates, so the first position is certain of neither (per part:
+    certain positions, positions autograd reaches)."""
+    found = _joined_reads(RopeSpans, spans)
+    for (unread, must, missing, hit), (certain, reached) in zip(found, expected, strict=True):
+        assert not unread and hit == reached, found
+        assert (set(range(4)) - set(missing) if must is None else {k % 4 for k in must}) == certain, found
 
 
 # ----- soundness by enumeration: at each concrete extent, certain ⊆ actually read ⊆ possible ---------------------------
