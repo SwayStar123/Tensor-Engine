@@ -2385,3 +2385,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
 - **G5a VarDim Gaussian inputs (2026-12-07).** Borel and PL centres are TP1's E ψ(Z^c), Z^c = `limitRow` [L:3806].
+- **S2 stage 1a (2026-12-07).** The limit-law factor θ is threaded through `limLaw`; adjoint E[x_a Ż_k] = θ_k E[Ẑ_a x_k].
+- **S2 stages 1b/1c (2026-12-07).** `vardim_borel_local_rate`: P76 design with per-class windows along a filter, tails
+  uniform near each ratio with transposes.
+- **S2 stage 2 (2026-12-07).** The Borel limit is `realLimit` at every ρ > 0 with transposes; the Cholesky bridge is
+  retired.
+- **S2 stage 3 (2026-12-07).** Borel VarDim with transposes: `vardim_borel_balanced_rate`, `_balanced_as_of_summable`,
+  `_ratio_tendsto`, `_reallimit_continuous`, witness `vardim_borel_witness` ((ρ_t/ρ_s)/√(2π)).

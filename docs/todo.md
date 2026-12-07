@@ -93,8 +93,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - VarDim random initial scalars together with initial vectors beyond proportional schedules (G1, G9);
   - controlled tests and moment feedback under shared innovations (G9);
   - G10: a population W₂ rate, constants uniform over program families, Lemma 4.9.3 for fed-back scalars.
-  Open in mathematics: VarDim Borel with transposes (ratio continuity refereed on paper; balanced-box rate a
-  sketch). → `cloud_leads/136.md`
+  → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
   code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;
