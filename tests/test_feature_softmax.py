@@ -1,36 +1,38 @@
 """A softmax over an explicit feature dim (`primitives.feature_softmax`): its rules are the n-slot softmax claims read
 with n the dim's size, the executed op and its predicted moments, the order-statistic deviation of a top-k selection of
 its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
-import itertools
 import math
+import re
+from collections.abc import Callable
 from dataclasses import replace
 from fractions import Fraction as F
+from typing import NamedTuple
 
 import numpy as np
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, parameterize, rules
+from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize, rules
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
-from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax,
-                                                     joint_growth, joint_ray, sharpness_bracket,
-                                                     sharpness_deviation, sharpness_factors)
+from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax, joint_growth,
+                                                     joint_ray, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
-from tensor_engine.primitives.softmax import softmax_draws
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
-                                  seed_mean)
+                                    seed_mean)
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
+from tests import softmax_change_audit as audit
 from tests.cached import cache
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
+from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, swept, tied_router
 
 from .slope_checks import slope_check
 
@@ -567,33 +569,17 @@ def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
     assert JOINT_RAY_READING not in derive_for(fixed_router("experts"), ADAM).stated
 
 
-def joint_router() -> Graph:
-    """A router whose fan-in grows with the width and members with the experts, read by a vocab readout: its softmax
-    derives on the mixed ray only by `JOINT_RAY_READING`."""
-    g = Graph()
-    vocab, members = g.dim("vocab"), g.dim("members", experts=1)
-    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), "ln")
-    g.loss(g.linear(g.feature_softmax(g.linear(x, members, "W_logits"), members, "p"), vocab, "unembed"), CROSS_ENTROPY)
-    return g
-
-
 JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None: the weights' change row
 JOINT_RAY_SEEDS = 24
-JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
 
 @cache
 def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
-    """`joint_router`'s weights' forward and change along ``axis`` ("ray": the mixed ray, as
-    `solve` samples it, fastest axis at 1) over ``ratios``, by (quantity, name), the forward with its derived
-    `sharpness_deviation` attached."""
-    graph = joint_router()
-    if axis == "ray":
-        op = graph.tensors["p"].producer
-        ray = joint_ray(op.inputs[0], op.attrs["over"])
-        graph, axis = graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
-    kwargs = {"ratios": ratios, "base": JOINT_BASE, "batch": 2, "seq": 16}
+    """`joint_router`'s weights' forward and change along ``axis`` (`swept`) over ``ratios``, by (quantity, name), the
+    forward with its derived offset (`sharpness_deviation`) attached, the change with none."""
+    graph, axis = swept(joint_router(), axis)
+    kwargs = {"ratios": ratios, **SETTINGS}
     checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
     return {(c.quantity, c.name): c for c in expect(checks, sharpness_deviation(graph, optimizer, "p", axis, **kwargs),
@@ -604,14 +590,15 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
     """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
-    (0). The forward, with its derived sharpness offset attached, must pass; the change is gated alone, a listed miss
-    xfailing strictly. The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
+    (0). The forward, with its derived sharpness offset attached, must pass; the change, whose step includes the
+    input's (the propagated part, not derived), carries no offset and is gated alone, a listed miss xfailing strictly.
+    The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
     if axis == "ray":
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
     rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
     forward, change = rows["forward", "p"], rows["delta", "p"]
     assert forward.engine == change.engine == (-1 if axis == "ray" else 0), rows
-    assert forward.expected is not None and forward.expected.derived, forward
+    assert forward.expected is not None and forward.expected.derived and change.expected is None, rows
     assert gate([forward], SMALL_SIZES) == ([], []), forward
     failing, unresolved = gate([change], SMALL_SIZES)
     assert unresolved == []
@@ -620,43 +607,65 @@ def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(opti
     assert failing == []
 
 
+@pytest.mark.parametrize("ratios", [(1, 2, 4), (16, 32, 64)], ids=["near", "far"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
+def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, ratios):
     """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
     for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
-    offset is -0.22. Over (16, 32, 64) both rows conform to their exponents, the forward with its derived offset
-    attached, and an exponent 1/2 off fires on either toward a row's closed side (the change is an upper bound)."""
-    near = _joint_router_rows(optimizer, "width", (1, 2, 4))
-    assert near["forward", "p"].expected.offset == pytest.approx(-0.22, abs=0.005), near
-    far = _joint_router_rows(optimizer, "width", (16, 32, 64))
-    rows = [far["forward", "p"], far["delta", "p"]]
-    assert rows[0].expected is not None and rows[0].expected.derived, rows
-    assert gate(rows, SMALL_SIZES) == ([], []), rows
-    assert rows[1].side == UPPER, rows
-    for c in rows:
-        for shift in (0.5, -0.5) if c.side is None else (-0.5,) if c.side == UPPER else (0.5,):
-            assert gate([replace(c, engine=c.engine + shift)], SMALL_SIZES)[0], (c, shift)
+    offset is -0.22. Both rows conform, the forward at its derived offset two-sided, the change (no offset: its step
+    includes the input's) at its upper bound; an exponent 1/2 off fires on either toward a row's closed side (the
+    bound's: 1/2 below its measured slope)."""
+    rows = _joint_router_rows(optimizer, "width", ratios)
+    checks = [rows["forward", "p"], rows["delta", "p"]]
+    if ratios == (1, 2, 4):
+        assert checks[0].expected.offset == pytest.approx(-0.22, abs=0.005), checks
+    assert checks[0].expected.derived and checks[0].side is None, checks
+    assert checks[1].expected is None and checks[1].side == UPPER, checks
+    assert gate(checks, SMALL_SIZES) == ([], []), checks
+    for c in checks:     # the upper bound's exponent 1/2 below its measured slope
+        for shift in (0.5, -0.5) if c.side is None else (c.error - 0.5,):
+            assert fired([replace(c, engine=c.engine + shift)], SMALL_SIZES), (c, shift)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model(optimizer):
+    """An empirical comparison (`softmax_change_audit`): one step of the logits' weight alone moves `joint_router`'s
+    change factor along the width by the conditional model's slope, within the band of the seeds' spread and the
+    quadrature's SE, no finite-size allowance (its plants: the self term dropped, a step not following its gradient).
+    The model's cotangent premise is assumed (the readout's cross-entropy breaks it). On the mixed ray the input's init
+    law is not classified (`provenance.grows` reads the width), so the model is refused."""
+    assert not audit.own_change_misses(optimizer), audit.measured(optimizer)
+    with pytest.raises(DerivationError, match="its input is not Gaussian at init"):
+        audit.own_change_misses(optimizer, "ray")
+
+
+def fed_router(logits_input: bool, members) -> Graph:
+    """A softmax over ``members`` whose logits are a dense graph input or a matrix use of one."""
+    g = Graph()
+    m = g.dim("members", **members)
+    x = g.input("x", m if logits_input else g.dim("source", width=1), encoding="dense")
+    g.loss(g.linear(g.feature_softmax(x if logits_input else g.linear(x, m, "W"), m, "p"), g.dim("vocab"), "out"),
+           CROSS_ENTROPY)
+    return g
 
 
 def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an_input_fed_softmax():
-    """One member fixed along the width: its weight is 1 at every size, so no offset; logits a graph input: the
-    offset reads the weights' prediction only, and the members growing with their logits fixed give one."""
-    def router(logits_input: bool, members) -> Graph:
-        g = Graph()
-        m = g.dim("members", **members)
-        x = g.input("x", m if logits_input else g.dim("source", width=1), encoding="dense")
-        g.loss(g.linear(g.feature_softmax(x if logits_input else g.linear(x, m, "W"), m, "p"), g.dim("vocab"), "out"),
-               CROSS_ENTROPY)
-        return g
+    """One member fixed along the width: its weight is 1 at every size, so no offset; logits a graph input or of a
+    frozen weight: no own step, so the forward's offset only, and the members growing with their logits fixed give
+    one."""
     settings = {"ratios": (1, 2, 4), "batch": 2, "seq": 4}
-    assert sharpness_deviation(router(False, {}), ADAM, "p", "width", base={"members": 1, "source": 8, "vocab": 16},
-                               **settings) == ()
-    (found,) = sharpness_deviation(router(True, {"experts": 1}), ADAM, "p", "experts",
+    assert sharpness_deviation(fed_router(False, {}), ADAM, "p", "width",
+                               base={"members": 1, "source": 8, "vocab": 16}, **settings) == ()
+    (found,) = sharpness_deviation(fed_router(True, {"experts": 1}), ADAM, "p", "experts",
                                    base={"members": 8, "vocab": 16}, **settings)
     assert found.quantity == "forward" and found.derived, found
+    frozen = joint_router()
+    frozen.freeze("W_logits")
+    assert [d.quantity for d in sharpness_deviation(frozen, ADAM, "p", "width", ratios=(1, 2, 4), **SETTINGS)] == [
+        "forward"]
     with pytest.raises(DerivationError, match="rounds the counts of"):     # 2 members at 1.25: still 2
-        sharpness_deviation(router(True, {"experts": 1}), ADAM, "p", "experts", base={"members": 2, "vocab": 16},
-                            **{**settings, "ratios": (1, 1.25, 2)})
+        sharpness_deviation(fed_router(True, {"experts": 1}), ADAM, "p", "experts",
+                            base={"members": 2, "vocab": 16}, **{**settings, "ratios": (1, 1.25, 2)})
     zero = Graph()      # zero logits never reach it: the derivation refuses a softmax of a zero-init map's entries
     m = zero.dim("members", experts=1)
     logits = zero.linear(zero.input("x", zero.dim("source"), encoding="dense"), m, "W", zero_init=True)
@@ -665,62 +674,153 @@ def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an
         sharpness_deviation(zero, ADAM, "p", "experts", base={"members": 2, "source": 8, "vocab": 16}, **settings)
 
 
-def test_sharpness_brackets_extrema_are_its_boxs_corner_slopes():
-    """`sharpness_bracket` equals the least and greatest least-squares slopes over every corner of its box (each size's
-    log factor at either reading), here over a width run and a members run; one member, sizes or RMS not one per ratio,
-    non-finite ratios or RMS and repeated ratios are refused."""
-    for sizes, rms in (([32] * 3, [1.0, 0.71, 0.5]), ([8, 16, 32], [1.0] * 3)):
-        ratios = (1, 2, 4)
-        ends = np.log([sharpness_factors(n, r) for n, r in zip(sizes, rms)])
-        slopes = [np.polyfit(np.log(ratios), [ends[k, pick] for k, pick in enumerate(corner)], 1)[0]
-                  for corner in itertools.product((0, 1), repeat=3)]
-        assert sharpness_bracket(sizes, rms, ratios) == pytest.approx((min(slopes), max(slopes)), abs=1e-12)
-    for args, why in ((([1] * 3, [1.0] * 3, (1, 2, 4)), "one member"), (([2] * 2, [1.0] * 3, (1, 2, 4)), "per "),
-                      (([2] * 3, [1.0] * 3, (1, 2, math.inf)), "per "),
-                      (([2] * 3, [1.0, math.nan, 1.0], (1, 2, 4)), "per "),
-                      (([2] * 3, [1.0] * 3, (1, 1, 1)), "distinct")):
-        with pytest.raises(DerivationError, match=why):
-            sharpness_bracket(*args)
+def own_step_router(logits, also=None) -> Graph:
+    """A softmax over members (growing with the experts) of ``logits(g, x, members)``, x a normalised token embedding
+    over the width, read out by a vocab head; ``also(g, out, logits)`` adds a second reader of the logits."""
+    g = Graph()
+    vocab, members = g.dim("vocab"), g.dim("members", experts=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), "ln")
+    scores = logits(g, x, members)
+    out = g.linear(g.feature_softmax(scores, members, "p"), vocab, "unembed")
+    g.loss(out if also is None else also(g, out, scores, vocab), CROSS_ENTROPY)
+    return g
 
 
-def test_sharpness_bracket_holds_any_share_under_its_model():
-    """Under the bracket's own model (ds = a + b, a i.i.d., b = p u, cross terms vanishing in |ds|^2 and |J_p ds|^2)
-    the factor is sqrt((1 - w) F_iid^2 + w F_carried^2), w b's energy share: for any shares per size its slope lies in
-    the bracket, the all-one-reading shares at its ends."""
-    sizes, rms, ratios = [32] * 3, [r ** -0.5 for r in (1, 2, 4)], (1, 2, 4)
-    low, high = sharpness_bracket(sizes, rms, ratios)
-    ends = np.array([sharpness_factors(n, r) for n, r in zip(sizes, rms)]) ** 2
-    shares = np.random.default_rng(3).random((256, 3))
-    slopes = [np.polyfit(np.log(ratios), 0.5 * np.log((1 - w) * ends[:, 0] + w * ends[:, 1]), 1)[0] for w in shares]
-    assert low <= min(slopes) and max(slopes) <= high, (low, high, min(slopes), max(slopes))
-    weights = np.log(ratios) - np.mean(np.log(ratios))
-    attained = [np.polyfit(np.log(ratios), 0.5 * np.log((1 - w) * ends[:, 0] + w * ends[:, 1]), 1)[0]
-                for w in ((weights < 0).astype(float), (weights > 0).astype(float))]
-    assert attained == pytest.approx([low, high], abs=1e-12)
+def _tied_square() -> Graph:
+    """The logits' weight a square matrix read transposed, its other use a detached read (as the frontend marks a
+    stopped tie)."""
+    g = Graph()
+    vocab, members = g.dim("vocab"), g.dim("members")
+    tie = g.linear(g.input("m", members, encoding="dense"), members, "E")
+    tie.producer.attrs["parameter_detached"] = True
+    x = g.norm(g.linear(g.input("tokens", vocab), members, "embed"), "ln")
+    logits = g.linear(x, members, "Wt", shared="E", parameter_transpose=True)
+    g.loss(g.add(g.linear(g.feature_softmax(logits, members, "p"), vocab, "unembed"), g.linear(tie, vocab, "u2"), "s"),
+           CROSS_ENTROPY)
+    return g
 
 
-@pytest.mark.parametrize("n, rms", [(4, 1.0), (32, 1.0)])
-def test_sharpness_factors_match_the_softmax_change_drawn_directly(n, rms):
-    """`sharpness_factors` against dp = p (ds - <p, ds>) drawn under each reading's law (ds i.i.d., ds = p u) on its
-    own quadrature's weights: the contrast N^2 |dp|^2 - F^2 |ds|^2 has mean 0, gated by the band of its per-row
-    residuals about each row's expectation given the weights (only the drawn ds varies)."""
-    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    p = softmax_draws(n, rms)
-    u = np.random.default_rng(7).standard_normal(p.shape)
-    p2, p4 = (p ** 2).sum(1), (p ** 4).sum(1)
-    given = ((n * n * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p), np.full(len(p), float(n))),
-             (n * n * (p4 - 2 * (p ** 5).sum(1) + p2 * p4), p2))       # E[N^2 |dp|^2 | p], E[|ds|^2 | p]
-    for ds, factor, (num, den) in zip((u, p * u), sharpness_factors(n, rms), given):
-        dp = p * (ds - (p * ds).sum(1, keepdims=True))
-        residual = (n * n * (dp ** 2).sum(1) - num) - factor ** 2 * ((ds ** 2).sum(1) - den)
-        contrast = n * n * (dp ** 2).sum(1) - factor ** 2 * (ds ** 2).sum(1)
-        assert abs(contrast.mean()) <= bands.mean(residual, tests=2), (contrast.mean(), residual.std())
+def _read_by_linear(g, out, scores, vocab):
+    return g.add(out, g.linear(scores, vocab, "aux"), "sum")
 
 
-def test_sharpness_factors_tend_to_one_slot_each_as_the_logits_vanish():
-    """At vanishing logits every weight is 1/N: both change readings are sqrt(1 - 1/N)."""
-    for n in (4, 32):
-        assert sharpness_factors(n, 1e-6) == pytest.approx([math.sqrt(1 - 1 / n)] * 2, rel=1e-6)
+def _on_the_loss(g, out, scores, vocab):
+    g.loss(scores, CROSS_ENTROPY)
+    return out
+
+
+def _weights_on_the_loss(grows: bool = True) -> Graph:
+    """A softmax over members of a matrix use of a token embedding, its weights p read by the loss itself; unless
+    ``grows``, members and fan-in fixed (only the ids grow, with the width)."""
+    g = Graph()
+    members = g.dim("members", **{"experts": 1} if grows else {})
+    vocab, source = g.dim("vocab", **{} if grows else {"width": 1}), g.dim("source", **{"width": 1} if grows else {})
+    x = g.norm(g.linear(g.input("tokens", vocab), source, "embed"), "ln")
+    g.loss(g.feature_softmax(g.linear(x, members, "W"), members, "p"), CROSS_ENTROPY)
+    return g
+
+
+def _second_softmax(g, out, scores, vocab):
+    return g.add(out, g.linear(g.feature_softmax(scores, scores.dims[-1], "p2"), vocab, "aux"), "sum")
+
+
+def _linear(g, x, members):
+    return g.linear(x, members, "W")
+
+
+REFUSAL_BASE = {"vocab": 64, "source": 32, "members": 32, "h": 2, "a": 4, "b": 4, "grp": 2}
+
+
+class Refusal(NamedTuple):
+    """A graph, the message it is refused with, and `change_factor`'s settings."""
+    graph: Callable
+    message: str
+    optimizer: object = ADAM
+    axis: str = "width"
+    base: dict = REFUSAL_BASE
+    ratios: tuple = (1, 2, 4)
+    softmax: str = "p"
+
+
+OWN_STEP_REFUSALS = {
+    "one member at some sizes": Refusal(lambda: own_step_router(_linear), "one member at 1 of its sizes",
+                                        axis="experts", base={**REFUSAL_BASE, "members": 2}, ratios=(0.5, 1, 2)),
+    "logits not one matrix use": Refusal(
+        lambda: own_step_router(lambda g, x, m: g.bias(g.linear(x, m, "W"), "b")), "bias b is not one matrix use W x"),
+    "logits not one matrix use, one member at some sizes": Refusal(
+        lambda: own_step_router(lambda g, x, m: g.bias(g.linear(x, m, "W"), "b")), "bias b is not one matrix use W x",
+        axis="experts", base={**REFUSAL_BASE, "members": 2}, ratios=(0.5, 1, 2)),
+    "logits read by a second softmax": Refusal(lambda: own_step_router(_linear, _second_softmax),
+                                               "logits W are also read by feature_softmax p2"),
+    "logits read by a linear": Refusal(lambda: own_step_router(_linear, _read_by_linear),
+                                       "logits W are also read by linear aux"),
+    "logits on the loss": Refusal(lambda: own_step_router(_linear, _on_the_loss), "logits W are also read by the loss"),
+    "weight tied": Refusal(tied_router, "its weight W_logits is read by 2 uses", base=SETTINGS["base"]),
+    "weights on the loss": Refusal(_weights_on_the_loss, "its weights are read by the loss"),
+    "weights on the loss, sizes fixed": Refusal(lambda: _weights_on_the_loss(False),
+                                                "its weights are read by the loss"),
+    "input not Gaussian": Refusal(lambda: own_step_router(lambda g, x, m: g.linear(g.act(x, "tanh"), m, "W")),
+                                  "its input is not Gaussian at init"),
+    "weights selected on by a route": Refusal(lambda: moe_block("softmax", normalize=False),
+                                              "its weights are read by route routed", axis="experts", base=MOE_BASE,
+                                              softmax="scores"),
+    "weight with out dims": Refusal(lambda: own_step_router(lambda g, x, m: g.linear(x, (g.dim("h"), m), "W")),
+                                    "its weight W is not stored"),
+    "weight with two in dims": Refusal(
+        lambda: own_step_router(lambda g, x, m: g.linear(g.linear(x, (g.dim("a"), g.dim("b")), "W0"), m, "W")),
+        "its weight W is not stored"),
+    "weight in groups": Refusal(lambda: own_step_router(lambda g, x, m: g.grouped(x, g.dim("grp"), m, "W")),
+                                "its weight W is not stored"),
+    "weight transposed": Refusal(_tied_square, "its weight E is not stored"),
+    "input not a lookup": Refusal(lambda: fed_router(False, {}), "its input is not a function of a one-hot",
+                                  base={"members": 8, "source": 8, "vocab": 16}),
+    "uses per step growing": Refusal(
+        lambda: own_step_router(lambda g, x, m: g.linear(x, m, "W", uses=Mono.of(width=1))),
+        r"its uses per step \(n\) grow along width"),
+    "step normalised on a sphere": Refusal(joint_router, "its step is normalized, on a sphere, not its transform's raw "
+                                           "step", optimizer=Sphere(ADAM), base=SETTINGS["base"]),
+    "step raw on a sphere": Refusal(joint_router, "its step is raw, on a sphere, not its transform's raw step",
+                                    optimizer=Sphere(ADAM, per="row", step="raw"), base=SETTINGS["base"]),
+}
+
+
+def _own_step_refusal(case: Refusal) -> str | None:
+    """`softmax_change_audit.change_factor`'s refusal of ``case``'s softmax, None where it returns."""
+    try:
+        audit.change_factor(case.graph(), case.optimizer, case.softmax, case.axis, base=case.base, ratios=case.ratios,
+                            batch=2, seq=16)
+    except DerivationError as e:
+        return str(e)
+    return None
+
+
+@pytest.mark.parametrize("case", OWN_STEP_REFUSALS.values(), ids=OWN_STEP_REFUSALS)
+def test_the_own_step_change_is_refused_where_a_premise_of_its_model_fails(case):
+    """`softmax_change_audit.change_factor` refuses each premise of its model that `_refusal` reads, on the smallest
+    graph breaking only it, the structural premises before any size: logits read by anything but their softmax (their
+    gradient is no longer its backward), a weight another use reads, weights a route, the loss or any non-matrix use
+    reads, a weight not stored as members x one fan-in dim, a use count growing with the axis, a step on a sphere, an
+    input not Gaussian at init; a stepped bias (also at one member) or a fixed-size sweep is refused too
+    (`tests/plants/refusals_9.py`)."""
+    assert re.search(case.message, _own_step_refusal(case) or ""), _own_step_refusal(case)
+
+
+def test_the_own_step_change_is_refused_above_its_quadrature_error_bound(monkeypatch):
+    """A slope whose quadrature SE exceeds `CHANGE_SE_BOUND` is refused: four draws leave it above."""
+    kwargs = {"ratios": (1, 2, 4), **SETTINGS}
+    assert audit.change_factor(joint_router(), ADAM, "p", "width", **kwargs)[0] < 0
+    monkeypatch.setattr(audit, "CHANGE_DRAWS", 4)
+    with pytest.raises(DerivationError, match=r"quadrature SE \d\.\d{3} exceeds 0\.01"):
+        audit.change_factor(joint_router(), ADAM, "p", "width", **kwargs)
+
+
+def test_no_change_offset_reaches_a_gate_even_where_the_own_step_is_the_whole_step():
+    """`frozen_input_router`'s own step is its whole step, but its readout's cross-entropy makes the weights' cotangent
+    depend on p: `sharpness_deviation` attaches no change offset there (its forward is fixed, so nothing), nor on
+    `joint_router` (the forward's alone)."""
+    kwargs = {"ratios": (1, 2, 4), **SETTINGS}
+    assert sharpness_deviation(frozen_input_router(), ADAM, "p", "width", **kwargs) == ()
+    assert [d.quantity for d in sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)] == ["forward"]
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

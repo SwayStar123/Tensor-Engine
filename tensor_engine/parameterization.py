@@ -9,6 +9,7 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -94,8 +95,8 @@ class PastCrossover:
     attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
     (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it; None for a selection). ``orders``: the
     moment's (the selected count's) order along each axis it moves on, so a joint move is read as one along ``axis``.
-    ``premise``: the floored norms upstream whose rows its location assumes above eps
-    (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads the location as not derived."""
+    ``premise``: the ops whose premises its location rests on (`assumptions.lower_premise`: floored norms' rows above
+    eps, Sinkhorn logits within their bound); a build that has not confirmed them reads the location as not derived."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
@@ -117,9 +118,11 @@ class PastCrossover:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
         on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
-        where that build ``confirmed`` its premise. A selection's, a transfer to it from ``reference``, the build the
-        base values hold at (None: the base build), of a run ``steps`` long there, that its tail refuses
-        (`SelectionTail.refusal`)."""
+        where its premise is ``confirmed`` (`require_branch`); where no location is derived, never where the divisor's
+        own rows were shown above eps at this build at init (``confirmed`` holds it `at_build` these ratios,
+        `validate.divisor_rows`, `assumptions.DIVISOR_ROWS_AT_BUILD`) on an eps-free base branch. A selection's, a
+        transfer to it from ``reference``, the build the base values hold at (None: the base build), of a run
+        ``steps`` long there, that its tail refuses (`SelectionTail.refusal`)."""
         if self.tail is not None:
             return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
@@ -130,7 +133,9 @@ class PastCrossover:
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
         at = self.at if set(self.premise) <= confirmed else None
-        if at is None:
+        if at is None:      # no derived location: only this build's own rows at init place it (`DIVISOR_ROWS_AT_BUILD`)
+            if self.branch == "eps-dominated" and at_build(self.tensor, ratios) in confirmed:
+                return False
             return self.side != "past" or certified.sign_of_log(moved) > 0
         if math.isinf(at) or at <= 0:  # boundary: float — a crossover at no positive ratio
             return (self.side == "past") == (at <= 0)
@@ -141,7 +146,7 @@ class PastCrossover:
         if self.tail is not None:
             return f"{', '.join(self.fields)} undetermined {self.tail}"
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
-        under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
+        under = f", located under the premises of {', '.join(self.premise)}" if self.premise else ""
         limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
         return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
                 f"{self.branch} branch of {self.tensor}{limit}")
@@ -155,6 +160,37 @@ def _downstream(d: Derivation, starts) -> set:
     return found
 
 
+def _upstream_names(op) -> set[str]:
+    """The outputs of the ops ``op`` is computed from."""
+    found, pending = set(), list(op.inputs)
+    while pending:
+        t = pending.pop()
+        if t.producer is not None and t.name not in found:
+            found.add(t.name)
+            pending += t.producer.inputs
+    return found
+
+
+def inherited_premises(d: Derivation) -> dict[Crossover, frozenset]:
+    """Per floored divisor's forward crossover, the premises (`primitives.base.Premise`) its location rests on: its
+    own inputs' (`lower_premises`) where premised, and, located, every upstream divisor's along its axis: it is read
+    over the region their readings hold (`solve._inside`), so it may be clipped to their ends."""
+    from .primitives.base import lower_premises
+    ops = {op.output.name: op for op in d.graph.ops}
+    divisors = [c for cs in d.crossovers.values() for c in cs if c.claim == FLOORED_DIVISOR and c.quantity == "forward"]
+
+    @functools.cache
+    def premises(c: Crossover) -> frozenset:
+        found = lower_premises(ops[c.tensor], d.graph) if c.premised else frozenset()
+        if c.crossover is not None:
+            upstream = _upstream_names(ops[c.tensor])
+            found = found.union(*(premises(u) for u in divisors if u.axis == c.axis and u.tensor in upstream))
+        # an unknown location (a refuted premise's) keeps its premises stated but rests on none
+        assert found or not c.premised or c.crossover is None, f"{c.tensor}: a premised location names no source"
+        return found
+    return {c: premises(c) for c in divisors}
+
+
 def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on."""
     found: dict[Crossover, tuple[str, ...]] = {}
@@ -163,7 +199,6 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
     from .primitives import of
-    from .primitives.base import floored_sources
     ops = {op.output.name: op for op in d.graph.ops}
 
     def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
@@ -171,12 +206,10 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
         return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
 
+    inherited = inherited_premises(d)
+
     def premise(c: Crossover) -> tuple[str, ...]:
-        if not c.premised:
-            return ()
-        sources = tuple(o.output.name for o in floored_sources(ops[c.tensor]))
-        assert sources, f"{c.tensor}: a premised location names no floored source"
-        return sources
+        return tuple(sorted({p.source for p in inherited[c]}))
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's
@@ -216,14 +249,23 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
 
 
+def at_build(name: str, ratios: Mapping[str, float]) -> str:
+    """``name`` read at the build of ``ratios`` (the axes moved off the base; a ratio 1 names none)."""
+    moved = ", ".join(f"{axis}={Fraction(ratio)}" for axis, ratio in sorted(ratios.items()) if Fraction(ratio) != 1)
+    return f"{name} at {moved or 'the base'}"
+
+
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
                    steps: Steps = None) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
-    ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
-    `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing
-    here): only these confirm a premised location (`PastCrossover.premise`). ``reference``: the build the base values
-    hold at, ``steps``: the run's steps there (`PastCrossover.excludes`)."""
+    ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: each premise
+    read at the build at ``ratios`` (a reading of another build confirms nothing here), a base value's (Sinkhorns,
+    pools) also at the base build, which places the location (`validate.transferable`: both required); only these
+    confirm a premised location (`PastCrossover.premise`); and divisors named `at_build` the ratios their rows were read at
+    (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
+    divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
+    (`PastCrossover.excludes`)."""
     off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
            for p in rule.past_crossover
            if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
@@ -394,7 +436,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and lr wd is one horizon for every group; "init" holds the random-walk radius. A
-    zero-init weight under "init" falls back to "update".
+    zero-init weight, or a step above its init, under "init" holds the step's scale as "update" does.
     Under "update", a group whose step share is below 1 keeps the horizon reading and states its box without ``run``;
     with it, `decay_reading.readings` chooses. Weight-relative steps and gradient-coupled L2 keep their own decay.
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a

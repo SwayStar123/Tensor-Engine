@@ -3,6 +3,7 @@ import json
 import math
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -479,7 +480,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 33     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 35     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -1092,3 +1093,15 @@ def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
     notes = [line for line in format_table(rules).splitlines() if "finite_width.moving decides the branch" in line]
     assert [line.split(":")[0] for line in notes] == sorted(enveloped, key=list(rules).index)
     assert SIGN_UPDATE_COHERENCE.name in notes[0] and "declare P_eff (finite_width.declare)" in notes[0]
+
+
+def test_a_crossovers_other_counts_round_trip():
+    """`Crossover.others` (an unknown base included) survives the JSON round trip."""
+    from tensor_engine.crossover import BaseCount, Crossover
+    from tensor_engine.rules_data import _crossover, _load_crossover
+    count = BaseCount("fan_in", "fan-in n32", Mono.of(width=1, depth=1), 32)
+    moment = BaseCount("moment", "a norm's eps moment", Mono.of(width=-1), None)
+    c = Crossover("w", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2),
+                  (BaseCount("positions", "uses", Mono(), 16),), 1.5, 1, Fraction(2, 3), (), False,
+                  others=(count, moment))
+    assert _load_crossover(json.loads(json.dumps(_crossover(c)))) == c

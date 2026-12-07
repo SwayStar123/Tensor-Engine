@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 import random
 import re
+import threading
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, validate
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, exponents, solve, validate
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
@@ -517,6 +518,29 @@ def _has_positive_ray(rows) -> bool:
 def _random_groups(rng, count, size, axes):
     return tuple(tuple(Mono.from_dict({a: Fraction(rng.randint(-3, 3), rng.choice((1, 2))) for a in axes})
                        for _ in range(rng.randint(1, size))) for _ in range(count))
+
+
+def test_a_certificate_found_before_a_clear_is_not_published_under_reused_row_ids(monkeypatch):
+    """A search looks up its rows' ids, then another thread clears the empty-cone memo and its new rows take the same
+    ids before the search publishes its certificate of no ray: the stale certificate is dropped, so the new rows, which
+    have a ray, still find it."""
+    empty, other = (Mono.of(width=1), Mono.of(width=-1)), (Mono.of(depth=1), Mono.of(seq=1))
+    real, interleaved = exponents._positive_on, []
+
+    def clear_meanwhile(rows, ray):
+        if not interleaved:     # the other thread: past the cap, so it clears, and its rows take ids 0 and 1
+            interleaved.append(True)
+            monkeypatch.setattr(exponents, "_EMPTY_CONES_HELD", exponents._EMPTY_CONES_CAP + 1)
+            other_thread = threading.Thread(target=lambda: interleaved.append(_positive_ray.__wrapped__(other)))
+            other_thread.start()
+            other_thread.join()
+        return real(rows, ray)
+    monkeypatch.setattr(exponents, "_EMPTY_CONES", {})
+    monkeypatch.setattr(exponents, "_ROW_IDS", {})
+    monkeypatch.setattr(exponents, "_positive_on", clear_meanwhile)
+    assert _positive_ray.__wrapped__(empty) is None
+    assert interleaved[1] is not None and exponents._ROW_IDS == {(("depth", 1, 1),): 0, (("seq", 1, 1),): 1}
+    assert _positive_ray.__wrapped__(other) is not None
 
 
 @pytest.mark.parametrize("seed", range(20))

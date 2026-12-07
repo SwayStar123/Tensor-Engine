@@ -243,6 +243,38 @@ theorem convex_mean_plus_noise_scaling_holds : convex_mean_plus_noise_scaling :=
   congr 2
   ring
 
+/-! ### pooled_base_lower -/
+
+theorem pooled_base_lower_identity_holds : pooled_base_lower_identity := by
+  intro n z k
+  have hn : (0 : ℝ) < n := by exact_mod_cast Nat.pos_of_ne_zero (by rintro rfl; exact k.elim0)
+  set Z := ∑ i, Real.exp (z i) with hZ
+  have hZpos : 0 < Z := Finset.sum_pos (fun i _ => Real.exp_pos _) ⟨k, Finset.mem_univ k⟩
+  have hw : ∀ j ∈ (Finset.univ : Finset (Fin n)), 0 ≤ Real.exp (z j) / Z :=
+    fun j _ => (div_pos (Real.exp_pos _) hZpos).le
+  have hsum : ∑ j, Real.exp (z j) / Z = 1 := by
+    rw [← Finset.sum_div]
+    exact div_self hZpos.ne'
+  have hjensen := convexOn_exp.map_sum_le hw hsum (fun j _ => Set.mem_univ (z k - z j))
+  have hrhs : ∑ j, Real.exp (z j) / Z * Real.exp (z k - z j) = n * Real.exp (z k) / Z := by
+    have : ∀ j, Real.exp (z j) / Z * Real.exp (z k - z j) = Real.exp (z k) / Z := fun j => by
+      rw [Real.exp_sub]
+      field_simp
+    simp only [this, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    ring
+  have hzk : Real.exp (z k) ≤ Z :=
+    Finset.single_le_sum (f := fun i => Real.exp (z i)) (fun i _ => (Real.exp_pos _).le)
+      (Finset.mem_univ k)
+  have hle : Real.exp (∑ j, Real.exp (z j) / Z * (z k - z j)) ≤ n := by
+    simp only [smul_eq_mul] at hjensen
+    refine hjensen.trans ?_
+    rw [hrhs, div_le_iff₀ hZpos]
+    exact mul_le_mul_of_nonneg_left hzk hn.le
+  have hlog := (Real.le_log_iff_exp_le hn).2 hle
+  have hexp : ∑ j, Real.exp (z j) / Z * (z k - z j) = z k - ∑ j, Real.exp (z j) / Z * z j := by
+    simp only [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul, hsum, one_mul]
+  linarith
+
 /-! ### sink_softmax_normalisation -/
 
 theorem sink_softmax_normalisation_identity_holds : sink_softmax_normalisation_identity := by
