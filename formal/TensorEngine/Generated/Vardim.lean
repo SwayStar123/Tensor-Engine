@@ -8,7 +8,7 @@ import TensorEngine.Proofs.Blocks.CDCNonlinearWitness
 import TensorEngine.Proofs.Blocks.CDCBackpropStacked
 import TensorEngine.Proofs.Blocks.CDCFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
-import TensorEngine.Proofs.VardimRate.SlowMinTwoLayer
+import TensorEngine.Proofs.VardimRate.SharedWitness
 import TensorEngine.Proofs.VardimRate.Unbalanced
 import TensorEngine.Proofs.VardimEpsFree.NormWitness
 import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
@@ -502,7 +502,7 @@ def vardim_feedback_balanced_witness_identity : Prop :=
       (VardimReal.execute VardimReal.feedbackSpec (VardimReal.altWidths m) (W m ω) 3) false (fun u => u 2 * u 2) -
         9 * (1 + m % 2 : ℕ) * Real.tanh 1 ^ 8) atTop (𝓝 0)
 
-/-- TP1’s minimum-width assertion [L:3811] is false as an almost-sure statement on its own product space [L:4104]. CE18 uses one Gaussian input, and its two-layer ReLU variant tests each width m exactly once. For forward pseudo-Lipschitz programs the conclusion holds in probability and almost surely under shared innovations (P72 Prop 20).
+/-- TP1’s minimum-width assertion [L:3811] is false as an almost-sure statement on its own product space [L:4104]. CE18 uses one Gaussian input, and its two-layer ReLU variant tests each width m exactly once. For forward pseudo-Lipschitz programs the conclusion holds in probability and almost surely under shared innovations (P72 Prop 20, vardim_shared_vs_product).
     Used by: No rule consumes this claim. -/
 def vardim_slow_min_not_as_identity : Prop :=
   StrictMono (fun k => VardimRate.slowMinProfile k false) ∧
@@ -712,5 +712,61 @@ def vardim_feedback_initial_witness_identity : Prop :=
     (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
     ∀ᵐ ω ∂Pr, Tendsto (fun m => E.average (n m) (q m ω) 0 (fun _ u => u 3 ^ 2) - 18 * (1 + m % 2 : ℕ)) atTop
       (𝓝 0)
+
+/-- P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free pseudo-Lipschitz forward programs with constant initial vectors, every profile n reads the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, so every profile's marginal is the exact program law. One null set serves every class, pseudo-Lipschitz test and width profile at once. This quantifier order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every class average converges as the minimum width grows. Versus TP1 [L:3771, L:3811] it is stronger (uniform over the whole width lattice, no ratio or summability condition), narrower (pseudo-Lipschitz, not controlled, maps and tests) and differently coupled: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as).
+    Used by: No rule consumes this claim. -/
+def vardim_shared_innovations_as_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+    {T : ℕ} {L : ℝ} {p : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T),
+    (∀ n : C → ℕ, (∀ b, 0 < n b) →
+      (VardimReal.Forward.sharedLaw T).map (VardimReal.Forward.sharedHistory S n) =
+        (VardimReal.law S n).map (fun W => VardimReal.execute S n W T)) ∧
+    ∀ᵐ E ∂VardimReal.Forward.sharedLaw T, ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ),
+      (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
+        N ≤ VardimReal.minDim n →
+        |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
+          S.realLimit (fun _ => 1) c ψ| < ε
+
+/-- vardim_shared_innovations_as with independent Gaussian input rows of any within-class mean and covariance, singular allowed (R2), drawn as extra innovation columns of P72's shared-innovation construction (Prop 20). Conjunct 1 is only the scalar-average law: at every positive profile, for each class and test, the coupled class average has the law of the native class average; no joint law of histories is identified. One null set serves every class, pseudo-Lipschitz test and width profile at once. This quantifier order is the content: a single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every test converges to the encoded limit, uniformly over the width lattice.
+    Used by: No rule consumes this claim. -/
+def vardim_gaussian_shared_innovations_as_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ}
+    (I : VardimReal.GaussianInputs C) (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) (hf : S.Forward T)
+    (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p),
+    (∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) →
+      ∀ n : C → ℕ, (∀ b, 0 < n b) →
+      (VardimReal.Forward.sharedLaw (I.d + T)).map (fun E => VardimReal.empiricalAverage (I.encoded S φ) n
+        (VardimReal.Forward.sharedHistory (I.encoded S φ) n E) c (I.encodedTest c ψ)) =
+      (I.inputLaw S n).map (I.inputAverage S φ n c ψ)) ∧
+    ∀ᵐ E ∂VardimReal.Forward.sharedLaw (I.d + T), ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ),
+      (∃ (Lψ : ℝ) (pψ : ℕ), Limits.PseudoLipschitz ψ Lψ pψ) → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ,
+        N ≤ VardimReal.minDim n →
+        |VardimReal.empiricalAverage (I.encoded S φ) n (VardimReal.Forward.sharedHistory (I.encoded S φ) n E) c
+            (I.encodedTest c ψ) - (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)| < ε
+
+/-- The coupling decides TP1's almost-sure claim: for the two-layer ReLU program of vardim_slow_min_not_as (squared-output average, limit 1/2), TP1's product coupling slowMinProduct, whose k-th coordinate has law inputLaw (slowMinProfile k) by construction, fails almost surely along the slow schedule, while P72's shared-innovation construction (Prop 20) has the same law at every profile and converges almost surely, on the whole width lattice and along that schedule.
+    Used by: Nondegenerate witness for vardim_gaussian_shared_innovations_as; no rule consumes it.. -/
+def vardim_shared_vs_product_identity : Prop :=
+  (∀ᵐ ω ∂VardimRate.slowMinProduct VardimRate.slowMinTwoSpec, ¬ Tendsto (fun k =>
+    VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate
+      (VardimRate.slowMinProfile k) (T := 2) false (fun u => u 2 ^ 2) (ω k)) atTop (𝓝 (1 / 2))) ∧
+    (∀ n : Bool → ℕ, (∀ b, 0 < n b) →
+      (VardimReal.Forward.sharedLaw (VardimRate.slowMinInputs.d + 2)).map (VardimRate.slowMinShared n) =
+        (VardimRate.slowMinInputs.inputLaw VardimRate.slowMinTwoSpec n).map
+          (VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate n (T := 2)
+            false (fun u => u 2 ^ 2))) ∧
+    ∀ᵐ E ∂VardimReal.Forward.sharedLaw (VardimRate.slowMinInputs.d + 2),
+      (∀ ε > 0, ∃ N : ℕ, ∀ n : Bool → ℕ, N ≤ VardimReal.minDim n → |VardimRate.slowMinShared n E - 1 / 2| < ε) ∧
+      Tendsto (fun k => VardimRate.slowMinShared (VardimRate.slowMinProfile k) E) atTop (𝓝 (1 / 2))
+
+/-- Rate form of vardim_shared_innovations_as (P72's shared-innovation construction, Prop 20): for each test, tolerance and order s, the outer probability (no measurability asserted) that some profile of minimum width at least N deviates is at most K N⁻ˢ. K exists but is not explicit.
+    Used by: No rule consumes this claim. -/
+def vardim_shared_innovations_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+    {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
+    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+    ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → VardimReal.Forward.sharedLaw T {E | ∃ n : C → ℕ, N ≤ VardimReal.minDim n ∧
+      ε ≤ |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
+        S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((N : ℝ≥0∞)⁻¹) ^ s
 
 end TensorEngine
