@@ -81,6 +81,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
     watch` from this checkout, longest timeout, re-arm on expiry). Each line is one task done, failed or asking a
     question: act on it. Never wait on or poll agents one by one.
   - `pool_send` for follow-ups and answers, `pool_stop` for a runaway, `pool_done` once a task is merged or abandoned.
+  - A local pool agent never ends its turn while its own background job or subagent runs: a finished turn never wakes.
   - Prompts are self-contained, state the binding rules (this file), ask for the real pytest summary line, and forbid
     regenerating the execution golden (it is regenerated on the Windows reference machine). Never trust an agent's
     test claims: merge only on raw logs.
@@ -133,10 +134,18 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   Boat API key. Never print any of them.
 - **One sandbox per lead, shared with its workers.** The lead creates it, puts its id in every worker's prompt, and
   decides how many heavy jobs run at once on it.
+- **Boat time is paid** (the $100 plan went in two days on 2026-12-06/07, 65% on a 17-box train fleet left up ~20 h).
+  One box per lead, never a fleet; stop it the moment it idles. **Every verification run (a change, a train, the
+  release) fits 15 min on one box**; a test that cannot fit is cut or made cheaper, never sharded. Until the suite fits,
+  run targeted test files only. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
+  box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
+  session's box, fork/run/rename, more than 3 boxes up, a $3.50 rolling-24 h budget, extends past 2 h and disabled
+  auto-stop. Never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
-  the repo at master; set the lifetime with `boat extend "$id" --hours N`.
+  the repo at master; it auto-stops 1 h after create or resume. Extend by 2 h at most, and only while a job still
+  runs.
 - Codex worker: `boat prompt "$id" --provider codex --model gpt-6.2-sol --reasoning-effort high --new "<prompt>"`
   (streams until the turn ends; `--json` for events). Each `--new` is its own conversation, and several run in parallel
   on one box. `boat conversations "$id"` lists them, `boat events "$id"` follows one, `--resume <id>` continues one.
