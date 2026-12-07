@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
-from functools import cache
+from functools import cache, partial
 from heapq import heappop, heappush
 from itertools import product
 import json
@@ -29,10 +29,13 @@ from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import canonical_graph
+from tensor_engine.onset import changed_alone
 from tensor_engine.solve import Unsettled
+from tensor_engine.terms import change_sources, open_row
 from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
-                                    _structural_position, compare, gate, held_reading, n_tests)
+                                    _structural_position, compare, gate, held_reading, n_tests,
+                                    param_uses)
 
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
@@ -1096,7 +1099,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
     measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
     row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
-    steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
+    steps). The crossovers along width that bound a change through ``steps``
     steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
     `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
     none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their
@@ -1109,7 +1112,9 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
     one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
     (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
-    reported (None only where the RMS is zero); ``seed_limited`` where more seeds can lift it (`law_fit`, a slope
+    reported (None only where the RMS is zero); so is a delta row measured over more than one step (a cumulative change
+    no one-step prediction judges) or whose change has several sources (`terms.open_row`: no growth certificate,
+    P442); ``seed_limited`` where more seeds can lift it (`law_fit`, a slope
     without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
@@ -1131,6 +1136,10 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         past = derivation.crossed_along("width", ratios, step=steps)
         below = {key: tuple(c for c in found if c.holds == "below")
                  for key, found in derivation.crossovers_along("width", step=steps).items()}
+        stepped = [name for name, s in derivation.scales.items()
+                   if s.mu is not None and name not in derivation.unstepped]
+        changed = cache(partial(changed_alone, derivation.graph))
+        use_of = {op.output.name: name for name in stepped for op in param_uses(derivation.graph, name)}
     for quantity, name in keys:
         direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if refused:
@@ -1141,6 +1150,11 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         if unsound:
             violations[quantity, name] = _violations(unsound)
             reasons[quantity, name] = _unsound_reason(quantity, unsound)
+        elif quantity == "delta" and steps > 1:
+            reasons[quantity, name] = (f"its change over {steps} steps is cumulative: a one-step prediction does not "
+                                       f"judge it, and no {steps}-step certificate is derived (P442)")
+        elif quantity == "delta" and len(found := change_sources(name, stepped, changed)) > 1:
+            reasons[quantity, name] = open_row(found, use_of.get(name), None, "this gate measures no own row")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
         elif past.get((quantity, name)):

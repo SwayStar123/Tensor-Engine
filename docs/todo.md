@@ -132,8 +132,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   write-back in `hyper_residual`.
 - **R9 Release replica width coverage (owner, 2026-12-01): a release blocker.** The gate (`tests/test_conformance_
   coverage_replica.py`) loses coverage on DeepSeek-V4.1 and Kimi K3 rows measured across their meetings until the
-  second sweep is past every one and its run verifies it (O21, O31); until then it fails, not listed. Closes only on
-  a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
+  second sweep is past every one and its run verifies it (O21, O31); until then it fails, not listed. The 8 listed
+  DeepSeek cells' whole rows are undetermined (P442): they close on their own-term checks (O21). Closes only on a run
+  at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -274,25 +275,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     y = s (Σ_i w_i) x, E y² = s² E[(Σ w)²] E x² (w reads x through a fresh map), but the reads after a
     `hyper_residual` see x 1 + post ⊗ F and the indexer's head sums relu of a shared key: a copy rule alone unblocks
     nothing. Route: carry `along.Along` through `predict`, as `mix.mixed_stream` does for first steps.
-  - **O21 The replica's lr misses along width (findings 2026-12-01).** alpha_post's lr n^0 is right under stated
-    premises (fixed horizon, m trained to Theta(1) without cancellation, alpha's cumulative movement Theta(t lr), its
-    steps sign-coherent): a 30-step run keeps the shipped cumulative alpha and u width-flat, lr x width^1/2 grows them
-    +0.47 .. +0.58 and +0.24 .. +0.43. Open:
-    (a) the first-step check compares a gate use's step-one change with trained-scale exponents; compare it term by
-    term with step-one exponents (m_0 dalpha at -1/2; its fault lr x width^-1/2) and register the cumulative
-    multi-step check (fault lr x width^1/2); (b) PR #501's base_res and enc_collapse rows: derive the mixing logits'
-    gradient from the doubly centred cotangent <dg_k, D_j> and the collapse read's from <g_y, D_k> (measured base_res
-    -1.35 .. -1.64, fn.weight -0.97 .. -1.04, against the engine's width-flat L^-1), the copy spreads at the gates'
-    init spread (n^-1/2); three MoE rows' float32 rounding share (26 .. 48% at alpha0 = 0.01, the executed
-    cotangent's) is a precision floor;
-    (c) the decoder router's n^-0.43 is its own step before its sign meeting plus W0 dx (n^-1/2, no lr in it): no
-    refutation, but the own step misses the declared P_eff by 2.6-8.9 SE (findings 2026-12-02). Next: land the reading
-    that floors such a row at its dropped term where its own row is decided and two-sided (branch
-    `claude/softmax-router-width-slope-bi8zak-floor`): it derives the hand-listed `HEAD_CHANGE` deviations, so those
-    listings and the tests pinning the rows two-sided go with it. Open: W0 dx's base amplitude, so its crossover (~12x
-    the base for dec.0, a rough extrapolation); the router's P_eff (a lookup's token-collision count, 85.6 against the
-    declared 128, fits post hoc but is not established after attention; task b7785f41); dec.0's own reading is
-    `Unsettled`; (d) alpha_pre's cells: undiagnosed.
+  - **O21 The replica's lr misses along width (findings 2026-12-01, P442 2026-12-07).** A whole change row of several
+    sources has no growth certificate: it is undetermined, naming the term without a law (`terms.open_row`, decided by
+    `Core/Slope.lean`), and each lr is judged on same-draw terms (own dW x0, inherited W0 dx, mixed dW dx,
+    `validate._class_changes`); the 8 listed cells leave only once their own-term checks have run and pass with plant
+    power. Open:
+    (a) inherited and mixed first-step laws, and a growth or alignment certificate for their sum, emitted by the main
+    pass (P442 B: a built share kept with its history, the actual pre-step weight, never `grown`); a row of one
+    source, and every forward and gradient row, still rests on the leading-exponent premise; alpha_post's trained n^0
+    (30 steps width-flat, lr x width^1/2 +0.47 .. +0.58) needs a t-step certificate before a gate reads it;
+    (b) PR #501's base_res and enc_collapse rows: derive the mixing logits' gradient from the doubly centred cotangent
+    <dg_k, D_j> and the collapse read's from <g_y, D_k> (measured base_res -1.35 .. -1.64, fn.weight -0.97 .. -1.04,
+    against the engine's width-flat L^-1), the copy spreads at the gates' init spread (n^-1/2); three MoE rows'
+    float32 rounding share (26 .. 48% at alpha0 = 0.01, the executed cotangent's) is a precision floor;
+    (c) the router's own term misses the declared P_eff by 2.6-8.9 SE (findings 2026-12-02): P_eff (a lookup's
+    token-collision count, 85.6 against the declared 128, fits post hoc but is not established after attention; task
+    b7785f41); dec.0's own reading is `Unsettled`; the floor branch `claude/softmax-router-width-slope-bi8zak-floor`
+    is superseded (a floor from a dropped term is not sound);
+    (d) alpha_pre's own terms: enc.0.attn's is null on the pre rows (copies), the others not separated;
+    (e) gate 1a.1 judges no term row: it records streams and loss inputs only, so its delta rows stay undetermined
+    and it fails until it records own terms at every class's uses (one joint step) with their laws.
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's

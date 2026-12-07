@@ -700,10 +700,10 @@ before they are relied on.
 - **Paper conflicts (2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
-- **A use's change row led by its input's change** (2026-12-02): the replica routers' rows are their own step plus
-  W0 dx, an n^-1/2 term whose base amplitude (the input's relative change) is not derived, so where the row meets its
-  exponent is roughly extrapolated (~12x the base width), not predicted; nor is the router's P_eff (a lookup's
-  token-collision count fits post hoc; the declared count misses the own step by 2.6-8.9 SE).
+- **A use's change row led by its input's change** (2026-12-02, P442 2026-12-07): the whole row of several sources has
+  no growth certificate, so it is undetermined and the lr is judged on the own term; open: inherited and mixed
+  first-step laws, and the router's P_eff (a lookup's token-collision count fits post hoc; the declared count misses
+  the own step by 2.6-8.9 SE).
 - **The routed gradients' order statistic** (2026-12-02): a candidate cause of #519's router eps rows, reproduced
   only at the replica's measured logit RMS (the engine predicts none there); the unnormalised softmax's members (3 SE)
   and granularity (router 3 SE, members' W_down 5 SE).
@@ -715,6 +715,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A whole change row of several sources needs a certificate on the whole observable (P442)](findings_log.md#2026-12-07--a-whole-change-row-of-several-sources-needs-a-certificate-on-the-whole-observable-p442)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)
 - [The replica router's width slope is its own step plus its input's change through the init weight](findings_log.md#2026-12-02--the-replica-routers-width-slope-is-its-own-step-plus-its-inputs-change-through-the-init-weight)
 - [A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)](findings_log.md#2026-12-02--a-routed-routers-gradient-carries-the-selections-order-statistic-proposed-below-any-power-of-n-checked-at-n--4--16)

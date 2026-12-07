@@ -1715,3 +1715,11 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   with two terminal runs is refused by gate 2.5 and the tuned-SP fit, and fails gate 2.1's walk at the look that reads
   it, so a reached look stays reached. Gate 2.5's FAIL stands whatever else is missing only when no run can change
   it ("Verdicts"); a seed average without an interior minimum waits, as later looks add seeds.
+- 2026-12-07, before any release stage ran (P442; two independent answers agree): a measured slope bounds an exponent
+  only given a certificate on the whole observable, so gate 1a.1's delta rows (every stream and loss input, after 10
+  steps) are undetermined: a cumulative change no one-step law judges, and a change of several sources with no growth
+  certificate (`coord.criteria`, `terms.open_row`). Undetermined rows fail a look, so gate 1a.1 fails until it judges
+  each coefficient on identifiable term rows (own terms at every class's uses from one joint step, todo O21 (e)) or a
+  growth certificate exists; its forward rows are unchanged, and its module conformance reads the same rule
+  (`validate`: own terms checked, whole rows of several sources undetermined). Whole-row coverage stays
+  undetermined, never passed by a widened band or a floor.

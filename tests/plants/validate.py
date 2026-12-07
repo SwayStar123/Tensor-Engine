@@ -28,8 +28,9 @@ from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
-                                    measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
-                                    spread_attention, stale, uniform_ids, use_sum_noncancellation)
+                                    measured, misses, module_conformance, n_tests, norm_eps_dominance, off,
+                                    own_bounded, spread_attention, stale, uniform_ids, use_sum_noncancellation)
+from tensor_engine.terms import HEAD, TERM_QUANTITIES
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
@@ -55,11 +56,17 @@ def _mlp_fired(checks) -> bool:
     return bool(validate.fired(checks, MLP_SIZES))
 
 
+def _p442_open(c) -> bool:
+    """A row open by construction (`terms`): a same-draw term row, or a whole change of several sources."""
+    return c.undetermined is not None and (c.quantity in TERM_QUANTITIES or c.undetermined.startswith(HEAD))
+
+
 def _clean(allowance: float, graph):
     """A clean reading of checks: every expected quantity of ``graph()`` measured (first-step rows included), and `gate`
-    neither failing nor underpowered at ``allowance``."""
+    neither failing nor underpowered at ``allowance`` (at the whole run's level) on the rows `_p442_open` leaves."""
     return lambda checks: (bool(checks) and measured(checks) == expected_quantities(graph(), first_step=True)
-                           and gate(checks, allowance) == ([], []))
+                           and gate([c for c in checks if not _p442_open(c)], allowance,
+                                    ERROR_RATE / max(n_tests(checks), 1)) == ([], []))
 
 
 MLP_CLEAN = _clean(MLP_SIZES, M.mlp)

@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-07 — A whole change row of several sources needs a certificate on the whole observable (P442)
+
+After #628's per-class floor failed review twice, two independent answers to P442 (astra, sol) agree: a finite-window
+slope bound on a measured row is sound only given a certificate on the whole observable, either a complete
+nonnegative power expansion of its square (both sides, [min a_i, max a_i]) or growth-ratio bounds between widths (each
+side alone: the least-squares slope is a positive-weighted average of pairwise secants). Leading exponents, attainment
+and asymptotic noncancellation certify neither side (r^e |1 - c/r| sends the fitted slope to either infinity at
+exponent e); per-class leading exponents miss a class's sub-leading terms (1 + 8/r beside r^-1/4 fits -0.72 against
+a floor of -1/4); a one-step law never judges a cumulative change. So a change row with several sources is undetermined,
+naming the term without a law (`terms.open_row`, decided by `Core/Slope.lean`'s `certify`, proved in
+`Proofs/Core/Slope.lean`), and its coefficients are judged on same-draw terms read from one joint step: own (dW x0),
+inherited (W0 dx), mixed (dW dx). Only own has a derived law. Gate 1a.1's delta rows (cumulative over 10 steps, several
+sources) are undetermined, so the gate fails until it judges term rows. Not yet run (no Boat credit).
+
 ## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 
 A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Where the rule drops the rest at a crossover
