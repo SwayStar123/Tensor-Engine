@@ -372,10 +372,11 @@ class Tensor:
     def physical_layout(self):
         if self.producer is not None and "physical_shape" in self.producer.attrs:
             physical = tuple(self.producer.attrs["physical_shape"])
-            # Verified fixed position roles can have concrete integer storage sizes.
+            # Verified fixed position roles can have concrete integer storage sizes; an executed single position
+            # stays an exact 1 (a broadcast against any count, which the fixed scale does not say).
             if (self.layout is not None and len(physical) == len(self.layout) and len(physical) >= 2
                     and physical[0] == self.layout[0] and physical[2:] == self.layout[2:]
-                    and isinstance(physical[1], int) and is_mono(self.layout[1])
+                    and isinstance(physical[1], int) and physical[1] != 1 and is_mono(self.layout[1])
                     and not self.layout[1].powers):
                 return self.layout
             return physical

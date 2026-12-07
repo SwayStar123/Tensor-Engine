@@ -76,7 +76,7 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim, same_layout
+from ..graph import AVERAGED, DENSE, Dim, exact_count, same_layout
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -460,6 +460,20 @@ def first_order(self, op: Op, i: int | None) -> int:
     return 1
 
 
+def broadcast_layout(layouts: list, refs) -> tuple | None:
+    """The executed layout of an elementwise op over inputs laid out as ``layouts`` (torch's broadcasting): per axis
+    their common entry, an exact 1 broadcast against the others'; None where they do not broadcast."""
+    if not layouts or None in layouts or len(set(map(len, layouts))) != 1:
+        return None
+    out = []
+    for column in zip(*layouts):
+        wide = [e for e in column if isinstance(e, Dim) or exact_count(e, refs) != 1] or [column[0]]
+        if not same_layout(tuple(wide[1:]), (wide[0],) * (len(wide) - 1), refs):
+            return None
+        out.append(wide[0])
+    return tuple(out)
+
+
 class Primitive:
     kind: str                               # the `Op.kind` it handles (every primitive declares these four)
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
@@ -488,11 +502,8 @@ class Primitive:
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
         if self.layout_preserving:
-            layouts = [tensor.physical_layout for tensor in op.inputs]
-            refs = None if op.graph is None else op.graph.position_extents
-            if layouts and layouts[0] is not None and \
-                    all(same_layout(layout, layouts[0], refs) for layout in layouts[1:]):
-                return layouts[0]
+            return broadcast_layout([tensor.physical_layout for tensor in op.inputs],
+                                    None if op.graph is None else op.graph.position_extents)
         return None
 
     def common_lead_layout(self, op):
