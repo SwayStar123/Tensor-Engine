@@ -19,8 +19,9 @@ namespace TensorEngine
 /-! ### sde.py: the iso-horizon exponent algebra -/
 
 theorem sde_steps_identity_holds : sde_steps_identity := by
-  intro B D hB
-  field_simp
+  refine ⟨fun B D hB => by field_simp, fun B D hB hBD => ?_⟩
+  have h1 : 1 ≤ D / B := (one_le_div hB).2 hBD
+  exact ⟨Int.le_ceil _, by linarith [Int.ceil_lt_add_one (D / B)]⟩
 
 theorem sde_steps_scaling_holds : sde_steps_scaling := by
   intro N b d hN
@@ -51,8 +52,8 @@ theorem sde_gradient_noise_scaling_holds : sde_gradient_noise_scaling := by
   ring
 
 theorem sde_moment_candidate_identity_holds : sde_moment_candidate_identity := by
-  intro s n hs hn
-  rw [Real.sqrt_div (sq_nonneg s), Real.sqrt_sq hs]
+  intro s n
+  rw [Real.sqrt_div (sq_nonneg s), Real.sqrt_sq_eq_abs]
 
 theorem sde_moment_candidate_scaling_holds : sde_moment_candidate_scaling := by
   intro N s n hN

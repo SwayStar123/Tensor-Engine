@@ -546,7 +546,7 @@ class SignOrthogonal(Orthogonal):
         return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
 
     def eps(self, g, fi, fo):
-        return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
+        return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (ENTRY_FROBENIUS)
 
     def entry_crossovers(self, tensor, geometry):
         """A read fixed term count's entry (the rank-one reading's) holds only past the width j*_K(k) where Newton-Schulz's

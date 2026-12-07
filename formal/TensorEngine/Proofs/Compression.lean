@@ -402,13 +402,17 @@ theorem keymask_visible_counts_identity_holds : keymask_visible_counts_identity 
       omega
     rw [h, Nat.card_Ico]
     omega
-  · intro T r t hr ht
-    have hle : t / r ≤ T / r := Nat.div_le_div_right ht.le
-    have h : (Finset.range (T / r)).filter (fun i => i < t / r) = Finset.range (t / r) := by
+  · intro T r t
+    have hle : t.val / r ≤ T / r := Nat.div_le_div_right t.isLt.le
+    have h : (Finset.range (T / r)).filter (fun i => i < t.val / r) = Finset.range (t.val / r) := by
       ext i
       simp only [Finset.mem_filter, Finset.mem_range]
       omega
-    rw [h, Finset.card_range]
+    refine ⟨by rw [h, Finset.card_range], hle, fun h2 => ?_⟩
+    rcases Nat.eq_zero_or_pos r with rfl | hr
+    · simp
+    calc T / r ≤ (t.val + t.val) / r := Nat.div_le_div_right (by omega)
+      _ ≤ 2 * (t.val / r) + 1 := by rw [Nat.add_div hr]; split_ifs <;> omega
 
 theorem keymask_visible_counts_scaling_holds : keymask_visible_counts_scaling := by
   intro N a b hN

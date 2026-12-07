@@ -5,16 +5,15 @@ import TensorEngine.OpsReal.Updates
 
 namespace TensorEngine
 
-/-- A rank-one block G = a b^T (a gradient delta x^T of one example), a in R^m with RMS alpha and b in R^n with RMS beta, has entries of RMS alpha*beta and squared Frobenius norm ||G||_F^2 = sum_ij (a_i b_j)^2 = m n (alpha beta)^2 (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). Statement about the mathematical matrix a b^T (Mathlib `Matrix.vecMulVec`), not an executable op; the engine's assumption that the gradient is rank-one-like is a hypothesis of the rule, not of this identity.
-    Used by: calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam (lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F).
+/-- Any block G in R^(m x n) (any rank) whose entries have RMS rho, sum_ij G_ij^2 = m n rho^2, has ||G||_F = sqrt(m n) |rho| (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). About mathematical matrices, not an executable op.
+    Used by: calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus._frobenius (the exponent of ||G||_F, which Kronecker._lam reads for a rank-one block), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F), calculus._singular (||G||_F spread over the rank), calculus._check_spectral_cap (a step's ||G||_F), update_norms (||Sign(M)||_F, a unit-entry block).
     Read by (generated): calculus._frobenius. -/
-def rank_one_frobenius_identity : Prop :=
-  ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ) (α β : ℝ),
-    ∑ i, a i ^ 2 = m * α ^ 2 → ∑ j, b j ^ 2 = n * β ^ 2 →
-    ∑ i, ∑ j, (Matrix.vecMulVec a b i j) ^ 2 = m * n * (α * β) ^ 2
+def entry_frobenius_identity : Prop :=
+  ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (ρ : ℝ), ∑ i, ∑ j, G i j ^ 2 = m * n * ρ ^ 2 →
+    Real.sqrt (∑ i, ∑ j, G i j ^ 2) = Real.sqrt (m * n) * |ρ|
 
-/-- Exponent reading of `rank_one_frobenius_identity` (coefficients generated from the engine). -/
-def rank_one_frobenius_scaling : Prop :=
+/-- Exponent reading of `entry_frobenius_identity` (coefficients generated from the engine). -/
+def entry_frobenius_scaling : Prop :=
   ∀ (N g fi fo : ℝ), 0 < N →
     Real.sqrt (N ^ fo * N ^ fi * (N ^ g) ^ 2)
       = N ^ ((1 : ℝ) * g + ((1 : ℝ) / 2) * fi + ((1 : ℝ) / 2) * fo)
@@ -75,7 +74,7 @@ def dual_step_scaling : Prop :=
   ∀ (N fo fi : ℝ), 0 < N →
     Real.sqrt (N ^ fo / N ^ fi) = N ^ (((1 : ℝ) / 2) * fo + ((-1 : ℝ) / 2) * fi)
 
-/-- On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are at most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= sqrt(n) b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if every row has norm <= b, every column has norm <= sqrt(m) b; an entry is at most its column's norm (rows: on the transpose, as are the row versions of (e)'s witnesses). So between scaled operator, largest-line and largest-entry norms, n_j <= C n_k with C the scales' ratio times 1, the square root of one count (a line's length or the number of lines) or of the product of both (operator norm against entry: sqrt(mn)). (d) Restricting to injectively chosen columns (a use's part) does not raise the operator norm, the largest row norm, column norm or entry. (e) The bounds are attained, so every `max_norm.bound` case is exact: for b, a > 0, equal columns of norm b (op = sqrt(n) b), the row b e_0^T repeated (op = column = sqrt(m) b at row norm b), the constant matrix a (column sqrt(m) a, row sqrt(n) a, op sqrt(mn) a) and a single entry a (entry = column = row = op = a). (f) Weak duality over parts, the bound `certified` computes: G = sum_k G_k with G_k zero off the columns e_k of use k; d_k with <G_k restricted, Z> <= d_k for every Z of use-norm n_k <= 1; then <G, X> <= sum_k d_k for every X with every n_k(X restricted) <= 1. The d_k are, for n_k = a ||.||_op the nuclear norm / a (G_k restricted = U diag(s) V^T: sum s / a, orthonormal U, V, s >= 0), for a times the largest column (row) norm the sum of the columns' (rows') norms / a, for the largest entry the sum of |entries|. Not formalised: that `certified`'s multipliers and residual parts add up to g with each zero off its part (its arithmetic), and that the code's scaled operator, line and entry values are the n_k of these statements (the definitions). (g) Over any nonnegative positively homogeneous n_j and any set P of matrices closed under nonnegative scaling (the plain step: all matrices; the tangent step: a tangent space), with D in P, n_k(D) <= 1, D a (1 - gamma)-maximiser ((1 - gamma) <G, X> <= <G, D> for every X in P with n_k(X) <= 1), n_j <= C n_k on P, s = max(1, max_j n_j(D)) (`rescaled`, and the tangent step through `max_norm.within_uses`): D / s is in P and every n_j(D / s) <= 1, and every X in P and all balls has (1 - gamma) <G, X> / max(1, C) <= <G, D / s>; if C <= 1, s = 1 and (1 - gamma) <G, X> <= <G, D> there. gamma is the tangent step's certified gap (`tangent.steepest`: <G, D> >= (1 - gap) ||G + N||_* >= (1 - gap) <G, A> for tangent A in its ball, `tangent_duality` (i); its zero step below the rounding floor is gamma = 1, the gap it records). (h) The own step of a line use damped by eps (`UnitBall.lmo`), by rows and by columns, L_i = r x_i / (N_i + eps) with N_i = |x_i|, is in the ball, has <X, L> = (1 - gamma) r Sum_i N_i exactly with gamma = eps Sum_i N_i / (N_i + eps) / Sum_i N_i, and is a (1 - gamma)-maximiser over the ball; gamma <= k eps / Sum_i N_i (k nonzero lines: small where the mass is) and gamma <= eps / (mu + eps), mu > 0 at most every nonzero line's norm, with the maximiser at that gamma too. The sign's step is exact (gamma = 0, `tangent_duality` (h)); an operator use's Newton-Schulz step is not covered (its band, `spectral_entry_scale`). Exponent reading: sqrt(N^size) = N^(size / 2).
+/-- On a real m x n matrix (columns of length m, rows of length n): (a) a column's and a row's l2 norm are at most any c with ||M x|| <= c ||x|| for all x; (b) if every column (row) has norm <= b, ||M x|| <= sqrt(n) b ||x|| (sqrt(m) b ||x||); (c) if every |M_ij| <= a, every column has norm <= sqrt(m) a; if every row has norm <= b, every column has norm <= sqrt(m) b; an entry is at most its column's norm (rows: on the transpose, as are the row versions of (e)'s witnesses). So between scaled operator, largest-line and largest-entry norms, n_j <= C n_k with C the scales' ratio times 1, the square root of one count (a line's length or the number of lines) or of the product of both (operator norm against entry: sqrt(mn)). (d) Restricting to injectively chosen columns (a use's part) does not raise the operator norm, the largest row norm, column norm or entry, and zero-padding a part back does not raise them either. (e) The bounds are attained, so every `max_norm.bound` case is exact: for b, a > 0, equal columns of norm b (op = sqrt(n) b), the row b e_0^T repeated (op = column = sqrt(m) b at row norm b), the constant matrix a (column sqrt(m) a, row sqrt(n) a, op sqrt(mn) a) and a single entry a (entry = column = row = op = a). (f) Weak duality over parts, the bound `certified` computes: G = sum_k G_k with G_k zero off the columns e_k of use k; d_k with <G_k restricted, Z> <= d_k for every Z of use-norm n_k <= 1; then <G, X> <= sum_k d_k for every X with every n_k(X restricted) <= 1. The d_k are, for n_k = a ||.||_op the nuclear norm / a (G_k restricted = U diag(s) V^T: sum s / a, orthonormal U, V, s >= 0), for a times the largest column (row) norm the sum of the columns' (rows') norms / a, for the largest entry the sum of |entries|. Not formalised: that `certified`'s multipliers and residual parts add up to g with each zero off its part (its arithmetic), and that the code's scaled operator, line and entry values are the n_k of these statements (the definitions). (g) Over any nonnegative positively homogeneous n_j and any set P of matrices closed under nonnegative scaling (the plain step: all matrices; the tangent step: a tangent space), with D in P, n_k(D) <= 1, D a (1 - gamma)-maximiser ((1 - gamma) <G, X> <= <G, D> for every X in P with n_k(X) <= 1), n_j <= C n_k on P, s = max(1, max_j n_j(D)) (`rescaled`, and the tangent step through `max_norm.within_uses`): D / s is in P and every n_j(D / s) <= 1, and every X in P and all balls has (1 - gamma) <G, X> / max(1, C) <= <G, D / s>; if C <= 1, s = 1 and (1 - gamma) <G, X> <= <G, D> there. gamma is the tangent step's certified gap (`tangent.steepest`: <G, D> >= (1 - gap) ||G + N||_* >= (1 - gap) <G, A> for tangent A in its ball, `tangent_duality` (i); its zero step below the rounding floor is gamma = 1, the gap it records). (h) The own step of a line use damped by eps (`UnitBall.lmo`), by rows and by columns, L_i = r x_i / (N_i + eps) with N_i = |x_i|, is in the ball, has <X, L> = (1 - gamma) r Sum_i N_i exactly with gamma = eps Sum_i N_i / (N_i + eps) / Sum_i N_i, and is a (1 - gamma)-maximiser over the ball; gamma <= k eps / Sum_i N_i (k nonzero lines: small where the mass is) and gamma <= eps / (mu + eps), mu > 0 at most every nonzero line's norm, with the maximiser at that gamma too. The sign's step is exact (gamma = 0, `tangent_duality` (h)); an operator use's Newton-Schulz step is not covered (its band, `spectral_entry_scale`). Exponent reading: sqrt(N^size) = N^(size / 2).
     Used by: max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes), max_norm.rescaled (the own step rescaled into every use's ball, which `max_norm.step` takes per group), max_norm.certified (the duality gap of the ADMM solve), unit_ball.UnitBall.lmo with eps (a line use's damped own step, which `dual.Dual.direction` and `max_norm.step` take: (h)).
     Read by (generated): max_norm.bound.
     Mentioned, not read, by (generated): max_norm.within_uses, max_norm.rescaled, max_norm.certified. -/
@@ -97,7 +96,13 @@ def max_norm_step_identity : Prop :=
       ∀ x : Fin w → ℝ, ∑ i, ((M.submatrix id e).mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) ∧
     (∀ b : ℝ, (∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) → ∀ i, ∑ j, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) ∧
     (∀ b : ℝ, (∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) → ∀ j, ∑ i, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) ∧
-    (∀ a : ℝ, (∀ i j, M i j ^ 2 ≤ a ^ 2) → ∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2)) ∧
+    (∀ a : ℝ, (∀ i j, M i j ^ 2 ≤ a ^ 2) → ∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2) ∧
+    ((∀ i j, j ∉ Set.range e → M i j = 0) →
+      (∀ c : ℝ, (∀ x : Fin w → ℝ, ∑ i, ((M.submatrix id e).mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) →
+        ∀ x : Fin n → ℝ, ∑ i, (M.mulVec x i) ^ 2 ≤ c ^ 2 * ∑ j, x j ^ 2) ∧
+      (∀ b : ℝ, (∀ i, ∑ j, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) → ∀ i, ∑ j, M i j ^ 2 ≤ b ^ 2) ∧
+      (∀ b : ℝ, (∀ j, ∑ i, (M.submatrix id e) i j ^ 2 ≤ b ^ 2) → ∀ j, ∑ i, M i j ^ 2 ≤ b ^ 2) ∧
+      (∀ a : ℝ, (∀ i j, (M.submatrix id e) i j ^ 2 ≤ a ^ 2) → ∀ i j, M i j ^ 2 ≤ a ^ 2))) ∧
   (∀ (m n : ℕ) (b : ℝ), 0 < m → 0 < n → 0 < b →
     ∃ (M : Matrix (Fin m) (Fin n) ℝ) (x : Fin n → ℝ), (∀ j, ∑ i, M i j ^ 2 = b ^ 2) ∧ x ≠ 0 ∧
       ∑ i, (M.mulVec x i) ^ 2 = (Real.sqrt n * b) ^ 2 * ∑ j, x j ^ 2) ∧
@@ -355,12 +360,10 @@ def sgd_momentum_scaling : Prop :=
     Used by: calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: eps1 added to g^2, twice that).
     Read by (generated): calculus.Elementwise.eps. -/
 def adam_damping_identity : Prop :=
-  (∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
-    ∀ (c : ℝ), 0 < c →
-      ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-        (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-        (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
-        ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
+  (∀ (b2 c : ℝ) (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
+      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) →
+      ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
     (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ),
       (∀ i, R 0 i = 0) → (∀ i, R' 0 i = 0) → (∀ j, C 0 j = 0) → (∀ j, C' 0 j = 0) →
       (∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, (g t i j ^ 2 + e)) →
@@ -389,18 +392,17 @@ def adam_damping_identity : Prop :=
 
 /-- Exponent reading of `adam_damping_identity` (coefficients generated from the engine). -/
 def adam_damping_scaling : Prop :=
-  ∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
-    ∀ (N γ : ℝ), 0 < N →
-      ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-        (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-        (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-        ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+  ∀ (b2 N γ : ℝ), 0 < N →
+    ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
+      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
+      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 
-/-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
+/-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent is `entry_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
     Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's G / (||G||_F + eps)).
     Read by (generated): calculus.Orthogonal.eps, dual.Dual.eps. -/
 def orthogonal_damping_identity : Prop :=
-  ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (c ε : ℝ), 0 < c → 0 ≤ ε →
+  ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (c ε : ℝ), 0 < c →
     ∀ i j, c * G i j / (Real.sqrt (∑ i', ∑ j', (c * G i' j') ^ 2) + c * ε)
       = G i j / (Real.sqrt (∑ i', ∑ j', G i' j' ^ 2) + ε)
 
@@ -409,11 +411,11 @@ def orthogonal_damping_scaling : Prop :=
   ∀ (N Fr x ε₀ : ℝ), 0 < N →
     N ^ Fr * x + N ^ ((1 : ℝ) * Fr) * ε₀ = N ^ Fr * (x + ε₀)
 
-/-- Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be of degree 2 as well: scaling G by c and eps by c^2 gives f_{c^2 eps}(c^2 lambda) = c^-2e f_eps(lambda) (exact, lambda, eps >= 0, c > 0), i.e. the damped step Q(c G) = c^(1 - 2e) Q(G) is the undamped one's scaling. Scaling reading: if lambda scales by N^lam and eps by N^lam, lambda + eps scales by N^lam.
+/-- Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be of degree 2 as well: scaling G by c and eps by c^2 gives f_{c^2 eps}(c^2 lambda) = c^-2e f_eps(lambda) (exact, any real c, lambda + eps > 0: torch's root of a negative or zero base is NaN or inf), i.e. the damped step Q(c G) = c^(1 - 2e) Q(G) is the undamped one's scaling. Scaling reading: if lambda scales by N^lam and eps by N^lam, lambda + eps scales by N^lam.
     Used by: calculus.Kronecker.eps (Shampoo: eps is added to the eigenvalues of L and R, `calculus.Kronecker.inverse_root`; exponent = lambda's).
     Read by (generated): calculus.Kronecker.eps. -/
 def kronecker_damping_identity : Prop :=
-  ∀ (c lam ε e : ℝ), 0 < c → 0 ≤ lam → 0 ≤ ε →
+  ∀ (c lam ε e : ℝ), 0 < lam + ε →
     (c ^ 2 * lam + c ^ 2 * ε) ^ (-e) = (c ^ 2) ^ (-e) * (lam + ε) ^ (-e)
 
 /-- Exponent reading of `kronecker_damping_identity` (coefficients generated from the engine). -/

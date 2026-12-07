@@ -2359,3 +2359,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
+- **O6 batch 1 ported (#262, 2026-12-07).** `rank_one_frobenius`, read at full rank by `calculus._singular`, is
+  `entry_frobenius` at any rank. Credited: `sde_steps` (ceil(D/B) within 2x), `adam_damping`, `orthogonal_damping`,
+  `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
+  `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
+  Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.

@@ -25,13 +25,11 @@ open Ops Matrix Polynomial
 
 /-! ### Frobenius norms -/
 
-theorem rank_one_frobenius_identity_holds : rank_one_frobenius_identity := by
-  intro m n a b α β ha hb
-  simp only [Matrix.vecMulVec_apply, mul_pow]
-  rw [← Finset.sum_mul_sum, ha, hb]
-  ring
+theorem entry_frobenius_identity_holds : entry_frobenius_identity := by
+  intro m n G ρ h
+  rw [h, Real.sqrt_mul (by positivity), Real.sqrt_sq_eq_abs]
 
-theorem rank_one_frobenius_scaling_holds : rank_one_frobenius_scaling := by
+theorem entry_frobenius_scaling_holds : entry_frobenius_scaling := by
   intro N g fi fo hN
   rw [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN, Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
   congr 1
@@ -138,7 +136,8 @@ theorem max_norm_step_identity_holds : max_norm_step_identity := by
     exact Finset.single_le_sum (f := fun i' => M i' j ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i)
   · intro m n w e he M
     exact ⟨fun c hM x => submatrix_op_le e he M c hM x,
-      fun b hb => submatrix_rows_le e he M b hb, fun b hb j' => hb (e j'), fun a ha i j' => ha i (e j')⟩
+      fun b hb => submatrix_rows_le e he M b hb, fun b hb j' => hb (e j'), fun a ha i j' => ha i (e j'),
+      pad_bounds e he M⟩
   · intro m n b hm hn _
     exact witness_columns m n b hm hn
   · intro m n b hn _
@@ -366,7 +365,7 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
   refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
-  · intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
+  · intro b2 c g v v' hv0 hv0' hv hv' t
     rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
     have hr : ∀ i, R' t i = c ^ 2 * R t i := fun i =>
@@ -394,7 +393,7 @@ theorem adam_damping_identity_holds : adam_damping_identity := by
         (fun t => hw t j) (fun t => hw' t j) t, mul_div_assoc]
 
 theorem adam_damping_scaling_holds : adam_damping_scaling := by
-  intro b2 hb2 hb2' N γ hN g v v' hv0 hv0' hv hv' t
+  intro b2 N γ hN g v v' hv0 hv0' hv hv' t
   have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
   rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
 
@@ -475,7 +474,7 @@ theorem sign_step_scaling_holds : sign_step_scaling := by
 /-! ### Damping -/
 
 theorem orthogonal_damping_identity_holds : orthogonal_damping_identity := by
-  intro m n G c ε hc hε i j
+  intro m n G c ε hc i j
   have : ∑ i', ∑ j', (c * G i' j') ^ 2 = c ^ 2 * ∑ i', ∑ j', G i' j' ^ 2 := by
     simp only [mul_pow, ← Finset.mul_sum]
   rw [this, sqrt_sq_mul hc, ← mul_add, mul_div_mul_left _ _ hc.ne']
@@ -486,8 +485,8 @@ theorem orthogonal_damping_scaling_holds : orthogonal_damping_scaling := by
   ring
 
 theorem kronecker_damping_identity_holds : kronecker_damping_identity := by
-  intro c lam ε e hc hlam hε
-  rw [← mul_add, Real.mul_rpow (sq_nonneg c) (add_nonneg hlam hε)]
+  intro c lam ε e hz
+  rw [← mul_add, Real.mul_rpow (sq_nonneg c) hz.le]
 
 theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
   intro N ℓ x ε₀ hN

@@ -298,6 +298,7 @@ STEP_DIFFUSION_RESPONSE = Stated(
     "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
     "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
     "(findings 2026-11-10).",
+    consequence=("sde_step_diffusion",),
 )
 FILTERED_RMS = Stated(
     "filtered step RMS",

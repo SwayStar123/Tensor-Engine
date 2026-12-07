@@ -62,22 +62,29 @@ lemma un_eq_zero_of_sqrt {n : ℕ} (y : Fin n → ℝ) (h : Real.sqrt (∑ j, y 
 
 /-! ### unit_rms_rescale -/
 
-lemma un_rms_smul {m n : ℕ} (Q : Fin m → Fin n → ℝ) {c : ℝ} (hc : 0 ≤ c) :
-    Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = c * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) := by
+lemma un_rms_smul {m n : ℕ} (Q : Fin m → Fin n → ℝ) (c : ℝ) :
+    Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) := by
   have h : ∑ i, ∑ j, (c * Q i j) ^ 2 = c ^ 2 * ∑ i, ∑ j, Q i j ^ 2 := by
     simp only [mul_pow, ← Finset.mul_sum]
-  rw [h, mul_div_assoc, un_sqrt_sq_mul hc]
+  rw [h, mul_div_assoc, Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq_eq_abs]
 
 theorem unit_rms_rescale_identity_holds : unit_rms_rescale_identity := by
-  intro m n Q c γ hm hn hc
-  refine ⟨un_rms_smul Q hc, fun hγ hS => ?_⟩
-  have hmn : (0 : ℝ) < m * n := by
-    have h1 : (0 : ℝ) < m := by exact_mod_cast hm
-    have h2 : (0 : ℝ) < n := by exact_mod_cast hn
-    positivity
-  have hρ : 0 < Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) :=
-    Real.sqrt_pos.mpr (div_pos (lt_of_le_of_ne (un_sum_sq_nonneg Q) (Ne.symm hS)) hmn)
-  rw [un_rms_smul Q (div_nonneg hγ hρ.le), div_mul_cancel₀ _ hρ.ne']
+  intro m n Q c γ
+  refine ⟨un_rms_smul Q c, ?_⟩
+  rw [un_rms_smul Q]
+  split_ifs with hS
+  · rw [hS, zero_div, Real.sqrt_zero, mul_zero]
+  · have hm : m ≠ 0 := by
+      rintro rfl
+      simp at hS
+    have hn : n ≠ 0 := by
+      rintro rfl
+      simp at hS
+    have hmn : (0 : ℝ) < m * n :=
+      mul_pos (by exact_mod_cast Nat.pos_of_ne_zero hm) (by exact_mod_cast Nat.pos_of_ne_zero hn)
+    have hρ : 0 < Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) :=
+      Real.sqrt_pos.mpr (div_pos (lt_of_le_of_ne (un_sum_sq_nonneg Q) (Ne.symm hS)) hmn)
+    rw [abs_div, abs_of_pos hρ, div_mul_cancel₀ _ hρ.ne']
 
 theorem unit_rms_rescale_scaling_holds : unit_rms_rescale_scaling := by
   intro N g r hN
