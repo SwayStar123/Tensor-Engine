@@ -16,9 +16,13 @@ another term, whose meeting with the own change no derivation located.
   where their classes' base constants put them, so the row is undetermined (no `Unresolved` kind: no run recovers
   it). A class's own crossovers locate only its part. Suppressing the other classes instead (as own rows do) left the
   release Llama's stream fixpoint unsettled, a false undetermined.
-- **Effect.** Coefficient dumps of DeepSeek-V4.1 and Kimi K3 are byte-identical. K3's replica run: all 883 rows keep
-  their verdict and slope. The top-k MoE fixtures' gate, scores and downstream rows along granularity are now
-  undetermined (`tests/test_routing.py`, `tests/test_class_meetings.py`).
+- **Effect.** Coefficient dumps of DeepSeek-V4.1 and Kimi K3 are byte-identical. Replica runs (16 GB runner config):
+  all 1443 DeepSeek and 883 K3 rows keep their verdict and slope, since the rows the rule reaches are unread there
+  already (W_down's lr open, the 32x sweep refused). Read, the eight O21 rows are undetermined: upstream classes'
+  parts sit at n^-1/2 and n^-1 below their n^0, at widths 64-256 and 256-1024 alike. The top-k MoE fixtures' gate,
+  scores and downstream rows along granularity are now undetermined (`tests/test_routing.py`).
+- **Cost.** One reading per stepped class, in forked workers. The DeepSeek encoder router's alone does not settle in
+  memory: its worker is killed and the class is read at the whole step's built shares, which the reason names.
 
 ## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 
