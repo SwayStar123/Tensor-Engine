@@ -8028,6 +8028,12 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "part neither identical in every block nor shown mean zero given the earlier blocks (a "
                              "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
                              "across blocks would add coherently"))
+    if certified := roles.certified_writes(graph):
+        stated.append(Stated("certified mean-zero writes", f"{', '.join(certified)}: mean zero at init by the verified "
+                             "core's certificate (`write_parity`), which rests on the primitives' declared odd, joint "
+                             "and total facts (checked on execution, `soundness`), on the flipped parameters being "
+                             "independent sign-symmetric draws of `Traced.init_` (or the engine's init) and on the "
+                             "buffers they meet being written by no forward and no init (`Graph.fixed_buffers`)"))
     stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:

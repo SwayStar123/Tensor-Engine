@@ -20,7 +20,7 @@ from .exponents import ONE
 from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
-from .primitives.base import NONNEGATIVE, PARAM, entry_ceiling, entry_floor
+from .primitives.base import NONNEGATIVE, PARAM, POSITIVE, entry_ceiling, entry_floor
 from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
@@ -726,6 +726,28 @@ def check_entry_floor(site: Site):
     return [refute(site, "entry_floor", f"{floor}, but an entry is {low:.3g}")] if bad else []
 
 
+def _real(site: Site, xs) -> tuple:
+    """``xs`` real (non-finite entries 0) and each floating input on its declared entry floor (`base.entry_floor`)."""
+    real = [x.nan_to_num(0.0, 0.0, 0.0) if i in site.free else x for i, x in enumerate(xs)]
+    return tuple(x.abs() if i in site.free and entry_floor(site.op.inputs[i]) is not None else x
+                 for i, x in enumerate(real))
+
+
+def check_defined(site: Site):
+    """`Primitive.defined`: a finite output at real inputs (`_real`): the recorded ones, a random point, zero (off a
+    positive floor) and the recorded ones scaled by 1e-4 and 10."""
+    if not of(site.op).defined(site.op):
+        return None
+    g = torch.Generator().manual_seed(0)
+    zero = tuple(x if entry_floor(t) == POSITIVE or i not in site.free else torch.zeros_like(x)
+                 for i, (t, x) in enumerate(zip(site.op.inputs, site.xs)))
+    points = {"recorded": site.xs, "random": other_point(site, g), "zero": zero,
+              **{f"scaled by {c}": tuple(c * x if i in site.free else x for i, x in enumerate(site.xs))
+                 for c in (1e-4, 10.0)}}
+    return [refute(site, "defined", f"a non-finite output at the {name} point") for name, xs in points.items()
+            if not torch.isfinite(site.run(_real(site, xs))).all()]
+
+
 def check_entry_ceiling(site: Site):
     """`base.entry_ceiling` of the output (the graph's structural ceiling analysis) against its executed entries."""
     if entry_ceiling(site.op.output) is None:
@@ -1111,6 +1133,7 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
+    check_defined,
     check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,

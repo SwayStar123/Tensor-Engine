@@ -12,6 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, core, derive_for, parameterize, roles, rule_memo, write_parity
 from tensor_engine import frontend
+from tensor_engine.buffers import BufferFamily
 from tensor_engine.frontend import trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
@@ -22,6 +23,7 @@ from tests.test_measurable import case_tapes
 
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 STATED = "writes mean zero over depth"
+CERTIFIED_PREMISES = "certified mean-zero writes"
 
 
 def _block(g: Graph):
@@ -132,9 +134,9 @@ def _plain(kind: str) -> Graph:
 
 
 class _Stack(nn.Module):
-    def __init__(self, width, depth, block):
+    def __init__(self, width, depth, block, blocks=None):
         super().__init__()
-        self.blocks = nn.ModuleList(block(width) for _ in range(depth))
+        self.blocks = nn.ModuleList(blocks or [block(width) for _ in range(depth)])
 
     def forward(self, x):
         for block in self.blocks:
@@ -219,6 +221,7 @@ def test_a_sound_write_is_certified_and_not_stated(case):
     assert _read_mean_zero(g, update)
     assert write_parity.certified(g, update) == keys
     assert roles.UNCERTIFIED not in roles.unproved_writes(g).get(update.output.name, "")
+    assert CERTIFIED_PREMISES in {s.name for s in derive_for(g, ADAM).stated}
 
 
 @needs_core
@@ -228,12 +231,28 @@ def test_a_traced_write_odd_in_its_own_draw_is_certified():
     assert write_parity.certified(g, update) == {"blocks.0.down.weight"}
 
 
+class _CoupledBlock(_ReluBlock):
+    """W_down relu(W_up x), W_down built as a copy of W_up."""
+    def __init__(self, width):
+        super().__init__(width, projected=True)
+        self.down.weight.data.copy_(self.proj.weight.data)
+
+
+@needs_core
+def test_a_coupled_build_is_certified_under_its_stated_premise_of_independent_init_draws():
+    """`Traced.init_` redraws both maps independently: the certificate holds there, and says it rests on that."""
+    g, update = _traced_update(_CoupledBlock)
+    assert write_parity.certified(g, update) == {"blocks.0.down.weight"}
+    assert CERTIFIED_PREMISES in {s.name for s in derive_for(g, ADAM).stated}
+
+
 class _BiasedRouteBlock(nn.Module):
     """x + route(sigmoid(router x) + bias, values), values W_e x per member, top-1 unnormalised, the selection bias a
     module buffer: zeros, a view of the router's storage (``aliased``) or drawn under the build's seed (``seeded``: the
-    same in every block, so the stack check passes)."""
-    def __init__(self, width, bias="zeros", members=2):
+    same in every block, so the stack check passes); ``lazy`` fills it from the router on its first forward."""
+    def __init__(self, width, bias="zeros", members=2, lazy=False):
         super().__init__()
+        self.lazy = lazy
         self.proj = nn.Linear(width, members * width, bias=False)
         self.router = nn.Linear(width, members, bias=False)
         drawn = {"zeros": lambda: torch.zeros(members), "aliased": lambda: self.router.weight.data[:, 0],
@@ -242,6 +261,9 @@ class _BiasedRouteBlock(nn.Module):
         self.members = members
 
     def forward(self, x):
+        if self.lazy:
+            self.bias.copy_(self.router.weight[:, 0].detach())
+            self.lazy = False
         values = self.proj(x).unflatten(-1, (self.members, -1))
         return x + route(torch.sigmoid(self.router(x)), values, 1, normalize=False, bias=self.bias)
 
@@ -265,6 +287,27 @@ def test_a_buffer_sharing_a_parameter_s_storage_is_not_fixed():
     assert frontend._fixed_buffers([own, shared], str, names) == frozenset()
 
 
+class _Tabled(nn.Module):
+    """proj(x) + a table buffer declared a family (`buffers.BufferFamily`): one setup code reads."""
+    def __init__(self, width):
+        super().__init__()
+        self.proj = nn.Linear(4, width)
+        self.register_buffer("table", torch.linspace(1.0, 2.0, width))
+        self.tensor_engine_buffer_families = {"table": BufferFamily(
+            "linspace profile", lambda op, ctx: torch.linspace(1.0, 2.0, ctx.size(op.inputs[0].dims[-1])))}
+
+    def forward(self, x):
+        return self.proj(x) + self.table
+
+
+def test_traced_init_writes_no_family_buffer():
+    traced = trace(_Tabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    model = _Tabled(8)
+    table = model.table.clone()
+    traced.init_(model, parameterize(derive_for(traced.graph, ADAM), ADAM), {"width": 8})
+    assert torch.equal(model.table, table)
+
+
 def test_traced_init_writes_no_buffer():
     """`Graph.fixed_buffers`' premise: `Traced.init_` redraws the parameters and leaves every module buffer as built."""
     traced = trace(partial(_Stack, block=_BiasedRouteBlock),
@@ -280,9 +323,28 @@ def test_traced_init_writes_no_buffer():
 
 
 @needs_core
-def test_a_buffer_drawn_at_build_is_not_fixed_and_the_write_through_it_not_certified():
-    """Its value moves with the seed, so the trace cannot tell it independent of the draws."""
+def test_a_buffer_drawn_at_build_is_fixed():
+    """No forward and no `Traced.init_` writes it: a function of build-time draws, independent of init_'s fresh ones,
+    whatever its value."""
     g, update = _traced_update(partial(_BiasedRouteBlock, bias="seeded"))
+    assert g.fixed_buffers == {"blocks.0.bias"}
+    assert write_parity.certified(g, update) == {"blocks.0.proj.weight"}
+
+
+def _depth_traced(blocks) -> Graph:
+    """``blocks(depth)`` stacked, traced along depth only: every build's first forward is its eager run."""
+    return trace(lambda depth: _Stack(8, depth, None, blocks(depth)), lambda m: (torch.randn(2, 4, 8),), None,
+                 {"x": "BTF"}, axes={"depth": (1, 2)}, objective=CROSS_ENTROPY).graph
+
+
+@needs_core
+@pytest.mark.parametrize("lazy", ["every layer", "a later layer"], ids=str)
+def test_a_buffer_a_first_forward_fills_is_not_fixed(lazy):
+    """A placeholder filled from the router on the first forward (the trace's graph omits the write): after
+    `Traced.init_` it follows the new draws, so neither it nor the write through it is fixed; a stack's buffer is fixed
+    only if every layer's is."""
+    g = _depth_traced(lambda depth: [_BiasedRouteBlock(8, lazy=lazy == "every layer" or k > 0) for k in range(depth)])
+    update, = [op for op in g.ops if of(op).stream_role == "update"]
     assert _read_mean_zero(g, update)
     assert g.fixed_buffers == frozenset()
     assert write_parity.certified(g, update) is None

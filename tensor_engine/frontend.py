@@ -1167,8 +1167,8 @@ class Traced:
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True)
         if (fixed := self.graph.fixed_buffers) != _fixed_buffers([model], self.engine_name, set(fixed)):
-            raise FrontendError("a buffer the trace found fixed at init is missing from this model or shares a "
-                                "parameter's storage (`Graph.fixed_buffers`)")
+            raise FrontendError("a buffer the trace found fixed at init is missing from this model, written by a "
+                                "run of it or shares a parameter's storage (`Graph.fixed_buffers`)")
         setup_runtime.init_(model, plan.init)
         return plan.stated
 
@@ -1498,13 +1498,15 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         raise FrontendError(f"axis 'width': two distinct widths needed, got {tuple(widths)}")
     if objective is not None and not isinstance(objective, Objective):
         raise TypeError(f"objective must be an Objective, e.g. tensor_engine.MSE or CROSS_ENTROPY, not {objective!r}")
-    if axes is None:
-        axes = {"width": tuple(widths)}
-        call = lambda config: build(config["width"])  # noqa: E731
-        build_with_keywords = False
-    else:
-        call = lambda config: build(**config)  # noqa: E731
-        build_with_keywords = True
+    build_with_keywords = axes is not None
+    axes = axes or {"width": tuple(widths)}
+
+    def call(config):
+        """A build, run once as built (the buffers its first forward writes recorded: `_state_restored`)."""
+        model = build(**config) if build_with_keywords else build(config["width"])
+        with torch.no_grad(), _fixed_rng(4), _state_restored(model):
+            model(*example(model))
+        return model
     base = {a: v[0] for a, v in axes.items()}
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
     initial = {name: value.detach().clone() for name, value in built[None].named_buffers(remove_duplicate=False)}
@@ -1554,9 +1556,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     outside = {prefix: names | _own_tensors(models[0].get_submodule(prefix)) for prefix, names in outside.items()}
     with _fixed_rng(1):
         redraw = call(base)
-    redrawn = dict(redraw.named_buffers(remove_duplicate=False))
-    constant = {name for name, b in models[0].named_buffers(remove_duplicate=False)        # before any forward runs
-                if name in redrawn and b.shape == redrawn[name].shape and torch.equal(b, redrawn[name])}
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
@@ -1625,8 +1624,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
                                     for name, p in models[0].named_parameters(remove_duplicate=False)}
     loaded = {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
-    builder.g.fixed_buffers = _fixed_buffers(models, builder.result.engine_name, set(map(
-        builder.result.engine_name, constant)) & {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs})
+    builder.g.fixed_buffers = _fixed_buffers([*built.values(), *thirds.values()], builder.result.engine_name,
+                                             {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs})
     builder.result.buffers = {engine: (initial[name], builder.extents(
                                   [dict(model.named_buffers(remove_duplicate=False))[name].shape for model in models]))
                               for name in initial if (engine := builder.result.engine_name(name)) in loaded
@@ -1740,15 +1739,16 @@ def _check_stack_edges(calls: Mapping[str, list], leaves: Mapping[str, tuple[tup
 
 
 def _fixed_buffers(models, engine_name, read: set[str]) -> frozenset[str]:
-    """Of the buffers ``read``, those every build holds sharing no storage with a parameter (one that does is rewritten
-    by `Traced.init_`)."""
-    held, aliased = [], set()
+    """Of the buffers ``read``, those every build holds, no traced run of a build writes (`_state_restored`) and none
+    shares a parameter's storage (`Traced.init_` writes those): any layer's raw buffer failing excludes its name."""
+    held, excluded = [], set()
     for model in models:
         storages = {p.untyped_storage().data_ptr() for p in model.parameters()}
-        buffers = {engine_name(name): b for name, b in model.named_buffers(remove_duplicate=False)}
-        held.append(set(buffers))
-        aliased |= {name for name, b in buffers.items() if b.untyped_storage().data_ptr() in storages}
-    return frozenset(read.intersection(*held) - aliased)
+        buffers = {name: b for name, b in model.named_buffers(remove_duplicate=False)}
+        held.append({engine_name(name) for name in buffers})
+        excluded |= {engine_name(name) for name in _WRITTEN.get(model, set())}
+        excluded |= {engine_name(name) for name, b in buffers.items() if b.untyped_storage().data_ptr() in storages}
+    return frozenset(read.intersection(*held) - excluded)
 
 
 def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:
@@ -1845,20 +1845,29 @@ def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str,
     return record
 
 
+_WRITTEN: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()     # a model -> the buffers its traced runs wrote
+
+
 @contextlib.contextmanager
 def _state_restored(model: nn.Module):
     """Each module's registered buffers, parameters and submodules as they were: a None slot (a lazy cache) None again,
     a name registered during the run removed, a reassigned one put back, each initialised tensor's value and shape
     restored (running statistics, route state, a ``max_norm`` table renormalised in place; through `.data`, no version
     bump). Kept as the run left them: plain attributes, and a lazy module materialised in place (its class change is not
-    undone)."""
+    undone). The buffers the run registered, reassigned or changed are added to ``_WRITTEN[model]``."""
     slots = [(store, dict(store)) for module in model.modules()
              for store in (module._buffers, module._parameters, module._modules)]
     values = [(tensor, tensor.detach().clone()) for _, saved in slots for tensor in saved.values()
               if isinstance(tensor, torch.Tensor) and not isinstance(tensor, UninitializedTensorMixin)]
+    buffers = dict(model.named_buffers(remove_duplicate=False))
     try:
         yield
     finally:
+        saved = {id(tensor): value for tensor, value in values}
+        after = dict(model.named_buffers(remove_duplicate=False))
+        _WRITTEN.setdefault(model, set()).update(
+            name for name in buffers.keys() | after.keys()
+            if after.get(name) is not buffers.get(name) or not _same_tensor(after[name], saved.get(id(after[name]))))
         for store, saved in slots:
             store.clear()
             store.update(saved)
@@ -1867,6 +1876,10 @@ def _state_restored(model: nn.Module):
                 tensor.data.copy_(value)        # the same storage: views of it stay views
             else:
                 tensor.data = value
+
+
+def _same_tensor(tensor: torch.Tensor, saved: torch.Tensor | None) -> bool:
+    return saved is not None and tensor.shape == saved.shape and torch.equal(tensor, saved)
 
 
 def _record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:

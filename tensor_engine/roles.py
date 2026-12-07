@@ -505,8 +505,7 @@ def _jacobian_mean(op: Op, path: list[tuple[_Mean, frozenset[str]]], means: dict
     return _Mean(False, f"{op.kind} {op.output.name}'s Jacobian reads values that differ per block"), frozenset()
 
 
-UNCERTIFIED = ("its part read as mean zero has no certificate from the verified core (no set of the block's own draws "
-               "whose joint sign flip negates the term it adds and leaves its stream input unchanged: `write_parity`)")
+UNCERTIFIED = "its part read as mean zero has no certificate from the verified core (`write_parity`)"
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:
@@ -533,6 +532,13 @@ def unproved_writes(graph: Graph) -> dict[str, str]:
         if whys:
             out[op.output.name] = "; ".join(dict.fromkeys(whys))
     return out
+
+
+def certified_writes(graph: Graph) -> list[str]:
+    """The stream updates whose part read as mean zero the verified core certifies (`write_parity.certified`)."""
+    from .write_parity import certified     # cycle: write_parity reads the blocks
+    return [op.output.name for _, op, means, _ in _update_means(graph)
+            if any(m.rest == MEAN_ZERO for m in means) and certified(graph, op) is not None]
 
 
 def mean_zero_writes(graph: Graph) -> list[str]:

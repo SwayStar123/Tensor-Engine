@@ -408,6 +408,7 @@ PLANTED = [
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
       for fact in ("forward_zero", "backward_zero", "constants", "changes")),
+    ("defined", "keymask", "total", True),      # its -inf entries taken as reals
     # a fully masked row (`_constant_patterns`: logits all -inf) taken as having a nonzero sum
     *(("constants", kind, "divisor_nonzero", _plant(True)) for kind in ("softmax", "feature_softmax", "pool")),
 ]

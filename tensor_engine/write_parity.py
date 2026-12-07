@@ -1,11 +1,10 @@
 """Mean-zero residual writes, certified by the verified core (`formal/TensorEngine/Core/MeanZero.lean`).
 
-A stream update adds a term jointly odd in its summed writes (`roles.summed_writes`). This module encodes, for the
-core, whether the joint sign flip of a set of the block's own sign-symmetric draws negates that term and leaves the
-update's stream input and the earlier layers' state unchanged (`certify_integral_given`: then at init the term, where
-integrable, is mean zero given them). Every op is a node with its declared facts; the earlier layers' state is one
-opaque function of everything they read. A fixed buffer (`Graph.fixed_buffers`) is a key; any other buffer is of
-unknown dependence. Without the core nothing is certified."""
+The core is asked whether the joint sign flip of a set of the block's own sign-symmetric draws negates the term an
+update adds and leaves its stream input and the earlier layers' state unchanged (`certify_integral_given`): then at
+init the term, where integrable, is mean zero given them. Ops are nodes with their declared facts; the earlier layers'
+state is one opaque function of what they read; a buffer outside `Graph.fixed_buffers` is unknown. Without the core
+nothing is certified."""
 from __future__ import annotations
 
 import functools
@@ -159,9 +158,8 @@ def _candidates(graph: Graph, block) -> list[str]:
 
 
 def _sets(block, update: Op, keys: list[str]) -> list[tuple[str, ...]]:
-    """The key sets the core tries: each draw alone, and the outermost draws of the update's writes (those in ``keys``
-    after which no other is read on the way to the update). A set mixing an odd branch with an even one fails whole;
-    its odd subsets are not tried."""
+    """The key sets the core tries: each draw alone, and the update's outermost draws (no other of ``keys`` read after
+    them on the way to it; a set mixing an odd and an even branch fails whole)."""
     inside, cone, todo = {id(op.output): op for op in block.ops}, {}, [update.inputs[i] for i in summed_writes(update)]
     while todo:
         op = inside.get(id(todo.pop()))
