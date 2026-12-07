@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-07 — A change row's reach reads every class's part; a first step reads the init gradient's built shares
+
+O21 (a), (b). The router's whole-step row was read past the 3.1x meeting of its own change alone; its W0 dx is
+another term, whose meeting with the own change no derivation located.
+- **(b) Derived, not assumed.** `validate.first_step_reading` now reads at the init gradient (`FIRST_STEP_GRADIENT`):
+  the first step's gradient is the init one, so the built shares come from CLT backward sums. There the router's
+  share falls as n^-1/2 (P431's r), and W0 dx at step one reads n^-1/2 (measured -0.48 / -0.36). The flat branch
+  max(E^-1/2 k^-1, n^-1/2) is the training scale's share; `readout coherence` now states what it rests on.
+- **(a) Class parts.** `validate.class_meetings`: to first order a change row sums one part per stepped class, each
+  read with the others not stepping (at a first step, at init). A part strictly below the row meets the leading ones
+  where their classes' base constants put them, so the row is undetermined (no `Unresolved` kind: no run recovers
+  it). A class's own crossovers locate only its part. Suppressing the other classes instead (as own rows do) left the
+  release Llama's stream fixpoint unsettled, a false undetermined.
+- **Effect.** Coefficient dumps of DeepSeek-V4.1 and Kimi K3 are byte-identical. K3's replica run: all 883 rows keep
+  their verdict and slope. The top-k MoE fixtures' gate, scores and downstream rows along granularity are now
+  undetermined (`tests/test_routing.py`, `tests/test_class_meetings.py`).
+
 ## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 
 A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Where the rule drops the rest at a crossover
