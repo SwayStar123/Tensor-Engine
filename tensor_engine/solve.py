@@ -9170,7 +9170,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
     partial: dict[Tensor, dict] = {}    # tensors with an unattained change term -> their attained change per channel
-    unattained = _unattained(graph, {name for name, s in scales.items() if _zero_init(s)})
+    zero_inits = tuple(sorted(name for name, s in scales.items() if _zero_init(s)))
+    unattained = _unattained(graph, set(zero_inits))
     summed = _summed_streams(graph)
     for t in graph.tensors.values():
         if t.producer is None:
@@ -9229,15 +9230,17 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 inputs = {t: change[t] if t not in kept else kept[t] if carried else NO_CHANGE
                           for t in rules.operands(op)}
 
-                def run() -> dict:
-                    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
-                    scratch.deviations = ctx.deviations
-                    return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
-                                                 scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
-                                                 scratch)
-                typed = None if claims_ok else typed_run(unattained, op, "delta", run)
+                live = scales.get(name) if update_ok else frozen.get(name)
+                scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
+                scratch.deviations = ctx.deviations
+
+                def run(on) -> dict:
+                    return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs, live, frozen.get(name), on)
+                typed = None if claims_ok else rule_memo.typed_delta(
+                    lambda view: typed_run(unattained, op, "delta", lambda: run(view)), op, operand_xs, inputs, live,
+                    frozen.get(name), scratch, zero_inits)
                 if claims_ok:
-                    attained = {c: mono_max(terms) for c, terms in run().items()}
+                    attained = {c: mono_max(terms) for c, terms in run(scratch).items()}
                 else:
                     attained = NO_CHANGE if typed is None or not typed.tagged else {
                         c: mono_max(typed.lo[c]) for c in CHANNELS}
