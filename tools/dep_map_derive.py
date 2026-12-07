@@ -139,11 +139,11 @@ class _Structure:
             return cls.__name__.encode() + b"".join(sorted(map(self, value)))
         if isinstance(value, Placeholder):
             return f"named:{value.module}.{value.qualname}".encode()
-        if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType, types.MethodType,
-                              types.ModuleType)):
-            name = value.__name__ if isinstance(value, types.ModuleType) else value.__qualname__
+        if isinstance(value, types.ModuleType):     # (by name only: a recording swaps an engine module's class)
+            return f"module:{value.__name__}".encode()
+        if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType, types.MethodType)):
             owner = self(value.__self__) if isinstance(value, types.MethodType) else b""
-            return f"named:{getattr(value, '__module__', '')}.{name}".encode() + owner
+            return f"named:{getattr(value, '__module__', '')}.{value.__qualname__}".encode() + owner
         head = f"{cls.__module__}.{cls.__qualname__}".encode()
         if cls.__reduce_ex__ is not object.__reduce_ex__ or cls.__reduce__ is not object.__reduce__:
             try:
