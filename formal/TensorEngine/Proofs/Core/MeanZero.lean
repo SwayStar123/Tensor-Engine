@@ -124,7 +124,8 @@ theorem negBy_comp (P Q : Nat → Bool) (xs : List V) :
   | cons x xs ih =>
     simp only [negBy, ih]
     congr 1
-    cases P 0 <;> cases Q 0 <;> simp
+    rcases Bool.eq_false_or_eq_true (P 0) with hp | hp <;>
+      rcases Bool.eq_false_or_eq_true (Q 0) with hq | hq <;> simp [hp, hq]
 
 theorem allSome_length : ∀ (os : List (Option V)) (xs : List V), allSome os = some xs → xs.length = os.length
   | [], xs, h => by simp [allSome] at h; simp [← h]
@@ -144,7 +145,7 @@ theorem allSome_isSome : ∀ os : List (Option V), (∀ o ∈ os, o.isSome = tru
 
 /-- A defined list's entries are its inputs' values. -/
 theorem allSome_get : ∀ (os : List (Option V)) (xs : List V), allSome os = some xs →
-    ∀ i, os[i]? = xs[i]?.map some
+    ∀ i : Nat, os[i]? = (xs[i]?).map some
   | [], xs, h, i => by
     have hx : xs = [] := by simpa [allSome] using h.symm
     subst hx
@@ -209,7 +210,7 @@ theorem fn_negBy_odd (fn : List V → Option V) (n : Nat) (odd : List Nat)
       · subst hi
         simp [hk]
       · have hik : (i == k) = false := by simpa using hi
-        simp [hik]
+        simp [hik, hi]
     rw [hsplit, h _ (by rw [length_negBy, hxs]) k (hsub k (by simp)),
       fn_negBy_odd fn n odd h O (List.nodup_cons.mp hnd).2 (fun k' hk' => hsub k' (by simp [hk'])) xs hxs]
     cases fn xs <;> simp [pow_succ]
