@@ -163,7 +163,8 @@ def Rel.Pos (rel : Rel) (ns : List Nat) (nIn nOut : Nat) (R : Nat → Nat → Pr
 /-- The partner point half a dim away (RoPE's pairs). -/
 def partnerPt (v : Rat) : Rat := if v < 1/2 then v + 1/2 else v - 1/2
 
-/-- What feature relation `f` lets output point `x` (at position `p`) read of input point `y`. -/
+/-- What feature relation `f` lets output point `x` (at position `p`) read of input point `y`. Modelled: a rotation
+    reads its identity link at every p ≠ 0 too (its cos(p·s·f) ≠ 0). -/
 def Feature.Links (f : Feature) (p : Nat) (x y : String → Rat) : Prop :=
   if f.kind = "place" then x f.outDim = f.lo + y f.inDim * (f.hi - f.lo)
   else if f.kind = "prefix" then y f.inDim ≤ x f.outDim

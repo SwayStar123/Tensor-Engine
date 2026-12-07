@@ -1,7 +1,8 @@
 """Side by side: every read transfer, join, seed and extent comparison a derivation makes, by the verified core
 (`tensor_engine.index_maps`) and by the Python read analysis it replaced (`index_maps.py` at ``--ref``, loaded from
-git), with every graph's combined reads, `certified_from` and `uncertified_builds`. A disagreement is a bug on one
-side: the core's answers are proved sound (`Proofs/Core/Reads*.lean`).
+git), with every graph's combined reads, `certified_from` and `uncertified_builds`. A read the core proves more
+certain of (positions, `some`; all else equal) is counted apart, "core narrower" (a narrowing since the twin); any
+other disagreement is a bug on one side: the core's answers are proved sound (`Proofs/Core/Reads*.lean`).
 
     python tools/core_reads_differential.py corpus [MODEL ...]   grid, rank and community-corpus models
     python tools/core_reads_differential.py release              DeepSeek-V4.1 and Kimi K3 (reduced, Adam), Llama
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import types
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
 
@@ -23,35 +25,19 @@ sys.path.insert(0, str(REPO))
 
 from tensor_engine import core, index_maps as new  # noqa: E402
 
-calls, mismatched, seconds = Counter(), Counter(), Counter()
+calls, mismatched, narrower, seconds = Counter(), Counter(), Counter(), Counter()
 examples: dict[str, list[str]] = {}
 _graph = [None]
 
-# the core's narrowings since the replaced module, ported to it: a rotation lags only where its output's parts lack
-# their partners (`Map.rotateLags`)
-_ROTATE = 'any(kind == "rotate" for kind, *_ in m.features)'
-_ROTATE_LAGS = '''
-def _rotate_lags(m, out, x, y):
-    def closed(parts):
-        return all(any(a <= lo and hi <= b for a, b in parts) for part in parts for lo, hi in _partner(part))
-    return any(kind == "rotate" and x.dims.count(i) == 1 and y.dims.count(o) == 1
-               and not closed(_merged((max(a, 0), min(b, 1)) for a, b in dict(out.features).get(o, ((0, 1),))))
-               for kind, o, i, *_ in m.features)
-'''
-
 
 def python_reads(ref: str) -> types.ModuleType:
-    """The replaced module, its memo names moved off the core's, the core's narrowings ported and its data shared
-    with it."""
+    """The replaced module, its memo names moved off the core's and its data shared with it."""
     source = subprocess.run(["git", "show", f"{ref}:tensor_engine/index_maps.py"], cwd=REPO, check=True,
                             capture_output=True, text=True).stdout
     graph = subprocess.run(["git", "show", f"{ref}:tensor_engine/graph.py"], cwd=REPO, check=True,
                            capture_output=True, text=True).stdout
     selected = re.search(r"^def selected_positions.*?(?=^\S)", graph, re.S | re.M).group(0)
-    if source.count(_ROTATE) != 1:
-        sys.exit(f"{ref}: no single rotation lag to port")
-    source = source.replace(_ROTATE, "_rotate_lags(m, out, x, op.output)")
-    source = source.replace(", selected_positions\n", "\n") + "\n\n" + selected + "\n" + _ROTATE_LAGS
+    source = source.replace(", selected_positions\n", "\n") + "\n\n" + selected
     for name in ("position floors", "index reads", "eventual index reads"):
         source = source.replace(f'"{name}', f'"python {name}')
     module = types.ModuleType("tensor_engine._python_index_maps")
@@ -64,13 +50,32 @@ def python_reads(ref: str) -> types.ModuleType:
     return module
 
 
+def _at_least_as_certain(ours, theirs) -> bool:
+    """``ours`` a `Reads` (or a list of them) equal to ``theirs`` but for more certain positions and `some`."""
+    if isinstance(ours, (list, tuple)):
+        return len(ours) == len(theirs) and all(map(_at_least_as_certain, ours, theirs))
+    if not isinstance(ours, new.Reads) or ours.blocks or theirs.blocks or ours.some < theirs.some:
+        return False
+    if replace(ours, must=theirs.must, some=theirs.some, missing=theirs.missing) != theirs:
+        return False
+    if ours.must is None:
+        return theirs.must == frozenset() or theirs.must is None and ours.missing <= theirs.missing
+    return theirs.must is not None and ours.must >= theirs.must
+
+
 def _same(kind: str, ours, theirs, where) -> None:
     calls[kind] += 1
-    if ours != theirs:
+    if ours == theirs:
+        return
+    label = kind
+    if _at_least_as_certain(ours, theirs):
+        narrower[kind] += 1
+        label = f"core narrower: {kind}"
+    else:
         mismatched[kind] += 1
-        examples.setdefault(kind, [])
-        if len(examples[kind]) < 5:
-            examples[kind].append(f"{where}\n    core:   {ours}\n    python: {theirs}")
+    examples.setdefault(label, [])
+    if len(examples[label]) < 5:
+        examples[label].append(f"{where}\n    core:   {ours}\n    python: {theirs}")
 
 
 def install(py: types.ModuleType) -> None:
@@ -179,6 +184,7 @@ def main() -> int:
     corpus(args.models) if args.what == "corpus" else release()
     print("calls:", dict(calls))
     print("mismatches:", dict(mismatched))
+    print("core narrower:", dict(narrower))
     print("seconds:", {k: round(v, 2) for k, v in seconds.items() if not k.startswith("derive ")})
     for kind, found in examples.items():
         print(f"--- {kind}")

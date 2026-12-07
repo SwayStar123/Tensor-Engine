@@ -119,7 +119,8 @@ def test_concatenating_an_empty_cache_is_the_identity():
 
 
 def test_grouped_query_heads_copied_per_query_head():
-    """transformers' ``repeat_kv``: each of width / 8 key heads copied to the 2 query heads of its group."""
+    """transformers' ``repeat_kv``: each of width / 8 key heads copied to the 2 query heads of its group; the copies'
+    source is laid out at the runtime position extent, so it executes at other lengths."""
     class Grouped(_Block):
         def __init__(self, width):
             super().__init__(width, Grouped.attend)
@@ -135,6 +136,10 @@ def test_grouped_query_heads_copied_per_query_head():
 
     traced = trace(Grouped, TOKENS, (8, 16), {"x": "BTF"})
     assert "expand" in _kinds(traced)
+    (source,) = [op for op in traced.graph.ops if op.output.name.endswith("_copies_source")]
+    assert ("input", "x", 1) in source.attrs["physical_shape"] and 4 not in source.attrs["physical_shape"]
+    for positions in (1, 3, 6):
+        _check_at(Grouped(8), (torch.randn(2, positions, 8),), traced)
 
 
 def test_copies_over_a_runtime_extent_stay_ambiguous():

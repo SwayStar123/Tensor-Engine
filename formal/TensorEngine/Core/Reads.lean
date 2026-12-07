@@ -688,8 +688,7 @@ def Map.active (mp : Map) (xDims yDims : List String) : List Feature :=
 def partnerClosed (ps : Parts) : Bool :=
   (ps.flatMap partner).all fun (lo, hi) => ps.any fun (a, b) => a ≤ lo && hi ≤ b
 
-/-- A rotation reading partners outside its output's parts: at position 0 (the identity) it reads fewer, so no read
-    is certain there. -/
+/-- A rotation whose read parts miss their partners reads fewer at position 0 (the identity): lag it. -/
 def Map.rotateLags (mp : Map) (out : Flat) (xDims yDims : List String) : Bool :=
   (mp.active xDims yDims).any fun f => f.kind == "rotate" && !partnerClosed (outParts out f.outDim)
 
