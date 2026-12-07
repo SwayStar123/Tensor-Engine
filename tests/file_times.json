@@ -12885,6 +12885,9 @@
    "test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer1]": 46.7
   }
  },
+ "tests/test_regular_update.py": {
+  "fast": 15.5
+ },
  "tests/test_relative.py": {
   "fast": 40.3
  },
