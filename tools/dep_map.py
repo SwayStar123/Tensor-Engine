@@ -310,6 +310,7 @@ class Recorder:
             outcome = dep_map_derive.outcome_digest(raised, value, args, kwargs)
             if os.environ.get("DEP_MAP_DUMP") and blob is not None:
                 dumped = dep_map_derive.encode((raised, value, args, kwargs))
+                Path(f"/tmp/dbg/out_{key[:10]}.pkl").write_bytes(dumped)
                 again = dep_map_derive.outcome_digest(*pickle.loads(dumped))
                 if again != outcome:
                     sys.path.insert(0, "/home/user/ts")
