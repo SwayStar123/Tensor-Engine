@@ -631,15 +631,15 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     "The exact init moment of W x requires the weight row to be independent of its input vector (or the joint "
     "second products to factorise). A noncoherent contraction proves neither this independence nor CLT-sized "
     "fluctuations: even functions of a reused weight can retain dependence. Decided at a use whose W is a random "
-    "draw x does not depend on (`measurable.independent_of_weight`).",
+    "draw x does not depend on, x not grown from a zero init (`measurable.independent_where_read`).",
     consequence=("linear_init_forward",),
 )
 
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "
-    "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on "
-    "(`measurable.independent_of_weight`): there the reading is exact.",
+    "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on, x not grown from a "
+    "zero init (`measurable.independent_where_read`): there the reading is exact.",
     consequence=("linear_init_forward",),
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )

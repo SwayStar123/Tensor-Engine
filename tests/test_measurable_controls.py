@@ -84,3 +84,119 @@ def test_spread_routing_control_relu_scores_can_select_a_zero_normaliser():
         assert abs(nan.mean().item() - 0.25) <= _nan_share_band(n, vocab, nan.numel(), tests=2), (n, nan.mean().item())
     route = next(op for op in graph().ops if op.kind == "route")
     assert SPREAD_ROUTING in of(route).stated(route)
+
+
+def _read_past_bias(biased: bool, n: int, seeds: range):
+    """x -> W1 (+ b, zero-init, if ``biased``) -> W2, its derivation and the executed ms(W2 h) over the CLT reading
+    k^2 s^2 n ms(h), pooled over seeds, after the bias steps once along its gradient (W2^T g summed over the batch) to
+    the size of h at init (the grown size the rules read it at: `Facts.grown`)."""
+    from tensor_engine.calculus import SGD
+    from tensor_engine.graph import Graph
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    din, w, out = g.dim("din", width=1), g.dim("w", width=1), g.dim("out")
+    h = g.linear(g.input("x", din, encoding="dense"), w, "W1")
+    h = g.bias(h, "b") if biased else h
+    y = g.linear(h, out, "W2")
+    g.loss(y)
+    d = derive_for(g, SGD)
+    num = den = 0.0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        m = GraphModel(g, d, parameterize(d, SGD), Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
+        xs = torch.randn(8, 1, n, dtype=torch.float64)
+        logits, rec = m(None, inputs={"x": xs}, record=True)
+        (logits[0] * torch.randn_like(logits[0])).sum().backward()
+        if biased:
+            with torch.no_grad():
+                b = dict(m.named_parameters())["params.b__0"]
+                b -= b.grad * rec[h.name][0].pow(2).mean().sqrt() / b.grad.pow(2).mean().sqrt()
+        with torch.no_grad():
+            _, rec = m(None, inputs={"x": xs}, record=True)
+        num += rec["W2"][0].pow(2).mean().item()
+        den += m.factor(y.producer) ** 2 * m.weight_std(y.producer) ** 2 * n * rec[h.name][0].pow(2).mean().item()
+    return d, num / den
+
+
+def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
+    """x -> W1 -> + b (zero init) -> W2: b is read at the size it grows to, built through W2^T, so W2 h is not a CLT sum:
+    executed after one step, ms(W2 h) over the CLT reading grows ~n / 8. W2 is not independent of its input where the
+    rules read it (`measurable.independent_of_weight` refuses a grown input): `random forward independence` and
+    `vanishing Z-dot` stay stated. Control: without the bias both are decided and the statistic reads 1."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    premises = {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name}
+    for biased in (True, False):
+        d, _ = _read_past_bias(biased, 32, range(1))
+        assert (premises <= {s.name for s in d.stated}) is biased, biased
+        assert (premises <= {x.name for x in d.decided if "W2" in x.reason}) is not biased, biased
+    small, large = (_read_past_bias(True, n, range(5))[1] for n in (32, 256))
+    assert small > 2 and large > 4 * small, (small, large)
+    for n in (32, 256):
+        ratio = _read_past_bias(False, n, range(20))[1]
+        assert abs(ratio - 1) < 0.3, (n, ratio)
+
+
+def test_evaluate_reads_a_parameter_given_no_init_scale_as_zero():
+    """`solve.evaluate` with W1's sigma None evaluates W1 zero at init, as its rows read it: h = W1 x is then grown, and
+    W2's forward premises stay stated, as they do in the derivation of W1 zero-initialised."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    from tensor_engine.graph import Graph
+    from tensor_engine.solve import Assumptions, ParamScales, evaluate
+    premises = {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name}
+    stated = []
+    for zero_init in (False, True):
+        g = Graph()
+        din, w, out = g.dim("din", width=1), g.dim("w", width=1), g.dim("out")
+        g.loss(g.linear(g.linear(g.input("x", din, encoding="dense"), w, "W1", zero_init=zero_init), out, "W2"))
+        d = derive_for(g, ADAM)
+        scales = {n: ParamScales(None if n == "W1" else r.sigma, r.mu) for n, r in d.params.items()}
+        stated.append(({s.name for s in d.stated}, {s.name for s in evaluate(g, scales, Assumptions(),
+                                                                              d.evaluated_factors).stated}))
+    assert not premises & stated[0][0] and premises <= stated[1][0] and premises <= stated[0][1], stated
+
+
+def _score_ratio(zero_query: bool, n: int, seeds: range):
+    """scores = contract(Wq x, Wk x) under SGD (Wq zero-init and stepped once if ``zero_query``): the derivation, and
+    the executed ms(scores) over the product-law reading k^2 n ms(q) ms(k), pooled over seeds."""
+    from tensor_engine.calculus import SGD
+    from tensor_engine.graph import Graph
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd", width=1)
+    x = g.input("x", d, encoding="dense")
+    q, k = g.linear(x, hd, "Wq", zero_init=zero_query), g.linear(x, hd, "Wk")
+    scores = g.contract(q, k, over=hd, name="scores", scale=None)
+    g.loss(scores)
+    derived = derive_for(g, SGD)
+    num = den = 0.0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        m = GraphModel(g, derived, parameterize(derived, SGD), Shape({"d": n, "hd": n}, {"width": 1.0}, {})).double()
+        xs = torch.randn(4, 8, n, dtype=torch.float64)
+        if zero_query:
+            out = m(None, inputs={"x": xs})[0]
+            out = out[0] if isinstance(out, (tuple, list)) else out
+            (out * torch.randn_like(out)).sum().backward()
+            with torch.no_grad():
+                dict(m.named_parameters())["params.Wq__0"].sub_(0.1 * dict(m.named_parameters())["params.Wq__0"].grad)
+        with torch.no_grad():
+            _, rec = m(None, inputs={"x": xs}, record=True)
+        num += rec["scores"][0].pow(2).mean().item()
+        den += m.factor(scores.producer) ** 2 * n * rec["Wq"][0].pow(2).mean().item() * rec["Wk"][0].pow(2).mean().item()
+    return derived, num / den
+
+
+def test_a_grown_operand_keeps_the_contraction_product_law_stated():
+    """A zero-init query is read at the size it grows to, built through the key's weights, so the scores are not the
+    product-law CLT sum: after one step ms(scores) / k^2 n ms(q) ms(k) grows ~n / 8. The premise stays stated there
+    (`contract._distinct_sources` refuses a grown operand). Control: with Wq a fresh draw it is decided and reads 1."""
+    from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW as LAW
+    (d, small), (_, large) = (_score_ratio(True, n, range(5)) for n in (32, 256))
+    assert LAW.name in {s.name for s in d.stated} and LAW.name not in {x.name for x in d.decided}
+    assert small > 2 and large > 4 * small, (small, large)
+    for n in (32, 256):
+        d, ratio = _score_ratio(False, n, range(20))
+        assert LAW.name in {x.name for x in d.decided} and LAW.name not in {s.name for s in d.stated}
+        assert abs(ratio - 1) < 0.3, (n, ratio)

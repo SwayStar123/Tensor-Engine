@@ -2353,3 +2353,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **A zero-init bias no longer decides `random forward independence` (port of #301's fix, 2026-12-07).** `measurable`
+  marks tensors read at a grown size (`Facts.grown`: exactly zero at init, a zero-init parameter's use, or downstream of
+  one); the linear forward certificates (`independent_where_read`), `symmetric_input` and the contraction product-law
+  certificate refuse them, and `evaluate` reads a parameter given no init scale as zero. Executed: x -> W1 -> +b -> W2
+  after one step reads ms(W2 h) ~n / 8 times the CLT reading (`tests/test_measurable_controls.py`). Conservative (a
+  zero-init source marks its whole downstream) and zero-init only: a drawn weight whose update outgrows its draw is not
+  marked.

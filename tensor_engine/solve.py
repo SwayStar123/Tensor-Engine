@@ -6713,7 +6713,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
     absorption.refresh(graph)
-    with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
+    # the graph is unchanged from here; a parameter given no init scale is zero at init (as `_resolved` reads it)
+    zero = {name: "zero" for name, s in scales.items() if s.sigma is None}
+    with nullcontext() if memoized_state() is not None else memoized(zero):
         return _evaluate(graph, scales, assumptions, factors, unsettled)
 
 
