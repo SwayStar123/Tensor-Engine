@@ -187,6 +187,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `vanishing Z-dot`) and by noise reads (`unbuilt change independence`), so per-claim credit needs per-read credit
     or those reads on another claim; `equicorrelated_sum` needs the reductions' aligned c typed as an upper bound (#575);
     `linear_backward_random` rests on gradient independence.
+    Open: onset's premises reach no derivation's stated list: `Orders.stated` (`TRANSIENT_PROPAGATION`, its
+    backward regimes) and its states' forward regimes (`solve.state`). readout_stack* read `unbuilt change
+    independence` there only (a step before a gradient is live reads its change unbuilt).
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step

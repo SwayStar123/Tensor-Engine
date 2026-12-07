@@ -421,9 +421,9 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "W-independent gradients; its use in training, where gradients depend on W, is an "
                "assumption. For rho_d = kappa r^d (d >= 1), 0 <= r < 1, "
                "K_a = 1 + 2 kappa a r/(1-a r). "
-               "No decay holds a radius below the long-run step: by (a), (d) r*^2 = step^2 / (1 - a^2) >= step^2, so "
-               "the engine reads step / radius <= 1 only (exponent <= 0), where (b) pins eta lambda on both sides: "
-               "eta U < r0 along a negative exponent, and at exponent 0 the base-constant condition 0 < lr wd < 1 "
+               "Read off (a), not a proved part: no decay holds a radius below the step, as by (a) "
+               "r*^2 = eta^2 U^2 / (1 - a^2) >= (eta U)^2 (by (d) the same with the step eta U sqrt(K)), so the "
+               "engine reads step / radius <= 1 only; (b) covers eta U < r0, exponent 0 rests on 0 < lr wd < 1 "
                "(assumptions.DECAY_STEP_STATIONARITY). "
                "Exponent reading: the radius is the weight's entry scale sigma and step = eta U sqrt(K), the "
                "long-run step; U sqrt(K) is the total update contribution (TUC; Kosson et al.) norm for linear "
@@ -500,7 +500,8 @@ CLAIMS: tuple[Claim, ...] = (
     WEIGHT_DECAY_EQUILIBRIUM,
 )
 
-# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
+# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check; the witness is
+# part (a)'s only
 EXTRA_THEOREMS: tuple[str, ...] = ("weight_decay_equilibrium_nonvacuous",)
 
 # the claims, exported by name from `tensor_engine.claims`

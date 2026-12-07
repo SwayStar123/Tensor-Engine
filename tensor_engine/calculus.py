@@ -310,6 +310,7 @@ class Optimizer:
             return lr
         radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init at or above it to hold
+        # ratio 1 is r*^2 = step^2 / (1 - a^2) at its limit a -> 0: the largest step / radius any decay holds
         ratio = (r.mu - r.sigma).min(ONE) if radius == "init" and r.sigma is not None else ONE
         return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
 

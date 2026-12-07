@@ -654,7 +654,6 @@ def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit
         step_constants(model, ADAM, seq_len=4, betas=DEFAULT_BETAS)
 
 
-
 @pytest.mark.parametrize("graph, assumptions", [
     (dropout_mlp(), Assumptions()), (dropout_stack(1, per="example"), Assumptions()),
     (dropout_mlp(dropout=False), Assumptions(propagation=Propagation(default=None)))],
@@ -666,4 +665,5 @@ def test_a_read_through_an_init_weight_of_an_unbuilt_change_states_its_independe
 
 
 def test_a_derivation_with_every_change_built_does_not_state_unbuilt_independence():
+    """The premise is stated only where such a read runs: without dropout every change is built (the derived shares)."""
     assert UNBUILT_CHANGE_INDEPENDENCE not in derive_for(dropout_mlp(dropout=False), ADAM).stated

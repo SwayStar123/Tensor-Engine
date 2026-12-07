@@ -1,8 +1,9 @@
 /- Proof of the claim `weight_decay_equilibrium` (area Schedules, `tensor_engine/claims/schedules.py`): weight decay from
    the principle "equilibrium radius = the weight's own scale". (a) the exact norm recursion of coupled decay with
    orthogonal updates of constant norm and its limit, (b) the decay that puts the equilibrium at a given radius and its
-   two-sided bound, (c) on a sphere coupled decay is a pure lr rescaling; (a)'s hypotheses hold off the equilibrium
-   (`weight_decay_equilibrium_nonvacuous`). Imported by `Proofs/Schedules.lean`. -/
+   two-sided bound, (c) on a sphere coupled decay is a pure lr rescaling; (a)'s premises (`SchedWd.PartAPremises`)
+   hold off the equilibrium (`weight_decay_equilibrium_nonvacuous`, part (a) only). Imported by
+   `Proofs/Schedules.lean`. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Analysis.InnerProductSpace.Basic
 import Mathlib.Analysis.Complex.Basic
@@ -22,15 +23,20 @@ lemma norm_step {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (a 
     Real.norm_eq_abs, Real.norm_eq_abs, mul_pow, mul_pow, sq_abs, sq_abs]
   ring
 
+/-- Part (a)'s premises, once: `part_a` and `weight_decay_equilibrium_nonvacuous` read them, and `identity` checks them
+against the generated claim. -/
+def PartAPremises {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E) : Prop :=
+  (∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t) ∧
+  (∀ t, inner ℝ (W t) (u t) = 0) ∧
+  (∀ t, ‖u t‖ = U) ∧
+  0 < η * wd ∧ η * wd < 2
+
 theorem part_a : ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),
-    (∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t) →
-    (∀ t, inner ℝ (W t) (u t) = 0) →
-    (∀ t, ‖u t‖ = U) →
-    0 < η * wd → η * wd < 2 →
+    PartAPremises η wd U W u →
     (∀ t : ℕ, ‖W t‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)
         = (1 - η * wd) ^ (2 * t) * (‖W 0‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2))) ∧
     Tendsto (fun t => ‖W t‖ ^ 2) atTop (𝓝 (η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2))) := by
-  intro E _ _ η wd U W u hW horth hU h0 h2
+  intro E _ _ η wd U W u ⟨hW, horth, hU, h0, h2⟩
   set q := 1 - η * wd with hq
   set c := η ^ 2 * U ^ 2 / (1 - q ^ 2) with hc
   have hq2 : q ^ 2 < 1 := by nlinarith
@@ -313,7 +319,7 @@ theorem part_d :
   exact hlim
 
 theorem identity : weight_decay_equilibrium_identity :=
-  ⟨part_a, part_b, part_c, part_d⟩
+  ⟨fun η wd U W u hW horth hU h0 h2 => part_a η wd U W u ⟨hW, horth, hU, h0, h2⟩, part_b, part_c, part_d⟩
 
 theorem scaling : weight_decay_equilibrium_scaling := by
   intro N q l hN
@@ -346,18 +352,15 @@ lemma witW_ne_zero : ∀ t, witW t ≠ 0
 
 end SchedWd
 
-/-- Part (a)'s hypotheses hold with a nonzero step and a start off the equilibrium: in ℂ, eta = 1, wd = 1/2,
-U = sqrt 3 / 2, |W 0|^2 = 4 against r*^2 = 1, every update i (U / |W|) W orthogonal to W. -/
+/-- Part (a)'s premises (`SchedWd.PartAPremises`, the ones `identity` checks against the claim) hold with a nonzero
+step and a start off the equilibrium: in ℂ, eta = 1, wd = 1/2, U = sqrt 3 / 2, |W 0|^2 = 4 against r*^2 = 1, every
+update i (U / |W|) W orthogonal to W. Part (a) only. -/
 theorem weight_decay_equilibrium_nonvacuous :
-    ∃ (η wd U : ℝ) (W u : ℕ → ℂ),
-      (∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t) ∧
-      (∀ t, inner ℝ (W t) (u t) = 0) ∧
-      (∀ t, ‖u t‖ = U) ∧
-      0 < η * wd ∧ η * wd < 2 ∧ 0 < U ∧
+    ∃ (η wd U : ℝ) (W u : ℕ → ℂ), SchedWd.PartAPremises η wd U W u ∧ 0 < U ∧
       ‖W 0‖ ^ 2 ≠ η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) := by
   refine ⟨1, 1 / 2, SchedWd.witU, SchedWd.witW,
     fun t => Complex.I * ((SchedWd.witU / ‖SchedWd.witW t‖ : ℝ) : ℂ) * SchedWd.witW t,
-    ?_, ?_, ?_, by norm_num, by norm_num, ?_, ?_⟩
+    ⟨?_, ?_, ?_, by norm_num, by norm_num⟩, ?_, ?_⟩
   · intro t
     simp only [SchedWd.witW, Complex.real_smul, one_smul]
     push_cast

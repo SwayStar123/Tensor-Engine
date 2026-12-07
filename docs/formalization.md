@@ -422,7 +422,8 @@ Statement review (what each says; what it does not):
   equilibrium at a given radius with its two-sided bound, the sphere lr-rescaling identity, and the correlated-step
   limit derived from the vector recurrence plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
   assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
-  `U sqrt(K)` step size. `Optimizer.weight_decay` reads it
+  `U sqrt(K)` step size. `Optimizer.weight_decay` reads it. `weight_decay_equilibrium_nonvacuous` (2026-12-07):
+  part (a)'s premises (`SchedWd.PartAPremises`, shared with `part_a`) hold off the equilibrium; part (a) only
 - [x] decay coherence (P46, 2026-11-10; `Proofs/Decay.lean`): `decay_tangent_momentum` (scale invariance gives tangent
   gradients; one-pole linear momentum at fixed beta in [0, 1) with |m_t|^2 -> U^2, or its expectation, has
   K = (1+a beta)/(1-a beta), proved per use as `DECAY_EQUILIBRIUM_TANGENT`; exact witness in ℂ),

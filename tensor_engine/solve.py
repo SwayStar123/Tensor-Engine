@@ -7090,7 +7090,35 @@ def _with_issues(derivation, issues: list[str]):
     return out
 
 
-def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
+# the contexts every `_sweep` inside an evaluation returns (`_swept_contexts`): their regimes are its stated ones
+_SWEPT: ContextVar[list | None] = ContextVar("_swept", default=None)
+
+
+@contextmanager
+def _swept_contexts():
+    """The contexts every `_sweep` run inside returns, so none of their regimes (`_pass`, `_regimes_into`) is dropped:
+    read them once the passes on them are done (`_swept_regimes`)."""
+    contexts: list = []
+    token = _SWEPT.set(contexts)
+    try:
+        yield contexts
+    finally:
+        _SWEPT.reset(token)
+
+
+def _swept_regimes(contexts: list) -> tuple:
+    return tuple(dict.fromkeys(regime for ctx in contexts for regime in ctx.regimes))
+
+
+def _sweep(*args, **kwargs):
+    """`_swept`, its context handed to the open `_swept_contexts`."""
+    out = _swept(*args, **kwargs)
+    if (contexts := _SWEPT.get()) is not None:
+        contexts.append(out[0])
+    return out
+
+
+def _swept(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
            sweeps: int | None = None, weak: tuple | None = None, ceiling: dict | None = None,
            held: dict | None = None):
@@ -7467,12 +7495,14 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
-    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
-        return _resolved(graph, scales, assumptions, factors, unsettled, limit)
+    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}), _swept_contexts() as swept:
+        return _resolved(graph, scales, assumptions, factors, unsettled, limit, swept)
 
 
 def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-              unsettled: bool, limit: Callable | None) -> Derivation:
+              unsettled: bool, limit: Callable | None, swept: list) -> Derivation:
+    """``swept``: the contexts of the sweeps run here (`_swept_contexts`): the main one, the refined attained changes',
+    each block's earliest layer's; their regimes are stated."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
@@ -7577,7 +7607,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    decided=_latent_decided(graph, assumptions, change, ctx.required),
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
-                   stated=_stated(graph, assumptions, change, ctx.required) + ctx.regimes
+                   stated=_stated(graph, assumptions, change, ctx.required) + _swept_regimes(swept)
                    + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + tuple(coherent_copies_stated(c) for c in coherent_copy_sums(graph, assumptions))
@@ -7774,6 +7804,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     ``forward_at`` the same at the earliest layer (`earliest_layer`), whose copies' parameters are at ``earliest``
     (default ``scales``: grown as the representative's)."""
     forward = d.forward if forward is None else forward
+    # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
@@ -7817,6 +7848,7 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
     source of change off), every tensor at its trained scale (`Derivation.trained`) and the copies at their trained
     deviations (`state`'s sweep)."""
     a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
+    # no regime stated: a seeded-escape lint's path, no coefficient read off it
     ctx = _sweep(d.graph, d.scales, a, d.evaluated_factors, forward=d.forward)[0]
     if not ctx.settled:
         raise DerivationError(f"path change of {name}: its training-scale sweep did not settle: "
@@ -8563,6 +8595,7 @@ def _fixed_point(along):
     """(streams, copy deviations, context, rows) of the unprobed sweep on the ray ``along``, checked to be a fixed
     point of one hop (`_hop`)."""
     with rule_memo.scope(fresh=True):
+        # no regime stated: the crossover reach re-runs the derivation's own sweep (its regimes stated by `_resolved`)
         ctx, _, _, streams = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors)
         start = (streams, ctx.deviations)
         *again, rows = _hop(along, start, ctx)
@@ -8576,6 +8609,7 @@ def _hop(along, state: tuple, like):
     rows)."""
     streams, deviations = state
     graph, scales = along.graph, along.scales
+    # no regime stated: a probe's hop (`_reach`), a diagnostic resting on `crossover.CROSSOVER_PROBE`
     ctx, fwd, change, streams = _pass(graph, scales, along.assumptions, along.evaluated_factors, None, deviations,
                                       None, like, streams, (like.weak_params, like.unattained))
     deviations = _trained_deviations(graph, copies.flows(graph), fwd, change, scales, ctx,
@@ -8636,6 +8670,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
     token = _PROBE.set(probe)
     try:
         with rule_memo.scope(fresh=True):
+            # no regime stated: a probed sweep (`_reach`), a diagnostic resting on `crossover.CROSSOVER_PROBE`
             ctx, fwd, change, _ = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors,
                                          sweeps=sweeps)
     finally:
