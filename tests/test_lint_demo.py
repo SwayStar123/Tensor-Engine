@@ -176,6 +176,13 @@ GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", M
 # raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
 SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), GLM_ROTARY, HELD_ROUTER,
                    *GLM_FINDINGS[3:], *undetermined(GLM_DENSE, (*EXPERTS, ROUTER))]
+# MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj; the rotary
+# parts joined to the others as GLM's (q_proj cut at its concats); the latent's path also passes a read not placed
+DEEPSEEK_ATTENTION = sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj"))
+DEEPSEEK_ROTARY = ("one_sided", tuple(MOE_LAYER + p for p in (
+    "input_layernorm.weight", "self_attn.kv_a_layernorm.weight", "self_attn.kv_a_proj_with_mqa.weight",
+    "self_attn.q_proj.weight")), "cut at concat 'cat_2', concat 'key_states_1', concat 'query_states'")
+DEEPSEEK_FINDINGS = [*DEEPSEEK_ATTENTION[:2], DEEPSEEK_ROTARY, *DEEPSEEK_ATTENTION[2:]]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_llama_target": [("finite_width", (p,)) for p in LLAMA_WIDE],
@@ -207,8 +214,7 @@ EXPECTED = {
     "hf_qwen3_moe_normalized_experts": normalized_experts(QK_NORM_ONE_SIDED),
     "hf_olmoe_experts": [OLMOE_PADDING, *raw_experts()],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts()],
-    # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
-    "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
+    "hf_deepseek_v3": DEEPSEEK_FINDINGS,
     "hf_glm4_moe": GLM_FINDINGS,
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,

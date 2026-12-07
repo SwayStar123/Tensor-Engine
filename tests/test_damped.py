@@ -617,8 +617,13 @@ def test_wave_7s_eps_cases_and_their_controls_pass(case):
     """Wave 7's eps cases, each a blind loss, and their controls: N1 (paths cancelling at init), N2 (SOAP's fused
     matrix) and N3 (a pre-stack parameter's depth reading) pass, as do the controls (a single-path loss, Muon,
     Shampoo and per-slice Adam on the fused matrix, a mean read): the production gate, at the run's every test, fails
-    and leaves unresolved no damped row."""
+    no damped row and leaves unresolved only those behind a positions concat (N3's class token joined to the
+    embeddings): a part's slice of the cotangent is bounded only above there (`concat.alike_slices`: nothing derives
+    the readers' rows alike; the class token's slice has the readout's direct path, the others' only attention's), so
+    their eps, sized on that reading, is undetermined."""
+    behind = wave7_cases.behind_position_concats(case)
     for checks in wave7_cases.checks(case).values():
         damped = [c for c in checks if c.quantity == "damped"]
         failing, unresolved = validate.gate(damped, SMALL_SIZES, ERROR_RATE / n_tests(checks))
-        assert damped and failing == [] and unresolved == []
+        assert damped and failing == [] and unresolved == [str(c) for c in damped if c.name in behind]
+        assert all("only bounds above" in row for row in unresolved)
