@@ -461,7 +461,8 @@ def zero_set(d) -> dict:
 @contextmanager
 def memoized(init: dict):
     """Within it (one derive, the graph unchanged), `init_provenance` and `correlated_operands` run once per graph, for
-    the parameters ``init`` zeroes."""
+    the parameters ``init`` zeroes. Op attributes are frozen inside it (`refreshing` checks only those a refresh writes);
+    its memos (`once_in_scope`) hold their keys' objects, per-ray `Graph.along` copies included, until it exits."""
     token = _memo.set({"init": init})
     try:
         yield
@@ -498,12 +499,18 @@ def refreshing(graph: Graph, attrs: tuple[str, ...]):
     if id(graph) not in seen and not any(id(x) in seen for op in graph.ops for x in (op, op.output, *op.inputs)):
         yield
         return
-
-    def held() -> list:
-        return [{a: op.attrs[a] for a in attrs if a in op.attrs} for op in graph.ops]
-    before = held()
+    before = _held_attrs(graph, attrs)
     yield
-    if held() != before:
+    _refreshed(graph, attrs, before)
+
+
+def _held_attrs(graph: Graph, attrs: tuple[str, ...]) -> list[dict]:
+    return [{a: op.attrs[a] for a in attrs if a in op.attrs} for op in graph.ops]
+
+
+def _refreshed(graph: Graph, attrs: tuple[str, ...], before: list[dict]) -> None:
+    """Refuse a refresh that left ``graph``'s op attributes ``attrs`` other than ``before`` (`refreshing`)."""
+    if _held_attrs(graph, attrs) != before:
         raise RuntimeError(f"a refresh changed the ops' {', '.join(attrs)} inside a memoized derive that read them")
 
 

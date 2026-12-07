@@ -329,15 +329,15 @@ class _Entry:
 
 
 def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
-    """(the frozen terms of a recorded call to which ``ctx`` gives the same reads, its effects replayed, None), else
-    (None, ``compute(view)``), recorded if it read nothing else of the context. ``held``: the assumptions' `token` the
+    """(True, the frozen terms of a recorded call to which ``ctx`` gives the same reads, its effects replayed), else
+    (False, ``compute(view)``), recorded if it read nothing else of the context. ``held``: the assumptions' `token` the
     key holds by id; ``emitting``: the call sets the context's emitted terms (a delta rule's)."""
     memo = _MEMO.get()
     _restart_at(MAX_KEYS, memo, _POOL.get())      # a sweep that does not settle keys every pass anew
     entries = memo.setdefault(key, [])
     for entry in entries:
         if entry.logs.replayable() and entry.holds(ctx):
-            return entry.replay(ctx), None
+            return True, entry.replay(ctx)
     view = _View(ctx)
     try:
         terms, logs = recorded(lambda: compute(view))
@@ -348,7 +348,7 @@ def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
     if view.complete:
         entries.append(_Entry(held, tuple(view.reads), tuple(view.effects), _pooled_logs(logs),
                               view.channel, _frozen(view.emitted) if emitting else None, freeze(terms)))
-    return None, terms
+    return False, terms
 
 
 def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
@@ -360,8 +360,8 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     held = token(ctx.assumptions)
     key = _delta_key(op, held, ctx, xs, change, live, frozen)
-    replayed, terms = _call(key, held, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
-    return terms if replayed is None else {c: list(by) for c, by in replayed}
+    hit, terms = _call(key, held, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
+    return {c: list(by) for c, by in terms} if hit else terms
 
 
 def _delta_key(op, held, ctx, xs: list, change: dict, live, frozen) -> tuple:
@@ -378,10 +378,10 @@ def typed_delta(typed, op, xs: list, change: dict, live, frozen, ctx, zero_inits
         return typed(ctx)
     held = token(ctx.assumptions)
     key = ("typed", zero_inits, requirement_read()) + _delta_key(op, held, ctx, xs, change, live, frozen)
-    replayed, found = _call(key, held, ctx, typed, _frozen_typed, False)
-    if replayed is None:
+    hit, found = _call(key, held, ctx, typed, _frozen_typed, False)
+    if not hit or found is None:
         return found
-    kind, parts, tagged = replayed
+    kind, parts, tagged = found
     return kind(*({c: list(by) for c, by in part} for part in parts), tagged)
 
 
@@ -398,6 +398,6 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
         return compute(op, xs, p, ctx)
     held = token(ctx.assumptions)
     key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
-    replayed, terms = _call(key, held, ctx, lambda view: compute(op, xs, p, view),
-                            lambda found: _pooled(("forward", exact_key(found)), tuple(found)), False)
-    return terms if replayed is None else list(replayed)
+    hit, terms = _call(key, held, ctx, lambda view: compute(op, xs, p, view),
+                       lambda found: _pooled(("forward", exact_key(found)), tuple(found)), False)
+    return list(terms) if hit else terms
