@@ -62,10 +62,11 @@ from . import finite_width, fork_locks, roles, rule_memo
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK,
                           PREMISE_CHECKS, SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, Assumptions, DataLaw, GradientScale,
-                          SpectralProbe, Stated, Structure)
+                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
+                          Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
+from .class_parts import class_bounds
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
@@ -2374,31 +2375,28 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
                  else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
     first, grads = _evidenced(first, executed), _evidenced(grads, executed)
-    original, derived = d, _evidenced(d, executed)     # ``original`` keeps the class parts' readings across calls
+    derived = _evidenced(d, executed)
     d = held_reading(derived)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
 
-    def read(optimizer, through: int, parts: bool) -> tuple:
+    def read(optimizer, through: int) -> tuple:
         """(change rows, their delta-kind unsoundness and crossings, why unread, the rows its eps damping crosses:
-        `first_step_eps_crossed`, with ``parts`` the rows whose class parts meet where base constants put them:
-        `class_meetings`): step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
-        reading, why, eps_damped, met = d, None, {}, {}
+        `first_step_eps_crossed`): step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
+        reading, why, eps_damped = d, None, {}
         if optimizer is not None:
             try:
                 reading = _evidenced(first_step_reading(derived, optimizer)[1], executed)    # re-derived
                 eps_damped = first_step_eps_crossed(derived, optimizer, axis, ratios)
             except UNSOLVED as error:
                 why = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
-        if parts and why is None and any(quantity == "delta" for quantity, _ in keys):
-            met = class_meetings(original, axis, ratios, optimizer, budget=own_row_budget)
         return (reading, {k: v for k, v in reading.unsound_along(ray).items() if k[0] == "delta"},
                 {k: c for k, c in reading.crossed_along(axis, ratios, step=through, tolerance=SMALL_SIZES).items()
-                 if k[0] == "delta"}, why, eps_damped, met)
+                 if k[0] == "delta"}, why, eps_damped)
 
     # the change rows measured through ``step``, and the class probes' (step 1 in every run)
-    readings = {False: read(executed.stepped, step, True), True: read(executed.probed, 1, False)}
+    readings = {False: read(executed.stepped, step), True: read(executed.probed, 1)}
     changes = readings[False][0]
     sources = ((first, ("forward",)), (grads, ("grad", "param")))
     unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
@@ -2406,6 +2404,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
     one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped)
+    if readings[False][3] is None and any(quantity == "delta" for quantity, _ in keys):
+        # a row several classes' parts sum is open below down to its least part (`class_parts`)
+        at = derived.scales if executed.stepped is None else first_step_reading(derived, executed.stepped)[0]
+        for key, bound in class_bounds(changes, at, axis).items():
+            one_sided[key] = _merged(key, one_sided[key], bound, axis) if key in one_sided else bound
     damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
     # the damped rows measured, those the caller left out, and those left unread for differing units at roundoff
     # (`_mixed_roundoff`)
@@ -2496,7 +2499,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
         rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
                 else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
-        _, delta_unsound, delta_crossed, change_unread, eps_damped, met = readings[quantity in STEP_QUANTITIES]
+        _, delta_unsound, delta_crossed, change_unread, eps_damped = readings[quantity in STEP_QUANTITIES]
         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
             checks.append(undetermined(f"its derived exponent rests on rule requirements violated along {axis}, so "
                                        f"bounds nothing: {violated}"))
@@ -2511,9 +2514,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             checks.append(undetermined(
                 f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why)))
-            continue
-        if quantity == "delta" and key in met:
-            checks.append(undetermined(f"its class parts meet at no derived size along {axis}: {met[key]}"))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
@@ -2626,16 +2626,16 @@ def _send_framed(fd: int, message) -> None:
         view = view[os.write(fd, view):]
 
 
-def _own_worker(rows, results: int, row: Callable, args: tuple) -> None:
+def _own_worker(rows, results: int, args: tuple) -> None:
     """A forked worker: the kernel's first out-of-memory victim; for each row name ``rows`` sends (until None), it sends
-    down ``results`` ("row", (``row``'s result, its logs: `rule_memo.recorded`)) or ("error", what the row raised),
+    down ``results`` ("row", (`_own_row`'s result, its logs: `rule_memo.recorded`)) or ("error", what the row raised),
     then ends."""
     if os.path.exists("/proc/self/oom_score_adj"):
         with open("/proc/self/oom_score_adj", "w") as score:
             score.write("1000")
     while (name := rows.recv()) is not None:
         try:
-            _send_framed(results, ("row", rule_memo.recorded(lambda: row(name, *args))))
+            _send_framed(results, ("row", rule_memo.recorded(lambda: _own_row(name, *args))))
         except BaseException as error:      # sent with its row, then raised here
             _send_framed(results, ("error", error))
             raise
@@ -2684,9 +2684,8 @@ _FORKING = Lock()       # torch's thread count is held at one across one `_own_r
 OWN_ROW_BUDGET = 12_000.0
 
 
-def _own_rows(names: list[str], *args, budget: float | None = None, row: Callable | None = None,
-              reread: bool = True) -> dict:
-    """The rows ``names`` (``row``, default `_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
+def _own_rows(names: list[str], *args, budget: float | None = None) -> dict:
+    """The own rows ``names`` (`_own_row`) read ahead in forked workers, one per CPU the memory fits (`_forks_fitting`),
     each with its logs for a replay at its row (`_own_at`): a reading is a function of its inputs (the memos replay what
     they skip), so a worker's result is the serial one. Empty without fork, in a daemon, on one CPU, where a recording
     must run (`rule_memo.must_run`) or under a search budget. Torch is held at one thread across the forks (a worker
@@ -2695,10 +2694,9 @@ def _own_rows(names: list[str], *args, budget: float | None = None, row: Callabl
     ``budget`` seconds (default `OWN_ROW_BUDGET`) is stopped and the row fails (a worker stuck on a lock or pool another
     thread held at the fork, inside torch, HiGHS or an import, or mid-message: results are read as they come, framed,
     and every join waits by the deadline). A row whose worker is killed by SIGKILL (the kernel for memory, or an
-    external kill: not told apart) is left to be read here (``reread``; else returned as None), with a warning; the
-    first row in order that fails otherwise
+    external kill: not told apart) is left to be read here, with a warning; the first row in order that fails otherwise
     raises (a message that does not unpickle, or any other end, fails its row), the rows after it unread."""
-    names, budget, row = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget, row or _own_row
+    names, budget = list(dict.fromkeys(names)), OWN_ROW_BUDGET if budget is None else budget
     if not 0 < budget < math.inf:
         raise ValueError(f"own rows: a row budget is a positive finite number of seconds, not {budget}")
     count = min(len(names), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 1,
@@ -2793,8 +2791,7 @@ def _own_rows(names: list[str], *args, budget: float | None = None, row: Callabl
                     for _ in range(count):
                         (taken, rows), (readable, writable) = context.Pipe(duplex=False), os.pipe()
                         try:
-                            process = context.Process(target=_own_worker, args=(taken, writable, row, args),
-                                                      daemon=True)
+                            process = context.Process(target=_own_worker, args=(taken, writable, args), daemon=True)
                             process.start()
                         except BaseException:
                             rows.close()
@@ -2843,16 +2840,15 @@ def _own_rows(names: list[str], *args, budget: float | None = None, row: Callabl
     if failed:
         raise failed[min(failed, key=order.get)]
     if lost:
-        warnings.warn(f"own rows {sorted(lost)} {'read here' if reread else 'returned None'}: worker killed by "
-                      "SIGKILL; cause not attributed (memory pressure or an external kill)", RuntimeWarning,
-                      stacklevel=2)
-    return found if reread else {**found, **dict.fromkeys(lost)}
+        warnings.warn(f"own rows {sorted(lost)} read here: worker killed by SIGKILL; cause not attributed (memory "
+                      "pressure or an external kill)", RuntimeWarning, stacklevel=2)
+    return found
 
 
-def _own_at(name: str, own_rows: dict, *args, row: Callable | None = None) -> tuple | dict | str:
-    """Row ``name``'s ``row`` (default `_own_row`): read ahead (`_own_rows`), its logs replayed here, else read here."""
+def _own_at(name: str, own_rows: dict, *args) -> tuple | str:
+    """Row ``name``'s `_own_row`: read ahead (`_own_rows`), its logs replayed here, else read here."""
     if (found := own_rows.get(name)) is None:
-        return (row or _own_row)(name, *args)
+        return _own_row(name, *args)
     found, logs = found
     logs.replay()
     return found
@@ -2874,69 +2870,6 @@ def _own_reading(d: Derivation, name: str, axis: str, scales: Mapping | None = N
     return reading(d, {other: s if other == name else replace(s, **{
         part: None if getattr(s, part) is None else getattr(s, part) + low for part in ("mu", "grown")})
         for other, s in scales.items()})
-
-
-def _class_part(name: str, d: Derivation, scales: Mapping, assumptions: Mapping, first: bool,
-                whole: Assumptions | None = None) -> dict | str:
-    """Class ``name``'s part of every change row: ``d`` read at ``scales`` with every other class not stepping (at a
-    ``first`` step also at its init, without its grown part, unless it is zero there), its built shares re-derived, or
-    held at the whole step's (``whole``: `CLASS_PART_SHARES`); or why that reading does not evaluate."""
-    frozen = {other: replace(s, mu=None, grown=None) if first and s.sigma is not None else replace(s, mu=None)
-              for other, s in scales.items() if other != name}
-    try:
-        if whole is None:
-            return reading(d, {**scales, **frozen}, **assumptions).delta
-        with scoped(zero_set(d)):
-            return evaluate_resolved(d.graph, {**scales, **frozen}, whole, d.evaluated_factors).delta
-    except UNSOLVED as error:
-        return f"{type(error).__name__}: {error}"
-
-
-# what a class part read at the whole step's built shares rests on (`class_meetings`)
-CLASS_PART_SHARES = ("its own reading's worker was killed (memory), so it is read at the whole step's built shares, "
-                     "not its own")
-
-
-def class_meetings(d: Derivation, axis: str, ratios, optimizer=None, budget: float | None = None) -> dict:
-    """By change row of ``d``'s reading (its first step's under ``optimizer``, else `held_reading`), why it has no
-    exponent over ``ratios``: to first order in the steps a change sums one part per stepped class (`_class_part`, in
-    forked workers of ``budget`` s per class, `_own_rows`); a part strictly below the row meets the leading ones where
-    their classes' base constants put them, which the theory leaves open. A class whose worker is killed (memory) is
-    read at the whole step's built shares, named in the reason (`CLASS_PART_SHARES`); one whose reading fails leaves
-    every change row downstream of its uses unread."""
-    if optimizer is None:
-        scales, whole, assumptions = d.scales, held_reading(d), {}
-    else:
-        (scales, whole), assumptions = first_step_reading(d, optimizer), FIRST_STEP_GRADIENT
-    key = ("class parts", optimizer, tuple(assumptions.items()))
-    if key not in d.orders_memo:
-        names = [name for name, s in scales.items() if s.mu is not None]
-        args = (d, scales, assumptions, optimizer is not None)
-        ahead = _own_rows(names, *args, budget=budget, row=_class_part, reread=False)
-        killed = {name for name in names if name in ahead and ahead[name] is None}
-        d.orders_memo[key] = killed, {name: _class_part(name, *args, whole.assumptions) if name in killed
-                                      else _own_at(name, ahead, *args, row=_class_part) for name in names}
-    (killed, parts), met = d.orders_memo[key], {}
-    unread = {name: {t.name for t in d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])}
-              for name, part in parts.items() if isinstance(part, str)}
-    for t, change in whole.delta.items():
-        if change is None:
-            continue
-        top = engine_slope(change, axis, ratios)
-        below = [f"{name} ({slope:+.3g}{'; ' + CLASS_PART_SHARES if name in killed else ''})"
-                 for name, part in parts.items() if not isinstance(part, str) and part.get(t) is not None
-                 and (slope := engine_slope(part[t], axis, ratios)) < top - SLOPE_ROUNDING]
-        failed = [f"{name} ({parts[name]})" for name, reached in unread.items() if t in reached]
-        why = []
-        if below:
-            why.append(f"its change ({top:+.3g} along {axis}) sums one part per stepped class, and the parts of "
-                       f"{', '.join(below)} sit below it: where they meet the leading parts rests on their classes' "
-                       "base constants, which the theory leaves open")
-        if failed:
-            why.append(f"the parts of {', '.join(failed)} do not evaluate")
-        if why:
-            met["delta", t] = "; ".join(why)
-    return met
 
 
 def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None = None) -> Mono | None:

@@ -539,6 +539,12 @@ def nested_share(names, given: bool) -> Stated:
 
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
+CLASS_PARTS = Stated(
+    "class parts",
+    "A change row two stepped classes reach is checked between its least class part and its exponent "
+    "(`class_parts.class_bounds`): the parts, each read at the shared pre-step state with the other classes' steps off "
+    "and no built part at a contraction whose input they share, add without cancelling, and a term reading two "
+    "classes' steps at once (second order in the step) does not lead below the least part over the measured sizes.")
 
 
 def readout_coherence(readouts: dict[str, tuple[str, ...]], scale: GradientScale) -> tuple[Stated, ...]:

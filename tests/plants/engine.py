@@ -21,7 +21,7 @@ from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_rea
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
-from tensor_engine import contract
+from tensor_engine import class_parts, contract
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
@@ -783,6 +783,8 @@ CERTIFICATES = {
                                                   lambda: _run_clock(Fraction(1, 4), Fraction(1, 2))),
     "tensor_engine.sde:_response_stays_stated": Plant(lambda: _stays(Innovations.SIGN_SYMMETRIC),
                                                       lambda: _stays(Innovations.GAUSSIAN)),
+    "tensor_engine.class_parts:interval": guards(class_parts.interval, (Fraction(0), (Fraction(-1, 2), None)),
+                                                 [(Fraction(0), (Fraction(1, 2), Fraction(-1)))], DerivationError),
     "tensor_engine.bounds:_damping_change": (
         Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(ADAM)),
         Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(NORMUON))),

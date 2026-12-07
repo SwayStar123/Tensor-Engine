@@ -3,26 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-07 — A change row's reach reads every class's part; a first step reads the init gradient's built shares
+## 2026-12-07 — A change row is checked between its least class part and its exponent; a first step reads the init gradient's built shares
 
-O21 (a), (b). The router's whole-step row was read past the 3.1x meeting of its own change alone; its W0 dx is
-another term, whose meeting with the own change no derivation located.
-- **(b) Derived, not assumed.** `validate.first_step_reading` now reads at the init gradient (`FIRST_STEP_GRADIENT`):
-  the first step's gradient is the init one, so the built shares come from CLT backward sums. There the router's
-  share falls as n^-1/2 (P431's r), and W0 dx at step one reads n^-1/2 (measured -0.48 / -0.36). The flat branch
-  max(E^-1/2 k^-1, n^-1/2) is the training scale's share; `readout coherence` now states what it rests on.
-- **(a) Class parts.** `validate.class_meetings`: to first order a change row sums one part per stepped class, each
-  read with the others not stepping (at a first step, at init). A part strictly below the row meets the leading ones
-  where their classes' base constants put them, so the row is undetermined (no `Unresolved` kind: no run recovers
-  it). A class's own crossovers locate only its part. Suppressing the other classes instead (as own rows do) left the
-  release Llama's stream fixpoint unsettled, a false undetermined.
-- **Effect.** Coefficient dumps of DeepSeek-V4.1 and Kimi K3 are byte-identical. Replica runs (16 GB runner config):
-  all 1443 DeepSeek and 883 K3 rows keep their verdict and slope, since the rows the rule reaches are unread there
-  already (W_down's lr open, the 32x sweep refused). Read, the eight O21 rows are undetermined: upstream classes'
-  parts sit at n^-1/2 and n^-1 below their n^0, at widths 64-256 and 256-1024 alike. The top-k MoE fixtures' gate,
-  scores and downstream rows along granularity are now undetermined (`tests/test_routing.py`).
-- **Cost.** One reading per stepped class, in forked workers. The DeepSeek encoder router's alone does not settle in
-  memory: its worker is killed and the class is read at the whole step's built shares, which the reason names.
+O21 (a), (b). Unverified (no Boat time): no test or derivation has run on this design.
+- **(b) Derived.** `validate.first_step_reading` reads at the init gradient (`FIRST_STEP_GRADIENT`): the first step's
+  built shares come from CLT backward sums (the router's n^-1/2, P431's r; measured -0.48 / -0.36). The training
+  scale's flat share is stated in `readout coherence`.
+- **(a) Class parts.** A change row two classes reach sums one part per class (`class_parts`): each is read by one
+  sweep at the shared pre-step state (other classes' steps off, init, grown and pretrained weights kept), with no
+  built part at a contraction several classes feed, so at most its own. The parts adding without cancelling (stated,
+  `CLASS_PARTS`), the row's slope lies between its least part and its exponent: the row is an upper bound floored
+  there. A slope outside still fails; a part that does not settle leaves the lower side open, never undetermined.
+  The release gate reads the same interval, from the first step's reading at one step.
+- **Superseded.** A first version read each class by its own full re-evaluation and marked such rows undetermined,
+  hiding coefficient errors above them; on DeepSeek-V4.1 the encoder router's reading grew past 29 GB.
 
 ## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 

@@ -300,6 +300,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     lost): 394 rows rested on its pseudo-queries' meetings, now placed at most 6.27x (O31; the reads' own rows stay
     undetermined), 6 on the dense meetings (6.25x): both inside the 8x .. 32x sweep, whose run is owed (findings
     2026-12-01).
+    Phase B (verified core): port `class_parts.interval` (pure exact rational) with its soundness proof (a nonnegative
+    sum of power laws has its secant slopes between its least and largest exponents).
   - **O31 A depth read's P_eff: its premise unchecked, no lower end (2026-12-01).** Derived: 1 <= P_eff <= uses x
     (sources - 1) on the rows behind its one normaliser, in the conditional Gaussian sign model, at the build its
     counts were read at (findings 2026-12-01). Open: (a) `ISOTROPIC_ACTION_COTANGENTS` (the cotangent's direction in

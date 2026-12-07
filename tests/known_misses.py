@@ -57,10 +57,10 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-# the first-step rows of the eight cells sum class parts below them (`validate.class_meetings`, findings 2026-12-07)
-_PARTS = ("its first-step row is undetermined once read: upstream classes' parts sit below it (n^-1/2, n^-1; the "
-          "router's input change through its init-gradient built share), meeting it where base constants put them; at "
-          "the runner's widths it is unread (W_down's lr open, the 32x second sweep refused)")
+# the first-step rows of the eight cells sum class parts below them (`class_parts`, findings 2026-12-07)
+_PARTS = ("its first-step row sums upstream classes' parts below it, so once read it is checked between its least part "
+          "and 0 (`class_parts.class_bounds`); at the runner's widths it is unread (W_down's lr open, the 32x second "
+          "sweep refused)")
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 

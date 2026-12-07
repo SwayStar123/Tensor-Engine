@@ -183,27 +183,16 @@ def test_a_worker_killed_by_sigkill_loses_only_its_row_and_logs_replay_in_row_or
 
 
 @forking
-def test_a_row_its_worker_was_killed_on_comes_back_none_without_reread():
-    """With ``reread`` off (`class_meetings`), the row whose worker SIGKILL ended is returned None, not read here; the
-    others are read in their workers."""
-    serial = []
-    with reading(serial), pytest.warns(RuntimeWarning, match=r"\['killed'\] returned None: worker killed by SIGKILL"):
-        ahead = validate._own_rows(["a", "killed", "b"], reread=False)
-    assert ahead["killed"] is None and serial == []
-    assert sorted(name for name, found in ahead.items() if found is not None) == ["a", "b"]
-
-
-@forking
 def test_a_worker_killed_before_reading_the_row_it_was_sent_loses_only_that_row(monkeypatch):
     """The first worker to start is killed by SIGKILL before its first read: the row sent to it (unread, or refused by
     its closed pipe) is left to be read here; every other row comes from the other worker."""
     worker = validate._own_worker
 
-    def first_dies(rows, results, row, args):
+    def first_dies(rows, results, args):
         try:
             os.close(os.open(marks / "first", os.O_CREAT | os.O_EXCL))
         except FileExistsError:
-            return worker(rows, results, row, args)
+            return worker(rows, results, args)
         os.kill(os.getpid(), signal.SIGKILL)
     monkeypatch.setattr(validate, "_own_worker", first_dies)
     with reading([]) as marks, pytest.warns(RuntimeWarning, match="killed") as warned:
@@ -260,7 +249,7 @@ def test_a_worker_past_the_row_budget_is_stopped_and_its_row_fails():
 def test_a_worker_stalled_mid_message_or_after_closing_its_pipe_is_stopped_and_its_row_fails(monkeypatch, stall, match):
     """Each worker takes its row, then sends half a message and stalls, or closes its results and stays: within the 2 s
     budget plus a little the first row's error raises, by name, and no worker outlives it."""
-    def stalled(rows, results, row, args):
+    def stalled(rows, results, args):
         rows.recv()
         if stall == "half writes":
             os.write(results, validate._FRAME.pack(1000) + b"half")

@@ -81,8 +81,8 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, UPPER_ONLY_EPS, Check, Executed, _unrefused, class_meetings, compare,
-                                    conformance, expected_quantities, gate, held_reading, measure, measured, powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, UPPER_ONLY_EPS, Check, Executed, _unrefused, compare, conformance,
+                                    expected_quantities, gate, held_reading, measure, measured, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -2923,7 +2923,7 @@ def test_granularity_conformance():
     at init); the members' sqrt(k) part (claims.ROUTE_WEIGHTS_SPLIT, k^-1/2) and W_router's propagation split (k^-1)
     reach it lowering (`Derivation.crossover_reach`), tied, so it, moe and res are path mixes of two gaps (1/2 and 1),
     which the gate reads undetermined (`coord.law_fit`: the null set is derived for one gap), their slope checks
-    holding. A row with a class part below it is undetermined, not compared (`validate.class_meetings`). On the gate's own rule the aligned reading of the members (`_aligned_members`) is undetermined the same
+    holding. On the gate's own rule the aligned reading of the members (`_aligned_members`) is undetermined the same
     way, so the gate does not tell the readings apart here: only under the stricter exact-law null does the
     aligned law misfit (its law without W_router's term fails the lack of fit; open: a two-gap null set).
 
@@ -2934,20 +2934,18 @@ def test_granularity_conformance():
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
     assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
     assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
-    met = class_meetings(d, "granularity", ratios, ADAM)
-    assert all(checks[key].undetermined.startswith("its class parts meet") for key in met if key in checks)
-    rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP | met.keys()]
+    rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP]
     assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
     assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
     with _aligned_members():
         aligned = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, INIT)
-    for key in TWO_GAP - met.keys():
+    for key in TWO_GAP:
         for derivation, check in ((d, checks[key]), (aligned, _row(graph, aligned, "granularity", ratios, data, key))):
             undetermined, slope, fit = _judged(check, derivation, "granularity", ratios, data)
             assert "several gaps" in undetermined and slope and fit is None, (key, undetermined)
-    routed = validate.engine_slope(validate.first_step_reading(d, ADAM)[1].delta["routed"], "granularity", ratios)
+    routed = checks["delta", "routed"]
     seeds = [list(s) for s in zip(*(data[r]["delta", "routed"] for r in ratios))]
-    assert not fit_passes(low_side(routed, 2, [0.5], ratios, seeds), LEVEL, LEVEL)    # the exact-law null
+    assert not fit_passes(low_side(routed.engine, 2, [0.5], ratios, seeds), LEVEL, LEVEL)    # the exact-law null
 
 
 TWO_GAP = {("delta", "moe"), ("delta", "res"), ("delta", "routed")}    # `test_granularity_conformance`
@@ -2959,15 +2957,12 @@ def test_granularity_conformance_scores_frozen():
     """With the scores fixed (embedding, norm and router frozen) the routed change is the members' term alone: their
     coherent parts shrink as k^-1/2 (a narrowing expert's update and built parts) and their own parts (the local
     channel: CLT actions and sign fluctuations) add as an uncorrelated sum (`Route.delta`): every change row holds,
-    the aligned reading fails. 8 seeds: both fits' a / spread measured >= 4.6, power ~1 at LEVEL (`seeds.power`). A row
-    with a class part below it is undetermined, not compared (`validate.class_meetings`)."""
+    the aligned reading fails. 8 seeds: both fits' a / spread measured >= 4.6, power ~1 at LEVEL (`seeds.power`)."""
     graph = _scores_frozen(moe_block("sqrt_softplus", shared_act="softplus"))
     ratios = (1, 2, 4, 8)    # four sizes: the tied rows' path mix to second order (`coord.law_drops`)
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=8, **{**GRANULARITY, "ratios": ratios})
-    met = class_meetings(d, "granularity", ratios, ADAM)
-    assert all(checks[key].undetermined.startswith("its class parts meet") for key in met if key in checks)
-    assert [str(c) for key, c in checks.items() if c.quantity == "delta" and key not in met
-            and not _holds(c, d, "granularity", ratios, data)] == []
+    assert [str(c) for c in checks.values() if c.quantity == "delta" and not _holds(c, d, "granularity", ratios,
+                                                                                    data)] == []
     with _aligned_members():
         aligned = derive_for(_scores_frozen(moe_block("sqrt_softplus", shared_act="softplus")), ADAM, INIT)
     assert not _holds(_row(graph, aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
@@ -3747,16 +3742,15 @@ def test_granularity_conformance_muon_with_every_member_selected():
     assert unverified       # the rows this control measures: none would let the gate below pass vacuously
     d, _, checks = _measured(every, MUON, "granularity", seeds=MUON_GRANULARITY_SEEDS, **kwargs)
     assert not first_step_unverified(d, MUON, every)
-    met = class_meetings(d, "granularity", kwargs["ratios"], MUON)
     assert {key for key, c in checks.items() if c.undetermined is not None and key[0] != "damped"} == \
-        first_step_crossed(d, MUON, "granularity", kwargs["ratios"]) | met.keys()
+        first_step_crossed(d, MUON, "granularity", kwargs["ratios"])
     # a damped row is open where it crosses (`damped_crossed`) or an upper-only gradient sizes its eps (`_checks`)
     damped = damped_crossed(d, MUON, "granularity", kwargs["ratios"])
     open_damped = {key: c.undetermined for key, c in checks.items() if c.undetermined is not None and key[0] == "damped"}
     assert damped <= open_damped.keys() and all(key in damped or why.startswith(UPPER_ONLY_EPS)
                                                 for key, why in open_damped.items())
-    rows = [c for key, c in checks.items() if key in unverified - met.keys()]
-    assert rows and {(c.quantity, c.name) for c in rows} == unverified - met.keys()
+    rows = [c for key, c in checks.items() if key in unverified]
+    assert {(c.quantity, c.name) for c in rows} == unverified
     assert gate(_crossover_bounded(rows, d, "granularity"), SMALL_SIZES) == ([], [])
 
 

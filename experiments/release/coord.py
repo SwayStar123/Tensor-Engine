@@ -23,8 +23,9 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, Mono, crossover
-from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
+from tensor_engine.assumptions import CLASS_PARTS, GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.class_parts import class_bounds
 from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
@@ -32,7 +33,8 @@ from tensor_engine.frontend import canonical_graph
 from tensor_engine.solve import Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
-                                    _structural_position, compare, gate, held_reading, n_tests)
+                                    _structural_position, compare, first_step_reading, gate, held_reading,
+                                    n_tests)
 
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
@@ -1038,7 +1040,7 @@ def decay_exclusion(fit, level) -> Record:
     return lack_of_fit(fit["decayed"], level)
 
 
-def contrast_constant(direction, power, e, ratios, side, end) -> tuple:
+def contrast_constant(direction, power, e, ratios, side, end, floor=None) -> tuple:
     """(q, c, whether the deviation lowers y's end ratio) of a row's decay bound on ``side`` (`decay_contrast`): y =
     RMS^q, q the row's law power (``power``, `row_law`; 1 for a row no crossover reaches, ``direction`` None); c = ρ κ,
     κ = r^(q s) the registered rate's move (s `decay_shift` on the open side, −DECAY for a row no crossover reaches, its
@@ -1046,17 +1048,19 @@ def contrast_constant(direction, power, e, ratios, side, end) -> tuple:
     derived power law's r^(q e) on the open side and wherever no crossover reaches the row, else ``end``, K's extreme
     end ratio, its least where the open side's deviation lowers y (`closed_starts_least`), else its greatest
     (`family_end_ratio`); moved outward by a relative 1e-12 so the null holds its own boundary whatever the float
-    power's rounding."""
+    power's rounding. A row no crossover reaches whose class parts sit below it (``floor``: the least part's exponent,
+    `class_parts`) starts its lowering side's null from r^(q floor): its family's least end ratio."""
     q = Fraction(1) if direction is None else Fraction(power)
     shift = (-DECAY if direction is None else decay_shift(direction)) * {"open": 1, "closed": -1}[side]
     lowers = q * shift < 0
     r = ratios[-1] / ratios[0]
-    rho = r ** float(q * Fraction(e)) if side == "open" or direction is None else float(end)
+    lead = floor if direction is None and lowers and floor is not None else e
+    rho = r ** float(q * Fraction(lead)) if side == "open" or direction is None else float(end)
     c = rho * r ** float(q * shift)
     return q, c * (1 + 1e-12 if lowers else 1 - 1e-12), lowers
 
 
-def decay_contrast(direction, power, e, ratios, seeds, side, end) -> dict | None:
+def decay_contrast(direction, power, e, ratios, seeds, side, end, floor=None) -> dict | None:
     """PROTOCOL 1a.1's decay bound on ``side`` of a row of derived exponent ``e``: {"side", "power", "constant",
     "mean", "se", "df"} of the per-seed contrast x = y_W / c − y_1 (its negative where the deviation raises y's end
     ratio), y = RMS^q at the last and first widths (`contrast_constant`, ``end`` K's extreme end ratio; ``seeds``: per
@@ -1069,8 +1073,8 @@ def decay_contrast(direction, power, e, ratios, seeds, side, end) -> dict | None
     moved past it the other way (growth or vanishing on a row no crossover reaches: K is
     its power law). x is linear in y, so under `assumptions.GAUSSIAN_GATE_SEEDS` its t is exactly Student's at E x =
     0 and smaller below: level ≤ the look's pass level on all of H_slow; a row passes only where both sides reject
-    (intersection-union)."""
-    q, c, lowers = contrast_constant(direction, power, e, ratios, side, end)
+    (intersection-union). ``floor``: see `contrast_constant`."""
+    q, c, lowers = contrast_constant(direction, power, e, ratios, side, end, floor)
     ys = np.asarray(seeds, dtype=float) ** float(q)
     if len(ys) < 2 or not (np.isfinite(ys).all() and (ys > 0).all()):
         return None
@@ -1093,7 +1097,8 @@ def decay_bound_rejects(bound, level) -> Passed:
 
 def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
-    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
+    (forward: `Derivation.forward`, delta: the step's change, at a first step `first_step_reading`'s, as
+    `validate.compare` reads it, with its class parts' floor, `class_parts`) and the
     measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
     row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
     steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
@@ -1122,21 +1127,30 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations, laws = {}, [], {}, {}
     refused = isinstance(derivation, REFUSALS)
+    stepped = ADAM if steps == 1 else None      # AdamW, as `measure` runs; a later step reads the training scale
     if refused:
-        unsound_along_width, reach, past, below = {}, {}, {}, {}
+        unsound_along_width, reach, past, below, parts = {}, {}, {}, {}, {}
     else:
-        unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-        reach = {key: applying for key, found in derivation.crossover_reach("width").items()
-                 if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
-        past = derivation.crossed_along("width", ratios, step=steps)
-        below = {key: tuple(c for c in found if c.holds == "below")
-                 for key, found in derivation.crossovers_along("width", step=steps).items()}
+        # the change rows' reading `compare` reads: a first step's (`first_step_reading`) where the step is the first
+        at, changes = (derivation.scales, derivation) if stepped is None else first_step_reading(derivation, stepped)
+        unsound_along_width = {key: found for reading, kind in ((derivation, "forward"), (changes, "delta"))
+                               for key, found in reading.unsound_along({"width": Fraction(1)}).items()
+                               if key[0] == kind}
+        reach = {key: applying for reading, kind in ((derivation, "forward"), (changes, "delta"))
+                 for key, found in reading.crossover_reach("width").items()
+                 if key[0] == kind and (applying := tuple(r for r in found if r.crossover.applies(steps)))}
+        past = {key: found for reading, kind in ((derivation, "forward"), (changes, "delta"))
+                for key, found in reading.crossed_along("width", ratios, step=steps).items() if key[0] == kind}
+        below = {key: tuple(c for c in found if c.holds == "below") for reading, kind in
+                 ((derivation, "forward"), (changes, "delta"))
+                 for key, found in reading.crossovers_along("width", step=steps).items() if key[0] == kind}
+        parts = class_bounds(changes, at, "width")
     for quantity, name in keys:
         direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if refused:
             reasons[quantity, name] = str(derivation)
             continue
-        exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
+        exponent = (derivation.forward if quantity == "forward" else changes.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
         if unsound:
             violations[quantity, name] = _violations(unsound)
@@ -1148,13 +1162,16 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
                                        + "; ".join(map(str, past[quantity, name])))
         elif undetermined:
             reasons[quantity, name] = undetermined
+        elif (quantity, name) in parts and (direction is not None or parts[quantity, name].floor is None):
+            reasons[quantity, name] = (f"its slope is open below: {parts[quantity, name].why}" if direction is None
+                                       else "its crossovers' law does not model the class parts below it: "
+                                       + parts[quantity, name].why)
         else:
             comparable.append((quantity, name))
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
               for check in compare(derivation.graph, derivation, "width", ratios, data, executed=Executed(
-                  tuple(np.log(np.array(ratios, dtype=float))), ADAM if steps == 1 else None,  # AdamW, as `measure` runs
-                  True, steps=steps))     # the forward rows are read before any step (`measure`)     # width at a fixed depth: no pooled copy count varies
+                  tuple(np.log(np.array(ratios, dtype=float))), stepped, True, steps=steps, stepped=stepped))     # the forward rows are read before any step (`measure`)     # width at a fixed depth: no pooled copy count varies
               } if comparable else {}
     rows = []
     for key in keys:
@@ -1162,6 +1179,8 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         reason = reasons.get(key)
         if reason is None and check is None:
             reason = "no slope measured"
+        if reason is None and check.undetermined is not None:
+            reason = check.undetermined
         if reason is None and not math.isfinite(check.engine):
             reason = f"the derived exponent's slope is {check.engine}"
         seed_limited = False
@@ -1177,8 +1196,9 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         reached = reach.get(key, ())
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
         fits, bound = [], None
+        floor = parts[key].floor.get("width") if key in parts else None     # its least class part (`class_parts`)
         if reason is None:
-            engine = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
+            engine = (derivation.forward if key[0] == "forward" else changes.delta)[key[1]].at({"width": Fraction(1)})
             end = None
             if direction is not None:
                 reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)
@@ -1188,7 +1208,8 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
                 if isinstance(end, str):
                     reason = f"its closed decay bound has no constant: {end}"
         if reason is None:
-            bound = {side: decay_contrast(direction, laws[key][1], engine, ratios, seeds, side, end) for side in SIDES}
+            bound = {side: decay_contrast(direction, laws[key][1], engine, ratios, seeds, side, end, floor)
+                     for side in SIDES}
             bound = None if None in bound.values() else bound
         rows.append({
             "arm": arm,
@@ -1214,6 +1235,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             "seed_limited": seed_limited,
             "reported": arm in UNSOUND_REPORTED and key in violations,
             "slope": None if reason else {"se": check.se, "seeds": len(rms[widths[0]][key])},
+            "floor": None if reason or floor is None else str(floor),
         })
     return rows
 
@@ -1269,10 +1291,15 @@ def fit_passes(fit, fail_level, pass_level) -> Passed:
 
 def slope_check(row) -> Check:
     """``row``'s slope (measured, predicted, ``slope``'s se and seeds) as a `validate.Check`, one-sided where its
-    crossovers bound it (lowering: open below)."""
+    crossovers bound it (lowering: open below) or its class parts sit below it (closed below at its ``floor``, the
+    least part's exponent, `class_parts`)."""
     side = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}.get(row["direction"])
     bound = None if side is None else Bound(side, "its crossovers along width")
-    return Check(row["quantity"], row["tensor"], row["predicted"], row["measured"], **row["slope"], bound=bound)
+    floor = row.get("floor")
+    if floor is not None:
+        bound = Bound(UPPER, "its class parts sit below it", CLASS_PARTS)
+    return Check(row["quantity"], row["tensor"], row["predicted"], row["measured"], **row["slope"], bound=bound,
+                 floor=None if floor is None else float(Fraction(floor)))
 
 
 def judge(rows, check_tests, look) -> list[dict]:

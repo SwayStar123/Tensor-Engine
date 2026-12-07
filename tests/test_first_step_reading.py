@@ -60,21 +60,19 @@ def _measured():
 
 def test_a_first_step_reads_the_aligned_score_change_as_an_upper_bound_only():
     """The scores' change reads dq . k aligned (Theta(1)); at the first step no training has aligned them, so it is
-    an upper bound above the independent reading's change (`bounds`). That reading is no floor: the change rests on an
-    unattained claim above its attained part, which may cancel it (`bound_types.change_type`). The measured row is not
-    compared: W_q's and W_k's parts (their init-scale first steps) sit below it, where they meet the leading part rests
-    on base constants (`validate.class_meetings`)."""
+    an upper bound above the independent reading's change. That reading is no floor: the change rests on an unattained
+    claim above its attained part, which may cancel it (`bound_types.change_type`); the measured slope conforms."""
     derivation, result = _measured()
-    scales, first = first_step_reading(derivation, SGD)
-    independent = reading(derivation, scales, activation_alignment=Coherence.INDEPENDENT)
-    upper = bounds(first, derivation, "width", SGD, source=derivation)
+    independent = reading(derivation, first_step_reading(derivation, SGD)[0],
+                          activation_alignment=Coherence.INDEPENDENT)
     checks = {(c.quantity, c.name): c for c in result["width"]}
+    level = ERROR_RATE / n_tests(result["width"])
     for name in SCORES:
-        bound, check = upper["delta", name], checks["delta", name]
-        assert change_type(derivation, name).floor("width") is None and bound.floor is None, bound
-        assert bound.side == UPPER, bound
-        assert engine_slope(independent.delta[name], "width", RATIOS) < engine_slope(first.delta[name], "width", RATIOS)
-        assert check.undetermined.startswith("its class parts meet") and "q.weight (" in check.undetermined, check
+        check = checks["delta", name]
+        assert change_type(derivation, name).floor("width") is None and check.floor is None, check
+        assert check.bound.side == UPPER, check
+        assert engine_slope(independent.delta[name], "width", result.ratios["width"]) < check.engine, check
+        assert check.failure(SMALL_SIZES, level) is None, check
 
 
 def test_a_first_step_moves_a_gradient_linear_weights_own_output_at_its_step_one_update():

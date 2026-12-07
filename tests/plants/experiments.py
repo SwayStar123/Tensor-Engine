@@ -390,10 +390,10 @@ def _verdict_of(name: str):
     return lambda decision: decision[0] == name
 
 
-def _slope_check(measured: float, direction=None):
-    """The slope check of a row of derived exponent 0, its se 0.01 over 8 seeds."""
-    return coord.slope_check({"quantity": "forward", "tensor": "t", "predicted": 0.0, "measured": measured,
-                              "direction": direction, "slope": {"se": 0.01, "seeds": 8}})
+def _slope_check(measured: float, direction=None, floor=None):
+    """The slope check of a row of derived exponent 0, its se 0.01 over 8 seeds (``floor``: its least class part's)."""
+    return coord.slope_check({"quantity": "delta", "tensor": "t", "predicted": 0.0, "measured": measured,
+                              "direction": direction, "slope": {"se": 0.01, "seeds": 8}, "floor": floor})
 
 
 def _check_fails(check) -> bool:
@@ -1096,6 +1096,11 @@ PLANTS = {
         Plant(lambda: _slope_check(1.0), lambda: _slope_check(1.0, coord.crossover.RAISES), fired=_check_fails,
               silent=lambda check: not _check_fails(check)),
         Plant(lambda: _slope_check(1.0, coord.crossover.LOWERS), lambda: _slope_check(0.0), fired=_check_fails,
+              silent=lambda check: not _check_fails(check)),
+        # class parts below: open below only down to the floor, closed above
+        Plant(lambda: _slope_check(-1.0, floor="-1/2"), lambda: _slope_check(-0.45, floor="-1/2"), fired=_check_fails,
+              silent=lambda check: not _check_fails(check)),
+        Plant(lambda: _slope_check(1.0, floor="-1/2"), lambda: _slope_check(-0.45, floor="-1/2"), fired=_check_fails,
               silent=lambda check: not _check_fails(check))),
     "experiments.release.coord:judge_at": (
         Plant(lambda: _judged(measured=1.5), lambda: _judged(), fired=_unpassed),
