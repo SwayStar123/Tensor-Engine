@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
-from functools import cache, partial
+from functools import cache
 from heapq import heappop, heappush
 from itertools import product
 import json
@@ -29,13 +29,12 @@ from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import canonical_graph
-from tensor_engine.onset import changed_alone
 from tensor_engine.solve import Unsettled
-from tensor_engine.terms import change_sources, open_row
+from tensor_engine.terms import open_row
 from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
                                     _structural_position, compare, gate, held_reading, n_tests,
-                                    param_uses)
+                                    row_sources)
 
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
@@ -1136,10 +1135,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         past = derivation.crossed_along("width", ratios, step=steps)
         below = {key: tuple(c for c in found if c.holds == "below")
                  for key, found in derivation.crossovers_along("width", step=steps).items()}
-        stepped = [name for name, s in derivation.scales.items()
-                   if s.mu is not None and name not in derivation.unstepped]
-        changed = cache(partial(changed_alone, derivation.graph))
-        use_of = {op.output.name: name for name in stepped for op in param_uses(derivation.graph, name)}
+        sources_of, use_of = row_sources(derivation)
     for quantity, name in keys:
         direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if refused:
@@ -1153,7 +1149,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         elif quantity == "delta" and steps > 1:
             reasons[quantity, name] = (f"its change over {steps} steps is cumulative: a one-step prediction does not "
                                        f"judge it, and no {steps}-step certificate is derived (P442)")
-        elif quantity == "delta" and len(found := change_sources(name, stepped, changed)) > 1:
+        elif quantity == "delta" and len(found := sources_of(name)) > 1:
             reasons[quantity, name] = open_row(found, use_of.get(name), None, "this gate measures no own row")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"

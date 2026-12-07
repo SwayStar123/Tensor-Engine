@@ -295,6 +295,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (d) alpha_pre's own terms: enc.0.attn's is null on the pre rows (copies), the others not separated;
     (e) gate 1a.1 judges no term row: it records streams and loss inputs only, so its delta rows stay undetermined
     and it fails until it records own terms at every class's uses (one joint step) with their laws.
+    (f) the verified core's library, dispatcher and build are on the core branches only, so `core.certify` runs its
+    fallback; `Core/Slope.lean`'s `judge` is proved but has no caller: a certified row's band moves from
+    `Check.failure` to it.
     Every sign read's P_eff is now declared (`finite_width.counted`); the dense meetings sit at 0.78-6.25x the base
     width, so the miss rows are measured across them until widths past 6.25x (ratios 8, 16, 32) fit the 16 GB VM
     (lead v41-conformance-cost): the release gate fails on each listed cell, "coverage lost", until then. Kimi K3's

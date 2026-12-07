@@ -1,12 +1,13 @@
 /- The verified core's whole-row slope decision (P442; Lean core only, so it compiles into the core library).
 
    A measured row is a sum of terms. `certify` reads which sides of its finite-window log-log slope the terms
-   certify: both, at the least and greatest term exponent, when every term has a derived exponent and either all
-   share one exponent or the caller certifies the energy cross terms between different exponents nonnegative (a
-   complete nonnegative power expansion of the row's square); else neither, naming the first term without a law, an
-   empty row, or the unsigned cross terms. `judgeLower` / `judgeUpper` give one side's verdict on a measured slope's
-   enclosure at a tolerance and an error bound. `reply` is `certify`'s request (`tensor_engine.core.certify`); the
-   core's dispatcher routes the op `certify` to it. Soundness: `Proofs/Core/Slope.lean`; the parser is not proved. -/
+   certify: both, at the least and greatest term exponent, when every term has a derived exponent and the caller
+   certifies the terms a complete nonnegative power expansion of the row's square (exact powers, width-fixed
+   nonnegative cross terms); else neither, naming the first term without a law, an empty row, or the missing
+   certificate. `judgeLower` / `judgeUpper` give one side's verdict on a measured slope's enclosure at a tolerance and
+   an error bound; no gate calls them yet (no row is certified). `reply` is `certify`'s request
+   (`tensor_engine.core.certify`), for the core's dispatcher (not on master yet). Soundness: `Proofs/Core/Slope.lean`;
+   the parser is not proved. -/
 
 namespace TensorEngine.Core.Slope
 
@@ -15,7 +16,7 @@ inductive Side where
   | bound (value : Rat)
   | missing (term : Nat)    -- the first term without a derived exponent
   | empty                   -- no term: a structural zero has no slope
-  | signs                   -- terms of different exponents whose energy cross terms are not certified nonnegative
+  | signs                   -- the caller does not certify the terms a nonnegative power expansion
   deriving Repr, DecidableEq
 
 /-- The least of `a` and `es`. -/
@@ -34,8 +35,8 @@ def firstMissing : List (Option Rat) → Nat → Option Nat
   | none :: _, i => some i
   | some _ :: ts, i => firstMissing ts (i + 1)
 
-/-- (lower, upper) of a row whose terms have exponents `ts` (none: not derived); `nonneg`: the caller certifies every
-    energy cross term between terms of different exponents nonnegative and width-fixed. -/
+/-- (lower, upper) of a row whose terms have exponents `ts` (none: not derived); `nonneg`: the caller certifies the
+    terms a complete nonnegative power expansion of the row's square. -/
 def certify (ts : List (Option Rat)) (nonneg : Bool) : Side × Side :=
   match firstMissing ts 0 with
   | some i => (.missing i, .missing i)
@@ -43,11 +44,11 @@ def certify (ts : List (Option Rat)) (nonneg : Bool) : Side × Side :=
     match ts.filterMap id with
     | [] => (.empty, .empty)
     | e :: es =>
-      if nonneg || es.all (· == e) then (.bound (least e es), .bound (greatest e es)) else (.signs, .signs)
+      if nonneg then (.bound (least e es), .bound (greatest e es)) else (.signs, .signs)
 
 /-- One side's verdict on a measured slope. -/
 inductive Verdict where
-  | open (side : Side)      -- no certified bound on this side
+  | noBound (side : Side)   -- no certified bound on this side
   | rejects
   | unresolved              -- the enclosure straddles the threshold
   | noRejection
@@ -57,13 +58,13 @@ inductive Verdict where
 def judgeLower (s : Side) (lo hi tol err : Rat) : Verdict :=
   match s with
   | .bound L => if hi < L - tol - err then .rejects else if L - tol - err ≤ lo then .noRejection else .unresolved
-  | s => .open s
+  | s => .noBound s
 
 /-- The upper side's verdict, as `judgeLower`. -/
 def judgeUpper (s : Side) (lo hi tol err : Rat) : Verdict :=
   match s with
   | .bound U => if U + tol + err < lo then .rejects else if hi ≤ U + tol + err then .noRejection else .unresolved
-  | s => .open s
+  | s => .noBound s
 
 def sideText : Side → String
   | .bound v => s!"bound {v.num} {v.den}"

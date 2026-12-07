@@ -4,7 +4,8 @@ shared library and called through ctypes with a text request. Each core function
 unavailable.
 
 `certify` (`Core/Slope.lean`; soundness `Proofs/Core/Slope.lean`, not its parser or the decoding here): which sides of
-a whole row's finite-window slope its terms certify (P442, `terms`)."""
+a whole row's finite-window slope its terms certify (P442, `terms`). The library, its dispatcher and build tool are not
+on master yet (the core branches), so the fallback runs."""
 from __future__ import annotations
 
 import ctypes
@@ -72,7 +73,7 @@ def request(text: str) -> str:
 
 class Open(NamedTuple):
     """A side with no certified bound, and why (`Core/Slope.lean`'s `Side`): "missing" (term ``term`` has no derived
-    exponent), "empty" (no term), "signs" (cross terms of different exponents not certified nonnegative), or
+    exponent), "empty" (no term), "signs" (the terms not certified a nonnegative power expansion), or
     "unavailable" (`UNAVAILABLE`)."""
     why: str
     term: int | None = None
@@ -100,8 +101,9 @@ def _unavailable(exponents, nonneg) -> tuple[Open, Open]:
 @verified(_unavailable)
 def certify(exponents: Sequence[Fraction | None], nonneg: bool) -> tuple[Fraction | Open, Fraction | Open]:
     """(lower, upper) bounds on a whole row's slope from its terms' exponents along the axis (None: not derived);
-    ``nonneg``: every energy cross term between terms of different exponents is certified nonnegative and width-fixed
-    (`Proofs/Core/Slope.lean`, `sound`)."""
+    ``nonneg``: the caller certifies the terms a complete nonnegative power expansion of the row's square (exact powers,
+    width-fixed nonnegative cross terms, exact at the sampled widths: a derived exponent alone is asymptotic and
+    certifies nothing; `Proofs/Core/Slope.lean`, `sound`)."""
     tokens = ["certify", str(len(exponents)), *map(_exponent, exponents), str(int(nonneg))]
     status, _, answer = request(" ".join(tokens)).partition(" ")
     if status != "ok":

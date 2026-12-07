@@ -6,8 +6,10 @@
    are its terms' least and greatest exponents (`certify_lower`, `certify_upper`), and a side a judge rejects is never
    a true bound's, given the measured slope within the error bound (`judgeLower_sound`, `judgeUpper_sound`). `sound`
    composes them: a row with such an expansion, every power between two of its terms' exponents, is never rejected.
-   Which expansion a row has (its terms, their width-fixed alignment, the cross terms' signs) is the caller's
-   premise. -/
+   Unproved premises, the caller's: the row's energy is that expansion exactly at the sampled widths (fixed
+   coefficients: exact powers, width-fixed nonnegative cross terms; a derived exponent alone is asymptotic and gives
+   none), its terms are all listed, and the measured slope is within `err` of the least-squares slope of that energy's
+   log (a seed estimator's error is a statistical bound). -/
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Analysis.SpecialFunctions.Exp
 import TensorEngine.Core.Slope

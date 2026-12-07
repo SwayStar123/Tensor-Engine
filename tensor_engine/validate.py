@@ -1406,6 +1406,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     residues, pooled, units_unread, dropped = ({s: {} for s in steps} for _ in range(4))
     unfed = unfed_first_layer(graph)
     uses = _class_uses(d, rules)
+    several = several_sources(uses, cache(partial(changed_alone, graph)))
     blocks, keyed, wide = slice_rows(d), {s: set() for s in steps}, []
     # per measured step, the floored divisors' evidence (`_evidence`: off, below, unread) and its class probes'
     evidence = {s: Evidence.empty() for s in steps}
@@ -1504,7 +1505,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                     return None, {t: found[t] for ts in uses.values() for t in ts}, found
                                 engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
                                 owns, skipped, probed = _class_changes(model, engine, rules, groups, None, probe, uses,
-                                                                       graph)
+                                                                       several, graph)
                                 for key, found in probed.items():
                                     class_off[update].setdefault(key, set()).update(found)
                                 unread[update].update(skipped)  # its own rows only: the graph path reads no loss inputs
@@ -2413,9 +2414,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
                          axis, ratios, step, executed, budget=own_row_budget)
     # a change row with several sources has no certified side (`terms`); a use's own term is its class's own row
-    stepped = [name for name, s in derived.scales.items() if s.mu is not None and name not in derived.unstepped]
-    changed = cache(partial(changed_alone, graph))
-    use_of = {op.output.name: name for name in stepped for op in param_uses(graph, name)}
+    sources_of, use_of = row_sources(derived)
     owns = {}
 
     def own_at(name: str) -> tuple | str:
@@ -2474,7 +2473,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if quantity in TERM_QUANTITIES:
             checks.append(undetermined(OPEN[quantity]))
             continue
-        if quantity == "delta" and len(found := change_sources(name, stepped, changed)) > 1:
+        if quantity == "delta" and len(found := sources_of(name)) > 1:
             checks.append(undetermined(open_row(found, use_of.get(name), *own_term(use_of.get(name)))))
             continue
         if quantity == "forward":
@@ -3368,6 +3367,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                  if name in d.graph.tensors}
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     uses = _class_uses(d, rules)        # where a node records them
+    several = several_sources(uses, cache(partial(changed_alone, d.graph)))
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     # the class probes read step 1 in every run, so its rank-one lifts' use counts are checked at any step count
@@ -3537,7 +3537,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
 
                             engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
                             changes, skipped, probed = _class_changes(model, engine, rules, groups, decayed, probe,
-                                                                      uses, d.graph)
+                                                                      uses, several, d.graph)
                             for key, found in probed.items():
                                 class_off.setdefault(key, set()).update(found)
                             unchecked.update(skipped)
@@ -3892,6 +3892,14 @@ def _class_uses(d: Derivation, rules) -> dict[str, list[str]]:
             if rule.lr is not None and name not in d.unstepped}
 
 
+def row_sources(d: Derivation) -> tuple[Callable[[str], list[str]], dict[str, str]]:
+    """(each tensor's stepped sources, `terms.change_sources`; each stepped parameter's use outputs' parameter)."""
+    stepped = [name for name, s in d.scales.items() if s.mu is not None and name not in d.unstepped]
+    changed = cache(partial(changed_alone, d.graph))
+    return (partial(change_sources, stepped=stepped, changed=changed),
+            {op.output.name: name for name in stepped for op in param_uses(d.graph, name)})
+
+
 def _mixed(joint, own, inherited, before) -> torch.Tensor:
     """A use's mixed term, the joint change less the own and inherited ones, -inf where any is (`_change`)."""
     masked = torch.isneginf(joint) | torch.isneginf(own) | torch.isneginf(inherited) | torch.isneginf(before)
@@ -3900,13 +3908,13 @@ def _mixed(joint, own, inherited, before) -> torch.Tensor:
 
 
 def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, probe: Callable,
-                   uses, graph) -> tuple[dict, dict, dict]:
+                   uses, several: frozenset[str], graph) -> tuple[dict, dict, dict]:
     """Per stepped parameter class (``engine``: its name by torch parameter id), from its first step alone, the
     gradients held: the RMS change of its use outputs ("own", ``uses``: by class) and of the loss inputs ("step"), and
     the loss inputs' part its weight decay makes ("decay": the step with ``decayed``'s decay less the one without; None:
-    not read); where another class's step also changes its uses (`terms.several_sources`), their same-draw terms
-    beside the own one: every other class's step ("inherited") and the joint step less both ("mixed", `_mixed`, in the
-    recorded dtype: a mixed term below its rounding is not resolved); then the quantities left unmeasured, with why;
+    not read); for the classes ``several`` (`terms.several_sources`), the same-draw terms beside the own one: every
+    other class's step ("inherited") and the joint step less both ("mixed", `_mixed`, in the recorded dtype: a mixed
+    term below its rounding is not resolved); then the quantities left unmeasured, with why;
     then per (quantity, class) the floored divisors of ``graph`` read off their branch at its probe's endpoints
     (`_evidence`: the step alone, and for "decay" also the decayed step). ``probe``: (loss values, None where the step
     is not read, {use output: values}, its recorded tensors) of one pass; every reading takes the same path, from the
@@ -3932,7 +3940,6 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
         return read()
 
     before, before_uses, _ = read()
-    several = several_sources(uses, cache(partial(changed_alone, graph)))
     joint_uses = change(groups, lambda c: True)[1] if several else {}
     changes, skipped, probed = {}, {}, {}
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
@@ -3946,7 +3953,9 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
         if cls in uses:     # (an unstepped class's reason: `_unstepped_reasons`)
             if unread := [t for t in uses[cls] if t not in stepped_uses]:
                 why = f"no node records its uses {unread}, so its own change is not measured"
-                skipped.update({(q, cls): why for q in ("own", *TERM_QUANTITIES * (cls in several))})
+                skipped["own", cls] = why
+                if cls in several:
+                    skipped.update({(q, cls): why for q in TERM_QUANTITIES})
             else:
                 changes["own", cls] = _rms([_change(x, y) for t in uses[cls]
                                             for x, y in zip(stepped_uses[t], before_uses[t])])

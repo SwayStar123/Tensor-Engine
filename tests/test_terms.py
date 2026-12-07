@@ -21,9 +21,9 @@ def test_sources_are_the_parameters_whose_step_alone_changes_the_tensor():
 
 
 def test_without_the_core_the_sides_are_open_and_the_terms_named():
-    assert not core.available()
-    assert core.certify([Fraction(0)], False) == (core.Open("unavailable"), core.Open("unavailable"))
-    why = terms.open_row(["A", "B"], "B", Fraction(-1, 2), "")
+    with mock.patch.object(core, "_LIB", None):
+        assert core.certify([Fraction(0)], True) == (core.Open("unavailable"), core.Open("unavailable"))
+        why = terms.open_row(["A", "B"], "B", Fraction(-1, 2), "")
     assert why.startswith(terms.HEAD) and core.UNAVAILABLE in why
     assert "exponent -1/2" in why and terms.OPEN[terms.INHERITED] in why and terms.OPEN[terms.MIXED] in why
 
