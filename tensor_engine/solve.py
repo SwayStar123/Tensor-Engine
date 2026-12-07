@@ -4596,34 +4596,42 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    from .provenance import memoized, zero_set     # cycle: provenance imports solve
-    with claims_computed() as read:
-        d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
-        with memoized(zero_set(d)):     # its own zero set, not an enclosing derive's (a pretraining solve's)
-            # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided
-            # as read
-            d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
-                                                            for s in reading or ())))
-            _decide_grown_operators(d, set())
-            if optimizer is not None:
-                _size_all_eps(d, optimizer)
-            # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take
-            # another optimizer (over-inclusive)
-            _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
-            _decide_product_scales(d)
+    from .provenance import memoized     # cycle: provenance imports solve
+    stepped = unstepped_graph(graph, init)
+    # one memo for the solve and the steps after it, at its own zero set (not an enclosing derive's: a pretraining
+    # solve's)
+    with claims_computed() as read, memoized(_stepped_init(graph, stepped, init)):
+        d = _derive_stepped(graph, stepped, assumptions, init_independent_of, init, optimizer)
+        # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
+        d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
+                                                        for s in reading or ())))
+        _decide_grown_operators(d, set())
+        if optimizer is not None:
+            _size_all_eps(d, optimizer)
+        # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take another
+        # optimizer (over-inclusive)
+        _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
+        _decide_product_scales(d)
     d.claims_read = frozenset(read)
     return d
+
+
+def _stepped_init(full: Graph, stepped: tuple, init: dict[str, Mono | str] | None) -> dict:
+    """``init`` without the parameters `unstepped_graph` cut from ``full``."""
+    graph, unreached, invariant = stepped
+    return {name: value for name, value in (init or {}).items()
+            if name in graph.params or not (name in full.params and name in unreached or name in invariant)}
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                     init: dict[str, Mono | str] | None, optimizer) -> Derivation:
     """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
-    from .provenance import memoized     # cycle: provenance imports solve
+    from .provenance import scoped     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     assumptions, pruned = _without_pruned(full, graph, assumptions)
-    init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
-    with _certifying(), memoized(init):     # every step reading the zero set: its own (`provenance.zero_set`)
+    init = _stepped_init(full, stepped, init)
+    with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
         derivation = _derive(graph, assumptions, init_independent_of, init)
         derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
         for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
