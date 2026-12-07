@@ -110,6 +110,7 @@ def _certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
 def _analyse(graph: Graph, init: dict) -> Facts:
     from . import onset
     from .roles import blocks
+    graph = graph.executed()                # a stream start read after its block is its final stream
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
     streams = blocks(graph)

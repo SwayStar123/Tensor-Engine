@@ -2360,3 +2360,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   after one step reads ms(W2 h) ~n / 8 times the CLT reading (`tests/test_measurable_controls.py`). Conservative (a
   zero-init source marks its whole downstream) and zero-init only: a drawn weight whose update outgrows its draw is not
   marked.
+- **A stream start read after its block reads the final stream (port of #313's fix, 2026-12-07).** `GraphModel` runs a
+  block's every layer first, so a read of the start outside the block executes as the stream after the last layer;
+  `Graph.executed` substitutes the block's output there and `reaching`, `measurable`, `provenance` and `evaluate` read
+  it (a block any live op is in keeps its updates live). A late contract(s, b) now reads coherent, 1, not n^-1/2.

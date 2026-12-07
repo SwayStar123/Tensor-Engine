@@ -86,6 +86,56 @@ def test_spread_routing_control_relu_scores_can_select_a_zero_normaliser():
     assert SPREAD_ROUTING in of(route).stated(route)
 
 
+def _late_contract(read_start: bool):
+    """A stream s, its write b = W norm(s) and update h; after the block, contract(s or h, b) feeds an attention."""
+    from tensor_engine import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "A", depth=Mono.of(depth=1))
+    b = g.linear(g.norm(s, "n1", gain=False), d, "W")
+    h = g.residual(s, b, "res", scale=Mono.of(depth=-1))
+    scores = g.contract(s if read_start else h, b, over=d, name="sb", scale=None)
+    o = g.attend(g.softmax(scores, "p"), g.linear(g.norm(h, "nh", gain=False), d, "Wv"), "att")
+    g.loss(g.linear(g.add(g.norm(h, "nh2", gain=False), o, "o"), g.dim("out"), "W_out"))
+    return g
+
+
+def test_a_stream_start_read_after_its_block_is_its_final_stream():
+    """contract(s, b) after the block executes as contract(h, b) (`GraphModel` runs every layer first), coherent: the
+    last write b is a part of the final stream, so E(s.b)^2 / (n Es^2 Eb^2) grows ~n (a CLT sum would read 1). The
+    engine reads the executed graph (`Graph.executed`): the late read derives what the final stream's read derives."""
+    from tensor_engine import Mono, provenance
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.solve import Assumptions, ParamScales, evaluate
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    late, final = (_late_contract(read) for read in (True, False))
+    d_late, d_final = derive_for(late, ADAM), derive_for(final, ADAM)
+    assert d_late.forward["sb"] == d_final.forward["sb"] == Mono()
+    coherent = [[bool(c.coherent) for c in provenance.init_provenance(g).contractions if c.op == "sb"]
+                for g in (late, final)]
+    assert coherent == [[True], [True]]
+    assert sorted(x.name for x in d_late.decided) == sorted(x.name for x in d_final.decided)
+    assert sorted(x.name for x in d_late.stated) == sorted(x.name for x in d_final.stated)
+    scales = {n: ParamScales(r.sigma, r.mu) for n, r in d_late.params.items()}
+    assert evaluate(late, scales, Assumptions(), d_late.evaluated_factors).forward["sb"] == Mono()
+    ratios = []
+    for width in (64, 256):
+        shape = Shape({"in": 8, "d": width, "out": 8}, AxisRatios({}), {"A": 2})
+        num = 0.0
+        for seed in range(4):
+            torch.manual_seed(seed)
+            m = GraphModel(late, d_late, parameterize(d_late, ADAM), shape).double()
+            m.tape = []
+            with torch.no_grad():
+                m(None, inputs={k: v.double() for k, v in _inputs(late, shape, 8, 4).items()})
+            (xs,) = [xs for op, _, xs, out in m.tape if op.output.name == "sb"]
+            num += ((xs[0] * xs[1]).sum(-1).pow(2).mean() / (width * xs[0].pow(2).mean() * xs[1].pow(2).mean())).item()
+        ratios.append(num / 4)
+    assert ratios[0] > 5 and ratios[1] > 3 * ratios[0], ratios      # coherent: ~n
+
+
 def _read_past_bias(biased: bool, n: int, seeds: range):
     """x -> W1 (+ b, zero-init, if ``biased``) -> W2, its derivation and the executed ms(W2 h) over the CLT reading
     k^2 s^2 n ms(h), pooled over seeds, after the bias steps once along its gradient (W2^T g summed over the batch) to
