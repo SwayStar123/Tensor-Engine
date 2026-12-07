@@ -1,21 +1,20 @@
 /- Soundness of the verified core's mean-zero certificate (`Core/MeanZero.lean`).
 
-   The model. An environment gives every key a value in a real vector space (`Env`); `flip θ` negates key `θ` (none:
-   nothing). A semantics gives each op node a function of its inputs' values (`Sem.fn`, `none` where undefined) and
+   The model. An environment gives every key a value in a real vector space (`Env`); `flip θ` negates the keys of `θ`
+   jointly (empty: nothing). A semantics gives each op node a function of its inputs' values (`Sem.fn`, `none` where undefined) and
    each `top` leaf an arbitrary function of the whole environment (`Sem.topv`); `eval` evaluates a node. `Holds` states
    the declared facts of each op's function: negating its input at one `odd` position alone, or at every position of a
    `joint` set, negates its value (`none` staying `none`); a `total` op is defined at every input.
 
    The theorems: `holdsAt_sound` (the target is defined everywhere and negated by the flip, every conditioning node
    unchanged), `certify_zero` (the target is zero at every environment) and `certify_integral`: where a
-   measure-preserving involution of the probability space acts on the environment as the flip (the key's law is
-   symmetric and independent of the rest), the target's integral against any function the involution leaves unchanged
-   is zero (`certify_integral_given`: any function of the conditioning nodes' values): where the target is integrable,
-   its mean given them is zero (a non-integrable target's integral is
-   zero by convention, so nothing is said of it). The law is the one at init (a zero leaf is a zero-initialised
-   parameter). Not covered: the encoding (`tensor_engine/write_parity.py`: which ops become
-   which nodes, the earlier layers' state as one opaque node), the primitives' declared facts (checked numerically,
-   `tests/test_core_mean_zero.py`) and the text protocol. -/
+   measure-preserving involution of the probability space acts on the environment as the joint flip of the certified
+   key set (independent sign-symmetric draws, say), the target's integral against any function the involution leaves
+   unchanged is zero (`certify_integral_given`: any function of the conditioning nodes' values): where the target is
+   integrable, its mean given them is zero (a non-integrable target's integral is zero by convention, so nothing is
+   said of it). The law is the one at init (a zero leaf is a zero-initialised parameter). Not covered: the encoding
+   (`tensor_engine/write_parity.py`: which ops become which nodes, the earlier layers' state as one opaque node), the
+   primitives' declared facts (checked numerically, `tests/test_measurable.py`) and the text protocol. -/
 import Mathlib
 import TensorEngine.Core.MeanZero
 
@@ -29,7 +28,7 @@ variable {V : Type*} [AddCommGroup V] [Module ℝ V]
 
 abbrev Env (V : Type*) := String → V
 
-def flip (θ : Option String) (e : Env V) : Env V := fun k => if some k = θ then -e k else e k
+def flip (θ : List String) (e : Env V) : Env V := fun k => if θ.contains k then -e k else e k
 
 structure Sem (V : Type*) where
   fn : Nat → List V → Option V
@@ -66,7 +65,7 @@ def Holds (s : Sem V) (g : List Node) : Prop :=
     (total = true → (s.fn i xs).isSome)
 
 /-- What a parity says of a node's value as a function of the environment. -/
-def Means (θ : Option String) : Par → (Env V → Option V) → Prop
+def Means (θ : List String) : Par → (Env V → Option V) → Prop
   | .zero, v => (∀ e, v (flip θ e) = v e) ∧ ∀ e x, v e = some x → x = 0
   | .even, v => ∀ e, v (flip θ e) = v e
   | .odd, v => ∀ e, v (flip θ e) = (v e).map (-·)
@@ -164,7 +163,7 @@ theorem allSome_get : ∀ (os : List (Option V)) (xs : List V), allSome os = som
 /-! ### One op -/
 
 /-- Inputs whose parities are known: their values under the flip are the values with the odd ones negated. -/
-theorem allSome_flip (θ : Option String) (P : Nat → Par) (u : Env V → Nat → Option V)
+theorem allSome_flip (θ : List String) (P : Nat → Par) (u : Env V → Nat → Option V)
     (hu : ∀ j, Means θ (P j) (fun e => u e j)) (e : Env V) :
     ∀ ins : List Nat, (∀ j ∈ ins, P j ≠ .top) →
       allSome (ins.map (u (flip θ e))) =
@@ -285,7 +284,7 @@ theorem zeroAt_contains (ps : List Par) (i : Nat) : (zeroAt ps).contains i = (ps
   · simp [zeroAt, hi, List.getElem?_eq_none_iff.mpr (Nat.le_of_not_lt hi)]
 
 /-- `opPar`'s reading of an op: its value's parity from its inputs' (`P`, of values `u`) and its declared facts. -/
-theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List Nat) (joint : List (List Nat))
+theorem op_means (θ : List String) (fn : List V → Option V) (ins odd : List Nat) (joint : List (List Nat))
     (P : Nat → Par) (u : Env V → Nat → Option V) (hu : ∀ j, Means θ (P j) (fun e => u e j))
     (hodd : ∀ xs : List V, xs.length = ins.length → ∀ k ∈ odd, fn (negBy (· == k) xs) = (fn xs).map (-·))
     (hjoint : ∀ xs : List V, xs.length = ins.length → ∀ J ∈ joint,
@@ -406,7 +405,7 @@ theorem op_means (θ : Option String) (fn : List V → Option V) (ins odd : List
 
 /-! ### The graph -/
 
-theorem parities_append (θ : Option String) (g : List Node) (n : Node) :
+theorem parities_append (θ : List String) (g : List Node) (n : Node) :
     parities θ (g ++ [n]) = parities θ g ++ [nodePar θ (parities θ g) n] := by
   simp [parities, List.foldl_append]
 
@@ -417,7 +416,7 @@ theorem evalAll_append (s : Sem V) (e : Env V) (g : List Node) (n : Node) :
     evalAll s e (g ++ [n]) = evalAll s e g ++ [nodeVal s e (evalAll s e g) n] := by
   simp [evalAll, List.foldl_append]
 
-theorem length_parities (θ : Option String) (g : List Node) : (parities θ g).length = g.length := by
+theorem length_parities (θ : List String) (g : List Node) : (parities θ g).length = g.length := by
   induction g using List.reverseRecOn with
   | nil => rfl
   | append_singleton g n ih => simp [parities_append, ih]
@@ -433,12 +432,12 @@ theorem length_evalAll (s : Sem V) (e : Env V) (g : List Node) : (evalAll s e g)
   | append_singleton g n ih => simp [evalAll_append, ih]
 
 /-- Every node's parity says what holds of its value, and a node `totals` marks is defined everywhere. -/
-def Inv (θ : Option String) (s : Sem V) (g : List Node) : Prop :=
+def Inv (θ : List String) (s : Sem V) (g : List Node) : Prop :=
   ∀ i, Means θ ((parities θ g).getD i .top) (fun e => (evalAll s e g).getD i none) ∧
     ((totals g).getD i false = true → ∀ e, ((evalAll s e g).getD i none).isSome = true)
 
 /-- The next node's reading, the earlier nodes' given. -/
-theorem inv_node (θ : Option String) (s : Sem V) (g : List Node) (n : Node) (hinv : Inv θ s g)
+theorem inv_node (θ : List String) (s : Sem V) (g : List Node) (n : Node) (hinv : Inv θ s g)
     (hn : ∀ ins odd joint total, n = .op ins odd joint total → ∀ xs : List V, xs.length = ins.length →
       (∀ k ∈ odd, s.fn g.length (negBy (· == k) xs) = (s.fn g.length xs).map (-·)) ∧
       (∀ J ∈ joint, s.fn g.length (negBy (J.contains ·) xs) = (s.fn g.length xs).map (-·)) ∧
@@ -449,14 +448,14 @@ theorem inv_node (θ : Option String) (s : Sem V) (g : List Node) (n : Node) (hi
   cases n with
   | key k =>
     refine ⟨?_, fun _ e => rfl⟩
-    by_cases hk : some k = θ
-    · simp only [nodePar, hk, beq_self_eq_true, ite_true, Means, nodeVal]
+    by_cases hk : θ.contains k = true
+    · simp only [nodePar, hk, ite_true, Means, nodeVal]
       intro e
-      simp [flip, hk]
-    · have hk' : (some k == θ) = false := by simpa using hk
-      simp only [nodePar, hk', Means, nodeVal]
+      simp only [flip, hk, ite_true, Option.map_some]
+    · simp only [nodePar, hk, Means, nodeVal]
       intro e
-      simp [flip, hk]
+      simp only [flip, hk]
+      rfl
   | zero =>
     refine ⟨⟨fun e => rfl, fun e x hx => ?_⟩, fun _ e => rfl⟩
     simp only [nodeVal, Option.some.injEq] at hx
@@ -480,7 +479,7 @@ theorem inv_node (θ : Option String) (s : Sem V) (g : List Node) (n : Node) (hi
       rw [hxs, Option.bind_some]
       exact (hfacts xs (by simpa using allSome_length _ xs hxs)).2.2 htot
 
-theorem inv_prefix (θ : Option String) (s : Sem V) (G : List Node) (hs : Holds s G) :
+theorem inv_prefix (θ : List String) (s : Sem V) (G : List Node) (hs : Holds s G) :
     ∀ g, g <+: G → Inv θ s g := by
   intro g
   induction g using List.reverseRecOn with
@@ -524,11 +523,11 @@ theorem inv_prefix (θ : Option String) (s : Sem V) (G : List Node) (hs : Holds 
 
 /-- `holdsAt`: the target is defined at every environment and negated by the flip; every conditioning node is
     unchanged by it. -/
-theorem holdsAt_sound {g : List Node} {θ : String} {t : Nat} {cs : List Nat} (h : holdsAt g θ t cs = true)
+theorem holdsAt_sound {g : List Node} {θ : List String} {t : Nat} {cs : List Nat} (h : holdsAt g θ t cs = true)
     (s : Sem V) (hs : Holds s g) :
-    (∀ e, ∃ v, eval s e g t = some v ∧ eval s (flip (some θ) e) g t = some (-v)) ∧
-    ∀ c ∈ cs, ∀ e, eval s (flip (some θ) e) g c = eval s e g c := by
-  have hinv := inv_prefix (some θ) s g hs g (List.prefix_refl g)
+    (∀ e, ∃ v, eval s e g t = some v ∧ eval s (flip θ e) g t = some (-v)) ∧
+    ∀ c ∈ cs, ∀ e, eval s (flip θ e) g c = eval s e g c := by
+  have hinv := inv_prefix θ s g hs g (List.prefix_refl g)
   simp only [holdsAt, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.all_eq_true] at h
   obtain ⟨⟨hpar, hcs⟩, htot⟩ := h
   refine ⟨fun e => ?_, fun c hc e => ?_⟩
@@ -553,9 +552,9 @@ theorem holdsAt_sound {g : List Node} {θ : String} {t : Nat} {cs : List Nat} (h
       exact hm.1 e
 
 /-- A `zero` answer: the target is zero at every environment. -/
-theorem certify_zero {g : List Node} {t : Nat} {cs : List Nat} {ks : List String} (h : certify g t cs ks = .zero)
+theorem certify_zero {g : List Node} {t : Nat} {cs : List Nat} {ks : List (List String)} (h : certify g t cs ks = .zero)
     (s : Sem V) (hs : Holds s g) (e : Env V) : eval s e g t = some 0 := by
-  have hinv := inv_prefix none s g hs g (List.prefix_refl g)
+  have hinv := inv_prefix [] s g hs g (List.prefix_refl g)
   unfold certify at h
   split_ifs at h with hz
   · simp only [Bool.and_eq_true, beq_iff_eq] at hz
@@ -568,7 +567,7 @@ theorem certify_zero {g : List Node} {t : Nat} {cs : List Nat} {ks : List String
   · split at h <;> simp at h
 
 /-- An `odd k` answer: `k` is a candidate and the target `holdsAt` its flip. -/
-theorem certify_odd {g : List Node} {t : Nat} {cs : List Nat} {ks : List String} {k : String}
+theorem certify_odd {g : List Node} {t : Nat} {cs : List Nat} {ks : List (List String)} {k : List String}
     (h : certify g t cs ks = .odd k) : k ∈ ks ∧ holdsAt g k t cs = true := by
   unfold certify at h
   split_ifs at h
@@ -586,13 +585,13 @@ section Probability
 variable {V : Type*} [NormedAddCommGroup V] [NormedSpace ℝ V] [CompleteSpace V]
 
 /-- An `odd k` answer under the stated law: a measure-preserving involution `τ` acting on the environment as the
-    flip of `k` (the key's law symmetric, the rest left in law). The target's integral against any `τ`-invariant
+    joint flip of the keys `k` (their joint law symmetric under it, the rest left in law). The target's integral against any `τ`-invariant
     function is zero: where it is integrable, its mean given any `τ`-invariant σ-algebra is zero. -/
 theorem certify_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {τ : Ω → Ω}
     (hτm : Measurable τ) (hτi : Function.Involutive τ) (hτ : MeasurePreserving τ μ μ)
-    {g : List Node} {t : Nat} {cs : List Nat} {ks : List String} {k : String}
+    {g : List Node} {t : Nat} {cs : List Nat} {ks : List (List String)} {k : List String}
     (h : certify g t cs ks = .odd k) (s : Sem V) (hs : Holds s g)
-    (env : Ω → Env V) (henv : ∀ ω, env (τ ω) = flip (some k) (env ω)) (ψ : Ω → ℝ) (hψ : ∀ ω, ψ (τ ω) = ψ ω) :
+    (env : Ω → Env V) (henv : ∀ ω, env (τ ω) = flip k (env ω)) (ψ : Ω → ℝ) (hψ : ∀ ω, ψ (τ ω) = ψ ω) :
     ∫ ω, ψ ω • (eval s (env ω) g t).getD 0 ∂μ = 0 := by
   obtain ⟨-, hk⟩ := certify_odd h
   obtain ⟨hodd, -⟩ := holdsAt_sound hk s hs
@@ -614,9 +613,9 @@ theorem certify_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {τ
     where the target is integrable, its mean given the update's stream input and the earlier layers' state is zero. -/
 theorem certify_integral_given {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {τ : Ω → Ω}
     (hτm : Measurable τ) (hτi : Function.Involutive τ) (hτ : MeasurePreserving τ μ μ)
-    {g : List Node} {t : Nat} {cs : List Nat} {ks : List String} {k : String}
+    {g : List Node} {t : Nat} {cs : List Nat} {ks : List (List String)} {k : List String}
     (h : certify g t cs ks = .odd k) (s : Sem V) (hs : Holds s g)
-    (env : Ω → Env V) (henv : ∀ ω, env (τ ω) = flip (some k) (env ω)) (ψ : List (Option V) → ℝ) :
+    (env : Ω → Env V) (henv : ∀ ω, env (τ ω) = flip k (env ω)) (ψ : List (Option V) → ℝ) :
     ∫ ω, ψ (cs.map (eval s (env ω) g)) • (eval s (env ω) g t).getD 0 ∂μ = 0 := by
   obtain ⟨-, hk⟩ := certify_odd h
   obtain ⟨-, hcond⟩ := holdsAt_sound hk s hs
@@ -626,7 +625,7 @@ theorem certify_integral_given {Ω : Type*} [MeasurableSpace Ω] {μ : Measure �
 
 /-- A `zero` answer: the target's integral against any function is zero. -/
 theorem certify_zero_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    {g : List Node} {t : Nat} {cs : List Nat} {ks : List String}
+    {g : List Node} {t : Nat} {cs : List Nat} {ks : List (List String)}
     (h : certify g t cs ks = .zero) (s : Sem V) (hs : Holds s g) (env : Ω → Env V) (φ : Ω → ℝ) :
     ∫ ω, φ ω • (eval s (env ω) g t).getD 0 ∂μ = 0 := by
   simp [certify_zero h s hs]

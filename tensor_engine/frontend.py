@@ -1619,6 +1619,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
                                     for name, p in models[0].named_parameters(remove_duplicate=False)}
     loaded = {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
+    builder.g.fixed_buffers = _fixed_buffers(models, builder.result.engine_name,
+                                             {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs})
     builder.result.buffers = {engine: (initial[name], builder.extents(
                                   [dict(model.named_buffers(remove_duplicate=False))[name].shape for model in models]))
                               for name in initial if (engine := builder.result.engine_name(name)) in loaded
@@ -1729,6 +1731,20 @@ def _check_stack_edges(calls: Mapping[str, list], leaves: Mapping[str, tuple[tup
             if len(found) != 1:
                 raise FrontendError(f"stack {prefix!r}: block {block} returns {len(found)} tensors of the stream's "
                                     f"shape {shape}, not one: which the next block reads as the stream is not known")
+
+
+def _fixed_buffers(models, engine_name, read: set[str]) -> frozenset[str]:
+    """The buffers the graph reads that every build holds as module buffers sharing no storage with a parameter
+    (`Graph.fixed_buffers`); one aliasing a parameter is rewritten by `Traced.init_`, so not fixed."""
+    held, aliased = set(), set()
+    for model in models:
+        storages = {p.untyped_storage().data_ptr() for p in model.parameters()}
+        for name, b in model.named_buffers(remove_duplicate=False):
+            engine = engine_name(name)
+            held.add(engine)
+            if b.untyped_storage().data_ptr() in storages:
+                aliased.add(engine)
+    return frozenset(read & held - aliased)
 
 
 def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:

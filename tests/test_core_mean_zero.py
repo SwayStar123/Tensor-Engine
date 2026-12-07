@@ -10,7 +10,8 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, Mono, core, derive_for, roles, rule_memo, write_parity
+from tensor_engine import ADAM, Graph, Mono, core, derive_for, parameterize, roles, rule_memo, write_parity
+from tensor_engine import frontend
 from tensor_engine.frontend import trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
@@ -108,7 +109,8 @@ def _routed() -> Graph:
 
 def _plain(kind: str) -> Graph:
     """W norm(h) ("linear"), W2 relu(W1 norm(h)) ("mlp"), W2 sqrt(sigmoid(tanh(W1 norm(h)))) ("sqrt": on its
-    positive floor), relu(W norm(h)) ("relu"), a zero-initialised W norm(h) ("zero")."""
+    positive floor), relu(W norm(h)) ("relu"), a zero-initialised W norm(h) ("zero"), W_c c + W norm(h) ("projected":
+    odd only in the joint flip) and W_c c + W2 relu(W1 norm(h)) ("mlp projected": in that of each outermost map)."""
     g = Graph()
     d, h = _block(g)
     hn = g.norm(h, "h_n")
@@ -117,7 +119,12 @@ def _plain(kind: str) -> Graph:
              "sqrt": lambda: g.linear(g.act(g.act(g.act(g.linear(hn, g.dim("ff", width=1), "W1"), "tanh", name="t"),
                                                  "sigmoid", name="s"), "sqrt", name="a"), d, "W2"),
              "relu": lambda: g.act(g.linear(hn, d, "W"), "relu", name="a"),
-             "zero": lambda: g.linear(hn, d, "W", zero_init=True)}[kind]()
+             "zero": lambda: g.linear(hn, d, "W", zero_init=True),
+             "projected": lambda: g.add(g.linear(g.input("c", g.dim("cin"), encoding="dense"), d, "W_c"),
+                                        g.linear(hn, d, "W"), "w"),
+             "mlp projected": lambda: g.add(g.linear(g.input("c", g.dim("cin"), encoding="dense"), d, "W_c"),
+                                            g.linear(g.act(g.linear(hn, g.dim("ff", width=1), "W1"), "relu",
+                                                           name="a"), d, "W2"), "w")}[kind]()
     return _head(g, g.residual(h, write, "res", scale=Mono.of(depth=-1)))
 
 
@@ -193,8 +200,10 @@ CERTIFIED = {
     "linear": (lambda: (g := _plain("linear"), _update(g, "res")), {"W"}),
     "mlp": (lambda: (g := _plain("mlp"), _update(g, "res")), {"W2"}),
     "root on its positive floor": (lambda: (g := _plain("sqrt"), _update(g, "res")), {"W2"}),
-    "zero init": (lambda: (g := _plain("zero"), _update(g, "res")), {write_parity.ZERO}),
+    "zero init": (lambda: (g := _plain("zero"), _update(g, "res")), set()),
     "independent hyper-residual gate": (lambda: (g := _hyper(False), _update(g, "res")), {"W_b"}),
+    "joint flip": (lambda: (g := _plain("projected"), _update(g, "res")), {"W_c", "W"}),
+    "joint flip of outermost maps": (lambda: (g := _plain("mlp projected"), _update(g, "res")), {"W_c", "W2"}),
 }
 
 
@@ -204,7 +213,7 @@ def test_a_sound_write_is_certified_and_not_stated(case):
     build, keys = CERTIFIED[case]
     g, update = build()
     assert _read_mean_zero(g, update)
-    assert write_parity.certified(g, update) in keys
+    assert write_parity.certified(g, update) == keys
     assert roles.UNCERTIFIED not in roles.unproved_writes(g).get(update.output.name, "")
 
 
@@ -212,7 +221,55 @@ def test_a_sound_write_is_certified_and_not_stated(case):
 def test_a_traced_write_odd_in_its_own_draw_is_certified():
     """W_down relu(W_up x)."""
     g, update = _traced_update(partial(_ReluBlock, projected=True))
-    assert write_parity.certified(g, update) == "blocks.0.down.weight"
+    assert write_parity.certified(g, update) == {"blocks.0.down.weight"}
+
+
+class _BiasedRouteBlock(nn.Module):
+    """x + route(sigmoid(router x) + bias, values), values W_e x per member, top-1 unnormalised, the selection bias a
+    module buffer: zeros, or a view of the router's storage (``aliased``)."""
+    def __init__(self, width, aliased=False, members=2):
+        super().__init__()
+        self.proj = nn.Linear(width, members * width, bias=False)
+        self.router = nn.Linear(width, members, bias=False)
+        self.register_buffer("bias", self.router.weight.data[:, 0] if aliased else torch.zeros(members))
+        self.members = members
+
+    def forward(self, x):
+        values = self.proj(x).unflatten(-1, (self.members, -1))
+        return x + route(torch.sigmoid(self.router(x)), values, 1, normalize=False, bias=self.bias)
+
+
+@needs_core
+def test_a_traced_selection_bias_buffer_is_fixed_and_the_write_through_it_certified():
+    """A module buffer the trace reads is fixed at init (`Graph.fixed_buffers`): the routed write it selects for is
+    certified by its values' own draw."""
+    g, update = _traced_update(_BiasedRouteBlock)
+    buffers = {op.attrs["buffer"] for op in g.ops if "buffer" in op.attrs}
+    assert buffers and g.fixed_buffers == buffers
+    assert write_parity.certified(g, update) == {"blocks.0.proj.weight"}
+
+
+def test_a_buffer_sharing_a_parameter_s_storage_is_not_fixed():
+    """`Traced.init_` rewrites a parameter in place, so a buffer viewing its storage follows the redraw."""
+    shared, own = _BiasedRouteBlock(4, aliased=True), _BiasedRouteBlock(4)
+    names = {"bias"}
+    assert frontend._fixed_buffers([shared], str, names) == frozenset()
+    assert frontend._fixed_buffers([own], str, names) == names
+    assert frontend._fixed_buffers([own, shared], str, names) == frozenset()
+
+
+def test_traced_init_writes_no_buffer():
+    """`Graph.fixed_buffers`' premise: `Traced.init_` redraws the parameters and leaves every module buffer as built."""
+    traced = trace(partial(_Stack, block=_BiasedRouteBlock),
+                   lambda m: (torch.randn(2, 4, m.blocks[0].proj.in_features),), None, {"x": "BTF"},
+                   axes={"width": (8, 16), "depth": (1, 2)}, objective=CROSS_ENTROPY)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    model = _Stack(8, 2, _BiasedRouteBlock)
+    buffers = {name: b.clone() for name, b in model.named_buffers()}
+    weights = {name: p.clone() for name, p in model.named_parameters()}
+    traced.init_(model, rules, {"width": 8, "depth": 2})
+    assert all(torch.equal(b, buffers[name]) for name, b in model.named_buffers())
+    assert all(not torch.equal(p, weights[name]) for name, p in model.named_parameters())
 
 
 @needs_core
@@ -234,7 +291,7 @@ def test_the_certificate_rests_on_the_declared_facts(monkeypatch):
     update = _update(g, "res")
     assert write_parity.certified(g, update) is None
     monkeypatch.setattr(Act, "odd_slots", lambda self, op: (0,))
-    assert write_parity.certified(g, update) == "W"
+    assert write_parity.certified(g, update) == {"W"}
 
 
 @needs_core

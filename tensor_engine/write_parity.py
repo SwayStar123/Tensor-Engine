@@ -1,11 +1,11 @@
 """Mean-zero residual writes, certified by the verified core (`formal/TensorEngine/Core/MeanZero.lean`).
 
 A stream update adds a term jointly odd in its summed writes (`roles.summed_writes`). This module encodes, for the
-core, whether a sign flip of one of the block's own sign-symmetric draws negates that term and leaves the update's
-stream input and the earlier layers' state unchanged (`certify_integral_given`: then at init the term, where
-integrable, is mean zero given them). Every
-op is a node with its declared facts; a per-layer buffer, whose values the graph does not hold, and the earlier layers'
-state (one opaque function of everything they read) carry no facts. Without the core nothing is certified."""
+core, whether the joint sign flip of a set of the block's own sign-symmetric draws negates that term and leaves the
+update's stream input and the earlier layers' state unchanged (`certify_integral_given`: then at init the term, where
+integrable, is mean zero given them). Every op is a node with its declared facts; the earlier layers' state is one
+opaque function of everything they read, and a buffer other than a traced module's fixed one (`Graph.fixed_buffers`)
+one of unknown dependence. Without the core nothing is certified."""
 from __future__ import annotations
 
 import functools
@@ -17,7 +17,7 @@ from .primitives.base import PARAM, sign_symmetric_draw
 from .provenance import Parity, cached, zero_at_init
 from .roles import blocks, summed_writes
 
-ZERO = "<zero at init>"     # `certified`'s answer for a term zero at init (no parameter's name)
+ZERO: frozenset[str] = frozenset()      # `certified`'s answer for a term zero at init (no draw to flip)
 _SEP = "\t"                 # joins a key's kind and parts (no name holds it)
 
 
@@ -43,7 +43,7 @@ class _Encoder:
         return self.leaves[node]
 
     def key(self, kind: str, *parts: str) -> int:
-        """The environment's key of a ``kind`` (param, input, noise, copy) named by ``parts``."""
+        """The environment's key of a ``kind`` (param, input, noise, buffer, copy) named by ``parts``."""
         return self.leaf(f"k {core._name(_SEP.join((kind, *parts)))}")
 
     def _started(self, t: Tensor):
@@ -98,8 +98,8 @@ class _Encoder:
                 reads.append(self.key("copy", "param", op.param.name, t.name))
             if of(op).noise_channel(op) is not None:
                 reads.append(self.key("copy", "noise", op.output.name, t.name))
-        if any("buffer" in op.attrs for op in block.ops):
-            reads.append(self._add("t"))
+            if "buffer" in op.attrs:
+                reads.append(self._buffer(op, ("copy", "buffer", op.attrs["buffer"], t.name)))
         return self._add(_op(reads, (), (), all(of(op).defined(op) for op in block.ops)))
 
     def _slots(self, op: Op) -> list[int]:
@@ -112,8 +112,12 @@ class _Encoder:
         if of(op).noise_channel(op) is not None:
             nodes.append(self.key("noise", op.output.name))
         if "buffer" in op.attrs:
-            nodes.append(self._add("t"))
+            nodes.append(self._buffer(op, ("buffer", op.attrs["buffer"])))
         return nodes
+
+    def _buffer(self, op: Op, key: tuple[str, ...]) -> int:
+        """A fixed buffer's key; any other buffer's value is unknown (`t`)."""
+        return self.key(*key) if op.attrs["buffer"] in self.graph.fixed_buffers else self._add("t")
 
     def op(self, op: Op) -> int:
         """``op``'s node with its declared facts; a noise op's are not checked against execution, so it has none."""
@@ -154,6 +158,31 @@ def _candidates(graph: Graph, block) -> list[str]:
                    and sign_symmetric_draw(op) for op in ops)]
 
 
+def _sets(block, update: Op, keys: list[str]) -> list[tuple[str, ...]]:
+    """The key sets the core tries: each draw alone, and the outermost draws (no other of ``keys`` read after them)
+    among those the update's writes read inside the block: each sublayer's last map."""
+    inside, cone, todo = {id(op.output): op for op in block.ops}, {}, [update.inputs[i] for i in summed_writes(update)]
+    while todo:
+        op = inside.get(id(todo.pop()))
+        if op is not None and id(op) not in cone:
+            cone[id(op)] = op
+            todo += op.inputs
+    ops = [op for op in block.ops if id(op) in cone]
+    uses: dict[int, list[Op]] = {}
+    for op in ops:
+        for x in op.inputs:
+            uses.setdefault(id(x), []).append(op)
+    below: dict[int, set[str]] = {}     # op -> the draws read at it or after it
+    for op in reversed(ops):
+        own = {op.param.name} if op.param is not None and op.param.name in keys else set()
+        below[id(op)] = own.union(*(below[id(use)] for use in uses.get(id(op.output), ())))
+    read = {op.param.name for op in ops if op.param is not None} & set(keys)
+    last = tuple(k for k in keys if k in read and not any(
+        below[id(use)] - {k} for op in ops if op.param is not None and op.param.name == k
+        for use in uses.get(id(op.output), ())))
+    return list(dict.fromkeys([*((k,) for k in keys), *((last,) if last else ())]))
+
+
 def request(graph: Graph, update: Op) -> str | None:
     """The `meanzero.certify` request for ``update``'s term (None: it sums no writes in a block)."""
     writes = summed_writes(update)
@@ -163,9 +192,10 @@ def request(graph: Graph, update: Op) -> str | None:
     e = _Encoder(graph, block)
     given = (e.tensor(update.inputs[0]), e.tensor(block.stream))     # the stream input, the earlier layers' state
     target = e.term(update, writes)
-    keys = _candidates(graph, block)
+    sets = _sets(block, update, _candidates(graph, block))
     return " ".join(["meanzero.certify", str(len(e.nodes)), *e.nodes, str(target), "2", *map(str, given),
-                     str(len(keys)), *(core._name(_SEP.join(("param", k))) for k in keys)])
+                     str(len(sets)), *(" ".join([str(len(s)), *(core._name(_SEP.join(("param", k))) for k in s)])
+                                       for s in sets)])
 
 
 @functools.lru_cache(maxsize=1 << 12)
@@ -177,28 +207,29 @@ def _ask(text: str) -> str:
     return answer
 
 
-def _read(answer: str) -> str | None:
-    kind, _, key = answer.partition(" ")
-    if kind in ("zero", "none") and not key:
+def _read(answer: str) -> frozenset[str] | None:
+    kind, *rest = answer.split(" ")
+    if kind in ("zero", "none") and not rest:
         return ZERO if kind == "zero" else None
-    prefix, _, name = core._unname(key).partition(_SEP)
-    if kind == "odd" and prefix == "param" and name:
-        return name
+    if kind == "odd" and rest and rest[0].isdigit() and int(rest[0]) == len(rest) - 1 > 0:
+        names = [core._unname(key).partition(_SEP) for key in rest[1:]]
+        if all(prefix == "param" and sep and name for prefix, sep, name in names):
+            return frozenset(name for _, _, name in names)
     raise core.CoreError(f"meanzero.certify answered {answer!r}")
 
 
-def _uncertified(text: str) -> str | None:
+def _uncertified(text: str) -> frozenset[str] | None:
     return None
 
 
 @core.verified(_uncertified)
-def certify(text: str) -> str | None:
-    """The core's certificate for a request (`certify_integral_given`, `certify_zero_integral`): the draw whose flip
-    makes the term mean zero at init given its stream input, `ZERO`, or None."""
+def certify(text: str) -> frozenset[str] | None:
+    """The core's certificate for a request (`certify_integral_given`, `certify_zero_integral`): the draws whose joint
+    flip makes the term mean zero at init given its stream input, `ZERO`, or None."""
     return _read(_ask(text))
 
 
-def certified(graph: Graph, update: Op) -> str | None:
+def certified(graph: Graph, update: Op) -> frozenset[str] | None:
     """`certify` for ``update``'s term (None: no certificate, or no summed writes), once per `provenance.memoized`."""
     def compute():
         text = request(graph, update)

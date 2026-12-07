@@ -1,12 +1,13 @@
 /- The verified core's mean-zero certificate for a residual write (`tensor_engine/write_parity.py` encodes the graph).
 
    A graph is a list of nodes, each op reading earlier ones: a leaf read from the environment (`key`: a parameter's
-   draw, a data input, a noise draw, the other layers' copies), a leaf zero at init (`zero`), a leaf of unknown
-   dependence on the whole environment (`top`: a per-layer buffer), or an op with its declared sign facts: the input
-   positions in each of which alone it is odd (`odd`), sets of positions jointly negating which negates it (`joint`),
-   and whether it is defined at every input (`total`). `parities` reads every node's parity under negating one key
-   (none: no flip). `certify` answers `zero` where the target is zero wherever defined, else a candidate key under
-   whose flip the target is odd and every conditioning node even, the target's every node total.
+   draw, a data input, a noise draw, a fixed buffer, the other layers' copies), a leaf zero at init (`zero`), a leaf of
+   unknown dependence on the whole environment (`top`: a buffer of unknown init), or an op with its declared sign
+   facts: the input positions in each of which alone it is odd (`odd`), sets of positions jointly negating which
+   negates it (`joint`), and whether it is defined at every input (`total`). `parities` reads every node's parity under
+   negating a set of keys jointly (empty: no flip). `certify` answers `zero` where the target is zero wherever defined,
+   else a candidate key set under whose joint flip the target is odd and every conditioning node even, the target's
+   every node total.
    Soundness: `Proofs/Core/MeanZero.lean`. -/
 
 namespace TensorEngine.Core.MeanZero
@@ -49,13 +50,13 @@ def opPar (ps : List Par) (odd : List Nat) (joint : List (List Nat)) : Par :=
     ((zeroAt ps).any odd.contains || joint.any fun J => !J.isEmpty && J.all (zeroAt ps).contains)
 
 /-- A node's parity, the earlier nodes' given (`ps`; an input outside them is unknown). -/
-def nodePar (θ : Option String) (ps : List Par) : Node → Par
-  | .key k => if some k == θ then .odd else .even
+def nodePar (θ : List String) (ps : List Par) : Node → Par
+  | .key k => if θ.contains k then .odd else .even
   | .zero => .zero
   | .top => .top
   | .op ins odd joint _ => opPar (ins.map fun j => ps.getD j .top) odd joint
 
-def parities (θ : Option String) (g : List Node) : List Par :=
+def parities (θ : List String) (g : List Node) : List Par :=
   g.foldl (fun ps n => ps ++ [nodePar θ ps n]) []
 
 /-- A node defined at every environment, the earlier nodes' `totals` given (an input outside them is not). -/
@@ -66,25 +67,25 @@ def totalOf (ts : List Bool) : Node → Bool
 /-- Per node, whether it and every node it reads is defined at every input. -/
 def totals (g : List Node) : List Bool := g.foldl (fun ts n => ts ++ [totalOf ts n]) []
 
-/-- The target `t` is odd (or zero) under negating `θ`, every conditioning node of `cs` unchanged (or zero), and `t`
-    is defined at every input. -/
-def holdsAt (g : List Node) (θ : String) (t : Nat) (cs : List Nat) : Bool :=
-  let ps := parities (some θ) g
+/-- The target `t` is odd (or zero) under negating the keys `θ` jointly, every conditioning node of `cs` unchanged (or
+    zero), and `t` is defined at every input. -/
+def holdsAt (g : List Node) (θ : List String) (t : Nat) (cs : List Nat) : Bool :=
+  let ps := parities θ g
   (ps.getD t .top == .odd || ps.getD t .top == .zero)
     && cs.all (fun c => ps.getD c .top == .even || ps.getD c .top == .zero)
     && (totals g).getD t false
 
 inductive Answer where
   | zero
-  | odd (k : String)
+  | odd (ks : List String)
   | none
   deriving DecidableEq, Repr
 
-/-- `zero` where the target is zero at every input, else the first candidate key it `holdsAt`, else `none`. -/
-def certify (g : List Node) (t : Nat) (cs : List Nat) (candidates : List String) : Answer :=
-  if (parities none g).getD t .top == .zero && (totals g).getD t false then .zero
+/-- `zero` where the target is zero at every input, else the first candidate key set it `holdsAt`, else `none`. -/
+def certify (g : List Node) (t : Nat) (cs : List Nat) (candidates : List (List String)) : Answer :=
+  if (parities [] g).getD t .top == .zero && (totals g).getD t false then .zero
   else match candidates.find? (holdsAt g · t cs) with
-    | some k => .odd k
+    | some ks => .odd ks
     | none => .none
 
 end TensorEngine.Core.MeanZero

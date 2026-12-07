@@ -1,8 +1,8 @@
 /- The mean-zero op's protocol (`Core/Api.lean` dispatches `meanzero.*` here, `tensor_engine/write_parity.py` writes
    it).
 
-   `meanzero.certify <k> <node>… <target> <k> <node index>… <k> <key>…`: the graph, the target, the conditioning
-   nodes and the candidate keys; answers `zero`, `odd <key>` or `none` (`certify`). A node is `k <key>`, `z`, `t` or
+   `meanzero.certify <k> <node>… <target> <k> <node index>… <k> (<k> <key>…)…`: the graph, the target, the
+   conditioning nodes and the candidate key sets; answers `zero`, `odd <k> <key>…` or `none` (`certify`). A node is `k <key>`, `z`, `t` or
    `o <k> <input>… <k> <position>… <k> (<k> <position>…)… <total 0|1>`; a key is a token without whitespace. -/
 import TensorEngine.Core.MeanZero
 import TensorEngine.Core.Protocol
@@ -34,11 +34,11 @@ def run : Parser String := do
       let g ← repeatP node (← nat)
       let t ← nat
       let cs ← nats
-      let ks ← repeatP token (← nat)
+      let ks ← repeatP (do repeatP token (← nat)) (← nat)
       if !(← get).isEmpty then throw "trailing input"
       pure (match certify g t cs ks with
         | .zero => "zero"
-        | .odd k => s!"odd {k}"
+        | .odd ks => s!"odd {ks.length} {" ".intercalate ks}"
         | .none => "none")
   | t => throw s!"unknown op '{t}'"
 
