@@ -2391,4 +2391,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **S2 stage 2 (2026-12-07).** The Borel limit is `realLimit` at every ρ > 0 with transposes; the Cholesky bridge is
   retired.
 - **S2 stage 3 (2026-12-07).** Borel VarDim with transposes: `vardim_borel_balanced_rate`, `_balanced_as_of_summable`,
-  `_ratio_tendsto`, `_reallimit_continuous`, witness `vardim_borel_witness` ((ρ_t/ρ_s)/√(2π)).
+  `_ratio_tendsto`, `_reallimit_continuous`, witness `vardim_borel_witness` ((ρ_true/ρ_false)/√(2π)).

@@ -1624,9 +1624,10 @@ VARDIM_BOREL_LOCAL_RATE = Claim(
         "both orientations. For ratios ρ ∈ (0, ∞)^C, ε > 0 and every s there are a neighbourhood U of ρ/min ρ and "
         "K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − realLimit ρ c ψ| ≥ ε) ≤ K (min n)⁻ˢ at every positive profile n with "
         "n/min n ∈ U (Z_i: row i of the G-vars, other classes set to 0). realLimit is the expectation under TP3's "
-        "`defn:ZVarDim` [A:321-352]: hats with covariance t_B E[X X'], t_B = ρ_in(B)/ρ_source with source A's "
-        "fan-in class (1 for A, ρ_target/ρ_source for Aᵀ), and Ż = Σ a_i Y_i, a = γ_B⁻¹ C⁺ b. Ż ≠ 0 once a matrix "
-        "and its transpose are both used (not BP-like), so the law is not TP2's Gaussian N(μ, Σ). Versus TP2 "
+        "`defn:ZVarDim` [A:321-352]: for a use B of the matrix A (B = A or Aᵀ), hats with covariance t_B E[X X'], "
+        "t_B = ρ of B's fan-in class over ρ_in(A), with in and out read in A's orientation (1 for A, "
+        "ρ_out(A)/ρ_in(A) for Aᵀ), and Ż = Σ a_i Y_i, a = γ_B⁻¹ C⁺ b. Ż can be nonzero (vardim_borel_witness), so "
+        "the law need not be TP2's Gaussian N(μ, Σ). Versus TP2 "
         "[F:520-541] and TP3 [A:356-364]: not only BP-like; no input G-vars or input vectors; a tail of every order, "
         "uniform near ρ, in place of almost-sure convergence (vardim_borel_ratio_tendsto)."
     ),
@@ -1671,8 +1672,8 @@ VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE = Claim(
         "vardim_borel_balanced_rate tracks its moving centre realLimit (n_m/min n_m) almost surely under every "
         "coupling of the draws, even when the ratios oscillate. Versus vardim_borel_as_of_summable: transposes, "
         "but class 𝒫 only, balanced schedules and a moving centre (there the forward limit is ratio-free). Versus "
-        "TP2 [F:520-541] and TP3 [A:356-364]: summability replaces ratio convergence; some summability is required "
-        "under the product coupling (vardim_slow_min_not_as, tp1 §9a#13)."
+        "TP2 [F:520-541] and TP3 [A:356-364]: summability replaces ratio convergence; some summability is needed in "
+        "general under the product coupling (vardim_slow_min_not_as, tp1 §9a#13)."
     ),
     terms=(),
     lean_identity=f"""
@@ -1728,6 +1729,7 @@ VARDIM_BOREL_REALLIMIT_CONTINUOUS = Claim(
 
 _TSPEC = "VardimRate.transposeSpec"
 _TSPEC_TEST = "(fun u : Fin 2 → ℝ => u 1)"
+_TPROF = "(fun b : Bool => if b then 2 * (m + 1) else m + 1)"
 
 VARDIM_BOREL_WITNESS = Claim(
     name="vardim_borel_witness",
@@ -1737,7 +1739,9 @@ VARDIM_BOREL_WITNESS = Claim(
         "class true, g¹ = Aᵀ 1{g⁰ > 0} back on class false, one matrix in both orientations and a step gate that "
         "is not pseudo-Lipschitz. g¹ is a MatMul G-var whose BP-like Z has mean 0, yet realLimit ρ of the "
         "class-false average of g¹ is (ρ_true/ρ_false)/√(2π) at every ρ > 0 (the Ż term), and on every balanced "
-        "box the average is within ε of (n_true/n_false)/√(2π) except with probability ≤ K (min n)⁻ˢ."
+        "box the average is within ε of (n_true/n_false)/√(2π) except with probability ≤ K (min n)⁻ˢ. The program "
+        "and test meet every hypothesis of vardim_borel_balanced_rate (moment-free, Borel, polynomially bounded), "
+        "and the profiles (n_false, n_true) = (m + 1, 2(m + 1)) lie in the box R = 2 at every minimum width."
     ),
     terms=(),
     lean_identity=f"""
@@ -1746,6 +1750,11 @@ VARDIM_BOREL_WITNESS = Claim(
   (∀ k, {_TSPEC}.σ k = 1) ∧ {_TSPEC}.φ = (fun k _ => VardimRate.stepGate k) ∧
   VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
   (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧
+  (∀ k < 2, ∀ μ μ' u, {_TSPEC}.φ k μ u = {_TSPEC}.φ k μ' u) ∧
+  (∀ k < 2, Measurable fun u : Fin k → ℝ => {_TSPEC}.σ k * {_TSPEC}.φ k 0 u) ∧
+  (∀ k < 2, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => {_TSPEC}.σ k * {_TSPEC}.φ k 0 u) ∧
+  Measurable {_TSPEC_TEST} ∧ Programs.Measurable.PolyBounded {_TSPEC_TEST} ∧
+  (∀ m : ℕ, VardimReal.Balanced {_TPROF} 2 (VardimReal.minDim {_TPROF}) ∧ VardimReal.minDim {_TPROF} = m + 1) ∧
   (∀ ρ : Bool → ℝ, (∀ b, 0 < ρ b) →
     {_TSPEC}.realLimit ρ false {_TSPEC_TEST} = ρ true / ρ false / Real.sqrt (2 * Real.pi)) ∧
   ∀ (R ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : Bool → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →

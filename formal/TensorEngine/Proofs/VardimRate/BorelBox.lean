@@ -19,9 +19,8 @@ namespace TensorEngine.VardimReal.Forward
 
 open Programs Programs.Measurable VardimRate
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
+variable {C : Type} [Fintype C] [Nonempty C]
 
-omit [DecidableEq C] in
 /-- Ratios with every coordinate ≥ 1 and one equal to 1 are their own minimum normalisation. -/
 lemma normalise_eq {r : C → ℝ} (h1 : ∀ c, 1 ≤ r c) (h2 : ∃ c, r c = 1) : normalise r = r := by
   obtain ⟨c, hc⟩ := h2
@@ -30,7 +29,6 @@ lemma normalise_eq {r : C → ℝ} (h1 : ∀ c, 1 ≤ r c) (h2 : ∃ c, r c = 1)
   show r b / univ.inf' univ_nonempty r = r b
   rw [h, div_one]
 
-omit [DecidableEq C] in
 /-- ρ / min ρ has every coordinate ≥ 1 and one equal to 1. -/
 lemma normalise_normal {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) : (∀ c, 1 ≤ normalise ρ c) ∧ ∃ c, normalise ρ c = 1 := by
   obtain ⟨c, -, hc⟩ := exists_mem_eq_inf' univ_nonempty ρ
@@ -38,20 +36,17 @@ lemma normalise_normal {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) : (∀ c, 1 ≤ 
   show ρ c / univ.inf' univ_nonempty ρ = 1
   rw [hc, div_self (hρ c).ne']
 
-omit [DecidableEq C] in
 lemma minimumRatios_eq (n : C → ℕ) : minimumRatios n = normalise fun c => (n c : ℝ) := by
   funext c
   show (n c : ℝ) / (minDim n : ℕ) = (n c : ℝ) / univ.inf' univ_nonempty fun c => (n c : ℝ)
   rw [minDim, apply_inf'_eq_inf'_comp univ_nonempty (Nat.cast : ℕ → ℝ) fun x y => Nat.cast_min x y]
   rfl
 
-omit [DecidableEq C] in
 lemma minimumRatios_normal {n : C → ℕ} (hn : ∀ c, 0 < n c) :
     (∀ c, 1 ≤ minimumRatios n c) ∧ ∃ c, minimumRatios n c = 1 := by
   rw [minimumRatios_eq]
   exact normalise_normal fun c => Nat.cast_pos.2 (hn c)
 
-omit [DecidableEq C] in
 lemma normalise_div {v : C → ℝ} {κ : ℝ} (hκ : 0 < κ) : normalise (fun b => v b / κ) = normalise v := by
   have h : univ.inf' univ_nonempty (fun b => v b / κ) = univ.inf' univ_nonempty v / κ :=
     (apply_inf'_eq_inf'_comp univ_nonempty (· / κ) fun x y => (min_div_div_right hκ.le x y).symm).symm
@@ -59,12 +54,10 @@ lemma normalise_div {v : C → ℝ} {κ : ℝ} (hκ : 0 < κ) : normalise (fun b
   show v b / κ / univ.inf' univ_nonempty (fun b => v b / κ) = v b / univ.inf' univ_nonempty v
   rw [h, div_div_div_cancel_right₀ hκ.ne']
 
-omit [DecidableEq C] in
 lemma continuousAt_normalise {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) : ContinuousAt normalise ρ :=
   continuousAt_pi.2 fun b => (continuous_apply b).continuousAt.div
     (ContinuousAt.finset_inf'_apply univ_nonempty fun c _ => (continuous_apply c).continuousAt) (inf'_pos hρ).ne'
 
-omit [DecidableEq C] in
 /-- The profiles ⌈j r⌉ have minimum j and ratios → r: they reach every neighbourhood of a normalised r at every
     minimum width. -/
 lemma exists_profile_near {r : C → ℝ} (h1 : ∀ c, 1 ≤ r c) (h2 : ∃ c, r c = 1) {V : Set (C → ℝ)} (hV : V ∈ 𝓝 r)
@@ -83,7 +76,7 @@ lemma exists_profile_near {r : C → ℝ} (h1 : ∀ c, 1 ≤ r c) (h2 : ∃ c, r
   have hj1 : 1 ≤ j := (le_max_right M 1).trans hj
   exact ⟨n j, fun c => hj1.trans (hle j c), hjV, (hmin j).symm ▸ (le_max_left M 1).trans hj⟩
 
-variable (S : Spec C) {T : ℕ}
+variable [DecidableEq C] (S : Spec C) {T : ℕ}
 
 /-- Two order-one tails, on ratio sets U and U', at profiles of every minimum width with ratios in both: one draw
     tracks both centres, so they are within 2ε. -/

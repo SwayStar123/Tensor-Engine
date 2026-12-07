@@ -4,7 +4,8 @@
    class. The step is Borel and bounded, not pseudo-Lipschitz (`stepGate_not_pl`), so only the Borel theorem
    applies: the class average of 1{g¹ > 1} converges at rate (min n)⁻ˢ, every s, to P(N(0, 1/2) > 1) = 1 − Φ(√2)
    (`step_forward_rate`), and almost surely on every coupling of the widths (m + 1, (m + 1)²) since
-   Σ_m (m + 1)⁻² < ∞ (`step_as`). -/
+   Σ_m (m + 1)⁻² < ∞ (`step_as`). `transposeSpec` uses one matrix as W, then Wᵀ: its box rate tracks the centre
+   (n_true / n_false)/√(2π), a Ż term at non-unit ratios (`transpose_balanced_rate`). -/
 import TensorEngine.Proofs.VardimRate.BorelBox
 
 open Filter MeasureTheory ProbabilityTheory
@@ -288,6 +289,30 @@ theorem transpose_realLimit {ρ : Bool → ℝ} (hρ : ∀ b, 0 < ρ b) :
   rw [integral_add hi (integrable_const _), h0, integral_const]
   simp
 
+/-- `transposeSpec` and the test u ↦ u 1 meet the hypotheses of the Borel box theorem. -/
+theorem transpose_hyps : Forward.MeasProgram transposeSpec 2 ∧
+    (∀ k < 2, PolyBounded fun u : Fin k → ℝ => transposeSpec.σ k * transposeSpec.φ k 0 u) ∧
+    Measurable (fun u : Fin 2 → ℝ => u 1) ∧ PolyBounded fun u : Fin 2 → ℝ => u 1 :=
+  ⟨(stepGate_program (fun _ => rfl) rfl).1, (stepGate_program (fun _ => rfl) rfl).2, measurable_pi_apply 1,
+    1, 1, fun u => by simpa using (norm_le_pi_norm u 1).trans (le_add_of_nonneg_left zero_le_one)⟩
+
+/-- The profiles (n_false, n_true) = (m + 1, 2(m + 1)) lie in the box R = 2 with minimum m + 1. -/
+theorem transpose_profile_balanced (m : ℕ) :
+    Balanced (fun b : Bool => if b then 2 * (m + 1) else m + 1) 2
+      (minDim fun b : Bool => if b then 2 * (m + 1) else m + 1) ∧
+    minDim (fun b : Bool => if b then 2 * (m + 1) else m + 1) = m + 1 := by
+  have hmin : minDim (fun b : Bool => if b then 2 * (m + 1) else m + 1) = m + 1 :=
+    le_antisymm (Forward.minDim_le _ false) ((Finset.le_inf'_iff _ _).2 fun c _ => by
+      cases c <;> simp only [Bool.false_eq_true, ite_true, ite_false] <;> omega)
+  refine ⟨⟨?_, by norm_num, fun c => ?_, fun c => ?_⟩, hmin⟩ <;> rw [hmin]
+  · exact_mod_cast Nat.le_add_left 1 m
+  all_goals
+    cases c
+    all_goals
+      push_cast
+      norm_num
+      try linarith
+
 /-- **The transposed step witness**: g⁰ = W1, g¹ = Wᵀ1{g⁰ > 0} with the non-pseudo-Lipschitz step gate. On every
     balanced box the class-false average of g¹ is within ε of (n_true / n_false)/√(2π) except with probability
     ≤ K (min n)⁻ˢ. -/
@@ -295,9 +320,8 @@ theorem transpose_balanced_rate {R ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : Bool → ℕ, Balanced n R (minDim n) →
       law transposeSpec n {W | ε ≤ |executedAverage transposeSpec n false (fun u : Fin 2 → ℝ => u 1) W -
         (n true : ℝ) / n false / √(2 * Real.pi)|} ≤ ENNReal.ofReal (K * (minDim n : ℝ) ^ (-(s : ℤ))) := by
-  obtain ⟨hP, hφ⟩ := stepGate_program (S := transposeSpec) (fun _ => rfl) rfl
-  obtain ⟨K, hK, h⟩ := Forward.vardim_borel_balanced_rate transposeSpec hP hφ false (measurable_pi_apply 1)
-    ⟨1, 1, fun u => by simpa using (norm_le_pi_norm u 1).trans (le_add_of_nonneg_left zero_le_one)⟩ hε s
+  obtain ⟨hP, hφ, hψm, hψ⟩ := transpose_hyps
+  obtain ⟨K, hK, h⟩ := Forward.vardim_borel_balanced_rate transposeSpec hP hφ false hψm hψ hε s
   refine ⟨K, hK, fun n hn => ?_⟩
   have hd : (0 : ℝ) < minDim n := zero_lt_one.trans_le hn.one_le
   have e : transposeSpec.realLimit (minimumRatios n) false (fun u : Fin 2 → ℝ => u 1) =
