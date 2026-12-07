@@ -127,6 +127,28 @@ class _Structure:
         self.kept.append(value)
         return found
 
+    @staticmethod
+    def _shallow(value) -> str:
+        """A key of a value read from its atoms only (an object's atom attributes), the same in every process."""
+        atoms = (int, float, complex, bool, type(None), str, bytes)
+        if type(value) in atoms:
+            return repr(value)
+        if type(value) in (tuple, frozenset):
+            return repr(sorted(_Structure._shallow(item) for item in value) if type(value) is frozenset
+                        else [_Structure._shallow(item) for item in value])
+        state = vars(value) if hasattr(value, "__dict__") else {}
+        return f"{type(value).__qualname__}{sorted((k, repr(v)) for k, v in state.items() if type(v) in atoms)}"
+
+    def _ordered(self, items) -> list:
+        """A set's items in an order independent of its iteration order (which follows addresses for identity-hashed
+        items): by `_shallow`, ties by each one's digest from a walk of its own, so the shared memo and the depths of
+        cycles are the same in every process."""
+        keyed = sorted(((self._shallow(item), item) for item in items), key=lambda pair: pair[0])
+        ties = {key for (key, _), (other, _) in zip(keyed, keyed[1:]) if key == other}
+        return [item for _, _, item in sorted(
+            ((key, _Structure()(item) if key in ties else b"", item) for key, item in keyed),
+            key=lambda triple: triple[:2])]
+
     def _parts(self, value) -> bytes:
         cls = type(value)
         if cls in (int, float, complex, bool, type(None), str, bytes):
@@ -136,7 +158,7 @@ class _Structure:
         if cls is dict:
             return b"dict" + b"".join(self(k) + self(v) for k, v in value.items())
         if cls in (set, frozenset):
-            return cls.__name__.encode() + b"".join(sorted(map(self, value)))
+            return cls.__name__.encode() + b"".join(sorted(map(self, self._ordered(value))))
         if isinstance(value, Placeholder):
             return f"named:{value.module}.{value.qualname}".encode()
         if isinstance(value, types.ModuleType):     # (by name only: a recording swaps an engine module's class)
