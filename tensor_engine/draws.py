@@ -16,9 +16,12 @@ from .provenance import InitProvenance, zero_mean
 DISTINCT_USES = Stated(
     "distinct uses of one matrix independent",
     "two tensors read as independent although both read one random matrix W (not pretrained, over a growing summed "
-    "side): only through uses W x and W y whose inputs have an odd product in a sign-symmetric source, so E[x y] = 0 "
-    "exactly (`Proofs/Core/Draws.lean`: `integral_mul_eq_zero_of_oddProduct`); W x, W y and functions of them are read "
-    "independent, Gaussian conditioning's width limit (not proved; at a finite width they share W's rows)")
+    "side): every pair of their pieces reading a common draw are uses W x and W y (read directly, through a norm or "
+    "spread) whose inputs have an odd product in some source, so E[x y] = 0 (`Proofs/Core/Draws.lean`: "
+    "`integral_mul_eq_zero_of_oddProduct`; exact for a draw's sign flip, in the width limit for an own-values flip). "
+    "Not proved: that (1/n) x.y, the covariance of (W x)_i and (W y)_i given x and y, tends to it (a law of large "
+    "numbers), and that W x, W y and functions of them are then independent (Gaussian conditioning's width limit; at a "
+    "finite width they share W's rows)")
 
 _COUPLING = {lineage.Coupling.NONE: 0, lineage.Coupling.SCALED: 1, lineage.Coupling.NORMED: 2,
              lineage.Coupling.CENTRED: 3}

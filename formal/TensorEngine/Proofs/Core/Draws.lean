@@ -18,13 +18,15 @@
 
    The theorems, per call: `distinct_sound` (entries differing along the axes read disjoint draws), `copies_sound`
    (along each axis every piece reads the same draws at every coordinate, or a fixed-size axis by a repeat),
-   `disjoint_sound` (every draw two tensors share is read through distinct uses of a matrix, only `byUses`;
-   `disjoint_exact`: none without), `fresh_sound` (no input reads the op's parameter). `indepFun_of_disjoint`:
-   functions of disjoint sets of independent draws are independent; that distinct draws are independent and that
-   entries are measurable functions of the draws their lineage lists is the premise the engine states. Distinct uses:
-   `integral_mul_eq_zero_of_oddProduct` proves their inputs' product mean zero; that `W x` and `W y` (and functions of
-   them) are then independent in the width limit is Gaussian conditioning, stated (`draws.DISTINCT_USES`), not
-   proved. Not covered: `init_provenance`'s lineage and parities, `zero_mean`, and the protocol. -/
+   `disjoint_sound` (any two pieces reading a draw both tensors read are distinct uses of a matrix, only `byUses`;
+   `disjoint_exact`: no common direct read without), `fresh_sound` (no input reads the op's parameter). Direct reads
+   only: reads through a fixed-size group's statistic are not modelled (the deciders compare them conservatively).
+   `indepFun_of_disjoint` is Mathlib's: functions of disjoint sets of independent draws are independent; that draws
+   are independent and entries measurable functions of the draws their lineage lists is the premise the engine states
+   (no lemma here maps `Reads` to those sets). Distinct uses: `integral_mul_eq_zero_of_oddProduct` proves their
+   inputs' mixed moment zero; that `W x` and `W y` (and functions of them) are then independent in the width limit is
+   stated (`draws.DISTINCT_USES`, todo O33), not proved. Not covered: `init_provenance`'s lineage and parities,
+   `zero_mean`, and the protocol. -/
 import Mathlib
 import TensorEngine.Core.Draws
 
@@ -595,8 +597,8 @@ theorem distinct_sound {L : Lineage} {ns : List (Option Nat)} {axes free : List 
     exact Bool.false_ne_true this
 
 /-- Certified copies along `axes`: a nonempty lineage, nothing undetermined, and along each axis every piece is own
-    and reads the same entries at every coordinate of it, or reads a fixed-size frame axis by a repeat (a fixed
-    number of entries, each at many coordinates). -/
+    and reads the same entries at every coordinate of it, or reads a frame axis by a repeat whose dim is marked fixed
+    (structural: that its size is fixed is the engine's `FDim.fixed`, not modelled). -/
 theorem copies_sound {L : Lineage} {axes : List Nat} {undetermined : List String}
     (h : copies L axes undetermined = true) :
     L ≠ [] ∧ undetermined = [] ∧ ∀ k ∈ axes, ∀ s ps p, (s, ps) ∈ L → p ∈ ps → p.own = true ∧
@@ -620,31 +622,46 @@ theorem copies_sound {L : Lineage} {axes : List Nat} {undetermined : List String
     simp only [Bool.and_eq_true, List.contains_iff_mem] at hm
     exact Or.inr ⟨hm.1, f, rfl, hm.2⟩
 
-/-- Certified disjoint: nothing undetermined, and every draw `a` and `b` both read, at any points and rows, is read
-    by a piece of each that are distinct uses of one matrix, certified only `byUses`. -/
+/-- Certified disjoint: nothing undetermined, and any two pieces of `a` and `b` reading one draw, at any points and
+    rows, are distinct uses of one matrix, certified only `byUses`. -/
 theorem disjoint_sound {byUses : Bool} {La Lb : Lineage} {undetermined : List String}
     (h : disjoint byUses La Lb undetermined = true) :
-    undetermined = [] ∧ ∀ {E : Type} (P : Placement E) (ρ ρ' : Piece → Nat) (x x' : List Rat) (d : Draw E),
-      d ∈ La.Reads P ρ x → d ∈ Lb.Reads P ρ' x' →
-      byUses = true ∧ ∃ ps qs p q, (d.1, ps) ∈ La ∧ (d.1, qs) ∈ Lb ∧ p ∈ ps ∧ q ∈ qs ∧ distinctUses p q = true := by
+    undetermined = [] ∧ ∀ {E : Type} (P : Placement E) (r r' : Nat) (x x' : List Rat) (d : Draw E) ps qs p q,
+      (d.1, ps) ∈ La → (d.1, qs) ∈ Lb → p ∈ ps → q ∈ qs → p.Reads P r x d.2 → q.Reads P r' x' d.2 →
+      byUses = true ∧ distinctUses p q = true := by
   simp only [disjoint, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq,
     List.isEmpty_iff] at h
   obtain ⟨⟨⟨hu, hwa⟩, hwb⟩, h⟩ := h
-  refine ⟨hu, fun P ρ ρ' x x' d ⟨ps, p, hps, hp, hrp⟩ ⟨qs, q, hqs, hq, hrq⟩ => ?_⟩
+  refine ⟨hu, fun P r r' x x' d ps qs p q hps hqs hp hq hrp hrq => ?_⟩
   rcases h _ hps _ hqs with h0 | this
   · exact absurd rfl h0
-  rcases this p hp q hq with h1 | ⟨hb, h1⟩
+  rcases this p hp q hq with h1 | h1
   · rw [shares_of_reads (Lineage.wf_piece hwa hps hp) (Lineage.wf_piece hwb hqs hq) hrp hrq] at h1
     simp at h1
-  · exact ⟨hb, ps, qs, p, q, hps, hqs, hp, hq, h1⟩
+  · exact h1
 
-/-- Certified disjoint without distinct uses: the two tensors read no common draw, at any points and rows. -/
+/-- Certified disjoint without distinct uses: the two tensors read no common draw directly, at any points and rows. -/
 theorem disjoint_exact {La Lb : Lineage} {undetermined : List String}
     (h : disjoint false La Lb undetermined = true) :
     undetermined = [] ∧ ∀ {E : Type} (P : Placement E) (ρ ρ' : Piece → Nat) (x x' : List Rat),
       Disjoint (La.Reads P ρ x) (Lb.Reads P ρ' x') := by
-  refine ⟨(disjoint_sound h).1, fun P ρ ρ' x x' => Set.disjoint_left.2 fun d ha hb => ?_⟩
-  exact absurd ((disjoint_sound h).2 P ρ ρ' x x' d ha hb).1 Bool.false_ne_true
+  refine ⟨(disjoint_sound h).1, fun P ρ ρ' x x' => Set.disjoint_left.2 ?_⟩
+  rintro d ⟨ps, p, hps, hp, hrp⟩ ⟨qs, q, hqs, hq, hrq⟩
+  exact absurd ((disjoint_sound h).2 P _ _ x x' d ps qs p q hps hqs hp hq hrp hrq).1 Bool.false_ne_true
+
+/-! ### Witnesses: each decision certifies something and refuses something -/
+
+/-- An own read of a width-8 matrix `W` along axis 0, and a broadcast of a scalar `b` along it. -/
+def ownW : Lineage :=
+  [("W", [⟨⟨[⟨"d", some 8, false⟩], whole, [], []⟩, [whole], [whole], true, none, .none, [0], []⟩])]
+def broadcastB : Lineage := [("b", [⟨⟨[], whole, [], []⟩, [whole], [], true, none, .none, [], []⟩])]
+
+example : distinct ownW [some 8] [0] [] false [] [] = true := by decide
+example : distinct broadcastB [some 8] [0] [] false [] [] = false := by decide +kernel
+example : copies broadcastB [0] [] = true := by decide
+example : copies ownW [0] [] = false := by decide +kernel
+example : disjoint false ownW broadcastB [] = true := by decide
+example : disjoint true ownW ownW [] = false := by decide +kernel
 
 /-! ### Distinct uses: an odd product has mean zero
 
@@ -667,8 +684,10 @@ theorem oddProduct_source {a b : List (String × Bool)} (h : oddProduct a b = tr
   exact ⟨s, by tauto, ha, hb⟩
 
 /-- Two uses' inputs `f`, `g` of parities `a`, `b` with an odd product (`oddProduct`, what `distinctUses` checks) have
-    `E[f g] = 0` exactly, at any width, where each source's sign flip preserves the law (a sign-symmetric source drawn
-    independently of the rest): the covariance Gaussian conditioning gives `W x` and `W y` in the width limit. -/
+    mixed moment `E[f g] = 0` where each source's flip preserves the law (vacuously 0 where `f g` is not integrable).
+    A draw's sign flip does at any width; an own-values flip (`provenance.OWN`, `name~`) only in the width limit.
+    Gaussian conditioning gives `(W x)_i`, `(W y)_i` the covariance `(1/n) Σ_j x_j y_j`, whose limit is this moment
+    by the law of large numbers (not proved here). -/
 theorem integral_mul_eq_zero_of_oddProduct {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     (σ : String → Ω ≃ᵐ Ω) (hσ : ∀ s, MeasurePreserving (σ s) μ μ) {f g : Ω → ℝ} {a b : List (String × Bool)}
     (hf : HasParity (fun s => σ s) f a) (hg : HasParity (fun s => σ s) g b) (h : oddProduct a b = true) :
@@ -685,6 +704,23 @@ theorem integral_mul_eq_zero_of_oddProduct {Ω : Type*} [MeasurableSpace Ω] {μ
   simp only [flip, integral_neg] at this
   linarith
 
+/-- The flips: `u` negates, every other source fixes. -/
+def flipU (s : String) : ℝ ≃ᵐ ℝ := if s = "u" then MeasurableEquiv.neg ℝ else MeasurableEquiv.refl ℝ
+
+example : (∀ s, MeasurePreserving (flipU s) volume volume) ∧ HasParity (fun s => flipU s) id [("u", true)] ∧
+    HasParity (fun s => flipU s) (fun _ => 1) [] ∧ oddProduct [("u", true)] [] = true := by
+  refine ⟨fun s => ?_, fun s => ?_, fun s => ?_, by decide⟩
+  · unfold flipU
+    split_ifs
+    · exact Measure.measurePreserving_neg volume
+    · exact MeasurePreserving.id volume
+  · by_cases hs : s = "u"
+    · subst hs
+      refine ⟨fun _ ω => ?_, fun h => absurd (by simp) h⟩
+      simp [flipU]
+    · refine ⟨fun h => absurd h (by simp [hs]), fun _ _ ω => ?_⟩
+      simp [flipU, hs]
+  · refine ⟨fun h => absurd h (by simp), fun _ _ ω => rfl⟩
 /-- Certified fresh: nothing undetermined, and no input (given by the sources its lineage reads) reads `param`. -/
 theorem fresh_sound {param : String} {inputs : List Lineage} {undetermined : List String}
     (h : fresh param (inputs.map fun L => L.map Prod.fst) undetermined = true) :
