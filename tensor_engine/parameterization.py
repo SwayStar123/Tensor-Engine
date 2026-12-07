@@ -18,7 +18,7 @@ from fractions import Fraction
 
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
-                          EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
+                          EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
@@ -551,10 +551,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                   + tuple(s for tail in selections.get(name, ()) for s in tail.under))
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
-        # an eps at an onset reading below the trained gradient, scaled by the training noise's batch law
-        onset_eps = (() if extra is None or eps is None or r.eps_gradient is None or r.grad.le(r.eps_gradient)
-                     else (ONSET_EPS_SCHEDULE,))
-        scheduled = () if extra is None else extra.assumes + per_token + transfer + onset_eps
+        scheduled = () if extra is None else extra.assumes + per_token + transfer
         decay = ()
         decided = chosen + (() if extra is None else extra.decided)
         if decayed:

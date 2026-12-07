@@ -829,7 +829,7 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     only on `TRAINED_ALIGNMENT` (`Orders.trained_alignment`); every trained one, `REFUSED_RECURRENCE`, where the
     recurrence refuses a state (`Stated.refused_by`: with the refusal's message, as is `TRAINED_ALIGNMENT` where the
     init-coherence recurrence it is compared with refuses one). A gradient resting on it alone is read by no rule but
-    a coupled L2 decay (the lr reads the peak, `peak_gradients`, both brackets; eps its smallest reading,
+    a coupled L2 decay (the lr reads the peak, `peak_gradients`, both brackets; eps its smallest trained reading,
     `solve.eps_readings`); its other readers state it themselves (`gradient_rests`)."""
     try:
         out = orders(derivation, optimizer)

@@ -303,7 +303,7 @@ class ParamResult:
     # the gradient a step linear in it is sized by, its run's peak (`onset.peak_gradients`, under
     # `GradientScale.TRAINING`); None: sized by ``grad`` (`Optimizer.step_gradient`)
     grad_peak: Scale | None = None
-    # the gradient its damping eps is sized at (None: its own): its run's smallest reading (`size_eps`), else the
+    # the gradient its damping eps is sized at (None: its own): its smallest trained reading (`size_eps`), else the
     # smallest row slice's (`parts.row_block_steps`)
     eps_gradient: Mono | Envelope | None = None
     # where some read of it is not placed (`unproven_edges`), its gradient through the placed ones alone: a lower
@@ -3539,6 +3539,11 @@ class EpsReading(NamedTuple):
     earliest: bool = False
     open_mean: Mono | None = None
 
+    @property
+    def trained(self) -> bool:
+        """A training-scale state's reading: what eps is sized at (`eps_readings`)."""
+        return self.step is None and self.scale == GradientScale.TRAINING.value
+
 
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
                           scale: GradientScale, rows: Collection[str] | None = None):
@@ -3606,9 +3611,10 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
 def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
                  scale: GradientScale, rows: Collection[str] | None = None
                  ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes, dict[str, list[EpsReading]]] | None:
-    """Each of ``names``' eps size: the smallest gradient of every reading of its run (`labelled_eps_readings`), so it
-    damps no step; a falling step's, its sizing gradient. None for one that may still damp a step: a reading exactly
-    zero, a falling step's below its size, column blocks of a concat not read. With the backward regimes those readings
+    """Each of ``names``' eps size: the smallest of its trained readings (`EpsReading.trained`), so eps tracks the
+    quantity it is added to while trained (`size_eps` lowers it where a damped loop never reaches it, and states the
+    steps it damps). None where no size is
+    derived: a trained reading exactly zero, column blocks of a concat not read. With the backward regimes those readings
     rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales (the split recurrence
     reads those two), and the readings themselves. None where a reading is refused or not settled."""
     read = labelled_eps_readings(d, optimizer, names, other, scale, rows)
@@ -3617,15 +3623,11 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     found, by_slice, per_entry, sliced_regimes = read
     sizes = {}
     for name in names:
-        r = d.params[name]
-        readings = [reading.gradient for reading in found[name]]
-        size = r.eps_gradient or r.grad
-        if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
-            sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
-        elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
-            sizes[name] = size if all(size.le(g) for g in readings) else None
+        trained = [reading.gradient for reading in found[name] if reading.trained]
+        if any(g is None for g in trained) or (name in per_entry and _column_blocks_unread(d, other, name)):
+            sizes[name] = None          # exactly zero in training, or column blocks unread: no size derived
         else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
-            sizes[name] = mono_min(readings)
+            sizes[name] = mono_min(trained)
     regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
     at_scale = replace(other.assumptions, gradient_scale=scale)
     own: dict[str, tuple[Stated, ...]] = {}
@@ -3651,34 +3653,54 @@ def _other_scale(d: Derivation) -> GradientScale:
 
 def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError | None) -> list[str]:
     """Sizes each of ``names``' eps (`ParamResult.eps_gradient`) at `eps_readings`', for ``optimizer``
-    (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
-    damped recurrence those change."""
+    (`Derivation.eps_sized`), stating `EPS_BELOW_TRAINED_GRADIENT` where a trained slice or layer reading puts it below
+    the parameter's whole trained one, and lowered to the damped recurrence's aligned fixed point where that stays below
+    it. Returns those it damps (`EPS_DAMPED_ONSET`): unsized, or with a reading below their size (an onset step, the
+    init scale, a step of the damped recurrence)."""
     d.eps_sized = optimizer
     read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
     if read is None:
         return names
-    sizes, regimes, _ = read
+    sizes, regimes, found = read
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
     d.param_stated = regimes.merged(d.param_stated)
+    damped = []
     for name, size in sizes.items():
-        if size is not None:
-            d.params[name].eps_gradient = size
-            if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
-                d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
-                d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
-    found = [name for name, size in sizes.items() if size is None]
-    if not found:
-        return found
+        if size is None:
+            damped.append(name)
+            continue
+        d.params[name].eps_gradient = size
+        if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
+            d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
+            d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
+        whole = next(r.gradient for r in found[name] if r.trained and r.slice is None and not r.earliest)
+        if not whole.le(size):
+            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_BELOW_TRAINED_GRADIENT,)))
+    sized = [name for name in names if name not in damped]
+    if not sized:
+        return damped
     from .onset import orders     # cycle: onset imports solve
-    try:        # a step its eps still damps changes the others' gradients: read them in the damped recurrence
-        run = orders(d, optimizer)
-    except DerivationError:
+    # a closed loop of damped steps stays below its trained gradient at every fixed step: there the gradient it has
+    # while trained is the damped recurrence's aligned fixed point, which eps tracks; lowering an eps only undamps
+    for _ in range(len(sized) + 1):
+        try:        # a step its eps damps changes the others' gradients: read them in the damped recurrence
+            run = orders(d, optimizer)
+        except DerivationError:
+            return names
+        if not run.bracketed:
+            return names
+        short = {name: run.grad[-1][name] for name in sized if run.grad[-1].get(name) is not None
+                and not d.params[name].eps_gradient.le(run.grad[-1][name])}
+        if not short:
+            break
+        for name, gradient in short.items():
+            d.params[name].eps_gradient = mono_min([d.params[name].eps_gradient, gradient])
+    else:
         return names
-    if not run.bracketed:
-        return names
-    return found + [name for name in names if name not in found and any(
-        step[name] is not None and not d.params[name].eps_gradient.le(step[name])
-        for step in (*run.grad, *run.lower.grad))]
+    # an exactly zero gradient takes no step: nothing to damp
+    return damped + [name for name in sized if any(
+        g is not None and not d.params[name].eps_gradient.le(g)
+        for g in (*(r.gradient for r in found[name]), *(step.get(name) for step in (*run.grad, *run.lower.grad))))]
 
 
 def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
@@ -3707,7 +3729,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
         return d
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
-    out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
+    out.param_stated = {name: tuple(s for s in items if s not in (EPS_DAMPED_ONSET, EPS_BELOW_TRAINED_GRADIENT))
                         for name, items in d.param_stated.items()}
     _size_all_eps(out, optimizer)
     return out
@@ -3935,10 +3957,6 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
-    for name, stated in by_param.items():      # an eps sized below the trained gradient: its share falls in training
-        r = d.params.get(name)
-        if r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient):
-            by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
@@ -5128,9 +5146,8 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
     # the run's peak is read only where it sizes a step (`derive_uncertified`'s `_peak_sized_steps`)
     peaked = optimizer is not None and d.assumptions.gradient_scale == GradientScale.TRAINING and any(
         r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry) for r in d.params.values())
-    # the eps sizes (`eps_readings`) read the other gradient scale too
+    # the eps sizes, as `size_eps` sizes them
     damped = [] if optimizer is None else eps_params(d, optimizer)
-    at_other = replace(d.assumptions, gradient_scale=_other_scale(d))
     from .onset import peak_gradients     # cycle: onset imports solve
 
     def read(moved: frozenset[str]) -> dict[str, tuple] | DerivationError:
@@ -5152,21 +5169,13 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
             row_steps = parts.row_block_steps(e, optimizer, slices) if moved and optimizer is not None else steps
             for name, gradient in (row_steps.eps_gradients.items() if moved else ()):     # as `_derive_stepped`'s
                 e.params[name].eps_gradient = gradient
-            other = None
-            if damped:
-                try:
-                    other = _evaluated(d.graph, e.scales, at_other, e.evaluated_factors, unsettled=True)
-                except DerivationError as error:
-                    other = error
             peaks = peak_gradients(e, optimizer) if peaked else {}
-            read_eps = (eps_readings(e, optimizer, eps_params(e, optimizer), other, at_other.gradient_scale)
-                        if damped else None)
-            sizes = {} if read_eps is None else read_eps[0]
+            sized = eps_sized_for(e, optimizer) if damped else e
         except DerivationError as error:
             return error
         # the eps each rule renders there: its size, else (unsized, `size_eps`) the gradient it was at
         return {name: (r.sigma, r.mu, r.grad, peaks.get(name),
-                       row_steps.shifts.get(name), sizes.get(name) or r.eps_gradient or r.grad)
+                       row_steps.shifts.get(name), sized.params[name].eps_gradient or r.eps_gradient or r.grad)
                 for name, r in e.params.items()}
 
     points = [frozenset(label for label, on in zip(sampled, corner) if on)

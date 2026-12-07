@@ -921,27 +921,21 @@ INIT_SIZED_STEP = Stated(
 
 EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
-    "a step's eps is sized at the smallest gradient of its run (both gradient scales; where eps is per entry its row "
-    "slices', also at each step of the split graph; each step of the onset recurrence: `solve.size_eps`), so it damps "
-    "no step; stated where it may still damp one: a reading is refused, not settled or exactly zero, a falling step "
-    "keeps eps at its sizing gradient (`calculus.FALLING_STEP`), a concat's column blocks it reads are not read, or a "
-    "step still damped lowers another's gradient below its eps. There the derived update is reached only once the "
-    "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
-    "Tensor Programs limit)")
+    "a step's eps is sized at its trained gradient (its smallest training-scale reading, where eps is per entry its "
+    "row slices' too; where a closed loop of damped steps stays below it at every fixed step, the damped onset "
+    "recurrence's aligned fixed point: `solve.size_eps`), so it tracks the quantity it is added to while trained "
+    "(an eps sized at a smaller onset gradient can break the width limit); stated where it damps a step: a reading "
+    "below its size (an onset step, the init scale), a trained reading refused, not settled or exactly zero, a "
+    "concat's column blocks it reads not read. That step is below its derived update by the gap (maximal at a later "
+    "step, not the first), which the onset recurrence reads but no first-step rule does")
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
-    "an eps sized at an onset reading below the trained gradient (`solve.size_eps`) falls relative to it along width: "
-    "once the gradient grows to its trained order e_trained, eps's share of the damped quantity falls as "
-    "n^(e_min - e_trained) (e_min: the smallest reading's), so a base eps tuned where it matters (in training) does "
-    "not transfer, a stated departure from eps tracking the quantity it is added to; and a premise reading eps "
-    "against the gradient (above the arithmetic's roundoff, below a cancellation residue) holds only up to a width "
-    "ratio, which is not derived")
-
-ONSET_EPS_SCHEDULE = Stated(
-    "onset eps under the batch law",
-    "an eps sized at an onset reading below the trained gradient takes the training noise's batch / duration factor "
-    "(`sde`); the first gradients it sits at may be dominated by their mean, whose batch law differs: not derived")
+    "a per-entry eps sized at its smallest trained reading (a row slice's or its block's earliest layer's: "
+    "`solve.size_eps`) below the parameter's whole trained gradient e_trained falls relative to the larger entries' "
+    "along width as n^(e_min - e_trained): one eps cannot track every entry, and a premise reading eps against those "
+    "entries' gradient (above the arithmetic's roundoff, below a cancellation residue) holds only up to a width ratio, "
+    "which is not derived")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per entry",
@@ -1023,7 +1017,7 @@ RANDOM_READER_CLT = Stated(
     "random reader before a zero gate",
     "a tensor every block reads into a zero gate past a random parameter keeps the CLT depth reading at init (sqrt L), "
     "not derived: the self-product's common part (e.g. W^T W c ~ c) may make it coherent as L grows, and eps sized at "
-    "it then reads up to L^-1/2 low (it damps no step, but does not transfer)",
+    "it then reads up to L^-1/2 low (its share falls along depth: it does not transfer)",
 )
 
 GROWN_MAP_ATTAINMENT = Stated(

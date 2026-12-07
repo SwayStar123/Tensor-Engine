@@ -734,6 +734,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
+  - **O31 Onset-sized eps (γ = ½) and the width limit (2026-12-07; not blocking).** The engine sizes eps at the trained gradient (findings 2026-12-07). Open: does the width limit hold at γ = ½ for the natural optimizer family (fixed-coefficient heavy ball, tanh/SiLU, sigmoid gates, an analytic loss)? P441's counterexamples need an oscillating R-regular coefficient; the missing premise is a residual theorem for reached trained-plateau comparisons (P441 sol §7).
   - **Deviation parts' roles.** A derived Vi / Vt row's symbols show the deviation parts it reads unnamed (`?Vt[W@n]`):
     `attainment.symbols` has no role for a part the run passes as an operand's x or dx (the cites are right).
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row

@@ -17,7 +17,7 @@ from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAFACTOR, ADAM, MUON, SGD, SHAMPOO, SOAP, Assumptions, Graph, Mono, Propagation, derive_for,
                            limit_reference, parameterize)
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, GradientScale
-from tensor_engine.exponents import ONE, mono_min
+from tensor_engine.exponents import ONE
 from tensor_engine.onset import orders
 from tensor_engine.provenance import built_parts
 from tensor_engine.solve import above_somewhere, evaluate_resolved
@@ -71,17 +71,31 @@ def stated(d) -> set[str]:
     return {name for name, items in d.param_stated.items() if EPS_DAMPED_ONSET in items}
 
 
-def smallest_readings(d, opt) -> dict:
-    """Each parameter with an eps: its smallest gradient of its run, read apart from `solve.eps_readings`: both gradient
-    scales (the other one evaluated at ``d``'s rules) and each step of the undamped onset recurrence, aligned and not
-    (no fused slices here). The recurrence is `onset.orders`' memoised on ``d``, the one the engine read."""
-    scale = GradientScale.INIT if d.assumptions.gradient_scale is GradientScale.TRAINING else GradientScale.TRAINING
+def eps_readings(d, opt) -> dict:
+    """Each parameter with an eps: (its training-scale gradient, every other reading of its run), read apart from
+    `solve.eps_readings`: the init scale (evaluated at ``d``'s rules) and each step of the undamped and damped onset
+    recurrences, aligned and not (no fused slices here). The recurrences are `onset.orders`' memoised on ``d``."""
+    training = d.assumptions.gradient_scale is GradientScale.TRAINING
+    scale = GradientScale.INIT if training else GradientScale.TRAINING
     other = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale), d.evaluated_factors)
-    run = orders(d, opt, damping=False)
-    return {n: mono_min([r.grad, other.params[n].grad,
-                         *(step[n] for step in (*run.grad, *run.lower.grad) if step[n] is not None)])
+    runs = (orders(d, opt, damping=False), orders(d, opt))
+    return {n: (r.grad if training else other.params[n].grad,
+                [other.params[n].grad if training else r.grad,
+                 *(step[n] for run in runs for step in (*run.grad, *run.lower.grad) if step[n] is not None)])
             for n, r in d.params.items()
             if r.mu is not None and opt.eps(r, ONE) is not None}
+
+
+def check_eps_sizes(d, opt) -> set[str]:
+    """`solve.size_eps`'s rule on ``d``: each eps at or below its training-scale gradient and its damped recurrence's
+    aligned fixed point, `EPS_DAMPED_ONSET` stated exactly where a reading is below it. Returns those below their
+    training-scale gradient."""
+    read, fixed = eps_readings(d, opt), orders(d, opt).grad[-1]
+    eps = {n: d.params[n].eps_gradient for n in read}
+    assert read and all(eps[n].le(trained) and (fixed.get(n) is None or eps[n].le(fixed[n]))
+                        for n, (trained, _) in read.items())
+    assert stated(d) == {n for n, (_, others) in read.items() if any(not eps[n].le(g) for g in others if g is not None)}
+    return {n for n, (trained, _) in read.items() if eps[n] != trained}
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
@@ -89,15 +103,15 @@ def test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules(opt):
     """f_down's input change is built through f_down^T (share 1: the cut removes nothing a weight reads along width),
     so f_down's rule is the readout W_out's (muP's n^-1 init) and f_up's the input layer W_in's. Both steps' step-1
     gradients are below their trained ones by n^-1/2: under SGD an onset, the peak the trained gradient (no issue);
-    under Adam their eps sits at those smaller readings (`solve.size_eps`), so their eps alone differs from the matched
-    layers' and nothing is stated."""
+    under Adam the damped loop they close stays there (`solve.size_eps`), so their eps alone differs from the matched
+    layers'."""
     d = derived(True, opt)
     assert d.unresolved == []
     run = orders(d, opt)
     for n in ("f_down", "f_up"):
         r = d.params[n]
         assert above_somewhere(r.grad, run.at("grad", n, 1)) and opt.step_gradient(r) == r.grad, n
-    assert d.issues == [] and stated(d) == set()
+    assert d.issues == []
     assert d.assumptions.propagation == Propagation()
     assert {p.use: p.share for p in built_parts(d)}["f_down"] == ONE
     rules = {n: replace(r, eps=None) for n, r in parameterize(d, opt).items()}
@@ -128,15 +142,15 @@ def owner(graph: Graph, name: str) -> str:
 
 @pytest.mark.parametrize("channel", [True, False], ids=["kda", "gdn"])
 def test_every_row_of_the_limit_agrees_under_the_engines_rules(channel):
-    """Adam's eps sized at each parameter's smallest reading (`solve.size_eps`) damps no step: every real row of the
-    limit agrees over three steps, KDA's fixed-rank decay path included."""
+    """Adam's eps at each parameter's trained gradient, KDA's damped bottleneck loop at its fixed point
+    (`solve.size_eps`): every real row of the limit agrees over three steps, KDA's fixed-rank decay path included."""
     assert real(engine_rows(channel, ADAM)) == []
 
 
 @cache
 def training_sized_rows(channel: bool) -> list:
-    """The limit's real rows with each Adam eps re-sized at its training-scale gradient (the sizing before
-    `solve.size_eps`), the rest of the engine's rules kept."""
+    """The limit's real rows with each Adam eps re-sized at its training-scale gradient (`solve.size_eps` without its
+    fixed-point lowering), the rest of the engine's rules kept."""
     d = derived(channel, ADAM)
     rules = parameterize(d, ADAM)
     resized = {n: replace(rule, eps=ADAM.eps(replace(d.params[n], eps_gradient=None), rule.multiplier))
@@ -156,17 +170,13 @@ def test_eps_at_the_training_gradient_leaves_the_kda_decay_short():
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON, SHAMPOO, SOAP, ADAFACTOR], ids=lambda o: o.name)
-def test_every_damped_optimizer_sizes_eps_at_the_runs_smallest_reading(opt):
+def test_every_damped_optimizer_sizes_eps_at_the_trained_gradient(opt):
     """Adam's eps, Muon's orthogonal, Shampoo's Kronecker, SOAP's rotated and Adafactor's factored damping all read the
-    gradient's entry scale: each is sized at the smallest reading of its run and nothing is stated. The parameters it
-    lowers below their training gradient are those whose training-sized eps leaves the Adam limit short (KDA's
-    bottleneck; none on GDN's gate)."""
+    gradient's entry scale: each is sized by `check_eps_sizes`' rule. The parameters it lowers below their training
+    gradient are those whose training-sized eps leaves the Adam limit short (KDA's bottleneck; none on GDN's gate)."""
     for channel in (True, False):
         d = derived(channel, opt)
-        smallest = smallest_readings(d, opt)
-        assert smallest and stated(d) == set()
-        assert {n: d.params[n].eps_gradient for n in smallest} == smallest
-        lowered = {n for n, g in smallest.items() if g != d.params[n].grad}
+        lowered = check_eps_sizes(d, opt)
         assert lowered == {owner(d.graph, name) for _, name, *_ in training_sized_rows(channel)}
 
 

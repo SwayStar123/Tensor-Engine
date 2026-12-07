@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-07 — Adam's eps is sized at the trained gradient, not the onset one
+
+Decision (owner): `solve.size_eps` sizes eps at the parameter's trained gradient (its smallest training-scale reading),
+not at the smallest reading of its run. Two independent answers (P441 astra and sol; unverified, not formalised) show
+onset sizing (router: eps = κ n^-3/2, γ = ½ against the trained gradient) admits executed histories with two width
+limits (an allowed oscillating Gram coefficient, under MSE/CE), while trained sizing (γ = 0, router κ n^-1) has B6's
+limit and B5's history transfer, and still meets TP4's maximality at some step t ≥ 1. The first step is then damped by
+eps wherever its gradient is below the trained one (`EPS_DAMPED_ONSET` stated there). Where a closed loop of damped
+steps never reaches the trained gradient at a fixed step (KDA's rank bottleneck), eps tracks the damped recurrence's
+aligned fixed point instead: that is the gradient the limit trains at. Moves (predicted from the code, not yet
+measured): every eps whose onset or init reading was below its trained one rises to it, e.g. the router's
+n^-3/2 -> n^-1 and heads-shared QK-norm gains' n^-1/2 -> 1, which resolves the recorded Complete(d)P QK-norm and MSSP
+router eps disagreements. Open (O31): whether γ = ½ keeps the limit for the natural optimizer family.
+
 ## 2026-12-03 — Noncancellation gives a change row led by its input's change no finite-window floor
 
 A use's first-step change is its own step plus the rest (W₀Δx + ΔWΔx). Where the rule drops the rest at a crossover
