@@ -10,9 +10,11 @@ input and outcome pickle (`encode`), its key gave one outcome in the file, and w
 nor an engine class's bindings had been rebound nor the environment changed (`Pristine`); otherwise its code is the
 file's, as for any code run outside a derivation.
 
-A function a pickle cannot name (a lambda, a local function) is pickled as a `Placeholder` of its name: a replay that
-calls one gives no digest, so its file is selected. Digests rest on a fixed PYTHONHASHSEED (a set pickles in its
-iteration order).
+A function a pickle cannot name (a lambda, a local function) is pickled as a `Placeholder` of its name and of the
+digest of what it closes over: a replay that calls one gives no digest, so its file is selected. A recorded call's
+lazily cached values (`cached_property` values, attributes a class's `__getstate__` leaves out, a memo a copy starts
+empty) are dropped as it returns, so a later read recomputes them in the file's own code; the digest does not read
+them.
 """
 import ast
 import functools
@@ -39,13 +41,14 @@ class PlaceholderCalled(Exception):
 
 
 class Placeholder:
-    """A function a pickle cannot name, by its name; calling it raises (`replay` then gives no digest)."""
+    """A function a pickle cannot name, by its name and the digest of its closure and defaults (`_Structure.function`);
+    calling it raises (`replay` then gives no digest)."""
 
-    def __init__(self, module, qualname):
-        self.module, self.qualname = module, qualname
+    def __init__(self, module, qualname, inner):
+        self.module, self.qualname, self.inner = module, qualname, inner
 
     def __reduce__(self):
-        return Placeholder, (self.module, self.qualname)
+        return Placeholder, (self.module, self.qualname, self.inner)
 
     def __call__(self, *args, **kwargs):
         raise PlaceholderCalled(f"{self.module}.{self.qualname}")
@@ -65,7 +68,11 @@ def _named(function) -> bool:
 class _Pickler(pickle.Pickler):
     def reducer_override(self, obj):
         if isinstance(obj, (types.FunctionType, types.BuiltinFunctionType)) and not _named(obj):
-            return Placeholder, (getattr(obj, "__module__", None), obj.__qualname__)
+            try:
+                inner = _Structure().function(obj) if isinstance(obj, types.FunctionType) else b""
+            except (Undigestable, RecursionError):
+                inner = None
+            return Placeholder, (getattr(obj, "__module__", None), obj.__qualname__, inner)
         return NotImplemented
 
 
@@ -100,19 +107,29 @@ def _cached(cls) -> frozenset[str]:
                      if isinstance(item, functools.cached_property))
 
 
-def _state(value):
+def _state(value, drop: bool = False):
     """What an object holds, as the digest reads it: its `__reduce_ex__` when its class defines one, else its
     `__getstate__` when its class defines one (a lazily cached hash it leaves out is not read), else its attributes but
-    its `cached_property` values, and its slots."""
+    its `cached_property` values, and its slots. ``drop``: also delete those cached values from the object, and empty a
+    dict whose reduction holds no items (a memo a copy starts empty)."""
     cls = type(value)
     if cls.__reduce_ex__ is not object.__reduce_ex__ or cls.__reduce__ is not object.__reduce__:
         try:
             reduced = value.__reduce_ex__(4)
         except Exception as error:
             raise Undigestable(f"{cls.__qualname__}: {error}") from None
+        if drop and isinstance(value, dict) and isinstance(reduced, tuple) and len(reduced) <= 2:
+            value.clear()
         return reduced if isinstance(reduced, tuple) else (reduced,)
     if cls.__getstate__ is not object.__getstate__:
-        return value.__getstate__()
+        state = value.__getstate__()
+        if drop and isinstance(state, dict) and hasattr(value, "__dict__"):
+            for key in vars(value).keys() - state.keys():
+                del vars(value)[key]
+        return state
+    if drop and hasattr(value, "__dict__"):
+        for key in _cached(cls) & vars(value).keys():
+            del vars(value)[key]
     state = {key: item for key, item in vars(value).items() if key not in _cached(cls)} if hasattr(
         value, "__dict__") else {}
     slots = [name for klass in cls.__mro__ for name in getattr(klass, "__slots__", ())
@@ -122,11 +139,12 @@ def _state(value):
 
 class _Structure:
     """A digest of what a value holds, blind to which equal parts are one object (an earlier call's interned values
-    share differently): atoms by value; dicts, lists and tuples in order; sets by their sorted items' digests; a
-    function or class by its name (a `Placeholder` as its function); an object by its class and `_state`; a cycle by
-    its depth on the path."""
+    share differently): atoms by value; dicts, lists and tuples in order; sets by their sorted items' digests; a class
+    by its name; a function by its name and what it closes over (a `Placeholder` as its function); an object by its
+    class and `_state`; a cycle by its depth on the path. ``drop``: `_state`'s."""
 
-    def __init__(self):
+    def __init__(self, drop: bool = False):
+        self.drop = drop
         self.done: dict[int, bytes] = {}
         self.path: dict[int, int] = {}
         self.kept = []      # (the values digested stay alive: their ids are not reused during the walk)
@@ -180,25 +198,37 @@ class _Structure:
         if cls in (set, frozenset):
             return cls.__name__.encode() + b"".join(sorted(map(self, self._ordered(value))))
         if isinstance(value, Placeholder):
-            return f"named:{value.module}.{value.qualname}".encode()
+            if value.inner is None:
+                raise Undigestable(f"{value.qualname}'s closure")
+            return f"named:{value.module}.{value.qualname}".encode() + value.inner
         if isinstance(value, types.ModuleType):     # (by name only: a recording swaps an engine module's class)
             return f"module:{value.__name__}".encode()
+        if cls is types.CellType:
+            try:
+                return b"cell" + self(value.cell_contents)
+            except ValueError:      # an empty cell
+                return b"cell"
         if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType, types.MethodType)):
             owner = self(value.__self__) if isinstance(value, types.MethodType) else b""
-            return f"named:{getattr(value, '__module__', '')}.{value.__qualname__}".encode() + owner
+            inner = self.function(value) if isinstance(value, types.FunctionType) else b""
+            return f"named:{getattr(value, '__module__', '')}.{value.__qualname__}".encode() + owner + inner
         head = f"{cls.__module__}.{cls.__qualname__}".encode()
-        return head + self(_state(value))
+        return head + self(_state(value, self.drop))
+
+    def function(self, value) -> bytes:
+        """What a function closes over and its defaults."""
+        return self(value.__closure__ or ()) + self(value.__defaults__ or ()) + self(value.__kwdefaults__ or {})
 
 
-def outcome_digest(raised: bool, value, args, kwargs) -> str | None:
-    """The `_Structure` digest of a call's outcome: its result or exception, and the arguments as it left them; None
-    when a part has no digest."""
+def outcome_digest(raised: bool, value, args, kwargs, drop: bool = False) -> str | None:
+    """The `_Structure` digest of a call's outcome: its result or exception (with its cause and context), and the
+    arguments as it left them; None when a part has no digest. ``drop``: `_state`'s."""
     if raised:
-        value = (type(value), value.args, dict(vars(value)))
+        value = (type(value), value.args, dict(vars(value)), value.__cause__, value.__context__)
     limit = sys.getrecursionlimit()
     sys.setrecursionlimit(max(limit, 200_000))     # a long chain of objects (a graph's ops) is walked depth first
     try:
-        return _Structure()((raised, value, args, kwargs)).hex()
+        return _Structure(drop)((raised, value, args, kwargs)).hex()
     except (Undigestable, RecursionError):
         return None
     finally:
@@ -253,15 +283,56 @@ def rewrapped(now, before) -> bool:
 
 
 class Pristine:
-    """The engine's module and class bindings as imported (kept alive, compared by identity) and the suite's steering
-    variables (`variables`): a call made after a test rebound or set one (a monkeypatch) is not a function of its input
-    alone."""
+    """The engine's module and class bindings as imported (kept alive, compared by identity; a name added since must
+    be a module or an object an engine module binds), no engine module's container patched in place by the test
+    runner's monkeypatch or `mock.patch.dict` (`watch`), and the suite's steering variables (`variables`): a call made
+    otherwise is not a function of its input alone."""
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
         self.environ = self.variables()
         self.pending = False    # an engine module was still being imported at the last note
         self.noting = False     # (a snapshot's own imports note nothing)
+        self.patching: dict[int, object] = {}    # id -> a patcher holding an engine container patched
+
+    def watch(self) -> None:
+        """Note in-place patches of engine containers by `MonkeyPatch.setitem` / `delitem` and `mock.patch.dict`, until
+        undone."""
+        from _pytest.monkeypatch import MonkeyPatch
+        from unittest import mock
+        pristine = self
+
+        def item(original):
+            @functools.wraps(original)
+            def patched(patcher, dic, *args, **kwargs):
+                if pristine.engine_container(dic):
+                    pristine.patching[id(patcher)] = patcher
+                return original(patcher, dic, *args, **kwargs)
+            return patched
+
+        def undo(original):
+            @functools.wraps(original)
+            def undone(patcher, *args, **kwargs):
+                pristine.patching.pop(id(patcher), None)
+                return original(patcher, *args, **kwargs)
+            return undone
+
+        def entering(original):
+            @functools.wraps(original)
+            def entered(patcher):
+                found = original(patcher)
+                if pristine.engine_container(patcher.in_dict):
+                    pristine.patching[id(patcher)] = patcher
+                return found
+            return entered
+        MonkeyPatch.setitem, MonkeyPatch.delitem = item(MonkeyPatch.setitem), item(MonkeyPatch.delitem)
+        MonkeyPatch.undo = undo(MonkeyPatch.undo)
+        patch_dict = type(mock.patch.dict({}))
+        patch_dict._patch_dict = entering(patch_dict._patch_dict)
+        patch_dict._unpatch_dict = undo(patch_dict._unpatch_dict)
+
+    def engine_container(self, value) -> bool:
+        return any(binding is value for bindings in self.seen.values() for binding in bindings.values())
 
     def note(self) -> list[str]:
         """Snapshot each engine module whose import finished since the last note; their names."""
@@ -301,12 +372,16 @@ class Pristine:
 
     @staticmethod
     def variables() -> dict:
-        """The variables steering the suite (the map's `environment`: PYTHONHASHSEED, TE_*); the engine reads none."""
-        return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")}
+        """The variables steering the suite (the map's `environment`: PYTHONHASHSEED, TE_*; the engine reads none) and
+        torch's default dtype."""
+        torch = sys.modules.get("torch")
+        return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")} | (
+            {"torch dtype": str(torch.get_default_dtype())} if torch is not None else {})
 
     def intact(self) -> bool:
-        if self.variables() != self.environ:
+        if self.patching or self.variables() != self.environ:
             return False
+        bound = None
         for name, before in self.seen.items():
             module = sys.modules.get(name)
             if module is None:
@@ -315,6 +390,13 @@ class Pristine:
             if any(now.get(key, before) is not value and not rewrapped(now.get(key, before), value)
                    for key, value in before.items()):
                 return False
+            for key in now.keys() - before.keys():
+                if isinstance(now[key], types.ModuleType):
+                    continue
+                if bound is None:
+                    bound = {id(value) for found in self.seen.values() for value in found.values()}
+                if id(now[key]) not in bound:
+                    return False
         return True
 
 
@@ -326,12 +408,14 @@ def _replay_child(blob, connection):
     connection.close()
 
 
-def replay(calls: dict[str, tuple[bytes, float, float]], jobs: int, budget_gib: float, env: dict) -> dict:
+def replay(calls: dict[str, tuple[bytes, float, float]], jobs: int, budget_gib: float, env: dict,
+           root: Path = REPO) -> dict:
     """key -> (digest, seconds, peak GiB) of each pickled call (``calls``: key -> (blob, expected seconds, expected
-    peak GiB)), each in its own fork of a server that imported the engine; at most ``jobs`` at once, and their expected
-    peaks within ``budget_gib`` (a call above it runs alone). ``env``: the variables the server runs under."""
+    peak GiB)), each in its own fork of a server that imported the engine of the checkout ``root``; at most ``jobs`` at
+    once, and their expected peaks within ``budget_gib`` (a call above it runs alone). ``env``: the variables the server
+    runs under."""
     saved = dict(os.environ)
-    os.environ.update(env)
+    os.environ.update(env | {"PYTHONPATH": str(root)})
     try:
         context = multiprocessing.get_context("forkserver")
         context.set_forkserver_preload([module for module, _ in BOUNDARIES])

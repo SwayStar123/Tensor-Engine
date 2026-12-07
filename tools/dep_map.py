@@ -215,6 +215,10 @@ class Watched(types.ModuleType):
             file = recorder.file(types.ModuleType.__getattribute__(self, "__file__"))
             recorder.found["namespaces" if name == "__dict__" else "names"].add(
                 file if name == "__dict__" else f"{file}:{name}")
+            if isinstance(value, (type, types.FunctionType)) and (home := sys.modules.get(value.__module__)) is not None:
+                defined = recorder.file(getattr(home, "__file__", None))     # a re-export: its definition is read too
+                if defined is not None and defined.startswith(ENGINE):
+                    recorder.found["names"].add(f"{defined}:{value.__qualname__.partition('.')[0]}")
         return value
 
     def __dir__(self):
@@ -240,6 +244,7 @@ class Recorder:
         self.derives: dict[str, dict] = {}
         self.blobs: dict[str, bytes] = {}
         self.pristine = dep_map_derive.Pristine()
+        self.pristine.watch()
         self.module_count = 0
         self.tops = {PurePosixPath(path).parts[0].removesuffix(".py")  # tracked top-level names (namespace ones too)
                      for path in git(ROOT, "ls-files").splitlines()}  # test-select: names only, before recording
@@ -307,7 +312,7 @@ class Recorder:
                 self.inside = None
                 sys.monitoring.restart_events()
             seconds = time.perf_counter() - start
-            outcome = dep_map_derive.outcome_digest(raised, value, args, kwargs)
+            outcome = dep_map_derive.outcome_digest(raised, value, args, kwargs, drop=True)
             record = self.derives.setdefault(key, {"call": f"{module}:{name}", "outcome": outcome, "functions": set(),
                                                    "seconds": round(seconds, 3), "replayable": True})
             record["functions"] |= functions
@@ -754,7 +759,7 @@ def map_select(dep_map: dict, workers: int, root: Path = ROOT, sample: bool = Fa
     calls = dep_map.get("calls", {})
     replayed = dep_map_derive.replay({key: (base64.b64decode(calls[key]["blob"]), calls[key]["seconds"],
                                             calls[key]["peak"]) for key in pending if key in calls},
-                                     cores(), memory_budget(), {"PYTHONHASHSEED": dep_map["hash_seed"]})
+                                     cores(), memory_budget(), {"PYTHONHASHSEED": dep_map["hash_seed"]}, root)
     for key, readers in pending.items():
         for test in readers:
             derive = files[test]["derives"][key]

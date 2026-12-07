@@ -3,10 +3,11 @@ imported (`tools.dep_map_derive.Pristine`), runs in the first process of the run
 from an entry under `tests.disk_cache.ROOT` keyed on the engine's sources (`disk_cache.source_key`) and the call's
 pickled arguments.
 
-An entry is written only when the call left its arguments as it found them (their pickle unchanged) and its outcome (the
-result, or the exception raised) pickles with every object it shares with the arguments as a reference to the
-caller's own (by its path from the arguments, through containers and attributes but not sets): a reader gets its own
-copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
+An entry is written only when the call left its arguments as it found them (their pickle unchanged), warned of
+nothing, and its outcome (the result, or an exception without a cause or context) pickles and unpickles with every
+object it shares with the arguments, or with an engine module's binding, as a reference to the caller's own (by its
+path from the arguments, through containers and attributes but not sets, or by its module and name): a reader gets
+its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
 import builtins
 import functools
 import hashlib
@@ -17,6 +18,8 @@ import pickle
 import sys
 import tempfile
 import time
+import types
+import warnings
 from fractions import Fraction
 
 import filelock
@@ -60,14 +63,23 @@ def follow(root, path: tuple):
     return root
 
 
+def engine_globals() -> dict[int, tuple]:
+    """id -> ("global", module, name) of each engine module binding that is an instance (a sentinel, a constant)."""
+    return {id(value): ("global", module, name) for module, found in pristine.seen.items()
+            for name, value in found.items() if isinstance(name, str) and not isinstance(value, ATOMS)
+            and not isinstance(value, (type, types.ModuleType, types.FunctionType))}
+
+
 class _Shared(pickle.Pickler):
     def __init__(self, file, shared, objects):
         super().__init__(file, protocol=5)
-        self.shared, self.objects = shared, objects
+        self.shared, self.objects, self.globals = shared, objects, engine_globals()
 
     def persistent_id(self, obj):
         path = self.shared.get(id(obj))
-        return path if path is not None and self.objects.get(id(obj)) is obj else None
+        if path is not None and self.objects.get(id(obj)) is obj:
+            return path
+        return self.globals.get(id(obj))
 
 
 class _Bound(pickle.Unpickler):
@@ -76,6 +88,8 @@ class _Bound(pickle.Unpickler):
         self.root = root
 
     def persistent_load(self, path):
+        if path and path[0] == "global":
+            return getattr(sys.modules[path[1]], path[2])
         return follow(self.root, path)
 
 
@@ -85,10 +99,13 @@ def _objects(root, found: dict) -> dict:
 
 
 def store(path, raised: bool, value, root) -> None:
+    if raised and (value.__cause__ is not None or value.__context__ is not None):
+        return
     shared = paths(root)
     buffer = io.BytesIO()
     try:
         _Shared(buffer, shared, _objects(root, shared)).dump((raised, value))
+        _Bound(io.BytesIO(buffer.getvalue()), root).load()
     except Exception:
         return
     fd, temp = tempfile.mkstemp(dir=path.parent)
@@ -119,13 +136,17 @@ def wrap(original):
                 depth[0] += 1
                 start = time.perf_counter()
                 try:
-                    raised, value = False, original(*args, **kwargs)
+                    with warnings.catch_warnings(record=True) as caught:
+                        raised, value = False, original(*args, **kwargs)
                 except Exception as error:
                     raised, value = True, error
                 finally:
                     depth[0] -= 1
+                for warned in caught:   # (shown again under the caller's filters)
+                    warnings.warn_explicit(warned.message, warned.category, warned.filename, warned.lineno,
+                                           source=warned.source)
                 untouched = dep_map_derive.encode_plain((module, name, args, kwargs)) == blob
-                if untouched and time.perf_counter() - start >= MIN_SECONDS:
+                if untouched and not caught and time.perf_counter() - start >= MIN_SECONDS:
                     store(path, raised, value, (module, name, args, kwargs))
         if raised:
             raise value
@@ -151,6 +172,7 @@ def noting(original):
 def install() -> None:
     """Route this process's boundary calls through the cache, and snapshot engine modules as they are imported."""
     bootstrap = sys.modules["importlib._bootstrap"]
+    pristine.watch()
     builtins.__import__ = noting(builtins.__import__)
     bootstrap._gcd_import = noting(bootstrap._gcd_import)
     for module_name, function in dep_map_derive.BOUNDARIES:

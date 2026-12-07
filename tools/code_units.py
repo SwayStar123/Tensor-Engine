@@ -1,15 +1,16 @@
 """A module's code in the units a dependency map keys on: each function's definition, and the skeleton (what importing
 the module does).
 
-A unit is a function or method at the top of the module or of a class (``f``, ``C.m``, ``C.D.m``; also one defined
-under a module-level ``if`` / ``try`` / ``with``), digested whole: decorators, signature, docstring, body. A code
+A unit is a function or method of the module or of a class (``f``, ``C.m``, ``C.D.m``; also one defined under a
+block, ``if`` / ``try`` / ``for`` / ``with`` / ``match``), digested whole: decorators, signature, docstring, body. A code
 object's unit is its qualified name up to its first ``.<locals>``; a lambda or comprehension outside every function
 runs as part of the module's or a class's body, so the skeleton holds it.
 
 The skeleton is the module's syntax tree with every function body cut to its docstring, which is what an import runs:
 the bindings, class bodies, decorators, default values. An undecorated function at the top of the module leaves it
 whole (only running it, a unit, or reading its name, `binding`, sees its code) when nothing can see the module's set
-of names change: its name is bound by no other module-level statement, and the module neither reads its namespace
+of names change or read it unrun: its name is bound by no other module-level statement nor read by the code an import
+runs (a decorator, a default, a class body, a module-level statement), and the module neither reads its namespace
 (`globals()`, `vars()`, `dir()`, `locals()`) nor is star-imported (``star``: the modules some repository file
 star-imports).
 """
@@ -17,7 +18,6 @@ import ast
 import hashlib
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
-BLOCKS = (ast.If, ast.Try, ast.With, ast.AsyncWith)
 NAMESPACE_READS = frozenset({"globals", "vars", "dir", "locals"})
 
 
@@ -31,16 +31,38 @@ def _digest(nodes) -> str:
     return hashlib.sha256("\0".join(ast.dump(node) for node in nodes).encode()).hexdigest()
 
 
+def _statements(node):
+    """The statements directly under a compound statement (its blocks, handlers' and cases' bodies)."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.stmt):
+            yield child
+        elif isinstance(child, (ast.excepthandler, ast.match_case)):
+            yield from (item for item in ast.iter_child_nodes(child) if isinstance(item, ast.stmt))
+
+
 def _defined(body, prefix: str = ""):
-    """(unit name, node) of the functions in a module's or class's ``body``, entering module-level blocks."""
+    """(unit name, node) of the functions in a module's or class's ``body``, entering its blocks."""
     for node in body:
         if isinstance(node, FUNCTIONS):
             yield prefix + node.name, node
         elif isinstance(node, ast.ClassDef):
             yield from _defined(node.body, f"{prefix}{node.name}.")
-        elif isinstance(node, BLOCKS) and not prefix:
-            yield from _defined([*node.body, *getattr(node, "orelse", ()), *getattr(node, "finalbody", ()),
-                                 *(stmt for handler in getattr(node, "handlers", ()) for stmt in handler.body)])
+        else:
+            yield from _defined(list(_statements(node)), prefix)
+
+
+def _read_on_import(tree: ast.Module) -> set[str]:
+    """The names the code an import runs reads (all but function bodies)."""
+    found, stack = set(), list(tree.body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, FUNCTIONS):
+            stack.extend([*node.decorator_list, node.args, *([node.returns] if node.returns else [])])
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            found.add(node.id)
+        stack.extend(ast.iter_child_nodes(node))
+    return found
 
 
 def _binds(node):
@@ -97,10 +119,11 @@ def units(source: str, star: bool = False) -> tuple[str, dict[str, str]]:
     for name, node in _defined(tree.body):
         found.setdefault(name, []).append(node)
     digests = {name: _digest(nodes) for name, nodes in found.items()}
-    counts = _bound(tree)
+    counts, read = _bound(tree), _read_on_import(tree)
     loose = not star and not _reads_namespace(tree)
     kept = [node for node in tree.body
-            if not (loose and isinstance(node, FUNCTIONS) and not node.decorator_list and counts.get(node.name) == 1)]
+            if not (loose and isinstance(node, FUNCTIONS) and not node.decorator_list and counts.get(node.name) == 1
+                    and node.name not in read)]
     skeleton = _Skeleton().visit(ast.Module(body=kept, type_ignores=[]))
     return _digest([skeleton]), digests
 

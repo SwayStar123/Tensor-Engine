@@ -7,6 +7,7 @@ import os
 import pickle
 import subprocess
 import sys
+import warnings
 from fractions import Fraction
 
 import pytest
@@ -77,6 +78,15 @@ def test_a_new_function_moves_the_skeleton_where_the_namespace_is_read():
                                                                       shadowing))[0]
 
 
+def test_a_function_under_a_block_is_a_unit_and_one_read_on_import_stays_in_the_skeleton():
+    nested = MODULE + "\nfor _ in ():\n    def looped():\n        return 1\n" + \
+        "\n\nclass Gated:\n    if LIMIT:\n        def gated(self):\n            return 2\n"
+    assert changed(edited("return 1", "return 3", nested), nested) == (False, {"looped"})
+    assert changed(edited("return 2", "return 4", nested), nested) == (False, {"Gated.gated"})
+    read = MODULE + "\nHELP = helper.__name__\n"
+    assert changed(edited("def helper(x):", "def helper(y):", read), read)[0]
+
+
 def test_a_code_object_belongs_to_its_enclosing_definition():
     assert code_units.unit_of("Box.area.<locals>.<lambda>") == "Box.area"
     assert code_units.unit_of("<lambda>") is None and code_units.unit_of("Box.<listcomp>") is None
@@ -113,6 +123,21 @@ def test_the_digest_is_blind_to_sharing_and_lazy_caches():
     warm = Cached([1, 2])
     assert warm.total == 3
     assert digest(warm) == digest(Cached([1, 2])) != digest(Cached([1, 3]))
+
+
+def test_a_recorded_call_drops_its_lazy_caches_so_a_later_read_recomputes_them():
+    warm, memo = Cached([1, 2]), solve.IdMemo({1: "kept by id"})
+    assert warm.total == 3
+    dep_map_derive.outcome_digest(False, (warm, memo), (), {}, drop=True)
+    assert "total" not in vars(warm) and not memo
+
+
+def test_the_digest_reads_what_a_function_closes_over():
+    def closing(value):
+        return lambda: value
+    assert digest(closing(1)) == digest(closing(1)) != digest(closing(2))
+    restored = pickle.loads(dep_map_derive.encode(closing(2)))
+    assert digest(restored) == digest(closing(2)) != digest(closing(1))
 
 
 def test_the_digest_reads_a_set_in_no_particular_order_but_reads_its_items():
@@ -158,6 +183,20 @@ def test_a_monkeypatch_leaves_the_engine_not_pristine_but_a_library_rewrap_does_
     assert not pristine.intact()     # a wrapper defined in the repository is a test's spy
 
 
+def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_not_pristine(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    pristine = derive_cache.pristine      # the run's, watching the run's patchers
+    assert pristine.intact()
+    with monkeypatch.context() as patched:
+        patched.setitem(ACTIVATIONS, "silu", ACTIVATIONS["relu"])
+        assert not pristine.intact()
+    assert pristine.intact()
+    with monkeypatch.context() as patched:
+        patched.setattr(solve, "hook_read_by_getattr", object(), raising=False)
+        assert not pristine.intact()
+    assert pristine.intact()
+
+
 def test_the_run_shares_a_derivation_and_binds_what_it_shares_to_the_callers_arguments(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
@@ -178,4 +217,17 @@ def test_a_derivation_made_after_a_monkeypatch_is_not_shared(tmp_path, monkeypat
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
     monkeypatch.setattr(solve.Derivation, "settled", property(lambda self: True))
     shared(mlp(), ADAM)
+    assert not list((tmp_path / "derive_cache").glob("*.pkl"))
+
+
+def warning_original(graph, optimizer):
+    warnings.warn("a derivation's warning", UserWarning)
+    return derive_for(graph, optimizer)
+
+
+def test_a_derivation_that_warns_is_not_shared_and_its_warning_still_reaches_the_caller(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    with pytest.warns(UserWarning, match="a derivation's warning"):
+        derive_cache.wrap(warning_original)(mlp(), ADAM)
     assert not list((tmp_path / "derive_cache").glob("*.pkl"))
