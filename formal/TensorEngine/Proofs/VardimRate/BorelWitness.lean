@@ -5,7 +5,6 @@
    applies: the class average of 1{g¹ > 1} converges at rate (min n)⁻ˢ, every s, to P(N(0, 1/2) > 1) = 1 − Φ(√2)
    (`step_forward_rate`), and almost surely on every coupling of the widths (m + 1, (m + 1)²) since
    Σ_m (m + 1)⁻² < ∞ (`step_as`). -/
-import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.VardimRate.Borel
 
 open Filter MeasureTheory ProbabilityTheory
