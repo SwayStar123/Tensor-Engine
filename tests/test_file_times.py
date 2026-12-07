@@ -1,5 +1,5 @@
-"""`tests/file_times.json`: every scheduling unit (a file, or a test of a `PER_TEST` file) fits one worker's share of
-the 15-minute suite run (`-n 14 --dist loadfile`)."""
+"""`tests/file_times.json`: every scheduling unit (`conftest.unit_of`) fits one worker's share of the 15-minute suite
+run (`-n 14 --dist loadfile`)."""
 import json
 from pathlib import Path
 

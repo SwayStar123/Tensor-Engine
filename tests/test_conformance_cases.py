@@ -1,0 +1,366 @@
+"""Each primitive's conformance case (`primitives.conformance_cases`, measured as in `tests/test_conformance.py`):
+every run conforms, its deviations are seen and listed. A unit per case (`tests/conftest.py`): its tests share its
+runs."""
+import dataclasses
+import math
+from contextlib import contextmanager
+from dataclasses import replace
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import parameterize, primitives, solve, validate
+from tensor_engine.assumptions import FIRST_STEP_ALIGNMENT
+from tensor_engine.calculus import ADAM, MUON
+from tensor_engine.exponents import ONE
+from tensor_engine.primitives import of
+from tensor_engine.solve import derive_for
+from tensor_engine.validate import UPPER_ONLY_EPS, gate, powered_seeds, stale
+from tests import primchecked
+from tests.cached import cache, copied
+from tests.known_misses import listed
+from tests.lean_runner import LAKE
+from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
+from tests.slope_null import expected_miss
+
+
+@dataclasses.dataclass(frozen=True)
+class LrMiss:
+    """A diagnosed first-step miss the lr-conformance lead owns, on its ``rows`` ((quantity, name)) alone."""
+    rows: frozenset
+    diagnosis: str
+
+
+def lr_miss(diagnosis: str, *rows: tuple[str, str]) -> LrMiss:
+    return LrMiss(frozenset(rows), f"lr-conformance lead; docs/todo.md 'lr detection': {diagnosis}")
+
+
+def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
+    """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
+    (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
+    (XPASS), any only underpowered or undetermined fails, so labelled."""
+    level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+    failed, underpowered, undetermined = {}, {}, {}
+    for c in checks:
+        failing, weak = gate([c], allowance, level)
+        failed.setdefault((c.quantity, c.name), []).extend(failing)
+        (undetermined if c.undetermined is not None else underpowered).setdefault((c.quantity, c.name), []).extend(weak)
+    unresolved = {key: underpowered.get(key, []) + undetermined.get(key, []) for key in failed}
+    rows = frozenset() if miss is None else miss.rows
+    assert {key: found + unresolved[key] for key, found in failed.items()
+            if key not in rows and (found or unresolved[key])} == {}
+    if miss is not None:
+        if conforming := sorted(key for key in rows if not failed.get(key) and not unresolved.get(key)):
+            pytest.fail(f"XPASS(strict): {conforming} conform: {miss.diagnosis}")
+        assert not (weak := sorted(key for key in rows if not failed.get(key) and underpowered.get(key))), \
+            f"underpowered, the diagnosed miss not detected: {weak}"
+        assert not (open_rows := sorted(key for key in rows if not failed.get(key))), \
+            f"undetermined, the diagnosed miss not detected: {open_rows}"
+        expected_miss([m for key in sorted(rows) for m in failed[key]], miss.diagnosis)
+
+
+def _optimizer(name):
+    from tensor_engine.calculus import SGD
+    from tensor_engine.geometry import HYPERP
+    return {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}[name]
+
+
+def _runs(case):
+    return [(axis, opt) for axis in case.axes for opt in case.optimizers]
+
+
+QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), "
+                       "early blocks dominate the pooled mean square (≈ -0.56)", ("own", "read_attn0"),
+                       ("own", "read_mlp0"))
+
+
+ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
+
+
+# the damped rows `test_primitive_case`'s runs leave undetermined below their eps reading's depth range
+# (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run
+SHALLOW = {run: {("damped", query) for query in ATTNRES_QUERIES}
+           for run in (("depth_push", "depth", "adam"), ("depth_stack", "depth", "muon"))}
+
+
+# the diagnosed first-step misses of `test_primitive_case`, by run
+CASE_MISSES = {
+    ("depth_push", "depth", "adam"): QUERY_UPDATE,
+    ("depth_stack", "depth", "muon"): QUERY_UPDATE,
+}
+
+
+# the own rows of `test_primitive_case` its first steps leave undecided on `FIRST_STEP_ALIGNMENT` (too few seeds to
+# place the overlaps' shift against the allowance), by run: a new one is a failure, a removed one a diff
+UNDECIDED = {("grouped", "width", "adam"): {"W_block", "W_o", "unembed"}}
+
+
+def retired(kind) -> bool:
+    """A case retires once every claim its kind declares is Lean-credited and its op is primcheck-checked (CLAUDE.md,
+    `tests.primchecked`): in a run that has Lean, where that check runs."""
+    from tensor_engine import claims
+    from tensor_engine.verification import credited
+    declared = primitives.PRIMITIVES[kind].claims
+    return (LAKE is not None and bool(primchecked.checked(kind)) and bool(declared)
+            and all(credited(getattr(claims, c).name) for c in declared))
+
+
+def _case_ids():
+    return [(kind, axis, opt) for kind, case in sorted(_cases().items()) for axis, opt in _runs(case)]
+
+
+@cache
+def _cases():
+    """The unretired cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`); a
+    case's deviations derive its graph through `_plain_derivation`."""
+    from tensor_engine.primitives import conformance_cases
+    return {kind: _sharing_deviations(case) for kind, case in conformance_cases().items() if not retired(kind)}
+
+
+def _sharing_deviations(case):
+    if case.deviations is tuple:
+        return case
+
+    def deviations():
+        with _deriving(_plain_derivation(case), solve):
+            return case.deviations()
+    return replace(case, deviations=deviations)
+
+
+@copied
+def _plain_graph_derivation(build, optimizer, arguments, options):
+    return derive_for(build(), optimizer, *arguments, **dict(options))
+
+
+def _plain_derivation(case):
+    """A `derive_for` of a case's graph as built, not at a measurement's base sizes (as a deviation derives it), shared
+    across a case's deviations and tests."""
+    def shared(graph, optimizer, *arguments, **options):
+        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph derived"
+        return _plain_graph_derivation(case.graph, optimizer, arguments, tuple(sorted(options.items())))
+    return shared
+
+
+def _counts(case):
+    """A case's measurement counts, hashable: its base sizes and depths, batch and positions."""
+    k = dict(case.kwargs)
+    return (tuple(k["base"].items()), tuple((k.get("base_depth") or {}).items()), k.get("batch", validate.BATCH),
+            k.get("seq", validate.SEQ))
+
+
+def _at_measurement(build, counts):
+    """A case's graph at its measurement's ``counts`` (`validate.at_measurement`)."""
+    base, depth, batch, seq = counts
+    return validate.at_measurement(build(), dict(base), dict(depth), batch=batch, seq=seq)
+
+
+@copied
+def _case_derivation(build, opt, counts, arguments, options):
+    """`derive_for` of a case's graph at its measurement's counts, rebuilt so that one entry serves every axis and
+    every primitive sharing the builder and the counts."""
+    return derive_for(_at_measurement(build, counts), _optimizer(opt), *arguments, **dict(options))
+
+
+@contextmanager
+def _deriving(derive, module=validate):
+    """``module``'s `derive_for` routed through ``derive``; yields the list of the derivations it returns."""
+    derived = []
+
+    def record(*args, **kwargs):
+        derived.append(derive(*args, **kwargs))
+        return derived[-1]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "derive_for", record)
+        yield derived
+
+
+def _shared_derivation(case, opt):
+    """A `derive_for` for a case's graph under ``opt``, answered from `_case_derivation`."""
+    def shared(graph, optimizer, *arguments, **options):
+        assert optimizer is _optimizer(opt)
+        assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
+            "the cache key does not stand for the graph run built"
+        return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
+    return shared
+
+
+@cache
+def _case_run(kind, axis, opt):
+    """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
+    case = _cases()[kind]
+    assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    with _deriving(_shared_derivation(case, opt)) as derived:
+        checks = tuple(case.measure(axis, _optimizer(opt)))
+    (derivation,) = derived
+    return checks, derivation
+
+
+def _case_checks(kind, axis, opt):
+    return _case_run(kind, axis, opt)[0]
+
+
+@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
+def test_primitive_case(kind, axis, opt):
+    """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
+    displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), the
+    first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
+    refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
+    the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
+    unattained claims, across an eps crossover, its premise, or on an earliest layer's reading measured below its depth
+    range: exactly those of `SHALLOW`)."""
+    checks, d = _case_run(kind, axis, opt)
+    case = _cases()[kind]
+    crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
+    labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
+    unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
+    assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
+    unverified = first_step_unverified(d, _optimizer(opt), case.graph())
+    damped = [c for c in checks if c.quantity == "damped" and c.undetermined is not None]
+    shallow = {(c.quantity, c.name) for c in damped
+               if c.undetermined.startswith("outside the asymptotic claim's depth range")}
+    assert shallow == SHALLOW.get((kind, axis, opt), set())
+    assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined
+               or (c.quantity, c.name) in shallow for c in damped)
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+        crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
+    gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
+
+
+def _blocks(d, name):
+    """(members, contracted) of class ``name``'s one use where its input ends in its members then its contracted dims
+    (members the input does not carry read the same rows), else None."""
+    uses = validate.param_uses(d.graph, name)
+    if len(uses) != 1:
+        return None
+    (op,) = uses
+    roles = list(zip(op.param.shape, of(op).param_roles(op)))
+    contracted = tuple(dim for dim, role in roles if role == "in")
+    members = tuple(dim for dim, role in roles if role == "diag" and dim in op.inputs[0].dims)
+    dims = op.inputs[0].dims
+    return (members, contracted) if dims[len(dims) - len(members) - len(contracted):] == members + contracted else None
+
+
+def _executed_overlaps(d, case, axis, opt, names) -> dict:
+    """Per class of ``names`` (`_blocks`), nu per ratio and seed from its use's input on each executed first step: per
+    member block, the explicit overlap matrix less its mean over the own terms, the largest over the blocks; the graph
+    built and fed as `validate.measure` builds it."""
+    kwargs = dict(case.kwargs)
+    graph, rules = d.graph, parameterize(d, _optimizer(opt))
+    found = {name: [] for name in names}
+    for ratio in kwargs.get("ratios", validate.DEFAULT_RATIOS):
+        shape = validate.Shape(kwargs["base"], validate._ratios(axis, ratio), kwargs.get("base_depth", {}))
+        batch, seq = kwargs.get("batch", validate.BATCH), kwargs.get("seq", validate.SEQ)
+        T = validate._positions(seq, kwargs.get("positions", ONE), shape.ratios)
+        by_seed = {name: [] for name in names}
+        for seed in range(kwargs.get("seeds", 3)):
+            torch.manual_seed(seed)
+            model = validate.GraphModel(graph, d, rules, shape)
+            inputs = validate._inputs(graph, shape, batch, T)
+            with torch.no_grad():
+                _, rec = model(None, record=True, inputs=inputs)
+            for name in names:
+                members, contracted = _blocks(d, name)
+                x = validate.param_uses(graph, name)[0].inputs[0]
+                values = [inputs[x.name]] if x.producer is None else rec[x.name]
+                block = len(members) + len(contracted)
+                rows = torch.cat([v.reshape(-1, math.prod(v.shape[v.dim() - block:v.dim() - len(contracted)]),
+                                            math.prod(v.shape[v.dim() - len(contracted):])).double() for v in values])
+                nus = []
+                for member in rows.unbind(1):
+                    overlaps = member @ member.T
+                    cross = overlaps[~torch.eye(len(member), dtype=torch.bool)]
+                    nus.append(((cross - cross.mean()).pow(2).sum() / overlaps.diagonal().pow(2).sum()).item())
+                by_seed[name].append(max(nus))
+        for name in names:
+            found[name].append(tuple(by_seed[name]))
+    return found
+
+
+def _alignment_label(check) -> str | None:
+    """A stating own row's alignment verdict: held (determined), refuted or undecided; None: undetermined otherwise."""
+    if check.undetermined is None:
+        return "held"
+    return next((v for v in ("refuted", "undecided") if f"`{FIRST_STEP_ALIGNMENT.name}`, {v}" in check.undetermined),
+                None)
+
+
+@pytest.mark.parametrize("kind,axis,opt,labels", [
+    ("pool", "compression", "adam", {"W_out": "refuted"}),
+    ("grouped", "width", "adam", {"W_block": "undecided"}),
+    ("delta_rule", "width", "adam", {"W_q": "held"})])
+def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, opt, labels):
+    """The own rows' `FIRST_STEP_ALIGNMENT` verdicts (refuted, undecided, held) of a case's classes, members included,
+    are those read from nu recomputed on the executed first steps' inputs (plain torch, per member block) at the gate's
+    level and the case's allowance. Only nu is independent: the slope, margin and thresholds are the shared
+    `_alignment_verdict`'s. ``labels`` pins the classes the cases exist for (pool's refuted readout, grouped's member
+    matrix, a held class)."""
+    checks, d = _case_run(kind, axis, opt)
+    case = _cases()[kind]
+    own = {c.name: c for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated
+           and _alignment_label(c) is not None}
+    names = [name for name in own if _blocks(d, name) is not None]
+    ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
+    nus = _executed_overlaps(d, case, axis, opt, names)
+    level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+
+    def verdict(name):
+        margin, why = validate._alignment_verdict(nus[name], tuple(np.log(ratios)), level, case.allowance)
+        return "undecided" if margin is None else "refuted" if why else "held"
+    expected = {name: verdict(name) for name in names}
+    assert {name: _alignment_label(own[name]) for name in names} == expected
+    assert labels.items() <= expected.items()
+
+
+@pytest.mark.parametrize("kind", [kind for kind, case in sorted(_cases().items())
+                                  if case.deviations is not tuple])
+def test_primitive_case_deviations_are_seen(kind):
+    """Each deviation of a case but those derived under premises is seen, beyond the allowance on its side, in some run
+    of the case (`stale`)."""
+    case = _cases()[kind]
+    assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
+
+
+def test_primitive_case_misses_are_listed():
+    """A case's deviations but the derived ones (`Deviation.derived`) are known misses: exactly tests/known_misses.py's,
+    at its caps."""
+    misses = {(kind, d.axis, d.quantity, d.name): d.cap for kind, case in _cases().items() for d in case.deviations()
+              if not d.derived}
+    known = listed("primitive deviations")
+    assert sorted(misses.keys() - known.keys(), key=str) == [], "unlisted: add them to tests/known_misses.py"
+    assert sorted(known.keys() - misses.keys(), key=str) == [], "closed: remove them from tests/known_misses.py"
+    assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
+
+
+# seeds of the fast routed run: the power rule's need on route experts / Muon
+ROUTED_FAST_SEEDS = powered_seeds(56)
+
+
+@pytest.mark.parametrize("kind", ["route"])     # route's unit (`tests/conftest.py`): its experts / Muon run
+def test_routed_experts_run_in_the_fast_tier(kind):
+    """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, its members'
+    first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`), and
+    the damped rows its ratios cross or whose eps is sized on a one-sided gradient."""
+    case = _cases()[kind]
+    assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
+    checks, d = _case_run(kind, "experts", "muon")
+    crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
+    unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
+    assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
+    # the damped rows whose crossovers its experts' ratios cross, its eps operand's selection tail among them: at
+    # P k / N = 16 the bound admits no expert move (`route.SelectionTail`)
+    selected = damped_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
+    assert {("damped", name) for name in ("W_gate", "W_up", "W_down")} <= selected
+    # a damped row is open where it crosses, or where its eps is sized on an upper-only gradient (`validate._checks`)
+    open_damped = {(c.quantity, c.name): c.undetermined for c in checks
+                   if c.undetermined is not None and c.quantity == "damped"}
+    assert selected <= open_damped.keys() and all(key in selected or why.startswith(UPPER_ONLY_EPS)
+                                                  for key, why in open_damped.items())
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+        crossed | unverified | open_damped.keys()
+    assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
+
+
+def _structure(graph):
+    return repr(vars(graph))

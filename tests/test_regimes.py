@@ -500,7 +500,7 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     W_res^T), so they do not pass into S_res (`solve._carries_attained`) and the Sinkhorn read stays unknown; so does
     x's change, the hyper-residual stream's sum of writes (`solve._accumulation_checked`). Carried, with that sum read
     attained, the read would be marked reached (measured on an ungated build, S_res's change falls like width^-0.31:
-    `tests/test_conformance.py::test_primitive_case[hyper_residual-width-adam]`)."""
+    `tests/test_conformance_cases.py::test_primitive_case[hyper_residual-width-adam]`)."""
     from tensor_engine import solve
     from tensor_engine.primitives.hyper_residual import conformance_graph
 

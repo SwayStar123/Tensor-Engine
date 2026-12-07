@@ -7,9 +7,10 @@ Markers: ``corpus`` (needs `tests/requirements-corpus.txt`; selecting one with a
 ``torch_threads(n)`` (the test runs with n torch threads). A Lean test carries `tests.lean_runner.requires_lean` and
 skips without `lake`; ``TE_REQUIRE_LEAN=1`` aborts instead.
 
-Under `--dist loadfile` the units (files; each test of a `PER_TEST` file) go out longest first by `file_times.json`
-(`{unit: seconds}`), each only while the workers' units' peak RSS (`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal minus 1.5 GiB;
-required elsewhere).
+Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the tests of each first parameter of a
+`BY_FIRST_PARAMETER` file) go out longest first by `file_times.json` (`{unit: seconds}`), each only while the workers'
+units' peak RSS (`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal minus 1.5 GiB; required
+elsewhere).
 `--record-times LOG` appends each report's file and seconds (and a file's Linux peak RSS) to LOG as the run goes, so a
 killed run keeps them; at the end of a run of whole files it rewrites the rows of each file that ran without a failure.
 """
@@ -100,11 +101,20 @@ def file_of(nodeid):
 # files whose tests share no process state (each derivation-golden shard derives on its own): scheduled, timed and
 # capped test by test
 PER_TEST = frozenset({"tests/test_behaviour_dump.py"})
+# files whose tests share process state by their first parameter (a conformance case's runs): a unit per first
+# parameter id (up to its first "-"), and one for the tests without parameters
+BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
 
 
 def unit_of(nodeid):
-    """The scheduling unit of a test: its file, or itself in a `PER_TEST` file."""
-    return nodeid if file_of(nodeid) in PER_TEST else file_of(nodeid)
+    """The scheduling unit of a test: itself in a `PER_TEST` file, ``file::[id]`` in a `BY_FIRST_PARAMETER` file, else
+    its file."""
+    file = file_of(nodeid)
+    if file in PER_TEST:
+        return nodeid
+    if file in BY_FIRST_PARAMETER and nodeid.endswith("]"):
+        return f"{file}::[{nodeid.split('[', 1)[1].split('-', 1)[0].removesuffix(']')}]"
+    return file
 
 
 def suite_files():
@@ -165,12 +175,12 @@ class RecordTimes:
             return
         unsettled = (self.failed | {unit_of(nodeid) for nodeid in self.collected - self.reported}
                      | self.seconds.keys() - self.ran)
-        # a row per unit: a suite file's, or a test's of a `PER_TEST` file (of one this run collected, a collected one's)
+        # a row per unit: a suite file's, or a part's of a split file (of a file this run collected, a collected one's)
         ran = {file_of(nodeid) for nodeid in self.collected}
-        current = (set(suite_files()) - PER_TEST) | self.collected
+        current = (set(suite_files()) - PER_TEST) | {unit_of(nodeid) for nodeid in self.collected}
 
         def kept(unit):
-            return unit in current or file_of(unit) in PER_TEST - ran and unit != file_of(unit)
+            return unit in current or unit != file_of(unit) and file_of(unit) in set(suite_files()) - ran
         for table, rows in ((FILE_TIMES, {unit: max(round(seconds, 1), 0.1) for unit, seconds in self.seconds.items()}),
                             (FILE_MEMORY, {unit: round(peak, 1) for unit, peak in self.peaks.items()})):
             merged = json.loads(table.read_text()) | {unit: v for unit, v in rows.items() if unit not in unsettled}
