@@ -10,9 +10,10 @@ from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims.lr_transfer import LR_TRANSFER_ACTIVATIONS, SP_REGULAR_ACTIVATIONS, SP_UNCOVERED
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
+from tests import genx_mlp
 
 TARGET = 1 / 512
-D = torch.float64
+D = genx_mlp.D
 FAN_IN = Mono.of(width=Fraction(-1, 2))
 COVERED = [name for name, *_ in SP_REGULAR_ACTIVATIONS]
 MOVED = 1e-6   # a step moves the output by more than this: 10^7 times the comparisons' atol, so they are not vacuous
@@ -28,22 +29,10 @@ def _sp_init_stds(rules, n):
             "W_out": FAN_IN.value({"width": n})}
 
 
-def _draws(n, seed):
-    """N(0, 1) draws for W_in, W_h1, W_out."""
-    gen = torch.Generator().manual_seed(seed)
-    return (torch.randn(n, 2, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
-            torch.randn(n, generator=gen, dtype=D))
-
-
 def _genx_raw(draws):
     """GenX raw weights U, W and w = n v, where v = the SP readout (std n^-1/2), so w = sqrt(n) g."""
     n = draws[0].shape[0]
     return draws[0], draws[1], draws[2] * n ** 0.5
-
-
-def _genx_output(U, W, w, n, act):
-    h2 = torch_ops.act(U @ torch.tensor([1.0, 0.0], dtype=D), act) @ W.T / n ** 0.5
-    return (w * torch_ops.act(h2, act)).sum() / n
 
 
 def _genx_steps(raw, eta, steps, act):
@@ -54,10 +43,10 @@ def _genx_steps(raw, eta, steps, act):
     params = list(raw)
     for _ in range(steps):
         params = [p.clone().requires_grad_(True) for p in params]
-        ((_genx_output(*params, n, act) - TARGET).square() / 2).backward()
+        ((genx_mlp.output(*params, n, act) - TARGET).square() / 2).backward()
         with torch.no_grad():
             params = [p - s * p.grad for p, s in zip(params, scale)]
-    return _genx_output(*params, n, act)
+    return genx_mlp.output(*params, n, act)
 
 
 def _engine_params(draws, rules):
@@ -112,9 +101,9 @@ def test_engine_sp_steps_are_genx_steps(steps, kappa, seed, act):
     """T shared-lr SGD steps (eta = kappa / n) give GenX's output after its T steps at rates eta/n, eta, eta n."""
     rules = _rules(act)
     for n in (17, 41, 96):
-        draws, eta = _draws(n, seed), kappa / n
+        draws, eta = genx_mlp.draws(n, seed), kappa / n
         initial = _engine_output(_engine_params(draws, rules), rules, act)
-        torch.testing.assert_close(initial, _genx_output(*_genx_raw(draws), n, act), rtol=1e-12, atol=1e-14)
+        torch.testing.assert_close(initial, genx_mlp.output(*_genx_raw(draws), n, act), rtol=1e-12, atol=1e-14)
         reference = _genx_steps(_genx_raw(draws), eta, steps, act)
         assert abs(reference - initial) > MOVED
         after = _engine_output(_engine_steps(draws, eta, steps, rules, act), rules, act)

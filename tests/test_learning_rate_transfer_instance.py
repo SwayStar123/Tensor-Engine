@@ -10,27 +10,16 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims.lr_transfer import LR_TRANSFER_ACTIVATIONS, LR_TRANSFER_UNCOVERED
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
+from tests import genx_mlp
 
 TARGETS = (1 / 512, 1.0)
-D = torch.float64
+D = genx_mlp.D
 COVERED = [name for name, *_ in LR_TRANSFER_ACTIVATIONS]
 MOVED = 1e-6   # a step moves the output by more than this: 10^7 times the comparisons' atol, so they are not vacuous
 
 
 def _rules(act):
     return parameterize(derive_for(mlp(depth=2, act=act, biases=False), SGD), SGD)
-
-
-def _raw(n, seed):
-    """GenX weights U, W, v, all N(0, 1)."""
-    gen = torch.Generator().manual_seed(seed)
-    return (torch.randn(n, 2, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
-            torch.randn(n, generator=gen, dtype=D))
-
-
-def _genx_output(U, W, v, n, act):
-    h2 = torch_ops.act(U @ torch.tensor([1.0, 0.0], dtype=D), act) @ W.T / n ** 0.5
-    return (v * torch_ops.act(h2, act)).sum() / n
 
 
 def _genx_outputs(raw, eta, target, steps, act):
@@ -41,9 +30,9 @@ def _genx_outputs(raw, eta, target, steps, act):
     outputs = []
     for _ in range(steps):
         params = [p.requires_grad_(True) for p in params]
-        grads = torch.autograd.grad((_genx_output(*params, n, act) - target).square() / 2, params)
+        grads = torch.autograd.grad((genx_mlp.output(*params, n, act) - target).square() / 2, params)
         params = [(p - eta * n * g).detach() for p, g in zip(params, grads)]
-        outputs.append(_genx_output(*params, n, act))
+        outputs.append(genx_mlp.output(*params, n, act))
     return outputs
 
 
@@ -115,12 +104,12 @@ def test_engine_step_is_genx_step(eta, seed, target, act):
     """One shipped SGD step (one base constant eta for all three groups) gives GenX's output after its step."""
     rules = _rules(act)
     for n in (17, 41, 96):
-        raw = _raw(n, seed)
+        raw = genx_mlp.draws(n, seed)
         initial = _engine_params(raw, rules)
-        torch.testing.assert_close(_engine_output(initial, act), _genx_output(*raw, n, act), rtol=1e-12, atol=1e-14)
+        torch.testing.assert_close(_engine_output(initial, act), genx_mlp.output(*raw, n, act), rtol=1e-12, atol=1e-14)
         (after,) = _engine_outputs(raw, eta, rules, target, 1, act)
         (reference,) = _genx_outputs(raw, eta, target, 1, act)
-        assert abs(reference - _genx_output(*raw, n, act)) > MOVED
+        assert abs(reference - genx_mlp.output(*raw, n, act)) > MOVED
         torch.testing.assert_close(after, reference, rtol=1e-11, atol=1e-13)
 
 
@@ -131,10 +120,10 @@ def test_engine_two_steps_are_genx_two_steps(eta, seed, act):
     """Two shipped SGD steps at target 1, one base constant eta in [1/4, 5], give GenX's outputs after each step."""
     rules = _rules(act)
     for n in (17, 41, 96):
-        raw = _raw(n, seed)
+        raw = genx_mlp.draws(n, seed)
         engine = _engine_outputs(raw, eta, rules, 1.0, 2, act)
         reference = _genx_outputs(raw, eta, 1.0, 2, act)
-        assert abs(reference[0] - _genx_output(*raw, n, act)) > MOVED
+        assert abs(reference[0] - genx_mlp.output(*raw, n, act)) > MOVED
         assert abs(reference[1] - reference[0]) > MOVED
         for got, want in zip(engine, reference):
             torch.testing.assert_close(got, want, rtol=1e-11, atol=1e-13)
