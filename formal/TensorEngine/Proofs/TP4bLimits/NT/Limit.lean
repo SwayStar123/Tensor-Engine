@@ -361,7 +361,7 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
       · rw [PrimitiveProgram.gvars]
         simp only [Fin.snoc_last]
         by_cases hin : k < d + 1
-        · simp only [P, instr, dif_pos hin, G, Fin.val_last]
+        · simp only [stepValue, P, instr, dif_pos hin, G, Fin.val_last]
         by_cases hk : k < K
         · rcases hd : decode k (by omega) hk with ⟨a, q⟩
           have hkEq : k = start a + q.val := by
@@ -380,7 +380,7 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
               simp only [P, instr, dif_neg hin, dif_pos hk, hd, dif_pos hf]
             have hK (u : Rows (k + k)) (v : Fin 1 → Rows (k + k)) :
                 P.lineKernel 0 k u v = φ (pre a q.val (getG k u)) := by
-              simp only [PrimitiveProgram.lineKernel, hstep, P, instr, dif_neg hin, dif_pos hk, hd, dif_pos hf]
+              simp only [PrimitiveProgram.lineKernel, stepKernel, P, instr, dif_neg hin, dif_pos hk, hd, dif_pos hf]
             have hreg (i : Fin n) :
                 Programs.Outer.reg P.order (P.lineKernel 0) (P.gvars 0 z k) k i = φ (V a q.val i) := by
               rw [Programs.Outer.reg_of_le _ _ _ le_rfl]
@@ -389,8 +389,8 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
               simp only [hK, hp, Finset.sum_const, Finset.card_univ, Fintype.card_fun, Fintype.card_fin,
                 pow_one, nsmul_eq_mul, mul_div_cancel_left₀ _ hnR.ne']
             rw [hstep]
-            simp only [Bool.false_eq_true, if_false, hreg, G, Fin.val_last, dif_neg hin, dif_pos hk, hd, if_pos hf,
-              V, preact, dif_pos hf, Ops.linear_apply, hWm, mul_one, Programs.blk]
+            simp only [stepValue, Bool.false_eq_true, if_false, hreg, G, Fin.val_last, dif_neg hin, dif_pos hk, hd,
+              if_pos hf, V, preact, dif_pos hf, Ops.linear_apply, hWm, mul_one, Programs.blk]
             rw [Finset.sum_mul]
             exact Finset.sum_congr rfl fun _ _ => by ring
           · let b := q.val - H
@@ -406,7 +406,7 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
               simp only [P, instr, dif_neg hin, dif_pos hk, hd, dif_neg hf, b]
             have hK (u : Rows (k + k)) (v : Fin 1 → Rows (k + k)) :
                 P.lineKernel 0 k u v = sens a (H - b) (getG k u) := by
-              simp only [PrimitiveProgram.lineKernel, hstep, P, instr, dif_neg hin, dif_pos hk, hd, dif_neg hf, b]
+              simp only [PrimitiveProgram.lineKernel, stepKernel, P, instr, dif_neg hin, dif_pos hk, hd, dif_neg hf, b]
             have hreg (i : Fin n) :
                 Programs.Outer.reg P.order (P.lineKernel 0) (P.gvars 0 z k) k i =
                   U a b i * deriv φ (V a (H - b) i) := by
@@ -420,12 +420,12 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
               simp only [hK, hS, Finset.sum_const, Finset.card_univ, Fintype.card_fun, Fintype.card_fin,
                 pow_one, nsmul_eq_mul, mul_div_cancel_left₀ _ hnR.ne']
             rw [hstep]
-            simp only [if_pos rfl, ite_true, hreg, G, Fin.val_last, dif_neg hin, dif_pos hk, hd, if_neg hf,
+            simp only [stepValue, ite_true, hreg, G, Fin.val_last, dif_neg hin, dif_pos hk, hd, if_neg hf,
               show q.val - H = b from rfl, U, upstream, dif_pos hb, Ops.linearT_apply, hWm,
               mul_one, Programs.blk]
             rw [Finset.sum_mul, Finset.mul_sum]
             exact Finset.sum_congr rfl fun _ _ => by ring
-        · simp only [P, instr, dif_neg hin, dif_neg hk, G, Fin.val_last, Pi.zero_apply]
+        · simp only [stepValue, P, instr, dif_neg hin, dif_neg hk, G, Fin.val_last, Pi.zero_apply]
       · simp only [PrimitiveProgram.gvars, Fin.snoc_castSucc, ih, Fin.val_castSucc]
   let row (i : Fin n) := Programs.Outer.row P.order (P.lineKernel 0) (P.gvars 0 z (K + 1)) K
     (Nat.le_succ K) i
@@ -484,9 +484,8 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
     rw [Programs.Outer.row, Fin.append_right]
     change Programs.Outer.reg P.order (P.lineKernel 0) (P.gvars 0 z (K + 1)) K i = _
     rw [Programs.Outer.reg_of_le _ _ _ (Nat.le_succ K)]
-    have hstep : P.step K = .register := by simp only [P, instr, dif_neg hiK, dif_neg (Nat.lt_irrefl K)]
     change (∑ b : Fin 1 → Fin n, P.lineKernel 0 K (row i) (fun j => row (b j))) / (n : ℝ) ^ 1 = _
-    simp only [PrimitiveProgram.lineKernel, hstep, P, instr, dif_neg hiK, dif_neg (Nat.lt_irrefl K), pow_one]
+    simp only [PrimitiveProgram.lineKernel, stepKernel, P, instr, dif_neg hiK, dif_neg (Nat.lt_irrefl K), pow_one]
     exact congrArg (fun x : ℝ => x / n) (Fintype.sum_equiv
       (Equiv.funUnique (Fin 1) (Fin n)) _ _ fun _ => rfl)
   change (∑ i, P.rows (K + 1) 0 z i col) / (n : ℝ) = _

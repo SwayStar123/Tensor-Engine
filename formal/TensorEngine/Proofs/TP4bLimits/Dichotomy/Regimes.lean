@@ -2240,7 +2240,7 @@ private theorem CutoffProgram.register_eq {M V J n a : ℕ} {P : PrimitiveProgra
           R^A.w b * A.program.lineKernel c b (Y i) (fun t => Y (β t)) := by
       by_cases h : ∃ v, P.step b = .input v
       · obtain ⟨v,hv⟩ := h
-        simp only [PrimitiveProgram.lineKernel, CutoffProgram.program, hv, A.input b v hv,
+        simp only [PrimitiveProgram.lineKernel, stepKernel, CutoffProgram.program, hv, A.input b v hv,
           pow_zero, one_mul]
       · let x : Rows (J+1) × Slots b (P.order b) := (c, Y i, fun t => Y (β t))
         have hy (i : Fin n) : ‖Y i‖ ≤ R :=
@@ -2254,13 +2254,13 @@ private theorem CutoffProgram.register_eq {M V J n a : ℕ} {P : PrimitiveProgra
         have hl₁ : P.lineKernel s b = P.kernel s b := by
           cases hs : P.step b with
           | input v => exact (h ⟨v,hs⟩).elim
-          | register => simp only [PrimitiveProgram.lineKernel, hs]
-          | matMul w t σ => simp only [PrimitiveProgram.lineKernel, hs]
+          | register => simp only [PrimitiveProgram.lineKernel, stepKernel, hs]
+          | matMul w t σ => simp only [PrimitiveProgram.lineKernel, stepKernel, hs]
         have hl₂ : A.program.lineKernel c b = A.kernel c b := by
           cases hs : P.step b with
           | input v => exact (h ⟨v,hs⟩).elim
-          | register => simp only [PrimitiveProgram.lineKernel, CutoffProgram.program, hs]
-          | matMul w t σ => simp only [PrimitiveProgram.lineKernel, CutoffProgram.program, hs]
+          | register => simp only [PrimitiveProgram.lineKernel, stepKernel, CutoffProgram.program, hs]
+          | matMul w t σ => simp only [PrimitiveProgram.lineKernel, stepKernel, CutoffProgram.program, hs]
         rw [hl₁, hl₂]
         simp only [hrow]
         exact he.symm
@@ -2302,7 +2302,7 @@ theorem CutoffProgram.rows_eq {M V J n : ℕ} {P : PrimitiveProgram M V J}
             rw [← mul_assoc, Finset.mul_sum]
             exact congrArg (fun z : ℝ => z*t) (Finset.sum_congr rfl fun b _ => h b)
           cases tr <;>
-            simp only [G, G', PrimitiveProgram.gvars, CutoffProgram.program, hs, Bool.false_eq_true,
+            simp only [G, G', PrimitiveProgram.gvars, stepValue, CutoffProgram.program, hs, Bool.false_eq_true,
               if_false, if_true, Fin.snoc_last, Ops.linear_apply, Ops.linearT_apply] <;>
             apply sum_scale <;> intro b <;> rw [hr b] <;>
             simp only [G', CutoffProgram.program, R] <;> ring
@@ -4682,7 +4682,7 @@ theorem probe_emit (A : TrainingReadout H d B) {X : ProbeField H d} (hX : ProbeR
       | _ => probeLineValue s X η n z
     have hstep : Q.step K = s := Function.update_self _ _ _
     have hnext : Q.gvars c z (K+1) = fun i => Fin.snoc (α := fun _ => ℝ) (G i) (vec i) := by
-      cases hs : s <;> simp only [PrimitiveProgram.gvars, hstep, hs, hnew, reg, vec, G, y, probeLineValue]
+      cases hs : s <;> simp only [PrimitiveProgram.gvars, stepValue, hstep, hs, hnew, reg, vec, G, y, probeLineValue]
     have hr (b : ℕ) (hb : b ≤ K) := congrFun (Programs.Outer.reg_snoc
       (r := Q.order) (ψ := Q.lineKernel c) G vec b hb) i
     have hleft (b : Fin (K+1)) : Q.rows (K+1) c z i (Fin.castAdd (K+1) b) =

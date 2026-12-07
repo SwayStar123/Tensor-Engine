@@ -1,6 +1,7 @@
 /- Proofs of the generated claim statements of area Outer (`TensorEngine/Generated/Outer.lean`, generated from
    `tensor_engine/claims/outer.py`). Lemmas under `Proofs/Programs/{Outer,OuterAS,OuterRate,OuterNG}/`. -/
 import TensorEngine.Generated.Outer
+import TensorEngine.Proofs.Programs.OuterNG.InterleavedMaster
 import TensorEngine.Proofs.Programs.OuterNG.RateReplacements
 
 namespace TensorEngine
@@ -105,5 +106,11 @@ theorem complete_order_iff_subpower_envelope_identity_holds : complete_order_iff
 
 theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor_identity :=
   @Programs.OuterNG.gaussian_quantization_floor
+
+theorem nexort_master_theorem_identity_holds : nexort_master_theorem_identity :=
+  @Programs.OuterNG.nexort_master_theorem
+
+theorem nexort_ket_clauses_identity_holds : nexort_ket_clauses_identity :=
+  @Programs.OuterNG.nexort_ket_clauses
 
 end TensorEngine

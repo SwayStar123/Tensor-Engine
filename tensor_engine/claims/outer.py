@@ -12,6 +12,8 @@ from .core import Claim, claim_exports
 
 AREA = "Outer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Interleaved",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Ket",
                                  "TensorEngine.Proofs.Programs.OuterNG.Rademacher",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
@@ -21,8 +23,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.OuterAS.complete_inputs_of_all_programs",
     "Programs.OuterAS.nexort_as_init_not_complete",
     "Programs.OuterAS.nexort_copy_product_diverges",
-    "Programs.OuterNG.replayPrefix_agrees",
-    "Programs.OuterNG.replayPrefix_smooth",
+    "Programs.OuterNG.Nexort.compile_exec",
     "Programs.OuterNG.logCopy_scaled_moments",
     "Programs.OuterNG.wasserstein_sampling_comparison",
 )
@@ -757,6 +758,68 @@ GAUSSIAN_QUANTIZATION_FLOOR = Claim(
 """,
 )
 
+_NEXORT_EXEC = "(N.exec (X n ω) (θ n ω)).2"
+
+NEXORT_MASTER_THEOREM = Claim(
+    name="nexort_master_theorem",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Thm 2.6.10 [TP4b:1219-1239] for programs in Def 2.6.1's syntax [TP4b:1020-1046] "
+        "(`Programs.OuterNG.Nexort`, ψ reading all current vectors and scalars: tp4b 9a#7), run by `Nexort.exec` "
+        "on draws of Setup 2.6.3 or 2.6.4 [TP4b:1058-1090] under any coupling of the widths, with initial scalars "
+        "θ → c₀ a.s. (c₀ = 0 is the paper's case). c̊ is the compiled limit `(N.hist _).limit c₀` "
+        "(`Nexort.compile_exec`), an average of Lean's ket, which satisfies Def 2.6.5's clauses "
+        "(`nexort_ket_clauses`); no theorem composes the two. In both setups the scalars converge to c̊ a.s., "
+        "and an a.s. Õ(n^-1/2) initial error (Def 1.2.5 [TP4b:433]) gives the same for the scalars (Gaussian: θ "
+        "a.e. measurable). Setup 2.6.4 needs only polynomially smooth ψ; with a.e.-measurable initial scalars of "
+        "uniform moments every scalar converges in each real L^p, p ≥ 1, and is in L^p at positive widths."
+    ),
+    terms=(),
+    lean_identity=f"""
+∀ {{M V d a b : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}}
+    {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}}
+    (N : Programs.OuterNG.Nexort M V d a b), {_SCALAR_AE_INPUT} →
+    (∀ hN : N.PL, (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
+      (∀ᵐ ω ∂μ, Tendsto (fun n => {_NEXORT_EXEC}) atTop (𝓝 ((N.hist hN).limit c₀))) ∧
+      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+        Programs.OuterRate.ASRootRate μ (fun n ω => ‖{_NEXORT_EXEC} - (N.hist hN).limit c₀‖))) ∧
+    (∀ (E : Programs.OuterNG.EntryLaws M) (hS : N.Smooth), {_NG_GIVEN_LAW} →
+      (∀ᵐ ω ∂μ, Tendsto (fun n => {_NEXORT_EXEC}) atTop (𝓝 ((N.hist hS.pl).limit c₀))) ∧
+      (Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+        Programs.OuterRate.ASRootRate μ (fun n ω => ‖{_NEXORT_EXEC} - (N.hist hS.pl).limit c₀‖)) ∧
+      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterNG.ScalarMoments (fun _ => μ) θ → ∀ p : ℝ, 1 ≤ p →
+        ∀ i : Fin b, (∀ n, 0 < n → MemLp (fun ω => {_NEXORT_EXEC} i) (ENNReal.ofReal p) μ) ∧
+          Tendsto (fun n => eLpNorm (fun ω => {_NEXORT_EXEC} i - (N.hist hS.pl).limit c₀ i)
+            (ENNReal.ofReal p) μ) atTop (𝓝 0)))
+""",
+)
+
+NEXORT_KET_CLAUSES = Claim(
+    name="nexort_ket_clauses",
+    used_by=("No rule consumes this claim; the c̊ of `nexort_ae`, `nexort_feedback_rate_as` and "
+             "`nongaussian_master` averages this ket (`ketAvg` at `H.limit c₀`)"),
+    statement=(
+        "For every primitive NE⊗OR⊤ program P, scalars c and horizon K, the ket row `P.encoded.ketRow c K K ξ`, "
+        "ξ ~ N(0, I_K), satisfies each clause of TP4b Def 2.6.5 [TP4b:1097-1130]. Hat (eqn:hatketcovar): some linear "
+        "ẑ = zHat ξ is centred Gaussian, E ẑ_i ẑ_j = [same symbol] E x̃^i x̃^j, independent across symbols "
+        "(Wᵀ distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot (Rem 2.6.6 [TP4b:1147-1170]): line k's normal "
+        "equations are solvable, and every solution gives Z_k = ẑ_k + Σ_t a_t x̃^t. eqn:dotket holds for every "
+        "differentiable PL unwinding x̃^k = Φ(ẑ_<k), constructed only for order-0 differentiable kernels; otherwise "
+        "Dot rests on the normal equations. Init: an input line has x̃ = 1 and Z = ẑ ~ N(0, 1). OuterNonlin: stage "
+        "kets are consistent and H_k is `Outer.vlim` of ψ_k. Avg holds by definition (`ketAvg`). That these clauses "
+        "fix the kets' law is not formalised: this is clause satisfaction, not identification in law."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ),
+  (∃ zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ), P.HatKet c zHat ∧ ∀ k : Fin K,
+    P.DotKet c zHat k ∧ P.DotDeriv c zHat k ∧
+    ((∀ a ≤ (k : ℕ), P.order a = 0 ∧ ∀ w, Differentiable ℝ (fun x => P.lineKernel c a x w)) →
+      ∃ Φ, P.Unwinding c zHat k Φ) ∧ P.InitKet c zHat k) ∧
+  P.encoded.StageConsistent c K ∧ P.encoded.OuterNonlinKet c K
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS,
     NEXORT_DETERMINISTIC, NEXORT_TIGHT_MOMENTS, NEXORT_IN_PROBABILITY, NEXORT_COMPLETE,
@@ -769,6 +832,8 @@ CLAIMS: tuple[Claim, ...] = (
     GAUSSIAN_EMPIRICAL_PROBABILITY, GAUSSIAN_EMPIRICAL_COMPLETE, GAUSSIAN_EMPIRICAL_AE,
     NONGAUSSIAN_EMPIRICAL_PROBABILITY, NONGAUSSIAN_EMPIRICAL_COMPLETE, NONGAUSSIAN_EMPIRICAL_AE,
     COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE, GAUSSIAN_QUANTIZATION_FLOOR,
+    NEXORT_MASTER_THEOREM,
+    NEXORT_KET_CLAUSES,
 )
 
 __all__ = claim_exports(globals())

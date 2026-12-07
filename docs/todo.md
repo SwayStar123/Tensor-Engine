@@ -91,7 +91,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - limit identifications (G5a, G1, G10): TP3 Borel Z with initial vectors 𝒱,
-    TP4 Def 7.3 for `Program.limit`, TP4b Def 2.6.5 and the Def 2.6.1 syntax;
+    TP4 Def 7.3 for `Program.limit`, TP4b Def 2.6.5's uniqueness in law (Lean's ket satisfies its clauses);
   - non-PL test modes (G6);
   - TP2 ⁺ / VarDim⁺ with PL ψ (G2⁺, G9, G1 at VarDim): a.s. with Gaussian 𝒱, input C-vars and external parameters,
     TP3 VarDim Ż for local feedback and 𝒱 (G3), feedback a.s. beyond proportional schedules;

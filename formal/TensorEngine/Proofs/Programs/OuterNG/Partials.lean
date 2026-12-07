@@ -730,7 +730,7 @@ theorem regular_outer {M d k : ℕ} {m : ℕ → ℝ} (P : ScalarKernels d)
   have hY : ParamTame m Y := (paramTame_comp hs X (fun a => hinput (e.symm a))).reindex fun n p => E n p
   have hY_eq (n : ℕ) (i : Fin n) (β : Fin r → Fin n) (c : Fin d → ℝ) (W : Idx M n → ℝ) :
       Y n (i, β) c W = P.kernel c k (fun j => F j n i c W) (fun t j => F j n (β t) c W) := by
-    simp [Y, flatKernel, X, e, input, E, Equiv.piOptionEquivProd, r]
+    simp [Y, flatKernel, unflatten, X, e, input, E, Equiv.piOptionEquivProd, r]
   have hcard (n : ℕ) : (Fintype.card (Fin r → Fin n) : ℝ) = (n : ℝ) ^ r := by
     simp only [Fintype.card_fun, Fintype.card_fin, Nat.cast_pow]
   let G : ScalarFamily M d Fin := fun n i c W => (∑ β, Y n (i, β) c W) / (n : ℝ) ^ r
