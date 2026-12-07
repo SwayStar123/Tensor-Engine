@@ -35,14 +35,14 @@ theorem rate_of_prefixInvariant (hφm : ∀ a, Measurable (φ a)) {T : (k : ℕ)
     (hI : PrefixInvariant (squareDesign (mat := mat) (tr := tr) (σ := σ) hφm) T K) {ψ : (Fin K → ℝ) → ℝ}
     (hψm : Measurable ψ) (hψ : T K ψ) {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
-      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} := fun s => by
+      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} := fun s => by
   obtain ⟨C, hC, h⟩ := hI.rate ψ hψm hψ () ε hε s
   refine ⟨C, hC, fun n hn => le_of_eq_of_le ?_ (h ⟨n, hn⟩)⟩
   show matsLaw M n _ = Limits.weightLaw n K (devEvent (squareDesign hφm) K ⟨n, hn⟩ () ψ ε)
-  set B : Set (Fin n → Fin K → ℝ) := {G | ε ≤ |(n : ℝ)⁻¹ * ∑ i, ψ (G i) - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|}
+  set B : Set (Fin n → Fin K → ℝ) := {G | ε ≤ |(n : ℝ)⁻¹ * ∑ i, ψ (G i) - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|}
   have hB : MeasurableSet B := measurableSet_le measurable_const (continuous_abs.measurable.comp
     ((measurable_const.mul (Finset.measurable_sum _ fun i _ => hψm.comp (measurable_pi_apply i))).sub_const _))
-  have e : {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|}
+  have e : {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|}
       = gvarsT mat tr σ φ n K ⁻¹' B := by
     ext Ws
     simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, div_eq_inv_mul]
@@ -56,7 +56,7 @@ theorem rate_of_prefixInvariant (hφm : ∀ a, Measurable (φ a)) {T : (k : ℕ)
 theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a)) {K : ℕ}
     {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
-      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} :=
+      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} :=
   rate_of_prefixInvariant hφm (prefixInvariant_all _ hφm (polyClass hφm hφ) K) hψm hψ hε
 
 /-- **P76 Theorem B**: for Borel controlled nonlinearities, each matrix used in one orientation, and a Borel controlled
@@ -65,7 +65,7 @@ theorem netsor_controlled_master_rate (h1 : OneOrientation mat tr) (hφm : ∀ a
     (hφ : ∀ a, Controlled (φ a)) {K : ℕ} {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : Controlled ψ) {ε : ℝ}
     (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
-      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ K)|} :=
+      {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} :=
   rate_of_prefixInvariant hφm (prefixInvariant_all _ hφm (ctrlClass h1 hφm hφ) K) hψm hψ hε
 
 end TensorEngine.Programs.Measurable

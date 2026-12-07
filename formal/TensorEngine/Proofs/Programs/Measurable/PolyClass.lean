@@ -30,11 +30,11 @@ lemma measurable_polyBounded_pow {k : ℕ} (c : ℝ) (m : ℕ) :
   ⟨measurable_const.mul ((measurable_const.add continuous_norm.measurable).pow_const m),
     |c|, m, fun u => by rw [abs_mul, abs_of_nonneg (pow_nonneg (by positivity : (0 : ℝ) ≤ 1 + ‖u‖) m)]⟩
 
-variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
+variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ}
 
 /-- **Polynomially bounded tests form a test class** for Borel polynomially bounded φ. -/
 theorem polyClass (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a)) :
-    TestClass mat tr σ φ fun _ => PolyBounded where
+    TestClass mat tr σ φ θ fun _ => PolyBounded where
   const_mem := PolyBounded.const
   add_mem := PolyBounded.add
   mul_mem := PolyBounded.mul
@@ -47,7 +47,7 @@ theorem polyClass (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (�
     have hf' := abs_comp_snoc_le hA hp
     have hfm : ∀ u : Fin k → ℝ, Measurable fun y => f (Fin.snoc (α := fun _ => ℝ) u y) := fun u =>
       hf.comp ((measurable_snoc k).comp (measurable_const.prodMk measurable_id))
-    obtain ⟨V, hV, d, hd, hv⟩ := exists_regVec_bound (mat := mat) (tr := tr) (ν := limLaw mat tr σ φ k) hφ
+    obtain ⟨V, hV, d, hd, hv⟩ := exists_regVec_bound (mat := mat) (tr := tr) (ν := limLaw mat tr σ φ θ k) hφ
     set R := 1 + |B| * V + |S|
     set Lc := A * R ^ p * (V + 1) * gaussAbsMoment (p + 2) / s₀
     have hLc : 0 ≤ Lc :=

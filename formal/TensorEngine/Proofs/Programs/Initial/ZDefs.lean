@@ -16,7 +16,7 @@ variable {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ
 
 /-- The encoding's limit row at horizon d + K (`Measurable.zRow`, A = √S). -/
 abbrev zEnc (K : ℕ) : (Fin (d + K) → ℝ) → Fin (d + K) → ℝ :=
-  Measurable.zRow (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) (d + K)
+  Measurable.zRow (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) 1 (d + K)
 
 /-- TP3's Z with initial vectors: the limit row (Z^v, Z^g^(<K)). -/
 def zRowV (K : ℕ) (ξ : Fin (d + K) → ℝ) : Fin (d + K) → ℝ :=
@@ -25,7 +25,7 @@ def zRowV (K : ℕ) (ξ : Fin (d + K) → ℝ) : Fin (d + K) → ℝ :=
 /-- TP3's Ẑ: Ẑ^v = Z^v (ZInit) for c < d, the encoding's Ẑ (`Measurable.zHat`) for the G-var c - d. -/
 def zHatV (K c : ℕ) (ξ : Fin (d + K) → ℝ) : ℝ :=
   if c < d then eg (zRowV mat tr σ φ μ S K ξ) c
-  else Measurable.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) (d + K) c ξ
+  else Measurable.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) 1 (d + K) c ξ
 
 /-- The input x_a = σ_a φ_a(Z^v, Z^g^(<a)) of G-var a (0 beyond the horizon). -/
 def xRowV (K a : ℕ) (ξ : Fin (d + K) → ℝ) : ℝ :=

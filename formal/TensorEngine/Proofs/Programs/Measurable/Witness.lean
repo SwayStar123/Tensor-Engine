@@ -52,7 +52,7 @@ theorem witness_hyps : (∀ k, Measurable (phiW k)) ∧ (∀ k, PolyBounded (phi
 theorem witness_rate {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw 1 n {Ws | ε ≤
       |(∑ i, psiW (gvarsT (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW n 2 Ws i)) / n
-        - ∫ u, psiW u ∂(limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW 2)|} :=
+        - ∫ u, psiW u ∂(limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) phiW 1 2)|} :=
   netsor_measurable_master_rate witness_hyps.1 witness_hyps.2.1 witness_hyps.2.2.1 witness_hyps.2.2.2.1 hε
 
 end TensorEngine.Programs.Measurable

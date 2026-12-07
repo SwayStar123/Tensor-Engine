@@ -120,16 +120,16 @@ lemma continuousAt_coefF {Γ₀ Ξ₀ : ℕ → ℕ → ℝ} (hX : detF (retaine
   refine continuous_regCoef_of hc fun t => continuousAt_solveMat_of hfst hU (fun i => ?_) t
   exact (hΞ i k).sub (tendsto_finsetSum _ fun j _ => (hc j).mul (hΞ i j))
 
-variable {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a)) (hT : TestClass mat tr σ φ T)
+variable {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a)) (hT : TestClass mat tr σ φ 1 T)
 include hφm hT
 
 /-- a_* = coefF(Γ_*, Ξ_*). -/
 lemma regCoef_star_eq_coefF (k : ℕ) :
-    regCoef mat tr σ φ (limLaw mat tr σ φ k) (cStar mat tr σ φ (limLaw mat tr σ φ k))
-      (dStar mat tr σ φ (limLaw mat tr σ φ k)) =
-      coefF mat tr σ φ (limLaw mat tr σ φ k) (popGram σ φ (limLaw mat tr σ φ k))
-        (crossGram σ φ (limLaw mat tr σ φ k)) := by
-  set ν := limLaw mat tr σ φ k
+    regCoef mat tr σ φ (limLaw mat tr σ φ 1 k) (cStar mat tr σ φ (limLaw mat tr σ φ 1 k))
+      (dStar mat tr σ φ 1 (limLaw mat tr σ φ 1 k)) =
+      coefF mat tr σ φ (limLaw mat tr σ φ 1 k) (popGram σ φ (limLaw mat tr σ φ 1 k))
+        (crossGram σ φ (limLaw mat tr σ φ 1 k)) := by
+  set ν := limLaw mat tr σ φ 1 k
   set SX := retained mat tr σ φ ν (cls mat tr k)
   have hint : ∀ t a, Integrable (fun u => eg u t * inp σ φ k a u) ν := fun t a =>
     hT.integrable ((measurable_eg k t).mul (measurable_inp hφm k a)) (hT.mul_mem (hT.eg_mem t) (hT.inp_mem a))
@@ -145,7 +145,9 @@ lemma regCoef_star_eq_coefF (k : ℕ) :
     refine congrArg _ (sum_congr rfl fun j _ => ?_)
     rw [crossGram, ← integral_const_mul]
     exact integral_congr_ae (Eventually.of_forall fun u => by ring)
-  rw [coefF, dF, dStar, hb]
+  rw [coefF, dF, dStar]
+  simp_rw [Pi.one_apply, one_mul]
+  rw [hb]
   rfl
 
 omit hφm hT
@@ -194,12 +196,12 @@ include hφm hT in
     below k + 1 give ‖a(Γ, Ξ) − a_*‖ < ε′ and |√q(Γ) − √q_*| < ε′. -/
 theorem exists_param_tol (k : ℕ) {ε' : ℝ} (hε' : 0 < ε') :
     ∃ δ > 0, ∀ Γ Ξ : ℕ → ℕ → ℝ, (∀ a < k + 1, ∀ b < k + 1,
-      |Γ a b - popGram σ φ (limLaw mat tr σ φ k) a b| < δ ∧ |Ξ a b - crossGram σ φ (limLaw mat tr σ φ k) a b| < δ) →
-      ‖coefF mat tr σ φ (limLaw mat tr σ φ k) Γ Ξ - regCoef mat tr σ φ (limLaw mat tr σ φ k)
-        (cStar mat tr σ φ (limLaw mat tr σ φ k)) (dStar mat tr σ φ (limLaw mat tr σ φ k))‖ < ε' ∧
-      |√(qF (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k)) k Γ)
-        - √(qStar mat tr σ φ (limLaw mat tr σ φ k))| < ε' := by
-  set ν := limLaw mat tr σ φ k
+      |Γ a b - popGram σ φ (limLaw mat tr σ φ 1 k) a b| < δ ∧ |Ξ a b - crossGram σ φ (limLaw mat tr σ φ 1 k) a b| < δ) →
+      ‖coefF mat tr σ φ (limLaw mat tr σ φ 1 k) Γ Ξ - regCoef mat tr σ φ (limLaw mat tr σ φ 1 k)
+        (cStar mat tr σ φ (limLaw mat tr σ φ 1 k)) (dStar mat tr σ φ 1 (limLaw mat tr σ φ 1 k))‖ < ε' ∧
+      |√(qF (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (cls mat tr k)) k Γ)
+        - √(qStar mat tr σ φ (limLaw mat tr σ φ 1 k))| < ε' := by
+  set ν := limLaw mat tr σ φ 1 k
   set SX := retained mat tr σ φ ν (cls mat tr k)
   have hL2 := hT.memLp_inp (k := k) hφm
   have hk : ∀ w, retained mat tr σ φ ν w ⊆ range (k + 1) := fun w =>

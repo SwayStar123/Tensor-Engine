@@ -22,14 +22,14 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
 
 /-- The deviation event {|winAvg_(r_z(o)) f(g_i) − E_μ_k f| ≥ ε} of the resampled program's rows at z. -/
 def devEvent (k : ℕ) (z : D.ι) (o : D.O) (f : (Fin k → ℝ) → ℝ) (ε : ℝ) : Set (Fin (D.N z) → Fin k → ℝ) :=
-  {E | ε ≤ |winAvg (D.r z o) (fun i => f (GenX.resGen mat tr (D.X z) k E i)) - ∫ u, f u ∂(limLaw mat tr σ φ k)|}
+  {E | ε ≤ |winAvg (D.r z o) (fun i => f (GenX.resGen mat tr (D.X z) k E i)) - ∫ u, f u ∂(limLaw mat tr σ φ 1 k)|}
 
 /-- (5.1)–(5.2) at prefix length k: prefix events Ω_z, with P(Ω_zᶜ) = O(m_z⁻ˢ) for every s, on which the rows are
     restrictedly absolutely continuous w.r.t. μ_k. -/
 def PrefixEvent (k : ℕ) : Prop :=
   ∃ Ω : ∀ z, Set (Fin (D.N z) → Fin k → ℝ), (∀ z, MeasurableSet (Ω z)) ∧
     D.Rate (fun z => Limits.weightLaw (D.N z) k (Ω z)ᶜ) ∧
-    ∀ z, RestrictedAC (Limits.weightLaw (D.N z) k) (limLaw mat tr σ φ k) (Ω z)
+    ∀ z, RestrictedAC (Limits.weightLaw (D.N z) k) (limLaw mat tr σ φ 1 k) (Ω z)
       fun i E => GenX.resGen mat tr (D.X z) k E i
 
 /-- **The induction invariant** at prefix length k for the tests of class T (P76 (5.1)–(5.3)), every window. -/
@@ -64,15 +64,15 @@ lemma RestrictedAC.mono {Ω α ι : Type*} [MeasurableSpace Ω] [MeasurableSpace
 theorem restrictedAC_succ (hφ : ∀ a, Measurable (φ a)) {n k : ℕ} {X : GenX.InMap} {w : ℕ → ℕ → ℝ}
     (hX : GenX.Meas X) (hW : RowWeighted mat tr σ φ X n w) {Ω S : Set (Fin n → Fin k → ℝ)}
     (hS : MeasurableSet S) (hSΩ : S ⊆ Ω)
-    (hac : RestrictedAC (Limits.weightLaw n k) (limLaw mat tr σ φ k) Ω
+    (hac : RestrictedAC (Limits.weightLaw n k) (limLaw mat tr σ φ 1 k) Ω
       fun i E => GenX.resGen mat tr X k E i)
-    (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ k) u ^ 2) (limLaw mat tr σ φ k))
-    (hgood : 0 < qStar mat tr σ φ (limLaw mat tr σ φ k) → ∀ f ∈ S, GoodPrefix mat tr X
-      (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
-      (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) f) :
-    RestrictedAC (Limits.weightLaw n (k + 1)) (limLaw mat tr σ φ (k + 1)) (initCol ⁻¹' S)
+    (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ 1 k) u ^ 2) (limLaw mat tr σ φ 1 k))
+    (hgood : 0 < qStar mat tr σ φ (limLaw mat tr σ φ 1 k) → ∀ f ∈ S, GoodPrefix mat tr X
+      (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (cls mat tr k))
+      (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (oppClass mat tr k)) f) :
+    RestrictedAC (Limits.weightLaw n (k + 1)) (limLaw mat tr σ φ 1 (k + 1)) (initCol ⁻¹' S)
       fun i E => GenX.resGen mat tr X (k + 1) E i := by
-  have hq0 : 0 ≤ qStar mat tr σ φ (limLaw mat tr σ φ k) := integral_nonneg fun _ => sq_nonneg _
+  have hq0 : 0 ≤ qStar mat tr σ φ (limLaw mat tr σ φ 1 k) := integral_nonneg fun _ => sq_nonneg _
   rcases hq0.eq_or_lt with hq | hq
   · exact (resGen_restricted_ac_zero hφ hW hac hint hq.symm).mono (Set.preimage_mono hSΩ)
   · exact resGen_restricted_ac_limLaw hX

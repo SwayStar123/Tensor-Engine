@@ -200,7 +200,7 @@ def meanTest {k : ℕ} (f : (Fin (d + k) → ℝ) → ℝ) : ℝ :=
 
 abbrev encodedLaw (k : ℕ) :=
   Programs.Measurable.limLaw (IV.encMat P.mat d) (IV.encTr P.tr d) (IV.encSig P.scale d)
-    (IV.encPhiP P.μ (CFC.sqrt P.S) P.φ) (d + k)
+    (IV.encPhiP P.μ (CFC.sqrt P.S) P.φ) 1 (d + k)
 
 def regressionMean {k : ℕ} (f : (Fin (d + k) → ℝ) → ℝ) : ℝ :=
   ∫ u, f (IV.encRow P.μ (CFC.sqrt P.S) u k) ∂P.encodedLaw k
@@ -241,12 +241,12 @@ private theorem prefixGate_controlled {k : ℕ} (hφ : ∀ j < k, Programs.Measu
 private theorem limLaw_prefix {m K : ℕ} (mat : ℕ → Fin m) (σ : ℕ → ℝ) {tr tr' : ℕ → Bool}
     {φ φ' : (j : ℕ) → (Fin j → ℝ) → ℝ}
     (htr : ∀ j < K, tr' j = tr j) (hφ : ∀ j < K, φ' j = φ j) :
-    Programs.Measurable.limLaw mat tr' σ φ' K = Programs.Measurable.limLaw mat tr σ φ K := by
+    Programs.Measurable.limLaw mat tr' σ φ' 1 K = Programs.Measurable.limLaw mat tr σ φ 1 K := by
   induction K with
   | zero => rfl
   | succ j ih =>
     have hprev := ih (fun t ht => htr t (Nat.lt_succ_of_lt ht)) (fun t ht => hφ t (Nat.lt_succ_of_lt ht))
-    let ν := limLaw mat tr σ φ j
+    let ν := limLaw mat tr σ φ 1 j
     have hinp (t : ℕ) : inp σ φ' j t = inp σ φ j t := by
       by_cases ht : t ≤ j
       · funext u
@@ -267,12 +267,12 @@ private theorem limLaw_prefix {m K : ℕ} (mat : ℕ → Fin m) (σ : ℕ → �
       · have ht' := Nat.lt_succ_of_lt ht
         rw [hcls t ht', hgram, TensorEngine.Blocks.cholRec_congr_below _ hcls t t ht' ht']
       · simp only [ht, false_and]
-    have hstep : stepRow mat tr' σ φ' ν = stepRow mat tr σ φ ν := by
+    have hstep : stepRow mat tr' σ φ' 1 ν = stepRow mat tr σ φ 1 ν := by
       funext u
       simp only [stepRow, meanStar, qStar, dStar, resStar, cStar, hret, hgram, hinp,
         hcls j (Nat.lt_succ_self j), hopp]
     simp only [limLaw, hprev]
-    change (ν.prod _).map (stepRow mat tr' σ φ' ν) = (ν.prod _).map (stepRow mat tr σ φ ν)
+    change (ν.prod _).map (stepRow mat tr' σ φ' 1 ν) = (ν.prod _).map (stepRow mat tr σ φ 1 ν)
     rw [hstep]
 
 /-- Replacing the extra Gaussian block by zero leaves every executed row unchanged. -/
@@ -343,7 +343,7 @@ private theorem testRate_of_prefix {k : ℕ} {f : (Fin (d + k) → ℝ) → ℝ}
       (fun n W => (∑ i, f (IV.encRow P.μ (CFC.sqrt P.S)
         (gvarsT P.encMat tr' P.encScale (prefixGate (d + k) P.encGate) n (d + k) W i) k)) / n)
       (∫ u, f (IV.encRow P.μ (CFC.sqrt P.S) u k)
-        ∂limLaw P.encMat tr' P.encScale (prefixGate (d + k) P.encGate) (d + k))) :
+        ∂limLaw P.encMat tr' P.encScale (prefixGate (d + k) P.encGate) 1 (d + k))) :
     P.TestRate f (P.regressionMean f) := by
   have hφ (j : ℕ) (hj : j < d + k) : prefixGate (d + k) P.encGate j = P.encGate j :=
     funext fun u => if_pos hj

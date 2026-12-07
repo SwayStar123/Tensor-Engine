@@ -24,22 +24,22 @@ lemma weightLaw_initCol_preimage {n k : ℕ} {S : Set (Fin n → Fin k → ℝ)}
   rw [← Measure.map_apply (measurable_initCol n k) hS, weightLaw_map_initCol]
 
 variable {D : Design mat tr σ φ} {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a))
-  (hT : TestClass mat tr σ φ T)
+  (hT : TestClass mat tr σ φ 1 T)
 include hφm hT
 
 /-- **The rate at k + 1 for q_* > 0** (P76 (5.35)–(5.37)), on the window o. -/
 theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant D T k)
-    (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ k)) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
+    (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ 1 k)) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
     (hfT : T (k + 1) f) (o : D.O) {ε : ℝ} (hε : 0 < ε) :
     D.Rate fun z => Limits.weightLaw (D.N z) (k + 1) (devEvent D (k + 1) z o f ε) := fun s => by
-  set ν := limLaw mat tr σ φ k
+  set ν := limLaw mat tr σ φ 1 k
   set η := ε / 3
   have hη : 0 < η := by positivity
   have hηe : ε = 3 * η := by
     simp only [η]
     ring
   obtain ⟨S, Hb, ⟨hSm, hS⟩, hprop⟩ := exists_param_event hφm hT hI hq hf hfT s hη o
-  set Fs := smoothStar mat tr σ φ ν f
+  set Fs := smoothStar mat tr σ φ 1 ν f
   have hFm : Measurable Fs := measurable_smoothStar hφm hf
   have hFr := hI.rate Fs hFm (hT.smoothStar_mem hf hfT) o η hη
   have hμ := hT.integral_limLaw_succ hφm hf hfT
@@ -64,7 +64,7 @@ theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant D T k)
     have hX : |winAvg r fun i => f (GenX.resGen mat tr (D.X z) (k + 1) E i) - K E i| < η :=
       not_le.1 fun h => hEF ⟨hES, h⟩
     have hY' : |winAvg r fun i => K E i - Fs (u i)| ≤ η := (abs_winAvg_le _ _).trans hY
-    have e : winAvg r (fun i => f (GenX.resGen mat tr (D.X z) (k + 1) E i)) - ∫ y, f y ∂(limLaw mat tr σ φ (k + 1))
+    have e : winAvg r (fun i => f (GenX.resGen mat tr (D.X z) (k + 1) E i)) - ∫ y, f y ∂(limLaw mat tr σ φ 1 (k + 1))
         = (winAvg r fun i => f (GenX.resGen mat tr (D.X z) (k + 1) E i) - K E i)
           + (winAvg r fun i => K E i - Fs (u i)) + (winAvg r (fun i => Fs (u i)) - ∫ u, Fs u ∂ν) := by
       rw [hμ, winAvg_sub, winAvg_sub]
@@ -83,28 +83,28 @@ theorem rate_succ_pos {k : ℕ} (hI : PrefixInvariant D T k)
 
 /-- **The rate at k + 1 for q_* = 0** (P76 (5.9)): P_(k+1) f = P_k F_* on Ω_k almost surely. -/
 theorem rate_succ_zero {k : ℕ} (hI : PrefixInvariant D T k)
-    (hq : qStar mat tr σ φ (limLaw mat tr σ φ k) = 0) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
+    (hq : qStar mat tr σ φ (limLaw mat tr σ φ 1 k) = 0) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
     (hfT : T (k + 1) f) (o : D.O) {ε : ℝ} (hε : 0 < ε) :
     D.Rate fun z => Limits.weightLaw (D.N z) (k + 1) (devEvent D (k + 1) z o f ε) := by
   obtain ⟨Ω, hΩm, hΩ, hac⟩ := hI.event
   have hint := hT.integrable_resStar_sq (k := k) hφm
-  set Fs := smoothStar mat tr σ φ (limLaw mat tr σ φ k) f
+  set Fs := smoothStar mat tr σ φ 1 (limLaw mat tr σ φ 1 k) f
   have hFm : Measurable Fs := measurable_smoothStar hφm hf
   have hFr := hI.rate Fs hFm (hT.smoothStar_mem hf hfT) o ε hε
   have hμ := hT.integral_limLaw_succ hφm hf hfT
-  have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) hφm k
-  have hFz : ∀ u, Fs u = f (zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) (limLaw mat tr σ φ k) u) := fun u => by
+  have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) (θ := 1) hφm k
+  have hFz : ∀ u, Fs u = f (zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) (limLaw mat tr σ φ 1 k) u) := fun u => by
     simp [Fs, smoothStar_apply, stepRow, zeroRow, hq, meanStar_of_qStar_eq_zero hint hq]
   refine (hΩ.add hFr).mono fun z => ?_
   have hsub : devEvent D (k + 1) z o f ε ⊆ (initCol ⁻¹' Ω z)ᶜ ∪ (initCol ⁻¹' Ω z ∩
       {E | GenX.colOf (GenX.resGen mat tr (D.X z) (k + 1) E) k
-        ≠ ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k), cStar mat tr σ φ (limLaw mat tr σ φ k) j
+        ≠ ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ 1 k) (cls mat tr k), cStar mat tr σ φ (limLaw mat tr σ φ 1 k) j
           • GenX.colOf (GenX.resGen mat tr (D.X z) k fun i => Fin.init (E i)) j}) ∪
       initCol ⁻¹' devEvent D k z o Fs ε := by
     intro E hE
     by_cases hEΩ : E ∈ initCol ⁻¹' Ω z
     · by_cases hcol : GenX.colOf (GenX.resGen mat tr (D.X z) (k + 1) E) k
-          = ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k), cStar mat tr σ φ (limLaw mat tr σ φ k) j
+          = ∑ j ∈ retained mat tr σ φ (limLaw mat tr σ φ 1 k) (cls mat tr k), cStar mat tr σ φ (limLaw mat tr σ φ 1 k) j
             • GenX.colOf (GenX.resGen mat tr (D.X z) k fun i => Fin.init (E i)) j
       · refine Or.inr ?_
         have hE' : ε ≤ _ := hE
@@ -125,7 +125,7 @@ theorem rate_succ_zero {k : ℕ} (hI : PrefixInvariant D T k)
 /-- **The induction step** (P76 §5.1–§5.7): the invariant passes from k to k + 1. -/
 theorem prefixInvariant_succ {k : ℕ} (hI : PrefixInvariant D T k) : PrefixInvariant D T (k + 1) :=
   ⟨prefixEvent_succ hφm hT hI, fun f hf hfT o ε hε => by
-    rcases (integral_nonneg fun _ => sq_nonneg _ : 0 ≤ qStar mat tr σ φ (limLaw mat tr σ φ k)).eq_or_lt with hq | hq
+    rcases (integral_nonneg fun _ => sq_nonneg _ : 0 ≤ qStar mat tr σ φ (limLaw mat tr σ φ 1 k)).eq_or_lt with hq | hq
     · exact rate_succ_zero hφm hT hI hq.symm hf hfT o hε
     · exact rate_succ_pos hφm hT hI hq hf hfT o hε⟩
 

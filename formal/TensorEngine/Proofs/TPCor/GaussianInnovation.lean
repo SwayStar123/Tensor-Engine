@@ -81,7 +81,7 @@ theorem gaussian_innovation_step (hm : ∀ j, Measurable (φ j)) (j : ℕ)
     let γ' := choleskyLaw mat tr σ φ (j + 1)
     (∀ t : Fin (j + 1), (∫ u, u (Fin.last j) * u t ∂γ') =
       if cls mat tr j = cls mat tr t then popGram σ φ γ j t else 0) ∧
-    (OppositeOrthogonal mat tr σ φ j → (γ.prod (gaussianReal 0 1)).map (stepRow mat tr σ φ γ) = γ') := by
+    (OppositeOrthogonal mat tr σ φ j → (γ.prod (gaussianReal 0 1)).map (stepRow mat tr σ φ 1 γ) = γ') := by
   classical
   let c := cls mat tr
   let γ := choleskyLaw mat tr σ φ j
@@ -124,13 +124,13 @@ theorem gaussian_innovation_step (hm : ∀ j, Measurable (φ j)) (j : ℕ)
     Programs.Measurable.qStar_eq_cholRec_sq hall
   let O := retained mat tr σ φ γ (oppClass mat tr j)
   have hd (t : ℕ) (ht : t ∈ O) :
-      Programs.Measurable.dStar mat tr σ φ γ t = 0 := by
+      Programs.Measurable.dStar mat tr σ φ 1 γ t = 0 := by
     rw [Programs.Measurable.dStar, Programs.Measurable.solveMat, dif_pos ht, Matrix.mulVec, dotProduct]
-    exact sum_eq_zero fun i _ => by rw [ho i i.2, mul_zero]
+    exact sum_eq_zero fun i _ => by rw [ho i i.2, mul_zero, mul_zero]
   have hmean0 (u : Fin j → ℝ) :
-      ∑ t ∈ O, Programs.Measurable.dStar mat tr σ φ γ t * inp σ φ j t u = 0 :=
+      ∑ t ∈ O, Programs.Measurable.dStar mat tr σ φ 1 γ t * inp σ φ j t u = 0 :=
     sum_eq_zero fun t ht => by rw [hd t ht, zero_mul]
-  have hmean (ξ : Fin j → ℝ) : Programs.Measurable.meanStar mat tr σ φ γ (A ξ) =
+  have hmean (ξ : Fin j → ℝ) : Programs.Measurable.meanStar mat tr σ φ 1 γ (A ξ) =
       ∑ s : Fin j, L j s * ξ s := by
     rw [Programs.Measurable.meanStar, hmean0, add_zero]
     calc
@@ -154,11 +154,11 @@ theorem gaussian_innovation_step (hm : ∀ j, Measurable (φ j)) (j : ℕ)
     rw [cholRec_diag]
     exact Real.sqrt_nonneg _
   let snoc : (Fin j → ℝ) × ℝ → Fin (j + 1) → ℝ := fun p => Fin.snoc (α := fun _ => ℝ) p.1 p.2
-  have hstep : stepRow mat tr σ φ γ ∘ Prod.map A id = mv (limStage c σ φ (j + 1)) ∘ snoc := by
+  have hstep : stepRow mat tr σ φ 1 γ ∘ Prod.map A id = mv (limStage c σ φ (j + 1)) ∘ snoc := by
     funext p i
     refine Fin.lastCases ?_ (fun s => ?_) i
     · change Fin.snoc (α := fun _ => ℝ) (A p.1)
-        (Programs.Measurable.meanStar mat tr σ φ γ (A p.1) + √(Programs.Measurable.qStar mat tr σ φ γ) * p.2)
+        (Programs.Measurable.meanStar mat tr σ φ 1 γ (A p.1) + √(Programs.Measurable.qStar mat tr σ φ γ) * p.2)
         (Fin.last j) = mv (limStage c σ φ (j + 1)) (snoc p) (Fin.last j)
       rw [Fin.snoc_last, hmean, hq, Real.sqrt_sq hL, mv, Fin.sum_univ_castSucc]
       simp only [hrow, Fin.val_last, Fin.val_castSucc, snoc, Fin.snoc_castSucc, Fin.snoc_last]
@@ -168,7 +168,7 @@ theorem gaussian_innovation_step (hm : ∀ j, Measurable (φ j)) (j : ℕ)
   have hA : Measurable A := (continuous_mv _).measurable
   have hsnoc : MeasurePreserving snoc ((stdPi j).prod (gaussianReal 0 1)) (stdPi (j + 1)) :=
     measurePreserving_snocRow j
-  change (((stdPi j).map A).prod (gaussianReal 0 1)).map (stepRow mat tr σ φ γ) =
+  change (((stdPi j).map A).prod (gaussianReal 0 1)).map (stepRow mat tr σ φ 1 γ) =
     (stdPi (j + 1)).map (mv (limStage c σ φ (j + 1)))
   rw [prod_map_left _ _ hA,
     Measure.map_map (Programs.Measurable.measurable_stepRow hm γ) (hA.prodMap measurable_id),
@@ -177,7 +177,7 @@ theorem gaussian_innovation_step (hm : ∀ j, Measurable (φ j)) (j : ℕ)
 theorem regression_law_eq_cholesky (hm : ∀ j, Measurable (φ j)) (k : ℕ)
     (h₂ : ∀ j < k, ∀ t ≤ j, MemLp (inp σ φ j t) 2 (choleskyLaw mat tr σ φ j))
     (ho : ∀ j < k, OppositeOrthogonal mat tr σ φ j) :
-    limLaw mat tr σ φ k = choleskyLaw mat tr σ φ k := by
+    limLaw mat tr σ φ 1 k = choleskyLaw mat tr σ φ k := by
   induction k with
   | zero =>
     have e : mv (limStage (cls mat tr) σ φ 0) =

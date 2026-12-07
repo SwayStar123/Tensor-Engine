@@ -33,7 +33,7 @@ def _ctrl(f: str) -> str:
 
 
 def _lim(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> str:
-    return f"∫ u, {psi} u ∂(Programs.Measurable.limLaw {mat} {tr} {sig} {phi} {K})"
+    return f"∫ u, {psi} u ∂(Programs.Measurable.limLaw {mat} {tr} {sig} {phi} 1 {K})"
 
 
 def _avg(mat: str, tr: str, sig: str, phi: str, psi: str, K: str, ws: str) -> str:
@@ -79,9 +79,9 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
-  Programs.Measurable.limLaw mat tr σ φ K = (Programs.stdPi K).map (Programs.Measurable.zRow mat tr σ φ K) ∧
+  Programs.Measurable.limLaw mat tr σ φ 1 K = (Programs.stdPi K).map (Programs.Measurable.zRow mat tr σ φ 1 K) ∧
   ∀ (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
-    Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
+    Integrable ψ (Programs.Measurable.limLaw mat tr σ φ 1 K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
     {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
 """,
@@ -110,7 +110,7 @@ NETSOR_CONTROLLED_MASTER_RATE = Claim(
   (∀ j k, mat j = mat k → tr j = tr k) →
   (∀ k, Measurable (φ k)) → (∀ k, {_ctrl("φ k")}) →
   ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_ctrl("ψ")}) →
-    Integrable ψ (Programs.Measurable.limLaw mat tr σ φ K) ∧
+    Integrable ψ (Programs.Measurable.limLaw mat tr σ φ 1 K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
     {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
 """,
@@ -129,9 +129,9 @@ NETSOR_MEASURABLE_PL_LIMIT = Claim(
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) → ∀ K : ℕ,
     (∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
-      ∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ K)
+      ∫ u, ψ u ∂(Programs.Measurable.limLaw mat tr σ φ 1 K)
         = ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(Programs.stdPi K)) ∧
-    Programs.Measurable.limLaw mat tr σ φ K
+    Programs.Measurable.limLaw mat tr σ φ 1 K
       = (Programs.stdPi K).map (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K))
 """,
 )
@@ -155,7 +155,7 @@ let ψ : (Fin 2 → ℝ) → ℝ := fun u => if 0 < u 1 then 1 else 0
   Measurable ψ ∧ ({_poly("ψ")}) ∧
   (¬ ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ 1) L p) ∧ ¬ Continuous ψ ∧
   ({_rate("1", _W_MAT, _W_TR, _W_SIG, "φ", "ψ", "2")}) ∧
-  0 < ∫ u, u 1 ∂(Programs.Measurable.limLaw {_W_MAT} {_W_TR} {_W_SIG} φ 2)
+  0 < ∫ u, u 1 ∂(Programs.Measurable.limLaw {_W_MAT} {_W_TR} {_W_SIG} φ 1 2)
 """,
 )
 
@@ -178,7 +178,7 @@ let ψ : (Fin 2 → ℝ) → ℝ := fun u => Real.exp |u 1|
   Measurable ψ ∧ ({_ctrl("ψ")}) ∧
   (¬ {_poly("φ 1")}) ∧ (¬ {_poly("ψ")}) ∧
   ({_rate("1", _W_MAT, _C_TR, _W_SIG, "φ", "ψ", "2")}) ∧
-  0 < Programs.Measurable.qStar {_W_MAT} {_C_TR} {_W_SIG} φ (Programs.Measurable.limLaw {_W_MAT} {_C_TR} {_W_SIG} φ 1)
+  0 < Programs.Measurable.qStar {_W_MAT} {_C_TR} {_W_SIG} φ (Programs.Measurable.limLaw {_W_MAT} {_C_TR} {_W_SIG} φ 1 1)
 """,
 )
 
@@ -296,10 +296,10 @@ ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE = Claim(
 let φ : (k : ℕ) → (Fin k → ℝ) → ℝ := fun k u => if h : 0 < k then (if 0 < u ⟨0, h⟩ then 1 else 0) else 1
 let ψ : (Fin 2 → ℝ) → ℝ := fun u => u 1
 (∀ v : Fin 1 → ℝ, v 0 ≠ 0 → HasFDerivAt (φ 1) (0 : (Fin 1 → ℝ) →L[ℝ] ℝ) v) ∧
-  ∫ ξ, Programs.Measurable.zHat {_W_MAT} {_W_TR} {_W_SIG} φ 2 1 ξ ∂(Programs.stdPi 2) = 0 ∧
+  ∫ ξ, Programs.Measurable.zHat {_W_MAT} {_W_TR} {_W_SIG} φ 1 2 1 ξ ∂(Programs.stdPi 2) = 0 ∧
   ({_rate("1", _W_MAT, _W_TR, _W_SIG, "φ", "ψ", "2")}) ∧
   {_as("1", _W_MAT, _W_TR, _W_SIG, "φ", "ψ", "2")} ∧
-  0 < ∫ u, ψ u ∂(Programs.Measurable.limLaw {_W_MAT} {_W_TR} {_W_SIG} φ 2)
+  0 < ∫ u, ψ u ∂(Programs.Measurable.limLaw {_W_MAT} {_W_TR} {_W_SIG} φ 1 2)
 """,
 )
 

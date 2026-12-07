@@ -34,8 +34,8 @@ variable {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ}
 
 /-- The regression law of the padded forward program is the Cholesky law (P76 (2.4) is [L:466] here). -/
 theorem limLaw_eq_choleskyLaw {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc) (hm : ∀ j, Measurable (rowGate S T j))
-    (k : ℕ) : limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) k =
+    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc) (hm : ∀ j, Measurable (rowGate S T j))
+    (k : ℕ) : limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 k =
       TPCor.choleskyLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) k := by
   induction k using Nat.strong_induction_on with
   | _ k ih =>
@@ -44,13 +44,13 @@ theorem limLaw_eq_choleskyLaw {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → 
 
 /-- The regression law is the law of the reference row L_k ξ, ξ ~ N(0, I). -/
 theorem limLaw_eq_map_refFactor {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc) (hm : ∀ j, Measurable (rowGate S T j))
-    (k : ℕ) : limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) k = (stdPi k).map (mv (refFactor S T k)) := by
+    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc) (hm : ∀ j, Measurable (rowGate S T j))
+    (k : ℕ) : limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 k = (stdPi k).map (mv (refFactor S T k)) := by
   rw [limLaw_eq_choleskyLaw S hT hm, TPCor.choleskyLaw, limStage_false]
 
 /-- The inputs on the reference rows L_k ξ are in L², from a test class containing them. -/
 lemma memLp_inp_refFactor {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc) (hm : ∀ j, Measurable (rowGate S T j))
+    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc) (hm : ∀ j, Measurable (rowGate S T j))
     (k a : ℕ) : MemLp (fun ξ => inp (fun _ => 1) (rowGate S T) k a (mv (refFactor S T k) ξ)) 2 (stdPi k) := by
   have h := hT.memLp_inp (k := k) hm a
   rwa [limLaw_eq_map_refFactor S hT hm, memLp_map_measure_iff (measurable_inp hm k a).aestronglyMeasurable
@@ -208,9 +208,9 @@ theorem map_refFactor (hf : S.Forward T) (hm : ∀ j, Measurable (rowGate S T j)
 /-- **The limit is TP1's Gaussian expectation**: E_μ_T ψ_c = E ψ(Z_c), Z ~ N(0, Σ_T) of the recursion at unit
     ratios, for a forward program with Borel inputs in a test class and a Borel ψ. -/
 theorem integral_limLaw_eq_realLimit (hf : S.Forward T) {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc) (hm : ∀ j, Measurable (rowGate S T j))
+    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc) (hm : ∀ j, Measurable (rowGate S T j))
     (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Measurable ψ) :
-    ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) T =
+    ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T =
       S.realLimit (fun _ => 1) c ψ := by
   have hmap := map_refFactor S hf hm (fun k _ => memLp_inp_refFactor S hT hm k) T le_rfl
   have hcm := measurable_classTest S c hψ

@@ -45,7 +45,7 @@ lemma memLp_of_abs_le {g b : ℝ → ℝ} (hg : Measurable g) (hb : Continuous b
   exact hm.of_le_mul hg.aestronglyMeasurable (Filter.Eventually.of_forall fun x => by
     simpa only [Real.norm_eq_abs] using h x)
 
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (θ : ℕ → ℝ)
 
 /-- A class T of tests closed enough for the induction step. -/
 structure TestClass (T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) : Prop where
@@ -54,15 +54,15 @@ structure TestClass (T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) : Pro
   mul_mem : ∀ {k f g}, T k f → T k g → T k fun u => f u * g u
   eg_mem : ∀ {k} (j : ℕ), T k fun u => eg u j
   inp_mem : ∀ {k} (a : ℕ), T k (inp σ φ k a)
-  integrable : ∀ {k f}, Measurable f → T k f → Integrable f (limLaw mat tr σ φ k)
-  smoothStar_mem : ∀ {k f}, Measurable f → T (k + 1) f → T k (smoothStar mat tr σ φ (limLaw mat tr σ φ k) f)
+  integrable : ∀ {k f}, Measurable f → T k f → Integrable f (limLaw mat tr σ φ θ k)
+  smoothStar_mem : ∀ {k f}, Measurable f → T (k + 1) f → T k (smoothStar mat tr σ φ θ (limLaw mat tr σ φ θ k) f)
   envelope : ∀ {k f}, Measurable f → T (k + 1) f → ∀ (r : ℕ) (B s₀ S : ℝ), 0 < s₀ →
     ∃ H L, Measurable H ∧ T k H ∧ Measurable L ∧ T k L ∧ (∀ u, 0 ≤ L u) ∧
-      Envelope (regVec mat tr σ φ (limLaw mat tr σ φ k)) f r B s₀ S H L
+      Envelope (regVec mat tr σ φ (limLaw mat tr σ φ θ k)) f r B s₀ S H L
 
 namespace TestClass
 
-variable {mat tr σ φ} {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hT : TestClass mat tr σ φ T) {k : ℕ}
+variable {mat tr σ φ θ} {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hT : TestClass mat tr σ φ θ T) {k : ℕ}
 include hT
 
 lemma sum_mem {ι : Type*} (S : Finset ι) {F : ι → (Fin k → ℝ) → ℝ} (hF : ∀ j ∈ S, T k (F j)) :
@@ -88,19 +88,19 @@ lemma resStar_mem (ν : Measure (Fin k → ℝ)) : T k (resStar mat tr σ φ ν)
 variable (hφm : ∀ a, Measurable (φ a))
 include hφm
 
-lemma memLp_inp (a : ℕ) : MemLp (inp σ φ k a) 2 (limLaw mat tr σ φ k) :=
+lemma memLp_inp (a : ℕ) : MemLp (inp σ φ k a) 2 (limLaw mat tr σ φ θ k) :=
   (memLp_two_iff_integrable_sq (measurable_inp hφm k a).aestronglyMeasurable).2
     (hT.integrable ((measurable_inp hφm k a).pow_const 2)
       (by simpa [sq] using hT.mul_mem (hT.inp_mem a) (hT.inp_mem a)))
 
 lemma integrable_resStar_sq :
-    Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ k) u ^ 2) (limLaw mat tr σ φ k) :=
+    Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2) (limLaw mat tr σ φ θ k) :=
   hT.integrable ((measurable_resStar hφm).pow_const 2) (hT.pow_mem (hT.resStar_mem _) 2)
 
 /-- (2.4) for a Borel test of the class: μ_(k+1) f = μ_k F_*. -/
 lemma integral_limLaw_succ {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f) (hfT : T (k + 1) f) :
-    ∫ y, f y ∂(limLaw mat tr σ φ (k + 1)) =
-      ∫ u, smoothStar mat tr σ φ (limLaw mat tr σ φ k) f u ∂(limLaw mat tr σ φ k) :=
+    ∫ y, f y ∂(limLaw mat tr σ φ θ (k + 1)) =
+      ∫ u, smoothStar mat tr σ φ θ (limLaw mat tr σ φ θ k) f u ∂(limLaw mat tr σ φ θ k) :=
   Programs.Measurable.integral_limLaw_succ hφm hf (hT.integrable hf hfT)
 
 end TestClass

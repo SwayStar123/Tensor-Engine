@@ -16,7 +16,7 @@ open Programs Programs.Measurable
 namespace Forward
 
 variable {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-  (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc) (hm : ∀ j, Measurable (rowGate S T j))
+  (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc) (hm : ∀ j, Measurable (rowGate S T j))
 include hT hm
 
 /-- The ratio-free limit is the reference mean E ψ_c(L_T ξ), ξ ~ N(0, I). -/
@@ -139,7 +139,7 @@ theorem limitRow_affine (c : C) :
     split_ifs <;> simp
 
 variable {S φ} {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-  (hT : TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) Tc)
+  (hT : TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) 1 Tc)
   (hm : ∀ j, Measurable (Forward.rowGate (I.encoded S φ) (I.d + T) j))
 include hT hm
 

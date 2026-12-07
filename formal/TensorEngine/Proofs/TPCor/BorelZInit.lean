@@ -33,9 +33,9 @@ local notation "𝑿" => xRowV mat tr σ φ μ S K
 set_option hygiene false in
 local notation "𝑮" => stdPi (d + K)
 set_option hygiene false in
-local notation "𝒉" => Measurable.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) (d + K)
+local notation "𝒉" => Measurable.zHat (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) 1 (d + K)
 set_option hygiene false in
-local notation "𝒙" => Measurable.xRow (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) (d + K)
+local notation "𝒙" => Measurable.xRow (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) 1 (d + K)
 set_option hygiene false in
 local notation "𝒄" => cls (encMat mat d) (encTr tr d)
 
@@ -115,7 +115,7 @@ lemma zHat_enc_lt {K j : ℕ} (hj : j < d) (ξ : Fin (d + K) → ℝ) :
     · exact hs (cls_enc_fresh mat tr hsd hj h)
     · exact cls_fresh_ne mat tr hj (not_lt.1 hsd) h.symm
   have hdiag :
-      Measurable.cholStar (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) (d + K) j j = 1 := by
+      Measurable.cholStar (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) 1 (d + K) j j = 1 := by
     rw [Measurable.cholStar, cholRec_diag,
       sum_eq_zero fun (t : Fin j) _ => ite_eq_right (hne t (ne_of_lt t.isLt)),
       Measurable.popGram_eq_integral hem le_rfl (by omega) (by omega)]
@@ -130,8 +130,8 @@ include hep in
 /-- The fresh coordinates of the encoding's limit row are the seeds ξ_j. -/
 lemma zEnc_lt {K j : ℕ} (hj : j < d) (ξ : Fin (d + K) → ℝ) :
     zEnc mat tr σ φ μ S K ξ ⟨j, by omega⟩ = ξ ⟨j, by omega⟩ := by
-  obtain ⟨b, hb⟩ := Measurable.zRow_eq_zHat_add (mat := encMat mat d) (tr := encTr tr d) (σ := encSig σ d) hem hep
-    (⟨j, by omega⟩ : Fin (d + K))
+  obtain ⟨b, hb⟩ := Measurable.zRow_eq_zHat_add (mat := encMat mat d) (tr := encTr tr d) (σ := encSig σ d) (θ := 1)
+    hem hep (⟨j, by omega⟩ : Fin (d + K))
   dsimp only [zEnc]
   rw [hb ξ, sum_eq_zero fun t _ => ?_, add_zero]
   · exact zHat_enc_lt hem hj ξ
@@ -272,7 +272,7 @@ theorem zdot_identification_iv (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, P
   · have : IsGaussian 𝑮 := GaussianCond.isGaussian_pi _
     let L : Matrix (Fin (d + K)) (Fin (d + K)) ℝ := Matrix.of fun c s =>
       if h : (c : ℕ) < d then (if hs : (s : ℕ) < d then CFC.sqrt S ⟨c, h⟩ ⟨s, hs⟩ else 0)
-      else Measurable.cholStar (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) (d + K) c s
+      else Measurable.cholStar (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ (CFC.sqrt S) φ) 1 (d + K) c s
     have e : (fun ξ (c : Fin (d + K)) => 𝑯 c ξ) =
         (fun y => Fin.append μ 0 + y) ∘ (Matrix.mulVecLin L).toContinuousLinearMap := by
       funext ξ c
@@ -324,7 +324,7 @@ theorem zdot_identification_iv (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, P
   · obtain ⟨b, hb⟩ := h3 k
     let Xl : oppIdx mat tr k → l2Fun (d + K) := fun t => ⟨𝑿 t, show MemLp _ 2 _ by
       rw [xRowV_eq (t.1.isLt.trans k.isLt).le]
-      exact memLp_l2Fun (Measurable.xL (encMat mat d) (encTr tr d) (encSig σ d) hem hep (d + K) (d + t))⟩
+      exact memLp_l2Fun (Measurable.xL (encMat mat d) (encTr tr d) (encSig σ d) 1 hem hep (d + K) (d + t))⟩
     have hD : ((∑ t, b t • Xl t : l2Fun (d + K)) : (Fin (d + K) → ℝ) → ℝ) =
         fun ξ => 𝒁 ξ (Fin.natAdd d k) - 𝑯 (d + k) ξ := by
       funext ξ

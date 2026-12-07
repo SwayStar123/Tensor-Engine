@@ -58,7 +58,7 @@ variable [Fintype C] [Nonempty C]
     P76 test class by containing the gates: the class-c average of a Borel test in the class is within ε of TP1's
     ratio-free limit except with probability ≤ K (min n)⁻ˢ, every s, on every positive profile. -/
 theorem forward_rate_of_class (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : (∀ k, Tc k (rowGate S T k)) → TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc)
+    (hT : (∀ k, Tc k (rowGate S T k)) → TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc)
     (h0 : ∀ k, Tc k fun _ => 0)
     (hc : ∀ {k m : ℕ} {f : (Fin m → ℝ) → ℝ}, Tc m f → ∀ r : (Fin k → ℝ) → Fin m → ℝ, (∀ u, ‖r u‖ ≤ ‖u‖) →
       Tc k fun u => f (r u))

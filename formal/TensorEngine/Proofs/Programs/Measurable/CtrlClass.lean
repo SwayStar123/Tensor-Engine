@@ -46,7 +46,7 @@ lemma abs_snoc_ctrl_le {k : ℕ} {f : (Fin (k + 1) → ℝ) → ℝ} {A B β : �
     gcongr
     exact norm_snoc_le u y)
 
-variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
+variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ}
   (h1 : OneOrientation mat tr)
 include h1
 
@@ -74,7 +74,7 @@ include hφm
 
 /-- **Subquadratic-exponential moments of the limit law**: E_μ_k e^{a‖u‖^β} < ∞ for a ≥ 0 and 0 < β < 2. -/
 theorem integrable_exp_limLaw (k : ℕ) : ∀ {a β : ℝ}, 0 ≤ a → 0 < β → β < 2 →
-    Integrable (fun u => exp (a * ‖u‖ ^ β)) (limLaw mat tr σ φ k) := by
+    Integrable (fun u => exp (a * ‖u‖ ^ β)) (limLaw mat tr σ φ θ k) := by
   induction k with
   | zero =>
     intro a β _ _ _
@@ -84,8 +84,8 @@ theorem integrable_exp_limLaw (k : ℕ) : ∀ {a β : ℝ}, 0 ≤ a → 0 < β �
     exact integrable_const _
   | succ k ih =>
     intro a β ha hβ0 hβ2
-    set ν := limLaw mat tr σ φ k
-    set a₀ := regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ ν)
+    set ν := limLaw mat tr σ φ θ k
+    set a₀ := regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ θ ν)
     set s := √(qStar mat tr σ φ ν)
     have hc : ∀ m, Continuous fun y : Fin m → ℝ => exp (a * ‖y‖ ^ β) := fun m =>
       continuous_exp.comp (continuous_const.mul (continuous_norm.rpow_const fun _ => Or.inr hβ0.le))
@@ -106,7 +106,7 @@ theorem integrable_exp_limLaw (k : ℕ) : ∀ {a β : ℝ}, 0 ≤ a → 0 < β �
     exact hb
 
 /-- **Controlled tests form a test class** for Borel controlled φ with one orientation per matrix. -/
-theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ fun _ => Controlled where
+theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ θ fun _ => Controlled where
   const_mem := controlled_const
   add_mem := Controlled.add
   mul_mem := Controlled.mul
@@ -125,7 +125,7 @@ theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ fun 
   smoothStar_mem {k f} _ hfc := by
     obtain ⟨β, h0, h2, hb⟩ := hfc.exists_bound
     obtain ⟨A, Bf, hA, hBf, h⟩ := hb β le_rfl
-    exact ⟨A * subquadM 0 (Bf * cBeta β * √(qStar mat tr σ φ (limLaw mat tr σ φ k)) ^ β) β, _, β, h0, h2,
+    exact ⟨A * subquadM 0 (Bf * cBeta β * √(qStar mat tr σ φ (limLaw mat tr σ φ θ k)) ^ β) β, _, β, h0, h2,
       fun u => (abs_smoothK_ctrl_le (abs_snoc_ctrl_le hA hBf h0.le h) hBf h0 h2 (Nat.cast_nonneg _)
         (norm_regVec_le h1 _) le_rfl (Real.sqrt_nonneg _) le_rfl u).trans_eq (by ring)⟩
   envelope {k f} hf hfc r B s₀ S hs₀ := by
@@ -134,9 +134,9 @@ theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ fun 
     have hf' := abs_snoc_ctrl_le hA hBf h0.le h
     have hfm : ∀ u : Fin k → ℝ, Measurable fun y => f (Fin.snoc (α := fun _ => ℝ) u y) := fun u =>
       hf.comp ((measurable_snoc k).comp (measurable_const.prodMk measurable_id))
-    have hV : (0 : ℝ) ≤ Fintype.card (RegIdx mat tr σ φ (limLaw mat tr σ φ k)) := Nat.cast_nonneg _
-    have hv := norm_regVec_le (σ := σ) (φ := φ) h1 (limLaw mat tr σ φ k)
-    set V : ℝ := (Fintype.card (RegIdx mat tr σ φ (limLaw mat tr σ φ k)) : ℝ)
+    have hV : (0 : ℝ) ≤ Fintype.card (RegIdx mat tr σ φ (limLaw mat tr σ φ θ k)) := Nat.cast_nonneg _
+    have hv := norm_regVec_le (σ := σ) (φ := φ) h1 (limLaw mat tr σ φ θ k)
+    set V : ℝ := (Fintype.card (RegIdx mat tr σ φ (limLaw mat tr σ φ θ k)) : ℝ)
     set D := Bf * cBeta β * (1 + B * V) ^ β
     set E := Bf * cBeta β * S ^ β
     have hM : ∀ j c, 0 ≤ subquadM j c β := fun j c => integral_nonneg fun x => by positivity

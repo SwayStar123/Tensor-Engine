@@ -102,11 +102,11 @@ lemma PolyMoments.integrable (hμ : PolyMoments μ) (hm : AEStronglyMeasurable f
 
 end PB
 
-variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
+variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ}
   (hφm : ∀ a, Measurable (φ a)) (hφ : ∀ a, PolyBounded (φ a))
 
 include hφ in
-lemma polyBounded_meanStar {k : ℕ} (ν : Measure (Fin k → ℝ)) : PolyBounded (meanStar mat tr σ φ ν) :=
+lemma polyBounded_meanStar {k : ℕ} (ν : Measure (Fin k → ℝ)) : PolyBounded (meanStar mat tr σ φ θ ν) :=
   (PolyBounded.sum _ fun j _ => (PolyBounded.const _).mul (polyBounded_eg j)).add
     (PolyBounded.sum _ fun t _ => (PolyBounded.const _).mul (polyBounded_inp hφ t))
 
@@ -138,7 +138,7 @@ lemma one_add_norm_snoc_le {k d : ℕ} {m : (Fin k → ℝ) → ℝ} {A s : ℝ}
 
 include hφm hφ in
 /-- **Polynomial moments of the limit law** (P76 §5.2): E_μ_k(1 + ‖u‖)^p < ∞ for every p. -/
-theorem polyMoments_limLaw : ∀ k, PolyMoments (limLaw mat tr σ φ k)
+theorem polyMoments_limLaw : ∀ k, PolyMoments (limLaw mat tr σ φ θ k)
   | 0 => fun p => by
     have h : (fun u : Fin 0 → ℝ => (1 + ‖u‖) ^ p) = fun _ => 1 :=
       funext fun u => by rw [Subsingleton.elim u 0, norm_zero, add_zero, one_pow]
@@ -146,8 +146,8 @@ theorem polyMoments_limLaw : ∀ k, PolyMoments (limLaw mat tr σ φ k)
     exact integrable_const 1
   | k + 1 => fun p => by
     have ih := polyMoments_limLaw k
-    set ν := limLaw mat tr σ φ k
-    obtain ⟨A, hA, d, hm⟩ := (polyBounded_meanStar (mat := mat) (tr := tr) (σ := σ) hφ ν).exists_nonneg
+    set ν := limLaw mat tr σ φ θ k
+    obtain ⟨A, hA, d, hm⟩ := (polyBounded_meanStar (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφ ν).exists_nonneg
     set s := √(qStar mat tr σ φ ν)
     rw [limLaw]
     refine (integrable_map_measure (by fun_prop) (measurable_stepRow hφm ν).aemeasurable).2 ?_

@@ -31,7 +31,7 @@ lemma abs_mul_sqrt_sub_le {s s₀ ℓ : ℝ} (hs : 0 ≤ s) (hℓ0 : 0 ≤ ℓ) 
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
   {D : Design mat tr σ φ} {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a))
-  (hT : TestClass mat tr σ φ T)
+  (hT : TestClass mat tr σ φ 1 T)
 include hφm hT
 
 /-- **The test-specific event** (P76 (5.30)–(5.34)): for q_* > 0, a Borel test F of the class, an order s, η > 0
@@ -39,25 +39,26 @@ include hφm hT
     L^(4s+4) with window-average moment of that order ≤ H̄, and the parameter error winAvg_(r(o)) |K_i − F_*(u_i)|
     is ≤ η. -/
 theorem exists_param_event {k : ℕ} (hI : PrefixInvariant D T k)
-    (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ k)) {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F)
+    (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ 1 k)) {F : (Fin (k + 1) → ℝ) → ℝ} (hF : Measurable F)
     (hFT : T (k + 1) F) (s : ℕ) {η : ℝ} (hη : 0 < η) (o : D.O) :
     ∃ (S : ∀ z, Set (Fin (D.N z) → Fin k → ℝ)) (Hb : ℝ), RateEvent D k S ∧ ∀ z, ∀ g ∈ S z,
-      GoodPrefix mat tr (D.X z) (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
-        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) g ∧
+      GoodPrefix mat tr (D.X z) (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (cls mat tr k))
+        (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (oppClass mat tr k)) g ∧
       (∀ i, projU (GenX.xin (D.X z) (GenX.resGen mat tr (D.X z) k g))
-        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) i i ≤ 1 / 2) ∧
-      (∀ i, MemLp (condF mat tr (D.X z) (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
-        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) F g i) (4 * s + 4 : ℕ) (gaussianReal 0 1)) ∧
-      winAvg (D.r z o) (fun i => ∫ y, |condF mat tr (D.X z) (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
-        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) F g i y| ^ (4 * s + 4) ∂gaussianReal 0 1) ≤ Hb ∧
-      winAvg (D.r z o) (fun i => |condK mat tr (D.X z) (retained mat tr σ φ (limLaw mat tr σ φ k) (cls mat tr k))
-        (retained mat tr σ φ (limLaw mat tr σ φ k) (oppClass mat tr k)) F g i
-          - smoothStar mat tr σ φ (limLaw mat tr σ φ k) F (GenX.resGen mat tr (D.X z) k g i)|) ≤ η := by
-  set ν := limLaw mat tr σ φ k
+        (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (oppClass mat tr k)) i i ≤ 1 / 2) ∧
+      (∀ i, MemLp (condF mat tr (D.X z) (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (cls mat tr k))
+        (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (oppClass mat tr k)) F g i) (4 * s + 4 : ℕ) (gaussianReal 0 1)) ∧
+      winAvg (D.r z o) (fun i => ∫ y, |condF mat tr (D.X z) (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (cls mat tr k))
+        (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (oppClass mat tr k)) F g i y| ^ (4 * s + 4)
+          ∂gaussianReal 0 1) ≤ Hb ∧
+      winAvg (D.r z o) (fun i => |condK mat tr (D.X z) (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (cls mat tr k))
+        (retained mat tr σ φ (limLaw mat tr σ φ 1 k) (oppClass mat tr k)) F g i
+          - smoothStar mat tr σ φ 1 (limLaw mat tr σ φ 1 k) F (GenX.resGen mat tr (D.X z) k g i)|) ≤ η := by
+  set ν := limLaw mat tr σ φ 1 k
   set SX := retained mat tr σ φ ν (cls mat tr k)
   set SU := retained mat tr σ φ ν (oppClass mat tr k)
   obtain ⟨S, J₀, hSr, -, hgood⟩ := exists_struct_event hφm hT hI hq
-  set a₀ := regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ ν)
+  set a₀ := regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ 1 ν)
   set s₀ := √(qStar mat tr σ φ ν)
   have hs₀ : 0 < s₀ := Real.sqrt_pos.2 hq
   set B := ‖a₀‖ + 1

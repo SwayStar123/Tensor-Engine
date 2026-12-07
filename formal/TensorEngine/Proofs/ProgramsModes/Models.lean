@@ -33,7 +33,7 @@ def measurableRowModel {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} (hφ : ∀ k
     RowModel (fun n => Idx M n → ℝ) (Fin K → ℝ) id K where
   law := matsLaw M
   row n := gvarsT mat tr σ φ n K
-  noise := Programs.Measurable.limLaw mat tr σ φ K
+  noise := Programs.Measurable.limLaw mat tr σ φ 1 K
   limitRow := id
   law_prob _ := inferInstance
   noise_prob := Programs.Measurable.isProbabilityMeasure_limLaw hφ K

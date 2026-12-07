@@ -124,12 +124,12 @@ lemma prefixRows_self (n : C → ℕ) (E : Seeds n T) : prefixRows T E = E :=
     containing the inputs, every class-c average of a Borel test in the class is within ε of its regression-law mean
     except with probability ≤ K (min n)⁻ˢ, for every s and at every positive profile. -/
 theorem borel_class_rate (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) Tc) (c : C) {ψ : (Fin T → ℝ) → ℝ}
+    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc) (c : C) {ψ : (Fin T → ℝ) → ℝ}
     (hψm : Measurable ψ) (hψ : Tc T (classTest S c ψ)) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ProfileBound s fun n => law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ -
-      ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) T|} := by
+      ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T|} := by
   set D := vardimDesign S P hf
-  set a := ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) T
+  set a := ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T
   have hcm := measurable_classTest S c hψm
   obtain ⟨K, hK, h⟩ := (prefixInvariant_all D (measurable_rowGate S P) hT T).rate _ hcm hψ (some c) ε hε s
   refine ⟨K.toNNReal, fun n hn => ?_⟩

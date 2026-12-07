@@ -45,9 +45,9 @@ omit [Nonempty C] in
     gates. -/
 theorem encoded_testClass
     (hT : (∀ k, Tc k (Forward.rowGate (I.encoded S φ) (I.d + T) k)) →
-      TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) Tc)
+      TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) 1 Tc)
     (h0 : ∀ k, Tc k fun _ => 0) (h1 : ∀ k, Tc k fun _ => 1) (hφ : ∀ k < T, Tc (I.d + k) fun u => S.σ k * φ k u) :
-    TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) Tc :=
+    TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) 1 Tc :=
   hT (Forward.rowGate_mem _ h0 (mem_select hg) (I.encoded_gate_mem S φ h1 (I.mem_decode hg) hφ))
 
 /-- **TP1's VarDim master theorem with Gaussian inputs for a test class** closed under constants and maps of
@@ -57,7 +57,7 @@ theorem encoded_testClass
     profile. -/
 theorem forward_limit_of_class (hf : S.Forward T) (hφm : ∀ k < T, Measurable fun u => S.σ k * φ k u)
     (hT : (∀ k, Tc k (Forward.rowGate (I.encoded S φ) (I.d + T) k)) →
-      TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) Tc)
+      TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) 1 Tc)
     (h0 : ∀ k, Tc k fun _ => 0) (h1 : ∀ k, Tc k fun _ => 1) (hφ : ∀ k < T, Tc (I.d + k) fun u => S.σ k * φ k u) :
     let Z := I.limitRow S φ T
     (∀ c, ∃ B : Fin (I.d + T) → Fin (I.d + T) → ℝ, ∀ ξ, Z c ξ = Fin.append (I.classMean c) 0 + mv B ξ) ∧

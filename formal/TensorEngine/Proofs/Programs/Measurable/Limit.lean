@@ -2,11 +2,11 @@
 
    Instruction k reads x_k = σ_k φ_k(u_(<k)) from the prefix row u. Under the prefix law ν the retained earlier
    inputs of a class are those with a nonzero population Gram–Schmidt pivot (P76 §2: bases chosen from the
-   population law); c_* = C_*⁻¹b_*, R = x − c_*ᵀX, q_* = E R², d_* = D_*⁻¹E[V R] ((2.2)–(2.3)). The limit law is
-   defined by (2.4): μ_0 = δ, μ_(k+1) = law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1)
-   independent (q_* = 0 gives the zero-innovation branch). For pseudo-Lipschitz φ it is the law of the PL
-   theory's limit row (`limLaw_eq_map_zG`). `limLaw_hnull` turns μ_(k+1)(B) = 0 into the section-null input of
-   `restricted_ac_step`. -/
+   population law); c_* = C_*⁻¹b_*, R = x − c_*ᵀX, q_* = E R², d_* = D_*⁻¹θ_k E[V R] ((2.2)–(2.3) at θ ≡ 1; at
+   unequal widths θ_k = √(ρ_in/ρ_out) scales the d-term). The limit law is defined by (2.4): μ_0 = δ,
+   μ_(k+1) = law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent (q_* = 0 gives the
+   zero-innovation branch). For pseudo-Lipschitz φ it is the law of the PL theory's limit row
+   (`limLaw_eq_map_zG`). `limLaw_hnull` turns μ_(k+1)(B) = 0 into the section-null input of `restricted_ac_step`. -/
 import TensorEngine.Proofs.Programs.Measurable.BasisEvent
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
@@ -19,7 +19,7 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (θ : ℕ → ℝ)
 
 /-- The row-wise input map x̃^a_j = σ_a φ_a(g_j^(<a)). -/
 def rowX : GenX.InMap := fun a G j => σ a * φ a (G j)
@@ -76,28 +76,28 @@ def resStar (u : Fin k → ℝ) : ℝ :=
 /-- q_* = E R². -/
 def qStar : ℝ := ∫ u, resStar mat tr σ φ ν u ^ 2 ∂ν
 
-/-- d_* = D_*⁻¹ E[V R] on the retained opposite-class inputs. -/
+/-- d_* = D_*⁻¹ θ_k E[V R] on the retained opposite-class inputs (θ ≡ 1: P76). -/
 def dStar : ℕ → ℝ :=
   solveMat (popGram σ φ ν) (retained mat tr σ φ ν (oppClass mat tr k)) fun t =>
-    ∫ u, eg u t * resStar mat tr σ φ ν u ∂ν
+    θ k * ∫ u, eg u t * resStar mat tr σ φ ν u ∂ν
 
 /-- The conditional mean c_*ᵀY(u) + d_*ᵀU(u) of the new G-var. -/
 def meanStar (u : Fin k → ℝ) : ℝ :=
   ∑ j ∈ retained mat tr σ φ ν (cls mat tr k), cStar mat tr σ φ ν j * eg u j
-    + ∑ t ∈ retained mat tr σ φ ν (oppClass mat tr k), dStar mat tr σ φ ν t * inp σ φ k t u
+    + ∑ t ∈ retained mat tr σ φ ν (oppClass mat tr k), dStar mat tr σ φ θ ν t * inp σ φ k t u
 
 /-- The new row (u, m_*(u) + √q_* z). -/
 def stepRow (p : (Fin k → ℝ) × ℝ) : Fin (k + 1) → ℝ :=
-  Fin.snoc (α := fun _ => ℝ) p.1 (meanStar mat tr σ φ ν p.1 + √(qStar mat tr σ φ ν) * p.2)
+  Fin.snoc (α := fun _ => ℝ) p.1 (meanStar mat tr σ φ θ ν p.1 + √(qStar mat tr σ φ ν) * p.2)
 
 end Pop
 
 /-- **The limit row law** ((2.4)): μ_(k+1) is the law of (u, m_*(u) + √q_* N) for u ~ μ_k, N ~ N(0, 1). -/
 def limLaw : (k : ℕ) → Measure (Fin k → ℝ)
   | 0 => Measure.dirac Fin.elim0
-  | k + 1 => ((limLaw k).prod (gaussianReal 0 1)).map (stepRow mat tr σ φ (limLaw k))
+  | k + 1 => ((limLaw k).prod (gaussianReal 0 1)).map (stepRow mat tr σ φ θ (limLaw k))
 
-variable {mat tr σ φ}
+variable {mat tr σ φ θ}
 
 lemma mem_retained_iff {k : ℕ} {ν : Measure (Fin k → ℝ)} {w : Fin (2 * M)} {j : ℕ} :
     j ∈ retained mat tr σ φ ν w ↔ j < k ∧ cls mat tr j = w ∧ cholRec (cls mat tr) (popGram σ φ ν) j j ≠ 0 := by
@@ -116,7 +116,7 @@ lemma measurable_eg (k s : ℕ) : Measurable fun u : Fin k → ℝ => eg u s := 
   · exact measurable_const
 
 lemma measurable_meanStar (hφ : ∀ a, Measurable (φ a)) {k : ℕ} (ν : Measure (Fin k → ℝ)) :
-    Measurable (meanStar mat tr σ φ ν) :=
+    Measurable (meanStar mat tr σ φ θ ν) :=
   (Finset.measurable_sum _ fun j _ => (measurable_eg k j).const_mul _).add
     (Finset.measurable_sum _ fun t _ => (measurable_inp hφ k t).const_mul _)
 
@@ -130,12 +130,12 @@ lemma measurable_snoc (k : ℕ) : Measurable fun p : (Fin k → ℝ) × ℝ => F
     exact (measurable_pi_apply j).comp measurable_fst
 
 lemma measurable_stepRow (hφ : ∀ a, Measurable (φ a)) {k : ℕ} (ν : Measure (Fin k → ℝ)) :
-    Measurable (stepRow mat tr σ φ ν) := by
-  have hm := measurable_meanStar (mat := mat) (tr := tr) (σ := σ) hφ ν
+    Measurable (stepRow mat tr σ φ θ ν) := by
+  have hm := measurable_meanStar (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφ ν
   exact (measurable_snoc k).comp (measurable_fst.prodMk (by fun_prop))
 
 theorem isProbabilityMeasure_limLaw (hφ : ∀ a, Measurable (φ a)) :
-    ∀ k, IsProbabilityMeasure (limLaw mat tr σ φ k)
+    ∀ k, IsProbabilityMeasure (limLaw mat tr σ φ θ k)
   | 0 => by
     rw [limLaw]
     infer_instance
@@ -155,12 +155,12 @@ lemma measurableSet_snocSet {k : ℕ} {B : Set (Fin (k + 1) → ℝ)} (hB : Meas
 /-- **The section-null input of `restricted_ac_step`**: a μ_(k+1)-null Borel set of rows has N(m_*(u), q_*)-null
     sections, integrated against μ_k. -/
 theorem limLaw_hnull (hφ : ∀ a, Measurable (φ a)) {k : ℕ} {B : Set (Fin (k + 1) → ℝ)} (hB : MeasurableSet B)
-    (h0 : limLaw mat tr σ φ (k + 1) B = 0) :
-    ∫⁻ v, gaussianReal (meanStar mat tr σ φ (limLaw mat tr σ φ k) v)
-      (qStar mat tr σ φ (limLaw mat tr σ φ k)).toNNReal (Prod.mk v ⁻¹' snocSet B) ∂(limLaw mat tr σ φ k) = 0 := by
-  set ν := limLaw mat tr σ φ k
+    (h0 : limLaw mat tr σ φ θ (k + 1) B = 0) :
+    ∫⁻ v, gaussianReal (meanStar mat tr σ φ θ (limLaw mat tr σ φ θ k) v)
+      (qStar mat tr σ φ (limLaw mat tr σ φ θ k)).toNNReal (Prod.mk v ⁻¹' snocSet B) ∂(limLaw mat tr σ φ θ k) = 0 := by
+  set ν := limLaw mat tr σ φ θ k
   have hq : 0 ≤ qStar mat tr σ φ ν := integral_nonneg fun _ => sq_nonneg _
-  have hT : MeasurableSet (stepRow mat tr σ φ ν ⁻¹' B) := (measurable_stepRow hφ ν) hB
+  have hT : MeasurableSet (stepRow mat tr σ φ θ ν ⁻¹' B) := (measurable_stepRow hφ ν) hB
   rw [limLaw, Measure.map_apply (measurable_stepRow hφ ν) hB, Measure.prod_apply hT] at h0
   refine (lintegral_congr fun v => ?_).trans h0
   rw [← Real.sq_sqrt hq, ← map_affine_gaussianReal,

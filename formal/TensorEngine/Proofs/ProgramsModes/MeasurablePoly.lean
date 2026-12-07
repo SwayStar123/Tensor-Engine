@@ -248,7 +248,7 @@ theorem polyRowMoments (p : ℕ) : (measurableRowModel mat tr σ hφm K).PolyRow
   set D := measurableRowModel mat tr σ hφm K
   have : ∀ n, IsProbabilityMeasure (D.law n) := D.law_prob
   set f : (Fin K → ℝ) → ℝ := fun u => (1 + ‖u‖) ^ p
-  set c := ∫ u, f u ∂(Programs.Measurable.limLaw mat tr σ φ K)
+  set c := ∫ u, f u ∂(Programs.Measurable.limLaw mat tr σ φ 1 K)
   have hfm : Measurable f := by fun_prop
   have hY0 (n : ℕ) (Ws : Idx M n → ℝ) : 0 ≤ D.average f n Ws :=
     div_nonneg (sum_nonneg fun i _ => by positivity) (Nat.cast_nonneg _)
