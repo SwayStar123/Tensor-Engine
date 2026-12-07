@@ -5,7 +5,6 @@ import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
 import TensorEngine.Proofs.VardimRate.BorelInitial
-import TensorEngine.Proofs.VardimRate.BorelLocal
 import TensorEngine.Proofs.VardimRate.SharedRate
 
 namespace TensorEngine
@@ -270,7 +269,26 @@ theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_ide
     fun _ hε s => VardimRate.step_forward_rate hε s, fun μ W hW hlaw => VardimRate.step_as μ W hW hlaw⟩
 
 theorem vardim_borel_local_rate_identity_holds : vardim_borel_local_rate_identity :=
-  fun S _ hmf hm hφ _ hρ c _ hψm hψ _ hε s =>
+  fun S _ hmf hm hφ c _ hψm hψ _ hρ _ hε s =>
     VardimReal.Forward.vardim_borel_local_rate S hρ ⟨hmf, hm⟩ hφ c hψm hψ hε s
+
+theorem vardim_borel_balanced_rate_identity_holds : vardim_borel_balanced_rate_identity :=
+  fun S _ hmf hm hφ c _ hψm hψ _ _ hε s =>
+    VardimReal.Forward.vardim_borel_balanced_rate S ⟨hmf, hm⟩ hφ c hψm hψ hε s
+
+theorem vardim_borel_balanced_as_of_summable_identity_holds : vardim_borel_balanced_as_of_summable_identity :=
+  fun S _ hmf hm hφ c _ hψm hψ _ n hbox _ hs _ _ μ W hW hlaw =>
+    VardimReal.Forward.vardim_borel_balanced_as_of_summable S ⟨hmf, hm⟩ hφ c hψm hψ n hbox hs μ W hW hlaw
+
+theorem vardim_borel_ratio_tendsto_identity_holds : vardim_borel_ratio_tendsto_identity :=
+  fun S _ hmf hm hφ c _ hψm hψ _ hρ n _ hn =>
+    VardimReal.Forward.vardim_borel_ratio_tendsto S ⟨hmf, hm⟩ hφ c hψm hψ hρ n hn
+
+theorem vardim_borel_reallimit_continuous_identity_holds : vardim_borel_reallimit_continuous_identity :=
+  fun S _ hmf hm hφ c _ hψm hψ => VardimReal.Forward.continuousOn_realLimit S ⟨hmf, hm⟩ hφ c hψm hψ
+
+theorem vardim_borel_witness_identity_holds : vardim_borel_witness_identity :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, rfl, fun _ => rfl, VardimRate.stepGate_not_pl,
+    fun _ hρ => VardimRate.transpose_realLimit hρ, fun _ _ hε s => VardimRate.transpose_balanced_rate hε s⟩
 
 end TensorEngine

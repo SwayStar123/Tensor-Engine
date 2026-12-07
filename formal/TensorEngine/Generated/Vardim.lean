@@ -882,17 +882,82 @@ def vardim_borel_gaussian_as_of_summable_identity : Prop :=
     (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop (𝓝 (∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T))))
 
-/-- Moment-free NETSOR⊤ programs at variable widths (gates σ_k φ_k ignore their moment argument) with any transposes and matrix reuse, Borel polynomially bounded gates and a Borel polynomially bounded test ψ; no continuity. Weights are i.i.d. N(0, 1) with the fused factor 1/√n_source in both orientations. For ratios ρ ∈ (0, ∞)^C, ε > 0 and every s there are a neighbourhood U of ρ/min ρ and one K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − realLimit ρ c ψ| ≥ ε) ≤ K (min n)⁻ˢ at every positive profile n whose minimum-normalised ratios n/min n lie in U; Z_i is row i of the executed G-vars with the coordinates of classes other than c set to 0. realLimit ρ c ψ is E ψ of the same masked row under the real-ratio Z_VarDim recursion (`Spec.realLimit`): hats with covariance t_B E[X X'] (t_B = 1 for A, ρ_target/ρ_source for Aᵀ) and corrections Ż = Σ a_i Y_i with a = γ_B⁻¹ C⁺ b (γ_B = ρ_out/ρ_in), which is TP3's `defn:ZVarDim` with `rem:ExpectationPartialDerVarDim` [A:321-352]; with transposes it is not Gaussian, so not TP2's N(μ, Σ) of `eqn:extendedMuSigmaCDC`. It depends on ρ only through ρ/min ρ. Versus TP2 `thm:netsorMasterTheoremVarDim` [F:520-541]: not only BP-like programs, no input G-vars (TP2 samples them from N(μ^𝔠, Σ^𝔠) under `assm:samplingVariableDim`, which also scales weights by σ_W² / fan-in; here those scales sit in σ_k). Versus TP3 `thm:NetsorTMasterTheoremVarDim` [A:356-364]: no input vectors 𝒱 (TP3 samples them i.i.d. per CDC from Z^{𝔠∩𝒱} under `setup:netsortVarDim`). Versus both: a tail of every order, uniform near ρ, in place of almost-sure convergence along ratio-convergent schedules (almost-sure convergence follows only on schedules with Σ (min n)⁻ˢ < ∞). K is not explicit.
+/-- Moment-free NETSOR⊤ programs at variable widths with any transposes and matrix reuse, Borel polynomially bounded gates σ_k φ_k and test ψ (no continuity); weights i.i.d. N(0, 1) with the factor 1/√n_source in both orientations. For ratios ρ ∈ (0, ∞)^C, ε > 0 and every s there are a neighbourhood U of ρ/min ρ and K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − realLimit ρ c ψ| ≥ ε) ≤ K (min n)⁻ˢ at every positive profile n with n/min n ∈ U (Z_i: row i of the G-vars, other classes set to 0). realLimit is the expectation under TP3's `defn:ZVarDim` [A:321-352]: hats with covariance t_B E[X X'], t_B = ρ_in(B)/ρ_source with source A's fan-in class (1 for A, ρ_target/ρ_source for Aᵀ), and Ż = Σ a_i Y_i, a = γ_B⁻¹ C⁺ b. Ż ≠ 0 once a matrix and its transpose are both used (not BP-like), so the law is not TP2's Gaussian N(μ, Σ). Versus TP2 [F:520-541] and TP3 [A:356-364]: not only BP-like; no input G-vars or input vectors; a tail of every order, uniform near ρ, in place of almost-sure convergence (vardim_borel_ratio_tendsto).
     Used by: No rule consumes this claim. -/
 def vardim_borel_local_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
     (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
     (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ →
-    Programs.Measurable.PolyBounded ψ → ∀ ε > (0 : ℝ), ∀ s : ℕ,
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε > (0 : ℝ), ∀ s : ℕ,
     ∃ U ∈ 𝓝 fun b => ρ b / Finset.univ.inf' Finset.univ_nonempty ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
       VardimRate.minimumRatios n ∈ U →
       VardimReal.law S n {W | ε ≤ |VardimRate.executedAverage S n c ψ W - S.realLimit ρ c ψ|}
         ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+
+/-- vardim_borel_local_rate made uniform on each balanced box (min n ≤ n_b ≤ R min n): one K with P(|(1/n_c) Σ_i ψ(Z_i) − realLimit (n/min n) c ψ| ≥ ε) ≤ K (min n)⁻ˢ at every profile of the box; the centre moves with the profile. Versus TP2 `thm:netsorMasterTheoremVarDim` [F:520-541] and TP3 `thm:NetsorTMasterTheoremVarDim` [A:356-364]: stronger, Borel gates without continuity, not only BP-like (TP2), no ratio convergence; weaker, no input G-vars or input vectors, and a rate in probability in place of almost-sure convergence; the centre is TP3's `defn:ZVarDim` expectation at the profile's ratios, not TP2's Gaussian N(μ, Σ).
+    Used by: No rule consumes this claim. -/
+def vardim_borel_balanced_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ∀ (R ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+      VardimReal.law S n {W | ε ≤
+        |VardimRate.executedAverage S n c ψ W - S.realLimit (VardimRate.minimumRatios n) c ψ|} ≤
+        ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+
+/-- On a balanced schedule with Σ_m (min n_m)⁻ˢ < ∞ for some s, the class average of vardim_borel_balanced_rate tracks its moving centre realLimit (n_m/min n_m) almost surely under every coupling of the draws, even when the ratios oscillate. Versus vardim_borel_as_of_summable: transposes, but class 𝒫 only, balanced schedules and a moving centre (there the forward limit is ratio-free). Versus TP2 [F:520-541] and TP3 [A:356-364]: summability replaces ratio convergence; some summability is required under the product coupling (vardim_slow_min_not_as, tp1 §9a#13).
+    Used by: No rule consumes this claim. -/
+def vardim_borel_balanced_as_of_summable_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ∀ (R : ℝ) (n : ℕ → C → ℕ), (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
+    ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
+    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+    ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
+      S.realLimit (VardimRate.minimumRatios (n m)) c ψ) atTop (𝓝 0)
+
+/-- For the programs and tests of vardim_borel_local_rate along any schedule with n_c/w → ρ_c > 0 for every class (any normaliser w, no monotonicity): if w → ∞ the class average converges in probability to realLimit ρ c ψ, and if Σ_m w_m⁻ˢ < ∞ for some s it converges almost surely under every coupling. This is the schedule and limit of TP2 [F:520-541] and TP3 [A:356-364] (TP3's `defn:ZVarDim` at ρ); the almost-sure mode needs the summability, since TP's fails in general under the product coupling (tp1 §9a#13). No input G-vars or input vectors.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_ratio_tendsto_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ (n : ℕ → C → ℕ) (w : ℕ → ℝ),
+    (∀ b, Tendsto (fun m => (n m b : ℝ) / w m) atTop (𝓝 (ρ b))) →
+    (Tendsto w atTop atTop → Programs.CvP (fun m => VardimReal.law S (n m))
+      (fun m => VardimRate.executedAverage S (n m) c ψ) (S.realLimit ρ c ψ)) ∧
+    ∀ s : ℕ, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞ →
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
+    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+    ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω)) atTop (𝓝 (S.realLimit ρ c ψ))
+
+/-- For the programs and tests of vardim_borel_local_rate, ρ ↦ realLimit ρ c ψ is continuous on (0, ∞)^C although the gates and the test are only Borel: two order-one tails at one profile near ρ pin the centres together. TP2 [F:520-541] and TP3 [A:356-364] state no continuity in the ratios.
+    Used by: No rule consumes this claim. -/
+def vardim_borel_reallimit_continuous_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ContinuousOn (fun ρ => S.realLimit ρ c ψ) {ρ | ∀ b, 0 < ρ b}
+
+/-- A Borel program outside the pseudo-Lipschitz and BP-like theorems: x⁰ = 1 on class false, g⁰ = A x⁰ on class true, g¹ = Aᵀ 1{g⁰ > 0} back on class false, one matrix in both orientations and a step gate that is not pseudo-Lipschitz. g¹ is a MatMul G-var whose BP-like Z has mean 0, yet realLimit ρ of the class-false average of g¹ is (ρ_true/ρ_false)/√(2π) at every ρ > 0 (the Ż term), and on every balanced box the average is within ε of (n_true/n_false)/√(2π) except with probability ≤ K (min n)⁻ˢ.
+    Used by: Non-vacuity witness for vardim_borel_local_rate and vardim_borel_balanced_rate; no rule consumes it.. -/
+def vardim_borel_witness_identity : Prop :=
+  VardimRate.transposeSpec.inputClass 0 = false ∧ VardimRate.transposeSpec.outputClass 0 = true ∧ VardimRate.transposeSpec.inputClass 1 = true ∧
+    VardimRate.transposeSpec.outputClass 1 = false ∧ VardimRate.transposeSpec.mat 0 = VardimRate.transposeSpec.mat 1 ∧ VardimRate.transposeSpec.tr 0 = false ∧ VardimRate.transposeSpec.tr 1 = true ∧
+    (∀ k, VardimRate.transposeSpec.σ k = 1) ∧ VardimRate.transposeSpec.φ = (fun k _ => VardimRate.stepGate k) ∧
+    VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
+    (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧
+    (∀ ρ : Bool → ℝ, (∀ b, 0 < ρ b) →
+      VardimRate.transposeSpec.realLimit ρ false (fun u : Fin 2 → ℝ => u 1) = ρ true / ρ false / Real.sqrt (2 * Real.pi)) ∧
+    ∀ (R ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : Bool → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+      VardimReal.law VardimRate.transposeSpec n {W | ε ≤ |VardimRate.executedAverage VardimRate.transposeSpec n false (fun u : Fin 2 → ℝ => u 1) W -
+        (n true : ℝ) / n false / Real.sqrt (2 * Real.pi)|} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
 
 end TensorEngine
