@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/BPLikePlus.lean. -/
 import TensorEngine.Proofs.Programs.BPLikePlus.Square
 import TensorEngine.Proofs.Programs.BPLikePlus.SquareWitness
+import TensorEngine.Proofs.Programs.BPLikePlus.VarDimAS
 open MeasureTheory
 open scoped MatrixOrder
 
@@ -75,5 +76,57 @@ def netsor_bplike_plus_witness_identity : Prop :=
   α 0 = 2 ∧ α 2 = 18 ∧
   Rate.CvI.{0} Rate.InvSqRate (fun n => Programs.IV.ivLaw 1 n μ S) (fun n q => moment n q 0) 2 ∧
   Rate.CvI.{0} Rate.InvSqRate (fun n => Programs.IV.ivLaw 1 n μ S) (fun n q => moment n q 2) 18
+
+/-- Corrected pseudo-Lipschitz VarDim NETSOR⊤⁺ (TP3 [A:366-379]) with Gaussian initial vectors per class (TP2 [F:511-517]), jointly pseudo-Lipschitz input and moment maps including the terminal moment, and no rank hypothesis; errata 9a#16 / 9a#22 reach the VarDim theorems through their single-class case. Only proportional schedules n_c(m)/m → ρ_c > 0 are proved, not general n, m → ∞. Weights are iid N(0, 1), executed with factor σ_k/√n_source in both orientations; the limit carries this through hatScale = ρ_in/ρ_source (σ_{W⊤}² = ρσ_W² [A:314]) and the Ż factor aspect⁻¹ = ρ_in/ρ_out. Jointly pseudo-Lipschitz tests of a class row with the computed moments, and every computed moment, have O(m⁻²) bad-event probabilities under the joint sample law and converge almost surely under every coupling. Scalar compositions (Nonlin⁺ on scalars) enter only through ψ-register moments. Tests jointly pseudo-Lipschitz in parameters Θ_m external to the test (any almost surely convergent sequence, not a program C-var) also converge almost surely. The limit is the frozen recursion read through the classwise affine decoding of the initial block (identified with TP3's Z by class_zdot_identification). Initial scalars and tests spanning different classes are outside its scope.
+    Used by: No rule consumes this claim. -/
+def cdc_plus_initial_master_as_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T : ℕ}
+    (E : VardimReal.ClassSeeds S D T) (ρ : C → ℝ) {L : ℝ} {p : ℕ},
+    VardimReal.FeedbackPLProgram E.body T L p → E.body.MomentPL T → (∀ c, 0 < ρ c) →
+    ∀ (n : ℕ → C → ℕ), (∀ c, Filter.Tendsto (fun m => (n m c : ℝ) / m) Filter.atTop (nhds (ρ c))) →
+    let α := E.encoded.alpha ρ
+    let lim := fun (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) =>
+      ∫ h, f (fun b => α b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T)
+    (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+      Rate.CvI Rate.InvSqRate (fun m => E.sampleLaw (n m)) (fun m q => E.average (n m) q c f) (lim c f)) ∧
+    (∀ b ≤ T, Rate.CvI Rate.InvSqRate (fun m => E.sampleLaw (n m)) (fun m q => E.moment (n m) q b) (α b)) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m)),
+      (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
+      (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+        ∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => E.average (n m) (q m ω) c f) Filter.atTop (nhds (lim c f))) ∧
+      (∀ᵐ ω ∂Pr, ∀ b ≤ T, Filter.Tendsto (fun m => E.moment (n m) (q m ω) b) Filter.atTop (nhds (α b))) ∧
+      ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ),
+        (∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => Θ m ω) Filter.atTop (nhds Θ₀)) →
+        ∀ (c : C) (f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.ParamRowPL f →
+          ∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => E.average (n m) (q m ω) c (f (Θ m ω))) Filter.atTop
+            (nhds (lim c (f Θ₀)))
+
+/-- Corrected BP-like VarDim NETSOR⊤⁺ (TP2 [F:577-636]; erratum 9a#22 reaches it through the single-class case) under the hypotheses of cdc_bplike_plus_master_real_ratios, on proportional schedules n_c(m)/m → ρ_c > 0 only, not general n, m → ∞; weight scaling as in cdc_plus_initial_master_as. Scalar compositions enter only through ψ-register moments. The class row laws are TP2's Gaussians N(μ^𝔠, Σ^𝔠) with the extended covariance, and each computed moment is its expectation under its class law. Jointly pseudo-Lipschitz tests of a class row with the computed moments, and every computed moment, have O(m⁻²) bad-event probabilities and converge almost surely under every coupling, as do tests jointly pseudo-Lipschitz in almost surely convergent parameters external to the test. Initial scalars and tests spanning different classes are outside its scope.
+    Used by: No rule consumes this claim. -/
+def cdc_bplike_plus_master_as_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T : ℕ}
+    (E : VardimReal.ClassSeeds S D T) (ρ : C → ℝ) {L : ℝ} {p : ℕ},
+    VardimReal.FeedbackPLProgram E.body T L p → E.body.MomentPL T → (∀ c, 0 < ρ c) →
+    ∀ (rd : Fin S.M → Bool), E.BPLike rd →
+    ∀ (n : ℕ → C → ℕ), (∀ c, Filter.Tendsto (fun m => (n m c : ℝ) / m) Filter.atTop (nhds (ρ c))) →
+    let α := E.encoded.alpha ρ
+    E.Covariance ρ ∧
+    (∀ (b : ℕ) (hb : b ≤ T), α b = ∫ u : Fin T → ℝ,
+      E.body.ψ b (fun j : Fin b => α j) (fun i => u (Fin.castLE hb i)) ∂(E.rowLaw ρ (S.momentClass b))) ∧
+    (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+      Rate.CvI Rate.InvSqRate (fun m => E.sampleLaw (n m)) (fun m q => E.average (n m) q c f)
+        (∫ u : Fin T → ℝ, f (fun b : Fin T => α b) u ∂(E.rowLaw ρ c))) ∧
+    (∀ b ≤ T, Rate.CvI Rate.InvSqRate (fun m => E.sampleLaw (n m)) (fun m q => E.moment (n m) q b) (α b)) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m)),
+      (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
+      (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+        ∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => E.average (n m) (q m ω) c f) Filter.atTop
+          (nhds (∫ u : Fin T → ℝ, f (fun b : Fin T => α b) u ∂(E.rowLaw ρ c)))) ∧
+      (∀ᵐ ω ∂Pr, ∀ b ≤ T, Filter.Tendsto (fun m => E.moment (n m) (q m ω) b) Filter.atTop (nhds (α b))) ∧
+      ∀ {l : ℕ} (Θ : ℕ → Ω → Fin l → ℝ) (Θ₀ : Fin l → ℝ),
+        (∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => Θ m ω) Filter.atTop (nhds Θ₀)) →
+        ∀ (c : C) (f : (Fin l → ℝ) → (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.ParamRowPL f →
+          ∀ᵐ ω ∂Pr, Filter.Tendsto (fun m => E.average (n m) (q m ω) c (f (Θ m ω))) Filter.atTop
+            (nhds (∫ u : Fin T → ℝ, f Θ₀ (fun b : Fin T => α b) u ∂(E.rowLaw ρ c)))
 
 end TensorEngine

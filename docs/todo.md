@@ -93,8 +93,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - limit identifications (G5a, G1, G10): TP3 Borel Z with initial vectors 𝒱, TP4b Def 2.6.5's uniqueness in law
     (Lean's ket satisfies its clauses);
   - test modes for Borel polynomially bounded φ and tests ([X:79-85], G6);
-  - TP2 ⁺ / VarDim⁺ with PL ψ (G2⁺, G9, G1 at VarDim): a.s. with Gaussian 𝒱, input C-vars and external parameters,
-    TP3 VarDim Ż for local feedback and 𝒱 (G3), feedback a.s. beyond proportional schedules;
+  - VarDim⁺ beyond proportional schedules (G9) and internal C-var parameters at VarDim (G1);
   - one clipping proof: `OuterAS/Clipping` still proves P71 Lemma 8 apart from `ClipMom`.
   Open in mathematics: non-PL VarDim (P76 at rectangular widths), P72 Prop 20 (shared innovations on the profile
   lattice). → `cloud_leads/136.md`

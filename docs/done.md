@@ -2300,6 +2300,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   missing 𝒱 ⟂ 𝒲 is needed (`master_initial_dependent_witness`, tp4 9a#20).
 - **R3 G6 (task 136).** TP3's modes for Borel tests (`netsor_measurable_modes`, `_quad_modes`, `netsor_pl_poly_modes`);
   `RowModel` takes its test class.
+- **VarDim⁺ a.s. and Ż (task 136, G2⁺/G3/G9, 2026-12-05).** VarDim⁺ a.s. with Gaussian 𝒱 on proportional schedules (`cdc_plus_initial_master_as`, `cdc_bplike_plus_master_as`); VarDim Ż for local feedback and 𝒱 (`local_feedback_zdot_identification`, `class_zdot_identification`).
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
