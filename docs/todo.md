@@ -920,6 +920,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Graph-API buffers carry no init provenance (only a traced module's are fixed: `Graph.fixed_buffers`).
   - attnres's push: `depth_read` is not odd in its partial-sum input, so later sublayers are top under every flip.
   - `_sets` tries singletons and the outermost set only; an odd subset beside an even branch is not tried.
+  - Draw independence across a flipped set and its layer copies is stated (`certified mean-zero writes`): decide it
+    with the draws core (`verified-core-draws`) once it lands.
   Zoo sweep blockers (stack, 231 runs, 162 ran; each a missing piece, none a `limit_reference` verdict):
   - G10 width-growing graph inputs (14): hdit `fourier` (adam, sgd), `lookup_mlp*` and `prenorm_attention_block` `x`
     refused at `program.py` (no particle draw for an input with a width-growing dim);

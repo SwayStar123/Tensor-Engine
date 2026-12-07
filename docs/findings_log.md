@@ -9,8 +9,8 @@ The verified core certifies a write mean zero at init when the joint sign flip o
 negates it and leaves the stream input and the earlier layers' state unchanged (`certify_integral_given`). It certifies
 every residual write of the deep, hdit and post_norm grid graphs, but no write of a release model:
 - Llama is traced along width only: it has no stream over depth, so nothing is read as mean zero over depth.
-- DeepSeek: its balance-bias buffers are now fixed at init (`Graph.fixed_buffers`: equal under two seeds, no shared
-  storage, never written by a forward). Its attention writes still fail totality: keymask emits -inf, and the MoE
+- DeepSeek: its balance-bias buffers are now fixed at init (`Graph.fixed_buffers`: no traced run and no `Traced.init_`
+  writes them, so they are independent of init_'s fresh draws). Its attention writes still fail totality: keymask emits -inf, and the MoE
   route normalises at eps = 0 over scores whose executed floor is only nonnegative. The MoE writes have no exact
   linear own rule, so they are stated before the parity is asked.
 - attnres's push: `depth_read` is not odd in its partial-sum input, so the sublayers after the first are of unknown
