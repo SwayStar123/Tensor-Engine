@@ -32,8 +32,8 @@ from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Decided,
+                           Decision, JointLaw, Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -153,6 +153,15 @@ INTEGRABLE_READ = Stated(
     "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient), and a rule that is linear in the "
     "gradient (SGD) sized from the bulk over-steps those heads. At a width-free mean square the norm keeps its eps: "
     "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges")
+
+
+CONTRACTION_PREMISE = Stated(
+    "erasure within its contraction",
+    "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
+    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: the graph derives it only for a "
+    "unit-L2 key (not through a stream start or a unit-scaled op) and no write strength or one an activation capped "
+    "in [0, 1] (`_erasure_contracts`, before the unit gauge's constant on that activation)",
+    consequence=("delta_rule_contraction",))
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
@@ -396,22 +405,24 @@ def _upstream(tensor: Tensor, fact):
                  if (found := _upstream(producer.inputs[index], fact)) is not None), None)
 
 
-def _kept(op) -> tuple[int, ...]:
+def _kept(op, unit_scaled: bool = False) -> tuple[int, ...]:
     """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
-    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    first (each block replaces the stream with its output, `GraphModel._walk`); ``unit_scaled``: none either for an op
+    unit scaling rescales (`unit_constant`), for a value read at its exact size."""
     from . import of
     primitive = of(op)
-    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+    stops = primitive.stream_role is not None or unit_scaled and primitive.unit_constant
+    return () if stops else primitive.value_preserving_inputs(op)
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
-    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
-    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
+    """The tensor whose values ``tensor`` holds at their exact size, followed up value-preserving primitive rules (`_kept`,
+    not through a unit-scaled op), the root coordinate each of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
     gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
     on the path has no exact map (not guessed)."""
     from . import of
     path = []
-    while tensor.producer is not None and (kept := _kept(tensor.producer)):
+    while tensor.producer is not None and (kept := _kept(tensor.producer, unit_scaled=True)):
         path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
     held, passes = coordinates.source(tensor.name, tensor.dims), True
@@ -551,9 +562,17 @@ class DeltaRule(Primitive):
                    and bool(laws["decay"].fan_ins))
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
+                + ((CONTRACTION_PREMISE,) if op.attrs["erase"] and not _erasure_contracts(op) else ())
                 + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
                 + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
                 + ((CHANNEL_COUPLING,) if coupled else ()))
+
+    def decided(self, op, assumptions=None):
+        if not (op.attrs["erase"] and _erasure_contracts(op)):
+            return ()
+        beta = "no write strength" if "beta" not in op.attrs["slots"] else "a write strength in [0, 1]"
+        return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
+                        f"{op.output.name}: a unit-L2 key (||k||^2 <= 1) and {beta}: 0 <= beta ||k||^2 <= 1"),)
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
