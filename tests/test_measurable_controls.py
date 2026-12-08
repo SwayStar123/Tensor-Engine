@@ -136,6 +136,39 @@ def test_a_stream_start_read_after_its_block_is_its_final_stream():
     assert ratios[0] > 5 and ratios[1] > 3 * ratios[0], ratios      # coherent: ~n
 
 
+def _stream_loss(read_start: bool):
+    """A stream s with its write W norm(s) and update h, the loss on s or on h."""
+    from tensor_engine import Mono
+    from tensor_engine.graph import Graph
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "A", depth=Mono.of(depth=1))
+    h = g.residual(s, g.linear(g.norm(s, "n1", gain=False), d, "W"), "res", scale=Mono.of(depth=-1))
+    g.loss(s if read_start else h, CROSS_ENTROPY)
+    return g
+
+
+def test_a_loss_on_a_stream_start_is_its_final_stream():
+    """`GraphModel` returns a loss on the stream start after every layer ran: the final stream h. The engine reads the
+    executed graph (`Graph.executed` rewrites the loss too): the block's weight is live and the rules equal h's."""
+    from dataclasses import fields
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    late, final = (_stream_loss(read) for read in (True, False))
+    d_late, d_final = derive_for(late, ADAM), derive_for(final, ADAM)
+    read = [{name: [(f.name, getattr(r, f.name)) for f in fields(r) if f.name != "param"] for name, r in d.params.items()}
+            for d in (d_late, d_final)]
+    assert "W" in d_late.params and read[0] == read[1]
+    shape = Shape({"in": 8, "d": 64, "out": 8}, AxisRatios({}), {"A": 3})
+    torch.manual_seed(0)
+    m = GraphModel(late, d_late, parameterize(d_late, ADAM), shape).double()
+    with torch.no_grad():
+        (logits,), rec = m(None, inputs={k: v.double() for k, v in _inputs(late, shape, 8, 4).items()}, record=True)
+    assert torch.equal(logits, rec["res"][-1])
+
+
 def _read_past_bias(biased: bool, n: int, seeds: range):
     """x -> W1 (+ b, zero-init, if ``biased``) -> W2, its derivation and the executed ms(W2 h) over the CLT reading
     k^2 s^2 n ms(h), pooled over seeds, after the bias steps once along its gradient (W2^T g summed over the batch) to
