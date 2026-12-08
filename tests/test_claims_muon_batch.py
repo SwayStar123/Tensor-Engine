@@ -451,7 +451,7 @@ def test_tau_condition_is_needed_at_eps0_zero():
         nets = [_net(width, gen) for _ in range(count)]
         for e in (0.0, 1000.0):
             outs = np.array([_train_shipped_mlp(g0, v0, w, 1, act=lambda x: x, loss=lambda f: 0.5 * f ** 2, eps0=e,
-                                            mu=0.0, eta=0.0)[0] for g0, v0, w in nets])
+                                            mu=0.0, eta=0.0) for g0, v0, w in nets])
             rms[width, e] = float(np.sqrt(np.mean(outs[:, 1] ** 2)))
             update[width, e] = float(np.sqrt(np.mean((outs[:, 1] - outs[:, 0]) ** 2)))
             if e == 0.0:
