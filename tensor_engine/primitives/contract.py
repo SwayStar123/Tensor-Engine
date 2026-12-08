@@ -10,6 +10,7 @@ import numpy as np
 from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence, Stated)
+from ..checks import Passed
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -33,7 +34,7 @@ def _coherent(op, assumptions) -> bool:
                                             and rules.coherent_size(op, assumptions) == semantics.quantity(OVER, op))
 
 
-def _distinct_sources(facts, op) -> bool:
+def _distinct_sources(facts, op) -> Passed:
     """Whether the operands' rows share no random source beyond their common upstream (else
     `CONTRACT_FORWARD_PRODUCT_LAW` stays stated): every op reached from one operand only whose weight is unknown at
     init (`unknown_value`: drawn, traced or pretrained) uses a random draw its input is independent of

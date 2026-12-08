@@ -33,6 +33,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import provenance
+from .checks import Passed
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
@@ -277,13 +278,13 @@ def independent_of_weight(facts: Facts, op: Op) -> bool:
     return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
 
 
-def independent_where_read(facts: Facts, op: Op) -> bool:
+def independent_where_read(facts: Facts, op: Op) -> Passed:
     """`independent_of_weight`, its input not grown (`Facts.grown`): a grown input is built through the weight's
     transpose where the rules read it."""
     return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
 
 
-def symmetric_input(facts: Facts, op: Op) -> bool:
+def symmetric_input(facts: Facts, op: Op) -> Passed:
     """The op's input is symmetric entry by entry (`Facts.symmetric`) and not grown: a grown part (a bias) may shift
     it."""
     return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])
