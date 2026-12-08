@@ -108,16 +108,11 @@ def _exact(value):
     raise _Unkeyable(value)
 
 
-_memoized_state = None      # `provenance.memoized_state`, bound on first use (provenance imports this module)
-
-
 def token(assumptions) -> tuple:
     """The object whose id stands for ``assumptions`` in memo keys: one per representation (`_exact`) and enclosing
     `provenance.memoized` state object, kept alive by the scope (outside one: one per call)."""
-    global _memoized_state
-    if _memoized_state is None:
-        from .provenance import memoized_state as _memoized_state
-    maps, state = _TOKENS.get(), _memoized_state()
+    from .provenance import memoized_state     # cycle: provenance imports this module
+    maps, state = _TOKENS.get(), memoized_state()
     if maps is None:
         return state, assumptions
     by_id, by_value = maps

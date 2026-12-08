@@ -11,6 +11,7 @@ import math
 import numpy as np
 from scipy.integrate import quad
 
+from .fingerprint import memo
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
@@ -143,7 +144,7 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
 # (reading, activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
 # of the objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry
 # activation's repeated `act_corr` / `act_corr_map` reading is integrated once
-_CORRELATIONS: dict = {}
+_CORRELATIONS: dict = memo({})
 
 
 def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):

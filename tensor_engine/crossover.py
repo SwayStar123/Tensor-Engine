@@ -417,12 +417,18 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
 class Rise:
     """A factor at most 1 that op ``op``'s rules read at its asymptote 1 (``stated``, with its closed form
     `Stated.rise`): at a finite size the changes resting on it sit below the rules by the factor, so they rise toward
-    them as it grows (by at most it only where its statement derives every part it reads at 1). ``degrees``: the
-    degrees in the gradient of the trained updates upstream of a tensor (a factor the gradient carries enters an
-    update that often)."""
+    them as it grows (by at most it only where its statement derives every part it reads at 1). ``gradient_degrees``:
+    each trained parameter's update degrees in the gradient (a factor the gradient carries enters an update that
+    often)."""
     stated: Stated
     op: Op = field(compare=False)
-    degrees: Callable[[Tensor], frozenset[int]] = field(compare=False)
+    gradient_degrees: dict[str, frozenset[int]] = field(compare=False)
+
+    def degrees(self, t: Tensor) -> frozenset[int]:
+        """The degrees in the gradient of the trained updates upstream of ``t``."""
+        from .solve import upstream_params      # cycle: solve imports this module
+        return frozenset().union(*(self.gradient_degrees[name] for name in upstream_params([t])
+                                   if name in self.gradient_degrees))
 
     def factor(self, size: Callable[[Dim | Mono], float], uses: int) -> float:
         """Its value with ``uses`` positions per step and ``size`` a dim's size (a `Mono`'s: its factor over the

@@ -3,6 +3,7 @@ so unions and tests cost word operations instead of a walk over every key (`prov
 A mask means something only against the registry that made it: never persist a raw mask (pickle by keys)."""
 from __future__ import annotations
 
+from .fingerprint import memo
 from .fork_locks import fork_held
 
 _LOCK = fork_held()     # every registry's first registration of a key
@@ -12,6 +13,7 @@ class Registry:
     """``mark``: a predicate on keys; ``marked`` is the mask of the registered keys it holds for."""
 
     def __init__(self, mark=None):
+        memo(self)      # its numbering never changes a result (`fingerprint`)
         self.bits: dict = {}
         self.keys: list = []
         self.mark = mark

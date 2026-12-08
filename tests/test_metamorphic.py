@@ -401,7 +401,7 @@ def test_cancelling_writes_witness_no_non_lazy_read_downstream():
     assert max(moved) > 1e-3, moved                     # the auxiliary loss trains the last block's writer
     (read_before,), (read_after,) = before["read"], after["read"]
     assert (read_after - read_before).abs().max().item() < 1e-12 * max(moved)     # the writes cancel at the read
-    built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+    built = d.desiderata_built
     assert not [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
     (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
     assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
@@ -456,7 +456,7 @@ def _writes(kind: str):
 
 def _read_rows(g):
     d = derive_for(g, ADAM)
-    built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+    built = d.desiderata_built
     return d, [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
 
 

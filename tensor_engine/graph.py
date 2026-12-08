@@ -27,6 +27,7 @@ from typing import Any, Union
 from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
+from .fingerprint import memo
 from .norm_ball import NormBall, is_column_lookup
 from .objectives import Objective
 
@@ -429,7 +430,7 @@ def use_batch(op: Op) -> Mono:
     return batch_factor(op.attrs.get("uses", ONE), op.attrs.get("use_batch"), op.output.name)
 
 
-_CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
+_CANONICAL = memo(weakref.WeakKeyDictionary())      # graph -> (its content key, its `Graph.canonical_classes`)
 
 
 class Graph:

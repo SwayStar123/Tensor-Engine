@@ -485,8 +485,7 @@ class Derivation(DesiderataReport):
     ray_binding: list[RayBinding] = field(default_factory=list, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
-    desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
-    desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
+    desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
@@ -4285,17 +4284,13 @@ def _state_consumer_sums(d: Derivation) -> None:
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
     """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the
     trained updates' degrees in the gradient."""
-    by_param = {name: {grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades}
+    by_param = {name: frozenset(grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades)
                 for name, p in graph.params.items() if p.trainable}
-
-    def degrees(t: Tensor) -> frozenset[int]:
-        return frozenset().union(*(by_param[name] for name in upstream_params([t]) if name in by_param))
-
     found, facts = [], measurable.analyse(graph)
     for op in graph.ops:
         capture = d.capture.get(op.param.name) if op.param is not None else None
         stated = measurable.stated(op, facts, d.assumptions) + (capture.stated if capture is not None else ())
-        found += [Rise(s, op, degrees) for s in dict.fromkeys(stated) if s.rise is not None]
+        found += [Rise(s, op, by_param) for s in dict.fromkeys(stated) if s.rise is not None]
     return tuple(found)
 
 
@@ -5882,7 +5877,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                                      for axis, found in probe_bound.items()})
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
-    derivation.desiderata_builder = desiderata
+    derivation.desiderata_built = desiderata()
     derivation.pruning = desiderata_build().pruning
     derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met
     if not couplings:

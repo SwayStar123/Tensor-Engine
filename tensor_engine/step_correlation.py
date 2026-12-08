@@ -23,6 +23,7 @@ from typing import Callable
 import numpy as np
 import torch
 
+from .fingerprint import memo
 from .linear_filter import Filter
 
 
@@ -188,7 +189,7 @@ class MeasuredMapView:
         return self.base(rho) + np.sign(rho) * np.interp(np.abs(rho), self.knots, self.shift)
 
 
-_MEASURED: dict = {}
+_MEASURED: dict = memo({})
 
 
 def measured_map(transform, rows: int, cols: int) -> MeasuredMap | None:

@@ -15,6 +15,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from . import dataflow
+from .fingerprint import memo
 from .graph import Graph, Op, Tensor, exact_count, least_count, selected_positions
 
 MAX_LISTED = 64     # positions a read set lists at most (beyond: which not determined)
@@ -201,7 +202,7 @@ class Extent(NamedTuple):
 
 
 NOT_DERIVED = Extent(None, None, False)
-_BUILDING: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_BUILDING: weakref.WeakKeyDictionary = memo(weakref.WeakKeyDictionary())
 
 
 def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:

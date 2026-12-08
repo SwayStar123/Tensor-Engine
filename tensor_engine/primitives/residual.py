@@ -11,6 +11,7 @@ import weakref
 
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
+from ..fingerprint import memo
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -29,7 +30,7 @@ from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTI
 from .base import ForwardSum, forward_accumulation
 
 
-_KEY_AXES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()   # by residual output: its operands' `key_axis`
+_KEY_AXES: weakref.WeakKeyDictionary = memo(weakref.WeakKeyDictionary())   # by residual output: its operands' `key_axis`
 
 
 def _floored_end(branch):

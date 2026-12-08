@@ -13,9 +13,11 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
+from types import SimpleNamespace
 from typing import Iterable, Mapping, Union
 
 from . import certified
+from .fingerprint import memo
 from .fork_locks import fork_held
 from .errors import DerivationError, OpenBranchConstants, ScaleTooComplex, SearchExhausted
 
@@ -126,7 +128,7 @@ _STEPS: ContextVar[_Steps | None] = ContextVar("steps", default=None)
 def _counter() -> _Steps:
     counter = _STEPS.get()
     if counter is None:
-        counter = _Steps()
+        counter = memo(_Steps())    # a budget reads differences of ``taken``, never its value
         _STEPS.set(counter)
     return counter
 
@@ -892,15 +894,13 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
     return None
 
 
-# Row sets with no positive ray, each the support of a Gordan certificate (`_positive_ray`) as its rows' ids
-# (`_ROW_IDS`, by their powers as integers: set tests on ints, not on monomials), keyed by one of its rows: a set of
-# rows holding one has no ray either (exact; cleared past the cap, a memo only)
-_EMPTY_CONES: dict[int, list[frozenset[int]]] = {}
-_ROW_IDS: dict[tuple, int] = {}       # cleared with the sets, past four times their cap
-_EMPTY_CONES_HELD = 0           # the sets held
+# Row sets with no positive ray, each the support of a Gordan certificate (`_positive_ray`), keyed by one of its rows: a
+# set of rows holding one has no ray either (exact; a memo only). cones: the sets, as row ids (rows by their powers as
+# integers: set tests on ints, not on monomials); ids: those ids (cleared with the sets, past four times the cap); held:
+# the sets held; generation: the clears so far (a certificate is published only in the generation its ids were looked
+# up in: a clear reuses ids)
+_EMPTY = memo(SimpleNamespace(cones={}, ids={}, held=0, generation=0))
 _EMPTY_CONES_CAP = 1 << 16
-# the clears so far: a certificate is published only in the generation its ids were looked up in (a clear reuses ids)
-_EMPTY_CONES_GENERATION = 0
 _EMPTY_CONES_LOCK = fork_held()     # a clear, a lookup and a publication are each atomic
 
 
@@ -913,18 +913,17 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     if not rows:
         return {}
     axes = sorted({a for r in rows for a in r.axes})
-    global _EMPTY_CONES_HELD, _EMPTY_CONES_GENERATION
     with _EMPTY_CONES_LOCK:
-        if _EMPTY_CONES_HELD > _EMPTY_CONES_CAP or len(_ROW_IDS) > 4 * _EMPTY_CONES_CAP:
-            _EMPTY_CONES.clear()
-            _ROW_IDS.clear()
-            _EMPTY_CONES_HELD = 0
-            _EMPTY_CONES_GENERATION += 1
-        generation = _EMPTY_CONES_GENERATION
-        ids = [_ROW_IDS.setdefault(tuple((a, x.numerator, x.denominator) for a, x in r._powers), len(_ROW_IDS))
+        if _EMPTY.held > _EMPTY_CONES_CAP or len(_EMPTY.ids) > 4 * _EMPTY_CONES_CAP:
+            _EMPTY.cones.clear()
+            _EMPTY.ids.clear()
+            _EMPTY.held = 0
+            _EMPTY.generation += 1
+        generation = _EMPTY.generation
+        ids = [_EMPTY.ids.setdefault(tuple((a, x.numerator, x.denominator) for a, x in r._powers), len(_EMPTY.ids))
                for r in rows]
         held = set(ids)
-        if any(cone <= held for r in held for cone in _EMPTY_CONES.get(r, ())):
+        if any(cone <= held for r in held for cone in _EMPTY.cones.get(r, ())):
             return None
     n, m = len(axes), len(rows)
     scale = lcm(*(p.denominator for r in rows for _, p in r._powers))
@@ -963,9 +962,9 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
     if not y or any(sum(ints[i][j] * v for i, v in y.items()) > 0 for j in range(n)):
         raise ArithmeticError(f"the ray search over {rows} found neither a ray nor a certificate")
     with _EMPTY_CONES_LOCK:
-        if generation == _EMPTY_CONES_GENERATION:
-            _EMPTY_CONES.setdefault(ids[max(y)], []).append(frozenset(ids[i] for i in y))
-            _EMPTY_CONES_HELD += 1
+        if generation == _EMPTY.generation:
+            _EMPTY.cones.setdefault(ids[max(y)], []).append(frozenset(ids[i] for i in y))
+            _EMPTY.held += 1
     return None
 
 

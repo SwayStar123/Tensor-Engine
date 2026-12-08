@@ -11,6 +11,7 @@ from math import lcm
 import highspy
 import numpy as np
 
+from .fingerprint import memo
 from .checks import Passed
 
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
@@ -697,7 +698,7 @@ class Polyhedron:
         return Result("optimal", -float(model.getInfo().objective_function_value), np.array(solution.col_value), dual)
 
 
-_thread = threading.local()
+_thread = memo(threading.local())
 
 
 def _one_shot() -> highspy.Highs:

@@ -20,6 +20,7 @@ from typing import Callable, Mapping
 import torch
 import torch.nn.functional as F
 
+from .fingerprint import memo
 from .activations import function, resolve, torch_functions
 from .errors import UnsupportedMeasurementError
 from .primitives.rope import ROPE_BASE
@@ -528,7 +529,7 @@ def replayed(m, tokens: torch.Tensor, time_first: bool) -> torch.Tensor:
     return out.T if time_first else out
 
 
-_REPLAYED: dict = {}        # (map, domain, table) -> the count a map replayed at an untraced size reaches
+_REPLAYED: dict = memo({})        # (map, domain, table) -> the count a map replayed at an untraced size reaches
 
 
 def _map(t, size_of: Callable):
