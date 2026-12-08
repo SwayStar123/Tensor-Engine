@@ -1,6 +1,5 @@
-/- The triangle inequality for `wasserstein` and `tensorWasserstein` (gluing lemma): a coupling of (μ, ρ) and one of
-   (ρ, ν) glue along ρ through the second coupling's conditional kernel (`Measure.condKernel`) into a coupling of
-   (μ, ν), whose cost Minkowski's inequality splits. -/
+/- The triangle inequality for `wasserstein` and `tensorWasserstein`, by gluing two couplings along the shared
+   marginal through `Measure.condKernel`. -/
 import Mathlib.Probability.Kernel.Disintegration.StandardBorel
 import TensorEngine.Proofs.Programs.OuterNG.PLWasserstein
 

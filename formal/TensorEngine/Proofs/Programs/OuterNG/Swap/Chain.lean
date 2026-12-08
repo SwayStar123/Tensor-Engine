@@ -1,8 +1,5 @@
-/- The rank-one swap chain. For rows u_β of A ∈ ℝ^{n×k}, independent w_β ~ ν_β ∈ 𝒞(m), z ~ N(0, I_k) and
-   g ~ N(0, I_n), `swapCouple` swaps the summands w_βu_β of Aᵀw one at a time for Gaussians and completes the result
-   to ξ ~ N(0, I_n) exactly, with ‖Aᵀw − Aᵀξ‖_p ≤ C·max_β‖u_β‖·n^δ (`swapCouple_lp`). Cf. the Lindeberg swap with
-   Gaussian smoothing of Fang–Koike–Su (arXiv:2609.11557, Thm 2.1, unrefereed preprint); here each swap is the exact
-   1-D quantile map of `Swap.Quantile`. -/
+/- The rank-one swap chain: `swapCouple` makes ξ ~ N(0, I_n) exactly with ‖Aᵀw − Aᵀξ‖_p ≤ C·max_β‖u_β‖·n^δ
+   (`swapCouple_lp`). Cf. Fang–Koike–Su (arXiv:2609.11557, Thm 2.1, unrefereed preprint). -/
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Complete
 import TensorEngine.Proofs.Programs.OuterNG.Swap.OneDim
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Potential
@@ -27,7 +24,7 @@ def swapChain (lam : ℝ) : {n : ℕ} → (Fin n → Measure ℝ) → (Fin n →
     swapStep (gram lam u n) (u (Fin.last n)) (swapMap (ν (Fin.last n)) (swapScale (gram lam u n) (u (Fin.last n))))
       (swapChain lam (Fin.init ν) (Fin.init u) (Fin.init w) G, w (Fin.last n))
 
-theorem gram_init {n : ℕ} (lam : ℝ) (u : Fin (n + 1) → Fin k → ℝ) {β : ℕ} (hβ : β ≤ n) :
+private theorem gram_init {n : ℕ} (lam : ℝ) (u : Fin (n + 1) → Fin k → ℝ) {β : ℕ} (hβ : β ≤ n) :
     gram lam (Fin.init u) β = gram lam u β := by
   simp only [gram, sum_filter, Fin.sum_univ_castSucc (f := fun γ : Fin (n + 1) =>
     if γ.val < β then vecMulVec (u γ) (u γ) else 0), Fin.val_castSucc, Fin.val_last, Fin.init]
@@ -78,7 +75,6 @@ private theorem measurable_swapStep_swapMap {α : Type*} [MeasurableSpace α] (�
   have hσ : Measurable fun x => swapScale (V x) (u x) := hx.sqrt.inv
   exact hG.add (((measurable_swapMap.comp (hσ.prodMk (hcG.add ha))).sub hcG).smul hu)
 
-/-- The chain is jointly Borel in (lam, u, G₀, w). -/
 theorem measurable_swapChain : ∀ {n : ℕ} (ν : Fin n → Measure ℝ) [∀ β, IsProbabilityMeasure (ν β)],
     Measurable fun x : (ℝ × (Fin n → Fin k → ℝ)) × ((Fin k → ℝ) × (Fin n → ℝ)) =>
       swapChain x.1.1 ν x.1.2 x.2.2 x.2.1
@@ -151,7 +147,8 @@ private theorem eLpNorm_stepGap_le {V : Matrix (Fin k) (Fin k) ℝ} (hV : V.PosD
   set σ := swapScale V u
   set h : ℝ × ℝ → Fin k → ℝ := fun t => ((t.1 + t.2) - swapMap ν σ (t.1 + t.2)) • u
   have hQ : Measurable fun y => swapMap ν σ y := measurable_swapMap.comp (measurable_const.prodMk measurable_id)
-  have hh : Measurable h := ((measurable_fst.add measurable_snd).sub (hQ.comp (measurable_fst.add measurable_snd))).smul_const u
+  have hh : Measurable h :=
+    ((measurable_fst.add measurable_snd).sub (hQ.comp (measurable_fst.add measurable_snd))).smul_const u
   have hd : Measurable (stepDir V u ⬝ᵥ · : (Fin k → ℝ) → ℝ) := (continuous_const.dotProduct continuous_id).measurable
   have hc : Measurable fun p : (Fin k → ℝ) × ℝ => (stepDir V u ⬝ᵥ p.1, p.2) := hd.prodMap measurable_id
   have hlaw : ((NT.normal V).prod ν).map (fun p => (stepDir V u ⬝ᵥ p.1, p.2)) =
@@ -280,7 +277,8 @@ private theorem measurePreserving_reorder {n : ℕ} (ν : Fin n → Measure ℝ)
     rfl
   · rfl
 
-private theorem measurable_chainOut {n : ℕ} (ν : Fin n → Measure ℝ) [∀ β, IsProbabilityMeasure (ν β)] (lam : ℝ) (A : Matrix (Fin n) (Fin k) ℝ) :
+private theorem measurable_chainOut {n : ℕ} (ν : Fin n → Measure ℝ) [∀ β, IsProbabilityMeasure (ν β)] (lam : ℝ)
+    (A : Matrix (Fin n) (Fin k) ℝ) :
     Measurable fun q : ((Fin k → ℝ) × (Fin n → ℝ)) × (Fin n → ℝ) => (swapChain lam ν (fun β => A β) q.1.2 q.1.1, q.2) :=
   ((measurable_swapChain_at lam ν (fun β => A β)).comp measurable_fst).prodMk measurable_snd
 
@@ -294,13 +292,16 @@ theorem swapCouple_law {n : ℕ} (ν : Fin n → Measure ℝ) [∀ β, IsProbabi
   have hlam := swapReg_pos A
   have hr := measurePreserving_reorder ν hlam.le (k := k)
   rw [show swapCouple ν A = complete (swapReg A) A ∘
-      ((fun q : ((Fin k → ℝ) × (Fin n → ℝ)) × (Fin n → ℝ) => (swapChain (swapReg A) ν (fun β => A β) q.1.2 q.1.1, q.2)) ∘
+      ((fun q : ((Fin k → ℝ) × (Fin n → ℝ)) × (Fin n → ℝ) =>
+        (swapChain (swapReg A) ν (fun β => A β) q.1.2 q.1.1, q.2)) ∘
         fun x => ((Real.sqrt (swapReg A) • x.2.1, x.1), x.2.2)) from rfl,
     ← Measure.map_map (measurable_complete_at _ A) ((measurable_chainOut ν _ A).comp hr.measurable),
     ← Measure.map_map (measurable_chainOut ν _ A) hr.measurable, hr.map_eq,
-    show (fun q : ((Fin k → ℝ) × (Fin n → ℝ)) × (Fin n → ℝ) => (swapChain (swapReg A) ν (fun β => A β) q.1.2 q.1.1, q.2)) =
+    show (fun q : ((Fin k → ℝ) × (Fin n → ℝ)) × (Fin n → ℝ) =>
+        (swapChain (swapReg A) ν (fun β => A β) q.1.2 q.1.1, q.2)) =
       Prod.map (fun p : (Fin k → ℝ) × (Fin n → ℝ) => swapChain (swapReg A) ν (fun β => A β) p.2 p.1) id from rfl,
-    ← Measure.map_prod_map _ _ (measurable_swapChain_at _ ν (fun β => A β)) measurable_id, swapChain_law hlam, Measure.map_id,
+    ← Measure.map_prod_map _ _ (measurable_swapChain_at _ ν (fun β => A β)) measurable_id, swapChain_law hlam,
+    Measure.map_id,
     gram_full, complete_law hlam]
 
 private theorem eLpNorm_normal_id {c : ℝ} (hc : 0 ≤ c) (q : ℝ≥0∞) :
@@ -371,11 +372,10 @@ private theorem eLpNorm_swapCouple_le {n : ℕ} (ν : Fin n → Measure ℝ) [�
           ‖Real.sqrt lam‖ₑ * eLpNorm id q (stdPi k) := by gcongr
     _ = _ := by ring
 
-theorem measurable_swapReg {n : ℕ} : Measurable (swapReg : Matrix (Fin n) (Fin k) ℝ → ℝ) :=
+private theorem measurable_swapReg {n : ℕ} : Measurable (swapReg : Matrix (Fin n) (Fin k) ℝ → ℝ) :=
   Measurable.ite (measurableSet_singleton 0) measurable_const ((Finset.measurable_sum _ fun _ _ =>
     Finset.measurable_sum _ fun _ _ => Matrix.measurable_apply.pow_const 2).div_const _)
 
-/-- The coupling is jointly Borel in (A, w, z, g). -/
 theorem measurable_swapCouple {n : ℕ} (ν : Fin n → Measure ℝ) [∀ β, IsProbabilityMeasure (ν β)] :
     Measurable fun x : Matrix (Fin n) (Fin k) ℝ × ((Fin n → ℝ) × (Fin k → ℝ) × (Fin n → ℝ)) =>
       swapCouple ν x.1 x.2 := by
@@ -415,7 +415,8 @@ private theorem rpow_le_one_add {x a : ℝ} (hx : 0 ≤ x) (ha0 : 0 ≤ a) (ha1 
 
 /-- **Lemma AB.** One map, every p: with C = C(k, m, p, δ) uniform over n, A and the laws ν_β ∈ 𝒞(m),
     ξ = `swapCouple ν A (w, z, g)` is exactly N(0, I_n) under `swapLaw` and ‖Aᵀw − Aᵀξ‖_p ≤ C·M·n^δ for every
-    bound M ≥ max_β ‖u_β‖ on the rows. The law alone holds for any map such as (w, z, g) ↦ g; the bound is the content. -/
+    bound M ≥ max_β ‖u_β‖ on the rows. The law alone holds for any map such as (w, z, g) ↦ g; the bound is the
+    content. -/
 theorem swapCouple_lp (k : ℕ) (m : ℕ → ℝ) {p δ : ℝ} (hp : 1 ≤ p) (hδ : 0 < δ) :
     ∃ C : ℝ, ∀ (n : ℕ) (ν : Fin n → Measure ℝ), (∀ β, Std (ν β) ∧ InClass m (ν β)) →
       ∀ (A : Matrix (Fin n) (Fin k) ℝ) (M : ℝ), (∀ β, ‖A β‖ ≤ M) →
@@ -474,7 +475,8 @@ theorem swapCouple_lp (k : ℕ) (m : ℕ → ℝ) {p δ : ℝ} (hp : 1 ≤ p) (h
   -- per step: ‖u_β‖·D_p(ν_β, σ_β) ≤ M·C₁'·min(1, x_β)^{1−d}
   set x : Fin n → ℝ := fun β => A β ⬝ᵥ (gram lam (fun β => A β) β)⁻¹ *ᵥ A β
   have hx0 (β : Fin n) : 0 ≤ x β := gram_inv_nonneg hlam0 (fun β => A β) β (A β)
-  have hstep (β : Fin n) : ‖A β‖ₑ * eLpNorm (swapGap (ν β) (swapScale (gram lam (fun β => A β) β) (A β))) (ENNReal.ofReal p)
+  have hstep (β : Fin n) :
+      ‖A β‖ₑ * eLpNorm (swapGap (ν β) (swapScale (gram lam (fun β => A β) β) (A β))) (ENNReal.ofReal p)
       ((gaussianReal 0 1).prod (ν β)) ≤ ENNReal.ofReal (M * C₁' * min 1 (x β) ^ (1 - d)) := by
     by_cases hu : A β = 0
     · simp [hu]

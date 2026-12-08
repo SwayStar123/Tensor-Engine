@@ -1,8 +1,5 @@
-/- The 1-D displacement lemma of the S7 swap chain (plan §2.2, Lemma 2). For Y = σZ + w with w ~ ν ∈ 𝒞(m) and the
-   swap map Q = `swapMap ν σ` of `Swap.Quantile`, ‖Y − Q(Y)‖_p ≤ C·min(1, σ^{−2(1−δ)}) (`swap_displacement`).
-   On |Y| ≤ sT₁ the relative tail bound of `Swap.Mixture` and `quantile_displacement` give O((log σ)²/σ²); the rest
-   has probability σ^{−6N} (`mix_tail_abs`), paid by an AM–GM split against E|Y − Q(Y)|^{2N}, N = ⌈p⌉. Small σ is the
-   moment bound alone. Fang–Koike–Su (arXiv:2609.11557, Prop 2.1 at d = 1) give the sharp rate C_p/(σ² + 1). -/
+/- ‖Y − Q(Y)‖_p ≤ C·min(1, σ^{−2(1−δ)}) for Y = σZ + w, Q = `swapMap ν σ` (`swap_displacement`). Cf. Fang–Koike–Su
+   (arXiv:2609.11557, unrefereed), Prop 2.1 at d = 1: a W_p bound, ours since the 1-D quantile map is W_p-optimal. -/
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Mixture
 
 open MeasureTheory ProbabilityTheory Set Filter Topology
@@ -18,21 +15,21 @@ variable {ν : Measure ℝ} {σ : ℝ}
 /-- The displacement Y − Q(Y) of the swap map, as a function of (Z, w). -/
 def swapGap (ν : Measure ℝ) (σ : ℝ) (p : ℝ × ℝ) : ℝ := (σ * p.1 + p.2) - swapMap ν σ (σ * p.1 + p.2)
 
-theorem gaussQuantile_one_sub {u : ℝ} (hu : u ∈ Ioo (0 : ℝ) 1) : gaussQuantile (1 - u) = -gaussQuantile u := by
+private theorem gaussQuantile_one_sub {u : ℝ} (hu : u ∈ Ioo (0 : ℝ) 1) : gaussQuantile (1 - u) = -gaussQuantile u := by
   have h : 1 - u = normCdf (-gaussQuantile u) := by rw [normCdf_neg, normCdf_gaussQuantile hu]
   rw [h, gaussQuantile_normCdf]
 
 /-- A tail within a relative ½ of Φ̄(t), t ≥ 0, comes from a level u ∈ (0, 1). -/
-theorem mem_Ioo_of_tail {u t : ℝ} (ht : 0 ≤ t) (h : |(1 - u) / (1 - normCdf t) - 1| ≤ 1 / 2) :
+private theorem mem_Ioo_of_tail {u t : ℝ} (ht : 0 ≤ t) (h : |(1 - u) / (1 - normCdf t) - 1| ≤ 1 / 2) :
     u ∈ Ioo (0 : ℝ) 1 := by
   have hG : 0 < 1 - normCdf t := lt_of_lt_of_le (normPdf_pos _) (normPdf_le_one_sub_normCdf ht)
   have hG2 : 1 - normCdf t ≤ 1 / 2 := by linarith [normCdf_zero, strictMono_normCdf.monotone ht]
   rw [div_sub_one hG.ne', abs_div, abs_of_pos hG, div_le_iff₀ hG, abs_le] at h
   constructor <;> linarith [h.1, h.2]
 
-/-- **Good set** (plan §2.2 (h)): on |y| ≤ sT₁, relative tail bounds ε ≤ ½ for ν and its reflection put Q(y) within
+/-- **Good set**: on |y| ≤ sT₁, relative tail bounds ε ≤ ½ for ν and its reflection put Q(y) within
     s·2ε/φ(1) of y. -/
-theorem abs_sub_swapMap_le [IsProbabilityMeasure ν] (hσ : 0 < σ) {T₁ ε y : ℝ} (hε : ε ≤ 1 / 2)
+private theorem abs_sub_swapMap_le [IsProbabilityMeasure ν] (hσ : 0 < σ) {T₁ ε y : ℝ} (hε : ε ≤ 1 / 2)
     (hup : ∀ t ∈ Icc 0 T₁, |(1 - mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * t)) / (1 - normCdf t) - 1| ≤ ε)
     (hlo : ∀ t ∈ Icc 0 T₁,
       |(1 - mixCdf (ν.map fun x => -x) σ (Real.sqrt (σ ^ 2 + 1) * t)) / (1 - normCdf t) - 1| ≤ ε)
@@ -65,13 +62,13 @@ theorem abs_sub_swapMap_le [IsProbabilityMeasure ν] (hσ : 0 < σ) {T₁ ε y :
 /-! ### Moments -/
 
 /-- E|Z|^n for Z ~ N(0, 1). -/
-def gaussMom (n : ℕ) : ℝ := ∫ z, |z| ^ n ∂gaussianReal 0 1
+private def gaussMom (n : ℕ) : ℝ := ∫ z, |z| ^ n ∂gaussianReal 0 1
 
-theorem integrable_abs_pow_gaussianReal (v : NNReal) (n : ℕ) :
+private theorem integrable_abs_pow_gaussianReal (v : NNReal) (n : ℕ) :
     Integrable (fun z : ℝ => |z| ^ n) (gaussianReal 0 v) := by
   simpa using (memLp_id_gaussianReal' (μ := 0) (v := v) (n : ENNReal) (ENNReal.natCast_ne_top n)).integrable_norm_pow'
 
-theorem integral_abs_pow_gaussianReal {s : ℝ} (hs : 0 ≤ s) (n : ℕ) :
+private theorem integral_abs_pow_gaussianReal {s : ℝ} (hs : 0 ≤ s) (n : ℕ) :
     ∫ x, |x| ^ n ∂gaussianReal 0 (s ^ 2).toNNReal = s ^ n * gaussMom n := by
   have h := gaussianReal_map_const_mul (μ := 0) (v := 1) s
   rw [mul_zero, mul_one] at h
@@ -84,7 +81,7 @@ theorem integral_abs_pow_gaussianReal {s : ℝ} (hs : 0 ≤ s) (n : ℕ) :
   simp_rw [abs_mul, mul_pow, abs_of_nonneg hs]
   rw [integral_const_mul, gaussMom]
 
-theorem abs_add_add_pow_le (a b c : ℝ) (n : ℕ) : |a + b + c| ^ n ≤ 3 ^ n * (|a| ^ n + |b| ^ n + |c| ^ n) := by
+private theorem abs_add_add_pow_le (a b c : ℝ) (n : ℕ) : |a + b + c| ^ n ≤ 3 ^ n * (|a| ^ n + |b| ^ n + |c| ^ n) := by
   have h1 : |a + b + c| ≤ 3 * max |a| (max |b| |c|) := (abs_add_three a b c).trans (by
     have := le_max_left |a| (max |b| |c|)
     have := le_max_right |a| (max |b| |c|)
@@ -103,7 +100,7 @@ theorem abs_add_add_pow_le (a b c : ℝ) (n : ℕ) : |a + b + c| ^ n ≤ 3 ^ n *
     _ ≤ _ := mul_le_mul_of_nonneg_left h2 (by positivity)
 
 /-- E|Y − Q(Y)|^n ≤ 3^n(σ^n E|Z|^n + m_n + s^n E|Z|^n), since Q(Y) ~ N(0, s²) (`swapMap_law`). -/
-theorem moment_swapGap [IsProbabilityMeasure ν] {m : ℕ → ℝ} (hc : InClass m ν) (hσ : 0 < σ) (n : ℕ) :
+private theorem moment_swapGap [IsProbabilityMeasure ν] {m : ℕ → ℝ} (hc : InClass m ν) (hσ : 0 < σ) (n : ℕ) :
     Integrable (fun p => |swapGap ν σ p| ^ n) ((gaussianReal 0 1).prod ν) ∧
       ∫ p, |swapGap ν σ p| ^ n ∂(gaussianReal 0 1).prod ν ≤
         3 ^ n * (σ ^ n * gaussMom n + m n + Real.sqrt (σ ^ 2 + 1) ^ n * gaussMom n) := by
@@ -152,7 +149,7 @@ theorem moment_swapGap [IsProbabilityMeasure ν] {m : ℕ → ℝ} (hc : InClass
   exact (hc.mom n).2
 
 /-- P(|Y| > a) ≤ P(Y > a) + P(−Y ≥ a), the second through the reflected law ν ∘ (−·). -/
-theorem measureReal_abs_gt_le [IsProbabilityMeasure ν] (hσ : 0 < σ) (a : ℝ) :
+private theorem measureReal_abs_gt_le [IsProbabilityMeasure ν] (hσ : 0 < σ) (a : ℝ) :
     ((gaussianReal 0 1).prod ν).real {p | a < |σ * p.1 + p.2|} ≤
       (1 - mixCdf ν σ a) + (1 - mixCdf (ν.map fun x => -x) σ a) := by
   have hm : Measurable fun p : ℝ × ℝ => σ * p.1 + p.2 := by fun_prop
@@ -176,7 +173,7 @@ theorem measureReal_abs_gt_le [IsProbabilityMeasure ν] (hσ : 0 < σ) (a : ℝ)
   exact (measureReal_mono hsub).trans ((measureReal_union_le _ _).trans (by rw [h1, h2]))
 
 /-- ‖f‖_p ≤ A from E|f|^N ≤ A^N for an integer N ≥ p (probability space). -/
-theorem eLpNorm_le_of_integral_pow_le {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ]
+private theorem eLpNorm_le_of_integral_pow_le {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ]
     {f : α → ℝ} (hf : AEStronglyMeasurable f μ) {p : ℝ} {N : ℕ} (hN : 1 ≤ N) (hpN : p ≤ N)
     (hI : Integrable (fun x => |f x| ^ N) μ) {A : ℝ} (hA : 0 ≤ A) (h : ∫ x, |f x| ^ N ∂μ ≤ A ^ N) :
     eLpNorm f (ENNReal.ofReal p) μ ≤ ENNReal.ofReal A := by
@@ -195,9 +192,9 @@ theorem eLpNorm_le_of_integral_pow_le {α : Type*} [MeasurableSpace α] {μ : Me
 
 /-! ### Assembly -/
 
-/-- **Large σ** (plan §2.2 (h)): with the good-set error A ≤ β, a bad set of probability ≤ 2σ^{−6N} and σ^{−2} ≤ β,
+/-- **Large σ**: with the good-set error A ≤ β, a bad set of probability ≤ 2σ^{−6N} and σ^{−2} ≤ β,
     E|Y − Q(Y)|^N ≤ (2 + K)β^N; the bad set is paid by AM–GM against E|Y − Q(Y)|^{2N} at the level σ^{4N}. -/
-theorem integral_swapGap_pow_le [IsProbabilityMeasure ν] {m : ℕ → ℝ} (hc : InClass m ν) (hσ1 : 1 ≤ σ) (N : ℕ)
+private theorem integral_swapGap_pow_le [IsProbabilityMeasure ν] {m : ℕ → ℝ} (hc : InClass m ν) (hσ1 : 1 ≤ σ) (N : ℕ)
     {T₁ ε β : ℝ} (hε0 : 0 ≤ ε) (hε : ε ≤ 1 / 2)
     (hup : ∀ t ∈ Icc 0 T₁, |(1 - mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * t)) / (1 - normCdf t) - 1| ≤ ε)
     (hlo : ∀ t ∈ Icc 0 T₁,
@@ -289,7 +286,7 @@ theorem integral_swapGap_pow_le [IsProbabilityMeasure ν] {m : ℕ → ℝ} (hc 
     field_simp
   linarith
 
-/-- **1-D displacement** (plan §2.2, Lemma 2): uniformly over 𝒞(m) and σ > 0,
+/-- **1-D displacement**: uniformly over 𝒞(m) and σ > 0,
     ‖Y − Q(Y)‖_p ≤ C·min(1, σ^{−2(1−δ)}) for Y = σZ + w and Q = `swapMap ν σ`. -/
 theorem swap_displacement (m : ℕ → ℝ) {p δ : ℝ} (hp : 1 ≤ p) (hδ : δ ∈ Ioo 0 1) : ∃ C : ℝ, ∀ ν : Measure ℝ,
     Std ν → InClass m ν → ∀ σ : ℝ, 0 < σ →

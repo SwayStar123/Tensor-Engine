@@ -1,10 +1,5 @@
-/- The Gaussian-smoothed law of the S7 1-D lemma (plan §2.2 (b)–(f)). For w ~ ν ∈ 𝒞(m) (`Univ.Std`, `Univ.InClass m`),
-   Z ~ N(0,1) independent and σ > 0, Y = σZ + w (`smoothLaw`) has CDF F(y) = E Φ((y − w)/σ) (`mixCdf`). With s² = σ² + 1, the upper
-   tail of Y/s is relatively close to the Gaussian one on [0, T₁], T₁ = √(c·log σ):
-   |(1 − F(st))/Φ̄(t) − 1| ≤ B(log σ)²/σ³ (`mix_tail_rel`), through the density ratio of Y/s against φ, expanded to
-   second order in w (the variance cancels exactly, the third moment leaves σ⁻³); P(Y > sT₁) ≤ σ^{−k} for
-   T₁ = √(8k·log σ) (`mix_tail_abs`). Fang–Koike–Su (arXiv:2609.11557, Prop 2.1 at d = 1) give the sharp quantile
-   rate C_p/(σ² + 1) without the log. -/
+/- Tails of Y = σZ + w, w ~ ν ∈ 𝒞(m): with s² = σ² + 1, 1 − F(st) is within a relative B(log σ)²/σ³ of Φ̄(t) on
+   [0, √(c·log σ)] (`mix_tail_rel`), and P(Y > s√(8k·log σ)) ≤ σ^{−k} (`mix_tail_abs`). -/
 import TensorEngine.Proofs.ErfBridge.Erfc
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Quantile
 import TensorEngine.Proofs.Programs.Univ.Defs
@@ -37,10 +32,10 @@ theorem cdf_smoothLaw_eq [IsProbabilityMeasure ν] (hσ : 0 < σ) : ⇑(cdf (smo
   rw [integral_eq_lintegral_of_nonneg_ae (ae_of_all _ fun _ => cdf_nonneg _ _)
     ((continuous_normCdf.comp (by fun_prop : Continuous fun w : ℝ => (y - w) / σ)).aestronglyMeasurable)]
 
-theorem mixCdf_nonneg [IsProbabilityMeasure ν] (y : ℝ) : 0 ≤ mixCdf ν σ y :=
+private theorem mixCdf_nonneg [IsProbabilityMeasure ν] (y : ℝ) : 0 ≤ mixCdf ν σ y :=
   integral_nonneg fun _ => normCdf_nonneg _
 
-theorem mixCdf_le_one [IsProbabilityMeasure ν] (y : ℝ) : mixCdf ν σ y ≤ 1 := by
+private theorem mixCdf_le_one [IsProbabilityMeasure ν] (y : ℝ) : mixCdf ν σ y ≤ 1 := by
   have h := integral_mono_of_nonneg (ae_of_all ν fun w => normCdf_nonneg ((y - w) / σ)) (integrable_const (1 : ℝ))
     (ae_of_all _ fun w => normCdf_le_one ((y - w) / σ))
   rw [mixCdf]
@@ -83,7 +78,7 @@ theorem inClass_map_neg {m : ℕ → ℝ} {ν : Measure ℝ} (h : InClass m ν) 
 
 /-! ### Second-order exponential bounds -/
 
-theorem abs_exp_sub_quad_le {h : ℝ} (hh : |h| ≤ 1) : |Real.exp h - (1 + h + h ^ 2 / 2)| ≤ |h| ^ 3 := by
+private theorem abs_exp_sub_quad_le {h : ℝ} (hh : |h| ≤ 1) : |Real.exp h - (1 + h + h ^ 2 / 2)| ≤ |h| ^ 3 := by
   have := Real.exp_bound hh (n := 3) (by norm_num)
   simp only [Finset.sum_range_succ, Finset.sum_range_zero, Nat.factorial] at this
   norm_num at this
@@ -92,7 +87,7 @@ theorem abs_exp_sub_quad_le {h : ℝ} (hh : |h| ≤ 1) : |Real.exp h - (1 + h + 
     _ ≤ |h| ^ 3 := by nlinarith [pow_nonneg (abs_nonneg h) 3]
 
 /-- e^h ≥ 1 + h + h²/2 − |h|³ for every h. -/
-theorem exp_ge_quad (h : ℝ) : 1 + h + h ^ 2 / 2 - |h| ^ 3 ≤ Real.exp h := by
+private theorem exp_ge_quad (h : ℝ) : 1 + h + h ^ 2 / 2 - |h| ^ 3 ≤ Real.exp h := by
   rcases le_total 0 h with hh | hh
   · nlinarith [Real.quadratic_le_exp_of_nonneg hh, pow_nonneg (abs_nonneg h) 3]
   rcases le_total (-1) h with h1 | h1
@@ -102,7 +97,7 @@ theorem exp_ge_quad (h : ℝ) : 1 + h + h ^ 2 / 2 - |h| ^ 3 ≤ Real.exp h := by
     nlinarith [Real.exp_pos h]
 
 /-- e^h ≤ 1 + h + h²/2 + |h|³ for h ≤ 1. -/
-theorem exp_le_quad {h : ℝ} (hh : h ≤ 1) : Real.exp h ≤ 1 + h + h ^ 2 / 2 + |h| ^ 3 := by
+private theorem exp_le_quad {h : ℝ} (hh : h ≤ 1) : Real.exp h ≤ 1 + h + h ^ 2 / 2 + |h| ^ 3 := by
   rcases le_total (-1) h with h1 | h1
   · have := abs_exp_sub_quad_le (abs_le.2 ⟨h1, hh⟩)
     linarith [le_abs_self (Real.exp h - (1 + h + h ^ 2 / 2))]
@@ -110,7 +105,7 @@ theorem exp_le_quad {h : ℝ} (hh : h ≤ 1) : Real.exp h ≤ 1 + h + h ^ 2 / 2 
     nlinarith [Real.exp_le_one_iff.2 (by linarith : h ≤ 0)]
 
 /-- Pointwise: with h = aw − εw²/2, |e^h − (1 + h + h²/2)| ≤ |h|³ + e^E·|w|^r/K^r once |a|K ≤ 1 and h ≤ E. -/
-theorem abs_exp_sub_quad_le_trunc {a ε K E w : ℝ} (hε : 0 ≤ ε) (hK : 0 < K) (haK : |a| * K ≤ 1)
+private theorem abs_exp_sub_quad_le_trunc {a ε K E w : ℝ} (hε : 0 ≤ ε) (hK : 0 < K) (haK : |a| * K ≤ 1)
     (hE : a * w - ε * w ^ 2 / 2 ≤ E) (r : ℕ) :
     |Real.exp (a * w - ε * w ^ 2 / 2) - (1 + (a * w - ε * w ^ 2 / 2) + (a * w - ε * w ^ 2 / 2) ^ 2 / 2)| ≤
       |a * w - ε * w ^ 2 / 2| ^ 3 + Real.exp E * (|w| ^ r / K ^ r) := by
@@ -134,15 +129,15 @@ theorem abs_exp_sub_quad_le_trunc {a ε K E w : ℝ} (hε : 0 ≤ ε) (hK : 0 < 
     · linarith [pow_nonneg (abs_nonneg h) 3]
     · nlinarith [Real.exp_le_exp.2 hE, Real.exp_pos E, pow_nonneg (abs_nonneg h) 3]
 
-theorem integrable_pow_of_inClass {m : ℕ → ℝ} (hc : InClass m ν) (k : ℕ) : Integrable (fun w => w ^ k) ν :=
+private theorem integrable_pow_of_inClass {m : ℕ → ℝ} (hc : InClass m ν) (k : ℕ) : Integrable (fun w => w ^ k) ν :=
   (hc.mom k).1.mono (by fun_prop) (ae_of_all _ fun w => by simp)
 
-theorem abs_integral_pow_le {m : ℕ → ℝ} (hc : InClass m ν) (k : ℕ) : |∫ w, w ^ k ∂ν| ≤ m k :=
+private theorem abs_integral_pow_le {m : ℕ → ℝ} (hc : InClass m ν) (k : ℕ) : |∫ w, w ^ k ∂ν| ≤ m k :=
   (abs_integral_le_integral_abs).trans (by simpa using (hc.mom k).2)
 
-/-- **Second-order expansion** of A(a) = E exp(aw − εw²/2) (plan §2.2 (c)): the mean and variance of w make it
+/-- **Second-order expansion** of A(a) = E exp(aw − εw²/2): the mean and variance of w make it
     1 − ε/2 + a²/2 up to the third moment, the fourth-moment term and a truncated tail beyond |w| = K. -/
-theorem integral_exp_quad {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m ν) {a ε K E : ℝ} (hε : 0 ≤ ε) (hK : 0 < K)
+private theorem integral_exp_quad {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m ν) {a ε K E : ℝ} (hε : 0 ≤ ε) (hK : 0 < K)
     (haK : |a| * K ≤ 1) (hE : ∀ w, a * w - ε * w ^ 2 / 2 ≤ E) (r : ℕ) :
     |∫ w, Real.exp (a * w - ε * w ^ 2 / 2) ∂ν - (1 - ε / 2 + a ^ 2 / 2)| ≤
       |a| * ε / 2 * m 3 + ε ^ 2 / 8 * m 4 + (4 * |a| ^ 3 * m 3 + ε ^ 3 / 2 * m 6 + Real.exp E * (m r / K ^ r)) := by
@@ -220,9 +215,9 @@ theorem integral_exp_quad {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m ν) {a
 
 /-! ### The density ratio of Y/s against φ -/
 
-/-- The density ratio R(τ) of Y/s against φ (plan §2.2 (b)): (s/σ)·e^{−τ²/(2σ²)}·E exp(aw − εw²/2) with
+/-- The density ratio R(τ) of Y/s against φ: (s/σ)·e^{−τ²/(2σ²)}·E exp(aw − εw²/2) with
     s = √(σ² + 1), a = sτ/σ², ε = 1/σ². -/
-def mixRatio (ν : Measure ℝ) (σ τ : ℝ) : ℝ :=
+private def mixRatio (ν : Measure ℝ) (σ τ : ℝ) : ℝ :=
   Real.sqrt (σ ^ 2 + 1) / σ * Real.exp (-(τ ^ 2 / (2 * σ ^ 2))) *
     ∫ w, Real.exp (Real.sqrt (σ ^ 2 + 1) * τ / σ ^ 2 * w - (σ ^ 2)⁻¹ * w ^ 2 / 2) ∂ν
 
@@ -233,7 +228,7 @@ theorem normPdf_le_one (x : ℝ) : normPdf x ≤ 1 := by
   nlinarith [Real.exp_pos (-x ^ 2 / 2), inv_nonneg.2 (Real.sqrt_nonneg (2 * Real.pi))]
 
 /-- (s/σ)·φ((sτ − w)/σ) = φ(τ)·(s/σ)·e^{−τ²/(2σ²)}·e^{aw − εw²/2}: the density of Y/s, factored. -/
-theorem density_factor (hσ : σ ≠ 0) (τ w : ℝ) :
+private theorem density_factor (hσ : σ ≠ 0) (τ w : ℝ) :
     Real.sqrt (σ ^ 2 + 1) / σ * normPdf ((Real.sqrt (σ ^ 2 + 1) * τ - w) / σ) =
       normPdf τ * (Real.sqrt (σ ^ 2 + 1) / σ * Real.exp (-(τ ^ 2 / (2 * σ ^ 2))) *
         Real.exp (Real.sqrt (σ ^ 2 + 1) * τ / σ ^ 2 * w - (σ ^ 2)⁻¹ * w ^ 2 / 2)) := by
@@ -250,12 +245,12 @@ theorem density_factor (hσ : σ ≠ 0) (τ w : ℝ) :
   ring
 
 /-- The density of Y/s at τ, before integrating over w: (s/σ)·φ((sτ − w)/σ). -/
-def mixKernel (σ τ w : ℝ) : ℝ := Real.sqrt (σ ^ 2 + 1) / σ * normPdf ((Real.sqrt (σ ^ 2 + 1) * τ - w) / σ)
+private def mixKernel (σ τ w : ℝ) : ℝ := Real.sqrt (σ ^ 2 + 1) / σ * normPdf ((Real.sqrt (σ ^ 2 + 1) * τ - w) / σ)
 
-theorem continuous_mixKernel (σ : ℝ) : Continuous (Function.uncurry (mixKernel σ)) :=
+private theorem continuous_mixKernel (σ : ℝ) : Continuous (Function.uncurry (mixKernel σ)) :=
   continuous_const.mul (continuous_normPdf.comp (by fun_prop))
 
-theorem integrable_mixKernel [IsProbabilityMeasure ν] (hσ : 0 < σ) (t T : ℝ) :
+private theorem integrable_mixKernel [IsProbabilityMeasure ν] (hσ : 0 < σ) (t T : ℝ) :
     Integrable (Function.uncurry (mixKernel σ)) ((volume.restrict (Set.uIoc t T)).prod ν) := by
   have : IsFiniteMeasure (volume.restrict (Set.uIoc t T)) :=
     ⟨by rw [Measure.restrict_apply_univ]; exact measure_Ioc_lt_top⟩
@@ -265,11 +260,11 @@ theorem integrable_mixKernel [IsProbabilityMeasure ν] (hσ : 0 < σ) (t T : ℝ
       abs_of_nonneg (normPdf_nonneg _)]
     exact mul_le_of_le_one_right h0 (normPdf_le_one _))
 
-theorem integral_mixKernel (hσ : 0 < σ) (τ : ℝ) : ∫ w, mixKernel σ τ w ∂ν = normPdf τ * mixRatio ν σ τ := by
+private theorem integral_mixKernel (hσ : 0 < σ) (τ : ℝ) : ∫ w, mixKernel σ τ w ∂ν = normPdf τ * mixRatio ν σ τ := by
   simp_rw [mixKernel, density_factor hσ.ne' τ]
   rw [integral_const_mul, integral_const_mul, mixRatio]
 
-theorem intervalIntegrable_mixDensity [IsProbabilityMeasure ν] (hσ : 0 < σ) (t T : ℝ) :
+private theorem intervalIntegrable_mixDensity [IsProbabilityMeasure ν] (hσ : 0 < σ) (t T : ℝ) :
     IntervalIntegrable (fun τ => normPdf τ * mixRatio ν σ τ) volume t T := by
   rw [intervalIntegrable_iff]
   have h := (integrable_mixKernel (ν := ν) hσ t T).integral_prod_left
@@ -277,7 +272,7 @@ theorem intervalIntegrable_mixDensity [IsProbabilityMeasure ν] (hσ : 0 < σ) (
   exact h
 
 /-- Y/s has density φ·R: F(sT) − F(st) = ∫_t^T φ(τ)R(τ) dτ (Fubini on the Gaussian factor). -/
-theorem mixCdf_sub [IsProbabilityMeasure ν] (hσ : 0 < σ) (t T : ℝ) :
+private theorem mixCdf_sub [IsProbabilityMeasure ν] (hσ : 0 < σ) (t T : ℝ) :
     mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * T) - mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * t) =
       ∫ τ in t..T, normPdf τ * mixRatio ν σ τ := by
   set s := Real.sqrt (σ ^ 2 + 1)
@@ -302,7 +297,7 @@ theorem mixCdf_sub [IsProbabilityMeasure ν] (hσ : 0 < σ) (t T : ℝ) :
   exact intervalIntegral.integral_congr fun τ _ => integral_mixKernel hσ τ
 
 /-- |log(1 + y) − y| ≤ 2y² for |y| ≤ 1/2. -/
-theorem abs_log_one_add_sub_le {y : ℝ} (hy : |y| ≤ 1 / 2) : |Real.log (1 + y) - y| ≤ 2 * y ^ 2 := by
+private theorem abs_log_one_add_sub_le {y : ℝ} (hy : |y| ≤ 1 / 2) : |Real.log (1 + y) - y| ≤ 2 * y ^ 2 := by
   have h := Real.abs_log_sub_add_sum_range_le (x := -y) (by rw [abs_neg]; linarith) 1
   simp only [Finset.sum_range_one, zero_add, pow_one, Nat.cast_zero, div_one, sub_neg_eq_add, abs_neg] at h
   rw [show Real.log (1 + y) - y = -y + Real.log (1 + y) by ring]
@@ -315,7 +310,7 @@ theorem moment_nonneg {m : ℕ → ℝ} (hc : InClass m ν) (k : ℕ) : 0 ≤ m 
 
 /-- Algebraic core of `abs_mixRatio_sub_one_le`: with S² = 1 + u², x ≤ P²u²/2 and I = 1 − u²/2 + (1 + u²)x up to
     E₁ ≤ MP³u³, the logarithm of S·e^{−x}·I is O(u³). -/
-theorem ratio_core {u S x I E₁ M P : ℝ} (hu : 0 < u) (hS0 : 0 < S) (hS : S ^ 2 = 1 + u ^ 2) (hx0 : 0 ≤ x)
+private theorem ratio_core {u S x I E₁ M P : ℝ} (hu : 0 < u) (hS0 : 0 < S) (hS : S ^ 2 = 1 + u ^ 2) (hx0 : 0 ≤ x)
     (hx : x ≤ P ^ 2 * u ^ 2 / 2) (hI : |I - (1 - u ^ 2 / 2 + x + x * u ^ 2)| ≤ E₁) (hE : E₁ ≤ M * P ^ 3 * u ^ 3)
     (hM : 0 ≤ M) (hP : 1 ≤ P) (hMu : 4 * (1 + M) * u ≤ 1) (hPu : P ^ 4 * u ≤ 1) :
     |S * Real.exp (-x) * I - 1| ≤ 20 * (1 + M) ^ 2 * P ^ 4 * u ^ 3 := by
@@ -400,9 +395,9 @@ theorem ratio_core {u S x I E₁ M P : ℝ} (hu : 0 < u) (hS0 : 0 < S) (hS : S ^
   rw [← hexpL]
   exact (Real.abs_exp_sub_one_le hL1).trans (by linarith)
 
-/-- **Density-ratio bound** (plan §2.2 (c)–(d)): |R(τ) − 1| ≤ 20(1+M)²(1+T)⁴/σ³ on [0, T], M = 33m₃ + m₄ + m₆ + m_r,
+/-- **Density-ratio bound**: |R(τ) − 1| ≤ 20(1+M)²(1+T)⁴/σ³ on [0, T], M = 33m₃ + m₄ + m₆ + m_r,
     once σ ≥ 4(1+M), 2T ≤ √σ, e^{T²}σ³ ≤ √σ^r (the moment of order r pays for the tail |w| > √σ) and (1+T)⁴ ≤ σ. -/
-theorem abs_mixRatio_sub_one_le {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m ν) (r : ℕ) {σ T τ : ℝ}
+private theorem abs_mixRatio_sub_one_le {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m ν) (r : ℕ) {σ T τ : ℝ}
     (hσ : 4 * (1 + (33 * m 3 + m 4 + m 6 + m r)) ≤ σ) (hT : 2 * T ≤ Real.sqrt σ)
     (hTr : Real.exp (T ^ 2) * σ ^ 3 ≤ Real.sqrt σ ^ r) (hT4 : (1 + T) ^ 4 ≤ σ) (hτ : τ ∈ Icc 0 T) :
     |mixRatio ν σ τ - 1| ≤ 20 * (1 + (33 * m 3 + m 4 + m 6 + m r)) ^ 2 * (1 + T) ^ 4 / σ ^ 3 := by
@@ -534,8 +529,8 @@ theorem normPdf_le_one_sub_normCdf {x : ℝ} (hx : 0 ≤ x) : normPdf (x + 1) �
     have : y ^ 2 ≤ (x + 1) ^ 2 := pow_le_pow_left₀ (by linarith [hy.1]) hy.2 2
     linarith
 
-/-- **Tail of Y/s** (plan §2.2 (e)): P(Y > sT) ≤ Φ̄(T − 1/√σ) + m_r/√σ^r for T ≥ 0 (split on w ≤ √σ). -/
-theorem one_sub_mixCdf_le {m : ℕ → ℝ} (hc : InClass m ν) (r : ℕ) (hσ : 0 < σ) {T : ℝ} (hT : 0 ≤ T) :
+/-- **Tail of Y/s**: P(Y > sT) ≤ Φ̄(T − 1/√σ) + m_r/√σ^r for T ≥ 0 (split on w ≤ √σ). -/
+private theorem one_sub_mixCdf_le {m : ℕ → ℝ} (hc : InClass m ν) (r : ℕ) (hσ : 0 < σ) {T : ℝ} (hT : 0 ≤ T) :
     1 - mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * T) ≤ 1 - normCdf (T - (Real.sqrt σ)⁻¹) + m r / Real.sqrt σ ^ r := by
   have := hc.prob
   set s := Real.sqrt (σ ^ 2 + 1)
@@ -574,7 +569,7 @@ theorem one_sub_mixCdf_le {m : ℕ → ℝ} (hc : InClass m ν) (r : ℕ) (hσ :
 
 /-- Relative tail error on [0, T₀] from a ratio bound |R − 1| ≤ η there:
     |F̄(st) − Φ̄(t)| ≤ η·Φ̄(t) + |F̄(sT₀) − Φ̄(T₀)|. -/
-theorem abs_mixTail_sub_le [IsProbabilityMeasure ν] (hσ : 0 < σ) {t T₀ η : ℝ} (ht : 0 ≤ t) (htT : t ≤ T₀)
+private theorem abs_mixTail_sub_le [IsProbabilityMeasure ν] (hσ : 0 < σ) {t T₀ η : ℝ} (ht : 0 ≤ t) (htT : t ≤ T₀)
     (hR : ∀ τ ∈ Icc 0 T₀, |mixRatio ν σ τ - 1| ≤ η) :
     |(1 - mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * t)) - (1 - normCdf t)| ≤
       η * (1 - normCdf t) + |(1 - mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * T₀)) - (1 - normCdf T₀)| := by
@@ -607,9 +602,9 @@ theorem abs_mixTail_sub_le [IsProbabilityMeasure ν] (hσ : 0 < σ) {t T₀ η :
 /-- T₁ = √(c·log σ), the cut of the 1-D lemma. -/
 def tcut (c σ : ℝ) : ℝ := Real.sqrt (c * Real.log σ)
 
-/-- Relative tail closeness at one σ (plan §2.2 (f)), with the moment order r = 8c + 6: the ratio bound at
+/-- Relative tail closeness at one σ, with the moment order r = 8c + 6: the ratio bound at
     T₀ = 2T₁ plus the end term at T₀, which the Gaussian tails at T₁ ≥ 6 make O(σ⁻³). -/
-theorem abs_mixTail_div_sub_le {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m ν) {c : ℕ} (hc3 : 3 ≤ c) {σ t : ℝ}
+private theorem abs_mixTail_div_sub_le {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m ν) {c : ℕ} (hc3 : 3 ≤ c) {σ t : ℝ}
     (h1 : 4 * (1 + (33 * m 3 + m 4 + m 6 + m (8 * c + 6))) ≤ σ) (h2 : 16 * c * Real.log σ ≤ σ)
     (h3 : 16 + 256 * c ^ 2 * Real.log σ ^ 2 ≤ σ) (h4 : 36 ≤ Real.log σ) (ht : t ∈ Icc 0 (tcut c σ)) :
     |(1 - mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * t)) / (1 - normCdf t) - 1| ≤
@@ -729,7 +724,7 @@ theorem abs_mixTail_div_sub_le {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m �
   linarith
 
 /-- The σ-largeness conditions of `abs_mixTail_div_sub_le` hold eventually. -/
-theorem eventually_tail_conds (m : ℕ → ℝ) (c : ℕ) : ∀ᶠ σ in atTop,
+private theorem eventually_tail_conds (m : ℕ → ℝ) (c : ℕ) : ∀ᶠ σ in atTop,
     4 * (1 + (33 * m 3 + m 4 + m 6 + m (8 * c + 6))) ≤ σ ∧ 16 * c * Real.log σ ≤ σ ∧
       16 + 256 * c ^ 2 * Real.log σ ^ 2 ≤ σ ∧ 36 ≤ Real.log σ := by
   have hc1 : (0 : ℝ) < 16 * c + 1 := by positivity
@@ -744,7 +739,7 @@ theorem eventually_tail_conds (m : ℕ → ℝ) (c : ℕ) : ∀ᶠ σ in atTop,
     le_div_iff₀ hc2] at e2
   refine ⟨(le_max_left _ _).trans e4, by nlinarith, by nlinarith, e3⟩
 
-/-- **Relative tail closeness** (plan §2.2 (f)): uniformly over 𝒞(m), the upper tail of Y/s is within a relative
+/-- **Relative tail closeness**: uniformly over 𝒞(m), the upper tail of Y/s is within a relative
     B(log σ)²/σ³ of Φ̄ on [0, T₁], T₁ = √(c·log σ). -/
 theorem mix_tail_rel (m : ℕ → ℝ) {c : ℕ} (hc : 3 ≤ c) : ∃ σ₀ B : ℝ, ∀ ν : Measure ℝ, Std ν → InClass m ν →
     ∀ σ, σ₀ ≤ σ → ∀ t ∈ Icc 0 (tcut c σ),
@@ -753,7 +748,7 @@ theorem mix_tail_rel (m : ℕ → ℝ) {c : ℕ} (hc : 3 ≤ c) : ∃ σ₀ B : 
   exact ⟨σ₀, _, fun ν hs hm σ hσ t ht =>
     abs_mixTail_div_sub_le hs hm hc (h σ hσ).1 (h σ hσ).2.1 (h σ hσ).2.2.1 (h σ hσ).2.2.2 ht⟩
 
-/-- **Tail of Y/s at the cut** (plan §2.2 (e)): with T₁ = √(8k·log σ), P(Y > sT₁) ≤ σ^{−k} uniformly over 𝒞(m). -/
+/-- **Tail of Y/s at the cut**: with T₁ = √(8k·log σ), P(Y > sT₁) ≤ σ^{−k} uniformly over 𝒞(m). -/
 theorem mix_tail_abs (m : ℕ → ℝ) {k : ℕ} (hk : 1 ≤ k) : ∃ σ₀ : ℝ, ∀ ν : Measure ℝ, InClass m ν → ∀ σ, σ₀ ≤ σ →
     1 - mixCdf ν σ (Real.sqrt (σ ^ 2 + 1) * tcut (8 * k) σ) ≤ (σ ^ k)⁻¹ := by
   obtain ⟨σ₀, h⟩ := eventually_atTop.1 ((Real.tendsto_log_atTop.eventually_ge_atTop 2).and

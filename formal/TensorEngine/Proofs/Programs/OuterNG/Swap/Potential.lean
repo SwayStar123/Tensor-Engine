@@ -1,8 +1,5 @@
-/- Elliptical-potential bound of the rank-one swap chain (S7 plan §2.3 (vi)): the step sizes
-   x_β = u_βᵀ V_β⁻¹ u_β, V_β = lam·I + Σ_{γ<β} u_γu_γᵀ, satisfy Σ_β min(1, x_β) ≤ k·log(1 + Σ|u_β|²/(k·lam))/log 2.
-   Matrix determinant lemma (det V_{β+1} = det V_β·(1 + x_β)), then AM–GM on the eigenvalues of V_n. The bound is the
-   potential lemma of Lai–Wei 1982 and Abbasi-Yadkori–Pál–Szepesvári 2011; Fang–Koike–Su (arXiv:2609.11557, Thm 2.1)
-   telescope the same log-determinant. -/
+/- Elliptical potential: Σ_β min(1, u_βᵀV_β⁻¹u_β) ≤ k·log(1 + Σ|u_β|²/(k·lam))/log 2 (`sum_min_potential`), by the
+   determinant lemma and AM–GM (Lai–Wei 1982; Abbasi-Yadkori–Pál–Szepesvári 2011). -/
 import Mathlib.Algebra.Order.Star.Real
 import Mathlib.Analysis.Matrix.PosDef
 
@@ -33,7 +30,6 @@ theorem gram_succ (lam : ℝ) (u : Fin n → Fin k → ℝ) (β : Fin n) :
     · simp [show ¬γ.val < β.val + 1 by omega, show ¬γ.val < β.val by omega, (Fin.ne_of_lt h)]
   simp only [gram, sum_filter, h, sum_add_distrib, sum_ite_eq, mem_univ, ite_true, add_assoc]
 
-/-- The quadratic form u_βᵀ V_β⁻¹ u_β is nonnegative. -/
 theorem gram_inv_nonneg {lam : ℝ} (hlam : 0 < lam) (u : Fin n → Fin k → ℝ) (β : ℕ) (v : Fin k → ℝ) :
     0 ≤ v ⬝ᵥ (gram lam u β)⁻¹ *ᵥ v := by
   simpa using (gram_posDef hlam u β).inv.posSemidef.dotProduct_mulVec_nonneg v
@@ -81,7 +77,7 @@ theorem log_det_le {A : Matrix (Fin k) (Fin k) ℝ} (hA : A.PosDef) :
   have := mul_le_mul_of_nonneg_left this hk'.le
   rwa [← mul_assoc, mul_inv_cancel₀ hk'.ne', one_mul] at this
 
-/-- **Elliptical potential** (plan §2.3 (vi)). -/
+/-- **Elliptical potential.** -/
 theorem sum_min_potential {lam : ℝ} (hlam : 0 < lam) (u : Fin n → Fin k → ℝ) :
     ∑ β, min 1 (u β ⬝ᵥ (gram lam u β)⁻¹ *ᵥ u β) ≤
       k * Real.log (1 + (∑ β, u β ⬝ᵥ u β) / (k * lam)) / Real.log 2 := by

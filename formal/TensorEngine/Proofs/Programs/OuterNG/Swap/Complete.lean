@@ -1,5 +1,5 @@
-/- Gaussian completion of the swap chain: for G ~ N(0, S), S = lam·I + AᵀA, and an independent g ~ N(0, I_n), the
-   vector ξ = A S⁻¹ G + √(I − A S⁻¹ Aᵀ) g is exactly N(0, I_n), and Aᵀξ − G ~ N(0, lam·I). -/
+/- Gaussian completion: for G ~ N(0, lam·I + AᵀA), g ~ N(0, I_n), ξ = A S⁻¹G + √(I − A S⁻¹Aᵀ)g ~ N(0, I_n)
+   (`complete_law`) and Aᵀξ − G ~ N(0, lam·I) (`complete_err`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Step
 
 open MeasureTheory ProbabilityTheory Matrix
@@ -43,7 +43,7 @@ section Algebra
 variable {lam : ℝ} (hlam : 0 < lam) (A : Matrix (Fin n) (Fin k) ℝ)
 include hlam
 
-theorem gramA_posDef : (lam • 1 + Aᵀ * A).PosDef :=
+private theorem gramA_posDef : (lam • 1 + Aᵀ * A).PosDef :=
   (PosDef.one.smul hlam).add_posSemidef (by simpa using posSemidef_conjTranspose_mul_self A)
 
 /-- Push-through: I − A S⁻¹ Aᵀ = lam·(lam·I + AAᵀ)⁻¹, so it is positive semidefinite. -/

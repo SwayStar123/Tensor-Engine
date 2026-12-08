@@ -1,8 +1,5 @@
-/- The Gaussian rank-one step of the S7 swap chain (plan §2.3 (i), with referee fix F1). For G ~ N(0, V), V ≻ 0,
-   w ~ ν independent and u ≠ 0, set x = uᵀV⁻¹u, σ² = 1/x and c = V⁻¹u/x. Then ζ = cᵀG ~ N(0, σ²) is uncorrelated
-   with, hence independent of, G − ζu; so replacing ζ by any Q(ζ + w) ~ N(0, σ² + 1) gives N(0, V + uuᵀ).
-   Zhai 2018 (Lemma 1.6) and Fang–Koike–Su (arXiv:2609.11557, Thm 2.1) swap the same Gaussian-smoothed summand; the
-   explicit 1-D map Q is this chain's. -/
+/- One Gaussian rank-one swap: for G ~ N(0, V), replacing ζ = cᵀG by Q(ζ + w) ~ N(0, σ² + 1) gives N(0, V + uuᵀ)
+   (`swapStep_law`). Cf. Zhai 2018, as cited in Fang–Koike–Su (arXiv:2609.11557, unrefereed preprint). -/
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Quantile
 import TensorEngine.Proofs.TP4bLimits.NT.Kets
 
@@ -23,7 +20,7 @@ omit [DecidableEq ι] in
 private theorem measurable_dotProduct_left (c : ι → ℝ) : Measurable (c ⬝ᵥ · : (ι → ℝ) → ℝ) :=
   (continuous_const.dotProduct continuous_id).measurable
 
-theorem normal_map_dotProduct {V : Matrix ι ι ℝ} (hV : V.PosSemidef) (c : ι → ℝ) :
+private theorem normal_map_dotProduct {V : Matrix ι ι ℝ} (hV : V.PosSemidef) (c : ι → ℝ) :
     (NT.normal V).map (c ⬝ᵥ ·) = gaussianReal 0 (c ⬝ᵥ V *ᵥ c).toNNReal := by
   set L : StrongDual ℝ (EuclideanSpace ℝ ι) := innerSL ℝ (WithLp.toLp 2 c)
   have hL : (fun x : EuclideanSpace ℝ ι => c ⬝ᵥ WithLp.ofLp x) = L := by
@@ -44,7 +41,7 @@ private theorem ext_of_map_dual {E : Type*} [NormedAddCommGroup E] [NormedSpace 
     charFunDual_eq_charFun_map_one, h])
 
 /-- Cramér–Wold: a finite measure on `ι → ℝ` is `N(0, V)` once each `cᵀ·` has law `N(0, cᵀVc)`. -/
-theorem eq_normal {V : Matrix ι ι ℝ} (hV : V.PosSemidef) {μ : Measure (ι → ℝ)} [IsFiniteMeasure μ]
+private theorem eq_normal {V : Matrix ι ι ℝ} (hV : V.PosSemidef) {μ : Measure (ι → ℝ)} [IsFiniteMeasure μ]
     (h : ∀ c, μ.map (c ⬝ᵥ ·) = gaussianReal 0 (c ⬝ᵥ V *ᵥ c).toNNReal) : μ = NT.normal V := by
   refine ext_of_map_dual fun L => ?_
   have hL : ⇑L = ((fun i => L (Pi.single i 1)) ⬝ᵥ ·) := by
@@ -142,7 +139,7 @@ private theorem normal_map_pair {V : Matrix ι ι ℝ} (hV : V.PosSemidef) {a c 
     simp only [NNReal.coe_add, NNReal.coe_mul, NNReal.coe_mk, Real.coe_toNNReal _ hva, Real.coe_toNNReal _ hvc,
       Real.coe_toNNReal _ (by positivity : 0 ≤ α ^ 2 * (a ⬝ᵥ V *ᵥ a) + β ^ 2 * (c ⬝ᵥ V *ᵥ c))]
 
-/-- The unit-normalised direction c = V⁻¹u / (uᵀV⁻¹u) (referee fix F1): cᵀu = 1 and V c = u/(uᵀV⁻¹u). -/
+/-- The unit-normalised direction c = V⁻¹u / (uᵀV⁻¹u): cᵀu = 1 and V c = u/(uᵀV⁻¹u). -/
 def stepDir (V : Matrix (Fin k) (Fin k) ℝ) (u : Fin k → ℝ) : Fin k → ℝ := (u ⬝ᵥ V⁻¹ *ᵥ u)⁻¹ • V⁻¹ *ᵥ u
 
 /-- One swap: the coordinate ζ = cᵀG of G along u (c = `stepDir V u`) is replaced by Q(ζ + w). -/
@@ -156,7 +153,7 @@ theorem measurable_swapStep (V : Matrix (Fin k) (Fin k) ℝ) (u : Fin k → ℝ)
   exact measurable_fst.add (((hQ.comp ((hc.comp measurable_fst).add measurable_snd)).sub
     (hc.comp measurable_fst)).smul_const u)
 
-/-- **One swap step** (plan §2.3 (i)): N(0, V) ⊗ ν ↦ N(0, V + uuᵀ) whenever Q(σZ + w) ~ N(0, σ² + 1) with
+/-- **One swap step**: N(0, V) ⊗ ν ↦ N(0, V + uuᵀ) whenever Q(σZ + w) ~ N(0, σ² + 1) with
     σ² = 1/(uᵀV⁻¹u) (this forces u ≠ 0). -/
 theorem swapStep_law {V : Matrix (Fin k) (Fin k) ℝ} (hV : V.PosDef) {u : Fin k → ℝ} {ν : Measure ℝ}
     [IsProbabilityMeasure ν] {Q : ℝ → ℝ} (hQ : Measurable Q) {σ : ℝ} (hσ : σ ^ 2 * (u ⬝ᵥ V⁻¹ *ᵥ u) = 1)
