@@ -13,7 +13,7 @@ from scipy.integrate import quad
 
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
-from .activations import function, numpy_functions, resolve
+from .activations import function, numpy_functions
 from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
@@ -356,21 +356,14 @@ def _normals(classes: int, samples: int) -> np.ndarray:
 
 @functools.lru_cache(maxsize=64)
 def act_adjoint_row(fn: str, r: float) -> tuple[float, float]:
-    """Gaussian own-row overlap and base variance per unit isotropic variance, by the executed function's autograd
-    derivative (float64)."""
-    import torch
-
-    f, executed = _numpy(fn), resolve(_gaussian(fn).torch)
+    """Gaussian own-row overlap E[z f'(rz) f(rz)] / rms and base variance E[z^2 f'(rz)^2] per unit isotropic variance.
+    The overlap by Stein's identity, E[z u'(z)] = E[(z^2 - 1) u(z)] for u = f(rz)^2 / 2, with no derivative; the base
+    by the central difference `act_derivative_rms` reads f' with."""
+    f, h = _numpy(fn), 1e-5
     breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
-
-    def adjoint(z):
-        x = torch.tensor(r * np.asarray(z, dtype=float), requires_grad=True)
-        (derivative,) = torch.autograd.grad(executed(x).sum(), x)
-        return z * derivative.numpy()
-
-    overlap = gaussian_mean(lambda z: adjoint(z) * f(r * z), feature=1.0 / r, breaks=breaks) / act_rms(fn, r)
-    base = gaussian_mean(lambda z: adjoint(z) ** 2, feature=1.0 / r, breaks=breaks)
-    return overlap, base
+    overlap = gaussian_mean(lambda z: (z * z - 1) * f(r * z) ** 2, feature=1.0 / r, breaks=breaks) / (2 * r)
+    base = gaussian_mean(lambda z: (z * (f(r * z + h) - f(r * z - h)) / (2 * h)) ** 2, feature=1.0 / r, breaks=breaks)
+    return overlap / act_rms(fn, r), base
 
 
 @functools.lru_cache(maxsize=64)

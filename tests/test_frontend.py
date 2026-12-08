@@ -1992,7 +1992,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda op, x, g: None, population=PopulationPath(1.0, 2), state=lambda _: None,
-                         layer=0)
+                         layer=0, law="cross_entropy")
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
     # The map sees the traced base value times the multiplier, which also enters the chain rule.
@@ -2061,7 +2061,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     with caller_mode():
         predicted = Norm().predict(op, [(1e-5, 0.0)], ctx)
         assert predicted[0] == pytest.approx(mapped.item() * expected)
-    sc = StepContext(ctx, 1, 1, frozenset(), loss_energy=0.5, population=PopulationPath(1.0, 2))
+    sc = StepContext(ctx, 1, 1, frozenset(), loss_energy=0.5, population=PopulationPath(1.0, 2), law="cross_entropy")
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], predicted, sc).gradient(Stat(1.0))
     derivative = torch.autograd.grad(mapped, effective)[0].item()

@@ -594,7 +594,9 @@ def test_two_fixed_rms_normalisations_remove_the_direction_once():
 
 
 def test_a_zero_summand_cannot_supply_the_copy_probe():
-    """Normalising a constant offset of zero copies annihilates their scalar adjoint."""
+    """Normalising a constant offset of zero copies annihilates their scalar adjoint: the zero summand's probe
+    component is zero, the norm's removed mean square kept, and the copy sum, which has no direction to read the
+    constant probe along, refuses."""
     g = Graph()
     one, d = g.dim("one", base_size=1), g.dim("d", width=1)
     s = g.linear(g.input("id", one), one, "s", zero_init=True)
@@ -609,10 +611,10 @@ def test_a_zero_summand_cannot_supply_the_copy_probe():
     assert ds.lost.empty
     assert _back(copies, [zero], ds, sc)[0].rms ** 2 == 64.0
 
-    (ds,) = _back(y, [ones], normal, sc)
-    (ds,) = _back(shift, [zero], ds, sc)
-    assert ds.lost is None
-    with pytest.raises(UnsupportedFirstStepError, match="a zero-valued summand row has no direction"):
+    (dn,) = _back(y, [ones], normal, sc)
+    (ds,) = _back(shift, [zero], dn, sc)
+    assert not np.any(ds.lost.psi) and ds.lost.removed_ms == dn.lost.removed_ms > 0
+    with pytest.raises(UnsupportedFirstStepError, match="a zero-valued copy has no direction for the constant probe"):
         _back(copies, [zero], ds, sc)
 
 
