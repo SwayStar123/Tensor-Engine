@@ -841,6 +841,11 @@ class Primitive:
         map per index). Only ops with a parameter define it."""
         raise NotImplementedError(f"{self.kind} has no parameter")
 
+    def refreshed_positions(self, op: Op, coherent: tuple[Dim, ...]) -> dict:
+        """The P_eff attrs its use reads given the dims its copy sum is read coherent over (`refresh_use_attrs`):
+        none unless its builder counts its prefix into ``positions``."""
+        return {}
+
     def applies_matrix(self, op: Op) -> bool:
         """Whether its parameter is a weight matrix applied to its input (W x): summed against it and indexing what it
         writes (`param_roles` "in" and "out"). Such a parameter is a random source at init unless zero-initialised, its
@@ -1511,6 +1516,29 @@ def _omitted_positions(graph: Graph, x: Tensor, extra: Mono) -> dict:
     return {"positions": found + extra, "positions_prefix": extra} | ({} if derived else {"positions_stated": True})
 
 
+REFRESHED = ("coherent_members", "common_part", "span_rank", "incomparable")     # `refresh_use_attrs`' flags
+
+
+def refresh_use_attrs(graph: Graph) -> None:
+    """Set from the copy sums read coherent (`provenance.copy_sums`): ``coherent_members`` (`grouped.BROADCAST_BACKWARD`)
+    and each use's `Primitive.refreshed_positions`, the builder's P_eff kept in ``builder_positions``. Not a
+    `provenance.refreshing` scope, which refuses any write once the copy sums read the graph: no memo reads these attrs
+    (`test_the_copy_sums_do_not_read_what_their_refresh_writes`)."""
+    from . import of            # cycle: the registry imports this module
+    sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
+    coherent = {c.site: c.over for c in sums if not c.members}
+    members = {c.site for c in sums if c.members}
+    for op in graph.ops:
+        for key in REFRESHED:
+            op.attrs.pop(key, None)
+        if "builder_positions" in op.attrs:
+            op.attrs["positions"] = op.attrs.pop("builder_positions")
+        if op.output.name in members:
+            op.attrs["coherent_members"] = True
+        if attrs := of(op).refreshed_positions(op, coherent.get(op.output.name, ())):
+            op.attrs.update(attrs, builder_positions=op.attrs["positions"])
+
+
 def rederive_positions(graph: Graph) -> None:
     """Every omitted P_eff (`declared_positions`) re-derived on ``graph``'s own scales (after `Graph.along`: counts
     incomparable before may compare after); declared ones are kept, as is a refreshed one (under its builder's)."""
@@ -1518,7 +1546,7 @@ def rederive_positions(graph: Graph) -> None:
         if "positions_prefix" in op.attrs:
             op.attrs.pop("positions_stated", None)
             derived = _omitted_positions(graph, op.inputs[0], op.attrs["positions_prefix"])
-            if "builder_positions" in op.attrs:     # `linear.refresh_use_attrs`' reading of it is kept, mapped
+            if "builder_positions" in op.attrs:     # `refresh_use_attrs`' reading of it is kept, mapped
                 derived["builder_positions"] = derived.pop("positions")
             op.attrs.update(derived)
 

@@ -1968,16 +1968,11 @@ class CopySum:
 
 
 def copy_sums(graph: Graph) -> list[CopySum]:
-    """The sums over copies a trained parameter's gradient reads (`onset.gradient_tracked`; claims.BROADCAST_BACKWARD_SUM:
-    K^2 m^2 + K s^2): an ``expand``'s backward over `Primitive.copy_axes`, a trained parameter use's over its output
-    axes no parameter axis indexes (`broadcast_axes`: a vector's copies, a matrix's prefix), where its own gradient
-    reading sums that count (`_summed_count`), and a broadcast use's input gradient over its members (`member_axes`,
-    claims.GROUPED_MEMBER_SUM: each member's term separated by its own draw); along each summed axis that grows (each if
-    none does). Copies nothing separates (`separated`) have identical gradients (coherent); copies whose gradient
-    summand is odd on every path in each copy's own draw of a sign-symmetric weight are mean zero at init up to a Stein
-    term, an r^-1/2 one where every loss input they reach reads them out into fixed outputs (`read_out`; CLT,
-    experiments/copy_gradient.py); otherwise the coherent reading is an upper bound (``bound``). ``common``: training
-    builds a common part (`_trained_after`, `solve._copy_stated`)."""
+    """The sums over copies a trained gradient reads (`onset.gradient_tracked`; claims.BROADCAST_BACKWARD_SUM): an
+    ``expand``'s over `Primitive.copy_axes`, a parameter use's over the output axes no parameter axis indexes
+    (`broadcast_axes`) and a broadcast use's input gradient over its members (`member_axes`), along each growing summed
+    axis. Copies nothing separates are identical (coherent); copies odd on every path in their own draw are mean zero
+    (`separated`, `read_out`); otherwise the coherent reading is a ``bound``. ``common``: training builds a common part."""
     from .onset import gradient_tracked
     from .primitives import differs_at_init, of
     from .primitives.base import linked_slots
@@ -2125,7 +2120,7 @@ def coherent_at_init(graph: Graph, every: bool = False) -> dict[str, tuple[str, 
     out = {c.op: tuple(d.name for d in (c.over if every else c.coherent)) for c in init_coherence(graph)
            if every or c.coherent}
     for c in copy_sums(graph):
-        if (every or c.identical or c.bound) and graph.tensors[c.site].producer.param is None:
+        if (every or c.identical or c.bound) and sum_kind(graph, c) == "expand":
             out[c.site] = out.get(c.site, ()) + tuple(d.name for d in c.over)
     return out
 
@@ -2136,7 +2131,7 @@ def reads_copies_coherent(graph: Graph, c: CopySum, assumptions) -> bool:
     use's members' sum, derived alone (``coherent_members``, `grouped.BROADCAST_BACKWARD`), where identical or bounded."""
     if c.members:
         return c.identical or c.bound is not None
-    if graph.tensors[c.site].producer.param is None:
+    if sum_kind(graph, c) == "expand":
         dims = next((dims for t, dims in assumptions.init_coherent or () if t.name == c.site), ())
         return not Counter(d.name for d in c.over) - Counter(dims)
     mean = dict(assumptions.broadcast_means or ()).get(c.site)
@@ -2154,7 +2149,13 @@ def bounded_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
     (`CopySum.bound`; a parameter use's mean given exact is no bound), so the gradients reading them are not attained
     (`solve.unattained_gradients`)."""
     return [c for c in coherent_copy_sums(graph, assumptions)
-            if not c.identical and (c.bound or c.members or graph.tensors[c.site].producer.param is None)]
+            if not c.identical and (c.bound or sum_kind(graph, c) != "use")]
+
+
+def sum_kind(graph: Graph, c: CopySum) -> str:
+    """An ``expand``'s copies, a parameter ``use``'s own (read through its broadcast mean,
+    `broadcast_parameter_means`) or a use's ``members``'."""
+    return "members" if c.members else "expand" if graph.tensors[c.site].producer.param is None else "use"
 
 
 def copy_sum_readers(graph: Graph, site: str, members: bool = False) -> set[str]:

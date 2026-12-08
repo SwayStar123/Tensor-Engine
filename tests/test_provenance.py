@@ -2201,7 +2201,6 @@ def test_a_read_of_copies_records_their_correlation_unless_the_axis_has_one_entr
     assert any(c.op == "read" for c in provenance.correlated_operands(g)[0]) == recorded
 
 
-
 @pytest.mark.parametrize("zero", [True, False])
 def test_a_broadcast_mean_is_an_exact_zero_only_where_a_normaliser_its_eps_sets_keeps_no_invariance(zero):
     """A scalar gain before an rms norm: scale invariance makes its gradient zero, but not where the norm's input is

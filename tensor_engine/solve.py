@@ -77,7 +77,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
-from .primitives.linear import refresh_use_attrs
+from .primitives.base import refresh_use_attrs
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -129,7 +129,7 @@ from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
                          derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
-                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for)
+                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind)
 from .rules import Assumptions, Channel, ParamScales
 from .rulelang.vocabulary import earliest as at_earliest
 
@@ -1292,7 +1292,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
     why: dict = {}
     # a coherent sum over copies not identical, over depth or not (a training-built common part included): a bound
     bounded = bounded_copy_sums(graph, a)
-    inputs = {c.site for c in bounded if c.members or graph.tensors[c.site].producer.param is None}    # its input's
+    inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}    # its input's
     own = {c.site for c in bounded if c.site not in inputs} | {      # a parameter use's own gradient
         c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
     unattained = _unattained(graph, zero)
@@ -4721,7 +4721,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
     absorption.refresh(graph)
-    refresh_use_attrs(graph)      # after: its copy sums mark the graph read (`provenance.refreshing`)
+    refresh_use_attrs(graph)      # after: its copy sums read the graph, which `absorption.refresh` guards
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
@@ -5483,7 +5483,7 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
     copies = {c.site: Counter(d.name for d in c.over) for c in copy_sums(graph)
-              if graph.tensors[c.site].producer.param is None}      # a parameter use's: its broadcast mean
+              if sum_kind(graph, c) == "expand"}      # a parameter use's: its broadcast mean
     for output, dims in assumptions.init_coherent or ():
         if not isinstance(output, Tensor) or output.source not in outputs:
             name = getattr(output, "name", repr(output))
@@ -8063,7 +8063,7 @@ def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> di
 def _stated_copy_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
     """The expands' and uses' members' sums over copies ``a`` reads coherent as a bound (`provenance.bounded_copy_sums`; a parameter
     use's bound is its broadcast mean's statement, `_broadcast_param_stated`)."""
-    return [c for c in bounded_copy_sums(graph, a) if c.members or graph.tensors[c.site].producer.param is None]
+    return [c for c in bounded_copy_sums(graph, a) if sum_kind(graph, c) != "use"]
 
 
 def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tuple[Stated, ...]]:
@@ -8107,7 +8107,7 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 
 def _check_sign_positions(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a sign step on a trained matrix use whose P_eff is the min of two incomparable powers
-    (`linear.refresh_use_attrs`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
+    (`Linear.refreshed_positions`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
     P_eff."""
     for op in graph.ops:
         if ("incomparable" in op.attrs and op.param.trainable
@@ -8117,12 +8117,9 @@ def _check_sign_positions(graph: Graph, assumptions: Assumptions) -> None:
 
 
 def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses resolved ``assumptions`` that do not read coherent at init a sum over copies derived coherent: identical
-    copies, or neither identical nor mean-zero (`provenance.CopySum.bound`): an expand's `init_coherent` leaves it out,
-    or a parameter use's broadcast mean is not read at init or below the derived Theta(1) (a use the loss ignores has a
-    derived zero mean, none to leave out; a ray's carried mean, the derivation's own, `BroadcastMean.carried`). The
-    rules would read it below what is derived. A use's members' sum is read from its derivation alone
-    (``coherent_members``): no assumption reads it. As `_check_averages`."""
+    """Refuses resolved ``assumptions`` reading below coherent at init a sum over copies derived identical or a
+    ``bound`` (`provenance.copy_sums`): an expand's left out of `init_coherent`, a use's broadcast mean below Theta(1)
+    (a structural zero or a ray's carried mean excepted). Members' sums are read from the derivation alone."""
     means = dict(assumptions.broadcast_means or ())
     ignored = {name for name, mean in broadcast_parameter_means(graph) if mean.exponent is None} | {
         name for name, mean in means.items() if mean.carried}

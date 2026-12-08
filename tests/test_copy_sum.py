@@ -1020,7 +1020,7 @@ def _reading(c) -> str:
 
 def _executed_off(graph: Graph, **scale) -> list[str]:
     """The init gradients of the trained parameters reading a copy sum and Adam's first change of their outputs (a sign
-    step acts on a coherent prefix as one position, `linear.refresh_use_attrs`), against execution (`validate.off`)."""
+    step acts on a coherent prefix as one position, `Linear.refreshed_positions`), against execution (`validate.off`)."""
     readers = set().union(*(provenance.copy_sum_readers(graph, c.site, c.members) for c in provenance.copy_sums(graph)))
     outputs = {op.output.name for op in graph.ops if op.param is not None and op.param.name in readers}
     checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, batch=2, seq=8,
@@ -1359,3 +1359,19 @@ def test_an_incomparable_span_cap_refuses_only_a_sign_step():
         assert derive_for(g, optimizer).params["W"].grad is not None and "incomparable" in g.tensors["W"].producer.attrs
     with pytest.raises(DerivationError, match="a sign step's P_eff"):
         derive_for(_incomparable_span(), ADAM)
+
+
+@pytest.mark.parametrize("case", ["span", "members", "incomparable"])
+def test_the_copy_sums_do_not_read_what_their_refresh_writes(case):
+    """`refresh_use_attrs` writes P_eff and ``coherent_members`` after the copy sums are memoized (no
+    `provenance.refreshing` scope): the copy sums before and after it are the same."""
+    from tensor_engine.primitives.base import REFRESHED, refresh_use_attrs
+    from tests.plants.engine import _incomparable_span
+    g = {"span": lambda: _span_prefix(True), "members": lambda: _grouped_members("abs", False),
+         "incomparable": _incomparable_span}[case]()
+    with provenance.memoized({}):
+        before = provenance.copy_sums(g)
+    refresh_use_attrs(g)
+    assert any(set(op.attrs) & {*REFRESHED, "builder_positions"} for op in g.ops)     # it wrote something
+    with provenance.memoized({}):
+        assert provenance.copy_sums(g) == before

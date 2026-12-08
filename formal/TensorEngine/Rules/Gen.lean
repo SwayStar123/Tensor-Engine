@@ -295,7 +295,7 @@ def groupedMember : Expr :=
 
 /-- `primitives.grouped.MEMBER_SUM` -/
 def groupedMemberSum : Expr :=
-  (.claim Claims.GROUPED_MEMBER_SUM (.cons "members" groupedMembers (.cons "mean" groupedMember (.cons "noise" groupedMember .nil))) false)
+  (.claim Claims.GROUPED_MEMBER_SUM (.cons "members" groupedActive (.cons "mean" groupedMember (.cons "noise" groupedMember .nil))) false)
 
 /-- `primitives.linear.BACKWARD_POSITIONS` -/
 def linearBackwardPositions : Expr :=

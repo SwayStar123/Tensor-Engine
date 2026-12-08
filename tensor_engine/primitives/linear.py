@@ -31,7 +31,7 @@ from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accum
                    linked_slots,
                    fresh_use, gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
                    sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
-from .base import ForwardSum, forward_accumulation
+from .base import REFRESHED, ForwardSum, forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -179,39 +179,6 @@ def summed_side(op) -> tuple:
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
 
 
-REFRESHED = ("coherent_members", "common_part", "span_rank", "incomparable")     # `refresh_use_attrs`' flags
-
-
-def refresh_use_attrs(graph: Graph) -> None:
-    """The use attributes the copy sums read coherent (`provenance.copy_sums`) set: ``coherent_members``
-    (`grouped.BROADCAST_BACKWARD`); a linear use's P_eff (its builder's counts its prefix) with each coherent growing
-    prefix axis one position (``common_part``), capped by `span_rank` (``span_rank``; ``incomparable``,
-    `solve._check_sign_positions`), the builder's kept in ``builder_positions``. Run by `solve.derive` and
-    `solve.evaluate`."""
-    sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
-    coherent = {c.site: c.over for c in sums if not c.members}
-    members = {c.site for c in sums if c.members}
-    for op in graph.ops:
-        for key in REFRESHED:
-            op.attrs.pop(key, None)
-        if "builder_positions" in op.attrs:
-            op.attrs["positions"] = op.attrs.pop("builder_positions")
-        if op.output.name in members:
-            op.attrs["coherent_members"] = True
-        if op.kind != Linear.kind:
-            continue
-        common = total_size(tuple(d for d in coherent.get(op.output.name, ()) if d.size.powers))
-        positions, attrs = op.attrs["positions"] - common, {"common_part": True} if common != ONE else {}
-        rank = span_rank(op, *use_axes(op))
-        if rank is not None and not positions.le(rank):
-            if rank.le(positions):
-                positions, attrs["span_rank"] = rank, True
-            else:
-                attrs["incomparable"] = f"P_eff {positions} and the rank {rank} its inputs are confined to"
-        if attrs:
-            op.attrs.update(attrs, builder_positions=op.attrs["positions"], positions=positions)
-
-
 def use_axes(op) -> tuple[list[int], list[int]]:
     """The input axes of a matrix use (`Primitive.axis_links`) its output carries and no parameter axis indexes (its
     prefix: positions of its weight gradient) and those a parameter axis indexes and the output does not (its fan-in)."""
@@ -228,12 +195,9 @@ def use_axes(op) -> tuple[list[int], list[int]]:
 
 
 def span_rank(op, prefix: list[int], fan_in: list[int]) -> Mono | None:
-    """A bound on the rank of the input vectors (along ``fan_in``) a matrix use's weight gradient sums over every
-    position and ``prefix`` coordinate: they come from a matrix use's output, through ops mapping each vector alike
-    (`Primitive.keeps_span`, no parameter indexing a prefix axis), its weight the same at each of them and alone
-    mapping the fan-in, so they lie in its column span (rank at most its summed side, times its block axes: a batched
-    group's members), up to a fixed number of directions added (`SPAN_RANK_POSITIONS`); None otherwise, or where that
-    is no smaller than the use's fan-in."""
+    """A bound on the rank of the input vectors (along ``fan_in``) the use's weight gradient sums over its positions and
+    ``prefix``: the column span of the matrix use they come from through `Primitive.keeps_span` ops (its summed side
+    times a batched group's member blocks; `SPAN_RANK_POSITIONS`). None where unconfined, unlinked or not smaller."""
     from . import of            # cycle: the registry imports this module
     x = op.inputs[0]
     try:
@@ -627,6 +591,19 @@ class Linear(BaseValue, InitRows, MatrixUse):
 
     def keeps_entries(self, op):
         return False
+
+    def refreshed_positions(self, op, coherent):
+        """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),
+        capped by `span_rank` (``span_rank``; ``incomparable``, `solve._check_sign_positions`)."""
+        common = total_size(tuple(d for d in coherent if d.size.powers))
+        positions, attrs = op.attrs["positions"] - common, {"common_part": True} if common != ONE else {}
+        rank = span_rank(op, *use_axes(op))
+        if rank is not None and not positions.le(rank):
+            if rank.le(positions):
+                positions, attrs["span_rank"] = rank, True
+            else:
+                attrs["incomparable"] = f"P_eff {positions} and the rank {rank} its inputs are confined to"
+        return attrs | {"positions": positions} if attrs else {}
 
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view

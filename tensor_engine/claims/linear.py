@@ -359,16 +359,13 @@ GROUPED_MEMBER_SUM = Claim(
     name="grouped_member_sum",
     bounds=Bounds.EXACT,
     used_by="rules.backward (grouped, broadcast input: its gradient summed over the members)",
-    statement=("The input gradient of a broadcast group (y_c = W_c x for each of G members, `grouped`) is the sum "
-               "over the members of each one's executed backward, dx_j = sum_c (linearT k W_c g_c)_j (`Ops.linearT`). "
-               "With each member's term t_c = m + xi_c (xi_c in L^2, mean zero, pairwise uncorrelated: "
-               "E[xi_c xi_c'] = 0 for c != c'; m a part common to the members, e.g. the Stein term of a map even "
-               "in each member's weight): E[dx_j^2] = G^2 m^2 + sum_c E[xi_c^2], as for any sum over copies "
-               "(`broadcast_backward_sum`). The exponent reading takes the members' terms at one scale N^member "
-               "(`linear_backward_random` with a member's fan-out): max(members + member, members/2 + member), "
-               "the first where the members' sum is read coherent (`provenance.copy_sums`: an upper bound, by "
-               "Cauchy-Schwarz, where the terms are not uncorrelated, identical members included, which the identity "
-               "does not cover), else the CLT sum of mean-zero terms (each odd in its member's own draw)."),
+    statement=("The input gradient of a broadcast group (y_c = W_c x per member, `grouped`) sums each member's "
+               "executed backward, dx_j = sum_c (linearT k W_c g_c)_j (`Ops.linearT`), over the G members it reaches "
+               "(a routed group's active ones). With t_c = m + xi_c (xi_c in L^2, mean zero, pairwise uncorrelated): "
+               "E[dx_j^2] = G^2 m^2 + sum_c E[xi_c^2], as for any copy sum (`broadcast_backward_sum`). Read at one "
+               "member scale N^member (`linear_backward_random`): max(members + member, members/2 + member), the "
+               "first where `provenance.copy_sums` reads the sum coherent (exact for identical members, sum = G t; "
+               "else a Cauchy-Schwarz upper bound, outside the identity), else the CLT sum."),
     terms=((("members", F(1)), ("mean", F(1))), (("members", F(1, 2)), ("noise", F(1)))),
     counts=("members",),
     terms_kind="identity",
