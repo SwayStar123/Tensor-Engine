@@ -13,9 +13,7 @@ import TensorEngine.Proofs.ActLower.AbsMean
 import TensorEngine.Proofs.ActLower.Backward
 import TensorEngine.Proofs.ActLower.BoundedDecay
 import TensorEngine.Proofs.ActLower.Brackets
-import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Gelu.CdfSeries
-import TensorEngine.OpsReal.ElementwiseVjp
 
 open MeasureTheory ProbabilityTheory
 
