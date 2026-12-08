@@ -929,9 +929,9 @@ BROAD_PREMISE_EXPORT = Stated(
 
 BLOCKS_FIT = Stated(
     "blocks fit their positions",
-    "a block map's output (a pool's T // r blocks) has a position: its block fits in its input's positions (r <= T); "
-    "the core certifies that at no length where the block is a free count (`index_maps.fitted_blocks`), so the loss's "
-    "certain reads past such a block rest on it")
+    "a block map's output (a pool's T // r blocks) has at least one position: its block fits in its input's "
+    "positions (r <= T). Assumed where the core certifies none (`index_maps.fitted_blocks`) and the loss reads past "
+    "it: its certain reads there rest on it")
 
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",

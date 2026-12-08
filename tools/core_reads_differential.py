@@ -116,6 +116,7 @@ def install(py: types.ModuleType) -> None:
                 _same("seed", seed(floors[t], at)[0], theirs_seed, t.name)
         return ours
 
+    new.fitted_blocks = lambda graph: ()     # the old Python assumes no block a position: compare at its floors
     py._pulled = checked_pulled
     new._at_least = checked_at_least
     new.reads = checked_reads

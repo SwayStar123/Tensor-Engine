@@ -297,22 +297,29 @@ def _pooled(squash: bool = False, twice: bool = False, offset: bool = False, fix
     return g
 
 
-@pytest.mark.parametrize("fixed", [False, True])
-def test_a_pools_blocks_are_read_through_from_a_certified_or_stated_position(fixed, monkeypatch):
+@pytest.mark.parametrize("graph, fitted", [(dict(fixed=True), []), (dict(), ["pooled"]),
+                                           (dict(twice=True), ["pooled", "pooled2"])])
+def test_a_pools_blocks_are_read_through_from_a_certified_or_stated_position(graph, fitted):
     """A pool's T // r blocks: the core certifies a position for an exact block (from T >= 4 on) and none for a free
-    one, whose reads rest on the stated `BLOCKS_FIT` (`index_maps.fitted_blocks`). Either way the loss certainly reads
-    the values and logits, so no edge before the pool is unproven; without the premise, every one is."""
+    one, whose reads rest on the stated `BLOCKS_FIT` (`index_maps.fitted_blocks`), its floor passed on to the readout
+    (and through a second pool). Either way the loss certainly reads every edge before the pool."""
     from tensor_engine import index_maps
     from tensor_engine.assumptions import BLOCKS_FIT
-    from tensor_engine.solve import unproven_edges
-    g = _pooled(fixed=fixed)
-    assert [t.name for t in index_maps.fitted_blocks(g)] == ([] if fixed else ["pooled"])
-    assert (BLOCKS_FIT in derive_for(g, ADAM).stated) is not fixed
+    from tensor_engine.solve import _branched, unproven_edges
+    g = _pooled(**graph)
+    assert [t.name for t in index_maps.fitted_blocks(g)] == fitted
+    assert (BLOCKS_FIT in derive_for(g, ADAM).stated) is bool(fitted)
     assert not unproven_edges(g)
-    if not fixed:
-        monkeypatch.setattr(index_maps, "fitted_blocks", lambda graph, spans=None: ())
-        bare = _pooled()        # a fresh graph: the reads are memoised per graph
-        assert {op.output.name for op in bare.ops if (id(op), 0) in unproven_edges(bare)} >= {"W_v", "W_z", "pooled"}
+    assert index_maps.certified_from(g, _branched(g)) == (1 if fitted else 4)
+
+
+def test_a_free_blocks_reads_rest_on_blocks_fit(monkeypatch):
+    """Without `BLOCKS_FIT` no position of a free block's T // r is certain: every edge before the pool is unproven."""
+    from tensor_engine import index_maps
+    from tensor_engine.solve import unproven_edges
+    monkeypatch.setattr(index_maps, "fitted_blocks", lambda graph: ())
+    g = _pooled()
+    assert {op.output.name for op in g.ops if (id(op), 0) in unproven_edges(g)} >= {"W_v", "W_z", "pooled"}
 
 
 @pytest.mark.parametrize("graph", [dict(twice=True), dict(offset=True), dict(squash=True)])

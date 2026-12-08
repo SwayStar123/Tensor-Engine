@@ -8412,7 +8412,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(_buffers_coincide(buffered))
     if below := index_maps.uncertified_builds(graph, _branched(graph)):
         stated.append(_built_below_certified(below))
-    if index_maps.fitted_blocks(graph):
+    if any(not position_reads(graph)[0].get(t, index_maps.NONE).unread for t in index_maps.fitted_blocks(graph)):
         stated.append(BLOCKS_FIT)
     return tuple(dict.fromkeys(stated))
 

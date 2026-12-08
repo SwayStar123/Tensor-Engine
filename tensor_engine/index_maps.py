@@ -552,24 +552,29 @@ def _spans(graph: Graph) -> dict:
     return {t: e.axis for t, e in extents(graph).items()}
 
 
-def fitted_blocks(graph: Graph, spans: dict | None = None) -> tuple[Tensor, ...]:
-    """The block maps' outputs (a pool's T // r) the core certifies no position of at any length (its eventual seed
-    claims none, as where the block is a free count): each has one under `assumptions.BLOCKS_FIT`."""
+def fitted_blocks(graph: Graph) -> tuple[Tensor, ...]:
+    """The block maps' outputs (a pool's T // r) the core's eventual seed certifies no position of: each has at least
+    one under `assumptions.BLOCKS_FIT`."""
     from .primitives import of
+    from .rule_memo import once
     if not core.available():
-        return ()       # no read certified, no floor read
-    spans = _spans(graph) if spans is None else spans
-    return tuple(op.output for op in graph.ops if spans[op.output] not in (None, FREE)
-                 and any(m.kind == "block" for m in of(op).index_map(op).inputs)
-                 and not _seed(_Bound(spans[op.output]), EVENTUALLY)[0].some)
+        return ()       # without the core every read is `TOP`: no floor is read, so none is assumed
+
+    def compute():
+        spans = _spans(graph)
+        # an exact block's thresholds are the eventual runs' own; this seed only asks whether it has any
+        return tuple(op.output for op in graph.ops if spans[op.output] not in (None, FREE)
+                     and any(m.kind == "block" for m in of(op).index_map(op).inputs)
+                     and not _seed(_Bound(spans[op.output]), EVENTUALLY)[0].some)
+    return once(("fitted blocks", graph), graph, compute)
 
 
 def _floors(graph: Graph, spans: dict) -> dict:
     """Per tensor, a lower bound on its position count, as an expression in the free counts (None: no positions). An
     underived input's is a free count; an op's underived axis has an input's where it keeps its positions, one where
-    it regroups or covers with windows an input's that has one; a `fitted_blocks` output 1, which an input of the same
-    extent passes on."""
-    fitted = fitted_blocks(graph, spans)
+    it regroups or covers with windows an input's that has one. A `fitted_blocks` output's is at least 1; an output of
+    an input's extent takes that input's."""
+    fitted = set(fitted_blocks(graph))
 
     def least(op, ins):
         from .primitives import of
