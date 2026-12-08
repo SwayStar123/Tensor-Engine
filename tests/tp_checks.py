@@ -5,7 +5,8 @@ For every tensor and step the RMS of the limit's series evaluated at the width r
 with the RMS of the finite-width tensor (key-masked entries left out, as `validate.rms`), averaged over seeds. A
 tensor is compared only where the series has converged at r (each lower order small against the leading one: the
 expansion in r^-1/2 is an asymptotic series, and a tensor whose leading order is small against its fluctuation, e.g. a
-normalised readout-like input, is only reached at larger r), within the band of the seeds' own scatter (`Comparison.band`).
+normalised readout-like input, is only reached at larger r), within the band of the seeds' own scatter
+(`Comparison.band`).
 """
 from __future__ import annotations
 

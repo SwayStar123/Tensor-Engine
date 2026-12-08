@@ -52,9 +52,9 @@ def mean(draws, tests: int = 1, level: float = LEVEL) -> float:
 
 def welch(a, b, tests: int = 1, level: float = LEVEL) -> float:
     """Half-width for mean(a) - mean(b) of independent samples: t at the Welch-Satterthwaite df times the difference's
-    standard error (0 when neither sample varies). Welch's approximation: with b's draws twice a's spread, Gaussian draws
-    reject at 0.8x to 1.4x the level at sizes (3, 2), (4, 8), (16, 8), (16, 12), 13x at (8, 2); Gamma draws (means of
-    squares) at most the larger of the level and the Gaussian rate (`test_bands.welch_cases`)."""
+    standard error (0 when neither sample varies). Welch's approximation: with b's draws twice a's spread, Gaussian
+    draws reject at 0.8x to 1.4x the level at sizes (3, 2), (4, 8), (16, 8), (16, 12), 13x at (8, 2); Gamma draws
+    (means of squares) at most the larger of the level and the Gaussian rate (`test_bands.welch_cases`)."""
     d = Mean.of(_draws(a, 2, "a")) - Mean.of(_draws(b, 2, "b"))
     return t(d.df, tests, level) * d.se if d.se > 0 else 0.0
 

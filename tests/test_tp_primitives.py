@@ -24,8 +24,8 @@ from tensor_engine.primitives.rope import rotary
 
 from . import bands
 from .cached import cache
-from .tp_checks import (assert_converges, assert_decided, assert_fires, assert_matches, data, half_order, limit_vs_finite,
-                        series_at)
+from .tp_checks import (assert_converges, assert_decided, assert_fires, assert_matches, data, half_order,
+                        limit_vs_finite, series_at)
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import UNDETERMINED
@@ -1271,7 +1271,8 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
                           base_depth={"stream": 2}, limit_seeds=8, finite_seeds=16, gradients=True, lr=0.05)
     compared = {64: {"grad W_k", "grad W_v"}, 128: {"grad W_v"}}
     assert {(r, key) for r, names in compared.items() for key, _, _ in cmp.errors(r, names)} == {
-        (64, (0, ("grad W_k", 0))), (64, (0, ("grad W_v", 1))), (128, (0, ("grad W_v", 0))), (128, (0, ("grad W_v", 1)))}
+        (64, (0, ("grad W_k", 0))), (64, (0, ("grad W_v", 1))), (128, (0, ("grad W_v", 0))),
+        (128, (0, ("grad W_v", 1)))}
     assert [row for r, names in compared.items() for row in cmp.failures(r, names)] == []
     for r, names in compared.items():
         assert_fires(cmp, r, names, 2.7 * (r / 64) ** 0.5)      # the missing sum
