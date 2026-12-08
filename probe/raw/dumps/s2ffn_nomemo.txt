@@ -1,0 +1,82 @@
+param embed: sigma=1 mu=1 grad=min(positions^(1/2) n^-1, n^(-1/2))
+param ln0: sigma=1 mu=1 grad=min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+param W_q0: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad=min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+param W_k0: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad=min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+param W_v0: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad=min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+param W_o0: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad=min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+param ln1: sigma=1 mu=1 grad=min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+param W_up1: sigma=n^-1 mu=min(positions^(1/2) n^-1, n^(-1/2)) grad=min(L^-1 ffn^-1 positions^(1/2), L^-1 ffn^(-1/2))
+param W_down1: sigma=ffn^-1 mu=min(ffn^-1 positions^(1/2), ffn^(-1/2)) grad=min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+param ln_f: sigma=1 mu=1 grad=min(positions^(1/2) n^-1, n^(-1/2))
+param unembed: sigma=n^-1 mu=min(positions^(1/2) n^-1, n^(-1/2)) grad=1
+forward tokens: 1
+forward embed: 1
+forward stream: 1
+forward ln0: 1
+forward W_q0: 1
+forward W_k0: 1
+forward W_v0: 1
+forward scores0: n^(-1/2)
+forward probs0: 1
+forward attn0: 1
+forward merge0: 1
+forward W_o0: 1
+forward res0: 1
+forward ln1: 1
+forward W_up1: n^(-1/2)
+forward act1: n^(-1/2)
+forward W_down1: ffn^(-1/2) n^(-1/2)
+forward res1: 1
+forward ln_f: 1
+forward unembed: n^(-1/2)
+delta tokens: None
+delta embed: 1
+delta stream: 1
+delta ln0: 1
+delta W_q0: 1
+delta W_k0: 1
+delta W_v0: 1
+delta scores0: 1
+delta probs0: 1
+delta attn0: 1
+delta merge0: 1
+delta W_o0: 1
+delta res0: 1
+delta ln1: 1
+delta W_up1: 1
+delta act1: 1
+delta W_down1: 1
+delta res1: 1
+delta ln_f: 1
+delta unembed: 1
+grad unembed: 1
+grad ln_f: min(positions^(1/2) n^-1, n^(-1/2))
+grad res1: min(positions^(1/2) n^-1, n^(-1/2))
+grad W_down1: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad act1: min(L^-1 ffn^-1 positions^(1/2), L^-1 ffn^(-1/2))
+grad W_up1: min(L^-1 ffn^-1 positions^(1/2), L^-1 ffn^(-1/2))
+grad ln1: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad res0: min(positions^(1/2) n^-1, n^(-1/2))
+grad W_o0: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad merge0: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad attn0: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad probs0: min(L^-1 positions^(1/2), L^-1 n^(1/2))
+grad scores0: min(L^-1 positions^(1/2), L^-1 n^(1/2))
+grad W_v0: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad W_k0: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad W_q0: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad ln0: min(L^-1 positions^(1/2) n^-1, L^-1 n^(-1/2))
+grad stream: min(positions^(1/2) n^-1, n^(-1/2))
+grad embed: min(positions^(1/2) n^-1, n^(-1/2))
+grad tokens: 1
+factors={'scores0': n^-1, 'res0': L^-1, 'res1': L^-1}
+coupled mu[W_q0]: composed rule in (ffn, positions, width), certificate-checked on the samples: min(positions^(1/2) n^-1, n^(-1/2)); (ffn, positions, width): sampled-on-budget: budget exhausted after 256 work units (inits held); every rule reads it: its 7 sampled rules' 128 joint points exceed the 64 evaluated
+coupled mu[W_k0]: composed rule in (ffn, positions, width), certificate-checked on the samples: min(positions^(1/2) n^-1, n^(-1/2)); (ffn, positions, width): sampled-on-budget: budget exhausted after 256 work units (inits held); every rule reads it: its 7 sampled rules' 128 joint points exceed the 64 evaluated
+coupled mu[W_v0]: composed rule in (ffn, positions, width), certificate-checked on the samples: min(positions^(1/2) n^-1, n^(-1/2)); (ffn, positions, width): sampled-on-budget: budget exhausted after 256 work units (inits held); every rule reads it: its 7 sampled rules' 128 joint points exceed the 64 evaluated
+coupled mu[W_o0]: composed rule in (ffn, positions, width), certificate-checked on the samples: min(positions^(1/2) n^-1, n^(-1/2)); (ffn, positions, width): sampled-on-budget: budget exhausted after 256 work units (inits held); every rule reads it: its 7 sampled rules' 128 joint points exceed the 64 evaluated
+coupled mu[W_up1]: composed rule in (ffn, positions, width), certificate-checked on the samples: min(positions^(1/2) n^-1, n^(-1/2)); (ffn, positions, width): sampled-on-budget: budget exhausted after 256 work units (inits held); every rule reads it: its 7 sampled rules' 128 joint points exceed the 64 evaluated
+coupled mu[W_down1]: composed rule in (ffn, positions, width), certificate-checked on the samples: min(ffn^-1 positions^(1/2), ffn^(-1/2)); (ffn, positions, width): sampled-on-budget: budget exhausted after 256 work units (inits held); every rule reads it: its 7 sampled rules' 128 joint points exceed the 64 evaluated
+coupled mu[unembed]: composed rule in (ffn, positions, width), certificate-checked on the samples: min(positions^(1/2) n^-1, n^(-1/2)); (ffn, positions, width): sampled-on-budget: budget exhausted after 256 work units (inits held); every rule reads it: its 7 sampled rules' 128 joint points exceed the 64 evaluated
+unchecked every sigma over (ffn, positions, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked
+issues=["W_down1's init is held at ffn^-1, the product of its per-axis rules (W_down1: every sigma over (ffn, positions, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(ffn^-1 n^(1/2), ffn^(-1/2)) (`solve._crossed_fans`), by at most min(ffn^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived", "W_up1's init is held at n^-1, the product of its per-axis rules (W_up1: every sigma over (ffn, positions, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(ffn^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(ffn^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"]
+stated=['activation alignment', 'aligned head change', 'attained change not cancelled', 'attained score scale', 'attained step magnitude', 'attainment step undetermined', 'backward alignment', 'bounded radial share', 'bounded radial share beyond the sample', 'canonical built part', 'change terms not anticorrelated', 'coefficient-gradient independence', 'conditionally Gaussian update coherence', 'consumer-sum noncancellation', 'contraction forward moments', 'coupled rules sampled', 'declared P_eff', 'dense gradient support', 'dense gradient support beyond the sample', 'depth coherence policy', 'eps below the trained gradient', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'gradient independence', 'grown update operator: decay', 'grown update operator: sign', 'grown-map attainment', 'grown-map near identity', 'inits held on joint rays', 'nested built share', 'non-lazy tensors', 'nondegenerate reads', 'per-axis product kept', 'product change moments', 'random backward independence', 'readout coherence, generic constants', 'spread attention', 'spread attention beyond the sample', 'summed backward noncancellation', 'symmetric activation input', 'tested-use noncancellation', 'trained depth coherence', 'trained random backward independence', 'uniform ids', 'unit crossover constant', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'values-gradient independence']
