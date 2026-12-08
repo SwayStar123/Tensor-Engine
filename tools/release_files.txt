@@ -1965,6 +1965,7 @@ formal/TensorEngine/Proofs/Programs/OuterNG/RowGrowth.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/ScalarHistory.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/ScalarPartials.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Setup.lean
+formal/TensorEngine/Proofs/Programs/OuterNG/Swap/Potential.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Transport.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Wasserstein.lean
 formal/TensorEngine/Proofs/Programs/OuterRate/Complete.lean

@@ -11,12 +11,14 @@ name = "mathlib"
 scope = "leanprover-community"
 rev = "v4.34.1"
 
-# Claims (Generated/<Area>), proofs (Proofs/<Area>), axiom checks (Axioms/<Area>), executable ops.
+# Claims (Generated/<Area>), proofs (Proofs/<Area>), axiom checks (Axioms/<Area>), executable ops, and lemma
+# packages no claim imports yet (the S7 swap chain, `OuterNG/Swap`).
 [[lean_lib]]
 name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
          "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
+         "TensorEngine.Proofs.Programs.OuterNG.Swap.Potential",
          "TensorEngine.Rules.Protocol"]
 
 # The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
