@@ -4630,6 +4630,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
     from .provenance import scoped     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
+    _refresh(graph)     # before any memo of the enclosing scope reads the graph (`provenance.refreshing`)
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = _stepped_init(full, stepped, init)
@@ -4812,12 +4813,17 @@ class _ShareStep:
         return cls(**{f.name: getattr(d, f.name) for f in fields(cls)})
 
 
+def _refresh(graph: Graph) -> None:
+    """The op attributes the derive reads, from the whole graph (`refresh_routed_support`, `absorption.refresh`)."""
+    refresh_routed_support(graph)
+    absorption.refresh(graph)
+
+
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
             init: dict[str, Mono | str] | None, start: Propagation | None = None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`, from ``start``)."""
-    refresh_routed_support(graph)
-    absorption.refresh(graph)
+    _refresh(graph)
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
