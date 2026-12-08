@@ -12,7 +12,7 @@ from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
-from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
+from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -70,10 +70,31 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
     return result
 
 
+@dataclass(frozen=True)
+class BaseHyperparameters:
+    """The base betas and eps the param groups scale: `schedule` decides the moving-beta step bound at them, and
+    `torch_bridge.param_groups` refuses other base values for a rule it decided (`clock_bound_record`,
+    `equal_betas_record`, `horizon_bound_record`)."""
+    betas: tuple[float, float]
+    eps: float
+
+    def __post_init__(self):
+        values = (*self.betas, self.eps) if isinstance(self.betas, tuple) else None
+        if values is None or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
+            raise ValueError(f"base betas must be a tuple of numbers and eps a number, got {self.betas!r}, "
+                             f"{self.eps!r}")
+        if len(self.betas) != 2 or not all(0 <= beta < 1 for beta in self.betas):
+            raise ValueError(f"base betas must be two values in [0, 1), got {self.betas}")
+        if not self.eps >= 0:
+            raise ValueError(f"base eps must be >= 0, got {self.eps}")
+
+
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
-                        parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
+                        parameter_scales: Mapping[str, Mono] | None = None,
+                        base: BaseHyperparameters | None = None) -> dict[str, ScheduleExponents]:
     """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
-    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
+    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); ``base``: the
+    groups' base betas and eps (None: not given, so nothing is decided at them); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
@@ -96,7 +117,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
-            scheduled = schedule(data, group, exposure=exposures[name],
+            scheduled = schedule(data, group, betas=None if base is None else base.betas,
+                                 eps=None if base is None else base.eps, exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
@@ -1026,6 +1048,14 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    f"eps {eps} > 0")
 
 
+def equal_betas_record(betas: tuple[float, float], eps: float) -> Decided:
+    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at equal base betas on one clock (`adam_direction_bound` (c)),
+    which `torch_bridge.param_groups` requires its rendered base betas and eps to match."""
+    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
+                   f"{ADAM_DIRECTION_BOUND.name} (c): Adam's step is at most 1 (S_t = 1) at equal base betas "
+                   f"{betas[0]} = {betas[1]} on one clock and eps {eps} > 0")
+
+
 def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
     `RUN_WITHIN_STEPS`; `torch_bridge.param_groups` requires its base betas and eps to match and its rendered betas
@@ -1131,9 +1161,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         elif run_clock:
             decided.append(horizon_bound_record(betas, eps))
             assumptions.append(RUN_WITHIN_STEPS)
-        elif not (equal_betas and damped):
+        elif equal_betas and adam_step:
+            decided.append(equal_betas_record(betas, eps))
+        else:
             assumptions.append(MOVING_BETA_STEP_BOUND)
-        if proved or run_clock or (equal_betas and damped):
+        if proved or run_clock or (equal_betas and adam_step):
             assumptions.append(REPRESENTABLE_SECOND_MOMENT)
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope

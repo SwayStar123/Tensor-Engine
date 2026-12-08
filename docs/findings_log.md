@@ -24,6 +24,14 @@ they stay stated.
 Open, on master too (#318's break-it): a tied transposed W^T W h over f ~ fx derives fx^-1/2 and executes slope -0.01 at
 fx 64 -> 256. Its Z-dot part, f/d of the CLT part, grows when f and d grow along different axes.
 
+## 2026-12-07 — Capture does not entail attainment; fixed-K Newton–Schulz is bounded, not polar, at a finite rank
+
+Row-space capture is scale-free: on fixed-fan matrices whose spectrum spreads, executed Muon's ||U||_F^2 falls below
+0.01 r while capture stays above 0.9 n/r (`tests/test_entailment.py`), so capture neither entails attainment nor the
+saturated branch's Frobenius reading; both stay stated. Proved for every input: ||orthogonalise_K(g)||_F^2 <= a^(2K)
+(`muon_frobenius_bound`): an r-independent cap, looser than `muon_rank_cap` below r ~ 1.6e5, that bounds the band
+fraction, so the saturated branch has no uniform positive fraction as r grows at fixed K, and no universal rank cutoff: polar is asymptotically exact only with K >~ log r / (2 log a). No eps
+floor makes an executed second moment representable (`tests/test_representable_second_moment.py`); the statement stays.
 ## 2026-12-07 — The init decay radius read a radius below the step
 
 `decay_radius="init"` set wd = 2 (mu - sigma) - lr, holding the init radius. Where a group's step outgrows its init

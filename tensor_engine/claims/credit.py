@@ -30,6 +30,7 @@ BRIDGES = {
     'add_bound': 'rule',
     'add_forward': 'rule',
     'aligned_update_action': 'conditional',
+    'attained_damping_floor': 'undeclared',
     'attend_backward_probs': 'conditional',
     'attend_backward_values': 'conditional',
     'attend_mean_plus_noise': 'conditional',

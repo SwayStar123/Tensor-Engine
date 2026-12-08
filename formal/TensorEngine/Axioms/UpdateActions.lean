@@ -8,6 +8,7 @@ namespace TensorEngine
 
 #print axioms bounded_matrix_action_identity_holds
 #print axioms muon_operator_norm_identity_holds
+#print axioms muon_frobenius_bound_identity_holds
 #print axioms adam_direction_bound_identity_holds
 #print axioms adam_clock_bound_identity_holds
 #print axioms adam_horizon_bound_identity_holds
@@ -20,6 +21,7 @@ namespace TensorEngine
 #print axioms muon_actions_identity_holds
 #print axioms sgd_actions_identity_holds
 #print axioms Rules.Actions.nsIter_opBound
+#print axioms Rules.Actions.orthogonalise_frobenius_le_pow
 #print axioms Rules.Actions.exists_orth_diag
 #print axioms Rules.Actions.actions_of_opBound
 #print axioms Rules.Actions.actions_of_frobenius

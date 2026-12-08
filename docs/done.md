@@ -5,6 +5,13 @@
   `measurable.uncorrelated_along` drops it where a flip certifies the coordinates: a sliced axis, through an uncentred
   norm (`Primitive.sign_equivariant`) and a rotation of alike pairs (`index_maps` "rotate"): RoPE's q, k and GQA's
   keys. Lean area SignFlip (3 claims). A moving roll / pad / resize and hyper_residual's mixing spread their lineage.
+- **Entailment by claim; Frobenius bound; moving-beta base (port of #319, #328, cl-revive-203, 2026-12-07).** A
+  Stated entails a child only through a claim declaring the pair (`Claim.entails`); deduplicated children are kept per
+  parameter (`Rule.deduplicated`, exported, `tools/assumption_reach.py`). Capture no longer entails attainment; the
+  damping floor rides on attainment (`attained_damping_floor`, Lean). `unit row moment` removed, so a post-moment
+  (NorMuon, AdaMuon) always rests on attainment; capture no longer implies the uncertified capture, so a graft
+  states both. Lean: ||orthogonalise(g)||_F^2 <= a^(2K) (`muon_frobenius_bound`), the band-fraction cap. `parameterize(base=BaseHyperparameters(betas, eps))`
+  decides the moving-beta step bounds at the base, checked at render.
 - **Path composition (task 126, 2026-11-11).** Non-additive at width 128 for every mixed-reach pair of Llama's
   block (`tests/test_stream_reaches_compose.py`); the width trend is open.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its

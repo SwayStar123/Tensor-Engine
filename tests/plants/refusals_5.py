@@ -19,7 +19,7 @@ from tensor_engine import (ADAM, claims, derive, derive_for, export_rules, lp, m
 from tensor_engine import rulelang as lang
 from tensor_engine import uniqueness as uq
 from tensor_engine.along import Along
-from tensor_engine.assumptions import Assumptions
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, NORMALISATION_FLOOR, Assumptions
 from tensor_engine.calculus import (MOMENTUM, Elementwise, Identity, Orthogonal, SecondMoment,
                                     executed_transforms)
 from tensor_engine.capture import BETAS
@@ -44,6 +44,7 @@ from tensor_engine import roles
 from tensor_engine.rulelang import RuleSet, semantics
 from tensor_engine.rulelang.semantics import _op_env
 from tensor_engine.rules_data import DecayRadius
+from tensor_engine.sde import BaseHyperparameters
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import spaces, subleading
@@ -212,7 +213,12 @@ def _capture_json() -> str:
 def _capture(damage=lambda c: None):
     data = json.loads(_capture_json())
     damage(data)
-    return rules_data._load_capture(data, "W_q")
+    return rules_data._load_capture(data, "W_q", ())
+
+
+def _floor_record(claim="attained_damping_floor", parent=ATTAINED_STEP_MAGNITUDE):
+    """The damping floor deduplicated beside attainment (`rules_data._load_deduplicated`), its claim ``claim``."""
+    return [{"child": rules_data._stated(NORMALISATION_FLOOR), "parent": rules_data._stated(parent), "claim": claim}]
 
 
 def _own(**change):
@@ -274,6 +280,27 @@ RULES_DATA = {
         (({"premises": None}, "p"), ({"premises": [_item()]}, "p"))),
     **{f"tensor_engine.rules_data:{key}": tuple(Plant(lambda d=d: _capture(d), _capture, raises=ValueError)
                                                for d in faults) for key, faults in CAPTURE_FAULTS.items()},
+    "tensor_engine.rules_data:_load_deduplicated": guards(
+        rules_data._load_deduplicated, (_floor_record(), (ATTAINED_STEP_MAGNITUDE,), "p"),
+        ((None, (ATTAINED_STEP_MAGNITUDE,), "p"), ([None], (ATTAINED_STEP_MAGNITUDE,), "p"), (_floor_record(), (), "p"),
+         (_floor_record(), (ATTAINED_STEP_MAGNITUDE, NORMALISATION_FLOOR), "p"),
+         (_floor_record("capture_frame"), (ATTAINED_STEP_MAGNITUDE,), "p"),
+         (_floor_record(parent=replace(ATTAINED_STEP_MAGNITUDE, check="planted")),
+          (replace(ATTAINED_STEP_MAGNITUDE, check="planted"),), "p"))),
+    "tensor_engine.assumptions:Stated.entailment": guards(
+        lambda parent: parent.entailment(NORMALISATION_FLOOR), (ATTAINED_STEP_MAGNITUDE,), (
+            (replace(ATTAINED_STEP_MAGNITUDE, entails=((NORMALISATION_FLOOR, "capture_frame"),)),),
+            (replace(ATTAINED_STEP_MAGNITUDE, entails=((NORMALISATION_FLOOR, "planted"),)),))) + (
+        Plant(lambda: ATTAINED_STEP_MAGNITUDE.entailment(NORMALISATION_FLOOR),
+              lambda: NORMALISATION_FLOOR.entailment(ATTAINED_STEP_MAGNITUDE)),),
+    "tensor_engine.assumptions:Stated.reports": guards(
+        lambda parent: parent.reports(NORMALISATION_FLOOR), (ATTAINED_STEP_MAGNITUDE,), (
+            (replace(ATTAINED_STEP_MAGNITUDE, references=("planted",)),),)) + (
+        Plant(lambda: replace(ATTAINED_STEP_MAGNITUDE, check="planted").reports(NORMALISATION_FLOOR),
+              lambda: ATTAINED_STEP_MAGNITUDE.reports(NORMALISATION_FLOOR)),),
+    "tensor_engine.sde:BaseHyperparameters.__post_init__": guards(
+        BaseHyperparameters, ((0.9, 0.999), 1e-8), (([0.9, 0.999], 1e-8), ((0.9, 0.999), "1e-8"), ((0.9,), 1e-8),
+                                                    ((0.9, 1.0), 1e-8), ((0.9, 0.999), -1e-8))),
     "tensor_engine.rules_data:_links": Plant(lambda: _verifications(True), _verifications, raises=ValueError),
     "tensor_engine.rules_data:_provenance": (
         Plant(lambda: _provenance(("ghost",)), _provenance, raises=ValueError),
@@ -325,7 +352,7 @@ UPDATE_NORMS = {
         (("rank", WIDTH),): ValueError, (("iterations", 2),): ValueError, (("side", "both"),): ValueError,
         (("tau", -1.0),): ValueError}),
     "tensor_engine.update_norms:PostSecondMoment.__post_init__": _constructed(PostSecondMoment, {
-        (("block", SecondMoment.FACTORED),): ValueError, (("inner_unit_rows", True),): ValueError,
+        (("block", SecondMoment.FACTORED),): ValueError,
         (("inner", TRANSFORMS["ademamix_adam"]), ("beta", None)): DerivationError,
         (("inner", Orthogonal(rank=Mono.of(width="1/2"))),): DerivationError}),
     "tensor_engine.update_norms:PostSecondMoment._beta": Plant(
