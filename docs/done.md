@@ -2370,7 +2370,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   interpreter, versions, thread counts, CPU dispatch, environ value hashes and the string hash. The value is a
   non-executable encoding (`encoding.py`). The store is local by default. The R2 store (`tools/derivation_store.py`) is
   Ed25519-signed and verified per entry; its key pair and CI writer are left to the owner (`keygen`). Every off path
-  is stated. Gate: plants beside clean cases; history replay over 142 commits (55 reverted cleanly, 56 states, 723
-  hits all re-derived equal); 200 mutation pairs in code no manifest records, 200 equal. `test_behaviour_dump.py` on a
-  no-op change: 884 s uncached, 404 s warm (-54 %); a cold run costs +33 % (recording).
+  is stated. Gate, with the compiled core: plants beside clean cases; history replay over 142 commits (51 reverted
+  cleanly, 52 states, each importing only its own checkout; 686 hits all re-derived equal); 200 mutation pairs in code
+  no manifest records, 200 equal. `test_behaviour_dump.py` on a no-op change: 854 s uncached, 425 s warm (-50 %); a
+  cold run costs +38 % (recording).
 
