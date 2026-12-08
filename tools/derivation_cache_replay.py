@@ -114,7 +114,23 @@ def _core_loaded() -> bool:
     return core.available()
 
 
+def _isolate() -> None:
+    """Drop import finders that resolve the engine outside the state's checkout (an editable install maps modules missing
+    from an old state to the live one)."""
+    root = os.getcwd() + os.sep
+    sys.meta_path[:] = [finder for finder in sys.meta_path if not hasattr(finder, "find_spec")
+                        or not (spec := finder.find_spec("tensor_engine", None)) or not spec.origin
+                        or spec.origin.startswith(root)]
+
+
+def _foreign() -> list[str]:
+    root = os.getcwd() + os.sep
+    return sorted(name for name, module in sys.modules.items() if name.split(".")[0] == "tensor_engine"
+                  and getattr(module, "__file__", None) and not module.__file__.startswith(root))
+
+
 def _worker(mode: str, index: int, jobs: int, case: str | None) -> None:
+    _isolate()
     import tensor_engine
     try:
         *_, cases = _grid()
@@ -125,6 +141,8 @@ def _worker(mode: str, index: int, jobs: int, case: str | None) -> None:
     _emit({"root": tensor_engine.__file__, "core": _core_loaded(), "cases": [f"{g}/{o}" for g, o in mine]})
     for graph, optimizer in mine:
         _emit(_worker_case(graph, optimizer, cached=mode == "run"))
+    if foreign := _foreign():
+        raise SystemExit(f"engine modules imported from outside the state's checkout: {', '.join(foreign)}")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

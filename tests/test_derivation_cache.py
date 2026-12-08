@@ -128,7 +128,6 @@ def test_an_unwritable_store_is_stated_and_the_derivation_returned(cached):
     assert how.startswith("not stored") and result.source is graph
 
 
-
 def _eps(d) -> dict:
     return {name: r.eps_gradient for name, r in d.params.items()}
 
