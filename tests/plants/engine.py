@@ -212,7 +212,8 @@ def _identical_sums(site: str, **given):
 
 def _lerp_sums(tied: bool):
     """`_check_copy_sums` given a below-coherent init mean of a lerp factor's copies over n, read by a matrix tied to
-    the one feeding the site (in the site's lineage: no flip, a bound) or by its own (each copy odd in it)."""
+    the one feeding the site (its operand moves with it: a bound) or by its own, which the site does not read
+    (`provenance.separated`: neither the site's value nor its Jacobian moves, so each copy is odd in it)."""
     g = Graph()
     n, k = g.dim("n", width=1), g.dim("classes", base_size=8)
     h = g.linear(g.input("x", (n,), encoding="dense"), (n,), "W")

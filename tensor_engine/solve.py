@@ -4721,7 +4721,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
     absorption.refresh(graph)
-    refresh_use_attrs(graph)      # after: its copy sums read the graph, which `absorption.refresh` guards
+    refresh_use_attrs(graph)      # last: `absorption.refresh` refuses writes once its copy sums have read the graph
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)

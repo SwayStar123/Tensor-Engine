@@ -1363,15 +1363,18 @@ def test_an_incomparable_span_cap_refuses_only_a_sign_step():
 
 @pytest.mark.parametrize("case", ["span", "members", "incomparable"])
 def test_the_copy_sums_do_not_read_what_their_refresh_writes(case):
-    """`refresh_use_attrs` writes P_eff and ``coherent_members`` after the copy sums are memoized (no
-    `provenance.refreshing` scope): the copy sums before and after it are the same."""
+    """`refresh_use_attrs` writes P_eff and ``coherent_members`` after `_derive`'s copy sums and absorption are
+    memoized (no `provenance.refreshing` scope): both are the same before and after it."""
+    from tensor_engine import absorption
     from tensor_engine.primitives.base import REFRESHED, refresh_use_attrs
     from tests.plants.engine import _incomparable_span
     g = {"span": lambda: _span_prefix(True), "members": lambda: _grouped_members("abs", False),
          "incomparable": _incomparable_span}[case]()
-    with provenance.memoized({}):
-        before = provenance.copy_sums(g)
+
+    def memos():
+        with provenance.memoized({}):
+            return provenance.copy_sums(g), absorption.contributions(g)
+    before = memos()
     refresh_use_attrs(g)
     assert any(set(op.attrs) & {*REFRESHED, "builder_positions"} for op in g.ops)     # it wrote something
-    with provenance.memoized({}):
-        assert provenance.copy_sums(g) == before
+    assert memos() == before

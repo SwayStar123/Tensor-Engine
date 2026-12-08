@@ -1522,7 +1522,8 @@ REFRESHED = ("coherent_members", "common_part", "span_rank", "incomparable")    
 def refresh_use_attrs(graph: Graph) -> None:
     """Set from the copy sums read coherent (`provenance.copy_sums`): ``coherent_members`` (`grouped.BROADCAST_BACKWARD`)
     and each use's `Primitive.refreshed_positions`, the builder's P_eff kept in ``builder_positions``. Not a
-    `provenance.refreshing` scope, which refuses any write once the copy sums read the graph: no memo reads these attrs
+    `provenance.refreshing` scope, which refuses any write once the copy sums read the graph: the memos taken before it
+    (the copy sums, `absorption.contributions`) read none of these attrs
     (`test_the_copy_sums_do_not_read_what_their_refresh_writes`)."""
     from . import of            # cycle: the registry imports this module
     sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
