@@ -248,6 +248,31 @@ def test_a_quadrature_interval_that_is_not_a_number_is_refused(monkeypatch, stag
     assert len(calls) == (1 if stage == "pilot" else 2)
 
 
+@pytest.mark.parametrize("meets", [True, False])
+def test_a_fresh_interval_above_the_half_width_doubles_its_points(monkeypatch, meets):
+    """A fresh reading wider than `HALF_WIDTH` is read again at twice the points on fresh scramblings: kept once one
+    meets it, refused only at `MAX_POINTS`."""
+    quadrature, reads = latent_module._quadrature, []
+
+    def widened(replicas):
+        entries, laws, errors = quadrature(replicas)
+        reads.append((len(replicas[0]) // latent_module.GROUP, replicas[0][0][0].common))
+        wide = len(reads) == 2 or len(reads) == 3 and not meets
+        return entries, laws, dict.fromkeys(errors, 2 * latent_module.HALF_WIDTH if wide else 0.0)
+    monkeypatch.setattr(latent_module, "_quadrature", widened)
+    monkeypatch.setattr(latent_module, "POINTS", 1)
+    monkeypatch.setattr(latent_module, "MAX_POINTS", 2)
+    if meets:
+        predicted = _predict("written_whole", "adam")
+        assert all(step.quadrature_error == 0.0 for step in predicted.params.values())
+    else:
+        with pytest.raises(FirstStepRefused, match=rf"at {latent_module.REPLICAS} x 2 draw groups exceeds"):
+            _predict("written_whole", "adam")
+    assert [points for points, _ in reads] == [1, 1, 2]
+    pilot, fresh, doubled = (common for _, common in reads)
+    assert not np.array_equal(fresh, pilot) and not np.array_equal(doubled, fresh)
+
+
 @pytest.mark.parametrize(("k", "effective", "kurt"), [(2, 0.5, 3.0), (8, 2.0, 3.0), (8, 8.78, 5.0), (128, 405.0, 3.0)])
 def test_a_degenerate_latent_reproduces_the_at_mean_rule(k, effective, kurt):
     """Every draw the same law (a latent that changes nothing): the mixed law's sign and SGD gains are the at-mean

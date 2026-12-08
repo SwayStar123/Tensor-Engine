@@ -741,16 +741,19 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         t_out = _output_moments(*law)
         groups = group_sizes = gram = row_scale = row_scale2 = group_ms = probe_scale = None
         hat_rms = math.sqrt(t_out.mean / scale)       # the output's RMS per unit gain
-        if not growing and whole and (kind == "rms" or zero_mean):
-            groups = gram = np.ones((1, 1))
+        # the normalised directions are the input's rows unless LayerNorm centres rows of a nonzero mean
+        own_rows = kind == "rms" or zero_mean
+        if not growing and whole:
+            groups = np.ones((1, 1))
             group_sizes = np.ones(1)
-        if growing and lost.supported(rows) and any(d.size.powers for d in dims) and (kind == "rms" or zero_mean):
+            gram = groups if own_rows else None
+        if growing and lost.supported(rows) and any(d.size.powers for d in dims):
             # Growing slices share the same limiting row Gram.
             groups = self._lost_groups(ctx, axes, dims)
             group_sizes = groups.sum(axis=0)
-            if rows == 1:
+            if own_rows and rows == 1:
                 gram = np.ones((1, 1))
-            elif x.along is not None and x.along.mean is not None:
+            elif own_rows and x.along is not None and x.along.mean is not None:
                 gram = x.along.second(rows)
             if gram is not None:
                 group_ms = ms * (groups.T @ np.diag(gram)) / group_sizes
@@ -818,6 +821,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 sigma = sigma * g.base_ms
             projection = (lost.Projection(g.lost, sigma, gram, groups)
                           if g.lost is not None and sigma is not None and gram is not None else None)
+            # An isotropic gradient with nothing lost loses the same mean square along any unit probe, whatever the
+            # rows' Gram or centring; the probes are no derived rows, so they are dropped with it (`drop_lost`)
+            dropped = (projection is None and groups is not None and g.lost is not None and g.lost.empty
+                       and sigma is not None and np.array_equal(sigma, sigma[0, 0] * np.eye(rows)))
+            if dropped:
+                projection = lost.Projection(g.lost, sigma, np.eye(rows), groups)
             # The Gaussian radius average applies to each group's angular moments separately.
             transport = projection is not None and (
                 not random_groups or self._separate_lost_groups(projection, groups))
@@ -874,9 +883,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             if moments is not None and not moments.empty and x.rms == 0:
                 moments, reason = None, "a zero-valued normalisation row has no direction"
             base = replace(g, lost=lost.Lost(), lost_reason=None)
-            return (replace(scaled(base, abs(gain) * math.sqrt(kept)),
-                            lost=moments, lost_reason=reason if moments is None else None, along=out_along,
-                            shared_scale=(), removed=(op.inputs[0].name, dims, directions) if settled else None),)
+            out = replace(scaled(base, abs(gain) * math.sqrt(kept)), lost=moments,
+                          lost_reason=reason if moments is None else None, along=out_along, shared_scale=())
+            if dropped and moments is not None:
+                out = sc.drop_lost(op, out, reason or "the normalisation's row Gram is underived")
+            return (replace(out, removed=(op.inputs[0].name, dims, directions) if settled else None),)
 
         # normalised Gaussian rows: a uniform direction (coordinate kurtosis 3 dof / (dof + 2)) times an independent
         # length; centring an input with a mean (or one not derived) removes it from x.kurt, E|x|: read as Gaussian
