@@ -16,14 +16,16 @@ import statistics
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
+import numpy as np
 import torch
+from scipy import optimize
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import Structure
 from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, counted_rank
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, NEWTON_SCHULZ_STEPS,
-                                         orthogonal_saturated_branch, spectrum_status)
+                                         newton_schulz_polynomial, orthogonal_saturated_branch, spectrum_status)
 from tensor_engine import newton_schulz
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
@@ -70,11 +72,9 @@ class Family:
 
     def match(self, cmp, r: float, names=None, *, keys=None, at_least: int = 1, floor: float = 1e-3, faults=(),
               stated=(), refusals=(), misses=()) -> list:
-        """The converged rows of ``names`` at r with limit RMS above ``floor`` (it selects rows, never widens a band), or
-        the rows ``keys`` whatever their convergence, match the finite network and leave their band with the finite RMS
-        planted an exponent off by 1/2 either way and each of ``faults`` times off; the limit rests on no statement
-        outside ``stated`` and refuses nothing outside ``refusals``; rows of ``misses`` (`tests/known_misses.py`) must
-        stay outside their band. Returns the rows."""
+        """The converged rows of ``names`` above ``floor`` (a row selection, never a band width), or the rows ``keys``,
+        match finite width, and leave their band planted an exponent off by 1/2 or ``faults`` times off; listed
+        ``misses`` stay outside it. Statements outside ``stated`` and refusals outside ``refusals`` fail."""
         if keys is None:
             keys = cmp.compared(r, names, floor)
         assert all(cmp.rows[key]["lim"][r] > 0 for key in keys), keys
@@ -100,7 +100,11 @@ class Family:
 
     def check(self) -> None:
         tests = len(self.bands)
-        assert tests <= bands.TESTS[-1], f"{tests} bands: `log_ratio` is calibrated up to {bands.TESTS[-1]}"
+        sizing = self._sized(tests)
+        sizes = {tuple(map(len, cmp.rows[key]["squares"][r])) for cmp, key, r in self.bands.values()}
+        uncalibrated = [(n, m, tests, sizing.sd) for n, m in sizes
+                        if n != m or (n, tests, sizing.sd) not in bands.OPERATING]
+        assert uncalibrated == [], f"`log_ratio` is not calibrated at {uncalibrated}: `bands.OPERATING`"
         at = {band: cmp.deviation(key, r, tests) for band, (cmp, key, r) in self.bands.items()}
         failures = [(key, r, round(float(e), 3), round(float(h), 3)) for (i, key, r), (e, h) in at.items()
                     if (i, key, r) in self.matched and abs(e) > h]
@@ -114,12 +118,37 @@ class Family:
                  if bands.grows(at[(id(small[0]), *small[1:])], at[(id(large[0]), *large[1:])])]
         assert grown == [], f"errors growing with the width: {grown}"
 
+    def _sized(self, tests: int) -> "Sizing":
+        """The seeds' sizing held: at most its band count, no planted shift smaller than it sized for, and no row's
+        per-seed log scatter beyond its pilot sd (a chi^2 test, `bands.variance_ratio`, over every side asserted)."""
+        (sizing,) = {cmp.sizing for cmp, _, _ in self.bands.values()}
+        assert tests <= sizing.tests, f"{tests} bands, sized for {sizing.tests}"
+        sized = min([math.log(sizing.r), *(2 * abs(math.log(f)) for f in sizing.faults)])
+        assert all(2 * abs(math.log(f)) >= sized * (1 - 1e-12) for _, _, _, f in self.faults.values()), sizing
+        sides = [x for i, key, r in self.matched for x in self.bands[i, key, r][0].rows[key]["squares"][r]]
+        wide = [(round(float(np.log(x).std(ddof=1)), 3), len(x)) for x in sides
+                if np.log(x).var(ddof=1) > sizing.sd ** 2 * bands.variance_ratio(len(x), max(len(sides), 1))[1]]
+        assert wide == [], f"rows scatter beyond the pilot sd {sizing.sd}: {wide}"
+        return sizing
 
-def seeds_for(r: float, sd: float, tests: int, *faults: float) -> int:
-    """`bands.seeds` for the smallest fault a test must catch: an exponent off by 1/2 at its smallest matched ratio r, and
-    each finite-RMS factor of ``faults``; ``sd``: its rows' worst per-seed scatter of log mean squares (a pilot run's),
-    ``tests``: its band count."""
-    return bands.seeds(min([math.log(r), *(2 * abs(math.log(f)) for f in faults)]), sd, tests)
+
+@dataclass(frozen=True)
+class Sizing:
+    """A family's seeds (`bands.seeds`), for every fault it plants to fire together (power POWER^(1/F), F = tests
+    (2 + len(faults)) bounding its plants): an exponent off by 1/2 at its smallest matched ratio r and each finite-RMS
+    factor of ``faults``. ``sd``: the worst per-seed scatter of its rows' log mean squares (a pilot run's); ``tests``:
+    its band count; ``least``: seeds another check of the test needs. `Family.check` guards tests and sd."""
+    r: float
+    sd: float
+    tests: int
+    faults: tuple = ()
+    least: int = 0
+
+    @property
+    def seeds(self) -> int:
+        planted = self.tests * (2 + len(self.faults))
+        shift = min([math.log(self.r), *(2 * abs(math.log(f)) for f in self.faults)])
+        return max(self.least, bands.seeds(shift, self.sd, self.tests, power=bands.POWER ** (1 / planted)))
 
 
 def half_order(r: float) -> tuple[float, float]:
@@ -206,6 +235,8 @@ class Comparison:
     stated: list = field(default_factory=list)
     refusals: list = field(default_factory=list)
     ratios: tuple = ()
+    refused_in: dict = field(default_factory=dict)     # refusal -> the limit draws that gave it
+    sizing: Sizing | None = None
 
     def compared(self, r: float, names=None, floor: float = 1e-3) -> list:
         """The keys of the converged tensors above ``floor`` at width ratio r."""
@@ -231,11 +262,11 @@ class Comparison:
 
 def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *, ratios=(8, 32), inputs=None,
                     base_depth=None, other=None, lr: float = 0.02, virtual: int = 32, sample: int = 256,
-                    seeds: int, eps: float | None = None, derivation=None,
+                    seeds: Sizing, eps: float | None = None, derivation=None,
                     gradients: bool = False, gradient_row: tuple[int, tuple[str, int]] | None = None,
                     **limit_kwargs) -> Comparison:
     """Train ``graph`` under the engine's rules for ``optimizer`` in the limit (``seeds`` samples of ``virtual``
-    particles per base unit) and at the widths ``ratios`` (``seeds`` each, `seeds_for`); ``other``: ratios of the
+    particles per base unit) and at the widths ``ratios`` (``seeds.seeds`` each); ``other``: ratios of the
     other axes (depth, ...) in both. ``eps``: Adam's base damping in both (default none: with the engine's eps an
     exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
     ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``). A value or gradient some
@@ -245,6 +276,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     discard other recorded rows before the next seed."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
+    sizing, seeds = seeds, seeds.seeds
     traces = []
     for seed in range(seeds):
         trace = LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
@@ -257,7 +289,9 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
             gc.collect()  # release cyclic model and tape objects before the next run
         traces.append(trace)
     out = Comparison(stated=list(dict.fromkeys(s for tr in traces for s in tr.stated)),
-                     refusals=list(dict.fromkeys(i for tr in traces for i in tr.refusals)), ratios=tuple(ratios))
+                     refusals=list(dict.fromkeys(i for tr in traces for i in tr.refusals)), ratios=tuple(ratios),
+                     refused_in={i: tuple(k for k, tr in enumerate(traces) if i in tr.refusals)
+                                 for tr in traces for i in tr.refusals}, sizing=sizing)
     refused = {(what, t, key) for tr in traces for what, t, key in tr.refused}      # undetermined: not compared
     for r in ratios:
         finite_squares = {}
@@ -455,6 +489,48 @@ def assert_muon_spectra(record: MuonRecord, steps: int) -> dict[int, set[str]]:
         assert bool(c.lifted[c.gradient >= DELTA].all()), c
         assert bool((c.update <= GAIN * c.gradient + roundoff).all()), c
     return {t: {c.kind for c in calls if c.step == t and not c.polar} for t in range(1, steps + 1)}
+
+
+def polar_edge() -> float:
+    """s_lo: the normalised value where the Newton-Schulz map's rising branch reaches the polar band's LO; a spectrum is
+    polar (`spectrum_status`) iff its smallest value is at least s_lo (the map stays in the band above it)."""
+    return optimize.brentq(lambda s: float(newton_schulz_polynomial(np.array([s]))[0]) - LO, 0.0, DELTA)
+
+
+LAW_KINDS = frozenset({"dense"})   # a fixed block's spectrum is random in the limit itself: no value to place
+
+
+def limit_polar(record: MuonRecord, pilot: dict) -> dict[int, set[str]]:
+    """Per step, the kinds whose smallest normalised gradient value lies below `polar_edge` in the limit; every other
+    kind (`LAW_KINDS` aside) lies above it. Each limit draw's smallest value over the kind's calls estimates it (biased
+    low: an "above" verdict is conservative); the draws' log-mean band (`bands.mean`, Bonferroni over the pairs) must
+    lie wholly on one side of the edge. ``pilot``: {(step, kind): (|log-mean - edge|, log sd)} the draws were sized
+    from (`polar_seeds`); a realised sd beyond its pilot's (a chi^2 test) fails."""
+    draws = []
+    for i, c in enumerate(record.calls):
+        if i == 0 or c.step < record.calls[i - 1].step:
+            draws.append([])
+        draws[-1].append(c)
+    pairs = sorted({(c.step, c.kind) for c in record.calls if c.kind not in LAW_KINDS})
+    assert set(pilot) == set(pairs), (sorted(pilot), pairs)
+    edge, out, unplaced = math.log(polar_edge()), {t: set() for t, _ in pairs}, []
+    for t, kind in pairs:
+        logs = [math.log(min(float(c.gradient.min()) for c in draw if (c.step, c.kind) == (t, kind))) for draw in draws]
+        centre, half = statistics.fmean(logs), bands.mean(logs, len(pairs))
+        assert statistics.variance(logs) <= pilot[t, kind][1] ** 2 * bands.variance_ratio(len(logs), len(pairs))[1], \
+            (t, kind, statistics.stdev(logs), pilot[t, kind])
+        if centre + half < edge:
+            out[t].add(kind)
+        elif centre - half <= edge:
+            unplaced.append((t, kind, round(centre - edge, 2), round(half, 2)))
+    assert unplaced == [], f"the draws do not place these against the polar edge: {unplaced}"
+    return out
+
+
+def polar_seeds(pilot: dict) -> int:
+    """The limit draws `limit_polar` needs to place every pair of ``pilot`` together (`bands.seeds`, one sample)."""
+    return max(bands.seeds(margin, sd, len(pilot), power=bands.POWER ** (1 / len(pilot)), sides=1)
+               for margin, sd in pilot.values())
 
 
 def flat_failures(record: MuonRecord, graph, optimizer) -> dict[tuple[str, int], tuple[float, Fraction]]:

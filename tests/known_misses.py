@@ -666,12 +666,19 @@ MISSES: tuple[Miss, ...] = (
 )
 
 MISSES += (
-    # tests/test_tp_primitives.py::test_expand_over_growing_heads_limit, 17 seeds a side
+    # tests/test_tp_primitives.py::test_expand_over_growing_heads_limit
     Miss("tp limit expand over", (0, ("ln_f", 0)),
-         "log RMS fin / lim -2.6e-5, band ±1.6e-5 at r = 64 (-4.1e-4 at r = 16: r^-2)",
+         "log RMS fin / lim -2.5e-5, band ±1.4e-5 at r = 64, 24 seeds a side (-4.1e-4 at r = 16: r^-2)",
          "the final norm's output has RMS 1 at finite width; the limit's series RMS exceeds it, as the square of its "
          "top kept order would (undiagnosed beyond that scaling)",
          "todo 'TP limit: a normalised output's series RMS'"),
+    # tests/test_tp_primitives.py::test_hyper_residual_limit: the limit draws refusing the head's pre-gate gradient
+    Miss("tp limit hyper residual", "head pre-gate step-1 gradient",
+         "finite width 1.3-1.8e-4 at r = 32 in every seed (0-3); limit draws 0-7: r^-1 coefficient ~4e-3 (agrees) in "
+         "1, 6, 7, zero to rounding in 0, 3, 4, 5, refused in 2",
+         "undiagnosed: its r^-1/2 order cancels (copy exchangeability) and the limit decides the step-1 remainder on "
+         "the draw's sampled residue",
+         "todo 'TP limit: the mHC head pre-gate's step-1 gradient'", (2,)),
     Miss("arm d inputs", "regeneration",
          "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
          "not fit a cloud VM; "

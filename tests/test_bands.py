@@ -9,7 +9,7 @@ from functools import cache
 
 import numpy as np
 import pytest
-from scipy import stats
+from scipy import optimize, special, stats
 
 from tests import bands
 from tests.slope_null import LEVEL
@@ -166,7 +166,6 @@ def ratio_rel_cases() -> list[Case]:
 
 GRID = 1000         # normal scores a side in `hsu_rate`'s quadrature
 SIZES = ((4, 3), (4, 4), (8, 8), (4, 8), (12, 5), (16, 8))    # unbalanced and balanced (finite, limit) seeds
-BALANCED = ((3, 3), (4, 4), (8, 8))     # `tp_checks.seeds_for`'s counts a side, at its Bonferroni counts
 
 
 def hsu_rate(sizes, sds, shift: float, tests: int = 1) -> float:
@@ -184,12 +183,12 @@ def hsu_rate(sizes, sds, shift: float, tests: int = 1) -> float:
     return float(weight @ tails @ weight / weight.sum() ** 2)
 
 
-def log_ratio_family(sizes, tests: int, k: int) -> list[Case]:
+def log_ratio_family(sizes, tests: int, k: int, sd: float | None = None) -> list[Case]:
     """`bands.log_ratio` at ``tests`` bands over replicates enough for ten rejections at its share of the level:
     lognormal draws of log-sds 0.005 and 0.01, null and at a planted shift of (q + 1) SEs, against `hsu_rate` (Gaussian
     logs: the Jensen terms negligible; at log-sd 0.04 they add 4% to the rate at (8, 8) and 200 bands); Gamma draws (a
-    seed's mean square) of shapes 1 and 100 either side, null, at most the level (the Jensen term's own noise, largest
-    at shape 1, included)."""
+    seed's mean square) of shape s, log-sd ``sd`` (trigamma(s) = sd^2; shape 1 by default), and 100 either side, null,
+    at most the level (the Jensen term's own noise included)."""
     replicates, rate, q = max(EMPIRICAL, round(10 * tests / ALPHA)), ALPHA / tests, stats.norm.isf(ALPHA / 2 / tests)
     sds = (0.005, 0.01)
     a, b = (np.exp(sd * rng(k + j).standard_normal((replicates, n))) for j, (n, sd) in enumerate(zip(sizes, sds)))
@@ -199,28 +198,29 @@ def log_ratio_family(sizes, tests: int, k: int) -> list[Case]:
     label = f"lognormal sizes={sizes} tests={tests}"
     cases = [Case(label, estimate, half, half, hsu_rate(sizes, sds, 0.0, tests)),
              Case(f"{label} shifted", estimate + shift, half, half, hsu_rate(sizes, sds, shift, tests))]
-    for j, shapes in enumerate(((1, 1), (1, 100), (100, 1))):
+    s = 1 if sd is None else optimize.brentq(lambda x: special.polygamma(1, x) - sd ** 2, 1e-3, 1e6)
+    for j, shapes in enumerate(((s, s), (s, 100), (100, s))):
         a, b = (rng(k + 2 + 2 * j + i).gamma(shape, 1 / shape, (replicates, n))
                 for i, (n, shape) in enumerate(zip(sizes, shapes)))
         estimate, half = bands.log_ratio(a, b, tests)
-        cases.append(Case(f"gamma shapes={shapes} sizes={sizes} tests={tests}", estimate, half, half, rate, True))
+        label = f"gamma shapes=({shapes[0]:.3g}, {shapes[1]:.3g}) sizes={sizes} tests={tests}"
+        cases.append(Case(label, estimate, half, half, rate, True))
     return cases
 
 
 @cache
 def log_ratio_cases() -> list[Case]:
-    """At one band, each of `SIZES`; at each Bonferroni count `bands.TESTS` production reaches, each of `BALANCED`."""
+    """At one band, each of `SIZES`; at each of `bands.OPERATING`, under its scatter."""
     cases = [case for k, sizes in enumerate(SIZES) for case in log_ratio_family(sizes, 1, 140 + 8 * k)]
-    return cases + [case for i, tests in enumerate(bands.TESTS) for k, sizes in enumerate(BALANCED)
-                    for case in log_ratio_family(sizes, tests, 200 + 24 * i + 8 * k)]
+    return cases + [case for i, (n, tests, sd) in enumerate(bands.OPERATING)
+                    for case in log_ratio_family((n, n), tests, 200 + 8 * i, sd)]
 
 
 def test_growth_holds_its_level_and_fires():
-    """`bands.grows` on two `log_ratio` deviations at 4 seeds a side, each band at half the level: under its least
-    favourable nulls (equal means, zero or 2 SEs off, the larger width's logs scattering 3x or a third the smaller's) at
-    most the level; a growth of twice the two bands' mean width fires in at least 90%. Where |E large| <= |E small|,
-    firing needs one band to miss its own mean, so the rate is at most the two bands' summed one; under a family's
-    all-match null these events are band misses already counted, so growth adds no Bonferroni term."""
+    """`bands.grows` on two `log_ratio` deviations at 4 seeds a side, each band at half the level: at most the level
+    under its least favourable nulls (equal means, zero or 2 SEs off, the larger width's logs scattering 3x or a third
+    the smaller's); a growth of twice the two bands' mean width fires in at least 90%. Growing implies |e_large| >
+    h_large, the large band's miss, so under a family's all-match null growth adds no Bonferroni term."""
     n, sd = 4, 0.1
     g = rng(300)
 
@@ -243,6 +243,16 @@ def test_seeds_detect_their_shift_at_their_power(sd, tests):
     g = rng(310 + tests)
     a, b = (np.exp(sd * g.standard_normal((EMPIRICAL, n))) for _ in range(2))
     fires = ~bands.within(bands.log_ratio(a * math.exp(shift), b, tests))
+    assert fires.sum() >= stats.binom.ppf(ALPHA, EMPIRICAL, bands.POWER), (n, fires.mean())
+
+
+@pytest.mark.parametrize("sd, tests", [(0.3, 4), (1.0, 8)])
+def test_one_sample_seeds_detect_their_shift_at_their_power(sd, tests):
+    """At `bands.seeds(..., sides=1)`' count, a mean of logs shifted by 1 leaves `bands.mean`'s band in at least POWER
+    of Gaussian replicates."""
+    n = bands.seeds(1.0, sd, tests, sides=1)
+    logs = 1.0 + sd * rng(330 + tests).standard_normal((EMPIRICAL, n))
+    fires = np.array([abs(x.mean()) > bands.mean(x, tests) for x in logs])
     assert fires.sum() >= stats.binom.ppf(ALPHA, EMPIRICAL, bands.POWER), (n, fires.mean())
 
 

@@ -12,7 +12,15 @@ from tests.slope_null import LEVEL, Mean
 
 CHUNK = 4096        # bootstrap resamples drawn at once
 POWER = 0.95        # the chance a planted fault of the size a test must catch leaves its band (`seeds`)
-TESTS = (6, 20, 200)    # the Bonferroni counts `log_ratio` is calibrated at; a test reads at most the last
+# (seeds a side, Bonferroni count, pilot log-sd) of every TP limit family and of `tests/plants/tp_bands.py`: `log_ratio`
+# is calibrated at each, under that scatter (`test_bands`), and `tp_checks.Family` runs at no other
+OPERATING = ((3, 3, 0.02), (3, 12, 0.01), (4, 6, 2.0), (4, 7, 0.1), (4, 8, 0.1), (4, 10, 0.06), (4, 10, 0.09),
+             (4, 11, 0.07), (4, 12, 0.04), (4, 12, 0.06), (4, 12, 0.07), (4, 54, 0.06), (4, 56, 0.05), (5, 2, 0.17),
+             (5, 11, 0.2), (5, 12, 0.11), (5, 12, 0.17), (5, 14, 0.2), (5, 28, 0.12), (5, 28, 0.19), (5, 44, 0.12),
+             (6, 2, 0.41), (6, 8, 0.4), (6, 10, 0.19), (6, 16, 0.28), (6, 20, 0.16), (6, 28, 0.21), (6, 28, 0.24),
+             (7, 5, 0.43), (7, 12, 0.32), (7, 56, 0.05), (7, 72, 0.24), (7, 73, 0.24), (8, 3, 0.55), (8, 4, 0.65),
+             (8, 28, 0.24), (9, 2, 0.54), (9, 4, 0.44), (9, 10, 0.54), (10, 4, 0.75), (10, 7, 0.84), (10, 28, 0.21),
+             (10, 36, 0.39), (10, 150, 0.29), (11, 4, 0.6), (13, 11, 0.58), (24, 31, 0.38))
 
 
 def _tail(tests: int, level: float) -> float:
@@ -53,10 +61,8 @@ def mean(draws, tests: int = 1, level: float = LEVEL) -> float:
 
 
 def log_ratio(a, b, tests: int = 1, level: float = LEVEL):
-    """(estimate, half-width) for log(mean(a) / mean(b)) of independent samples of positive draws along the last axis
-    (leading axes: independent replicates): the difference of the mean logs, each corrected by a Gamma law's Jensen gap
-    log k - digamma(k) at its sample's k = 1 / CV^2, and t at Hsu's min(n_a, n_b) - 1 df times the logs' standard
-    error (one side constant: the other's df; both: 0). Calibrated in `test_bands.log_ratio_cases`."""
+    """(estimate, half-width) for log(mean(a) / mean(b)), positive draws along the last axis: mean logs with a Gamma
+    Jensen correction (log k - digamma(k), k = 1 / CV^2), t at Hsu's min(n) - 1 df. Calibrated at `OPERATING`."""
     sides = [_positive(x, name) for x, name in ((a, "a"), (b, "b"))]
     logs = [np.log(x) for x in sides]
     se = [x.std(-1, ddof=1) / math.sqrt(x.shape[-1]) for x in logs]
@@ -67,15 +73,16 @@ def log_ratio(a, b, tests: int = 1, level: float = LEVEL):
     return estimate, quantile * np.hypot(*se)
 
 
-def seeds(shift: float, sd: float, tests: int, power: float = POWER, level: float = LEVEL) -> int:
-    """The fewest seeds a side at which `log_ratio`'s band at ``tests`` bands leaves out a log ratio ``shift`` with
-    chance ``power``, each seed's log scattering by ``sd`` (exact for Gaussian logs: SE^2 is chi^2 at 2n - 2 df)."""
+def seeds(shift: float, sd: float, tests: int, power: float = POWER, level: float = LEVEL, sides: int = 2) -> int:
+    """The fewest seeds a side at which a band at ``tests`` bands leaves out ``shift`` with chance ``power``, each seed's
+    log scattering by ``sd``: `log_ratio`'s (``sides`` 2), or `mean`'s of one sample (1); exact for Gaussian logs."""
     z = np.linspace(-9, 9, 1001)
     z, weight = (z[1:] + z[:-1]) / 2, np.diff(stats.norm.cdf(z))     # normal scores: the tails' mass kept
 
     def detects(n: int) -> bool:
-        half = t(n - 1, tests, level) * np.sqrt(stats.chi2.ppf(stats.norm.cdf(z), 2 * n - 2) / (2 * n - 2))
-        nc = shift / (sd * math.sqrt(2 / n))
+        df = sides * (n - 1)
+        half = t(n - 1, tests, level) * np.sqrt(stats.chi2.ppf(stats.norm.cdf(z), df) / df)
+        nc = shift / (sd * math.sqrt(sides / n))
         return weight @ (stats.norm.sf(half - nc) + stats.norm.cdf(-half - nc)) / weight.sum() >= power
     n = 3
     while not detects(n):

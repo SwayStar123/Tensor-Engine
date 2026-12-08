@@ -21,7 +21,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Floor, Series, Term
 
-from .tp_checks import Family, data, limit_vs_finite, seeds_for
+from .tp_checks import Family, Sizing, data, limit_vs_finite
 
 BASE = {"in": 16, "heads": 4, "dk": 8, "hv": 32, "out": 8}
 
@@ -44,20 +44,23 @@ def limit_model(graph: Graph, base: dict = BASE) -> LimitModel:
 def test_clamped_norm_limit_matches_finite_width():
     """Values and gradients (W_q's steps go through the clamped norm's backward) agree with finite width, which
     approaches the limit, at the data seeds the review found dk = 4 failing at and seed 3; grad W_q is compared wherever
-    its lower orders have converged at ratio 8 (seeds 1, 2, 3 under `LimitModel.stream`'s draws); the residual assumptions are reported. After the step the clamp's
+    its lower orders have converged at ratio 8, and otherwise left unconverged, not dropped; the residual assumptions are
+    reported. After the step the clamp's
     branch reads the updated W_q's untracked noise: stated (`CLAMP_BRANCH_PARTICLES`), not refused."""
     compared = []
     with Family() as family:
         for seed in (0, 1, 2, 3, 4):
             tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
             cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True,
-                                  seeds=seeds_for(8, 0.29, 145))
-            matched = family.match(cmp, 8, at_least=8, stated=(CLAMP_BRANCH_PARTICLES,))
+                                  seeds=Sizing(8, 0.29, 150))
+            matched = family.match(cmp, 8, at_least=8, floor=1e-4, stated=(CLAMP_BRANCH_PARTICLES,))
             assert cmp.refusals == []
             family.converges(cmp)
             assert cmp.stated == [("q", CLAMP_BRANCH_PARTICLES)]     # eps kept at order 0, the input's order 8 above 4
-            compared += [seed for _, (name, _) in matched if name == "grad W_q"]
-    assert set(compared) == {1, 2, 3}
+            grad = [key for key in cmp.rows if key[1][0] == "grad W_q"]
+            assert grad and all(key in matched or not cmp.rows[key]["ok"][8] for key in grad), grad
+            compared += [key for key in grad if key in matched]
+    assert compared
 
 
 def test_a_zero_eps_clamp_on_untracked_noise_refuses():

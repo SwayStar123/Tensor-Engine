@@ -3,14 +3,17 @@ finite RMS is the limit's times a factor, every row matched at both ratios (six 
 their band, each fault outside it by enough that a band 1.5x too wide or too narrow fails a plant."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from tests.plants import Plant
-from tests.tp_checks import Comparison, Family
+from tests.tp_checks import Comparison, Family, Sizing
 
 SQUARES = (1.0, 1.02, 0.98, 1.01)       # a seed's mean square, about 1% scatter
 SCATTERED = (0.2, 1.0, 1.8, 3.0)        # a band too wide to tell an exponent off by 1/2 at r = 8
+SIZED = Sizing(8, 2.0, 6, faults=(0.86, 1.25))      # what the plants' families were sized for
 
 
-def comparison(factors: dict, squares=SQUARES, names="abc") -> Comparison:
+def comparison(factors: dict, squares=SQUARES, names="abc", sizing=SIZED) -> Comparison:
     """Tensors ``names`` at step 0, at each width ratio of ``factors`` with its finite RMS ``factors[r]`` times the
     limit's."""
     rows = {}
@@ -21,7 +24,7 @@ def comparison(factors: dict, squares=SQUARES, names="abc") -> Comparison:
             row["squares"][r] = (list(squares), fin)
             row["lim"][r], row["fin"][r] = (sum(x) / len(x) for x in (squares, fin))
             row["ok"][r] = True
-    return Comparison(rows, [], [], tuple(factors))
+    return Comparison(rows, [], [], tuple(factors), sizing=sizing)
 
 
 def matched(cmp: Comparison, faults=(), missed=False) -> Family:
@@ -40,9 +43,9 @@ def growing(cmp: Comparison) -> Family:
     return family
 
 
-CLEAN = comparison({8: 1.07, 32: 1.07})
+CLEAN_FACTORS = {8: 1.07, 32: 1.07}
+CLEAN = comparison(CLEAN_FACTORS)
 CONVERGING = comparison({8: 1.0, 32: 1.08})
-CROWDED = comparison({8: 1.07, 32: 1.07}, names=[f"w{i}" for i in range(101)])  # 202 bands, past `log_ratio`'s 200
 
 PLANTS = {
     "tests.tp_checks:Family.check": (
@@ -55,7 +58,17 @@ PLANTS = {
               raises=AssertionError),
         Plant(lambda: matched(CLEAN, missed=True).check(),
               lambda: matched(comparison({8: 1.15, 32: 1.15}), missed=True).check(), raises=AssertionError),
-        Plant(lambda: matched(CROWDED).check(), lambda: matched(CLEAN).check(), raises=AssertionError),
+        Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, tests=5))).check(),
+              lambda: matched(CLEAN).check(), raises=AssertionError),
+        # planting a fault smaller than the seeds were sized for
+        Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, faults=())), faults=(0.86,)).check(),
+              lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, faults=()))).check(),
+              raises=AssertionError),
+        Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, sd=0.001))).check(),
+              lambda: matched(CLEAN).check(), raises=AssertionError),
+        # a pilot sd `bands.OPERATING` has no calibration at
+        Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, sd=2.5))).check(),
+              lambda: matched(CLEAN).check(), raises=AssertionError),
         Plant(lambda: growing(comparison({8: 1.0, 32: 1.25})).check(), lambda: growing(CONVERGING).check(),
               raises=AssertionError)),
 }

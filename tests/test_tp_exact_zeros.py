@@ -19,7 +19,7 @@ from tensor_engine.tp.series import UNDETERMINED, WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
 
-from .tp_checks import Family, limit_vs_finite, norm_on_tape, seeds_for, series_at
+from .tp_checks import Family, Sizing, limit_vs_finite, norm_on_tape, series_at
 
 
 
@@ -341,7 +341,7 @@ def test_the_first_read_gate_gradient_is_the_eps_term():
         if op.kind == "norm":
             op.attrs["eps"] = 1e-2
     cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
-                          gradients=True, ratios=(32,), seeds=seeds_for(32, 0.65, 4))
+                          gradients=True, ratios=(32,), seeds=Sizing(32, 0.65, 4))
     with Family() as family:
         family.match(cmp, 32, keys=[(0, (f"grad {name}", layer)) for name in ("A", "S_pre") for layer in (0, 1)],
                      refusals=(UNDETERMINED,))

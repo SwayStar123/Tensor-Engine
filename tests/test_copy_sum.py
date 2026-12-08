@@ -41,7 +41,7 @@ from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
 from tests import bands
 from tests.cached import cache, copied
 from tests.slope_null import SETS, Mean, log_slope
-from tests.tp_checks import Family, converged, limit_vs_finite, seeds_for, series_at, visible_rms
+from tests.tp_checks import Family, Sizing, converged, limit_vs_finite, series_at, visible_rms
 
 
 def test_copy_common_is_derived_from_which_weights_train():
@@ -548,7 +548,7 @@ def _limit(trainable, optimizer, lr, virtual):
     graph, d, _ = _series_setup(trainable, optimizer)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     return limit_vs_finite(graph, optimizer, BASE, tokens, targets, 2, ratios=(16, 64), virtual=virtual,
-                           seeds=seeds_for(64, 0.55, 2), derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
+                           seeds=Sizing(16, 0.55, 3), derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
 
 
 class _GradientSummary(NamedTuple):
@@ -590,17 +590,15 @@ def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(opti
     # no entry is left to the null test's resolution
     assert trained.unresolved == 0
     trained_cmp, frozen_cmp = _limit(True, optimizer, lr, virtual), _limit(False, optimizer, lr, virtual)
-    trainable, frozen = trained_cmp.rows[GRADIENT_V], frozen_cmp.rows[GRADIENT_V]
-    # the finite RMS ratio is the limit's (the coherent order times its r^-1/2 correction) up to the seeds' sampling
-    correction = abs(trainable["lim"][64] / trainable["lim"][16] / 4.0 ** float(coherent) - 1)
-    sampling = 0.5 * bands.ratio_rel(trainable["squares"][64][1], trainable["squares"][16][1], 16.0 ** float(coherent))
-    assert trainable["fin"][64] == pytest.approx(4.0 ** float(coherent) * trainable["fin"][16], rel=correction + sampling)
+    frozen = frozen_cmp.rows[GRADIENT_V]
     # exactly CLT: each limit draw's mean square at 64 is 16^order times its own at 16, to rounding
     np.testing.assert_allclose(frozen["squares"][64][0], 16.0 ** float(frozen_clt) * np.array(frozen["squares"][16][0]),
                                rtol=1e-12)
+    # the finite RMS follows the limit's, its r^-1/2 correction included, at both ratios
     with Family() as family:
-        for cmp in (trained_cmp, frozen_cmp):
-            family.match(cmp, 64, keys=[GRADIENT_V])
+        for r in (16, 64):
+            family.match(trained_cmp, r, keys=[GRADIENT_V])
+        family.match(frozen_cmp, 64, keys=[GRADIENT_V])
 
 
 @pytest.mark.slow
