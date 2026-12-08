@@ -2368,6 +2368,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   sides), the four rate claims declared bounds, `sinkhorn_step_derivative` restated for the executed sum 1 - eps/(sum x + eps)
   <= 1 and linked from `BOUNDED_LOGITS`. `stochastic_rounding_variance` left one-sided (todo O6).
 - **O6 b4 ported (#292, 2026-12-08).** `delta_rule_contraction` exact with its premise `erasure within its contraction`
-  derived (`Decided`) for a unit-L2 key and no or a [0, 1]-capped write strength, else stated; the key's value no longer
-  followed through unit-scaled ops. `residual_depth_bound` two-sided (uncorrelated branches, a moment band); the depth
+  derived (`Decided`) for a unit-L2 key and no or a capped write strength within [0, 2] after the unit gauge's constant,
+  else stated; values no longer followed through unit-scaled ops. `residual_depth_bound` two-sided (uncorrelated branches, a moment band); the depth
   Stateds link it.

@@ -190,10 +190,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open: onset's premises reach no derivation's stated list: `Orders.stated` (`TRANSIENT_PROPAGATION`, its
     backward regimes) and its states' forward regimes (`solve.state`). readout_stack* read `unbuilt change
     independence` there only (a step before a gradient is live reads its change unbuilt).
-    Open (#292): `delta_rule_contraction`'s derived premise reads a write strength's `value_bounds` before the unit
-    gauge's constant on its activation (sigmoid x1.85 keeps beta ||k||^2 <= 2; not derived for every capped act); the
-    decay gate's float32 contraction certificate (`_upstream`) has the same unit-gauge question. `residual_depth_bound`'s
-    EXACT reading rests on the branch band slo, shi = Theta(N^branch), which no Stated names.
+    Open (#292): the decay gate's float32 contraction certificate (`_upstream`) is read through unit-scaled ops
+    (`test_certified_decay_gap_rejects_growing_memory`). `residual_depth_bound`'s EXACT reading rests on the branch band
+    slo, shi = Theta(N^branch), which no Stated names.
     Open (#278): `stochastic_rounding_variance` stays one-sided: its Lean draw is a continuous uniform
     (`stochastic_rounding_uniform_draw`), the executed `torch.rand` float64 is uniform on {k 2^-53}. EXACT needs the
     hypothesis restated as P(U < k 2^-53) = k 2^-53 with (|x| - a)/h on that grid, the satisfiability theorem over the
