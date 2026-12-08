@@ -21,6 +21,7 @@ inductive Var
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
   | coherentSize
+  | hiddenDiagonal
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -189,6 +190,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .targetsSize => pure [env.op.targets.getD Exp.one]
   | .readShare => pure env.op.readShare.toList
   | .coherentSize => pure [coherentSizeOf env.op env.ctx.assumptions]
+  | .hiddenDiagonal => pure env.op.hiddenDiagonal.toList
 
 /-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Protocol.lean`): the context's
     copy deviation of each input along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none`

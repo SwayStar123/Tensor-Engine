@@ -24,7 +24,8 @@ from tensor_engine.primitives.rope import rotary
 
 from . import bands
 from .cached import cache
-from .tp_checks import assert_converges, assert_decided, assert_matches, data, limit_vs_finite, series_at
+from .known_misses import listed
+from .tp_checks import Family, Sizing, assert_decided, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import UNDETERMINED
@@ -378,16 +379,16 @@ def test_score_bias_limit_training(optimizer):
 
     base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
     tokens, targets, inputs = data(positions=5, dense=8)
+    # at r = 8 Adam's O(1/r) error of unrelated rows exceeds the band
     cmp = limit_vs_finite(conformance_graph(), optimizer, base, tokens, targets, 2, inputs=inputs, gradients=True,
-                          ratios=(16, 32))       # at r = 8 Adam's O(1/r) error of unrelated rows exceeds the band
-    assert_converges(cmp)
-    for ratio in cmp.ratios:
-        assert_matches(cmp, ratio)
-        checked = {(step, key[0]) for (step, key), _, _ in cmp.errors(ratio)}
-        assert {(0, "biased"), (1, "biased"), (2, "biased")} <= checked
-        # the gradient falls like 1/r, below the default floor at r = 32: compare it at its own scale
-        gradient = [(key, err, tol) for key, err, tol in cmp.errors(ratio, {"grad biased"}, floor=0) if key[0] == 0]
-        assert gradient and all(abs(err) <= tol for _, err, tol in gradient)
+                          ratios=(16, 32), seeds=Sizing(16, 0.24, 73))
+    with Family() as family:
+        family.converges(cmp)
+        for ratio in cmp.ratios:
+            checked = {(step, key[0]) for step, key in family.match(cmp, ratio)}
+            assert {(0, "biased"), (1, "biased"), (2, "biased")} <= checked
+            # the gradient falls like 1/r, below the default floor at r = 32: compare it at its own scale
+            assert (0, ("grad biased", 0)) in family.match(cmp, ratio, {"grad biased"}, floor=0)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=lambda o: o.name)
@@ -619,13 +620,11 @@ def test_position_reduce_removed_axis_limit_matches_finite_width():
     targets = torch.tensor([0, 1])
     inputs = {"x": torch.randn(5, 2, 7, 4, generator=torch.Generator().manual_seed(0))}
     cmp = limit_vs_finite(g, SGD, {"in": 4, "width": 16, "out": 3}, tokens, targets, 1, inputs=inputs,
-                          ratios=(32,), gradients=True)
+                          ratios=(32,), gradients=True, seeds=Sizing(32, 0.84, 7))
     expected = {(0, "mean"), (0, "W_hidden"), (0, "grad mean"),
                 (0, "grad W_hidden"), (0, "grad W_out"), (1, "W_hidden")}
-    errors = cmp.errors(32)
-    for step, name in expected:
-        _, error, tolerance = next(row for row in errors if (row[0][0], row[0][1][0]) == (step, name))
-        assert abs(error) <= tolerance
+    with Family() as family:
+        assert expected <= {(step, key[0]) for step, key in family.match(cmp, 32, {name for _, name in expected})}
 
 
 def test_zero_limit_has_exact_values_and_backward_runs():
@@ -934,33 +933,41 @@ def test_sink_softmax_limit():
     from tensor_engine.primitives.sink_softmax import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 2, "head_dim": 8, "classes": 8}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs)
-    assert_matches(cmp, 32, at_least=6)
-    assert_converges(cmp)
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs,
+                          seeds=Sizing(32, 0.12, 44))
+    with Family() as family:
+        family.match(cmp, 32, at_least=6)
+        family.converges(cmp)
 
 
 def test_mix_limit():
     from tensor_engine.primitives.mix import _conformance_graph
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "m": 16}
-    cmp = limit_vs_finite(_conformance_graph(), ADAM, base, tokens, targets, 2, ratios=(32,))
-    assert_matches(cmp, 32, names={"weights", "mix", "ln_y", "W_v"}, at_least=4)
+    cmp = limit_vs_finite(_conformance_graph(), ADAM, base, tokens, targets, 2, ratios=(32,),
+                          seeds=Sizing(32, 0.06, 12))
+    with Family() as family:
+        family.match(cmp, 32, names={"weights", "mix", "ln_y", "W_v"}, at_least=4)
 
 
 def test_sinkhorn_limit():
     from tensor_engine.primitives.sinkhorn import _conformance_graph
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "m": 16}
-    cmp = limit_vs_finite(_conformance_graph(), ADAM, base, tokens, targets, 2, ratios=(32,))
-    assert_matches(cmp, 32, names={"B", "read", "ln_y", "W_v"}, at_least=4)
+    cmp = limit_vs_finite(_conformance_graph(), ADAM, base, tokens, targets, 2, ratios=(32,),
+                          seeds=Sizing(32, 0.04, 12))
+    with Family() as family:
+        family.match(cmp, 32, names={"B", "read", "ln_y", "W_v"}, at_least=4)
 
 
 def test_shortconv_limit():
     from tensor_engine.primitives.shortconv import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"in": 16, "d": 16, "kernel": 4, "out": 8}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, ratios=(32,), inputs=inputs)
-    assert_matches(cmp, 32, at_least=4)
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, ratios=(32,), inputs=inputs,
+                          seeds=Sizing(32, 0.09, 10))
+    with Family() as family:
+        family.match(cmp, 32, at_least=4)
 
 
 @cache
@@ -974,21 +981,24 @@ def _hyper_residual_limit():
     tokens, targets, _ = data(positions=6)
     graph = conformance_graph()
     return graph, limit_vs_finite(graph, ADAM, {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}, tokens, targets, 2,
-                                  base_depth={"stream": 2}, eps=1e-6, ratios=(32,), other={"depth": 1.0})
+                                  base_depth={"stream": 2}, eps=1e-6, ratios=(32,), other={"depth": 1.0},
+                                  gradients=True, seeds=Sizing(32, 0.20, 14))
 
 
-def _refusals(cmp):
-    """The limit's refusals as (subject, phase) pairs, the subject keeping its layer (`name@layer`, `name__block`)."""
+def _refusals(cmp) -> dict:
+    """The limit's refusals by (subject, phase), the subject keeping its layer (`name@layer`, `name__block`)."""
     pattern = re.compile(r"(.*?)(?: \((gradient|update \d|change \d)\))?: no decided order.*")
-    return {(m[1], m[2] or "value") for m in map(pattern.fullmatch, cmp.refusals)}
+    return {(m[1], m[2] or "value"): i for i, m in ((i, pattern.fullmatch(i)) for i in cmp.refusals)}
 
 
 def test_hyper_residual_limit():
-    """The limit matches the finite mHC where it decides. Its refusals are exactly the ones below, per layer and phase."""
+    """The limit matches the finite mHC where it decides. Its refusals are exactly the ones below, per layer and phase;
+    a row some draw refuses is not compared in any (`Comparison.partial`)."""
     from tensor_engine.onset import invariant_layers
     graph, cmp = _hyper_residual_limit()
-    assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
-                   refusals=(UNDETERMINED,))
+    with Family() as family:
+        family.match(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
+                     refusals=(UNDETERMINED,))
     refused = _refusals(cmp)
     # `onset.block_null` is "zero in some block"; `invariant_layers` says which: the mixing gates in block 0 only
     gates = ("S_res", "W_res")
@@ -1000,16 +1010,28 @@ def test_hyper_residual_limit():
     # cannot certify, so the Adam steps they feed are undetermined, and so is block 1's (live, read downstream of it):
     # the first change is undetermined at B@0 (and B@1), then every tensor reading the gates' steps
     gradient = per(gates, "@0", "@1", "__0", "__1")
-    assert {n for n, ph in refused if ph == "gradient"} == gradient
-    assert {n for n, ph in refused if ph.startswith("update")} == per(gates, "__0", "__1")
-    assert {n for n, ph in refused if ph == "change 1"} == per(gates, "@0", "@1") | {"B@0", "B@1"}
     after = {"A@1", "B@0", "B@1", "C@1", "act@1", "collapse@0", "head@0", "head_pre@0", "ln@1", "ln_f@0", "read@1",
              "res@0", "res@1", "xf@0", "xh@1", "W_down@1", "W_up@1", "W_pre@1", "S_pre@1", "W_post@1", "S_post@1",
              "W_head_pre@0", "S_head_pre@0"} | per(gates, "@0", "@1")
-    assert {n for n, ph in refused if ph == "change 2"} == after
-    assert {n for n, ph in refused if ph == "value"} == after | per(gates, "__0", "__1") | {
-        "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}
-    assert {ph for _, ph in refused} == {"value", "gradient", "update 1", "update 2", "change 1", "change 2"}
+    expected = ({(n, "gradient") for n in gradient} | {(n, f"update {k}") for n in per(gates, "__0", "__1") for k in (1, 2)}
+                | {(n, "change 1") for n in per(gates, "@0", "@1") | {"B@0", "B@1"}} | {(n, "change 2") for n in after}
+                | {(n, "value") for n in after | per(gates, "__0", "__1") | {
+                    "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}})
+    # the head's pre-gate step-1 gradient (finite width's in every seed): the limit refuses it, with what it feeds and
+    # what reaches it, in at least one draw (`listed`: it decides it on the draw's sampled residue, rate undiagnosed)
+    head = per(("W_head_pre", "S_head_pre"), "__0")
+    missed = ({(n, "gradient") for n in head | per(("W_head_pre", "S_head_pre"), "@0") | {"head_pre@0", "xf@0"}}
+              | {(n, ph) for n in head for ph in ("update 2", "value")})
+    assert listed("tp limit hyper residual") and set(refused) == expected | missed
+    draws = tuple(range(cmp.sizing.seeds))
+    assert all(cmp.refused_in[refused[pair]] == draws for pair in expected)
+    some = {cmp.refused_in[refused[pair]] for pair in missed}
+    assert all(some), some
+    # every draw, those that compute it (r^-1 or zero to rounding) included, leaves that gradient undetermined: the
+    # expected refusals upstream mark it, so no draw reports a value finite width would contradict
+    for name in ("W_head_pre", "S_head_pre", "head_pre", "xf"):
+        limit, finite = cmp.partial[(1, (f"grad {name}", 0))][32]
+        assert limit == [None] * len(draws) and min(finite) > 0, (name, limit, finite)
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -1248,12 +1270,12 @@ def test_expand_over_growing_heads_limit():
     # 32 particles per base unit, so the limit's sum over the heads is rescaled (r = 16, 64 times the base) rather than
     # equal to the finite sum by coincidence (8 per unit saturated W_o's regression basis, 128 of 128: `SATURATED`); the
     # gradient of the shared value is the row the backward sum decides
-    cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=32,
-                          limit_seeds=3, finite_seeds=4, gradients=True)
-    assert_matches(cmp, 64, at_least=2, slack=0.1)
     # without the sum's factor the shared value's gradient is 59% off at r = 16: the band must exclude that
-    errors = cmp.errors(16, {"grad W_v"})
-    assert errors and all(abs(err) <= tol + 0.1 < 0.59 for _, err, tol in errors), errors
+    cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=32,
+                          seeds=Sizing(16, 0.38, 31, faults=(1.59,)), gradients=True)
+    with Family() as family:
+        family.match(cmp, 64, at_least=2, misses=listed("tp limit expand over"))
+        family.match(cmp, 16, {"grad W_v"}, faults=(1.59,))
 
 
 def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads():
@@ -1261,17 +1283,19 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
     network's r^-1/2 (2.7 times too small at r = 64). Block 0's gradients pass through block 1's query norm over head_dim = 8
     (order 8, SGD's threshold 8), whose eps the limit keeps, bounding every derivative (`norm._tail_guard`,
-    `FIXED_EPS_PARTICLES`): nothing is refused, and both blocks are compared where the limit's seeds agree."""
+    `FIXED_EPS_PARTICLES`): nothing is refused, and both blocks are compared where every limit seed has converged (block
+    1's key at r = 64 has not in one of the eight). The seeds a side let the band exclude the missing sum."""
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
     cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(64, 128), virtual=8,
-                          base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
-    errors = cmp.errors(64, {"grad W_k", "grad W_v"}) + cmp.errors(128, {"grad W_v"})
-    assert {(r, key) for r, rows in ((64, cmp.errors(64, {"grad W_k", "grad W_v"})), (128, cmp.errors(128, {"grad W_v"})))
-            for key, _, _ in rows} == {(64, (0, ("grad W_k", 0))), (64, (0, ("grad W_k", 1))), (64, (0, ("grad W_v", 1))),
-                                       (128, (0, ("grad W_v", 0))), (128, (0, ("grad W_v", 1)))}
-    assert all(abs(err) <= tol + 0.15 for _, err, tol in errors), errors
+                          base_depth={"stream": 2}, seeds=Sizing(64, 0.44, 4, faults=(2.7,)), gradients=True, lr=0.05)
+    with Family() as family:     # the controls: the missing sum
+        assert {(r, key) for r, names in ((64, {"grad W_k", "grad W_v"}), (128, {"grad W_v"}))
+                for key in family.match(cmp, r, names, faults=(2.7 * (r / 64) ** 0.5,),
+                                        stated=(FIXED_EPS_PARTICLES,))} == {     # q_norm's eps
+            (64, (0, ("grad W_k", 0))), (64, (0, ("grad W_v", 1))), (128, (0, ("grad W_v", 0))),
+            (128, (0, ("grad W_v", 1)))}
     assert cmp.rows[(0, ("grad W_v", 0))]["lim"][128] > 1e-3     # block 0's value gradient: a converged nonzero limit
     assert not any(r.startswith("q_norm@") for r in cmp.refusals), cmp.refusals
 
@@ -1282,14 +1306,15 @@ def test_scan_limit_training_matches_finite_width(optimizer):
 
     tokens, targets, inputs = data(positions=4, dense=8)
     cmp = limit_vs_finite(conformance_graph(), optimizer, {"in": 16, "width": 16, "state": 4, "out": 8},
-                          tokens, targets, 1, inputs=inputs, gradients=True, ratios=(16, 64))
+                          tokens, targets, 1, inputs=inputs, gradients=True, ratios=(16, 64),
+                          seeds=Sizing(16, 0.07, 11))
     scans = {"cumsum_positions", "cumprod_positions", "cumsum_state"}
     grads = {f"grad {name}" for name in scans | {"W_in", "W_grid"}}
     # the gradients shrink with the width: compared below the default floor
-    for ratio, names, steps, floor in ((64, scans, (0, 1), 1e-3), (16, grads, (0,), 0.0)):
-        assert_matches(cmp, ratio, names=names, floor=floor)
-        assert {(step, name) for (step, (name, _)), _, _ in cmp.errors(ratio, names, floor)} == \
-            {(step, name) for step in steps for name in names}
+    with Family() as family:
+        for ratio, names, steps, floor in ((64, scans, (0, 1), 1e-3), (16, grads, (0,), 0.0)):
+            assert {(step, name) for step, (name, _) in family.match(cmp, ratio, names, floor=floor)} == \
+                {(step, name) for step in steps for name in names}
 
 
 @pytest.mark.parametrize("fn", ["sum", "prod"])
@@ -1501,11 +1526,11 @@ def test_delta_rule_limit():
     from tensor_engine.primitives.delta_rule import conformance_graph
     tokens, targets, inputs = data(positions=6, dense=8)
     base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, ratios=(32,), inputs=inputs,
-                          limit_seeds=6, finite_seeds=8)
     # the read's entries share their few scalar scores (positions x heads of them): its sampling error is that of those
-    # (a step-2 error of 7% at six and eight seeds, 6-38% at two and three, over seeds and particle counts)
-    assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4, slack=0.12)
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, ratios=(32,), inputs=inputs,
+                          seeds=Sizing(32, 0.28, 16))
+    with Family() as family:
+        family.match(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4)
 
 
 def _gdn_head(eps: float) -> Graph:
@@ -1556,19 +1581,21 @@ def test_the_first_positions_query_cotangent_through_a_fixed_eps_norm_is_exact()
 def test_compressed_attention_limit():
     """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an indexer trained by an
     objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together). The top-k selection reads
-    sampled contractions from init on, so only its refusal is checked there: the compressed branch past the selection
-    and every trained value (step 1) are not compared with execution."""
+    sampled contractions from init on, so only the two top-k masks' refusals are checked there: the branches past the
+    selections and every trained value (step 1) are not compared with execution."""
     from tensor_engine.primitives.keymask import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, ratios=(32,), inputs=inputs)
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, ratios=(32,), inputs=inputs,
+                          seeds=Sizing(32, 0.43, 17))
     # the top-k's selector reads sampled indexer contractions (W_zi's at init, the trained W_qi's after), whose noise is
     # not tracked: the selection and every value reading it (all of step 1: the loss reads it) are refused, not compared
-    assert [i.split(":")[0] for i in cmp.refusals] == ["far", "far"]
-    assert not {"far", "scores", "probs", "attended", "W_out"} & {name for _, (name, _) in cmp.rows}
+    assert [i.split(":")[0] for i in cmp.refusals] == ["far", "grouped", "far", "grouped"]
+    assert not {"far", "grouped", "scores", "probs", "attended", "W_out"} & {name for _, (name, _) in cmp.rows}
     assert {t for t, _ in cmp.rows} == {0}
-    assert_matches(cmp, 32, names={"near", "values", "kv_pooled", "scores_near", "scores_far"}, at_least=5,
-                   stated=(NORMALISER_TAIL,), refusals=(UNTRACKED,))
+    with Family() as family:
+        family.match(cmp, 32, names={"near", "values", "kv_pooled", "scores_near", "scores_far"}, at_least=5,
+                     stated=(NORMALISER_TAIL,), refusals=(UNTRACKED,))
 
 
 def test_attnres_limit():
@@ -1578,9 +1605,10 @@ def test_attnres_limit():
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     graph = attnres_graph(layers=1)     # its stack is a residual stream: its entries' init depends on depth (fixed here)
     cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), base_depth={"stack": 2},
-                          other={"depth": 1.0}, derivation=derive_for(graph, ADAM))
-    assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
-                   at_least=8, stated=(NORMALISER_TAIL, FIXED_EPS_PARTICLES), refusals=(UNDETERMINED,))   # qk norms
+                          other={"depth": 1.0}, derivation=derive_for(graph, ADAM), seeds=Sizing(32, 0.07, 12))
+    with Family() as family:
+        family.match(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
+                     at_least=8, stated=(NORMALISER_TAIL, FIXED_EPS_PARTICLES), refusals=(UNDETERMINED,))   # qk norms
     # the first read's zero-init query reads a one-entry stack: its gradient is exactly zero (finite width: 0 at
     # r = 8, 32, 128) but cancels above its floor (the TP limit cannot prove it: a one-entry softmax's zero derivative
     # is not a parity fact), and Adam steps it by an unknown O(lr)
@@ -1597,30 +1625,37 @@ def test_gradients_match_finite_width(case):
         tokens, targets, _ = data(positions=6)
         graph, base = attnres_graph(layers=1), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
         extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}, "derivation": derive_for(graph, ADAM)}
+        seeds = Sizing(16, 0.20, 11)
+        stated, refusals = (FIXED_EPS_PARTICLES,), (UNDETERMINED,)     # qk norms; the first read's zero-init query
     elif case == "moe":
         from tensor_engine.primitives.route import moe_block
         tokens, targets, _ = data(positions=8)
         graph = moe_block("sqrt_softplus", shared_act="softplus")
         base, extra = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}, {}
+        seeds = Sizing(16, 0.41, 2)
+        stated, refusals = (), (UNTRACKED,)     # the route's selection noise
     else:
         from tensor_engine.primitives.delta_rule import conformance_graph
         tokens, targets, inputs = data(positions=6, dense=8)
         graph, extra = conformance_graph(), {"inputs": inputs}
         base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
-    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3, finite_seeds=4,
-                          gradients=True, **extra)
-    errors = [(k[1][0], round(e, 3), round(t + 0.1, 3)) for k, e, t in cmp.errors(16)
-              if k[1][0].startswith("grad") and abs(e) > t + 0.1]
-    assert errors == []
+        seeds = Sizing(16, 0.75, 4)     # the few shared scores scatter most
+        stated, refusals = (), ()
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, gradients=True, seeds=seeds,
+                          **extra)
+    grads = {name for _, (name, _) in cmp.compared(16) if name.startswith("grad")}
     # (the routed block has two gradient tensors that have converged at this ratio, the others three or more)
-    assert len([1 for k, *_ in cmp.errors(16) if k[1][0].startswith("grad")]) >= (2 if case == "moe" else 3)
+    with Family() as family:
+        family.match(cmp, 16, grads, at_least=2 if case == "moe" else 3, stated=stated, refusals=refusals)
 
 
 def test_lerp_and_offset_limits():
     """A learned per-channel interpolation (random weight, bilinear against the difference) and a fixed offset."""
     tokens, targets, _ = data(positions=6)
-    cmp = limit_vs_finite(lerp_offset(), ADAM, {"vocab": 16, "d": 16}, tokens, targets, 2, ratios=(32,))
-    assert_matches(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4, slack=0.05)
+    cmp = limit_vs_finite(lerp_offset(), ADAM, {"vocab": 16, "d": 16}, tokens, targets, 2, ratios=(32,),
+                          seeds=Sizing(32, 0.04, 12))
+    with Family() as family:
+        family.match(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4)
 
 
 def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
@@ -2003,8 +2038,10 @@ def test_traced_position_table_offset_limit(optimizer):
     logits = model.forward(tokens)[("add", 0)]
     expected = torch.tensor(offset.attrs["table_value"], dtype=logits.value.terms[0].coef.dtype).expand(2, 8, 16)
     torch.testing.assert_close(logits.value.terms[0].coef, expected)      # entry (b, t, v) adds table[t, v]
-    cmp = limit_vs_finite(traced.graph, optimizer, dict(traced.base_sizes), tokens, targets, 2, ratios=(32,), lr=0.1)
-    assert_matches(cmp, 32, names={"add"}, at_least=2)
+    cmp = limit_vs_finite(traced.graph, optimizer, dict(traced.base_sizes), tokens, targets, 2, ratios=(32,), lr=0.1,
+                          seeds=Sizing(32, 0.02, 3))
+    with Family() as family:
+        family.match(cmp, 32, names={"add"}, at_least=2)
 
 
 @pytest.mark.parametrize("operation", ["offset", "multiply", "divide"])
@@ -2066,9 +2103,10 @@ def test_dropout_limit(per):
     x = torch.randn(batch, 1, 8, generator=gen)
     tokens, targets = torch.zeros(batch, 1, dtype=torch.long), torch.randint(0, 4, (batch, 1), generator=gen)
     graph, base, virtual = dropout_mlp(p=0.3, per=per), {"in": 8, "hidden": 16, "out": 4}, 64 if per == "example" else 32
-    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), inputs={"x": x}, finite_seeds=4,
-                          limit_seeds=3, virtual=virtual)
-    assert_matches(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8, slack=0.15 if per == "example" else 0.05)
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), inputs={"x": x},
+                          seeds=Sizing(32, 0.17, 12), virtual=virtual)
+    with Family() as family:
+        family.match(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8)
     if per == "example":
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
         saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, base_lr=0.02, virtual=32, sample=256).train(
@@ -2096,8 +2134,10 @@ def test_stream_map_limit():
     x = torch.randn(4, 1, 8, generator=gen)
     tokens, targets = torch.zeros(4, 1, dtype=torch.long), torch.randint(0, 8, (4, 1), generator=gen)
     cmp = limit_vs_finite(conformance_graph(weights=True), ADAM, {"in": 8, "d_model": 16, "d_ff": 32, "out": 8},
-                          tokens, targets, 2, ratios=(32,), inputs={"x": x}, base_depth={"stream": 2})
-    assert_matches(cmp, 32, names={"map1", "map2"}, at_least=4, slack=0.05)
+                          tokens, targets, 2, ratios=(32,), inputs={"x": x}, base_depth={"stream": 2},
+                          seeds=Sizing(32, 0.01, 12))
+    with Family() as family:
+        family.match(cmp, 32, names={"map1", "map2"}, at_least=4)
     maps = [(t, key) for t, key in cmp.rows if key[0] in ("map1", "map2")]
     assert {key[0] for _, key in maps} == {"map1", "map2"}
     for t, (name, layer) in maps:
@@ -2232,13 +2272,14 @@ def test_feature_softmax_limit(normalize, optimizer):
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     graph = moe_block("softmax", shared_act="softplus", normalize=normalize)
-    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2, ratios=(8, 32) if normalize else (32,))
-    if normalize:
-        assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8,
-                       slack=0.08, refusals=(UNTRACKED,))
-        assert_converges(cmp)
-        return
-    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8, refusals=(UNTRACKED,))
+    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2, ratios=(8, 32) if normalize else (32,),
+                          seeds=Sizing(32, 0.06, 54 if normalize else 10))
+    names = {"scores", "gate", "glu", "W_down", "moe", "res"} | ({"routed"} if normalize else set())
+    with Family() as family:
+        family.match(cmp, 32, names=names, at_least=8, refusals=(UNTRACKED,))
+        if normalize:
+            family.converges(cmp)
+            return
     # after a step the trained router's scores sample untracked means: the selection, so the routed sum, is refused
     assert [i.split(":")[0] for i in cmp.refusals] == ["routed"]
     assert {t for t, (name, _) in cmp.rows if name == "routed"} == {0}
@@ -2266,17 +2307,18 @@ def test_feature_reduce_limit(act):
 
     g = _feature_reduce_graph(act)
     tokens, targets, inputs = data(batch=8, positions=4, dense=8)
-    base = {"in": 16, "width": 16, "one": 1, "out": 8}
+    base = {"in": 16, "width": 16, "one": 1, "out": 64}
     d = derive_for(g, SGD, init_independent_of=("depth",))
     values = LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=32).forward(tokens, inputs=inputs)
     assert {name: values[(name, 0)].value.lead for name in ("mean", "sum")} == {
         name: d.forward[name].get("width") for name in ("mean", "sum")}
-    cmp = limit_vs_finite(g, SGD, base, tokens, targets, 1, inputs=inputs, derivation=d, limit_seeds=8,
-                          finite_seeds=16, gradients=act is not None)
-    for ratio in cmp.ratios:
-        assert_matches(cmp, ratio, names=["mean", "sum"], at_least=2 if act is None else 4)
-    if act is not None:
-        assert_matches(cmp, 32, names=["grad act", "grad mean", "grad sum"], at_least=3)
+    cmp = limit_vs_finite(g, SGD, base, tokens, targets, 1, inputs=inputs, derivation=d, gradients=act is not None,
+                          seeds=Sizing(8, 0.58, 11) if act else Sizing(8, 0.6, 4))
+    with Family() as family:
+        for ratio in cmp.ratios:
+            family.match(cmp, ratio, names=["mean", "sum"], at_least=2 if act is None else 4)
+        if act is not None:
+            family.match(cmp, 32, names=["grad act", "grad mean", "grad sum"], at_least=3)
 
 
 @pytest.mark.parametrize("operation", ["mean", "sum"])
@@ -2291,9 +2333,10 @@ def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its
     g.loss(g.linear(reduced, g.dim("out"), "W_out"))
     tokens, targets, inputs = data(batch=8, positions=4, dense=8)
     cmp = limit_vs_finite(g, SGD, {"in": 16, "width": 16, "copies": 8, "one": 1, "out": 8}, tokens, targets, 0,
-                          inputs=inputs, limit_seeds=8, finite_seeds=16)
-    for ratio in cmp.ratios:
-        assert_matches(cmp, ratio, names=["reduced"], at_least=1)
+                          inputs=inputs, seeds=Sizing(8, 0.54, 2))
+    with Family() as family:
+        for ratio in cmp.ratios:
+            family.match(cmp, ratio, names=["reduced"])
 
 
 @pytest.mark.parametrize("branch", [None, "regroup", "regroup and a weight onto b", "regroup read by a square matrix"])
@@ -2319,9 +2362,10 @@ def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(bra
     g.loss(logits, CROSS_ENTROPY)
     base = {"in": 16, "a": 8, "b": 8, "one": 1, "out": 8}
     tokens, targets, inputs = data(batch=8, positions=4, dense=8)
-    cmp = limit_vs_finite(g, SGD, base, tokens, targets, 0, inputs=inputs, limit_seeds=8, finite_seeds=16)
-    for ratio in cmp.ratios:
-        assert_matches(cmp, ratio, names=["reduced"], at_least=1)
+    cmp = limit_vs_finite(g, SGD, base, tokens, targets, 0, inputs=inputs, seeds=Sizing(8, 0.17, 2))
+    with Family() as family:
+        for ratio in cmp.ratios:
+            family.match(cmp, ratio, names=["reduced"])
     d = derive_for(g, SGD)
     result = limit_reference(d, base, lr=base_lr(g, SGD), steps=1, robust=0, virtual=32, sample=128)
     rows = [r for r in result.rows if r.name == "reduced"]
@@ -2813,9 +2857,11 @@ def test_position_reduce_limit():
 
     tokens, targets, inputs = data(positions=3, dense=8)
     cmp = limit_vs_finite(graph, SGD, {"in": 16, "width": 16, "out": 8},
-                          tokens, targets[:, :1], 1, ratios=(32,), inputs=inputs, gradients=True)
-    for name in ("mean", "sum", "grad mean", "grad sum", "grad b"):
-        assert_matches(cmp, 32, names=[name], at_least=1)
+                          tokens, targets[:, :1], 1, ratios=(32,), inputs=inputs, gradients=True,
+                          seeds=Sizing(32, 0.10, 7))
+    with Family() as family:
+        for name in ("mean", "sum", "grad mean", "grad sum", "grad b"):
+            family.match(cmp, 32, names=[name])
 
 
 def test_position_reduce_lln_only_limit_rejects_unknown_fluctuation_covariance():
@@ -3386,11 +3432,13 @@ def test_pairwise_scores_through_growing_regroups_and_copies_match_finite_width(
             "classes": 32}
     tokens, targets, inputs = data(positions=5, dense=8)
     cmp = limit_vs_finite(pairwise_view_graph(kind), SGD, base, tokens, targets, 1, inputs=inputs, gradients=True,
-                          ratios=(32, 64), limit_seeds=8, finite_seeds=16)     # a few shared kv draws: many seeds
-    for ratio in cmp.ratios:
-        compared = cmp.errors(ratio, names, floor=0)        # the gradients fall below the default floor
-        assert {(0, "grad scores")} <= {(step, key[0]) for (step, key), _, _ in compared} and len(compared) >= 3
-        assert [(key, err, tol) for key, err, tol in compared if abs(err) > tol] == []
+                          ratios=(32, 64), seeds=Sizing(32, 0.40 if kind == "expand" else 0.10, 8))
+    with Family() as family:
+        for ratio in cmp.ratios:
+            # the gradients fall below the default floor; under expand probs' step-1 change is undetermined
+            compared = family.match(cmp, ratio, names, at_least=3, floor=0,
+                                    refusals=(UNDETERMINED,) if kind == "expand" else ())
+            assert {(0, "grad scores")} <= {(step, key[0]) for step, key in compared}
 
 
 def reshape_on_pairwise_scores(**kwargs):

@@ -211,12 +211,13 @@ class Dependence:
     (`lineage.normed`) is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed
     count: over a growing one their cross moment at each position does not average down); ``uncorrelated``: the entries
     of an input along a fixed-size axis ((input, axis)) it reads as uncorrelated where lineage cannot tell (a rotation
-    and a copy read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the
-    averaged positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of
-    products): both reading one graph input, they meet across positions through its Gram even where lineage has them
-    apart (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
-    ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
-    ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
+    and a copy read alike): stated where they repeat a source or may share a mean; ``across``: input pairs whose
+    covariances across the averaged positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an
+    unnormalised sum of products): both reading one graph input, they meet across positions through its Gram even where
+    lineage has them apart (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by
+    the op's rule); ``logits``: the tensor whose scale sets the averaged weights' departure from uniform
+    (`Primitive.logits`): an ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks
+    as the count grows;
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
     correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
     ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
@@ -503,6 +504,14 @@ class Primitive:
         output change (a softmax over ``dim``: its normaliser, `SCALE`), so it is local exactly where the loss is
         invariant to that change (its gradient there is the loss's derivative along it)."""
         return True if self.elementwise else None
+
+    def sign_equivariant(self, op: Op) -> frozenset:
+        """The dims of input 0 along which negating any set of its entries (the other coordinates fixed) negates
+        exactly the output entries there and, a parameter being absent or one known value, a permutation of them
+        permutes the output alike (`measurable`: a slice flip passes it, i.i.d. entries leave it exchangeable), where
+        `local_along` does not say so (one entry moves the others through an even statistic).
+        Top: no dim, the hook certifies nothing."""
+        return frozenset()
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward

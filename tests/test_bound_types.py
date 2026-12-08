@@ -7,7 +7,7 @@ from functools import cache
 
 import pytest
 
-from tensor_engine import rules
+from tensor_engine import Assumptions, rules
 from tensor_engine.bound_types import UPPER_MARK, tagging
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
@@ -41,7 +41,7 @@ def _exposure(factor) -> str:
 def _upper_terms(op, graph, a, table):
     """(call, role, exposure) of every term a rule call returns at op on symbolic inputs that rests on a factor every
     alternative of which is upper_only at op (`attainment.gated`), and whether the typed run tagged it."""
-    structure = InitStructure(graph, *zero_at_init(graph, set()))
+    structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
     unattained = Unattained(graph, lambda: structure)
     found = []
     for params in _param_variants(op):

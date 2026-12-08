@@ -2169,7 +2169,7 @@ def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
     read = init_provenance(g)
     assert all(not p.own for p in read.lineage[moved.name]["W"])
     assert next(c for c in read.contractions if c.op == "scores").coherent
-    init = attainment.InitStructure(g, *zero_at_init(g))
+    init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
     key = ("contract", "forward", "contract_self_diagonal", 0, "factor+x0+x1")
     how, reason = attainment.gated(key, attainment.attains_table()[key], lambda: init.met(scores.producer))
     assert how == ("lower" if self_contract else "upper_only")

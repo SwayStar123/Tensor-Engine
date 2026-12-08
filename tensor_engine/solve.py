@@ -92,7 +92,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
-                          Checked, Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal,
+                          Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
@@ -432,6 +432,8 @@ class Derivation(DesiderataReport):
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
+    # per parameter, the stated assumptions dropped beside one implying them (`calculus.deduplicated`)
+    deduplicated: dict[str, tuple[Deduplicated, ...]] = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
     # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it); empty for a
     # graph without a noise source
@@ -1199,9 +1201,9 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
     return needed
 
 
-def _unattained(graph: Graph, zero: set[str], structure: InitStructure | None = None) -> Unattained:
+def _unattained(graph: Graph, zero: set[str], a: Assumptions, structure: InitStructure | None = None) -> Unattained:
     """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it."""
-    return Unattained(graph, cache(lambda: structure or _init_structure(graph, zero)))
+    return Unattained(graph, cache(lambda: structure or _init_structure(graph, zero, a)))
 
 
 def _claimed(unattained: Unattained, op: Op, used, direction: str) -> dict[int, tuple[str, ...]]:
@@ -1297,7 +1299,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
     inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}    # its input's
     own = {c.site for c in bounded if c.site not in inputs} | {      # a parameter use's own gradient
         c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
-    unattained = _unattained(graph, zero)
+    unattained = _unattained(graph, zero, a)
     gradients, live_uses = gradient_reach(graph)        # the rest's gradient is identically zero: no bound
     live_tensors = [t for t in graph.tensors.values() if t.name in gradients]
     for op in reversed(graph.ops):
@@ -1425,7 +1427,7 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
-    typing = _unattained(graph, zero)
+    typing = _unattained(graph, zero, ctx.assumptions)
     attained, _ = _backward(graph, acts, scales, scratch, symmetry=symmetry, drop=edges - paths.typed_edges,
                             lower=Lowering(typing, paths.typed_edges))
     for why in scratch.unsettled:       # no attainment is read off an unsettled sweep
@@ -1651,9 +1653,9 @@ def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContex
     return found
 
 
-def _init_structure(graph: Graph, zero: set[str]) -> InitStructure:
+def _init_structure(graph: Graph, zero: set[str], a: Assumptions) -> InitStructure:
     from .onset import zero_at_init           # (imports solve)
-    return InitStructure(graph, *zero_at_init(graph, zero))
+    return InitStructure(graph, *zero_at_init(graph, zero), a)
 
 
 def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
@@ -1706,7 +1708,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (`_carry`, its noncancellation stated) still passes, being no part of the stream's variables
     streamed: set[Tensor] = set()
     weak_params, unattained = unattained_gradients(graph, a, zero)
-    readings = _unattained(graph, zero, structure)
+    readings = _unattained(graph, zero, a, structure)
     from .roles import identity_streams, stream_maps
     maps = stream_maps(graph)
     # Under non_lazy, in both builds alike (their exact minimums are variables of both): a tensor -> (the sources of
@@ -3957,6 +3959,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     laws = param_input_laws(d, updates)
     require_input_laws(d, optimizer, laws)
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates, laws)
+    _deduplicate(d, by_param)
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
@@ -3968,6 +3971,24 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
                   if r.mu is not None}
     return d
+
+
+def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None:
+    """Drop, per parameter, a stated assumption or capture premise that one of its stated assumptions provably implies
+    (`calculus.deduplicated`; the parent is in what its rule rests on, `Rule.assumes`), recording each drop in
+    `Derivation.deduplicated`."""
+    from .calculus import deduplicated
+    for name, stated in by_param.items():
+        capture = d.capture.get(name)
+        records = tuple(r for r in deduplicated(stated + (capture.stated if capture is not None else ()))
+                        if r.parent in stated)
+        if not records:
+            continue
+        d.deduplicated[name] = records
+        dropped = {record.child for record in records}
+        by_param[name] = tuple(s for s in stated if s not in dropped)
+        if capture is not None:
+            d.capture[name] = replace(capture, deduplicated=tuple(s for s in capture.stated if s in dropped))
 
 
 def _decide_product_scales(d: Derivation) -> None:
@@ -4239,7 +4260,7 @@ def _state_consumer_sums(d: Derivation) -> None:
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
     zero = {name for name, p in graph.params.items() if p.zero_init}
-    unattained, cut = _unattained(graph, zero), unattained_paths(graph, a, zero).edges
+    unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
     for op in graph.ops:
         g = d.grad.get(op.output.name)
@@ -4258,7 +4279,7 @@ def _state_consumer_sums(d: Derivation) -> None:
                 continue
             lo = typed.lo.get(i) if attained and (id(op), i) not in cut else None
             found.setdefault(t, []).append((op, gx, mono_max(lo) if lo else None))
-    structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None}) if init else None
+    structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None}, a) if init else None
 
     def witness(parts) -> str | None:
         """How the sum of ``parts`` is shown attained: "dominance", "fresh", or None."""
@@ -5589,7 +5610,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     call (`_exchanged_levels`); `_derive_with`'s final coupled solves check every one (an exact exchange moves no
     stream, so the propagation steps before them need not). ``unproved``: why the held inits floated would prove
     nothing (`HeldCheck.unchecked`). ``builds`` gets the build solved."""
-    structure = _init_structure(graph, zero)
+    structure = _init_structure(graph, zero, assumptions)
     built = _built(graph, assumptions, known, zero, grown, structure=structure)
     if builds is not None:
         builds.append(built)
@@ -5966,7 +5987,7 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
     grown = {name: scale for name, (_, scale) in d.pretraining.items()}
     grown.update({c: grown[name] for c, name in origin.items() if name in grown})
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(origin.get(name, name)) == "zero"}
-    built = _built(graph, assumptions, known, zero, grown, structure=_init_structure(graph, zero))
+    built = _built(graph, assumptions, known, zero, grown, structure=_init_structure(graph, zero, assumptions))
     exprs = [*(e for e, _ in built.rows), *(x for s in built.stability for x in s.alternatives)]
     variables = sorted({v for expr in exprs for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = [v for v in _objective_order(graph, zero) if v.kind in ("sigma", "mu", "alpha")]
@@ -6719,10 +6740,14 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     weight's transpose, `provenance.derive_propagation`; `Assumptions.grown_starts`) are derived for this
     parameterization unless given. Degenerate reads (`Derivation.degenerate`) are reported among its issues.
     An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
-    (`Derivation.unsettled`, its rows the last iterate's: no prediction).
+    (`Derivation.unsettled`, its rows the last iterate's: no prediction). It evaluates `Graph.executed`.
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    with nullcontext() if memoized_state() is not None else memoized({}):   # an evaluation's zero set: none
+    graph = graph.executed()                # a stream start read after its block is its final stream
+    # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
+    # refreshes' copy sums read too
+    zero = {name: "zero" for name, s in scales.items() if s.sigma is None}
+    with nullcontext() if memoized_state() is not None else memoized(zero):
         absorption.refresh(graph)
         refresh_use_attrs(graph)
         return _evaluate(graph, scales, assumptions, factors, unsettled)
@@ -9205,7 +9230,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     change: dict[Tensor, dict] = {}
     partial: dict[Tensor, dict] = {}    # tensors with an unattained change term -> their attained change per channel
     zero_inits = tuple(sorted(name for name, s in scales.items() if _zero_init(s)))
-    unattained = _unattained(graph, set(zero_inits))
+    unattained = _unattained(graph, set(zero_inits), ctx.assumptions)
     summed = _summed_streams(graph)
     for t in graph.tensors.values():
         if t.producer is None:

@@ -83,11 +83,12 @@ def ropeRows : Precond Ω := fun _ _ _ _ n _ ins od =>
     fills the masked scores with −∞, which no real tensor holds; the softmax after it reads only the visible
     ones), so the node's `exec` is the visible scores, `Ops.reindex` of the input by an injection `σ N` of the
     `od N` visible entries into the `d N` scores, a fixed set (the window and block modes; top-k, chosen by a
-    selector draw, is not covered). One input, no pretrained part, beyond `N ≥ 1` some entry visible and
-    `d N ≤ a od N`; constants `keymaskκ a`, law `keymaskLaw a`. -/
+    selector draw, is not covered). One input, no pretrained part, the rule's restriction branch (no hidden
+    self-contraction diagonal, `keymask.hidden_diagonal`), beyond `N ≥ 1` some entry visible and `d N ≤ a od N`;
+    constants `keymaskκ a`, law `keymaskLaw a`. -/
 def keymaskVisible (a : ℝ) : Precond Ω := fun _ _ _ _ n _ ins od =>
   ∃ d v, ∃ σ : ∀ N, Fin (od N) → Fin (d N), ins.dims = [d] ∧ ins.vals = [v] ∧
-      pretrainedShape n.op.p = false ∧
+      pretrainedShape n.op.p = false ∧ n.op.op.hiddenDiagonal = none ∧
     (∀ N, Function.Injective (σ N)) ∧ (∀ N : ℝ, 1 ≤ N → 0 < od N ∧ (d N : ℝ) ≤ a * od N) ∧
     n.exec = (fun N _ xs i => if h : i < od N then
       Ops.reindex (σ N) (fun j : Fin (d N) => (xs.headD fun _ => 0) j) ⟨i, h⟩ else 0) ∧
