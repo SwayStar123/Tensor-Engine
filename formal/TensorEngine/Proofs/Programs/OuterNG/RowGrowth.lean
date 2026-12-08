@@ -1,7 +1,8 @@
 /- Setup 2.6.3's executed rows grow polynomially in the scalars, the draw and the width, so their moments, the draw's
    and those of iid ket rows grow polynomially in the width. -/
 import TensorEngine.Proofs.Programs.OuterNG.PolyMoments
-import TensorEngine.Proofs.Programs.OuterRate.Primitive
+import TensorEngine.Proofs.Programs.OuterRate.Master
+import TensorEngine.Proofs.Programs.OuterRate.Projection
 
 open MeasureTheory Filter Topology ProbabilityTheory
 open scoped ENNReal
