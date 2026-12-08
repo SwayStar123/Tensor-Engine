@@ -14,6 +14,7 @@ import os
 import sys
 from pathlib import Path
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -39,18 +40,22 @@ class Shared:
         path = os.environ.get("TE_DERIVATION_SIGNING_KEY")
         return cls(lean_cache.Store(), PUBLIC_KEY.read_bytes(), Path(path).read_bytes() if path else None)
 
-    def entries(self, key: str):
+    def entries(self, key: str) -> list[tuple[str, bytes]]:
+        """Each entry's (name, signed bytes); a name deleted since the listing is left out."""
         with _reached():
-            names = [name for name, *_ in self.bucket.list(f"{PREFIX}/{key}/")]
-            blobs = [(name, self.bucket.get(name)) for name in names]
-        for name, blob in blobs:
-            if blob is None:        # deleted since the listing
-                continue
-            data, signature = blob.data[:-SIGNATURE], blob.data[-SIGNATURE:]
-            self.public.verify(signature, key.encode() + data)     # raises InvalidSignature: the key is signed too
-            if hashlib.sha256(data).hexdigest() != name.rsplit("/", 1)[1]:
-                raise RuntimeError(f"shared derivation entry {name}: content is not its name")
-            yield data
+            blobs = [(name, self.bucket.get(name)) for name, *_ in self.bucket.list(f"{PREFIX}/{key}/")]
+        return [(name, blob.data) for name, blob in blobs if blob is not None]
+
+    def verify(self, key: str, name: str, raw: bytes) -> bytes:
+        """The entry's bytes, signed with the key and named by their digest; ValueError otherwise."""
+        data, signature = raw[:-SIGNATURE], raw[-SIGNATURE:]
+        try:
+            self.public.verify(signature, key.encode() + data)
+        except InvalidSignature:
+            raise ValueError(f"shared derivation entry {name}: not signed for {key}") from None
+        if hashlib.sha256(data).hexdigest() != name.rsplit("/", 1)[1]:
+            raise ValueError(f"shared derivation entry {name}: content is not its name")
+        return data
 
     def put(self, key: str, data: bytes) -> None:
         if self.signer is not None:

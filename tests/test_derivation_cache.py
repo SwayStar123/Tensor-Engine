@@ -1,9 +1,10 @@
 """The derivation cache: `encoding.canonical` (the digest its gate compares a hit with a fresh derive by) and the
 shared store (`derivation_cache.share`, `tools.derivation_store`)."""
 import gc
+import shutil
+import threading
 
 import pytest
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -83,17 +84,21 @@ def test_a_shared_hit_is_copied_locally_and_derives_alike(tmp_path, monkeypatch)
         derivation_cache.share(None)
 
 
+def _verified(shared, key):
+    return [shared.verify(key, name, raw) for name, raw in shared.entries(key)]
+
+
 def test_a_shared_entry_is_read_only_signed_and_written_only_by_the_signer():
     private, public = _keys()
     bucket = _Bucket()
     Shared(bucket, public, None).put("k", b"entry")
     assert not bucket.objects
     Shared(bucket, public, private).put("k", b"entry")
-    assert list(Shared(bucket, public, None).entries("k")) == [b"entry"]
+    assert _verified(Shared(bucket, public, None), "k") == [b"entry"]
     (name,) = bucket.objects
     bucket.objects[name] = b"forged" + bucket.objects[name][len(b"entry"):]
-    with pytest.raises(InvalidSignature):
-        list(Shared(bucket, public, None).entries("k"))
+    with pytest.raises(ValueError, match="not signed"):
+        _verified(Shared(bucket, public, None), "k")
 
 
 @pytest.fixture
@@ -120,13 +125,13 @@ def test_an_unwritable_store_is_stated_and_the_derivation_returned(cached):
     assert how.startswith("not stored") and result.source is graph
 
 
-def test_a_corrupt_entry_is_stated_skipped_and_replaced(cached):
+def test_a_corrupt_entry_is_stated_removed_and_replaced(cached):
     assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "stored"
     (entry,) = [p for p in cached.rglob("*") if p.is_file() and p.parent != cached]
     entry.write_bytes(b"damaged")
     with pytest.warns(RuntimeWarning, match="skipped, it is corrupt"):
         how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
-    assert how.startswith("stored; missed: entry ")
+    assert how.startswith("stored; missed: entry ") and entry.read_bytes() != b"damaged"
     assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "hit"
 
 
@@ -136,8 +141,43 @@ def test_a_signed_entry_moved_to_another_key_is_refused():
     Shared(bucket, public, private).put("a", b"entry")
     ((name, data),) = bucket.objects.items()
     bucket.objects[name.replace("/a/", "/b/")] = data
-    with pytest.raises(InvalidSignature):
-        list(Shared(bucket, public, None).entries("b"))
+    with pytest.raises(ValueError, match="not signed for b"):
+        _verified(Shared(bucket, public, None), "b")
+
+
+def test_a_forged_shared_entry_is_stated_and_skipped(cached):
+    private, public = _keys()
+    bucket = _Bucket()
+    try:
+        derivation_cache.share(Shared(bucket, public, private))
+        assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "stored"
+        (name,) = bucket.objects
+        bucket.objects[name] = bucket.objects[name][:-1] + b"\0"
+        shutil.rmtree(cached)
+        derivation_cache.share(Shared(bucket, public, None))
+        with pytest.warns(RuntimeWarning, match="skipped, it is corrupt: shared derivation entry"):
+            how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
+        assert how.startswith("stored; missed: entry derivations/")
+    finally:
+        derivation_cache.share(None)
+
+
+def test_a_derive_while_another_thread_records_runs_uncached_and_stated(cached):
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with derivation_cache._LOCK:
+            held.set()
+            release.wait()
+    holder = threading.Thread(target=hold)
+    holder.start()
+    held.wait()
+    try:
+        with pytest.warns(RuntimeWarning, match="another thread"):
+            assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1].startswith("not cached")
+    finally:
+        release.set()
+        holder.join()
 
 
 def test_a_per_instance_memo_dies_with_its_owner():

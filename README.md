@@ -697,6 +697,12 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     "Failed: execution.txt dump differs from its golden"
 ```
 
+`derive_for` and `derive` reuse a stored derivation when nothing it read changed (`tensor_engine.derivation_cache`),
+kept locally in `~/.cache/tensor-engine/derivations` (`TE_DERIVATION_CACHE`: a directory, or `off`). It needs
+`PYTHONHASHSEED` pinned (the suite pins its workers'); where it is off or stores nothing, a warning says why.
+`--no-cache` derives afresh (`--release` implies it); the header names the shared store's state
+(`tools/derivation_store.py`).
+
 The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-tier: trains run it, and the train lead runs
 `python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
 `results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
@@ -842,14 +848,15 @@ secrets and local paths out of the tree at every commit.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux:
-   - the full suite: `pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`;
+   - the full suite: `pip install -r tests/requirements-corpus.txt`, then
+     `python -m pytest -n auto --dist loadfile --no-cache`;
    - the release tier, left out of that run, over ~8 VMs (each building its own pinned measurement of every release
      replica, one after another: DeepSeek-V4.1's ~2.5 h, Kimi K3's ~4.5 h at 12.7 GB, plus the second sweep). The
      VM's declared memory caps that sweep's widest build (`TENSOR_ENGINE_RUNNER_MEMORY_GB`, default 16: ratio 16;
      64 or more: uncapped), refused where the process's cgroup or physical memory is below the tier's need; a sweep
      capped below its widest meeting fails the gate and R9 stays open. VM I of 8
      runs `TENSOR_ENGINE_RUNNER_MEMORY_GB=64 python -m pytest --release -m release -n 3 --dist loadfile --shard I/8
-     --junitxml=<file>`
+     --junitxml=<file>` (`--release` derives with the derivation cache off)
      (`tools/shard_run.py` runs train tiers only);
    - `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find one digest per replica, the same on
      every VM that read it;

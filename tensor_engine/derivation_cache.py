@@ -11,7 +11,8 @@ Off paths are stated (`warnings`, once per reason): the cache is off where `mani
 ``TE_DERIVATION_CACHE=off``; an input or read with no content (`Unhashable`), an output outside the type table
 (`Unencodable`), a derive that rebinds an engine global or leaves an engine ``ContextVar`` set, or an unwritable store
 is derived and not stored; a corrupt entry, an unreadable store or an unreachable shared store (`share`) is skipped; a
-derive while another thread records one runs uncached."""
+derive while another thread records one runs uncached (that thread's recording may then hold this one's reads too:
+more misses, never a wrong hit)."""
 from __future__ import annotations
 
 import contextlib
@@ -66,30 +67,31 @@ class Store:
         """`manifest.FILE_DIGESTS` loaded from and saved to the store (merged with other processes' writes)."""
         path = os.path.join(self.root, "file digests.json")
         known = len(recorded.FILE_DIGESTS)
-        try:
-            recorded.FILE_DIGESTS.update({k: tuple(v) for k, v in self._json(path).items()} | recorded.FILE_DIGESTS)
-        except (OSError, ValueError) as error:
-            _state(f"{path} is unreadable ({error}): files are hashed afresh")
+        recorded.FILE_DIGESTS.update(self._file_digests(path) | recorded.FILE_DIGESTS)
         try:
             yield
         finally:
             if len(recorded.FILE_DIGESTS) != known:
                 try:
-                    self._write(path, json.dumps(self._json(path) | recorded.FILE_DIGESTS).encode())
-                except (OSError, ValueError) as error:
+                    self._write(path, json.dumps(self._file_digests(path) | recorded.FILE_DIGESTS).encode())
+                except OSError as error:
                     _state(f"{path} is not saved: {error}")
 
     @staticmethod
-    def _json(path: str) -> dict:
+    def _file_digests(path: str) -> dict:
+        """The saved digests; none (stated, then overwritten) where the file is unreadable."""
         try:
             with open(path, "rb") as f:
-                return json.loads(f.read())
+                return {str(k): (str(digest), int(at)) for k, (digest, at) in json.loads(f.read()).items()}
         except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            _state(f"{path} is unreadable ({error}): files are hashed afresh")
             return {}
 
     def _write(self, path: str, data: bytes) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+        fd, tmp = tempfile.mkstemp(dir=self.root, prefix=".")     # outside the key folders `entries` lists
         with os.fdopen(fd, "wb") as f:
             f.write(data)
         os.replace(tmp, path)
@@ -99,8 +101,11 @@ class Store:
         folder = os.path.join(self.root, key)
         found = []
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
-            with open(os.path.join(folder, name), "rb") as f:
-                found.append((os.path.join(folder, name), f.read()))
+            try:
+                with open(os.path.join(folder, name), "rb") as f:
+                    found.append((os.path.join(folder, name), f.read()))
+            except FileNotFoundError:       # removed since the listing
+                continue
         return found
 
     def put(self, key: str, data: bytes) -> None:
@@ -112,6 +117,7 @@ def intact(path: str, data: bytes) -> bytes:
     if hashlib.sha256(data).hexdigest() != os.path.basename(path):
         raise RuntimeError(f"derivation cache: entry {path} is not its digest")
     return data
+
 
 def pack(header: dict, patch: bytes, output: bytes) -> bytes:
     """An entry: a header (JSON: manifest, inputs digest, patch size) and two encodings (the inputs' changes, the
@@ -131,9 +137,10 @@ def unpack(data: bytes) -> tuple[dict, bytes, bytes]:
 
 
 def share(store) -> None:
-    """Read entries from ``store`` too (``entries(key)`` yielding `pack` bytes it has verified, ``put(key, data)``),
-    after the local store; None stops. Opt-in: even a key identifies the model. A shared hit is copied locally; a
-    stored entry is offered to it (it writes only where it holds the signing key)."""
+    """Read entries from ``store`` too, after the local store (``entries(key)``: (where, raw) pairs; ``verify(key,
+    where, raw)``: the `pack` bytes, or ValueError; ``put(key, data)``); None stops. Opt-in: even a key identifies the
+    model. A shared hit is copied locally; a stored entry is offered to it (it writes only where it holds the signing
+    key)."""
     _SHARED[:] = [] if store is None else [store]
 
 
@@ -191,16 +198,21 @@ def _cached(function, args: tuple, kwargs: dict) -> tuple[object, str]:
 
 def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, kwargs: dict) -> tuple[object, str]:
     key, missed = pre.digest().hex(), []
-    for where, data, shared in _candidates(store, key):
+    for where, raw, shared in _candidates(store, key):
         try:
-            header, patch, output = unpack(data if shared else intact(where, data))
-        except (RuntimeError, ValueError, KeyError) as error:
+            data = intact(where, raw) if shared is None else shared.verify(key, where, raw)
+            header, patch, output = unpack(data)
+            stale = recorded.stale(header["manifest"])
+        except (RuntimeError, ValueError, KeyError, TypeError, IndexError) as error:
             missed.append(_state(f"entry {where} skipped, it is corrupt: {error}"))
+            if shared is None:
+                with contextlib.suppress(OSError):
+                    os.remove(where)
             continue
-        if (stale := recorded.stale(header["manifest"])) is None:
-            if shared:
+        if stale is None:
+            if shared is not None:
                 _put(store, key, data)
-            return _replay(inputs, pre, header, patch, output), "shared hit" if shared else "hit"
+            return _replay(inputs, pre, header, patch, output), "hit" if shared is None else "shared hit"
         missed.append(stale)
     try:
         before, pristine = snapshot(pre), encode(inputs, Fingerprint())
@@ -213,14 +225,13 @@ def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, k
         data = pack(*_entry(recorder, inputs, pre, before, pristine, bindings, result))
     except (Unhashable, Unencodable) as error:
         return result, _state(f"not stored: {error}")
-    if (unwritten := _put(store, key, data)) is not None:
-        return result, unwritten
+    unwritten = _put(store, key, data)
     for shared in _SHARED:
         try:
             shared.put(key, data)
         except OSError as error:
             _state(f"the shared store is unreachable: {error}")
-    return result, "stored" + "".join(f"; missed: {m}" for m in missed)
+    return result, unwritten or "stored" + "".join(f"; missed: {m}" for m in missed)
 
 
 def _put(store: Store, key: str, data: bytes) -> str | None:
@@ -233,21 +244,20 @@ def _put(store: Store, key: str, data: bytes) -> str | None:
 
 
 def _candidates(store: Store, key: str):
-    """(where, entry bytes, whether shared): the local store's, then the shared store's not held locally."""
+    """(where, raw entry, the shared store it came from or None): the local store's, then the shared ones'."""
     try:
         local = store.entries(key)
     except OSError as error:
         local = []
         _state(f"the local store is unreadable: {error}")
-    yield from ((where, data, False) for where, data in local)
+    yield from ((where, raw, None) for where, raw in local)
     for shared in _SHARED:
         try:
-            found = list(shared.entries(key))
+            found = shared.entries(key)
         except OSError as error:
             _state(f"the shared store is unreachable: {error}")
             continue
-        held = {data for _, data in local}
-        yield from ((f"shared {key}", data, True) for data in found if data not in held)
+        yield from ((where, raw, shared) for where, raw in found)
 
 
 def _entry(recorder, inputs, pre: Fingerprint, before: dict, pristine: bytes, bindings: dict, result):
