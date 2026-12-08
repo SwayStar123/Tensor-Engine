@@ -2364,3 +2364,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **Persistent derivation cache (2026-12-08).** `derive` / `derive_for` go through `derivation_cache.call`: the key holds
+  the arguments, the function and the engine ContextVars that are set. A hit needs a recorded manifest (`manifest.py`)
+  to match in full: code run, attributes and class definitions read by deep content, files, mapped shared objects,
+  interpreter, versions, thread counts, CPU dispatch, environ value hashes and the string hash. The value is a
+  non-executable encoding (`encoding.py`). The store is local by default. The R2 store (`tools/derivation_store.py`) is
+  Ed25519-signed and verified per entry; its key pair and CI writer are left to the owner (`keygen`). Every off path
+  is stated. Gate: plants beside clean cases; history replay over 142 commits (55 reverted cleanly, 56 states, 723
+  hits all re-derived equal); 200 mutation pairs in code no manifest records, 200 equal. `test_behaviour_dump.py` on a
+  no-op change: 884 s uncached, 404 s warm (-54 %); a cold run costs +33 % (recording).
+
