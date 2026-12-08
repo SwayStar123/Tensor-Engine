@@ -708,9 +708,8 @@ the reduced replicas of `experiments.models.frontier.REDUCED`); their width gate
 `python -m experiments.release.replica_gate --model deepseek_v41|kimi_k3 [--widest inf]` (exits non-zero on an unlisted
 or lost cell).
 
-The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
-when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts
-instead. A clean project build takes hours. The module cache on a private S3 bucket (Cloudflare R2; set
+The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. Without `lake` on PATH a
+run that selects a Lean test aborts; `TE_REQUIRE_LEAN=0` skips them instead, and the summary prints `lean skips: N`. A clean project build takes hours. The module cache on a private S3 bucket (Cloudflare R2; set
 `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares builds module by module, and Lake
 itself checks each entry's input hash, so a stale entry costs a rebuild, never a wrong result, as long as an
 artifact holds what its entry says (the upload checks that, below; the cached proofs
@@ -769,7 +768,7 @@ a secret-shaped string, a local path or a mention of a file the export drops.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux:
    - the suite: `pip install -r tests/requirements-corpus.txt`, then the one command above
-     (Lean tests need `lake`; `TE_REQUIRE_LEAN=1` aborts without it);
+     (Lean tests need `lake`: the run aborts without it);
    - the replica width gate on each release model: `python -m experiments.release.replica_gate --model deepseek_v41`
      and `--model kimi_k3` (each builds its own pinned measurement; `--widest inf` for the uncapped sweep);
    - `python tools/package_check.py`: builds the sdist and wheel twice, checks they reproduce, installs each into fresh

@@ -6,7 +6,7 @@
 
 Markers: ``corpus`` (needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run) and
 ``torch_threads(n)`` (the test runs with n torch threads). A Lean test carries `tests.lean_runner.requires_lean` and
-skips without `lake`; ``TE_REQUIRE_LEAN=1`` aborts instead.
+aborts the run without `lake`; ``TE_REQUIRE_LEAN=0`` skips it instead.
 
 Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the tests of each first parameter of a
 `BY_FIRST_PARAMETER` file) go out longest first by `file_times.json` (`{unit: seconds}`), each only while the workers'
@@ -426,12 +426,12 @@ def needs_lean(item):
 
 def pytest_collection_finish(session):
     """Abort the run (never skip) when a selected ``corpus`` test lacks a package of `requirements-corpus.txt`, or
-    ``TE_REQUIRE_LEAN=1`` and a selected Lean test has no `lake`."""
+    a selected Lean test has no `lake` (unless ``TE_REQUIRE_LEAN=0``)."""
     if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
         raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
                                 "pip install -r tests/requirements-corpus.txt")
     if lean_required() and LAKE is None and any(needs_lean(item) for item in session.items):
-        raise pytest.UsageError("TE_REQUIRE_LEAN=1 but `lake` is not on PATH and Lean tests are selected")
+        raise pytest.UsageError("Lean tests are selected but `lake` is not on PATH (TE_REQUIRE_LEAN=0 skips them)")
 
 
 def pytest_terminal_summary(terminalreporter):

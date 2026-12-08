@@ -10,6 +10,7 @@ from scipy import integrate, stats
 from tensor_engine import roles
 from tensor_engine.assumptions import name_fields
 from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.primitives import of
 from tensor_engine.solve import evaluate
 from tensor_engine.validate import SMALL_SIZES, Check, Deviation, expect, module_conformance, stale
 
@@ -209,10 +210,32 @@ def _stream(graph):
     return block, block.stream.producer.inputs[0]
 
 
+def stream_sum(derivation, graph=None) -> float:
+    """The depth exponent of the L blocks' writes summed at init, over the stream's input, as the stream updates' own
+    rule sums them (`Primitive.depth_share`, the largest over the block's updates) at the derivation's
+    parameterization on ``graph`` (`evaluated`)."""
+    e = evaluated(derivation, {}, graph)
+    block, start = _stream(e.graph)
+    return max(float((of(op).depth_share(op, e).init - e.forward[start.name]).get("depth")) for op in block.updates)
+
+
+def stream_response(derivation, graph=None) -> float:
+    """The depth exponent of the change of the stream's last update over the change of its input, both moved by a step
+    of the parameter writing that input alone (`alone`), at the derivation's parameterization on ``graph``."""
+    block, start = _stream(graph or derivation.graph)
+    change = predicted(derivation, alone(derivation, start.producer.param.name), "depth", graph)
+    return change["delta", block.output.name] - change["delta", start.name]
+
+
 def shifted(derivation, name: str, lr) -> dict:
     """``name``'s scales with its lr exponent moved by ``lr`` (every step is linear in the lr: mu moves with it)."""
     s = derivation.scales[name]
     return {name: replace(s, mu=s.mu + lr, grown=s.mu + lr)}
+
+
+def alone(derivation, name: str) -> dict:
+    """Every parameter but ``name`` frozen with nothing grown: the scales of a first step of ``name`` by itself."""
+    return {other: replace(s, mu=None, grown=None) for other, s in derivation.scales.items() if other != name}
 
 
 def windows(curves, sizes) -> list[Mean]:
