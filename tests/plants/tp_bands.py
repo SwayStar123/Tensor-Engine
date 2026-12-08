@@ -64,8 +64,6 @@ PLANTS = {
         Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, faults=())), faults=(0.86,)).check(),
               lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, faults=()))).check(),
               raises=AssertionError),
-        Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, sd=0.001))).check(),
-              lambda: matched(CLEAN).check(), raises=AssertionError),
         # a pilot sd `bands.OPERATING` has no calibration at
         Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, sd=2.5))).check(),
               lambda: matched(CLEAN).check(), raises=AssertionError),

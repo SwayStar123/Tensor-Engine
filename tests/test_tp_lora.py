@@ -303,6 +303,7 @@ def test_the_sampled_fluctuation_matches_finite_width(second_moments, name):
     """Second moments of A's output, the adapter's output B(A x) and the block's output, averaged over seeds (a rank-8 x
     8-example Gaussian is shared by every coordinate, so the seeds are what average): within their `bands.log_ratio`,
     which a width-32 mean square off by an exponent 1/2 (32 times) leaves."""
+    assert (len(second_moments[(name, 1)][0]), 3, 0.35) in bands.OPERATING     # its seeds, bands and pilot log-sd
     for t in (1, 2, 3):
         a, b = second_moments[(name, t)]
         assert bands.within(bands.log_ratio(b, a, tests=3)), (name, t, bands.log_ratio(b, a, tests=3))

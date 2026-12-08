@@ -8,8 +8,8 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, derive_for
 from tensor_engine.tp.select import UNTRACKED
 
-from .tp_checks import (GAIN, Family, Sizing, assert_engine_polar, assert_muon_spectra, data, flat_failures,
-                        limit_polar, limit_vs_finite, polar_seeds, record_muon)
+from .tp_checks import (GAIN, LAW_KINDS, Family, Sizing, assert_engine_polar, assert_muon_spectra, data,
+                        flat_failures, limit_polar, limit_vs_finite, polar_seeds, record_muon)
 from .tp_models import grouped_heads
 
 pytestmark = pytest.mark.slow
@@ -20,16 +20,36 @@ def _derived(graph, optimizer):
     return derive_for(graph, optimizer, init_independent_of=("depth",))
 
 
-def _check_muon(optimizer, record, derivation, not_polar, not_flat, pilot):
-    """``not_polar``: per step, the kinds of matrix whose gradient has a value below the polar band in the limit
-    (`limit_polar`, sized by ``pilot``; every call's lift and a^K cap: `assert_muon_spectra`): from step 2 the momentum
-    history's weak directions. A fixed block's spectrum is random in the limit (`LAW_KINDS`): only its lift and cap are
-    read. ``not_flat``: the parameters whose finite gradient's participation does not grow like their counted rank
-    (`flat_failures`, both steps): every matrix whose counted rank grows, since B P is fixed. The limit's rank is
-    finite, so no exponent of these tests moves. ``derivation``: the one the runs used (`_derived`)."""
+def _beyond_one_gradient(record) -> dict[int, set[str]]:
+    """Per step, the kinds (`LAW_KINDS` aside) one of whose calls spans more directions than any step-1 call of its
+    kind, which reads one gradient: from step 2 the momentum history spans the earlier gradients too, and its
+    directions beyond one gradient's span are that span's move in a step, O(lr), below the polar edge."""
+    one = {}
+    for c in record.calls:
+        if c.step == 1:
+            one[c.kind] = max(one.get(c.kind, 0), len(c.gradient))
+    out = {c.step: set() for c in record.calls if c.kind not in LAW_KINDS}
+    for c in record.calls:
+        if c.kind not in LAW_KINDS and c.step > 1 and len(c.gradient) > one[c.kind]:
+            out[c.step].add(c.kind)
+    return out
+
+
+def _check_muon(optimizer, record, derivation, not_flat, pilot):
+    """Muon: every call's lift and a^K cap (`assert_muon_spectra`); the kinds with a gradient value below the polar band
+    in the limit (`limit_polar`, sized by ``pilot``) are those whose history spans more than one gradient
+    (`_beyond_one_gradient`; at step 1 none, the polar branch every trained matrix's rule states), and a planted weak
+    direction in each polar step-1 kind is found (the control). A fixed block's spectrum is random in the limit
+    (`LAW_KINDS`): only its lift and cap are read. ``not_flat``: the parameters whose finite gradient's participation
+    does not grow like their counted rank (`flat_failures`, both steps): every matrix whose counted rank grows, since
+    B P is fixed. The limit's rank is finite, so no exponent of these tests moves. ``derivation``: the one the runs
+    used (`_derived`)."""
     if optimizer is MUON:
         assert_muon_spectra(record, 2)
-        assert limit_polar(record, pilot) == not_polar
+        expected = _beyond_one_gradient(record)
+        assert limit_polar(record, pilot) == expected and expected[1] == set()
+        for kind in {c.kind for c in record.calls if c.step == 1} - LAW_KINDS:
+            assert limit_polar(_weakened(record, kind), pilot) == {**expected, 1: {kind}}, kind
         assert set(flat_failures(record, derivation.graph, MUON)) == {(name, t) for name in not_flat for t in (1, 2)}
         assert_engine_polar(derivation)
     else:
@@ -46,13 +66,12 @@ def test_moe_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     record = record_muon(monkeypatch)
     d = _derived(moe_block("sqrt_softplus", shared_act="softplus"), optimizer)
-    # (|log smallest value - log polar edge|, its sd over limit draws): a pilot's
+    # (|log smallest value - log polar edge|, its sd over limit draws): a pilot's, sizing the draws only
     pilot = {(1, "explicit"): (4.32, 0.05), (1, "grown"): (1.33, 0.26), (2, "explicit"): (2.28, 0.32),
              (2, "grown"): (4.26, 0.08)}
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, derivation=d,
                           seeds=Sizing(32, 0.05, 56, least=polar_seeds(pilot) if optimizer is MUON else 0))
-    _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}},
-                {"W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down"}, pilot)
+    _check_muon(optimizer, record, d, {"W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down"}, pilot)
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     # after a step the router's noise (its gradient's sampled moments) is not tracked: reported, the only issue
     with Family() as family:
@@ -73,15 +92,11 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     d = _derived(grouped_block(), optimizer)
     ratios = (8, 32) if optimizer is MUON else (32,)      # Muon's participation slope needs both widths
     pilot = {(1, "explicit"): (3.77, 0.05), (1, "grown"): (1.33, 0.46), (2, "explicit"): (5.11, 0.38),
-             (2, "grown"): (3.7, 0.79)}      # as `test_moe_limit`'s
+             (2, "grown"): (3.7, 0.79)}      # as `test_moe_limit`'s: sizing only
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           ratios=ratios, derivation=d, seeds=Sizing(32, 0.12 if optimizer is ADAM else 0.21, 28,
                                                                     least=polar_seeds(pilot) if optimizer is MUON else 0))
-    expected = (d, {1: set(), 2: {"grown", "explicit"}}, {"W_q", "W_block", "W_o"}, pilot)
-    _check_muon(optimizer, record, *expected)
-    if optimizer is MUON:       # the control: a weak direction in every draw's step-1 grown members is found
-        with pytest.raises(AssertionError, match=r"1: \{'grown'\}"):
-            _check_muon(optimizer, _weakened(record, "grown"), *expected)
+    _check_muon(optimizer, record, d, {"W_q", "W_block", "W_o"}, pilot)
     with Family() as family:
         family.match(cmp, 32, at_least=6)
 
@@ -107,13 +122,13 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     record = record_muon(monkeypatch)
     d = _derived(grouped_heads(), optimizer)
     ratios = (8, 32) if optimizer is MUON else (32,)
-    pilot = {(1, "explicit"): (3.83, 0.06), (1, "grown"): (1.49, 0.34), (1, "member"): (2.52, 0.23),
-             (2, "explicit"): (5.6, 0.28), (2, "grown"): (3.96, 0.96), (2, "member"): (2.59, 0.21)}    # as moe's
+    pilot = {(1, "explicit"): (3.83, 0.06), (1, "grown"): (1.49, 0.34), (1, "member"): (2.52, 0.23),     # as moe's:
+             (2, "explicit"): (5.6, 0.28), (2, "grown"): (3.96, 0.96), (2, "member"): (2.59, 0.21)}    # sizing only
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           ratios=ratios, derivation=d, seeds=Sizing(32, 0.19 if optimizer is ADAM else 0.24, 28,
                                                                     least=polar_seeds(pilot) if optimizer is MUON else 0))
     # the broadcast stack inits at its fan-in d_model, n^-1/2: its members are orthogonalised on their own, and polar
-    _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}}, {"W_o"}, pilot)
+    _check_muon(optimizer, record, d, {"W_o"}, pilot)
     if optimizer is MUON:
         assert {(c.step, c.kind) for c in record.calls} >= {(1, "member"), (2, "member")}
     with Family() as family:

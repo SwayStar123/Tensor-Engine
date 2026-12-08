@@ -982,7 +982,7 @@ def _hyper_residual_limit():
     graph = conformance_graph()
     return graph, limit_vs_finite(graph, ADAM, {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}, tokens, targets, 2,
                                   base_depth={"stream": 2}, eps=1e-6, ratios=(32,), other={"depth": 1.0},
-                                  seeds=Sizing(32, 0.20, 14))
+                                  gradients=True, seeds=Sizing(32, 0.20, 14))
 
 
 def _refusals(cmp) -> dict:
@@ -992,7 +992,8 @@ def _refusals(cmp) -> dict:
 
 
 def test_hyper_residual_limit():
-    """The limit matches the finite mHC where it decides. Its refusals are exactly the ones below, per layer and phase."""
+    """The limit matches the finite mHC where it decides. Its refusals are exactly the ones below, per layer and phase;
+    a row some draw refuses is not compared in any (`Comparison.partial`)."""
     from tensor_engine.onset import invariant_layers
     graph, cmp = _hyper_residual_limit()
     with Family() as family:
@@ -1016,15 +1017,21 @@ def test_hyper_residual_limit():
                 | {(n, "change 1") for n in per(gates, "@0", "@1") | {"B@0", "B@1"}} | {(n, "change 2") for n in after}
                 | {(n, "value") for n in after | per(gates, "__0", "__1") | {
                     "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}})
-    # the head's pre-gate step-1 gradient is finite width's in every seed, but the limit refuses it, with what it feeds
-    # and what reaches it, in the listed draws (`tests/known_misses.py`)
+    # the head's pre-gate step-1 gradient (finite width's in every seed): the limit refuses it, with what it feeds and
+    # what reaches it, in some draws only (`listed`: it decides it on the draw's sampled residue)
     head = per(("W_head_pre", "S_head_pre"), "__0")
     missed = ({(n, "gradient") for n in head | per(("W_head_pre", "S_head_pre"), "@0") | {"head_pre@0", "xf@0"}}
               | {(n, ph) for n in head for ph in ("update 2", "value")})
-    assert set(refused) == expected | missed
-    (draws,) = listed("tp limit hyper residual").values()
-    assert {pair: cmp.refused_in[refused[pair]] for pair in missed} == dict.fromkeys(missed, draws)
-    assert all(cmp.refused_in[refused[pair]] == tuple(range(cmp.sizing.seeds)) for pair in expected)
+    assert listed("tp limit hyper residual") and set(refused) == expected | missed
+    draws = tuple(range(cmp.sizing.seeds))
+    assert all(cmp.refused_in[refused[pair]] == draws for pair in expected)
+    some = {cmp.refused_in[refused[pair]] for pair in missed}
+    assert all(d and set(d) < set(draws) for d in some), some
+    # every draw, those that compute it (r^-1 or zero to rounding) included, leaves that gradient undetermined: the
+    # expected refusals upstream mark it, so no draw reports a value finite width would contradict
+    for name in ("W_head_pre", "S_head_pre", "head_pre", "xf"):
+        limit, finite = cmp.partial[(1, (f"grad {name}", 0))][32]
+        assert limit == [None] * len(draws) and min(finite) > 0, (name, limit, finite)
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():

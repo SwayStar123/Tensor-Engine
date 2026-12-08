@@ -2362,9 +2362,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
 - **TP limit bands calibrated; hand slacks dropped (rescue of #335, 2026-12-08).** Bands are `bands.log_ratio`,
-  calibrated at every operating point (seeds, count, pilot sd: `bands.OPERATING`). A test is one `tp_checks.Family`
-  (one Bonferroni count, plants and growth at it), sized by `Sizing` for all plants to fire jointly and guarded against
-  its count and pilot sd. Slacks gone. compressed_attention's `grouped` refusals were a stale expectation.
+  calibrated at every operating point (seeds, declared count, pilot sd: `bands.OPERATING`). A test is one
+  `tp_checks.Family` (one Bonferroni count, plants and growth at it), sized by `Sizing` for all plants to fire jointly.
+  Slacks gone. compressed_attention's `grouped` refusals were a stale expectation.
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.

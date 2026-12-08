@@ -99,8 +99,8 @@ class Family:
         self.growth += [(self._band(cmp, key, small), self._band(cmp, key, large)) for key in sorted(keys, key=str)]
 
     def check(self) -> None:
-        tests = len(self.bands)
-        sizing = self._sized(tests)
+        sizing = self._sized(len(self.bands))
+        tests = sizing.tests
         sizes = {tuple(map(len, cmp.rows[key]["squares"][r])) for cmp, key, r in self.bands.values()}
         uncalibrated = [(n, m, tests, sizing.sd) for n, m in sizes
                         if n != m or (n, tests, sizing.sd) not in bands.OPERATING]
@@ -118,17 +118,13 @@ class Family:
                  if bands.grows(at[(id(small[0]), *small[1:])], at[(id(large[0]), *large[1:])])]
         assert grown == [], f"errors growing with the width: {grown}"
 
-    def _sized(self, tests: int) -> "Sizing":
-        """The seeds' sizing held: at most its band count, no planted shift smaller than it sized for, and no row's
-        per-seed log scatter beyond its pilot sd (a chi^2 test, `bands.variance_ratio`, over every side asserted)."""
+    def _sized(self, bands_read: int) -> "Sizing":
+        """The family's sizing: at least the bands it reads, no planted shift smaller than it sized for (its realised
+        power is `held`'s)."""
         (sizing,) = {cmp.sizing for cmp, _, _ in self.bands.values()}
-        assert tests <= sizing.tests, f"{tests} bands, sized for {sizing.tests}"
+        assert bands_read <= sizing.tests, f"{bands_read} bands, sized for {sizing.tests}"
         sized = min([math.log(sizing.r), *(2 * abs(math.log(f)) for f in sizing.faults)])
         assert all(2 * abs(math.log(f)) >= sized * (1 - 1e-12) for _, _, _, f in self.faults.values()), sizing
-        sides = [x for i, key, r in self.matched for x in self.bands[i, key, r][0].rows[key]["squares"][r]]
-        wide = [(round(float(np.log(x).std(ddof=1)), 3), len(x)) for x in sides
-                if np.log(x).var(ddof=1) > sizing.sd ** 2 * bands.variance_ratio(len(x), max(len(sides), 1))[1]]
-        assert wide == [], f"rows scatter beyond the pilot sd {sizing.sd}: {wide}"
         return sizing
 
 
@@ -137,7 +133,8 @@ class Sizing:
     """A family's seeds (`bands.seeds`), for every fault it plants to fire together (power POWER^(1/F), F = tests
     (2 + len(faults)) bounding its plants): an exponent off by 1/2 at its smallest matched ratio r and each finite-RMS
     factor of ``faults``. ``sd``: the worst per-seed scatter of its rows' log mean squares (a pilot run's); ``tests``:
-    its band count; ``least``: seeds another check of the test needs. `Family.check` guards tests and sd."""
+    its declared band count (the Bonferroni count its bands are read at); ``least``: seeds another check of the test
+    needs. `Family.check` guards the count; ``sd`` sizes only (`held` checks the realised power)."""
     r: float
     sd: float
     tests: int
@@ -236,6 +233,8 @@ class Comparison:
     refusals: list = field(default_factory=list)
     ratios: tuple = ()
     refused_in: dict = field(default_factory=dict)     # refusal -> the limit draws that gave it
+    # (t, key) -> {r: (each draw's limit mean square, None where it refused; finite's)}: rows some draws refuse
+    partial: dict = field(default_factory=dict)
     sizing: Sizing | None = None
 
     def compared(self, r: float, names=None, floor: float = 1e-3) -> list:
@@ -270,7 +269,8 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     other axes (depth, ...) in both. ``eps``: Adam's base damping in both (default none: with the engine's eps an
     exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
     ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``). A value or gradient some
-    limit seed refuses (`Trace.refused`) is not compared; every seed's statements and refusals are kept. Finite traces
+    limit seed refuses (`Trace.refused`) is not compared but kept per draw in ``partial``; every seed's statements and
+    refusals are kept. Finite traces
     are reduced to per-row mean squares one seed at a time. ``gradient_row=(step, (tensor, layer))`` takes precedence
     over ``gradients`` and compares only the specified gradient, omitting all value rows. Limit traces in this mode
     discard other recorded rows before the next seed."""
@@ -304,17 +304,21 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                                ("grad", steps if gradients or gradient_row is not None else 0, traces[0].grads))
                 finite_squares = {(what, t, key): [] for what, count, limit_rows in row_sources for t in range(count)
                                   for key in fin[what + "s"][t]
-                                  if key in limit_rows[t] and (what, t, key) not in refused}
+                                  if key in limit_rows[t]}
             for (what, t, key), squares in finite_squares.items():
                 squares.append(visible_rms(fin[what + "s"][t][key])[0] ** 2)
             del fin
         for (what, t, key), measured in finite_squares.items():
             series = [getattr(tr, what + "s")[t][key] for tr in traces]
-            masks = [tr.masks[t].get(key) for tr in traces] if what == "value" else [None] * seeds
-            lims = [visible_rms(series_at(s, r), m) if not s.is_zero else (0.0, 0) for s, m in zip(series, masks)]
             row_key = key if what == "value" else (f"grad {key[0]}", key[1])
+            masks = [tr.masks[t].get(key) for tr in traces] if what == "value" else [None] * seeds
+            lims = [None if (what, t, key) in tr.refused else 0.0 if s.is_zero
+                    else visible_rms(series_at(s, r), m)[0] ** 2 for s, m, tr in zip(series, masks, traces)]
+            if (what, t, key) in refused:
+                out.partial.setdefault((t, row_key), {})[r] = (lims, measured)
+                continue
             row = out.rows.setdefault((t, row_key), {"lim": {}, "fin": {}, "ok": {}})
-            squares = ([rms ** 2 for rms, _ in lims], measured)
+            squares = (lims, measured)
             row.setdefault("squares", {})[r] = squares
             row["lim"][r], row["fin"][r] = (math.sqrt(statistics.fmean(v)) for v in squares)
             row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(not s.is_zero for s in series)

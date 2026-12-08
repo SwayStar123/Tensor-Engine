@@ -12,15 +12,16 @@ from tests.slope_null import LEVEL, Mean
 
 CHUNK = 4096        # bootstrap resamples drawn at once
 POWER = 0.95        # the chance a planted fault of the size a test must catch leaves its band (`seeds`)
-# (seeds a side, Bonferroni count, pilot log-sd) of every TP limit family and of `tests/plants/tp_bands.py`: `log_ratio`
-# is calibrated at each, under that scatter (`test_bands`), and `tp_checks.Family` runs at no other
+# (seeds a side, declared Bonferroni count, pilot log-sd) of every TP limit family, `test_tp_lora`'s fluctuation bands
+# and `tests/plants/tp_bands.py`: `log_ratio` is calibrated at each, under that scatter (`test_bands`), and
+# `tp_checks.Family` runs at no other
 OPERATING = ((3, 3, 0.02), (3, 12, 0.01), (4, 6, 2.0), (4, 7, 0.1), (4, 8, 0.1), (4, 10, 0.06), (4, 10, 0.09),
              (4, 11, 0.07), (4, 12, 0.04), (4, 12, 0.06), (4, 12, 0.07), (4, 54, 0.06), (4, 56, 0.05), (5, 2, 0.17),
              (5, 11, 0.2), (5, 12, 0.11), (5, 12, 0.17), (5, 14, 0.2), (5, 28, 0.12), (5, 28, 0.19), (5, 44, 0.12),
              (6, 2, 0.41), (6, 8, 0.4), (6, 10, 0.19), (6, 16, 0.28), (6, 20, 0.16), (6, 28, 0.21), (6, 28, 0.24),
-             (7, 5, 0.43), (7, 12, 0.32), (7, 56, 0.05), (7, 72, 0.24), (7, 73, 0.24), (8, 3, 0.55), (8, 4, 0.65),
-             (8, 28, 0.24), (9, 2, 0.54), (9, 4, 0.44), (9, 10, 0.54), (10, 4, 0.75), (10, 7, 0.84), (10, 28, 0.21),
-             (10, 36, 0.39), (10, 150, 0.29), (11, 4, 0.6), (13, 11, 0.58), (24, 31, 0.38))
+             (7, 12, 0.32), (7, 17, 0.43), (7, 56, 0.05), (7, 73, 0.24), (8, 3, 0.55), (8, 4, 0.65), (8, 28, 0.24),
+             (9, 2, 0.54), (9, 4, 0.44), (9, 10, 0.54), (10, 4, 0.75), (10, 7, 0.84), (10, 28, 0.21), (10, 36, 0.39),
+             (10, 150, 0.29), (11, 4, 0.6), (13, 11, 0.58), (20, 3, 0.35), (24, 31, 0.38))
 
 
 def _tail(tests: int, level: float) -> float:

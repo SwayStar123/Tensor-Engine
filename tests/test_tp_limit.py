@@ -1445,8 +1445,8 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
 @pytest.mark.parametrize("opt", [ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["adam", "muon"])
 def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     """One learned gain shared by every block's grouped norm, trained by Adam or Muon. Its gradient sums the three
-    blocks' (`tie_depth` sums every tied use, with no block count to get wrong): the fault meant is a tie reading one
-    block's share alone, a third for equal shares, which the band must exclude."""
+    blocks' (`tie_depth` sums every tied use, with no block count to get wrong). One fault is planted, on grad ln only:
+    a tie reading one block's share alone (a third for equal shares), which the band must exclude."""
     graph = Graph()
     d_in, d, d_ff, d_out = graph.dim("in"), graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("out")
     h = graph.stream(graph.linear(graph.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
