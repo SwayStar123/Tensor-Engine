@@ -1,8 +1,5 @@
-/- Moments of the operator norm of one matrix of independent entries from Golikov–Yang's class (`InClass m`, Setup
-   2.6.4 of TP4b; Gaussian entries included): ‖W_w / √n‖_op is Õ(1), i.e. O(n^ε) in every Lq for every ε > 0
-   (`opNorm_moments`). Truncating every entry at T = n^ε splits W into a centred bounded matrix, sub-Gaussian(T²) by
-   Hoeffding, whose norm exceeds 8T with probability ≤ (81 e^(−8))^n (`opNorm_bad_le_subG`), the matrix of truncated
-   means and the truncation remainder, the last two small in Frobenius norm by Markov at a high moment. -/
+/- ‖W/√n‖_op = O(n^ε) in every Lq for a matrix of independent `InClass m` entries (`opNorm_moments`): truncate at
+   n^ε, Hoeffding on the bounded centred part, Markov on the rest. -/
 import Mathlib.Analysis.CStarAlgebra.Matrix
 import Mathlib.Analysis.SpecificLimits.Normed
 import TensorEngine.Proofs.Programs.Univ.OpNorm
@@ -19,7 +16,7 @@ def opNorm {n : ℕ} (A : Fin n → Fin n → ℝ) : ℝ := ‖Matrix.toEuclidea
 
 variable {n : ℕ}
 
-theorem opNorm_le_of_opNormLe {A : Fin n → Fin n → ℝ} {C : ℝ} (hC : 0 ≤ C) (h : Stab.OpNormLe A C) :
+private theorem opNorm_le_of_opNormLe {A : Fin n → Fin n → ℝ} {C : ℝ} (hC : 0 ≤ C) (h : Stab.OpNormLe A C) :
     opNorm A ≤ C := by
   refine ContinuousLinearMap.opNorm_le_bound _ hC fun v => ?_
   rw [EuclideanSpace.norm_eq, EuclideanSpace.norm_eq, ← Real.sqrt_sq hC, ← Real.sqrt_mul (sq_nonneg _)]
@@ -27,7 +24,7 @@ theorem opNorm_le_of_opNormLe {A : Fin n → Fin n → ℝ} {C : ℝ} (hC : 0 �
   simpa [Matrix.mulVec, dotProduct, Real.norm_eq_abs, sq_abs] using h (WithLp.ofLp v)
 
 /-- The operator norm is at most the ℓ¹ norm of the entries (through the Frobenius norm). -/
-theorem opNorm_le_sum_abs (A : Fin n → Fin n → ℝ) : opNorm A ≤ ∑ i, ∑ j, |A i j| := by
+private theorem opNorm_le_sum_abs (A : Fin n → Fin n → ℝ) : opNorm A ≤ ∑ i, ∑ j, |A i j| := by
   have hF : Stab.OpNormLe A (Real.sqrt (∑ i, ∑ j, A i j ^ 2)) := fun v => by
     rw [Real.sq_sqrt (by positivity), Finset.sum_mul]
     exact Finset.sum_le_sum fun i _ => Finset.sum_mul_sq_le_sq_mul_sq _ _ _
@@ -55,7 +52,7 @@ theorem opNorm_transpose (A : Fin n → Fin n → ℝ) : opNorm (fun i j => A j 
     simp [Matrix.star_apply]
   rw [opNorm, opNorm, h, map_star, ContinuousLinearMap.star_eq_adjoint, LinearIsometryEquiv.norm_map]
 
-theorem opNorm_add_le (A B : Fin n → Fin n → ℝ) : opNorm (A + B) ≤ opNorm A + opNorm B := by
+private theorem opNorm_add_le (A B : Fin n → Fin n → ℝ) : opNorm (A + B) ≤ opNorm A + opNorm B := by
   unfold opNorm
   rw [show Matrix.of (A + B) = Matrix.of A + Matrix.of B from rfl, map_add]
   exact norm_add_le _ _

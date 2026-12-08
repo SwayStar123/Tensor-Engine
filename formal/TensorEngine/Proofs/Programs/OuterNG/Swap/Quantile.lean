@@ -1,7 +1,5 @@
-/- The standard Gaussian quantile Φ⁻¹ (`gaussQuantile`), the 1-D swap map Q_{ν,σ}(y) = √(σ²+1) Φ⁻¹(F(y)) with F the CDF
-   of σZ + w, Z ~ N(0,1) independent of w ~ ν (`swapMap`), and two facts the swap chain uses: Q pushes the law of
-   σZ + w onto N(0, σ²+1) exactly (`swapMap_law`, through the probability integral transform `map_gaussQuantile_cdf`),
-   and the quantile displacement bound (`quantile_displacement`): relative closeness of tails moves Φ⁻¹ by O(η). -/
+/- The 1-D swap map Q_{ν,σ}(y) = √(σ²+1)·Φ⁻¹(F(y)), F the CDF of σZ + w: Q(σZ + w) ~ N(0, σ²+1) exactly
+   (`swapMap_law`), and relative tail closeness moves Φ⁻¹ by O(η) (`quantile_displacement`). -/
 import Mathlib.Probability.CDF
 import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.Programs.Stability.Tail
@@ -11,7 +9,7 @@ open TensorEngine.Ops TensorEngine.Gelu
 
 noncomputable section
 
-namespace TensorEngine.Programs.OuterNG
+namespace TensorEngine.Programs.OuterNG.Swap
 
 private lemma normCdf_lt_one (x : ℝ) : normCdf x < 1 := by
   linarith [normCdf_neg x, normCdf_pos (-x)]
@@ -110,7 +108,6 @@ private lemma cdf_smoothLaw (σ y : ℝ) :
   rw [cdf_eq_real, measureReal_def, smoothLaw, Measure.map_apply (measurable_smooth σ) measurableSet_Iic]
   rfl
 
-/-- The swap map is jointly Borel in (σ, y). -/
 theorem measurable_swapMap : Measurable fun p : ℝ × ℝ => swapMap ν p.1 p.2 := by
   have hT : MeasurableSet {q : (ℝ × ℝ) × (ℝ × ℝ) | q.1.1 * q.2.1 + q.2.2 ≤ q.1.2} :=
     measurableSet_le (by fun_prop) (by fun_prop)
@@ -145,7 +142,7 @@ private lemma continuous_cdf_smoothLaw {σ : ℝ} (hσ : 0 < σ) : Continuous (c
   rw [StieltjesFunction.rightLim_eq]
   exact le_antisymm ((cdf (smoothLaw ν σ)).mono.leftLim_le le_rfl) hs
 
-/-- Lemma 1 (law): for σ > 0, Q_{ν,σ}(σZ + w) ~ N(0, σ²+1) exactly. -/
+/-- For σ > 0, Q_{ν,σ}(σZ + w) ~ N(0, σ²+1) exactly. -/
 theorem swapMap_law {σ : ℝ} (hσ : 0 < σ) :
     ((gaussianReal 0 1).prod ν).map (fun p => swapMap ν σ (σ * p.1 + p.2)) = gaussianReal 0 (σ ^ 2 + 1).toNNReal := by
   have hG : Measurable fun y => gaussQuantile (cdf (smoothLaw ν σ) y) :=
@@ -160,6 +157,14 @@ theorem swapMap_law {σ : ℝ} (hσ : 0 < σ) :
   ext
   simp [Real.sq_sqrt (by positivity : (0 : ℝ) ≤ σ ^ 2 + 1), Real.coe_toNNReal _ (by positivity : (0 : ℝ) ≤ σ ^ 2 + 1)]
 
+/-- Chernoff: Φ̄(x) ≤ e^{−x²/2} for x ≥ 0. -/
+theorem one_sub_normCdf_le_exp {x : ℝ} (hx : 0 ≤ x) : 1 - normCdf x ≤ Real.exp (-x ^ 2 / 2) := by
+  have h := Stab.gaussian_tail (v := 1) (by simp) hx
+  rw [normCdf, cdf_eq_real, ← probReal_compl_eq_one_sub measurableSet_Iic, compl_Iic]
+  refine (measureReal_mono (s₂ := {y | x ≤ y}) fun y (hy : y ∈ Ioi x) => (le_of_lt hy : x ≤ y)).trans ?_
+  rw [measureReal_def]
+  exact ENNReal.toReal_le_of_le_ofReal (Real.exp_pos _).le h
+
 /-- φ(x) ≥ φ(1) Φ̄(x) for x ≥ −1: φ(x) ≥ φ(1) on [−1, 1], and Chernoff Φ̄(x) ≤ e^{−x²/2} = √(2π) φ(x) beyond. -/
 private lemma normPdf_ge_tail {x : ℝ} (hx : -1 ≤ x) : normPdf 1 * (1 - normCdf x) ≤ normPdf x := by
   have hΦ : 1 - normCdf x ≤ 1 := by linarith [normCdf_nonneg x]
@@ -169,18 +174,7 @@ private lemma normPdf_ge_tail {x : ℝ} (hx : -1 ≤ x) : normPdf 1 * (1 - normC
       exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (by nlinarith)) (by positivity)
     nlinarith [normPdf_pos 1]
   push Not at h1
-  have htail : 1 - normCdf x ≤ Real.exp (-(x ^ 2) / 2) := by
-    have h := Stab.gaussian_tail (v := 1) (by simp) (s := x) (by linarith)
-    have hset : gaussianReal 0 1 {y | x ≤ y} = gaussianReal 0 1 (Iic (-x)) := by
-      have hneg := gaussianReal_map_neg (μ := 0) (v := 1)
-      rw [neg_zero] at hneg
-      nth_rewrite 2 [← hneg]
-      rw [Measure.map_apply measurable_neg measurableSet_Iic]
-      congr 1
-      ext y
-      simp
-    rw [hset, ← ofReal_cdf, ← normCdf, normCdf_neg] at h
-    exact (ENNReal.ofReal_le_ofReal_iff (Real.exp_pos _).le).1 h
+  have htail := one_sub_normCdf_le_exp (x := x) (by linarith)
   have hpdf : Real.exp (-(x ^ 2) / 2) = Real.sqrt (2 * Real.pi) * normPdf x := by
     unfold normPdf
     rw [← mul_assoc, mul_inv_cancel₀ (by positivity), one_mul, neg_div]
@@ -236,7 +230,7 @@ private lemma normCdf_neg_one_lt : normCdf (-1) < 1 / 4 := by
   rw [normCdf_neg, h1, normCdf_zero]
   linarith
 
-/-- Quantile displacement (plan §2.2 (g)): if 1 − u is within relative error η ≤ 1/2 of Φ̄(t), t ≥ 0, then Φ⁻¹(u) is
+/-- Quantile displacement: if 1 − u is within relative error η ≤ 1/2 of Φ̄(t), t ≥ 0, then Φ⁻¹(u) is
     within 2η/φ(1) of t. The hypothesis forces u ∈ (0, 1). -/
 theorem quantile_displacement {η t u : ℝ} (hη : η ≤ 1 / 2) (ht : 0 ≤ t)
     (h : |(1 - u) / (1 - normCdf t) - 1| ≤ η) : |gaussQuantile u - t| ≤ 2 * η / normPdf 1 := by
@@ -270,4 +264,4 @@ theorem quantile_displacement {η t u : ℝ} (hη : η ≤ 1 / 2) (ht : 0 ≤ t)
     rw [abs_of_nonpos (sub_nonpos.2 hTt), neg_sub]
     nlinarith
 
-end TensorEngine.Programs.OuterNG
+end TensorEngine.Programs.OuterNG.Swap
