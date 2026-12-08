@@ -4,10 +4,10 @@ import pytest
 import torch
 
 from tensor_engine import latent as latent_module
-from tensor_engine.latent import TOLERANCE, mixed_law
+from tensor_engine.latent import HALF_WIDTH, mixed_law
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 from tests import bands
-from tests.first_step_mhc_cases import _assert_listed_misses, _predict
+from tests.first_step_mhc_cases import _assert_listed_misses, _drawn, _predict
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
@@ -17,16 +17,16 @@ def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget(n
     sharing the common part, it derives within budget (1.004x at 1024 seeds: the slow test below). Every other gain
     against the listed misses."""
     predicted = _predict("written_shared", name, 8, 16)
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    assert 0 < max(predicted.quadrature_error.values()) <= HALF_WIDTH
     _assert_listed_misses("written_shared", name, predicted, 8, 16)
 
 
 @pytest.mark.slow
 def test_a_shared_gate_source_matches_the_executed_step_at_many_seeds():
     """`written_shared` under Adam at 1024 seeds (relative SE 1.1%): the latent reading over 8 -> 64 groups of 8
-    per-use draws sharing a common draw (the root jackknifed per group, each draw's coherent excess at the amplitude
-    product) puts W_post at 1.004x and S_post at 1.005x of measured, within 15% + 2 SE (round 2's two-level Gamma match
-    was 1.18x); every other gain against the listed misses."""
+    per-use draws sharing a common draw (conditional expectations over every draw, the root's bias removed by a
+    weighted jackknife) puts W_post at 1.004x and S_post at 1.005x of measured, within 15% + 2 SE (round 2's two-level
+    Gamma match was 1.18x); every other gain against the listed misses."""
     predicted = _predict("written_shared", "adam", 8, 16)
     _assert_listed_misses("written_shared", "adam", predicted, 8, 16, 1024)
 
@@ -42,7 +42,7 @@ def test_mixed_law_reads_a_shared_sigmoid_gate_scale():
     def law(value):
         x = Stat(1.0)
         return GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(value), k, True, x)
-    mixed = mixed_law([law(float(v)) for v in scale for _ in range(group)])
+    mixed = mixed_law([law(float(v)) for v in scale for _ in range(group)], _drawn(1.0, len(scale))[0])
     rng = np.random.default_rng(2)
     sums = np.abs((rng.standard_normal((100000, k)) * rng.standard_normal((100000, k))).sum(1))
     # `scale` is common to both sides: the Monte Carlo spread is that of the iid |sums|

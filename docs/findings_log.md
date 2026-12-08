@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-08 — The latent quadrature cannot be certified from point evaluations
+
+The integrand at a draw is the whole composition, known only at points: with no regularity bound no quadrature of it is
+certified at any dimension (Bakhvalov), and interval evaluation of every op on the path does not exist yet.
+- **Exact now:** the uses' conditional independence. Each conditional expectation reads every draw, weighted by its
+  Gaussian density given the common draw (balance heuristic, `latent.conditional`): ~60 effective draws of 64 at
+  rho = 1/64 for a 4-entry source (~49 for 24 entries) against the group's 8 before; the group's own 8 at rho = 0.9,
+  rho = 1, or a rho varying with call site or draw. At rho = 1/64 the group-only root, even jackknifed, lay 5.3
+  half-widths off its closed form on a heavy-tailed energy; the weighted reading is within 0.1.
+- **Sampled:** the integral over the common draws, by RQMC; its error a 95% t-interval over 8 scramblings (refused above
+  `HALF_WIDTH`), not the 3% standard-error policy.
+
 ## 2026-12-07 — The init decay radius read a radius below the step
 
 `decay_radius="init"` set wd = 2 (mu - sigma) - lr, holding the init radius. Where a group's step outgrows its init

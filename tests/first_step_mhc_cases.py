@@ -5,7 +5,9 @@ import math
 import numpy as np
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine import latent as latent_module
 from tensor_engine.exponents import ONE
+from tensor_engine.latent import Latent, conditional
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.step_constants import step_constants
@@ -438,3 +440,19 @@ RADIAL = r"orthogonality.* is not derived"
 def directed(kind: str) -> str:
     """The refusal of a directed read by op ``kind`` of a gradient whose share is not derived (`RADIAL`)."""
     return rf"op kind '{kind}'.*{RADIAL}"
+
+
+def _drawn(rho, groups, size=1, seed=0):
+    """Draws of one source of ``size`` entries sharing ``rho`` across uses, in groups of `latent.GROUP` per-use draws
+    sharing a common draw (Gaussian, as `latent._drawn`'s): their `latent.conditional` weights and source normals."""
+    rng = np.random.default_rng(seed)
+    shared = {0: rho}
+    latents = [Latent({0: 0}, size, {}, rng.standard_normal(size), c, shared=shared)
+               for c in rng.standard_normal((groups, size)) for _ in range(latent_module.GROUP)]
+    normals = np.array([math.sqrt(rho) * d.common + math.sqrt(1.0 - rho) * d.normals for d in latents])
+    return conditional(latents), normals
+
+
+def _own(groups):
+    """The weights reading each group's own draws alone."""
+    return np.kron(np.eye(groups), np.full((1, latent_module.GROUP), 1 / latent_module.GROUP))

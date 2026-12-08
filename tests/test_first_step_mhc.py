@@ -13,7 +13,7 @@ from tensor_engine import ADAM, MUON, Graph, derive_for, parameterize
 from tensor_engine import latent as latent_module
 from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE
+from tensor_engine.latent import HALF_WIDTH, LATENT_QUADRATURE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import mix as mix_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -446,10 +446,10 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
     """Token collisions make every use share half its embedding: the latent reading of `multi_stream` raised
     `ValueError` (a mixed use correlation of 1.30, from the rounding guard). It now reaches its backward's refusal; a
-    Sinkhorn stack read whole derives within the quadrature's tolerance, its gains against the listed misses."""
+    Sinkhorn stack read whole derives within the quadrature's half-width, its gains against the listed misses."""
     with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):
         _predict("multi_stream_vocab2", "adam")
     predicted = _predict("mixed_biased_written_vocab2", "adam")
     assert LATENT_QUADRATURE in predicted.stated
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    assert 0 < max(predicted.quadrature_error.values()) <= HALF_WIDTH
     _assert_listed_misses("mixed_biased_written_vocab2", "adam", predicted)
