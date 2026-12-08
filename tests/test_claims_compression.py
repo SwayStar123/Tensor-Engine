@@ -5,6 +5,7 @@
 (c) the rules compute from the claims: patch a claim, the pool / keymask / sink_softmax rules change with it;
 (d) the Lean templates fill.
 """
+import dataclasses
 import itertools
 import math
 from fractions import Fraction
@@ -51,7 +52,7 @@ class _Ctx:
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return dataclasses.replace(claim, terms=terms)
 
 
 # ---------------------------------------------------------------- (a) exponent readings

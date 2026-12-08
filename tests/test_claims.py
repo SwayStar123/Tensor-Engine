@@ -324,9 +324,8 @@ def test_rules_take_their_coefficients_from_the_claims(monkeypatch):
     """Changing a claim changes the engine: the rules hold no copies of the coefficients."""
     n = Mono.of(width=1)
     assert rules.init_gain(n) == n / 2
-    changed = SUM_OF_MEAN_PLUS_NOISE.__class__(**{**SUM_OF_MEAN_PLUS_NOISE.__dict__,
-                                                  "terms": ((("size", Fraction(1)), ("mean", Fraction(1))),
-                                                            (("size", Fraction(1, 3)), ("noise", Fraction(1))))})
+    changed = replace(SUM_OF_MEAN_PLUS_NOISE, terms=((("size", Fraction(1)), ("mean", Fraction(1))),
+                                                     (("size", Fraction(1, 3)), ("noise", Fraction(1)))))
     patch_claim(monkeypatch, rules, "SUM_OF_MEAN_PLUS_NOISE", changed)
     assert rules.init_gain(n) == n / 3
 

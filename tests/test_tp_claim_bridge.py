@@ -1,4 +1,5 @@
 """Claim perturbations reach each TP calculator consumer."""
+import dataclasses
 from dataclasses import replace
 from fractions import Fraction
 
@@ -56,7 +57,7 @@ class _Resolution:
 
 
 def _changed(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return dataclasses.replace(claim, terms=terms)
 
 
 def _sum_claim(mean=2, noise=Fraction(1, 3)):

@@ -3,6 +3,7 @@ tensor_engine/claims/schedules.py.
 
 Each claim's reading equals what `sde.schedule` computes; patching a claim in the `tensor_engine.sde` namespace
 changes the rule's output."""
+import dataclasses
 from dataclasses import replace
 from fractions import Fraction
 from unittest.mock import Mock
@@ -36,7 +37,7 @@ def test_steps_come_from_the_claim(monkeypatch):
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return dataclasses.replace(claim, terms=terms)
 
 
 @pytest.mark.parametrize("name, claim, field", [
