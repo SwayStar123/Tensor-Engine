@@ -31,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PATHS = ["tensor_engine", "formal", "pyproject.toml", "setup.py", "setup.cfg"]
-WINDOW = ["log", "--first-parent", "--since=2026-11-22", "--format=%H", "2808cff", "--", *PATHS]       # newest first
+WINDOW = ["log", "--first-parent", "--since=2026-11-22T00:00:00+05:30", "--format=%H", "2808cff", "--", *PATHS]       # newest first
 
 
 def _git(*args: str, cwd: Path = ROOT, stdin: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
