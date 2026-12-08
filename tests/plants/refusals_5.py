@@ -19,8 +19,8 @@ from tensor_engine import (ADAM, claims, derive, derive_for, export_rules, lp, m
 from tensor_engine import rulelang as lang
 from tensor_engine import uniqueness as uq
 from tensor_engine.along import Along
-from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, NORMALISATION_FLOOR, Assumptions
-from tensor_engine.calculus import (MOMENTUM, Elementwise, Identity, Orthogonal, SecondMoment,
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, NORMALISATION_FLOOR, Assumptions, Stated
+from tensor_engine.calculus import (MOMENTUM, Elementwise, Identity, Orthogonal, SecondMoment, deduplicated,
                                     executed_transforms)
 from tensor_engine.capture import BETAS
 from tensor_engine.dual import Dual
@@ -216,6 +216,17 @@ def _capture(damage=lambda c: None):
     return rules_data._load_capture(data, "W_q", ())
 
 
+def _chained_floor():
+    """Attainment -> the floor -> a planted child, one claim declaring both pairs: a chain at one use."""
+    claim = claims.CLAIMS["attained_damping_floor"]
+    child = Stated("planted child", "c")
+    floor = replace(NORMALISATION_FLOOR, entails=((child, claim.name),))
+    attained = replace(ATTAINED_STEP_MAGNITUDE, entails=((floor, claim.name),))
+    pairs = ((attained.name, floor.name), (floor.name, child.name))
+    with mock.patch.dict(claims.CLAIMS, {claim.name: replace(claim, entails=pairs)}):
+        return deduplicated((attained, floor, child))
+
+
 def _floor_record(claim="attained_damping_floor", parent=ATTAINED_STEP_MAGNITUDE):
     """The damping floor deduplicated beside attainment (`rules_data._load_deduplicated`), its claim ``claim``."""
     return [{"child": rules_data._stated(NORMALISATION_FLOOR), "parent": rules_data._stated(parent), "claim": claim}]
@@ -287,6 +298,8 @@ RULES_DATA = {
          (_floor_record("capture_frame"), (ATTAINED_STEP_MAGNITUDE,), "p"),
          (_floor_record(parent=replace(ATTAINED_STEP_MAGNITUDE, check="planted")),
           (replace(ATTAINED_STEP_MAGNITUDE, check="planted"),), "p"))),
+    "tensor_engine.calculus:deduplicated": (
+        Plant(_chained_floor, lambda: deduplicated((ATTAINED_STEP_MAGNITUDE, NORMALISATION_FLOOR)), raises=ValueError),),
     "tensor_engine.assumptions:Stated.entailment": guards(
         lambda parent: parent.entailment(NORMALISATION_FLOOR), (ATTAINED_STEP_MAGNITUDE,), (
             (replace(ATTAINED_STEP_MAGNITUDE, entails=((NORMALISATION_FLOOR, "capture_frame"),)),),
@@ -300,7 +313,8 @@ RULES_DATA = {
               lambda: ATTAINED_STEP_MAGNITUDE.reports(NORMALISATION_FLOOR)),),
     "tensor_engine.sde:BaseHyperparameters.__post_init__": guards(
         BaseHyperparameters, ((0.9, 0.999), 1e-8), (([0.9, 0.999], 1e-8), ((0.9, 0.999), "1e-8"), ((0.9,), 1e-8),
-                                                    ((0.9, 1.0), 1e-8), ((0.9, 0.999), -1e-8))),
+                                                    ((0.9, 1.0), 1e-8), ((0.9, 0.999), -1e-8),
+                                                    ((0.9, 0.999), float("inf")), ((0.9, 0.999), float("nan")))),
     "tensor_engine.rules_data:_links": Plant(lambda: _verifications(True), _verifications, raises=ValueError),
     "tensor_engine.rules_data:_provenance": (
         Plant(lambda: _provenance(("ghost",)), _provenance, raises=ValueError),

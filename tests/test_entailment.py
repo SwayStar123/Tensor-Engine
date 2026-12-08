@@ -44,6 +44,8 @@ def test_every_entailment_is_a_claim_declaring_the_pair_and_back():
     claimed = {(p, c, claim.name) for claim in CLAIMS.values() for p, c in claim.entails}
     assert declared == claimed == {(ATTAINED_STEP_MAGNITUDE.name, NORMALISATION_FLOOR.name, FLOOR_CLAIM)}
     assert all(parent.entailment(child) == claim for parent in stated for child, claim in parent.entails)
+    # one step: no registered child is itself a parent, so `calculus.deduplicated` never refuses a chain
+    assert not {p for p, _, _ in claimed} & {c for _, c, _ in claimed}
 
 
 def test_an_entailment_without_a_declaring_claim_is_refused_when_read():
@@ -70,25 +72,11 @@ def _chain(monkeypatch, names: str, pairs: tuple[tuple[str, str], ...]) -> dict:
     return {n: replace(bare[n], entails=tuple((bare[c], FLOOR_CLAIM) for p, c in pairs if p == n)) for n in names}
 
 
-@pytest.mark.parametrize("cycle", ["ab", "abc", "abcd"])
-def test_a_cycle_of_any_length_drops_none_of_its_members(monkeypatch, cycle):
-    pairs = tuple(zip(cycle, cycle[1:] + cycle[0]))
-    s = _chain(monkeypatch, cycle + "z", (*pairs, (cycle[-1], "z")))
-    members = tuple(s[n] for n in cycle)
-    assert all(s[p].deduplicates(s[c]) for p, c in pairs)
-    assert deduplicated(members) == ()
-    # an implied tail outside the cycle is dropped; with a member absent only the first link of the chain drops
-    assert deduplicated((*members, s["z"])) == (Deduplicated(s["z"], s[cycle[-1]], FLOOR_CLAIM),)
-    assert [r.child.name for r in deduplicated(members[:-1])] == list(cycle[1:-1][:1])
-
-
-def test_a_chain_drops_a_child_only_beside_a_kept_parent(monkeypatch):
-    """A -> B -> C: B goes beside A, but C's parent B is gone, so C stays unless A implies it directly."""
-    s = _chain(monkeypatch, "abc", (("a", "b"), ("b", "c")))
-    assert deduplicated((s["a"], s["b"], s["c"])) == (Deduplicated(s["b"], s["a"], FLOOR_CLAIM),)
-    s = _chain(monkeypatch, "abc", (("a", "b"), ("b", "c"), ("a", "c")))
-    assert deduplicated((s["a"], s["b"], s["c"])) == (Deduplicated(s["b"], s["a"], FLOOR_CLAIM),
-                                                      Deduplicated(s["c"], s["a"], FLOOR_CLAIM))
+@pytest.mark.parametrize("pairs", [(("a", "b"), ("b", "c")), (("a", "b"), ("b", "a"))], ids=["chain", "cycle"])
+def test_a_chain_or_cycle_of_entailments_is_refused(monkeypatch, pairs):
+    s = _chain(monkeypatch, "abc", pairs)
+    with pytest.raises(ValueError, match="chain through"):
+        deduplicated((s["a"], s["b"], s["c"]))
 
 
 def test_only_a_claimed_entailment_from_a_stated_or_jointly_referenced_parent_drops_a_child(monkeypatch):
@@ -296,20 +284,3 @@ def test_the_floor_is_dropped_only_beside_attainment_at_its_parameter(graph, opt
         premise = any(NORMALISATION_FLOOR in o.stated for _, o in capture.obligations)
         assert (NORMALISATION_FLOOR in capture.stated) == (premise and name not in d.deduplicated)
 
-
-def test_the_executed_orthogonaliser_meets_the_frobenius_cap():
-    """`muon_frobenius_bound` on the shipped orthogonaliser: ||O||_F^2 <= a^(2K) at every input, rounding aside; a flat
-    spectrum reaches r there (so the cap, r-free, binds only past r ~ a^(2K) / 1.21^2)."""
-    cap = newton_schulz.NEWTON_SCHULZ_LINEAR_GAIN ** 2
-    run = Orthogonal().orthogonaliser
-    gen = torch.Generator().manual_seed(5)
-    inputs = [torch.randn(64, 96, generator=gen, dtype=torch.float64),
-              torch.randn(512, 1, generator=gen, dtype=torch.float64) @ torch.randn(1, 256, generator=gen,
-                                                                                dtype=torch.float64),
-              1e-12 * torch.randn(32, 32, generator=gen, dtype=torch.float64)]
-    for r in (64, 256, 1024):
-        inputs.append(torch.linalg.qr(torch.randn(r, r, generator=gen, dtype=torch.float64))[0])
-    for g in inputs:
-        energy = float(run(g).square().sum())
-        assert energy <= cap * (1 + 1e-12)
-    assert float(run(inputs[-1]).square().sum()) > 0.5 * 1024

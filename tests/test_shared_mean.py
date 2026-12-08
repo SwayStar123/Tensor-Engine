@@ -14,7 +14,7 @@ import torch
 from scipy.stats import t as student_t
 
 from tensor_engine import ADAM, Graph, parameterize
-from tensor_engine.provenance import UNCORRELATED_COORDINATES
+from tensor_engine.provenance import UNCORRELATED_COORDINATES, dilution_extent
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import draw_inputs
@@ -94,3 +94,11 @@ def test_fixed_dim_shared_mean_is_stated(name):
     stated = any(s.name == UNCORRELATED_COORDINATES.name for s in d.stated)
     t = _cross_t(d)
     assert stated == (abs(t) > T_NULL), (name, stated, t)
+
+
+def test_dilution_is_credited_only_where_every_summed_dim_grows_along_width_alone():
+    """`lineage.diluted` is width-measured: a dim growing along another axis too gets no credit."""
+    g = Graph()
+    wide, mixed, other = g.dim("wide", width=1), g.dim("mixed", width=1, fx=1), g.dim("other", fx=1)
+    assert dilution_extent((wide,)) == 1 and dilution_extent((wide, wide)) == 2
+    assert dilution_extent((wide, mixed)) == dilution_extent((other,)) == 0

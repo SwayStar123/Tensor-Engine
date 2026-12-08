@@ -7,6 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/SignFlip.lean`; p
 `Ops.l2normGain` and `Ops.rope` (over ℝ)."""
 from __future__ import annotations
 
+from ..assumptions import FINITE_PRODUCT_MOMENTS
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "SignFlip"
@@ -24,14 +25,14 @@ SLICE_FLIP_ZERO_CROSS_MOMENT = Claim(
     used_by=("measurable (`Facts.uncorrelated`: a slice fact's flip negates a tensor's entries at one coordinate of "
              "the axis and leaves the others, so two entries differing along it have zero raw cross moment given the "
              "data, Ω the parameter draws; `measurable.uncorrelated_along` drops `provenance.UNCORRELATED_COORDINATES` "
-             "there, presuming the products' finite second moments, which are not checked)"),
+             "there, stating `finite init product moments`)"),
     statement=("Real random variables X, Y with (X, Y) =d (-X, Y) (negating the parameter slice X reads, a "
                "sign-symmetric draw independent of the rest, preserves the joint law and leaves Y unchanged) and X Y "
                "integrable have raw cross moment E[X Y] = 0 (no means subtracted). The proof does not use integrability: "
                "it only keeps E[X Y] from Lean's convention of 0 for a non-integrable product. Non-vacuous: X ~ N(0, 1), Y = X^2 "
                "(uncorrelated yet dependent) meets every hypothesis."),
     terms=(),
-    conditional_on=("finite second moments of the init draws' products",),
+    conditional_on=(FINITE_PRODUCT_MOMENTS.name,),
     facts={"flip_zero_cross_moment": _FLIP},
     lean_identity="(" + _FLIP + """) ∧
   ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω)) (X Y : Ω → ℝ),
@@ -141,8 +142,7 @@ ROPE_PAIR_ZERO_CROSS_MOMENT = Claim(
              "`index_maps` \"rotate\", keeps the dim's entries uncorrelated given the data, Ω the parameter draws, "
              "where the input is sliced along it, zero cross moments, and alike, equal second moments: i.i.d. rows, "
              "or a norm's exchangeable groups of them. That a \"rotate\" feature is `Ops.rope`'s fixed disjoint "
-             "pairs is the frontend's recognition, not proved; the products' finite second moments are presumed, "
-             "not checked)"),
+             "pairs is the frontend's recognition, not proved; `finite init product moments` is stated)"),
     statement=("Raw moments, products integrable (finite second moments, as in `slice_flip_zero_cross_moment`). (1) "
                "On the executed `Ops.rope` over ℝ (rotate-half: pair i = entries i and i + h, angle t * "
                "base^(-2 i / d)), any base and position t: a pair (a, b) with E[a b] = 0 and E a^2 = E b^2 maps to "
@@ -153,7 +153,7 @@ ROPE_PAIR_ZERO_CROSS_MOMENT = Claim(
                "frequency buffer only change the angle. Non-vacuous: four independent N(0, 1) (two pairs) meet the "
                "hypotheses of (3), of which (1) and (2) are instances at the rope's angles."),
     terms=(),
-    conditional_on=("finite second moments of the init draws' products",
+    conditional_on=(FINITE_PRODUCT_MOMENTS.name,
                     "an `index_maps` \"rotate\" is `Ops.rope`'s fixed disjoint pairs"),
     facts={"rotation_keeps_zero_cross_moments": _ROPE_FACT},
     lean_identity=_ROPE_FACT + """ ∧

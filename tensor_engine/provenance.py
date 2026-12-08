@@ -53,7 +53,8 @@ from functools import reduce
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
+from .assumptions import (FINITE_PRODUCT_MOMENTS, NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation,
+                          Stated, Structure, Verdict)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
@@ -293,9 +294,7 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]
         return shared, not odd_product(*kept)
-    # dilution is width-measured (`lineage.diluted`): it bounds the terms' count only where they grow along width alone;
-    # a dim growing along width and another axis gets no credit (conservative)
-    extent = sum(d.size.get("width") for d, _ in axes) if all(d.size.axes <= {"width"} for d, _ in axes) else 0
+    extent = dilution_extent(d for d, _ in axes)
     terms = lineage.undiluted(read, extent) if extent else read
 
     def factored(p, read_t):    # beside its diluted factors held fixed: even in what only they read, mixed in the rest
@@ -319,6 +318,14 @@ def shared_sources(p: Mapping, q: Mapping) -> list[str]:
 def source_mask(names) -> int:
     """The bits of these source names (`Parity.without`)."""
     return _SOURCES.mask(names)
+
+
+def dilution_extent(dims) -> Fraction:
+    """The width exponent a sum over ``dims`` dilutes its terms by (`lineage.diluted`, width-measured): credited only
+    where every dim grows along width alone, else 0 (conservative)."""
+    dims = tuple(dims)
+    return sum((d.size.get("width") for d in dims), Fraction(0)) if all(d.size.axes <= {"width"} for d in dims) \
+        else Fraction(0)
 
 
 def grows(dims) -> bool:
@@ -696,7 +703,9 @@ def summed_reads(op, ins: list[dict]) -> list[dict]:
     links = [ends for ends in rules.summed_links(op) if grows((rules.slot_dim(op, ends[0]),))]
     if not links or grows(op.output.dims):
         return ins
-    extent = sum(rules.slot_dim(op, ends[0]).size.get("width") for ends in links)
+    extent = dilution_extent(rules.slot_dim(op, ends[0]) for ends in links)
+    if not extent:
+        return ins
     held = {i: tuple(next((end[2] for end in ends if end[:2] == ("in", i)), None) for ends in links)
             for i in range(len(ins))}
     summing = {i: (op.inputs[i].dims, axes) for i, axes in held.items() if None not in axes}
@@ -1080,12 +1089,15 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
-            # fixed at init, or certified by a flip (`measurable.uncorrelated_along`): its coordinates correlate nothing
-            if t.name in prov.deterministic or measurable.uncorrelated_along(facts, t, axis):
+            if t.name in prov.deterministic:     # fixed at init: its coordinates correlate nothing
                 continue
             dim = t.dims[axis]
             repeated = lineage.repeated_along(lineages[t.name], axis, dim.extent)
-            if repeated or (mean := feature_mean(t, prov))[0] != ZERO:
+            if not (repeated or (mean := feature_mean(t, prov))[0] != ZERO):
+                continue
+            if measurable.uncorrelated_along(facts, t, axis):     # a flip certifies them, on finite moments
+                stated.append(FINITE_PRODUCT_MOMENTS)
+            else:
                 shared = _names(repeated or mean[1]) or "a shared mean"
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {shared})")
         for i in dependence.layers:

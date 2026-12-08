@@ -878,6 +878,12 @@ UNDERIVED_DEPTH_SUM = Stated(
     "sees only the writes: not derived.",
 )
 
+FINITE_PRODUCT_MOMENTS = Stated(
+    "finite init product moments",
+    "A sign-flip certificate (`measurable.uncorrelated_along`) reads zero raw cross moments where `operand coordinates "
+    "uncorrelated` would otherwise be stated; the certified coordinates' products are presumed to have finite second "
+    "moments at init (not checked).",
+    consequence=("slice_flip_zero_cross_moment", "rope_pair_zero_cross_moment"))
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "

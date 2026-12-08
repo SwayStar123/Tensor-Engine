@@ -3,41 +3,35 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-07 — Init coherence read sums over width only; shared means and rolled copies went unstated
-
-`provenance.grows` counted width alone, so a sum over a dim growing along another axis (fx, depth, heads, experts) got
-no `Contraction` record and was read CLT. A contraction over a fixed dim (`Dependence.uncorrelated`) stated nothing for
-terms sharing a nonzero mean. Executed (`tests/test_shared_mean.py`, float64, 8 seeds, RMS slope fx 4 -> 16; port of
-#318) on master:
-- q . k over F (F ~ fx) of relu / abs / square operands: derived fx^-1/2, executed -0.04 / -0.00 / -0.07. A feature sum
-  of the same three: executed -0.00 / +0.01 / +0.00. The zero-mean control executes the CLT -1/2.
-- Over a fixed F the three execute cross moments far past their null (t 31 to 60) and stated nothing.
-
-Now `grows` reads every axis, and a shared mean along a fixed dim states `operand coordinates uncorrelated`.
-hourglass's skip split(m) + h no longer reads correlated operands: split's fresh Gaussian weight makes E[a_i b_i] exactly 0, executed at its null (a tanh(h) + h control fires). A feature roll
-kept its lineage in place, which hid y + roll(y)'s repeated source (nothing stated, executed correlated); a moving roll,
-pad or resize now spreads it, and so does hyper_residual's stream mixing. Sign flips certify what lineage cannot (port
-of #321, on `index_maps`): RoPE's rotated q, k (rms-normed) and GQA's normed repeated keys are at their null over 200
-init draws and state nothing. Copies, regroups (a reshape split into heads) and a clamped l2 norm are not certified:
-they stay stated.
-
-Open, on master too (#318's break-it): a tied transposed W^T W h over f ~ fx derives fx^-1/2 and executes slope -0.01 at
-fx 64 -> 256. Its Z-dot part, f/d of the CLT part, grows when f and d grow along different axes.
-
-## 2026-12-07 — Capture does not entail attainment; fixed-K Newton–Schulz is bounded, not polar, at a finite rank
-
-Row-space capture is scale-free: on fixed-fan matrices whose spectrum spreads, executed Muon's ||U||_F^2 falls below
-0.01 r while capture stays above 0.9 n/r (`tests/test_entailment.py`), so capture neither entails attainment nor the
-saturated branch's Frobenius reading; both stay stated. Proved for every input: ||orthogonalise_K(g)||_F^2 <= a^(2K)
-(`muon_frobenius_bound`): an r-independent cap, looser than `muon_rank_cap` below r ~ 1.6e5, that bounds the band
-fraction, so the saturated branch has no uniform positive fraction as r grows at fixed K, and no universal rank cutoff: polar is asymptotically exact only with K >~ log r / (2 log a). No eps
-floor makes an executed second moment representable (`tests/test_representable_second_moment.py`); the statement stays.
 ## 2026-12-08 — Muon's step-2 history directions below the polar edge: a test assumption
 
 `test_tp_grouped._beyond_one_gradient` expects a kind below the polar edge at step 2 iff its history spans more
 directions than one gradient (grown 24 vs 12, explicit 15 vs 12; member 8 vs 8 stays polar). The extra directions sit
 at 1e-6..1e-4 against the edge's 1.5e-3 at lr 0.02. Unproven and lr-dependent; todo 'Muon: the momentum history's
 directions beyond one gradient'.
+
+## 2026-12-07 — Init coherence read sums over width only; shared means and rolled copies went unstated
+
+`provenance.grows` counted width alone, so a sum over a dim growing along another axis (fx, depth, heads, experts) was
+read CLT, and a contraction over a fixed dim stated nothing for terms sharing a nonzero mean (port of #318). On master
+(`tests/test_shared_mean.py`, float64, RMS slope fx 4 -> 16): q . k over F ~ fx of relu / abs / square operands derives
+fx^-1/2 and executes about 0, as does a feature sum of them; the zero-mean control executes -1/2. Over a fixed F their
+cross moments execute far past the null (t 31 to 60). Now `grows` reads every axis and a shared mean is stated.
+A feature roll kept its lineage in place, hiding y + roll(y)'s repeated source; a moving roll, pad or resize, and
+hyper_residual's mixing, now spread it. Sign flips certify what lineage cannot (port of #321): RoPE's rms-normed q, k
+and GQA's normed repeated keys execute at their null and state nothing; copies, head regroups and a clamped l2 norm
+stay stated.
+
+Open, on master too: a tied W^T W h over f ~ fx derives fx^-1/2 and executes slope -0.01 (fx 64 -> 256); its Z-dot
+part, f/d of the CLT part, grows when f and d grow along different axes.
+
+## 2026-12-07 — Capture does not entail attainment
+
+Row-space capture is scale-free: on fixed-fan matrices whose spectrum spreads, executed Muon's ||U||_F^2 falls below
+0.01 r while capture stays above 0.9 n/r (`tests/test_entailment.py`), so capture entails neither attainment nor the
+saturated branch's Frobenius reading; both stay stated. Fixed-K Newton–Schulz has no universal rank cutoff: (1, r^-2,
+..., r^-2) keeps a nonlinear leading direction at any rank. No eps floor makes an executed second moment representable
+(`tests/test_representable_second_moment.py`); that statement stays.
 
 ## 2026-12-07 — The init decay radius read a radius below the step
 

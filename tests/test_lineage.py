@@ -20,7 +20,8 @@ from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.provenance import (DILUTED_READS, GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
-                                      UNCORRELATED_COORDINATES, correlated_operands, noncancelling)
+                                      FINITE_PRODUCT_MOMENTS, UNCORRELATED_COORDINATES, correlated_operands,
+                                      noncancelling)
 from tensor_engine.rules import coherent_average_names
 from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
@@ -1022,7 +1023,7 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     graphs' reads and mixings over copied streams; the roundtrips' two maps of one W^T c, which share c's norm (a fixed
     code), and the tied one's W on W^T c (coherent). Every other shipped graph and torch model: nothing found; RoPE's
     rotated q, k and GQA's normed, repeated keys (the zoo's) are certified uncorrelated along head_dim
-    (`measurable.uncorrelated_along`); the torch llama's hand-written rotation (an add of rotate_half, no rope op) and
+    (`measurable.uncorrelated_along`, stating its finite moments); the torch llama's hand-written rotation (an add of rotate_half, no rope op) and
     its regrouped heads are not, so it states them."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
@@ -1038,7 +1039,8 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     assert found == {name: expected.get(name, set()) for name in found}
     stated = {name: [s.name for s in correlated_operands(build())[1]] for name, build in MODEL_ZOO.items()
               if name not in expected}
-    assert stated == {name: [] for name in stated}
+    certified = {"deep_transformer_gqa", "deep_transformer_modern"}
+    assert stated == {name: [FINITE_PRODUCT_MOMENTS.name] if name in certified else [] for name in stated}
     for name in ("cnn", "gpt", "mlp"):
         assert correlated_operands(_frontend_graph(name)) == ([], ())
     found, stated = correlated_operands(_frontend_graph("llama"))

@@ -559,10 +559,11 @@ before they are relied on.
     the parameter's lr nor removes the stated capture contract. Normalised residuals join the learned-step-scaled
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
-  - Fixed-K Newton–Schulz: ||O||_F^2 <= a^(2K) for every input (Lean); polar has no universal rank cutoff and is
-    asymptotically exact only with K >~ log r / (2 log a); linear needs every value below a^-K (`branch="linear"`: lr
-    x r^1/2, only on a derived diffuse input law) ([log](findings_log.md#2026-12-07--capture-does-not-entail-attainment-fixed-k-newtonschulz-is-bounded-not-polar-at-a-finite-rank)); momentum lifts a counted rank by L = Σ a_k² / a_0²
-    (`LAG_LIFT`; 187 at R = 1, μ = 0.95), derived and matched to execution (2026-11-04).
+  - Fixed-K Newton–Schulz has no universal rank cutoff (the spectrum decides; polar is asymptotically exact only
+    with K >~ log r / (2 log a)); linear needs every value below a^-K (`branch="linear"`: lr x r^1/2, only on a
+    derived diffuse input law) ([log](findings_log.md#2026-12-07--capture-does-not-entail-attainment)); momentum
+    lifts a counted rank by L = Σ a_k² / a_0² (`LAG_LIFT`; 187 at R = 1, μ = 0.95), derived and matched to execution
+    (2026-11-04).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
     dense-linear identity does not cover convolutional or shared-use gradients.
@@ -717,7 +718,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Capture does not entail attainment; fixed-K Newton–Schulz is bounded, not polar, at a finite rank](findings_log.md#2026-12-07--capture-does-not-entail-attainment-fixed-k-newtonschulz-is-bounded-not-polar-at-a-finite-rank)
+- [Capture does not entail attainment](findings_log.md#2026-12-07--capture-does-not-entail-attainment)
 - [Init coherence read sums over width only; shared means and rolled copies went unstated](findings_log.md#2026-12-07--init-coherence-read-sums-over-width-only-shared-means-and-rolled-copies-went-unstated)
 - [The init decay radius read a radius below the step](findings_log.md#2026-12-07--the-init-decay-radius-read-a-radius-below-the-step)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)

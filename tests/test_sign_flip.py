@@ -112,7 +112,9 @@ def _rolled() -> Graph:
 
 
 CERTIFIED = {"rope": lambda: M.deep_transformer(modern=True), "gqa": lambda: M.deep_transformer(kv_groups=True)}
-CONTROLS = {"repeat-rms": lambda: _scores(_repeat_rms), "layer-rope": lambda: _scores(_layer_rope), "roll": _rolled}
+# each control with the sizes its statistic needs to fire (the traced roll's widths are its own)
+CONTROLS = {"repeat-rms": (lambda: _scores(_repeat_rms), SIZES), "layer-rope": (lambda: _scores(_layer_rope), SIZES),
+            "roll": (_rolled, {"n16": 64, "n4": 16})}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -125,8 +127,8 @@ def test_certified_operands_are_at_their_null(name):
 
 @pytest.mark.parametrize("name", CONTROLS)
 def test_correlated_operands_are_stated(name):
-    graph = CONTROLS[name]()
+    build, sizes = CONTROLS[name]
+    graph = build()
     assert not _certified(graph) and _states(graph), name
-    sizes = {"n16": 64, "n4": 16} if name == "roll" else SIZES
     largest, threshold = _largest_t(graph, sizes)
     assert largest > threshold, (name, largest, threshold)

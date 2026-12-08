@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -85,8 +86,8 @@ class BaseHyperparameters:
                              f"{self.eps!r}")
         if len(self.betas) != 2 or not all(0 <= beta < 1 for beta in self.betas):
             raise ValueError(f"base betas must be two values in [0, 1), got {self.betas}")
-        if not self.eps >= 0:
-            raise ValueError(f"base eps must be >= 0, got {self.eps}")
+        if not (math.isfinite(self.eps) and self.eps >= 0):  # boundary: float — the user-supplied base eps
+            raise ValueError(f"base eps must be finite and >= 0, got {self.eps}")
 
 
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],

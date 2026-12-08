@@ -872,31 +872,14 @@ def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tup
 
 
 def deduplicated(assumptions) -> tuple[Deduplicated, ...]:
-    """Each of ``assumptions`` (one use) a kept other of them implies (`Stated.deduplicates`), with that parent and its
-    claim: a chain A -> B -> C drops B beside A, and C only if A implies it directly (else C stays, its parent being
-    dropped); the members of an entailment cycle (of any length) are all kept."""
+    """Each of ``assumptions`` (one use) another of them implies (`Stated.deduplicates`), with that parent and its
+    claim. One step only: a parent itself implied there (a chain or cycle, which no registered claim forms) is refused."""
     unique = tuple(dict.fromkeys(assumptions))
-    implied = {s: [c for c in unique if c is not s and s.deduplicates(c)] for s in unique}
-
-    def reaches(start, goal) -> bool:
-        seen, todo = {start}, [start]
-        while todo:
-            for c in implied[todo.pop()]:
-                if c is goal:
-                    return True
-                if c not in seen:
-                    seen.add(c)
-                    todo.append(c)
-        return False
-    # the pairs outside cycles form a DAG, so the recursion ends
-    parents = {child: [p for p in unique if child in implied[p] and not reaches(child, p)] for child in unique}
-
-    @functools.cache
-    def kept_parents(child) -> tuple:
-        return tuple(p for p in parents[child] if not kept_parents(p))
-
-    return tuple(Deduplicated(child, parent, parent.entailment(child)) for child in unique
-                 for parent in kept_parents(child))
+    found = tuple(Deduplicated(child, parent, parent.entailment(child)) for child in unique for parent in unique
+                  if parent is not child and parent.deduplicates(child))
+    if chained := sorted({r.parent.name for r in found} & {r.child.name for r in found}):
+        raise ValueError(f"entailments chain through {chained} at one use: deduplicated drops one step only")
+    return found
 
 
 def uncertified_capture(assumptions) -> tuple:
