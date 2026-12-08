@@ -55,8 +55,12 @@ def welch(a, b, tests: int = 1, level: float = LEVEL) -> float:
     standard error (0 when neither sample varies). Welch's approximation: with b's draws twice a's spread, Gaussian
     draws reject at 0.8x to 1.4x the level at sizes (3, 2), (4, 8), (16, 8), (16, 12), 13x at (8, 2); Gamma draws
     (means of squares) at most the larger of the level and the Gaussian rate (`test_bands.welch_cases`)."""
-    d = Mean.of(_draws(a, 2, "a")) - Mean.of(_draws(b, 2, "b"))
-    return t(d.df, tests, level) * d.se if d.se > 0 else 0.0
+    sides = [Mean.of(_draws(x, 2, name)) for x, name in ((a, "a"), (b, "b"))]
+    varying = [m for m in sides if m.se > 0]
+    if not varying:
+        return 0.0
+    d = varying[0] if len(varying) == 1 else varying[0] - varying[1]
+    return t(d.df, tests, level) * math.hypot(*(m.se for m in sides))
 
 
 def mean_rel(draws, m0: float, tests: int = 1, level: float = LEVEL) -> float:

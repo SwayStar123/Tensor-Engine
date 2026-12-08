@@ -2360,8 +2360,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
 - **TP limit tolerance calibrated; hand slacks dropped (rescue of #335, 2026-12-08).** `Comparison.band` is the Welch
-  t band of the seeds' mean squares (`bands.welch`, its rate calibrated in `test_bands.welch_cases` at the sizes the
-  tests run), read as RMS, plus the stated `BIAS`; the independent-entries formula and its uncalibrated max are gone.
+  t band of the seeds' mean squares (`bands.welch`, its rate measured in `test_bands.welch_cases`: near the level at
+  the touched tests' seeds, 13x it at copy_sum's 8 finite / 2 limit), read as RMS, plus the stated `BIAS`; the independent-entries formula and its uncalibrated max are gone.
   The `slack` argument, the +0.1 / +0.15 inline slacks and grouped stack's `straddling` are dropped; each test that
   carried one plants its targeted fault (`assert_fires`: an exponent off by 1/2, kv-expand's missing sum, the shared
   value's 59%, one block's share of a tied gain) and raises the cheap side's seeds until it fires.

@@ -406,6 +406,12 @@ def test_bonferroni_keeps_the_family_wise_rate_at_the_level(tests):
     at_rate(np.any(np.abs(y.mean(2)) > halves, axis=0), family, 3)
 
 
+def test_welch_of_constant_samples_is_zero_and_of_one_varying_sample_its_own_t():
+    """Neither side varies: no band; one side varies: that side's t band (its df alone)."""
+    assert bands.welch([1.0, 1.0], [2.0, 2.0, 2.0]) == 0.0
+    assert bands.welch([1.0, 1.0], [1.0, 2.0, 3.0]) == bands.mean([1.0, 2.0, 3.0])
+
+
 @pytest.mark.parametrize("call, problem", [
     (lambda: bands.mean([[1.0, 2.0], [3.0, 4.0]]), "1-D"),
     (lambda: bands.mean([1.0]), "at least 2"),
