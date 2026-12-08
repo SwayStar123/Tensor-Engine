@@ -1971,6 +1971,7 @@ formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Adapted.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Defs.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/History.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Moments.lean
+formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Nexort.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Swap/Quantile.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Transport.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Wasserstein.lean

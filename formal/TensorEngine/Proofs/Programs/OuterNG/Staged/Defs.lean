@@ -1,8 +1,6 @@
-/- Staged primitive programs (task 136, G10 S7 §2.4): every matrix is used by one run of consecutive MatMul lines in
-   one orientation, and each register of a run reads only the slots of the lines before the run. A run has no other
-   line inside: Avgs compile to no line (`replayPrefix` keeps every line) and the initial vectors to the first V
-   lines, before every MatMul. Rows then read a matrix only if its run starts before them (`Stage.rows_congr`), and a
-   run's registers read only the rows at the run's start (`Stage.run_reg_eq`). -/
+/- Staged primitive programs (task 136, G10 S7 §2.4): one run of consecutive MatMul lines per matrix, in one
+   orientation, whose registers read only the lines before the run. Staged Def 2.6.1 programs compile to them
+   (`Nexort.staged_prog`). -/
 import Mathlib.Data.Fin.Tuple.Sort
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 
