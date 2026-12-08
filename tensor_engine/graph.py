@@ -430,7 +430,7 @@ def use_batch(op: Op) -> Mono:
 
 
 _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
-_EXECUTED = weakref.WeakKeyDictionary()       # graph -> (its content key, `Graph.executed`)
+_LATE = weakref.WeakKeyDictionary()           # graph -> (its content key, whether `Graph.executed` copies)
 
 
 class Graph:
@@ -771,32 +771,38 @@ class Graph:
         return g
 
     def executed(self) -> "Graph":
-        """The graph itself, or a copy whose reads of a stream's start outside its block (an op's operand, a loss or a
-        returned tensor) read the block's output: executed (`GraphModel._walk` runs every layer of a block first, then
-        sets the start's value to the last layer's), that read is the stream after the last layer, so every analysis
-        reads it as such. Cached on the graph's content (`_content_key`)."""
+        """The graph itself, or a fresh copy whose reads of a stream's start outside its block (an op's operand, a loss
+        or a returned tensor) read the block's output: executed (`GraphModel._walk` runs every layer of a block first,
+        then sets the start's value to the last layer's), that read is the stream after the last layer, so every
+        analysis reads it as such. Whether there is such a read is cached on the graph's content (`_content_key`)."""
         key = self._content_key()
-        cached = _EXECUTED.get(self)
+        cached = _LATE.get(self)
         if cached is None or cached[0] != key:
-            cached = _EXECUTED[self] = key, self._executed()
-        return cached[1]
+            _, late, ends = self._late_reads()
+            cached = _LATE[self] = key, bool(late or ends)
+        return self._executed() if cached[1] else self
 
-    def _executed(self) -> "Graph":
+    def _late_reads(self) -> tuple[dict, list, list]:
+        """The streams' blocks (`roles.blocks`), each (op index, operand index, block output) reading a start outside
+        its block, and the loss or returned starts."""
         from .roles import blocks
         found = blocks(self)
         inside = {name: {id(op) for op in block.ops} for name, block in found.items()}
         late = [(i, j, found[t.name].output.name) for i, op in enumerate(self.ops) for j, t in enumerate(op.inputs)
                 if t.name in found and id(op) not in inside[t.name]]
-        ends = [t for t in (*self.loss_inputs, *self.return_inputs) if t.name in found]
-        if not late and not ends:
-            return self
+        return found, late, [t for t in (*self.loss_inputs, *self.return_inputs) if t.name in found]
+
+    def _executed(self) -> "Graph":
+        found, late, _ = self._late_reads()
         g = copy.deepcopy(self)
         for i, j, final in late:
             op = g.ops[i]
             op.inputs = (*op.inputs[:j], g.tensors[final], *op.inputs[j + 1:])
         final = {name: g.tensors[block.output.name] for name, block in found.items()}
-        if any(final[t.name] in g.objectives for t in g.loss_inputs if t.name in final):
-            raise ValueError("a loss on a stream's start executes as its block's output, which is a loss too")
+        for t in g.loss_inputs:
+            if t.name in final and final[t.name] in g.objectives:
+                raise ValueError(f"a loss on stream {t.name}'s start executes as its block's output "
+                                 f"{final[t.name].name}, which is a loss too")
         g.objectives = {final.get(t.name, t): objective for t, objective in g.objectives.items()}
         g.loss_inputs = [final.get(t.name, t) for t in g.loss_inputs]
         g.return_inputs = [final.get(t.name, t) for t in g.return_inputs]

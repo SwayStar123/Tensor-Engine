@@ -149,24 +149,65 @@ def _stream_loss(read_start: bool):
     return g
 
 
+def _rules(d) -> dict:
+    """Each parameter's derived rule, every field but its graph's `Param`."""
+    from dataclasses import fields
+    return {name: [(f.name, getattr(r, f.name)) for f in fields(r) if f.name != "param"] for name, r in d.params.items()}
+
+
 def test_a_loss_on_a_stream_start_is_its_final_stream():
     """`GraphModel` returns a loss on the stream start after every layer ran: the final stream h. The engine reads the
     executed graph (`Graph.executed` rewrites the loss too): the block's weight is live and the rules equal h's."""
-    from dataclasses import fields
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tensor_engine.validate import _inputs
     late, final = (_stream_loss(read) for read in (True, False))
     d_late, d_final = derive_for(late, ADAM), derive_for(final, ADAM)
-    read = [{name: [(f.name, getattr(r, f.name)) for f in fields(r) if f.name != "param"] for name, r in d.params.items()}
-            for d in (d_late, d_final)]
-    assert "W" in d_late.params and read[0] == read[1]
+    assert "W" in d_late.params and _rules(d_late) == _rules(d_final)
     shape = Shape({"in": 8, "d": 64, "out": 8}, AxisRatios({}), {"A": 3})
     torch.manual_seed(0)
     m = GraphModel(late, d_late, parameterize(d_late, ADAM), shape).double()
     with torch.no_grad():
         (logits,), rec = m(None, inputs={k: v.double() for k, v in _inputs(late, shape, 8, 4).items()}, record=True)
     assert torch.equal(logits, rec["res"][-1])
+
+
+def test_executed_holds_no_graph_alive():
+    """`Graph.executed` caches only whether it copies: a graph with no late read is collected once dropped."""
+    import gc
+    import weakref
+    g = _stream_loss(False)
+    assert g.executed() is g
+    alive = weakref.ref(g)
+    del g
+    gc.collect()
+    assert alive() is None
+
+
+def test_executed_reads_the_graph_as_it_is_now():
+    """A loss moved onto the stream start makes `Graph.executed` copy; each call hands out a fresh copy, carrying the
+    graph's current objectives, so a caller mutating one (`absorption.refresh` marks op attributes) leaves the next
+    derivation unchanged."""
+    from dataclasses import replace
+    from tensor_engine import Assumptions
+    from tensor_engine.assumptions import Structure
+    from tensor_engine.objectives import MSE
+    g = _stream_loss(False)
+    assert g.executed() is g
+    (h,) = g.loss_inputs
+    start = g.tensors["A"]
+    g.objectives[start] = g.objectives.pop(h)
+    g.loss_inputs = [start]
+    first = g.executed()
+    assert first is not g and first.loss_inputs == [first.tensors["res"]]
+    first.ops[-1].attrs["planted"] = True
+    g.objectives[start] = replace(g.objectives[start], law=MSE.law)
+    second = g.executed()
+    assert second is not first and "planted" not in second.ops[-1].attrs
+    assert second.objectives[second.tensors["res"]].law == MSE.law
+    flat, late = Assumptions(update_alignment=Structure.FLAT), _stream_loss(True)
+    derive_for(late, ADAM)
+    assert _rules(derive_for(late, ADAM, flat)) == _rules(derive_for(_stream_loss(True), ADAM, flat))
 
 
 def _read_past_bias(biased: bool, n: int, seeds: range):
@@ -220,58 +261,30 @@ def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
         assert abs(ratio - 1) < 0.3, (n, ratio)
 
 
-def _read_past_outgrown(stepped: bool, n: int, seeds: range):
-    """x -> W1 -> W2 under SGD, W1 drawn at sigma n^-3/2 (below its update): the derivation and the executed ms(W2 h)
-    over the CLT reading k^2 s^2 n ms(h), pooled over seeds, at init or (``stepped``) after W1 steps along its gradient
-    until its grown part W1' x is 4x its init part."""
+def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
+    """x -> W1 -> W2, W1 drawn at sigma n^-3/2, below its update: a drawn weight's forward reads its draw (zero-init ones
+    read their grown size: the bias's ``Else(sigma, grown)``), its grown part a change (h's delta outgrows its forward),
+    so W2's forward premises are read at init, where `measurable.independent_where_read` decides them. On GraphModel
+    every reading holds within the conformance gate at init-scale gradients (what a first step measures): W2's forward
+    at init and its change after the step that grows h."""
     from fractions import Fraction
     from tensor_engine import Mono
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
     from tensor_engine.calculus import SGD
     from tensor_engine.graph import Graph
     from tensor_engine.objectives import CROSS_ENTROPY
-    from tensor_engine.parameterization import parameterize
-    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import conformance, off
+    from tests.test_conformance import MLP_SIZES
     g = Graph()
-    din, w, out = g.dim("din", width=1), g.dim("w", width=1), g.dim("out")
-    h = g.linear(g.input("x", din, encoding="dense"), w, "W1")
-    y = g.linear(h, out, "W2")
-    g.loss(y, CROSS_ENTROPY)
+    h = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("hidden", width=1), "W1")
+    g.loss(g.linear(h, g.dim("out"), "W2"), CROSS_ENTROPY)
     d = derive_for(g, SGD, init={"W1": Mono.of(width=Fraction(-3, 2))})
-    num = den = 0.0
-    for seed in seeds:
-        torch.manual_seed(seed)
-        m = GraphModel(g, d, parameterize(d, SGD), Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
-        xs = torch.randn(8, 1, n, dtype=torch.float64)
-        logits, rec = m(None, inputs={"x": xs}, record=True)
-        if stepped:
-            (logits[0] * torch.randn_like(logits[0])).sum().backward()
-            w1, h0 = dict(m.named_parameters())["params.W1__0"], rec[h.name][0].detach()
-            with torch.no_grad():
-                w1 -= w1.grad
-                grown = m(None, inputs={"x": xs}, record=True)[1][h.name][0] - h0
-                w1 += w1.grad * (1 - 4 * h0.pow(2).mean().sqrt() / grown.pow(2).mean().sqrt())
-        with torch.no_grad():
-            _, rec = m(None, inputs={"x": xs}, record=True)
-        num += rec["W2"][0].pow(2).mean().item()
-        den += m.factor(y.producer) ** 2 * m.weight_std(y.producer) ** 2 * n * rec[h.name][0].pow(2).mean().item()
-    return d, num / den
-
-
-def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
-    """x -> W1 -> W2, W1 drawn below its update's size: h's grown part is built through W2^T (executed after the step,
-    ms(W2 h) over the CLT reading grows with n), but the rules never read it in the forward: a drawn weight's forward is
-    its init draw (zero-init ones read their grown size: the bias's ``Else(sigma, grown)``), its grown part a change
-    (h's delta outgrows its forward). At init, where the forward premises are read, the statistic is 1, so
-    `measurable.independent_where_read` decides them."""
-    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
-    d, _ = _read_past_outgrown(False, 32, range(1))
     assert {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name} <= {x.name for x in d.decided if "W2" in x.reason}
     assert d.forward["W1"].le(d.delta["W1"]) and not d.delta["W1"].le(d.forward["W1"]), (d.forward, d.delta)
-    small, large = (_read_past_outgrown(True, n, range(5))[1] for n in (32, 256))
-    assert small > 2 and large > 4 * small, (small, large)
-    for n in (32, 256):
-        ratio = _read_past_outgrown(False, n, range(20))[1]
-        assert abs(ratio - 1) < 0.3, (n, ratio)
+    checks = conformance(g, SGD, "width", derivation=d, ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=16, gradient_scale="init")
+    assert {("forward", "W2"), ("delta", "W2")} <= {(c.quantity, c.name) for c in checks}
+    assert off(checks, MLP_SIZES) == []
 
 
 def test_evaluate_reads_a_parameter_given_no_init_scale_as_zero():
