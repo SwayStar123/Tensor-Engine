@@ -21,7 +21,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Floor, Series, Term
 
-from .tp_checks import check_converges, check_matches, data, limit_vs_finite
+from .tp_checks import Family, data, limit_vs_finite, seeds_for
 
 BASE = {"in": 16, "heads": 4, "dk": 8, "hv": 32, "out": 8}
 
@@ -47,15 +47,16 @@ def test_clamped_norm_limit_matches_finite_width():
     its lower orders have converged at ratio 8 (seeds 1, 2, 3 under `LimitModel.stream`'s draws); the residual assumptions are reported. After the step the clamp's
     branch reads the updated W_q's untracked noise: stated (`CLAMP_BRANCH_PARTICLES`), not refused."""
     compared = []
-    for seed in (0, 1, 2, 3, 4):
-        tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
-        cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True,
-                              limit_seeds=10, finite_seeds=12)
-        check_matches(cmp, 8, at_least=8, stated=(CLAMP_BRANCH_PARTICLES,))
-        assert cmp.refusals == []
-        check_converges(cmp)
-        assert cmp.stated == [("q", CLAMP_BRANCH_PARTICLES)]     # eps kept at order 0, the input's order 8 above 4
-        compared += [seed for key, *_ in cmp.errors(8) if key[1][0] == "grad W_q"]
+    with Family() as family:
+        for seed in (0, 1, 2, 3, 4):
+            tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
+            cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True,
+                                  seeds=seeds_for(8, 0.29, 180))
+            matched = family.match(cmp, 8, at_least=8, stated=(CLAMP_BRANCH_PARTICLES,))
+            assert cmp.refusals == []
+            family.converges(cmp)
+            assert cmp.stated == [("q", CLAMP_BRANCH_PARTICLES)]     # eps kept at order 0, the input's order 8 above 4
+            compared += [seed for _, (name, _) in matched if name == "grad W_q"]
     assert set(compared) == {1, 2, 3}
 
 

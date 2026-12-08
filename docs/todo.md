@@ -731,6 +731,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **TP limit: a normalised output's series RMS.** `ln_f`'s limit RMS sits above its finite 1 by O(r^-2)
+  (`known_misses` "tp limit expand over"); diagnose (truncated series' top order squared?) and fix the comparison.
 - **`test_compressed_attention_limit` fails on master** (`assert ['far', 'grou...r', 'grouped'] == ['far', 'far']`):
   the limit refuses two `grouped` rows besides the expected two `far` ones; adjudicate (engine or expectation).
 - **Rescue queue: unlanded PRs, triaged 2026-12-07.** Port by hand; plans and master-failing tests in PR #634's body.

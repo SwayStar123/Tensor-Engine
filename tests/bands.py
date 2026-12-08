@@ -11,6 +11,8 @@ from scipy.special import gammaln
 from tests.slope_null import LEVEL, Mean
 
 CHUNK = 4096        # bootstrap resamples drawn at once
+POWER = 0.95        # the chance a planted fault of the size a test must catch leaves its band (`seeds`)
+TESTS = (6, 20, 200)    # the Bonferroni counts `log_ratio` is calibrated at; a test reads at most the last
 
 
 def _tail(tests: int, level: float) -> float:
@@ -50,28 +52,59 @@ def mean(draws, tests: int = 1, level: float = LEVEL) -> float:
     return t(m.df, tests, level) * m.se
 
 
-def log_ratio(a, b, tests: int = 1, level: float = LEVEL) -> tuple[float, float]:
-    """(estimate, half-width) for log(mean(a) / mean(b)) of independent samples of positive draws: the difference of the
-    mean logs, each corrected by a Gamma law's Jensen gap log k - digamma(k) at its sample's k = 1 / CV^2, and t at
-    Hsu's min(n_a, n_b) - 1 df times the logs' standard error (one side constant: the other's df; both: 0). It holds
-    the level for skewed Gamma-like means of squares, where a t band on them does not (`test_bands.log_ratio_cases`)."""
-    sides = [_draws(x, 2, name) for x, name in ((a, "a"), (b, "b"))]
-    assert all(np.all(x > 0) for x in sides), "a log ratio needs positive draws"
-    logs = [Mean.of(np.log(x)) for x in sides]
-    estimate = logs[0].value - logs[1].value + _jensen(sides[0]) - _jensen(sides[1])
-    varying = [m.df for m in logs if m.se > 0]
-    if not varying:
-        return estimate, 0.0
-    return estimate, t(min(varying), tests, level) * math.hypot(*(m.se for m in logs))
+def log_ratio(a, b, tests: int = 1, level: float = LEVEL):
+    """(estimate, half-width) for log(mean(a) / mean(b)) of independent samples of positive draws along the last axis
+    (leading axes: independent replicates): the difference of the mean logs, each corrected by a Gamma law's Jensen gap
+    log k - digamma(k) at its sample's k = 1 / CV^2, and t at Hsu's min(n_a, n_b) - 1 df times the logs' standard
+    error (one side constant: the other's df; both: 0). Calibrated in `test_bands.log_ratio_cases`."""
+    sides = [_positive(x, name) for x, name in ((a, "a"), (b, "b"))]
+    logs = [np.log(x) for x in sides]
+    se = [x.std(-1, ddof=1) / math.sqrt(x.shape[-1]) for x in logs]
+    estimate = logs[0].mean(-1) - logs[1].mean(-1) + _jensen(sides[0]) - _jensen(sides[1])
+    n = [x.shape[-1] for x in sides]
+    quantile = np.where(se[0] > 0, np.where(se[1] > 0, t(min(n) - 1, tests, level), t(n[0] - 1, tests, level)),
+                        np.where(se[1] > 0, t(n[1] - 1, tests, level), 0.0))
+    return estimate, quantile * np.hypot(*se)
 
 
-def _jensen(x: np.ndarray) -> float:
-    """log E[X] - E[log X] for a Gamma law of ``x``'s CV (0 when it is constant)."""
-    cv2 = float(np.var(x, ddof=1) / np.mean(x) ** 2)
-    if cv2 == 0:
-        return 0.0
-    k = 1 / cv2
-    return float(np.log(k) - special.digamma(k))
+def seeds(shift: float, sd: float, tests: int, power: float = POWER, level: float = LEVEL) -> int:
+    """The fewest seeds a side at which `log_ratio`'s band at ``tests`` bands leaves out a log ratio ``shift`` with
+    chance ``power``, each seed's log scattering by ``sd`` (exact for Gaussian logs: SE^2 is chi^2 at 2n - 2 df)."""
+    z = np.linspace(-9, 9, 1001)
+    z, weight = (z[1:] + z[:-1]) / 2, np.diff(stats.norm.cdf(z))     # normal scores: the tails' mass kept
+
+    def detects(n: int) -> bool:
+        half = t(n - 1, tests, level) * np.sqrt(stats.chi2.ppf(stats.norm.cdf(z), 2 * n - 2) / (2 * n - 2))
+        nc = shift / (sd * math.sqrt(2 / n))
+        return weight @ (stats.norm.sf(half - nc) + stats.norm.cdf(-half - nc)) / weight.sum() >= power
+    n = 3
+    while not detects(n):
+        n += 1
+    return n
+
+
+def within(band):
+    """An (estimate, half-width) pair's band holds its null, zero."""
+    return np.abs(band[0]) <= band[1]
+
+
+def grows(small, large):
+    """|large|'s estimate exceeds |small|'s beyond their two half-widths; its level: `test_bands`."""
+    return np.abs(large[0]) - np.abs(small[0]) > small[1] + large[1]
+
+
+def _positive(draws, name: str) -> np.ndarray:
+    x = np.asarray(draws, dtype=float)
+    assert x.ndim >= 1 and x.shape[-1] >= 2, f"{name}: at least 2 replicates along the last axis, got shape {x.shape}"
+    assert np.all(np.isfinite(x)) and np.all(x > 0), f"{name}: a log ratio needs positive finite draws"
+    return x
+
+
+def _jensen(x: np.ndarray) -> np.ndarray:
+    """log E[X] - E[log X] for a Gamma law of each replicate's CV (0 when it is constant)."""
+    cv2 = x.var(-1, ddof=1) / x.mean(-1) ** 2
+    k = 1 / np.where(cv2 > 0, cv2, 1.0)
+    return np.where(cv2 > 0, np.log(k) - special.digamma(k), 0.0)
 
 
 def mean_rel(draws, m0: float, tests: int = 1, level: float = LEVEL) -> float:

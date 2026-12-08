@@ -666,6 +666,12 @@ MISSES: tuple[Miss, ...] = (
 )
 
 MISSES += (
+    # tests/test_tp_primitives.py::test_expand_over_growing_heads_limit, 17 seeds a side
+    Miss("tp limit expand over", (0, ("ln_f", 0)),
+         "log RMS fin / lim -2.6e-5, band ±1.6e-5 at r = 64 (-4.1e-4 at r = 16: r^-2)",
+         "the final norm's output has RMS 1 at finite width; the limit's series RMS exceeds it, as the square of its "
+         "top kept order would (undiagnosed beyond that scaling)",
+         "todo 'TP limit: a normalised output's series RMS'"),
     Miss("arm d inputs", "regeneration",
          "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
          "not fit a cloud VM; "

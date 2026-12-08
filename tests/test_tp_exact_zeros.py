@@ -19,7 +19,7 @@ from tensor_engine.tp.series import UNDETERMINED, WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
 
-from .tp_checks import half_order, limit_vs_finite, norm_on_tape, series_at
+from .tp_checks import Family, limit_vs_finite, norm_on_tape, seeds_for, series_at
 
 
 
@@ -333,22 +333,18 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
 @pytest.mark.slow
 def test_the_first_read_gate_gradient_is_the_eps_term():
     """With eps = 1e-2 the first block's read weights get the eps term share(x) f . g / sum A, which is what the finite
-    network computes (eight seeds each, width ratio 32, a band from their scatter), at the first step; without the term
-    the gradient is zero."""
+    network computes (width ratio 32, a band from the seeds' scatter), at the first step; without the term the gradient is
+    zero."""
     tokens, targets = _tokens()
     graph = conformance_graph()
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = 1e-2
     cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
-                          gradients=True, ratios=(32,), limit_seeds=8, finite_seeds=8)
-    keys = [(0, (f"grad {name}", layer)) for name in ("A", "S_pre") for layer in (0, 1)]
-    for key in keys:
-        err, tol = cmp.deviation(key, 32, len(keys))
-        assert cmp.rows[key]["lim"][32] > 0 and abs(err) <= tol, (key, err, tol)
-        for factor in half_order(32):      # the control
-            err, tol = cmp.planted(key, 32, factor).deviation(key, 32, len(keys))
-            assert abs(err) > tol, (key, factor, err, tol)
+                          gradients=True, ratios=(32,), seeds=seeds_for(32, 0.65, 4))
+    with Family() as family:
+        family.match(cmp, 32, keys=[(0, (f"grad {name}", layer)) for name in ("A", "S_pre") for layer in (0, 1)],
+                     refusals=(UNDETERMINED,))
     # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): each gate's gradient
     # is undetermined, refused and not compared
     for name in ("A", "S_pre"):

@@ -1,6 +1,7 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.assumptions import CLAMP_BRANCH_PARTICLES, FIXED_EPS_PARTICLES
 import copy
 from collections import Counter
 import functools
@@ -36,9 +37,8 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from . import bands
-from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, check_fires, check_matches, flat_failures, growing_rank,
-                        half_order, limit_vs_finite, linear_cubic, log_slope, norm_on_tape, participation, record_muon,
-                        series_at)
+from .tp_checks import (GAIN, HI, LO, Family, assert_muon_spectra, flat_failures, growing_rank, limit_vs_finite,
+                        linear_cubic, log_slope, norm_on_tape, participation, record_muon, seeds_for, series_at)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_unequal_sides, mlp_zero_readout, unit)
 
@@ -1070,15 +1070,17 @@ def test_update_null_tests_run_on_the_update_sums(opt):
 
 def test_growing_output_fluctuation_matches_finite_width_at_init():
     """Per-head scores over growing heads are each a CLT fluctuation (r^-1/2): the LLN-only reading made them zero (the
-    finite scores' RMS is 0.36 at r = 8). W_o's Gaussian part sums over both growing input dims (r^-1 without it)."""
+    finite scores' RMS is 0.36 at r = 8). W_o's Gaussian part sums over both growing input dims (r^-1 without it). 32
+    particles per base unit: at 8 the lower orders' particle noise leaves attn unconverged at r = 8 in 1 of 40 draws (0 of
+    40 at 32)."""
     tokens = torch.randint(0, 16, (2, 4), generator=torch.Generator().manual_seed(0))
     cmp = limit_vs_finite(attention_growing_heads_and_dim(), SGD,
                           {"vocab": 16, "d_model": 4, "heads": 2, "head_dim": 2}, tokens, tokens.roll(1, 1), 0,
-                          ratios=(8, 32), virtual=8, limit_seeds=5, finite_seeds=5)
-    # at r = 8 attn's lower orders exceed the converged share at one limit draw of five (seed 3): compared at 32
-    for r, names in ((8, {"scores", "probs"}), (32, {"scores", "probs", "attn", "W_o"})):
-        assert names <= {key[1][0] for key, *_ in cmp.errors(r)}
-        check_matches(cmp, r)
+                          ratios=(8, 32), virtual=32, seeds=seeds_for(8, 0.16, 18))
+    with Family() as family:
+        for r in (8, 32):
+            assert {"scores", "probs", "attn"} <= {name for _, (name, _) in family.match(cmp, r)}
+        assert "W_o" in {name for _, (name, _) in cmp.compared(32)}
 
 
 def test_unequal_growing_sides_match_finite_width_at_step_one():
@@ -1088,10 +1090,10 @@ def test_unequal_growing_sides_match_finite_width_at_step_one():
     0.72 at r = 32). lr 5 makes the update part (r^0) dominate the init part (r^-1/2). The transposed Z-dot vanishes
     at init here (W_out is independent of h2) and its later rows do not converge at these widths."""
     cmp = limit_vs_finite(mlp_unequal_sides(), SGD, {"in": 8, "hidden": 8, "a": 2, "b": 2, "out": 8}, TOKENS, TARGETS,
-                          1, ratios=(8, 32), virtual=8, lr=5.0, limit_seeds=7, finite_seeds=7, gradients=True)
-    checked = {r: {(key[0], key[1][0]) for key, *_ in cmp.errors(r)} for r in (8, 32)}
+                          1, ratios=(8, 32), virtual=8, lr=5.0, seeds=seeds_for(8, 0.39, 36), gradients=True)
+    with Family() as family:
+        checked = {r: {(step, name) for step, (name, _) in family.match(cmp, r)} for r in (8, 32)}
     assert {(0, "grad h0"), (0, "grad h1")} <= checked[8] and {(1, "W_down"), (1, "h2")} <= checked[32], checked
-    assert not cmp.failures(8) and not cmp.failures(32), (cmp.failures(8), cmp.failures(32))
 
 
 def _clamped_l2_graph(over_width: bool, clamp: bool = True, zero_init: bool = False) -> Graph:
@@ -1416,23 +1418,27 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     tokens = torch.zeros(3, 4, dtype=torch.long)
     targets = torch.randint(0, 3, (3, 4), generator=gen)
     cmp = limit_vs_finite(graph, opt, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
-                          ratios=(16, 64), virtual=32, limit_seeds=6, finite_seeds=8, gradients=True)
+                          ratios=(16, 64), virtual=32, gradients=True,
+                          seeds=seeds_for(16, {"batch_positions": 0.32, "binding": 0.54, "grouped": 0.11}[variant], 12))
     names = {"norm", "W_in", "grad norm", "grad W_in"}
+    # its eps bounds a particle statistic's derivatives; the clamp's branch reads untracked particle noise, and its norm
+    # is eps-dominated at init (order r^-1)
+    stated = {"batch_positions": (FIXED_EPS_PARTICLES,), "grouped": (), "binding": (CLAMP_BRANCH_PARTICLES,)}[variant]
+    refusals = ("eps-dominated at init",) if variant == "binding" else ()
     # a statistic over batch and position slots has no vanishing order derived, but the limit keeps its eps, which
     # bounds every derivative (`norm._tail_guard`, `FIXED_EPS_PARTICLES`): the gradient through it is never refused
     assert not [r for r in cmp.refusals if "the gradient through it" in r], cmp.refusals
-    for ratio in cmp.ratios:
-        errors = cmp.errors(ratio, names, floor=0)
-        checked = {(step, key[0]) for (step, key), *_ in errors}
-        assert {(0, "norm"), (0, "grad W_in"), (1, "W_in")} <= checked
-        # every other row the comparison holds is one the limit left unresolved: its leading term is nonzero but a
-        # lower order is not yet small at this ratio (Adam and Muon steps leave the clamped readout below its leading
-        # order within the window), not a row missing or exactly zero
-        for (step, key), row in cmp.rows.items():
-            if key[0] in names and (step, key[0]) not in checked:
-                assert row["lim"][ratio] > 0 and row["fin"][ratio] is not None and not row["ok"][ratio], (step, key)
-        assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []
-        check_fires(cmp, ratio, names, *half_order(ratio), floor=0)
+    with Family() as family:
+        for ratio in cmp.ratios:
+            checked = {(step, key[0]) for step, key in family.match(cmp, ratio, names, floor=0, stated=stated,
+                                                                     refusals=refusals)}
+            assert {(0, "norm"), (0, "grad W_in"), (1, "W_in")} <= checked
+            # every other row the comparison holds is one the limit left unresolved: its leading term is nonzero but a
+            # lower order is not yet small at this ratio (Adam and Muon steps leave the clamped readout below its
+            # leading order within the window), not a row missing or exactly zero
+            for (step, key), row in cmp.rows.items():
+                if key[0] in names and (step, key[0]) not in checked:
+                    assert row["lim"][ratio] > 0 and row["fin"][ratio] is not None and not row["ok"][ratio], (step, key)
 
 
 @pytest.mark.slow
@@ -1453,11 +1459,10 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     # ratios (256, 512): the finite-width bias of the tied gain falls like 1/r (Muon's grad ln block 2: 0.098 at 128, 0.048 at 256)
     cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
                           targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
-                          ratios=(256, 512), virtual=32, limit_seeds=8, finite_seeds=4, gradients=True,
+                          ratios=(256, 512), virtual=32, seeds=seeds_for(256, 0.19, 10, 1 / 3), gradients=True,
                           base_depth={"stream": 1}, other={"depth": 3.0})
-    for ratio in cmp.ratios:
-        errors = cmp.errors(ratio, {"grad ln", "stream"}, floor=0)
-        checked = {(step, *key) for (step, key), *_ in errors}
-        assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked
-        assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []
-        check_fires(cmp, ratio, {"grad ln"}, 1 / 3, floor=0)
+    with Family() as family:
+        for ratio in cmp.ratios:
+            checked = {(step, *key) for step, key in family.match(cmp, ratio, {"grad ln"}, floor=0, faults=(1 / 3,))
+                       + family.match(cmp, ratio, {"stream"}, floor=0)}
+            assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked

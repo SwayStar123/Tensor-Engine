@@ -164,44 +164,86 @@ def ratio_rel_cases() -> list[Case]:
     return ratio_family(bands.ratio_rel, abs, 40)
 
 
-GRID = 1000         # chi^2 quantiles a side in `hsu_rate`'s quadrature
-SIZES = ((4, 3), (4, 4), (8, 8), (4, 8), (12, 5), (16, 8))    # spanning `tp_checks.Comparison`'s (finite, limit) seeds
+GRID = 1000         # normal scores a side in `hsu_rate`'s quadrature
+SIZES = ((4, 3), (4, 4), (8, 8), (4, 8), (12, 5), (16, 8))    # unbalanced and balanced (finite, limit) seeds
+BALANCED = ((3, 3), (4, 4), (8, 8))     # `tp_checks.seeds_for`'s counts a side, at its Bonferroni counts
 
 
-def hsu_rate(sizes, sds, shift: float) -> float:
+def hsu_rate(sizes, sds, shift: float, tests: int = 1) -> float:
     """P(|mean(a) - mean(b)| > the band) for Gaussian samples of ``sizes`` and ``sds`` whose means differ by ``shift``,
-    the band t at min(sizes) - 1 df times the sample SE: the normal tail at each pair of sample variances, over their
-    independent chi^2 laws (midpoint quadrature in their quantiles; derived here apart from `bands`)."""
-    u = (np.arange(GRID) + 0.5) / GRID
-    va, vb = (sd ** 2 * stats.chi2.ppf(u, n - 1) / (n - 1) / n for n, sd in zip(sizes, sds))
+    the band t at min(sizes) - 1 df and ``tests`` bands times the sample SE: the normal tail at each pair of sample
+    variances, over their independent chi^2 laws (quadrature in their normal scores; derived here apart from
+    `bands`)."""
+    z = np.linspace(-9, 9, GRID + 1)
+    z, weight = (z[1:] + z[:-1]) / 2, np.diff(stats.norm.cdf(z))     # normal scores: the tails' mass kept
+    va, vb = (sd ** 2 * stats.chi2.ppf(stats.norm.cdf(z), n - 1) / (n - 1) / n for n, sd in zip(sizes, sds))
     va, vb = np.meshgrid(va, vb)
-    half = stats.t.isf(ALPHA / 2, min(sizes) - 1) * np.sqrt(va + vb)
+    half = stats.t.isf(ALPHA / 2 / tests, min(sizes) - 1) * np.sqrt(va + vb)
     sd = math.sqrt(sum(s ** 2 / n for n, s in zip(sizes, sds)))
-    return float(np.mean(stats.norm.sf((half - shift) / sd) + stats.norm.cdf((-half - shift) / sd)))
+    tails = stats.norm.sf((half - shift) / sd) + stats.norm.cdf((-half - shift) / sd)
+    return float(weight @ tails @ weight / weight.sum() ** 2)
+
+
+def log_ratio_family(sizes, tests: int, k: int) -> list[Case]:
+    """`bands.log_ratio` at ``tests`` bands over replicates enough for ten rejections at its share of the level:
+    lognormal draws of log-sds 0.005 and 0.01, null and at a planted shift of (q + 1) SEs, against `hsu_rate` (Gaussian
+    logs: the Jensen terms negligible; at log-sd 0.04 they add 4% to the rate at (8, 8) and 200 bands); Gamma draws (a
+    seed's mean square) of shapes 1 and 100 either side, null, at most the level (the Jensen term's own noise, largest
+    at shape 1, included)."""
+    replicates, rate, q = max(EMPIRICAL, round(10 * tests / ALPHA)), ALPHA / tests, stats.norm.isf(ALPHA / 2 / tests)
+    sds = (0.005, 0.01)
+    a, b = (np.exp(sd * rng(k + j).standard_normal((replicates, n))) for j, (n, sd) in enumerate(zip(sizes, sds)))
+    estimate, half = bands.log_ratio(a, b, tests)
+    estimate -= (sds[0] ** 2 - sds[1] ** 2) / 2      # the truth: log of the lognormal means' ratio
+    shift = (q + 1) * math.sqrt(sum(s ** 2 / n for n, s in zip(sizes, sds)))
+    label = f"lognormal sizes={sizes} tests={tests}"
+    cases = [Case(label, estimate, half, half, hsu_rate(sizes, sds, 0.0, tests)),
+             Case(f"{label} shifted", estimate + shift, half, half, hsu_rate(sizes, sds, shift, tests))]
+    for j, shapes in enumerate(((1, 1), (1, 100), (100, 1))):
+        a, b = (rng(k + 2 + 2 * j + i).gamma(shape, 1 / shape, (replicates, n))
+                for i, (n, shape) in enumerate(zip(sizes, shapes)))
+        estimate, half = bands.log_ratio(a, b, tests)
+        cases.append(Case(f"gamma shapes={shapes} sizes={sizes} tests={tests}", estimate, half, half, rate, True))
+    return cases
 
 
 @cache
 def log_ratio_cases() -> list[Case]:
-    """At each of `SIZES`: lognormal draws of log-sds 0.05 and 0.1 (Gaussian logs; the Jensen terms are ~1% of the
-    SE), null and at a planted shift of (Q + 1) SEs, against `hsu_rate`; Gamma draws (a seed's mean square) of shapes
-    1 and 100 either side, null, at most the level."""
-    cases = []
-    for k, sizes in enumerate(SIZES):
-        sds = (0.05, 0.1)
-        a, b = (np.exp(sd * rng(140 + 8 * k + j).standard_normal((EMPIRICAL, n)))
-                for j, (n, sd) in enumerate(zip(sizes, sds)))
-        estimate, half = per_replicate(bands.log_ratio, a, b).T
-        estimate -= (sds[0] ** 2 - sds[1] ** 2) / 2      # the truth: log of the lognormal means' ratio
-        shift = (Q + 1) * math.sqrt(sum(s ** 2 / n for n, s in zip(sizes, sds)))
-        label = f"lognormal sizes={sizes}"
-        cases += [symmetric(label, estimate, half, hsu_rate(sizes, sds, 0.0)),
-                  symmetric(f"{label} shifted", estimate + shift, half, hsu_rate(sizes, sds, shift))]
-        for j, shapes in enumerate(((1, 1), (1, 100), (100, 1))):
-            a, b = (rng(142 + 8 * k + 2 * j + i).gamma(shape, 1 / shape, (EMPIRICAL, n))
-                    for i, (n, shape) in enumerate(zip(sizes, shapes)))
-            estimate, half = per_replicate(bands.log_ratio, a, b).T
-            cases.append(symmetric(f"gamma shapes={shapes} sizes={sizes}", estimate, half, ALPHA, at_most=True))
-    return cases
+    """At one band, each of `SIZES`; at each Bonferroni count `bands.TESTS` production reaches, each of `BALANCED`."""
+    cases = [case for k, sizes in enumerate(SIZES) for case in log_ratio_family(sizes, 1, 140 + 8 * k)]
+    return cases + [case for i, tests in enumerate(bands.TESTS) for k, sizes in enumerate(BALANCED)
+                    for case in log_ratio_family(sizes, tests, 200 + 24 * i + 8 * k)]
+
+
+def test_growth_holds_its_level_and_fires():
+    """`bands.grows` on two `log_ratio` deviations at 4 seeds a side, each band at half the level: under its least
+    favourable nulls (equal means, zero or 2 SEs off, the larger width's logs scattering 3x or a third the smaller's) at
+    most the level; a growth of twice the two bands' mean width fires in at least 90%. Where |E large| <= |E small|,
+    firing needs one band to miss its own mean, so the rate is at most the two bands' summed one; under a family's
+    all-match null these events are band misses already counted, so growth adds no Bonferroni term."""
+    n, sd = 4, 0.1
+    g = rng(300)
+
+    def deviation(mean: float, scale: float):
+        return bands.log_ratio(np.exp(mean + scale * sd * g.standard_normal((EMPIRICAL, n))),
+                               np.exp(scale * sd * g.standard_normal((EMPIRICAL, n))), 2)
+    for mean in (0.0, 2 * sd * math.sqrt(2 / n)):
+        for scale in (3.0, 1 / 3):
+            at_rate(bands.grows(deviation(mean, 1.0), deviation(mean, scale)), ALPHA, 4, at_most=True)
+    small = deviation(0.0, 1.0)
+    shift = 2 * (small[1].mean() + deviation(0.0, 1.0)[1].mean())
+    assert bands.grows(small, deviation(shift, 1.0)).mean() >= 0.9
+
+
+@pytest.mark.parametrize("sd, tests", [(0.1, 6), (0.3, 20), (0.5, 200)])
+def test_seeds_detect_their_shift_at_their_power(sd, tests):
+    """At `bands.seeds`' count a side, a log ratio shifted by the half order at r = 16 leaves `log_ratio`'s band in at
+    least POWER of Gaussian-log replicates (both sides scattering ``sd``)."""
+    n, shift = bands.seeds(math.log(16), sd, tests), math.log(16)
+    g = rng(310 + tests)
+    a, b = (np.exp(sd * g.standard_normal((EMPIRICAL, n))) for _ in range(2))
+    fires = ~bands.within(bands.log_ratio(a * math.exp(shift), b, tests))
+    assert fires.sum() >= stats.binom.ppf(ALPHA, EMPIRICAL, bands.POWER), (n, fires.mean())
 
 
 def normal_shifted(label, deviation, half, se) -> list[Case]:
@@ -411,7 +453,7 @@ def test_bonferroni_keeps_the_family_wise_rate_at_the_level(tests):
 
 def test_log_ratio_of_constant_samples_has_no_band_and_of_one_varying_sample_its_own_t():
     """Neither side varies: the log ratio, no band; one side varies: that side's t band of its logs (its df alone)."""
-    assert bands.log_ratio([1.0, 1.0], [2.0, 2.0, 2.0]) == (math.log(0.5), 0.0)
+    assert bands.log_ratio([1.0, 1.0], [2.0, 2.0, 2.0]) == pytest.approx((math.log(0.5), 0.0))
     logs = np.log([1.0, 2.0, 3.0])
     assert bands.log_ratio([1.0, 1.0], [1.0, 2.0, 3.0])[1] == bands.mean(logs)
 
