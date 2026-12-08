@@ -243,7 +243,10 @@ Entries are written only from a fresh interpreter, whose process caches are empt
   class attribute, added override, shadowing def, primitive rule) in every engine file a golden derivation names. It
   checks that a manifest hit re-derives byte-identically and that a miss is reported.
 - Release verification runs `--no-cache` and fails on any difference from the cached bytes.
-- Determinism is a precondition, not an assumption. The typed-memo replay check below is the first instance.
+- Determinism is a precondition, checked, not assumed. On the 2- and 4-block 4-axis stacks, the clean run, the run
+  with the typed memo off and the run with every rule memo off produce byte-identical outputs (4 blocks: 1415-1557 s
+  with memos, 1830 s without). An earlier instrument that read through `_View` changed the 4-block verdicts, so the
+  canary must also cover the recorder itself.
 
 **Store.** One object per key digest, holding the manifest and the value, in the R2 bucket `tools/lean_cache.py` uses,
 with its credentials. Entries expire by age. Without credentials, the store is a local directory.
