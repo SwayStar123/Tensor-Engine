@@ -939,7 +939,8 @@ def _declares_own_parameter_regime_read(op) -> bool:
 def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=None) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call to ``queries`` (query -> expected
     answer), and, with ``moves``, each call with a scale not yet moved along one of its axes in its context (rule, op
-    kind, assumptions, channel, copy axis) with its scales moved (`_moved`). A call with a piecewise scale among its inputs
+    kind, assumptions, channel, copy axis; a piecewise call: in any context of its kind) with its scales moved
+    (`_moved`). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
     records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those calls (the evaluation and the
     replays, whose rule calls are recorded too, run whole)."""
@@ -949,6 +950,7 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
     along_assumed: dict = {}
     done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
     moved: set = set()      # (rule, op kind, assumptions, channel, copy axis, scale, axis): the moves recorded
+    read: set = set()       # (rule, op kind, scale, axis): those moved in any context
 
     def once(key, keep, compute) -> None:
         """Record a call's queries once per key (rules are pure functions of their arguments and the graph is fixed
@@ -979,11 +981,14 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
         return along_assumed[key][1]
 
-    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies):
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
+        """Add the call's queries; whether it is piecewise (made along rays)."""
         axis, devs = copies
+        piecewise = False
         try:
             calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)]
         except _Piecewise:
+            piecewise = True
             calls = []
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
                                      *(t for d in devs or () for t in d or ()))):
@@ -999,6 +1004,7 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
                 assert queries.setdefault(q, expected) == expected, q
             else:
                 queries.setdefault(q, expected)
+        return piecewise
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
@@ -1006,12 +1012,17 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             return
 
         def compute():
-            record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
+            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
-            reached = {(fn, op.kind, id(a), channel, copies[0], i, ax)
-                       for i, m in enumerate(_scales(xs, dxs, g, p, factor, copies[1])) if m is not None for ax in axes}
-            if moves and not reached <= moved:      # each kind's scales are moved along each axis a call reads them on
+            scaled = [(i, ax) for i, m in enumerate(_scales(xs, dxs, g, p, factor, copies[1])) if m is not None
+                      for ax in axes]
+            reached = {(fn, op.kind, id(a), channel, copies[0], i, ax) for i, ax in scaled}
+            kind_read = {(fn, op.kind, i, ax) for i, ax in scaled}
+            # each kind's scales are moved along each axis a call reads them on; a piecewise call, remade on every ray
+            # (`_rays`), only where no other context of its kind moves that scale along that axis
+            if moves and not (kind_read <= read if piecewise else reached <= moved):
                 moved.update(reached)
+                read.update(kind_read)
                 for ys, dys, h, q, f, devs in _moved(xs, dxs, g, p, factor, copies[1], axes):
                     record(fn, op, ys, dys, h, q, f, ys[0] if exact is not None else None, a, channel, False,
                            (copies[0], devs))
