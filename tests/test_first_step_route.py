@@ -23,12 +23,14 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import route as route_module
 from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
 from tensor_engine.primitives.route import GAUSSIAN_EXPERTS, MOE_BASE, ROUTED_FIRST_STEP, VALUES_FACTOR, moe_block
-from tensor_engine.step_constants import step_constants
+from tensor_engine.step_constants import (GradientLaw, PointMass, Stat, dense_columns, expected_l1,
+                                          step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
 from experiments.models.deepseek import MoE
 from experiments.models.kimi import LatentMoE
+from tests import bands
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
 
 BATCH, SEQ = 4, 8
@@ -37,12 +39,12 @@ SEED_BLOCK = 24                     # of this file's other measurements
 SEEDS = 64
 SEQ_GROUPED = 16
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
-# the model error of a gain: the router's score gradient <g, v_e> reads g independent of the selected member's own
-# output, which the final norm projects g off (unnormalised weights: -9%, findings 2026-11-12); the Gamma-matched root
-# of a member's masked, relu-sparse energies over-reads (+4% to +7%)
+# the model error of a gain (`route.ROUTED_FIRST_STEP`, findings 2026-12-08): the router's score gradient reads g
+# independent of the selected member's output, which the final norm projects g off (-8% to -11% at 1 / 4); repeated
+# tokens' co-selection (Adam's experts -3% to -5% over 64 ids); SGD's experts +3% to +9% (selection-specific, open)
 BUDGET = {"adam": 0.12, "sgd": 0.15}
-# the conformance claim: the routed groups (the experts and the router). Below k / N = 1 / 8 the gains over-read past
-# the budget (`route.ROUTED_FIRST_STEP`; findings 2026-12-08), so no lower exposure is claimed
+# the conformance claim: the routed groups (the experts and the router). Below k / N = 1 / 8 the router's and, over
+# repeated tokens, the experts' gains leave the budget, so no lower exposure is claimed for them
 ROUTED = {"expert_up", "expert_down", "gate"}
 # (top, members, normalised, seeds): 1 / 4 under SGD needs 128 seeds to resolve the router within its budget
 VARIANTS = {"2/8 normalised": (2, 8, True, SEEDS), "1/4 unnormalised": (1, 4, False, 2 * SEEDS)}
@@ -84,6 +86,34 @@ def test_routed_gains_match_the_executed_first_step(optimizer, variant, block):
     assert ROUTED <= {name for name, _ in sc.params}
     assert {ROUTED_FIRST_STEP, GAUSSIAN_EXPERTS} <= set(sc.stated)
     assert_routed(sc, measured(optimizer, variant, block), optimizer)
+
+
+@pytest.mark.parametrize("block", SEED_BLOCKS)
+def test_experts_at_low_exposure_match_within_their_sampling_bands_without_repeated_tokens(block):
+    """At k / N = 1 / 32 an expert keeps about one use per step: the sign step's root counts the uses off the selection
+    and off the factors' zero atoms (relu's input and backward), exactly averaged over that count. A vocabulary without
+    repeated tokens (`ROUTED_FIRST_STEP`: co-selected repeats are not counted) leaves the experts' gains inside their
+    calibrated bands, with no model budget."""
+    graph, sizes = topk_moe(False, top=1, members=32), {"vocab": 8192, "d_model": 32, "ff": 64, "experts": 32,
+                                                         "topk": 1}
+    sc, ms = predict(graph, ADAM, sizes, {}, BATCH, SEQ), measure(graph, ADAM, sizes, block=block)
+    experts = ("expert_up", "expert_down")
+    for name in experts:
+        gains = np.array([m.gain[(name, 0)] for m in ms])
+        predicted_gain = sc.params[(name, 0)].gain
+        assert abs(gains.mean() / predicted_gain - 1) <= bands.mean_rel(gains, predicted_gain, len(experts)), name
+
+
+def test_the_sign_root_counts_the_uses_off_a_zero_atom():
+    """E||G||_1 of G = Sum_u delta_u x_u with x = relu(z) (half its entries exactly 0) at a few uses, where the
+    Gamma-matched root alone over-reads by 12% at one use: `expected_l1` against the law's own draws."""
+    x = Stat(math.sqrt(0.5), abs_mean=1 / math.sqrt(2 * math.pi), kurt=6.0, atom=PointMass(0.5, zero=True))
+    rng = np.random.default_rng(SEED_BLOCK)
+    for uses in (2, 4, 32):
+        law = GradientLaw(1, dense_columns(1, uses, x), 1.0, Stat(1.0), uses, x=x)
+        draws = np.abs((rng.standard_normal((200_000, uses)) * np.maximum(rng.standard_normal((200_000, uses)), 0))
+                       .sum(1))
+        assert abs(draws.mean() / expected_l1(law) - 1) <= bands.mean_rel(draws, expected_l1(law), 3), uses
 
 
 @functools.cache

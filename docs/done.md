@@ -2369,4 +2369,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   factor (`Stat.member`) through primitives marked `first_step_routed`. An executed selection bias equal across the
   members selects as the scores (checked on the buffer); an unequal one or a normaliser eps refuses. topk_moe's routed
   groups at k / N = 1/4 and 2/8 (three seed blocks) and the DeepSeek replica's match the executed first step within
-  the model budgets (12% Adam, 15% SGD); at 1/32 they over-read (open), and the Kimi replica refuses at SiTU's product.
+  the model budgets (12% Adam, 15% SGD). The sign step's root counts the uses off the factors' zero atoms (relu): Adam's
+  experts at 1/32 without repeated tokens match within their sampling bands. Open (findings 2026-12-08): repeated
+  tokens' co-selection, the router's ln_f projection below 1/4, SGD's experts' +3% to +9%; Kimi refuses at SiTU (O31).

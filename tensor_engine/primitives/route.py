@@ -331,9 +331,10 @@ ROUTED_FIRST_STEP = Stated(
     "factors are almost-everywhere derivatives, the distributional (Stein) ones only averaged over the members' "
     "outputs (P123 §6.4); only the selected weights' derivatives reach the router. The selection's dependence on the "
     "members' and the router's input coordinates (O(1 / fan-in) per coordinate) is dropped. A parameter's kept uses "
-    "are counted as independent Bernoulli(k / N) (`step_constants.masked_root`): a router reading tokens keeps a "
-    "member's uses on the few tokens routed to it, which the count misses (findings 2026-11-12, 2026-12-08: the "
-    "gains' excess grows as the exposure falls)")
+    "are counted as independent Bernoulli(k / N) (`step_constants.masked_root`): repeated tokens, routed together, "
+    "are missed (findings 2026-12-08: Adam's experts -11% at 1 / 32 over 64 ids). The router's score gradient reads "
+    "the output gradient independent of the selected member's output, which a following norm projects it off "
+    "(findings 2026-12-08: -7% to -25% below 1 / 4)")
 
 GAUSSIAN_EXPERTS = Stated(
     "Gaussian routed experts",
