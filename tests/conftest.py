@@ -1342,6 +1342,17 @@ def _marked_torch_threads(request):
         yield
 
 
+@pytest.fixture(autouse=True)
+def _primitive_instances_unchanged():
+    """Fails a test that leaves an attribute on a registered primitive instance, after resetting the instances."""
+    from tests import primitive_leaks
+    before = primitive_leaks.snapshot()
+    yield
+    leaked = primitive_leaks.restored(before)
+    if leaked:
+        pytest.fail(f"left on primitive instances (patch through vars(instance) instead): {', '.join(leaked)}")
+
+
 @pytest.fixture(scope="session")
 def replica_tier(pytestconfig):
     """The frontier replicas of this run (``--replicas``): "full" or "reduced"."""
