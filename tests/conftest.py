@@ -1343,14 +1343,14 @@ def _marked_torch_threads(request):
 
 
 @pytest.fixture(autouse=True)
-def _primitive_instances_restored():
-    """Restores each primitive instance's own attributes (an instance monkeypatch's undo leaves a stale bound method)."""
-    from tensor_engine.primitives import PRIMITIVES
-    before = {kind: dict(vars(primitive)) for kind, primitive in PRIMITIVES.items()}
+def _primitive_instances_unchanged():
+    """Fails a test that leaves an attribute on a registered primitive instance, after resetting the instances."""
+    from tests import primitive_leaks
+    before = primitive_leaks.snapshot()
     yield
-    for kind, primitive in PRIMITIVES.items():
-        vars(primitive).clear()
-        vars(primitive).update(before[kind])
+    leaked = primitive_leaks.restored(before)
+    if leaked:
+        pytest.fail(f"left on primitive instances (patch through vars(instance) instead): {', '.join(leaked)}")
 
 
 @pytest.fixture(scope="session")
