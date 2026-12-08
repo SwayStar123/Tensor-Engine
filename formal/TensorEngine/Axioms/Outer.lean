@@ -43,6 +43,8 @@ namespace TensorEngine
 #print axioms nexort_ket_law_identity_holds
 #print axioms nexort_wasserstein_witness_identity_holds
 #print axioms nexort_scalar_wasserstein_identity_holds
+#print axioms nexort_pl_wasserstein_identity_holds
+#print axioms nexort_vector_wasserstein_identity_holds
 #print axioms nexort_scalar_partials_identity_holds
 #print axioms nexort_scalar_partials_random_identity_holds
 #print axioms nexort_vector_partials_identity_holds

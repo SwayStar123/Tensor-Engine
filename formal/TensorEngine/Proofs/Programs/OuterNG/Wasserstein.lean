@@ -34,7 +34,66 @@ theorem LpRootRate.eventually_le_one {Y : ℕ → S → ℝ} (h : LpRootRate μ 
 private lemma natCast_rpow {n : ℕ} (hn : 0 < n) (s : ℝ) : (n : ℝ≥0∞) ^ s = ENNReal.ofReal ((n : ℝ) ^ s) := by
   rw [← ENNReal.ofReal_natCast, ENNReal.ofReal_rpow_of_pos (Nat.cast_pos.2 hn)]
 
-private lemma lpRootRate_cons {r : ℕ} {v : ℕ → S → Fin r → ℝ} {b : Fin r → ℝ} {y : ℕ → S → ℝ} {a : ℝ}
+/-- Markov at a large enough order: an Lᵖ root rate has its tails in every tail ideal. -/
+theorem LpRootRate.rootRate [IsProbabilityMeasure μ] {Y : ℕ → S → ℝ} (h : LpRootRate μ Y) (I : TailIdeal) :
+    RootRate I (fun _ => μ) Y := by
+  intro ε hε δ hδ
+  obtain ⟨k, hk⟩ := exists_nat_gt (2 * (I.order : ℝ) / ε)
+  have hk₀ : (0 : ℝ) < k := lt_of_le_of_lt (by positivity) hk
+  have hkε : (I.order : ℝ) ≤ k * (ε / 2) := by
+    rw [div_lt_iff₀ hε] at hk
+    linarith
+  have hev := (tendsto_add_atTop_nat 1).eventually
+    ((h k (by exact_mod_cast hk₀) (ε / 2) (half_pos hε)).eventually (gt_mem_nhds zero_lt_one))
+  refine I.of_eventually_le_div_pow (fun _ => prob_le_one) (C := ENNReal.ofReal (δ ^ k)⁻¹) ENNReal.ofReal_ne_top
+    (hev.mono fun m hm => ?_)
+  rw [ENNReal.ofReal_natCast, natCast_rpow (Nat.succ_pos m)] at hm
+  have hN : (0 : ℝ) < ((m + 1 : ℕ) : ℝ) := by positivity
+  rw [← ofReal_div_pow]
+  set N : ℝ := ((m + 1 : ℕ) : ℝ) with hNdef
+  have hN1 : 1 ≤ N := by
+    rw [hNdef]
+    exact_mod_cast Nat.succ_pos m
+  let t := δ * N ^ (-(1 / 2 : ℝ) + ε)
+  have ht : 0 < t := mul_pos hδ (Real.rpow_pos_of_pos hN _)
+  -- The Lᵏ norm is at most n^-(1/2-ε/2).
+  have hE : eLpNorm (Y (m + 1)) (k : ℝ≥0∞) μ ≤ ENNReal.ofReal (N ^ ((1 / 2 : ℝ) - ε / 2))⁻¹ := by
+    rw [ENNReal.ofReal_inv_of_pos (Real.rpow_pos_of_pos hN _), ENNReal.le_inv_iff_mul_le, mul_comm]
+    exact hm.le
+  have hset : {ω | t ≤ |Y (m + 1) ω|} = {ω | ENNReal.ofReal t ≤ ‖Y (m + 1) ω‖ₑ} := by
+    ext ω
+    simp only [Set.mem_ofPred_eq, Real.enorm_eq_ofReal_abs, ENNReal.ofReal_le_ofReal_iff (abs_nonneg _)]
+  have hmk := mul_meas_ge_le_pow_eLpNorm' (μ := μ) (p := (k : ℝ≥0∞)) (by exact_mod_cast hk₀.ne')
+    (ENNReal.natCast_ne_top k) (f := Y (m + 1)) (ENNReal.ofReal t)
+  rw [ENNReal.toReal_natCast, ← hset, ENNReal.rpow_natCast, ENNReal.rpow_natCast,
+    ← ENNReal.ofReal_pow ht.le] at hmk
+  -- Markov, then the real exponent count: n^(-(1/2-ε/2)k) / (δ n^(-1/2+ε))^k = δ^-k n^(-εk/2).
+  have hpow : N ^ I.order ≤ (N ^ ((1 / 2 : ℝ) - ε / 2)) ^ k * (N ^ (-(1 / 2 : ℝ) + ε)) ^ k := by
+    rw [← Real.rpow_natCast N, ← Real.rpow_natCast (N ^ _), ← Real.rpow_natCast (N ^ _), ← Real.rpow_mul hN.le,
+      ← Real.rpow_mul hN.le, ← Real.rpow_add hN]
+    exact Real.rpow_le_rpow_of_exponent_le hN1 (by nlinarith)
+  calc
+    μ {ω | t ≤ |Y (m + 1) ω|} ≤ eLpNorm (Y (m + 1)) (k : ℝ≥0∞) μ ^ k / ENNReal.ofReal (t ^ k) := by
+      rw [ENNReal.le_div_iff_mul_le (Or.inl (by simpa using pow_pos ht k)) (Or.inl ENNReal.ofReal_ne_top),
+        mul_comm]
+      exact hmk
+    _ ≤ ENNReal.ofReal ((N ^ ((1 / 2 : ℝ) - ε / 2))⁻¹ ^ k) / ENNReal.ofReal (t ^ k) := by
+      rw [ENNReal.ofReal_pow (inv_nonneg.2 (Real.rpow_nonneg hN.le ((1 / 2 : ℝ) - ε / 2)))]
+      gcongr
+    _ = ENNReal.ofReal ((N ^ ((1 / 2 : ℝ) - ε / 2))⁻¹ ^ k / t ^ k) :=
+      (ENNReal.ofReal_div_of_pos (pow_pos ht k)).symm
+    _ ≤ _ := by
+      refine ENNReal.ofReal_le_ofReal ?_
+      have hrw : (N ^ ((1 / 2 : ℝ) - ε / 2))⁻¹ ^ k / t ^ k =
+          (δ ^ k)⁻¹ / ((N ^ ((1 / 2 : ℝ) - ε / 2)) ^ k * (N ^ (-(1 / 2 : ℝ) + ε)) ^ k) := by
+        dsimp only [t]
+        rw [inv_pow, mul_pow]
+        field_simp
+      rw [hrw]
+      exact div_le_div_of_nonneg_left (by positivity) (by positivity) hpow
+
+/-- Prepending a coordinate keeps the Lᵖ root rate of the sup-norm error. -/
+theorem lpRootRate_cons {r : ℕ} {v : ℕ → S → Fin r → ℝ} {b : Fin r → ℝ} {y : ℕ → S → ℝ} {a : ℝ}
     (hvm : ∀ n, AEMeasurable (v n) μ) (hym : ∀ n, AEMeasurable (y n) μ)
     (hv : LpRootRate μ (fun n ω => ‖v n ω - b‖)) (hy : LpRootRate μ (fun n ω => y n ω - a)) :
     LpRootRate μ (fun n ω => ‖Fin.cons (α := fun _ => ℝ) (y n ω) (v n ω) - Fin.cons a b‖) := by
@@ -244,6 +303,18 @@ theorem readout_lp_rate (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
         (mul_le_mul_right (mul_le_mul_left hn _) _)) le_rfl)) _
     _ = _ := by ring
 
+/-- An Lᵖ root rate around v puts the laws within Õ(n^-1/2) of δ at v in every W_q, q ≥ 1. -/
+theorem LpRootRate.wasserstein_dirac {b : ℕ} {Y : ℕ → S → Fin b → ℝ} (hY : ∀ n, AEMeasurable (Y n) μ)
+    {v : Fin b → ℝ} (h : LpRootRate μ (fun n ω => ‖Y n ω - v‖)) (q : ℝ) (hq : 1 ≤ q) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * wasserstein q (μ.map (Y n)) (Measure.dirac v))
+      atTop (𝓝 0) := by
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (by
+    simpa only [mul_zero] using ENNReal.Tendsto.const_mul (a := ENNReal.ofReal (Real.sqrt b)) (h q hq ε hε)
+      (Or.inr ENNReal.ofReal_ne_top))
+    (fun _ => zero_le) fun n => ?_
+  exact (mul_le_mul_right (wasserstein_dirac_le (hY n) _ (zero_lt_one.trans_le hq)) _).trans_eq
+    (mul_left_comm _ _ _)
+
 variable {r : ℕ}
 
 /-- Lᵖ root rates propagate through every Avg of a Setup 2.6.4 history, fed-back scalars included. -/
@@ -279,13 +350,7 @@ theorem nexort_scalar_wasserstein (N : Nexort M V d a b) (hS : N.Smooth)
     (Nexort.compile_exec N hS.pl _ _).1
   simp only [hscal]
   have hrate := nongaussian_history_lp_rate E (N.hist hS.pl) hX hm (N.hist_smooth hS hS.pl) hθ
-  refine ⟨hrate, fun q hq ε hε => ?_⟩
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (by
-    simpa only [mul_zero] using ENNReal.Tendsto.const_mul (a := ENNReal.ofReal (Real.sqrt b)) (hrate q hq ε hε)
-      (Or.inr ENNReal.ofReal_ne_top))
-    (fun _ => zero_le) fun n => ?_
-  exact (mul_le_mul_right (wasserstein_dirac_le (aemeasurable_history _ (fun n => (hX n).measurable) hm n) _
-    (zero_lt_one.trans_le hq)) _).trans_eq (mul_left_comm _ _ _)
+  exact ⟨hrate, hrate.wasserstein_dirac (aemeasurable_history _ (fun n => (hX n).measurable) hm)⟩
 
 /-- The cutoff 1/log(n+3) of `nexort_wasserstein_witness`. -/
 def logCutoff (n : ℕ) : unitInterval :=

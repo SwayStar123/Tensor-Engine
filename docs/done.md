@@ -2406,3 +2406,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **S4 step 4 (2026-12-08).** `vardim_shared_feedback_as`: P72's shared innovations with moment feedback (forward,
   PL, constant initial vectors), exact law and a.s. on the whole lattice to `classRowLimit T 1`; witness
   `vardim_shared_feedback_witness`.
+- **R3 G10 (2026-12-08).** Rem 2.6.11's population W_q rate under an L^p initial rate for PL programs' scalars
+  (`nexort_pl_wasserstein`) and vectors against iid kets (`nexort_vector_wasserstein`, Setup 2.6.3); the OuterRate
+  chain is generic in a `TailIdeal`.

@@ -29,7 +29,8 @@ theorem rootRate_map_iff {A B : ℕ → Type*}
     exact Measure.map_apply (hF n) (measurableSet_le measurable_const (hX n).abs)
   simp only [RootRate, CompleteOrder, htail]
 
-private theorem ketRow_coordPL : Outer.CoordPL (P.ketRow 0 K K) :=
+/-- The ket rows are pseudo-Lipschitz in the latent Gaussian row. -/
+theorem ketRow_coordPL : Outer.CoordPL (P.ketRow 0 K K) :=
   (Outer.frRows_good (mat := P.mat) (tr := P.tr) (σ := P.scale) (kernPL_at P 0) (K := K) le_rfl).1
 
 /-- Mapping the common driver to its ket rows gives the product of the one-row joint laws. -/

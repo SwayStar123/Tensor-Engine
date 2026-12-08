@@ -77,6 +77,20 @@ theorem of_le_div_pow {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ�
     _ ≤ 2 ^ I.order * C / ((n : ℝ≥0∞) + 1) ^ I.order := ENNReal.div_le_div_left h2 _
     _ ≤ D / ((n : ℝ≥0∞) + 1) ^ I.order := ENNReal.div_le_div_right le_add_self _
 
+/-- A bound C/(n+1)^order from some index on, on a sequence bounded by 1. -/
+theorem of_eventually_le_div_pow {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ≥0∞} (hC : C ≠ ∞)
+    (h : ∀ᶠ n in atTop, a n ≤ C / ((n : ℝ≥0∞) + 1) ^ I.order) : I.rate a := by
+  obtain ⟨N, hN⟩ := eventually_atTop.1 h
+  let B : ℝ≥0∞ := ((N : ℝ≥0∞) + 1) ^ I.order
+  refine I.mono (fun n => ?_) (I.inv_pow (B + C) (ENNReal.add_ne_top.2 ⟨by simp [B], hC⟩))
+  rw [ENNReal.add_div]
+  rcases lt_or_ge n N with hn | hn
+  · refine (h1 n).trans (le_add_right ?_)
+    rw [ENNReal.le_div_iff_mul_le (Or.inl (by simp)) (Or.inl (by simp)), one_mul]
+    show ((n : ℝ≥0∞) + 1) ^ I.order ≤ ((N : ℝ≥0∞) + 1) ^ I.order
+    gcongr
+  · exact (hN n hn).trans le_add_self
+
 /-- A geometric tail lies in every tail ideal. -/
 theorem of_geometric {a : ℕ → ℝ≥0∞} {r : ℝ} (hr₀ : 0 ≤ r) (hr : r < 1)
     (h : ∀ n, a n ≤ ENNReal.ofReal (r ^ n)) : I.rate a := by

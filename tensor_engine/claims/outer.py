@@ -14,7 +14,7 @@ from .core import Claim, claim_exports
 
 AREA = "Outer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterNG.Rademacher",
-                                 "TensorEngine.Proofs.Programs.OuterNG.Wasserstein",
+                                 "TensorEngine.Proofs.Programs.OuterNG.PLWasserstein",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
@@ -848,8 +848,8 @@ NEXORT_KET_LAW = Claim(
         "x̃^i x̃^j (Wᵀ a symbol distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot: some solution a of Rem "
         "2.6.6's normal equations [TP4b:1147-1170] gives Z_k = ẑ_k + Σ_t a_t x̃^t a.s. OuterNonlin: H_k = "
         "f(row_k) a.s., f(y) = ∫ ψ_k(y, w) dν^⊗r, ν the law of row_k = (Z_<k, H_<k). Avg: c̊ = E f(Z, H). "
-        "Lean's ket (ξ ~ N(0, I_K), ẑ = zHat ξ) satisfies the clauses, and any solution has the joint law of "
-        "(zHat ξ, `P.encoded.ketRow c K K ξ`), so every Avg of a measurable f equals Lean's `ketAvg f c`. If line "
+        "Lean's ket (ξ ~ N(0, I_K), ẑ = zHat ξ) satisfies the clauses, and any solution is a.e. measurable with the "
+        "joint law of (zHat ξ, `P.encoded.ketRow c K K ξ`), so every Avg of a measurable f equals Lean's `ketAvg f c`. If line "
         "k's x̃ is a.s. Φ(ẑ_<k) with Φ differentiable and PL, eqn:dotket's coefficients a_t = E ∂Φ/∂ẑ_t "
         "solve the normal equations (Stein's lemma), so an eqn:dotket system with such an unwinding satisfies Dot. "
         "Differences from the paper: Dot is read as Rem 2.6.6's normal equations with x the vectors multiplied by "
@@ -869,6 +869,7 @@ NEXORT_KET_LAW = Claim(
       P.KetClauses c μ zh Z H →
         μ.map (fun ω => (zh ω, Fin.append (Z ω) (H ω))) =
           (Programs.stdPi K).map (fun ξ => (zHat ξ, P.encoded.ketRow c K K ξ)) ∧
+        AEMeasurable (fun ω => (zh ω, Fin.append (Z ω) (H ω))) μ ∧
         ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f →
           ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c) ∧
   ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (zh Z H : Ω → Fin K → ℝ),
@@ -930,8 +931,8 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
         "at c₀ (`KetLimit`, inhabited by nexort_ket_clauses / nexort_master_theorem), the scalars are Õ(n^-1/2) "
         "around v and their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: every "
         "W_q, not only W_2; the L^p hypothesis replaces Def 1.2.5's a.s. Õ (some strengthening is needed: "
-        "nexort_wasserstein_witness); kernels are polynomially smooth, so PL kernels and the vector half are not "
-        "covered."),
+        "nexort_wasserstein_witness); kernels are polynomially smooth (PL kernels on Setup 2.6.3: "
+        "nexort_pl_wasserstein; vectors: nexort_vector_wasserstein)."),
     terms=(),
     lean_identity=f"""
 ∀ {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} {{M V d : ℕ}} (E : Programs.OuterNG.EntryLaws M)
@@ -942,6 +943,58 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
       {_LP_RATE} μ (fun n ω => ‖{_NEXORT_EXEC} - v‖) ∧
         ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
           Programs.OuterNG.wasserstein q (μ.map fun ω => {_NEXORT_EXEC}) (Measure.dirac v)) atTop (𝓝 0)
+""",
+)
+
+_PL_GIVEN = f"""∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [IsProbabilityMeasure μ]
+    {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}} {{a b : ℕ}}
+    (N : Programs.OuterNG.Nexort M V d a b) (hN : N.PL),
+    (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) → (∀ n, AEMeasurable (θ n) μ) →
+    {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) → ∀ {{v : Fin b → ℝ}}, (N.hist hN).KetLimit c₀ v →"""
+
+NEXORT_PL_WASSERSTEIN = Claim(
+    name="nexort_pl_wasserstein",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Rem 2.6.11 [TP4b:1241-1246] for the scalars of PL programs, with Õ read in every L^p as the paper's "
+        "fix [TP4b:4420-4421] (`LpRootRate`): for a Def 2.6.1 program with PL kernels (Avg feedback included) on "
+        "Setup 2.6.3 draws under any coupling of the widths, with a.e.-measurable initial scalars Õ(n^-1/2) around "
+        "c₀ and any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`), the scalars are Õ(n^-1/2) around v and "
+        "their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: (+) every W_q, not "
+        "only W_2; (+) Avg feedback and any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (=) "
+        "Setup 2.6.4 (polynomially smooth kernels) is nexort_scalar_wasserstein; (−) the initial Õ is read in L^p, "
+        "not Def 1.2.5's a.s. sense (needed: nexort_wasserstein_witness)."),
+    terms=(),
+    lean_identity=f"""
+{_PL_GIVEN}
+      {_LP_RATE} μ (fun n ω => ‖{_NEXORT_EXEC} - v‖) ∧
+        ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
+          Programs.OuterNG.wasserstein q (μ.map fun ω => {_NEXORT_EXEC}) (Measure.dirac v)) atTop (𝓝 0)
+""",
+)
+
+NEXORT_VECTOR_WASSERSTEIN = Claim(
+    name="nexort_vector_wasserstein",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Rem 2.6.11's vector half [TP4b:1244-1246] in its Wasserstein reading [TP4b:4413-4423], with "
+        "Õ read in every L^p as the paper's fix [TP4b:4420-4421]: for a Def 2.6.1 program with PL kernels (Avg "
+        "feedback included) on Setup 2.6.3 draws under any coupling of the widths, with a.e.-measurable initial "
+        "scalars Õ(n^-1/2) around c₀, any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`) and any hats and kets "
+        "ẑ, Z, H satisfying the clauses of the compiled program at v on any probability space (`KetClauses`, "
+        "nexort_ket_law), the law of the n × a array of executed vectors is within Õ(n^-1/2) of n iid copies of "
+        "the kets' joint law (each vector's G-var or register ket, `Nexort.col`) in W_q for the metric "
+        "√⟨‖x_α − y_α‖²⟩_α (`tensorWasserstein`), for every finite real q ≥ 1. Differences: (+) every W_q, not only "
+        "W_2; (+) Avg feedback and any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (−) the "
+        "initial Õ is read in L^p (as for the scalars); (−) Setup 2.6.4 is not covered."),
+    terms=(),
+    lean_identity=f"""
+{_PL_GIVEN}
+      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ] {{zh Z H : Ω → Fin a → ℝ}},
+      (N.prog hN).KetClauses v ρ zh Z H → ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+        Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+          (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
+          (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
 """,
 )
 
@@ -1056,7 +1109,7 @@ CLAIMS: tuple[Claim, ...] = (
     NEXORT_MASTER_THEOREM,
     NEXORT_KET_CLAUSES,
     NEXORT_KET_LAW,
-    NEXORT_WASSERSTEIN_WITNESS, NEXORT_SCALAR_WASSERSTEIN,
+    NEXORT_WASSERSTEIN_WITNESS, NEXORT_SCALAR_WASSERSTEIN, NEXORT_PL_WASSERSTEIN, NEXORT_VECTOR_WASSERSTEIN,
     NEXORT_SCALAR_PARTIALS, NEXORT_SCALAR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS,
 )
 

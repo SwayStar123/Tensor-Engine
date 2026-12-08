@@ -139,7 +139,7 @@ private lemma pln_translate {E : Type*} [SeminormedAddCommGroup E] {g : E → �
       ring
 
 /-- Every kernel reads its scalars at c + c₀, so the scalar limit c₀ moves to the origin. -/
-private def shiftPrefix (P : PrimitiveProgram M V r) (c₀ : Fin r → ℝ) : PrimitiveProgram M V r where
+def shiftPrefix (P : PrimitiveProgram M V r) (c₀ : Fin r → ℝ) : PrimitiveProgram M V r where
   step := P.step
   order := P.order
   kernel := fun c => P.kernel (c + c₀)
@@ -150,28 +150,28 @@ private def shiftPrefix (P : PrimitiveProgram M V r) (c₀ : Fin r → ℝ) : Pr
     convert pln_translate hp a using 2 with x
     simp only [a, Prod.fst_add, Prod.snd_add, add_zero]
 
-private lemma shiftPrefix_agrees (P : PrimitiveProgram M V r) (c₀ c : Fin r → ℝ) (K : ℕ)
-    (f : (Fin (K + K) → ℝ) → ℝ) :
-    (∀ n (x : PrimitiveDraw M V n), (shiftPrefix P c₀).avg f c x = P.avg f (c + c₀) x) ∧
-      (shiftPrefix P c₀).encoded.ketAvg f c = P.encoded.ketAvg f (c + c₀) := by
-  have hk : (shiftPrefix P c₀).lineKernel c = P.lineKernel (c + c₀) := by
-    funext k
-    cases h : P.step k <;> simp [PrimitiveProgram.lineKernel, shiftPrefix, h]
-  constructor
-  · intro n x
-    obtain ⟨lift, _, hc⟩ := gaussian_completion M V n
-    have hrows : (shiftPrefix P c₀).rows K c x = P.rows K (c + c₀) x :=
-      calc
-        _ = (shiftPrefix P c₀).encoded.rows K c n (lift (x, 0)) :=
-          (rows_of_completion (shiftPrefix P c₀) (hc x 0) K c).symm
-        _ = P.encoded.rows K (c + c₀) n (lift (x, 0)) :=
-          congrArg (fun ψ => Outer.exRows P.encoded.mat P.encoded.tr P.encoded.scale P.order ψ K n
-            (lift (x, 0))) hk
-        _ = _ := rows_of_completion P (hc x 0) K (c + c₀)
-    simp only [PrimitiveProgram.avg, hrows]
-  · unfold ScalarProgram.ketAvg ScalarProgram.ketRow
-    exact congrArg (fun ψ => ∫ ξ, f (Outer.ket P.encoded.mat P.encoded.tr P.encoded.scale P.order ψ K K ξ)
-      ∂stdPi K) hk
+private lemma shiftPrefix_lineKernel (P : PrimitiveProgram M V r) (c₀ c : Fin r → ℝ) :
+    (shiftPrefix P c₀).lineKernel c = P.lineKernel (c + c₀) := by
+  funext k
+  cases h : P.step k <;> simp [PrimitiveProgram.lineKernel, shiftPrefix, h]
+
+/-- The shifted prefix executes at c the rows of the original at c + c₀. -/
+theorem shiftPrefix_rows (P : PrimitiveProgram M V r) (c₀ c : Fin r → ℝ) (K : ℕ) {n : ℕ}
+    (x : PrimitiveDraw M V n) : (shiftPrefix P c₀).rows K c x = P.rows K (c + c₀) x := by
+  obtain ⟨lift, _, hc⟩ := gaussian_completion M V n
+  calc
+    _ = (shiftPrefix P c₀).encoded.rows K c n (lift (x, 0)) :=
+      (rows_of_completion (shiftPrefix P c₀) (hc x 0) K c).symm
+    _ = P.encoded.rows K (c + c₀) n (lift (x, 0)) :=
+      congrArg (fun ψ => Outer.exRows P.encoded.mat P.encoded.tr P.encoded.scale P.order ψ K n
+        (lift (x, 0))) (shiftPrefix_lineKernel P c₀ c)
+    _ = _ := rows_of_completion P (hc x 0) K (c + c₀)
+
+/-- The shifted prefix's kets at c are the original's at c + c₀. -/
+theorem shiftPrefix_ketRow (P : PrimitiveProgram M V r) (c₀ c : Fin r → ℝ) (K : ℕ) :
+    (shiftPrefix P c₀).encoded.ketRow c K K = P.encoded.ketRow (c + c₀) K K :=
+  congrArg (fun ψ => Outer.ket P.encoded.mat P.encoded.tr P.encoded.scale P.order ψ K K)
+    (shiftPrefix_lineKernel P c₀ c)
 
 /-- Recentre `nexort_scalar_rate_as` at the scalar limit c₀ by shifting every kernel's scalar slots. -/
 private theorem nexort_scalar_rate_at [IsProbabilityMeasure μ] (P : PrimitiveProgram M V r)
@@ -196,10 +196,9 @@ private theorem nexort_scalar_rate_at [IsProbabilityMeasure μ] (P : PrimitivePr
   have h := nexort_scalar_rate_as (shiftPrefix P c₀) μ Y hY hlaw hθ' K hg
   filter_upwards [h, hsame] with ω hω hs ε hε
   refine (hω ε hε).congr fun n => ?_
-  obtain ⟨havg, _⟩ := shiftPrefix_agrees P c₀ (θ' n ω - c₀) K f
-  obtain ⟨_, hket⟩ := shiftPrefix_agrees P c₀ 0 K f
   change _ * ((shiftPrefix P c₀).avg f (θ' n ω - c₀) (X n ω) - (shiftPrefix P c₀).encoded.ketAvg f 0) = _
-  rw [havg, hket, sub_add_cancel, zero_add, hs n]
+  simp only [PrimitiveProgram.avg, ScalarProgram.ketAvg, shiftPrefix_rows, shiftPrefix_ketRow, sub_add_cancel,
+    zero_add, hs n]
 
 /-- The Gaussian a.s. Õ(n^-1/2) rate of the whole scalar history [TP4b:1219-1239]. -/
 theorem gaussian_history_rate [IsProbabilityMeasure μ] (H : ScalarHistory M V d r)

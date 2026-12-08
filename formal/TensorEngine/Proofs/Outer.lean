@@ -123,6 +123,12 @@ theorem nexort_wasserstein_witness_identity_holds : nexort_wasserstein_witness_i
 theorem nexort_scalar_wasserstein_identity_holds : nexort_scalar_wasserstein_identity :=
   @Programs.OuterNG.nexort_scalar_wasserstein
 
+theorem nexort_pl_wasserstein_identity_holds : nexort_pl_wasserstein_identity :=
+  @Programs.OuterNG.nexort_pl_wasserstein
+
+theorem nexort_vector_wasserstein_identity_holds : nexort_vector_wasserstein_identity :=
+  @Programs.OuterNG.nexort_vector_wasserstein
+
 theorem nexort_scalar_partials_identity_holds : nexort_scalar_partials_identity :=
   @Programs.OuterNG.nexort_scalar_partials
 
