@@ -179,7 +179,8 @@ def _ambient() -> tuple:
 
 
 def _watcher() -> str | None:
-    """What watches the derive execute (a hit would skip it): a trace or profile function, another monitoring tool."""
+    """What watches the derive execute at the call (a hit would skip it): a trace or profile function, another
+    monitoring tool."""
     found = [f"a {kind} function" for kind, get in (("trace", sys.gettrace), ("profile", sys.getprofile))
              if get() is not None]
     found += [f"the sys.monitoring tool {name!r}" for name in map(sys.monitoring.get_tool, range(6))

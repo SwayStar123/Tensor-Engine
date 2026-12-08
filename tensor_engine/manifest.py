@@ -263,11 +263,11 @@ def file_digest(path: str) -> str:
 
 
 @functools.cache
-def _roots() -> list[tuple[str, str]]:
+def _roots() -> tuple[tuple[str, str], ...]:
     """Directories a portable path is written relative to, longest first (fixed for the process)."""
     roots = {"engine": os.path.dirname(ENGINE_DIR), "prefix": sys.prefix, "base": sys.base_prefix}
-    return sorted(((label, os.path.realpath(path) + os.sep) for label, path in roots.items()),
-                  key=lambda root: -len(root[1]))
+    return tuple(sorted(((label, os.path.realpath(path) + os.sep) for label, path in roots.items()),
+                        key=lambda root: -len(root[1])))
 
 
 def portable(path: str) -> str:
@@ -436,11 +436,14 @@ def _entries(namespace: dict, keys: list[str], deep: bool, ns: str) -> dict[str,
 
 
 def _read(value, ns: str):
-    """A namespace entry as read: an engine ``ContextVar`` by its name, its value being a key input
-    (`derivation_cache._ambient`) or a memo."""
+    """A namespace entry as read: an engine ``ContextVar`` by its name and its default (read where it is unset); a value
+    set is a key input (`derivation_cache._ambient`) or a memo."""
     if type(value) is not contextvars.ContextVar or ns.split(".")[0] != ENGINE:
         return value
-    return ("contextvar", value.name)
+    try:
+        return "contextvar", value.name, contextvars.Context().run(value.get)
+    except LookupError:         # no default
+        return "contextvar", value.name
 
 
 def _deep(f: Fingerprint, value, where: str) -> Fingerprint:
@@ -489,7 +492,8 @@ def _platform() -> dict[str, str]:
 # (library basename fragment, symbol) -> the thread count a BLAS or OpenMP runtime reports
 _THREAD_SYMBOLS = (("openblas", "openblas_get_num_threads"), ("openblas", "openblas_get_num_threads64_"),
                    ("openblas", "scipy_openblas_get_num_threads64_"), ("mkl_rt", "MKL_Get_Max_Threads"),
-                   ("gomp", "omp_get_max_threads"), ("iomp", "omp_get_max_threads"), ("blis", "bli_thread_get_num_threads"))
+                   ("gomp", "omp_get_max_threads"), ("iomp", "omp_get_max_threads"),
+                   ("blis", "bli_thread_get_num_threads"))
 
 
 def _native_threads(path: str) -> dict[str, str]:
@@ -588,7 +592,8 @@ def _manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]
         "names": sorted(names),
         "scanned": sorted(namespaces),
         "namespaces": entries,
-        "content": {ns: _content(namespaces[ns][0], sorted(keys), namespaces[ns][1], ns) for ns, keys in entries.items()},
+        "content": {ns: _content(namespaces[ns][0], sorted(keys), namespaces[ns][1], ns)
+                    for ns, keys in entries.items()},
         "classes": {reference(cls): _class_digest(cls) for cls in classes},
         "files": {portable(path): file_digest(path) for path in files},
         "libraries": {portable(path): library_digest(path, inode) for path, inode in mapped.items()},

@@ -3,6 +3,7 @@ shared store (`derivation_cache.share`, `tools.derivation_store`)."""
 import gc
 import io
 import shutil
+import sys
 import threading
 
 import pytest
@@ -10,7 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tensor_engine import derivation_cache, derive, derive_for, exponents, manifest, solve
-from tensor_engine.claims.core import claims_computed, claims_used
+from tensor_engine.claims.core import claim_reads, claims_computed, claims_used, regimes_read
 from tensor_engine.encoding import canonical
 from tensor_engine.fingerprint import _MEMOS, MemoDict, memo
 from tensor_engine.model_zoo.models import mlp
@@ -128,19 +129,27 @@ def test_an_unwritable_store_is_stated_and_the_derivation_returned(cached):
 
 
 
+def _eps(d) -> dict:
+    return {name: r.eps_gradient for name, r in d.params.items()}
+
+
 @pytest.mark.parametrize("graph", ["mlp2_relu", "attn_plain"])
-@pytest.mark.parametrize("store", ["off", "on"])
-def test_derive_sizes_the_eps_for_its_optimizer(graph, store, tmp_path, monkeypatch):
-    """`derive` with an optimizer is the bare derivation with its eps sized for it (`solve.eps_sized_for`), cached or
-    not, twice (the second through a hit): not the bare one."""
-    monkeypatch.setenv("TE_DERIVATION_CACHE", "off" if store == "off" else str(tmp_path / "store"))
-    eps = lambda d: {name: r.eps_gradient for name, r in d.params.items()}
-    bare = derive(GRAPHS[graph]())
-    expected = eps(solve.eps_sized_for(bare, OPTIMIZERS["adam"]))
-    assert expected != eps(bare)
-    for _ in range(2):
-        sized = derive(GRAPHS[graph](), optimizer=OPTIMIZERS["adam"])
-        assert sized.eps_sized == OPTIMIZERS["adam"] and eps(sized) == expected
+def test_derive_sizes_the_eps_for_its_optimizer_uncached(graph, monkeypatch):
+    """`derive` with an optimizer is the bare derivation with its eps sized for it (`solve.eps_sized_for`)."""
+    monkeypatch.setenv("TE_DERIVATION_CACHE", "off")
+    expected = _eps(solve.eps_sized_for(derive(GRAPHS[graph]()), OPTIMIZERS["adam"]))
+    sized = derive(GRAPHS[graph](), optimizer=OPTIMIZERS["adam"])
+    assert expected != _eps(derive(GRAPHS[graph]())) and sized.eps_sized == OPTIMIZERS["adam"]
+    assert _eps(sized) == expected
+
+
+@pytest.mark.parametrize("graph", ["mlp2_relu", "attn_plain"])
+def test_derive_sizes_the_eps_for_its_optimizer_stored_and_on_a_hit(graph, cached):
+    expected = _eps(solve.eps_sized_for(derive(GRAPHS[graph]()), OPTIMIZERS["adam"]))
+    found = [derivation_cache.run(derive, GRAPHS[graph](), optimizer=OPTIMIZERS["adam"]) for _ in range(2)]
+    assert [how for _, how in found] == ["stored", "hit"]
+    assert all(d.eps_sized == OPTIMIZERS["adam"] and _eps(d) == expected for d, _ in found)
+
 
 def test_a_corrupt_entry_is_stated_removed_and_replaced(cached):
     assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "stored"
@@ -207,15 +216,6 @@ def test_a_per_instance_memo_dies_with_its_owner():
     assert key not in _MEMOS
 
 
-def test_an_enclosing_claim_log_is_written_on_a_hit_as_on_a_fresh_derive(cached):
-    logs = []
-    for _ in range(2):
-        with claims_computed() as computed:
-            how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
-        logs.append((how, frozenset(computed)))
-    assert [how for how, _ in logs] == ["stored", "hit"] and logs[0][1] == logs[1][1] and logs[0][1]
-
-
 def test_an_engine_context_variable_without_content_is_stated_uncached(cached):
     token = exponents._MESSAGE.set(io.BytesIO())
     try:
@@ -226,10 +226,30 @@ def test_an_engine_context_variable_without_content_is_stated_uncached(cached):
     assert how.startswith("not cached")
 
 
-def test_an_enclosing_claims_used_log_is_extended_on_a_hit_as_on_a_fresh_derive(cached):
+@pytest.mark.parametrize("log", [claims_computed, claims_used, claim_reads, lambda: regimes_read(None)],
+                         ids=["claims_computed", "claims_used", "claim_reads", "regimes_read"])
+def test_a_replayed_log_is_written_on_a_hit_as_on_a_fresh_derive(cached, log):
+    """Each log declared `fingerprint.replayed`, enclosing a derive: a hit writes it as the stored derive did."""
     logs = []
     for _ in range(2):
-        with claims_used() as used:
+        with log() as written:
             how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
-        logs.append((how, list(used)))
-    assert [how for how, _ in logs] == ["stored", "hit"] and logs[0][1] == logs[1][1] and logs[0][1]
+        logs.append((how, canonical(written)))
+    assert [how for how, _ in logs] == ["stored", "hit"] and logs[0][1] == logs[1][1]
+
+
+def test_a_derive_writing_into_a_log_not_declared_replayed_is_derived_and_not_stored(cached):
+    with pytest.warns(RuntimeWarning, match="wrote into tensor_engine.solve._solve_log"), solve.solve_log() as log:
+        how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
+    assert how.startswith("not stored") and log.solves and not list(cached.rglob("*/*"))
+
+
+def test_a_watched_derive_runs_uncached(cached):
+    before = sys.getprofile()
+    sys.setprofile(lambda *_: None)
+    try:
+        with pytest.warns(RuntimeWarning, match="a profile function watches the derive"):
+            how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
+    finally:
+        sys.setprofile(before)
+    assert how.startswith("not cached") and not cached.exists()

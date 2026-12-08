@@ -193,7 +193,7 @@ class Fingerprint:
         elif isinstance(value, enum.Enum) or _member(value, t):
             self._put(b"enum", f"{reference(t)}.{value.name}".encode())
             self.classes[t] = None
-        elif t is ContextVar:     # its value here; a memo it holds reads as unset (made lazily, it never changes a result)
+        elif t is ContextVar:     # its value here; a memo it holds reads as unset (made lazily, it changes no result)
             self._put(b"contextvar", value.name.encode())
             current = value.get(_MISSING)
             return ["<unset>" if current is _MISSING or id(current) in _MEMOS else current]

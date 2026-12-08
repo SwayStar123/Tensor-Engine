@@ -18,14 +18,14 @@ import subprocess
 import sys
 import tempfile
 import types
-from fractions import Fraction
+from contextvars import ContextVar
 from unittest import mock
 
 import _ctypes
 import numpy
 
 from tensor_engine.activations import Float32Contraction
-from tensor_engine import derivation_cache, derive_for, encoding, exponents, fingerprint, manifest
+from tensor_engine import derivation_cache, derive_for, encoding, exponents, fingerprint, manifest, solve
 from tensor_engine.encoding import Unencodable, changes, decode, encode, snapshot
 from tensor_engine.fingerprint import Fingerprint, Unhashable
 from tensor_engine.model_zoo.models import mlp
@@ -103,6 +103,13 @@ def _environ(change: bool) -> str | None:
     m = manifest.manifest(recorder, Fingerprint().add((graph, optimizer)), Fingerprint().add(result).classes)
     with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, (
             {"TE_CORE_LOG": os.path.join(folder, "log")} if change else {})):
+        return manifest.stale(m)
+
+
+def _default(change: bool) -> str | None:
+    """An engine ``ContextVar`` the derive read unset (`solve.probing`), its default edited."""
+    m = _clean()
+    with mock.patch.object(solve, "probing", ContextVar("probing", default=change)):
         return manifest.stale(m)
 
 
@@ -319,8 +326,10 @@ def _tools(taken: bool) -> int:
 
 def _watched(how: str | None) -> str | None:
     """`derivation_cache._watcher` with a ``profile`` function set or a ``tool`` registered (both cleared again)."""
-    tool = next(t for t in range(6) if sys.monitoring.get_tool(t) is None)
+    tool, profile = next((t for t in range(6) if sys.monitoring.get_tool(t) is None), None), sys.getprofile()
     if how == "tool":
+        if tool is None:
+            raise RuntimeError("every sys.monitoring tool id is in use: no watcher can be planted")
         sys.monitoring.use_tool_id(tool, "planted watcher")
     elif how == "profile":
         sys.setprofile(lambda *_: None)
@@ -329,8 +338,7 @@ def _watched(how: str | None) -> str | None:
     finally:
         if how == "tool":
             sys.monitoring.free_tool_id(tool)
-        elif how == "profile":
-            sys.setprofile(None)
+        sys.setprofile(profile)
 
 
 def _nested(change: bool) -> None:
@@ -362,7 +370,7 @@ def _compiled_outside_a_class():
 
 PLANTS = {
     "tensor_engine.manifest:stale": tuple(map(_gate, (
-        _data_file, _core_library, _environ, _seed, _seed_in_force, _blas_threads,
+        _data_file, _core_library, _environ, _default, _seed, _seed_in_force, _blas_threads,
         functools.partial(_native, "MKL_CBWR"),
         functools.partial(_native, "OPENBLAS_CORETYPE")))),
     "tensor_engine.manifest:off_reason": (_gate(_unreadable_maps), _gate(_unpinned_seed), _gate(_seed_set_late)),

@@ -6,8 +6,9 @@ with the k-th newest window commit's engine changes reverted, so neighbouring st
 A revert that conflicts is recorded, leaves the state as it was, and every older state also lacks that change. Each
 state derives a rotation of the grid (graph i with optimizer i mod 5) through the cache, all states sharing one store.
 Every hit is re-derived in a fresh process at that state with the cache off and must match it (the canonical digest of
-its inputs and derivation, `encoding.canonical`, and the rendered grid text). Each state builds its own compiled Lean core
-(`tools/build_core.py`); a state where that fails runs the engine's stated no-core path and is counted apart.
+its inputs and derivation, `encoding.canonical`, and the rendered grid text). Each state builds its own compiled Lean
+core (`tools/build_core.py`); a state before the core, or whose build fails, runs the engine's stated no-core path and
+is counted apart.
 
     python tools/derivation_cache_replay.py --work DIR [--limit N] [--start K] [--jobs J] [--store DIR] [--log FILE]
 
@@ -31,7 +32,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PATHS = ["tensor_engine", "formal", "pyproject.toml", "setup.py", "setup.cfg"]
-WINDOW = ["log", "--first-parent", "--since=2026-11-22T00:00:00+05:30", "--format=%H", "2808cff", "--", *PATHS]       # newest first
+# newest first; the cutoff is an instant (midnight in the commits' own zone), so the window is one in every time zone
+WINDOW = ["log", "--first-parent", "--since=2026-11-22T00:00:00+05:30", "--format=%H", "2808cff", "--", *PATHS]
 
 
 def _git(*args: str, cwd: Path = ROOT, stdin: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -166,10 +168,17 @@ def _revert(worktree: Path, commit: str) -> str | None:
 
 
 def _build_core(worktree: Path) -> str | None:
-    """Build the state's compiled Lean core; why it could not be, or None."""
-    done = subprocess.run([sys.executable, str(worktree / "tools" / "build_core.py")], cwd=worktree,
-                          capture_output=True, text=True)
-    return None if done.returncode == 0 else ((done.stderr or done.stdout).strip().splitlines() or ["failed"])[-1]
+    """Build the state's compiled Lean core; why it could not be (a state before the core has none to build), or
+    None."""
+    if not (worktree / "tensor_engine" / "core.py").exists():
+        return "this state predates the verified core"
+    try:
+        done = subprocess.run([sys.executable, str(worktree / "tools" / "build_core.py")], cwd=worktree,
+                              capture_output=True, text=True, timeout=1800)
+    except subprocess.TimeoutExpired:
+        return "the core build timed out (30 min)"
+    return None if done.returncode == 0 else "the core build failed: " + " | ".join(
+        (done.stderr or done.stdout).strip().splitlines()[-3:])
 
 
 def _run_state(commit: str, state: int, unreverted: int, worktree: Path, store: Path, scratch: Path, jobs: int,
