@@ -42,6 +42,17 @@ def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_
     assert pristine.intact()
 
 
+def test_a_memo_the_engine_rebuilds_after_an_undone_patch_leaves_the_engine_pristine(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives import act
+    pristine = derive_cache.pristine
+    with monkeypatch.context() as patched:
+        patched.setitem(ACTIVATIONS, "silu", ACTIVATIONS["relu"])
+        act._registered()
+    act._registered()       # the registry's memo, rebuilt to equal but new objects
+    assert pristine.intact()
+
+
 def test_an_observer_or_an_open_budget_leaves_the_engine_not_pristine():
     pristine = derive_cache.pristine
     _counter()        # the step meter a derive sets and keeps

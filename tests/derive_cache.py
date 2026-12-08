@@ -69,12 +69,21 @@ def encode_plain(value) -> bytes | None:
 
 
 @functools.cache
-def own_globals(file: str | None) -> frozenset[str]:
-    """The names a module's functions declare ``global``."""
+def own_state(file: str | None) -> frozenset:
+    """The names a module's functions declare ``global``, and the (class, attribute) pairs they assign on the module's
+    own classes (a class held memo): the module's own state, rebound by its code."""
     if file is None or not file.endswith(".py"):
         return frozenset()
     tree = ast.parse(Path(file).read_text(encoding="utf-8"))
-    return frozenset(name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names)
+    classes = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
+    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    targets = [target for function in functions for node in ast.walk(function)
+               if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+               for top in (node.targets if isinstance(node, ast.Assign) else [node.target])
+               for target in (top.elts if isinstance(top, ast.Tuple) else [top])]
+    return frozenset({name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names} |
+                     {(target.value.id, target.attr) for target in targets if isinstance(target, ast.Attribute)
+                      and isinstance(target.value, ast.Name) and target.value.id in classes})
 
 
 def rewrapped(now, before) -> bool:
@@ -188,15 +197,16 @@ class Pristine:
 
     @staticmethod
     def bindings(module) -> dict:
-        """Each binding, the module's class attributes too, but the names its own code declares global (its state: a
-        counter, a lazily bound import)."""
-        found, managed = {}, own_globals(getattr(module, "__file__", None))
+        """Each binding, the module's class attributes too, but its own state (`own_state`: a counter, a lazily bound
+        import, a class held memo)."""
+        found, managed = {}, own_state(getattr(module, "__file__", None))
         for key, value in list(vars(module).items()):
             if key in managed:
                 continue
             found[key] = value
             if isinstance(value, type) and value.__module__ == module.__name__:
-                found.update({(key, attribute): item for attribute, item in list(vars(value).items())})
+                found.update({(key, attribute): item for attribute, item in list(vars(value).items())
+                              if (key, attribute) not in managed})
         return found
 
     @staticmethod
