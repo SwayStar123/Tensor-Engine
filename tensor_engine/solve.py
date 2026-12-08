@@ -4720,8 +4720,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`, from ``start``)."""
     refresh_routed_support(graph)
-    refresh_use_attrs(graph)
     absorption.refresh(graph)
+    refresh_use_attrs(graph)      # after: its copy sums mark the graph read (`provenance.refreshing`)
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
@@ -6716,8 +6716,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    refresh_use_attrs(graph)
     absorption.refresh(graph)
+    refresh_use_attrs(graph)
     with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
         return _evaluate(graph, scales, assumptions, factors, unsettled)
 
