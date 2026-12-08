@@ -3295,9 +3295,10 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
-    fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share",
-              "use_batch": "read_share"}
+    # a route is carried by its own size and by how it meets the parameter (`_op_fields`; Lean reads all three)
+    fields = {"support_over": ("support_over", "routed_group", "routed_output"), "over": "over",
+              "transform": "inserts_constant", "constant_gain": "zero_gain", "copy_axis": "copy_axis_size",
+              "uses": "read_share", "use_batch": "read_share"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
@@ -3449,7 +3450,8 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
         def discard(op, a):
             result = real(op, a)
             if op.kind == key[0]:
-                result.pop(field, None)
+                for name in (field,) if isinstance(field, str) else field:
+                    result.pop(name, None)
             return result
 
         monkeypatch.setattr(module, "_op_fields", discard)
