@@ -26,7 +26,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
-                                  RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
+                                  RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD, SELECT_BACKWARD_SCATTER, SELECT_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
@@ -529,10 +529,10 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "size_a", 1))
     # every part goes through the claim's first (per-part) term
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X + CONCAT_OP.inputs[0].size / 2, Y + CONCAT_OP.inputs[1].size / 2]
-    # concat backward: a slice of g (claims.RESHAPE_FORWARD's gather)
-    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
+    # concat backward: a slice of g (claims.SELECT_FORWARD)
+    patch_claim(monkeypatch, rules, "SELECT_FORWARD", _scaled(SELECT_FORWARD, 0, "x", 2))
     assert rules.backward(CONCAT_OP, [X, X], G, None, None, INIT) == [G * 2, G * 2]
-    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", RESHAPE_FORWARD)
+    patch_claim(monkeypatch, rules, "SELECT_FORWARD", SELECT_FORWARD)
     patch_claim(monkeypatch, rules, "EXPAND_FORWARD", _scaled(EXPAND_FORWARD, 0, "x", 2))
     assert rules.forward(EXPAND_OP, [X], None, _Ctx()) == [X * 2]
     patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
@@ -541,11 +541,13 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
                 _scaled(RESHAPE_BACKWARD_SCATTER, 0, "g", 2))
     assert rules.backward(RESHAPE_OP, [X], G, None, None, TRAINING) == [G * 2]
-    patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
-                _scaled(RESHAPE_BACKWARD_SCATTER, 0, "output_size", 1))
+    patch_claim(monkeypatch, rules, "SELECT_BACKWARD_SCATTER",
+                _scaled(SELECT_BACKWARD_SCATTER, 0, "output_size", 1))
     graph = Graph()
     source = graph.input("source", graph.dim("source_width", width=1))
     selection = graph.slice(source, (graph.dim("selected"),), "selected").producer
+    patch_claim(monkeypatch, rules, "SELECT_FORWARD", _scaled(SELECT_FORWARD, 0, "x", 2))
+    assert rules.forward(selection, [X], None, _Ctx()) == [X * 2]
     assert rules.backward(selection, [X], G, None, None, TRAINING) == [
         G + selection.output.size - selection.inputs[0].size / 2]
 
@@ -1069,3 +1071,10 @@ def test_the_forward_claims_rms_conjunct_covers_every_input_the_rule_reads(fn):
             for x in (spike, half):
                 assert float((x ** 2).mean()) <= m * (1 + 1e-12)
                 assert float((phi(x) ** 2).mean()) >= floor
+
+
+def test_exact_structural_claims_state_what_their_lean_proves():
+    """`reshape_forward` is exact, so its Lean is the bijection's identity alone (a selection reads `select_forward`);
+    `concat_forward` is exact for k parts, so its Lean states k parts."""
+    assert "Injective" not in RESHAPE_FORWARD.lean_identity
+    assert "concatParts" in CONCAT_FORWARD.lean_identity

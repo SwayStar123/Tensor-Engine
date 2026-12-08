@@ -122,22 +122,13 @@ theorem gain_forward_identity_holds : gain_forward_identity := by
     (meanSquare_mul_bounds lo hi x w).1, (meanSquare_mul_bounds lo hi x w).2⟩
 
 theorem reshape_forward_identity_holds : reshape_forward_identity := by
-  intro m n σ x
-  constructor
-  · intro hσ
-    rw [nat_mul_meanSquare, nat_mul_meanSquare]
-    simp only [reindex]
-    calc ∑ i, x (σ i) ^ 2 = ∑ j ∈ Finset.univ.image σ, x j ^ 2 := by
-          rw [Finset.sum_image (fun a _ b _ h => hσ h)]
-      _ ≤ ∑ j, x j ^ 2 := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _)
-          fun j _ _ => sq_nonneg _
-  · intro hσ
-    have hmn : m = n := by
-      have := Fintype.card_congr (Equiv.ofBijective σ hσ)
-      simpa using this
-    subst hmn
-    rw [meanSquare_eq, meanSquare_eq]
-    simp only [reindex]
-    rw [hσ.sum_comp (fun j => x j ^ 2)]
+  intro m n σ x hσ
+  have hmn : m = n := by
+    have := Fintype.card_congr (Equiv.ofBijective σ hσ)
+    simpa using this
+  subst hmn
+  rw [meanSquare_eq, meanSquare_eq]
+  simp only [reindex]
+  rw [hσ.sum_comp (fun j => x j ^ 2)]
 
 end TensorEngine

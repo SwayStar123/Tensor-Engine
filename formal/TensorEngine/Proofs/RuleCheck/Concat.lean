@@ -230,7 +230,7 @@ theorem dominantInputSize_of_concat {op : OpInfo} {parts : List (Option Exp)} {c
 theorem eval_concatSlice (env : Env) (g : Exp) (hg : env.g = some g) :
     eval env Gen.concatSlice = pure [one.add g] := by
   simp [Gen.concatSlice, eval, evalArgs, Env.var, hg, claimTerms, combinations, need, Claim.exponent, Claim.termValue,
-    RESHAPE_FORWARD, maxList]
+    SELECT_FORWARD, maxList]
 
 /-- One entry per input, each `some` of the input's term where none is missing. -/
 theorem map_range_zip {β γ : Type} (c : Exp) (f : Exp → β → γ) :

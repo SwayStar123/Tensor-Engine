@@ -39,7 +39,7 @@ theorem expand_stepKindSound : StepKindSound "expand" (Pre.expandStep (Ω := Ω)
   obtain ⟨dd, v, K, ix, hdd, -, -, hK, hexec, -, -⟩ := hpre
   cases hdd
   refine ⟨by simpa using hinit, dconc_pass hκΔ hk hd0 hord hneeds hpos (fun k N ω => ?_) (one.add ·)
-    (fun _ => by simp) (claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he)⟩
+    (fun _ => by simp) (claimX_chans (by rw [hkind]; exact ⟨_, rfl, rfl⟩) (.claim rfl) he)⟩
   simp only [dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons]
   rw [Finset.sum_range]
   simp only [Fin.is_lt, dite_true, Fin.eta, Ops.expandCopies]
@@ -138,7 +138,7 @@ theorem keymask_stepKindSound (a : ℝ) : StepKindSound "keymask" (Pre.keymaskSt
     h0 (StepNode.missing_init hm) hfr he
   obtain ⟨dd, v, ι, hdd, -, -, hι, hod, hexec, -, -⟩ := hpre
   cases hdd
-  have hch := claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he
+  have hch := claimX_chans (by rw [hkind]; exact ⟨_, rfl, rfl⟩) (.claim rfl) he
   refine ⟨by simpa using hinit, ?_⟩
   rw [hκΔ] at hkΔ
   cases hkΔ
@@ -234,7 +234,7 @@ theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := b
   obtain ⟨v, P, h, ix, base, pos, hdd, -, -, hexec, -, -⟩ := hpre
   simp only [List.cons.injEq, and_true] at hdd
   subst hdd
-  have hch := claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he
+  have hch := claimX_chans (by rw [hkind]; exact ⟨_, rfl, rfl⟩) (.claim rfl) he
   refine ⟨by simpa using hinit, ?_⟩
   rw [hκΔ] at hkΔ
   cases hkΔ

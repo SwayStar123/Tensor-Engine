@@ -174,7 +174,7 @@ theorem reshapeClaims_of_real {m n : ℝ → ℕ} (σ : ∀ N, Fin (m N) → Fin
   have hre : ∀ (Y : ∀ N, Ω N → Fin (n N) → ℝ) N,
       EQ Ω m (fun N ω => Ops.reindex (σ N) (Y N ω)) N = EQ Ω n Y N := fun Y N => by
     have := EQ_eq_mul (fun N ω => Ops.reindex (σ N) (Y N ω)) Y (fun _ => 1) N (fun ω => by
-      rw [one_mul]; exact (reshape_forward_identity_holds (m N) (n N) (σ N) (Y N ω)).2 (hσ N))
+      rw [one_mul]; exact reshape_forward_identity_holds (m N) (n N) (σ N) (Y N ω) (hσ N))
     rw [this, one_mul]
   refine ⟨1, EQ_nonneg n X, fun c => CQ_nonneg n X DX c, ⟨EQ_nonneg m _, EQ_nonneg m _, EQ_nonneg m _, EQ_nonneg m _⟩,
     fun N _ => by simp only [CQ]; rw [hre, one_mul], fun c N _ => ?_⟩
