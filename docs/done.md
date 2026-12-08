@@ -2364,11 +2364,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
   `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
   Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
-- **O6 audit ported (#326 rest, 2026-12-08).** Not #326's blanket `upper-only terms read attained` Stated: the three
-  premises it found, each with a master-failing test, and master's typing plan begun. `swamping read at RMS values`
-  is stated by every round-to-nearest accumulation (the `move` / `stall` crossings read partial sums at the result's
-  size; the lint's "surely" is now "swamps it"); the lerp's `orthogonal ends` gate (`lerp_lower` needs E[XY] = 0)
-  reads `provenance.odd_product` of the ends' parities, so a lerp outside a repeated block keeps its rows and
-  lerp(x, x) loses them; 189 upper_only rows of EXACT / LOWER claims are conditional on a named premise
-  (`positivity.TYPED_PREMISES`). `sde_filter_partial_sum` needs no B <= D (its Lean takes any k >= 1).
-
+- **O6 audit, partial (#326 rest, 2026-12-08).** Stated `swamping read at RMS values` (round-to-nearest crossings) and
+  the lerp's `orthogonal ends` gate (odd in a sign-symmetric source). 189 of 390 upper_only rows of EXACT / LOWER claims
+  typed conditional on a premise that links their claims (`positivity.TYPED_PREMISES`); the other 201 are still read
+  witnessed, guarded only by the strict xfail of `test_no_upper_only_term_is_read_witnessed`.

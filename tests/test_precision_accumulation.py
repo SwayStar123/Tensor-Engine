@@ -24,6 +24,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
                                        TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
 from tensor_engine.exponents import ONE, mono_max
+from tensor_engine.claims import ROUND_NEAREST_STALL
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import (lookup_mlp, multi_stream, prenorm_attention_block, prenorm_mlp_stack,
@@ -1493,6 +1494,19 @@ def test_nearest_departs_early_for_terms_near_zero():
     nearest = Mean.of([slope(lengths, curve) for curve in errors[False]])
     assert nearest.value > error_e and nearest.rejects(error_e, at=worst_e), (nearest, error_e, worst_e)
     assert_slope(lengths, errors[True], error_e, [worst_e], ("squares", "stochastic"))
+
+
+def test_swamping_reading_fails_for_terms_below_their_rms():
+    """`SWAMPING_AT_RMS_VALUES` reads every term at its RMS. One term of 2^10 before 63 ones puts the RMS (~128) far
+    above move u |result| (~4), so under that reading no typical term is absorbed; yet every one is (bf16's spacing at
+    1024 is 8). Equal terms, where the reading holds, all move."""
+    move = float(ROUND_NEAREST_STALL.value("move") * BF16.unit_roundoff)
+    skewed = torch.tensor([[2.0 ** 10] + [1.0] * 63], dtype=torch.float64)
+    assert skewed.pow(2).mean().sqrt() > move * skewed.sum()
+    assert recursive_sum(skewed, torch.bfloat16).item() == 2.0 ** 10
+    equal = torch.ones(1, 64, dtype=torch.float64)
+    assert equal.pow(2).mean().sqrt() > move * equal.sum()
+    assert recursive_sum(equal, torch.bfloat16).item() == 64
 
 
 @pytest.mark.parametrize("k", [2048])

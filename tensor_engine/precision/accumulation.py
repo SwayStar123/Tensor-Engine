@@ -43,11 +43,11 @@ class AccumulationError:
     why: str | None = None              # round to nearest: why the gain is no power of K
 
     def breaks(self, tolerance: float, axis: str, base_size: float) -> float | None:
-        """The size along ``axis`` of a ``format`` accumulator where ``error`` reaches ``tolerance``, or round to
-        nearest first lets a typical term be absorbed (`ROUND_NEAREST_STALL`: no term t is absorbed into a normal
-        partial sum s while |t| > u|s|, so the `move` crossing is that onset, the half spacing being in (u|s|/2,
-        u|s|]), both read at RMS values (`SWAMPING_AT_RMS_VALUES`).
-        None when neither grows along ``axis`` or a base value is missing."""
+        """An UPPER BOUND, under `SWAMPING_AT_RMS_VALUES`' reading, on the safe size along ``axis`` of a ``format``
+        accumulator: where ``error`` reaches ``tolerance``, or round to nearest first lets a typical term be absorbed
+        (`ROUND_NEAREST_STALL`: no term t is absorbed into a normal partial sum s while |t| > u|s|, so the `move`
+        crossing is that onset, the half spacing being in (u|s|/2, u|s|]); terms with mass near zero are absorbed
+        earlier. None when neither grows along ``axis`` or a base value is missing."""
         crossings = [self.error.crossing(tolerance, axis, base_size)]
         if self.swamping is not None:
             crossings.append(self.swamping.crossing(1.0, axis, base_size))

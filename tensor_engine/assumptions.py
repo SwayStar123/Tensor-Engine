@@ -2106,26 +2106,52 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
     "the terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
     "other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`) are pairwise nonnegatively "
-    "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it")
+    "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it",
+    consequence=("add_bound", "equicorrelated_sum", "fixed_sum_annihilation", "gain_delta", "mul_delta",
+                 "route_weights_split"))
 
-# the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on
-ATTAINED_UPDATE_ACTION = Stated(
-    "attained update action",
-    "a linear use's update (its own step, the grown part it has added, the grown part acting on the input's change or "
-    "on the gradient) acts at the scale its structure's claim reads, uniformly in N and at every step the schedule "
-    "reads. The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0), not "
-    "a constant uniform in N for the action on the layer's input, nor pairing at t >= 2 with momentum "
-    "(`momentum_late_step_no_pairing`)")
+# the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on;
+# ``consequence``: the rows' source claims (literal for `tools/formalization_map.py`'s scan; a test derives it)
+ATTAINED_STEP_ACTION = Stated(
+    "attained step action",
+    "one step's update of a linear use (or of a depth read's pseudo-query, read as a readout's by `query update as a "
+    "readout`) acts on the layer's input at its structure's reading up to a constant uniform in N, at every step read. "
+    "The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0): no constant "
+    "uniform in N (that needs the step-k coefficient certificates), no pairing at t >= 2 with momentum "
+    "(`momentum_late_step_no_pairing`)",
+    consequence=("aligned_update_action", "equicorrelated_sum", "flat_update_action", "independent_update_action",
+                 "sign_update_coherence"))
+
+ATTAINED_ACCUMULATED_UPDATE = Stated(
+    "attained accumulated update",
+    "a grown part (a zero-init or pretrained weight's accumulated updates, a zero-init bias's) reaches the size "
+    "`grown` reads and acts on the current input as one update of its structure, up to a constant uniform in N: the "
+    "steps do not cancel one another. `linear_zero_init_grown` proves only W x = sum_s dW_s x and the aligned case of "
+    "past inputs proportional to the current one; a later step need not pair with its gradient "
+    "(`momentum_late_step_no_pairing`)",
+    consequence=("add_forward", "aligned_update_action", "equicorrelated_sum", "independent_update_action",
+                 "linear_zero_init_grown", "sign_update_coherence"))
+
+ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR = Stated(
+    "attained grown action on a new vector",
+    "a grown part acting on a vector it was not built from (the input's change, the gradient) reaches its structure's "
+    "reading up to a constant uniform in N: that vector keeps a constant share in the grown part's row (column) "
+    "space. The update claims read an update acting on the input it was built from; no Lean statement bounds that "
+    "share below",
+    consequence=("aligned_update_action", "equicorrelated_sum", "flat_update_action", "independent_update_action",
+                 "sign_update_coherence"))
 
 ATTAINED_ALIGNMENT = Stated(
     "attained alignment",
     "where `activation_alignment` is aligned, the changed sums reach the coherent gain K up to a constant: training "
-    "correlates them, uniformly in N. `activation alignment` itself reads aligned as an upper bound only")
+    "correlates them, uniformly in N. `activation alignment` itself reads aligned as an upper bound only",
+    consequence=("equicorrelated_sum",))
 
 ATTAINED_TRAINING_GRADIENT_SUM = Stated(
     "attained training-scale gradient sum",
     "at `gradient_scale` training the backward sums over copies, consumers or members add coherently, so the aligned "
-    "reading is attained up to a constant, not only an upper bound")
+    "reading is attained up to a constant, not only an upper bound",
+    consequence=("broadcast_backward_sum", "equicorrelated_sum"))
 
 # the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
 ATTAINED_MEMORY_SUM = Stated(
@@ -2135,7 +2161,8 @@ ATTAINED_MEMORY_SUM = Stated(
     "second moment where read uncorrelated (claims.delta_rule_readout_moment), and the state ||S_t|| its bound b "
     "min(t, 1 / (1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do not cancel below "
     "the reading. Exact in mean square under readout_moment (2)'s hypothesis; assumed elsewhere",
-    consequence=("delta_rule_readout_moment", "delta_rule_state_bound"))
+    consequence=("delta_rule_backward_query", "delta_rule_backward_value", "delta_rule_readout_moment",
+                 "delta_rule_state_bound"))
 
 ATTAINED_GATE_CHANGE = Stated(
     "attained gate change",
@@ -2160,7 +2187,8 @@ ATTAINED_SCAN_GRADIENT = Stated(
     "them above by sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over "
     "the key and value channels does not cancel below its read channel sums, and with erasure the two paths do not "
     "cancel each other (write/erasure path noncancellation)",
-    consequence=("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"))
+    consequence=("delta_rule_backward_beta", "delta_rule_backward_decay", "delta_rule_backward_key",
+                 "equicorrelated_sum"))
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",

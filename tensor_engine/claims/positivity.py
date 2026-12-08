@@ -19,11 +19,14 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 `formal/TensorEngine/Proofs/Positivity.lean` (helper lemmas in `Proofs/Positivity/*.lean`)."""
 from __future__ import annotations
 
+import re
+
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           ATTAINED_ALIGNMENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM, ATTAINED_UPDATE_ACTION,
-                           CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
-                           VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR,
+                           ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
+                           ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS,
+                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -643,9 +646,12 @@ def _orthogonal_inputs(op, init) -> bool:
 
 
 def _orthogonal_ends(op, init) -> bool:
-    """The lerp's ends are odd-product under some random source: E[XY] = 0 exactly, `lerp_lower`'s hypothesis."""
-    from ..provenance import odd_product  # Import cycle: provenance -> primitives -> rules -> claims -> positivity.
-    return odd_product(*(init.parity[t.name] for t in op.inputs[:2]))
+    """The lerp's ends' product is odd in a source whose sign flip is a symmetry of the init law (`init.symmetric`),
+    so E[XY] = 0 (`lerp_lower`'s hypothesis); oddness in a pretrained or non-symmetric source gives no such zero."""
+    # Import cycle: provenance -> primitives -> rules -> claims -> positivity.
+    from ..provenance import OWN, odd_sources
+    ends = (init.parity[t.name] for t in op.inputs[:2])
+    return any(source.removesuffix(OWN) in init.symmetric for source in odd_sources(*ends))
 
 
 def _constant_step(op, init) -> bool:
@@ -1407,58 +1413,77 @@ ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, 
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
 # The upper_only rows of EXACT / LOWER claims, typed by premise: the engine reads them attained, so each row is
-# conditional on the Stated that names what attains it (a bound's reading is an upper bound only). A premise given as
-# a name is one the entry's primitive already states. Rows whose reason names a further clause (a flat update's rank, a
-# fractional coherence, P_eff, a depth policy, a degenerate parameter) and the routed rows (their premise is stated by
-# `rules.update_gains`, not by a primitive) stay upper_only.
-_PLAIN_UPDATE_HEADS = (
-    "a zero-init bias is exactly 0 at init; a training statement (the accumulated updates)",
-    "grown map acting on the input change, routed separately because the map and change are correlated; a training "
-    "statement (the accumulated updates)",
-    "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); a training "
-    "statement (the accumulated updates)",
-    "grown part acting on the input's change: a training statement (the accumulated updates)",
-    "own update dW x (the step acting on the layer's input): a training statement (one step's update)",
-    "grown part acting on the gradient: a training statement (the accumulated updates)")
+# conditional on the Stated that names what attains it (a bound's reading is an upper bound only), and that Stated links
+# the rows' source claims (`tests/test_claims_positivity.py` derives each link). Rows whose reason names a further
+# clause (a flat update's rank, a fractional coherence, P_eff, a depth policy, a degenerate parameter) and the routed
+# rows (their premise is stated by `rules.update_gains`, not by a primitive) stay upper_only.
 _QUERY_UPDATE_HEAD = "the pseudo-query's update moves the weights coherently with the sources"
+
+
+def _exact(*reasons: str) -> tuple[re.Pattern, ...]:
+    return tuple(re.compile(re.escape(reason)) for reason in reasons)
+
+
+def _starts(*heads: str) -> tuple[re.Pattern, ...]:
+    return tuple(re.compile(re.escape(head) + ".*", re.S) for head in heads)
+
+
+def _update_reasons(*heads: str) -> tuple[re.Pattern, ...]:
+    """An update row's reasons: each head, then what the Pairing area leaves open (`_PAIRING`)."""
+    return _exact(*(f"{head}: {_PAIRING}" for head in heads))
+
+
+# premise -> the patterns (full matches) of the reasons it types
 TYPED_PREMISES = (
-    (ATTAINED_UPDATE_ACTION, lambda key, reason: any(reason == f"{head}: {_PAIRING}" for head in _PLAIN_UPDATE_HEADS)),
-    (ATTAINED_ALIGNMENT, lambda key, reason: reason in (
+    (ATTAINED_STEP_ACTION, _update_reasons(
+        "own update dW x (the step acting on the layer's input): a training statement (one step's update)")
+     + _starts(_QUERY_UPDATE_HEAD)),
+    (ATTAINED_ACCUMULATED_UPDATE, _update_reasons(
+        "a zero-init bias is exactly 0 at init; a training statement (the accumulated updates)",
+        "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); a "
+        "training statement (the accumulated updates)")),
+    (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, _update_reasons(
+        "grown map acting on the input change, routed separately because the map and change are correlated; a "
+        "training statement (the accumulated updates)",
+        "grown part acting on the input's change: a training statement (the accumulated updates)",
+        "grown part acting on the gradient: a training statement (the accumulated updates)")),
+    (ATTAINED_ALIGNMENT, _exact(
         "assumed alignment (activation_alignment aligned)",
         "assumed alignment of the changed sums (activation_alignment aligned)",
         "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently")),
-    (ATTAINED_TRAINING_GRADIENT_SUM, lambda key, reason: reason in (
+    (ATTAINED_TRAINING_GRADIENT_SUM, _exact(
         "training-scale gradient: the backward sums are assumed aligned (gradient_scale training)",
         "the coherent sum over copies rests on training alignment (gradient_scale training)",
         "coherent sum over copies rests on training alignment")),
-    (NONCANCELLING_CHANGE_TERMS, lambda key, reason: reason == "product terms of a change can cancel (ties)"
-     or reason.endswith(_TIES)),
-    ("query update as a readout", lambda key, reason: reason.startswith(_QUERY_UPDATE_HEAD)),
-    (ATTAINED_SCAN_GRADIENT, lambda key, reason: reason.startswith(("erasure path: at most the write path's",
-                                                               "the write path (delta_rule_backward_key"))),
-    (ATTAINED_MEMORY_SUM, lambda key, reason: reason == (
+    (NONCANCELLING_CHANGE_TERMS, _exact("product terms of a change can cancel (ties)")
+     + (re.compile(".*" + re.escape(_TIES), re.S),)),
+    (ATTAINED_SCAN_GRADIENT, _starts("erasure path: at most the write path's",
+                                     "the write path (delta_rule_backward_key")),
+    (ATTAINED_MEMORY_SUM, _exact(
         "Phi(t, s) carries k_s at most at its own norm (delta_rule_contraction): the reading is attained while the "
         "decay over the effective memory is Theta(1) (stated: effective memory)")),
 )
+# typed row -> its upper_only reason (`type_upper_only`, filled by the registry)
+TYPED: dict[tuple[str, str, str, int, str], str] = {}
 
 
 def type_upper_only(entries: dict, claims: dict) -> dict:
-    """Type the upper_only rows of ``entries`` (an ATTAINS dict) whose source is an EXACT or LOWER claim of ``claims``
-    (`TYPED_PREMISES`): each becomes conditional on its premise. Returns the premises the primitive does not state (a
-    `Stated`), which READINGS charges."""
-    charged = {}
+    """Rewrite in place each upper_only row of ``entries`` (an ATTAINS dict) whose source is an EXACT or LOWER claim of
+    ``claims`` and whose reason a `TYPED_PREMISES` pattern matches as conditional on that premise; a row two premises
+    match raises. Returns each typed row's (premise, reason): READINGS charges the premise."""
+    typed = {}
     for key, value in list(entries.items()):
         how, _, reason = value.partition(":")
+        reason = reason.strip()
         if how != "upper_only" or key[2] == "passthrough" or claims[key[2]].bounds is Bounds.UPPER:
             continue
-        premises = [premise for premise, matches in TYPED_PREMISES if matches(key, reason.strip())]
+        premises = [premise for premise, patterns in TYPED_PREMISES if any(p.fullmatch(reason) for p in patterns)]
         if len(premises) > 1:
-            raise ValueError(f"{key} typed twice: {premises}")
+            raise ValueError(f"{key} typed twice: {[premise.name for premise in premises]}")
         for premise in premises:
-            entries[key] = f"conditional: {key[2]} given {getattr(premise, 'name', premise)}"
-            if not isinstance(premise, str):
-                charged[key] = premise
-    return charged
+            entries[key] = f"conditional: {key[2]} given {premise.name}"
+            typed[key] = premise, reason
+    return typed
 
 
 # the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input;

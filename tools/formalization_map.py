@@ -916,6 +916,19 @@ ASSUMPTION_DISPOSITIONS = {
                             "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
                                "(delta_rule_backward_*) are attained up to a constant"),
+    "at least one full step": ("conditional modelling assumption — the schedule's K = D/B steps need B <= D at every "
+                               "size it is applied at; size ratios cannot decide it"),
+    "attained step action": ("conditional modelling assumption — one step's update acts on its layer's input at its "
+                             "structure's reading, uniformly in N and at every step read; the Pairing area proves "
+                             "only the first step's pairing"),
+    "attained accumulated update": ("conditional modelling assumption — a grown part's steps do not cancel one "
+                                    "another, so it acts as one update of its structure at the size grown reads"),
+    "attained grown action on a new vector": ("conditional modelling assumption — the input's change or the gradient "
+                                              "keeps a constant share in the grown part's row (column) space"),
+    "attained alignment": ("conditional modelling assumption — where activation_alignment is aligned the changed sums "
+                           "reach the coherent gain up to a constant"),
+    "attained training-scale gradient sum": ("conditional modelling assumption — at gradient_scale training the "
+                                             "backward sums add coherently up to a constant"),
     "attained gate change": ("conditional modelling assumption — a bounded decay gate's change attains its Lipschitz "
                              "bound (act_lipschitz on bounded_decay)"),
     "attained gate gradient": ("conditional modelling assumption — a bounded decay gate's backward (act_bounded_decay_"
@@ -1086,6 +1099,9 @@ ASSUMPTION_DISPOSITIONS = {
     "Kahan stall bound": "conditional numerical regime — derived sure-stall bound of a compensated update, checked by torch emulation (tests/test_precision_stagnation.py), not proved in Lean",
     "batch-noise entry scale": "conditional modelling assumption — the step's batch-noise part has the step's width and depth entry exponents",
     "bounded partial sums": "conditional modelling assumption — partial sums no larger than the result (true for nonnegative uncentred products), first order in u K",
+    "swamping read at RMS values": ("conditional modelling assumption — round-to-nearest swamping reads the partial "
+                                    "sums at the result's size and every term at its RMS; terms with mass near zero "
+                                    "are absorbed earlier"),
     "dominant weight part": "conditional modelling assumption — the stored weight RMS is the larger of its init and grown parts",
     "filtered step RMS": "conditional modelling assumption — a step's RMS is its declared first-moment filter's (bias-corrected or partial-sum gain); the filter law is Lean-proved (`claims.SDE_FILTERED_NOISE`), its use for the executed step is stated",
     "dense gradient support": "checked at init on the base build (`validate.dense_gradient_support`) — a coordinate the graph zeroes structurally gets no gradient signal",

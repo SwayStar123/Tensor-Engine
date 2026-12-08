@@ -762,8 +762,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
   - **Type the upper_only rows of non-UPPER claims (O6 audit, partly done).** `positivity.TYPED_PREMISES` types 189 of
-    the 390 as `conditional: <claim> given <Stated>` (update action, alignment, training-scale gradient sum, ties,
-    query update, scan gradient, memory sum; new Stateds in `assumptions.py`); 201 stay upper_only, so
+    the 390 as `conditional: <claim> given <Stated>` (step action, accumulated update, grown action on a new vector,
+    alignment, training-scale gradient sum, ties, scan gradient, memory sum; each links its rows' claims); 201 stay
+    upper_only, still read witnessed, so
     `Unattained.upper` keeps its UPPER filter and `test_no_upper_only_term_is_read_witnessed` its xfail (108 term kinds
     exposed before this pass). Remaining classes, each a premise to name and test (never a blanket Stated):
     routed (36: `routed sign coherence` is stated by `rules.update_gains`, not by the primitive, so the well-formedness

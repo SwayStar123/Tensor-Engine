@@ -251,13 +251,15 @@ class InitStructure:
         for o in graph.ops:
             if o.param is not None:
                 users.setdefault(o.param.name, []).append(o)
+        # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use
+        self.symmetric = frozenset(
+            name for name, uses in users.items() if self.fresh(uses[0].param)
+            and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
         self._sources: dict[Op, frozenset[str]] = {}
         for block in roles.blocks(graph).values():
             inside = set(block.ops)
-            sources = frozenset(name for name, uses in users.items()
-                                if all(o in inside for o in uses) and not graph.params[name].depth_tied
-                                and self.fresh(uses[0].param)
-                                and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
+            sources = frozenset(name for name in self.symmetric if all(o in inside for o in users[name])
+                                and not graph.params[name].depth_tied)
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
         # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`, nor on a floored
