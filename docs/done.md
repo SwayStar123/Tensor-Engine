@@ -2406,3 +2406,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **S4 step 4 (2026-12-08).** `vardim_shared_feedback_as`: P72's shared innovations with moment feedback (forward,
   PL, constant initial vectors), exact law and a.s. on the whole lattice to `classRowLimit T 1`; witness
   `vardim_shared_feedback_witness`.
+- **G10 uniform constants (2026-12-08).** Lemmas 4.9.2–3 uniform over program families of one structure sharing one
+  smoothness profile (`Nexort.SmoothFam`, `PolySmoothFam`), proved by induction over the program.

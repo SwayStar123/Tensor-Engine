@@ -81,6 +81,24 @@ theorem Smooth.pl {N : Nexort M V d a b} (h : N.Smooth) : N.PL := by
   | matMul N _ _ _ ih => exact ih h
   | outer N _ ψ ih => exact ⟨ih h.1, Univ.polySmooth_pseudoLipschitz h.2⟩
 
+/-- Def 2.6.1 programs of one shape (instructions, matrices, transposes, read vectors, arities), labelled by `t`, whose
+    OuterNonlins share one smoothness profile (nongaussian_tp Def J.1(3b)). -/
+inductive SmoothFam {τ : Type} : {a b : ℕ} → (τ → Nexort M V d a b) → Prop
+  | init : SmoothFam fun _ => .init
+  | avg {a b : ℕ} {N : τ → Nexort M V d a b} (x : Fin a) : SmoothFam N → SmoothFam fun t => .avg (N t) x
+  | matMul {a b : ℕ} {N : τ → Nexort M V d a b} (W : Fin M) (transpose : Bool) (x : Fin a) :
+      SmoothFam N → SmoothFam fun t => .matMul (N t) W transpose x
+  | outer {a b : ℕ} {N : τ → Nexort M V d a b} (r : ℕ) {ψ : τ → (Fin ((r + 1) * a + b) → ℝ) → ℝ} :
+      SmoothFam N → Univ.PolySmoothFam ψ → SmoothFam fun t => .outer (N t) r (ψ t)
+
+/-- One smooth program is a family with one label. -/
+theorem Smooth.fam {N : Nexort M V d a b} (h : N.Smooth) : SmoothFam fun _ : Unit => N := by
+  induction N with
+  | init => exact .init
+  | avg N x ih => exact .avg x (ih h)
+  | matMul N W t x ih => exact .matMul W t x (ih h)
+  | outer N r ψ ih => exact .outer r (ih h.1) (h.2.fam Unit)
+
 end Nexort
 
 /-- Line k < V reads initial vector k [TP4b:1058-1071]. -/

@@ -1,6 +1,7 @@
-/- TP4b Lemmas 4.9.2-3 [TP4b:5460-5498] for Def 2.6.1 programs with Avg feedback, initial scalars held fixed (9a#27):
-   every fed-back scalar is a `ScalarInputs` family of the initial scalars (`history_scalarInputs`), so its entry
-   partials gain 1/n and every smooth function of rows and scalars has width-uniform partial moments. -/
+/- TP4b Lemmas 4.9.2-3 [TP4b:5460-5498] for Def 2.6.1 programs with Avg feedback, initial scalars held fixed (9a#27),
+   uniformly over a family of programs of one shape whose OuterNonlins share one smoothness profile (nongaussian_tp
+   Def J.1(3b)). By induction over the program, every vector is row-regular and every scalar, fed-back ones included,
+   is a `ScalarInputs` family of the initial scalars (`Nexort.SmoothFam.regular`), so its entry partials gain 1/n. -/
 import TensorEngine.Proofs.Programs.OuterNG.Interleaved
 import TensorEngine.Proofs.Programs.OuterNG.Partials
 
@@ -15,21 +16,83 @@ open OuterAS Univ
 
 variable {M V d r a b : ℕ}
 
-/-- Each Avg of a smooth history reads the earlier scalars on the same draw and keeps them tame with the gain. -/
-theorem history_scalarInputs (H : ScalarHistory M V d r) (hH : H.Smooth) (m : ℕ → ℝ) :
-    ScalarInputs m (fun a n (_ : Unit) c (W : Idx ((M + 1) + V) n → ℝ) => H.eval (readDraw W) c a) := by
-  induction H with
-  | inputs => exact scalarInputs_coord m
-  | @avg r K H P i ih =>
-    have hS := ih hH.1
-    obtain ⟨hy, hg⟩ := readout_partials P.encoded hH.2 (polySmooth_coord i) hS
-    simp only [avg_readDraw] at hy hg
-    refine ⟨fun j => ?_, fun j => ?_⟩ <;> cases j using Fin.cases <;>
-      simp only [ScalarHistory.eval, Fin.cons_zero, Fin.cons_succ]
-    · exact hy
-    · exact hS.values _
-    · exact hg
-    · exact hS.gain _
+/-- The constant register the initial-vector blocks multiply. -/
+private theorem rowRegular_one {M d : ℕ} {τ : Type} (m : ℕ → ℝ) :
+    RowRegular (M := M) (d := d) m (fun n (_ : τ × Fin n) _ _ => (1 : ℝ)) := by
+  refine ⟨paramTame_const _ zero_le_one (fun _ _ => by simp), fun A _ => ?_⟩
+  convert paramTame_const (M := M) (d := d) (ι := fun n => τ × Idx M n) (m := m) (fun _ _ => (0 : ℝ)) le_rfl
+    (fun _ _ => by simp) using 1
+  funext n p c W
+  simp [dir]
+
+/-- Prepending a tame scalar with the gain keeps the scalar inputs. -/
+private theorem ScalarInputs.cons {M d₀ d : ℕ} {τ : Type} {m : ℕ → ℝ} {S : Fin d → ScalarFamily M d₀ (fun _ => τ)}
+    (hS : ScalarInputs m S) {y : ScalarFamily M d₀ (fun _ => τ)} (hy : ParamTame m y)
+    (hg : ParamTame m (fun n (p : τ × Idx M n) c W => (n : ℝ) * dir p.2 (y n p.1 c) W)) :
+    ScalarInputs m (fun a n t c W => Fin.cons (α := fun _ => ℝ) (y n t c W) (fun a => S a n t c W) a) := by
+  refine ⟨fun j => ?_, fun j => ?_⟩ <;> cases j using Fin.cases <;> simp only [Fin.cons_zero, Fin.cons_succ]
+  · exact hy
+  · exact hS.values _
+  · exact hg
+  · exact hS.gain _
+
+/-- OuterNonlin argument slots: row block `s` (the anchor, then the summed rows) of vector `j`, then the scalars. -/
+private def outerSlot (a b r : ℕ) : Fin ((r + 1) * a + b) → Fin b ⊕ Option (Fin r) × Fin a :=
+  Fin.append (fun q => .inr (Fin.cases (motive := fun _ => Option (Fin r)) none some (finProdFinEquiv.symm q).1,
+    (finProdFinEquiv.symm q).2)) .inl
+
+/-- Every vector of a program family is row-regular and every scalar a scalar input with the gain. -/
+theorem Nexort.SmoothFam.regular {τ : Type} {N : τ → Nexort M V d a b} (hN : Nexort.SmoothFam N) (m : ℕ → ℝ) :
+    (∀ j : Fin a, RowRegular m (fun n (p : τ × Fin n) c (W : Idx ((M + 1) + V) n → ℝ) =>
+      ((N p.1).exec (readDraw W) c).1 p.2 j)) ∧
+    ScalarInputs m (fun s n t c (W : Idx ((M + 1) + V) n → ℝ) => ((N t).exec (readDraw W) c).2 s) := by
+  induction hN with
+  | init =>
+    refine ⟨fun j => ?_, scalarInputs_coord m⟩
+    convert regular_matvec (Fin.natAdd (M + 1) j) false 1 _ (rowRegular_one (τ := τ) m) using 1
+    funext n p c W
+    simp only [Nexort.exec, readDraw, OuterRate.decodeVectorInput, IV.xiOf, Ops.linear_apply, blk,
+      Bool.false_eq_true, ↓reduceIte, mul_one, one_mul]
+    ring
+  | @avg _ _ N x _ ih =>
+    obtain ⟨hrows, hS⟩ := ih
+    refine ⟨hrows, hS.cons ?_ ?_⟩
+    · simpa only [Fintype.card_fin] using paramTame_average (ι := fun _ => τ) (β := Fin) _ (hrows x).values
+    · convert (hrows x).pull _ (paramTame_const (fun _ _ => (1 : ℝ)) zero_le_one (fun _ _ => by simp)) using 1
+      funext n p c W
+      have hn : (0 : ℝ) < n := Nat.cast_pos.2 (Nat.zero_lt_of_lt p.2.2.1.isLt)
+      have hrow (α : Fin n) : ContDiff ℝ ∞ (fun U => ((N p.1).exec (readDraw U) c).1 α x) :=
+        ((hrows x).values.smooth n (p.1, α)).comp (contDiff_const.prodMk contDiff_id)
+      have hsum : (fun (U : Idx ((M + 1) + V) n → ℝ) => (∑ α, ((N p.1).exec (readDraw U) c).1 α x) / n) =
+          fun U => (n : ℝ)⁻¹ * ∑ α, ((N p.1).exec (readDraw U) c).1 α x := by
+        funext U
+        exact div_eq_inv_mul _ _
+      simp only [hsum, one_mul]
+      rw [dir_const_mul _ (ContDiff.sum fun α _ => hrow α), dir_sum _ (fun α _ => hrow α), ← mul_assoc,
+        mul_inv_cancel₀ hn.ne', one_mul]
+  | matMul w tr x _ ih =>
+    obtain ⟨hrows, hS⟩ := ih
+    refine ⟨fun j => ?_, hS⟩
+    refine Fin.lastCases ?_ (fun j => ?_) j
+    · convert regular_matvec (Fin.castAdd V w.castSucc) tr 1 _ (hrows x) using 1
+      funext n p c W
+      cases tr <;> simp [Nexort.exec, readDraw, OuterRate.decodeVectorInput]
+    · simpa only [Nexort.exec, Fin.snoc_castSucc] using hrows j
+  | @outer _ _ N r ψ _ hψ ih =>
+    obtain ⟨hrows, hS⟩ := ih
+    refine ⟨fun j => ?_, hS⟩
+    refine Fin.lastCases ?_ (fun j => ?_) j
+    · convert regular_outer hψ (outerSlot _ _ r) hS _ hrows using 1
+      funext n p c W
+      simp only [Nexort.exec, Fin.snoc_last]
+      refine congrArg (· / (n : ℝ) ^ r) (Finset.sum_congr rfl fun β _ => congrArg (ψ p.1) (funext fun l => ?_))
+      refine Fin.addCases (fun q => ?_) (fun i => ?_) l
+      · simp only [outerArg, outerSlot, Fin.append_left, Sum.elim_inr]
+        generalize finProdFinEquiv.symm q = sj
+        obtain ⟨s, j⟩ := sj
+        cases s using Fin.cases <;> rfl
+      · simp only [outerArg, outerSlot, Fin.append_right, Sum.elim_inl]
+    · simpa only [Nexort.exec, Fin.snoc_castSucc] using hrows j
 
 /-- One nonempty entry jet is 1/n times a jet of the gain. -/
 private theorem momLe_of_gain {n : ℕ} {ν : Idx M n → Measure ℝ} {G : (Idx M n → ℝ) → ℝ} {e : Idx M n}
@@ -49,45 +112,43 @@ private theorem momLe_of_gain {n : ℕ} {ν : Idx M n → Measure ℝ} {G : (Idx
 
 -- [TP4b:5486,5490] "and any scalar $c$ of the program," and "\EV \left|\partial^\PP c \right|^p = O(n^{-p})".
 /-- **Lemma 4.9.3** [TP4b:5484-5498] for every scalar of a polynomially smooth Def 2.6.1 program, Avg feedback
-    included, initial scalars c held fixed (9a#27). Entries `Idx ((M + 1) + V) n` are the matrices and the blocks
-    encoding the initial vectors (`readDraw`); `spd` takes √n ∂/∂W̃ (∂/∂W for variance-1/n entries); total derivatives
-    through the fed-back scalars. Every moment of an order-≤ R jet is O(1), and O(n^-q) when nonempty, uniformly in
-    n, the entries, every class-m entry law, and polynomially in c. -/
-theorem nexort_scalar_partials (N : Nexort M V d a b) (hS : N.Smooth) (m : ℕ → ℝ) (i : Fin b) (R q : ℕ) :
-    ∃ (C : ℝ) (D : ℕ), ∀ n (ν : Idx ((M + 1) + V) n → Measure ℝ), (∀ e, InClass m (ν e)) →
+    included, initial scalars c held fixed (9a#27), uniformly over a program family of one shape whose OuterNonlins
+    share one smoothness profile (one program: `Nexort.Smooth.fam`). Entries `Idx ((M + 1) + V) n` are the matrices and
+    the blocks encoding the initial vectors (`readDraw`); `spd` takes √n ∂/∂W̃ (∂/∂W for variance-1/n entries); total
+    derivatives through the fed-back scalars. Every moment of an order-≤ R jet is O(1), and O(n^-q) when nonempty,
+    uniformly in the label, n, the entries, every class-m entry law, and polynomially in c. -/
+theorem nexort_scalar_partials {τ : Type} {N : τ → Nexort M V d a b} (hN : Nexort.SmoothFam N) (m : ℕ → ℝ)
+    (i : Fin b) (R q : ℕ) :
+    ∃ (C : ℝ) (D : ℕ), ∀ (t : τ) n (ν : Idx ((M + 1) + V) n → Measure ℝ), (∀ e, InClass m (ν e)) →
       ∀ (c : Fin d → ℝ) (es : List (Idx ((M + 1) + V) n)), es.length ≤ R →
-        MomLe (prodLaw ν) (spd es (fun W => (N.exec (readDraw W) c).2 i)) q (C * (1 + ‖c‖) ^ D) ∧
-        ∀ e, MomLe (prodLaw ν) (spd (e :: es) (fun W => (N.exec (readDraw W) c).2 i)) q
+        MomLe (prodLaw ν) (spd es (fun W => ((N t).exec (readDraw W) c).2 i)) q (C * (1 + ‖c‖) ^ D) ∧
+        ∀ e, MomLe (prodLaw ν) (spd (e :: es) (fun W => ((N t).exec (readDraw W) c).2 i)) q
           (C * (1 + ‖c‖) ^ D / (n : ℝ) ^ q) := by
-  have hI := history_scalarInputs (N.hist hS.pl) (N.hist_smooth hS hS.pl) m
+  have hI := (hN.regular m).2
   obtain ⟨C₁, D₁, h₁⟩ := (hI.values i).moments [] R q
   obtain ⟨C₂, D₂, h₂⟩ := (hI.gain i).moments [] R q
   let C := max |C₁| |C₂|
   have hC : 0 ≤ C := (abs_nonneg C₁).trans (le_max_left _ _)
-  refine ⟨C, max D₁ D₂, fun n ν hν c es hes => ?_⟩
-  have hx : (fun W : Idx ((M + 1) + V) n → ℝ => (N.exec (readDraw W) c).2 i) =
-      fun W => (N.hist hS.pl).eval (readDraw W) c i :=
-    funext fun W => congrFun (Nexort.compile_exec N hS.pl (readDraw W) c).1 i
-  rw [hx]
-  refine ⟨(h₁ n () c ν hν es hes).mono (scalarEnvelope_mono c ((le_abs_self C₁).trans (le_max_left _ _)) hC
-    (le_max_left _ _)), fun e => ?_⟩
-  have hG : ContDiff ℝ ∞ (fun W => (n : ℝ) * dir e (fun V => (N.hist hS.pl).eval (readDraw V) c i) W) :=
-    ((hI.gain i).smooth n e).comp (contDiff_const.prodMk contDiff_id)
-  refine (momLe_of_gain hG (h₂ n e c ν hν es hes)).mono (div_le_div_of_nonneg_right ?_ (by positivity))
+  refine ⟨C, max D₁ D₂, fun t n ν hν c es hes => ⟨(h₁ n t c ν hν es hes).mono
+    (scalarEnvelope_mono c ((le_abs_self C₁).trans (le_max_left _ _)) hC (le_max_left _ _)), fun e => ?_⟩⟩
+  have hG : ContDiff ℝ ∞ (fun W => (n : ℝ) * dir e (fun U => ((N t).exec (readDraw U) c).2 i) W) :=
+    ((hI.gain i).smooth n (t, e)).comp (contDiff_const.prodMk contDiff_id)
+  refine (momLe_of_gain hG (h₂ n (t, e) c ν hν es hes)).mono (div_le_div_of_nonneg_right ?_ (by positivity))
   exact scalarEnvelope_mono c ((le_abs_self C₂).trans (le_max_right _ _)) hC (le_max_right _ _)
 
 /-- Lemma 4.9.3 with initial scalars θ independent of the draw (any law ρ): the bounds pass through E(1 + ‖θ‖)^D,
     the dependence on the initial scalars through finitely many moments of nongaussian_tp Def J.1, item 3c
-    (TP4b: Defn I.1). -/
-theorem nexort_scalar_partials_random (N : Nexort M V d a b) (hS : N.Smooth) (m : ℕ → ℝ) (i : Fin b) (R q : ℕ) :
-    ∃ (C : ℝ) (D : ℕ), ∀ n (ν : Idx ((M + 1) + V) n → Measure ℝ), (∀ e, InClass m (ν e)) →
+    (TP4b: Defn I.1), uniformly over the program family. -/
+theorem nexort_scalar_partials_random {τ : Type} {N : τ → Nexort M V d a b} (hN : Nexort.SmoothFam N)
+    (m : ℕ → ℝ) (i : Fin b) (R q : ℕ) :
+    ∃ (C : ℝ) (D : ℕ), ∀ (t : τ) n (ν : Idx ((M + 1) + V) n → Measure ℝ), (∀ e, InClass m (ν e)) →
       ∀ (ρ : Measure (Fin d → ℝ)) (es : List (Idx ((M + 1) + V) n)), es.length ≤ R →
-        ∫⁻ z, ENNReal.ofReal (|spd es (fun W => (N.exec (readDraw W) z.1).2 i) z.2| ^ q) ∂ρ.prod (prodLaw ν) ≤
+        ∫⁻ z, ENNReal.ofReal (|spd es (fun W => ((N t).exec (readDraw W) z.1).2 i) z.2| ^ q) ∂ρ.prod (prodLaw ν) ≤
             ENNReal.ofReal C * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ ∧
-        ∀ e, ∫⁻ z, ENNReal.ofReal (|spd (e :: es) (fun W => (N.exec (readDraw W) z.1).2 i) z.2| ^ q)
+        ∀ e, ∫⁻ z, ENNReal.ofReal (|spd (e :: es) (fun W => ((N t).exec (readDraw W) z.1).2 i) z.2| ^ q)
             ∂ρ.prod (prodLaw ν) ≤ ENNReal.ofReal (C / (n : ℝ) ^ q) * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ := by
-  obtain ⟨C, D, h⟩ := nexort_scalar_partials N hS m i R q
-  refine ⟨max C 0, D, fun n ν hν ρ es hes => ?_⟩
+  obtain ⟨C, D, h⟩ := nexort_scalar_partials hN m i R q
+  refine ⟨max C 0, D, fun t n ν hν ρ es hes => ?_⟩
   have := isProbabilityMeasure_prodLaw hν
   have key {G : (Fin d → ℝ) → (Idx ((M + 1) + V) n → ℝ) → ℝ} {B : ℝ} (hB : 0 ≤ B)
       (hG : ∀ θ, MomLe (prodLaw ν) (G θ) q (B * (1 + ‖θ‖) ^ D)) :
@@ -100,52 +161,38 @@ theorem nexort_scalar_partials_random (N : Nexort M V d a b) (hS : N.Smooth) (m 
       ← ENNReal.ofReal_mul hB]
     exact ENNReal.ofReal_le_ofReal (hG θ).2
   have hp (θ : Fin d → ℝ) : (0 : ℝ) ≤ (1 + ‖θ‖) ^ D := by positivity
-  let G (l : List (Idx ((M + 1) + V) n)) (θ : Fin d → ℝ) := spd l (fun W => (N.exec (readDraw W) θ).2 i)
-  refine ⟨key (G := G es) (le_max_right _ _) fun θ => (h n ν hν θ es hes).1.mono
+  let G (l : List (Idx ((M + 1) + V) n)) (θ : Fin d → ℝ) := spd l (fun W => ((N t).exec (readDraw W) θ).2 i)
+  refine ⟨key (G := G es) (le_max_right _ _) fun θ => (h t n ν hν θ es hes).1.mono
     (mul_le_mul_of_nonneg_right (le_max_left _ _) (hp θ)), fun e => ?_⟩
   refine key (G := G (e :: es)) (div_nonneg (le_max_right _ _) (by positivity)) fun θ =>
-    ((h n ν hν θ es hes).2 e).mono ?_
+    ((h t n ν hν θ es hes).2 e).mono ?_
   rw [div_mul_eq_mul_div]
   exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right (le_max_left _ _) (hp θ)) (by positivity)
 
 /-- **Lemma 4.9.2** [TP4b:5460-5474] for a polynomially smooth Def 2.6.1 program with Avg feedback, initial scalars
     held fixed: a polynomially smooth ψ of r rows (any multi-index α, diagonals included) and all scalars has every
-    moment of every order-≤ R jet O(1), uniformly in n, α, the entries and every class-m entry law, polynomially
-    in c. -/
-theorem nexort_vector_partials (N : Nexort M V d a b) (hS : N.Smooth) {ψ : (Fin (r * a + b) → ℝ) → ℝ}
-    (hψ : PolySmooth ψ) (m : ℕ → ℝ) (R q : ℕ) :
-    ∃ (C : ℝ) (D : ℕ), ∀ n (ν : Idx ((M + 1) + V) n → Measure ℝ), (∀ e, InClass m (ν e)) →
+    moment of every order-≤ R jet O(1), uniformly in the label of a program family of one shape whose OuterNonlins
+    and ψ share one smoothness profile, in n, α, the entries and every class-m entry law, polynomially in c. -/
+theorem nexort_vector_partials {τ : Type} {N : τ → Nexort M V d a b} (hN : Nexort.SmoothFam N)
+    {ψ : τ → (Fin (r * a + b) → ℝ) → ℝ} (hψ : PolySmoothFam ψ) (m : ℕ → ℝ) (R q : ℕ) :
+    ∃ (C : ℝ) (D : ℕ), ∀ (t : τ) n (ν : Idx ((M + 1) + V) n → Measure ℝ), (∀ e, InClass m (ν e)) →
       ∀ (c : Fin d → ℝ) (α : Fin r → Fin n) (es : List (Idx ((M + 1) + V) n)), es.length ≤ R →
         MomLe (prodLaw ν) (spd es (fun W =>
-          ψ (outerArg (fun t => (N.exec (readDraw W) c).1 (α t)) (N.exec (readDraw W) c).2))) q
+          ψ t (outerArg (fun s => ((N t).exec (readDraw W) c).1 (α s)) ((N t).exec (readDraw W) c).2))) q
           (C * (1 + ‖c‖) ^ D) := by
-  let h := hS.pl
-  let S := fun (s : Fin b) n (_ : Unit) c (W : Idx ((M + 1) + V) n → ℝ) => (N.hist h).eval (readDraw W) c s
-  have hI : ScalarInputs m S := history_scalarInputs (N.hist h) (N.hist_smooth hS h) m
-  let row (j : Fin (a + a)) : ScalarFamily ((M + 1) + V) d Fin := fun n i c W =>
-    (N.prog h).encoded.rows a (fun s => S s n () c W) n W i j
-  have hrow (j : Fin (a + a)) : RowRegular m (row j) := regular_prefix _ a (N.prog_smooth hS h) hI j
-  let Φ (k : Fin (r * a + b)) : ScalarFamily ((M + 1) + V) d (fun n => Fin r → Fin n) := fun n α c W =>
-    outerArg (fun t j => row (N.col j) n (α t) c W) (fun s => S s n () c W) k
+  obtain ⟨hrows, hI⟩ := hN.regular m
+  let Φ (k : Fin (r * a + b)) : ScalarFamily ((M + 1) + V) d (fun n => τ × (Fin r → Fin n)) := fun n p c W =>
+    outerArg (fun s j => ((N p.1).exec (readDraw W) c).1 (p.2 s) j) ((N p.1).exec (readDraw W) c).2 k
   have hΦ (k : Fin (r * a + b)) : ParamTame m (Φ k) := by
     induction k using Fin.addCases with
-    | left t =>
-      let slot := finProdFinEquiv.symm t
+    | left u =>
+      let slot := finProdFinEquiv.symm u
       simpa only [Φ, outerArg, Fin.append_left] using
-        (hrow (N.col slot.2)).values.reindex fun n (α : Fin r → Fin n) => α slot.1
-    | right s => simpa only [Φ, outerArg, Fin.append_right] using (hI.values s).reindex fun _ _ => ()
-  obtain ⟨C, D, hC⟩ := (paramTame_comp hψ Φ hΦ).moments [] R q
-  refine ⟨C, D, fun n ν hν c α es hes => ?_⟩
-  have hx : (fun W : Idx ((M + 1) + V) n → ℝ =>
-      ψ (outerArg (fun t => (N.exec (readDraw W) c).1 (α t)) (N.exec (readDraw W) c).2)) =
-      fun W => ψ (fun k => Φ k n α c W) := by
-    funext W
-    obtain ⟨hs, hv⟩ := Nexort.compile_exec N h (readDraw W) c
-    rw [hs, hv]
-    congr 2
-    funext t j
-    exact congrFun (congrFun (rows_of_completion (N.prog h) ⟨fun _ => rfl, rfl⟩ a _).symm (α t)) (N.col j)
-  rw [hx]
-  exact hC n α c ν hν es hes
+        (hrows slot.2).values.reindex fun n (p : τ × (Fin r → Fin n)) => (p.1, p.2 slot.1)
+    | right s =>
+      simpa only [Φ, outerArg, Fin.append_right] using
+        (hI.values s).reindex fun n (p : τ × (Fin r → Fin n)) => p.1
+  obtain ⟨C, D, hC⟩ := (paramTame_comp hψ (fun n (p : τ × (Fin r → Fin n)) => p.1) Φ hΦ).moments [] R q
+  exact ⟨C, D, fun t n ν hν c α es hes => hC n (t, α) c ν hν es hes⟩
 
 end TensorEngine.Programs.OuterNG

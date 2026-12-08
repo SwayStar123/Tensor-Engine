@@ -1284,7 +1284,7 @@ theorem mean_scalar_stability (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f
       |readoutMean P E f n c - readoutMean P E f n c'| ≤ B * (1 + ‖c‖ + ‖c'‖) ^ D * ‖c - c'‖ := by
   classical
   obtain ⟨m, hν⟩ := encodedEntry_inClass (V := V) E
-  obtain ⟨hF, _⟩ := readout_partials P.encoded hs hf (scalarInputs_coord m)
+  obtain ⟨hF, _⟩ := readout_partials P.encoded hs hf m
   let μ (n : ℕ) := prodLaw (encodedEntry E V n)
   have htrans (n : ℕ) (l : List (Fin d)) (c : Fin d → ℝ) :
       (∫ W, scalarPartial l (fun u => P.encoded.avg f u n W) c ∂μ n) =
@@ -1378,7 +1378,7 @@ theorem centered_scalar_jets (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
         ∂drawLaw E V n ≤ C * (1 + ‖c‖) ^ D / ((n : ℝ) + 1) ^ k := by
   classical
   obtain ⟨m, hν⟩ := encodedEntry_inClass (V := V) E
-  obtain ⟨hF, hD⟩ := readout_partials P.encoded hs hf (scalarInputs_coord m)
+  obtain ⟨hF, hD⟩ := readout_partials P.encoded hs hf m
   obtain ⟨C, D, hRep⟩ := replacement_moment (fun n c W => P.encoded.avg f c n W) hF hD l k
   obtain ⟨A, p, hMom⟩ := hF.moments l 0 (2 * k)
   let Q := max C 0 * (2 : ℝ) ^ (3 * k)
@@ -1593,7 +1593,7 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
   let jet (n : ℕ) (j : J) (x : PrimitiveDraw M V n) (u : Fin d → ℝ) :=
     scalarPartial (indices j) (fun c => G n c x) u
   obtain ⟨hmean, _, B, b, hB⟩ := mean_scalar_stability P E hs hf
-  have hv := (readout_partials P.encoded hs hf (scalarInputs_coord (fun r => (r.factorial : ℝ) + 1))).1
+  have hv := (readout_partials P.encoded hs hf (fun r => (r.factorial : ℝ) + 1)).1
   obtain ⟨A, a, hA⟩ := hv.moments [] 0 1
   choose lift hlaw hmatch using fun n => gaussian_completion M V n
   let W (n : ℕ) (x : PrimitiveDraw M V n) := lift n (x, 0)
@@ -1986,7 +1986,7 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
       |readoutMean P E f n c₀ - ∫ x, P.avg f c₀ x ∂primitiveLaw M V n| ≤ C / Real.sqrt n := by
   obtain ⟨m₀, hm₀⟩ := E.moments
   obtain ⟨m, hm, hγ⟩ := exists_inClass_gaussian m₀
-  obtain ⟨hv, hd⟩ := readout_partials P.encoded hs hf (scalarInputs_coord m)
+  obtain ⟨hv, hd⟩ := readout_partials P.encoded hs hf m
   let N := (M + 1) + V
   let G (n : ℕ) : (Idx N n → ℝ) → ℝ := P.encoded.avg f c₀ n
   let t (n : ℕ) : ℝ := ((n : ℝ) + 1)⁻¹
@@ -2188,7 +2188,7 @@ private theorem frozen_gaussian_rate (hs : SmoothPrefix P.encoded K) (hf : PolyS
   have hr := OuterRate.encoded_scalar_rate Q hμ hzero K ht
   change OuterRate.RootRate μ (fun n x => P.encoded.avg f c₀ n x.1 - P.encoded.ketAvg f c₀) at hr
   have hG (n : ℕ) : Measurable (P.encoded.avg f c₀ n) :=
-    (((readout_partials P.encoded hs hf (scalarInputs_coord (fun _ => 0))).1.smooth n ()).comp
+    (((readout_partials P.encoded hs hf (fun _ => 0)).1.smooth n ()).comp
       (contDiff_const.prodMk contDiff_id)).continuous.measurable
   have hmat := (OuterRate.rootRate_map_iff pack hpack (fun _ => rfl)
     (fun n => ((hG n).comp measurable_fst).sub_const (P.encoded.ketAvg f c₀))).1 hr

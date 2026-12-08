@@ -943,26 +943,32 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
 )
 
 _PARTIALS_SETUP = (
-    "for a Def 2.6.1 program with polynomially smooth OuterNonlins (`Nexort.Smooth`, Avg feedback included) and "
-    "fixed initial scalars c. The draw is the entry array Idx((M+1)+V) n: the M matrices, a dummy matrix at index M "
+    "for a family of Def 2.6.1 programs N t of one shape (instructions, matrices, transposes, read vectors, "
+    "OuterNonlin arities; Avg feedback included) whose OuterNonlins share one smoothness profile over the labels t "
+    "(`Nexort.SmoothFam`: one polynomial bound per derivative order, common to every t; a single program with "
+    "polynomially smooth OuterNonlins is the case τ = Unit, `Nexort.Smooth.fam`), with fixed initial scalars c. The draw is the entry array Idx((M+1)+V) n: the M matrices, a dummy matrix at index M "
     "that `readDraw` discards, and the V blocks whose row sums are the initial vectors. `spd es` takes √n ∂/∂W̃ "
     "along each listed entry of the standardized array (the paper's ∂/∂W for variance-1/n entries), total "
     "derivatives through every fed-back scalar. For each "
-    "jet order R and moment order q there are C, D such that for every width n, every independent entry law in the "
-    "moment class m (`InClass`, variance ≤ 1), every c")
+    "jet order R and moment order q there are C, D such that for every label t, every width n, every independent entry "
+    "law in the moment class m (`InClass`, variance ≤ 1), every c")
 _PARTIALS_DIFFS = (
     "(+) derivatives also along the initial-vector blocks, whose entries may have any class-m law (Setup 2.6.4's "
     "Gaussian initial vectors are one case); (+) an explicit polynomial in c, every width; (=) uniform over entry "
     "lists of length ≤ R and over the moment class m; (=) Setup 4.9.1 with ν₂ = 1: a general ν₂ reduces by "
     "rescaling (Wx = W'(√ν₂ x) with an OuterNonlin ×√ν₂ before each MatMul; sketched, not formalized); "
+    "(=) the obliviousness of [TP4b:5469,5495] (nongaussian_tp Def J.1, TP4b: Defn I.1) in items 1, 2 and 3b: C is "
+    "free of n, depends on 𝒫 only through the bound R on |𝒫|, and is uniform over the nonlinearities of a fixed "
+    "program structure sharing one profile; "
     "(−) natural moment orders q (real p ≥ 1 follows from ⌈p⌉ by Lyapunov); (−) initial scalars held fixed: a "
     "supplied scalar reading a matrix entry is differentiated too, which breaks Lemma 4.9.3 (tp4b 9a#27, "
-    "`copied_entry_partial`); (−) not oblivious in the paper's sense (nongaussian_tp Def J.1 "
-    "(TP4b: Defn I.1)): the constant is not shown to depend on the entry laws, nonlinearities and initial scalars "
-    "only through finitely many moment and smoothness bounds (items 3a, 3b, 3d), a proof device of the paper "
-    "[TP4b:5457-5458] that no conclusion of Thm 2.6.10 carries.")
-_PARTIALS_SPACE = """∀ {M V d a b : ℕ} (N : Programs.OuterNG.Nexort M V d a b), N.Smooth →"""
-_PARTIALS_LAWS = """∃ (C : ℝ) (D : ℕ), ∀ n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),
+    "`copied_entry_partial`); (−) the family shares a bound at every derivative order, where item 3b reads only the "
+    "first K; items 3a (the entry laws only through ν₂, …, ν_K: here the whole moment sequence m) and 3d (C an "
+    "oblivious function of these bounds) are not shown, a proof device of the paper [TP4b:5457-5458] that no "
+    "conclusion of Thm 2.6.10 carries.")
+_PARTIALS_SPACE = """∀ {M V d a b : ℕ} {τ : Type} {N : τ → Programs.OuterNG.Nexort M V d a b},
+    Programs.OuterNG.Nexort.SmoothFam N →"""
+_PARTIALS_LAWS = """∃ (C : ℝ) (D : ℕ), ∀ (t : τ) n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),
       (∀ e, Programs.Univ.InClass m (ν e)) →"""
 
 NEXORT_SCALAR_PARTIALS = Claim(
@@ -972,18 +978,19 @@ NEXORT_SCALAR_PARTIALS = Claim(
         "TP4b Lemma 4.9.3 [TP4b:5484-5498] (E|∂^𝒫 c|^p = O(n^-p) for nonempty 𝒫 and every scalar c) "
         + _PARTIALS_SETUP + " and every entry list es of length ≤ R, every scalar's jet along es has q-th absolute "
         "moment ≤ C(1+‖c‖)^D, and its jet along e :: es at most C(1+‖c‖)^D/n^q (trivial for an initial scalar, "
-        "whose entry derivatives vanish). Proof: fed-back scalars are tame "
-        "families of c whose n-scaled entry derivatives are tame (`history_scalarInputs`), closed under Avg "
-        "(`readout_partials`). Differences: " + _PARTIALS_DIFFS),
+        "whose entry derivatives vanish). Proof: by induction over the program (`Nexort.SmoothFam.regular`), every "
+        "scalar is a tame family of c whose n-scaled entry derivatives are tame, closed under Avg by the rows' "
+        "pull. Differences: " + _PARTIALS_DIFFS),
     terms=(),
     lean_identity=f"""
 {_PARTIALS_SPACE} ∀ (m : ℕ → ℝ) (i : Fin b) (R q : ℕ),
     {_PARTIALS_LAWS}
       ∀ (c : Fin d → ℝ) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
         Programs.Univ.MomLe (Programs.Univ.prodLaw ν)
-            (Programs.Univ.spd es (fun W => (N.exec (Programs.OuterNG.readDraw W) c).2 i)) q (C * (1 + ‖c‖) ^ D) ∧
+            (Programs.Univ.spd es (fun W => ((N t).exec (Programs.OuterNG.readDraw W) c).2 i)) q
+            (C * (1 + ‖c‖) ^ D) ∧
           ∀ e, Programs.Univ.MomLe (Programs.Univ.prodLaw ν)
-            (Programs.Univ.spd (e :: es) (fun W => (N.exec (Programs.OuterNG.readDraw W) c).2 i)) q
+            (Programs.Univ.spd (e :: es) (fun W => ((N t).exec (Programs.OuterNG.readDraw W) c).2 i)) q
             (C * (1 + ‖c‖) ^ D / (n : ℝ) ^ q)
 """,
 )
@@ -994,23 +1001,23 @@ NEXORT_VECTOR_PARTIALS = Claim(
     statement=(
         "TP4b Lemma 4.9.2 [TP4b:5460-5474] (sup over α ∈ [n]^r of E|∂^𝒫 ψ(g_α₁; …; g_α_r; c)|^p = O(1) for "
         "polynomially smooth ψ) " + _PARTIALS_SETUP + ", every multi-index α ∈ [n]^r (diagonals included) and every "
-        "entry list of length ≤ R, the jet of ψ(x_α₁; …; x_α_r; scalars) (`outerArg`: every vector's row, then the "
-        "program's scalars) has q-th absolute moment ≤ C(1+‖c‖)^D. Proof: the rows of the compiled prefix at the "
-        "fed-back scalars are row-regular (`regular_prefix`), whose Avg-feedback pull term is an average times a "
-        "scalar's gain. Differences: " + _PARTIALS_DIFFS),
+        "entry list of length ≤ R, the jet of ψ t (x_α₁; …; x_α_r; scalars) (`outerArg`: every vector's row, then the "
+        "program's scalars), ψ t sharing the profile too (`PolySmoothFam`), has q-th absolute moment ≤ C(1+‖c‖)^D. "
+        "Proof: every vector is row-regular (`Nexort.SmoothFam.regular`: `regular_matvec`, and `regular_outer`, "
+        "whose Avg-feedback pull term is an average times a scalar's gain). Differences: " + _PARTIALS_DIFFS),
     terms=(),
     lean_identity=f"""
-∀ {{M V d r a b : ℕ}} (N : Programs.OuterNG.Nexort M V d a b), N.Smooth →
-  ∀ {{ψ : (Fin (r * a + b) → ℝ) → ℝ}}, Programs.Univ.PolySmooth ψ → ∀ (m : ℕ → ℝ) (R q : ℕ),
+∀ {{M V d r a b : ℕ}} {{τ : Type}} {{N : τ → Programs.OuterNG.Nexort M V d a b}}, Programs.OuterNG.Nexort.SmoothFam N →
+  ∀ {{ψ : τ → (Fin (r * a + b) → ℝ) → ℝ}}, Programs.Univ.PolySmoothFam ψ → ∀ (m : ℕ → ℝ) (R q : ℕ),
     {_PARTIALS_LAWS}
       ∀ (c : Fin d → ℝ) (α : Fin r → Fin n) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
         Programs.Univ.MomLe (Programs.Univ.prodLaw ν) (Programs.Univ.spd es (fun W =>
-          ψ (Programs.OuterNG.outerArg (fun t => (N.exec (Programs.OuterNG.readDraw W) c).1 (α t))
-            (N.exec (Programs.OuterNG.readDraw W) c).2))) q (C * (1 + ‖c‖) ^ D)
+          ψ t (Programs.OuterNG.outerArg (fun s => ((N t).exec (Programs.OuterNG.readDraw W) c).1 (α s))
+            ((N t).exec (Programs.OuterNG.readDraw W) c).2))) q (C * (1 + ‖c‖) ^ D)
 """,
 )
 
-_JET_LINTEGRAL = """∫⁻ z, ENNReal.ofReal (|Programs.Univ.spd {jet} (fun W => (N.exec (Programs.OuterNG.readDraw W) z.1).2 i) z.2| ^ q)
+_JET_LINTEGRAL = """∫⁻ z, ENNReal.ofReal (|Programs.Univ.spd {jet} (fun W => ((N t).exec (Programs.OuterNG.readDraw W) z.1).2 i) z.2| ^ q)
             ∂ρ.prod (Programs.Univ.prodLaw ν)"""
 
 NEXORT_SCALAR_PARTIALS_RANDOM = Claim(
@@ -1024,7 +1031,8 @@ NEXORT_SCALAR_PARTIALS_RANDOM = Claim(
         "may be ∞; no integrability is assumed. The integrand is jointly measurable (smooth in (θ, W)); the proof "
         "is Tonelli's inequality for Mathlib's product, which needs neither that nor s-finiteness of ρ (only of the "
         "probability entry law). The constant depends on the initial scalars only through one moment, item 3c of "
-        "nongaussian_tp Def J.1 (TP4b: Defn I.1). Differences from Lemma 4.9.3 as for nexort_scalar_partials; θ "
+        "nongaussian_tp Def J.1 (TP4b: Defn I.1), uniformly over the program family. Differences from Lemma 4.9.3 as "
+        "for nexort_scalar_partials; θ "
         "independent of the matrices is the reading under which the lemma holds (tp4b 9a#27)."),
     terms=(),
     lean_identity=f"""
