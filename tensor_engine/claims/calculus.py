@@ -70,16 +70,17 @@ _DELTA, _LO, _HI, _GROWTH = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo"
 
 SPECTRAL_ENTRY_SCALE = Claim(
     name="spectral_entry_scale",
-    bounds=Bounds.LOWER,
+    bounds=Bounds.EXACT,
     used_by=("calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the "
              "rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), "
              "dual.Dual.entry (singular values `dual_step`'s), "
              "calculus.Kronecker.entry (full rank: singular values s^(1-2e)), calculus.Rotated.entry "
              "(two-sided SOAP, full rank: U V^T)"),
     statement=("A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns (U^T U = V^T V "
-               "= 1) has ||Q||_F^2 = sum_k sigma_k^2 (exact); for equal singular values s it is r s^2, so the RMS of "
-               "the m n entries is s sqrt(r / (m n)). Muon's Q = U V^T has s = 1; the 'flat' assumption of the rule is "
-               "that the entries are all of this RMS scale (the identity fixes only the RMS). With m = N^fan_out, n = "
+               "= 1) has ||Q||_F^2 = sum_k sigma_k^2 (exact) = r s^2 for s the RMS of the sigma_k (the rule's sing; "
+               "for equal singular values their value), so the RMS of the m n entries is exactly s sqrt(r / (m n)). "
+               "Muon's Q = U V^T has s = 1; the 'flat' assumption of the rule is that the entries are all of this RMS "
+               "scale (the identity fixes only the RMS). With m = N^fan_out, n = "
                "N^fan_in, r = N^rank and s = N^sing the entry exponent is sing + (rank - fan_in - fan_out)/2: for r = "
                "min(fan_in, fan_out) this is sing - max(fan_in, fan_out)/2, for r = 1 it is sing - (fan_in + "
                "fan_out)/2. For r = min(R, min(fan_in, fan_out)) the entry N^((r - fan_in - fan_out)/2) is increasing "

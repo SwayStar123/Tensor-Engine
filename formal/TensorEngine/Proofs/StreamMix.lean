@@ -169,7 +169,11 @@ theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_ident
   · set m := ∑ k, y k * w k with hm
     have hm2 : m ^ 2 ≤ ymax * ∑ k, w k ^ 2 := by
       have h1 := weighted_mean_sq_le y w hy0
-      rw [hsum, one_mul] at h1
+      have hyw : 0 ≤ ∑ k, y k * w k ^ 2 :=
+        Finset.sum_nonneg fun k _ => mul_nonneg (hy0 k) (sq_nonneg _)
+      have h0 : (∑ k, y k) * ∑ k, y k * w k ^ 2 ≤ 1 * ∑ k, y k * w k ^ 2 :=
+        mul_le_mul_of_nonneg_right hsum hyw
+      rw [one_mul] at h0
       have h2 : ∑ k, y k * w k ^ 2 ≤ ∑ k, ymax * w k ^ 2 :=
         Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_right (hymax k) (sq_nonneg _)
       rw [← Finset.mul_sum] at h2

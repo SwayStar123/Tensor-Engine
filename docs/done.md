@@ -2364,3 +2364,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
   `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
   Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
+- **O6 b3 ported (#278, 2026-12-08).** `spectral_entry_scale` and `bounded_decay_forward` exact (Lean pins both
+  sides), the four rate claims declared bounds, `sinkhorn_step_derivative` restated for the executed sum 1 - eps/(sum x + eps)
+  <= 1 and linked from `BOUNDED_LOGITS`. `stochastic_rounding_variance` left one-sided (todo O6).

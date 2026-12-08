@@ -588,7 +588,7 @@ DELTA_RULE_STATE_CAP = Claim(
 
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
     statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "

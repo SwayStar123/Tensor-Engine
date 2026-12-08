@@ -154,6 +154,25 @@ def test_sinkhorn_step_derivative():
     assert (y * (w - m)).pow(2).sum() <= ymax ** 2 * 2 * (1 + n * ymax) * w.pow(2).sum()
 
 
+def test_sinkhorn_step_derivative_covers_the_executed_sum_defect():
+    """The shipped step x / (sum x + eps) sums to 1 - eps / (sum x + eps) < 1: the claim's sum hypothesis must admit it,
+    and the Stated that decides the iterates' entries must link the claim."""
+    from tensor_engine.claims import CLAIMS as REGISTRY
+    from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
+    c = REGISTRY["sinkhorn_step_derivative"]
+    assert "∑ k, y k ≤ 1" in c.lean_identity
+    assert "sinkhorn_step_derivative" in BOUNDED_LOGITS.consequence
+    torch.manual_seed(5)
+    n, eps = 6, 1e-2
+    x = torch.rand(n, dtype=DT) + 0.1
+    w = torch.randn(n, dtype=DT)
+    y = x / (x.sum() + eps)
+    assert y.sum() < 1
+    ymax, m = y.max().item(), (y * w).sum()
+    assert (w - m).pow(2).sum() <= 2 * (1 + n * ymax) * w.pow(2).sum()
+    assert (y * (w - m)).pow(2).sum() <= ymax ** 2 * 2 * (1 + n * ymax) * w.pow(2).sum()
+
+
 EPS = (0.0, 1e-6, 0.05)
 
 
