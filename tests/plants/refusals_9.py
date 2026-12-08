@@ -433,8 +433,10 @@ POOL = {
         raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.pool:Pool.first_step.<locals>.backward": _against(
         lambda: _pooled(pool_graph(shared=True), SGD),
-        (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
-         UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
+        (lambda: _refused_backward(Pool, lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD,
+                                                         data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7))),
+         UnsupportedFirstStepError),
+        (lambda: _refused_backward(Pool, lambda: _pooled(_unequal_rows(), SGD)), UnsupportedFirstStepError)),
     "tensor_engine.primitives.pool:_slot_kurtoses": guards(
         pool_module._slot_kurtoses, (softmax.row_law([[True, True]], 1.0, 2), np.ones(2), 3.0),
         [(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), 3.0)]),
@@ -791,6 +793,26 @@ FEATURE_SOFTMAX = {
 }
 
 
+def _refused_backward(cls, run):
+    """Replays the first of ``cls``'s rules' backwards that ``run`` refused (confined there, `StepConstants.refused`)."""
+    found, real = [], cls.first_step
+
+    def recorded(primitive, *args):
+        rule = real(primitive, *args)
+
+        def backward(g):
+            try:
+                return rule.backward(g)
+            except FirstStepRefused:
+                found.append(((primitive, *args), g))
+                raise
+        return dataclasses.replace(rule, backward=backward)
+    with mock.patch.object(cls, "first_step", recorded):
+        run()
+    (primitive, *args), g = found[0]
+    return primitive.first_step(*args).backward(g)
+
+
 # ---- contract ---------------------------------------------------------------------------------------------------
 def _scores(data=None):
     """The first step of an attention whose zero queries read keys and values of one input (`_attention_graph`)."""
@@ -828,7 +850,8 @@ CONTRACT = {
         _scores_step, (lambda: _scores_step(lambda rows: dataclasses.replace(rows, law=dataclasses.replace(
             rows.law, visible=rows.visible[:1]))), ValueError),
         (lambda: _scores_step(lambda rows: dataclasses.replace(rows, classes=SimpleNamespace())),
-         UnsupportedFirstStepError), (lambda: _scores(SKEWED_TARGETS), UnsupportedFirstStepError)),
+         UnsupportedFirstStepError), (lambda: _refused_backward(Contract, lambda: _scores(SKEWED_TARGETS)),
+                                     UnsupportedFirstStepError)),
     "tensor_engine.primitives.contract:Contract.first_step.<locals>.through_rows": Plant(
         lambda: _scores_step(uses=Uses(np.zeros((SIGNAL_CASES["T4"][2],) * 2), 0.0)), _scores_step,
         raises=UnsupportedFirstStepError),

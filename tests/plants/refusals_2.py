@@ -671,8 +671,9 @@ PLANTS = {
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.first_step": tuple(
         Plant(lambda case=case: _sink(*case), _sink, raises=UnsupportedFirstStepError)
         for case in (("dense", "dense", False), ("tokens", "dense"))),
+    # a backward refusal refuses the uses it reaches (`StepConstants._selected` raises it)
     "tensor_engine.primitives.sink_softmax:_uncorrelated_values": Plant(
-        lambda: _sink("dense", "tokens"), _sink, raises=UnsupportedFirstStepError),
+        lambda: _sink("dense", "tokens")._selected(None), _sink, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.sink_softmax": Plant(
         lambda: _sink_graph(mask="sliding"), _sink_graph, raises=ValueError),
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.trace": tuple(
