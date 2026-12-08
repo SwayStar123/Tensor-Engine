@@ -34,7 +34,7 @@ structure Stage (P : PrimitiveProgram M V d) (K : ℕ) where
     P.kernel c k (pad (R ∘ mapSlot (Fin.castLE h))) fun l => pad (Rs l ∘ mapSlot (Fin.castLE h))
 
 /-- The class of the vector rate on Setup 2.6.4: one run per matrix, no transposed reuse, acyclic feeding. -/
-def PrimitiveProgram.Staged (P : PrimitiveProgram M V d) (K : ℕ) : Prop := Nonempty (Stage P K)
+def Staged (P : PrimitiveProgram M V d) (K : ℕ) : Prop := Nonempty (Stage P K)
 
 lemma mapSlot_comp {a b e : ℕ} (f : Fin a → Fin b) (g : Fin b → Fin e) (j : Fin (a + a)) :
     mapSlot g (mapSlot f j) = mapSlot (g ∘ f) j := by

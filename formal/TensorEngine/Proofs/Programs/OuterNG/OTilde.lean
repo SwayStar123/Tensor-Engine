@@ -17,6 +17,10 @@ def OTilde (ν : ∀ n, Measure (Ω n)) (a : ℝ) (Y : ∀ n, Ω n → ℝ) : Pr
   ∀ p : ℝ, 1 ≤ p → ∀ ε : ℝ, 0 < ε → ∃ C : ℝ,
     ∀ᶠ n in atTop, eLpNorm (Y n) (ENNReal.ofReal p) (ν n) ≤ ENNReal.ofReal (C * (n : ℝ) ^ (a + ε))
 
+/-- Every moment of Y_n,i is bounded uniformly in the width n and the index i. -/
+def UnifMoments {ι : ℕ → Type*} (ν : ∀ n, Measure (Ω n)) (Y : ∀ n, ι n → Ω n → ℝ) : Prop :=
+  ∀ p : ℝ, 1 ≤ p → ∃ C : ℝ, ∀ n i, eLpNorm (Y n i) (ENNReal.ofReal p) (ν n) ≤ ENNReal.ofReal C
+
 private lemma ofReal_le_max {C x : ℝ} (hx : 0 ≤ x) : ENNReal.ofReal (C * x) ≤ ENNReal.ofReal (max C 0 * x) :=
   ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right (le_max_left C 0) hx)
 
@@ -147,7 +151,7 @@ theorem comp {T : ℕ → Type*} [∀ n, MeasurableSpace (T n)] {ρ : ∀ n, Mea
 
 /-- The sup over the n rows of uniformly bounded moments is Õ(1): E max^N ≤ n sup E |Y_α|^N for N ≥ 1/ε. -/
 theorem sup_of_bounded [∀ n, IsProbabilityMeasure (ν n)] {Y : ∀ n, Fin n → Ω n → ℝ} (hY : ∀ n α, Measurable (Y n α))
-    (h : ∀ p : ℝ, 1 ≤ p → ∃ C : ℝ, ∀ n α, eLpNorm (Y n α) (ENNReal.ofReal p) (ν n) ≤ ENNReal.ofReal C) :
+    (h : UnifMoments ν Y) :
     OTilde ν 0 fun n ω => ‖fun α => Y n α ω‖ := fun p hp ε hε => by
   obtain ⟨N, hN⟩ := exists_nat_ge (max p (1 / ε))
   have hNp : p ≤ N := (le_max_left _ _).trans hN
@@ -205,6 +209,41 @@ theorem sup_of_bounded [∀ n, IsProbabilityMeasure (ν n)] {Y : ∀ n, Fin n �
       linarith
 
 end OTilde
+
+namespace UnifMoments
+
+variable {ι : ℕ → Type*} {Y Z : ∀ n, ι n → Ω n → ℝ}
+
+theorem mono (h : UnifMoments ν Z) (hY : ∀ n i, AEStronglyMeasurable (Y n i) (ν n))
+    (hYZ : ∀ n i ω, |Y n i ω| ≤ Z n i ω) : UnifMoments ν Y := fun p hp => by
+  obtain ⟨C, hC⟩ := h p hp
+  exact ⟨C, fun n i => (eLpNorm_mono_real (hY n i) fun ω => by
+    simpa only [Real.norm_eq_abs] using hYZ n i ω).trans (hC n i)⟩
+
+theorem add (hY : UnifMoments ν Y) (hZ : UnifMoments ν Z) : UnifMoments ν fun n i ω => Y n i ω + Z n i ω :=
+  fun p hp => by
+  obtain ⟨C, hC⟩ := hY p hp
+  obtain ⟨D, hD⟩ := hZ p hp
+  refine ⟨max C 0 + max D 0, fun n i => (eLpNorm_add_le (ENNReal.one_le_ofReal.2 hp)).trans ?_⟩
+  rw [ENNReal.ofReal_add (le_max_right C 0) (le_max_right D 0)]
+  exact add_le_add ((hC n i).trans (ENNReal.ofReal_le_ofReal (le_max_left C 0)))
+    ((hD n i).trans (ENNReal.ofReal_le_ofReal (le_max_left D 0)))
+
+theorem norm (h : UnifMoments ν Y) (hY : ∀ n i, AEStronglyMeasurable (Y n i) (ν n)) :
+    UnifMoments ν fun n i ω => ‖Y n i ω‖ := fun p hp => by
+  obtain ⟨C, hC⟩ := h p hp
+  exact ⟨C, fun n i => (eLpNorm_norm (Y n i) (hY n i)).trans_le (hC n i)⟩
+
+/-- Natural exponents suffice on probability spaces. -/
+theorem of_nat [∀ n, IsProbabilityMeasure (ν n)]
+    (h : ∀ N : ℕ, 1 ≤ N → ∃ C : ℝ, ∀ n i, eLpNorm (Y n i) N (ν n) ≤ ENNReal.ofReal C) : UnifMoments ν Y :=
+  fun p hp => by
+  obtain ⟨C, hC⟩ := h ⌈p⌉₊ (Nat.one_le_iff_ne_zero.2 (Nat.ceil_pos.2 (zero_lt_one.trans_le hp)).ne')
+  refine ⟨C, fun n i => (eLpNorm_le_eLpNorm_of_exponent_le ?_).trans (hC n i)⟩
+  rw [← ENNReal.ofReal_natCast]
+  exact ENNReal.ofReal_le_ofReal (Nat.le_ceil p)
+
+end UnifMoments
 
 /-- On one probability space, an Lᵖ root rate is exactly Õ(n^-1/2). -/
 theorem lpRootRate_iff {S : Type*} [MeasurableSpace S] {μ : Measure S} {Y : ℕ → S → ℝ} :
