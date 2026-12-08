@@ -216,11 +216,11 @@ def _input_axis(graph: Graph, t: Tensor):
     """A graph input's position axis extent: its layout's after the batch's (a traced one its runtime extent, which a run
     may change; one rewritten to its scale, a position reduction's, the recorded axis it is); None where it has none
     there."""
-    from .exponents import Mono
+    from .exponents import is_mono
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
         return None
-    return ("input", t.name, 1) if isinstance(layout[1], Mono) and (t.name, 1) in graph.position_extents else layout[1]
+    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in graph.position_extents else layout[1]
 
 
 def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
