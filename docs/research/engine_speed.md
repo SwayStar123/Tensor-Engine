@@ -40,9 +40,9 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
 
 ## Derivation cost against distinct structure (design, 2026-12-08)
 
-Measured on master 2808cff with the verified core, 4-core VM. Probes and every raw `RESULT` line: branch
-`cl-derive-scaling-probe` at 9ad2268 (`probe/raw/`, never merged). Clean = uninstrumented wall s; shares come from
-instrumented runs (~2x slower). Repeat runs of one case differ by up to 2x (stack K=6: 4.6 and 8.3 s).
+Measured on master 2808cff with the verified core, 4-core VM. Probes and every raw `RESULT` line (`probe/raw/`, never
+merged): branch `cl-derive-scaling-probe` at 9ad22680f10c6c512b7ac8ad28568b227af81075. Clean = uninstrumented wall s;
+shares come from instrumented runs (~2x slower). Repeat runs of one case differ by up to 2x (stack K=6: 4.6 and 8.3 s).
 
 ### What grows
 
@@ -72,8 +72,10 @@ Per component of k ≥ 2 coupled axes, `_couplings` tries a certified atlas of t
 support, or `pins(1,..,1)` is not the sum of the face pins); (2) `explore` exhausts `PARAMETRIC_REGION_BUDGET` (256,
 512 with floated inits); (3) `AtlasUncertified` with floated inits (held inits: it propagates and the derivation
 fails); (4) no `Envelope` renders the regional map; (5) the desiderata moved a solution off the atlas (`_off_atlas`).
-Sampling costs `_rays(k, (1, 2, 4))` interior rays with 2k neighbours each, plus boundary and joint rays: 27 / 145
-solves at k = 2 / 3 (counted), 635 / 2501 at k = 4 / 5 (by `_rays`' formula). Neighbours are 79-84 %. Each solve is an
+Sampling costs `_rays(k, (1, 2, 4))` interior rays (5 / 19 / 65 / 211 at k = 2-5) with 2k neighbours each, plus the
+`_rays(k, (0, 1, 2))` boundary rays not already sampled (2 / 12 / 50 / 180): 27 / 145 / 635 / 2501 solves, counted by
+`_rays`, not measured. A variable coupled in several groups adds `_rays(n, (1, 2))` joint rays over their n axes
+(3 / 7 / 15 / 31). Neighbours are 79-84 %. Each solve is an
 LP and a whole-graph evaluation on a `Graph.along` copy. Every measured fallback is (2); the explorer defect behind it
 is todo "Symbolic explorer".
 
@@ -106,47 +108,56 @@ the LP, stream fixed point and whole-graph analyses stay global. Most of its reu
 ### (c) Persistent derivation cache
 
 - **Key**: canonical graph (ops with kind, exact attrs, operand positions, dims, params, streams, names), assumptions,
-  optimizer descriptor, `init_independent_of`, `init`; unkeyable means uncached.
-- **Manifest** (recorded on a miss; hit iff every entry's live hash matches):
-  - code run (`sys.monitoring` PY_START), with nested constants; a changed method name read anywhere misses (overrides);
-  - every module or class attribute loaded, hashed by **content** (deep, so in-place mutation and registry additions
-    from any module miss), not identity;
-  - classes whose instances are in the value, and code from `<string>` (dataclass / namedtuple methods): their
-    definitions;
-  - environment: every `os.environ` key the engine reads (today `TE_CORE_LOG`), platform, arch, `sys.flags.optimize`,
-    `PYTHONHASHSEED`; versions of every module in `sys.modules`, the verified core library's hash, HiGHS version and
-    thread count;
-  - any file outside `tensor_engine/` that derivation reads (formal-generated data, rule JSON).
-  The derive path reads no clock (`validate.py`'s worker timeouts use `time.monotonic`, outside `derive`); budgets
-  count work. A patched engine global or a non-default engine `ContextVar` bypasses the cache.
+  optimizer descriptor, `init_independent_of`, `init`; unkeyable means uncached. Only successful derivations are
+  stored; a failure (`AtlasUncertified`, infeasible, `RecursionError`, memory) never is. A key holds several manifests
+  (one per environment that derived it); a hit needs one to match in full.
+- **Manifest** (recorded on a miss; anything a channel cannot hash, such as a closure, a torch module or a
+  `ContextVar`, makes the entry miss, never skipped):
+  - code run (`sys.monitoring` PY_START) with nested constants; a changed method name read anywhere misses (overrides);
+  - every module or class attribute loaded, hashed by content (deep: in-place mutation and registry additions from any
+    module miss);
+  - definitions of classes whose instances are in the value, and of `<string>` code (dataclass / namedtuple methods);
+  - every file the derive path opens, wherever it lives (`sys.addaudithook` "open"; inside `tensor_engine/` too: rule
+    JSON, generated data, the core library);
+  - interpreter (version, implementation, bytecode magic), platform, arch, `sys.flags.optimize`, `PYTHONHASHSEED`,
+    every `os.environ` key read (today `TE_CORE_LOG`), versions of every module in `sys.modules`, HiGHS version and
+    threads;
+  - float paths: the BLAS library and thread count, and the CPU dispatch level torch and numpy report.
+  Assumed, and tested only by the gate below: no ordering by `id()` or address on the derive path (a lint forbids
+  `id()` there outside memo keys; identity-hashed set iteration is not linted). The derive path reads no clock
+  (`validate.py`'s worker timeouts use `time.monotonic`, outside `derive`). A patched engine global or a non-default
+  engine `ContextVar` bypasses the cache.
 - **Value**: a non-executable canonical encoding of the `Derivation` (no pickle), decoded by a closed type table.
-  Entries in the shared R2 store are written only by CI and signed; readers verify the signature.
-- **Privacy**: a user's graph is never uploaded. The shared store holds only the repository's own models; a user's
-  cache is local unless they opt in.
-- **Acceptance gate** (both must pass before the cache is used by any test):
-  1. history replay: over the 150 engine commits measured below, every derivation whose manifest hits at a commit is
-     re-derived fresh there and must be byte-identical;
-  2. mutation testing: each engine function body and module constant is mutated in turn; a manifest hit under a
-     mutation must re-derive byte-identically.
+  Shared R2 entries are written only by CI and signed; readers verify the signature.
+- **Privacy**: lookup is local by default. A shared-store lookup for a model outside the repository is opt-in, since
+  even the key hash identifies the model; a user's graph is never uploaded.
+- **Acceptance gate** (before any test uses the cache):
+  1. history replay over the 142 commits of the measured window that touch `tensor_engine/`, `formal/` or packaging:
+     every derivation whose manifest hits at a commit is re-derived there in a fresh process and must be
+     byte-identical;
+  2. mutation testing: mutants sampled only in what a derivation's manifest does not record (a recorded one always
+     misses), from 9,203 engine functions and 4,122 module-level assignments (a grid derivation runs 1,500-2,300
+     functions); 200 (mutant, derivation) pairs at grid cost (~16 s: 50 CPU-min / 185) is ~1 CPU-h, and every one
+     must re-derive byte-identically.
   Release verification runs `--no-cache` and fails on any difference.
-- **Measured hit rate** (`probe/hitrate.py`, 323 first-parent master commits 2026-11-22..2808cff; commits touching
-  `formal/`, a non-`.py` engine file or packaging invalidate everything; 42 such, 100 touching engine `.py`):
-  - 25 grid graphs: valid after 64-65 % of commits; of the 100 engine `.py` commits, 71 invalidate all, 5 some.
-  - replicas, recorded separately (DeepSeek-V4.1 Adam, Kimi K3 1 KDA HyperP): valid after 63 %; 78 and 77 of the
-    100 engine `.py` commits invalidate them.
+- **Measured hit rate**, an upper bound: the static probe (`probe/hitrate.py`) sees code and module-level names, not
+  module versions, contents, environment or data files. 323 first-parent master commits 2026-11-22..2808cff; commits
+  touching `formal/`, a non-`.py` engine file or packaging (42) invalidate everything; 100 touch engine `.py`.
+  - 25 grid graphs: valid after 64-65 % of commits; of the 100, 71 invalidate all, 5 some.
+  - 2 replicas (DeepSeek-V4.1 Adam, Kimi K3 1 KDA HyperP): 63 %; 78 and 77 of the 100 invalidate them.
 
 ### (d) Test policy and projection
 
 Per change, goldens compare and only manifest misses re-derive; rule-patching tests bypass. Trains run `--no-cache`
 plus the gate. Suite today ~2,670 CPU-min (`tests/file_times.json`), ≥ 510 derivation-bound (replicas 246, grids 74,
 behaviour 20, conformance ~170). At 10x the models: ~7,260; with (c), re-deriving 37 % of the replicas' 2,460 and 35 % of the
-other 2,640: ~4,000 (1.5x today). (a)'s gains are unmeasured until built.
+other 2,640: ~4,000 at best (1.5x today; the rates are upper bounds). (a)'s gains are unmeasured until built.
 
 ### Ranking (value per effort)
 
 | item | value | size |
 |---|---|---|
-| (c) cache with its gate | 63-65 % of derivations skipped per master commit; a seen model free | M |
+| (c) cache with its gate | up to 63-65 % of derivations skipped per master commit; a seen model free | M |
 | (a)2 content-keyed memo | ~10 % of DeepSeek, more on equal layers | S |
 | (a)4 case-split LP reuse | Kimi K3's 47 % in HiGHS | S-M |
 | (a)1 certificate pieces | 79-84 % of a sampled component's solves | S |
