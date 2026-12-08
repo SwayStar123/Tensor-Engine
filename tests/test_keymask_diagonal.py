@@ -219,12 +219,13 @@ def test_the_restriction_is_attained_only_where_derived(make, restricted):
     assert table[RESTRICTION._replace(source="keymask_hidden_diagonal")][0] == "lower"
 
 
-@pytest.mark.parametrize("ids, gram_stated", [(True, False), (False, True)])
-def test_a_dense_inputs_gram_is_a_stated_premise(ids, gram_stated):
-    """The hidden diagonal over a fixed-size dense input reads its Gram Theta(1) (`overlap.gram`), which data with
-    orthogonal positions breaks: `GRAM_ACROSS_POSITIONS` is stated there; a lookup's ids derive it."""
-    d = derive_for(self_masked_attention("blocks", ids, grown=ids), ADAM)
-    assert (GRAM_ACROSS_POSITIONS in d.stated) == gram_stated
+@pytest.mark.parametrize("mode, ids, stated", [("blocks", True, True), ("blocks", False, True), ("window", True, False)])
+def test_a_hidden_diagonal_states_its_maps_law_and_gram(mode, ids, stated):
+    """The hidden diagonal's P (`overlap.gram`: a dense input's Gram Theta(1), which orthogonal positions break; a
+    lookup's ids at an i.i.d. table, which an orthogonal init breaks) rests on `GRAM_ACROSS_POSITIONS`, stated where
+    the mask hides the diagonal; a window hiding none states nothing of it."""
+    d = derive_for(self_masked_attention(mode, ids, grown=ids), ADAM)
+    assert (GRAM_ACROSS_POSITIONS in d.stated) == stated
 
 
 @requires_lean

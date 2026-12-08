@@ -18,8 +18,8 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector); where it alone hides a self-contraction's diagonal, x + P^1/2
-(claims.KEYMASK_HIDDEN_DIAGONAL, `hidden_diagonal`). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
-causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
+(claims.KEYMASK_HIDDEN_DIAGONAL, `hidden_diagonal`). The visible counts, the keys each query sees
+(claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
 softmax / attend rules read (their ``keys`` / ``queries``, `base.visible_counts`), and what the contraction behind
 the mask sums its backward over when the mask's output is read (the masked entries' score gradient is zero;
 `base.read_pairs`). A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
@@ -140,8 +140,8 @@ class Keymask(Primitive):
     def own_stated(self, op, assumptions=None):
         if op.attrs["mode"] == "topk":
             return self.assumes                 # both are about the top-k selection
-        # a dense input's Gram read Theta(1) (`overlap.gram`): orthogonal positions would leave the 1/d floor
-        return (provenance.GRAM_ACROSS_POSITIONS,) if _dense_gram(op) else ()
+        # its maps' law and its input's Gram magnitude (`overlap.gram`) are stated, not derived
+        return (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op) is not None else ()
 
     def post_solve_premises(self, op, d, readers):
         if op.attrs["mode"] != "topk":
@@ -463,12 +463,6 @@ def hidden_diagonal(op: Op) -> Mono | None:
     claims.CONTRACT_SELF_DIAGONAL); None where it hides none or the Gram is underived."""
     pairs = _hiding(op)
     return None if pairs is None else _gram(pairs)
-
-
-def _dense_gram(op: Op) -> bool:
-    """Whether ``op``'s hidden-diagonal reading rests on a dense input's Gram (not a lookup's ids)."""
-    pairs = _hiding(op)
-    return pairs is not None and producer(pairs.inputs[0], Role.LOOKUP) is None and _gram(pairs) is not None
 
 
 def keeps_input_scale(op: Op, assumptions) -> bool:

@@ -894,8 +894,11 @@ GRAM_ACROSS_POSITIONS = Stated(
     "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
     "values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
-    "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal reads P = Theta(1) from "
-    "a dense input's Gram (`keymask.hidden_diagonal`)")
+    "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal (`keymask.hidden_diagonal`) "
+    "reads its pair-averaged P from the maps' input: Theta(1) for a dense input's Gram, max(pi, 1 / width) for a "
+    "lookup's ids; it rests on fresh maps (`linear.overlap_carry`: no zero-init, pretrained, tied, grouped or traced "
+    "non-normal weight), the last one's entries uncorrelated with equal variance, a lookup's i.i.d. at the runtime "
+    "law (Gaussian or uniform: an orthogonal table's are dependent)")
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",

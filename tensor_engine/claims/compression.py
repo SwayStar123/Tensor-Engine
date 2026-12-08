@@ -219,8 +219,9 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
     name="keymask_hidden_diagonal",
     bounds=Bounds.LOWER,
     used_by=("the keymask primitive's forward where it alone hides every query's own position from a "
-             "self-contraction of a fresh map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores "
-             "are the off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL)"),
+             "self-contraction of a map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores are the "
+             "off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL); the maps' law and "
+             "P's magnitude are the stated provenance.GRAM_ACROSS_POSITIONS"),
     statement=("The executed scores S = Ops.contract factor a a of a = Ops.linear m W x (rows of a fresh map; a "
                "lookup is the map of one-hot ids), q != k, given the inputs x. (1) Any W with E[W_ci W_c'j] = sigma^2 "
                "delta_cc' delta_ij: E[S_qk] = factor d m^2 sigma^2 <x_q, x_k>, and E[S_qk^2] |x_q|^2 |x_k|^2 >= "
@@ -229,11 +230,15 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
                "E[C^2]^1/2 over the pairs (P >= E[C^2]). A lookup, all entries of W independent, E W^2 = sigma^2: "
                "(2) distinct ids, mean 0: E[S_tt] = factor m^2 d sigma^2 and E[S_qk^2] = factor^2 m^4 d sigma^4 = "
                "E[S_qq] E[S_kk] / d; (3) one id, E W^4 = mu4: E[S_qk^2] = factor^2 m^4 (d mu4 + d (d - 1) sigma^4) = "
-               "E[S_qq]^2 (1 + (kappa - 1) / d), kappa = mu4 / sigma^4. Not in Lean: the mean over pairs colliding with "
-               "chance pi, E[S_qk^2] = P E[S_qq]^2, P = pi (1 + (kappa - 1) / d) + (1 - pi) / d = Theta(pi + 1/d) for "
-               "an init law of fixed kurtosis (total expectation over (2) and (3)). A dense input's upper side is Cauchy-Schwarz |S_qk| <= sqrt(S_qq S_kk) "
+               "E[S_qq]^2 (1 + (kappa - 1) / d), kappa = mu4 / sigma^4. Lean proves these per pair (q, k) and "
+               "for one map of given inputs (earlier maps make the inputs). Not proved, stated "
+               "(provenance.GRAM_ACROSS_POSITIONS): the pair-averaged P the engine reads and its magnitude, a dense "
+               "input's Gram Theta(1) and a lookup's P = pi (1 + (kappa - 1) / d) + (1 - pi) / d = Theta(pi + 1/d) "
+               "over pairs colliding with chance pi (total expectation over (2) and (3), at an init law of fixed "
+               "kurtosis). A dense input's upper side is Cauchy-Schwarz |S_qk| <= sqrt(S_qq S_kk) "
                "(contract_self_diagonal). Exponent reading: x + overlap, overlap the exponent of P^1/2 "
-               "(`overlap.gram`), a lower bound (exact for a lookup)."),
+               "(`overlap.gram`), a lower bound (exact for a lookup); its Lean identity is only N^x N^overlap = "
+               "N^(x + overlap)."),
     terms=((("x", F(1)), ("overlap", F(1))),),
     lean_identity=f"""
 (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
