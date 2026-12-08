@@ -4,13 +4,13 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, CROSS_ENTROPY, Graph, derive_for, parameterize
+from tensor_engine import ADAM, CROSS_ENTROPY, Assumptions, Graph, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.solve import evaluate_resolved, unattained_paths
+from tensor_engine.solve import evaluate_resolved, resolve_assumptions, unattained_paths
 
 
 @pytest.mark.parametrize("act, how, weak", [("gelu_tanh", "upper_only", {"W_in", "W_h1"}),
@@ -92,7 +92,8 @@ def test_unattained_paths_skip_what_no_gradient_reaches(zero_init):
     W_in keeps its lr and eps."""
     g = _readout(zero_init)
     d = derive_for(g, ADAM)
-    paths = unattained_paths(g, d.assumptions, {"W_out"} if zero_init else set())
+    # on the whole graph, its assumptions resolved there (`d`'s are its stepped graph's, W_dead pruned)
+    paths = unattained_paths(g, resolve_assumptions(g, Assumptions()), {"W_out"} if zero_init else set())
     weak = {"W_in"} if zero_init else set()
     assert paths.weak == paths.unwitnessed == weak
     assert {t.name for t in paths.tensors} == {t.name for t in paths.unreached} == ({"x", "h", "W_in"} if zero_init
