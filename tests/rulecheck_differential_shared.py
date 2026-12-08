@@ -648,9 +648,10 @@ def _name(name: str) -> str:
     return quote(name, safe="")
 
 
-def _assumption_fields(a: Assumptions, op=None) -> dict:
-    """``op``'s own coherent entry is read off ``op``, as its rules read it: a recorded call's assumptions may hold
-    another copy of it (the corpus snapshots the op alone), which an attribute witness leaves unmutated."""
+def _assumption_fields(a: Assumptions, op) -> dict:
+    """The queried ``op``'s own coherent entry is read off ``op``, as its rules read it: a recorded call's assumptions
+    may hold another copy of it (the corpus snapshots the op alone), which an attribute witness leaves unmutated.
+    ``op`` is None only for an op-free helper query."""
     ic = "_" if a.init_coherent is None else "|".join(
         f"{_name(t.name)}>" + ";".join(
             f"{_name(d.name)}~{_m(d.size)}"
@@ -1358,7 +1359,7 @@ def _helper_queries(queries: dict) -> None:
         for alignment in ("aligned", "independent"):
             for beta in ("1", "1/2", "0"):
                 a = Assumptions(activation_alignment=alignment, value_independence=beta)
-                queries[_query("value_change_gains", {"size": _o(size), **_assumption_fields(a)})] = _expect(
+                queries[_query("value_change_gains", {"size": _o(size), **_assumption_fields(a, None)})] = _expect(
                     rules.value_change_gains, size, a)
     for fi in sizes:
         for fo in sizes:
@@ -1704,7 +1705,7 @@ def _regime_evaluator_query(xs, saturates: bool):
     graph = Graph()
     dim = graph.dim("hidden", width=1)
     op = graph.act(graph.input("x", dim), "relu").producer
-    fields = {**_op_fields(op, Assumptions()), **_assumption_fields(Assumptions()), "xs": _l(xs),
+    fields = {**_op_fields(op, Assumptions()), **_assumption_fields(Assumptions(), op), "xs": _l(xs),
               "saturates": "1" if saturates else "0"}
     ctx = _Context(Assumptions())
     rule_set = RuleSet("regime_probe", Regime(0, "input", saturates, Input(1)), NOTHING, ())

@@ -54,6 +54,10 @@ RSS_RESET = pytest.StashKey[bool]()
 CLEAR_REFS = Path("/proc/self/clear_refs")
 PEAK_RSS = "unit_peak_rss_gb"
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
+WORKERS = 14                # the suite command's `-n` on its reference box, an xlarge (16 vCPU, 32 GB)
+REFERENCE_GIB = 32e9 / 2**30
+MARGIN_GIB = 1.5            # `--memory-budget`'s Linux default: MemTotal less this
+SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
 PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("--deselect", "deselect"), ("--lf", "lf"),
@@ -313,12 +317,19 @@ def file_weights(files):
     return {file: times.get(file, default) for file in files}
 
 
+def next_unit(queue, weights, peak, others, mine, budget):
+    """`Budgeted`'s choice for a worker holding ``mine`` GiB beside the other workers' ``others``: the longest queued
+    unit whose peak fits the budget (beside nothing, any unit fits), or None."""
+    fits = [unit for unit in queue if not others or others + max(mine, peak(unit)) <= budget]
+    return min(fits, key=lambda unit: (-weights[unit], unit), default=None)
+
+
 def memory_plan(config):
     """The budget in GiB and the recorded peaks (`file_memory.json`)."""
     if MEMORY_PLAN not in config.stash:
         budget = config.getvalue("memory_budget")
         if budget is None:
-            budget = proc_gib("/proc/meminfo", "MemTotal:") - 1.5
+            budget = proc_gib("/proc/meminfo", "MemTotal:") - MARGIN_GIB
         config.stash[MEMORY_PLAN] = budget, json.loads(FILE_MEMORY.read_text())
     return config.stash[MEMORY_PLAN]
 
@@ -359,10 +370,10 @@ def pytest_xdist_make_scheduler(config, log):
             self._plan()
             others = math.fsum(self._load(other) for other in self.assigned_work if other is not node)
             mine = self._load(node)
-            fits = [scope for scope in self.workqueue
-                    if not others or others + max(mine, self.peaks.get(scope, self.default_peak)) <= self.budget]
-            if fits:
-                self.workqueue.move_to_end(min(fits, key=lambda scope: (-self.weights[scope], scope)), last=False)
+            scope = next_unit(self.workqueue, self.weights, lambda unit: self.peaks.get(unit, self.default_peak),
+                              others, mine, self.budget)
+            if scope is not None:
+                self.workqueue.move_to_end(scope, last=False)
                 super()._assign_work_unit(node)
                 return
             pending = {other: self._pending_of(work) for other, work in self.assigned_work.items()}
