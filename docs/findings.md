@@ -25,9 +25,6 @@ Copies are not independent uses: a weight applied along a copy axis, a broadcast
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
 without a key axis is read and executed differently. Five live under-statements, found by the fuzzer ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
 
-MSE with `features="mean"` seeds the loss gradient two ways: `validate._seeded` at a feature mean of 1 at the base,
-`objectives.at_shape` at an absolute one, a factor-V mismatch (master's too); open.
-
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.
 Numeric error bounds, including unconditional activation Lipschitz multipliers, are not certified

@@ -119,10 +119,13 @@ def headNorm (name : String) (i : Nat) : GOp :=
     parameter, size d_model, init and step depth^-1), multiplier 1. -/
 def residual (name step : String) (i j : Nat) : GOp :=
   { op := { kind := "residual", fn := "-", paramName := some step, paramFanOut := width 1, normKind := "-",
-            depth := some (depth 1), normalized := true,
+            depth := some (depth 1), normalized := true, keepsForwardDirection := true,
             inputSizes := [width 1, width 1], outputSize := width 1, outputName := name },
     inputs := [i, j], p := some { sigma := some (depth (-1)), mu := some (depth (-1)), grown := some (depth (-1)) },
     ctx := { assumptions, factor := some Exp.one, exact := some Exp.one }, stream := some "stream" }
+
+/-- `g` keeping an init-direction change out of `shared`, as Python's `keeps_forward_direction` reads it. -/
+def keeps (g : GOp) : GOp := { g with op := { g.op with keepsForwardDirection := true } }
 
 /-- Tensors: 0 tokens, then embed, embed_norm, stream, W_q, W_k, W_v, q_norm, k_norm, scores, probs, attn, merge,
     W_o, res_attn_norm, res_attn, W_up, act, W_down, res_mlp_norm, res_mlp, unembed, logit_scale. -/
@@ -130,7 +133,7 @@ def ops : List GOp :=
   let a := assumptions
   [linear a "embed" 0 Exp.one (width 1) Exp.one Exp.one,
    normNoGain a "embed_norm" 1 (width 1),
-   stream a "stream" 2,
+   keeps (stream a "stream" 2),
    linear a "W_q" 3 (width 1) (width 1) (width (-1/2)) (width (-1)),
    linear a "W_k" 3 (width 1) (width 1) (width (-1/2)) (width (-1)),
    linear a "W_v" 3 (width 1) (width 1) (width (-1/2)) (width (-1)),
@@ -141,7 +144,7 @@ def ops : List GOp :=
    plain a "softmax" "probs" [9] (keys := some Exp.one),
    -- attend: `inputSizes` are the op's inputs (weights, values); `inputs` adds the logits operand (`rules.operands`)
    { plain a "attend" "attn" [10, 6] (keys := some Exp.one) (queries := some Exp.one) with inputs := [10, 6, 9] },
-   plain a "reshape" "merge" [11],
+   keeps (plain a "reshape" "merge" [11]),
    linear a "W_o" 12 (width 1) (width 1) (width (-1/2)) (width (-1)),
    normNoGain a "res_attn_norm" 13 (width 1),
    residual "res_attn" "step_attn" 3 14,

@@ -90,7 +90,7 @@ def test_module_conformance_loss_is_not_rank_one_across_rows(objective):
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
     recorder = _ModuleRecorder(graph, traced)
     recorder.run(*inputs)
-    recorder.loss(roles_at, _HeldObjective(traced.graph, traced.graph.return_inputs[0], 1.0, 0), {}).backward()
+    recorder.loss(roles_at, _HeldObjective(traced.graph, traced.graph.return_inputs[0], 0), {}).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) == 4
 
 

@@ -211,7 +211,7 @@ def _few(case: str = "written_whole", optimizer: str = "sgd", half_width: float 
          fresh_wide: bool = False):
     """`_predict` on a few of the latent's draw groups (2 scramblings: an interval of t_1 standard errors, which a
     relative standard error up to 1 keeps within the default ``half_width``); ``fresh_wide``: every fresh reading
-    infinitely wide, doubled once to its `MAX_POINTS`."""
+    infinitely wide, read once more at its `MAX_POINTS`."""
     quadrature, reads = latent._quadrature, []
 
     def widened(replicas):

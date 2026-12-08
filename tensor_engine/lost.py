@@ -24,10 +24,11 @@ class Lost:
     own_only: bool = False  # only the gradient's own row probes are derived
     stored: bool = False  # rows are individual stored entries in one common feature direction
     flat: bool = False    # whole-tensor probe only, after normalising independently within growing groups
+    opaque: bool = False  # only the removed mean square is derived: no map may transport or read the directions
 
     @property
     def empty(self) -> bool:
-        return not self.keys
+        return not self.keys and not self.opaque
 
     @property
     def removed_ms(self) -> float:

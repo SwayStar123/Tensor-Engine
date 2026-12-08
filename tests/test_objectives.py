@@ -263,35 +263,34 @@ def _models(objective, ratio=4.0, zero=False):
 
 
 def test_finite_execution_binds_the_law_and_seed():
-    """`mean_loss` is the declared law times the seed at the shape: MSE's squared error over n / n0 = 4, its gradient
-    zero at zero predictions and targets, where cross-entropy's is not; an undeclared law raises."""
+    """`mean_loss` is the declared law times the seed at the executed shape, as torch reduces: MSE's squared error over
+    its n = 32 features, its gradient zero at zero predictions and targets, where cross-entropy's is not; an undeclared
+    law raises."""
     mean, total, ce = _models(MSE, zero=True), _models(Objective("mse", "sum", "mean", "mean"), zero=True), \
         _models(CROSS_ENTROPY, zero=True)
     x = torch.randn(2, 1, 8)
     targets = torch.zeros(2, 1, 32)
     (y,), records = mean(None, inputs={"x": x}, record=True, retain_grad=True)
-    loss = validate.mean_loss(mean.graph, [y], targets, 2, mean.shape.ratios)
-    torch.testing.assert_close(loss, (y - targets).square().sum() / 2 / 4)
+    loss = validate.mean_loss(mean.graph, [y], targets, 2)
+    torch.testing.assert_close(loss, torch.nn.functional.mse_loss(y, targets))
     loss.backward()
     assert not y.grad.any()
     (y_ce,), _ = ce(None, inputs={"x": x})
     y_ce.retain_grad()
-    validate.mean_loss(ce.graph, [y_ce], torch.zeros(2, 1).long(), 2, ce.shape.ratios).backward()
+    validate.mean_loss(ce.graph, [y_ce], torch.zeros(2, 1).long(), 2).backward()
     assert y_ce.grad.abs().sum() > 0
     (y_sum,), _ = total(None, inputs={"x": x})
-    torch.testing.assert_close(validate.mean_loss(total.graph, [y_sum], targets + 1, 2, total.shape.ratios),
-                               4 * validate.mean_loss(mean.graph, [y], targets + 1, 2, mean.shape.ratios))
-    with pytest.raises(ValueError, match="pass the run's axis ratios"):
-        validate.mean_loss(mean.graph, [y], targets, 2)
+    torch.testing.assert_close(validate.mean_loss(total.graph, [y_sum], targets + 1, 2),
+                               32 * validate.mean_loss(mean.graph, [y], targets + 1, 2))
     with pytest.raises(ValueError, match="a squared error's targets"):
-        validate.mean_loss(mean.graph, [y], targets[..., :1], 2, mean.shape.ratios)
+        validate.mean_loss(mean.graph, [y], targets[..., :1], 2)
     undeclared = _hand_built(Objective(features="sum"))
     with pytest.raises(ValueError, match="law is undeclared"):
-        validate.mean_loss(undeclared, [y], targets, 2, mean.shape.ratios)
+        validate.mean_loss(undeclared, [y], targets, 2)
 
 
 def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
-    """`measure_signals_batched` and `finite_trace` (MSE) run on the mean boundary as the sum's over n / n0 = 4."""
+    """`measure_signals_batched` and `finite_trace` (MSE) run on the mean boundary as the sum's over its n = 32."""
     signals, traces = {}, {}
     targets = torch.randn(2, 1, 32, generator=torch.Generator().manual_seed(1))
     for features in ("mean", "sum"):
@@ -304,10 +303,10 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
     assert signals["sum"].keys() == signals["mean"].keys() and any(map(len, signals["sum"].values()))
     for name, layers in signals["sum"].items():
         for mean, total in zip(signals["mean"][name], layers, strict=True):
-            np.testing.assert_allclose(mean, total / 4, rtol=1e-9, atol=0, err_msg=name)
+            np.testing.assert_allclose(mean, total / 32, rtol=1e-9, atol=0, err_msg=name)
     assert traces["sum"]["grads"][0]
     for key, total in traces["sum"]["grads"][0].items():
-        torch.testing.assert_close(traces["mean"]["grads"][0][key], total / 4)
+        torch.testing.assert_close(traces["mean"]["grads"][0][key], total / 32)
 
 
 def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
@@ -503,7 +502,7 @@ def test_the_module_loss_seeds_a_batch_sum():
         graph = _hand_built(CROSS_ENTROPY)
         auxiliary = graph.linear(graph.input("z", graph.dims["in"], encoding="dense"), graph.dim("aux"), "W_aux")
         graph.loss(auxiliary, Objective("value", "sum", "mean", reduction))
-        held[reduction] = validate._HeldObjective(graph, auxiliary, 1.0, 0)(torch.ones(3, 2, 5), 1, 3)
+        held[reduction] = validate._HeldObjective(graph, auxiliary, 0)(torch.ones(3, 2, 5), 1, 3)
     torch.testing.assert_close(held["sum"], 3 * held["mean"])
 
 

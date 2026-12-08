@@ -1,7 +1,7 @@
 """Statistics over the batch (BatchNorm in training, an l2 norm over the batch): the derivation states the examples'
 coupling exactly where a norm's statistic sums over the batch, the batch rules carry it, the constants that read the
 statistic refuse, and the width exponents hold on the user's module (`validate.module_conformance`)."""
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -398,7 +398,7 @@ def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
     model = build(16).double()
     (x,) = example(model)
     grads = {}
-    probe = _HeldObjective(SimpleNamespace(objectives={"y": SimpleNamespace(law=None)}), "y", 1.0, 0)
+    probe = _HeldObjective(SimpleNamespace(objectives={"y": Objective()}), "y", 0)
     for name, loss in (("sum", torch.sum), ("module", lambda y: probe(y.unsqueeze(1), 1, 1))):
         model.zero_grad()
         loss(model(x.double())).backward()

@@ -170,6 +170,19 @@ def _sweep(heads):
     return predict(graph, ADAM, {"vocab": 16, "d": 32, "h": heads}, {"width": 1.0}, 2, 4)
 
 
+def _opaque_sweep(kind):
+    """A norm of ``kind`` over a sum of sigmoid rows (nonzero mean): LayerNorm's centred directions are underived
+    (`Lost.opaque`), refused at the sum, which transports lost directions; RMSNorm's are derived."""
+    from tests.step_constants_cases import predict
+    graph = Graph()
+    vocab, d = graph.dim("vocab"), graph.dim("d", width=1)
+    parts = (graph.act(graph.linear(graph.input(f"tokens{i}", vocab), d, f"embed{i}"), "sigmoid", name=f"s{i}")
+             for i in range(2))
+    graph.loss(graph.linear(graph.norm(graph.add(*parts, "sum"), "ln", kind=kind, gain=False), vocab, "head"),
+               CROSS_ENTROPY)
+    return predict(graph, ADAM, {"vocab": 16, "d": 32}, {"width": 1.0}, 2, 4)
+
+
 def _fixed_lost(mismatched):
     """A whole-row coefficient lifted into a fixed sum's stored coordinates, refused where its deficit does not
     match."""
@@ -236,5 +249,6 @@ PLANTS = {
     "tensor_engine.step_constants:summand_gradients": guards(_summands, (False,), [(True,)],
                                                               raises=UnsupportedFirstStepError),
     "tensor_engine.step_constants:_compose.<locals>.sweep": guards(_sweep, (4,), [(65,)],
-                                                                    raises=UnsupportedFirstStepError),
+                                                                    raises=UnsupportedFirstStepError)
+    + guards(_opaque_sweep, ("rms",), [("layer",)], raises=UnsupportedFirstStepError),
 }

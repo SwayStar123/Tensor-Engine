@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, trace
+from tensor_engine import ADAM, SGD, Mono, Objective, derive_for, parameterize, trace
 from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, Coherence
 from tensor_engine.bound_types import change_type
 from tensor_engine.bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds
@@ -231,7 +231,7 @@ def test_the_module_loss_drops_minus_infinity_entries_and_propagates_nan():
     roles = ("batch", "pos", "feat")
     x = torch.randn(2, 3, 4, dtype=torch.float64, requires_grad=True)
     masked = torch.where(torch.arange(4) == 1, float("-inf"), x)
-    probe = _HeldObjective(SimpleNamespace(objectives={"y": SimpleNamespace(law=None)}), "y", 1.0, 0)
+    probe = _HeldObjective(SimpleNamespace(objectives={"y": Objective()}), "y", 0)
     loss = probe(masked, 1, 2)
     loss.backward()
     expected = (torch.where(torch.arange(4) == 1, 0, x) * _cotangent(x.shape, roles, 0)).sum()

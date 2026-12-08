@@ -101,7 +101,7 @@ def measured(optimizer, axis: str = "width") -> Mean:
             inputs = _inputs(graph, shape, batch, seq)
             targets = torch.randint(0, _classes(graph, shape), (batch, seq))
             logits, before = model(None, record=True, inputs=inputs)
-            mean_loss(graph, logits, targets, batch, shape.ratios).backward()
+            mean_loss(graph, logits, targets, batch).backward()
             _own_step(groups, "W_logits")
             with torch.no_grad():
                 _, after = model(None, record=True, inputs=inputs)

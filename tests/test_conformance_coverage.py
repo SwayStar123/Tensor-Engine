@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine import ADAM, Mono, Objective, derive_for, parameterize
 from tensor_engine import calculus, finite_width, validate
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
@@ -283,8 +283,8 @@ def _signal(body, w=1.0):
     returned = (returned[0] if isinstance(returned, (list, tuple)) else returned).name
     with HeldSelection() as held:
         found = _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
-                                 {"w"}, _HeldObjective(SimpleNamespace(objectives={"y": SimpleNamespace(law=None)}),
-                                                       "y", 1.0, 0), {})      # the probe of an undeclared objective
+                                 {"w"}, _HeldObjective(SimpleNamespace(objectives={"y": Objective()}), "y", 0),
+                                 {})      # the probe of an undeclared objective
     return None if found is None else found["w"]
 
 

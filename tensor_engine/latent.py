@@ -233,7 +233,8 @@ def fixed_lost(op, g: Stat, value: np.ndarray, sc: StepContext) -> Stat:
     from .primitives.base import UnsupportedFirstStepError
 
     norm = np.linalg.norm(value)
-    if moments.psi.shape[1:] == (1, 1) and norm and not moments.own_only and lost.supported(len(value)):
+    if (not moments.opaque and moments.psi.shape[1:] == (1, 1) and norm and not moments.own_only
+            and lost.supported(len(value))):
         one = np.ones((1, 1))
         cross, square = lost.row_terms(moments, one)
         deficit = (2 * cross - square).item() / len(value)
@@ -504,8 +505,8 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     """The composition conditioned on the latent, its laws mixed over every draw and each gain's relative interval
     half-width over the scramblings (`_quadrature`): (composition, laws, errors). ``compose(latent)``: one composition
     (`step_constants`). The points double on pilot scramblings until every error is within `PILOT` of `HALF_WIDTH`;
-    the laws and errors are then read on as many fresh ones (the stopping rule biases its own errors low), doubling
-    the points on fresh ones again while an error exceeds `HALF_WIDTH`, refused at `MAX_POINTS`."""
+    the laws and errors are then read on as many fresh ones (the stopping rule biases its own errors low). A fresh
+    reading above `HALF_WIDTH` is a new pilot: its errors set the points (`_resized`), read once on fresh ones."""
     import torch
     threads = torch.get_num_threads()
     torch.set_num_threads(1)                # the executed ops are tiny: a thread pool only adds its overhead
@@ -526,15 +527,11 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
             if _within(errors, PILOT * HALF_WIDTH) or points >= MAX_POINTS:
                 break
             points *= 2
-        seeds = REPLICAS if _within(errors) else None
-        while seeds is not None:
-            replicas, extend = _drawn(latent, range(seeds, seeds + REPLICAS), compose)
-            draws = [c for _, c in extend(replicas, points)]
-            held, laws, errors = _quadrature(replicas)
-            if _within(errors) or points >= MAX_POINTS:
-                break
-            seeds += REPLICAS
-            points *= 2
+        if _within(errors):
+            draws, held, laws, errors = _fresh(latent, REPLICAS, points, compose)
+            if not _within(errors) and points < MAX_POINTS:
+                points = _resized(points, errors)
+                draws, held, laws, errors = _fresh(latent, 2 * REPLICAS, points, compose)
     finally:
         torch.set_num_threads(threads)
     if not _within(errors):
@@ -565,6 +562,22 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
                 for name, values in first.backward.items()}
     composed = replace(first, forward=forward, backward=backward, entries=entries, loss_ms=mean(lambda c: c.loss_ms))
     return composed, laws, errors
+
+
+def _fresh(latent, start: int, points: int, compose: Callable) -> tuple:
+    """`REPLICAS` scramblings from seed ``start`` at ``points`` groups each: (draws, *`_quadrature`)."""
+    replicas, extend = _drawn(latent, range(start, start + REPLICAS), compose)
+    draws = [c for _, c in extend(replicas, points)]
+    return (draws, *_quadrature(replicas))
+
+
+def _resized(points: int, errors: dict) -> int:
+    """The points that bring the widest of ``errors`` (read at ``points``) within `PILOT` of `HALF_WIDTH`, a half-width
+    falling as the root of the points: doublings of ``points``, at most `MAX_POINTS` (a NaN or infinite one's)."""
+    ratio = max(e / (PILOT * HALF_WIDTH) for e in errors.values())
+    if not math.isfinite(ratio):
+        return MAX_POINTS
+    return min(MAX_POINTS, points * 2 ** max(1, math.ceil(math.log2(ratio ** 2))))
 
 
 def _within(errors: dict, tolerance: float | None = None) -> bool:

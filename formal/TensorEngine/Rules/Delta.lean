@@ -36,7 +36,8 @@ def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP dG : List (Option Exp)
 
 /-- The sweep's extra channel for coefficient steps on init vectors. A rule that cannot preserve their direction
     sees them together with its shared input changes. The init-direction calls' emits are collected into their
-    channels, as `deltaChannels` collects its calls'; its calls' emits into "init_direction" are dropped as there. -/
+    channels, as `deltaChannels` collects its calls'; `deltaChannels` collects none into "init_direction", as no
+    route emits there (`actingRoutes` sends to prop / prop_grown, the rules' emits go to shared / local). -/
 def deltaWithForwardDirection (op : OpInfo) (xs : List Exp) (dS dL dP dG dF : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp × List Exp × List Exp × List Exp × List Exp) := do
   let frozen := p.map fun q => ({ q with mu := none } : ParamScales)

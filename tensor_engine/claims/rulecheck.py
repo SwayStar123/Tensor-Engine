@@ -310,7 +310,8 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
     used_by="solve.evaluate on a graph without a forward-direction update (the whole propagation: forward scales, "
             "changes per channel, residual streams' fixed point)",
     statement=(
-        "The four-channel propagation of solve.evaluate, residual streams included (`sweep` and `evaluateStreams`). "
+        "The four-channel sweep (solve's run with init_direction dropped), residual streams included (`sweep` and "
+        "`evaluateStreams`). "
         "Solve's run, which the differential test checks, is `sweepWithForwardDirection`: on a graph without a "
         "forward-direction update it is this run with no init-direction change (`sweepWithForwardDirection_eq_sweep`, "
         "`evaluate_sound_forwardDirection`); nGPT's logit scale has one, and only its four channels are credited "

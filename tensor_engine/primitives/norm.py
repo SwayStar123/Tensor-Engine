@@ -813,7 +813,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             projection = (lost.Projection(g.lost, sigma, gram, groups)
                           if g.lost is not None and sigma is not None and gram is not None else None)
             # An isotropic gradient with nothing lost loses the same mean square along any unit probe, whatever the
-            # rows' Gram or centring; the probes are no derived rows, so they are dropped with it (`drop_lost`)
+            # rows' Gram or centring; the probes are no derived rows, so only that mean square is kept (`Lost.opaque`)
             dropped = (projection is None and groups is not None and g.lost is not None and g.lost.empty
                        and sigma is not None and np.array_equal(sigma, sigma[0, 0] * np.eye(rows)))
             if dropped:
@@ -876,7 +876,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             out = replace(scaled(base, abs(gain) * math.sqrt(kept)), lost=moments,
                           lost_reason=reason if moments is None else None, along=out_along, shared_scale=())
             if dropped and moments is not None:
-                out = sc.drop_lost(op, out, reason or "the normalisation's row Gram is underived")
+                out = replace(out, lost=lost.Lost(deficit=np.diag(np.diag(moments.deficit)), opaque=True),
+                              lost_reason=reason or "the normalisation's row Gram is underived")
             return (replace(out, removed=(op.inputs[0].name, dims, directions) if settled else None),)
 
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis

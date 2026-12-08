@@ -34,7 +34,7 @@ from tests import bands
 from tests.first_step_mhc_cases import (BASE, BATCH, CASES, LOST_DIRECTIONS, SEED_BLOCK, SEQ, _assert_listed_misses,
                                         _back, _copies, _drop_mix_moments, _fixed_model, _latent_rule, _local, _misses,
                                         _mixed_biased_written, _mixed_copies, _model, _predict)
-from tests.step_constants_cases import hashed_seeds
+from tests.step_constants_cases import hashed_seeds, predict
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -943,29 +943,47 @@ def test_feature_concat_preserves_empty_lost_moments_and_explains_unsupported_on
 
 
 @pytest.mark.parametrize("centred", [False, True])
-def test_a_norm_whose_probes_are_no_derived_rows_drops_them_with_their_removed_mean_square(monkeypatch, centred):
+def test_a_norm_whose_probes_are_no_derived_rows_keeps_only_their_removed_mean_square(centred):
     """LayerNorm's centred rows of a nonzero mean, or rows of an underived Gram along a fixed axis, are no probe of the
-    input's rows: an isotropic gradient's lost directions are dropped there, their removed share of its mean square
-    (radial t(2 - t) / n, LayerNorm's constant 1 / n beside it) exact."""
+    input's rows: an isotropic gradient's lost directions are kept opaque (the sweep drops or refuses them), their
+    removed share of its mean square (radial t(2 - t) / n, LayerNorm's constant 1 / n beside it) exact."""
     g = Graph()
     d = g.dim("d", width=1)
     dims = (d,) if centred else (g.dim("n"), d)
     z = g.norm(g.input("row", dims, encoding="dense"), "z", gain=False, kind="layer" if centred else "rms",
                over=(d,))
     sc = _local({d: 16, **({} if centred else {dims[0]: 4})}, graph=g)
-    drop, removed = sc.drop_lost, []
-
-    def recorded(op, stat, reason, **kwargs):
-        removed.append(stat.lost.removed_ms / stat.base_ms)
-        return drop(op, stat, reason, **kwargs)
-    monkeypatch.setattr(sc, "drop_lost", recorded)
     x = Stat(1.0, along=Along(0.5) if centred else None)
     (dx,) = _back(z, [x], Stat(1.0, along=Along(0.0), lost=Lost()), sc)
-    assert dx.lost.empty and LOST_DIRECTIONS_DROPPED in sc.stated
-    assert removed == [pytest.approx((2.0 if centred else 1.0) / 16, rel=1e-9)]
-    reason = ("LayerNorm centres rows with nonzero or underived means" if centred
-              else "the normalisation's row Gram is underived")
-    assert sc.lost_drops == {reason: {("norm", "z")}}
+    assert dx.lost.opaque and not dx.lost.empty
+    assert dx.lost.removed_ms / dx.base_ms == pytest.approx((2.0 if centred else 1.0) / 16, rel=1e-9)
+    assert dx.lost_reason == ("LayerNorm centres rows with nonzero or underived means" if centred
+                              else "the normalisation's row Gram is underived")
+    assert LOST_DIRECTIONS_DROPPED not in sc.stated
+
+
+@pytest.mark.parametrize("behind_a_map", [False, True])
+def test_a_later_read_of_a_norm_s_underived_directions_refuses_unless_a_map_drops_them(behind_a_map):
+    """A per-row gain right before a LayerNorm of nonzero-mean rows reads the centred directions the norm removed (its
+    executed gain is exactly 0, the norm being scale-invariant per row): refused. Behind a map that does not read them
+    (a sigmoid) they are dropped there and the gain derives."""
+    g = Graph()
+    vocab, n, d = g.dim("vocab"), g.dim("n"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), (n, d), "embed")
+    h = g.act(g.gain(h, "alpha", dims=(n,)), "sigmoid", name="r") if behind_a_map else g.gain(
+        g.act(h, "sigmoid", name="r"), "alpha", dims=(n,))
+    g.loss(g.linear(g.norm(h, "ln", kind="layer", eps=0.0, gain=False, over=(d,)), vocab, "head"), CROSS_ENTROPY)
+    reason = "LayerNorm centres rows with nonzero or underived means"
+
+    def run():
+        return predict(g, SGD, {"vocab": 16, "d": 32, "n": 4}, {"width": 1.0}, 2, 4)
+    if not behind_a_map:
+        with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'gain'.*not derived \({reason}\)"):
+            run()
+        return
+    predicted = run()
+    assert predicted.params["alpha", 0].gain > 0
+    assert dict(predicted.lost_drops) == {reason: frozenset({("act", "r")})}
 
 
 @pytest.mark.parametrize("eps", [0.0, 1 / 1023])

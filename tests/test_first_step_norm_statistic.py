@@ -22,12 +22,12 @@ from tensor_engine import step_constants, validate
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.lost import Projection
-from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
 from tensor_engine.step_constants import (GAUSSIAN_ROWS, POPULATION_CROSS_PATHS, POPULATION_GRADIENT_MSE,
-                                          POPULATION_OMITTED, PointMass, PopulationPath, Stat, StepRule, Unavailable,
+                                          POPULATION_LINEARISED, PointMass, PopulationPath, Stat, StepRule, Unavailable,
                                           chi2_mean)
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import check, hashed_seeds, predict, sampling_sds
@@ -514,7 +514,7 @@ def test_a_later_eps_free_norm_cuts_the_population_mean(upstream, tail, name, mo
 
     # The isotropic mutant infers a mean from the backward variance at the gain output.
     ms = predicted.backward[name][0]
-    monkeypatch.setattr(step_constants, "population_gradient", lambda sc, op, energy, multiplier:
+    monkeypatch.setattr(step_constants, "population_gradient", lambda sc, op, g, energy, multiplier:
                         ms * sc.loss_rows * energy * multiplier / sc.loss_energy)
     mutant = predict(g, SGD, POP_BASE, POP_RATIOS, batch, seq).params[(name, 0)].law
     assert not within_sampling(mutant.rows * mutant.mean, grad_sum)
@@ -542,7 +542,7 @@ def test_a_tied_head_refuses_population_gradient():
     assert predict(population_graph(), SGD, POP_BASE, POP_RATIOS, 2, 4).params[FINAL_GAIN].law.mean > 0.0
 
 
-def test_a_nonindependent_head_omits_the_population_term_and_states_it(monkeypatch):
+def test_a_nonindependent_head_reads_the_population_term_linearised_and_states_it(monkeypatch):
     from tensor_engine import provenance
 
     g = population_graph()
@@ -550,14 +550,10 @@ def test_a_nonindependent_head_omits_the_population_term_and_states_it(monkeypat
     head = g.tensors["head"].producer
     monkeypatch.setattr(provenance, "private_draw", lambda op, prov: op is not head and private(op, prov))
     predicted = predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
-    (omitted,) = [s for s in predicted.stated if s.name == POPULATION_OMITTED]
-    assert "ln_f" in omitted.statement and "no untied, input-independent i.i.d. Gaussian head" in omitted.statement
-    assert predicted.params[FINAL_GAIN].law.mean == 0
+    assert POPULATION_LINEARISED in predicted.stated
+    assert predicted.params[FINAL_GAIN].law.mean > 0
 
 
-# the executed objective's feature seed is one at the base (`validate._seeded`), the predicted one absolute
-# (`objectives.at_shape`): a summed squared error has the same seed in both
-MSE_SUMMED = Objective("mse", "sum", "mean", "mean")
 BRANCH_BASE = {"vocab": 16, "d": 32}
 BRANCH_SEEDS = hashed_seeds(96, SEED_BLOCK + 3)
 BRANCH_BUDGET = {"adam": 0.15, "sgd": 0.25}
@@ -585,13 +581,20 @@ def branch_check(g, optimizer, data, gaps=()):
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_a_residual_stack_without_a_final_norm_omits_ln1s_population_mean(optimizer):
+def test_a_residual_stack_without_a_final_norm_reads_ln1s_population_mean_linearised(optimizer):
     """No final norm: the head input's energy pulls back through the residual add (fresh summands) but not through
-    the branch's linear maps, so ln1's population mean is read as zero (stated), every gain within budget."""
-    predicted = branch_check(branch_graph(False, CROSS_ENTROPY), optimizer, None)
-    (omitted,) = [s for s in predicted.stated if s.name == POPULATION_OMITTED]
-    assert "at ln1" in omitted.statement and "through linear at W_down" in omitted.statement
-    assert predicted.params["ln1", 0].law.mean == 0
+    the branch's linear maps, so ln1's population mean is read through the logits' Jacobian (stated): every gain within
+    budget at 2 x 4, and ln1's at 64 x 32, where that mean dominates."""
+    g = branch_graph(False, CROSS_ENTROPY)
+    predicted = branch_check(g, optimizer, None)
+    assert POPULATION_LINEARISED in predicted.stated
+    assert predicted.params["ln1", 0].law.mean > 0
+    batch, seq = 64, 32
+    predicted = predict(g, optimizer, BRANCH_BASE, POP_RATIOS, batch, seq)
+    derivation = derive_for(g, optimizer, init_independent_of=("depth",))
+    measured = [measure_first_step(g, optimizer, BRANCH_BASE, POP_RATIOS, batch=batch, seq=seq, seed=seed,
+                                   derivation=derivation) for seed in BRANCH_SEEDS]
+    check(predicted, measured, {"ln1"}, BRANCH_BUDGET[optimizer.name])
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -599,7 +602,7 @@ def test_a_squared_error_reads_the_final_gains_population_mean_by_stein(optimize
     """A squared error on a linear head: Stein's divergence 2 V gives ln_f's population mean; every gain within budget,
     and ln_f's misses without it under Adam."""
     data = DataLaw(gaussian_target_rms=1.0)
-    g = branch_graph(True, MSE_SUMMED)
+    g = branch_graph(True, MSE)
     predicted = branch_check(g, optimizer, data)
     assert POPULATION_GRADIENT_MSE in predicted.stated
     assert predicted.params[FINAL_GAIN].law.mean != 0
@@ -629,7 +632,7 @@ def test_population_energy_adds_fanout_contributions_and_preserves_refusals(unde
         assert path == PopulationPath(0.25 * 0.5 * (4.0 * 2.0 + 5.0 * 3.0), 8,
                                       stated=frozenset({POPULATION_GRADIENT_MSE, POPULATION_CROSS_PATHS}))
     else:
-        assert path == Unavailable(f"the head input's energy pullback through map at x{underived} is underived")
+        assert path == Unavailable(f"the head input's energy pullback through map at x{underived} is underived", 0.25)
 
 
 def test_lerp_population_terms_follow_the_head_input_energy():

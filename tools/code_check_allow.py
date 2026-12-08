@@ -223,7 +223,7 @@ BENIGN: tuple[Site, ...] = (
     Site('numeric-in-derivation', 'tensor_engine/validate.py', '_objective', 'torch.multinomial', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', '_objective', 'torch.randint', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure',
-         'mean_loss(graph, logits, targets, batch, shape.ratios).backward', 2, CLASS_EDGE),
+         'mean_loss(graph, logits, targets, batch).backward', 2, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure', 'torch.manual_seed', 1, CLASS_EDGE),
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure.batch_and_targets', 'torch.randint', 1,
          CLASS_EDGE),

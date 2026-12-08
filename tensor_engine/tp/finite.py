@@ -37,7 +37,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
         if t == steps:
             break
         opt.zero_grad()
-        mean_loss(graph, logits, targets, targets.shape[0], model.shape.ratios).backward()
+        mean_loss(graph, logits, targets, targets.shape[0]).backward()
         grads.append({(name, i): x.grad.detach().clone() for name, xs in rec.items() for i, x in enumerate(xs)
                       if x.grad is not None})
         opt.step()

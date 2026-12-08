@@ -97,8 +97,8 @@ SCALED_ROWS = "scaled gaussian"
 LOST_DIRECTIONS_DROPPED = Stated(
     "lost directions dropped",
     "where a map does not transport derived lost directions, later reads treat the gradient as uncorrelated with "
-    "them: its mean square is overstated by at most the removed mean square they carried (`Lost.removed_ms`), its "
-    "directional moments not bounded")
+    "them: its mean square stays exact, but its moment along each dropped probe, near 0, is read as the isotropic "
+    "share (the removed mean square they carried is `Lost.removed_ms`)")
 LOST_CROSS_PATHS = Stated(
     "lost directions across paths",
     "gradient paths merged at a fan-out carry uncorrelated lost coefficients on keys they do not share: E[c_k c_l] = "
@@ -880,17 +880,20 @@ class PopulationPath:
 @dataclass(frozen=True)
 class Unavailable:
     reason: str
+    divergence: float | None = None     # the loss's divergence over its outputs per R (None: the law's is underived)
 
 
-def population_gradient(sc: "StepContext", op: Op, energy_derivative: float, multiplier: float) -> float:
+def population_gradient(sc: "StepContext", op: Op, g: Stat, energy_derivative: float, multiplier: float) -> float:
     """Stein gives the head's divergence times sigma_W^2 x / R at the head input x (`POPULATION_GRADIENT`,
-    `POPULATION_GRADIENT_MSE`); each rule supplies its half-energy derivative. An underived path reads it as zero
-    (`POPULATION_OMITTED`)."""
+    `POPULATION_GRADIENT_MSE`); each rule supplies its half-energy derivative. Where that pullback is underived, the
+    logits' Jacobian from the op's output y stands in for the head (`POPULATION_LINEARISED`)."""
     path = sc.population
     if isinstance(path, Unavailable):
-        sc.state(Stated(POPULATION_OMITTED, f"the population mean of the gradient at {op.output.name} is read as zero, "
-                        f"its size not bounded: {path.reason}"))
-        return 0.0
+        if path.divergence is None:
+            raise FirstStepRefused(f"{op.output.name}: a population gradient where {path.reason}")
+        sc.state(POPULATION_LINEARISED)
+        sigma2 = g.rms ** 2 * (sc.loss_rows / sc.loss_seed) ** 2 / sc.loss_energy if sc.loss_energy else 0.0
+        return multiplier * sigma2 * path.divergence * energy_derivative
     if path.omitted_radial:
         sc.state(POPULATION_NEGLIGIBLE_RADIAL)
     if not path.coefficient:
@@ -914,15 +917,19 @@ POPULATION_GRADIENT_MSE = Stated(
 
 POPULATION_FRESH_SUM = Stated(
     "first-step population sum",
-    "a sum's half-energy pulls back to each summand with factor 1: all but one summand carry a private zero-mean "
-    "draw linearly (`fresh_sum`), so the cross terms E[a_i . d a_j] vanish relative to the diagonal ones at growing "
-    "width")
+    "a sum's half-energy pulls back to each summand with its squared factor: all but one summand carry a private "
+    "zero-mean draw linearly (`fresh_sum`), so the cross terms E[a_i . d a_j] vanish relative to the diagonal ones at "
+    "growing width")
 
 POPULATION_CROSS_PATHS = Stated(
     "first-step population fan-out",
     "the head input's energy pulled back along several paths adds their contributions (`_merge_population`): the "
     "paths' cross terms are read as zero")
-POPULATION_OMITTED = "first-step population gradient omitted"
+POPULATION_LINEARISED = Stated(
+    "first-step population gradient linearised",
+    "where the head input's energy pullback is underived, the logits' Jacobian J from an op's output y reads as i.i.d. "
+    "entries of mean square sigma_J^2 = |g|^2 R^2 / |l|^2 (y's backward signal per unit loss gradient), the loss "
+    "linearised at the predicted logits: y's mean backward signal is sigma_J^2 times the loss's divergence times y / R")
 
 POPULATION_RADIAL = Stated(
     "first-step population radial share",
@@ -935,8 +942,9 @@ POPULATION_NEGLIGIBLE_RADIAL = Stated(
 
 POPULATION_SPREAD = Stated(
     "first-step population spread",
-    "Population variance uses squared pair angles and the head's linear softmax projection, with independent "
-    "target noise and no higher softmax terms.")
+    "Population variance uses squared pair angles and the head's (or linearised Jacobian's) projection by the loss's "
+    "curvature at uniform softmax (a Wishart of V - 1 draws; a squared error's of V), with independent target noise "
+    "and no higher softmax terms.")
 
 POPULATION_SPREAD_UNDERIVED = "first-step population spread underived"
 
@@ -954,16 +962,14 @@ def broadcast_gain_probe(op, g: Stat) -> None:
 
 def gain_population(sc: "StepContext", op: Op, g: Stat, x: Stat, energy: float, multiplier: float,
                     dof: float | None, *, gaussian: bool = False) -> tuple[float, float, Stat]:
-    mean = population_gradient(sc, op, energy, multiplier)
+    mean = population_gradient(sc, op, g, energy, multiplier)
     if not mean:
         return mean, 0.0, g
     path = sc.population
-    assert isinstance(path, PopulationPath)
     reasons = [reason for applies, reason in (
-        (path.radial, "radial normalisation pullback"),
+        (isinstance(path, PopulationPath) and path.radial, "radial normalisation pullback"),
         (dof is None and not gaussian, "no isotropic row law"),
         (g.profile is not None, "coordinate-dependent gradient profile"),
-        (sc.law != "cross_entropy", "its softmax centring reads a cross entropy"),
     ) if applies]
     if reasons:
         for reason in reasons:
@@ -985,11 +991,13 @@ def gain_population(sc: "StepContext", op: Op, g: Stat, x: Stat, energy: float, 
         entry_var = 2 * pair * (dof - 1) / (dof + 2)
         off_column = float(nonnegative(n * angle2 - 1 - entry_var, n * angle2 + 1 + entry_var,
                                        within.size + across.size + 8, "the population's off-column variance"))
-    # Centred logits give a Wishart matrix with V-1 draws: raw column variance 2/V plus the centring correction.
-    relative_var = entry_var + (2 * (1 + entry_var) + off_column) / (path.classes - 1)
+    # The loss's curvature projects the logits: a cross entropy's centring leaves a Wishart matrix of V - 1 draws
+    # (raw column variance 2/V plus the centring correction), a squared error's identity one of V.
+    draws = sc.classes - 1 if sc.law == "cross_entropy" else sc.classes
+    relative_var = entry_var + (2 * (1 + entry_var) + off_column) / draws
     sc.state(POPULATION_SPREAD)
-    # Replace the loss kernel's p-1/V part; the target noise and the shared target skew keep their own energies.
-    energy = 1 - 1 / path.classes
+    # Replace the loss kernel's logit-following part; the target noise and the shared target skew keep their energies.
+    energy = sc.target_energy
     noise = scaled(g, math.sqrt(energy / sc.loss_energy))
     skew = sc.target_skew / energy
     kernel = Uses(equicorrelated(uses.seq, skew), skew)
@@ -1222,6 +1230,8 @@ class StepContext:
     loss_seed: float | None = None                      # its objective's seed at the shape (`objectives.at_shape`)
     law: str | None = None                              # its objective's law (`objectives.law`); None: not read
     target_skew: float = 0.0                            # ||pi - uniform||^2
+    target_energy: float = 0.0                          # the loss gradient's part not following the logits, of one use
+    classes: int = 0                                    # the loss's outputs V
     population: PopulationPath | Unavailable = Unavailable("the head input's energy path is unavailable")
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     lost_drops: dict[str, set[tuple[str, str]]] = field(default_factory=dict)   # reason -> (op kind, output)
@@ -2068,7 +2078,8 @@ def _p_sq(classes: int, loss_energy: float) -> float:
 
 def _population_paths(instances, rules, logits, coefficient, classes, stated: Stated):
     """Pull the head's energy back over each input edge and add the contributions at shared producers."""
-    missing = Unavailable("the loss has no untied, input-independent i.i.d. Gaussian head with a derived input energy")
+    missing = Unavailable("the loss has no untied, input-independent i.i.d. Gaussian head with a derived input energy",
+                          coefficient)
     paths = [None] * len(instances)
     head, scale = logits, 1.0
     while rules[head].head_variance is None:
@@ -2104,7 +2115,7 @@ def _population_paths(instances, rules, logits, coefficient, classes, stated: St
                         pulled = replace(path, coefficient=0.0, omitted_radial=True)
                     else:
                         pulled = Unavailable(f"the head input's energy pullback through {op.kind} at "
-                                             f"{op.output.name} is underived")
+                                             f"{op.output.name} is underived", coefficient)
                 paths[i] = _merge_population(paths[i], pulled)
     return [missing if path is None else path for path in paths]
 
@@ -2191,6 +2202,9 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
     loss_ms = raw / rows ** 2
     seed = loss_stat(sc.uses_of(logit_stat))
     sc.loss_energy = classes * raw
+    sc.classes = classes
+    # E |e_y - 1/V|^2 for a cross entropy; E |2 t|^2 for a squared error's targets t
+    sc.target_energy = 4 * classes * data.gaussian_target_rms ** 2 if sc.law == "mse" else 1 - 1 / classes
     if data.targets is not None:
         sc.target_skew = sum((p - 1 / classes) ** 2 for p in data.targets)
     # the head's divergence over its outputs: a cross entropy's 1 - E|p|^2, a squared error's 2 V
@@ -2211,17 +2225,25 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             if len(parts) > 1 and value.value is not None and any(p.lost is not None and p.lost.stored for p in parts):
                 parts = [fixed_lost(op, p, value.value, sc) for p in parts]
             g = _total(parts, value, ctx.numel(op.output.dims))
-            if sum(p.lost is not None and not p.lost.empty for p in parts) > 1:
-                sc.state(LOST_CROSS_PATHS)
+            active = [p for p in parts if p.rms > 0.0]
+            if (len(active) > 1 and all(p.lost is not None for p in active) and any(not p.lost.empty for p in active)
+                    and not any(p.lost.flat or p.lost.opaque for p in active)):
+                sc.state(LOST_CROSS_PATHS)       # `_total` merges their coefficients (`lost.merged`)
+            requires_lost = of(op).first_step_requires_lost
+            incoming = g
+            if g.lost is not None and g.lost.opaque:
+                if requires_lost and g.rms > 0.0:
+                    raise UnsupportedFirstStepError(op.kind, op, f"lost directions are not derived ({g.lost_reason})")
+                # the backward drops them; the op's own gradient reads them as underived
+                incoming = sc.drop_lost(op, g, g.lost_reason)
+                g = g.with_lost(None, g.lost_reason)
             totals.append(g)
             if g.rms == 0.0:
                 continue
             rule = rules_[iid]
-            requires_lost = of(op).first_step_requires_lost
-            incoming = g
             if (not requires_lost and not rule.fixed_directions and not any(d.size.powers for d in op.output.dims)
-                    and lost.only_if_empty(g.lost) is None):
-                incoming = sc.drop_lost(op, g, g.lost_reason or "no adjoint probe map on fixed entries",
+                    and lost.only_if_empty(incoming.lost) is None):
+                incoming = sc.drop_lost(op, incoming, incoming.lost_reason or "no adjoint probe map on fixed entries",
                                         entries=ctx.numel(op.output.dims))
             backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
             untransported = [gi.lost_reason for gi in backward if gi.rms > 0.0 and gi.lost is None]
@@ -2519,6 +2541,9 @@ def _total(parts: list[Stat], value: Stat | None = None, features: float = 1.0) 
         if any(p.flat for p in keyed):
             moments = None
             reason = "pooled normalisation probes cannot be merged"
+        elif any(p.opaque for p in keyed):
+            moments = None
+            reason = next(p.lost_reason for p in active_parts if p.lost.opaque)
         elif keyed:
             rows, probes = keyed[0].psi.shape[1:]
             gram = None

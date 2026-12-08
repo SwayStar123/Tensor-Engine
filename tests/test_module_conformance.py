@@ -1063,8 +1063,8 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert traced.loss_roles[index] == ("batch", "pos", "key")
     assert recorder.rows(roles_at) == (2, 6)
     scores = recorder.values[index]
-    probe = _HeldObjective(traced.graph, traced.graph.return_inputs[0], 1.0, 0)      # no law declared: the probe
-    auxiliary = _auxiliary(traced.graph, traced, recorder.positions, None, 0)
+    probe = _HeldObjective(traced.graph, traced.graph.return_inputs[0], 0)      # no law declared: the probe
+    auxiliary = _auxiliary(traced.graph, traced, recorder.positions, 0)
     loss = recorder.loss(roles_at, probe, auxiliary)
     (held,) = auxiliary.values()            # the selector's declared cross-entropy over its visible keys, held targets
     cotangent = _cotangent(out.shape, ("batch", "pos", "feat"), 0).to(out)
