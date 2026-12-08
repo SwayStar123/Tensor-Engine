@@ -226,7 +226,9 @@ from .step_share import *  # noqa: F401,F403
 from .attention_scale import *  # noqa: F401,F403
 from .sign_laws import *  # noqa: F401,F403
 from .routed_count import *  # noqa: F401,F403
-from .sign_flip import *  # noqa: F401,F403
+from .sign_flip import (NORM_SIGN_EQUIVARIANT as NORM_SIGN_EQUIVARIANT,
+                        ROPE_PAIR_ZERO_CROSS_MOMENT as ROPE_PAIR_ZERO_CROSS_MOMENT,
+                        SLICE_FLIP_ZERO_CROSS_MOMENT as SLICE_FLIP_ZERO_CROSS_MOMENT)
 from .fixpoint_rules import *  # noqa: F401,F403
 from .tp4_class import *  # noqa: F401,F403
 from .tp4_class_cert import *  # noqa: F401,F403

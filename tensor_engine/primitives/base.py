@@ -509,7 +509,8 @@ class Primitive:
         """The dims of input 0 along which negating any set of its entries (the other coordinates fixed) negates
         exactly the output entries there and, a parameter being absent or one known value, a permutation of them
         permutes the output alike (`measurable`: a slice flip passes it, i.i.d. entries leave it exchangeable), where
-        `local_along` does not say so (one entry moves the others through an even statistic). Top: none."""
+        `local_along` does not say so (one entry moves the others through an even statistic).
+        Top: no dim, the hook certifies nothing."""
         return frozenset()
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:

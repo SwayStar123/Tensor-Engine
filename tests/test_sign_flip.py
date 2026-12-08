@@ -18,7 +18,6 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, measurable
-from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.provenance import UNCORRELATED_COORDINATES

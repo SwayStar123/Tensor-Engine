@@ -18,13 +18,15 @@ from tensor_engine.provenance import UNCORRELATED_COORDINATES
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import draw_inputs
+from tests.slope_null import Mean
 
-AXIS, RATIOS, SEEDS, TOLERANCE = "fx", (4, 16), 8, 0.15
+AXIS, RATIOS, SEEDS = "fx", (4, 16), 64
 DRAWS, LEVEL = 32, 1e-3
 T_NULL = student_t.ppf(1 - LEVEL / 2, DRAWS - 1)
 BASE = {"vocab": 8, "d_model": 16, "heads": 4, "f": 8, "one": 1}
 CHAINS = {"zero mean": lambda g, x, c: x, "relu": lambda g, x, c: g.act(x, "relu", c),
           "abs": lambda g, x, c: g.act(x, "abs", c), "square": lambda g, x, c: g.mul(x, x, c)}
+HALF = 0.5      # the CLT and coherent readings of a sum lie half an exponent apart
 
 
 def _embedded(g: Graph):
@@ -59,8 +61,10 @@ def _run(d, ratio: float, seed: int) -> dict:
     return model(None, record=True, inputs=draw_inputs(model, 4, 3))[1]
 
 
-def _rms(d, ratio: float) -> float:
-    return math.sqrt(sum(_run(d, ratio, seed)["sum"][0].pow(2).mean().item() for seed in range(SEEDS)) / SEEDS)
+def _slope(d, seed: int) -> float:
+    """One seed's executed RMS slope of the sum along AXIS."""
+    small, large = (_run(d, r, seed)["sum"][0].pow(2).mean().sqrt().item() for r in RATIOS)
+    return math.log(large / small) / math.log(RATIOS[1] / RATIOS[0])
 
 
 @pytest.mark.parametrize("build", (_contract, _reduce), ids=("contract", "feature_reduce"))
@@ -68,9 +72,8 @@ def _rms(d, ratio: float) -> float:
 def test_sum_over_a_non_width_axis_grows_as_derived(build, name):
     d = derive_for(build(CHAINS[name], {AXIS: 1}), ADAM)
     derived = float(d.forward["sum"].get(AXIS))
-    small, large = (_rms(d, r) for r in RATIOS)
-    executed = math.log(large / small) / math.log(RATIOS[1] / RATIOS[0])
-    assert abs(executed - derived) <= TOLERANCE, (name, derived, executed)
+    executed = Mean.of([_slope(d, seed) for seed in range(SEEDS)])
+    assert all(executed.resolves(derived, derived + s * HALF) for s in (-1, 1)), (name, derived, executed)
 
 
 def _cross_t(d) -> float:
