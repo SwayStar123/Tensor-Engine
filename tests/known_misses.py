@@ -12,7 +12,13 @@ from fractions import Fraction
 
 from tests.slope_null import Mean
 
-RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41")    # `tools.formalization_map.release_rules`
+# `tools.formalization_map.release_rules`
+RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41", "kimi_k3")
+
+
+def replica_group(model: str) -> str:
+    """The group of a release replica's failed width coverage cells (`tests/test_conformance_coverage_replica.py`)."""
+    return f"{model} replica width coverage"
 
 
 @dataclass(frozen=True)
@@ -51,11 +57,15 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-_ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
-          "lead)")
-_ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
+_ALPHA_POST = ("the first step reads m at init (n^-1/2): m dalpha leads alpha0 dm at alpha0 = 0.01; alpha's lr n^0 is "
+               "derived under sign-coherent steps (cumulative movement Theta(t lr)) and confirmed over 30 steps, the "
+               "step-one check compares trained-scale exponents (todo O21)")
+_ALPHA_PRE = ("enc.0.attn: fn's own step on the pre rows is null (copies), dm is the input's n^-1/2 change; the others "
+              "not separated (findings 2026-12-01)")
+_ROUTER = ("not a refutation of the rule (findings 2026-12-02): the router's own step (-0.26, the declared P_eff's -0.30 "
+           "off by 2.6-8.9 SE) plus its input's change through the init weight (n^-1/2, no lr in it); listed until the "
+           "own step's P_eff is derived and a check reads a row led by its input's change (todo O21)")
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
-_SHARP = "todo O30 'A sharp softmax's change factor'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (
@@ -246,12 +256,6 @@ MISSES: tuple[Miss, ...] = (
          "-0.61 ± 0.014 on the (width, experts) ray for the reading's -1 (96 seeds; the test's 24: -0.57 ± 0.033)",
          "`JOINT_RAY_READING` refuted: the ray sits 0.12 ± 0.020 above the experts alone (-0.73 ± 0.014, Muon has no "
          "law there; Adam +0.054 ± 0.013, within the band)", _JOINT),
-    # test_feature_softmax `joint_router`'s weights' change `delta p` along the width over (1, 2, 4), allowance 0.25
-    *(Miss("feature softmax sharp change", (optimizer, "width"), f"{measured} for 0 (24 seeds; two-sided since the "
-           "block softmax's derivative reads `SPREAD_MEMBERS`)",
-           "the base is sharp (logits' RMS 1 over 32 members, falling as width^-1/2): the change's factor moves with "
-           "the logits' change's law against p (its self term J_p g included), not derived; over (16, 32, 64) it passes",
-           _SHARP) for optimizer, measured in (("adam", "-0.49 ± 0.019"), ("muon", "-0.47 ± 0.027"))),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),
     Miss("primitive deviations", ("feature_softmax", "experts", "forward", "routed"),
@@ -639,13 +643,16 @@ MISSES: tuple[Miss, ...] = (
       for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
     # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
     # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
-    *(Miss("deepseek_v41 replica width coverage", (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
+    *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
            model="deepseek_v41")
       for name, measured, cause in (
-          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA), ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA),
-          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA), ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA),
-          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA),
-          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
+          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA_PRE),
+          ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA_POST),
+          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA_PRE),
+          ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA_POST),
+          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA_POST),
+          ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA_PRE),
+          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA_POST),
           ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
@@ -667,13 +674,11 @@ MISSES += (
          "(experiments/demos/PROTOCOL.md 'Cost')",
          "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
-    Miss("unit gauge refusals", "deepseek", "refused: the kv / c norms' width crossovers have no derived location "
-         "(`Rule.past_crossover`), so no width target is applied; behind it, no init moment for the mHC reads",
-         "the mHC stream's base value needs its updates' moments: a hyper_residual mixes the n streams (H_res x + post "
-         "(x) F) with no rule keeping their mean square (`keeps_stream_moment`), and `predict` carries (RMS, correlation "
-         "across positions) only, not second moments along a fixed axis",
-         "todo O26 (the mHC mix moments) and O20 'Init moments along fixed axes'",
-         "undetermined past crossover at width an underived ratio"),
+    Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (a mix reading the stream's "
+         "copies of one embedding as uncorrelated operands)",
+         "`predict` carries (RMS, correlation across positions) only, not second moments along a fixed axis",
+         "todo O20 'Init moments along fixed axes'",
+         "its init moment has no rule for correlated operands"),
 )
 
 

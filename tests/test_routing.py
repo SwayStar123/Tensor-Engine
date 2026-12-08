@@ -1765,18 +1765,17 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
 def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller(monkeypatch):
     """A read met only through the attained part of a change rests on that part not being cancelled by the unattained
     rest: decided where the rest is strictly smaller, stated otherwise (the experts' maps below the first flip, where
-    the unattained part is bounded only by the whole change). The routes' own changes keep only their routers' and
-    experts' own updates' parts (the experts' silu changes are Lipschitz bounds, `SILU_CHANGE`), at their forward scale
-    below the tanh's Theta(1) read: neither tanh read is met through them, so neither is decided nor stated. The
-    routers' reads are met through their maps on the attained changes: stated. With the experts' silu change attained
+    the unattained part is bounded only by the whole change). The routes' own changes keep only their experts' own
+    updates' parts through the weights (the routers' parts pass the softmax's change, an upper bound; the experts' silu
+    changes are Lipschitz bounds, `SILU_CHANGE`), at their forward scale below the tanh's Theta(1) read: neither tanh
+    read is met through them, so neither is decided nor stated. The routers' reads are met through their maps on the
+    attained changes: stated. With the experts' silu change attained
     the blocks derive with no conflict (the control of `test_a_partly_witnessed_read_is_no_stability_conflict`)."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     _routers_attained(d)
     for i in range(2):
         (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
-        assert {str(t) for t in read.change.terms} == {
-            f"Alocal[down{i}] + F[scores{i}]", f"Ashared[down{i}] + Ashared[scores{i}]",
-            f"Ashared[down{i}] + F[scores{i}]", f"Ashared[scores{i}] + F[down{i}]"}
+        assert {str(t) for t in read.change.terms} == {f"A{c}[down{i}] + F[scores{i}]" for c in ("shared", "local")}
         assert not Mono().le(d.forward[f"routed{i}"] + read.gain) and d.regimes()[read] == "unknown"
         assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"]
     uncancelled = solve._uncancelled_reads(d)

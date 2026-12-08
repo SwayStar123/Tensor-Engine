@@ -33,6 +33,7 @@ from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
+from tensor_engine.primitives.depth_read import _whole
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
@@ -832,16 +833,16 @@ def _moving_w_down(width: int):
                                                "W_down.lr")
 
 
-def _counted_reads(exposures: tuple | None) -> dict:
-    """A traced MoE's counted reads (`finite_width.counted`) with its down experts' uses at ``exposures`` (None: its
-    own)."""
+def _counted_reads(exposures: tuple | None, ratios: dict | None = None) -> dict:
+    """A traced MoE's counted reads (`finite_width.counted`, at the build ``ratios``) with its down experts' uses at
+    ``exposures`` (None: its own)."""
     from tests.test_frontend_moe import _trace
     d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     if exposures is not None:
         result = d.params["down"]
-        routed = tuple(Share(None, Fraction(e)) for e in exposures)
+        routed = tuple(Share(ONE, Fraction(e)) for e in exposures)
         d = replace(d, params={**d.params, "down": replace(result, geometry=replace(result.geometry, routed=routed))})
-    return finite_width.counted(d)
+    return finite_width.counted(d, ratios)
 
 
 def _unlocated(positions) -> str | None:
@@ -855,15 +856,24 @@ def _unlocated(positions) -> str | None:
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
-                # fault: the down experts' uses at two exposures (one read, one P_eff); clean: their own
-                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
+                # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
+                # the graph; clean: their own, at the base
+                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,),
+                                                             [(("1/2", "1/4"),), (None, {"deph": 2})], DerivationError),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),
                     lambda: _unlocated(effective_positions.declared(16.0, "a plant's declared P_eff"))),
                 # a routed read of 128 positions at exposure 1/2, then no position, exposure 0, above 1
                 "tensor_engine.effective_positions:routed": guards(effective_positions.routed, (128, 0.5),
-                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)])}
+                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)]),
+                # a mixture of 16 uses of 3 sources, then one source (no gradient), no use
+                "tensor_engine.effective_positions:mixture": guards(effective_positions.mixture, (16, 3),
+                                                                    [(16, 1), (0, 3)]),
+                # a build's whole count, then half a block, none
+                "tensor_engine.primitives.depth_read:_whole": guards(_whole, (2.0, "blocks"),
+                                                                     [(1.5, "blocks"), (0.0, "blocks")],
+                                                                     DerivationError)}
 
 PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
 

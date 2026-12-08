@@ -680,10 +680,10 @@ def _several_members(op, init) -> bool:
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
-# two-sided for a signal not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for attention);
-# over one member J = 0
-SPREAD_FEATURE_READINGS = {('feature_softmax', direction, 'block_softmax_derivative', 0, role):
-                           SPREAD_MEMBERS_DERIVATIVE for direction, role in (('delta', 'dx0'), ('backward', 'in0: g'))}
+# two-sided for a cotangent not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for
+# attention); over one member J = 0
+SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'):
+                           SPREAD_MEMBERS_DERIVATIVE}
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
@@ -1311,6 +1311,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- feature softmax -----
     ('feature_softmax', 'forward', 'block_softmax_weights', 0, '1'): 'lower: block_softmax_weights',
+    ('feature_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'):
+        ('upper_only: attained at constant logits for a change not concentrated on its mean, and for spread weights, '
+         'but a sharp softmax gives dp -> 0 (and a change constant along the dim cancels)'),
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in SPREAD_FEATURE_READINGS.items()},
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): 'lower: normalized_residual_forward_lower',

@@ -15,6 +15,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for
+from tensor_engine.assumptions import Stated
 from tests.cached import copied
 from tests.tp_models import attention_graph
 from tensor_engine.exponents import ONE
@@ -692,3 +693,42 @@ def test_a_primitive_declares_only_diagnostic_reads():
             declared = [read for op in graphs[kind].ops if op.kind == kind
                         for read in primitive.declared_regime_reads(op)]
             assert declared and all(read.ratio_of is not None for read in declared), kind
+
+
+def _planted_in(monkeypatch, sweep) -> Stated:
+    """A regime read in each `_propagate` whose context ``sweep`` selects, as a rule's `read_under` would."""
+    from tensor_engine import solve
+    from tensor_engine.claims.core import read_under
+    planted = Stated("planted regime", "read only in the selected sweep")
+    propagate = solve._propagate
+
+    def reading(graph, scales, ctx, *args, **kwargs):
+        if sweep(ctx):
+            read_under(planted, over=Mono.of(width=1))
+        return propagate(graph, scales, ctx, *args, **kwargs)
+    monkeypatch.setattr(solve, "_propagate", reading)
+    return planted
+
+
+def test_a_regime_read_only_in_the_refined_attained_sweep_is_stated(monkeypatch):
+    """The attained changes re-read at the refined sets (`_resolved`'s second sweep) state what their reads rest on:
+    W_a's gradient read unattained only by order, the planted regime read in that sweep alone."""
+    from tensor_engine import solve
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.input("x", fixed)
+    merged = g.add(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "merged")
+    g.loss(g.linear(g.act(merged, "tanh", "act"), fixed, "W_out"))
+    refined = ({"W_a"}, set())
+    monkeypatch.setattr(solve, "_attained_by_order", lambda *args: refined)
+    planted = _planted_in(monkeypatch, lambda ctx: (ctx.weak_params, ctx.unattained) == refined)
+    d = evaluate(g, {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, ONE), "W_out": ParamScales(-N, -N)})
+    assert (d.unattained_grads[0], planted in d.stated) == ({"W_a"}, True)
+
+
+def test_a_regime_read_only_at_a_blocks_earliest_layer_is_stated(monkeypatch):
+    """A block read at its earliest layer (`earliest_layer`, whose readings raise its gradients and size its eps)
+    states what those reads rest on: the planted regime read there alone."""
+    from tensor_engine.primitives.stream_map import conformance_graph
+    planted = _planted_in(monkeypatch, lambda ctx: bool(ctx.assumptions.earliest))
+    assert planted in derive_for(conformance_graph(), ADAM).stated

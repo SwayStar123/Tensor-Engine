@@ -392,6 +392,7 @@ GRADIENT_NOISE_SCALE = Claim(
 
 WEIGHT_DECAY_EQUILIBRIUM = Claim(
     name="weight_decay_equilibrium",
+    bounds=Bounds.EXACT,
     used_by=("calculus.Optimizer.weight_decay and step_correlation.decay_correlation_factor (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
@@ -420,6 +421,10 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "W-independent gradients; its use in training, where gradients depend on W, is an "
                "assumption. For rho_d = kappa r^d (d >= 1), 0 <= r < 1, "
                "K_a = 1 + 2 kappa a r/(1-a r). "
+               "Read off (a), not a proved part: no decay holds a radius below the step, as by (a) "
+               "r*^2 = eta^2 U^2 / (1 - a^2) >= (eta U)^2 (by (d) the same with the step eta U sqrt(K)), so the "
+               "engine reads step / radius <= 1 only; (b) covers eta U < r0, exponent 0 rests on 0 < lr wd < 1 "
+               "(assumptions.DECAY_STEP_STATIONARITY). "
                "Exponent reading: the radius is the weight's entry scale sigma and step = eta U sqrt(K), the "
                "long-run step; U sqrt(K) is the total update contribution (TUC; Kosson et al.) norm for linear "
                "filters. K = Theta(1) is proved for W-independent i.i.d. mean zero gradients through a fixed-beta filter "
@@ -495,8 +500,9 @@ CLAIMS: tuple[Claim, ...] = (
     WEIGHT_DECAY_EQUILIBRIUM,
 )
 
-# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check; the witness is
+# part (a)'s only
+EXTRA_THEOREMS: tuple[str, ...] = ("weight_decay_equilibrium_nonvacuous",)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

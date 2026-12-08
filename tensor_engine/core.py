@@ -168,7 +168,8 @@ _cached = _exact(_reply)        # representations hashed as raw values, also ins
 
 def _answer(op: str, fx, fy):
     """The answer read at each call (`_READ`): a scale's normal form checks the caps and sweeps in force now."""
-    return _READ[op](_cached(op, fx, fy))
+    answer = _cached(op, fx, fy)         # refused before an unknown op is read
+    return _READ[op](answer)
 
 
 def clear_cache() -> None:

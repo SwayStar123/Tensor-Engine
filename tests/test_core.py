@@ -89,7 +89,7 @@ def test_count_expressions_outside_the_class_reach_the_core():
 @needs_core
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     log = tmp_path / "core.log"
-    core.clear_cache()
+    core.clear_cache()                  # every call below reaches the library, so the log holds it
     monkeypatch.setenv("TE_CORE_LOG", str(log))
     scales = _scales()
     for x, y in product(scales[:4], scales[6:8]):
