@@ -573,7 +573,7 @@ theorem input_deviation_eq {T : ℕ} (hf : S.Forward T) (hφ : ∀ k < T, Measur
   have h := congrArg (· {x : ℝ | ε ≤ |x - a|}) (I.inputAverage_law S φ hf hφ c hψ n hn)
   have he : Measurable fun W => empiricalAverage (I.encoded S φ) n (execute (I.encoded S φ) n W (I.d + T)) c
       (I.encodedTest c ψ) := (Forward.measurable_empiricalAverage_history _ n c (I.measurable_encodedTest c hψ)).comp
-    (Forward.measurable_execute _ (I.encoded_measProgram S φ hφ) n le_rfl)
+    (Forward.measurable_execute _ ((I.encoded_measProgram S φ hφ).measurable_paddedInput n) hn le_rfl)
   rwa [Measure.map_apply (measurable_inputAverage I S φ hφ c hψ n) hB, Measure.map_apply he hB] at h
 
 omit [DecidableEq C] in

@@ -21,6 +21,13 @@ def gramTest (T k a b : ℕ) (u : Fin k → ℝ) : ℝ :=
   inp (fun _ => 1) (rowGate S T) k a u * inp (fun _ => 1) (rowGate S T) k b u
 
 omit [Fintype C] [Nonempty C] in
+/-- A moment-free program's Gram tests ignore frozen moments. -/
+theorem gramTest_freeze (hmf : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) (α : ℕ → ℝ) :
+    gramTest (S.freeze α) T = gramTest S T := by
+  unfold gramTest
+  rw [rowGate_freeze S hmf]
+
+omit [Fintype C] [Nonempty C] in
 theorem gramTest_pl (P : PLProgram S T L p) (k a b : ℕ) :
     ∃ (Lf : ℝ) (pf : ℕ), Limits.PseudoLipschitz (gramTest S T k a b) Lf pf := by
   -- The prefix-input product is the test in the definition of the reference Gram.
@@ -33,32 +40,41 @@ theorem gramTest_pl (P : PLProgram S T L p) (k a b : ℕ) :
   exact pseudoLipschitz_gram (fun _ => 1) (rowGate S T) hgate k a b
 
 omit [Nonempty C] in
-/-- Each within-matrix Gram entry is a class average at its original source width. -/
+/-- Each within-matrix Gram entry is a class average at its original source width, of the Gram test with the
+    moments of the cropped history frozen. -/
 theorem sampleGram_eq_linearAverage (hf : S.Forward T) {k : ℕ} (hk : k < T) {a b : ℕ} (ha : a ≤ k)
     (hb : b ≤ k) (hm : S.mat a = S.mat b) (n : C → ℕ) (hn : ∀ c, 0 < n c) (E : Seeds n T) :
-    sampleGram S n T k E a b = linearAverage n (S.inputClass a) (gramTest S T k a b) (sampleFactor S n T k E) E := by
+    sampleGram S n T k E a b = linearAverage n (S.inputClass a)
+      (gramTest (S.freeze fun t => moments S n (cropHistory S n (resampled S (fun _ => false) n T k E)) t) T k a b)
+      (sampleFactor S n T k E) E := by
   -- Both forward uses read the source class of their common matrix.
   let c := S.inputClass a
   have hbc : S.inputClass b = c := by
     simp [c, Spec.inputClass, hf a (ha.trans_lt hk), hf b (hb.trans_lt hk), hm]
-  let x := inp (fun _ => 1) (rowGate S T) k
+  let G := resampled S (fun _ => false) n T k E
+  let β : ℕ → ℝ := fun t => moments S n (cropHistory S n G) t
+  let x := inp (fun _ => 1) (rowGate (S.freeze β) T) k
   have hwidth : n c ≤ outerWidth n := Finset.le_sup (Finset.mem_univ c)
   have hq : (outerWidth n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr ((hn c).trans_le hwidth).ne'
   let r := Real.sqrt (outerWidth n) / Real.sqrt (n c)
   have hr : r ^ 2 = (outerWidth n : ℝ) / n c := by
     simp only [r, div_pow, Real.sq_sqrt (Nat.cast_nonneg (outerWidth n)),
       Real.sq_sqrt (Nat.cast_nonneg (n c))]
-  let G := resampled S (fun _ => false) n T k E
   -- Each padded input carries one width factor on the active rows.
   have hx (j : ℕ) (hj : j ≤ k) (hc : S.inputClass j = c) (i : Fin (outerWidth n)) :
       GenX.xin (paddedInput S T n) G j i = if i.val < n c then r * x j (G i) else 0 := by
     have hs : S.source (S.mat j) = c := by
       rw [← hc]
       simp [Spec.inputClass, hf j (hj.trans_lt hk)]
-    simp only [GenX.xin, dif_pos hj, paddedInput, hc, hs, r, x, inp, one_mul]
+    -- The prefix's moments below j are those of the whole history.
+    have hβ : rowGate (S.freeze fun t => moments S n (natRows fun i (s : Fin j) => G i (Fin.castLE hj s)) t) T j =
+        rowGate (S.freeze β) T j := rowGate_freeze_congr S T fun t ht => by
+      rw [moments_natRows]
+      exact moments_congr S n _ _ t ht.le (ht.le.trans hj) fun _ => rfl
+    simp only [GenX.xin, dif_pos hj, paddedInput, hc, hs, r, x, inp, one_mul, hβ]
   have hprod (i : Fin (outerWidth n)) :
       GenX.xin (paddedInput S T n) G a i * GenX.xin (paddedInput S T n) G b i =
-        if i.val < n c then r ^ 2 * gramTest S T k a b (G i) else 0 := by
+        if i.val < n c then r ^ 2 * gramTest (S.freeze β) T k a b (G i) else 0 := by
     rw [hx a ha rfl, hx b hb hbc]
     by_cases hi : i.val < n c
     · simp only [if_pos hi, gramTest]
@@ -66,14 +82,14 @@ theorem sampleGram_eq_linearAverage (hf : S.Forward T) {k : ℕ} (hk : k < T) {a
     · simp only [if_neg hi, zero_mul]
   calc
     sampleGram S n T k E a b = (∑ i : Fin (outerWidth n),
-        if i.val < n c then r ^ 2 * gramTest S T k a b (G i) else 0) / outerWidth n := by
+        if i.val < n c then r ^ 2 * gramTest (S.freeze β) T k a b (G i) else 0) / outerWidth n := by
       change (∑ i, GenX.xin (paddedInput S T n) G a i * GenX.xin (paddedInput S T n) G b i) /
         (outerWidth n : ℝ) = _
       simp only [hprod]
     -- Drop the zero padding and cancel its squared scale against the outer width.
-    _ = (r ^ 2 * ∑ i : Fin (n c), gramTest S T k a b (G (rowIndex n c i))) / outerWidth n := by
-      simp only [sum_pad hwidth (fun i => r ^ 2 * gramTest S T k a b (G i)), rowIndex, Finset.mul_sum]
-    _ = (∑ i : Fin (n c), gramTest S T k a b (G (rowIndex n c i))) / n c := by
+    _ = (r ^ 2 * ∑ i : Fin (n c), gramTest (S.freeze β) T k a b (G (rowIndex n c i))) / outerWidth n := by
+      simp only [sum_pad hwidth (fun i => r ^ 2 * gramTest (S.freeze β) T k a b (G i)), rowIndex, Finset.mul_sum]
+    _ = (∑ i : Fin (n c), gramTest (S.freeze β) T k a b (G (rowIndex n c i))) / n c := by
       rw [hr, div_mul_comm, mul_div_cancel_right₀ _ hq]
     -- On each retained row the resampled history is the sample factor applied to its innovations.
     _ = _ := by
@@ -158,7 +174,7 @@ theorem sampleFactor_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
     obtain ⟨Lf, pf, hpl⟩ := gramTest_pl S P k a b
     refine (linearAverage_tendsto_of n E hfix hlt.le (S.inputClass a) hpl hA).congr' ?_
     filter_upwards [hpos] with z hz
-    exact (sampleGram_eq_linearAverage S hf hlt ha hb hm (n z) hz _).symm
+    rw [sampleGram_eq_linearAverage S hf hlt ha hb hm (n z) hz, gramTest_freeze S P.momentFree]
 
 end Generic
 
@@ -189,9 +205,8 @@ theorem classTest_pl (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.Pseudo
   gcongr
   exacts [hm u, hm v, hm _]
 
-theorem measurable_cropped_resampled (P : MeasProgram S T) (tr : ℕ → Bool) (n : C → ℕ) :
+theorem measurable_cropped_resampled {n : C → ℕ} (hX : GenX.Meas (paddedInput S T n)) (tr : ℕ → Bool) :
     Measurable (fun E : Seeds n T => cropHistory S n (resampled S tr n T T E)) := by
-  have hX := measurable_paddedInput S P n
   -- Restrict the innovations to the prefix expected by the resampling map.
   have hpref : Measurable (prefixRows (T := T) (n := n) T) :=
     measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun t =>
@@ -260,8 +275,10 @@ theorem executed_deviation_eq (P : MeasProgram S T) (hf : S.Forward T) (c : C)
     ((measurable_empiricalAverage_history S n c hψ).sub_const a).abs
   -- Evaluate the common history law on the deviation set and identify its seed preimage.
   change law S n ((fun W => execute S n W T) ⁻¹' B) = _
-  rw [← Measure.map_apply (measurable_execute S P n le_rfl) hB,
-    resampled_law S P (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl n hn, Measure.map_apply (measurable_cropped_resampled S P _ n) hB]
+  have hX := P.measurable_paddedInput n
+  rw [← Measure.map_apply (measurable_execute S hX hn le_rfl) hB,
+    resampled_law S hX (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl hn,
+    Measure.map_apply (measurable_cropped_resampled S hX _) hB]
   simp only [B, Set.preimage_ofPred_eq, empiricalAverage_crop_resampled, Real.norm_eq_abs]
 
 /-- P72 (26) for the executed test against the triangular Gaussian reference. -/

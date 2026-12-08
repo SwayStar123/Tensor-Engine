@@ -3,6 +3,7 @@ import TensorEngine.Proofs.Programs.General.Special
 import TensorEngine.Proofs.Programs.Measurable.RegressionForm
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.TransposeBounds.Chronology
+import TensorEngine.Proofs.VardimReal.Plus
 import TensorEngine.Proofs.VardimReal.RealRecursion
 
 open MeasureTheory Finset
@@ -32,6 +33,16 @@ structure MeasProgram (T : ℕ) : Prop where
 theorem _root_.TensorEngine.VardimReal.PLProgram.toMeas {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
     (P : PLProgram S T L p) : MeasProgram S T :=
   ⟨P.momentFree, fun k hk => (P.pl k hk).continuous.measurable⟩
+
+/-- Moment feedback with inputs and moment maps jointly Borel in (moments, row) before the horizon T. -/
+structure MeasFbProgram (T : ℕ) : Prop where
+  input : ∀ k < T, Measurable fun x : (Fin k → ℝ) × (Fin k → ℝ) => S.σ k * S.φ k x.1 x.2
+  moment : ∀ b < T, Measurable fun x : (Fin b → ℝ) × (Fin b → ℝ) => S.ψ b x.1 x.2
+
+omit [Fintype C] in
+theorem _root_.TensorEngine.VardimReal.FeedbackPLProgram.toMeasFb {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
+    (P : FeedbackPLProgram S T L p) : MeasFbProgram S T :=
+  ⟨fun _ hk => (P.continuous_input hk).measurable, fun _ hb => (P.continuous_moment hb).measurable⟩
 
 /-- Extract the actual rectangular arrays from independent square Gaussian matrices. -/
 def cropWeights (n : C → ℕ) (W : Idx S.M (outerWidth n) → ℝ) : WIdx S n → ℝ :=
@@ -64,25 +75,85 @@ def cropHistory (n : C → ℕ) {k : ℕ} (G : Seeds n k) (t : Fin k) (i : ℕ) 
 def rowGate (T k : ℕ) (u : Fin k → ℝ) : ℝ :=
   if k < T then S.rowInput u k else 0
 
+omit [Fintype C] in
+/-- A moment-free gate ignores the frozen moments. -/
+theorem rowGate_freeze {T : ℕ} (hmf : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) (α : ℕ → ℝ) :
+    rowGate (S.freeze α) T = rowGate S T := by
+  funext k u
+  unfold rowGate Spec.rowInput
+  split_ifs with hk
+  · exact congrArg (S.σ k * ·) (hmf k hk _ 0 _)
+  · rfl
+
+omit [Fintype C] in
+theorem rowGate_freeze_apply (T : ℕ) (α : ℕ → ℝ) (k : ℕ) (u : Fin k → ℝ) :
+    rowGate (S.freeze α) T k u = if k < T then S.σ k * S.φ k (fun t : Fin k => α t) (fun t : Fin k =>
+      if h : t.val < k then (if S.outputClass t = S.inputClass k then u ⟨t, h⟩ else 0) else 0) else 0 := rfl
+
+omit [Fintype C] in
+/-- Gate k reads the frozen moments below k only. -/
+theorem rowGate_freeze_congr (T : ℕ) {α β : ℕ → ℝ} {k : ℕ} (h : ∀ t < k, α t = β t) :
+    rowGate (S.freeze α) T k = rowGate (S.freeze β) T k := by
+  have hμ : (fun t : Fin k => α t) = fun t : Fin k => β t := funext fun t => h t t.isLt
+  funext u
+  rw [rowGate_freeze_apply, rowGate_freeze_apply, hμ]
+
+omit [Fintype C] in
+/-- A moment reads row i of an executed vector only where the vector has row i. -/
+theorem moments_congr_rows (n : C → ℕ) {a : ℕ} {H H' : Fin a → ℕ → ℝ}
+    (h : ∀ (t : Fin a) (i : ℕ), i < n (S.outputClass t) → H t i = H' t i) (b : ℕ) :
+    moments S n H b = moments S n H' b := by
+  induction b using Nat.strong_induction_on with
+  | _ b ih =>
+    by_cases hb : b ≤ a
+    · rw [moments, moments, dite_eq_left hb, dite_eq_left hb]
+      have hm : (fun t : Fin b => moments S n H t) = fun t : Fin b => moments S n H' t := funext fun t => ih t t.isLt
+      have hh : ∀ i : Fin (n (S.momentClass b)), history S (S.momentClass b) (fun t => H (Fin.castLE hb t)) i =
+          history S (S.momentClass b) (fun t => H' (Fin.castLE hb t)) i := fun i => funext fun t => by
+        unfold history
+        split_ifs with ht
+        · exact h _ i (by simpa only [Fin.coe_castLE, ← ht] using i.isLt)
+        · rfl
+      simp only [hm, hh]
+    · rw [moments, moments, dite_eq_right hb, dite_eq_right hb]
+
+/-- The rows of a square array in natural coordinates, zero beyond its height. -/
+abbrev natRows {q k : ℕ} (G : Fin q → Fin k → ℝ) : Fin k → ℕ → ℝ := fun t => eg fun j => G j t
+
+/-- On the rows that exist at profile n, the square array's natural rows are its crop. -/
+theorem moments_natRows (n : C → ℕ) {k : ℕ} (G : Seeds n k) (b : ℕ) :
+    moments S n (natRows G) b = moments S n (cropHistory S n G) b :=
+  moments_congr_rows S n (fun t i hi => by
+    simp only [natRows, eg, cropHistory, dif_pos hi]
+    rw [dif_pos (show i < outerWidth n from hi.trans_le (le_sup (mem_univ _)))]
+    rfl) b
+
 /-- The padded query: √q/√n_s times the row input on the rows of its class (s the source of its matrix), so the
-    square product (1/√q) W x̃ is the fan-in-normalized product in either orientation. -/
+    square product (1/√q) W x̃ is the fan-in-normalized product in either orientation. Its moment reads are computed
+    from the square array's natural rows, which are the rectangular history at q = max n (`moments_natRows`). -/
 def paddedInput (T : ℕ) (n : C → ℕ) : GenX.InMap :=
   fun {q} k G i => if i.val < n (S.inputClass k) then
-    (Real.sqrt q / Real.sqrt (n (S.source (S.mat k)))) * rowGate S T k (G i) else 0
+    (Real.sqrt q / Real.sqrt (n (S.source (S.mat k)))) *
+      rowGate (S.freeze fun b => moments S n (natRows G) b) T k (G i) else 0
 
-private theorem xin_paddedInput {T k : ℕ} (P : MeasProgram S T)
-    (hk : k < T) (n : C → ℕ) (G : Seeds n k) (j : Fin (outerWidth n)) :
+omit [Fintype C] in
+/-- A moment-free program's padded query ignores its moment reads. -/
+theorem paddedInput_momentFree {T : ℕ} (hmf : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) (n : C → ℕ) {q k : ℕ}
+    (G : Fin q → Fin k → ℝ) (i : Fin q) :
+    paddedInput S T n k G i = if i.val < n (S.inputClass k) then
+      (Real.sqrt q / Real.sqrt (n (S.source (S.mat k)))) * rowGate S T k (G i) else 0 := by
+  simp only [paddedInput, rowGate_freeze S hmf]
+
+private theorem xin_paddedInput {T k : ℕ} (hk : k < T) (n : C → ℕ) (G : Seeds n k) (j : Fin (outerWidth n)) :
     GenX.xin (paddedInput S T n) G k j =
       if j.val < n (S.inputClass k) then
         scale (n (S.source (S.mat k))) (outerWidth n) * input S n (cropHistory S n G) j else 0 := by
   simp only [GenX.xin, dite_eq_left le_rfl, Fin.castLE_refl, paddedInput]
   by_cases hj : j.val < n (S.inputClass k)
-  · simp only [if_pos hj, rowGate, if_pos hk, scale, Real.sqrt_div (Nat.cast_nonneg _),
-      input, Spec.rowInput]
-    -- Moment freedom lets the rectangular query use the square query's zero moment vector.
-    rw [P.momentFree k hk (fun b => moments S n (cropHistory S n G) b) 0]
+  · simp only [if_pos hj, rowGate_freeze_apply, if_pos hk, scale, Real.sqrt_div (Nat.cast_nonneg _),
+      input, moments_natRows]
     apply congrArg (fun u => (Real.sqrt (outerWidth n) / Real.sqrt (n (S.source (S.mat k)))) *
-      (S.σ k * S.φ k 0 u))
+      (S.σ k * S.φ k (fun b : Fin k => moments S n (cropHistory S n G) b) u))
     funext t
     rw [dif_pos t.isLt]
     -- A matching history column contains row j because its width is the input width.
@@ -94,8 +165,7 @@ private theorem xin_paddedInput {T k : ℕ} (P : MeasProgram S T)
     · simp only [history, if_neg hc]
   · simp only [if_neg hj]
 
-private theorem crop_linear {T k : ℕ} (P : MeasProgram S T)
-    (hk : k < T) (htr : S.tr k = false) (n : C → ℕ) (hn : ∀ c, 0 < n c)
+private theorem crop_linear {T k : ℕ} (hk : k < T) (htr : S.tr k = false) (n : C → ℕ) (hn : ∀ c, 0 < n c)
     (W : Idx S.M (outerWidth n) → ℝ) (G : Seeds n k) (i : Fin (n (S.target (S.mat k)))) :
     Ops.linear (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k))
         (GenX.xin (paddedInput S T n) G k) (rowIndex n (S.target (S.mat k)) i) =
@@ -110,7 +180,7 @@ private theorem crop_linear {T k : ℕ} (P : MeasProgram S T)
   have hscale : scale (n c) q * (1 / Real.sqrt q) = factor S n (S.mat k) :=
     (factor_ratio (small := n c) ((hn c).trans_le hle)).symm
   -- Only the source columns survive, and their weights are the entries of the cropped matrix.
-  simp only [Ops.linear_apply, xin_paddedInput S P hk n G, hc, mul_ite, mul_zero]
+  simp only [Ops.linear_apply, xin_paddedInput S hk n G, hc, mul_ite, mul_zero]
   change (∑ j : Fin q, if j.val < n c then a j * (scale (n c) q * x j) else 0) *
       (1 / Real.sqrt q) = (∑ j : Fin (n c), a (Fin.castLE hle j) * x j) * factor S n (S.mat k)
   rw [sum_pad hle (fun j => a j * (scale (n c) q * x j))]
@@ -125,8 +195,7 @@ private theorem crop_linear {T k : ℕ} (P : MeasProgram S T)
       ring
 
 /-- The transposed use: the target rows of the square transpose product are the rectangular one. -/
-private theorem crop_linearT {T k : ℕ} (P : MeasProgram S T)
-    (hk : k < T) (htr : S.tr k = true) (n : C → ℕ) (hn : ∀ c, 0 < n c)
+private theorem crop_linearT {T k : ℕ} (hk : k < T) (htr : S.tr k = true) (n : C → ℕ) (hn : ∀ c, 0 < n c)
     (W : Idx S.M (outerWidth n) → ℝ) (G : Seeds n k) (i : Fin (n (S.source (S.mat k)))) :
     Ops.linearT (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k))
         (GenX.xin (paddedInput S T n) G k) (rowIndex n (S.source (S.mat k)) i) =
@@ -141,7 +210,7 @@ private theorem crop_linearT {T k : ℕ} (P : MeasProgram S T)
   have hle : n c ≤ q := Finset.le_sup (mem_univ c)
   have hscale : σ * (1 / Real.sqrt q) = factor S n (S.mat k) :=
     (factor_ratio ((hn (S.source (S.mat k))).trans_le (Finset.le_sup (mem_univ _)))).symm
-  simp only [Ops.linearT_apply, xin_paddedInput S P hk n G, hc, ite_mul, zero_mul]
+  simp only [Ops.linearT_apply, xin_paddedInput S hk n G, hc, ite_mul, zero_mul]
   change (∑ j : Fin q, if j.val < n c then σ * x j * a j else 0) * (1 / Real.sqrt q)
     = (∑ j : Fin (n c), x j * a (Fin.castLE hle j)) * factor S n (S.mat k)
   rw [sum_pad hle, ← hscale, Finset.sum_mul, Finset.sum_mul]
@@ -150,7 +219,7 @@ private theorem crop_linearT {T k : ℕ} (P : MeasProgram S T)
   ring
 
 /-- Cropping the square padded program with the transposes tr of S below T executes S. -/
-theorem crop_execution {T k : ℕ} (P : MeasProgram S T) {tr : ℕ → Bool}
+theorem crop_execution {T k : ℕ} {tr : ℕ → Bool}
     (htr : ∀ k < T, tr k = S.tr k) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c)
     (W : Idx S.M (outerWidth n) → ℝ) :
     cropHistory S n (GenX.gvarsT S.mat tr (paddedInput S T n) (outerWidth n) k W) =
@@ -180,11 +249,11 @@ theorem crop_execution {T k : ℕ} (P : MeasProgram S T) {tr : ℕ → Bool}
           · have hout : S.outputClass k = S.target (S.mat k) := by simp [Spec.outputClass, h]
             simp only [y, h, Bool.false_eq_true, ite_false]
             rw [hout]
-            exact congrArg eg (funext fun i => crop_linear S P hlt h n hn W G i)
+            exact congrArg eg (funext fun i => crop_linear S hlt h n hn W G i)
           · have hout : S.outputClass k = S.source (S.mat k) := by simp [Spec.outputClass, h]
             simp only [y, h, ite_true]
             rw [hout]
-            exact congrArg eg (funext fun i => crop_linearT S P hlt h n hn W G i)
+            exact congrArg eg (funext fun i => crop_linearT S hlt h n hn W G i)
     · rw [execute, Fin.snoc_castSucc]
       refine Eq.trans ?_ (congrFun hG s)
       funext i
@@ -212,74 +281,111 @@ theorem measurable_rowGate {T : ℕ} (P : MeasProgram S T) (a : ℕ) : Measurabl
   · simp only [if_neg ha]
     exact measurable_const
 
-theorem measurable_paddedInput {T : ℕ} (P : MeasProgram S T) (n : C → ℕ) : GenX.Meas (paddedInput S T n) := by
+variable {S} in
+theorem MeasProgram.measurable_paddedInput {T : ℕ} (P : MeasProgram S T) (n : C → ℕ) :
+    GenX.Meas (paddedInput S T n) := by
   intro q a
   refine measurable_pi_iff.2 fun i => ?_
-  by_cases hi : i.val < n (S.inputClass a)
-  · simp only [paddedInput, if_pos hi]
-    exact ((measurable_rowGate S P a).comp (measurable_pi_apply i)).const_mul _
-  · simp only [paddedInput, if_neg hi]
-    exact measurable_const
+  simp only [paddedInput_momentFree S P.momentFree]
+  split_ifs
+  · exact ((measurable_rowGate S P a).comp (measurable_pi_apply i)).const_mul _
+  · exact measurable_const
 
-/-- A moment-free program with Borel inputs executes measurably in the seed. -/
-theorem measurable_execute {T : ℕ} (P : MeasProgram S T) (n : C → ℕ) {k : ℕ} (hk : k ≤ T) :
-    Measurable fun W : WIdx S n → ℝ => execute S n W k := by
-  have e : (fun W => execute S n W k) = fun W => execute (S.normalize T) n W k :=
-    funext fun W => (execute_normalize S P.momentFree n W k hk).symm
-  rw [e]
-  clear e hk
-  induction k with
-  | zero => exact measurable_const
-  | succ k ih =>
-    have hH : ∀ (t : Fin k) i, Measurable fun W : WIdx S n → ℝ => execute (S.normalize T) n W k t i :=
-      fun t i => (measurable_pi_apply i).comp ((measurable_pi_apply t).comp ih)
-    have hI : ∀ i, Measurable fun W : WIdx S n → ℝ => input (S.normalize T) n (execute (S.normalize T) n W k) i := by
-      intro i
-      simp only [input, Spec.normalize]
-      split_ifs with hk
-      · refine measurable_const.mul ((P.measurable k hk).comp (measurable_pi_iff.2 fun t => ?_))
+omit [Fintype C] in
+variable {S} in
+/-- Moments of a measurable family of histories are measurable. -/
+theorem MeasFbProgram.measurable_moments {T : ℕ} (P : MeasFbProgram S T) (n : C → ℕ) {Ω : Type*}
+    [MeasurableSpace Ω] {a : ℕ} {H : Ω → Fin a → ℕ → ℝ} (hH : ∀ t i, Measurable fun ω => H ω t i) :
+    ∀ b < T, Measurable fun ω => moments S n (H ω) b := by
+  intro b
+  induction b using Nat.strong_induction_on with
+  | _ b ih =>
+    intro hbT
+    by_cases hb : b ≤ a
+    · have he : (fun ω => moments S n (H ω) b) = fun ω => (∑ i : Fin (n (S.momentClass b)),
+          S.ψ b (fun t : Fin b => moments S n (H ω) t)
+            (history S (S.momentClass b) (fun t => H ω (Fin.castLE hb t)) i)) / n (S.momentClass b) :=
+        funext fun ω => by rw [moments, dif_pos hb]
+      have hh (i : ℕ) (t : Fin b) :
+          Measurable fun ω => history S (S.momentClass b) (fun t => H ω (Fin.castLE hb t)) i t := by
         unfold history
         split_ifs
-        exacts [hH t i, measurable_const]
-      · exact measurable_const.mul measurable_const
-    refine measurable_pi_iff.2 fun j => measurable_pi_iff.2 fun i => ?_
-    refine Fin.lastCases ?_ (fun j => ?_) j
-    · simp only [execute, Fin.snoc_last]
-      unfold next
+        exacts [hH _ _, measurable_const]
+      rw [he]
+      exact (Finset.measurable_sum univ fun (i : Fin (n (S.momentClass b))) _ => (P.moment b hbT).comp
+        ((measurable_pi_iff.2 fun t : Fin b => ih t t.isLt (t.isLt.trans hbT)).prodMk
+          (measurable_pi_iff.2 (hh i)))).div_const _
+    · have he : (fun ω => moments S n (H ω) b) = fun _ => 0 := funext fun ω => by rw [moments, dif_neg hb]
+      rw [he]
+      exact measurable_const
+
+variable {S} in
+theorem MeasFbProgram.measurable_paddedInput {T : ℕ} (P : MeasFbProgram S T) (n : C → ℕ) :
+    GenX.Meas (paddedInput S T n) := by
+  intro q a
+  refine measurable_pi_iff.2 fun i => ?_
+  simp only [paddedInput, rowGate_freeze_apply]
+  split_ifs with _ ha
+  · -- The gate reads the moments of the whole array and the masked row i.
+    have hrows (t : Fin a) (j : ℕ) : Measurable fun x : Fin q → Fin a → ℝ => natRows x t j := by
+      unfold natRows eg
       split_ifs
-      all_goals unfold Programs.eg
-      all_goals split_ifs
-      all_goals first | exact measurable_const | skip
-      all_goals simp only [Ops.linear_apply, Ops.linearT_apply]
-      all_goals apply Measurable.mul _ measurable_const
-      all_goals apply Finset.measurable_sum
-      all_goals intro q _
-      all_goals first
-        | exact (hI _).mul (measurable_pi_apply _)
-        | exact (measurable_pi_apply _).mul (hI _)
-    · simpa only [execute, Fin.snoc_castSucc] using hH j i
+      exacts [(measurable_pi_apply t).comp (measurable_pi_apply _), measurable_const]
+    have hrow (t : Fin a) : Measurable fun x : Fin q → Fin a → ℝ =>
+        if h : t.val < a then (if S.outputClass t = S.inputClass a then x i ⟨t, h⟩ else 0) else 0 := by
+      split_ifs
+      exacts [(measurable_pi_apply _).comp (measurable_pi_apply i), measurable_const, measurable_const]
+    exact ((P.input a ha).comp ((measurable_pi_iff.2 fun t : Fin a =>
+      P.measurable_moments n (H := natRows) hrows t (t.isLt.trans ha)).prodMk
+        (measurable_pi_iff.2 hrow))).const_mul _
+  · exact measurable_const
+  · exact measurable_const
+
+omit [DecidableEq C] in
+theorem measurable_cropHistory (n : C → ℕ) {k : ℕ} : Measurable (cropHistory S n (k := k)) := by
+  refine measurable_pi_iff.2 fun t => measurable_pi_iff.2 fun i => ?_
+  by_cases hi : i < n (S.outputClass t)
+  · simp only [cropHistory, dif_pos hi]
+    exact (measurable_pi_apply t).comp (measurable_pi_apply (rowIndex n (S.outputClass t) ⟨i, hi⟩))
+  · simp only [cropHistory, dif_neg hi]
+    exact measurable_const
+
+/-- The rectangular arrays padded by zero to square ones. -/
+def padWeights (n : C → ℕ) (W : WIdx S n → ℝ) : Idx S.M (outerWidth n) → ℝ := fun e =>
+  if h : e.2.1.val < n (S.target e.1) ∧ e.2.2.val < n (S.source e.1) then W ⟨e.1, ⟨_, h.1⟩, ⟨_, h.2⟩⟩ else 0
+
+omit [DecidableEq C] in
+theorem cropWeights_padWeights (n : C → ℕ) (W : WIdx S n → ℝ) : cropWeights S n (padWeights S n W) = W := by
+  funext x
+  exact dif_pos ⟨x.2.1.isLt, x.2.2.isLt⟩
+
+/-- The execution is Borel whenever the padded queries are: it is a crop of the square execution. -/
+theorem measurable_execute {T : ℕ} {n : C → ℕ} (hX : GenX.Meas (paddedInput S T n)) (hn : ∀ c, 0 < n c) {k : ℕ}
+    (hk : k ≤ T) : Measurable fun W : WIdx S n → ℝ => execute S n W k := by
+  have hpad : Measurable (padWeights S n) := measurable_pi_iff.2 fun e => by
+    unfold padWeights
+    split_ifs
+    exacts [measurable_pi_apply _, measurable_const]
+  have h : (fun W => execute S n W k) =
+      cropHistory S n ∘ GenX.gvarsT S.mat S.tr (paddedInput S T n) (outerWidth n) k ∘ padWeights S n := funext fun W => by
+    simp only [Function.comp, crop_execution S (tr := S.tr) (fun _ _ => rfl) hk n hn, cropWeights_padWeights]
+  rw [h]
+  exact (measurable_cropHistory S n).comp ((ClipMom.measurable_gvarsT (mat := S.mat) (tr := S.tr) hX k).comp hpad)
 
 /-- P72 Lemma 6, (21), with the transposes tr of S below T, including singular empirical histories. -/
-theorem resampled_law {T k : ℕ} (P : MeasProgram S T) {tr : ℕ → Bool}
-    (htr : ∀ k < T, tr k = S.tr k) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
+theorem resampled_law {T k : ℕ} {n : C → ℕ} (hX : GenX.Meas (paddedInput S T n)) {tr : ℕ → Bool}
+    (htr : ∀ k < T, tr k = S.tr k) (hk : k ≤ T) (hn : ∀ c, 0 < n c) :
     (law S n).map (fun W => execute S n W k) = (Limits.weightLaw (outerWidth n) T).map
       (fun E => cropHistory S n (resampled S tr n T k E)) := by
   let q := outerWidth n
   let X : GenX.InMap := paddedInput S T n
   let g := GenX.gvarsT S.mat tr X q k
   let r := GenX.resGen S.mat tr X (n := q) k
-  have hX : GenX.Meas X := measurable_paddedInput S P n
   have hg : Measurable g := ClipMom.measurable_gvarsT (mat := S.mat) (tr := tr) hX k
   have hr : Measurable r := GenX.measurable_resGen S.mat tr X hX k
   have hw : Measurable (cropWeights S n) := measurable_pi_iff.2 fun _ => measurable_pi_apply _
-  have hexec : Measurable (fun W => execute S n W k) := measurable_execute S P n hk
-  have hc : Measurable (cropHistory S n (k := k)) := by
-    refine measurable_pi_iff.2 fun t => measurable_pi_iff.2 fun i => ?_
-    by_cases hi : i < n (S.outputClass t)
-    · simp only [cropHistory, dif_pos hi]
-      exact (measurable_pi_apply t).comp (measurable_pi_apply (rowIndex n (S.outputClass t) ⟨i, hi⟩))
-    · simp only [cropHistory, dif_neg hi]
-      exact measurable_const
+  have hexec : Measurable (fun W => execute S n W k) := measurable_execute S hX hn hk
+  have hc : Measurable (cropHistory S n (k := k)) := measurable_cropHistory S n
   -- Every requested innovation column lies inside the horizon, so eg reads that column.
   have hprefix : prefixRows (T := T) (n := n) k = StableDeg.firstCols (n := q) hk := by
     funext E i t
@@ -293,7 +399,7 @@ theorem resampled_law {T k : ℕ} (P : MeasProgram S T) {tr : ℕ → Bool}
     _ = ((matsLaw S.M q).map g).map (cropHistory S n) := by
       rw [Measure.map_map hc hg]
       exact congrArg (fun f => (matsLaw S.M q).map f)
-        (funext fun W => (crop_execution S P htr hk n hn W).symm)
+        (funext fun W => (crop_execution S htr hk n hn W).symm)
     -- Apply exact square resampling before discarding the padded history coordinates.
     _ = ((Limits.weightLaw q k).map r).map (cropHistory S n) :=
       congrArg (Measure.map (cropHistory S n (k := k)))

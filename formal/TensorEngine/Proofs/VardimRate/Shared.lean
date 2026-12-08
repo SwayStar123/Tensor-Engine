@@ -48,11 +48,11 @@ def sharedHistory (n : C → ℕ) (E : ℕ → Fin T → ℝ) : Fin T → ℕ �
   cropHistory S n (resampled S (fun _ => false) n T T (restrictSeeds n E))
 
 /-- At each positive profile the coupled history has the exact program law. -/
-theorem sharedHistory_law (P : MeasProgram S T) (hf : S.Forward T) (n : C → ℕ) (hn : ∀ c, 0 < n c) :
-    (sharedLaw T).map (sharedHistory S n) = (law S n).map (fun W => execute S n W T) := by
-  rw [resampled_law S P (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl n hn,
+theorem sharedHistory_law (hf : S.Forward T) {n : C → ℕ} (hX : GenX.Meas (paddedInput S T n))
+    (hn : ∀ c, 0 < n c) : (sharedLaw T).map (sharedHistory S n) = (law S n).map (fun W => execute S n W T) := by
+  rw [resampled_law S hX (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl hn,
     ← (restrictSeeds_measurePreserving n).map_eq,
-    Measure.map_map (measurable_cropped_resampled S P _ n) (restrictSeeds_measurePreserving n).measurable]
+    Measure.map_map (measurable_cropped_resampled S hX _) (restrictSeeds_measurePreserving n).measurable]
   rfl
 
 omit [Nonempty C] in
@@ -203,7 +203,8 @@ theorem sampleFactor_mul_tendsto (hf : S.Forward T) {E : ℕ → Fin T → ℝ} 
         (f := gramTest S T k a b) ((measurable_inp hgm k a).mul (measurable_inp hgm k b))
         ((controlled_inp S hφ k a).mul (controlled_inp S hφ k b)) (hc.mono fun ξ h => h.1.mul h.2)).congr' ?_
       filter_upwards [eventually_pos_profileAtTop] with n hn
-      rw [sampleGram_succ S n _ ha hb, sampleGram_eq_linearAverage S hf hkT ha hb hm n hn]
+      rw [sampleGram_succ S n _ ha hb, sampleGram_eq_linearAverage S hf hkT ha hb hm n hn,
+        gramTest_freeze S P.momentFree]
       rfl
     · exact tendsto_const_nhds (x := (0 : ℝ))
 
@@ -233,7 +234,7 @@ theorem vardim_shared_innovations_as (P : Forward.MeasProgram S T) (hf : S.Forwa
       (∀ᵐ ξ ∂stdPi T, ContinuousAt ψ fun t : Fin T => if S.outputClass t = c then mv (Forward.refFactor S T T) ξ t else 0) →
       ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ, N ≤ minDim n →
         |empiricalAverage S n (Forward.sharedHistory S n E) c ψ - S.realLimit (fun _ => 1) c ψ| < ε := by
-  refine ⟨Forward.sharedHistory_law S P hf, ?_⟩
+  refine ⟨fun n => Forward.sharedHistory_law S hf (P.measurable_paddedInput n), ?_⟩
   filter_upwards [Forward.ae_typical (T := T)] with E hE c ψ hψm hψ hψc
   rw [← tendsto_profileAtTop_iff, Forward.realLimit_eq_referenceMean S P (ctrlClass (fun _ _ _ => rfl)
     (Forward.measurable_rowGate S P) (Forward.controlled_rowGate S hφ)) hf c hψm]
@@ -270,14 +271,14 @@ theorem shared_innovations_as (hf : S.Forward T)
       measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i => (continuous_execute A n P.momentFree
         (fun k hk => (P.pl k hk).continuous) (I.d + T) le_rfl t i).measurable
     have hshared : Measurable (Forward.sharedHistory A n) :=
-      (Forward.measurable_cropped_resampled A P.toMeas _ n).comp (Forward.restrictSeeds_measurePreserving n).measurable
+      (Forward.measurable_cropped_resampled A (P.toMeas.measurable_paddedInput n) _).comp (Forward.restrictSeeds_measurePreserving n).measurable
     -- Push the exact history law of the coupling through the continuous class average.
     rw [I.inputAverage_law S φ hf (I.measurable_gates S φ hφ) c hψ.continuous.measurable n hn]
     calc
       _ = ((Forward.sharedLaw (I.d + T)).map (Forward.sharedHistory A n)).map
             fun H => empiricalAverage A n H c (I.encodedTest c ψ) := (Measure.map_map havg.measurable hshared).symm
       _ = ((law A n).map fun W => execute A n W (I.d + T)).map
-            fun H => empiricalAverage A n H c (I.encodedTest c ψ) := by rw [Forward.sharedHistory_law A P.toMeas hf' n hn]
+            fun H => empiricalAverage A n H c (I.encodedTest c ψ) := by rw [Forward.sharedHistory_law A hf' (P.toMeas.measurable_paddedInput n) hn]
       _ = _ := Measure.map_map havg.measurable hexec
   · filter_upwards [(vardim_shared_innovations_as _ P.toMeas hf' (fun k hk => (P.pl k hk).controlled)
       fun k hk => ae_of_all _ fun _ => (Forward.continuous_rowInput _ (fun k hk => (P.pl k hk).continuous)

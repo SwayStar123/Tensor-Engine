@@ -123,11 +123,12 @@ def vardimDesign (htr : ∀ k < T, tr k = S.tr k) (P : MeasProgram S T) {σc : F
   win := classWin S
   ω z := padScale S σc z.1
   X z := paddedInput S T z.1
-  meas z := measurable_paddedInput S P z.1
+  meas z := P.measurable_paddedInput z.1
   weighted z k G a i := by
-    unfold GenX.xin inp paddedInput
+    unfold GenX.xin inp
     by_cases ha : a ≤ k
     · simp only [ha, ↓reduceDIte]
+      rw [paddedInput_momentFree S P.momentFree]
       by_cases haT : a < T
       · rw [classWin_cls_of_lt htr haT, ← mul_assoc]
         split_ifs
@@ -205,8 +206,9 @@ theorem vardimDesign_rate (htr : ∀ k < T, tr k = S.tr k) (P : MeasProgram S T)
   have hB : MeasurableSet B := measurableSet_le measurable_const
     ((measurable_empiricalAverage_history S n c hψm).sub_const a).abs
   change law S n ((fun W => execute S n W T) ⁻¹' B) = _
-  rw [← Measure.map_apply (measurable_execute S P n le_rfl) hB, resampled_law S P htr le_rfl n hn,
-    Measure.map_apply (measurable_cropped_resampled S P tr n) hB]
+  have hX := P.measurable_paddedInput n
+  rw [← Measure.map_apply (measurable_execute S hX hn le_rfl) hB, resampled_law S hX htr le_rfl hn,
+    Measure.map_apply (measurable_cropped_resampled S hX tr) hB]
   congr 1
   ext E
   simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, empiricalAverage_crop, resampled, prefixRows_self]
