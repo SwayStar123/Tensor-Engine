@@ -1,0 +1,4 @@
+323 master commits since 2026-11-22; 120 invalidate at least one derivation
+replica:deepseek_v41:full@adam: valid after 203/323 commits (63%)
+kimi:1@hyperp: valid after 204/323 commits (63%)
+mean over derivations: 63%
