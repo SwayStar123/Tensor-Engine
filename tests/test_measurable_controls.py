@@ -187,6 +187,60 @@ def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
         assert abs(ratio - 1) < 0.3, (n, ratio)
 
 
+def _read_past_outgrown(stepped: bool, n: int, seeds: range):
+    """x -> W1 -> W2 under SGD, W1 drawn at sigma n^-3/2 (below its update): the derivation and the executed ms(W2 h)
+    over the CLT reading k^2 s^2 n ms(h), pooled over seeds, at init or (``stepped``) after W1 steps along its gradient
+    until its grown part W1' x is 4x its init part."""
+    from fractions import Fraction
+    from tensor_engine import Mono
+    from tensor_engine.calculus import SGD
+    from tensor_engine.graph import Graph
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    din, w, out = g.dim("din", width=1), g.dim("w", width=1), g.dim("out")
+    h = g.linear(g.input("x", din, encoding="dense"), w, "W1")
+    y = g.linear(h, out, "W2")
+    g.loss(y, CROSS_ENTROPY)
+    d = derive_for(g, SGD, init={"W1": Mono.of(width=Fraction(-3, 2))})
+    num = den = 0.0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        m = GraphModel(g, d, parameterize(d, SGD), Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
+        xs = torch.randn(8, 1, n, dtype=torch.float64)
+        logits, rec = m(None, inputs={"x": xs}, record=True)
+        if stepped:
+            (logits[0] * torch.randn_like(logits[0])).sum().backward()
+            w1, h0 = dict(m.named_parameters())["params.W1__0"], rec[h.name][0].detach()
+            with torch.no_grad():
+                w1 -= w1.grad
+                grown = m(None, inputs={"x": xs}, record=True)[1][h.name][0] - h0
+                w1 += w1.grad * (1 - 4 * h0.pow(2).mean().sqrt() / grown.pow(2).mean().sqrt())
+        with torch.no_grad():
+            _, rec = m(None, inputs={"x": xs}, record=True)
+        num += rec["W2"][0].pow(2).mean().item()
+        den += m.factor(y.producer) ** 2 * m.weight_std(y.producer) ** 2 * n * rec[h.name][0].pow(2).mean().item()
+    return d, num / den
+
+
+def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
+    """x -> W1 -> W2, W1 drawn below its update's size: h's grown part is built through W2^T (executed after the step,
+    ms(W2 h) over the CLT reading grows with n), but the rules never read it in the forward: a drawn weight's forward is
+    its init draw (zero-init ones read their grown size: the bias's ``Else(sigma, grown)``), its grown part a change
+    (h's delta outgrows its forward). At init, where the forward premises are read, the statistic is 1, so
+    `measurable.independent_where_read` decides them."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    d, _ = _read_past_outgrown(False, 32, range(1))
+    assert {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name} <= {x.name for x in d.decided if "W2" in x.reason}
+    assert d.forward["W1"].le(d.delta["W1"]) and not d.delta["W1"].le(d.forward["W1"]), (d.forward, d.delta)
+    small, large = (_read_past_outgrown(True, n, range(5))[1] for n in (32, 256))
+    assert small > 2 and large > 4 * small, (small, large)
+    for n in (32, 256):
+        ratio = _read_past_outgrown(False, n, range(20))[1]
+        assert abs(ratio - 1) < 0.3, (n, ratio)
+
+
 def test_evaluate_reads_a_parameter_given_no_init_scale_as_zero():
     """`solve.evaluate` with W1's sigma None evaluates W1 zero at init, as its rows read it: h = W1 x is then grown, and
     W2's forward premises stay stated, as they do in the derivation of W1 zero-initialised."""

@@ -9,7 +9,8 @@ this layer's. Per tensor the analysis keeps
 * ``atoms``: the atoms it may depend on (a union over inputs: may-dependence); None means it may depend on all;
 * ``grown``: whether the rules read it at a size training grows from zero (exactly zero at init, carrying a zero-init
   parameter's part, or downstream of one: claims.LINEAR_ZERO_INIT_GROWN): built from gradients through any weight
-  downstream, so its atoms at init say nothing of its dependence where it is read;
+  downstream, so its atoms at init say nothing of its dependence where it is read. A drawn weight's forward reads its
+  draw (its grown part is a change), so no drawn weight seeds it;
 * ``parity``: under each *certified flip* (negating a parameter drawn from a sign-symmetric law with a growing
   dimension: its law is unchanged and it is independent of every other atom) whether the tensor is exactly odd (-1),
   unknown (0) or invariant (absent), at every width (`Primitive.flip_parity`; `provenance.Parity` is the algebra);
