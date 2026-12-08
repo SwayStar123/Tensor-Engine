@@ -404,6 +404,7 @@ def use_batch(op: Op) -> Mono:
 
 
 _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
+_LATE = weakref.WeakKeyDictionary()           # graph -> (its content key, whether `Graph.executed` copies)
 
 
 class Graph:
@@ -746,18 +747,64 @@ class Graph:
         rederive_positions(g)
         return g
 
-    def reaching(self) -> "Graph":
-        """The graph itself, or a copy without the ops (and the parameters only they use) no loss or returned tensor
-        is computed from: they contribute nothing to a derivation."""
-        roots = (*self.loss_inputs, *self.return_inputs)
-        live = {id(op) for op in Graph.upstream_ops(roots)} if roots else {id(op) for op in self.ops}
-        if len(live) == len(self.ops):
-            return self
+    def executed(self) -> "Graph":
+        """The graph itself, or a fresh copy whose reads of a stream's start outside its block (an op's operand, a loss
+        or a returned tensor) read the block's output: executed (`GraphModel._walk` runs every layer of a block first,
+        then sets the start's value to the last layer's), that read is the stream after the last layer, so every
+        analysis reads it as such. Whether there is such a read is cached on the graph's content (`_content_key`)."""
+        key = self._content_key()
+        cached = _LATE.get(self)
+        if cached is None or cached[0] != key:
+            _, late, ends = self._late_reads()
+            cached = _LATE[self] = key, bool(late or ends)
+        return self._executed() if cached[1] else self
+
+    def _late_reads(self) -> tuple[dict, list, list]:
+        """The streams' blocks (`roles.blocks`), each (op index, operand index, block output) reading a start outside
+        its block, and the loss or returned starts."""
+        from .roles import blocks
+        found = blocks(self)
+        inside = {name: {id(op) for op in block.ops} for name, block in found.items()}
+        late = [(i, j, found[t.name].output.name) for i, op in enumerate(self.ops) for j, t in enumerate(op.inputs)
+                if t.name in found and id(op) not in inside[t.name]]
+        return found, late, [t for t in (*self.loss_inputs, *self.return_inputs) if t.name in found]
+
+    def _executed(self) -> "Graph":
+        found, late, _ = self._late_reads()
         g = copy.deepcopy(self)
-        for original, op in zip(self.ops, g.ops):
+        for i, j, final in late:
+            op = g.ops[i]
+            op.inputs = (*op.inputs[:j], g.tensors[final], *op.inputs[j + 1:])
+        final = {name: g.tensors[block.output.name] for name, block in found.items()}
+        for t in g.loss_inputs:
+            if t.name in final and final[t.name] in g.objectives:
+                raise ValueError(f"a loss on stream {t.name}'s start executes as its block's output "
+                                 f"{final[t.name].name}, which is a loss too")
+        g.objectives = {final.get(t.name, t): objective for t, objective in g.objectives.items()}
+        g.loss_inputs = [final.get(t.name, t) for t in g.loss_inputs]
+        g.return_inputs = [final.get(t.name, t) for t in g.return_inputs]
+        return g
+
+    def reaching(self) -> "Graph":
+        """The `executed` graph, or a copy of it without the ops (and the parameters only they use) no loss or returned
+        tensor is computed from: they contribute nothing to a derivation. A block any live op is in runs all its
+        layers, each reading the last one's updates, so its updates are live."""
+        from .roles import blocks
+        source = self.executed()
+        roots = (*source.loss_inputs, *source.return_inputs)
+        live = {id(op) for op in Graph.upstream_ops(roots)} if roots else {id(op) for op in source.ops}
+        found = blocks(source).values()
+        while extra := [u.output for block in found if any(id(op) in live for op in block.ops)
+                        for u in block.updates if id(u) not in live]:
+            roots = (*roots, *extra)
+            live = {id(op) for op in Graph.upstream_ops(roots)}
+        if len(live) == len(source.ops):
+            return source
+        g = copy.deepcopy(source)
+        for original, op in zip(source.ops, g.ops):
             if id(original) not in live:
                 del g.tensors[op.output.name]
-        g.ops = [op for original, op in zip(self.ops, g.ops) if id(original) in live]
+        g.ops = [op for original, op in zip(source.ops, g.ops) if id(original) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
         g.params = {name: p for name, p in g.params.items() if name in used}     # each keeps its `init_use`
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
@@ -789,17 +836,20 @@ class Graph:
         read more (`_scale_reads`), so a scale a read would vanish without, or read twice, is not sacrificed to a
         sibling. Ops sharing a key (a tie class) are ordered by a post-order walk from the loss, then returned, then
         unread tensors (deepest first, then the graph's insertion order) through each op's operands in order: a
-        spelling, which `solve._order_choices` checks decides nothing. Cached on the graph's whole content (ops, their
-        wiring, names, dims, attributes, pair counts and parameter declarations; the loss, returned and unit-scale
-        tensors; the depth ties): ops are mutated in place."""
-        key = (tuple((id(op), op.kind, op.output.name, op.output.dims, tuple((id(t), t.dims) for t in op.inputs),
-                      repr(op.param), repr(op.attrs), repr(op.own_pairs)) for op in self.ops),
-               tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)), tuple(map(id, self.unit_tensors)),
-               tuple(sorted(self.depth_tied)))
+        spelling, which `solve._order_choices` checks decides nothing. Cached on the graph's content (`_content_key`)."""
+        key = self._content_key()
         cached = _CANONICAL.get(self)
         if cached is None or cached[0] != key:
             cached = _CANONICAL[self] = key, self._classes()
         return [[list(tied) for tied in level] for level in cached[1]]
+
+    def _content_key(self) -> tuple:
+        """The graph's whole content (ops, their wiring, names, dims, attributes, pair counts and parameter
+        declarations; the loss, returned and unit-scale tensors; the depth ties): ops are mutated in place."""
+        return (tuple((id(op), op.kind, op.output.name, op.output.dims, tuple((id(t), t.dims) for t in op.inputs),
+                       repr(op.param), repr(op.attrs), repr(op.own_pairs)) for op in self.ops),
+                tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)), tuple(map(id, self.unit_tensors)),
+                tuple(sorted(self.depth_tied)))
 
     def _classes(self) -> list[list[list[Op]]]:
         """`canonical_classes`, computed."""

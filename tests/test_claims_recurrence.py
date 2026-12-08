@@ -131,7 +131,7 @@ def test_a_named_inputs_readings_sit_on_its_rows():
     no_beta_d = derive_for(no_beta_graph, ADAM)
     for direction, role in (("backward", "in_beta: g+x_k"), ("delta", "dx_beta+gain"), ("delta", "dx_k+x_beta")):
         assert _entry_rows(no_beta_d, ("delta_rule", direction, "", 0, role), no_beta) == [], role
-    charged = _init_structure(g, {name for name, s in d.scales.items() if s.sigma is None}).charged()
+    charged = _init_structure(g, {name for name, s in d.scales.items() if s.sigma is None}, d.assumptions).charged()
     assert charged and set(charged) <= set(parameterize(d, ADAM)["W_k"].assumes)
 
 

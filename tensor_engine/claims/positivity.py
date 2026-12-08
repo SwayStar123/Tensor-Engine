@@ -684,6 +684,13 @@ _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 # attention); over one member J = 0
 SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'):
                            SPREAD_MEMBERS_DERIVATIVE}
+
+
+def _keeps_input_scale(op, init) -> bool:
+    from ..primitives.keymask import keeps_input_scale  # Import cycle: primitives -> rules -> claims -> positivity.
+    return keeps_input_scale(op, init.assumptions)
+
+
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
@@ -695,6 +702,7 @@ STRUCTURAL = {
         "renormalised inputs": _renormalised_inputs},
     **{key: {"spread members stated": _spread_members, "several members": _several_members}
        for key in SPREAD_FEATURE_READINGS},
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {"visible scores kept": _keeps_input_scale},
 }
 
 CLAIMS: tuple[Claim, ...] = (

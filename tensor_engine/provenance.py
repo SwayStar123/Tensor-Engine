@@ -53,7 +53,8 @@ from functools import reduce
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
+from .assumptions import (FINITE_PRODUCT_MOMENTS, NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation,
+                          Stated, Structure, Verdict)
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
@@ -293,8 +294,8 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]
         return shared, not odd_product(*kept)
-    extent = sum(d.size.get("width") for d, _ in axes)
-    terms = lineage.undiluted(read, extent)
+    extent = dilution_extent(d for d, _ in axes)
+    terms = lineage.undiluted(read, extent) if extent else read
 
     def factored(p, read_t):    # beside its diluted factors held fixed: even in what only they read, mixed in the rest
         kept = lineage.undiluted(read_t, extent)
@@ -319,8 +320,17 @@ def source_mask(names) -> int:
     return _SOURCES.mask(names)
 
 
+def dilution_extent(dims) -> Fraction:
+    """The width exponent a sum over ``dims`` dilutes its terms by (`lineage.diluted`, width-measured): credited only
+    where every dim grows along width alone, else 0 (conservative)."""
+    dims = tuple(dims)
+    return sum((d.size.get("width") for d in dims), Fraction(0)) if all(d.size.axes <= {"width"} for d in dims) \
+        else Fraction(0)
+
+
 def grows(dims) -> bool:
-    return any(d.size.get("width") > 0 for d in dims)
+    """Whether some dim grows along a scaling axis (`count_grows`)."""
+    return any(count_grows(d.size) for d in dims)
 
 
 def count_grows(count: Mono) -> bool:
@@ -551,6 +561,7 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     from . import onset                     # cycle: onset reads provenance
     from .primitives import of              # cycle: the primitives import provenance
     from .roles import blocks
+    graph = graph.executed()                # a stream start read after its block is its final stream
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
     streams = blocks(graph)
     local = {name: local_sources(graph, block) for name, block in streams.items()}
@@ -694,7 +705,9 @@ def summed_reads(op, ins: list[dict]) -> list[dict]:
     links = [ends for ends in rules.summed_links(op) if grows((rules.slot_dim(op, ends[0]),))]
     if not links or grows(op.output.dims):
         return ins
-    extent = sum(rules.slot_dim(op, ends[0]).size.get("width") for ends in links)
+    extent = dilution_extent(rules.slot_dim(op, ends[0]) for ends in links)
+    if not extent:
+        return ins
     held = {i: tuple(next((end[2] for end in ends if end[:2] == ("in", i)), None) for ends in links)
             for i in range(len(ins))}
     summing = {i: (op.inputs[i].dims, axes) for i, axes in held.items() if None not in axes}
@@ -894,13 +907,19 @@ GRAM_ACROSS_POSITIONS = Stated(
     "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
     "values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
-    "and it omits the score-value covariance")
+    "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
+    "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) "
+    "for ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
+    "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table)",
+    consequence=("keymask_hidden_diagonal",))
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
     "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
-    "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
-    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived")
+    "at several of them, or no flip makes them odd so they may share a nonzero mean (`Dependence.uncorrelated`): a "
+    "rotation of each pair keeps them uncorrelated, a copy or a shared mean does not (k copies multiply a "
+    "contraction's second moment by k); lineage cannot tell them apart, so it is stated unless a sign flip certifies "
+    "the coordinates uncorrelated (`measurable.uncorrelated_along`)")
 
 
 def noncancelling(found: list[Correlated]) -> Stated:
@@ -968,8 +987,11 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
+    from . import measurable        # cycle: measurable reads provenance
     from .primitives import of
+    graph = graph.executed()                # a stream start read after its block is its final stream
     prov = init_provenance(graph, init)
+    facts = measurable.analyse(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated, gram = [], [], [], [], []
@@ -1074,10 +1096,17 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
+            if t.name in prov.deterministic:     # fixed at init: its coordinates correlate nothing
+                continue
             dim = t.dims[axis]
             repeated = lineage.repeated_along(lineages[t.name], axis, dim.extent)
-            if repeated:
-                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
+            if not (repeated or (mean := feature_mean(t, prov))[0] != ZERO):
+                continue
+            if measurable.uncorrelated_along(facts, t, axis):     # a flip certifies them, on finite moments
+                stated.append(FINITE_PRODUCT_MOMENTS)
+            else:
+                shared = _names(repeated or mean[1]) or "a shared mean"
+                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {shared})")
         for i in dependence.layers:
             t = op.inputs[i]
             repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}).keys() | prov.undetermined)

@@ -59,6 +59,7 @@ from tensor_engine.primitives.route import moe_block
 from tests.cached import cache
 from tests.test_transpose_bounds import TAIL
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
+from tests.models_coverage import self_masked_attention
 from tests.test_soundness import _nonpositive as nonpositive_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.linear import summed_side
@@ -418,6 +419,7 @@ def _three_part_concat() -> Graph:
 
 
 GRAPHS.append(_three_part_concat)
+GRAPHS.append(self_masked_attention)            # a mask hiding a self-contraction's diagonal (keymask_hidden_diagonal)
 
 
 def _coherent_sums() -> Graph:
@@ -1045,7 +1047,7 @@ def _normed(fn):
 
 
 def _residual_conditions(g, zero=()):
-    init = attainment.InitStructure(g, *zero_at_init(g, zero))
+    init = attainment.InitStructure(g, *zero_at_init(g, zero), Assumptions())
     return {op.output.name: init.met(op) for op in g.ops if op.kind == "residual"}
 
 
@@ -1189,7 +1191,8 @@ def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds(e
     assert CONTRACT_GRADIENT_INDEPENDENCE in parameterize(d, ADAM)["W_v"].assumes
     (scores,) = [op for op in d.graph.ops if op.kind == "contract"]
     gradient_sized = set(d.graph.params) - solve.upstream_params(list(scores.inputs))
-    structure = solve._init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None})
+    structure = solve._init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None},
+                                           d.assumptions)
     assert CONTRACT_GRADIENT_INDEPENDENCE not in solve._premises_by_rule(d, structure, gradient_sized)["W_v"]
 
 
@@ -1299,7 +1302,7 @@ def test_an_underived_update_blocks_the_updates_after_it():
     assert _residual_conditions(g) == {"res1": frozenset({"constant step"}),
                                        "res2": ALL_MET - {"renormalised inputs"}}
     value = attains(*NORMALIZED_KEY)
-    init = attainment.InitStructure(g, *zero_at_init(g))
+    init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
     res2 = next(op for op in g.ops if op.output.name == "res2")
     assert attainment.gated(NORMALIZED_KEY, value, lambda: init.met(res2))[0] == "upper_only"
 
@@ -1333,7 +1336,7 @@ def test_a_shared_shortconv_gain_draw_cannot_certify_a_normalized_residual():
     y = g.residual(h, b, "res", scale=Mono(), normalized="step")
     g.loss(g.linear(y, g.dim("out", base_size=1), "head"))
     op = y.producer
-    init = attainment.InitStructure(g, *zero_at_init(g))
+    init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
     assert "a" not in init.flip_sources(op)
     how, reason = attainment.gated(NORMALIZED_KEY, attains(*NORMALIZED_KEY), lambda: init.met(op))
     assert how == "upper_only" and "orthogonal inputs" in reason

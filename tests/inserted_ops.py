@@ -10,7 +10,8 @@ def own_premises(d, kind) -> set[str]:
     entries charge (`InitStructure.charged`) and those their certificates leave undischarged (`measurable.stated`)."""
     facts = measurable.analyse(d.graph)
     with scoped(zero_set(d)):
-        structure = solve._init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None})
+        structure = solve._init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None},
+                                           d.assumptions)
         charged = {s.name for s, charging in structure.charged().items() if any(op.kind == kind for _, op in charging)}
     return charged | {s.name for op in d.graph.ops if op.kind == kind for s in measurable.stated(op, facts, d.assumptions)}
 

@@ -245,7 +245,7 @@ class MatrixUse(Primitive):
         return self.assumes + forward + undrawn + update + rows
 
     def certificates(self, op):
-        return {s: measurable.independent_of_weight for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
+        return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
 
     def propagation_fans(self, op) -> tuple:
         """(fan_in, fan-out) of the matrix whose init action on an input change the change rule reads."""

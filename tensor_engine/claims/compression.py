@@ -14,14 +14,16 @@ Every claim here is about a softmax over a finite set of slots and what it is ap
   its output (to 0 as p_sink -> 1);
 * masking (``keymask_restriction``): setting invisible scores to -inf keeps the visible ones exactly and makes the
   softmax the softmax over the visible keys (its limit as the invisible scores go to -inf), whatever selected them;
+* the hidden diagonal (``keymask_hidden_diagonal``): a self-contraction's off-diagonal scores, P^1/2 of its diagonal;
 * the visible counts (``keymask_visible_counts``): a window of w keys sees min(t + 1, w), block causality (entry i
   visible to query t iff floor(t / r) > i) sees floor(t / r) entries, ~ T / r;
 * the attending counts (``keymask_attending_counts``): a window shows key s to min(w, T - s) queries, block causality
   entry i to T - r (i + 1), a top-k selection a key to at most Q queries.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`, proofs in
-`formal/TensorEngine/Proofs/Compression.lean`; self-contained Mathlib statements (no `Ops.*`: the executable pool /
-mask / sink ops are torch functions of their primitive modules)."""
+`formal/TensorEngine/Proofs/Compression.lean`; Mathlib statements (the executable pool / mask / sink ops are torch
+functions of their primitive modules), except the hidden diagonal's, which are about the executed `Ops.contract` of
+`Ops.linear`."""
 from __future__ import annotations
 
 from ..assumptions import SPREAD_POOLING_DERIVATIVE
@@ -29,7 +31,8 @@ from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING, several
 
 AREA = "Compression"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.Ops")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the softmax weight of slot k over n slots, and its derivative's value (Lean fragments used below)
@@ -210,6 +213,59 @@ KEYMASK_RESTRICTION = Claim(
 """,
 )
 
+# the executed scores of a self-contraction of a map's output, `Ops.contract factor a a` with a_t = `Ops.linear m W h_t`
+_MAPPED = "(fun t => Ops.linear m (fun c i => W c i ω) (x t))"
+_SCORE = f"Ops.contract factor {_MAPPED} {_MAPPED}"
+KEYMASK_HIDDEN_DIAGONAL = Claim(
+    name="keymask_hidden_diagonal",
+    bounds=Bounds.LOWER,
+    used_by=("the keymask forward (and `keymask.keeps_input_scale`) where it alone hides every query's own "
+             "position from a self-contraction (`keymask.hidden_diagonal`): the visible scores sit P^1/2 below the "
+             "diagonal (claims.CONTRACT_SELF_DIAGONAL)"),
+    statement=("S = Ops.contract factor a a, a = Ops.linear m W x (a lookup: x one-hot ids), per pair q != k, given "
+               "x (earlier maps make x). (1) E[W_ci W_c'j] = sigma^2 delta_cc' delta_ij: E[S_qk] = factor d m^2 "
+               "sigma^2 <x_q, x_k> and, S_qk in L2, E[S_qk^2] |x_q|^2 |x_k|^2 >= E[S_qq] E[S_kk] <x_q, x_k>^2: the "
+               "RMS is at least the diagonals' geometric mean times |C_qk|, C the normalised Gram. A lookup with "
+               "i.i.d. entries, E W^2 = sigma^2: (2) distinct ids, mean 0: E[S_tt] = factor m^2 d sigma^2, "
+               "E[S_qk^2] = E[S_qq] E[S_kk] / d; (3) one id, E W^4 = mu4: E[S_qk^2] = factor^2 m^4 (d mu4 + d (d - 1) "
+               "sigma^4) = factor^2 m^4 d^2 sigma^4 (1 + (kappa - 1) / d), kappa = mu4 / sigma^4. Stated, not proved "
+               "(provenance.GRAM_ACROSS_POSITIONS): the pair-averaged P the engine reads, Theta(1) for a dense "
+               "input's Gram, Theta(pi + 1/d) for ids colliding with chance pi. Upper side: Cauchy-Schwarz "
+               "(contract_self_diagonal). Exponent reading x + overlap (`overlap.gram`), a lower bound, exact for a "
+               "lookup; the Lean scaling is only N^x N^o = N^(x + o)."),
+    terms=((("x", F(1)), ("overlap", F(1))),),
+    lean_identity=f"""
+(∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (T n d : ℕ) (factor m σ : ℝ) (x : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ),
+    (∀ c c' i j, Integrable (fun ω => W c i ω * W c' j ω)) →
+    (∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0) →
+    ∀ q k : Fin T,
+      ∫ ω, {_SCORE} q k = factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x q i * x k i)) ∧
+      (MemLp (fun ω => {_SCORE} q k) 2 →
+        (∫ ω, {_SCORE} q q) * (∫ ω, {_SCORE} k k) * (∑ i, x q i * x k i) ^ 2
+          ≤ (∫ ω, ({_SCORE} q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
+  (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
+    iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 2) →
+    (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
+    ∀ q k : Fin T, ids q ≠ ids k →
+      let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
+      (∀ t, ∫ ω, {_SCORE} t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
+        ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
+  ∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
+    iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 4) →
+    (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) → (∀ c i, ∫ ω, W c i ω ^ 4 = μ4) →
+    ∀ q k : Fin T, ids q = ids k →
+      let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
+      ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * μ4 + (d : ℝ) * ((d : ℝ) - 1) * σ ^ 4)
+""",
+    lean_scaling="""
+∀ (N ξ o : ℝ), 0 < N →
+  N ^ ξ * N ^ o = N ^ ({c0_x} * ξ + {c0_overlap} * o)
+""",
+)
+
 KEYMASK_VISIBLE_COUNTS = Claim(
     name="keymask_visible_counts",
     used_by=("the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend "
@@ -281,7 +337,7 @@ POOLED_BASE_LOWER = Claim(
 
 CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, POOLED_BASE_LOWER,
           SINK_SOFTMAX_NORMALISATION,
-          KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS)
+          KEYMASK_RESTRICTION, KEYMASK_HIDDEN_DIAGONAL, KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------
 
@@ -342,7 +398,8 @@ ATTAINS_ENTRIES = {
     ('pool', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): 'upper_only: second-order term; ' + _TIES,
     ('pool', 'delta', 'mul_delta', 2, 'dx0+gain+mu'): 'upper_only: second-order term; ' + _TIES,
     # ----- keymask: the identity on the visible scores -----
-    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'exact',
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'lower: keymask_restriction',   # where STRUCTURAL holds
+    ('keymask', 'forward', 'keymask_hidden_diagonal', 0, 'x0'): 'lower: keymask_hidden_diagonal',
     ('keymask', 'delta', 'keymask_restriction', 0, 'dx0'):
         'upper_only: exact on the visible scores while a top-k selection is held fixed (SELECTION_FIXED)',
     ('keymask', 'backward', 'keymask_restriction', 0, 'in0: g'): 'exact',

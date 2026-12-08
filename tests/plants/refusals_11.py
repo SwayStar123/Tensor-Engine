@@ -34,6 +34,7 @@ from tensor_engine.primitives import PRIMITIVES, install, traced_functions
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.unfold import _require_layouts
 from tensor_engine.rules import _PureForwardContext
+from tensor_engine.sde import BaseHyperparameters
 from tensor_engine.step_constants import Stat
 from tensor_engine.symbolic_betas import _divide
 from tensor_engine.torch_model import MissingBaseDepth, Shape
@@ -465,11 +466,12 @@ REST = {
         Plant(lambda: _held_buffer(True), lambda: _held_buffer(False), raises=liveness.Unexecuted),),
     "tensor_engine.nondegeneracy:witnesses": guards(_witnesses, (), [(lambda *args: {},)], RuntimeError),
     "tensor_engine.parameterization:_rendered": guards(
-        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None: _rendered(
-            _adam_mlp(), optimizer, MultiplierFree(), training, radius, run), (ADAM,), [
+        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None, base=None: _rendered(
+            _adam_mlp(), optimizer, MultiplierFree(), training, radius, run, base), (ADAM,), [
             (Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),),
             (ADAM, DecayRadius.INIT, DecayRun(1e-2, 0.1, 40)),
-            (ADAM, DecayRadius.UPDATE, DecayRun(1e-2, 0.1, 40), ranged(Mono.of(tokens="-1/2")))]),
+            (ADAM, DecayRadius.UPDATE, DecayRun(1e-2, 0.1, 40), ranged(Mono.of(tokens="-1/2"))),
+            (ADAM, DecayRadius.UPDATE, None, None, BaseHyperparameters((0.9, 0.999), 1e-8))]),
 }
 
 
