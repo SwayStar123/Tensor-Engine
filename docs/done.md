@@ -1,4 +1,13 @@
 # Done
+- **Shared-mean soundness, sign-flip certificates (port of #318, #321; 2026-12-07).** Init coherence reads sums over
+  dims growing along any axis; a contraction over a fixed dim states `operand coordinates uncorrelated` where an
+  operand may share a nonzero mean, unless a sign flip certifies its coordinates (`measurable.uncorrelated_along`:
+  slices, uncentred norms, RoPE's rotation; Lean area SignFlip). Moving rolls / pads / resizes and hyper_residual's
+  mixing spread their lineage.
+- **Entailment by claim; moving-beta base (port of #319, #328, cl-revive-203; 2026-12-07).** A Stated entails a child
+  only through a claim declaring the pair (`Claim.entails`, `Rule.deduplicated`). Capture no longer entails attainment;
+  the damping floor rides on attainment (`attained_damping_floor`, Lean); `unit row moment` removed. `parameterize(
+  base=BaseHyperparameters(betas, eps))` decides the moving-beta step bounds at the base, checked at render.
 - **Path composition (task 126, 2026-11-11).** Non-additive at width 128 for every mixed-reach pair of Llama's
   block (`tests/test_stream_reaches_compose.py`); the width trend is open.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its

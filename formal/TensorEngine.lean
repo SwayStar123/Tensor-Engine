@@ -112,6 +112,7 @@ import TensorEngine.Axioms.GateLevel
 import TensorEngine.Axioms.AttentionScale
 import TensorEngine.Axioms.SignLaws
 import TensorEngine.Axioms.RoutedCount
+import TensorEngine.Axioms.SignFlip
 import TensorEngine.Axioms.Fixpoint
 import TensorEngine.Axioms.TP4Class
 import TensorEngine.Axioms.TP4ClassCert
