@@ -53,9 +53,8 @@ def mean(draws, tests: int = 1, level: float = LEVEL) -> float:
 def log_ratio(a, b, tests: int = 1, level: float = LEVEL) -> tuple[float, float]:
     """(estimate, half-width) for log(mean(a) / mean(b)) of independent samples of positive draws: the difference of the
     mean logs, each corrected by a Gamma law's Jensen gap log k - digamma(k) at its sample's k = 1 / CV^2, and t at
-    Hsu's min(n_a, n_b) - 1 df times the logs' standard error (one side constant: the other's df; both: 0). Means of
-    squares are Gamma-like and skewed: a t band on them rejects up to 6x the level at sizes (8, 8), this one at most the
-    level at every variance ratio (`test_bands.log_ratio_cases`)."""
+    Hsu's min(n_a, n_b) - 1 df times the logs' standard error (one side constant: the other's df; both: 0). It holds
+    the level for skewed Gamma-like means of squares, where a t band on them does not (`test_bands.log_ratio_cases`)."""
     sides = [_draws(x, 2, name) for x, name in ((a, "a"), (b, "b"))]
     assert all(np.all(x > 0) for x in sides), "a log ratio needs positive draws"
     logs = [Mean.of(np.log(x)) for x in sides]

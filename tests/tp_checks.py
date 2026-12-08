@@ -62,12 +62,15 @@ def check_matches(cmp, ratio, names=None, at_least=3, stated=(), floor: float = 
 
 
 def check_fires(cmp, ratio, names, *factors: float, floor: float = 1e-3) -> None:
-    """The control: each compared tensor of ``names`` fails its band with its finite RMS planted each of ``factors``
-    times off."""
-    keys = [key for key, _, _ in cmp.errors(ratio, names, floor)]
+    """The control: each compared tensor of ``names`` leaves its band (the check's own Bonferroni count) with its finite
+    RMS planted each of ``factors`` times off."""
+    tests = cmp.tests(names, floor)
+    keys = cmp.compared(ratio, names, floor)
     assert keys and factors, "nothing to plant"
-    held = [(key, f) for key in keys for f in factors
-            if key not in {k for k, _, _ in cmp.planted(key, ratio, f).failures(ratio, {key[1][0]}, floor)}]
+    def stays(key, f):
+        err, tol = cmp.planted(key, ratio, f).deviation(key, ratio, tests)
+        return abs(err) <= tol
+    held = [(key, f) for key in keys for f in factors if stays(key, f)]
     assert held == [], f"planted faults stay in the band: {held}"
 
 
@@ -84,10 +87,10 @@ def check_converges(cmp, names=None):
     small, large = cmp.ratios[0], cmp.ratios[-1]
     at = [{key: (err, tol) for key, err, tol in cmp.errors(r, names, tests=1)} for r in (small, large)]
     both = at[0].keys() & at[1].keys()
-    if both:
-        mean = lambda f: sum(map(f, both)) / len(both)      # noqa: E731
-        growth = mean(lambda k: abs(at[1][k][0]) - abs(at[0][k][0]))
-        assert growth <= mean(lambda k: at[0][k][1] + at[1][k][1]), growth
+    assert both, "no tensor converged at both ratios"
+    mean = lambda f: sum(map(f, both)) / len(both)      # noqa: E731
+    growth = mean(lambda k: abs(at[1][k][0]) - abs(at[0][k][0]))
+    assert growth <= mean(lambda k: at[0][k][1] + at[1][k][1]), growth
 
 
 def dropout_case(seed: int):
@@ -175,10 +178,14 @@ class Comparison:
         return [key for key, row in self.rows.items() if (names is None or key[1][0] in names)
                 and row["lim"].get(r, 0) > floor and row["ok"].get(r) and row["fin"].get(r) is not None]
 
+    def tests(self, names=None, floor: float = 1e-3) -> int:
+        """The Bonferroni count of a check over ``names``: their compared rows at all the comparison's ratios."""
+        return sum(len(self.compared(r, names, floor)) for r in self.ratios)
+
     def errors(self, r: float, names=None, floor: float = 1e-3, tests: int | None = None):
         """[(key, *`deviation`)] at width ratio r over the converged tensors of ``names``, Bonferroni over ``tests``
-        (default: those tensors' compared rows at all the comparison's ratios)."""
-        tests = tests or sum(len(self.compared(x, names, floor)) for x in self.ratios)
+        (default `tests`)."""
+        tests = self.tests(names, floor) if tests is None else tests
         return [(key, *self.deviation(key, r, tests)) for key in self.compared(r, names, floor)]
 
     def deviation(self, key, r: float, tests: int) -> tuple[float, float]:

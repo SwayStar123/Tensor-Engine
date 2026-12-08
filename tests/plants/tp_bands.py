@@ -25,6 +25,7 @@ def comparison(factors: dict, squares=SQUARES, stated=(), refusals=()) -> Compar
 
 
 CLEAN = comparison({8: 1.07, 32: 1.07})
+CONVERGING = comparison({8: 1.0, 32: 1.08})
 
 PLANTS = {
     "tests.tp_checks:check_matches": (
@@ -39,8 +40,12 @@ PLANTS = {
         Plant(lambda: check_fires(comparison({8: 1.0}, SCATTERED), 8, None, 8 ** 0.5),
               lambda: check_fires(CLEAN, 8, None, 8 ** 0.5), raises=AssertionError),
         Plant(lambda: check_fires(CLEAN, 8, {"z"}, 8 ** 0.5), lambda: check_fires(CLEAN, 8, None, 8 ** 0.5),
+              raises=AssertionError),
+        # outside a one-tensor band, inside the check's own (Bonferroni over all six rows)
+        Plant(lambda: check_fires(CLEAN, 8, None, 0.86), lambda: check_fires(CLEAN, 8, None, 8 ** 0.5),
               raises=AssertionError)),
-    "tests.tp_checks:check_converges": Plant(lambda: check_converges(comparison({8: 1.0, 32: 1.17})),
-                                             lambda: check_converges(comparison({8: 1.0, 32: 1.08})),
-                                             raises=AssertionError),
+    "tests.tp_checks:check_converges": (
+        Plant(lambda: check_converges(comparison({8: 1.0, 32: 1.17})), lambda: check_converges(CONVERGING),
+              raises=AssertionError),
+        Plant(lambda: check_converges(CONVERGING, {"z"}), lambda: check_converges(CONVERGING), raises=AssertionError)),
 }

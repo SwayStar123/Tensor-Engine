@@ -47,7 +47,7 @@ def test_moe_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     record = record_muon(monkeypatch)
     d = _derived(moe_block("sqrt_softplus", shared_act="softplus"), optimizer)
-    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, derivation=d, limit_seeds=3, finite_seeds=4)
+    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, derivation=d)
     _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}},
                 {"W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down"})
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
@@ -68,8 +68,9 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     record = record_muon(monkeypatch)
     d = _derived(grouped_block(), optimizer)
     ratios = (8, 32) if optimizer is MUON else (32,)      # Muon's participation slope needs both widths
+    seeds = 6 if optimizer is MUON else 4                 # Muon's unembed row excludes a half order from 6 a side
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
-                          ratios=ratios, derivation=d)
+                          ratios=ratios, derivation=d, limit_seeds=seeds, finite_seeds=seeds)
     _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}}, {"W_q", "W_block", "W_o"})
     if optimizer is MUON:       # the control: a step-1 value below a^-K is found
         with pytest.raises(AssertionError, match=r"1: \{'grown'\}"):

@@ -50,7 +50,7 @@ def test_clamped_norm_limit_matches_finite_width():
     for seed in (0, 1, 2, 3, 4):
         tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
         cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True,
-                              limit_seeds=5, finite_seeds=12)
+                              limit_seeds=10, finite_seeds=12)
         check_matches(cmp, 8, at_least=8, stated=(CLAMP_BRANCH_PARTICLES,))
         assert cmp.refusals == []
         check_converges(cmp)
