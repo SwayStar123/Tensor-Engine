@@ -343,7 +343,7 @@ def _charged_readings(graph) -> set:
     """The `positivity.READINGS` of the op kinds in ``graph``."""
     from tensor_engine.claims.positivity import READINGS
     kinds = {op.kind for op in graph.ops}
-    return {reading for key, reading in READINGS.items() if key[0] in kinds}
+    return {reading for key, premises in READINGS.items() if key[0] in kinds for reading in premises}
 
 
 def _readout_chain(cut=None, out_width=0, zero_init=True):

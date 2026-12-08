@@ -2156,6 +2156,23 @@ ATTAINED_SCAN_GRADIENT = Stated(
     "cancel each other (write/erasure path noncancellation)",
     consequence=("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"))
 
+ACT_GRADIENT_INDEPENDENCE = Stated(
+    "activation gradient independence",
+    "at init, per entry in expectation: an activation's incoming gradient entry is independent of its pre-activation "
+    "entry, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]; and the pre-activation is a centred Gaussian N(0, v) (v <= 1 for "
+    "the saturating tanh, sigmoid, relu6 and hardsigmoid), which the bounds E[phi'(x)^2] >= c read; exp reads only "
+    "the independence. A pre-activation shifted off phi's active range (relu of a vanishing W x plus a bias -1) has "
+    "phi' = 0 on almost every entry",
+    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward",
+                 "act_exp_nonpositive_backward"))
+
+GAUSSIAN_ACT_INPUT = Stated(
+    "Gaussian activation input",
+    "at init a tanh or sin pre-activation is a centred Gaussian N(0, v), v <= 1, per entry in expectation: their "
+    "forward lower bounds (E tanh(z)^2 >= v/4, E sin(z)^2 >= v/2 - v^2/4) are Gaussian statements; a heavy-tailed "
+    "input can fall below tanh's (its moment form needs E x^4 / (E x^2)^2 bounded), a shifted one below sin's",
+    consequence=("act_tanh_lower", "act_sin_lower"))
+
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "

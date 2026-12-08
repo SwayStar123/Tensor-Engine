@@ -1125,6 +1125,8 @@ ASSUMPTION_DISPOSITIONS = {
     "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
+    "activation gradient independence": "conditional modelling assumption — the act backward lower bounds (`claims.act_lower.ACT_BACKWARD_LOWER`, ...) need the incoming gradient independent of the pre-activation (and a centred Gaussian one for most); true at init only approximately (GIA), not discharged",
+    "Gaussian activation input": "conditional modelling assumption — tanh's and sin's forward lower bounds (`claims.act_lower.ACT_TANH_LOWER`, `claims.act_lower.ACT_SIN_LOWER`) are proved for a centred Gaussian pre-activation; exact given the input at a Gaussian init, not for other init laws or in training",
     "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
     "window ids": ("conditional modelling assumption — ids computed from token ids (maps, shifts, n-gram hashes) are "
                    "read independently of the other lookups' ids, an enumerated map's rows exact at the traced builds"),

@@ -6,13 +6,12 @@
    passed through. Witnesses from the proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower,
    act_silu_lower, act_gelu_lower; tanh's lower one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a
    fresh Gaussian row on an independent input yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
-import TensorEngine.AbsInt.Moments
-import TensorEngine.AbsInt.Pre.Act
-import TensorEngine.AbsInt.Obligation
-import TensorEngine.Proofs.ActLower
-import TensorEngine.Proofs.ElementwiseClaims
-import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import Mathlib.Probability.ProductMeasure
+import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.Pre.Act
+import TensorEngine.Proofs.ActLower
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 

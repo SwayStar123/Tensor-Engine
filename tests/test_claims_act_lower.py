@@ -464,3 +464,19 @@ def test_lean_cdf_check_agrees_with_python(lean_bracket_checks):
     run, _, expected = lean_bracket_checks
     assert any(expected) and not all(expected)
     assert run.returncode == 0, failure(run)
+
+
+@pytest.mark.parametrize("fn, claim, coef, tail", [("tanh", ACT_TANH_LOWER, "min_coef", 10.0),
+                                                   ("sin", ACT_SIN_LOWER, "lower_coef", 2 * math.pi)])
+def test_gaussian_forward_lower_bound_fails_for_a_heavy_tailed_input(fn, claim, coef, tail):
+    """The claimed lower coefficient c (E phi(x)^2 >= c v, v = E x^2 = 1/2 <= 1) holds for a centred Gaussian, summed
+    over the shipped torch op, and fails for x = +-tail with probability v / tail^2 (same v, mass off the origin where
+    phi saturates or vanishes): the premise `Gaussian activation input` is not decoration."""
+    v = 0.5
+    bound = float(dict(claim.constants)[coef]) * v
+    nodes, weights = normal_nodes(160)
+    gaussian = (torch.from_numpy(weights) * torch_ops.act(math.sqrt(v) * torch.from_numpy(nodes), fn) ** 2).sum()
+    assert gaussian >= bound, (fn, gaussian.item(), bound)
+    p = v / tail ** 2
+    heavy = p * torch_ops.act(torch.tensor(tail, dtype=torch.float64), fn) ** 2
+    assert heavy < bound / 10, (fn, heavy.item(), bound)

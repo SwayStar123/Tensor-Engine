@@ -166,8 +166,9 @@ def _discharged_reading_stated(g) -> bool:
     (`positivity.SYMMETRIC_READS`): derived with the others (the Gaussian-only pairings, stated wherever their
     activation is) not charged."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(attainment, "READINGS", {key: reading for key, reading in READINGS.items()
-                                               if reading is not SYMMETRIC_ACT_INPUT or key in SYMMETRIC_READS})
+        patch.setattr(attainment, "READINGS", {key: tuple(r for r in premises if r is not SYMMETRIC_ACT_INPUT
+                                                          or key in SYMMETRIC_READS)
+                                               for key, premises in READINGS.items()})
         return SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
 
 

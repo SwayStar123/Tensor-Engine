@@ -709,7 +709,7 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
     odd under its flip, only those proved for a Gaussian alone stay stated (`positivity.SYMMETRIC_READS`): relu6's (a
     Gaussian's fourth moment) and the backward pairings (relu's P(z > 0) = 1/2 needs no atom at 0)."""
     from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
-    readings = {key: reading for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
+    readings = {key for key, premises in positivity.READINGS.items() if SYMMETRIC_ACT_INPUT in premises}
     paired = {key[4].split(":")[0] for key in readings}
     assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid", "relu"}
     backward = {key[4].split(":")[0] for key in readings if key[1] == "backward"}
@@ -898,7 +898,7 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        premises = stated_by_kind.get(kind, set()) | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
+        premises = stated_by_kind.get(kind, set()) | ({reading.name for reading in positivity.READINGS.get(key, ())})
         assert set(filter(None, given.split("; "))) <= premises, given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
@@ -928,7 +928,7 @@ def test_known_cancellation_cases_are_upper_only():
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
     tie = ("add", "delta", "add_bound", 0, "dx0")      # a tie cancels only anticorrelated terms: stated where read
-    assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie].name}")
+    assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie][0].name}")
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
     assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
     for fn in ("relu", "tanh", "sigmoid", "silu"):
@@ -1319,3 +1319,12 @@ def test_a_backward_rule_lists_only_its_uncut_inputs_gradients(monkeypatch):
     monkeypatch.setattr(attainment, "backward_cuts", lambda op: ([False], None))
     with pytest.raises(ValueError, match="lists 0 of 1 gradients"):
         attainment.Symbolic().run(y.producer, "backward", None, a, None, (True,))
+
+
+@pytest.mark.parametrize("claim", ["act_bounded_forward", "act_backward"])
+def test_an_act_bound_credited_as_a_bound_has_no_upper_only_activation(claim):
+    """A "bound" credit reads the claim's terms as attained wherever its premises hold: every activation's entry is a
+    lower bound (premises stated through READINGS), exact, or conditional on a stated premise."""
+    assert CLAIMS[claim].terms_kind == "bound"
+    entries = {key[4]: how for key, (how, _) in attainment.attains_table().items() if key[2] == claim}
+    assert entries and set(entries.values()) <= {"lower", "exact", "conditional"}, entries

@@ -20,9 +20,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                           CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
-                           VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, INIT_STREAM_BRANCH_ORTHOGONALITY,
+                           NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -770,7 +770,6 @@ COMMON_PART = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equico
 _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the weight, its grown part and a rank-one "
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
-_NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
@@ -816,20 +815,20 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: 1-Lipschitz on (-inf, 0]; exp' = exp has no positive floor there (an entry sinking to -inf stops)",
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
+    # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
+    # (read under ACT_GRADIENT_INDEPENDENCE: `gradient_readings`)
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER.format('abs'),
-    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER.format('gelu_tanh'),
-    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER.format('hardsigmoid'),
-    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER.format('hardswish'),
+    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): 'lower: act_leaky_relu_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
-    # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): _NO_BACKWARD_LOWER.format('relu6'),
+    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'lower: act_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'):
-        "upper_only: sin' = cos vanishes on a set; act_backward_lower does not cover sin (no input-law statement)",
+    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'lower: act_exp_backward',  # read on a bounded input
     # e^(2 E x) E g^2 <= E expVjp(g, x)^2 with E x >= -v (the MGF bound at -2)
@@ -1418,15 +1417,42 @@ def tie_readings(entries: dict) -> dict:
     return {key: NONCANCELLING_CHANGE_TERMS for key, how in entries.items() if how == TIES_CONDITIONAL}
 
 
-READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
-            **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}
+# the forward lower bounds proved on a Gaussian only
+_GAUSSIAN = set(GAUSSIAN_ACT_INPUT.consequence)
+# the backward lower bounds that read the incoming gradient independent of the pre-activation
+_INDEPENDENT = set(ACT_GRADIENT_INDEPENDENCE.consequence)
+# key -> the premises its attained entry rests on (one or more `Stated`)
+READINGS = {key: (reading,) for key, reading in {
+    ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
+    **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
+    **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
+       if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN},
+    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}.items()}
+assert not {key for key, how in ATTAINS.items() if _paired(key, how)} & {
+    key for key, how in ATTAINS.items() if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}, \
+    'a key with both a symmetric and a Gaussian reading would be overwritten in READINGS'
+
+
+def add_readings(extra: dict) -> None:
+    """Add the readings of ``extra`` (key -> `Stated`) to READINGS, beside any a key already holds."""
+    for key, reading in extra.items():
+        if reading not in READINGS.get(key, ()):
+            READINGS[key] = (*READINGS.get(key, ()), reading)
+
+
+def gradient_readings() -> dict:
+    """The attained act backward entries that rest on the gradient independence (every area's: claims adds them once
+    all `ATTAINS_ENTRIES` are in)."""
+    return {key: ACT_GRADIENT_INDEPENDENCE for key, how in ATTAINS.items()
+            if key[:2] == ('act', 'backward') and how.removeprefix('lower: ') in _INDEPENDENT}
+
+
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
 # flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
 _GAUSSIAN_ONLY = frozenset(f'lower: {claim.name}' for claim in (ACT_RELU6_LOWER, ACT_BACKWARD_LOWER,
                                                                 ACT_GELU_BACKWARD_LOWER))
-SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
+SYMMETRIC_READS = frozenset(key for key, readings in READINGS.items() if SYMMETRIC_ACT_INPUT in readings
                             and ATTAINS[key] not in _GAUSSIAN_ONLY)
 
 # conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)
