@@ -14,8 +14,9 @@ Channels (each a dict of item -> hex digest):
 * libraries: every file mapped into the process (`/proc/self/maps`: the compiled core, HiGHS, the BLAS), by content;
 * environ: each `os.environ` key read (through a recording mapping; not by a module's import, whose reads are its
   own wherever the import happens), and every variable a native library reads (`NATIVE`), by value digest only;
-* platform: interpreter (version, implementation, bytecode magic, flags), `PYTHONHASHSEED`, module versions, HiGHS,
-  BLAS and OpenMP thread counts, the CPU dispatch level numpy and torch report.
+* platform: interpreter (version, implementation, bytecode magic, flags), `PYTHONHASHSEED` and a string's hash under
+  the seed in force, module versions, HiGHS, BLAS and OpenMP thread counts, the CPU dispatch level numpy and torch
+  report.
 
 A recorded item must match now; an item present now but absent then (a module or library loaded since) is not read:
 assumed, and tested only by the acceptance gate, is that the derive path does not branch on what the process has
@@ -438,6 +439,7 @@ def _platform() -> dict[str, str]:
                              importlib.util.MAGIC_NUMBER.hex(), sys.platform, platform.machine(), sys.byteorder,
                              sys.maxsize, sys.flags.optimize, sys.flags.hash_randomization)),
         "PYTHONHASHSEED": os.environ.get("PYTHONHASHSEED", ""),
+        "string hash": repr(hash("tensor-engine")),      # the seed in force, which a variable set later is not
         "cpus": repr(sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()),
     }
     highspy = sys.modules.get("highspy")

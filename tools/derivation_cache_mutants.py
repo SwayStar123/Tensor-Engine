@@ -387,13 +387,14 @@ def build_store(a, work: Path, store: str) -> None:
 
 
 def load_entries(work: Path, store: str) -> list[Entry]:
-    """Every stored entry of a grid case, its manifest and output written out for the children."""
-    from tensor_engine.derivation_cache import Store
+    """Every stored entry of a grid case, its manifest written out for the children."""
+    from tensor_engine.derivation_cache import Store, unpack
     keys = run_child(REPO, store, {"mode": "keys", "result": str(work / "keys")}, 600)[0][0]["keys"]
     entries = []
     (work / "entries").mkdir(exist_ok=True)
     for case, key in keys.items():
-        for index, (header, _, _) in enumerate(Store(store).entries(key)):
+        for index, data in enumerate(Store(store).entries(key)):
+            header = unpack(data)[0]
             entry = Entry(case, key, index, header["manifest"], "")
             manifest_file = work / "entries" / f"{entry.id}.manifest"
             manifest_file.write_text(json.dumps(header["manifest"]))

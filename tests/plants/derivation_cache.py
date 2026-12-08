@@ -14,6 +14,7 @@ import io
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import types
@@ -106,8 +107,17 @@ def _environ(change: bool) -> str | None:
 
 def _seed(change: bool) -> str | None:
     m = _clean()
-    with mock.patch.dict(os.environ, {"PYTHONHASHSEED": "1" if change else os.environ["PYTHONHASHSEED"]}):
+    with mock.patch.dict(os.environ, {"PYTHONHASHSEED": "1" if change else os.environ.get("PYTHONHASHSEED", "")}):
         return manifest.stale(m)
+
+
+def _seed_in_force(change: bool) -> str | None:
+    """A manifest recorded where ``PYTHONHASHSEED`` read as here but another seed was in force (set after start)."""
+    m = _clean()
+    other = subprocess.run([sys.executable, "-c", "print(repr(hash('tensor-engine')))"], capture_output=True,
+                           text=True, env=os.environ | {"PYTHONHASHSEED": "1"}, check=True).stdout.strip()
+    platform = dict(m["platform"], **{"string hash": other} if change else {})
+    return manifest.stale(dict(m, platform=platform))
 
 
 def _native(variable: str, change: bool) -> str | None:
@@ -141,12 +151,13 @@ def _unhashable(change: bool) -> dict:
 
 
 def _unreadable_maps(change: bool) -> str | None:
-    with mock.patch.object(manifest, "MAPS", "/proc/self/no-such-maps" if change else manifest.MAPS):
+    with (mock.patch.object(manifest, "MAPS", "/proc/self/no-such-maps" if change else manifest.MAPS),
+          mock.patch.dict(os.environ, {"PYTHONHASHSEED": "0"})):
         return manifest.off_reason()
 
 
 def _unpinned_seed(change: bool) -> str | None:
-    with mock.patch.dict(os.environ, {"PYTHONHASHSEED": "random" if change else os.environ["PYTHONHASHSEED"]}):
+    with mock.patch.dict(os.environ, {"PYTHONHASHSEED": "random" if change else "0"}):
         return manifest.off_reason()
 
 
@@ -163,7 +174,7 @@ def _stored(how: str | None) -> list:
     file without the magic, named by its digest)."""
     with tempfile.TemporaryDirectory() as root:
         store = derivation_cache.Store(root)
-        store.put("k", {}, b"", b"")
+        store.put("k", derivation_cache.pack({}, b"", b""))
         folder = os.path.join(root, "k")
         (name,) = os.listdir(folder)
         if how == "renamed":
@@ -173,7 +184,7 @@ def _stored(how: str | None) -> list:
             junk = b"not an entry"
             with open(os.path.join(folder, hashlib.sha256(junk).hexdigest()), "wb") as f:
                 f.write(junk)
-        return list(store.entries("k"))
+        return [derivation_cache.unpack(data) for data in store.entries("k")]
 
 
 def _entered(how: str | None) -> tuple:
@@ -317,15 +328,17 @@ def _compiled_outside_a_class():
 
 PLANTS = {
     "tensor_engine.manifest:stale": tuple(map(_gate, (
-        _data_file, _core_library, _environ, _seed, _blas_threads, functools.partial(_native, "MKL_CBWR"),
+        _data_file, _core_library, _environ, _seed, _seed_in_force, _blas_threads,
+        functools.partial(_native, "MKL_CBWR"),
         functools.partial(_native, "OPENBLAS_CORETYPE")))),
     "tensor_engine.manifest:off_reason": (_gate(_unreadable_maps), _gate(_unpinned_seed)),
     "tensor_engine.manifest:_deep": Plant(lambda: _unhashable(True), lambda: _unhashable(False),
                                           raises=manifest.Unhashable),
     "tensor_engine.manifest:_stale": _gate(_seed),
-    "tensor_engine.derivation_cache:Store.entries": (
-        Plant(lambda: _stored("renamed"), lambda: _stored(None), raises=RuntimeError),
-        Plant(lambda: _stored("junk"), lambda: _stored(None), raises=RuntimeError)),
+    "tensor_engine.derivation_cache:Store.entries": Plant(lambda: _stored("renamed"), lambda: _stored(None),
+                                                          raises=RuntimeError),
+    "tensor_engine.derivation_cache:unpack": Plant(lambda: _stored("junk"), lambda: _stored(None),
+                                                   raises=RuntimeError),
     "tensor_engine.derivation_cache:_entry": (
         Plant(lambda: _entered("moved"), lambda: _entered(None), raises=Unhashable),
         Plant(lambda: _entered("forged"), lambda: _entered(None), raises=Unencodable)),

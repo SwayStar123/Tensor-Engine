@@ -7,6 +7,7 @@ signature fails raises. Users' lookups stay local: a process reads this store on
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import os
 import sys
@@ -25,15 +26,24 @@ SIGNATURE = 64      # bytes of an Ed25519 signature, appended to the entry
 class Shared:
     """The R2 store: read with any R2 credentials, written only with the signing key."""
 
-    def __init__(self):
-        self.bucket = lean_cache.Store()
-        self.public = serialization.load_pem_public_key(PUBLIC_KEY.read_bytes())
+    def __init__(self, bucket, public: bytes, signer: bytes | None):
+        self.bucket = bucket
+        self.public = serialization.load_pem_public_key(public)
+        self.signer = None if signer is None else serialization.load_pem_private_key(signer, None)
+
+    @classmethod
+    def configured(cls) -> "Shared":
+        """The bucket of the ``R2_*`` variables, `PUBLIC_KEY`, and the signing key where CI provides it."""
         path = os.environ.get("TE_DERIVATION_SIGNING_KEY")
-        self.signer = None if not path else serialization.load_pem_private_key(Path(path).read_bytes(), None)
+        return cls(lean_cache.Store(), PUBLIC_KEY.read_bytes(), Path(path).read_bytes() if path else None)
 
     def entries(self, key: str):
-        for name, *_ in self.bucket.list(f"{PREFIX}/{key}/"):
-            blob = self.bucket.get(name)
+        with _reached():
+            names = [name for name, *_ in self.bucket.list(f"{PREFIX}/{key}/")]
+            blobs = [(name, self.bucket.get(name)) for name in names]
+        for name, blob in blobs:
+            if blob is None:        # deleted since the listing
+                continue
             data, signature = blob.data[:-SIGNATURE], blob.data[-SIGNATURE:]
             self.public.verify(signature, data)     # raises InvalidSignature
             if hashlib.sha256(data).hexdigest() != name.rsplit("/", 1)[1]:
@@ -42,7 +52,18 @@ class Shared:
 
     def put(self, key: str, data: bytes) -> None:
         if self.signer is not None:
-            self.bucket.put(f"{PREFIX}/{key}/{hashlib.sha256(data).hexdigest()}", data + self.signer.sign(data))
+            with _reached():
+                self.bucket.put(f"{PREFIX}/{key}/{hashlib.sha256(data).hexdigest()}",
+                                data + self.signer.sign(data))
+
+
+@contextlib.contextmanager
+def _reached():
+    """A bucket error as the `OSError` the cache states (`derivation_cache.share`)."""
+    try:
+        yield
+    except lean_cache.CacheError as error:
+        raise OSError(f"shared derivation store: {error}") from error
 
 
 def keygen(path: Path) -> None:

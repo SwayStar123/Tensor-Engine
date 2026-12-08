@@ -9,7 +9,7 @@ Only a derive that returned is stored, and only after the hit path has been repl
 Off paths are stated (`warnings`, once per reason): the cache is off where `manifest.off_reason` says so or
 ``TE_DERIVATION_CACHE=off``; an input or read with no content (`Unhashable`), an output outside the type table
 (`Unencodable`) or a derive that rebinds an engine global or leaves an engine ``ContextVar`` set is derived and not
-stored."""
+stored; an unreachable shared store (`share`) is skipped."""
 from __future__ import annotations
 
 import contextlib
@@ -30,6 +30,7 @@ from .fingerprint import _MEMOS, Fingerprint, Unhashable, memo, reference
 ENGINE = __name__.rsplit(".", 1)[0]
 _MAGIC = b"tensor-engine derivation 1\n"
 _STATED: set[str] = memo(set())     # reasons warned of in this process
+_SHARED: list = memo([])            # the shared store, once `share` installs it
 
 
 def location() -> str | None:
@@ -51,8 +52,7 @@ def _state(reason: str) -> str:
 
 
 class Store:
-    """Entries on disk: ``<root>/<key>/<entry digest>``, each a header (JSON: manifest, digests, sizes) and two
-    encodings (the inputs' changes, the derivation)."""
+    """Entries on disk: ``<root>/<key>/<entry digest>``, each `pack`ed."""
 
     def __init__(self, root: str):
         self.root = root
@@ -85,22 +85,41 @@ class Store:
         os.replace(tmp, path)
 
     def entries(self, key: str):
+        """Each entry's bytes (`pack`)."""
         folder = os.path.join(self.root, key)
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
             with open(os.path.join(folder, name), "rb") as f:
                 data = f.read()
-            if hashlib.sha256(data).hexdigest() != name or not data.startswith(_MAGIC):
-                raise RuntimeError(f"derivation cache: entry {folder}/{name} is corrupt")
-            body = data[len(_MAGIC):]
-            size = int.from_bytes(body[:8], "little")
-            header = json.loads(body[8:8 + size])
-            rest = body[8 + size:]
-            yield header, rest[:header["patch"]], rest[header["patch"]:]
+            if hashlib.sha256(data).hexdigest() != name:
+                raise RuntimeError(f"derivation cache: entry {folder}/{name} is not its digest")
+            yield data
 
-    def put(self, key: str, header: dict, patch: bytes, output: bytes) -> None:
-        head = json.dumps(header | {"patch": len(patch)}, sort_keys=True).encode()
-        data = _MAGIC + len(head).to_bytes(8, "little") + head + patch + output
+    def put(self, key: str, data: bytes) -> None:
         self._write(os.path.join(self.root, key, hashlib.sha256(data).hexdigest()), data)
+
+
+def pack(header: dict, patch: bytes, output: bytes) -> bytes:
+    """An entry: a header (JSON: manifest, inputs digest, patch size) and two encodings (the inputs' changes, the
+    derivation)."""
+    head = json.dumps(header | {"patch": len(patch)}, sort_keys=True).encode()
+    return _MAGIC + len(head).to_bytes(8, "little") + head + patch + output
+
+
+def unpack(data: bytes) -> tuple[dict, bytes, bytes]:
+    if not data.startswith(_MAGIC):
+        raise RuntimeError("derivation cache: an entry is not one")
+    body = data[len(_MAGIC):]
+    size = int.from_bytes(body[:8], "little")
+    header = json.loads(body[8:8 + size])
+    rest = body[8 + size:]
+    return header, rest[:header["patch"]], rest[header["patch"]:]
+
+
+def share(store) -> None:
+    """Read entries from ``store`` too (``entries(key)`` yielding `pack` bytes it has verified, ``put(key, data)``),
+    after the local store; None stops. Opt-in: even a key identifies the model. A shared hit is copied locally; a
+    stored entry is offered to it (it writes only where it holds the signing key)."""
+    _SHARED[:] = [] if store is None else [store]
 
 
 def _globals() -> dict:
@@ -125,8 +144,8 @@ def call(function, *args, **kwargs):
 
 
 def run(function, *args, **kwargs) -> tuple[object, str]:
-    """`call`'s result and what the cache did: ``hit``, ``stored`` (after the misses it names), or why it was off or
-    stored nothing (also stated as a warning)."""
+    """`call`'s result and what the cache did: ``hit``, ``shared hit``, ``stored`` (after the misses it names), or why
+    it was off or stored nothing (also stated as a warning)."""
     root = location()
     reason = recorded.off_reason() if root is not None else "TE_DERIVATION_CACHE=off"
     if reason is not None:
@@ -145,9 +164,12 @@ def run(function, *args, **kwargs) -> tuple[object, str]:
 
 def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, kwargs: dict) -> tuple[object, str]:
     key, missed = pre.digest().hex(), []
-    for header, patch, output in store.entries(key):
+    for data, shared in _candidates(store, key):
+        header, patch, output = unpack(data)
         if (stale := recorded.stale(header["manifest"])) is None:
-            return _replay(inputs, pre, header, patch, output), "hit"
+            if shared:
+                store.put(key, data)
+            return _replay(inputs, pre, header, patch, output), "shared hit" if shared else "hit"
         missed.append(stale)
     try:
         before, pristine = snapshot(pre), encode(inputs, Fingerprint())
@@ -157,11 +179,31 @@ def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, k
     with recorded.recording() as recorder:
         result = function(*args, **kwargs)
     try:
-        header, patch, output = _entry(recorder, inputs, pre, before, pristine, bindings, result)
+        data = pack(*_entry(recorder, inputs, pre, before, pristine, bindings, result))
     except (Unhashable, Unencodable) as error:
         return result, _state(f"not stored: {error}")
-    store.put(key, header, patch, output)
+    store.put(key, data)
+    for shared in _SHARED:
+        try:
+            shared.put(key, data)
+        except OSError as error:
+            _state(f"the shared store is unreachable: {error}")
     return result, "stored" + "".join(f"; missed: {m}" for m in missed)
+
+
+def _candidates(store: Store, key: str):
+    """(entry bytes, whether shared): the local store's, then the shared store's not held locally."""
+    local = set()
+    for data in store.entries(key):
+        local.add(data)
+        yield data, False
+    for shared in _SHARED:
+        try:
+            found = list(shared.entries(key))
+        except OSError as error:
+            _state(f"the shared store is unreachable: {error}")
+            continue
+        yield from ((data, True) for data in found if data not in local)
 
 
 def _entry(recorder, inputs, pre: Fingerprint, before: dict, pristine: bytes, bindings: dict, result):
