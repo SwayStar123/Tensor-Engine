@@ -85,7 +85,7 @@ from .claims.core import (captured_regimes, claim_reads, claims_computed, claims
                           shifted, unlogged)
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
-from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BROAD_PREMISE_EXPORT,
+from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
                           BUILT_READ_COHERENCE, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
@@ -8412,6 +8412,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(_buffers_coincide(buffered))
     if below := index_maps.uncertified_builds(graph, _branched(graph)):
         stated.append(_built_below_certified(below))
+    if index_maps.fitted_blocks(graph):
+        stated.append(BLOCKS_FIT)
     return tuple(dict.fromkeys(stated))
 
 

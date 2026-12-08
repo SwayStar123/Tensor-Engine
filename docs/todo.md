@@ -379,7 +379,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       tested-use premise). Next: change rules log their regimes per operand term.
     - routed closure: routed sign coherence reaches the router and the readout R (and B at a fixed member fan-out).
     - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
-      contraction and norm premises on the grid. Next: log them per row.
+      contraction and norm premises; 25 of the 27 grid golden shards state it. Next: log them per row.
     `upstream_stated` premises go by their own reach, outside the closure.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived

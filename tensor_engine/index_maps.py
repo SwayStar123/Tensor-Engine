@@ -552,14 +552,33 @@ def _spans(graph: Graph) -> dict:
     return {t: e.axis for t, e in extents(graph).items()}
 
 
+def fitted_blocks(graph: Graph, spans: dict | None = None) -> tuple[Tensor, ...]:
+    """The block maps' outputs (a pool's T // r) the core certifies no position of at any length (its eventual seed
+    claims none, as where the block is a free count): each has one under `assumptions.BLOCKS_FIT`."""
+    from .primitives import of
+    if not core.available():
+        return ()       # no read certified, no floor read
+    spans = _spans(graph) if spans is None else spans
+    return tuple(op.output for op in graph.ops if spans[op.output] not in (None, FREE)
+                 and any(m.kind == "block" for m in of(op).index_map(op).inputs)
+                 and not _seed(_Bound(spans[op.output]), EVENTUALLY)[0].some)
+
+
 def _floors(graph: Graph, spans: dict) -> dict:
     """Per tensor, a lower bound on its position count, as an expression in the free counts (None: no positions). An
     underived input's is a free count; an op's underived axis has an input's where it keeps its positions, one where
-    it regroups or covers with windows an input's that has one."""
+    it regroups or covers with windows an input's that has one; a `fitted_blocks` output 1, which an input of the same
+    extent passes on."""
+    fitted = fitted_blocks(graph, spans)
+
     def least(op, ins):
         from .primitives import of
-        if spans[op.output] is not None:
-            return None if spans[op.output] is FREE else _Bound(spans[op.output])
+        if (span := spans[op.output]) is not None:
+            if span is FREE:
+                return None
+            if op.output in fitted:
+                return ("max", _Bound(span), 1)
+            return next((n for x, n in zip(op.inputs, ins) if n is not None and spans[x] == span), _Bound(span))
         # a kept input's positions are the output's; a regroup or covering windows leave at least one
         found = [n if m.keeps else ("min", n, 1) for m, n in zip(of(op).index_map(op).inputs, ins)
                  if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))]

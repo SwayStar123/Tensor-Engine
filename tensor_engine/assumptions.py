@@ -927,6 +927,12 @@ BROAD_PREMISE_EXPORT = Stated(
     "an op premise no row's rule logs (`claims.core.regimes_read`) is placed on every row of its op, so the rules "
     "reading any of those rows carry it (`solve._premises_by_rule`), a superset of those whose exponents read it")
 
+BLOCKS_FIT = Stated(
+    "blocks fit their positions",
+    "a block map's output (a pool's T // r blocks) has a position: its block fits in its input's positions (r <= T); "
+    "the core certifies that at no length where the block is a free count (`index_maps.fitted_blocks`), so the loss's "
+    "certain reads past such a block rest on it")
+
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",
     "under `GradientScale.INIT` a step linear in the gradient is sized by its init-scale gradient; where the "
