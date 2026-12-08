@@ -945,7 +945,7 @@ def test_feature_concat_preserves_empty_lost_moments_and_explains_unsupported_on
 @pytest.mark.parametrize("centred", [False, True])
 def test_a_norm_whose_probes_are_no_derived_rows_keeps_only_their_removed_mean_square(centred):
     """LayerNorm's centred rows of a nonzero mean, or rows of an underived Gram along a fixed axis, are no probe of the
-    input's rows: an isotropic gradient's lost directions are kept opaque (the sweep drops or refuses them), their
+    input's rows: an isotropic gradient's lost directions are kept opaque (underived past the norm), their
     removed share of its mean square (radial t(2 - t) / n, LayerNorm's constant 1 / n beside it) exact."""
     g = Graph()
     d = g.dim("d", width=1)
@@ -963,10 +963,10 @@ def test_a_norm_whose_probes_are_no_derived_rows_keeps_only_their_removed_mean_s
 
 
 @pytest.mark.parametrize("behind_a_map", [False, True])
-def test_a_later_read_of_a_norm_s_underived_directions_refuses_unless_a_map_drops_them(behind_a_map):
-    """A per-row gain right before a LayerNorm of nonzero-mean rows reads the centred directions the norm removed (its
-    executed gain is exactly 0, the norm being scale-invariant per row): refused. Behind a map that does not read them
-    (a sigmoid) they are dropped there and the gain derives."""
+def test_a_later_read_of_a_norm_s_underived_directions_refuses_even_behind_a_map(behind_a_map):
+    """A per-row gain before a LayerNorm of nonzero-mean rows reads the centred directions the norm removed (its
+    executed gain is exactly 0 right before the norm, the norm being scale-invariant per row): refused, and so behind a
+    sigmoid, which does not carry them (read as the isotropic share there its SGD gain was 6 times the executed)."""
     g = Graph()
     vocab, n, d = g.dim("vocab"), g.dim("n"), g.dim("d", width=1)
     h = g.linear(g.input("tokens", vocab), (n, d), "embed")
@@ -974,16 +974,8 @@ def test_a_later_read_of_a_norm_s_underived_directions_refuses_unless_a_map_drop
         g.act(h, "sigmoid", name="r"), "alpha", dims=(n,))
     g.loss(g.linear(g.norm(h, "ln", kind="layer", eps=0.0, gain=False, over=(d,)), vocab, "head"), CROSS_ENTROPY)
     reason = "LayerNorm centres rows with nonzero or underived means"
-
-    def run():
-        return predict(g, SGD, {"vocab": 16, "d": 32, "n": 4}, {"width": 1.0}, 2, 4)
-    if not behind_a_map:
-        with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'gain'.*not derived \({reason}\)"):
-            run()
-        return
-    predicted = run()
-    assert predicted.params["alpha", 0].gain > 0
-    assert dict(predicted.lost_drops) == {reason: frozenset({("act", "r")})}
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'gain'.*not derived \({reason}\)"):
+        predict(g, SGD, {"vocab": 16, "d": 32, "n": 4}, {"width": 1.0}, 2, 4)
 
 
 @pytest.mark.parametrize("eps", [0.0, 1 / 1023])

@@ -2230,13 +2230,12 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                     and not any(p.lost.flat or p.lost.opaque for p in active)):
                 sc.state(LOST_CROSS_PATHS)       # `_total` merges their coefficients (`lost.merged`)
             requires_lost = of(op).first_step_requires_lost
-            incoming = g
             if g.lost is not None and g.lost.opaque:
                 if requires_lost and g.rms > 0.0:
                     raise UnsupportedFirstStepError(op.kind, op, f"lost directions are not derived ({g.lost_reason})")
-                # the backward drops them; the op's own gradient reads them as underived
-                incoming = sc.drop_lost(op, g, g.lost_reason)
+                # no map carries them (only their removed mean square is derived): underived from here on
                 g = g.with_lost(None, g.lost_reason)
+            incoming = g
             totals.append(g)
             if g.rms == 0.0:
                 continue
