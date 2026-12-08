@@ -6,11 +6,12 @@ import re
 import subprocess
 import textwrap
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 
 from tools import code_check
-from tools.code_check_allow import BENIGN, DEFECTS
+from tools.code_check_allow import BENIGN, CLASS_EDGE, DEFECTS, Site
 
 ALLOWLIST = "tools/code_check_allow.py"
 BASE = "tensor_engine/primitives/base.py"
@@ -776,6 +777,27 @@ def counts(sites) -> Counter:
     return Counter({s.key: s.count for s in sites})
 
 
+def grown_sites(sites, before) -> list[str]:
+    """The sites (rule, path, enclosing scope) of ``sites`` listing more entries than ``before`` does: an anchor's
+    changed text at the same site is the same entry."""
+    def per_site(listed) -> Counter:
+        total = Counter()
+        for site in listed:
+            total[site.key[:3]] += site.count
+        return total
+    old = per_site(before)
+    return [f"{k}: {n} here, {old[k]} at the base" for k, n in per_site(sites).items() if n > old[k]]
+
+
+def test_an_allowlist_anchor_renamed_at_its_site_is_not_growth_and_a_new_site_is():
+    listed = Site("numeric-in-derivation", "tensor_engine/validate.py", "measure", "f(x, r).backward", 2, CLASS_EDGE)
+    renamed = replace(listed, anchor="f(x).backward")
+    assert grown_sites([renamed], [listed]) == []
+    assert grown_sites([renamed, replace(listed, scope="measure_more")], [listed]) == [
+        "('numeric-in-derivation', 'tensor_engine/validate.py', 'measure_more'): 2 here, 0 at the base"]
+    assert grown_sites([replace(renamed, count=3)], [listed]) != []
+
+
 def test_allowlist_sites_name_rules_carry_reasons_and_sit_in_one_tuple():
     sites = [*BENIGN, *DEFECTS]
     assert all(s.rule in code_check.RULES and s.reason.strip() and s.count > 0 for s in sites)
@@ -810,9 +832,8 @@ def test_allowlist_only_shrinks_against_the_merge_base():
     assert shown.returncode == 0, f"cannot read {ALLOWLIST} at {base}: {shown.stderr}"
     namespace: dict = {}
     exec(compile(shown.stdout, f"{base}:{ALLOWLIST}", "exec"), namespace)
-    grown = sorted(f"{title} {k}: {n} here, {before[k]} at the base"
-                   for title, sites in (("BENIGN", BENIGN), ("DEFECTS", DEFECTS))
-                   for before in [counts(namespace[title])] for k, n in counts(sites).items() if n > before[k])
+    grown = sorted(f"{title} {entry}" for title, sites in (("BENIGN", BENIGN), ("DEFECTS", DEFECTS))
+                   for entry in grown_sites(sites, namespace[title]))
     assert not grown, "allowlist entries absent from (or above) the merge base's tuple; fix the code instead:\n" + \
         "\n".join(grown)
 
