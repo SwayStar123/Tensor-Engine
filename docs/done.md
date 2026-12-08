@@ -2363,8 +2363,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `bands.log_ratio` of the seeds' mean squares: mean logs with a Gamma Jensen correction, t at Hsu's min(n) - 1 df,
   Bonferroni over the asserted tensors' rows (`Comparison.errors`), no bias allowance. A t band on the squares
   rejected up to 6x its level (Gamma skew; Welch 13x at copy_sum's 8 / 2); this one stays at most the level
-  (`test_bands.log_ratio_cases`). `check_matches` also requires every band to exclude an exponent off by 1/2;
-  `check_converges`' +0.03 is the rows' own half-widths. The slacks (`slack`, +0.1 / +0.15, `straddling`, `BIAS`)
+  (`test_bands.log_ratio_cases`). `check_matches` also requires every band, at its own Bonferroni count, to
+  exclude an exponent off by 1/2; `check_converges`' +0.03 is the rows' own half-widths, and it fails with no row. The slacks (`slack`, +0.1 / +0.15, `straddling`, `BIAS`)
   are gone; seeds are sized per test from measured variances and costs; controls cover kv-expand's missing sum
   (2.7x; x1.4 needs ~20 seeds a side), the shared value, a tied gain's block share, copy_sum, the eps term and
   grouped stack's polar set. `tests/tp_checks.py` joins `test_plants` (`tests/plants/tp_bands.py`).
