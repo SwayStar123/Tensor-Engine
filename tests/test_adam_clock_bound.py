@@ -14,7 +14,7 @@ from tensor_engine import Mono
 from tensor_engine.assumptions import (MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS,
                                        Decision, Rung)
 from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
-from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
+from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.sde import Exposure, TrainingScale, schedule
 
@@ -24,14 +24,16 @@ MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 
 def _clock(scheduled) -> str:
     """How `schedule` treats the moving-beta step bound at this use: "decided" (an `adam_clock_bound` record in
-    `ScheduleExponents.decided`, not stated), "horizon" (an `adam_horizon_bound` record), "stated", or "" (neither:
-    equal betas at a positive eps)."""
+    `ScheduleExponents.decided`, not stated), "horizon" (an `adam_horizon_bound` record), "equal" (an
+    `adam_direction_bound` record: equal betas at a positive eps) or "stated"."""
     stated = MOVING_BETA_STEP_BOUND in scheduled.assumes
     records = [o for o in scheduled.decided if o.name == MOVING_BETA_STEP_BOUND.name]
     assert not (stated and records) and len(records) <= 1 and all(o.outcome is Decision.DERIVED for o in records)
     if not records:
-        return "stated" if stated else ""
-    return {ADAM_CLOCK_BOUND.name: "decided", ADAM_HORIZON_BOUND.name: "horizon"}[records[0].reason.split(":")[0]]
+        assert stated
+        return "stated"
+    return {ADAM_CLOCK_BOUND.name: "decided", ADAM_HORIZON_BOUND.name: "horizon",
+            ADAM_DIRECTION_BOUND.name: "equal"}[records[0].reason.split(" ")[0].rstrip(":")]
 
 def _steps(transform, gradients, betas, eps=0.0, dtype=torch.float64):
     """The executed step after each update; ``betas``: one (b1, b2) pair, or one per update."""
@@ -143,7 +145,7 @@ def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
     def clock(**kwargs):
         return _clock(schedule(Elementwise(), scale, betas=(0.9, 0.9), **kwargs))
 
-    assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == ""
+    assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == "equal"
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
@@ -352,7 +354,7 @@ def test_the_discharge_needs_a_representable_second_moment(betas, bound, dtype):
     for eps in (low, 2 * floor):
         scheduled = schedule(Elementwise(), scale, betas=betas, eps=eps)
         assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED
-        assert _clock(scheduled) == ("decided" if betas[0] != betas[1] else "")
+        assert _clock(scheduled) == ("decided" if betas[0] != betas[1] else "equal")
 
 
 def test_the_rendered_bfloat16_clock_keeps_representability_stated():

@@ -97,6 +97,14 @@ class Experiment:
                 params[key].copy_(self.model._init(self.drawn_by[key]))
         return self.run(edit)
 
+    def draw(self, seed: int):
+        """A run from a fresh init draw of every stored parameter (seeded), the data fixed."""
+        def edit(params):
+            torch.manual_seed(seed)
+            for key, op in self.drawn_by.items():
+                params[key].copy_(self.model._init(op))
+        return self.run(edit)
+
     def negate(self, name: str, layer: int | None, axis: int | None = None, index: int = 0):
         """Negate the copies of ``name``, or only their slice ``index`` of stored ``axis``."""
         def edit(params):
@@ -387,7 +395,7 @@ def test_a_one_hot_gains_energy_is_one_entry():
         base = {"d": size, "out": SIZE}
         model, inputs = build(g, base, batch=BATCH, seq=size)
         facts = measurable.analyse(model.graph)
-        assert facts.sliced["gn"] == {"gn": frozenset({(0, ("out_dims", 0), False)})}
+        assert facts.sliced["gn"] == {"gn": frozenset({(0, ("out_dims", 0), None)})}
         model.tape = []
         with torch.no_grad():
             model(None, inputs=inputs)

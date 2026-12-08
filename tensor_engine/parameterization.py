@@ -19,7 +19,8 @@ from fractions import Fraction
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
+                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
+                          NotDerived, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -31,8 +32,8 @@ from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
-from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
-                  parameter_exposures, parameter_schedules)
+from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
+                  TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
@@ -299,6 +300,7 @@ class Rule:
     one_minus_beta2: Mono | Envelope | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
+    deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
@@ -419,7 +421,8 @@ def refusal(d: Derivation, optimizer: Optimizer,
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None) -> dict[str, Rule]:
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
+                 base: BaseHyperparameters | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
 
     Args:
@@ -430,6 +433,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
         run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1.
+        base: The groups' base betas and eps, at which ``training``'s schedules decide the moving-beta step bound
+            (`sde.parameter_schedules`; `param_groups` must render at them).
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,
@@ -454,7 +459,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
-        rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
+        rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
@@ -468,7 +473,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     return rules
 
 
-def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
+def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
+              base) -> dict[str, Rule]:
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value
@@ -478,6 +484,9 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     if run is not None and training is not None:
         raise ValueError("a declared decay run reads the base recurrence (1 - lr wd)^steps; batch / duration "
                          "schedules hold lr wd steps, not that retention, so the transferred readings are not derived")
+    if base is not None and training is None:
+        raise ValueError("base betas and eps decide only the batch / duration schedules' moving-beta step bound; "
+                         "pass training")
     d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
@@ -488,7 +497,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
     schedules = {} if training is None else parameter_schedules(
-        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()}, base)
     descriptors = update_descriptors(optimizer, d.params)
     selections, outputs = eps_selections(d, optimizer), {}
     for op in d.graph.ops:
@@ -579,7 +588,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
-                           decided=decided,
+                           decided=decided, deduplicated=d.deduplicated.get(name, ()),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,

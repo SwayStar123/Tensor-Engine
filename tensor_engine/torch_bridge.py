@@ -19,7 +19,7 @@ from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
-from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
+from .sde import H, Undetermined, clock_bound_record, equal_betas_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -118,7 +118,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
         on_run_clock = clock == [horizon_bound_record(tuple(base_betas), base_eps)]
-        if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
+        at_base = [[record(tuple(base_betas), base_eps)] for record in (clock_bound_record, equal_betas_record)]
+        if clock and not on_run_clock and clock not in at_base:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}

@@ -15,7 +15,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BR
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
-from ..claims import CENTRED_MEAN_SQUARE
+from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
@@ -54,6 +54,9 @@ NORM_STATISTIC_AT_MEAN = Stated(
 # m's relative spread, so a downstream norm's Jensen gap Var t / (E t)^2 stays below 1e-6 times m's squared relative
 # spread, and the radial part its backward leaves, (1 - t)^2 of it, below 1e-6
 FIXED_EPS = 1e-3
+
+# the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
+_SIGN_EQUIVARIANT = {"rms": "rms_sign_equivariant", "l2": "l2_sign_equivariant"}
 
 
 def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
@@ -203,7 +206,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=through_floor(L2_SHIFT),
                                               mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
-    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
+    # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
+    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
 
     builders = ("norm",)
 
@@ -305,6 +309,14 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if couples_slots(op):
             return None             # the statistics' gradient adds a small dense part at every position: not derived
         return dim not in op.attrs["over"].extents
+
+    def sign_equivariant(self, op):
+        # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
+        # not centring (it moves every entry), a clamp, split groups, or a batch / position statistic
+        reduction = op.attrs["over"]
+        plain = reduction.axes is None and reduction.groups == 1 and not op.attrs.get("clamp") and not couples_slots(op)
+        proved = _SIGN_EQUIVARIANT.get(op.attrs["norm_kind"]) in NORM_SIGN_EQUIVARIANT.facts
+        return frozenset(reduction.extents) if plain and proved else frozenset()
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
