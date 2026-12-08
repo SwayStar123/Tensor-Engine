@@ -110,6 +110,7 @@ PER_TEST = frozenset({
     "tests/test_plants.py",
     "tests/test_rule_findings_grid.py",
     "tests/test_rulecheck_differential_attributes_core.py",
+    "tests/test_rulecheck_differential_corpus.py",
 })
 # files whose tests share process state by their first parameter (a conformance case's runs): a unit per first
 # parameter id (up to its first "-"), and one for the tests without parameters

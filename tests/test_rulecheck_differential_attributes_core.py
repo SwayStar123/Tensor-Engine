@@ -5,5 +5,5 @@ from tests.rulecheck_differential_shared import (
     test_rule_attribute_values_cannot_be_discarded,
     test_every_branch_of_a_modelled_rule_is_exercised,
     test_every_rule_set_branch_is_exercised,
-    test_lean_rule_model_equals_rules_py,
+    test_the_queries_reach_every_kind_channel_and_reading,
 )

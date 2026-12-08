@@ -21,7 +21,7 @@ from tests.child_process import REPO, child_env
 # conftest sets it per worker; None: every call builds. Entries are pickles, so the root must be private to the user.
 ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE_ROOT" in os.environ else None
 # the third-party modules `default_sources` import (`test_disk_cache` checks it against their import statements)
-THIRD_PARTY = ("filelock", "highspy", "numpy", "pytest", "scipy", "torch")
+THIRD_PARTY = ("_pytest", "filelock", "highspy", "numpy", "pytest", "scipy", "torch")
 RUN_NONCE = pytest.StashKey[str]()  # controller-generated, even when xdist's run UID is supplied by the user
 
 

@@ -304,7 +304,7 @@ def exact(payloads):
 
 
 def test_a_parallel_build_equals_the_serial_build():
-    graphs = ["frontier_stop_gradient", "frontier_keymask"]
+    graphs = ["frontier_pool", "frontier_keymask"]
     units = shared._units(graphs, False)
     serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, workers=1, per_task=10 ** 6))
     parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, workers=2, per_task=2))
