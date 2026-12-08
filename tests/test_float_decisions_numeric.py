@@ -434,11 +434,10 @@ def test_a_sum_of_deterministic_parts_is_deterministic():
         assert fluctuation(0.5, found.mean) == 1.0
 
 
-def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
-    """Master: parts (mean 0.5, RMS 2) and (mean 1e-17, RMS 1) read the first summand as not oblique ((1 + 1e-17) - 1
-    rounds to 0); the cross term m_i r_i sum_{j != i} m_j r_j is decided exactly, and cos^2 rounded once from the
-    exact moments (master: float, refused only past 1 + 1e-9)."""
-    from tensor_engine.along import Along, summand_cosines
+def test_a_summand_projection_is_refused_exactly_where_its_cross_term_is_nonzero():
+    """Parts (mean 0.5, RMS 2) and (mean 1e-17, RMS 1) have a nonzero cross term: (1 + 1e-17) - 1 rounds to 0 in
+    floats, so the cross term m_i r_i sum_{j != i} m_j r_j is decided exactly."""
+    from tensor_engine.along import Along, summand_projections
     rng = random.Random(10)
     for _ in range(1000):
         parts = [(Along(rng.choice((0.0, 0.5, 1e-17, -0.5, rng.uniform(-1, 1)))), rng.choice((1.0, 2.0, rng.random())))
@@ -446,12 +445,12 @@ def test_a_summand_is_oblique_exactly_where_its_cross_term_is_nonzero():
         shares = [Fraction(a.mean) * Fraction(r) for a, r in parts]
         if sum(s != 0 for s in shares) <= 1:
             continue
-        found = summand_cosines(parts)
-        assert [oblique for _, oblique in found] == [s * (sum(shares) - s) != 0 for s in shares], parts
-        assert all(0 <= c <= 1 for c, _ in found), parts      # Cauchy-Schwarz holds exactly: never refused
-    # hand-computed: deterministic equal parts align (cos^2 1); means 1/2, RMS 2 each: (4 + 1)^2 / (4 * 10) = 5/8
-    assert summand_cosines([(Along(1.0), 1.0), (Along(1.0), 1.0)]) == [(1.0, True), (1.0, True)]
-    assert summand_cosines([(Along(0.5), 2.0), (Along(0.5), 2.0)]) == [(0.625, True), (0.625, True)]
+        found = summand_projections(parts)
+        assert [p is None for p in found] == [s * (sum(shares) - s) != 0 for s in shares], parts
+        assert all(0 <= p <= 1 for p in found if p is not None), parts
+    assert summand_projections([(Along(0.5), 2.0), (Along(1e-17), 1.0)]) == [None, None]
+    # a zero-mean part beside two of mean 1/2, RMS 2 each: 1 / (2 * 4 * 3/4 + 2^2 + 1) = 1/11
+    assert summand_projections([(Along(0.5), 2.0), (Along(0.5), 2.0), (Along(0.0), 1.0)]) == [None, None, 1 / 11]
 
 
 def test_a_sum_mean_ratio_is_exact_at_extreme_rms():

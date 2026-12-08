@@ -21,10 +21,11 @@ import math
 from dataclasses import replace
 
 import numpy as np
+from scipy.integrate import quad
 
 from ..objectives import CROSS_ENTROPY
-from .. import lineage, provenance, rulelang, rules
-from ..along import Along, cancelled, fluctuation, of_second
+from .. import lineage, lost, provenance, rulelang, rules
+from ..along import Along, cancelled, fluctuation, identical_axes, nonnegative, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
@@ -52,101 +53,203 @@ ORTHOGONAL_TERMS = Stated(
 
 STREAM_MOMENTS = Stated(
     "stream second moments",
-    "a weighted sum over a fixed-size axis whose values are correlated along it (copies, mixed streams) is read from "
+    "a weighted sum over fixed axes is read from "
     "second moments: weights independent of the values' coordinates (they read them through a fresh map's "
     "contraction: the width limit), entries' moments along fixed axes separable from those across uses "
-    "(`along.Along`: exact for copies and independent entries), a sum of several terms Gaussian, and the gradient of "
-    "a normalised read orthogonal to it at each use with the ratio of expectations over the weights for its "
-    "projection (exact for copies)")
+    "(`along.Along`: exact for copies and independent entries), sums Gaussian given any shared scale, and lost moments "
+    "read per use with independent paths and conditioned or deterministic weights")
+
+ORTHOGONAL_VALUE_PROBES = Stated(
+    "orthogonal weighted-sum probes",
+    "For independent Gaussian value rows, conditioning on the weighted sum leaves a residual orthogonal to the "
+    "unit weights. The weight VJP reads that residual independently of the cotangent and the directed component "
+    "at the sum's mean power. Both VJPs share the cotangent projected on the weighted sum.")
 
 
 def _streamed(op, xs) -> bool:
     """Whether a mix's first step reads its operands' second moments along the summed axis (`mixed_stream`): fixed
-    summed and target dims, growing other value dims, weights and values with derived means, and values correlated
-    along the summed axis, one source (the sum is its own scaled copy) or target dims to feed."""
+    summed and target dims, growing other value dims, and weights and values with derived means."""
     w, x = (t.along for t in xs)
     fixed = all(not d.size.powers for d in (*op.attrs["over"], *op.attrs["targets"]))
     rest = op.inputs[1].dims[len(op.attrs["over"]):]
     return (fixed and all(d.size.powers for d in rest) and "values_order" not in op.attrs and op.attrs.get("keys") is None
-            and w is not None and w.mean is not None and x is not None and x.mean is not None
-            and (x.cov is not None or all(d.extent == 1 for d in op.attrs["over"]) or bool(op.attrs["targets"])))
+            and w is not None and w.mean is not None and x is not None and x.mean is not None)
 
 
-def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
-    """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
-    (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
-    the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import UNPROJECTED, Stat, _correlation, inherited_atoms, product_stat, scaled, varies
+def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, scale: float):
+    """A weighted read of fixed rows with independent growing coordinates."""
+    from ..step_constants import (Stat, _correlation, fixed_values, has_zero_rows, inherited_atoms, product_stat, scaled,
+                                  shared_factor_of, summed_gradient, varies)
     from ..use_kernels import Uses
+    weights_tensor, values_tensor = operands
+    over, targets = sc.ctx.numel(source_axes), sc.ctx.numel(target_axes)
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
     x2 = x.along.second(over)
     cw, cx = w2 - mw ** 2, x2 - mx ** 2
+    row_cov = np.moveaxis(cw.diagonal(axis1=0, axis2=2), -1, 0)
     uw, ux = sc.uses_of(w), sc.uses_of(x)
     vw = [fluctuation(m, mw) for m in (uw.within, uw.across_matrix)]
     vx = [fluctuation(m, mx) for m in (ux.within, ux.across_matrix)]
+    sources = frozenset(range(len(source_axes)))
+    targets_to_sum = frozenset(range(len(target_axes)))
+    identical = identical_axes(w.along, source_axes + target_axes, sc.ctx)
+    weights_shared_on_targets = all(i + len(sources) in identical for i in targets_to_sum)
     # E[y_t y_t'] = sum_oo' E[w_ot w_o't'] E[x_o x_o'] (units ms_w ms_x); across uses the means, the weights' and the
     # values' fluctuations weigh the fluctuation correlations
     ms, along = of_second(np.einsum("otps,op->ts", w2, x2), over * mw * mx)
     parts = (over * over * mw ** 2 * mx ** 2, mw ** 2 * cx.sum(), mx ** 2 * np.einsum("otpt->", cw) / targets,
              np.einsum("otpt,op->", cw, cx) / targets)
+    energy = sum(parts)
 
     def correlation(a, b):
-        return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / sum(parts)
+        return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / energy if energy > 0 else np.zeros_like(a)
     single = over == 1 and targets == 1
     out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
                abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                uses=Uses(*(_correlation(correlation(a, b), len(parts)) for a, b in zip(vw, vx))),
-               along=replace(along, mean=math.copysign(along.mean, scale)),
+               along=replace(along, mean=along.mean * math.copysign(1.0, scale)),
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
                **inherited_atoms([w, x]))
 
     def backward(g):
+        moments = g.lost
+        weights = fixed_values(w, over * targets) if moments is not None and not moments.empty else None
+        reason = g.lost_reason if moments is None else None
+        if moments is not None and not moments.empty:
+            if weights is None:
+                reason = "per-use weights are unconditioned"
+            elif moments.own_only:
+                reason = "only the gradient's own row direction is derived"
+            elif has_zero_rows(out):
+                reason = "a zero-valued weighted sum row has no direction"
+            else:
+                weights = weights.reshape(over, targets) / w.rms
+        if moments is None or reason or not lost.supported(max(over, targets)):
+            raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the weighted sum "
+                                            f"are not derived ({reason or 'missing moments or too many fixed rows'})")
         if g.along is None:
-            raise UnsupportedFirstStepError(op.kind, op, "a weighted sum of correlated streams whose output gradient's "
+            raise UnsupportedFirstStepError(op.kind, op, "a weighted sum whose output gradient's "
                                             "correlation along fixed axes is not derived")
         cg = Along(0.0, g.along.cov).fluctuation_cov(targets)
-        # values: dx_o = scale sum_t w_ot g_t (claim WEIGHTED_SUM_VJP), across uses its fluctuation part weighs the
-        # weights'. Under g = h - a (h . y^) y^ dx loses W y^, over several sources not x's own direction (no share
-        # bounds a directed read of it: radial None); over one (a write into the targets too) W y^ is x^, so dx keeps
-        # g's share (up to its O(1 / rest) energy)
-        ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
-        d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
-        factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
-        dx = product_stat(sc, op.inputs[1], g,
-                          Stat(w.rms * math.sqrt(ms_x), abs_mean=w.abs, kurt=w.kurt, uses=factor))
-        if targets > 1:                                     # a sum over the targets
-            dx = replace(dx, abs_mean=None, kurt=3.0, mixed=True)
-        # weights: dw_ot = scale sum_r g_tr x_or over the rest (claim COEFFICIENT_GRADIENT). A gradient g = h - a (h . y^) y^
-        # with radial share q = (1 - a)^2 along the output y (h of covariance cg over the targets) loses its terms
-        # along y: -a [(cg A) (x) A + A (x) (cg A)] / Y + a^2 A (x) A Z / Y^2 with A_to = y_t . x_o, Y = |y|^2,
-        # Z = sum cg_ss' y_s . y_s', read at the ratio of expectations over the weights (exact for copies)
-        if g.radial is None:
-            raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality to the weighted sum (a later "
-                                            "normalisation's, through summands of underived means or per group) is not "
-                                            "derived")
-        if g.oblique:
-            raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality was lost along another "
-                                            "direction than the weighted sum (`Stat.oblique`): its share along it is "
-                                            "not derived")
-        a = 1.0 - math.sqrt(g.radial)
-        main = np.einsum("ts,op->otps", cg, x2)
-        projected = np.einsum("oa,atbs,bp->otps", x2, w2, x2)
-        trace = np.einsum("otpt,po->", w2, x2)
-        shared = np.einsum("asbu,ba,su->", w2, x2, cg)
-        crossed = np.einsum("ts,ospu->otpu", cg, projected) + np.einsum("us,otps->otpu", cg, projected)
-        removed, kept = a * crossed / trace, a * a * projected * shared / trace ** 2
-        # exactly 0 where the terms cancel to their rounding (a normalised read of copies; `cancelled`, its longest sum)
+        # Values' VJP carries the weights' use correlations and shared scales.
+        second = np.einsum("otps,ts->op", w2, cg)
+        ms_x, dx_along = of_second(second, 0.0)
+        d0, d1 = mw ** 2 * cg.sum(), np.einsum("ots,ts->", row_cov, cg) / over
+        factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw)) if ms_x > 0 else None
+        weight = replace(scaled(w, math.sqrt(ms_x)), uses=factor)
+        dx = product_stat(sc, values_tensor, g, weight)
+        common_scales = tuple(s for s in g.shared_scale if targets_to_sum <= s.axes)
+        if targets > 1:
+            dx = summed_gradient(sc, values_tensor, replace(dx, shared_scale=common_scales), targets_to_sum,
+                                 new_axes=sources)
+            if ms_x > 0.0:
+                if not weights_shared_on_targets:
+                    weight = _weighted_scale(sc, w, weight, cg, over)
+                dx = replace(dx, abs_mean=dx.abs * weight.abs / weight.rms if weight.rms else 0.0,
+                             kurt=dx.kurt * weight.kurt,
+                             shared_scale=dx.shared_scale + shared_factor_of(weight, identical & sources))
+            dx = replace(dx, mixed=True)
+        else:
+            dx = replace(dx, shared_scale=tuple(s.remap((), sources) for s in common_scales if sources)
+                         + shared_factor_of(weight, identical & sources))
+        # Read dw against the values' rows, first expressing the output probes in those rows.
+        right = None if moments.empty else weights / math.sqrt(ms)
+        in_rows = lost.mapped(moments, None, right)
+        if in_rows is None:
+            raise UnsupportedFirstStepError(op.kind, op, "the weighted sum cannot map its lost directions into source rows")
+        sigma = cg * g.base_ms
+        dw2 = lost.directed(in_rows, sigma, x2)
         size = over * targets
-        dw2 = cancelled((main - removed + kept).reshape(size, size),
-                        (np.abs(main) + np.abs(removed) + np.abs(kept)).reshape(size, size), size * size + 3)
-        energy = rest * targets / (rest * targets - (2 * a - a * a) * shared / trace)     # g's energy over h's
+        magnitudes, contractions = lost.directed_bound(moments, sigma, x2, right)
+        dw2 = cancelled(dw2.transpose(1, 0, 3, 2).reshape(size, size), magnitudes.T.ravel(), contractions)
         ms_w, dw_along = of_second(dw2, 0.0)
-        dw = product_stat(sc, op.inputs[0], g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
-        return (replace(scaled(dw, abs(scale)), along=dw_along, **UNPROJECTED),
-                replace(scaled(dx, abs(scale)), along=dx_along,
-                        radial=g.radial if over == 1 or not g.projected else None))
+        dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w) / g.rms if g.rms else 0.0), rest)
+        dw_lost = lost.Lost()
+        dw_reason = None
+        if ms_w > 0.0 and not in_rows.empty:
+            gain = x.rms * math.sqrt(rest)
+            base = np.kron(x2, sigma)
+            dw_lost = lost.stored(in_rows, lambda a: gain * (a @ x2).transpose(0, 2, 1).reshape(-1, size, 1),
+                                  gain ** 2 * base, gain ** 2 * dw2)
+            if dw_lost is not None:
+                _, dw_along = of_second(base, 0.0)
+            else:
+                dw_reason = "too many stored weight entries for lost directions"
+        if ms_x == 0:
+            dx_lost = lost.Lost()
+        elif right is None:
+            dx_lost = moments
+        else:
+            left = weights * w.rms
+            dx_lost = lost.mapped(in_rows, left, None)
+            if dx_lost is None:
+                reason = "the weighted sum cannot map its lost directions onto the values"
+            else:
+                base = g.base_ms * ms_x * w.rms ** 2
+                removed = dx_lost.removed_ms
+                magnitude = abs(base)
+                if in_rows.deficit is not None:
+                    w_abs = np.abs(left)
+                    magnitude += float(np.einsum("ij,jk,ik->i", w_abs, np.abs(in_rows.deficit), w_abs).mean())
+                energy = nonnegative(base - removed, magnitude, 2 * targets + over + 5,
+                                     "the weighted sum's value-gradient mean square")
+                dx = scaled(dx, math.sqrt(energy) / dx.rms if dx.rms else 0.0)
+            if has_zero_rows(x):
+                dx_lost = None
+                reason = "a zero-valued source row has no direction"
+        dw = replace(dw, along=dw_along, lost=dw_lost, lost_reason=dw_reason)
+        dx = replace(dx, along=dx_along, lost=dx_lost, lost_reason=reason)
+        return tuple(scaled(d, scale if d.lost is not None and d.lost.stored else abs(scale)) for d in (dw, dx))
     return out, backward
+
+
+WEIGHTED_SCALE_AT_MEAN = Stated(
+    "weighted gradient scale at its mean",
+    "without a derived law of the weights' quadratic variance w^T C w, the weighted gradient is read as Gaussian "
+    "at its mean variance given any incoming shared scales")
+
+
+def _weighted_scale(sc, w, scale, core, over):
+    """Moments of sqrt(w^T C w) for the weights' derived draws."""
+    from ..step_constants import GAUSSIAN_ROWS, chi_mean, fixed_values
+
+    targets = len(core)
+    samples = w.fixed_samples if w.value is None else None
+    weights = samples if samples is not None else fixed_values(w, over * targets)
+    if weights is not None:
+        rows = weights.reshape(-1, targets) / w.rms
+        q = np.einsum("ij,jk,ik->i", rows, core, rows)
+        terms = np.einsum("ij,jk,ik->i", np.abs(rows), np.abs(core), np.abs(rows))
+        q = nonnegative(q, terms, targets ** 2 + 2, "the weighted gradient's draw variance")
+        mean = float(q.mean())
+        if mean == 0:
+            raise FirstStepRefused("the weighted gradient's draws have zero variance despite its positive second moment")
+        return replace(scale, abs_mean=scale.rms * float(np.sqrt(q).mean()) / math.sqrt(mean),
+                       kurt=float(np.mean(q ** 2)) / mean ** 2)
+    if w.row == GAUSSIAN_ROWS and w.along.mean == 0 and w.along.cov is None:
+        if np.array_equal(core, np.eye(targets)):
+            return replace(scale, abs_mean=scale.rms * chi_mean(targets) / math.sqrt(targets), kurt=1 + 2 / targets)
+        spectrum = nonnegative(np.linalg.eigvalsh(core), np.linalg.norm(core, ord=np.inf), targets ** 2 + 2,
+                               "the weighted gradient covariance's eigenvalue")
+        trace = spectrum.sum()
+        if trace == 0:
+            raise FirstStepRefused("the weighted gradient covariance has zero trace")
+        spectrum /= trace
+
+        def integrand(t):
+            energy = 2 * spectrum * t * t
+            return 2 * math.exp(-0.5 * np.log1p(energy).sum()) * float(np.sum(spectrum / (1 + energy)))
+
+        # Integrate the Laplace transform's derivative by parts to avoid the subtraction at t = 0.
+        rtol = 1e-9
+        root, error, _, *failure = quad(integrand, 0, np.inf, epsabs=0.0, epsrel=rtol, full_output=True)
+        if failure or not (0.0 < root < math.inf and error <= rtol * root):
+            raise FirstStepRefused("the weighted gradient scale quadrature did not meet its relative error tolerance")
+        root /= math.sqrt(math.pi)
+        return replace(scale, abs_mean=scale.rms * root, kurt=1.0 + 2.0 * float(spectrum @ spectrum))
+    sc.state(WEIGHTED_SCALE_AT_MEAN)
+    return replace(scale, abs_mean=scale.rms, kurt=1.0)
 
 
 VALUES, OVER = Input(1), Var("over_size")
@@ -210,6 +313,7 @@ def mix(weights, values):
 
 
 class Mix(BaseValue, Primitive):
+    first_step_requires_lost = True
     kind = "mix"
     sums_operands = False
     unit_constant = False
@@ -506,12 +610,15 @@ class Mix(BaseValue, Primitive):
         return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, product_stat, scaled, varies
+        from ..along import INDEPENDENT, fixed_dims, structured
+        from ..init_law import InitLaw
+        from ..step_constants import StepRule, product_stat, scaled, shared_factor_of, undeclared_along, varies
         from ..use_kernels import Uses
+        from . import of
+        from .base import GatedStatistic
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
         if _streamed(op, xs):
-            from . import of
             producer = op.inputs[0].producer
             if op.attrs["targets"] and (producer is None or of(producer).mixing_bound(
                     producer, op.attrs["over"][0].name) is None):
@@ -521,10 +628,10 @@ class Mix(BaseValue, Primitive):
                                                 "mixing through them, which second moments do not carry")
             ctx = sc.ctx
             sc.state(STREAM_MOMENTS)
-            out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
+            out, backward = mixed_stream(sc, op, op.inputs, *xs, op.attrs["over"], op.attrs["targets"],
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, gated=out.gated, atom=out.atom,
+                            structured=True, fixed_directions=True, along=out.along, gated=out.gated, atom=out.atom,
                             row_atom=out.row_atom, random_gram=xs[1].random_gram)
         if op.attrs["targets"]:
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
@@ -537,17 +644,74 @@ class Mix(BaseValue, Primitive):
         # their logits' init scale vanishes (uniform weights in the limit); a random Gram reaches the output through the
         # values only (the weights' noise is the gate's)
         fixed_over = not any(d.size.powers for d in op.attrs["over"])
+        directed_weights = any(d.size.powers for d in op.inputs[1].dims[len(op.attrs["over"]):])
         # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
         # uses is the product of the factors'; a single term is the product itself
         out = Uses(uw.within * ux.within, uw.across_matrix * ux.across_matrix)
         single = n == 1
+        prefix = len(op.attrs["over"])
+        source_axes = frozenset(i for i, d in enumerate(op.attrs["over"]) if not d.size.powers)
+        rest_map = tuple((i, i + prefix) for i, d in enumerate(op.output.dims) if not d.size.powers)
+        rest_axes = frozenset(j for _, j in rest_map)
+        mapped = "values_order" not in op.attrs
+        summed = tuple(i + prefix for i, d in enumerate(op.output.dims) if sc.ctx.size(d) > 1) if mapped else None
+        axis_map = tuple((i, i) for i in source_axes)
+        value_scale = shared_factor_of(x, identical_axes(x.along, op.inputs[1].dims, sc.ctx)) if mapped else ()
+        weight_scale = shared_factor_of(w, rest_axes | identical_axes(w.along, op.inputs[0].dims, sc.ctx)) if mapped else ()
+        centred = not structured(x.along) and x.along.mean == 0
+        uniform = _uniform(op, sc.ctx)
+        value_op = op.inputs[1].producer
+        independent = (value_op is not None and of(value_op).applies_matrix and sc.provenance is not None
+                       and sc.ctx.init_law == InitLaw.GAUSSIAN and provenance.private_draw(value_op, sc.provenance)
+                       and provenance.unread_by(op.inputs[0], value_op.param.name, sc.provenance))
+        orthogonal = (mapped and centred and directed_weights and not fixed_dims(op.output.dims)
+                      and independent)
+        probe_key = op.output.name, sc.layer
+
+        def backward(g):
+            moments = g.lost
+            directed = lost.only_if_empty(moments) is None
+            if directed_weights and directed and (not orthogonal or moments is None or moments.own_only
+                                                  or moments.stored or moments.psi.shape[1:] != (1, 1)):
+                reason = g.lost_reason or ("the value-probe Gram is underived" if not orthogonal else "missing row moments")
+                raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: a gradient whose lost directions "
+                                                f"for the weighted sum are not derived ({reason})")
+            if directed_weights and directed and fixed_over:
+                raise GatedStatistic(self.kind, op, "lost directions for the weighted sum are not derived "
+                                                    "with unconditioned weights")
+            if directed and (not directed_weights or source_axes):
+                raise UnsupportedFirstStepError(self.kind, op, "lost directions for the weighted sum are not derived")
+            shared = tuple(s.remap(rest_map, source_axes) for s in g.shared_scale) if mapped else ()
+            dw = product_stat(sc, op.inputs[0], g, x, rest, shared=shared + value_scale, summed=summed, axis_map=axis_map)
+            dx = product_stat(sc, op.inputs[1], g, w, shared=shared + weight_scale)
+            along = None if structured(g.along) else INDEPENDENT
+            dw, dx = replace(dw, along=along), replace(dx, along=along)
+            if directed_weights and directed:
+                sc.state(ORTHOGONAL_VALUE_PROBES)
+                one = np.ones((1, 1))
+                projection = lost.Projection(moments, g.base_ms * one, one, one)
+                transverse = g.rms ** 2
+                variance = (1 - 1 / n) * transverse + projection.shares().item() / n
+                gain = x.rms * math.sqrt(rest)
+                dw = scaled(dw, gain * math.sqrt(variance) / dw.rms if dw.rms else 0.0)
+                # Keep the output's base projection shared when the two adjoints meet upstream.
+                shared = projection.keyed_probe((*probe_key, 0))
+                for_weights = replace(shared, deficit=np.array([[transverse - variance]]))
+                for_values = replace(shared, deficit=moments.deficit, own_only=True)
+                # Subtract each implicit isotropic base's variance along the shared probe.
+                dw_lost = lost.with_uncorrelated(for_weights, (*probe_key, 1), one, -transverse)
+                dx_lost = lost.with_uncorrelated(for_values, (*probe_key, 2), one, -g.base_ms)
+                dw = replace(dw, lost=lost.scaled(dw_lost, gain), lost_reason=None)
+                dx = replace(dx, lost=lost.scaled(dx_lost, w.rms), lost_reason=None)
+            return scaled(dw, abs(s)), scaled(dx, abs(s))
+
         # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
         # dx_ir = s w_i g_r
-        return StepRule(lambda g: (scaled(product_stat(sc, op.inputs[0], g, x, rest), abs(s)),
-                                   scaled(product_stat(sc, op.inputs[1], g, w), abs(s))),
+        return StepRule(backward,
                         abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
-                        uses=out, gated=True if fixed_over and varies(w) and not _uniform(op, sc.ctx) else None,
-                        random_gram=x.random_gram)
+                        uses=out, gated=True if fixed_over and varies(w) and not uniform else None,
+                        random_gram=x.random_gram, structured=True,
+                        along=INDEPENDENT if centred else undeclared_along(xs))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

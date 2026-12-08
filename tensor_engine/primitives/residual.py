@@ -8,6 +8,7 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 import weakref
+from dataclasses import replace
 
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
@@ -91,6 +92,7 @@ def summed_forward(summed: dict) -> Expr:
 
 GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+DIRECTIONAL_BOUND = "coefficient steps follow the init branch directions and branch changes add coherently"
 
 
 def summed_share(primitive, op, derivation) -> DepthShare:
@@ -112,8 +114,10 @@ def summed_share(primitive, op, derivation) -> DepthShare:
     if (differ := buffers_differ(op, derivation)) is not None:
         attained = primitive.depth_share(op, differ)
         init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
+    directional = (branch.name in derivation.directional_changes
+                   and not rules.init_write_coherent(op, derivation.assumptions))
     return DepthShare(stream, (branch,), each, mono_max(one_changes) if one_changes else None, init,
-                      mono_max(changes) if changes else None, reading, SUMMED_BOUND)
+                      mono_max(changes) if changes else None, reading, DIRECTIONAL_BOUND if directional else SUMMED_BOUND)
 
 
 def stream_blocks(self, op, graph) -> tuple[BaseCount, ...]:
@@ -131,6 +135,7 @@ class _DerivedScales(dict):
 
 
 class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
+    first_step_requires_lost = True
     kind = "residual"
     assumes = ()
     sums_operands = False
@@ -142,6 +147,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
+    sums_forward_directions = True
 
     def keeps_entries(self, op):
         return False
@@ -157,7 +163,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         # the branches summed over depth (`summed_forward`); a normalised residual is renormalised to unit RMS
         forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"), summed_forward(SUMMED)),
         # Summed over the L blocks with each channel's depth coherence (`rules.depth_coherence`): the blocks' own
-        # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
+        # updates coherently, fixed-direction coefficient steps and independent init Jacobian actions as random sums
         # (aligned, the worst case true for any trained stack, for tied blocks: claims.RESIDUAL_DEPTH_SUMS). A
         # normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change; its
         # learned step a adds its own update times (branch - stream). A stream change acted on by grown maps compounds
@@ -397,6 +403,12 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         # stream + factor * branch; a normalised one (nGPT) pinned
         return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
 
+    def linear_inputs(self, op):
+        return () if _normalized(op) else (0, 1)
+
+    def odd_slots(self, op):
+        return ()
+
     def carried(self, op):
         return op.inputs
 
@@ -499,11 +511,14 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
         ~1, as for nGPT's alpha ~ 1/n_layers."""
-        return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
+        if op.param.init_law != "const":
+            scale *= ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op))
+        return constant_start(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_scales
+        from ..along import INDEPENDENT, elementwise_size, structured, summand_projections, summed
+        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_gradients, summand_scales
         if _normalized(op):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
@@ -512,8 +527,19 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         branch = scaled(xs[1], a)
         scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))   # none: flags kept
                   if any(x.random_gram for x in xs) and sc.ctx.factor_scale is not None else None)
-        # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
-        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], branch), uses=uses,
+        parts = [(x.along, x.rms) for x in (xs[0], branch)]
+        projections = summand_projections(parts)
+
+        def backward(g):
+            stored = g.lost is not None and g.lost.stored
+            along = g.along if stored else None if structured(g.along) else INDEPENDENT
+            stream_grad, branch_grad = summand_gradients(op, replace(g, along=along), projections, sc,
+                                                        op.inputs[:1], op.inputs[1:], values=(xs[0], branch))
+            return stream_grad, scaled(branch_grad, a if stored else abs(a))
+
+        along = summed(parts, elementwise_size(op, [p[0] for p in parts], sc.ctx))
+        return StepRule(backward, kurt=sum_kurtosis(xs[0], branch), uses=uses, structured=True, fixed_directions=True,
+                        along=along,
                         **sum_flags([xs[0], branch], scales, sc.ctx))
 
     def limit(self, op, model, xs, layer, name):

@@ -1348,7 +1348,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
     """Offset, lerp, and norm must derive their synthetic inputs on the source axis, not the query/loss axis."""
     from types import SimpleNamespace
 
-    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.step_constants import PopulationPath, Stat, StepContext
     from tensor_engine.use_kernels import Uses, equicorrelated
 
     graph = Graph()
@@ -1367,8 +1367,8 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         base_std={},
         unit=True,
     )
-    # a lerp reads the population gradient: its law and seed
-    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy", loss_seed=1.0)
+    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy", loss_seed=1.0,
+                     population=PopulationPath(0.0, 2))
     within = equicorrelated(5, 0.25)
     across = np.full((5, 5), 0.1)
     source_uses = Uses(within, across)
@@ -1384,7 +1384,8 @@ def test_auxiliary_stats_keep_the_source_position_extent():
     assert lerp_law.uses == 40
     assert lerp_law.corr == pytest.approx((4 * 0.25 + 5 * 0.1) / 9)
 
-    norm_law = PRIMITIVES["norm"].first_step(norm, [source], None, sc).gradient(gradient)
+    norm_rule = PRIMITIVES["norm"]
+    norm_law = norm_rule.first_step(norm, [source], norm_rule.predict(norm, [(1.0, 0.25)], ctx), sc).gradient(gradient)
     assert norm_law.x.positions == 5
     assert norm_law.uses == 10
     assert norm_law.corr == pytest.approx((4 * 0.25 + 5 * 0.1) / 9)
@@ -1410,24 +1411,20 @@ def test_zero_backward_stats_keep_the_source_position_extent():
 
 @pytest.mark.parametrize(("rms", "direction"), [((0.92, 2.29, 1.89), -1), ((1.3, 0.5, 1.2), 1)],
                          ids=["below", "above"])
-def test_merged_gradients_keep_their_radial_share_in_range(rms, direction):
-    """Energy weights need not sum to 1.0 in floats (here just below or above): unprojected paths (`Stat.projected`)
-    lose no share, so they merge unprojected at exactly 1.0; orthogonal paths merge at exactly 0, never below (a
-    square root reads it); one unprojected and one half-kept path of equal energy merge at exactly 3/4, projected;
-    a projected path keeps the merge projected even where its lost share rounds away."""
+def test_merged_gradients_keep_an_empty_lost_exactly(rms, direction):
+    """Energy weights need not sum to 1.0 in floats (here just below or above): paths with no lost directions merge
+    with none, removing no energy; a path with underived lost directions leaves the merge underived."""
+    from tensor_engine.lost import Lost
     from tensor_engine.step_constants import Stat, _total
 
-    parts = [Stat(r) for r in rms]
+    parts = [Stat(r, lost=Lost()) for r in rms]
     total = sum(p.rms ** 2 for p in parts)
     weights = sum(p.rms ** 2 / total for p in parts)
     assert (weights > 1.0) - (weights < 1.0) == direction
     merged = _total(parts)
-    assert merged.radial == 1.0 and not merged.projected
-    orthogonal = _total([dataclasses.replace(p, radial=0.0, projected=True) for p in parts])
-    assert orthogonal.radial == 0.0 and orthogonal.projected and math.sqrt(orthogonal.radial) == 0.0
-    half = _total([Stat(1.0), Stat(1.0, radial=0.5, projected=True)])
-    assert half.radial == 0.75 and half.projected
-    assert _total([parts[0], dataclasses.replace(parts[1], radial=math.nextafter(1.0, 0.0), projected=True)]).projected
+    assert merged.lost.empty and merged.rms ** 2 == total and merged.base_ms == merged.rms ** 2
+    underived = _total([parts[0], dataclasses.replace(parts[1], lost=None)])
+    assert underived.lost is None and underived.lost_reason == "a merged path has underived lost directions"
 
 
 def _copies_backward(copies: int, covariance: bool):
@@ -1453,23 +1450,17 @@ def _copies_backward(copies: int, covariance: bool):
 
 @pytest.mark.parametrize("covariance", [False, True], ids=["independent", "covariance"])
 @pytest.mark.parametrize("copies", [2, 3], ids=["below", "above"])
-def test_independent_copies_hand_on_their_gradient_s_radial_share_exactly(copies, covariance):
-    """Copies whose gradients add in mean square keep g's radial share exactly (`Expand.first_step`), where
-    copies g.rms^2 / out.rms^2 rounds to 1 - 2^-52 (2 copies) or 1 + 2^-52 (3), with or without a covariance over the
-    copied entries: a later summand split then reads no share lost along an oblique direction, and a projected share
-    passes unchanged."""
+def test_independent_copies_keep_an_empty_lost_exactly(copies, covariance):
+    """Copies whose gradients add in mean square (`Expand.first_step`), where copies g.rms^2 / out.rms^2 rounds to
+    1 - 2^-52 (2 copies) or 1 + 2^-52 (3), with or without a covariance over the copied entries, hand on no lost
+    direction and remove no energy, so a later summand split reads nothing lost."""
     from tensor_engine.along import Along
-    from tensor_engine.step_constants import Stat, summand_gradient
+    from tensor_engine.step_constants import Stat
 
     root = np.random.default_rng(1).normal(size=(3, 3))
     along = Along(0.0, root @ root.T / np.mean(np.diag(root @ root.T)) if covariance else None)
-    backward = _copies_backward(copies, covariance)
-    (unprojected,) = backward(Stat(1.0, along=along))
-    split = summand_gradient(unprojected, (0.5, True))
-    assert not split.oblique and split.radial == 1.0 and not split.projected
-    if not covariance:      # copies of growing features: no projection of a projected share onto the copies
-        (projected,) = backward(Stat(1.0, along=along, radial=0.25, projected=True))
-        assert projected.radial == 0.25 and projected.projected
+    (out,) = _copies_backward(copies, covariance)(Stat(1.0, along=along))
+    assert out.lost.empty and out.base_ms == out.rms ** 2
 
 
 def test_merged_gradients_preserve_and_validate_the_position_extent():
@@ -2077,10 +2068,10 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
     rms = float(weight.pow(2).mean().sqrt())
     assert float((g * u).sum()) == pytest.approx(rms * float(g.abs().sum()), rel=1e-9)
     x = Stat(1.0)
-    law = GradientLaw(16, dense_columns(24, 1, x), 1.0, Stat(0.1), 1.0, True, x, stored_std=0.3)
+    law = GradientLaw(16, dense_columns(24, 1, x), 1.0, Stat(0.1), 1.0, True, x, stored_rms=0.3)
     step, sign = LAMB.transform.first_step(law, DEFAULT_BETAS), LAMB.transform.inner.first_step(law, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(0.3 * sign.gain), pytest.approx(0.3 * math.sqrt(law.numel)))
-    for unscaled in (dataclasses.replace(law, stored_std=0.0), dataclasses.replace(law, matrix=False, stored_std=0.0)):
+    for unscaled in (dataclasses.replace(law, stored_rms=0.0), dataclasses.replace(law, matrix=False, stored_rms=0.0)):
         with pytest.raises(DerivationError, match="no init scale"):
             LAMB.transform.first_step(unscaled, DEFAULT_BETAS)
 
@@ -2314,7 +2305,7 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0,
-                                                  init_scale=lambda op: 1.0), state=lambda assumption: None)
+                                                  init_scale=lambda op: 1.0), state=lambda assumption: None, layer=0)
     x = Stat(2.0, row=GAUSSIAN_ROWS)
 
     def expected(dof, removed):     # E (1 - removed(t)) / (m + eps) over m = 4 chi^2_dof / 8 (Gaussian entries)
@@ -2337,7 +2328,7 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     op = output.producer
     context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
     assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None, layer=0)
     rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
     # E 1/m = 8 / 6 / 4 over 8 Gaussian entries of RMS 2, of which 7/8 passes
     assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 6))
@@ -2433,7 +2424,7 @@ def test_layer_norm_states_its_centring_assumption(source):
 def test_constant_norm_gain_scales_learned_gain_gradient_law():
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
-    from tensor_engine.step_constants import Stat
+    from tensor_engine.step_constants import PopulationPath, Stat
 
     graph = Graph()
     d = graph.dim("d", width=1)
@@ -2442,7 +2433,8 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, population=PopulationPath(0.0, 2), state=lambda _: None,
+                         layer=0)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
@@ -2469,7 +2461,7 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=eps)
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None, layer=0)
     rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
                              (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2

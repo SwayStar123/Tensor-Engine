@@ -20,6 +20,7 @@ import torch
 from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize, solve, torch_ops
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.rules import CHANGE_CHANNELS, Channel
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer
@@ -90,7 +91,8 @@ def test_engine_derivation_is_the_transformer_theorems_hypotheses_and_conclusion
     for name in streams:
         forward, *changes = values[name]
         assert forward == Mono(), name
-        assert all(c.le(Mono()) for c in changes if c is not None) and changes[-1] is not None, name
+        grown = dict(zip(CHANGE_CHANNELS, changes))[Channel.PROP_GROWN]
+        assert all(c.le(Mono()) for c in changes if c is not None) and grown is not None, name
 
 
 def test_adam_positive_epsilon_executes_zero_gradient_without_nan():

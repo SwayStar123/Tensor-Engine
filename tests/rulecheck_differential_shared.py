@@ -10,7 +10,7 @@ scales, context (channel, resolved multiplier, exact input scale, assumptions) b
 `init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and `_prune` are also queried
 directly on a grid.
 
-Equality is exact, in every channel (shared, local, prop, prop_grown and the noise and deviation channels): the same
+Equality is exact in every channel, including init_direction, noise and deviation: the same
 list of monomials in the same order (rational exponents), the same checks, the same emitted terms. All queries go
 through one executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
 
@@ -78,7 +78,7 @@ from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
-from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, scalar_gain_stack, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -505,6 +505,7 @@ GRAPHS = {
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
+    "frontier_scalar_gain": scalar_gain_stack,
     "frontier_spatial_pool": spatial_pool_graph,
     "frontier_spatial_transform": spatial_transform_graph,
     "frontier_feature_reduce": feature_reduce_graph,
@@ -663,6 +664,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             "ur": "|".join(f"{_name(n)}>{_rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
             "ao": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.across_overlaps or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
+            "cwm": "|".join(_name(n) for n in a.coherent_write_means or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
             or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
@@ -677,11 +679,14 @@ def _op_fields(op, a: Assumptions) -> dict:
     """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
     layer, `vocabulary.attr`)."""
     p, at, env = op.param, op.attrs, SimpleNamespace(op=op, a=a)
+    primitive = primitives.of(op)
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
          "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
+         "forward_direction_update": str(int(primitive.updates_forward_direction(op))),
+         "keeps_forward_direction": str(int(primitive.keeps_forward_direction(op))),
          # defined for an op with a transform (`vocabulary._inserts_constant`)
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
          "normalize": "1" if at.get("normalize") else "0",
@@ -790,7 +795,7 @@ def _expected(terms, requires=(), emits=()):
 
 
 # the change channels in `solve._delta_terms`' order (a `delta_terms` answer's), with their inputs' query keys
-DELTA_TERMS_KEYS = ("dxs_s", "dxs_l", "dxs_p", "dxs_g")
+DELTA_TERMS_KEYS = ("dxs_s", "dxs_l", "dxs_p", "dxs_g", "dxs_f")
 assert len(DELTA_TERMS_KEYS) == len(rules.CHANGE_CHANNELS)
 DELTA_TERMS_CHANNELS = tuple(zip(rules.CHANGE_CHANNELS, DELTA_TERMS_KEYS))
 
@@ -1863,7 +1868,7 @@ def test_lean_rule_model_equals_rules_py():
     from tests.test_rulecheck import MODELLED_KINDS
     assert kinds >= MODELLED_KINDS, kinds
     assert all(any(q.startswith("delta ") and f" channel={c} " in q for q in lines)
-               for c in ("shared", "local", "prop", "prop_grown", "deviation", "noise", "example_noise"))
+               for c in rules.Channel)
     # the kinds whose change routes a map's init / grown parts (`Acting`) or reads the coherence the channel picks over
     # depth (`depth_how`), in the grown-map channel
     grown = [kind for kind, p in primitives.PRIMITIVES.items()
@@ -1875,6 +1880,8 @@ def test_lean_rule_model_equals_rules_py():
                    for q in lines), kind
     assert any(re.search(r" dxs_g=\S*[^_;\-\s]", q) for q in lines if q.startswith("delta_terms ")), \
         "a delta_terms query with a prop_grown change"
+    assert any(" kind=residual " in q and re.search(r" dxs_f=\S*[^_;\-\s]", q)
+               for q in lines if q.startswith("delta_terms ")), "a residual delta_terms query with an init-direction change"
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
     for fn in ("forward", "delta", "backward"):
         for per in ("coordinate", "example"):

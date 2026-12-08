@@ -18,6 +18,7 @@ import torch
 
 import tensor_engine
 from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
+from tensor_engine.along import Along
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.dual import Dual
@@ -291,9 +292,17 @@ def _concentrates(fixed: bool = False, fields=None):
     return primitives.of(op)._concentrates(op, _stat(**fields or {}), frozenset(op.inputs[0].dims), 0.0, 1.0, 4, "rms")
 
 
-def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0.5):
-    _, op = _normed()
-    return primitives.of(op)._radial_share(op, _stat(radial=radial, projected=projected), whole)
+def _grouped_first_step(case: str):
+    """`Norm.first_step` of an eps-free norm over growing rows of two fixed groups: a zero statistic (``zero``), one
+    zero group (``zero_group``), unequal Gaussian groups (``gaussian``)."""
+    g = Graph()
+    groups, width = g.dim("groups"), g.dim("width", width=1)
+    op = g.norm(g.input("x", (groups, width), encoding="dense"), "norm", gain=False, eps=0.0, over=(width,)).producer
+    second = {"zero_group": [0.0, 1.0], "gaussian": [0.5, 1.5]}.get(case)
+    x = Stat(0.0 if case == "zero" else 1.0, along=Along(0.0, None if second is None else np.diag(second)),
+             row=GAUSSIAN_ROWS if case == "gaussian" else None)
+    sc = StepContext(context(size=lambda d: 2 if d is groups else 4), 2, 4, frozenset())
+    return primitives.of(op).first_step(op, [x], None, sc)
 
 
 def _profile_floor(groups: int):
@@ -318,12 +327,11 @@ NORM = {
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
-        ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
+        ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError))
+    + guards(_grouped_first_step, ("clean",), [("zero",), ("zero_group",), ("gaussian",)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
         (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),
-    "tensor_engine.primitives.norm:Norm._radial_share": guards(_radial_share, (False,), [
-        (True,), (True, True, None)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._profile_floor": guards(_profile_floor, (1,), [(3,)],
                                                                 UnsupportedFirstStepError),
 }

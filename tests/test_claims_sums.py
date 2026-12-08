@@ -187,7 +187,7 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
 
     def readings():
         gain, _ = Norm().predict(op, [(2.0, 0.0)], ctx)
-        sc = SimpleNamespace(ctx=ctx, state=lambda assumption: None)        # no row law: m read at its mean
+        sc = SimpleNamespace(ctx=ctx, state=lambda assumption: None, layer=0)  # no row law: m read at its mean
         step = Norm().first_step(op, [Stat(2.0)], (1.0,), sc).backward(Stat(1.0))[0].rms
         return gain, step
 

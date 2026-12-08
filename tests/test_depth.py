@@ -3,13 +3,25 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive, derive_for, parameterize, rules
+from tensor_engine.assumptions import FORWARD_WRITE_ORTHOGONALITY
 
 from tensor_engine.model_zoo.models import deep_transformer
 from tests import references as ref
+from tests.models_coverage import scalar_gain_stack
 from .patching import patch_depth_coherence
 
 BIASES = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down")
+
+
+def test_scalar_branch_gain_lr_follows_the_init_write_depth_sum():
+    # A fixed input removes the grown gain's action on the recurrent stream change.
+    d = derive_for(scalar_gain_stack(recurrent=False), ADAM, init_independent_of=("depth",))
+    assert FORWARD_WRITE_ORTHOGONALITY in d.stated
+    op = d.graph.tensors["res"].producer
+    depth_gain = rules.aligned_gain(op.attrs["depth"], rules.Coherence.INDEPENDENT)
+    expected = -op.factor - d.forward["branch"] - depth_gain
+    assert parameterize(d, ADAM)["gain"].lr.get("depth") == expected.get("depth")
 
 
 def regression_pins(alpha):

@@ -11,6 +11,7 @@ import numpy as np
 
 from . import certified
 from .checks import Passed
+from .errors import FirstStepRefused
 
 # the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
 ALONG_ENTRIES = 1 << 12
@@ -22,7 +23,7 @@ class Along:
     has mean ``mean`` (E y / RMS; None: not derived) and the fluctuations covariance ``cov`` (None: independent,
     (1 - mean^2) I), the same at every coordinate of its other feature axes, along which entries are independent. At
     two uses the fluctuations are read as correlated by the tensor's fluctuation use correlation (`fluctuation`),
-    separable from ``cov``: exact for copies of one tensor and for independent entries."""
+    separable from ``cov``: exact for copies of one tensor and for independent entries, with lost moments read per use."""
     mean: float | None = None
     cov: np.ndarray | None = field(default=None, compare=False)
 
@@ -59,6 +60,25 @@ def fixed_size(dims, ctx) -> int:
     return ctx.numel(fixed_dims(dims))
 
 
+def identical_axes(along: Along | None, dims, ctx) -> frozenset[int]:
+    """Indices of fixed axes with zero mean square difference between adjacent entries."""
+    fixed = [(i, d) for i, d in enumerate(dims) if not d.size.powers]
+    if along is None or not fixed:
+        return frozenset()
+    if along.cov is None:
+        return frozenset(i for i, d in fixed if along.mean in (-1, 1) or ctx.size(d) == 1)
+    grid = np.arange(len(along.cov)).reshape(tuple(ctx.size(d) for _, d in fixed))
+    diagonal = np.diag(along.cov)
+    identical = []
+    for axis, (i, _) in enumerate(fixed):
+        entries = np.moveaxis(grid, axis, 0)
+        a, b = entries[:-1], entries[1:]
+        total = diagonal[a] + diagonal[b]
+        if np.all(np.abs(total - 2 * along.cov[a, b]) <= 8 * np.finfo(float).eps * total):
+            identical.append(i)
+    return frozenset(identical)
+
+
 def checked_entries(size: int) -> Passed:
     """Whether an explicit covariance over ``size`` fixed entries is within `ALONG_ENTRIES`."""
     return size <= ALONG_ENTRIES
@@ -79,17 +99,23 @@ def of_second(second: np.ndarray, mean: float) -> tuple[float, Along]:
     return ms, Along(m, None if len(second) == 1 else second / ms - m * m)     # one entry: nothing to correlate
 
 
-def rounded(second: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
-    """The coordinates of a second-moment matrix whose mean square is within Higham's rounding bound gamma_n = n eps /
-    (1 - n eps) of ``terms`` (its diagonal's absolute terms, ``n`` the products each sums): a cancelled sum's rounding,
-    not a value (its inputs taken exact)."""
+def rounded(variance: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
+    """Coordinates within Higham's rounding bound for sums of ``n`` products with absolute sums ``terms``."""
     gamma = n * np.finfo(float).eps / (1.0 - n * np.finfo(float).eps)
-    return np.diag(second) <= gamma * np.diag(terms)
+    return variance <= gamma * terms
+
+
+def nonnegative(moment, terms, n: int, what: str):
+    """Clamp negative roundoff using the absolute terms of the computation."""
+    if not np.all(np.isfinite(moment) & ((moment >= 0.0) | rounded(-moment, terms, n))):
+        raise FirstStepRefused(f"{what} is negative beyond rounding or nonfinite")
+    return np.maximum(moment, 0.0)
 
 
 def cancelled(second: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
     """``second`` with its `rounded` coordinates set to exactly 0."""
-    kept = ~rounded(second, terms, n)
+    diagonal = nonnegative(second.diagonal(), terms, n, "the directed gradient variance")
+    kept = ~rounded(diagonal, terms, n)
     return second * np.outer(kept, kept)
 
 
@@ -154,28 +180,17 @@ def sum_rms(parts: list[tuple[Along, float]]) -> float:
     return certified.product([(ms, Fraction(1, 2))]) if ms > 0 else 0.0
 
 
-def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float | None, bool]]:
-    """(cos^2, oblique) between each independent summand x_i of y = sum x_i and y, per coordinate (each part: its along
-    and RMS): cos^2 = (E x_i^2 + E x_i (E y - E x_i))^2 / (E x_i^2 E y^2), the cross term from the derived means
-    (ms_i / ms_y where at most one summand may have a nonzero mean: no cross term); ``oblique`` where the cross term is
-    nonzero, so y's direction is not x_i's plus an orthogonal part. cos^2 None where a cross term is not derived."""
-    from .errors import FirstStepRefused
-    means = [None if a is None else a.mean for a, _ in parts]
-    squares = [Fraction(r) ** 2 for _, r in parts]          # exact throughout, rounded once per cos^2
-    if sum(m is None or m != 0 for m in means) <= 1:
+def summand_projections(parts: list[tuple[Along | None, float]]) -> list[float | None]:
+    """Squared RMS ratio of each independent summand of y = sum x_i to y (each part: its along and RMS); None where
+    a summand's cross term of means, decided exactly, is nonzero or its means are not derived."""
+    means = [Fraction(0) if r == 0 else None if a is None or a.mean is None else Fraction(a.mean) * Fraction(r)
+             for a, r in parts]
+    squares = [Fraction(r) ** 2 for _, r in parts]
+    if sum(m != 0 for m in means) <= 1:
         ms = sum(squares)
-        return [(float(square / ms) if ms > 0 else 0.0, False) for square in squares]
+        return [float(square / ms) if ms > 0 else 0.0 for square in squares]
     if None in means:
-        return [(None, False)] * len(parts)
-    shares = [Fraction(m) * Fraction(r) for m, (_, r) in zip(means, parts)]
-    total = sum(shares)
-    ms = sum(square * (1 - Fraction(m) ** 2) for square, m in zip(squares, means)) + total ** 2
-    out = []
-    for share, square in zip(shares, squares):
-        cross = share * (total - share)
-        cosine = (square + cross) ** 2 / (square * ms) if square > 0 and ms > 0 else Fraction(0)
-        if cosine > 1:          # Cauchy-Schwarz: a correlation of independent summands with their sum
-            raise FirstStepRefused(f"a summand's squared cosine with its sum is {float(cosine):.6g} > 1: the "
-                                   "summands' derived moments are inconsistent")
-        out.append((float(cosine), cross != 0))
-    return out
+        return [None] * len(parts)
+    ms = _mean_square([(a, r) for a, r in parts if r > 0])
+    total = sum(means)
+    return [None if m * (total - m) else float(square / ms) if ms > 0 else 0.0 for square, m in zip(squares, means)]

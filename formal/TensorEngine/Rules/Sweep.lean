@@ -1,5 +1,5 @@
-/- `solve.evaluate`'s propagation over a whole graph: `solve._propagate` (one forward sweep: each op's forward scale
-   and its change per channel; a stream op's change is its stream's accumulated change S) and the loop around it that
+/- `solve.evaluate`'s propagation over a whole graph: each op's forward scale and its change per channel.
+   A stream op's change is its stream's accumulated change S. The loop
    iterates S to a fixed point (at most `MAX_STREAM_ITERATIONS` sweeps, passed in). The copies' deviations a
    hyper_residual reads are solve's, passed per op in the query, not derived here. Lean core only (run by `rulecheck`'s
    `sweep` query, compared with solve by `tests/test_rulecheck_differential.py`).
@@ -57,13 +57,38 @@ def sweep (strict : Bool) (ops : List GOp) (env : List ChangeVal) (S : Streams) 
 /-- `evaluate`'s loop: sweep until the streams stop changing, at most `fuel` sweeps. Returns the last sweep's values,
     the streams (the fixed point, or after `fuel` sweeps the last update), whether it converged, and the number of
     sweeps. -/
-def evaluateStreams (strict : Bool) (ops : List GOp) (env : List ChangeVal) : Nat → Streams → Nat →
-    Option (List ChangeVal × Streams × Bool × Nat)
+def iterateStreams {α : Type} (step : Streams → Option (List α × Streams)) (env : List α) : Nat → Streams → Nat →
+    Option (List α × Streams × Bool × Nat)
   | 0, S, k => some (env, S, false, k)
   | fuel + 1, S, k => do
-    let (vals, U) ← sweep strict ops env S
+    let (vals, U) ← step S
     if U == S then pure (vals, S, true, k + 1)
     else if fuel == 0 then pure (vals, U, false, k + 1)
-    else evaluateStreams strict ops env fuel U (k + 1)
+    else iterateStreams step env fuel U (k + 1)
+
+abbrev evaluateStreams (strict : Bool) (ops : List GOp) (env : List ChangeVal) :=
+  iterateStreams (sweep strict ops env) env
+
+/-- The executable sweep keeps the extra coefficient channel alongside the four change channels. -/
+def sweepWithForwardDirection (strict : Bool) (ops : List GOp) (env : List (ChangeVal × Option Exp))
+    (S : Streams) : Option (List (ChangeVal × Option Exp) × Streams) :=
+  ops.foldlM (init := (env, S)) fun (vals, updated) o => do
+    let vs ← o.inputs.mapM (vals[·]?)
+    let xs := vs.map (·.1.1)
+    let run := deltaWithForwardDirection o.op xs (vs.map (·.1.2.1)) (vs.map (·.1.2.2.1))
+      (vs.map (·.1.2.2.2.1)) (vs.map (·.1.2.2.2.2)) (vs.map (·.2)) o.p o.ctx
+    match (forward o.op xs o.p o.ctx).run {}, run.run {} with
+    | .ok (fts, fe), .ok ((tS, tL, tP, tG, tF), de) =>
+      if strict && !(fe.requires.all (fun b => b.1.le b.2) && de.requires.all (fun b => b.1.le b.2)) then none
+      else do
+        let f ← Exp.maxList fts
+        match o.stream with
+        | none => pure (vals ++ [((f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP, Exp.maxList tG),
+            Exp.maxList tF)], updated)
+        | some s =>
+          let u := streamUpdate tS tL tP (tG ++ tF) (S.find s) (updated.find s)
+          let pv := (S.find s).getD u
+          pure (vals ++ [((f, none, none, pv.1, pv.2), none)], updated.set s u)
+    | _, _ => none
 
 end TensorEngine.Rules

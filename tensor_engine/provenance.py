@@ -58,7 +58,7 @@ from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
-from .graph import AVERAGED, DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
+from .graph import AVERAGED, DENSE, Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -395,6 +395,8 @@ class InitProvenance:
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
+    zero_values: frozenset = frozenset()                             # tensors exactly zero at init (`onset`)
+    zero_constants: frozenset = frozenset()          # parameters of traced constant init 0 (`Graph.init_constants`)
     fixed: frozenset = frozenset()                                   # parameters of no growing dim (fixed-size draws)
     mixed: dict[str, frozenset] = field(default_factory=dict)        # tensor -> inputs it reads across positions
     deterministic: frozenset = frozenset()  # tensors fixed at init: zero, or of such by an op adding no lineage
@@ -542,6 +544,105 @@ def _reads(graph: Graph, streams: dict, deterministic: frozenset) -> dict[str, f
         layers = settled
 
 
+def unread_by(t: Tensor, name: str, prov: InitProvenance) -> bool:
+    """Whether no op upstream of ``t`` reads parameter ``name``."""
+    from .primitives.base import random_sources
+    return name not in prov.lineage[t.name] and ("param", name) not in random_sources(t)
+
+
+def private_draw(op: Op, prov: InitProvenance) -> bool:
+    """Whether ``op``'s parameter is an untied zero-mean Gaussian draw its input does not read: W x is independent of
+    every vector built without W."""
+    from .primitives.base import sign_symmetric_draw
+    p = op.param
+    return (not p.tied and p.name not in prov.zero and sign_symmetric_draw(op)
+            and all(unread_by(t, p.name, prov) for t in op.inputs))
+
+
+def independent_summands(summands, prov: InitProvenance) -> bool:
+    """Every pair of summands has disjoint data and initialization sources."""
+    from .primitives.base import STREAMED, random_sources, unknown_value
+
+    def sources(term):
+        if isinstance(term, Op):
+            return {("param", term.param.name)} if term.param.name not in prov.zero and unknown_value(term) else set()
+        if term.name in prov.deterministic:
+            return set()
+        return random_sources(term) | {("data", name) for name in prov.reads[term.name]}
+
+    seen = set()
+    for part in summands:
+        draws = set().union(*(sources(t) for t in part))
+        if draws & seen or draws and seen and STREAMED in draws | seen:
+            return False
+        seen |= draws
+    return True
+
+
+def fresh_sum(summands: Iterable[tuple[Tensor | Op, ...]], prov: InitProvenance, init_law) -> bool:
+    """All but one stochastic summand have a private Gaussian draw carried linearly.
+
+    Each tuple contains the factors of a summand, an additive parameter's op alone, or nothing for a constant.
+    At growing width, the draw and its transpose give vanishing relative overlaps with draw-free probes.
+    """
+    from .init_law import InitLaw
+    from .primitives import of
+    from .primitives.base import unknown_value
+
+    def unread(term, name):
+        return term.param.name != name if isinstance(term, Op) else unread_by(term, name, prov)
+
+    def stochastic(term):
+        if isinstance(term, Op):
+            return term.param.name not in prov.zero and unknown_value(term) is not None
+        return term.name not in prov.deterministic
+
+    def zero(term):
+        if isinstance(term, Op):
+            p = term.param
+            return not term.value_mapped and (p.name in prov.zero | prov.zero_constants)
+        return term.name in prov.zero_values
+
+    def fresh(term, other):
+        additive = isinstance(term, Op)
+        op = term if additive else term.producer
+        if op is None or not count_grows(op.output.size):
+            return False
+        prim, p = of(op), op.param
+        linear = prim.linear_inputs(op)
+        if p is not None and not op.value_mapped and (additive or prim.applies_matrix and "param" in linear) \
+                and private_draw(op, prov):
+            dims = p.in_dims if prim.param_transposed(op) else p.out_dims
+            if count_grows(total_size(dims)) and all(unread(t, p.name) for t in other):
+                return True
+        if additive:
+            return False
+        odd = prim.odd_slots(op)
+        if prim.flip_sum or (linear and linear != odd):
+            terms = op.inputs + ((op,) if p is not None else ())
+            return (prim.forward_zero(op, [True] * len(op.inputs), True if p is not None else None)
+                    and all(zero(t) or fresh(t, other) for t in terms))
+        if prim.affine and (p is None or not stochastic(op)):
+            return (prim.forward_zero(op, [True] * len(op.inputs), zero(op) if p is not None else None)
+                    and all(zero(t) or fresh(t, other) for t in op.inputs))
+        return any(fresh(op.inputs[i], other + op.inputs[:i] + op.inputs[i + 1:])
+                   for i in linear if isinstance(i, int))
+
+    parts = [part for part in summands if any(map(stochastic, part))]
+    if len(parts) <= 1:
+        return True
+    if init_law != InitLaw.GAUSSIAN:
+        return False
+    unproved = 0
+    for i, part in enumerate(parts):
+        rest = tuple(t for j, other in enumerate(parts) if i != j for t in other)
+        if not any(fresh(t, rest + part[:j] + part[j + 1:]) for j, t in enumerate(part)):
+            unproved += 1
+            if unproved > 1:
+                return False
+    return True
+
+
 def _changed(before: dict, after: dict) -> set[str]:
     """The sources whose entry a sweep changed."""
     return {k.removesuffix(OWN) for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
@@ -600,6 +701,9 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
     runs the same `init_parity` rules on a shadow sweep sharing the rest of the state (its verdicts are dropped)."""
     from .primitives import differs_at_init, of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
+                         zero_values=zeros,
+                         zero_constants=frozenset(name for name, p in graph.params.items()
+                                                  if p.init_law == "const" and graph.init_constants.get(name) == 0),
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
                          fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)),

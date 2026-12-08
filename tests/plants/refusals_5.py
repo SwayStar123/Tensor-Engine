@@ -28,6 +28,7 @@ from tensor_engine.errors import (CertificateValidationError, DerivationError, F
                                   ScaleTooComplex, UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE, Mono, leading, mono_max, mono_min
 from tensor_engine.graph import Graph
+from tensor_engine.lost import Lost
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.newton_schulz import _quintic_record
@@ -44,7 +45,7 @@ from tensor_engine import roles
 from tensor_engine.rulelang import RuleSet, semantics
 from tensor_engine.rulelang.semantics import _op_env
 from tensor_engine.rules_data import DecayRadius
-from tensor_engine.step_constants import Stat
+from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import spaces, subleading
 from tensor_engine.tp.series import Floor, Origin, Scalar, Series, Term
@@ -729,11 +730,21 @@ def _expand_op():
     return next(op for op in _expand_graph().ops if op.kind == "expand")
 
 
-def _projected(radial=0.5):
-    """Fixed entries (mean 1/2) copied 4 times, under a gradient of radial share ``radial``."""
-    gradient = Stat(1.0, along=Along(0.0, np.eye(2)), radial=radial)
-    return expand._projected(_expand_op(), gradient, Along(0.5, 0.75 * np.eye(2)), np.array([[0], [1]]), False, 2, 8,
-                             4.0)
+def _projected(values=(0.5, 1.0), lost=Lost()):
+    """Fixed entries ``values`` copied 4 times, under a gradient whose lost directions are ``lost``."""
+    gradient = Stat(1.0, along=Along(0.0, np.eye(2)), lost=lost)
+    return expand._projected(_expand_op(), gradient, None if values is None else np.array(values),
+                             np.array([[0], [1]]), 2, 4.0)
+
+
+def _copy_back(coherent=True, lost=Lost()):
+    """The backward of a fixed scalar copied along a growing axis, its sum ``coherent``, under lost directions ``lost``."""
+    graph = Graph()
+    copies = graph.expand(graph.input("fixed", (), encoding="dense"), (graph.dim("d", width=1),), "copies", new=(0,))
+    sc = StepContext(SimpleNamespace(size=lambda d: 8, numel=lambda dims: 8 if dims else 1), 1, 1, frozenset(),
+                     frozenset({"copies"} if coherent else ()))
+    rule = Expand().first_step(copies.producer, [Stat(1.0, along=Along(1.0))], None, sc)
+    return rule.backward(Stat(1.0, along=Along(0.0), lost=lost))
 
 
 EXPAND_BASE = {"vocab": 64, "d": 64, "n": 4, "c": 64}
@@ -789,10 +800,11 @@ REST = {
     "tensor_engine.max_norm:certified": Plant(
         lambda: mock.patch.object(max_norm, "ITERATIONS", max_norm.CHECK)(_certified)(1e-15), _certified,
         raises=UnsupportedMeasurementError),
-    "tensor_engine.primitives.expand:_projected": Plant(lambda: _projected(None), _projected,
-                                                        raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.expand:Expand.first_step.<locals>.backward": Plant(
-        lambda: _expand_back(along=None), _expand_back, raises=UnsupportedFirstStepError),
+    "tensor_engine.primitives.expand:_projected": guards(
+        _projected, (), [((0.5, 1.0), None), (None,), ((0.0, 0.0),)], UnsupportedFirstStepError),
+    "tensor_engine.primitives.expand:Expand.first_step.<locals>.backward": (
+        Plant(lambda: _expand_back(along=None), _expand_back, raises=UnsupportedFirstStepError),
+        Plant(lambda: _copy_back(lost=None), _copy_back, raises=UnsupportedFirstStepError)),
     "tensor_engine.primitives.expand:expand_copies": Plant(lambda: _copies(4), lambda: _copies(6), raises=ValueError),
     "tensor_engine.primitives.expand:placed_sources": guards(expand.placed_sources, (1, 2, (0,)), ((1, 3, (0,)),)),
     "tensor_engine.exponents:Envelope.kind": Plant(

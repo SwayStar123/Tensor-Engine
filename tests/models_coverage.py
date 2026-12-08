@@ -46,3 +46,18 @@ def rope_on_fixed_input() -> Graph:
     x = g.input("x", d_in, encoding="dense")
     g.loss(g.linear(g.rope(x, "rot", over=d_in), d_out, "W"))
     return g
+
+
+def scalar_gain_stack(*, recurrent=True) -> Graph:
+    """A scalar gain on a residual branch over a frozen stack: its lr follows the init write's depth sum."""
+    graph = Graph()
+    width = graph.dim("hidden", width=1)
+    features = graph.dim("features")
+    depth = Mono.of(depth=1)
+    x = graph.linear(graph.input("x", features, encoding="dense"), width, "input")
+    stream = graph.stream(x, "stream", depth)
+    branch = graph.linear(stream if recurrent else x, width, "branch")
+    gain = graph.gain(branch, "gain", ())
+    graph.loss(graph.linear(graph.residual(stream, gain, "res", scale=-depth / 2), features, "readout"), CROSS_ENTROPY)
+    graph.freeze("input", "branch", "readout")
+    return graph

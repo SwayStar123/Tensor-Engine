@@ -101,10 +101,10 @@ theorem evaluateStreams_grows (strict : Bool) (ops : List GOp) (env : List Chang
       evaluateStreams strict ops env fuel S k = some (vals, S', c, k') → Grows S S' := by
   intro fuel
   induction fuel with
-  | zero => intro S k vals S' c k' h; simp [evaluateStreams] at h; obtain ⟨-, rfl, -⟩ := h; exact grows_refl S
+  | zero => intro S k vals S' c k' h; simp [evaluateStreams, iterateStreams] at h; obtain ⟨-, rfl, -⟩ := h; exact grows_refl S
   | succ fuel ih =>
     intro S k vals S' c k' h
-    simp only [evaluateStreams] at h
+    simp only [evaluateStreams, iterateStreams] at h
     cases hsw : sweep strict ops env S with
     | none => simp [hsw] at h
     | some res =>
@@ -125,10 +125,10 @@ theorem evaluateStreams_fixed (strict : Bool) (ops : List GOp) (env : List Chang
       sweep strict ops env S' = some (vals, S') ∧ k' ≤ k + fuel := by
   intro fuel
   induction fuel with
-  | zero => intro S k vals S' k' h; simp [evaluateStreams] at h
+  | zero => intro S k vals S' k' h; simp [evaluateStreams, iterateStreams] at h
   | succ fuel ih =>
     intro S k vals S' k' h
-    simp only [evaluateStreams] at h
+    simp only [evaluateStreams, iterateStreams] at h
     cases hsw : sweep strict ops env S with
     | none => simp [hsw] at h
     | some res =>

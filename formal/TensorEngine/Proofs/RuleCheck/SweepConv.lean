@@ -60,14 +60,14 @@ theorem evaluateStreams_converges_iff : ∀ (F : Nat) (S : Streams) (k0 : Nat),
       ∃ m, m < F ∧ ∃ T vals, iterFrom strict ops env S m = some T ∧ sweep strict ops env T = some (vals, T) := by
   intro F
   induction F with
-  | zero => intro S k0; simp [evaluateStreams]
+  | zero => intro S k0; simp [evaluateStreams, iterateStreams]
   | succ F ih =>
     intro S k0
     cases hsw : sweep strict ops env S with
     | none =>
       constructor
       · rintro ⟨vals, S', k, h⟩
-        simp [evaluateStreams, hsw] at h
+        simp [evaluateStreams, iterateStreams, hsw] at h
       · rintro ⟨m, -, T, vals, hT, hfix⟩
         cases m with
         | zero => simp [iterFrom] at hT; subst hT; rw [hsw] at hfix; cases hfix
@@ -78,7 +78,7 @@ theorem evaluateStreams_converges_iff : ∀ (F : Nat) (S : Streams) (k0 : Nat),
       · subst hU
         constructor
         · intro _; exact ⟨0, Nat.succ_pos _, U, vals0, rfl, hsw⟩
-        · intro _; exact ⟨vals0, U, k0 + 1, by simp [evaluateStreams, hsw]⟩
+        · intro _; exact ⟨vals0, U, k0 + 1, by simp [evaluateStreams, iterateStreams, hsw]⟩
       · have hstep : ∀ m, iterFrom strict ops env S (m + 1) = iterFrom strict ops env U m := by
           intro m; simp [iterFrom, hsw]
         have hno0 : ¬ ∃ T vals, iterFrom strict ops env S 0 = some T ∧ sweep strict ops env T = some (vals, T) := by
@@ -92,13 +92,13 @@ theorem evaluateStreams_converges_iff : ∀ (F : Nat) (S : Streams) (k0 : Nat),
         · subst hF
           constructor
           · rintro ⟨vals, S', k, h⟩
-            simp [evaluateStreams, hsw, hU] at h
+            simp [evaluateStreams, iterateStreams, hsw, hU] at h
           · rintro ⟨m, hm, rest⟩
             have : m = 0 := by omega
             subst this
             exact absurd rest hno0
         · have heq : evaluateStreams strict ops env (F + 1) S k0 = evaluateStreams strict ops env F U (k0 + 1) := by
-            simp [evaluateStreams, hsw, hU, hF]
+            simp [evaluateStreams, iterateStreams, hsw, hU, hF]
           rw [heq, ih U (k0 + 1)]
           constructor
           · rintro ⟨m, hm, T, vals, hT, hfix⟩
@@ -118,24 +118,24 @@ theorem evaluateStreams_fuel_mono : ∀ (F F' : Nat) (S : Streams) (k0 : Nat) (v
       evaluateStreams strict ops env F' S k0 = some (vals, S', true, k) := by
   intro F
   induction F with
-  | zero => intro F' S k0 vals S' k h; simp [evaluateStreams] at h
+  | zero => intro F' S k0 vals S' k h; simp [evaluateStreams, iterateStreams] at h
   | succ F ih =>
     intro F' S k0 vals S' k h hF
     obtain ⟨F'', rfl⟩ : ∃ F'', F' = F'' + 1 := ⟨F' - 1, by omega⟩
     cases hsw : sweep strict ops env S with
-    | none => simp [evaluateStreams, hsw] at h
+    | none => simp [evaluateStreams, iterateStreams, hsw] at h
     | some res =>
       obtain ⟨vals0, U⟩ := res
       by_cases hU : U = S
       · subst hU
-        simp [evaluateStreams, hsw] at h ⊢
+        simp [evaluateStreams, iterateStreams, hsw] at h ⊢
         exact h
       · by_cases hF0 : F = 0
-        · subst hF0; simp [evaluateStreams, hsw, hU] at h
+        · subst hF0; simp [evaluateStreams, iterateStreams, hsw, hU] at h
         · have h' : evaluateStreams strict ops env F U (k0 + 1) = some (vals, S', true, k) := by
-            simpa [evaluateStreams, hsw, hU, hF0] using h
+            simpa [evaluateStreams, iterateStreams, hsw, hU, hF0] using h
           have hF'' : F'' ≠ 0 := by omega
-          simpa [evaluateStreams, hsw, hU, hF''] using ih F'' U (k0 + 1) vals S' k h' (by omega)
+          simpa [evaluateStreams, iterateStreams, hsw, hU, hF''] using ih F'' U (k0 + 1) vals S' k h' (by omega)
 
 /-- The lax evaluation of `ops` from `nIn` inputs, as `rulecheck`'s `sweep_builtin` runs it for the differential test
     (which checks it equal to solve.evaluate's), converges to the values `vs` after `k` sweeps, at every cap ≥ k.

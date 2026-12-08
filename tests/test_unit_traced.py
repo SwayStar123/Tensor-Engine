@@ -17,7 +17,7 @@ from tensor_engine.frontend import (_concrete_stack_members, _load_check_buffers
                                     _run_check_graph, _symbolic_trace, trace)
 from tensor_engine.model_zoo.torch_models import GPT, MLP, Llama
 from tensor_engine.parameterization import UnitInit, factor_branches
-from tensor_engine.primitives.base import stored_std
+from tensor_engine.primitives.base import stored_rms
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -112,7 +112,7 @@ def _compare(case, unit_execution=True):
     inputs = tuple(x.double() if x.is_floating_point() else x for x in CASES[case][1](model))
     engine, engine_step, gm, recorded = _engine(traced, d, unit, model, inputs, case)
     scale = CASES[case][4]
-    stds = [(value, stored_std(engine.first_use[traced.engine_name(name)], engine.ctx))
+    stds = [(value, stored_rms(engine.first_use[traced.engine_name(name)], engine.ctx))
             for name, kind, value in traced.init_plan(CASES[case][0](scale), rules, scale) if kind != "zero"]
     gap, module_out, engine_out = _gap(traced, model, engine, inputs, gm, recorded)
     torch.manual_seed(1)

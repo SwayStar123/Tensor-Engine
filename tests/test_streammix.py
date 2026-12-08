@@ -166,6 +166,25 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
     assert d.params["W_res"].sigma == Mono.of(width=-1)
 
 
+def test_hyper_write_gate_lr_follows_the_init_write_depth_sum():
+    graph = Graph()
+    features, hidden, n = graph.dim("features"), graph.dim("hidden", width=1), graph.dim("n")
+    x = graph.linear(graph.input("x", features, encoding="dense"), hidden, "input")
+    stream = graph.stream(graph.expand(x, (n, hidden), "copies", new=(0,)), "stream", L)
+    mixing = graph.sinkhorn(graph.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
+    weights = graph.input("weights", n, encoding="dense")
+    write = graph.bias(weights, "gate", zero_init=False)
+    branch = graph.linear(x, hidden, "branch")
+    out = graph.hyper_residual(stream, mixing, write, branch, "res", scale=-L / 2)
+    graph.loss(graph.linear(graph.mix(weights, out, n, "read"), features, "readout"))
+    graph.freeze("input", "branch", "readout")
+
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    depth_gain = rules.aligned_gain(out.producer.attrs["depth"], rules.Coherence.INDEPENDENT)
+    expected = -out.producer.factor - d.forward[branch.name] - depth_gain
+    assert parameterize(d, ADAM)["gate"].lr.get("depth") == expected.get("depth")
+
+
 def test_tied_hyper_residual_sums_its_writes_coherently():
     """Tied blocks write one vector: the writes' init depth sum (`depth_share`) is the coherent bound
     (claims.HYPER_DEPTH_SUM_COHERENT), the orthogonal one (claims.HYPER_DEPTH_BOUND) untied."""

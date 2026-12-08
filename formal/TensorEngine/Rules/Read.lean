@@ -5,15 +5,17 @@ import TensorEngine.Rules.Gains
 namespace TensorEngine.Rules
 
 /-- `rules.depth_coherence`: the executable stated coherence policy. The update-built channels add with the stated
-    `depthCoherence` (`Assumptions.depth_coherence`); graph structure supplies only the tied/untied selector. -/
+    `depthCoherence` (`Assumptions.depth_coherence`); graph structure supplies only the tied/untied selector (for an
+    init write's coefficient step, also a write mean common to the blocks). -/
 def depthCoherencePolicy (channel : String) (tied : Bool) (own : String) : String :=
   if channel == "shared" || channel == "local" || channel == "prop_grown" || channel == "deviation" then
     if tied then "aligned" else own
-  else if tied && channel == "prop" then "aligned"
+  else if tied && (channel == "prop" || channel == "init_direction") then "aligned"
   else "independent"
 
 def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
-  depthCoherencePolicy channel (a.depthTied.contains op.outputName) a.depthCoherence
+  depthCoherencePolicy channel (a.depthTied.contains op.outputName ||
+    (channel == "init_direction" && a.coherentWriteMeans.contains op.outputName)) a.depthCoherence
 
 /-- `rules.acting_routes`: where a parameter map acting on an input change sends its init and grown parts (`none`:
     kept in `channel`). The grown part goes to `prop_grown`; an init map drawn independently per block with mean zero

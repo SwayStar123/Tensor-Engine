@@ -53,6 +53,7 @@ class Channel(Choice):
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
     PROP = "prop"       # inherited stream change acted on by an independent init map
     PROP_GROWN = "prop_grown"  # inherited stream change acted on by a grown map
+    INIT_DIRECTION = "init_direction"  # coefficient change multiplying an init write
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
     # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
@@ -63,7 +64,8 @@ class Channel(Choice):
     DEVIATION = "deviation"
 
 
-CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN)
+CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN, Channel.INIT_DIRECTION)
+OWN_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.INIT_DIRECTION)
 NOISE_CHANNELS = (Channel.NOISE, Channel.EXAMPLE_NOISE)
 
 
@@ -277,11 +279,14 @@ def depth_coherence(channel: Channel, op: Op, a: Assumptions) -> Coherence | Bet
     changes the blocks' own updates build add with the stated `Assumptions.depth_coherence`: their own changes
     ("shared"), rotated ones ("local", the Cauchy--Schwarz bound of claims.RESIDUAL_DEPTH_SUMS part (2)), a stream change
     acted on by their grown maps ("prop_grown") and the copies' deviations they cause ("deviation"). A stream change
-    acted on by each block's independent mean-zero init map ("prop") adds independently; every change of blocks sharing
-    their weights (`stream_depth_tied`) coherently; a noise drawn per block independently."""
+    acted on by each block's independent mean-zero init map ("prop") adds independently, and so does a coefficient step
+    on an init write ("init_direction") unless the writes share a mean (`init_write_coherent`); every change of blocks
+    sharing their weights (`stream_depth_tied`) coherently; a noise drawn per block independently."""
     tied = stream_depth_tied(op, a)
     if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION):
         return Coherence.ALIGNED if tied else a.depth_coherence
+    if channel == Channel.INIT_DIRECTION:
+        return Coherence.ALIGNED if init_write_coherent(op, a) else Coherence.INDEPENDENT
     return Coherence.ALIGNED if tied and channel == Channel.PROP else Coherence.INDEPENDENT
 
 
@@ -294,6 +299,11 @@ def copy_common(op: Op, assumptions: Assumptions) -> bool:
 def stream_depth_tied(op, assumptions) -> bool:
     """Whether the repeated stream update ``op``'s L writes are read as the same vector (`Assumptions.depth_tied`)."""
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
+
+
+def init_write_coherent(op, assumptions) -> bool:
+    """Keep the coherent bound when the init write has a component common to the blocks."""
+    return stream_depth_tied(op, assumptions) or op.output.name in (assumptions.coherent_write_means or ())
 
 
 def _prune(terms: list) -> list:

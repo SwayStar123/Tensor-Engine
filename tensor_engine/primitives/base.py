@@ -247,8 +247,7 @@ class UnsupportedFirstStepError(FirstStepRefused):
 
 
 class GatedStatistic(UnsupportedFirstStepError):
-    """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
-    (`latent`) upstream of ``op`` instead."""
+    """A first-step read requires conditioning on per-use factors upstream of the op."""
 
     def __init__(self, kind: str, op, reason: str | None):
         super().__init__(kind, op, reason)
@@ -413,6 +412,7 @@ class DepthScales:
     factors: dict
     write_means: dict
     buffered_means: dict
+    directional_changes: dict
 
 
 class _DepthReading:
@@ -706,6 +706,19 @@ class Primitive:
         Top: no input's values are read through the op."""
         return ()
 
+    sums_forward_directions = False  # Top: claims no sum of init directions (read in the shared channel)
+
+    def updates_forward_direction(self, op: Op) -> bool:
+        """Whether the parameter changes only the coefficients of fixed init vectors.
+        Top: False claims no such structure (its step is read as a general change)."""
+        return False
+
+    def keeps_forward_direction(self, op: Op) -> bool:
+        """Whether its output's init direction is a fixed combination of its inputs' (Top: a coefficient-only update,
+        a sum of forward directions, or a value-preserving map of one input)."""
+        return (self.sums_forward_directions or self.updates_forward_direction(op)
+                or len(op.inputs) == 1 and self.value_preserving_inputs(op) == (0,))
+
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
         passing ``inner()`` claims the output is that input's entries at every instance of the op (a stream start is
@@ -784,6 +797,7 @@ class Primitive:
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
     # sets each input's); None: a profiled gradient is refused
     first_step_profile: str | None = None   # Top: `step_constants` refuses a profiled gradient
+    first_step_requires_lost: bool = False  # Top: an underived adjoint probe is dropped, read as uncorrelated
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
@@ -931,15 +945,24 @@ class Primitive:
         raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
 
     def depth_rules(self, op: Op, derivation, dxs: list, one_block: bool = False) -> tuple[list, list]:
-        """The terms the forward rule requires within the stream's scale and the delta rule's terms in the shared channel
-        for input changes ``dxs`` (None: none), for the L blocks or (``one_block``) one: what `depth_share` reads."""
+        """Read the forward requirements and write changes for one or all blocks."""
         if one_block:
             op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
         xs = [derivation.forward[t.name] for t in rules.operands(op)]
         self.forward(op, xs, p, reading)
-        return reading.required, self.delta(op, xs, dxs, p, reading)
+        fixed = [derivation.directional_changes.get(t.name, {}) if dx is not None else {}
+                 for t, dx in zip(op.inputs, dxs)]
+        direction = rules.Channel.INIT_DIRECTION
+        if not self.sums_forward_directions or not any(fixed):
+            return reading.required, self.delta(op, xs, dxs, p, reading)
+        shared = [mono_max(v for c, v in parts.items() if c != direction and v is not None) if parts else dx
+                  for dx, parts in zip(dxs, fixed)]
+        changes = self.delta(op, xs, shared, p, reading)
+        reading.channel = direction
+        frozen = None if p is None else rules.ParamScales(p.sigma, None, derivation.scales[op.param.name].grown)
+        return reading.required, changes + self.delta(op, xs, [parts.get(direction) for parts in fixed], frozen, reading)
 
     def axis_links(self, op: Op) -> tuple[tuple, ...]:
         """Which axes of the op index one coordinate space, as groups of slots: ``("in", i, k)`` input i's feature axis
@@ -1181,9 +1204,9 @@ class Primitive:
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
         positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
-        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved).
-        Top: the premise is not taken; `latent` refuses."""
-        return False
+        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved). Top:
+        entries floored at a positive constant (`entry_floor`)."""
+        return entry_floor(op.output) == POSITIVE
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
         """Why this op can flip the sign of a change's terms along a readout's init weight, so that its coherence
@@ -1359,6 +1382,8 @@ class Primitive:
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
         scaling, else the op's base gain) x scale."""
+        if op.param.init_law == "const":
+            return constant_start(op, shape, scale, ctx)
         return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
@@ -1407,6 +1432,11 @@ class Primitive:
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse.
         Top: a correlated-entries record refuses."""
         return frozenset()
+
+    def first_step_fixed_energy(self, op: Op, xs: list, sc) -> tuple[float | None, bool | None]:
+        """A conditioned op's energy pullback and, for normalisation, whether its positive eps is negligible.
+        Top: (None, None) claims neither; the first-step rule's own reading is used."""
+        return None, None
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
@@ -1992,9 +2022,14 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     one branch gradient per block."""
     depth, tied = op.attrs["depth"], rules.stream_depth_tied(op, d.assumptions)
     mean = d.write_means.get(op.output.name)             # the writes' part identical in every block (`solve`)
+    directional = d.directional_changes.get(branch)
+    own = (d.own.get(branch) if directional is None else
+           mono_max(v for c in (rules.Channel.SHARED, rules.Channel.LOCAL) if (v := directional[c]) is not None))
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
              (mean, Coherence.ALIGNED),
-             (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, op, d.assumptions)),
+             (own, rules.depth_coherence(rules.Channel.SHARED, op, d.assumptions)),
+             ((directional or {}).get(rules.Channel.INIT_DIRECTION),
+              rules.depth_coherence(rules.Channel.INIT_DIRECTION, op, d.assumptions)),
              (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, op, d.assumptions))]
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
@@ -2115,13 +2150,17 @@ MOVES_COORDINATES = "its output's coordinates are not its input's, which the own
 
 
 def init_value(op: Op, ctx) -> float:
-    """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
-    init), through its parameter map."""
-    value = ctx.init_scale(op)
-    value = None if value is None else value * ctx.multiplier(op)
-    if "parameter_map" in op.attrs:
-        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
-    return 0.0 if value is None else value
+    """A constant-init parameter's effective entry value, through its parameter map."""
+    return init_value_and_derivative(op, ctx)[0]
+
+
+def init_value_and_derivative(op: Op, ctx) -> tuple[float, float]:
+    """The effective entry value and the parameter map's derivative at init."""
+    scale = ctx.init_scale(op)
+    base = base_constant(op, ctx)
+    value = 0.0 if scale is None or op.param.zero_init else base * scale * ctx.multiplier(op)
+    parameter_map = op.attrs.get("parameter_map")
+    return (value, 1.0) if parameter_map is None else mapped_parameter(parameter_map, value)
 
 
 def draw(op: Op, shape, std: float, ctx):
@@ -2279,10 +2318,15 @@ def refuse_unknown_gain(op: Op) -> None:
 
 
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
-    RMS."""
+    """A scaled constant (ones by default), or a draw under a traced "normal" law."""
     import torch
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.full(shape, base_constant(op, ctx) * scale)
+
+
+def base_constant(op: Op, ctx) -> float:
+    """A constant-init parameter's base entry: its traced value (`Graph.init_constants`), else 1."""
+    p = op.param
+    return ctx.init_constants.get(p.name, 1.0) if p.init_law == "const" else 1.0
 
 
 def unit_start(op: Op) -> bool:
@@ -2301,15 +2345,26 @@ def base_std(op: Op, ctx) -> float:
     return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
 
-def stored_std(op: Op, ctx) -> float:
-    """Entry std of an op's stored parameter at init, from the rules (0: a zero init)."""
+def stored_rms(op: Op, ctx) -> float:
+    """Entry RMS of an op's stored parameter at init."""
+    base = abs(base_constant(op, ctx)) if op.param.init_law == "const" else None
     scale = ctx.init_scale(op)
-    return 0.0 if scale is None else base_std(op, ctx) * scale
+    if scale is None or op.param.zero_init:
+        return 0.0
+    return (base_std(op, ctx) if base is None else base) * scale
 
 
-def weight_std(op: Op, ctx) -> float:
-    """Entry std of an op's effective weight (multiplier x stored) at init, from the rules."""
-    return stored_std(op, ctx) * ctx.multiplier(op)
+def weight_rms(op: Op, ctx) -> float:
+    """Entry RMS of an op's effective weight at init."""
+    return stored_rms(op, ctx) * abs(ctx.multiplier(op))
+
+
+def random_weight_std(op: Op, ctx) -> float:
+    """First-step rules that read a centred draw cannot use a nonzero constant."""
+    std = weight_rms(op, ctx)
+    if std and op.param.init_law == "const":
+        raise UnsupportedFirstStepError(op.kind, op, "a nonzero constant init where the rule reads a zero-mean draw")
+    return std
 
 
 def every_entry(table, test) -> bool:

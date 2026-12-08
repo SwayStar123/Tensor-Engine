@@ -1971,7 +1971,7 @@ def test_parameter_only_math_is_explicit():
 def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode):
     from types import SimpleNamespace
     from tensor_engine.primitives.gain import Gain
-    from tensor_engine.step_constants import Stat
+    from tensor_engine.step_constants import PopulationPath, Stat
 
     class SquaredGain(nn.Module):
         def __init__(self, width):
@@ -1985,23 +1985,26 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
                    objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "gain")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          multiplier=lambda operation: 3.0)
-    effective = torch.tensor(3.0, requires_grad=True)
+                          init_constants=traced.graph.init_constants, multiplier=lambda operation: 3.0)
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     reference = effective.square()
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, population=PopulationPath(1.0, 2), state=lambda _: None,
+                         layer=0)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
-    # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
-    assert law.multiplier == pytest.approx(3 * torch.autograd.grad(reference, effective)[0].item())
+    # The map sees the traced base value times the multiplier, which also enters the chain rule.
+    derivative = torch.autograd.grad(reference.square() / 2, effective)[0].item()
+    assert law.mean == pytest.approx(3 * derivative)
+    assert law.multiplier == pytest.approx(3 * derivative / reference.item())
 
 
 def test_tensor_parameter_map_prediction_and_gradient_match_model():
     from types import SimpleNamespace
     from tensor_engine.primitives.gain import Gain
-    from tensor_engine.step_constants import Stat
+    from tensor_engine.step_constants import PopulationPath, Stat
 
     class OffsetGain(nn.Module):
         def __init__(self, width):
@@ -2015,7 +2018,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     traced = trace(OffsetGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
     op = next(op for op in traced.graph.ops if op.kind == "gain")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          multiplier=lambda operation: 3.0)
+                          init_constants=traced.graph.init_constants, multiplier=lambda operation: 3.0)
     model = OffsetGain(4).double()
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
     x = torch.tensor([[1., -1., 1., -1.]], dtype=torch.float64, requires_grad=True)
@@ -2023,7 +2026,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     predicted = Gain().predict(op, [(1.0, 0.0)], ctx)
     assert predicted[0] == pytest.approx(output.square().mean().sqrt().item())
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, population=PopulationPath(0.0, 2), state=lambda _: None)
     rule = Gain().first_step(op, [Stat(1.0)], predicted, sc)
     law = rule.gradient(Stat(1.0))
     effective_grad, input_grad = torch.autograd.grad(output.sum(), (model.gain, x))
@@ -2036,7 +2039,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
 def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(caller_mode):
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
-    from tensor_engine.step_constants import Stat
+    from tensor_engine.step_constants import PopulationPath, Stat, StepContext
 
     class SquaredNormGain(nn.Module):
         def __init__(self, width):
@@ -2050,17 +2053,19 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          multiplier=lambda operation: 3.0, dtype=torch.float64)
+                          init_constants=traced.graph.init_constants, multiplier=lambda operation: 3.0, dtype=torch.float64)
+    effective = torch.tensor(2.0 * 3.0, requires_grad=True)
+    mapped = effective.square()
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
-        assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
-    sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+        predicted = Norm().predict(op, [(1e-5, 0.0)], ctx)
+        assert predicted[0] == pytest.approx(mapped.item() * expected)
+    sc = StepContext(ctx, 1, 1, frozenset(), loss_energy=0.5, population=PopulationPath(1.0, 2))
     with caller_mode():
-        law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
-    effective = torch.tensor(3.0, requires_grad=True)
-    derivative = torch.autograd.grad(effective.square(), effective)[0].item()
+        law = Norm().first_step(op, [Stat(1e-5)], predicted, sc).gradient(Stat(1.0))
+    derivative = torch.autograd.grad(mapped, effective)[0].item()
     assert law.multiplier == pytest.approx(3 * derivative)
+    assert law.mean == pytest.approx(3 * derivative * mapped.item() * expected ** 2)
 
 
 def test_parameter_detachment_and_value_maps_are_per_use():

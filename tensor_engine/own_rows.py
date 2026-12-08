@@ -20,7 +20,7 @@ from .graph import Graph, Op
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .param_geometry import is_lookup_input
 from .primitives import of
-from .primitives.base import Moments, Passes, init_value, unknown_value, weight_std
+from .primitives.base import Moments, Passes, init_value, unknown_value, weight_rms
 from .primitives.linear import Linear, summed_side
 from .provenance import OWN, InitProvenance, grows
 from .roles import blocks, per_block_copy
@@ -76,12 +76,12 @@ class OwnRow:
         """The target's output `Moments` from its input's ``x``, that input's coefficient ``c`` on the source's output
         and the source's input's ``u``."""
         t, s = self.target, self.source
-        sigma = weight_std(t, ctx)
+        sigma = weight_rms(t, ctx)
         clt, rho = of(t).predict(t, [x], ctx)
         if sigma == 0 or x[0] == 0:
             return clt, rho
         n = ctx.numel(summed_side(t))
-        row = c * ctx.factor(s) * weight_std(s, ctx) / sigma     # the input's coefficient on the target's own row
+        row = c * ctx.factor(s) * weight_rms(s, ctx) / sigma     # the input's coefficient on the target's own row
         per_entry = u[0] ** 2 / ctx.numel(s.inputs[0].dims) if is_lookup_input(s.inputs[0]) else u[0] ** 2   # ms(u)
         own = row ** 2 * per_entry                                # E[c_i^2] over the outputs
         ms = LINEAR_INIT_COHERENT.evaluate(k=ctx.factor(t), c=math.sqrt(own), n=n, s=sigma,

@@ -18,7 +18,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if let some rs := Gen.deltaRules op.kind then return ← rs.runDelta op xs dxs p ctx
   throw s!"NotImplementedError {op.kind}"
 
-/-- `solve._delta_terms`: the delta terms of op's output in every change channel, in the order solve runs them
+/-- The four channels of the change-graph proof, in the order solve runs them
     (shared, local, prop, prop_grown); the parameter is live only in "shared" (`frozen`: no step), and each channel's
     own terms are followed by the terms the other channels' calls emitted to it (a random W rotates a shared change
     into a local one; a map acting on a propagated change routes its init and grown parts, `actingRoutes`). -/
@@ -33,5 +33,20 @@ def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP dG : List (Option Exp)
   let emitted := (← get).emits.drop before
   let into (c : String) : List Exp := (emitted.filter (·.1 == c)).map (·.2)
   return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop", tG ++ into "prop_grown")
+
+/-- The sweep's extra channel for coefficient steps on init vectors. A rule that cannot preserve their direction
+    sees them together with its shared input changes. -/
+def deltaWithForwardDirection (op : OpInfo) (xs : List Exp) (dS dL dP dG dF : List (Option Exp))
+    (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp × List Exp × List Exp × List Exp × List Exp) := do
+  let frozen := p.map fun q => ({ q with mu := none } : ParamScales)
+  let shared := if op.keepsForwardDirection then dS else
+    List.zipWith (fun a b => Exp.maxList (a.toList ++ b.toList)) dS dF
+  let (tS, tL, tP, tG) ← deltaChannels op xs shared dL dP dG
+    (if op.forwardDirectionUpdate then frozen else p) ctx
+  let forwardCtx := { ctx with channel := "init_direction" }
+  let through ← if op.keepsForwardDirection && dF.any Option.isSome then delta op xs dF frozen forwardCtx else pure []
+  let own ← if op.forwardDirectionUpdate && (p.bind (·.mu)).isSome then
+    delta op xs (List.replicate dF.length none) p forwardCtx else pure []
+  return (tS, tL, tP, tG, through ++ own)
 
 end TensorEngine.Rules
