@@ -691,7 +691,7 @@ python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG   # a
 python -m pytest                                                              # serial
 ```
 
-The suite is CPU-bound. Shared builds (the rulecheck corpus's eight shards, `rulecheck_corpus`) are session
+The suite is CPU-bound. Shared builds (the rulecheck corpus's shards, `rulecheck_corpus`) are session
 fixtures: the first reader builds through `tests/disk_cache.py`'s file lock, the others wait and read.
 `tests/derive_cache.py` computes each derivation once per run across workers.
 

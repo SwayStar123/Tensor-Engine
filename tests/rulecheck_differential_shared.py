@@ -99,6 +99,7 @@ from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang.lean import camel
 from tensor_engine.rulelang.vocabulary import fixes_sums
+from tests.child_process import cores
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -585,7 +586,7 @@ FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_he
 SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam",)}
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
-SHARDS = 8     # the corpus' shards: each is built, and compared with the Lean model, as its own test
+SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
@@ -3093,8 +3094,9 @@ def corpus_shard(shard: int):
 
 
 def corpus() -> list:
-    """Every shard (`corpus_shard`); those not built yet build at once, each in one interpreter of its own."""
-    with concurrent.futures.ThreadPoolExecutor(SHARDS) as pool:
+    """Every shard (`corpus_shard`); those not built yet build at once (one per core), each in an interpreter of its
+    own."""
+    with concurrent.futures.ThreadPoolExecutor(min(SHARDS, cores())) as pool:
         return list(pool.map(corpus_shard, range(SHARDS)))
 
 
