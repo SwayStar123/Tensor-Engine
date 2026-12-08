@@ -36,7 +36,7 @@
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'activation change in range', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'dense gradient support', 'dense gradient support beyond the sample', 'random backward independence', 'sgd sized by its largest gradient', 'readout coherence']
+  stated=['uniform ids', 'activation change in range', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained grown action on a new vector', 'attained accumulated update', 'attained step action', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'dense gradient support', 'dense gradient support beyond the sample', 'random backward independence', 'sgd sized by its largest gradient', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -143,7 +143,7 @@ verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'activation change in range', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence']
+  stated=['uniform ids', 'activation change in range', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained grown action on a new vector', 'attained accumulated update', 'attained step action', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -250,7 +250,7 @@ verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'activation change in range', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence']
+  stated=['uniform ids', 'activation change in range', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained grown action on a new vector', 'attained accumulated update', 'attained step action', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'row-space share', 'damped normalisation floor', 'dictionary frame gap', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -262,7 +262,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  1         1         1         1   
 W_h2   hidden x hidden  1           n^(-1/2)  1         1         1         1        1
 W_out  out x hidden     1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_saturating_change 28, linear_backward_random 28, linear_init_forward 28, linear_lookup_rows 28, newton_schulz_band 28, propagation_split 28, spectral_entry_scale 28, weight_decay_equilibrium 28
+uncredited: act_saturating_change 28, flat_update_action 28, linear_backward_random 28, linear_init_forward 28, linear_lookup_rows 28, newton_schulz_band 28, propagation_split 28, spectral_entry_scale 28, weight_decay_equilibrium 28
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
@@ -357,7 +357,7 @@ verified: 0 proved, 0 derived, 16 stated, 0 conformance-failed, 12 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'activation change in range', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'readout coherence, generic constants']
+  stated=['uniform ids', 'activation change in range', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained grown action on a new vector', 'attained accumulated update', 'attained step action', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -369,7 +369,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  1   1     -   1        1
 W_h2   hidden x hidden  1           n^(-1/2)  1   1     -   1        1
 W_out  out x hidden     1           n^-1      1   1     -   1        1
 verified: 0 proved, 0 derived, 25 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_saturating_change 25, adam_step_bound 25, linear_backward_random 25, linear_init_forward 25, linear_lookup_rows 25, newton_schulz_band 25, propagation_split 25, sign_update_coherence 25, spectral_entry_scale 25, weight_decay_equilibrium 25
+uncredited: act_saturating_change 25, adam_step_bound 25, flat_update_action 25, linear_backward_random 25, linear_init_forward 25, linear_lookup_rows 25, newton_schulz_band 25, propagation_split 25, sign_update_coherence 25, spectral_entry_scale 25, weight_decay_equilibrium 25
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
@@ -464,7 +464,7 @@ verified: 0 proved, 0 derived, 19 stated, 0 conformance-failed, 6 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'activation change in range', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
+  stated=['uniform ids', 'activation change in range', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'Gaussian activation input', 'activation gradient independence', 'attained grown action on a new vector', 'attained accumulated update', 'attained step action', 'attained change not cancelled', 'non-lazy tensors', 'nondegenerate reads', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]

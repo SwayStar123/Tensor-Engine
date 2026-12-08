@@ -263,6 +263,10 @@ for _m in AREAS.values():
 positivity.add_readings(positivity.gradient_readings())
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
+for _entries in (positivity.ATTAINS, *(getattr(_m, "ATTAINS_ENTRIES", {}) for _m in AREAS.values())):
+    for _key, (_premise, _reason) in positivity.type_upper_only(_entries, CLAIMS).items():
+        positivity.add_readings({_key: _premise})
+        positivity.TYPED[_key] = _reason
 
 FORMAL = Path(__file__).resolve().parents[2] / "formal"
 LEAN_DIR = FORMAL / "TensorEngine"

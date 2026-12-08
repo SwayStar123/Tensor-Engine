@@ -774,20 +774,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
-  - **Type the 386 upper_only rows of non-UPPER claims (follow-up lead, after #484).** Plan, in order:
-    1. Classify every row (`attains_table()` with `bounds is not UPPER`) by the premise its attainment rests on,
-       as data beside ATTAINS: alignment (`ACTIVATION_ALIGNMENT`, 47), training statement / Pairing (158: the
-       update-action claims, `equicorrelated_sum`'s grown terms), `gradient_scale training` (20), declared P_eff
-       (22), ties (45: `change terms not anticorrelated`), depth coherence (13), lookup (13), built-through-Wᵀ (6),
-       other (49, each read individually). Biggest claims: equicorrelated_sum 159, sign_update_coherence 38,
-       aligned / flat / independent_update_action 24 each, routed_effective_positions 22.
-    2. Each class names an existing Stated whose text covers the attainment, or one new short Stated; the row becomes
-       `conditional: <claim> given <Stated>`. A row whose premise is only an upper bound (ACTIVATION_ALIGNMENT's own
-       text: "aligned" is the upper bound) gets a separate named attainment Stated, never the bound's.
-    3. Drop the bounds filter in `Unattained.upper` so every claim's rows type; the meta-test term half's
-       `EXPOSED` must be empty (strict xfail flips to a pass).
-    4. Gate: derivation goldens may change only in stated lists; any exponent move (expected none) is a findings
-       entry. Run the fast tier as 4 cloud shards; break-it on 3 classes.
+  - **Type the upper_only rows of non-UPPER claims (O6 audit, partly done).** `positivity.TYPED_PREMISES` types 189 of
+    the 390 as `conditional: <claim> given <Stated>` (step action, accumulated update, grown action on a new vector,
+    alignment, training-scale gradient sum, ties, scan gradient, memory sum; each links its rows' claims); 201 stay
+    upper_only, still read witnessed, so
+    `Unattained.upper` keeps its UPPER filter and `test_no_upper_only_term_is_read_witnessed` its xfail (108 term kinds
+    exposed before this pass). Remaining classes, each a premise to name and test (never a blanket Stated):
+    routed (36: `routed sign coherence` is stated by `rules.update_gains`, not by the primitive, so the well-formedness
+    test refuses it; route / sparse_rms rows' |v_e - u| lower bound), update rows with a further clause (38: fractional
+    coherence, flat rank(G), P_eff, a != 0 coefficient), depth (29: coherent depth sum / orthogonal block changes at
+    later steps; `trained depth coherence` is stated only under its policy), other (42), norm output (16: floor,
+    saturated, tangential change), `linear_init_forward` (14), lookup (13), delta rule (13: two-premise rows).
+    Then drop the bounds filter in `Unattained.upper` (the 12 fast-tier tests and DeepSeek's 300 s above are its cost)
+    and the EXPOSED set.
   - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
     `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
     function (drops `_PAIRED_FUNCTIONS`).
