@@ -103,6 +103,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exa
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from .fingerprint import memo
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -464,7 +465,7 @@ class Derivation(DesiderataReport):
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
     # `onset.orders` and readings memoised on this derivation; every copy (`dataclasses.replace`) starts its own, since
     # the keys do not read every field a copy may change
-    orders_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+    orders_memo: dict = field(default_factory=lambda: memo({}), init=False, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # each stepped parameter's optimizer contract (`contract.update_contract`), recorded by `derive_for` (and its order
     # points, `exchange.order_point`) only: what `parameterize` renders and `param_groups` executes against; None:

@@ -4,7 +4,8 @@ A fingerprint is a SHA-256 over a tagged stream of a value's content, shared and
 back-references in visit order (never by address), so equal content in any process gives equal bytes. A value with
 hidden state (a C object, a weak map) raises `Unhashable`. Code is fingerprinted without its file name and line
 table. Objects declared with `memo` (a cache whose content never changes a result) and functools caches count by
-type alone: that their content never changes a result is the one assumption here."""
+type alone: that their content never changes a result is one assumption here; the other, that a builtin bound to an
+opaque C object (an extension's function record) is its name and docstring, its code being its library's."""
 from __future__ import annotations
 
 import ctypes
@@ -14,6 +15,7 @@ import hashlib
 import io
 import os
 import re
+import struct
 import sys
 import threading
 import types
@@ -53,8 +55,12 @@ def memo(obj):
 
 
 def heap_type(cls: type) -> bool:
-    """Whether ``cls`` is defined in Python (its state is its ``__dict__`` and slots)."""
-    return bool(cls.__flags__ & (1 << 9))
+    """Whether ``cls`` is defined in Python (its state is its ``__dict__`` and slots): a heap type whose instances are
+    its first builtin base's plus one pointer per slot (an extension's heap type, such as pybind11's, holds C state)."""
+    if not cls.__flags__ & (1 << 9):
+        return False
+    solid = next(b for b in cls.__mro__ if not b.__flags__ & (1 << 9))
+    return cls.__basicsize__ == solid.__basicsize__ + 8 * len(slot_names(cls))
 
 
 def reference(cls: type) -> str:
@@ -126,7 +132,7 @@ class Fingerprint:
             return self._many(t.__name__.encode(), items(value, t))
         elif isinstance(value, type):
             self._put(b"class", reference(value).encode())
-        elif t is types.ModuleType:
+        elif isinstance(value, types.ModuleType):     # a module subclass too (torch's op namespaces)
             self._put(b"module", value.__name__.encode())
         elif t is types.FunctionType:     # its attributes other than __wrapped__ are anyone's markers
             self._put(b"function", reference(value).encode() + code_digest(value.__code__))
@@ -143,7 +149,10 @@ class Fingerprint:
         elif t is types.BuiltinFunctionType:
             self._put(b"builtin", f"{value.__module__}:{value.__qualname__}".encode())
             owner = value.__self__
-            return [owner] if owner is not None and type(owner) is not types.ModuleType else []
+            if owner is None or type(owner) is types.ModuleType or _named(value):
+                return []
+            # bound to an opaque C object (an extension's function record): its code is its library's
+            return [value.__doc__] if _opaque(owner) else [owner]
         elif isinstance(value, _DESCRIPTORS):
             self._put(b"descriptor", f"{t.__name__}:{getattr(value, '__objclass__', t).__qualname__}."
                                      f"{getattr(value, '__name__', '')}".encode())
@@ -154,7 +163,7 @@ class Fingerprint:
             return self._many(b"property", (value.fget, value.fset, value.fdel))
         elif t is functools.partial:
             return self._many(b"partial", (value.func, value.args, value.keywords))
-        elif isinstance(value, enum.Enum):
+        elif isinstance(value, enum.Enum) or _member(value, t):
             self._put(b"enum", f"{reference(t)}.{value.name}".encode())
             self.classes[t] = None
         elif t is ContextVar:     # its value here; a memo it holds reads as unset (made lazily, it never changes a result)
@@ -165,18 +174,22 @@ class Fingerprint:
             self._put(b"lock")
         elif isinstance(value, _TYPING) or t.__module__ == "typing":
             self._put(b"typing", repr(value).encode())
+        elif t is struct.Struct:
+            self._put(b"struct", value.format.encode())
         elif t is re.Pattern:
             self._put(b"pattern", f"{value.flags}:".encode() + repr(value.pattern).encode())
         elif isinstance(value, (Decimal, PurePath)):
             self._put(b"str", f"{reference(t)}:{value}".encode())
-        elif t.__module__ == "torch" and t.__name__ in ("dtype", "device"):
+        elif t.__module__ == "torch" and t.__name__ in ("dtype", "device", "layout", "memory_format", "qscheme",
+                                                                 "FunctionSchema"):
             self._put(b"torch", str(value).encode())
         elif isinstance(value, ctypes.CDLL):
             self._put(b"library", str(value._name).encode())       # its content: the libraries' (`manifest`)
         elif isinstance(value, ctypes._CFuncPtr):
             self._put(b"symbol", str(getattr(value, "__name__", "")).encode())
-        elif (numpy := sys.modules.get("numpy")) is not None and isinstance(
-                value, (numpy.ndarray, numpy.generic, numpy.dtype, numpy.ufunc)):
+        elif (numpy := sys.modules.get("numpy")) is not None and isinstance(value, (
+                numpy.ndarray, numpy.generic, numpy.dtype, numpy.ufunc, numpy.random.RandomState,
+                type(numpy.sum))):
             self._numpy(value, numpy)
         else:
             kind, parts = instance_state(value, t)
@@ -188,6 +201,11 @@ class Fingerprint:
     def _numpy(self, value, numpy) -> None:
         if isinstance(value, numpy.ufunc):
             self._put(b"ufunc", value.__name__.encode())
+        elif isinstance(value, type(numpy.sum)):      # a numpy function (its dispatcher), pinned by numpy's version
+            self._put(b"numpy function", f"{value.__module__}:{value.__qualname__}".encode())
+        elif isinstance(value, numpy.random.RandomState):
+            self._put(b"random state")
+            self.add(value.get_state(legacy=False))
         elif isinstance(value, numpy.dtype):
             self._put(b"dtype", value.str.encode())
         elif value.dtype.hasobject:
@@ -230,8 +248,13 @@ def instance_state(value, t: type) -> tuple[str, tuple]:
     state...))`` where it defines ``__reduce__`` (its portable state, as pickled), else ``("state", (builtin base's
     content, exception args, its declared ``__getstate__`` or its ``__dict__`` without cached properties, its
     slots))``. Raises `Unhashable` for a C object or one holding a C base's state."""
-    if not heap_type(t) or isinstance(value, (io.IOBase, weakref.ref, weakref.WeakKeyDictionary,
-                                              weakref.WeakValueDictionary, weakref.WeakSet)):
+    if isinstance(value, (io.IOBase, weakref.ref, weakref.WeakKeyDictionary, weakref.WeakValueDictionary,
+                          weakref.WeakSet)):
+        raise Unhashable(f"a {reference(t)} has no content fingerprint")
+    if any("__reduce__" in vars(c) for c in t.__mro__ if c is not object):
+        reduced = value.__reduce__()
+        return "reduce", ((f"{t.__module__}:{reduced}",) if isinstance(reduced, str) else tuple(reduced))
+    if not heap_type(t):
         raise Unhashable(f"a {reference(t)} has no content fingerprint")
     bases = [b for b in t.__mro__ if not heap_type(b) and b is not object]
     builtin = next((b for b in bases if b in _BUILTIN_BASES), None)
@@ -239,9 +262,6 @@ def instance_state(value, t: type) -> tuple[str, tuple]:
               and not issubclass(b, BaseException)]
     if hidden:
         raise Unhashable(f"a {reference(t)} holds the state of {reference(hidden[0])}")
-    if any("__reduce__" in vars(c) for c in t.__mro__ if heap_type(c)):
-        reduced = value.__reduce__()
-        return "reduce", ((f"{t.__module__}:{reduced}",) if isinstance(reduced, str) else tuple(reduced))
     if t.__getstate__ is not object.__getstate__:      # the state its class declares (caches left out)
         state = value.__getstate__()
     else:
@@ -250,6 +270,29 @@ def instance_state(value, t: type) -> tuple[str, tuple]:
     return "state", (None if builtin is None else _BUILTIN_BASES[builtin](value),
                      value.args if isinstance(value, BaseException) else None, state,
                      tuple(slot_value(value, name) for name in slot_names(t)))
+
+
+def _named(value) -> bool:
+    """Whether ``value`` is what its module's attribute path ``__qualname__`` names (a version-pinned builtin, not a
+    method of some C object's state)."""
+    owner = sys.modules.get(getattr(value, "__module__", None) or "")
+    for part in getattr(value, "__qualname__", "").split("."):
+        owner = getattr(owner, part, None)
+    return owner is value
+
+
+def _opaque(value) -> bool:
+    """Whether ``value`` is a C object with no state a fingerprint reads (no Python state, no ``__reduce__``)."""
+    t = type(value)
+    return not (heap_type(t) or t in _CONTAINERS or atom(value, t) is not None or isinstance(value, type)
+                or any("__reduce__" in vars(c) for c in t.__mro__ if c is not object))
+
+
+def _member(value, t: type) -> bool:
+    """Whether ``value`` is a member of an extension's enum (pybind11's: ``__members__`` by name)."""
+    members = getattr(t, "__members__", None)
+    found = members.get(getattr(value, "name", None)) if isinstance(members, dict) else None
+    return type(found) is t and found == value
 
 
 def cell_contents(cell):

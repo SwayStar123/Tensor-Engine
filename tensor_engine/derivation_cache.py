@@ -25,11 +25,11 @@ import warnings
 
 from . import manifest as recorded
 from .encoding import Unencodable, apply, changes, decode, encode, snapshot
-from .fingerprint import _MEMOS, Fingerprint, Unhashable, reference
+from .fingerprint import _MEMOS, Fingerprint, Unhashable, memo, reference
 
 ENGINE = __name__.rsplit(".", 1)[0]
 _MAGIC = b"tensor-engine derivation 1\n"
-_STATED: set[str] = set()
+_STATED: set[str] = memo(set())     # reasons warned of in this process
 
 
 def location() -> str | None:

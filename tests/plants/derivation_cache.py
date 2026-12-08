@@ -79,23 +79,28 @@ def _core_library(change: bool) -> str | None:
 
 
 def _environ(change: bool) -> str | None:
-    """An ``os.environ`` key the engine read (`core.request`'s ``TE_CORE_LOG``)."""
-    m = _clean()
-    assert "TE_CORE_LOG" in m["environ"], "the derive did not read TE_CORE_LOG"
+    """An ``os.environ`` key read on the derive path (`core.request`'s ``TE_CORE_LOG``, read in its recording)."""
+    graph, optimizer = mlp(), OPTIMIZERS["adam"]
+    with manifest.recording() as recorder:
+        result = derive_for(graph, optimizer)
+        os.environ.get("TE_CORE_LOG")
+    m = manifest.manifest(recorder, Fingerprint().add((graph, optimizer)), Fingerprint().add(result).classes)
     with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, (
             {"TE_CORE_LOG": os.path.join(folder, "log")} if change else {})):
         return manifest.stale(m)
 
 
 def _seed(change: bool) -> str | None:
+    m = _clean()
     with mock.patch.dict(os.environ, {"PYTHONHASHSEED": "1" if change else os.environ["PYTHONHASHSEED"]}):
-        return manifest.stale(_clean())
+        return manifest.stale(m)
 
 
 def _native(variable: str, change: bool) -> str | None:
     """A variable a native library reads past ``os.environ`` (MKL's reproducibility mode, OpenBLAS's core type)."""
+    m = _clean()
     with mock.patch.dict(os.environ, {variable: "SSE4_2"} if change else {}):
-        return manifest.stale(_clean())
+        return manifest.stale(m)
 
 
 def _blas_threads(change: bool) -> str | None:

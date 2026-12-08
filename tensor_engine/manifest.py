@@ -12,8 +12,8 @@ Channels (each a dict of item -> hex digest):
 * files: every file opened for reading, listed, imported or holding code run (audit events `open`, `os.listdir`,
   `os.scandir`, `import`, `ctypes.dlopen`), by content; imports that failed, as still failing;
 * libraries: every file mapped into the process (`/proc/self/maps`: the compiled core, HiGHS, the BLAS), by content;
-* environ: each `os.environ` key read (through a recording mapping), and every variable a native library reads
-  (`NATIVE`), by value digest only;
+* environ: each `os.environ` key read (through a recording mapping; not by a module's import, whose reads are its
+  own wherever the import happens), and every variable a native library reads (`NATIVE`), by value digest only;
 * platform: interpreter (version, implementation, bytecode magic, flags), `PYTHONHASHSEED`, module versions, HiGHS,
   BLAS and OpenMP thread counts, the CPU dispatch level numpy and torch report.
 
@@ -82,8 +82,7 @@ class Recorder:
         if event == "open":
             path, mode, flags = args
             if isinstance(path, int):
-                import traceback
-                self.broken = self.broken or "a file descriptor was opened" + "".join(traceback.format_stack(limit=12))
+                self.broken = self.broken or "a file descriptor was opened (its file is unknown)"
                 return
             path = os.path.abspath(os.fsdecode(path))
             writes = (flags or 0) & os.O_ACCMODE != os.O_RDONLY if mode is None else not ("r" in mode or "+" in mode)
@@ -109,7 +108,8 @@ _ACTIVE: list[Recorder] = []
 
 
 def _audit(event: str, args: tuple) -> None:
-    if _ACTIVE and event in ("open", "os.listdir", "os.scandir", "import", "ctypes.dlopen"):
+    if _ACTIVE and event in ("open", "os.listdir", "os.scandir", "import", "ctypes.dlopen") and (
+            event == "import" or not _importing()):
         recorder = _ACTIVE[0]
         try:
             recorder._audit(event, args)
@@ -120,6 +120,17 @@ def _audit(event: str, args: tuple) -> None:
 sys.addaudithook(_audit)
 
 
+def _importing() -> bool:
+    """Whether a module is being imported: its import-time reads are the import's (as are those of a module imported
+    before the derive), not the derive's."""
+    frame = sys._getframe(2)
+    while frame is not None:
+        if frame.f_code.co_filename == "<frozen importlib._bootstrap>":
+            return True
+        frame = frame.f_back
+    return False
+
+
 class _Environ(collections.abc.MutableMapping):
     """`os.environ` while a derivation runs: every key read is recorded, by its value's digest."""
 
@@ -127,7 +138,7 @@ class _Environ(collections.abc.MutableMapping):
         self._real, self._recorder = real, recorder
 
     def _note(self, key: str) -> None:
-        if key not in self._recorder.environ:
+        if key not in self._recorder.environ and not _importing():
             value = self._real.get(key)
             self._recorder.environ[key] = None if value is None else hashlib.sha256(value.encode()).hexdigest()
 
@@ -259,12 +270,12 @@ def local(path: str) -> str:
 
 
 def _mapped() -> dict[str, int]:
-    """Every file mapped into this process -> its inode."""
+    """Every file mapped executable into this process (its shared objects) -> its inode."""
     found = {}
     with open(MAPS) as maps:
         for line in maps:
             fields = line.split(maxsplit=5)
-            if len(fields) == 6 and fields[5].startswith("/") and fields[4] != "0":
+            if len(fields) == 6 and "x" in fields[1] and fields[5].startswith("/") and fields[4] != "0":
                 found[fields[5].rstrip("\n")] = int(fields[4])
     return found
 

@@ -16,7 +16,8 @@ import sys
 import types
 from fractions import Fraction
 
-from .fingerprint import _EMPTY, _MEMOS, Fingerprint, Unhashable, atom, heap_type, instance_state, items, reference, slot_names
+from .fingerprint import (_EMPTY, _MEMOS, Fingerprint, Unhashable, atom, heap_type, instance_state, items, memo,
+                          reference, slot_names)
 
 ENGINE = __name__.rsplit(".", 1)[0]
 _CONTAINER_TAGS = {tuple: b"T", list: b"L", dict: b"D", set: b"S", frozenset: b"F"}
@@ -108,6 +109,11 @@ class _Writer:
             return []
         self.seen[key] = len(self.held)
         self.held.append(value)
+        if id(value) in _MEMOS:     # a memo's content never changes a result: decoded empty
+            if t not in (dict, list, set):
+                raise Unencodable(f"a memo {reference(t)} is not a container")
+            self.put(b"Y", t.__name__.encode())
+            return []
         if t in _CONTAINER_TAGS:
             found = list(items(value, t))
             self.put(_CONTAINER_TAGS[t], _varint(len(found)))
@@ -203,6 +209,8 @@ class _Reader:
             return self.objects[_from_varint(payload)], True
         if tag == b"X":
             return _EMPTY, True
+        if tag == b"Y":
+            return self._register(memo({"dict": dict, "list": list, "set": set}[payload.decode()]())), True
         scalar = _scalar(tag, payload)
         if scalar is not _NONE:
             return scalar, True

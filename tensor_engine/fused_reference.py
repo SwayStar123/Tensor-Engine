@@ -20,6 +20,8 @@ from torch import nn
 from torch.nn.utils import parametrize
 from torch.nn.modules.batchnorm import _BatchNorm
 
+from .fingerprint import memo
+
 SCORES, MASKED, PROBS = "scores", "masked", "probs"
 KEY_SHARED, VALUE_SHARED, OPERAND_SHARED = "key_shared", "value_shared", "operand_shared"
 SUBTRAHEND = "subtrahend"
@@ -120,7 +122,7 @@ def module_parameters(module) -> dict:
     return {name: getattr(module, name) for name in names}
 
 
-_PLAIN = weakref.WeakKeyDictionary()     # a parametrized module's structure without its parametrizations
+_PLAIN = memo(weakref.WeakKeyDictionary())     # a parametrized module's structure without its parametrizations
 
 
 def _plain(module):
