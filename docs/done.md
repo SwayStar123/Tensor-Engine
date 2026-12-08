@@ -2367,5 +2367,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `coherent_members`). A coherent prefix is one position of a matrix use's P_eff, capped by the rank of a span its
   inputs are confined to (`linear.refresh_use_attrs`, `span_rank`). Assumptions reading a coherent sum below coherent,
   identical ones included, are refused (`CoherentCopySum`); only underived axis links make a bound (`UnlinkedAxes`).
-  The common-part P_eff reads `copy_sums` (one source) in place of #322's `shared_along`; #296's fan-in sign caps are
-  not ported.
+  A draw a parameter site's inputs do not read moves neither its value nor its Jacobian (a lerp factor's copies stay
+  mean zero through a random readout, `test_eps_gated`). The common-part P_eff reads `copy_sums` (one source) in place
+  of #322's `shared_along`; #296's fan-in sign caps are not ported.
