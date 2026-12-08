@@ -11,6 +11,9 @@ if not os.environ.get("PROBE_OFF"):
 if os.environ.get("PROBE_NOTYPEDMEMO"):    # typed delta rules always computed, never recorded or replayed
     from tensor_engine import rule_memo as _rm
     _rm.typed_delta = lambda typed, op, xs, change, live, frozen, ctx, zero_inits: typed(ctx)
+if os.environ.get("PROBE_NOMEMO"):        # every rule memo off: rules always computed
+    from tensor_engine import rule_memo as _rm
+    _rm.must_run = lambda: True
 if os.environ.get("PROBE_BUDGET"):         # the atlas's region budget (`solve.PARAMETRIC_REGION_BUDGET`)
     from tensor_engine import solve as _solve
     _solve.PARAMETRIC_REGION_BUDGET = int(os.environ["PROBE_BUDGET"])
