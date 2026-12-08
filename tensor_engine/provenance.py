@@ -293,8 +293,10 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]
         return shared, not odd_product(*kept)
-    extent = sum(d.size.get("width") for d, _ in axes)
-    terms = lineage.undiluted(read, extent)
+    # dilution is width-measured (`lineage.diluted`): it bounds the terms' count only where they grow along width alone;
+    # a dim growing along width and another axis gets no credit (conservative)
+    extent = sum(d.size.get("width") for d, _ in axes) if all(d.size.axes <= {"width"} for d, _ in axes) else 0
+    terms = lineage.undiluted(read, extent) if extent else read
 
     def factored(p, read_t):    # beside its diluted factors held fixed: even in what only they read, mixed in the rest
         kept = lineage.undiluted(read_t, extent)
@@ -320,7 +322,8 @@ def source_mask(names) -> int:
 
 
 def grows(dims) -> bool:
-    return any(d.size.get("width") > 0 for d in dims)
+    """Whether some dim grows along a scaling axis (`count_grows`)."""
+    return any(count_grows(d.size) for d in dims)
 
 
 def count_grows(count: Mono) -> bool:
@@ -898,8 +901,10 @@ GRAM_ACROSS_POSITIONS = Stated(
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
     "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
-    "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
-    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived")
+    "at several of them, or no flip makes them odd so they may share a nonzero mean (`Dependence.uncorrelated`): a "
+    "rotation of each pair keeps them uncorrelated, a copy or a shared mean does not (k copies multiply a "
+    "contraction's second moment by k); lineage cannot tell them apart, so it is stated unless a sign flip certifies "
+    "the coordinates uncorrelated (`measurable.uncorrelated_along`)")
 
 
 def noncancelling(found: list[Correlated]) -> Stated:
@@ -967,8 +972,10 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
+    from . import measurable        # cycle: measurable reads provenance
     from .primitives import of
     prov = init_provenance(graph, init)
+    facts = measurable.analyse(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated, gram = [], [], [], [], []
@@ -1073,10 +1080,14 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
+            # fixed at init, or certified by a flip (`measurable.uncorrelated_along`): its coordinates correlate nothing
+            if t.name in prov.deterministic or measurable.uncorrelated_along(facts, t, axis):
+                continue
             dim = t.dims[axis]
             repeated = lineage.repeated_along(lineages[t.name], axis, dim.extent)
-            if repeated:
-                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
+            if repeated or (mean := feature_mean(t, prov))[0] != ZERO:
+                shared = _names(repeated or mean[1]) or "a shared mean"
+                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {shared})")
         for i in dependence.layers:
             t = op.inputs[i]
             repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}).keys() | prov.undetermined)

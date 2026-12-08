@@ -110,6 +110,7 @@ from . import step_share
 from . import attention_scale
 from . import sign_laws
 from . import routed_count
+from . import sign_flip
 from . import fixpoint_rules
 from . import tp4_class
 from . import tp4_class_cert
@@ -225,6 +226,7 @@ from .step_share import *  # noqa: F401,F403
 from .attention_scale import *  # noqa: F401,F403
 from .sign_laws import *  # noqa: F401,F403
 from .routed_count import *  # noqa: F401,F403
+from .sign_flip import *  # noqa: F401,F403
 from .fixpoint_rules import *  # noqa: F401,F403
 from .tp4_class import *  # noqa: F401,F403
 from .tp4_class_cert import *  # noqa: F401,F403
@@ -251,7 +253,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
-                             grown_map, gate_level, attention_scale, sign_laws, routed_count, fixpoint_rules,
+                             grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
                              tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)

@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-07 — Init coherence read sums over width only; shared means and rolled copies went unstated
+
+`provenance.grows` counted width alone, so a sum over a dim growing along another axis (fx, depth, heads, experts) got
+no `Contraction` record and was read CLT. A contraction over a fixed dim (`Dependence.uncorrelated`) stated nothing for
+terms sharing a nonzero mean. Executed (`tests/test_shared_mean.py`, float64, 8 seeds, RMS slope fx 4 -> 16; port of
+#318) on master:
+- q . k over F (F ~ fx) of relu / abs / square operands: derived fx^-1/2, executed -0.04 / -0.00 / -0.07. A feature sum
+  of the same three: executed -0.00 / +0.01 / +0.00. The zero-mean control executes the CLT -1/2.
+- Over a fixed F the three execute cross moments far past their null (t 31 to 60) and stated nothing.
+
+Now `grows` reads every axis, and a shared mean along a fixed dim states `operand coordinates uncorrelated`.
+hourglass's skip split(m) + h no longer reads correlated operands: split's fresh Gaussian weight makes E[a_i b_i] exactly 0, executed at its null (a tanh(h) + h control fires). A feature roll
+kept its lineage in place, which hid y + roll(y)'s repeated source (nothing stated, executed correlated); a moving roll,
+pad or resize now spreads it, and so does hyper_residual's stream mixing. Sign flips certify what lineage cannot (port
+of #321, on `index_maps`): RoPE's rotated q, k (rms-normed) and GQA's normed repeated keys are at their null over 200
+init draws and state nothing. Copies, regroups (a reshape split into heads) and a clamped l2 norm are not certified:
+they stay stated.
+
+Open, on master too (#318's break-it): a tied transposed W^T W h over f ~ fx derives fx^-1/2 and executes slope -0.01 at
+fx 64 -> 256. Its Z-dot part, f/d of the CLT part, grows when f and d grow along different axes.
+
 ## 2026-12-07 — The init decay radius read a radius below the step
 
 `decay_radius="init"` set wd = 2 (mu - sigma) - lr, holding the init radius. Where a group's step outgrows its init

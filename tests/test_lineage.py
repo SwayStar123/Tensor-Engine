@@ -1021,7 +1021,9 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     branches, which the stream already carries; the attentions' weights and values of one token input; the multi-stream
     graphs' reads and mixings over copied streams; the roundtrips' two maps of one W^T c, which share c's norm (a fixed
     code), and the tied one's W on W^T c (coherent). Every other shipped graph and torch model: nothing found; RoPE's
-    rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates uncorrelated."""
+    rotated q, k and GQA's normed, repeated keys (the zoo's) are certified uncorrelated along head_dim
+    (`measurable.uncorrelated_along`); the torch llama's hand-written rotation (an add of rotate_half, no rope op) and
+    its regrouped heads are not, so it states them."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
     copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
@@ -1036,7 +1038,7 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     assert found == {name: expected.get(name, set()) for name in found}
     stated = {name: [s.name for s in correlated_operands(build())[1]] for name, build in MODEL_ZOO.items()
               if name not in expected}
-    assert stated == {name: [UNCORRELATED_COORDINATES.name] * (name == "deep_transformer_modern") for name in stated}
+    assert stated == {name: [] for name in stated}
     for name in ("cnn", "gpt", "mlp"):
         assert correlated_operands(_frontend_graph(name)) == ([], ())
     found, stated = correlated_operands(_frontend_graph("llama"))
@@ -2643,3 +2645,87 @@ def test_a_diluted_clt_reading_the_user_did_not_change_keeps_its_premise():
     supplied = Assumptions(init_coherent=derived + ((graph.tensors["matmul"], (dim.name,)),))
     stated = derive_for(graph, ADAM, assumptions=supplied).stated
     assert [s.statement.split(":")[0] for s in stated if s.name == DILUTED_READS.name] == [f"matmul_2 along {dim.name}"]
+
+
+def test_a_hyper_residual_mixes_every_stream():
+    """X'_k = sum_j B_jk X_j: a stream W_s x of distinct rows per stream is repeated along n after the mixing."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    stream = g.stream(g.linear(x, (n, d), "W_s"), "stream", depth=Mono.of(depth=1))
+    xh = g.norm(stream, "xh", gain=False)
+    c = g.act(g.linear(xh, (n,), "W_post"), "sigmoid", name="c")
+    mixing = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B")
+    branch = g.linear(g.norm(g.mix(c, stream, n, "read"), "ln"), d, "W_down")
+    out = g.hyper_residual(stream, mixing, c, branch, "res")
+    g.loss(g.linear(g.norm(g.mix(c, out, n, "collapse"), "ln_f"), vocab, "head"))
+    assert "W_s" in lineage.repeated_along(provenance.init_provenance(g).lineage["res"], 0, 4)
+
+
+@pytest.mark.parametrize(("transform", "shape", "spreads"), (
+    (("pad", (1, 1), 0.0), ("batch", 2, 2, "width"), True),                      # the feature Dim padded
+    (("pad", (1, 1), 0.0), ("batch", "width", 2, 2), False),                     # a fixed-size axis
+    (("pad", (0, 0, 0, 0, 0, 0, 1, 1), 0.0), ("batch", "width", 2, 2), False),   # the batch axis
+    (("interpolate", (2, 2)), ("batch", 2, "width", 2), True),              # the feature Dim resized
+    (("interpolate", (2, 2)), ("batch", "width", 2, 2), False)))            # fixed-size spatial axes
+def test_a_spatial_transform_spreads_only_a_moved_dim(transform, shape, spreads):
+    """Lineage indexes the graph's Dims: padding or resizing one moves its entries, a batch or fixed-size axis not."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W")
+    out = g.spatial_transform(h, "t", transform, input_shape=tuple(width if a == "width" else a for a in shape))
+    g.loss(g.linear(out, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    lineages = provenance.init_provenance(g).lineage
+    spread = lineage.spread(lineages[h.name], out.dims)
+    assert spread != lineages[h.name]
+    assert lineages["t"] == (spread if spreads else lineages[h.name])
+
+
+def test_an_unknown_spatial_transform_is_refused():
+    from tensor_engine.graph import Graph
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("width", width=1), "W")
+    g.loss(g.linear(g.spatial_transform(h, "t", ("shear", 1), input_shape=("batch", 4)), g.dim("out"), "W_out"),
+           CROSS_ENTROPY)
+    with pytest.raises(ValueError, match="unknown spatial transform"):
+        provenance.init_provenance(g)
+
+
+def _hourglass_skip(skip_branch):
+    """`model_zoo.hourglass` with ``skip_branch(g, m, h)`` added to the skip ``h``."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    outer, inner, d_in, d_out = g.dim("a", outer=1), g.dim("b", inner=1), g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
+    m = g.act(g.linear(g.act(g.linear(h, inner, "merge"), "tanh"), inner, "W_b"), "tanh")
+    g.loss(g.linear(g.act(g.add(skip_branch(g, m, h), h, "skip"), "tanh"), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+HOURGLASS_DRAWS, HOURGLASS_LEVEL = 32, 1e-3
+
+
+@pytest.mark.parametrize("skip_branch", (lambda g, m, h: g.linear(m, h.dims[0], "split"),
+                                         lambda g, m, h: g.act(h, "tanh", "split")), ids=("hourglass", "no fresh map"))
+def test_hourglass_skip_cancellation_is_stated_as_executed(skip_branch):
+    """The skip's operands are found correlated (`NONCANCELLING` stated) exactly where their executed cross moment
+    E[a_i b_i] is beyond its null over independent draws: split's fresh Gaussian weight makes it exactly zero."""
+    from scipy.stats import t as student_t
+    from tensor_engine.torch_model import AxisRatios
+    from tensor_engine.validate import draw_inputs
+    d = derive_for(_hourglass_skip(skip_branch), ADAM)
+    a, b = (t.name for t in d.graph.tensors["skip"].producer.inputs)
+    units = []
+    for seed in range(HOURGLASS_DRAWS):
+        torch.manual_seed(seed)
+        model = GraphModel(d.graph, d, parameterize(d, ADAM),
+                           Shape({"a": 32, "b": 32, "in": 8, "out": 8}, AxisRatios(), {})).double()
+        torch.manual_seed(100 + seed)
+        run = model(None, record=True, inputs=draw_inputs(model, 4, 3))[1]
+        units.append(run[a][0].mul(run[b][0]).mean().item())
+    units = torch.tensor(units)
+    t = (units.mean() / (units.std() / units.numel() ** 0.5)).item()
+    beyond = abs(t) > student_t.ppf(1 - HOURGLASS_LEVEL / 2, HOURGLASS_DRAWS - 1)
+    assert any(s.name == NONCANCELLING.name for s in d.stated) == beyond, t

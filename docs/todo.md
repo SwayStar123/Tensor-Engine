@@ -214,7 +214,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
-  - **O8 Unowned soundness backlog.** Unattributed failed requirements.
+  - **O8 Unowned soundness backlog.** Unattributed failed requirements; a tied W^T W h over a dim growing off width
+    reads its Z-dot part at the width ratio (fx^-1/2 against Theta(1), findings 2026-12-07).
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
@@ -878,11 +879,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   step-constant Stateds.
   The norm backward is conditional on its stated share at init everywhere (init parities are no exact symmetry
   through contractions; findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
-  Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
-  alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
-  (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
-  atoms; slices through a chunking reshape (fused gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random
-  bias: the UNet); the 26 Z-dot uses read a tied, depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
+  Dependence and sign-flip symmetry (tasks 113, 122, `measurable`) are init only and discharge only readings read at
+  init alone. Open: certifying uncorrelated coordinates through entry copies, row-major regroups (a reshape into heads)
+  and a clamped l2 norm (#321's grids, to redo on `index_maps`); uncorrelated selected members and LayerNorm
+  uncorrelated coordinates are also read at trained scale (split each into an init reading the facts discharge and a
+  trained one); trained and cotangent dependence; per-position atoms; slices through a chunking reshape (fused
+  gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random bias: the UNet); the 26 Z-dot uses read a tied,
+  depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
   Spread routing over fixed members needs a score floor at a positive constant; a softmax or a sigmoid of unbounded
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them

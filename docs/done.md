@@ -1,4 +1,10 @@
 # Done
+- **Shared-mean soundness, sign-flip certificates (port of #318, #321; 2026-12-07).** Init coherence reads sums over
+  dims growing along every axis (`provenance.grows`; dilution only where every summed dim grows along width alone); a
+  contraction over a fixed dim states `operand coordinates uncorrelated` where an operand may share a nonzero mean.
+  `measurable.uncorrelated_along` drops it where a flip certifies the coordinates: a sliced axis, through an uncentred
+  norm (`Primitive.sign_equivariant`) and a rotation of alike pairs (`index_maps` "rotate"): RoPE's q, k and GQA's
+  keys. Lean area SignFlip (3 claims). A moving roll / pad / resize and hyper_residual's mixing spread their lineage.
 - **Path composition (task 126, 2026-11-11).** Non-additive at width 128 for every mixed-reach pair of Llama's
   block (`tests/test_stream_reaches_compose.py`); the width trend is open.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
