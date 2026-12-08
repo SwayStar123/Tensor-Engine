@@ -2338,7 +2338,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
     facts, zeros, exact = slice_facts(graph), zero_tensors(graph), exact_axes(graph)
-    lineage = init_provenance(graph).lineage
+    lineages = init_provenance(graph).lineage
     site = t.producer
     constant = site.param is None or of(site).rescaling(site).param_summand     # a copy, an added parameter
     multiplied = not constant and PARAM in of(site).odd_slots(site)
@@ -2353,14 +2353,14 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
         if apart or j in exact.get(y.name, ()):
             return apart
         # not exact copies (`copies.exact_axes`) though no source reads apart (a shared matrix's leaves): they differ
-        return lineage[y.name].keys() & random_sources(graph) or frozenset((Apart.DIFFERING,))
+        return lineages[y.name].keys() & random_sources(graph) or frozenset((Apart.DIFFERING,))
 
     def flipped(y, j, w) -> frozenset | None:
         """The axes of ``w`` (`measurable.Facts.sliced`' pairs) negating one copy's slice along which negates ``y``'s
         entry of that copy along axis ``j`` alone; empty where ``y`` is independent of ``w`` (zero at init: reading no
         entry of it at all); None where neither."""
         if zeros[y.name]:       # its slice facts hold at the point only; the summand differentiates through it
-            return None if w in lineage[y.name] else frozenset()
+            return None if w in lineages[y.name] else frozenset()
         pairs = frozenset(pair for axis, pair, _ in facts.sliced[y.name].get(w, ()) if axis == j)
         return pairs or (frozenset() if facts.independent(y, w) else None)
 
@@ -2373,7 +2373,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
         for w in facts.flips:
             value = None if zeros[t.name] else flipped(t, axis, w)      # at a zero value, facts are the point's
             if not constant:
-                value = frozenset() if w not in lineage[t.name] or (multiplied and value is not None) else None
+                value = frozenset() if w not in lineages[t.name] or (multiplied and value is not None) else None
             own = [frozenset((s[1:],)) if not shared(op) else None for s in params if op.param.name == w]
             factors = [value, *(flipped(y, j, w) for y, j in ins), *own]
             flips = [f for f in factors if f]       # each: w's axes one copy's slice flip negates it along; must share one

@@ -1810,8 +1810,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     if op.param is not None and op.output.name in sc.coherent:
         raise UnsupportedFirstStepError(op.kind, op, "its parameter's broadcast copies are read coherent at init "
-                                        "(`provenance.coherent_copy_sums`); its gradient law counts them as "
-                                        "independent uses")
+                                        "(`provenance.coherent_copy_sums`: identical, or a bound); its gradient law "
+                                        "sums them as independent uses (CLT), which neither reading is")
     rule = of(op).first_step(op, xs, y, sc)
     if factor != 1.0:
         if op.output in ctx.notes:

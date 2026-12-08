@@ -20,7 +20,7 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Past
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CoherentCopySum, CertificateValidationError, DerivationError
-from .provenance import across_overlaps, averages, coherent_at_init, memoized
+from .provenance import across_overlaps, averages, coherent_at_init, memoized, scoped, zero_set
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
@@ -256,8 +256,10 @@ def _ablations(derivation: Derivation):
     parameters = tuple(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
     from .primitives import of
+    with scoped(zero_set(derivation)):       # the graph read at the derivation's zero set
+        overlaps, coherent = across_overlaps(graph), coherent_at_init(graph, every=True)
     structural_items = {
-        "across_overlaps": across_overlaps(graph),
+        "across_overlaps": overlaps,
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
@@ -266,8 +268,7 @@ def _ablations(derivation: Derivation):
     member_key = {"across_overlaps": lambda pair: pair[0]}
     # init_coherent's members: a sum's summed dims (all of them, `coherent_at_init`), an average's averaged count
     # (`graph.AVERAGED`)
-    coherent_parts = (list(coherent_at_init(graph, every=True).items())
-                      + [(name, (AVERAGED,)) for name in averages(graph)])
+    coherent_parts = list(coherent.items()) + [(name, (AVERAGED,)) for name in averages(graph)]
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections and per-op activation alignments are a measurement's readings (the latter

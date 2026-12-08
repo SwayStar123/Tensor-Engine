@@ -795,7 +795,8 @@ class Primitive:
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
     constant_param: bool = False    # Probed: `soundness.check_constant_param`
     # it maps its one input's vectors by one affine map at every coordinate its parameter does not index (none of its
-    # attributes varies along them), so their span gains at most one direction (`linear.span_rank`)
+    # attributes varies along them), so their span gains at most one direction, which leaves the rank's exponent
+    # (`linear.span_rank`, which does not count it) unchanged
     keeps_span: bool = False    # Top: no rank caps a P_eff read through it
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)

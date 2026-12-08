@@ -170,12 +170,14 @@ class GraphModel(torch.nn.Module):
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
-        # the sums over copies read coherent at init (unsupplied assumptions: the graph's defaults, as solve resolves
-        # them): the first step's backward reads them so
+        # the sums over copies read coherent at init, on the graph its assumptions are resolved on (a derivation's
+        # stepped graph: the uses it pruned pass no gradient; unsupplied: the graph's defaults): the first step's
+        # backward reads them so
+        read = graph if derivation is None else derivation.graph
         with scoped(self.derivation_init):
             assumptions = derivation.assumptions if derivation is not None else resolve_assumptions(graph, Assumptions())
-            self.coherent_copies = frozenset(c.site for c in coherent_copy_sums(graph, assumptions))
-            self.bounded_copies = frozenset(c.site for c in bounded_copy_sums(graph, assumptions))
+            self.coherent_copies = frozenset(c.site for c in coherent_copy_sums(read, assumptions))
+            self.bounded_copies = frozenset(c.site for c in bounded_copy_sums(read, assumptions))
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
