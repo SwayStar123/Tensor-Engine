@@ -2,6 +2,7 @@
 
     python -m pytest -n 14 --dist loadfile --basetemp=<dir>                        # the suite
     python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG     # and refresh the tables
+    ... --record-times LOG --record-only memory      # only the peaks (box-independent, unlike the times)
 
 Markers: ``corpus`` (needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run) and
 ``torch_threads(n)`` (the test runs with n torch threads). A Lean test carries `tests.lean_runner.requires_lean` and
@@ -11,8 +12,9 @@ Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the te
 `BY_FIRST_PARAMETER` file) go out longest first by `file_times.json` (`{unit: seconds}`), each only while the workers'
 units' peak RSS (`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal minus 1.5 GiB; required
 elsewhere).
-`--record-times LOG` appends each report's file and seconds (and a file's Linux peak RSS) to LOG as the run goes, so a
-killed run keeps them; at the end of a run of whole files it rewrites the rows of each file that ran without a failure.
+`--record-times LOG` appends each report's file and seconds (and a unit's Linux peak RSS) to LOG as the run goes, so a
+killed run keeps them; at the end of a run of whole files it rewrites the rows of each unit that ran without a failure
+(`--record-only` limits that to one table).
 """
 import ctypes
 import gc
@@ -50,7 +52,7 @@ MEMORY_PLAN = pytest.StashKey[tuple[float, dict[str, float]]]()
 UNPEAKED = pytest.StashKey[int]()     # collected files without a recorded peak (`Budgeted` counts the median)
 RSS_RESET = pytest.StashKey[bool]()
 CLEAR_REFS = Path("/proc/self/clear_refs")
-PEAK_RSS = "file_peak_rss_gb"
+PEAK_RSS = "unit_peak_rss_gb"
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
@@ -89,6 +91,9 @@ def pytest_addoption(parser):
     parser.addoption("--record-times", metavar="LOG",
                      help="append each report's seconds (and Linux peak RSS) to LOG as the run goes; at its end, "
                           "rewrite the file_times.json and file_memory.json rows of the files it ran without a failure")
+    parser.addoption("--record-only", choices=("times", "memory"),
+                     help="with --record-times, rewrite only this table (a unit's peak does not depend on the box, "
+                          "its time does)")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
                      help="loadfile test-worker memory budget in GiB "
                           "(Linux default: MemTotal minus 1.5 GiB; required elsewhere)")
@@ -135,11 +140,12 @@ def suite_files():
 class RecordTimes:
     """The controller's (or a serial run's) `--record-times`: each report streams to LOG as it ends. A file keeps its
     old rows when a test of it failed, skipped for want of Lean, has no report (a crashed worker), or none of its
-    tests ran (a skip is not its cost). A worker's peak conservatively includes memory
-    retained from its earlier files."""
+    tests ran (a skip is not its cost). A unit's peak conservatively includes memory its worker
+    retained from earlier units."""
 
-    def __init__(self, log):
+    def __init__(self, log, only=None):
         self.log = open(log, "a", encoding="utf-8")
+        self.only = only
         self.seconds, self.peaks = {}, {}
         self.collected, self.reported, self.failed, self.ran = set(), set(), set(), set()
         self.rss_reset_failed = False
@@ -195,14 +201,17 @@ class RecordTimes:
             # a split file that did not run keeps its parts' rows (and a `BY_FIRST_PARAMETER` file its own)
             return unit in current or file_of(unit) in split - ran and (unit != file_of(unit)
                                                                         or unit in BY_FIRST_PARAMETER)
-        for table, rows in ((FILE_TIMES, {unit: max(round(seconds, 1), 0.1) for unit, seconds in self.seconds.items()}),
-                            (FILE_MEMORY, {unit: round(peak, 1) for unit, peak in self.peaks.items()})):
+        tables = {"times": (FILE_TIMES, {unit: max(round(seconds, 1), 0.1) for unit, seconds in self.seconds.items()}),
+                  "memory": (FILE_MEMORY, {unit: round(peak, 1) for unit, peak in self.peaks.items()})}
+        for name, (table, rows) in tables.items():
+            if self.only not in (None, name):
+                continue
             merged = json.loads(table.read_text()) | {unit: v for unit, v in rows.items() if unit not in unsettled}
             temp = table.with_suffix(".tmp")
             temp.write_text(json.dumps({unit: merged[unit] for unit in sorted(merged) if kept(unit)}, indent=1)
                             + "\n")
             os.replace(temp, table)
-        writer.line("--record-times: tables written"
+        writer.line(f"--record-times: {self.only or 'both'} table{'s' * (self.only is None)} written"
                     + (f", kept the old rows of {sorted(unsettled)}" if unsettled else ""), yellow=True)
 
     def pytest_terminal_summary(self, terminalreporter):
@@ -227,16 +236,19 @@ def pytest_configure(config):
         config.stash[disk_cache.RUN_NONCE] = uuid.uuid4().hex
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
         if config.getoption("record_times"):     # under xdist only the controller sees every report
-            config.pluginmanager.register(RecordTimes(config.getoption("record_times")), "record times")
+            config.pluginmanager.register(RecordTimes(config.getoption("record_times"), config.getoption("record_only")),
+                                          "record times")
     derive_cache.install()
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
     """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
-    later collections walking them: ~9 % of a derivation-heavy file's time)."""
+    later collections walking them: ~9 % of a derivation-heavy file's time). Under `--record-times` the peak RSS is
+    reset at a unit's first item and read after its last."""
     config = item.config
     last = nextitem is None or nextitem.module is not item.module
+    unit_ends = nextitem is None or unit_of(nextitem.nodeid) != unit_of(item.nodeid)
     if config.getoption("record_times") and sys.platform == "linux":
         if RSS_RESET not in config.stash:
             try:
@@ -245,7 +257,7 @@ def pytest_runtest_protocol(item, nextitem):
                 config.stash[RSS_RESET] = False
             else:
                 config.stash[RSS_RESET] = True
-        if last:
+        if unit_ends:
             item.stash[RSS_RESET] = config.stash[RSS_RESET]
             del config.stash[RSS_RESET]
     result = yield

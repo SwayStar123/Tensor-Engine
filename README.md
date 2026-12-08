@@ -698,8 +698,8 @@ fixtures: the first reader builds through `tests/disk_cache.py`'s file lock, the
 `{file: seconds}`) while the sum of the running files' recorded peak RSS (`tests/file_memory.json`, GiB) fits
 `--memory-budget GiB` (Linux default: MemTotal minus 1.5 GiB; elsewhere required). Each worker's intra-op threads
 default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale per-user temp
-directory. `--record-times LOG` streams each test's file, seconds and peak RSS to LOG as it goes; a complete run
-rewrites both tables. `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
+directory. `--record-times LOG` streams each test's file, seconds and its unit's peak RSS to LOG as it goes; a complete
+run rewrites both tables, or one with `--record-only times|memory` (a peak does not depend on the box, a time does). `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
 projected `-n 14` run above 1 hour.
 
 The `corpus` marker needs `tests/requirements-corpus.txt` (the run aborts when missing). The release replicas' rules
