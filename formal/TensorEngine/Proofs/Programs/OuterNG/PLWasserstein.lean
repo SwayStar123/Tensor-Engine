@@ -220,7 +220,7 @@ theorem nexort_pl_wasserstein {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d �
 
 /-- The executed rows of a PL primitive program, any columns selected, are within Õ(n^-1/2) of n iid joint ket rows
     in the tensor W_q for every finite real q ≥ 1, under any coupling of scalars and draw with Lᵖ-rate scalars. -/
-private theorem rows_wasserstein (P : PrimitiveProgram M V r) (K : ℕ) {m : ℕ} (σ : Fin m → Fin (K + K))
+theorem rows_wasserstein (P : PrimitiveProgram M V r) (K : ℕ) {m : ℕ} (σ : Fin m → Fin (K + K))
     (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
     (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) (q : ℝ) (hq : 1 ≤ q) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
@@ -324,12 +324,31 @@ private theorem rows_wasserstein (P : PrimitiveProgram M V r) (K : ℕ) {m : ℕ
         exact traceDistance_cols_le σ v.1 v.2
     _ = _ := by rw [eLpNorm_const_smul, Real.enorm_of_nonneg (Real.sqrt_nonneg _)]
 
+/-- Any hats and kets satisfying Def 2.6.5's clauses of a compiled program give its vectors Lean's joint ket law. -/
+theorem Nexort.map_col_ket {a b : ℕ} {N : Nexort M V d a b} (hN : N.PL) {c : Fin b → ℝ} {Ω : Type*}
+    [MeasurableSpace Ω] {ρ : Measure Ω} [IsProbabilityMeasure ρ] {zh Z H : Ω → Fin a → ℝ}
+    (hk : (N.prog hN).KetClauses c ρ zh Z H) :
+    ρ.map (fun ω j => Fin.append (Z ω) (H ω) (N.col j)) =
+      (ketLaw (N.prog hN).encoded c a).map fun u j => u (N.col j) := by
+  obtain ⟨zHat, -, huniq⟩ := (nexort_ket_law.{_, 0} (N.prog hN) c a).1
+  obtain ⟨hlaw, hmeas, -⟩ := huniq ρ zh Z H hk
+  have hΦ : Outer.CoordPL ((N.prog hN).encoded.ketRow c a a) :=
+    (Outer.frRows_good (kernPL_at (N.prog hN).encoded _) le_rfl).1
+  let g : (Fin a → ℝ) × (Fin (a + a) → ℝ) → Fin a → ℝ := fun x j => x.2 (N.col j)
+  have hg : Measurable g := measurable_pi_iff.2 fun j => (measurable_pi_apply (N.col j)).comp measurable_snd
+  rw [show (fun ω j => Fin.append (Z ω) (H ω) (N.col j)) = g ∘ fun ω => (zh ω, Fin.append (Z ω) (H ω)) from rfl,
+    ← AEMeasurable.map_map_of_aemeasurable hg.aemeasurable hmeas, hlaw,
+    Measure.map_map hg (zHat.continuous.measurable.prodMk hΦ.continuous.measurable), ketLaw,
+    Measure.map_map (measurable_pi_iff.2 fun j => measurable_pi_apply (N.col j)) hΦ.continuous.measurable]
+  rfl
+
 /-- Rem 2.6.11's vector half [TP4b:1244-1246, 4413-4423] with the initial scalars Õ(n^-1/2) in every Lᵖ
     [TP4b:4420-4421]: the law of the executed vectors of a PL Def 2.6.1 program on Setup 2.6.3 draws is within
     Õ(n^-1/2) of n iid copies of the joint law of any Def 2.6.5 kets, in W_q for the distance √⟨‖x_α − y_α‖²⟩_α.
     (+) every finite real q ≥ 1, not only W₂; Avg feedback, any coupling of scalars and draw. (=) Õ is n^(-1/2+ε)
     for every ε > 0; the kets are any solution of the clauses at c̊, on any probability space. (−) the initial Õ is
-    read in Lᵖ (as for the scalars); Setup 2.6.4 is not covered. -/
+    read in Lᵖ (as for the scalars); Setup 2.6.4 only for staged programs
+    (`nexort_vector_wasserstein_nongaussian`). -/
 theorem nexort_vector_wasserstein {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ} (N : Nexort M V d a b)
     (hN : N.PL) (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
     (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) {v : Fin b → ℝ} (hv : (N.hist hN).KetLimit c₀ v)
@@ -339,23 +358,10 @@ theorem nexort_vector_wasserstein {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin
       (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
       (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0) := by
   obtain rfl := (ScalarHistory.ketLimit_iff c₀ _ v).1 hv
-  obtain ⟨zHat, -, huniq⟩ := (nexort_ket_law.{_, 0} (N.prog hN) ((N.hist hN).limit c₀) a).1
-  obtain ⟨hlaw, hmeas, -⟩ := huniq ρ zh Z H hk
-  have hΦ : Outer.CoordPL ((N.prog hN).encoded.ketRow ((N.hist hN).limit c₀) a a) :=
-    (Outer.frRows_good (kernPL_at (N.prog hN).encoded _) le_rfl).1
-  let g : (Fin a → ℝ) × (Fin (a + a) → ℝ) → Fin a → ℝ := fun x j => x.2 (N.col j)
-  have hg : Measurable g := measurable_pi_iff.2 fun j => (measurable_pi_apply (N.col j)).comp measurable_snd
-  have hρ : ρ.map (fun ω j => Fin.append (Z ω) (H ω) (N.col j)) =
-      (ketLaw (N.prog hN).encoded ((N.hist hN).limit c₀) a).map fun u j => u (N.col j) := by
-    rw [show (fun ω j => Fin.append (Z ω) (H ω) (N.col j)) = g ∘ fun ω => (zh ω, Fin.append (Z ω) (H ω)) from rfl,
-      ← AEMeasurable.map_map_of_aemeasurable hg.aemeasurable hmeas, hlaw,
-      Measure.map_map hg (zHat.continuous.measurable.prodMk hΦ.continuous.measurable), ketLaw,
-      Measure.map_map (measurable_pi_iff.2 fun j => measurable_pi_apply (N.col j)) hΦ.continuous.measurable]
-    rfl
   have hvec (n : ℕ) (ω : S) : (N.exec (X n ω) (θ n ω)).1 =
       fun α j => (N.prog hN).rows a ((N.hist hN).eval (X n ω) (θ n ω)) (X n ω) α (N.col j) :=
     (Nexort.compile_exec N hN _ _).2
-  simp only [hvec, hρ]
+  simp only [hvec, Nexort.map_col_ket hN hk]
   exact rows_wasserstein (N.prog hN) a N.col hX (aemeasurable_history _ (fun n => (hX n).measurable) hm)
     (gaussian_history_lp_rate (N.hist hN) hX hm hθ) q hq ε hε
 

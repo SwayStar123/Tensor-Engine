@@ -218,15 +218,16 @@ theorem staged_prog (N : Nexort M V d a b) (h : N.PL) (hS : N.Staged) : OuterNG.
      only := fun _ hk _ _ _ hs => prog_only N h hk hs
      masked := fun _ _ h₁ h₂ => prog_reads N h hS h₂ h₁ }⟩
 
-/-- Referee F5's witness: a 2-layer MLP (h₁ = W₀x, h₂ = W₁ψ(x, h₁), an Avg of h₂) is staged, and so is its compiled
-    program. -/
-theorem mlp_staged (ψ : (Fin ((0 + 1) * 2 + d) → ℝ) → ℝ) :
-    let N := (((Nexort.init (M := 2) (V := 1) (d := d)).matMul 0 false 0).outer 0 ψ).matMul 1 false 2 |>.avg 3
-    N.Staged ∧ ∀ h : N.PL, OuterNG.Staged (N.prog h) 4 := by
-  intro N
-  have hS : N.Staged := by
-    simp [N, Staged, first, stop, flag]
-  exact ⟨hS, fun h => staged_prog N h hS⟩
+/-- A 2-layer MLP: h₁ = W₀x, h₂ = W₁ψ(x, h₁), then an Avg of h₂. -/
+def mlp (ψ : (Fin (2 + d) → ℝ) → ℝ) : Nexort 2 1 d 4 (d + 1) :=
+  (((Nexort.init.matMul 0 false 0).outer 0 ψ).matMul 1 false 2).avg 3
+
+/-- Referee F5's witness: the 2-layer MLP is staged, and so is its compiled program. -/
+theorem mlp_staged (ψ : (Fin (2 + d) → ℝ) → ℝ) :
+    (mlp ψ).Staged ∧ ∀ h : (mlp ψ).PL, OuterNG.Staged ((mlp ψ).prog h) 4 := by
+  have hS : (mlp ψ).Staged := by
+    simp [mlp, Staged, first, stop, flag]
+  exact ⟨hS, fun h => staged_prog _ h hS⟩
 
 end Nexort
 

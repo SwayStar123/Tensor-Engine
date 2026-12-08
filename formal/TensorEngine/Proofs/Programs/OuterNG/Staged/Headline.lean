@@ -1,0 +1,97 @@
+/- TP4b Rem 2.6.11's vector half on Setup 2.6.4 for staged Def 2.6.1 programs (task 136, G10 S7 §2.5): the tensor W_q
+   triangle through the rows at the scalars' limit c*, on the same non-Gaussian draw (`rows_scalar_lp_rate`), on a
+   Gaussian draw (`nongaussian_rows_wasserstein`) and against the kets (`rows_wasserstein`). -/
+import TensorEngine.Proofs.Programs.OuterNG.Gluing
+import TensorEngine.Proofs.Programs.OuterNG.Staged.Coupling
+import TensorEngine.Proofs.Programs.OuterNG.Staged.Nexort
+
+open MeasureTheory Filter Topology
+open scoped ENNReal
+
+noncomputable section
+
+namespace TensorEngine.Programs.OuterNG
+
+open OuterAS OuterRate
+
+variable {M V d : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
+    {X : ∀ n, S → PrimitiveDraw M V n}
+
+/-- Rem 2.6.11's vector half [TP4b:1244-1246, 4413-4423] on Setup 2.6.4 [TP4b:1073-1090]: as
+    `nexort_vector_wasserstein` (same (+) and (=), initial Õ in Lᵖ), for polynomially smooth staged programs on
+    non-Gaussian draws. (−) staged only (`Nexort.Staged`): no matrix reused on its own outputs, used in both
+    orientations, tied, or in a backward pass (tp4b 9a#31). -/
+theorem nexort_vector_wasserstein_nongaussian {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ}
+    (N : Nexort M V d a b) (hS : N.Smooth) (hT : N.Staged) (E : EntryLaws M)
+    (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
+    (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) {v : Fin b → ℝ} (hv : (N.hist hS.pl).KetLimit c₀ v)
+    {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ] {zh Z H : Ω → Fin a → ℝ}
+    (hk : (N.prog hS.pl).KetClauses v ρ zh Z H) (q : ℝ) (hq : 1 ≤ q) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
+      (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
+      (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0) := by
+  obtain rfl := (ScalarHistory.ketLimit_iff c₀ _ v).1 hv
+  let P := N.prog hS.pl
+  let c := (N.hist hS.pl).limit c₀
+  have hP : Staged P a := Nexort.staged_prog N hS.pl hT
+  have hvec (n : ℕ) (ω : S) : (N.exec (X n ω) (θ n ω)).1 =
+      fun α j => P.rows a ((N.hist hS.pl).eval (X n ω) (θ n ω)) (X n ω) α (N.col j) :=
+    (Nexort.compile_exec N hS.pl _ _).2
+  simp only [hvec, Nexort.map_col_ket hS.pl hk]
+  have hsel (n : ℕ) : Measurable fun x : PrimitiveDraw M V n => fun α j => P.rows a c x α (N.col j) :=
+    measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun j =>
+      (measurable_pi_apply (N.col j)).comp ((measurable_pi_apply α).comp (measurable_rows P a c n))
+  have hmc := aemeasurable_history (N.hist hS.pl) (fun n => (hX n).measurable) hm
+  -- Leg R1: on the same draw, rows at the fed-back scalars against rows at c.
+  have h₁ := (lpRootRate_iff.1 (rows_scalar_lp_rate hP hX
+    (nongaussian_history_lp_rate E (N.hist hS.pl) hX hm (N.hist_smooth hS hS.pl) hθ) hmc)).tensorWasserstein
+    (A := fun n ω => P.rows a ((N.hist hS.pl).eval (X n ω) (θ n ω)) (X n ω)) (B := fun n ω => P.rows a c (X n ω))
+    (fun n => (measurable_primitive_rows P a n).comp_aemeasurable ((hX n).aemeasurable.prodMk (hmc n)))
+    (fun n => (measurable_rows P a c n).comp_aemeasurable (hX n).aemeasurable) N.col hq hε
+  -- The Gaussian leg: Setup 2.6.3 draws at the fixed scalars c, one width per coordinate of the product space.
+  have hG (n : ℕ) := measurePreserving_eval_infinitePi (fun n => primitiveLaw M V n) n
+  have h₃ := rows_wasserstein P a N.col (X := fun n (x : ∀ n, PrimitiveDraw M V n) => x n) (θ := fun _ _ => c)
+    (c₀ := c) hG (fun _ => aemeasurable_const)
+    (lpRootRate_iff.2 (by simpa only [sub_self, norm_zero] using OTilde.zero)) q hq ε hε
+  have e₁ (n : ℕ) : (μ.map fun ω α j => P.rows a c (X n ω) α (N.col j)) =
+      (drawLaw E V n).map fun x α j => P.rows a c x α (N.col j) := by
+    rw [← (hX n).map_eq, Measure.map_map (hsel n) (hX n).measurable]
+    rfl
+  have e₃ (n : ℕ) : ((Measure.infinitePi fun n => primitiveLaw M V n).map fun x α j => P.rows a c (x n) α (N.col j)) =
+      (primitiveLaw M V n).map fun x α j => P.rows a c x α (N.col j) := by
+    rw [← (hG n).map_eq, Measure.map_map (hsel n) (hG n).measurable]
+    rfl
+  beta_reduce at h₁ h₃
+  simp only [e₁] at h₁
+  simp only [e₃] at h₃
+  have hlim := (h₁.add (nongaussian_rows_wasserstein hP E c N.col hq hε)).add h₃
+  rw [add_zero, add_zero] at hlim
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim (fun _ => zero_le) fun n => ?_
+  rw [← mul_add, ← mul_add]
+  exact mul_le_mul_right ((tensorWasserstein_triangle hq _ _ _).trans
+    (add_le_add_left (tensorWasserstein_triangle hq _ _ _) _)) _
+
+/-- The 2-layer MLP h₁ = W₀x, h₂ = W₁ tanh(h₁), Avg h₂ (`Nexort.mlp`). -/
+def tanhMlp : Nexort 2 1 0 4 1 :=
+  Nexort.mlp fun u => Real.tanh (u 1)
+
+/-- Referee F5's witness: the 2-layer tanh MLP (two matrices, an OuterNonlin, an Avg) is polynomially smooth and
+    staged, and on independent sign matrices its executed vectors are within Õ(n^-1/2) of n iid Lean kets
+    in every tensor W_q. -/
+theorem nexort_vector_wasserstein_nongaussian_witness :
+    tanhMlp.Smooth ∧ tanhMlp.Staged ∧ ∀ (h : tanhMlp.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+      Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
+        ((Measure.infinitePi fun n => drawLaw (rademacherEntries 2) 1 n).map fun x => (tanhMlp.exec (x n) 0).1)
+        (Measure.pi fun _ : Fin n => (ketLaw (tanhMlp.prog h).encoded ((tanhMlp.hist h).limit 0) 4).map
+          fun u j => u (tanhMlp.col j))) atTop (𝓝 0) := by
+  have hS : tanhMlp.Smooth := ⟨trivial, Univ.polySmooth_comp_coord Univ.contDiff_tanh Univ.iteratedDeriv_tanh_bound 1⟩
+  have hT : tanhMlp.Staged := (Nexort.mlp_staged _).1
+  refine ⟨hS, hT, fun h q hq ε hε => ?_⟩
+  obtain ⟨zHat, hk, -⟩ := (nexort_ket_law.{0, 0} (tanhMlp.prog h) ((tanhMlp.hist h).limit 0) 4).1
+  rw [← Nexort.map_col_ket h hk]
+  exact nexort_vector_wasserstein_nongaussian _ hS hT (rademacherEntries 2)
+    (X := fun n (x : ∀ n, PrimitiveDraw 2 1 n) => x n) (θ := fun _ _ => 0) (c₀ := 0) (fun n => measurePreserving_eval_infinitePi _ n) (fun _ => aemeasurable_const)
+    (lpRootRate_iff.2 (by simpa only [sub_self, norm_zero] using OTilde.zero))
+    ((ScalarHistory.ketLimit_iff 0 _ _).2 rfl) (stdPi 4) hk q hq ε hε
+
+end TensorEngine.Programs.OuterNG

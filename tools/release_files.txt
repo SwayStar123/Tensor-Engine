@@ -1970,11 +1970,11 @@ formal/TensorEngine/Proofs/Programs/OuterNG/Setup.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Adapted.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Coupling.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Defs.lean
+formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Headline.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/History.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Moments.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Nexort.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Pathwise.lean
-formal/TensorEngine/Proofs/Programs/OuterNG/Swap.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Swap/Chain.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Swap/Complete.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Swap/Mixture.lean

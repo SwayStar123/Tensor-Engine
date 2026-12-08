@@ -17,10 +17,7 @@ name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
          "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
-         "TensorEngine.Rules.Protocol",
-         # Lemma packages of the staged-program vector rate (task 136), awaiting their consumer.
-         "TensorEngine.Proofs.Programs.OuterNG.Swap", "TensorEngine.Proofs.Programs.OuterNG.Staged.Coupling",
-         "TensorEngine.Proofs.Programs.OuterNG.Staged.Nexort"]
+         "TensorEngine.Rules.Protocol"]
 
 # The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
 # `Axioms.LrTransferTwoStepCert`, from `Claim.library`). Not a default target: `TensorEngine` does not import it.

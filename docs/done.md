@@ -2411,3 +2411,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **R3 G10 (2026-12-08).** Rem 2.6.11's population W_q rate under an L^p initial rate on Setup 2.6.3 for PL programs'
   scalars (`nexort_pl_wasserstein`) and vectors against iid kets (`nexort_vector_wasserstein`); vectors on Setup 2.6.4
   stay open. The OuterRate chain is generic in a rate ideal of any order (`Rate.RateIdeal I k`, bundled as `TailIdeal`).
+- **R3 G10 non-Gaussian vectors (2026-12-08).** Rem 2.6.11's vector half on Setup 2.6.4 for staged programs
+  (`nexort_vector_wasserstein_nongaussian`, Rademacher MLP witness): Theorem S (`nongaussian_rows_wasserstein`) by
+  Lemma AB's swap chain (`swapCouple_lp`), glued by the W_q triangle. Open: non-staged programs (tp4b 9a#31).

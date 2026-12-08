@@ -5,7 +5,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Outer.lean`; proo
 Wasserstein convergence. P74 gives Gaussian coupled-row rates. A quantization floor bounds empirical W_q below.
 Thm 2.6.10's scalar conclusions hold with Avg feedback: a.s. and the a.s. root rate in both setups, every
 finite real L^p (p ≥ 1) in Setup 2.6.4. Rem 2.6.11's W_q rate holds for smooth-kernel scalars under an L^p initial
-rate and fails under the a.s. one. Lemmas 4.9.2-3's partial bounds hold with Avg feedback, initial scalars fixed.
+rate and fails under the a.s. one; for vectors it holds on Setup 2.6.3, and on 2.6.4 for staged programs.
+Lemmas 4.9.2-3's partial bounds hold with Avg feedback, initial scalars fixed.
 No rule consumes these claims.
 """
 from __future__ import annotations
@@ -14,7 +15,7 @@ from .core import Claim, claim_exports
 
 AREA = "Outer"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterNG.Rademacher",
-                                 "TensorEngine.Proofs.Programs.OuterNG.PLWasserstein",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Staged.Headline",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
@@ -987,7 +988,8 @@ NEXORT_VECTOR_WASSERSTEIN = Claim(
         "the kets' joint law (each vector's G-var or register ket, `Nexort.col`) in W_q for the metric "
         "√⟨‖x_α − y_α‖²⟩_α (`tensorWasserstein`), for every finite real q ≥ 1. Differences: (+) every W_q, not only "
         "W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (−) the "
-        "initial Õ is read in L^p (as for the scalars); (−) Setup 2.6.4 is not covered."),
+        "initial Õ is read in L^p (as for the scalars); (−) Setup 2.6.4 only for staged programs "
+        "(nexort_vector_wasserstein_nongaussian)."),
     terms=(),
     lean_identity=f"""
 {_PL_GIVEN}
@@ -996,6 +998,70 @@ NEXORT_VECTOR_WASSERSTEIN = Claim(
         Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
           (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
           (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
+""",
+)
+
+_STAGED = (
+    "staged programs (`Nexort.Staged`): each matrix is used by consecutive MatMuls (Avgs may interleave), in one "
+    "orientation, on vectors computed before its first use. This excludes a matrix reused on its own outputs, both "
+    "orientations of one matrix, tied weights and backward passes (tp4b 9a#31)")
+
+NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN = Claim(
+    name="nexort_vector_wasserstein_nongaussian",
+    used_by="No rule consumes this claim",
+    statement=(
+        "nexort_vector_wasserstein on Setup 2.6.4 [TP4b:1073-1090] (TP4b Rem 2.6.11's vector half [TP4b:1244-1246] "
+        "in its Wasserstein reading [TP4b:4413-4423], Õ read in every L^p [TP4b:4420-4421]), for " + _STAGED + ". "
+        "For a staged Def 2.6.1 program with polynomially smooth kernels (Avg feedback included) on Setup 2.6.4 draws "
+        "(independent standardized matrix entries with width-uniform moments, `EntryLaws`, `drawLaw`) under any "
+        "coupling of the widths, with a.e.-measurable initial scalars Õ(n^-1/2) around c₀, any v satisfying Def "
+        "2.6.5's clauses at c₀ (`KetLimit`) and any hats and kets ẑ, Z, H satisfying the clauses of the compiled "
+        "program at v on any probability space (`KetClauses`), the law of the n × a array of executed vectors is "
+        "within Õ(n^-1/2) of n iid copies of the kets' joint law (`Nexort.col`) in W_q for the metric "
+        "√⟨‖x_α − y_α‖²⟩_α (`tensorWasserstein`), for every finite real q ≥ 1. TP4b does not prove it: its vector "
+        "sentence cites Lemma 4.8.2, stated for Gaussian matrices (tp4b 9a#31). Proof: the W_q triangle through the "
+        "rows at the scalars' limit c*: rows at the fed-back scalars against rows at c* on the same draw "
+        "(`rows_scalar_lp_rate`); Theorem S at c* (`nongaussian_rows_wasserstein`: each matrix row, in its run's "
+        "orientation, is replaced by an exactly Gaussian row through a rank-one quantile swap chain and an exact "
+        "Gaussian completion, `swapCouple_lp`); the Gaussian rate at c* (`rows_wasserstein`). Differences: (+) every "
+        "W_q, not only W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (=) "
+        "polynomially smooth kernels, Setup 2.6.4's own (4*); (−) the initial Õ is read in L^p (as for the scalars); "
+        "(−) staged programs only (non-vacuous: nexort_vector_wasserstein_nongaussian_witness)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [IsProbabilityMeasure μ]
+    {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}} {{a b : ℕ}}
+    (N : Programs.OuterNG.Nexort M V d a b) (hS : N.Smooth), N.Staged → ∀ (E : Programs.OuterNG.EntryLaws M),
+    {_NG_GIVEN_LAW} → (∀ n, AEMeasurable (θ n) μ) → {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) →
+    ∀ {{v : Fin b → ℝ}}, (N.hist hS.pl).KetLimit c₀ v →
+      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ] {{zh Z H : Ω → Fin a → ℝ}},
+      (N.prog hS.pl).KetClauses v ρ zh Z H → ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+        Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+          (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
+          (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
+""",
+)
+
+_TANH_MLP = "Programs.OuterNG.tanhMlp"
+
+NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_WITNESS = Claim(
+    name="nexort_vector_wasserstein_nongaussian_witness",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Non-vacuity of nexort_vector_wasserstein_nongaussian: the 2-layer MLP h₁ = W₀x, h₂ = W₁ tanh(h₁), Avg(h₂) "
+        "(`tanhMlp`: two distinct matrices, an OuterNonlin, an Avg; one Gaussian input vector) is polynomially "
+        "smooth and staged, and with independent Rademacher sign entries (`rademacherEntries`) on the product of the "
+        "width laws its executed vectors are within Õ(n^-1/2) of n iid copies of Lean's ket law (`ketLaw`) in the "
+        "tensor W_q for every finite real q ≥ 1."),
+    terms=(),
+    lean_identity=f"""
+{_TANH_MLP}.Smooth ∧ {_TANH_MLP}.Staged ∧ ∀ (h : {_TANH_MLP}.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+  Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+    ((Measure.infinitePi fun n => Programs.OuterNG.drawLaw (Programs.OuterNG.rademacherEntries 2) 1 n).map
+      fun x => ({_TANH_MLP}.exec (x n) 0).1)
+    (Measure.pi fun _ : Fin n =>
+      (Programs.OuterRate.ketLaw ({_TANH_MLP}.prog h).encoded (({_TANH_MLP}.hist h).limit 0) 4).map
+        fun u j => u ({_TANH_MLP}.col j))) atTop (𝓝 0)
 """,
 )
 
@@ -1115,6 +1181,7 @@ CLAIMS: tuple[Claim, ...] = (
     NEXORT_KET_LAW,
     NEXORT_WASSERSTEIN_WITNESS, NEXORT_SCALAR_WASSERSTEIN, NEXORT_PL_WASSERSTEIN, NEXORT_VECTOR_WASSERSTEIN,
     NEXORT_SCALAR_PARTIALS, NEXORT_SCALAR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS,
+    NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN, NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_WITNESS,
 )
 
 __all__ = claim_exports(globals())
