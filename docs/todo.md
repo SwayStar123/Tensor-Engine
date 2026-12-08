@@ -442,8 +442,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reaches of llama's stream change, vs (−0.0017, 0) at one) and held the decayed means at the old design (8 × 128
     uses); task 125's design puts every reaching crossover below width 128 and certifies d⊙K ∩ K = {0} per row
     (`design.certificate`), so the gap is the decay test's seeds, not its null. A 136.7 s `polar_support` run certified
-    no departure at numerical D² 6476 vs threshold 11.39. Path composition (task 126) does not close it:
-    every mixed-reach pair has a nonzero second difference (`tests/test_stream_reaches_compose.py`). Certificate exhaustion is inside the level since the
+    no departure at numerical D² 6476 vs threshold 11.39. Path composition (task 126) does not close it at width 128
+    (every mixed-reach pair non-additive, `tests/test_stream_reaches_compose.py`); the width trend (~n^-0.4) is open. Certificate exhaustion is inside the level since the
     screen reads a certified outer wedge (change log 2026-11-11, outer wedge); it costs power only (four tied reaches
     of integer exponents: a row at exact T± 108, threshold 5.1, undetermined). Both readings are ad hoc runs (no
     script) on the old per-draw certificate; re-check on `coord.family_slopes` (change log 2026-11-15).
@@ -728,22 +728,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Rescue queue (unlanded PRs, triaged 2026-12-07).** Finished work that never landed; port each by hand onto
-  master (the code moved). Each item's port plan and master-failing test are in PR #634's body. Soundness first:
-  - #301: `measurable.independent_of_weight` / `symmetric_input` lack a grown check (a zero-init bias decides
-    independence).
-  - #313: `add_forward` / `residual_forward` read without a use-site premise; a stream start read after its block.
-  - #318, then #321: init coherence reads width growth only (`provenance.grows`); rotated operands certified.
-  - #330: a keymask hiding a self-contraction's diagonal is read exact.
-  - #319: Muon's capture entails attained step magnitude (claim-based entailment).
-  - #322, then #332: one copy-sum reading (slice flip, matrix prefixes, bound refusals); group members, span rank.
-  - #328: base betas / eps on the optimizer (`adam_clock_bound` unreachable on the shipped path).
-  - #326: EXACT claims' upper-only rows (or master's typing plan below), sde / rounding / lerp premises.
-  - O6 credit: #262, #274, #278, #292, #310, #327 (claims, Lean, regenerate, rerun goldens: #484 moved attainment).
-  - #314 (Lean forward split), #315 (routed first step), #320 (clamped L2 first step, per-use refusals), then #347
-    (mHC lost directions; reconcile with #320's `Stat.direction`) and #317 (latent interval).
-  - #335 (limit-test tolerance on `tests/bands.py`), cl-revive-203 (Muon Frobenius bound), cl-revive-232 (research
-    Lean, read by no rule).
+- **Rescue queue: unlanded PRs, triaged 2026-12-07.** Port by hand; plans and master-failing tests in PR #634's body.
+  Soundness first:
+  - #301: grown check for independence and symmetric-input reads.
+  - #313: use-site premise for add / residual forward reads.
+  - #318, then #321: init coherence beyond width growth; rotated operands.
+  - #330: a keymask hiding a self-contraction's diagonal.
+  - #319: Muon capture entails attained step magnitude.
+  - #322, then #332: one copy-sum reading; group members and span rank.
+  - #328: base betas and eps on the optimizer.
+  - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
+  - #262, #274, #278, #292, #310, #327: O6 claim credit.
+  - #314: Lean forward split.
+  - #315: routed first step.
+  - #320: clamped L2 first step, per-use refusals.
+  - #347: mHC lost directions, after #320.
+  - #317: latent interval.
+  - #335: limit-test tolerance on `tests/bands.py`.
+  - cl-revive-203: Muon Frobenius bound.
+  - cl-revive-232: research Lean, read by no rule.
 
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).

@@ -2154,28 +2154,17 @@ d ln g / d ln D is not graph-determined, and loss or noise-growth power laws do 
 
 ## 2026-11-18 — Trained normalised-stream transport is refuted as stated (P55)
 
-Astra Theorem 2 (`pro-answers`, `results/codex62/p55/gpt-6.2-astra.md`; referee `cl-verify-codex62-p55`,
-`verify/codex62_p55.md`) refutes the trained clause of `NORMALIZED_STREAM_TRANSPORT`. The readout and loss are fixed
-before the init and the loss reads the output only, as P55 required; the loss derivatives grow like n¹⁰, which P55
-allowed. One Adam step, a C³ activation (astra's φ, not every smooth one) and five inputs within O(1/n) of each other
-(a fourth difference of output cotangents isolates one row) give S ≳ √n and V ≳ n with probability bounded below. At
-astra's literal constants the width threshold is ~10¹⁹⁰. The referee checked the mechanism in 320-bit arithmetic
-(isolated row, steering, n-free forward-event rate; with a larger amplitude and c = 1/2, L = 4, S ~ √n and V ~ n over
-n = 64–4096). At the theorem's own constants no finite width shows the growth.
-- **Counterexample still applies:** loss derivatives bounded uniformly in width with ε_A = 0 (sign step); ε_A > 0
-  with a readout growing in width.
-- **Does not apply:** separated inputs; ε_A > 0 with an output gradient bounded and Lipschitz uniformly in width.
-  P55b (refereed 2026-11-19, `pro-answers` `verify/p55b.md`) shows the second does not suffice either: only
-  g_n/ε_A matters, since Adam is invariant under scaling the loss and ε together (ε_A = 1 and a Lipschitz-0 linear
-  loss grown in width still fail). The P55 retry's Theorem 15 (`verify/p55-retry.md`) is a second, cleaner
-  refutation (explicit readout, linear loss, ε_A = 0); it too needs inputs within O(1/n).
-- **Sufficient, near init only:** tN·g_n/ε_A small at P55b's rates (lazy regime). The engine's ε rule puts
-  maximal-update training outside it, so there is no a-priori certificate there; separated inputs alone are open.
-- **Still proved:** Z ≤ exp(S + 8(1+D_a)²V); for ReLU at a fixed floor V is tight jointly in width and depth,
-  |S| ≤ √(L·V), so Z is tight in width at each fixed depth L ≥ 16(1+D_a)².
+**Claim.** The trained clause of `NORMALIZED_STREAM_TRANSPORT` fails asymptotically: one Adam step, a specific C³
+activation, a readout and loss fixed before the init, and inputs within O(1/n) of each other give S ≳ √n, V ≳ n with
+probability bounded below in n.
 
-The engine's depth-free step at α = ½ still rests on the stated assumption, now with no a-priori certificate for
-feature learning.
+**Evidence.** Astra Theorem 2 (`results/codex62/p55/gpt-6.2-astra.md`), refereed (`verify/codex62_p55.md`). At the
+proof's constants the width threshold is ~10¹⁹⁰. The referee checked the mechanism at larger constants in 320-bit
+arithmetic (S ~ √n, V ~ n over n = 64–4096). P55b (`verify/p55b.md`): only g_n/ε_A matters (g_n the largest
+tangential output gradient), so a width-uniform Lipschitz output gradient is no premise. Sufficient only near init
+(tN·g_n/ε_A small), which the engine's ε rule leaves. Z ≤ exp(S + 8(1+D_a)²V) still holds.
+
+**Open.** Whether separated inputs suffice.
 
 ## 2026-11-18 — The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime
 
@@ -3327,18 +3316,17 @@ The former 128-per-unit cutoff is removed. `compare` retains the diagnostic stat
 is `unresolved (particle_noise_uncalibrated: ...)`. Regressions: `test_particle_noise_calls_remain_unresolved_without_a_remainder_bound`
 and `test_a_positive_limit_term_with_two_count_bias_is_not_certified_as_noise`. No new measurements were run locally.
 
-## 2026-11-11 — A transformer block's crossover reaches all compose: path composition leaves the 1a.1 family unchanged
+## 2026-11-11 — Llama's stream reaches are non-additive at width 128; the width trend is open
 
-Task 126. A seed-count analysis read Llama's stream reaches as serial chains (wv→wo, w1→w2, w3→w2) with parallel
-attention and MLP writes and estimated a wedge 880× narrower (ad hoc, pre-#238; not in a test). Measured by
-`tests/test_stream_reaches_compose.py` (shipped Llama, one block, AdamW, other parameters restored after each step;
-width 128 (`widths[0]`), task 125's 1 × 32 design): the second difference D({a,b}) − D({a}) − D({b}) of the block output's
-change, relative to D({a,b}), is nonzero for all 10 pairs of the stream row's 5 mixed reaches, minimum 1.2e-2 at one
-step (wo·w2) and 0.22 at ten (the gate's steps). So no pairwise factorisation drops an atom, and `PATH_MIX`'s products
-stay.
+**Claim.** At width 128 every pair of the 5 mixed reaches of Llama's block output is non-additive, so `PATH_MIX`'s
+products stay for gate 1a.1 at that width (task 126).
 
-Open: the across-sublayer second difference falls with width (about n^-0.4, ad hoc, pre-#238), a width-dependent Gram
-outside `PATH_MIX`'s model.
+**Evidence.** `tests/test_stream_reaches_compose.py` (shipped Llama, one block, AdamW, one seed, task 125's 1 × 32
+design): the second difference D({a,b}) − D({a}) − D({b}) relative to D({a,b}) is at least 1.2e-2 at one step (wo·w2)
+and 0.22 at ten; the same pipeline reads ≤ 1e-15 on a pair additive by construction.
+
+**Open.** The second difference falls with width (about n^-0.4, ad hoc, pre-#238); whether it stays above the gate's
+detection scale at the widths gate 1a.1 uses is unmeasured.
 
 ## 2026-11-11 — The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term
 
