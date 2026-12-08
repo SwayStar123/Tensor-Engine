@@ -173,15 +173,16 @@ def test_a_loss_on_a_stream_start_is_its_final_stream():
 
 
 def test_executed_holds_no_graph_alive():
-    """`Graph.executed` caches only whether it copies: a graph with no late read is collected once dropped."""
+    """`Graph.executed` caches only whether it copies: a graph is collected once dropped, whether or not it copied."""
     import gc
     import weakref
-    g = _stream_loss(False)
-    assert g.executed() is g
-    alive = weakref.ref(g)
-    del g
-    gc.collect()
-    assert alive() is None
+    for late in (False, True):
+        g = _stream_loss(late)
+        assert (g.executed() is g) is not late
+        alive = weakref.ref(g)
+        del g
+        gc.collect()
+        assert alive() is None, late
 
 
 def test_executed_reads_the_graph_as_it_is_now():
@@ -270,6 +271,7 @@ def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
     from fractions import Fraction
     from tensor_engine import Mono
     from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    from tensor_engine.bounds import UPPER
     from tensor_engine.calculus import SGD
     from tensor_engine.graph import Graph
     from tensor_engine.objectives import CROSS_ENTROPY
@@ -283,7 +285,12 @@ def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
     assert d.forward["W1"].le(d.delta["W1"]) and not d.delta["W1"].le(d.forward["W1"]), (d.forward, d.delta)
     checks = conformance(g, SGD, "width", derivation=d, ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=16, gradient_scale="init")
-    assert {("forward", "W2"), ("delta", "W2")} <= {(c.quantity, c.name) for c in checks}
+    rows = {(c.quantity, c.name): c for c in checks}
+    # W2's delta passes as the derivation's upper bound, not inside the two-sided allowance
+    assert rows["delta", "W2"].side == UPPER and rows["forward", "W2"].side is None
+    # h's growth over its forward (n^1) is gated two-sided: W1's delta at the engine's 0, its forward at -1
+    assert rows["delta", "W1"].side is None and rows["forward", "W1"].side is None
+    assert rows["delta", "W1"].engine - rows["forward", "W1"].engine == 1
     assert off(checks, MLP_SIZES) == []
 
 

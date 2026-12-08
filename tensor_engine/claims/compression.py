@@ -227,7 +227,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
                "RMS is at least the diagonals' geometric mean times |C_qk|, C the normalised Gram. A lookup with "
                "i.i.d. entries, E W^2 = sigma^2: (2) distinct ids, mean 0: E[S_tt] = factor m^2 d sigma^2, "
                "E[S_qk^2] = E[S_qq] E[S_kk] / d; (3) one id, E W^4 = mu4: E[S_qk^2] = factor^2 m^4 (d mu4 + d (d - 1) "
-               "sigma^4) = E[S_qq]^2 (1 + (kappa - 1) / d) with E[S_qq] as in (2). Stated, not proved "
+               "sigma^4) = factor^2 m^4 d^2 sigma^4 (1 + (kappa - 1) / d), kappa = mu4 / sigma^4. Stated, not proved "
                "(provenance.GRAM_ACROSS_POSITIONS): the pair-averaged P the engine reads, Theta(1) for a dense "
                "input's Gram, Theta(pi + 1/d) for ids colliding with chance pi. Upper side: Cauchy-Schwarz "
                "(contract_self_diagonal). Exponent reading x + overlap (`overlap.gram`), a lower bound, exact for a "
