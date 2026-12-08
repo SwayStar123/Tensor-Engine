@@ -560,6 +560,7 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     from . import onset                     # cycle: onset reads provenance
     from .primitives import of              # cycle: the primitives import provenance
     from .roles import blocks
+    graph = graph.executed()                # a stream start read after its block is its final stream
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
     streams = blocks(graph)
     local = {name: local_sources(graph, block) for name, block in streams.items()}
@@ -905,7 +906,11 @@ GRAM_ACROSS_POSITIONS = Stated(
     "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
     "values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
-    "and it omits the score-value covariance")
+    "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
+    "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) "
+    "for ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
+    "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table)",
+    consequence=("keymask_hidden_diagonal",))
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -983,6 +988,7 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
     from . import measurable        # cycle: measurable reads provenance
     from .primitives import of
+    graph = graph.executed()                # a stream start read after its block is its final stream
     prov = init_provenance(graph, init)
     facts = measurable.analyse(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs

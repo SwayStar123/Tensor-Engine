@@ -88,6 +88,7 @@ BRIDGES = {
     'independent_update_action': 'rule',
     'key_position_null': 'undeclared',
     'keymask_attending_counts': 'undeclared',
+    'keymask_hidden_diagonal': 'conditional',
     'keymask_restriction': 'rule',
     'keymask_visible_counts': 'undeclared',
     'kronecker_damping': 'undeclared',

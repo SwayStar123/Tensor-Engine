@@ -7,6 +7,10 @@ is a separate draw per layer: what the other layers wrote into the stream depend
 this layer's. Per tensor the analysis keeps
 
 * ``atoms``: the atoms it may depend on (a union over inputs: may-dependence); None means it may depend on all;
+* ``grown``: whether the rules read it at a size training grows from zero (exactly zero at init, carrying a zero-init
+  parameter's part, or downstream of one: claims.LINEAR_ZERO_INIT_GROWN): built from gradients through any weight
+  downstream, so its atoms at init say nothing of its dependence where it is read. A drawn weight's forward reads its
+  draw (its grown part is a change), so no drawn weight seeds it;
 * ``parity``: under each *certified flip* (negating a parameter drawn from a sign-symmetric law with a growing
   dimension: its law is unchanged and it is independent of every other atom) whether the tensor is exactly odd (-1),
   unknown (0) or invariant (absent), at every width (`Primitive.flip_parity`; `provenance.Parity` is the algebra);
@@ -33,6 +37,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import provenance
+from .checks import Passed
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
@@ -52,6 +57,7 @@ class Facts:
     uncorrelated: dict[str, frozenset[int]] = field(default_factory=dict)
     draws: frozenset[str] = frozenset()     # the random sign-symmetric draws (parameter names)
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
+    grown: set[str] = field(default_factory=set)
 
     def independent(self, t: Tensor, atom: str) -> bool:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
@@ -113,6 +119,7 @@ def _certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
 def _analyse(graph: Graph, init: dict) -> Facts:
     from . import onset
     from .roles import blocks
+    graph = graph.executed()                # a stream start read after its block is its final stream
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
     streams = blocks(graph)
@@ -151,11 +158,11 @@ def _unknown(flips: frozenset[str]) -> Parity:
 
 def _layers(facts: Facts, block, local: set[str]) -> tuple:
     """What the stream carries from its other layers: the block output's atoms with this layer's parameters renamed to
-    the other copies', its parity under the flips of the parameters every layer shares."""
+    the other copies', its parity under the flips of the parameters every layer shares, and whether it is grown."""
     name = block.output.name
     atoms = facts.atoms[name]
     atoms = None if atoms is None else frozenset(a + OTHER if a in local else a for a in atoms)
-    return atoms, Parity.of(facts.parity[name]).without(provenance.source_mask(local))
+    return atoms, Parity.of(facts.parity[name]).without(provenance.source_mask(local)), name in facts.grown
 
 
 def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset) -> Facts:
@@ -171,6 +178,9 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: di
         prim = of(op)
         own = None if op.param is None or values[op.param.name] is None else op.param.name   # its atom, if not known
         ins = [atoms[t.name] for t in op.inputs]
+        if zeros.get(name) or op.param is not None and op.param.name in zero or any(
+                t.name in facts.grown for t in op.inputs):
+            facts.grown.add(name)
         if zeros.get(name):                             # exactly zero: a function of nothing
             atoms[name], parity[name], sliced[name], uncorrelated[name] = frozenset(), Parity(), {}, frozenset()
         else:
@@ -184,7 +194,9 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: di
                                    ins, w, own is not None, odd)
             uncorrelated[name] = _uncorrelated(op, prim, sliced[name], sliced[op.inputs[0].name] if op.inputs else {})
         if name in written:                             # plus the other layers' writes: no entry flips alone
-            layers_atoms, layers_parity = written[name]
+            layers_atoms, layers_parity, layers_grown = written[name]
+            if layers_grown:
+                facts.grown.add(name)
             atoms[name] = None if atoms[name] is None or layers_atoms is None else atoms[name] | layers_atoms
             parity[name], sliced[name], uncorrelated[name] = par_merge(parity[name], layers_parity), {}, frozenset()
     return facts
@@ -301,8 +313,14 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
 
 
 def independent_of_weight(facts: Facts, op: Op) -> bool:
-    """A use's weight is a random draw its input is independent of: W x is exactly the CLT product."""
+    """A use's weight is a random draw its input is independent of at init: W x is exactly the CLT product there."""
     return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
+
+
+def independent_where_read(facts: Facts, op: Op) -> Passed:
+    """`independent_of_weight`, its input not grown (`Facts.grown`): a grown input is built through the weight's
+    transpose where the rules read it."""
+    return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
 
 
 def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
@@ -311,9 +329,10 @@ def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
     return axis in facts.uncorrelated[t.name]
 
 
-def symmetric_input(facts: Facts, op: Op) -> bool:
-    """The op's input is symmetric entry by entry (`Facts.symmetric`)."""
-    return facts.symmetric(op.inputs[0])
+def symmetric_input(facts: Facts, op: Op) -> Passed:
+    """The op's input is symmetric entry by entry (`Facts.symmetric`) and not grown: a grown part (a bias) may shift
+    it."""
+    return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])
 
 
 # ----- row floors at init (`primitives.base.floor_certificate`) -------------------------------------------------------
