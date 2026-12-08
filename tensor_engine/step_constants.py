@@ -10,7 +10,10 @@ carrying per-use factors (`Stat.gated`) is read conditioned on their fixed-size 
   `constants.cross_entropy_gradient_ms` for a cross-entropy, 4 (ms(y) + ms(targets)) for a squared error) back through
   each op's `StepRule.backward`; gradients of a tensor read by several ops add in mean square (their paths are
   uncorrelated at init). A feature slice's zero padding gives its gradient a per-coordinate scale fixed across uses
-  (`Stat.profile`), which the gradient law reads per row.
+  (`Stat.profile`), which the gradient law reads per row. A route's selection makes its members' gradients a
+  per-(member, use) factor times a signal (`Stat.member`, read on `route.routed_law`); a gradient carries one exactly
+  where `route.carried_selections` says, else the step refuses. A grouped weight's members are independent matrices of
+  one law (`GradientLaw.members`).
 * Parameter: each parameter use reports the law of its summed gradient (`GradientLaw`: G_ij = k Sum_u delta_ui x_uj over K
   uses, Gaussian given the forward values), and its transform (`Transform.first_step`) the first-order gain
   <G, T(G)> and the step size ||T(G)||_F per unit lr. A parameter on a normalised sphere takes steps of length lr
@@ -90,6 +93,23 @@ def sign_mean() -> float:
 
 GAUSSIAN_ROWS = "gaussian"
 SCALED_ROWS = "scaled gaussian"
+
+
+@dataclass(frozen=True)
+class Routed:
+    """A gradient a route's selection supports (`route.carried_selections`): per member of ``over`` and use, a factor
+    shared by the member's coordinates (zero where the member is not selected) times a signal independent of it, both in
+    the Stat's moments. ``factor``: that factor's kurtosis E r^4 / (E r^2)^2 and E|r| / sqrt(E r^2), which a sum over
+    a member's own coordinates keeps (`within_member`: a batched group's backward, a sum of paths that carry it); None:
+    not one factor (the scores' path). ``chain``: on the path from the route's scores to their ranking tensor, each op's
+    input gradient by its output's name, read on the route's law (`route.routed_law`); ``over`` None: a gradient on
+    that path a map over the members has spread off the selection. ``selected``: the fraction of (member, use) entries
+    the selection keeps (the exposure k / N; 1: spread), whose count over a parameter's uses `expected_l1` conditions
+    on."""
+    over: object                                        # graph.Dim, or None
+    factor: tuple[float, float] | None
+    chain: Mapping[str, "Stat"] = field(default_factory=dict)
+    selected: float = 1.0
 
 
 # a_j = B_2j (2^(1-2j) - 2) / (2j (2j - 1)): log(Gamma(s + 1/2) / (Gamma(s) sqrt(s))) ~ sum_j a_j s^(1-2j)
@@ -234,6 +254,8 @@ class Stat:
     # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
     # over its fixed axes (flattened), the same at every use; None: not conditioned
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+    # backward signals only: the route selection this gradient carries (`Routed`); None: dense
+    member: Routed | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self, key_source):
         if key_source is not None and self.key_uses is not None:
@@ -327,12 +349,23 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     (`haar_inv_width`), else Gaussian."""
     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
     out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
-                                        along=INDEPENDENT, profile=None, coupled=None, **UNPROJECTED))
+                                        along=INDEPENDENT, profile=None, coupled=None, member=None,
+                                        **UNPROJECTED))
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
          else haar_inv_width(g.inv_width, fan_in, orthogonal_rows))
     return replace(out, inv_width=w)
+
+
+def within_member(out: Stat, member: Routed) -> Stat:
+    """``out``, a Gaussian sum over one member's own coordinates of a routed gradient (`Routed`), times the member's
+    factor again: kurtosis 3 E r^4 / (E r^2)^2, mean absolute value sqrt(2 / pi) E|r| / sqrt(E r^2) of its RMS."""
+    if member.factor is None:
+        raise FirstStepRefused(f"a sum over the coordinates of a routed gradient that is not one factor per member of "
+                               f"{member.over.name} times a signal (the scores' path)")
+    kurt, abs_ratio = member.factor
+    return replace(out, kurt=3.0 * kurt, abs_mean=sign_mean() * abs_ratio * out.rms, member=member)
 
 
 def restrict_gradient(sc: "StepContext", g: Stat, f: Callable[[np.ndarray], np.ndarray], positions: int) -> Stat:
@@ -651,7 +684,8 @@ class GradientLaw:
     factor times the forward multiplier; ``delta``: the backward signal's statistics per use at the outputs; ``uses``: K;
     ``matrix``: whether the transform sees a rows x cols matrix (False: an elementwise vector parameter); ``x``: the
     input's statistics when it is a dense random tensor (None: a one-hot lookup or a constant); ``stored_std``: the stored
-    weight's init entry std (a normalised sphere's radius is ||W||_F = stored_std sqrt(numel))."""
+    weight's init entry std (a normalised sphere's radius is ||W||_F = stored_std sqrt(numel)). The law is one member's
+    (`members`)."""
     rows: int
     columns: tuple[Column, ...]
     multiplier: float
@@ -673,6 +707,9 @@ class GradientLaw:
     root: float | None = None
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
+    # how many independent, exchangeable matrices of this law the parameter stacks (a grouped weight's; the optimizer
+    # steps each on its own, `torch_optim.EngineOptimizer`), which `ParamStep` sums
+    members: int = 1
 
     def __post_init__(self):
         p = self.delta.profile
@@ -785,8 +822,24 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
-    root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)) if law.root is None else law.root
+    if law.root is not None and d.member is not None:
+        raise FirstStepRefused("a gradient law integrated over a per-use latent (`GradientLaw.root`) whose signal carries "
+                               "a route's selection (`Stat.member`): their joint root is not derived")
+    p = 1.0 if d.member is None else d.member.selected
+    root = masked_root(law.effective_uses, max(p * d.kurt * x.kurt / 3.0 - 1.0, 0.0), p) if law.root is None else law.root
     return rows * law.cols * k * c * d.rms * x.rms * root
+
+
+def masked_root(k: float, nu: float, p: float) -> float:
+    """E sqrt(Sum_{u <= k} m_u w_u) for k uses kept independently with probability p (a route's selection, `Routed`),
+    whose energies w have mean 1 over all uses and variance ``nu`` (over p^-2) among the kept: given the count M ~
+    Binomial(k, p) of kept uses, the Gamma-matched root of M of them (`gamma_root_var`), exactly averaged over M; for
+    p = 1, `gamma_root_var`. A non-integer k (correlated uses) is rounded for the count."""
+    if p >= 1.0:
+        return gamma_root_var(k, nu)
+    n = int(round(k))
+    pmf = np.exp(_log_binom_pmf(n, p))
+    return float(sum(pmf[m] * gamma_root_var(m, nu) for m in range(1, n + 1))) / math.sqrt(p)
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -876,6 +929,9 @@ class StepContext:
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     overridden_inputs: frozenset[str] = frozenset()      # graph inputs supplied through input_stats
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
+    forward: dict = field(default_factory=dict)         # tensor name -> its latest forward Stat (this layer's)
+    routes: dict = field(default_factory=dict)          # the routes' laws (`route.routed_law`) by route and scale
+    buffer: Callable | None = None                      # the fixed graph buffers at the current op's layer
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1028,6 +1084,10 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = 
     are drawn (signals rows x K and inputs cols x K: correlated, or few independent ones), else (G, None). Correlated draws require
     O((rows + cols) * K) memory; they never replace large-K correlations with independence. States `DRAWN_STEP` in the
     law's step context, except for a ``spectral`` read of a single rank-one pair (or none): its spectrum is exact."""
+    if getattr(law.delta.member, "over", None) is not None:
+        raise FirstStepRefused(f"a drawn first step of a gradient carrying a route's selection over "
+                               f"{law.delta.member.over.name}: the Gaussian draw misses its members' masks (a member's "
+                               "gradient has rank at most the positions routed to it)")
     a, b = _draw(law, rng)
     if law.context is not None and not (spectral and (a is None or a.shape[1] == 1)):
         law.context.state(DRAWN_STEP)
@@ -1393,12 +1453,12 @@ class ParamStep:
         """E <G, step> per unit base lr: the first-order loss decrease. On a normalised sphere the step is lr ||W||_F
         T(G) / ||T(G)||_F (its retraction only acts at second order)."""
         scale = self.law.radius / self.response.fro if self.sphere else 1.0
-        return self.lr * self.response.gain * scale
+        return self.law.members * self.lr * self.response.gain * scale
 
     @property
     def step_fro(self) -> float:
-        """||step||_F per unit base lr."""
-        return self.lr * (self.law.radius if self.sphere else self.response.fro)
+        """||step||_F per unit base lr (independent members add in square)."""
+        return math.sqrt(self.law.members) * self.lr * (self.law.radius if self.sphere else self.response.fro)
 
     @property
     def input_energy(self) -> float:
@@ -1520,7 +1580,7 @@ class StepConstants:
         coherent = sum(aligned[id(p)] * aligned[id(q)] * p.paired(q, lambda a, b: a.cross_factor(b, k) * min(
             a.logit_moment, b.logit_moment)) for p in mixed for q in mixed)
         own = [max(k * p.over_draws(lambda s: s.incoherent(v) * (s.coupling if s.spectral else 1.0))
-                   - (aligned[id(p)] ** 2 * p.over_draws(lambda s: s.shared_factor) * (v + 1) / p.law.rows
+                   - (aligned[id(p)] ** 2 * p.over_draws(lambda s: s.shared_factor) * (v + 1) / (p.law.rows * p.law.members)
                       if id(p) in aligned else 0.0), 0.0)
                for p in params]
         total = coherent + sum(own)
@@ -1691,6 +1751,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     sc.graph_inputs = inputs
+    sc.forward.update({t.name: stat for t, stat in inputs.items()})
     stats: list[Stat] = []
     rules_: list[StepRule] = []
     forward: dict[str, list[Stat]] = {}
@@ -1709,6 +1770,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         if correlated := [c for c in model.correlated.get(op.output.name, ()) if c.along not in reads]:
             raise FirstStepRefused(correlated[0].refusal("first-step constant"))  # the rules read independence
         factor = model.op_scale.get((op, layer), 1.0)
+        sc.buffer = lambda name, layer=layer: model.fixed_buffer(name, layer)
         if latent is not None and latent.executes(op, xs):
             rule, stat = latent.executed(op, xs, factor, sc)
         else:
@@ -1722,6 +1784,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
+        sc.forward[op.output.name] = stat
     classes = ctx.numel(instances[logits][0].output.dims)
     logit_stat = stats[logits]
     sc.loss_rows = sc.batch * (sc.seq_len if logit_stat.positions is None else logit_stat.positions)
@@ -1745,6 +1808,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     loss_ms = raw / rows ** 2
     seed = loss_stat(sc.uses_of(logit_stat))
     sc.loss_energy = classes * raw
+    routed = _routed_tensors(graph)
 
     def sweep(seed_stat: Stat) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
@@ -1757,8 +1821,9 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             totals.append(g)
             if g.rms == 0.0:
                 continue
-            for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
+            for x, i, gi in zip(op.inputs, ins, _backward(op, g, rules_[iid], sc)):
                 if i is not None:
+                    _check_routed(op, x, gi, routed)
                     grads[i].append(gi if rules_[iid].structured else
                                     replace(gi, along=None if structured(g.along) else INDEPENDENT, **UNPROJECTED))
         return totals[::-1]
@@ -1837,6 +1902,42 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
                             row=rule.row, **atoms))
     return rule, stat
+
+
+def _backward(op, g: Stat, rule: StepRule, sc: StepContext) -> Sequence[Stat]:
+    """The input gradients of ``op`` from its output's ``g``: on a route's scores path, the route's law's
+    (`Routed.chain`); else its rule's, a routed ``g`` only where its primitive maps one, a profiled ``g`` as its
+    primitive declares (`_profiled`)."""
+    from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
+    if g.member is not None and op.output.name in g.member.chain:
+        return (g.member.chain[op.output.name],)
+    if g.member is not None and not of(op).first_step_routed:
+        raise UnsupportedFirstStepError(op.kind, op, "its first-step rule declares no map of a gradient a route's "
+                                                     "selection supports (`Stat.member`, `Primitive.first_step_routed`)")
+    return rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)
+
+
+def _routed_tensors(graph) -> dict[int, object]:
+    """By tensor id, the route whose selection its gradient carries (`route.carried_selections`)."""
+    from .graph import Op
+    from .primitives.route import Route, carried_selections
+    out: dict[int, object] = {}
+    for over in {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}:
+        out.update({t: r for t, r in carried_selections(graph, over).items() if isinstance(r, Op)})
+    return out
+
+
+def _check_routed(op, x, g: Stat, routed: Mapping[int, object]) -> None:
+    """Refuse an input gradient whose `Stat.member` disagrees with the graph: a gradient a route's selection supports
+    carries it, any other none (a rule that does not map a routed gradient would read its masked moments as dense)."""
+    route = routed.get(id(x))
+    over, mine = None if route is None else route.inputs[0].dims[0], getattr(g.member, "over", None)
+    if g.rms > 0 and mine != over:
+        carries = "carries no route's selection" if over is None else f"carries the selection over {over.name}"
+        raise FirstStepRefused(f"{op.output.name} ({op.kind}): the gradient its first-step rule gives {x.name} "
+                               f"{'is dense' if mine is None else 'is routed'} (`Stat.member`), but {x.name}'s "
+                               f"{carries}: its rule does not map a routed gradient")
 
 
 def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:
@@ -1969,6 +2070,18 @@ def _merged_radial(parts: Sequence[Stat], energy: Sequence[float], total: float)
     return 1.0 - sum(e * (1.0 - p.radial) if p.projected else 0.0 for p, e in zip(parts, energy)) / total
 
 
+def _merged_routed(out: Stat, members: list) -> Stat:
+    """The sum of routed paths (`Routed`) that carry one factor per member and use, the same on every path: that factor
+    times their summed signals (`within_member`); any other mix (a dense path, the scores' path, two selections) is
+    refused."""
+    first = members[0]
+    if any(m is None or m.chain or m.factor is None or (m.over, m.factor, m.selected) !=
+           (first.over, first.factor, first.selected) for m in members):
+        raise FirstStepRefused("gradient paths of one tensor that do not carry one route's member factor alike "
+                               "(`Stat.member`): their sum's law is not derived")
+    return within_member(out, first)
+
+
 def _total(parts: list[Stat]) -> Stat:
     """The gradient of a tensor read by several ops: independent paths add in mean square (a single path keeps its mean absolute
     value, several are read as Gaussian); the use correlations, the Jacobian sharing and its anisotropy are the energy-weighted
@@ -2015,6 +2128,9 @@ def _total(parts: list[Stat]) -> Stat:
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
                radial=_merged_radial(active_parts, active_energy, total),
                projected=any(p.projected for p in active_parts), oblique=any(p.oblique for p in active_parts))
+    routed = [p.member for p in active_parts]
+    if any(m is not None for m in routed):
+        out = _merged_routed(out, routed)
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out

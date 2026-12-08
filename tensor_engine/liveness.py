@@ -539,7 +539,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
     at_base = all(sizes[d.name] == d.base_size for d in graph.dims.values())
-    for (name, _), storage in model._fixed_buffer_names.items():
+    for name in dict.fromkeys(name for name, _ in model._fixed_buffer_names):
         if name in (buffers or {}):
             value, extents = buffers[name]
             held = tuple(value.shape)
@@ -548,8 +548,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
             if held != needed:
                 raise Unexecuted(f"the module buffer {name!r} is held at the trace's base shape {held}, not at its "
                                  f"shape {needed} at these sizes")
-            setattr(model, storage, value.to(model._dtype_anchor.device, copy=True,       # a trace's device may differ
-                                             dtype=torch.float64 if value.is_floating_point() else value.dtype))
+            model.load_buffer(name, value)
     seq = seq or 2 * max((shape.size(graph, d) for d in graph.dims), default=2) + 1
 
     def extent(t, axis: int, entry) -> int:

@@ -6547,17 +6547,21 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
                        eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
-                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
+                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                       buffers: Mapping[str, torch.Tensor] | None = None) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
     `EngineOptimizer`), in float64 on the mean loss (as `measure`'s step). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
     coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
-    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s."""
+    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s; ``buffers``: the fixed graph
+    buffers' values by name (`GraphModel.load_buffer`)."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
                                       init_independent_of=init_independent_of, init_law=init_law)
+    for name, value in (buffers or {}).items():
+        model.load_buffer(name, value)
     masks = _rng_states()
     logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
     dl = rec[t_out.name][0].grad.detach()

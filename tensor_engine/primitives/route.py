@@ -40,8 +40,11 @@ import functools
 import math
 import sys
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from types import MappingProxyType
+
+import numpy as np
 
 from .. import certified, claims as claim_set, provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
@@ -53,7 +56,7 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBE
                            NotDerived, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
@@ -246,7 +249,8 @@ def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
 def _scores_unread(op: Op, assumptions) -> bool:
     """Whether the route reads no change of its scores (`Route.invariance`): normalised weights over one selected
     member are identically 1, exactly for small changes (`LOCAL`), and at every change where the selection is held."""
-    kinds = Route().invariance(op, frozenset(), [frozenset(), frozenset()])[0]
+    from . import of
+    kinds = of(op).invariance(op, frozenset(), [frozenset(), frozenset()])[0]
     return ALL <= kinds and (LOCAL not in kinds or assumptions.held_selection)
 
 
@@ -315,6 +319,28 @@ UNCORRELATED_OWN_CHANGES = Stated(
     "the init reading, the weights' terms off the output gradient are uncorrelated across the members, so each adds "
     "as sqrt(k)",
     consequence=("route_forward", "route_weights_split"))
+
+ROUTED_FIRST_STEP = Stated(
+    "routed first-step law",
+    "a route's first step at init reads its weights' law and the selection's derivatives exactly (`routed_moments`: "
+    "P123 §6, P121 §12) on the ranking tensor's entries i.i.d. Gaussian across the members at its predicted RMS (a "
+    "random map's own rows on an input without the group, checked), through the executed maps to the scores "
+    "(entrywise increasing maps, then at most one softmax over the members). Two uses' factors correlate as a function "
+    "of their ranking tensors' correlation, exact at each correlation read. The selection is piecewise constant: its "
+    "factors are almost-everywhere derivatives, the distributional (Stein) ones only averaged over the members' "
+    "outputs (P123 §6.4); only the selected weights' derivatives reach the router. The selection's dependence on the "
+    "members' and the router's input coordinates (O(1 / fan-in) per coordinate) is dropped. A parameter's kept uses "
+    "are counted as independent Bernoulli(k / N) (`step_constants.masked_root`): a router reading tokens keeps a "
+    "member's uses on the few tokens routed to it, which the count misses (findings 2026-11-12: the gains' excess grows "
+    "as the exposure falls)")
+
+GAUSSIAN_EXPERTS = Stated(
+    "Gaussian routed experts",
+    "at init the members' outputs projected on the output gradient are independent, centred Gaussians of one variance, "
+    "independent of the ranking tensor (member-private values, checked; gradient independence): the routed sum's and "
+    "the factors' kurtoses and absolute moments are read for them. Another law of variance v and fourth moment mu_4 "
+    "changes the routed sum's fourth moment by c^4 (mu_4 - 3 v^2) E Q4 (P123 (6.1)) and the absolute moments; the "
+    "second moments hold for any centred law")
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
@@ -408,10 +434,6 @@ class Route(Primitive):
     unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # one selection per position for every slice of the values' axes
-    first_step_excluded = (
-        "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
-        "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
-        "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
@@ -718,6 +740,58 @@ class Route(Primitive):
         weights = math.sqrt(k) * (s / (k * s + eps) if eps else 1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
         return executed_scale(op, ctx) * weights * v, rho
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        """On `routed_law` (`ROUTED_FIRST_STEP`): the routed sum c sum_S w_e v_e (claims.ROUTE_FORWARD, the members'
+        outputs uncorrelated: `UNCORRELATED_MEMBERS`), the values' gradient 1[e in S] c w_e g (claims.
+        ROUTE_BACKWARD_VALUES: g times a per-(member, position) factor whose mean square carries the exposure k / N,
+        `step_constants.Routed`), and the scores' gradient c <g, v_e - u> / S on the selected members (claims.
+        ROUTE_WEIGHT_CHANGE; c v_e unnormalised), a sum over the D value coordinates: sqrt(D) RMS(g) RMS(v) times the
+        law's derivative of the routed sum, carried to the ranking tensor through the maps' derivatives
+        (`Routed.chain`)."""
+        from ..step_constants import Routed, StepRule, mapped_uses, product_stat
+        from ..use_kernels import Uses
+        values, over = xs[1], op.inputs[0].dims[0]
+        if not member_private(op.inputs[1], over):
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its values are not each member's own "
+                                   "(`member_private`): their correlation across the members is not derived")
+        law = routed_law(op, sc)
+        for assumption in (ROUTED_FIRST_STEP, GAUSSIAN_EXPERTS, UNCORRELATED_MEMBERS):
+            sc.state(assumption)
+        ranking = sc.uses_of(sc.forward[law.ranking])
+        if ranking.seq != sc.uses_of(values).seq:
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its ranking tensor {law.ranking} and "
+                                   "its values have different position extents")
+
+        def hadamard(a: Uses, b: Uses) -> Uses:
+            return Uses(a.within * b.within, a.across_matrix * b.across_matrix)
+        mapped = {name: mapped_uses(ranking, f.correlation) for name, f in law.factors.items()}
+        weights, v_uses = law.factors[VALUES_FACTOR], sc.uses_of(values)
+        d = sc.ctx.numel(op.output.dims)
+
+        def path(g, t, chain: dict):
+            """The gradient of the scores' path tensor ``t``: sqrt(D) RMS(g) RMS(v) times the law's factor, routed
+            where that is zero off the selection."""
+            if t.name not in law.factors:   # normalised weights over one member: identically 1
+                return replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, uses=None, loss_kernel=None, member=None)
+            f = law.factors[t.name]
+            x = replace(values, rms=values.rms * math.sqrt(f.ms), abs_mean=values.rms * f.abs,
+                        uses=hadamard(v_uses, mapped[t.name]))
+            return replace(product_stat(sc, t, g, x, count=d), abs_mean=math.sqrt(d) * g.rms * values.rms * f.abs,
+                           kurt=f.kurt, member=Routed(over, None, chain, law.exposure) if f.selected else
+                           Routed(None, None, chain))
+
+        def backward(g):
+            r = factor_stat(weights, mapped[VALUES_FACTOR], g.positions)
+            dv = replace(product_stat(sc, op.inputs[1], g, r),
+                         member=Routed(over, (r.kurt, r.abs / r.rms), selected=law.exposure))
+            chain: dict = {}
+            chain.update({cop.output.name: path(g, cop.inputs[0], chain) for cop in law.chain})
+            return path(g, op.inputs[0], chain), dv
+        out = law.out
+        return StepRule(backward, abs_mean=values.rms * out.abs, kurt=out.kurt, rms=values.rms * math.sqrt(out.ms),
+                        uses=hadamard(v_uses, mapped[VALUES_FACTOR]))
+
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):
         """The executed routing as a composition of series operations: the selection (the k largest scores per position,
@@ -810,6 +884,185 @@ class Route(Primitive):
                                optimizers=("adam", "muon"), kwargs=kwargs,
                                deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
 
+
+
+VALUES_FACTOR = "weights"                   # `RoutedLaw.factors`' key of the values' factor r = c w_e 1[e in S]
+
+
+@dataclass(frozen=True)
+class Factor:
+    """A per-(member, position) factor's E f^2, E|f| and kurtosis over members and positions per unit expert variance,
+    its correlation between two positions as a function of their ranking tensors' correlation, and whether it is zero
+    off the selection (False: a softmax over the members spreads it)."""
+    ms: float
+    abs: float
+    kurt: float
+    correlation: Callable | None            # vectorised: correlation -> correlation
+    selected: bool = True
+
+
+@dataclass(frozen=True)
+class RoutedLaw:
+    """A route's first step at init (`ROUTED_FIRST_STEP`): ``exposure`` k / N; ``out`` the routed sum's moments per
+    unit RMS of the values (its correlation unused); ``factors``: the values' factor (`VALUES_FACTOR`) and, by tensor
+    name, the derivative of the routed sum (per unit value and output gradient) at the scores and every tensor of the
+    path back to ``ranking`` (none for normalised weights over one member, identically 1) (`rules.ranking_tensor`), whose ops ``chain`` lists from the scores back."""
+    exposure: float
+    out: Factor
+    factors: dict
+    chain: tuple
+    ranking: str
+
+
+def factor_stat(f: Factor, uses, positions):
+    """``f`` as a `step_constants.Stat` with the uses ``uses``."""
+    from ..step_constants import Stat
+    return Stat(math.sqrt(f.ms), abs_mean=f.abs, kurt=f.kurt, uses=uses, positions=positions)
+
+
+DIFFERENCE_STEP = 1e-5      # `_entrywise`'s central-difference step (error O(1e-10) relative, as `constants`)
+
+
+def _entrywise(ops: list, ctx, n: int, names: list[str]):
+    """The composition of the entrywise ``ops`` (from the ranking tensor up) on ranking entries z, executed: z ->
+    (its value, {tensor name: its derivative with respect to that tensor}) for the tensors ``names`` along it, each
+    op's slope its executed map's central difference."""
+    import torch
+
+    from . import of
+
+    def executed(c, y):
+        return of(c).run(c, [y], None, ctx)
+
+    @functools.lru_cache(maxsize=8)
+    def run(key):
+        z = np.frombuffer(key)
+        pad = -len(z) % n
+        values = [torch.tensor(np.concatenate([z, np.zeros(pad)]), dtype=torch.float64).reshape(-1, 1, n)]
+        slopes = []
+        for c in ops:
+            y = values[-1]
+            values.append(executed(c, y))
+            slopes.append((executed(c, y + DIFFERENCE_STEP) - executed(c, y - DIFFERENCE_STEP)) / (2 * DIFFERENCE_STEP))
+        trim = slice(0, len(z))
+        derivatives, along = {}, torch.ones_like(values[-1])
+        for i in reversed(range(len(values))):
+            derivatives[names[i]] = along.reshape(-1).numpy()[trim]
+            along = along * slopes[i - 1] if i else along
+        return values[-1].reshape(-1).numpy()[trim], derivatives
+    return lambda z: run(np.ascontiguousarray(z, dtype=np.float64).tobytes())
+
+
+def _shape(op: Op, chain: list, ctx) -> tuple[list, Op | None]:
+    """The scores' path split into its entrywise maps (from the ranking tensor up) and a final softmax over the members
+    (None: none), else refused."""
+    import torch
+
+    from . import of
+    over = op.inputs[0].dims[0]
+    up = list(reversed(chain))
+    last = up[-1] if up and of(up[-1]).normalises is not None else None
+    entrywise = up[:-1] if last is not None else up
+    if not all(of(c).elementwise for c in entrywise):
+        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its scores are not entrywise "
+                               "order-preserving maps of the ranking tensor followed by at most one softmax over the "
+                               "members (`routed_moments`)")
+    if last is not None:
+        size = ctx.size(over)
+        probe = torch.linspace(-3.0, 3.0, 3 * size, dtype=torch.float64).reshape(3, 1, size)
+        if not torch.allclose(of(last).run(last, [probe], None, ctx), torch.softmax(probe, -1), rtol=0, atol=1e-12):
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its normalisation {last.output.name} "
+                                   "is not one softmax over the members")
+    return entrywise, last
+
+
+def _scaled(f: Factor, scale: float) -> Factor:
+    return replace(f, ms=scale * scale * f.ms, abs=abs(scale) * f.abs)
+
+
+_EXACT: dict = {}           # `_exact`'s laws by route and maps: shared by every step context of a process
+
+
+def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax: Op | None, ctx, name: str) -> tuple:
+    """(values' factor, routed sum, the path factors from the ranking tensor up) per unit route scale."""
+    from .. import routed_moments as rm
+    names = [str(i) for i in range(len(entrywise) + 1)]
+    g = _entrywise(entrywise, ctx, n, names)
+    values, slopes = g(np.linspace(-8, 8, 33) * rms)          # the executed maps, as the cache's key
+    key = (n, k, rms, normalize, softmax is not None, values.tobytes(),
+           b"".join(slopes[x].tobytes() for x in names))
+    if key in _EXACT:
+        return _EXACT[key]
+    if not np.all(slopes[names[0]] >= 0):
+        raise FirstStepRefused(f"first-step coefficients of {name}: its scores' map is not increasing")
+    if softmax is None:
+        divisor = rm.SELECTED if normalize else None
+        u = lambda z: g(z)[0]
+        paths = [rm.Path(lambda z, x=x: g(z)[1][x], divisor) for x in names]
+    else:
+        divisor = rm.SELECTED if normalize else rm.ALL
+        u = lambda z: np.exp(g(z)[0])
+        paths = [rm.Path(lambda z, x=x: u(z) * g(z)[1][x], divisor) for x in names]
+        paths.append(rm.Path(np.ones_like, rm.SELECTED, psi=1) if normalize else rm.Path(np.ones_like, None))
+    route = rm.Route(n, k, rms, u, divisor)
+
+    def factor(stats, spec):
+        cache = {}
+
+        def correlation(z):
+            z = np.asarray(z, dtype=float)
+            out = np.empty_like(z)
+            for value in np.unique(z):
+                if value not in cache:
+                    cache[value] = rm.correlation(route, spec, float(value), stats.ms)
+                out[z == value] = cache[value]
+            return out
+        return Factor(stats.ms, stats.abs, stats.kurt, correlation, spec is None or spec.divisor != rm.ALL)
+    out = rm.output(route)
+    _EXACT[key] = (factor(rm.values(route), None), Factor(out.ms, out.abs, out.kurt, None),
+                   *(None if spec.divisor == rm.SELECTED and k == 1 else factor(rm.path(route, spec), spec)
+                     for spec in paths))
+    return _EXACT[key]
+
+
+def routed_law(op: Op, sc) -> RoutedLaw:
+    """`ROUTED_FIRST_STEP`: the ranking tensor's entries i.i.d. N(0, its RMS^2) per member through the executed maps to
+    the scores, and the exact moments (`routed_moments`) of the routed sum, the values' factor dout / dY_e =
+    c w_e 1[e in S] and the derivatives at the scores' path per unit expert output Y (`GAUSSIAN_EXPERTS`); each
+    factor's correlation between two positions exact at each ranking correlation read (Y shared: the derivatives are
+    linear in Y, so a correlation rho_Y of the members' projections scales it by rho_Y, which the caller's Hadamard
+    product with the signals' and values' correlations supplies). A selection bias equal across the members selects
+    as the scores do (the executed buffer, checked); a normaliser eps is not integrated."""
+    from . import of
+    from ..init_law import InitLaw
+    over, ctx = op.inputs[0].dims[0], sc.ctx
+    chain, t = [], op.inputs[0]
+    while t.producer is not None and of(t.producer).order_preserving(t.producer, over):
+        chain.append(t.producer)
+        t = t.producer.inputs[0]
+    bias = executed_bias(op, sc.buffer)
+    why = (f"the ranking tensor {t.name} is not a random map's own rows per member on an input without the group"
+           if t.producer is None or not private_rows(t.producer, over) or t.dims != (over,)
+           or over in t.producer.inputs[0].dims or ctx.init_law != InitLaw.GAUSSIAN else
+           f"its normaliser's eps = {op.attrs['eps']} is not integrated (`routed_moments` reads s / S)"
+           if op.attrs["eps"] else
+           "its selection bias differs across the members (a biased ranking's law is not derived)"
+           if bias is not None and not bool((bias == bias[0]).all()) else None)
+    if why is not None:
+        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: {why}")
+    n, k, scale = ctx.size(over), executed_k(op, ctx), executed_scale(op, ctx)
+    rms = sc.forward[t.name].rms
+    key = (id(op), rms, n, k, scale)            # a depth stack's layers at one ranking scale share the law
+    if key in sc.routes:
+        return sc.routes[key]
+    entrywise, softmax = _shape(op, chain, ctx)
+    names = [t.name] + [c.output.name for c in entrywise] + ([softmax.output.name] if softmax is not None else [])
+    exact = _exact(n, k, rms, op.attrs["normalize"], entrywise, softmax, ctx, op.output.name)
+    factors = {VALUES_FACTOR: _scaled(exact[0], scale)} | {name: _scaled(f, scale)
+                                                          for name, f in zip(names, exact[2:]) if f is not None}
+    law = RoutedLaw(k / n, _scaled(exact[1], scale), factors, tuple(chain), t.name)
+    sc.routes[key] = law
+    return law
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")

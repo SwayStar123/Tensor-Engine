@@ -784,6 +784,10 @@ class Primitive:
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
     # sets each input's); None: a profiled gradient is refused
     first_step_profile: str | None = None   # Top: `step_constants` refuses a profiled gradient
+    # its first-step rule maps a gradient a route's selection supports (`step_constants.Stat.member`): its backward
+    # multiplies by factors independent of the member factor or sums a member's own coordinates through
+    # `within_member`, and its gradient law reads the routed signal's moments
+    first_step_routed: bool = False     # Top: `step_constants` refuses a routed gradient
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip

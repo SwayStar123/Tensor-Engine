@@ -2362,3 +2362,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **Routed first steps (2026-12-08, rescue of #315).** `Route.first_step` and the grouped matrices' first step
+  (`MatrixUse.first_step`, `members`) read exact routed moments (`routed_moments`); a routed gradient carries its member
+  factor (`Stat.member`) through primitives marked `first_step_routed`. An executed selection bias equal across the
+  members selects as the scores (checked on the buffer); an unequal one or a normaliser eps refuses. topk_moe's routed
+  groups and the DeepSeek replica's match the executed first step (three seed blocks).

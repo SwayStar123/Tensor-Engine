@@ -205,6 +205,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
     sums_operands = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
+    first_step_routed = True        # its derivative's factor is independent of a member's routing factor
     elementwise = True
     equivariant = True
     unit_constant = True

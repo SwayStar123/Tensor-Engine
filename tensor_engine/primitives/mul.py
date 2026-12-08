@@ -21,6 +21,7 @@ class Mul(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
+    first_step_routed = True        # the other factor is independent of a member's routing factor
     elementwise = True
     layout_preserving = True
     equivariant = True

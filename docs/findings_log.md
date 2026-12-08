@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-08 — Routed first steps: exact moments hold at 1/4 and 2/8; the experts and router exceed at 1/32
+
+`Route.first_step` reads the routed moments exactly (`routed_moments`: Laplace integrals and threshold quadrature over
+the Gaussian scores). Executed/predicted gains over 64 seeds, Adam: experts 1.05-1.06, router 0.98-1.11 at 2/8
+(normalised) and 1/4 (unnormalised); SGD 0.96-0.98 and 0.90-1.14, all inside the bands. At 1/32 under Adam the experts
+read 1.21-1.23 and the router 1.26, beyond the band: an expert seeing ~3% of tokens is not at the large-exposure
+regime the gradient law reads (open; `ROUTED_FIRST_STEP` states it). DeepSeek replica, Adam: experts 0.97-0.98, router
+1.02. The Kimi replica refuses at SiTU's correlated product before its route. ln_f (0.47-0.71) is R2's norm-gain miss.
+
 ## 2026-12-07 — The init decay radius read a radius below the step
 
 `decay_radius="init"` set wd = 2 (mu - sigma) - lr, holding the init radius. Where a group's step outgrows its init

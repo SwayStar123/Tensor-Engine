@@ -59,6 +59,7 @@ from tensor_engine.validate import _ratios_of
 from tests.cross_arch_matching import _kappa
 from tests.first_step_mhc_cases import _predict
 from tests.plants import Plant, guards
+from tests.plants.routed import _predict as routed_predict
 from tests.step_constants_cases import _law
 from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB, Net as StackedNet
 from tests.test_cross_arch import _readout_setup
@@ -726,12 +727,13 @@ PRIMITIVES = {
         for f, raises in (("no stream dim", ValueError), ("growing streams", DerivationError),
                           ("mixing dims", ValueError), ("write dims", ValueError), ("branch dims", ValueError),
                           ("unbounded mixing", DerivationError), ("not copies", DerivationError))),
-    "tensor_engine.primitives.linear:Linear._row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
-                                                                 lambda: _row_profile((1, 2, 1, 2)),
-                                                                 raises=FirstStepRefused),
-    "tensor_engine.primitives.linear:Linear.first_step": Plant(lambda: _linear_first_step(_tied()[3].producer),
-                                                               _linear_first_step, raises=FirstStepRefused),
-    "tensor_engine.primitives.linear:Linear.first_step.<locals>.gradient": Plant(
+    "tensor_engine.primitives.linear:MatrixUse._row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
+                                                                    lambda: _row_profile((1, 2, 1, 2)),
+                                                                    raises=FirstStepRefused),
+    "tensor_engine.primitives.linear:MatrixUse.first_step": (
+        Plant(lambda: _linear_first_step(_tied()[3].producer), _linear_first_step, raises=FirstStepRefused),
+        Plant(lambda: routed_predict(init_law="orthogonal"), routed_predict, raises=FirstStepRefused)),
+    "tensor_engine.primitives.linear:MatrixUse.first_step.<locals>.gradient": Plant(
         lambda: _linear_gradient(True), lambda: _linear_gradient(False), raises=FirstStepRefused),
     "tensor_engine.primitives.linear:Linear.linear": Plant(
         lambda: (t := _tied())[0].linear(t[1], t[2], "V", over=(t[2],)),

@@ -20,6 +20,7 @@ class Add(BaseValue, InitRows, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
+    first_step_routed = True        # both inputs get the output's gradient
     flip_sum = True
     elementwise = True
     layout_preserving = True

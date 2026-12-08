@@ -210,6 +210,15 @@ class GraphModel(torch.nn.Module):
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
                            init_growth=self.init_growth)
 
+    def load_buffer(self, name: str, value: torch.Tensor) -> None:
+        """Hold ``value`` as the fixed graph buffer ``name`` at every layer that reads it."""
+        keys = [key for key in self._fixed_buffer_names if key[0] == name]
+        if not keys:
+            raise ValueError(f"unknown fixed graph buffer {name!r}")
+        dtype = self._dtype_anchor.dtype if value.is_floating_point() else value.dtype
+        for key in keys:            # a trace's device may differ
+            setattr(self, self._fixed_buffer_names[key], value.to(self._dtype_anchor.device, dtype=dtype, copy=True))
+
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
         if key not in self._fixed_buffer_names:

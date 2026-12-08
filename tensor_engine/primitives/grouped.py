@@ -15,7 +15,10 @@ an RMS over them or over all members (the route selects on its scores, not on W)
 accumulated updates) acts along the shared input's directions, aligned across members (claims.SPARSE_ALIGNED_SUM's
 regime), supported on the k active members of a routed group: (k + G) / 2 over the gradient's RMS taken over all
 members, not G. A batched use sums nothing over the members (each member's input gradient is its own output gradient's):
-the linear map's rule.
+the linear map's rule. Its first step (`MatrixUse.first_step`) is one member's law times the member count; a routed
+signal (`step_constants.Stat.member`) keeps its member factor through a batched use (`within_member`: the sum is over
+the member's own outputs) and loses it through a broadcast one (the sum is over the members). A profiled gradient is
+refused (its flattening reads the outputs as one member's rows).
 """
 from __future__ import annotations
 
@@ -51,7 +54,6 @@ class Grouped(MatrixUse):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     builders = ("grouped", "grouped_conv")
 
