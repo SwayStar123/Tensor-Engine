@@ -27,7 +27,6 @@ import pytest
 from tensor_engine import exponents, fork_locks, validate
 from tensor_engine.claims.core import claims_used, log_claim_reads
 
-
 FORKS = "fork" in multiprocessing.get_all_start_methods()
 forking = pytest.mark.skipif(not FORKS, reason="without fork every row is read in this process")
 
