@@ -118,12 +118,16 @@ the LP, stream fixed point and whole-graph analyses stay global. Most of its reu
   - every module or class attribute loaded, hashed by content (deep: in-place mutation and registry additions from any
     module miss);
   - definitions of classes whose instances are in the value, and of `<string>` code (dataclass / namedtuple methods);
-  - every file the derive path opens, wherever it lives (`sys.addaudithook` "open"; inside `tensor_engine/` too: rule
-    JSON, generated data, the core library);
-  - interpreter (version, implementation, bytecode magic), platform, arch, `sys.flags.optimize`, `PYTHONHASHSEED`,
-    every `os.environ` key read (today `TE_CORE_LOG`), versions of every module in `sys.modules`, HiGHS version and
-    threads;
-  - float paths: the BLAS library and thread count, and the CPU dispatch level torch and numpy report.
+  - files and directories the derive path reads, wherever they live (inside `tensor_engine/` too: rule JSON,
+    generated data), by content: audit events `open`, `ctypes.dlopen`, `os.listdir`, `os.scandir`, `import`;
+  - binaries by content, not version: every shared object mapped into the process after derive (`/proc/self/maps`),
+    which covers what the dynamic loader brings in without an audit event: the compiled Lean core, HiGHS, the BLAS;
+  - interpreter (version, implementation, bytecode magic), platform, arch, `sys.flags.optimize`, versions of every
+    module in `sys.modules`, HiGHS and BLAS thread counts, and the CPU dispatch level torch and numpy report;
+  - environment keys read: `os.environ` is replaced by a recording mapping during derive (today it sees
+    `TE_CORE_LOG`); only each key's value hash is stored, never the value.
+  `PYTHONHASHSEED` must be pinned (the cache is off otherwise, since string-set iteration order would differ per run
+  and no hit could be trusted); the seed is part of the manifest.
   Assumed, and tested only by the gate below: no ordering by `id()` or address on the derive path (a lint forbids
   `id()` there outside memo keys; identity-hashed set iteration is not linted). The derive path reads no clock
   (`validate.py`'s worker timeouts use `time.monotonic`, outside `derive`). A patched engine global or a non-default
@@ -133,13 +137,17 @@ the LP, stream fixed point and whole-graph analyses stay global. Most of its reu
 - **Privacy**: lookup is local by default. A shared-store lookup for a model outside the repository is opt-in, since
   even the key hash identifies the model; a user's graph is never uploaded.
 - **Acceptance gate** (before any test uses the cache):
-  1. history replay over the 142 commits of the measured window that touch `tensor_engine/`, `formal/` or packaging:
-     every derivation whose manifest hits at a commit is re-derived there in a fresh process and must be
-     byte-identical;
-  2. mutation testing: mutants sampled only in what a derivation's manifest does not record (a recorded one always
-     misses), from 9,203 engine functions and 4,122 module-level assignments (a grid derivation runs 1,500-2,300
-     functions); 200 (mutant, derivation) pairs at grid cost (~16 s: 50 CPU-min / 185) is ~1 CPU-h, and every one
-     must re-derive byte-identically.
+  1. planted faults (`tests/plants/`), deterministic, each a planted case that must miss beside a clean case that
+     must hit: a mutated data file under `tensor_engine/`; a swapped core `.so`; a changed `os.environ` key the engine
+     reads; a different `PYTHONHASHSEED`; a changed BLAS thread count; an unhashable value (a closure, a `ContextVar`
+     set non-default);
+  2. regression layer: history replay over the 142 commits of the measured window that touch `tensor_engine/`,
+     `formal/` or packaging, where every derivation whose manifest hits at a commit is re-derived there in a fresh
+     process and must be byte-identical; and mutation testing, with mutants sampled only where a derivation's
+     manifest records nothing (a recorded mutant always misses) from 9,203 engine functions and 4,122 module-level
+     assignments (a grid derivation runs 1,500-2,300 functions). 200 (mutant, derivation) pairs at ~16 s each (the
+     derivation grid's 50 CPU-min over its 185 cases) cost ≈ 53 CPU-min; every one must re-derive byte-identically.
+     With no failure, a channel that wrongly hits on ≥ 1.5 % of such pairs is excluded at 95 % (rule of three).
   Release verification runs `--no-cache` and fails on any difference.
 - **Measured hit rate**, an upper bound: the static probe (`probe/hitrate.py`) sees code and module-level names, not
   module versions, contents, environment or data files. 323 first-parent master commits 2026-11-22..2808cff; commits
@@ -149,10 +157,10 @@ the LP, stream fixed point and whole-graph analyses stay global. Most of its reu
 
 ### (d) Test policy and projection
 
-Per change, goldens compare and only manifest misses re-derive; rule-patching tests bypass. Trains run `--no-cache`
-plus the gate. Suite today ~2,670 CPU-min (`tests/file_times.json`), ≥ 510 derivation-bound (replicas 246, grids 74,
-behaviour 20, conformance ~170). At 10x the models: ~7,260; with (c), re-deriving 37 % of the replicas' 2,460 and
-35 % of the other 2,640: ~4,000 at best (1.5x today; the rates are upper bounds). (a)'s gains are unmeasured until built.
+Per change, goldens compare and only manifest misses re-derive; rule-patching tests bypass. Trains run `--no-cache` plus
+the gate. Suite today ~2,670 CPU-min (`tests/file_times.json`), ≥ 510 derivation-bound (replicas 246, grids 74,
+behaviour 20, conformance ~170). At 10x the models: ~7,260; with (c), re-deriving 37 % of the replicas' 2,460 and 35 %
+of the other 2,640: ~4,000 at best (1.5x today; the rates are upper bounds). (a)'s gains are unmeasured until built.
 
 ### Ranking (value per effort)
 
