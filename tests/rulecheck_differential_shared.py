@@ -803,16 +803,19 @@ STEPS = tuple(map(Fraction, (-1, "-1/2", "1/2", 1)))     # the moves of `_moved`
 
 
 def _scales(xs, dxs, g, p, factor, devs) -> list:
-    """A call's scales in one list (None where absent), in `_moved`'s order."""
-    return [*xs, *dxs, g, factor, *((p.sigma, p.mu, p.grown) if p is not None else ()),
-            *(t for d in devs or () for t in d or ())]
+    """A call's scales as (role, scale) pairs (None where absent), in `_moved`'s order; a role is the argument and
+    the position within it, so it names the same scale in calls of any arity."""
+    params = (("sigma", p.sigma), ("mu", p.mu), ("grown", p.grown)) if p is not None else ()
+    return [*((("x", j), m) for j, m in enumerate(xs)), *((("dx", j), m) for j, m in enumerate(dxs)), (("g",), g),
+            (("factor",), factor), *(((name,), m) for name, m in params),
+            *((("dev", j, k), t) for j, terms in enumerate(devs or ()) for k, t in enumerate(terms or ()))]
 
 
 def _moved(xs, dxs, g, p, factor, devs, axes):
     """The call's scales (xs, dxs, g, p, factor, devs) with one present scale moved by each of `STEPS` along each of
     ``axes`` in turn (none without axes). One scale at a time: an order between scales that only a gap above 1 or a
     joint move flips is not reached here."""
-    flat = _scales(xs, dxs, g, p, factor, devs)
+    flat = [m for _, m in _scales(xs, dxs, g, p, factor, devs)]
     for i, m in enumerate(flat):
         if m is None:
             continue
@@ -837,6 +840,8 @@ def _axes(op, *monos) -> list[str]:
 
 
 _RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query calls (`_build_attribute_corpus`)
+# sinks for the (rule, op kind, role, axis) keys the recorded calls read and those moved (`_build_attribute_corpus`)
+_MOVE_COVERAGE: list[tuple[set, set]] = []
 
 
 @contextlib.contextmanager
@@ -951,8 +956,8 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
     grown: dict = {}
     along_assumed: dict = {}
     done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
-    moved: set = set()      # (rule, op kind, assumptions, channel, copy axis, scale, axis): the moves recorded
-    read: set = set()       # (rule, op kind, scale, axis): those moved in any context
+    moved: set = set()      # (rule, op kind, assumptions, channel, copy axis, role, axis): the moves recorded
+    read: set = set()       # (rule, op kind, role, axis): those moved in any context
 
     def once(key, keep, compute) -> None:
         """Record a call's queries once per key (rules are pure functions of their arguments and the graph is fixed
@@ -1016,15 +1021,19 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         def compute():
             piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
-            scaled = [(i, ax) for i, m in enumerate(_scales(xs, dxs, g, p, factor, copies[1])) if m is not None
+            scaled = [(role, ax) for role, m in _scales(xs, dxs, g, p, factor, copies[1]) if m is not None
                       for ax in axes]
-            reached = {(fn, op.kind, id(a), channel, copies[0], i, ax) for i, ax in scaled}
-            kind_read = {(fn, op.kind, i, ax) for i, ax in scaled}
+            reached = {(fn, op.kind, id(a), channel, copies[0], role, ax) for role, ax in scaled}
+            kind_read = {(fn, op.kind, role, ax) for role, ax in scaled}
+            for reads, _ in _MOVE_COVERAGE if moves else ():
+                reads |= kind_read
             # each kind's scales are moved along each axis a call reads them on; a piecewise call, remade on every ray
             # (`_rays`), only where no other context of its kind moves that scale along that axis
             if moves and not (kind_read <= read if piecewise else reached <= moved):
                 moved.update(reached)
                 read.update(kind_read)
+                for _, moves_made in _MOVE_COVERAGE:
+                    moves_made |= kind_read
                 for ys, dys, h, q, f, devs in _moved(xs, dxs, g, p, factor, copies[1], axes):
                     record(fn, op, ys, dys, h, q, f, ys[0] if exact is not None else None, a, channel, False,
                            (copies[0], devs))
@@ -1628,11 +1637,19 @@ def recorder_scope() -> tuple[list, set]:
     return list(modules.values()), functions
 
 
+@READS
+def test_every_scale_a_rule_reads_is_moved():
+    """The move policy (`_record`) moves every (rule, op kind, role, axis) a recorded call reads, in some context."""
+    reads, moves = _attribute_summary()[4]
+    assert reads and not reads - moves, (f"{len(reads - moves)} of {len(reads)} read keys never moved",
+                                         sorted(reads - moves)[:20])
+
+
 def collected():
     """The collected queries, failures and branches (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
-    queries, failed, arms, _ = _attribute_summary()
+    queries, failed, arms, *_ = _attribute_summary()
     return queries, failed, arms
 
 
@@ -2908,7 +2925,8 @@ def _fields(obj) -> dict:
 
 def _build_attribute_corpus(units=None):
     """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
-    with the attributes each read, and the rule-set arms."""
+    with the attributes each read, the rule-set arms, and the move coverage (the (rule, op kind, role, axis) keys read,
+    those moved)."""
     gather = collect if units is None else (lambda: _collect_units(units))
     calls = {}
     snapshots = {}
@@ -2944,7 +2962,9 @@ def _build_attribute_corpus(units=None):
 
     module._call = record
     rule_arms: set = set()
+    coverage = (set(), set())
     _RULE_ARMS.append(rule_arms)
+    _MOVE_COVERAGE.append(coverage)
     try:
         with _attribute_accesses(active_reads):
             if HAVE_MONITORING:
@@ -2958,7 +2978,8 @@ def _build_attribute_corpus(units=None):
     finally:
         module._call = real
         _RULE_ARMS.remove(rule_arms)
-    return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms)
+        _MOVE_COVERAGE.remove(coverage)
+    return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms), coverage
 
 
 @contextlib.contextmanager
@@ -3017,10 +3038,10 @@ TASK_NUMBERS = 1 << 32          # `_TensorSource` numbers of one task
 
 def _corpus_task(graphs, builtin: bool, picked: range):
     """The corpus of the ``picked`` units of ``_units(graphs, builtin)``: (queries, failures, arms, rule arms by node
-    number, its calls in chunks), each chunk pickled on its own with its sources numbered from ``picked[0] *
-    TASK_NUMBERS``."""
+    number, move coverage, its calls in chunks), each chunk pickled on its own with its sources numbered from
+    ``picked[0] * TASK_NUMBERS``."""
     units = _units(graphs, builtin)
-    queries, failed, arms, calls, rule_arms = _build_attribute_corpus([units[i] for i in picked])
+    queries, failed, arms, calls, rule_arms, coverage = _build_attribute_corpus([units[i] for i in picked])
     numbers = _node_numbers()
     rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
     chunks, sources = [], {}
@@ -3029,7 +3050,7 @@ def _corpus_task(graphs, builtin: bool, picked: range):
         _SourcePickler(out, sources, picked[0] * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
         chunks.append(out.getvalue())
     disk_cache.check_keyed()
-    return queries, failed, arms, rule_arms, chunks
+    return queries, failed, arms, rule_arms, coverage, chunks
 
 
 def _merged_arms(arms_lists) -> list | None:
@@ -3068,9 +3089,11 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, per_task: int = UN
             assert queries.setdefault(query, expected) == expected, query
     failed = [line for _, part, *_ in results for line in part]
     arms = _merged_arms([arms for _, _, arms, *_ in results])
-    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _ in results))
-    parts = [pickle.dumps((queries, failed, arms, rule_arms)), *(chunk for *_, chunks in results for chunk in chunks)]
-    del queries, failed, arms, rule_arms
+    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _, _ in results))
+    coverage = tuple(set().union(*(coverage[i] for *_, coverage, _ in results)) for i in range(2))
+    parts = [pickle.dumps((queries, failed, arms, rule_arms, coverage)),
+             *(chunk for *_, chunks in results for chunk in chunks)]
+    del queries, failed, arms, rule_arms, coverage
     header = b"".join(n.to_bytes(8, "big") for n in (len(parts), *map(len, parts)))
     return b"".join([header, *parts])
 
@@ -3107,8 +3130,8 @@ def _loaded(payload):
 
 
 def _attribute_summary():
-    """A fresh copy of the corpus' queries, failures, branches and rule-set arms (each shard's merged), without its
-    calls."""
+    """A fresh copy of the corpus' queries, failures, branches, rule-set arms and move coverage (each shard's merged),
+    without its calls."""
     summaries = [summary for summary, _ in corpus()]    # built before the load's gc pause
     parts = [_loaded(summary) for summary in summaries]
     queries: dict = {}
@@ -3116,8 +3139,9 @@ def _attribute_summary():
         for query, expected in part.items():
             assert queries.setdefault(query, expected) == expected, query
     failed = [line for _, part, *_ in parts for line in part]
-    arms = _merged_arms([arms for _, _, arms, _ in parts])
-    return queries, failed, arms, frozenset().union(*(rule_arms for *_, rule_arms in parts))
+    arms = _merged_arms([arms for _, _, arms, *_ in parts])
+    coverage = tuple(set().union(*(part[4][i] for part in parts)) for i in range(2))
+    return queries, failed, arms, frozenset().union(*(rule_arms for *_, rule_arms, _ in parts)), coverage
 
 
 def _calls_of(chunks):
