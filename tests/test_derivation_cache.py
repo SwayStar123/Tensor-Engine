@@ -154,7 +154,7 @@ def test_a_forged_shared_entry_is_stated_and_skipped(cached):
         derivation_cache.share(Shared(bucket, public, private))
         assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "stored"
         (name,) = bucket.objects
-        bucket.objects[name] = bucket.objects[name][:-1] + b"\0"
+        bucket.objects[name] = bucket.objects[name][:-1] + bytes([bucket.objects[name][-1] ^ 1])
         shutil.rmtree(cached)
         derivation_cache.share(Shared(bucket, public, None))
         with pytest.warns(RuntimeWarning, match="skipped, it is corrupt: shared derivation entry"):

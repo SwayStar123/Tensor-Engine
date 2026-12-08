@@ -174,6 +174,13 @@ def _ambient() -> tuple:
     return tuple(sorted(found, key=lambda entry: entry[0]))
 
 
+def keyed(function, *args, **kwargs) -> tuple:
+    """What a call is keyed on: the function, its bound arguments, the engine ``ContextVar`` values set (`_ambient`)."""
+    bound = inspect.signature(function).bind(*args, **kwargs)
+    bound.apply_defaults()
+    return reference(function), tuple(bound.arguments.items()), _ambient()
+
+
 def call(function, *args, **kwargs):
     """``function(*args, **kwargs)`` (an engine derive), through the cache; see the module docstring."""
     return run(function, *args, **kwargs)[0]
@@ -198,9 +205,7 @@ def _cached(function, args: tuple, kwargs: dict) -> tuple[object, str]:
     reason = recorded.off_reason() if root is not None else "TE_DERIVATION_CACHE=off"
     if reason is not None:
         return function(*args, **kwargs), _state(f"off: {reason}")
-    bound = inspect.signature(function).bind(*args, **kwargs)
-    bound.apply_defaults()
-    inputs = (reference(function), tuple(bound.arguments.items()), _ambient())
+    inputs = keyed(function, *args, **kwargs)
     try:
         pre = Fingerprint().add(inputs)
     except Unhashable as error:

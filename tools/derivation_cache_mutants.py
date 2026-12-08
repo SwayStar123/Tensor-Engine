@@ -18,7 +18,6 @@ Exits 1 on a failure."""
 import argparse
 import ast
 import copy
-import inspect
 import json
 import math
 import os
@@ -185,14 +184,6 @@ def emit(path: str, **record) -> None:
         f.write(json.dumps(record) + "\n")
 
 
-def case_inputs(function, *args) -> tuple:
-    """The tuple `derivation_cache.run` keys on."""
-    from tensor_engine.fingerprint import reference
-    bound = inspect.signature(function).bind(*args)
-    bound.apply_defaults()
-    return reference(function), tuple(bound.arguments.items())
-
-
 def child(args: dict) -> None:
     """One fresh process: ``keys`` (every grid case's key), ``warm`` (bytecode), ``build`` (derive through the cache)
     or ``check`` (a stored entry against the engine under ``root``)."""
@@ -204,14 +195,15 @@ def child(args: dict) -> None:
         assert tensor_engine.__file__.startswith(root + os.sep), f"engine imported from {tensor_engine.__file__}"
         from tests.derivation_grid import GRAPHS, OPTIMIZERS
         from tensor_engine import derive_for, manifest
+        from tensor_engine.derivation_cache import keyed
         from tensor_engine.fingerprint import Fingerprint
         if mode == "keys":
             return emit(out, keys={
-                f"{g}/{o}": Fingerprint().add(case_inputs(derive_for, make(), OPTIMIZERS[o])).digest().hex()
+                f"{g}/{o}": Fingerprint().add(keyed(derive_for, make(), OPTIMIZERS[o])).digest().hex()
                 for g, make in GRAPHS.items() for o in OPTIMIZERS})
         graph_name, optimizer_name = args["case"].split("/")
         graph, optimizer = GRAPHS[graph_name](), OPTIMIZERS[optimizer_name]
-        inputs = case_inputs(derive_for, graph, optimizer)
+        inputs = keyed(derive_for, graph, optimizer)
         key = Fingerprint().add(inputs).digest().hex()
     except Exception as error:
         return emit(out, phase="setup", error=f"{type(error).__name__}: {str(error)[:300]}")
@@ -236,7 +228,7 @@ def child(args: dict) -> None:
         derived = derive_for(graph, optimizer)
     except Exception as error:
         return emit(out, phase="done", raised=f"{type(error).__name__}: {str(error)[:300]}")
-    emit(out, phase="done", equal=canonical(case_inputs(derive_for, hit_graph, optimizer), hit)
+    emit(out, phase="done", equal=canonical(keyed(derive_for, hit_graph, optimizer), hit)
          == canonical(inputs, derived))
 
 
