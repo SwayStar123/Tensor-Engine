@@ -11,6 +11,7 @@ from functools import cache
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -18,6 +19,7 @@ from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
+from tensor_engine.along import Along
 from tensor_engine.crossover import Crossover, Reach
 from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
@@ -28,24 +30,27 @@ from tensor_engine.primitives import PRIMITIVES, base, of
 from tensor_engine.primitives import reshape as reshape_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.depth_push import DepthPush
-from tensor_engine.primitives.mix import Mix, mix
+from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
+from tensor_engine.primitives.mix import Mix, mix, mixed_stream
 from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
 from tensor_engine.intervals import I
+from tensor_engine.latent import valued
+from tensor_engine.lost import Lost, Projection
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
-from tensor_engine.step_constants import step_constants
+from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.tp import kappa, series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
-from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
+from tests.first_step_mhc_cases import BASE as MHC_BASE
 from tests.plants import Plant, guards
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
@@ -72,6 +77,22 @@ NOT_CHECKS = {
 
 
 # ----- validate -------------------------------------------------------------------------------------------------------
+_WIDE_LOST = Lost((("norm", 0, 0),), np.zeros((1, 65, 4)), np.zeros((1, 65, 4)), np.zeros((1, 1)))  # 65^2 rows: unmapped
+
+
+def _one_source_back(**change):
+    """A one-source mix of 4 targets with realised weights, its backward under a normalised cotangent with ``change``."""
+    op = next(op for op in hyper_residual_graph().ops if op.kind == "hyper_residual")
+    sizes = {**MHC_BASE, "n": 4}
+    ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], numel=lambda dims: math.prod(sizes[d.name] for d in dims))
+    sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
+    w = valued(np.array([0.2, 0.5, 0.6, 0.9]), Stat(1.0), sc, ())
+    _, backward = mixed_stream(sc, op, op.inputs[2:], w, Stat(1.0, along=Along(0.0)), (), op.inputs[2].dims, 256, 1.0)
+    removed = Projection(Lost(), np.eye(4), w.along.second(4), np.ones((4, 1))).normalised(0.5, 256, ("norm", 0))
+    gradient = Stat(math.sqrt(1 - removed.removed_ms), along=Along(0.0, np.eye(4)), lost=removed)
+    return backward(replace(gradient, **change))
+
+
 def _deviation(**fields):
     return Deviation(**{"quantity": "forward", "name": "h", "side": UPPER, "why": "w"} | fields)
 
@@ -687,8 +708,8 @@ MIX = {
         *guards(_mix_traced, ("clean",), [("position",), ("feature",)], FrontendError),
         Plant(_misplaced, lambda: _mix_traced("clean"), raises=FrontendError)),
     "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
-        lambda case: mhc_predict(case, "adam"), ("gated_mix",),
-        [("gated_mix_reshaped",), ("multi_stream",), ("gated_mix_normalised",)], UnsupportedFirstStepError),
+        lambda change: _one_source_back(**change), ({},),
+        [({"lost": None},), ({"along": None},), ({"lost": _WIDE_LOST},)], UnsupportedFirstStepError),
 }
 
 
@@ -906,7 +927,8 @@ SCALE = PRIMITIVES["scale"]
 
 
 def _scale_op(table: bool):
-    return SimpleNamespace(attrs={"table_value": [0.0, 1.0]} if table else {}, output=SimpleNamespace(name="s"))
+    return SimpleNamespace(attrs={"table_value": [0.0, 1.0]} if table else {}, output=SimpleNamespace(name="s"),
+                           inputs=(None,))
 
 
 def _scale_limit(table: bool):
@@ -919,7 +941,7 @@ def _scale_limit(table: bool):
     return SCALE.limit(_scale_op(table), model, [x], 0, "s")
 
 
-STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
+STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0, value=None)
 SCALE_PLANTS = {
     "tensor_engine.primitives.scale:Scale.first_step": guards(
         lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(

@@ -259,6 +259,7 @@ def _ablations(derivation: Derivation):
     structural_items = {
         "across_overlaps": across_overlaps(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
+        "coherent_write_means": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
     }

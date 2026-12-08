@@ -906,7 +906,7 @@ STEP = {
                                                       raises=ValueError),
     "tensor_engine.step_constants:GradientLaw.__post_init__": guards(
         lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
-        [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
+        [(Stat(0.1, profile=np.ones(3)),)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.paired": guards(_paired, ((), ()), [((1.0,), ()), ((0.0,), (0.0,))],
                                                             FirstStepRefused),

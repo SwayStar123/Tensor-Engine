@@ -7565,7 +7565,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     params = {}
     geometry = param_geometry(graph)
     seen = read_states(graph, DepthScales(assumptions, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
-                                          factors, write_means, buffered_means))
+                                          factors, write_means, buffered_means, _directional(change)))
     uses = _param_uses(graph, grad, acts, ctx, seen)
     from .onset import gradient_free, loss_ignored, loss_read, loss_upstream, untrained     # cycle: onset imports solve
     null = set() if symmetry is None else set(graph.params) - set(uses)
@@ -7630,8 +7630,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
                    unattained_cuts=_cut_edges(graph, assumptions, zero),
                    own={t.name: combined(t, rules.OWN_CHANNELS) for t in graph.tensors.values()},
-                   directional_changes={t.name: parts for t, parts in change.items()
-                                        if parts[Channel.INIT_DIRECTION] is not None},
+                   directional_changes=_directional(change),
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
                    tensor_layers=tensor_layers,
@@ -7706,7 +7705,7 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                          + "; ".join(ctx.unsettled))
             continue
         at_scales = DepthScales(a, {t.name: v for t, v in at_fwd.items()}, _changes(at_change), scales, factors,
-                                *_mean_scales(graph, at_fwd, scales, ctx))
+                                *_mean_scales(graph, at_fwd, scales, ctx), _directional(at_change))
         inside = {id(op) for op in graph.ops if op.output.name in names}
         at_seen = {key: v for key, v in seen.items() if key[0] not in inside} | {
             key: v for key, v in read_states(graph, at_scales).items() if key[0] in inside}
@@ -7845,7 +7844,8 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
     seen = read_states(d.graph, DepthScales(a, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
-                                            d.evaluated_factors, *_mean_scales(d.graph, fwd, scales, ctx)))
+                                            d.evaluated_factors, *_mean_scales(d.graph, fwd, scales, ctx),
+                                            _directional(change)))
     param_grads = _param_grads(d.graph, grad, acts, ctx, seen)
     if ctx.issues:
         raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
@@ -9729,6 +9729,11 @@ def read_states(graph: Graph, d) -> dict[tuple[int, int], Mono]:
 def _changes(change: dict) -> dict[str, Mono | None]:
     """Each tensor's change by name, the largest over its channels (`Derivation.delta`)."""
     return {t.name: mono_max(v for v in by.values() if v is not None) for t, by in change.items()}
+
+
+def _directional(change: dict) -> dict[str, dict]:
+    """Each tensor's changes by channel where it has an init-direction part (`Derivation.directional_changes`)."""
+    return {t.name: parts for t, parts in change.items() if parts[Channel.INIT_DIRECTION] is not None}
 
 
 def _mean_scales(graph: Graph, fwd: dict, scales: dict[str, ParamScales], ctx) -> tuple[dict, dict]:

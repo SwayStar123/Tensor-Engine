@@ -412,6 +412,7 @@ class DepthScales:
     factors: dict
     write_means: dict
     buffered_means: dict
+    directional_changes: dict
 
 
 class _DepthReading:
