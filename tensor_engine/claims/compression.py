@@ -211,6 +211,7 @@ KEYMASK_RESTRICTION = Claim(
 
 KEYMASK_VISIBLE_COUNTS = Claim(
     name="keymask_visible_counts",
+    bounds=Bounds.EXACT,
     used_by=("the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend "
              "rules read (block causality: T / r, i.e. seq - ratio in exponents)"),
     statement=("A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + "
@@ -229,7 +230,6 @@ KEYMASK_VISIBLE_COUNTS = Claim(
 ∀ (N a b : ℝ), 0 < N →
   N ^ a / N ^ b = N ^ ({c0_seq} * a + {c0_ratio} * b)
 """,
-    bounds=Bounds.EXACT,
 )
 
 KEYMASK_ATTENDING_COUNTS = Claim(

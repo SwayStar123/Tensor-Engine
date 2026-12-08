@@ -24,7 +24,7 @@ SDE_STEPS = Claim(
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
                "K = D / B (definition of the batch axis). Lean: for D >= B > 0 the executed ceil(D / B) lies between "
-               "D / B and 2 D / B, so it has the same exponent. Exponent reading: K = D^1 B^-1."),
+               "D / B and 2 D / B, so it has the same exponent (B <= D: `sde.AT_LEAST_ONE_STEP`). Exponent reading: K = D^1 B^-1."),
     terms=((("tokens", F(1)), ("batch", F(-1))),),
     lean_identity="""
 (∀ (B D : ℝ), 0 < B → D / B * B = D) ∧
@@ -73,7 +73,6 @@ SDE_MOMENT_CANDIDATE = Claim(
     lean_scaling="""
 ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ({c0_source} * s + {c0_axis} * n)
 """,
-    conditional_on=("independent, identically scaled per-sample noise (sde_gradient_noise's premise)",),
 )
 
 SDE_TRANSFORM_RESPONSE = Claim(
