@@ -842,8 +842,8 @@ class Primitive:
         raise NotImplementedError(f"{self.kind} has no parameter")
 
     def refreshed_positions(self, op: Op, coherent: tuple[Dim, ...]) -> dict:
-        """The P_eff attrs its use reads given the dims its copy sum is read coherent over (`refresh_use_attrs`):
-        none unless its builder counts its prefix into ``positions``."""
+        """The P_eff attrs its use reads given the dims its copy sum is read coherent over (`refresh_use_attrs`).
+        Top: the builder's P_eff, no common part removed and no rank cap."""
         return {}
 
     def applies_matrix(self, op: Op) -> bool:
