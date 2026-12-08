@@ -13,6 +13,7 @@ from unittest import mock
 
 import numpy as np
 import torch
+from scipy.special import stdtrit
 from torch import nn
 
 from tensor_engine import (ADAM, SGD, Coherence, Mono, bounds, calculus, depth_law, derive_for, desiderata, latent,
@@ -27,7 +28,7 @@ from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, U
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
-from tensor_engine.latent import Latent
+from tensor_engine.latent import Latent, conditional
 from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
@@ -37,7 +38,8 @@ from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act, input_regime
-from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
+from tensor_engine.primitives.base import (GatedStatistic, UndeclaredSums, UnsupportedFirstStepError,
+                                           forward_accumulation)
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_deviation
 from tensor_engine.primitives.linear import Linear
@@ -205,9 +207,10 @@ SEEDED = {
 FEW = {"REPLICAS": 2, "POINTS": 1, "MAX_POINTS": 1, "GROUP": 4}    # a few draw groups: a cheap quadrature
 
 
-def _few(case: str = "written_whole", optimizer: str = "sgd", tolerance: float = 1.0):
-    """`_predict` on a few of the latent's draw groups, its errors judged against ``tolerance``."""
-    with mock.patch.multiple(latent, **FEW, TOLERANCE=tolerance):
+def _few(case: str = "written_whole", optimizer: str = "sgd", half_width: float = stdtrit(1, 0.975)):
+    """`_predict` on a few of the latent's draw groups (2 scramblings: an interval of t_1 standard errors, which a
+    relative standard error up to 1 keeps within the default ``half_width``)."""
+    with mock.patch.multiple(latent, **FEW, HALF_WIDTH=half_width):
         return _predict(case, optimizer)
 
 
@@ -262,11 +265,11 @@ def _quadrature_call() -> tuple:
 
 
 def _quadrature(finite: bool):
-    """`_quadrature` at its recorded draws, the first draw's first use stepped by a user's transform whose first-step
+    """`_quadrature` at its recorded replicas, the first draw's first use stepped by a user's transform whose first-step
     gain is not finite unless ``finite``."""
-    draws, replicas = _quadrature_call()
+    (replicas,) = _quadrature_call()
     if not finite:
-        draw = draws[0]
+        at, draw = replicas[0][0]
         key = next(iter(draw.entries))
         entry = draw.entries[key]
         transform = entry.transform
@@ -275,11 +278,11 @@ def _quadrature(finite: bool):
                 def first_step(self, law, betas):
                     return dataclasses.replace(super().first_step(law, betas), gain=float("inf"))
         unbounded = Unbounded(**{f.name: getattr(transform, f.name) for f in dataclasses.fields(transform) if f.init})
-        draws = [dataclasses.replace(draw, entries={**draw.entries,
-                                                    key: dataclasses.replace(entry, transform=unbounded)}),
-                 *draws[1:]]
+        stepped = dataclasses.replace(draw, entries={**draw.entries,
+                                                     key: dataclasses.replace(entry, transform=unbounded)})
+        replicas = [[(at, stepped), *replicas[0][1:]], *replicas[1:]]
     with mock.patch.multiple(latent, **FEW):
-        return latent._quadrature(draws, replicas)
+        return latent._quadrature(replicas)
 
 
 def _law(delta: Stat = Stat(1.0), rows: int = 4) -> GradientLaw:
@@ -287,6 +290,8 @@ def _law(delta: Stat = Stat(1.0), rows: int = 4) -> GradientLaw:
     return GradientLaw(rows, dense_columns(rows, 8, x), 1.0, delta, 8, True, x)
 
 
+_GROUP_OF_DRAWS = [Latent({0: 0}, 1, {}, np.zeros(1), np.zeros(1), shared={0: 0.5})] * latent.GROUP
+_GROUP_WEIGHTS = conditional(_GROUP_OF_DRAWS)
 SINKHORN_LIKE = SimpleNamespace(kind="sinkhorn", attrs={})
 UNIT = np.eye(2)
 
@@ -325,8 +330,10 @@ LATENT = {
                                             raises=DerivationError),
     "tensor_engine.latent:_quadrature": Plant(lambda: _quadrature(False), lambda: _quadrature(True),
                                               raises=DerivationError),
-    "tensor_engine.latent:mixed_law": guards(latent.mixed_law, ([_law()] * latent.GROUP,), [([_law()],)],
-                                             raises=DerivationError),
+    "tensor_engine.latent:conditional": guards(latent.conditional, (_GROUP_OF_DRAWS,), [(_GROUP_OF_DRAWS[:-1],)],
+                                               raises=ValueError),
+    "tensor_engine.latent:mixed_law": guards(latent.mixed_law, ([_law()] * latent.GROUP, _GROUP_WEIGHTS),
+                                             [([_law()], _GROUP_WEIGHTS)], raises=DerivationError),
     "tensor_engine.latent:_blend": guards(latent._blend, ([1.0, 2.0], np.array([0.5, 0.5])), [
         ([None, 2.0], np.array([0.5, 0.5]))], raises=DerivationError),
     "tensor_engine.latent:_rows": guards(latent._rows, (_law(),), [
@@ -398,9 +405,8 @@ def _pool_builder(overlap: bool, out: bool):
 
 POOL = {
     "tensor_engine.primitives.pool:Pool.pool": guards(_pool_builder, (True, True), [(True, False), (False, True)]),
-    "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",),
-                                                                      ("values",)],
-                                                       raises=FrontendError),
+    "tensor_engine.primitives.pool:Pool.trace": guards(
+        _trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",), ("values",)], raises=FrontendError),
     "tensor_engine.primitives.pool:Pool.first_step": _against(
         _pool_step, (lambda: _pooled(pool_graph(bias=True, random_bias=True)), UnsupportedFirstStepError),
         (lambda: _pooled(seq=2), UnsupportedFirstStepError),

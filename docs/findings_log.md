@@ -14,6 +14,20 @@ it (`random_weight_std`). The `_gated_mix` Adam E_gate / embed misses and the ln
 (`gated_residual*`), reads its statistic per token through the latent (`LATENT_QUADRATURE`) and matches the executed
 gate, branch and ln_f gains under SGD and Adam; reading it at its mean misses W_gate and W_b. Master refuses it at the
 expand. A discrete (top-k) gate is untested.
+## 2026-12-08 — The latent quadrature cannot be certified from point evaluations
+
+The integrand at a draw is the whole composition, known only at points: with no regularity bound no quadrature of it is
+certified at any dimension (Bakhvalov), and interval evaluation of every op on the path does not exist yet.
+- **Exact now:** the uses' conditional independence. Each conditional expectation reads every draw, weighted by its
+  Gaussian density given the common draw (balance heuristic, `latent.conditional`). Effective draws 1 / sum w^2 of a
+  replica's 512 (64 groups of 8), at rho 1/64 / 0.3 / 0.9: ~500 / ~400 / ~150 for 1 entry, ~480 / ~200 / ~13 for 4
+  entries, ~360 / ~14 / 8 for 24 entries; the group's own 8 at rho = 1 or a rho varying with call site. The variance
+  of a weighted mean, q sigma^2, is exact for i.i.d. draws only: balance-pooled draws of other groups make it
+  approximate. At rho = 1/64 the group-only root, even jackknifed, misses its closed form on a heavy-tailed energy
+  (the closed-form test's control); the weighted reading holds it.
+- **Sampled:** the integral over the common draws, by RQMC; its error a 95% t-interval over 8 scramblings (refused above
+  `HALF_WIDTH` = 7.5%), replacing the 3% standard-error policy. That loosens it: the old policy's interval was
+  2.36 x 3% = 7.08%; 7.5% is half the 15% sign-gain budget, the stated reason, not a derived value.
 
 ## 2026-12-07 — The init decay radius read a radius below the step
 

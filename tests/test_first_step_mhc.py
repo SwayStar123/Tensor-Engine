@@ -16,7 +16,7 @@ from tensor_engine.along import Along, of_second, summand_projections
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
 from tensor_engine.init_law import InitLaw
-from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE, valued
+from tensor_engine.latent import HALF_WIDTH, LATENT_QUADRATURE, valued
 from tensor_engine.lost import Lost, Projection, directed, mapped
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import PRIMITIVES
@@ -265,7 +265,8 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
     output's mean is read at half misses; a gain that derives no along is refused."""
     graph = _gated_read()
     rms = _read_rms(graph)
-    measured, rel = float(np.mean(rms)), bands.mean_rel(rms, np.mean(rms), tests=2)      # agreement and the offset mutant's miss
+    # two tests: the agreement and the offset mutant's miss
+    measured, rel = float(np.mean(rms)), bands.mean_rel(rms, np.mean(rms), tests=2)
     assert _predicted_read(graph) == pytest.approx(measured, rel=rel)
     offset = type(PRIMITIVES["offset"])
     rule = offset.first_step
@@ -365,7 +366,8 @@ def test_sinkhorn_reads_its_logits_fluctuation_about_their_mean():
 
 
 def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():
-    """The executed Jacobian zeros a cotangent constant along Sinkhorn's sources and retains energy off its null space."""
+    """The executed Jacobian zeros a cotangent constant along Sinkhorn's sources and retains energy off its null
+    space."""
     jacobian = _sinkhorn_jacobian(20, 1e-6)
     constant = np.kron(np.eye(4), np.ones((4, 4)))      # each row's cotangent alike along its sources
     g = Stat(1.0, along=Along(0.0, constant))
@@ -412,7 +414,8 @@ def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding
             latent_module._project_cotangent(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, 0.0),
                                              _sinkhorn_jacobian(iters, eps))
     with pytest.raises(UnsupportedFirstStepError, match="not finite"):       # eps = 0 undefined: undecided
-        latent_module._project_cotangent(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps), np.full((16, 16), np.nan))
+        latent_module._project_cotangent(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps),
+                                         np.full((16, 16), np.nan))
     off = constant + np.eye(16)         # a cotangent off the null space: read whatever its size, no rounding test
     _, zero = latent_module._project_cotangent(SINKHORN_OP, off, _sinkhorn_jacobian(iters, eps),
                                                _sinkhorn_jacobian(iters, 0.0))
@@ -444,10 +447,10 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
 
 
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
-    """Token collisions leave the biased write within quadrature tolerance."""
+    """Token collisions leave the biased write within the quadrature's half-width."""
     predicted = _predict("mixed_biased_written_vocab2", "adam")
     assert LATENT_QUADRATURE in predicted.stated
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    assert 0 < max(predicted.quadrature_error.values()) <= HALF_WIDTH
     _assert_listed_misses("mixed_biased_written_vocab2", "adam", predicted)
 
 
@@ -472,7 +475,7 @@ def test_the_residual_gate_gain_with_colliding_token_rows(name):
     case = "multi_stream_vocab2"
     predicted = _predict(case, name)
     assert LATENT_QUADRATURE in predicted.stated
-    assert 0 <= predicted.params["W_res1", 0].quadrature_error <= TOLERANCE
+    assert 0 <= predicted.params["W_res1", 0].quadrature_error <= HALF_WIDTH
     misses = _misses(case, name, predicted, {"W_res1"})
     if misses:
         pytest.fail(f"residual gate gain outside budget: {misses}")
@@ -908,7 +911,8 @@ def test_the_copy_sum_reads_a_per_use_projector_with_a_zero_row():
     (g,) = _back(norm, [rows], Stat(1.0, along=Along(0.0, sigma)), sc)
     (read,) = _back(copies, [entries], g, sc)
     projector = np.eye(3) - 0.75 * np.outer(c, c) / (c @ c)
-    np.testing.assert_allclose(read.rms ** 2 * read.stored_second(3), width / (ms + eps) * projector @ sigma @ projector)
+    np.testing.assert_allclose(read.rms ** 2 * read.stored_second(3),
+                               width / (ms + eps) * projector @ sigma @ projector)
     with pytest.raises(UnsupportedFirstStepError, match="per-use copied values are unconditioned"):
         _back(copies, [stat], g, sc)
 
@@ -921,7 +925,8 @@ def test_copies_through_a_concat_refuse_a_non_entrywise_step(downstream_norm):
     if downstream_norm:
         read = g.norm(read, "ln", gain=False)
     g.loss(g.linear(read, vocab, "head"), CROSS_ENTROPY)
-    with pytest.raises(UnsupportedFirstStepError, match="input entries may be correlated along fixed axes.*not entrywise"):
+    refusal = "input entries may be correlated along fixed axes.*not entrywise"
+    with pytest.raises(UnsupportedFirstStepError, match=refusal):
         _step(g, MUON)
 
 

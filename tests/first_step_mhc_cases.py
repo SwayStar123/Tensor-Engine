@@ -1,13 +1,15 @@
 """mHC first-step predictions and float64 execution checks at hashed seeds."""
 import dataclasses
+import math
 
 import numpy as np
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, measurable, parameterize, provenance
+from tensor_engine import latent as latent_module
 from tensor_engine.along import Along
 from tensor_engine.contract import update_contract
 from tensor_engine.exponents import ONE
-from tensor_engine.latent import PREDICTED_ZERO, Latent, valued
+from tensor_engine.latent import PREDICTED_ZERO, Latent, conditional, valued
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
@@ -474,14 +476,6 @@ def _assert_listed_misses(case, name, predicted, batch=BATCH, seq=SEQ, seeds=SEE
     assert not moved, ("moved off its pin", moved, pinned)
 
 
-RADIAL = r"orthogonality.* is not derived"
-
-
-def directed(kind: str) -> str:
-    """The refusal of a directed read by op ``kind`` of a gradient whose share is not derived (`RADIAL`)."""
-    return rf"op kind '{kind}'.*{RADIAL}"
-
-
 LOST_DIRECTIONS = r"lost directions.*are not derived"
 
 
@@ -527,3 +521,19 @@ def _latent_rule(tensor, arrays, sc):
     normal = Stat(1.0, along=Along(0.0))
     xs = [valued(np.asarray(a, dtype=float), normal, sc, t.dims) for a, t in zip(arrays, op.inputs)]
     return Latent({}, 0, {}, np.empty(0), np.empty(0)).executed(op, xs, 1.0, sc)[0]
+
+
+def _drawn(rho, groups, size=1, seed=0):
+    """Draws of one source of ``size`` entries sharing ``rho`` across uses, in groups of `latent.GROUP` per-use draws
+    sharing a common draw (Gaussian, as `latent._drawn`'s): their `latent.conditional` weights and source normals."""
+    rng = np.random.default_rng(seed)
+    shared = {0: rho}
+    latents = [Latent({0: 0}, size, {}, rng.standard_normal(size), c, shared=shared)
+               for c in rng.standard_normal((groups, size)) for _ in range(latent_module.GROUP)]
+    normals = np.array([math.sqrt(rho) * d.common + math.sqrt(1.0 - rho) * d.normals for d in latents])
+    return conditional(latents), normals
+
+
+def _own(groups):
+    """The weights reading each group's own draws alone."""
+    return np.kron(np.eye(groups), np.full((1, latent_module.GROUP), 1 / latent_module.GROUP))

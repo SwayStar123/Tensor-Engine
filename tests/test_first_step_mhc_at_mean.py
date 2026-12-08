@@ -69,9 +69,10 @@ def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale():
     normals = np.random.default_rng(0).standard_normal((20000, 5))
 
     def kurtosis(fourth, second):
-        """The kurtosis of the pooled draws and its relative half-width over the independent units' own fourth and second
-        moments (the delta method: the draw of kurtosis - 1 is linear in them)."""
-        return fourth.mean() / second.mean() ** 2, bands.mean(fourth / fourth.mean() - 2 * second / second.mean(), tests=3)
+        """The kurtosis of the pooled draws and its relative half-width over the independent units' own fourth and
+        second moments (the delta method: the draw of kurtosis - 1 is linear in them)."""
+        linear = fourth / fourth.mean() - 2 * second / second.mean()
+        return fourth.mean() / second.mean() ** 2, bands.mean(linear, tests=3)
 
     def conditioned(stat):
         values = [Latent({0: 0}, 4, {"e": 4}, z, np.zeros(4)).condition(0, op, [row], stat, sc, "e").value
