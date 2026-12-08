@@ -93,7 +93,7 @@ theorem empiricalAverage_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
     Tendsto (fun z => empiricalAverage S (n z) (cropHistory S (n z) (resampled S (fun _ => false) (n z) T T (E z))) c ψ) l
       (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
   rw [forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => one_pos)]
-  simp only [empiricalAverage_crop_resampled]
+  simp only [empiricalAverage_crop_resampled S _ le_rfl]
   exact linearAverage_tendsto_of n E hfix le_rfl c (classTest_pl S c ψ hψ)
     (sampleFactor_tendsto_of S n E P hf hfix hpos hzero T le_rfl)
 
@@ -199,9 +199,12 @@ theorem sampleFactor_mul_tendsto (hf : S.Forward T) {E : ℕ → Fin T → ℝ} 
       rw [show refGram S T (k + 1) a b = refGram S T k a b from hΓ]
       have hc := (ae_continuousAt_inp S hφc (ha.trans_lt hkT) k ha).and
         (ae_continuousAt_inp S hφc (hb.trans_lt hkT) k hb)
+      have hG := (controlled_inp S hφ k a).mul (controlled_inp S hφ k b)
       refine ((hE k hkT.le).tendsto_mv (tendsto_apply_profileAtTop (S.inputClass a)) (ih hkT.le)
-        (f := gramTest S T k a b) ((measurable_inp hgm k a).mul (measurable_inp hgm k b))
-        ((controlled_inp S hφ k a).mul (controlled_inp S hφ k b)) (hc.mono fun ξ h => h.1.mul h.2)).congr' ?_
+        (f := fun _ : Unit => gramTest S T k a b) (θ := fun _ => ()) tendsto_const_nhds
+        ((measurable_inp hgm k a).mul (measurable_inp hgm k b))
+        ⟨fun v => |gramTest S T k a b v|, hG.of_abs_le fun _ => (abs_abs _).le, fun _ _ _ => le_rfl⟩
+        (hc.mono fun ξ h => ContinuousAt.comp (x := ((), _)) (h.1.mul h.2) continuousAt_snd)).congr' ?_
       filter_upwards [eventually_pos_profileAtTop] with n hn
       rw [sampleGram_succ S n _ ha hb, sampleGram_eq_linearAverage S hf hkT ha hb hm n hn,
         gramTest_freeze S P.momentFree]
@@ -238,11 +241,14 @@ theorem vardim_shared_innovations_as (P : Forward.MeasProgram S T) (hf : S.Forwa
   filter_upwards [Forward.ae_typical (T := T)] with E hE c ψ hψm hψ hψc
   rw [← tendsto_profileAtTop_iff, Forward.realLimit_eq_referenceMean S P (ctrlClass (fun _ _ _ => rfl)
     (Forward.measurable_rowGate S P) (Forward.controlled_rowGate S hφ)) hf c hψm]
-  simp only [Forward.sharedHistory, Forward.empiricalAverage_crop_resampled]
+  simp only [Forward.sharedHistory, Forward.empiricalAverage_crop_resampled S _ le_rfl]
   -- On this one test-free event the class average is a typical average along a factor with converging ΛΛᵀ.
   exact (hE T le_rfl).tendsto_mv (tendsto_apply_profileAtTop c)
-    (Forward.sampleFactor_mul_tendsto S P hφ hφc hf hE T le_rfl) (Forward.measurable_classTest S c hψm)
-    (hψ.comp _ (Forward.norm_classTest_arg_le S c)) (hψc.mono fun ξ h => Forward.continuousAt_classTest S c h)
+    (Forward.sampleFactor_mul_tendsto S P hφ hφc hf hE T le_rfl) (f := fun _ : Unit => Forward.classTest S c ψ)
+    (θ := fun _ => ()) tendsto_const_nhds (Forward.measurable_classTest S c hψm)
+    ⟨fun v => |Forward.classTest S c ψ v|,
+      (hψ.comp _ (Forward.norm_classTest_arg_le S c)).of_abs_le fun _ => (abs_abs _).le, fun _ _ _ => le_rfl⟩
+    (hψc.mono fun ξ h => ContinuousAt.comp (x := ((), _)) (Forward.continuousAt_classTest S c h) continuousAt_snd)
 
 namespace GaussianInputs
 

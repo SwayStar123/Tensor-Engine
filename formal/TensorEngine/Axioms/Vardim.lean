@@ -63,6 +63,8 @@ namespace TensorEngine
 #print axioms vardim_shared_innovations_as_identity_holds
 #print axioms vardim_gaussian_shared_innovations_as_identity_holds
 #print axioms vardim_shared_vs_product_identity_holds
+#print axioms vardim_shared_feedback_as_identity_holds
+#print axioms vardim_shared_feedback_witness_identity_holds
 #print axioms vardim_shared_innovations_rate_identity_holds
 #print axioms vardim_borel_forward_rate_identity_holds
 #print axioms vardim_borel_as_of_summable_identity_holds

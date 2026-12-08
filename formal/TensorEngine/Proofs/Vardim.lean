@@ -230,6 +230,12 @@ theorem vardim_gaussian_shared_innovations_as_identity_holds : vardim_gaussian_s
   fun S _ I φ hf hφ => (I.shared_innovations_as S φ hf hφ).imp_right fun h => h.mono fun _ hE c ψ hψ =>
     I.realLimit_encoded_eq_pl S φ hf hφ c hψ.choose_spec.choose_spec.continuous.measurable ▸ hE c ψ hψ
 
+theorem vardim_shared_feedback_as_identity_holds : vardim_shared_feedback_as_identity :=
+  @VardimReal.vardim_shared_feedback_as
+
+theorem vardim_shared_feedback_witness_identity_holds : vardim_shared_feedback_witness_identity :=
+  VardimReal.rmsVarSpec_shared_feedback_as
+
 theorem vardim_shared_vs_product_identity_holds : vardim_shared_vs_product_identity :=
   VardimRate.vardim_shared_vs_product
 

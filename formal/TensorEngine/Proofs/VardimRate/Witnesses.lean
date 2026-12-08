@@ -1,6 +1,5 @@
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import TensorEngine.Proofs.Blocks.MqaG
-import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.Outer.Vstat
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Moment
 import TensorEngine.Proofs.Programs.Univ.Markov

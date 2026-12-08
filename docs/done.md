@@ -2403,3 +2403,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   transposes for every centre sketched, unproved (tp1 9a#13).
 - **S5 Lemmas 4.9.2-3 (2026-12-07).** `nexort_scalar_partials`, `nexort_vector_partials`, `_random`: Avg feedback,
   fixed initial scalars; `readout_partials` and `regular_outer` take draw-dependent scalar inputs.
+- **S4 step 4 (2026-12-08).** `vardim_shared_feedback_as`: P72's shared innovations with forward PL moment feedback,
+  exact law and a.s. on the whole lattice to `classRowLimit T 1`; witness `vardim_shared_feedback_witness`.

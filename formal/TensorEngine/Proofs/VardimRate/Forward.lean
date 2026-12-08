@@ -224,13 +224,14 @@ theorem measurable_cropped_resampled {n : C → ℕ} (hX : GenX.Meas (paddedInpu
 
 omit [Nonempty C] in
 /-- On each class row, cropping keeps exactly the coordinates selected by the test. -/
-theorem empiricalAverage_crop_resampled (n : C → ℕ) (E : Seeds n T) (c : C) (ψ : (Fin T → ℝ) → ℝ) :
-    empiricalAverage S n (cropHistory S n (resampled S (fun _ => false) n T T E)) c ψ =
-      linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E := by
+theorem empiricalAverage_crop_resampled (n : C → ℕ) {k : ℕ} (hk : k ≤ T) (E : Seeds n T) (c : C)
+    (ψ : (Fin k → ℝ) → ℝ) :
+    empiricalAverage S n (cropHistory S n (resampled S (fun _ => false) n T k E)) c ψ =
+      linearAverage n c (classTest S c ψ) (sampleFactor S n T k E) E := by
   unfold empiricalAverage linearAverage
   apply congrArg (fun x : ℝ => x / n c)
   refine Finset.sum_congr rfl fun i _ => ?_
-  rw [← resampled_row S n le_rfl E (rowIndex n c i)]
+  rw [← resampled_row S n hk E (rowIndex n c i)]
   unfold classTest
   apply congrArg ψ
   funext t
@@ -239,7 +240,7 @@ theorem empiricalAverage_crop_resampled (n : C → ℕ) (E : Seeds n T) (c : C) 
     -- Both embeddings select the same natural coordinate in the padded array.
     have hrow : rowIndex n (S.outputClass t) ⟨i, hi⟩ = rowIndex n c i := Fin.ext rfl
     simpa only [history, if_pos ht, cropHistory, dif_pos hi] using
-      congrArg (fun j : Fin (outerWidth n) => resampled S (fun _ => false) n T T E j t) hrow
+      congrArg (fun j : Fin (outerWidth n) => resampled S (fun _ => false) n T k E j t) hrow
   · simp only [history, if_neg ht]
 
 omit [Fintype C] [Nonempty C] in
@@ -279,7 +280,7 @@ theorem executed_deviation_eq (P : MeasProgram S T) (hf : S.Forward T) (c : C)
   rw [← Measure.map_apply (measurable_execute S hX hn le_rfl) hB,
     resampled_law S hX (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl hn,
     Measure.map_apply (measurable_cropped_resampled S hX _) hB]
-  simp only [B, Set.preimage_ofPred_eq, empiricalAverage_crop_resampled, Real.norm_eq_abs]
+  simp only [B, Set.preimage_ofPred_eq, empiricalAverage_crop_resampled S n le_rfl, Real.norm_eq_abs]
 
 /-- P72 (26) for the executed test against the triangular Gaussian reference. -/
 theorem executed_reference_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)

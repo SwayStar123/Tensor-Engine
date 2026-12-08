@@ -4,7 +4,6 @@ import TensorEngine.Proofs.Programs.Measurable.RegressionForm
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.TransposeBounds.Chronology
 import TensorEngine.Proofs.VardimReal.Plus
-import TensorEngine.Proofs.VardimReal.RealRecursion
 
 open MeasureTheory Finset
 
@@ -25,7 +24,7 @@ abbrev Seeds (n : C → ℕ) (T : ℕ) := Fin (outerWidth n) → Fin T → ℝ
 
 variable (S : Spec C)
 
-/-- Moment-free with Borel inputs before the horizon T: what the resampling identity uses. -/
+/-- Moment-free with Borel inputs before the horizon T. -/
 structure MeasProgram (T : ℕ) : Prop where
   momentFree : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u
   measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u

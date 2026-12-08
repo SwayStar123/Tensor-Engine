@@ -17,6 +17,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
     "TensorEngine.Proofs.VardimRate.SharedWitness",
+    "TensorEngine.Proofs.VardimRate.SharedFeedback",
     "TensorEngine.Proofs.VardimRate.Unbalanced",
     "TensorEngine.Proofs.VardimEpsFree.NormWitness",
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
@@ -1462,6 +1463,71 @@ VARDIM_SHARED_VS_PRODUCT = Claim(
 """,
 )
 
+VARDIM_SHARED_FEEDBACK_AS = Claim(
+    name="vardim_shared_feedback_as",
+    used_by="No rule consumes this claim",
+    statement=(
+        "P72's shared-innovation construction (Prop 20; the numbering is cited from P72, not in docs/papers) with "
+        "moment feedback (extension ours): for forward programs whose inputs φ_k(μ_{<k}, row) and moment maps "
+        "ψ_b(μ_{<b}, row) are jointly pseudo-Lipschitz (FeedbackPLProgram; matrix reuse allowed, constant initial "
+        "vectors), (1) every positive profile's coupled history, moments computed from it, has the exact program "
+        "law; (2) the class average of the class rows (moments, class-masked history) is the history average with "
+        "the moments prepended; (3) off one null set, for every class and every pseudo-Lipschitz test of the class "
+        "row, the class average converges to the ratio-free class-row limit classRowLimit T 1 (the program frozen "
+        "at α = Spec.alpha 1) as the minimum width grows, uniformly over the whole width lattice. The quantifier "
+        "order is the content, as in vardim_shared_innovations_as. The proof is rank-free: a stage induction "
+        "carries the moments with ΛΛᵀ of the sample factors. Versus TP3's NETSOR⊤⁺ VarDim theorem [A:366-379] "
+        "(setup [A:311]: converging ratios; rank stability [A:103]; a.s. on TP's product space): no ratio limit "
+        "and no rank stability; forward only (no transposes); pseudo-Lipschitz maps and tests as there (not TP3's "
+        "parameter-controlled version [A:383-399]); constant initial vectors and no initial scalars; almost sure under "
+        "P72's coupling, not TP's product space, on which TP1's analogue [L:3771] fails "
+        "(vardim_slow_min_not_as). Versus vardim_shared_innovations_as: adds moment reads, with pseudo-Lipschitz "
+        "in place of Borel controlled maps continuous a.e."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ}
+  (P : VardimReal.FeedbackPLProgram S T L p) (hf : S.Forward T),
+  (∀ n : C → ℕ, (∀ b, 0 < n b) →
+    (VardimReal.Forward.sharedLaw T).map (VardimReal.Forward.sharedHistory S n) =
+      (VardimReal.law S n).map (fun W => VardimReal.execute S n W T)) ∧
+  (∀ (n : C → ℕ) (c : C) (f : (Fin (T + T) → ℝ) → ℝ) (W : VardimReal.WIdx S n → ℝ),
+    ProgramsModes.classAverage S T c n f W = VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c
+      (fun u => f (Fin.append (fun b : Fin T => VardimReal.moments S n (VardimReal.execute S n W T) b) u))) ∧
+  ∀ᵐ E ∂VardimReal.Forward.sharedLaw T, ∀ (c : C) (f : (Fin (T + T) → ℝ) → ℝ) (Lf : ℝ) (pf : ℕ),
+    Limits.PseudoLipschitz f Lf pf → ∀ ε > 0, ∃ N : ℕ, ∀ n : C → ℕ, N ≤ VardimReal.minDim n →
+      |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c (fun u => f (Fin.append
+          (fun b : Fin T => VardimReal.moments S n (VardimReal.Forward.sharedHistory S n E) b) u)) -
+        S.classRowLimit T (fun _ => 1) c f| < ε
+""",
+)
+
+_RMS = "VardimReal.rmsVarSpec"
+
+VARDIM_SHARED_FEEDBACK_WITNESS = Claim(
+    name="vardim_shared_feedback_witness",
+    used_by="Non-vacuity witness for vardim_shared_feedback_as; no rule consumes it.",
+    statement=(
+        "A forward feedback program on two classes covered by vardim_shared_feedback_as: h⁰ = A·1 (class 0 to "
+        "class 1), h¹ = B h⁰ and h² = B (h⁰ / √(max μ₁ 0 + 1)) (class 1 to class 0), μ₁ the class-1 mean of "
+        "(h⁰)². It is jointly pseudo-Lipschitz (L = 2, degree 1), its third input reads μ₁ (changing μ₁ changes "
+        "it), and off one null set of the shared innovations every pseudo-Lipschitz class-row average converges "
+        "to its ratio-free class-row limit on the whole width lattice."
+    ),
+    terms=(),
+    lean_identity=f"""
+VardimReal.FeedbackPLProgram {_RMS} 3 2 1 ∧ {_RMS}.Forward 3 ∧
+  {_RMS}.inputClass 0 = false ∧ {_RMS}.outputClass 0 = true ∧ {_RMS}.inputClass 2 = true ∧
+  {_RMS}.outputClass 2 = false ∧ {_RMS}.momentClass 1 = true ∧
+  {_RMS}.φ 2 (fun _ => 0) (fun _ => 1) ≠ {_RMS}.φ 2 (fun _ => 3) (fun _ => 1) ∧
+  ∀ᵐ E ∂VardimReal.Forward.sharedLaw 3, ∀ (c : Bool) (f : (Fin (3 + 3) → ℝ) → ℝ) (Lf : ℝ) (pf : ℕ),
+    Limits.PseudoLipschitz f Lf pf → ∀ ε > 0, ∃ N : ℕ, ∀ n : Bool → ℕ, N ≤ VardimReal.minDim n →
+      |VardimReal.empiricalAverage {_RMS} n (VardimReal.Forward.sharedHistory {_RMS} n E) c (fun u => f (Fin.append
+          (fun b : Fin 3 => VardimReal.moments {_RMS} n (VardimReal.Forward.sharedHistory {_RMS} n E) b) u)) -
+        {_RMS}.classRowLimit 3 (fun _ => 1) c f| < ε
+""",
+)
+
 VARDIM_SHARED_INNOVATIONS_RATE = Claim(
     name="vardim_shared_innovations_rate",
     used_by="No rule consumes this claim",
@@ -1870,7 +1936,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_FEEDBACK_INITIAL_AS_OF_SUMMABLE, VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES,
           VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO, VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW, VARDIM_FEEDBACK_INITIAL_WITNESS,
           VARDIM_SHARED_INNOVATIONS_AS, VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS, VARDIM_SHARED_VS_PRODUCT,
-          VARDIM_SHARED_INNOVATIONS_RATE, VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
+          VARDIM_SHARED_FEEDBACK_AS, VARDIM_SHARED_FEEDBACK_WITNESS, VARDIM_SHARED_INNOVATIONS_RATE, VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
           VARDIM_CONTROLLED_AS_POLY_PROFILES,
           VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS, VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,

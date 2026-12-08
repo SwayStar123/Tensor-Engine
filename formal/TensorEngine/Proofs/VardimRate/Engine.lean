@@ -1,10 +1,10 @@
 /- The rank-free engine for P72's shared-innovation coupling (gap G9). On one test-free event of the innovation
    sequence (`Typical`: grid-cell frequencies and the envelopes e^{m‖u‖^β} have their Gaussian limits) prefix
    averages of a measurable test family with a uniform controlled envelope, jointly continuous at almost every
-   point, converge jointly in the prefix length and the parameter (`Typical.tendsto_param`). Averages of f(Λu)
-   along any Λ whose ΛΛᵀ converges then reach E f(Aξ) for every A with that limit AAᵀ and f continuous at a.e. point
-   of the law of Aξ (`Typical.tendsto_mv`): ΛΛᵀ bounds Λ, every cluster point has the same Gaussian image
-   (`map_mv_congr`), and no pivot or rank condition enters. -/
+   point, converge jointly in the prefix length and the parameter (`Typical.tendsto_param`). Averages of f(θ, Λu)
+   along any Λ whose ΛΛᵀ converges and θ → x then reach E f(x, Aξ) for every A with that limit AAᵀ and f jointly
+   continuous at a.e. point (x, Aξ) (`Typical.tendsto_mv`): ΛΛᵀ bounds Λ, every cluster point has the same Gaussian
+   image (`map_mv_congr`), and no pivot or rank condition enters. -/
 import Mathlib.MeasureTheory.Function.Floor
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.TPCor.Rows
@@ -84,18 +84,16 @@ lemma _root_.TensorEngine.Programs.Measurable.Controlled.memLp_two {f : (Fin k �
     simpa only [sq] using TPCor.RowProgram.controlled_integrable_stdPi (f := fun u => f u * f u) (hm.mul hm)
       (hf.mul hf))
 
-/-- Pseudo-Lipschitz functions are controlled, with β = 1. -/
+lemma controlled_one_add_norm_pow (q : ℕ) : Controlled fun u : Fin k → ℝ => (1 + ‖u‖) ^ q := by
+  induction q with
+  | zero => simpa only [pow_zero] using controlled_const (k := k) 1
+  | succ q ih => simpa only [pow_succ] using ih.mul ((controlled_const 1).add controlled_norm)
+
+/-- Pseudo-Lipschitz functions are controlled. -/
 lemma _root_.TensorEngine.Limits.PseudoLipschitz.controlled {g : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
-    (hg : Limits.PseudoLipschitz g L p) : Controlled g := by
-  refine ⟨(|g 0| + |L|) * (p + 1).factorial * Real.exp 1, 1, 1, one_pos, one_lt_two, fun u => ?_⟩
-  have hfac := Real.pow_div_factorial_le_exp (x := 1 + ‖u‖) (by positivity) (p + 1)
-  rw [div_le_iff₀ (by positivity)] at hfac
-  calc
-    |g u| ≤ (|g 0| + |L|) * (1 + ‖u‖) ^ (p + 1) := hg.growth u
-    _ ≤ (|g 0| + |L|) * (Real.exp (1 + ‖u‖) * (p + 1).factorial) := mul_le_mul_of_nonneg_left hfac (by positivity)
-    _ = _ := by
-      rw [Real.rpow_one, one_mul, Real.exp_add]
-      ring
+    (hg : Limits.PseudoLipschitz g L p) : Controlled g :=
+  ((controlled_const (|g 0| + |L|)).mul (controlled_one_add_norm_pow (p + 1))).of_abs_le fun u =>
+    (hg.growth u).trans (le_abs_self _)
 
 /-- The Gaussian image Λξ depends on Λ only through ΛΛᵀ (`map_rows_eq`). -/
 lemma map_mv_congr {Λ A : Fin k → Fin k → ℝ} (h : ∀ a b, ∑ t, Λ a t * Λ b t = ∑ t, A a t * A b t) :
@@ -437,13 +435,17 @@ theorem Typical.tendsto_param (hE : Typical k E) {X : Type*} [PseudoMetricSpace 
   rw [mul_add_one]
   constructor <;> linarith
 
-/-- On a typical prefix, averages of f(Λu) for Borel controlled f, continuous at a.e. point of the law of Aξ,
-converge to E f(Aξ) along any Λ whose ΛΛᵀ tends to AAᵀ: no convergence of Λ itself and no pivot condition. -/
+/-- On a typical prefix, averages of f(θ, Λu) converge to E f(x, Aξ) as θ → x along any Λ whose ΛΛᵀ tends to AAᵀ,
+for f(x, ·) Borel, f(y, ·) under one controlled envelope for y near x, and f jointly continuous at (x, Aξ) for a.e.
+ξ: no convergence of Λ itself and no pivot condition. -/
 theorem Typical.tendsto_mv (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : ι → ℕ} (hN : Tendsto N l atTop)
     {Λ : ι → Fin k → Fin k → ℝ} {A : Fin k → Fin k → ℝ}
     (hg : ∀ a b, Tendsto (fun z => ∑ t, Λ z a t * Λ z b t) l (𝓝 (∑ t, A a t * A b t)))
-    {f : (Fin k → ℝ) → ℝ} (hm : Measurable f) (hf : Controlled f) (hc : ∀ᵐ ξ ∂stdPi k, ContinuousAt f (mv A ξ)) :
-    Tendsto (fun z => prefixAverage k (fun u => f (mv (Λ z) u)) E (N z)) l (𝓝 (∫ ξ, f (mv A ξ) ∂stdPi k)) := by
+    {X : Type*} [PseudoMetricSpace X] {f : X → (Fin k → ℝ) → ℝ} {x : X} {θ : ι → X} (hθ : Tendsto θ l (𝓝 x))
+    (hm : Measurable (f x)) (hf : ∃ g, Controlled g ∧ ∀ y ∈ Metric.closedBall x 1, ∀ v, |f y v| ≤ g v)
+    (hc : ∀ᵐ ξ ∂stdPi k, ContinuousAt (Function.uncurry f) (x, mv A ξ)) :
+    Tendsto (fun z => prefixAverage k (fun u => f (θ z) (mv (Λ z) u)) E (N z)) l
+      (𝓝 (∫ ξ, f x (mv A ξ) ∂stdPi k)) := by
   have hsq (B : Fin k → Fin k → ℝ) (a s : Fin k) : B a s ^ 2 ≤ ∑ t, B a t * B a t := by
     rw [sq]
     exact single_le_sum (f := fun t => B a t * B a t) (fun t _ => mul_self_nonneg _) (mem_univ s)
@@ -459,38 +461,50 @@ theorem Typical.tendsto_mv (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : 
     rw [Real.norm_eq_abs]
     nlinarith [hsq (Λ z) a s, hz a, sq_nonneg (|Λ z a s| - 1), sq_abs (Λ z a s)]
   refine tendsto_of_clusterPt (isCompact_closedBall (0 : Fin k → Fin k → ℝ) D)
-    (hb.mono fun z h => mem_closedBall_zero_iff.2 h) fun x _ => ?_
-  rcases (l ⊓ comap Λ (𝓝 x)).eq_or_neBot with h | h
+    (hb.mono fun z h => mem_closedBall_zero_iff.2 h) fun B₀ _ => ?_
+  rcases (l ⊓ comap Λ (𝓝 B₀)).eq_or_neBot with h | h
   · rw [h]
     exact tendsto_bot
-  have hθ : Tendsto Λ (l ⊓ comap Λ (𝓝 x)) (𝓝 x) := tendsto_comap.mono_left inf_le_right
+  have hΛ : Tendsto Λ (l ⊓ comap Λ (𝓝 B₀)) (𝓝 B₀) := tendsto_comap.mono_left inf_le_right
   -- A cluster point has the limit Gram matrix, hence the target Gaussian image.
-  have hx (a b : Fin k) : ∑ t, x a t * x b t = ∑ t, A a t * A b t :=
+  have hx (a b : Fin k) : ∑ t, B₀ a t * B₀ b t = ∑ t, A a t * A b t :=
     tendsto_nhds_unique ((((continuous_finsetSum _ fun t _ => ((continuous_apply t).comp (continuous_apply a)).mul
-      ((continuous_apply t).comp (continuous_apply b))).tendsto x).comp hθ))
+      ((continuous_apply t).comp (continuous_apply b))).tendsto B₀).comp hΛ))
       ((hg a b).mono_left inf_le_left)
   rw [← integral_mv_congr hx hm]
-  -- The discontinuity set is Borel, so continuity a.e. passes to the common Gaussian image of x.
-  have hs : MeasurableSet {w | ContinuousAt f w} := (IsGδ.setOfPred_continuousAt f).measurableSet
-  have hcx : ∀ᵐ ξ ∂stdPi k, ContinuousAt f (mv x ξ) := by
-    refine (ae_map_iff (continuous_mv x).measurable.aemeasurable hs).1 ?_
+  -- The discontinuity set is Borel, so continuity a.e. passes to the common Gaussian image of B₀.
+  have hs : MeasurableSet {w | ContinuousAt (Function.uncurry f) (x, w)} :=
+    ((IsGδ.setOfPred_continuousAt (Function.uncurry f)).preimage (continuous_const.prodMk continuous_id)).measurableSet
+  have hcx : ∀ᵐ ξ ∂stdPi k, ContinuousAt (Function.uncurry f) (x, mv B₀ ξ) := by
+    refine (ae_map_iff (continuous_mv B₀).measurable.aemeasurable hs).1 ?_
     rw [map_mv_congr hx]
     exact (ae_map_iff (continuous_mv A).measurable.aemeasurable hs).2 hc
-  obtain ⟨β, h0, h2, hβ⟩ := hf.exists_bound
-  obtain ⟨A₁, B, hA₁, hB, hfb⟩ := hβ β le_rfl
-  let R := (k : ℝ) * (‖x‖ + 1)
+  obtain ⟨g, hgc, hfg⟩ := hf
+  obtain ⟨β, h0, h2, hβ⟩ := hgc.exists_bound
+  obtain ⟨A₁, B, hA₁, hB, hgb⟩ := hβ β le_rfl
+  let R := (k : ℝ) * (‖B₀‖ + 1)
   obtain ⟨A', m, j, hle⟩ := le_expEnv (k := k) (B := B * R ^ β) hA₁
     (mul_nonneg hB (Real.rpow_nonneg (by positivity) β)) h0.le h2
-  have hmv : Continuous fun p : (Fin k → Fin k → ℝ) × (Fin k → ℝ) => mv p.1 p.2 :=
-    continuous_pi fun a => continuous_finsetSum _ fun b _ =>
-      ((continuous_apply b).comp ((continuous_apply a).comp continuous_fst)).mul ((continuous_apply b).comp continuous_snd)
-  refine hE.tendsto_param (G := fun θ u => f (mv θ u)) (A := A') (m := m) (j := j) (hm.comp (continuous_mv x).measurable)
-    (hcx.mono fun ξ h => ContinuousAt.comp (f := fun p : (Fin k → Fin k → ℝ) × (Fin k → ℝ) => mv p.1 p.2)
-      (x := (x, ξ)) h hmv.continuousAt) (fun y hy u => ?_) (hN.mono_left inf_le_left) hθ
-  have hmv : ‖mv y u‖ ≤ R * ‖u‖ := (norm_mv_le y u).trans (mul_le_mul_of_nonneg_right
-    (mul_le_mul_of_nonneg_left (norm_le_of_mem_closedBall hy) (Nat.cast_nonneg k)) (norm_nonneg u))
+  have hmv : Continuous fun q : (X × (Fin k → Fin k → ℝ)) × (Fin k → ℝ) => (q.1.1, mv q.1.2 q.2) :=
+    continuous_fst.fst.prodMk (continuous_pi fun a => continuous_finsetSum _ fun b _ =>
+      ((continuous_apply b).comp ((continuous_apply a).comp continuous_fst.snd)).mul
+        ((continuous_apply b).comp continuous_snd))
+  have hcont : ∀ᵐ ξ ∂stdPi k, ContinuousAt (Function.uncurry fun (q : X × (Fin k → Fin k → ℝ)) u => f q.1 (mv q.2 u))
+      ((x, B₀), ξ) :=
+    hcx.mono fun ξ h => ContinuousAt.comp (g := Function.uncurry f) (x := ((x, B₀), ξ)) h hmv.continuousAt
+  have hpar : Tendsto (fun z => (θ z, Λ z)) (l ⊓ comap Λ (𝓝 B₀)) (𝓝 (x, B₀)) :=
+    (hθ.mono_left inf_le_left).prodMk_nhds hΛ
+  refine hE.tendsto_param (G := fun (q : X × (Fin k → Fin k → ℝ)) u => f q.1 (mv q.2 u)) (x := (x, B₀))
+    (θ := fun z => (θ z, Λ z)) (A := A') (m := m) (j := j)
+    (hm.comp (continuous_mv B₀).measurable) hcont (fun y hy u => ?_) (hN.mono_left inf_le_left) hpar
+  have hy' := Metric.mem_closedBall.1 hy
+  rw [Prod.dist_eq, max_le_iff] at hy'
+  have hmv : ‖mv y.2 u‖ ≤ R * ‖u‖ := (norm_mv_le y.2 u).trans (mul_le_mul_of_nonneg_right
+    (mul_le_mul_of_nonneg_left (norm_le_of_mem_closedBall (Metric.mem_closedBall.2 hy'.2)) (Nat.cast_nonneg k))
+      (norm_nonneg u))
   calc
-    |f (mv y u)| ≤ A₁ * Real.exp (B * ‖mv y u‖ ^ β) := hfb _
+    |f y.1 (mv y.2 u)| ≤ |g (mv y.2 u)| := (hfg y.1 (Metric.mem_closedBall.2 hy'.1) _).trans (le_abs_self _)
+    _ ≤ A₁ * Real.exp (B * ‖mv y.2 u‖ ^ β) := hgb _
     _ ≤ A₁ * Real.exp (B * R ^ β * ‖u‖ ^ β) := by
       rw [mul_assoc, ← Real.mul_rpow (by positivity) (norm_nonneg u)]
       exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (mul_le_mul_of_nonneg_left
