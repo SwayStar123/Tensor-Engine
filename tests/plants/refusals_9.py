@@ -207,10 +207,19 @@ SEEDED = {
 FEW = {"REPLICAS": 2, "POINTS": 1, "MAX_POINTS": 1, "GROUP": 4}    # a few draw groups: a cheap quadrature
 
 
-def _few(case: str = "written_whole", optimizer: str = "sgd", half_width: float = stdtrit(1, 0.975)):
+def _few(case: str = "written_whole", optimizer: str = "sgd", half_width: float = stdtrit(1, 0.975),
+         fresh_wide: bool = False):
     """`_predict` on a few of the latent's draw groups (2 scramblings: an interval of t_1 standard errors, which a
-    relative standard error up to 1 keeps within the default ``half_width``)."""
-    with mock.patch.multiple(latent, **FEW, HALF_WIDTH=half_width):
+    relative standard error up to 1 keeps within the default ``half_width``); ``fresh_wide``: every fresh reading
+    infinitely wide, doubled once to its `MAX_POINTS`."""
+    quadrature, reads = latent._quadrature, []
+
+    def widened(replicas):
+        entries, laws, errors = quadrature(replicas)
+        reads.append(replicas)
+        return entries, laws, dict.fromkeys(errors, math.inf if len(reads) > 1 else 0.0)
+    patched = {**FEW, "MAX_POINTS": 2, "_quadrature": widened} if fresh_wide else FEW
+    with mock.patch.multiple(latent, **patched, HALF_WIDTH=half_width):
         return _predict(case, optimizer)
 
 
@@ -324,8 +333,9 @@ LATENT = {
         raises=UnsupportedFirstStepError),
     "tensor_engine.latent:sources": Plant(lambda: _sources(True), lambda: _sources(False), raises=DerivationError),
     "tensor_engine.latent:_probe": guards(_probe, (), [("again",), ("sourceless",)], raises=DerivationError),
-    "tensor_engine.latent:conditioned": guards(_few, (), [("written_whole", "muon"), ("written_whole", "sgd", 0.0)],
-                                               raises=DerivationError),
+    "tensor_engine.latent:conditioned": guards(_few, (), [
+        ("written_whole", "muon"), ("written_whole", "sgd", 0.0), ("written_whole", "sgd", stdtrit(1, 0.975), True)],
+        raises=DerivationError),
     "tensor_engine.latent:_entries": guards(_partial, ((1.0, 1.0),), [((math.nan, None),), ((1.0, None),)],
                                             raises=DerivationError),
     "tensor_engine.latent:_quadrature": Plant(lambda: _quadrature(False), lambda: _quadrature(True),

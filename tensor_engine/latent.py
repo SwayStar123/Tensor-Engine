@@ -504,7 +504,8 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     """The composition conditioned on the latent, its laws mixed over every draw and each gain's relative interval
     half-width over the scramblings (`_quadrature`): (composition, laws, errors). ``compose(latent)``: one composition
     (`step_constants`). The points double on pilot scramblings until every error is within `PILOT` of `HALF_WIDTH`;
-    the laws and errors are then read on as many fresh ones (the stopping rule biases its own errors low)."""
+    the laws and errors are then read on as many fresh ones (the stopping rule biases its own errors low), doubling
+    the points on fresh ones again while an error exceeds `HALF_WIDTH`, refused at `MAX_POINTS`."""
     import torch
     threads = torch.get_num_threads()
     torch.set_num_threads(1)                # the executed ops are tiny: a thread pool only adds its overhead
@@ -525,10 +526,15 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
             if _within(errors, PILOT * HALF_WIDTH) or points >= MAX_POINTS:
                 break
             points *= 2
-        if _within(errors):
-            replicas, extend = _drawn(latent, range(REPLICAS, 2 * REPLICAS), compose)
+        seeds = REPLICAS if _within(errors) else None
+        while seeds is not None:
+            replicas, extend = _drawn(latent, range(seeds, seeds + REPLICAS), compose)
             draws = [c for _, c in extend(replicas, points)]
             held, laws, errors = _quadrature(replicas)
+            if _within(errors) or points >= MAX_POINTS:
+                break
+            seeds += REPLICAS
+            points *= 2
     finally:
         torch.set_num_threads(threads)
     if not _within(errors):

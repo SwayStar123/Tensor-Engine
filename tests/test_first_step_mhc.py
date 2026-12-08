@@ -942,6 +942,32 @@ def test_feature_concat_preserves_empty_lost_moments_and_explains_unsupported_on
         assert part.lost_reason == "feature concat does not transport lost directions onto its parts"
 
 
+@pytest.mark.parametrize("centred", [False, True])
+def test_a_norm_whose_probes_are_no_derived_rows_drops_them_with_their_removed_mean_square(monkeypatch, centred):
+    """LayerNorm's centred rows of a nonzero mean, or rows of an underived Gram along a fixed axis, are no probe of the
+    input's rows: an isotropic gradient's lost directions are dropped there, their removed share of its mean square
+    (radial t(2 - t) / n, LayerNorm's constant 1 / n beside it) exact."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    dims = (d,) if centred else (g.dim("n"), d)
+    z = g.norm(g.input("row", dims, encoding="dense"), "z", gain=False, kind="layer" if centred else "rms",
+               over=(d,))
+    sc = _local({d: 16, **({} if centred else {dims[0]: 4})}, graph=g)
+    drop, removed = sc.drop_lost, []
+
+    def recorded(op, stat, reason, **kwargs):
+        removed.append(stat.lost.removed_ms / stat.base_ms)
+        return drop(op, stat, reason, **kwargs)
+    monkeypatch.setattr(sc, "drop_lost", recorded)
+    x = Stat(1.0, along=Along(0.5) if centred else None)
+    (dx,) = _back(z, [x], Stat(1.0, along=Along(0.0), lost=Lost()), sc)
+    assert dx.lost.empty and LOST_DIRECTIONS_DROPPED in sc.stated
+    assert removed == [pytest.approx((2.0 if centred else 1.0) / 16, rel=1e-9)]
+    reason = ("LayerNorm centres rows with nonzero or underived means" if centred
+              else "the normalisation's row Gram is underived")
+    assert sc.lost_drops == {reason: {("norm", "z")}}
+
+
 @pytest.mark.parametrize("eps", [0.0, 1 / 1023])
 def test_a_mix_weight_probe_keeps_a_resolved_radial_gradient(eps):
     """A representable nonzero epsilon share survives the contraction's rounding bound."""
