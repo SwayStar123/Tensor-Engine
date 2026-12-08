@@ -9,13 +9,13 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from tensor_engine import derivation_cache, derive_for, exponents, manifest
+from tensor_engine import derivation_cache, derive, derive_for, exponents, manifest, solve
 from tensor_engine.claims.core import claims_computed, claims_used
 from tensor_engine.encoding import canonical
 from tensor_engine.fingerprint import _MEMOS, MemoDict, memo
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.provenance import Parity
-from tests.derivation_grid import OPTIMIZERS
+from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tools.derivation_store import Shared
 from tools.lean_cache import Blob
 
@@ -126,6 +126,21 @@ def test_an_unwritable_store_is_stated_and_the_derivation_returned(cached):
         result, how = derivation_cache.run(derive_for, graph, OPTIMIZERS["sgd"])
     assert how.startswith("not stored") and result.source is graph
 
+
+
+@pytest.mark.parametrize("graph", ["mlp2_relu", "attn_plain"])
+@pytest.mark.parametrize("store", ["off", "on"])
+def test_derive_sizes_the_eps_for_its_optimizer(graph, store, tmp_path, monkeypatch):
+    """`derive` with an optimizer is the bare derivation with its eps sized for it (`solve.eps_sized_for`), cached or
+    not, twice (the second through a hit): not the bare one."""
+    monkeypatch.setenv("TE_DERIVATION_CACHE", "off" if store == "off" else str(tmp_path / "store"))
+    eps = lambda d: {name: r.eps_gradient for name, r in d.params.items()}
+    bare = derive(GRAPHS[graph]())
+    expected = eps(solve.eps_sized_for(bare, OPTIMIZERS["adam"]))
+    assert expected != eps(bare)
+    for _ in range(2):
+        sized = derive(GRAPHS[graph](), optimizer=OPTIMIZERS["adam"])
+        assert sized.eps_sized == OPTIMIZERS["adam"] and eps(sized) == expected
 
 def test_a_corrupt_entry_is_stated_removed_and_replaced(cached):
     assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "stored"

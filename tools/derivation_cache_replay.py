@@ -6,8 +6,8 @@ with the k-th newest window commit's engine changes reverted, so neighbouring st
 A revert that conflicts is recorded, leaves the state as it was, and every older state also lacks that change. Each
 state derives a rotation of the grid (graph i with optimizer i mod 5) through the cache, all states sharing one store.
 Every hit is re-derived in a fresh process at that state with the cache off and must match it (the canonical digest of
-its inputs and derivation, `encoding.canonical`, and the rendered grid text). The worktree has no compiled Lean core, so
-the engine takes its conservative no-core path throughout.
+its inputs and derivation, `encoding.canonical`, and the rendered grid text). Each state builds its own compiled Lean core
+(`tools/build_core.py`); a state where that fails runs the engine's stated no-core path and is counted apart.
 
     python tools/derivation_cache_replay.py --work DIR [--limit N] [--start K] [--jobs J] [--store DIR] [--log FILE]
 
@@ -104,6 +104,14 @@ def _worker_case(graph: str, optimizer: str, cached: bool) -> dict:
     return record
 
 
+def _core_loaded() -> bool:
+    try:
+        from tensor_engine import core
+    except ImportError:         # a state before the verified core
+        return False
+    return core.available()
+
+
 def _worker(mode: str, index: int, jobs: int, case: str | None) -> None:
     import tensor_engine
     try:
@@ -112,7 +120,7 @@ def _worker(mode: str, index: int, jobs: int, case: str | None) -> None:
         _emit({"root": tensor_engine.__file__, "grid_error": f"{type(error).__name__}: {error}"})
         return
     mine = [c for i, c in enumerate(cases) if i % jobs == index] if case is None else [tuple(case.split("/"))]
-    _emit({"root": tensor_engine.__file__, "cases": [f"{g}/{o}" for g, o in mine]})
+    _emit({"root": tensor_engine.__file__, "core": _core_loaded(), "cases": [f"{g}/{o}" for g, o in mine]})
     for graph, optimizer in mine:
         _emit(_worker_case(graph, optimizer, cached=mode == "run"))
 
@@ -157,9 +165,17 @@ def _revert(worktree: Path, commit: str) -> str | None:
     return None
 
 
+def _build_core(worktree: Path) -> str | None:
+    """Build the state's compiled Lean core; why it could not be, or None."""
+    done = subprocess.run([sys.executable, str(worktree / "tools" / "build_core.py")], cwd=worktree,
+                          capture_output=True, text=True)
+    return None if done.returncode == 0 else ((done.stderr or done.stdout).strip().splitlines() or ["failed"])[-1]
+
+
 def _run_state(commit: str, state: int, unreverted: int, worktree: Path, store: Path, scratch: Path, jobs: int,
                timeout: float) -> list[dict]:
     _git("clean", "-fdxq", cwd=worktree)
+    unbuilt = _build_core(worktree)
     workers = [_spawn(worktree, store, scratch, f"run{j}", "run", "--slice", f"{j}/{jobs}") for j in range(jobs)]
     runs, lost = [], []
     for j, process in enumerate(workers):
@@ -183,7 +199,8 @@ def _run_state(commit: str, state: int, unreverted: int, worktree: Path, store: 
         if not head:
             out.append({"commit": commit, "state": state, "case": f"worker {j}",
                         "outcome": f"lost: {problems.get(j, 'no output')}"})
-        out += [{"commit": commit, "state": state, "unreverted": unreverted, **c} for c in cases]
+        out += [{"commit": commit, "state": state, "unreverted": unreverted, "core": head.get("core"),
+                 "core_unbuilt": unbuilt, **c} for c in cases]
         out += [{"commit": commit, "state": state, "case": c, "outcome": f"lost: {problems.get(j, 'no record')}"}
                 for c in head.get("cases", []) if c not in done]
     _compare_hits(out, commit, worktree, scratch, jobs, timeout)
@@ -237,12 +254,15 @@ def summarize(records: list[dict], found: int) -> tuple[str, bool]:
         if r.get("equal") is False or outcome.startswith(("lost", "cache error")):
             failures.append(r)
     states = len({r["commit"] for r in cases})
+    coreless = {r["commit"]: r.get("core_unbuilt") or "not loaded" for r in cases if not r.get("core")}
     lines = [f"commits in window: {found}; states run: {states}; skipped states: {len(skipped)}",
-             "conservative no-core path throughout: the worktrees have no compiled Lean core",
+             f"states with the compiled Lean core: {states - len(coreless)}; without (stated no-core path): "
+             f"{len(coreless)}",
              f"cases: {len(cases)}; hits: {kinds['hit']}; stored: {kinds['stored']}; "
              f"raised: {kinds['raised']}; other outcomes: "
              f"{ {k: v for k, v in kinds.items() if k not in ('hit', 'stored', 'raised')} }"]
     lines += [f"  skipped {r['commit'][:8]}: {r['skipped']}" for r in skipped]
+    lines += [f"  no core at {commit[:8]}: {why}" for commit, why in coreless.items()]
     lines += [f"  stored after a miss on {c}: {n}" for c, n in channels.most_common()]
     lines += [f"FAILURE {r['commit'][:8]} {r['case']}: {r['outcome']} "
               f"digest_equal={r.get('digest_equal')} text_equal={r.get('text_equal')} {r.get('fresh', '')}"
