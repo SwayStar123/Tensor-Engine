@@ -562,11 +562,11 @@ def reshape_op(attrs, before=(A, B), after=(A, B), layout=None):
                            output=SimpleNamespace(name="y", dims=after, physical_layout=None))
 
 
-def _reshaped(width: int):
-    """``x`` (a, b) fixed regrouped to one dim growing as width^``width``."""
+def _reshaped(width: int, order=None):
+    """``x`` (a, b) fixed regrouped to one dim growing as width^``width``, read in ``order``."""
     g = Graph()
     x = g.input("x", (g.dim("a", base_size=2), g.dim("b", base_size=3)), encoding="dense")
-    return Reshape.reshape(g, x, (g.dim("ab", width=width, base_size=6),), "r")
+    return Reshape.reshape(g, x, (g.dim("ab", width=width, base_size=6),), "r", order)
 
 
 RUN_CTX = SimpleNamespace(size=lambda dim: dim.base_size, runtime_size=lambda name, axis: 3)
@@ -597,7 +597,7 @@ RESHAPE_PLANTS = {
         lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
          ({}, None, None, False)], LimitRefusal),
-    "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0,), [(1,)]),
+    "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0, (1, 0)), [(1,), (0, (0, 0))]),
     "tensor_engine.primitives.reshape:Reshape.run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
         ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),
         ({"slice": True}, (A,), (B,), (2, 4, 2))], (ValueError, ValueError, UnsupportedMeasurementError)),
