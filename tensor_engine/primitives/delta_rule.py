@@ -32,8 +32,8 @@ from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Decided,
+                           Decision, JointLaw, Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -153,6 +153,15 @@ INTEGRABLE_READ = Stated(
     "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient), and a rule that is linear in the "
     "gradient (SGD) sized from the bulk over-steps those heads. At a width-free mean square the norm keeps its eps: "
     "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges")
+
+
+CONTRACTION_PREMISE = Stated(
+    "erasure within its contraction",
+    "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
+    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: the graph derives it only for a "
+    "unit-L2 key and no write strength or one in [0, 2] after the unit gauge's constant on its capped activation, "
+    "neither read through a stream start or a unit-scaled op (`_erasure_contracts`)",
+    consequence=("delta_rule_contraction",))
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
@@ -382,8 +391,8 @@ def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _upstream(tensor: Tensor, fact):
-    """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
+def _upstream(tensor: Tensor, fact, unit_scaled: bool = False):
+    """Follow value-preserving primitive rules (`_kept`) to the first producer whose ``fact(primitive, op)`` is not None."""
     from . import of
     producer = tensor.producer
     if producer is None:
@@ -392,26 +401,29 @@ def _upstream(tensor: Tensor, fact):
     found = fact(primitive, producer)
     if found is not None:
         return found
-    return next((found for index in _kept(producer)
-                 if (found := _upstream(producer.inputs[index], fact)) is not None), None)
+    return next((found for index in _kept(producer, unit_scaled)
+                 if (found := _upstream(producer.inputs[index], fact, unit_scaled)) is not None), None)
 
 
-def _kept(op) -> tuple[int, ...]:
+def _kept(op, unit_scaled: bool = False) -> tuple[int, ...]:
     """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
-    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    first (each block replaces the stream with its output, `GraphModel._walk`); ``unit_scaled``: none either for an op
+    unit scaling may rescale (`unit_constant`, a class flag: a mup-gauge graph is read conservatively), for a value
+    read at its exact size."""
     from . import of
     primitive = of(op)
-    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+    stops = primitive.stream_role is not None or (unit_scaled and primitive.unit_constant)
+    return () if stops else primitive.value_preserving_inputs(op)
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
-    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
-    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
+    """The tensor whose values ``tensor`` holds at their exact size, followed up value-preserving primitive rules (`_kept`,
+    not through a unit-scaled op), the root coordinate each of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
     gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
     on the path has no exact map (not guessed)."""
     from . import of
     path = []
-    while tensor.producer is not None and (kept := _kept(tensor.producer)):
+    while tensor.producer is not None and (kept := _kept(tensor.producer, unit_scaled=True)):
         path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
     held, passes = coordinates.source(tensor.name, tensor.dims), True
@@ -438,17 +450,26 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
     return unit[1] if coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)) else None
 
 
+def _gauged_bounds(primitive, op) -> tuple[float, float] | None:
+    """``primitive.value_bounds(op)`` as the unit gauge leaves it: the upper bound times the gauge's constant on an
+    op it rescales (1 / its output RMS at a unit-RMS Gaussian input, `Primitive.predict`), when that exceeds 1."""
+    bounds = primitive.value_bounds(op)
+    if bounds is None or not primitive.unit_constant:
+        return bounds
+    return bounds[0], bounds[1] * max(1.0, 1.0 / primitive.predict(op, [(1.0, 0.0)] * len(op.inputs), None)[0])
+
+
 def _erasure_contracts(op) -> bool:
-    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
-    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
-    execution, `_rounds_to_unit`) and a write strength within [0, 1] (`Primitive.value_bounds`; none: 1)."""
+    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys (`_unit_key`;
+    in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at execution,
+    `_rounds_to_unit`) and a write strength in [0, 2] under either gauge (`_gauged_bounds`; none: 1)."""
     slots = op.attrs["slots"]
     if _unit_key(op.inputs[slots.index("k")]) is None:
         return False
     if "beta" not in slots:
         return True
-    bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
-    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
+    bounds = _upstream(op.inputs[slots.index("beta")], _gauged_bounds, unit_scaled=True)
+    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 2
 
 
 def _short_memory(op) -> bool:
@@ -551,9 +572,17 @@ class DeltaRule(Primitive):
                    and bool(laws["decay"].fan_ins))
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
+                + ((CONTRACTION_PREMISE,) if op.attrs["erase"] and not _erasure_contracts(op) else ())
                 + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
                 + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
                 + ((CHANNEL_COUPLING,) if coupled else ()))
+
+    def decided(self, op, assumptions=None):
+        if not (op.attrs["erase"] and _erasure_contracts(op)):
+            return ()
+        beta = "no write strength" if "beta" not in op.attrs["slots"] else "a write strength in [0, 2]"
+        return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
+                        f"{op.output.name}: a unit-L2 key (||k||^2 <= 1) and {beta}: 0 <= beta ||k||^2 <= 2"),)
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings

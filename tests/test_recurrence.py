@@ -2482,3 +2482,108 @@ def test_biased_independent_values_do_not_satisfy_the_exported_state_cap(T):
     if T > 1:
         assert (v[:, 0, 0] * v[:, 1, 0]).mean().item() == 1
         assert out.square().mean().item() > 2 / 3
+
+
+def _premise_graph(key: str = "l2", beta=None, key_map=lambda g, k: k, stream: str | None = None):
+    """An erasing scan whose write strength is ``beta`` of a sigmoid (None: none) and whose key is ``key_map`` of a
+    ``key`` norm (or a raw linear map) over dk; ``stream``: the key or beta is a stream start ("stream key", "stream
+    beta": the scan's read written back into it, as `GraphModel` feeds a block's output to the next block), or the key
+    a depth stack's entry ("stacked key")."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.linear(h, (heads, dk), "W_k")
+    if key != "raw":
+        k = g.norm(k, "k", gain=key == "l2 gain", over=(dk,), kind="rms" if key == "rms" else "l2")
+    k = key_map(g, k)
+    gate = None if beta is None else beta(g, g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta"))
+    if stream == "stream key":
+        k = g.stream(k, "ks", Mono.of(depth=1))
+    elif stream == "stream beta":
+        gate = g.stream(gate, "bs", Mono.of(depth=1))
+    elif stream == "stacked key":
+        k = g.depth_stack(k, "kst", Mono.of(depth=1))
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, gate, "o")
+    read = g.reshape(o, (g.dim("hv", width=1),), "merge")
+    if stream in ("stream key", "stream beta"):
+        written = k if stream == "stream key" else gate
+        read = g.residual(written, g.linear(read, written.dims, "W_w"), "r", scale=ONE)
+        read = g.reshape(read, (g.dim("hw", width=1),), "flat") if stream == "stream key" else read
+    g.loss(g.linear(read, g.dim("out"), "W_out"))
+    return g, o.producer
+
+
+def _times(c: float, name: str):
+    return lambda g, x: g.scale(x, ONE, name, base_factor=c)
+
+
+PREMISE = "erasure within its contraction"
+SIGMOID = lambda g, b: b      # noqa: E731
+PREMISE_CASES = {
+    "no write strength": ({}, True),
+    "detached key": (dict(key_map=lambda g, k: g.stop_gradient(k, "kc")), True),
+    "aliased key": (dict(key_map=lambda g, k: g.reshape(k, k.dims, "alias")), True),
+    "identity-act key": (dict(key_map=lambda g, k: g.act(k, "identity", "kid")), False),   # rescaled by unit scaling
+    "sigmoid": (dict(beta=SIGMOID), True), "1.2 sigmoid": (dict(beta=_times(1.2, "b2")), False),
+    "2.5 sigmoid": (dict(beta=_times(2.5, "b2")), False),
+    "softplus": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "softplus", "sp")), False),
+    # unit gauge: sigmoid is rescaled by 1 / rms = 1.85, so beta <= 1.85 and beta ||k||^2 <= 2 still holds (derived above);
+    # a further unit-scaled rescaling after it is no longer read at its size
+    "sigmoid then identity act": (dict(beta=lambda g, b: g.act(b, "identity", "bid")), False),
+    "sigmoid + sigmoid": (dict(beta=lambda g, b: g.add(b, b, "bb")), False),
+    "raw": (dict(beta=lambda g, b: b.producer.inputs[0]), False),
+    "gained key": (dict(key="l2 gain"), False), "rms key": (dict(key="rms"), False),
+    "raw key": (dict(key="raw"), False), "doubled key": (dict(key_map=_times(2.0, "k2")), False),
+    "key + key": (dict(key_map=lambda g, k: g.add(k, k, "kk")), False),
+    "stream key": (dict(stream="stream key"), False), "stacked key": (dict(stream="stacked key"), False),
+    "stream beta": (dict(beta=SIGMOID, stream="stream beta"), False),
+}
+
+
+@pytest.mark.parametrize("case", PREMISE_CASES)
+def test_the_erasure_contraction_premise_is_derived_or_stated(case):
+    """claims.DELTA_RULE_CONTRACTION needs 0 <= beta and beta ||k||^2 <= 2 at every step: derived (`Decided`) for a
+    unit-L2 key through exact maps that are neither stream starts (a stream's value is its input plus the blocks'
+    writes) nor unit-scaled ops, and no write strength or one a capped activation bounds in [0, 2] after the unit gauge's constant; else stated."""
+    kwargs, derived = PREMISE_CASES[case]
+    _, op = _premise_graph(**kwargs)
+    primitive = of(op)
+    assert (PREMISE in [s.name for s in primitive.stated(op)]) is not derived
+    assert [d.name for d in primitive.decided(op)] == ([PREMISE] if derived else [])
+
+
+def test_the_erasure_premise_is_derived_exactly_when_the_executed_write_strength_stays_within_two_under_unit_scaling():
+    """For every nonnegative activation with a cap (`value_bounds`) as the write strength: derived iff its executed
+    output is nonnegative and, times the unit gauge's constant (1 / its RMS at a unit Gaussian input) where that exceeds
+    1, at most 2; both read off the shipped `torch_ops.act` (the max over a wide grid, a sample's RMS)."""
+    from tensor_engine import torch_ops
+    z = torch.randn(4_000_000, dtype=DT, generator=torch.Generator().manual_seed(0))
+    grid = torch.linspace(-60, 60, 120_001, dtype=DT)
+    capped = [fn for fn, a in ACTIVATIONS.items()
+              if a.nonnegative and a.magnitude is not None and a.magnitude[2] is not None]
+    assert {"sigmoid", "hardsigmoid", "relu6", "bounded_decay"} <= set(capped)
+    for fn in capped:
+        _, op = _premise_graph(beta=lambda g, b: g.act(b.producer.inputs[0], fn, "bf"))
+        out = torch_ops.act(grid, fn)
+        scale = max(1.0, float(1 / torch_ops.act(z, fn).pow(2).mean().sqrt()))
+        within = bool(out.min() >= 0) and float(out.max()) * scale <= 2
+        derived = [d.name for d in of(op).decided(op)] == [PREMISE]
+        assert derived is within, fn
+
+
+@pytest.mark.parametrize("c, grows", [(2.5, True), (2.0, False)])
+def test_a_write_strength_past_two_breaks_the_contraction_through_the_shipped_ops(c, grows):
+    """Negative control: c sigmoid(z) at a saturating z with a unit key through the shipped act, l2 norm and scan: the
+    state along k is multiplied by 1 - c beta each step, so it grows geometrically for c = 2.5 and stays bounded at the
+    premise's edge c = 2; the engine states the premise for both."""
+    from tensor_engine import torch_ops
+    T, dk = 40, 4
+    raw = torch.randn(1, 1, 1, dk, dtype=DT).expand(1, T, 1, dk)
+    k = torch_ops.norm(raw, (-1,), kind="l2")
+    beta = c * torch_ops.act(torch.full((1, T, 1), 30.0, dtype=DT), "sigmoid")
+    v = torch.ones(1, T, 1, 1, dtype=DT)
+    read = delta_rule(k, k, v, beta=beta)[0, :, 0, 0].abs()
+    assert bool(read[-1] > 1e6) is grows and bool(read.max() <= c + 1e-9) is not grows
+    _, op = _premise_graph(beta=_times(c, "b2"))
+    assert PREMISE in [s.name for s in of(op).stated(op)]

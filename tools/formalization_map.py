@@ -233,6 +233,9 @@ ASSUMPTION_DISPOSITIONS = {
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
+    "erasure within its contraction": "conditional modelling assumption — an erasing delta rule's beta ||k||^2 = "
+                                      "O(1) is read within claims.DELTA_RULE_CONTRACTION's [0, 2]; derived for a "
+                                      "unit-L2 key and no write strength or one capped in [0, 1], stated elsewhere",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "first return is the loss": "modelling statement about the user's module, not derivable from the graph: of several returned tensors only the first is differentiated",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
@@ -674,8 +677,12 @@ ASSUMPTION_DISPOSITIONS = {
     "asserted duration exponent": ("conditional transfer regime — asserted by the user, not checked: the tuned lr "
                                    "scales as D^gamma_D over the transfer range; gamma_D is not graph-determined "
                                    "(P135) and measured local exponents drift (findings 2026-11-19)"),
-    "at least one full step": "conditional modelling assumption — the schedule reads B <= D at every size it is applied at (the training scale holds size ratios only), the range where the executed ceil(D/B) is within [D/B, 2D/B]",
-    "independent per-sample noise": "conditional modelling assumption — per-sample gradient noise is independent, mean zero and of bounded variance; correlated samples (repeated data, shared augmentation) break the 1/B variance",
+    "at least one full step": ("conditional modelling assumption — the schedule reads B <= D at every size it is "
+                               "applied at (the training scale holds size ratios only), the range where the executed "
+                               "ceil(D/B) is within [D/B, 2D/B]"),
+    "independent per-sample noise": ("conditional modelling assumption — per-sample gradient noise is independent, mean "
+                                     "zero and of bounded variance; correlated samples (repeated data, shared augmentation) "
+                                     "break the 1/B variance"),
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
                                        "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
