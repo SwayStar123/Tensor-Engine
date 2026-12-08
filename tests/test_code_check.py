@@ -767,6 +767,30 @@ def test_an_unused_import_is_a_violation_unless_pytest_reads_it_as_a_fixture_or_
                      ("tests/test_b.py", "`sys` imported but unused")]
 
 
+def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_requests_an_imported_fixture(tmp_path):
+    """A shadowed def, a test parameter shadowing an imported non-fixture and a def rebinding an imported fixture fire;
+    a test or fixture parameter requesting an imported fixture, plain or made by a project decorator, is clean."""
+    files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
+             "tests/__init__.py": "",
+             "tests/fixtures.py": "import pytest\ndef factory():\n    def declare(f):\n"
+                                  "        return pytest.fixture(scope='session')(f)\n    return declare\n"
+                                  "@pytest.fixture\ndef lean():\n    return 1\n@factory()\ndef made():\n    return 1\n"
+                                  "def plain():\n    return 1\n",
+             "tests/test_a.py": "import pytest\nfrom tests.fixtures import lean, made, plain\n"
+                                "def test_x(lean, made):\n    assert lean and made\n"
+                                "@pytest.fixture\ndef both(lean):\n    return lean\n"
+                                "def test_y(plain):\n    assert plain\n"
+                                "def shadowed():\n    return 1\ndef shadowed():\n    return 2\n",
+             "tests/test_b.py": "from tests.fixtures import lean\ndef lean():\n    return 2\n"}
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    sources = {p: code_check.Source(p, t) for p, t in files.items() if p.endswith(".py")}
+    found = sorted((v.path, v.line, v.anchor) for v in code_check.ruff(sources, tmp_path) if v.rule == "ruff-F811")
+    assert found == [("tests/test_a.py", 8, "Redefinition of unused `plain` from line 2"),
+                     ("tests/test_a.py", 12, "Redefinition of unused `shadowed` from line 10"),
+                     ("tests/test_b.py", 2, "Redefinition of unused `lean` from line 1")]
+
 def test_every_rule_has_a_rationale_and_a_planted_case():
     planted = {c[0] for c in CASES} | {"constant-hook", "duplicate-function"}
     assert set(code_check.RULES) - {r for r in code_check.RULES if r.startswith("ruff-")} == planted

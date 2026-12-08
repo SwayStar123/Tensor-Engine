@@ -154,6 +154,8 @@ RULES = {r.name: r for r in (
                             "(read_log)"),
     Rule("ruff-F401", "CLAUDE.md 'no dead code': an unused import"),
     Rule("ruff-F841", "CLAUDE.md 'no dead code': a local assigned and never read (often a forgotten check)"),
+    Rule("ruff-F811", "a def or import rebound before any read: the first is dead, and its callers silently get the "
+                      "second (a second `solve._derive` made `derive` drop its optimizer)"),
 )}
 
 
@@ -1960,8 +1962,8 @@ def check(sources: dict[str, Source]) -> list[Violation]:
 
 
 def ruff(sources: dict[str, Source], root: Path = ROOT) -> list[Violation]:
-    """The ruff codes `RULES` names, run with ``root``'s [tool.ruff] settings and no ``noqa``, less the imports pytest
-    reads by name, plus the imports a test module's ``__all__`` alone keeps."""
+    """The ruff codes `RULES` names, run with ``root``'s [tool.ruff] settings and no ``noqa``, less the imports and the
+    fixture requests pytest reads by name, plus the imports a test module's ``__all__`` alone keeps."""
     if importlib.util.find_spec("ruff") is None:
         raise RuntimeError("ruff is not installed: `pip install -e .[dev]` (pyproject pins it)")
     found = subprocess.run([sys.executable, "-m", "ruff", "check", "--output-format", "json", "--exit-zero",
@@ -1974,6 +1976,8 @@ def ruff(sources: dict[str, Source], root: Path = ROOT) -> list[Violation]:
         alias = next((n for n in src.nodes if isinstance(n, ast.alias) and (n.lineno, n.col_offset) == (line, column)),
                      None)
         if item["code"] == "F401" and alias is not None and read_by_pytest(project, src, alias):
+            continue
+        if item["code"] == "F811" and fixture_request(project, src, line, column):
             continue
         out.append(Violation(f"ruff-{item['code']}", src.path, src.scope_at(line), item["message"][:80], line,
                              item["message"]))
@@ -1997,23 +2001,56 @@ def exported_only(project: Project, src: Source):
 def read_by_pytest(project: Project, src: Source, alias: ast.alias) -> bool:
     """An imported `@pytest.fixture` def that a test or fixture of this module takes as a parameter, or a test module's
     imported `test_*` def of a tests module (collected by its module-level name)."""
-    statement = src.parent[alias]
-    hit = project.follow(f"{src.stem(statement)}.{alias.name}") if isinstance(statement, ast.ImportFrom) else None
-    if not hit or hit[1].kind != "def":
+    hit = _imported_def(project, src, alias)
+    if hit is None:
         return False
-    defined = hit[1].node
-    if defined.name.startswith("test") and hit[0].path.startswith(TESTS + "/") \
+    if hit[1].node.name.startswith("test") and hit[0].path.startswith(TESTS + "/") \
             and src.path.startswith(TESTS + "/") and Path(src.path).name.startswith("test_"):
         return True
-    if not any(fixture(project, hit[0], d) for d in defined.decorator_list):
-        return False
     local = alias.asname or alias.name
-    return any(local in {a.arg for a in all_args(fn.args)} for fn in src.own if isinstance(fn, DEFS) and (
-        fn.name.startswith("test") or any(fixture(project, src, d) for d in fn.decorator_list)))
+    return imported_fixture(project, src, alias) and any(
+        local in {a.arg for a in all_args(fn.args)} for fn in src.own if isinstance(fn, DEFS) and requests(project, src, fn))
 
 
-def fixture(project: Project, src: Source, decorator) -> bool:
-    return project.qualified(src, decorator.func if isinstance(decorator, ast.Call) else decorator) == "pytest.fixture"
+def fixture_request(project: Project, src: Source, line: int, column: int) -> bool:
+    """A parameter at (``line``, ``column``) of a test or fixture naming a module-level import that its source module
+    defines as a `@pytest.fixture` def: pytest's request for that fixture, not a rebinding of the import."""
+    arg = next((n for n in src.nodes if isinstance(n, ast.arg) and (n.lineno, n.col_offset) == (line, column)), None)
+    fn = arg and src.parent[src.parent[arg]]
+    if not isinstance(fn, DEFS) or not requests(project, src, fn):
+        return False
+    return any(imported_fixture(project, src, alias) for alias in src.nodes if isinstance(alias, ast.alias)
+               and (alias.asname or alias.name) == arg.arg and src.parent[alias] not in src.owner)
+
+
+def _imported_def(project: Project, src: Source, alias: ast.alias):
+    """The def a ``from`` import names, read from its source module's tree, else None."""
+    statement = src.parent[alias]
+    hit = project.follow(f"{src.stem(statement)}.{alias.name}") if isinstance(statement, ast.ImportFrom) else None
+    return hit if hit and hit[1].kind == "def" else None
+
+
+def imported_fixture(project: Project, src: Source, alias: ast.alias) -> bool:
+    hit = _imported_def(project, src, alias)
+    return hit is not None and any(fixture(project, hit[0], d) for d in hit[1].node.decorator_list)
+
+
+def requests(project: Project, src: Source, fn) -> bool:
+    """Whether pytest calls ``fn`` with fixtures by parameter name: a test or a fixture."""
+    return fn.name.startswith("test") or any(fixture(project, src, d) for d in fn.decorator_list)
+
+
+def fixture(project: Project, src: Source, decorator, seen: frozenset = frozenset()) -> bool:
+    """``@pytest.fixture`` (called or not), or a project decorator that returns ``pytest.fixture(...)(f)``, itself or
+    through a def it holds (`tests.prebuild.shared_build`)."""
+    name = project.qualified(src, decorator.func if isinstance(decorator, ast.Call) else decorator)
+    if name == "pytest.fixture":
+        return True
+    hit = project.follow(name) if name and name not in seen else None
+    if hit is None or hit[1].kind != "def":
+        return False
+    returned = (n.value for n in ast.walk(hit[1].node) if isinstance(n, ast.Return) and isinstance(n.value, ast.Call))
+    return any(fixture(project, hit[0], value.func, seen | {name}) for value in returned)
 
 
 def repo_violations() -> list[Violation]:
