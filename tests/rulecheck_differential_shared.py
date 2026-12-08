@@ -647,9 +647,13 @@ def _name(name: str) -> str:
     return quote(name, safe="")
 
 
-def _assumption_fields(a: Assumptions) -> dict:
+def _assumption_fields(a: Assumptions, op=None) -> dict:
+    """``op``'s own coherent entry is read off ``op``, as its rules read it: a recorded call's assumptions may hold
+    another copy of it (the corpus snapshots the op alone), which an attribute witness leaves unmutated."""
     ic = "_" if a.init_coherent is None else "|".join(
-        f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+        f"{_name(t.name)}>" + ";".join(
+            f"{_name(d.name)}~{_m(d.size)}"
+            for d in rules.coherent_entry(op if op is not None and t.name == op.output.name else t.producer, a))
         for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
@@ -842,7 +846,7 @@ def _rule_window():
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
-    fields = {**_op_fields(op, a), **_assumption_fields(a), "aa": rules.activation_alignment(op, a), "xs": _l(xs)}
+    fields = {**_op_fields(op, a), **_assumption_fields(a, op), "aa": rules.activation_alignment(op, a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
         fields.update(_param_fields(p), channel=channel,
                       factor=_o(factor if "factor" in op.attrs else None), exact=_o(exact),
@@ -1058,7 +1062,7 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         # replay on a fresh evaluation context (the same multipliers and assumptions)
         replay = solve._EvalContext(graph, a, factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
-        fields = {**_op_fields(op, a), **_param_fields(live), **_assumption_fields(a),
+        fields = {**_op_fields(op, a), **_param_fields(live), **_assumption_fields(a, op),
                   "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
                   "deviations": _devs(op, _copies(op, replay)[1]), "xs": _l(xs)}
         for c, key in DELTA_TERMS_CHANNELS:
@@ -1174,7 +1178,7 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     for op in graph.ops:
         name = op.param.name if op.param else None
         a = ctx.assumptions
-        fields = {**_op_fields(op, a), **_param_fields(scales.get(name)), **_assumption_fields(a),
+        fields = {**_op_fields(op, a), **_param_fields(scales.get(name)), **_assumption_fields(a, op),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
                   # its operands (`rules.operands`): the inputs, then any further tensor its change rule reads
@@ -2181,6 +2185,34 @@ def _every(op) -> tuple:
     return ((op.output, tuple(d.name for d in op.attrs["over"])),)
 
 
+def _coherent_position_mean_graph() -> Graph:
+    """A mean over the positions of a relu and a contraction of the input with itself."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True), CROSS_ENTROPY)
+    g.loss(g.contract(x, x, over=d, name="self"))
+    return g
+
+
+@requires_lean
+def test_a_coherent_mean_witnessed_on_a_snapshot_of_its_op_agrees_with_lean():
+    """The `coherent_reduction` extra's position mean, its count's size mutated on a copy of the op as the corpus records
+    one (the assumptions still hold the original op): the query reads the copy's coherent entry, as its rule does
+    (`_assumption_fields`), so Lean answers Python's distinct answers."""
+    g = _coherent_position_mean_graph()
+    a = Assumptions(init_coherent=((g.tensors["mean"], (SUMMED,)),))
+    snapshot = copy.deepcopy(g.tensors["mean"].producer)
+    calls = []
+    for size in (Mono(), Mono.of(width=1)):
+        snapshot.attrs["size"] = size
+        calls.append(_call({"forward": rules.forward}, "forward", snapshot, [Mono.of(width=Fraction(-1, 3))], None,
+                           Mono.of(batch=Fraction(-1, 7)), None, Mono.of(depth=Fraction(-1, 11)), None, a, "shared",
+                           "", None))
+    assert calls[0][1] != calls[1][1]
+    assert [_parse_answer(line) for line in _run_lean([q for q, _ in calls])] == [answer for _, answer in calls]
+
+
 def _coherent_reduction_query() -> dict:
     """A feature reduction's and a position reduction's forward with their entries coherent at init
     (`Assumptions.init_coherent`: the reduced features, the summed count `graph.SUMMED`), and a contraction of a tensor
@@ -2189,11 +2221,7 @@ def _coherent_reduction_query() -> dict:
     op = next(op for op in graph.ops if op.kind == "feature_reduce")
     queries = _direct_query(graph, "feature_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
                             assumptions=Assumptions(init_coherent=_every(op)))
-    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
-    d = g.dim("d", width=1)
-    x = g.input("x", d, encoding="dense")
-    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True), CROSS_ENTROPY)
-    g.loss(g.contract(x, x, over=d, name="self"))
+    g = _coherent_position_mean_graph()
     queries.update(_direct_query(g, "position_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
                                  assumptions=Assumptions(init_coherent=((g.tensors["mean"], (SUMMED,)),))))
     queries.update(_direct_query(g, "contract", "forward", [Mono.of(width=Fraction(-1, 3))] * 2))
@@ -3010,8 +3038,7 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, per_task: int = UN
     calls in chunks, each pickled on its own, after a header of the part count and the parts' lengths. Built in runs of
     ``per_task`` units, one after another (the shards are what builds in parallel, `corpus`).
     The cells are dealt round-robin to all shards but the last (neighbouring cells, often alike in cost, spread out),
-    which holds the named extras: the witness search streams the shards in order, so it meets the grid's contexts
-    first (`_build_attribute_encoding_witnesses`).
+    which holds the named extras.
     """
     units = _units(graphs, builtin)
     cells = sum(isinstance(unit, tuple) for unit in units)      # `_units` lists the cells before the extras
@@ -3213,10 +3240,7 @@ def _encoding_witness(key, args, owner, values, fields):
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
     """A witness per (kind, attribute) the rules read, restricted to ``only`` in focused mutation tests.
 
-    Keep just the first witness per key as the calls stream through one chunk at a time. Order matters: the
-    `coherent_reduction` extra's context, met first, makes a `position_reduce` ``size`` witness on which Lean's answer
-    carries an extra seq^1/2 (not run down: the mutated size may contradict the context's assumptions); the extras
-    come last (`_build_corpus_payloads`), so a grid context witnesses it.
+    Keep just the first witness per key as the calls stream through one chunk at a time.
     """
     from tests.test_rulecheck import MODELLED_KINDS
 
