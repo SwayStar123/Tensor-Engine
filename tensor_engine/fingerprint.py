@@ -26,7 +26,7 @@ from decimal import Decimal
 from fractions import Fraction
 from pathlib import PurePath
 
-_MEMOS: dict[int, object] = {}      # id -> object (held, so the id stays its)
+_MEMOS: dict[int, object] = {}      # id -> the object, or a weak reference to it dropping the id as it dies
 _MEMOS[id(_MEMOS)] = _MEMOS
 _MISSING = object()
 _LOCKS = (type(threading.Lock()), type(threading.RLock()))
@@ -49,9 +49,26 @@ class Unhashable(Exception):
 
 
 def memo(obj):
-    """Declare ``obj`` a memo: its content never changes a result, so a fingerprint reads its type alone."""
-    _MEMOS[id(obj)] = obj
+    """Declare ``obj`` a memo: its content never changes a result, so a fingerprint reads its type alone. One a weak
+    reference reaches is not kept alive (a per-instance memo: `MemoDict`); others are held."""
+    key = id(obj)
+    try:
+        _MEMOS[key] = weakref.ref(obj, lambda _: _MEMOS.pop(key, None))
+    except TypeError:
+        _MEMOS[key] = obj
     return obj
+
+
+class MemoDict(dict):
+    """A dict a weak reference reaches: a per-instance `memo` that dies with its owner."""
+    __slots__ = ("__weakref__",)
+
+
+class MemoList(list):
+    __slots__ = ("__weakref__",)
+
+
+MEMO_CONTAINERS = {dict: MemoDict, list: MemoList, set: set}       # a set takes weak references as it is
 
 
 def heap_type(cls: type) -> bool:

@@ -1,5 +1,7 @@
 """The derivation cache: `encoding.canonical` (the digest its gate compares a hit with a fresh derive by) and the
 shared store (`derivation_cache.share`, `tools.derivation_store`)."""
+import gc
+
 import pytest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -7,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tensor_engine import derivation_cache, derive_for, manifest
 from tensor_engine.encoding import canonical
+from tensor_engine.fingerprint import _MEMOS, MemoDict, memo
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.provenance import Parity
 from tests.derivation_grid import OPTIMIZERS
@@ -91,3 +94,56 @@ def test_a_shared_entry_is_read_only_signed_and_written_only_by_the_signer():
     bucket.objects[name] = b"forged" + bucket.objects[name][len(b"entry"):]
     with pytest.raises(InvalidSignature):
         list(Shared(bucket, public, None).entries("k"))
+
+
+@pytest.fixture
+def cached(tmp_path, monkeypatch):
+    """The cache on, in a fresh store, every reason stated afresh."""
+    monkeypatch.setattr(manifest, "off_reason", lambda: None)
+    monkeypatch.setattr(derivation_cache, "_STATED", memo(set()))
+    monkeypatch.setenv("TE_DERIVATION_CACHE", str(tmp_path / "store"))
+    return tmp_path / "store"
+
+
+def test_the_cache_turned_off_is_stated(cached, monkeypatch):
+    monkeypatch.setenv("TE_DERIVATION_CACHE", "off")
+    with pytest.warns(RuntimeWarning, match="off: TE_DERIVATION_CACHE=off"):
+        assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "off: TE_DERIVATION_CACHE=off"
+
+
+def test_an_unwritable_store_is_stated_and_the_derivation_returned(cached):
+    cached.parent.mkdir(exist_ok=True)
+    cached.write_text("a file where the store's directory would be")
+    graph = mlp()
+    with pytest.warns(RuntimeWarning, match="not stored, the local store is unwritable"):
+        result, how = derivation_cache.run(derive_for, graph, OPTIMIZERS["sgd"])
+    assert how.startswith("not stored") and result.source is graph
+
+
+def test_a_corrupt_entry_is_stated_skipped_and_replaced(cached):
+    assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "stored"
+    (entry,) = [p for p in cached.rglob("*") if p.is_file() and p.parent != cached]
+    entry.write_bytes(b"damaged")
+    with pytest.warns(RuntimeWarning, match="skipped, it is corrupt"):
+        how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
+    assert how.startswith("stored; missed: entry ")
+    assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "hit"
+
+
+def test_a_signed_entry_moved_to_another_key_is_refused():
+    private, public = _keys()
+    bucket = _Bucket()
+    Shared(bucket, public, private).put("a", b"entry")
+    ((name, data),) = bucket.objects.items()
+    bucket.objects[name.replace("/a/", "/b/")] = data
+    with pytest.raises(InvalidSignature):
+        list(Shared(bucket, public, None).entries("b"))
+
+
+def test_a_per_instance_memo_dies_with_its_owner():
+    held = memo(MemoDict())
+    key = id(held)
+    assert key in _MEMOS
+    del held
+    gc.collect()
+    assert key not in _MEMOS

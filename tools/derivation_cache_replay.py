@@ -202,7 +202,8 @@ def _compare_hits(records: list[dict], commit: str, worktree: Path, scratch: Pat
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for record, again in zip(hits, pool.map(fresh, hits), strict=True):
             record["fresh_seconds"] = again.get("seconds")
-            record["digest_equal"] = "digest" in again and again["digest"] == record["digest"]
+            record["digest_equal"] = "digest" in again and again["digest"] == record["digest"] and not (
+                record["digest"].startswith("unencodable"))
             record["text_equal"] = "text" in again and again["text"] == record["text"]
             record["equal"] = record["digest_equal"] and record["text_equal"]
             if not record["equal"]:

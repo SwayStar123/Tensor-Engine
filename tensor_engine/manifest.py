@@ -20,7 +20,9 @@ Channels (each a dict of item -> hex digest):
 
 A recorded item must match now; an item present now but absent then (a module or library loaded since) is not read:
 assumed, and tested only by the acceptance gate, is that the derive path does not branch on what the process has
-loaded, orders nothing by address and reads no clock."""
+loaded or on a file's existence alone (``os.stat`` has no audit event), orders nothing by address, reads no clock,
+reads ``os.environ`` through ``os`` (not a reference taken before), reaches module attributes by names its code holds
+(not names built at run time), and changes no state outside the engine (numpy's RNG, ``warnings`` filters)."""
 from __future__ import annotations
 
 import collections.abc
@@ -33,6 +35,7 @@ import importlib.util
 import os
 import platform
 import sys
+import sysconfig
 import time
 import types
 import warnings
@@ -370,8 +373,8 @@ def _installed(module: types.ModuleType) -> bool:
     if not isinstance(path, str):
         return True     # builtin or frozen
     path = os.path.realpath(path)
-    return "site-packages" in path.split(os.sep) or "dist-packages" in path.split(os.sep) or path.startswith(
-        os.path.realpath(sys.base_prefix) + os.sep)
+    return "site-packages" in path.split(os.sep) or "dist-packages" in path.split(os.sep) or any(
+        path.startswith(os.path.realpath(sysconfig.get_path(kind)) + os.sep) for kind in ("stdlib", "platstdlib"))
 
 
 def _shallow(value) -> str:

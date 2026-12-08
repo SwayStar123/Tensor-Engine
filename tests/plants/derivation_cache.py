@@ -191,7 +191,16 @@ def _stored(how: str | None) -> list:
             junk = b"not an entry"
             with open(os.path.join(folder, hashlib.sha256(junk).hexdigest()), "wb") as f:
                 f.write(junk)
-        return [derivation_cache.unpack(data) for data in store.entries("k")]
+        return [derivation_cache.unpack(derivation_cache.intact(*entry)) for entry in store.entries("k")]
+
+
+def _put(unwritable: bool) -> str | None:
+    """`derivation_cache._put` into a store whose directory is a file when ``unwritable``."""
+    with tempfile.TemporaryDirectory() as folder:
+        root = os.path.join(folder, "store")
+        if unwritable:
+            open(root, "w").close()
+        return derivation_cache._put(derivation_cache.Store(root), "k", derivation_cache.pack({}, b"", b""))
 
 
 def _entered(how: str | None) -> tuple:
@@ -342,8 +351,9 @@ PLANTS = {
     "tensor_engine.manifest:_deep": Plant(lambda: _unhashable(True), lambda: _unhashable(False),
                                           raises=manifest.Unhashable),
     "tensor_engine.manifest:_stale": _gate(_seed),
-    "tensor_engine.derivation_cache:Store.entries": Plant(lambda: _stored("renamed"), lambda: _stored(None),
-                                                          raises=RuntimeError),
+    "tensor_engine.derivation_cache:intact": Plant(lambda: _stored("renamed"), lambda: _stored(None),
+                                                   raises=RuntimeError),
+    "tensor_engine.derivation_cache:_put": Plant(lambda: _put(True), lambda: _put(False)),
     "tensor_engine.derivation_cache:unpack": Plant(lambda: _stored("junk"), lambda: _stored(None),
                                                    raises=RuntimeError),
     "tensor_engine.derivation_cache:_entry": (

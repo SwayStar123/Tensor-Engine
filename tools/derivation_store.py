@@ -47,7 +47,7 @@ class Shared:
             if blob is None:        # deleted since the listing
                 continue
             data, signature = blob.data[:-SIGNATURE], blob.data[-SIGNATURE:]
-            self.public.verify(signature, data)     # raises InvalidSignature
+            self.public.verify(signature, key.encode() + data)     # raises InvalidSignature: the key is signed too
             if hashlib.sha256(data).hexdigest() != name.rsplit("/", 1)[1]:
                 raise RuntimeError(f"shared derivation entry {name}: content is not its name")
             yield data
@@ -56,7 +56,7 @@ class Shared:
         if self.signer is not None:
             with _reached():
                 self.bucket.put(f"{PREFIX}/{key}/{hashlib.sha256(data).hexdigest()}",
-                                data + self.signer.sign(data))
+                                data + self.signer.sign(key.encode() + data))
 
 
 @contextlib.contextmanager

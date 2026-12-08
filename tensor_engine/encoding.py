@@ -3,9 +3,10 @@
 The encoding is the fingerprint's walk (`fingerprint.Fingerprint`) written out: scalars, containers in iteration order,
 back-references to objects met before (the inputs' first, so a decoded derivation shares the caller's graph as a
 fresh one does), classes, enum members and functions by name, and instances by the state their class declares
-(`fingerprint.instance_state`). Decoding builds only these: the one code it runs is an engine class's ``__new__`` or
-``__setstate__`` and a ``__reduce__`` reconstructor, each resolved by name in `TYPES`: the engine's modules and the
-builtin types listed there.
+(`fingerprint.instance_state`). Decoding builds only these: the code it runs is an engine class's ``__new__`` or
+``__setstate__`` and, for a reduced instance, the engine class or function the entry names, called with the arguments it
+holds; names resolve only to the engine's modules and the builtin classes listed here. An entry is therefore trusted
+code input: local entries are the user's own, shared ones signed (`derivation_cache.share`).
 
 A derive may annotate its inputs (an op's analysis attributes): `changes` records, against a `snapshot` taken
 before, the new content of each input object it changed, and `apply` replays it on a hit's inputs."""
@@ -17,8 +18,8 @@ import sys
 import types
 from fractions import Fraction
 
-from .fingerprint import (_EMPTY, _MEMOS, Fingerprint, Unhashable, atom, heap_type, instance_state, items, memo,
-                          reference, slot_names)
+from .fingerprint import (_EMPTY, _MEMOS, MEMO_CONTAINERS, Fingerprint, Unhashable, atom, heap_type, instance_state,
+                          items, memo, reference, slot_names)
 
 ENGINE = __name__.rsplit(".", 1)[0]
 _CONTAINER_TAGS = {tuple: b"T", list: b"L", dict: b"D", set: b"S", frozenset: b"F"}
@@ -111,9 +112,10 @@ class _Writer:
         self.seen[key] = len(self.held)
         self.held.append(value)
         if id(value) in _MEMOS:     # a memo's content never changes a result: decoded empty
-            if t not in (dict, list, set):
+            base = next((b for b in MEMO_CONTAINERS if isinstance(value, b)), None)
+            if base is None:
                 raise Unencodable(f"a memo {reference(t)} is not a container")
-            self.put(b"Y", t.__name__.encode())
+            self.put(b"Y", base.__name__.encode())
             return []
         if t in _CONTAINER_TAGS:
             found = list(items(value, t))
@@ -211,7 +213,8 @@ class _Reader:
         if tag == b"X":
             return _EMPTY, True
         if tag == b"Y":
-            return self._register(memo({"dict": dict, "list": list, "set": set}[payload.decode()]())), True
+            kind = {b.__name__: m for b, m in MEMO_CONTAINERS.items()}[payload.decode()]
+            return self._register(memo(kind())), True
         scalar = _scalar(tag, payload)
         if scalar is not _NONE:
             return scalar, True

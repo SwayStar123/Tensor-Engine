@@ -393,7 +393,7 @@ def load_entries(work: Path, store: str) -> list[Entry]:
     entries = []
     (work / "entries").mkdir(exist_ok=True)
     for case, key in keys.items():
-        for index, data in enumerate(Store(store).entries(key)):
+        for index, (_, data) in enumerate(Store(store).entries(key)):
             header = unpack(data)[0]
             entry = Entry(case, key, index, header["manifest"], "")
             manifest_file = work / "entries" / f"{entry.id}.manifest"

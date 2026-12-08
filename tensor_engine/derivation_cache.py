@@ -3,13 +3,15 @@
 The key is the inputs' fingerprint (`fingerprint.Fingerprint`: the function and its bound arguments). A key holds
 several entries, one per environment that derived it, each a manifest (`manifest`) of everything the derive read; a
 hit needs one entry whose manifest matches in full. A hit replays the derive's changes to its inputs and decodes the
-stored derivation (`encoding`) sharing the caller's objects, byte for byte the derivation a fresh derive returns.
+stored derivation (`encoding`) sharing the caller's objects: the derivation a fresh derive returns, up to which equal
+immutable parts are one object (`encoding.canonical`).
 Only a derive that returned is stored, and only after the hit path has been replayed on a decoded copy of the inputs.
 
 Off paths are stated (`warnings`, once per reason): the cache is off where `manifest.off_reason` says so or
 ``TE_DERIVATION_CACHE=off``; an input or read with no content (`Unhashable`), an output outside the type table
-(`Unencodable`) or a derive that rebinds an engine global or leaves an engine ``ContextVar`` set is derived and not
-stored; an unreachable shared store (`share`) is skipped."""
+(`Unencodable`), a derive that rebinds an engine global or leaves an engine ``ContextVar`` set, or an unwritable store
+is derived and not stored; a corrupt entry, an unreadable store or an unreachable shared store (`share`) is skipped; a
+derive while another thread records one runs uncached."""
 from __future__ import annotations
 
 import contextlib
@@ -20,6 +22,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import types
 import warnings
 
@@ -31,6 +34,7 @@ ENGINE = __name__.rsplit(".", 1)[0]
 _MAGIC = b"tensor-engine derivation 1\n"
 _STATED: set[str] = memo(set())     # reasons warned of in this process
 _SHARED: list = memo([])            # the shared store, once `share` installs it
+_LOCK = threading.RLock()           # one recording at a time; a derive nested in this thread's holds it
 
 
 def location() -> str | None:
@@ -62,12 +66,18 @@ class Store:
         """`manifest.FILE_DIGESTS` loaded from and saved to the store (merged with other processes' writes)."""
         path = os.path.join(self.root, "file digests.json")
         known = len(recorded.FILE_DIGESTS)
-        recorded.FILE_DIGESTS.update({k: tuple(v) for k, v in self._json(path).items()} | recorded.FILE_DIGESTS)
+        try:
+            recorded.FILE_DIGESTS.update({k: tuple(v) for k, v in self._json(path).items()} | recorded.FILE_DIGESTS)
+        except (OSError, ValueError) as error:
+            _state(f"{path} is unreadable ({error}): files are hashed afresh")
         try:
             yield
         finally:
             if len(recorded.FILE_DIGESTS) != known:
-                self._write(path, json.dumps(self._json(path) | recorded.FILE_DIGESTS).encode())
+                try:
+                    self._write(path, json.dumps(self._json(path) | recorded.FILE_DIGESTS).encode())
+                except (OSError, ValueError) as error:
+                    _state(f"{path} is not saved: {error}")
 
     @staticmethod
     def _json(path: str) -> dict:
@@ -84,19 +94,24 @@ class Store:
             f.write(data)
         os.replace(tmp, path)
 
-    def entries(self, key: str):
-        """Each entry's bytes (`pack`)."""
+    def entries(self, key: str) -> list[tuple[str, bytes]]:
+        """Each entry's (path, bytes)."""
         folder = os.path.join(self.root, key)
+        found = []
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
             with open(os.path.join(folder, name), "rb") as f:
-                data = f.read()
-            if hashlib.sha256(data).hexdigest() != name:
-                raise RuntimeError(f"derivation cache: entry {folder}/{name} is not its digest")
-            yield data
+                found.append((os.path.join(folder, name), f.read()))
+        return found
 
     def put(self, key: str, data: bytes) -> None:
         self._write(os.path.join(self.root, key, hashlib.sha256(data).hexdigest()), data)
 
+
+def intact(path: str, data: bytes) -> bytes:
+    """A local entry's bytes, which its file name is the digest of."""
+    if hashlib.sha256(data).hexdigest() != os.path.basename(path):
+        raise RuntimeError(f"derivation cache: entry {path} is not its digest")
+    return data
 
 def pack(header: dict, patch: bytes, output: bytes) -> bytes:
     """An entry: a header (JSON: manifest, inputs digest, patch size) and two encodings (the inputs' changes, the
@@ -147,8 +162,17 @@ def run(function, *args, **kwargs) -> tuple[object, str]:
     """`call`'s result and what the cache did: ``hit``, ``shared hit``, ``stored`` (after the misses it names),
     ``nested`` (run inside a recorded derive, which records it), or why it was off or stored nothing (also stated as a
     warning)."""
-    if recorded.active():       # inside a recorded derive: recorded with it
-        return function(*args, **kwargs), "nested"
+    if not _LOCK.acquire(blocking=False):
+        return function(*args, **kwargs), _state("not cached: another thread is deriving through the cache")
+    try:
+        if recorded.active():       # inside a recorded derive (this thread's): recorded with it
+            return function(*args, **kwargs), "nested"
+        return _cached(function, args, kwargs)
+    finally:
+        _LOCK.release()
+
+
+def _cached(function, args: tuple, kwargs: dict) -> tuple[object, str]:
     root = location()
     reason = recorded.off_reason() if root is not None else "TE_DERIVATION_CACHE=off"
     if reason is not None:
@@ -167,11 +191,15 @@ def run(function, *args, **kwargs) -> tuple[object, str]:
 
 def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, kwargs: dict) -> tuple[object, str]:
     key, missed = pre.digest().hex(), []
-    for data, shared in _candidates(store, key):
-        header, patch, output = unpack(data)
+    for where, data, shared in _candidates(store, key):
+        try:
+            header, patch, output = unpack(data if shared else intact(where, data))
+        except (RuntimeError, ValueError, KeyError) as error:
+            missed.append(_state(f"entry {where} skipped, it is corrupt: {error}"))
+            continue
         if (stale := recorded.stale(header["manifest"])) is None:
             if shared:
-                store.put(key, data)
+                _put(store, key, data)
             return _replay(inputs, pre, header, patch, output), "shared hit" if shared else "hit"
         missed.append(stale)
     try:
@@ -185,7 +213,8 @@ def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, k
         data = pack(*_entry(recorder, inputs, pre, before, pristine, bindings, result))
     except (Unhashable, Unencodable) as error:
         return result, _state(f"not stored: {error}")
-    store.put(key, data)
+    if (unwritten := _put(store, key, data)) is not None:
+        return result, unwritten
     for shared in _SHARED:
         try:
             shared.put(key, data)
@@ -194,19 +223,31 @@ def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, k
     return result, "stored" + "".join(f"; missed: {m}" for m in missed)
 
 
+def _put(store: Store, key: str, data: bytes) -> str | None:
+    """Why the local store could not take the entry (stated), else None."""
+    try:
+        store.put(key, data)
+    except OSError as error:
+        return _state(f"not stored, the local store is unwritable: {error}")
+    return None
+
+
 def _candidates(store: Store, key: str):
-    """(entry bytes, whether shared): the local store's, then the shared store's not held locally."""
-    local = set()
-    for data in store.entries(key):
-        local.add(data)
-        yield data, False
+    """(where, entry bytes, whether shared): the local store's, then the shared store's not held locally."""
+    try:
+        local = store.entries(key)
+    except OSError as error:
+        local = []
+        _state(f"the local store is unreadable: {error}")
+    yield from ((where, data, False) for where, data in local)
     for shared in _SHARED:
         try:
             found = list(shared.entries(key))
         except OSError as error:
             _state(f"the shared store is unreachable: {error}")
             continue
-        yield from ((data, True) for data in found if data not in local)
+        held = {data for _, data in local}
+        yield from ((f"shared {key}", data, True) for data in found if data not in held)
 
 
 def _entry(recorder, inputs, pre: Fingerprint, before: dict, pristine: bytes, bindings: dict, result):
