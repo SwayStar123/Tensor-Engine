@@ -466,7 +466,7 @@ def consumer_sum_noncancellation(sums) -> Stated:
 # why a gradient is only an upper bound (`Derivation.unattained_grads`)
 UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests "
                       "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
-                      "bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the "
+                      "bound (`provenance.bounded_copy_sums`) or passes a weight that is exactly zero at init, or the "
                       "attained part's envelope is incomparable with it (read unattained)")
 
 
@@ -887,10 +887,12 @@ FINITE_PRODUCT_MOMENTS = Stated(
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
-    "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
+    "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2: each is odd in its own draw "
+    "only up to the r^-1/2 Stein term of the readout it moves, which is dropped. Identical copies are derived "
     "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
     "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
-    consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
+    consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise",
+                 "grouped_member_sum"),
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -1604,6 +1606,19 @@ USE_EFFECTIVE_POSITIONS = Stated(
     "A parameter use whose positions are neither the sequence's, a fixed count, nor declared independent "
     "(`counts.positions_at`) sums its weight gradient over the graph's P_eff (`Graph.positions`), capped by its count "
     "(correlated positions in contiguous groups): not derived, so its batch and duration coherence rests on it.")
+
+COMMON_PART_POSITIONS = Stated(
+    "common part along a position axis",
+    "A matrix use's weight gradient sums coherently over a growing prefix axis (identical copies, or a bound: "
+    "`provenance.copy_sums`): the axis is read as one position of its update. Exact for identical copies; for a bound, "
+    "an upper bound on the update's gain (a smaller learning rate than maximal).")
+
+SPAN_RANK_POSITIONS = Stated(
+    "positions confined to a span",
+    "A matrix use's inputs lie in the column span of the weight U producing them (`linear.span_rank`): its gradient "
+    "sum_p g_p (U v_p)^T is exactly r = rank U rank-one terms, so a sign step reads r positions "
+    "(claims.SIGN_UPDATE_COHERENCE). Reading U's columns as the claim's independent Gaussian inputs is the P_eff "
+    "hypothesis (`declared_positions`).")
 
 USE_POSITIONS = Stated(
     "use positions",

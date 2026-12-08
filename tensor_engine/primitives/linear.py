@@ -9,9 +9,9 @@ from functools import reduce
 import numpy as np
 
 from .. import certified, lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING,
-                           VANISHING_Z_DOT)
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, COMMON_PART_POSITIONS,
+                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
+                           TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -23,15 +23,15 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
-                        Under, UpdateGains, Var, claim, present_, str_eq)
+                        Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
-                   sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
-from .base import ForwardSum, forward_accumulation
+                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
+                   rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
+from .base import REFRESHED, ForwardSum, forward_accumulation
 from .route import support_stated
-from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -143,8 +143,13 @@ def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
 
 
 BUILT, CLT, SPLIT_DELTA, DELTA = delta(FAN_OUT)
-# a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses
-PARAM_ACTIVATION = If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K))
+# the output axes no parameter axis indexes (a use's prefix): the weight gradient sums its terms g x^T over them
+PREFIX = Sub(Sub(Var("output_size"), FAN_OUT), Var("group"))
+# a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses; the sum
+# over the prefix as a broadcast sum (claims.BROADCAST_BACKWARD_SUM: coherent over identical terms, `copy_sums`)
+PARAM_ACTIVATION = Sum(If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K)),
+                       broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=PREFIX, mean=ONE_, noise=ONE_),
+                                      (UNCORRELATED_COPY_GRADIENTS,), PREFIX))
 
 
 def read_fans(op) -> tuple:
@@ -170,6 +175,48 @@ def summed_side(op) -> tuple:
     """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
     p = op.param
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
+
+
+def use_axes(op) -> tuple[list[int], list[int]]:
+    """The input axes of a matrix use (`Primitive.axis_links`) its output carries and no parameter axis indexes (its
+    prefix: positions of its weight gradient) and those a parameter axis indexes and the output does not (its fan-in)."""
+    from . import of            # cycle: the registry imports this module
+    linked = linked_slots(op, of(op).axis_links(op))
+    prefix, fan_in = [], []
+    for j in range(len(op.inputs[0].dims)):
+        kinds = {slot[0] for slot in linked.get(("in", 0, j), ())}
+        if "out" in kinds and "param" not in kinds:
+            prefix.append(j)
+        elif "param" in kinds and "out" not in kinds:
+            fan_in.append(j)
+    return prefix, fan_in
+
+
+def span_rank(op, prefix: list[int], fan_in: list[int]) -> Mono | None:
+    """A bound on the rank of the input vectors (along ``fan_in``) the use's weight gradient sums over its positions and
+    ``prefix``: the column span of the matrix use they come from through `Primitive.keeps_span` ops (its summed side
+    times a batched group's member blocks; `SPAN_RANK_POSITIONS`). None where unconfined, unlinked or not smaller."""
+    from . import of            # cycle: the registry imports this module
+    x = op.inputs[0]
+    try:
+        while (p := x.producer) is not None and not of(p).applies_matrix(p):
+            if not of(p).keeps_span:
+                return None
+            linked = linked_slots(p, of(p).axis_links(p))
+            if any(s[0] not in ("in", "out") for k in prefix for s in linked.get(("out", k), ())):
+                return None     # a parameter (or its slice) indexing a prefix axis maps each coordinate apart
+            x = p.inputs[0]
+        if p is None or p.param is None or len(p.inputs) != 1:
+            return None
+        linked = linked_slots(p, of(p).axis_links(p))
+    except UnlinkedAxes:        # the vectors' links are not derived: no span read, no cap
+        return None
+    sides = [{s[0] for s in linked.get(("out", k), [("param",)])} for k in range(len(p.output.dims))]
+    carried = {k for k, side in enumerate(sides) if "param" not in side}
+    blocks = total_size(tuple(p.output.dims[k] for k, side in enumerate(sides) if {"param", "in"} <= side))
+    rank = total_size(summed_side(p)) + blocks
+    confined = set(prefix) <= carried and not set(fan_in) & carried
+    return rank if confined and not total_size(summed_side(op)).le(rank) else None
 
 
 def executes_plain_linear(op) -> bool:
@@ -237,6 +284,8 @@ class MatrixUse(Primitive):
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
+        rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
+        rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
         forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
@@ -541,9 +590,25 @@ class Linear(BaseValue, InitRows, MatrixUse):
     def keeps_entries(self, op):
         return False
 
+    def refreshed_positions(self, op, coherent):
+        """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),
+        capped by `span_rank` (``span_rank``; ``incomparable``, `solve._check_sign_positions`)."""
+        if "positions" not in op.attrs:         # no P_eff: the rule reads one position (`DENSE_POSITIONS`)
+            return {}
+        common = total_size(tuple(d for d in coherent if d.size.powers))
+        positions, attrs = op.attrs["positions"] - common, {"common_part": True} if common != ONE else {}
+        rank = span_rank(op, *use_axes(op))
+        if rank is not None and not positions.le(rank):
+            if rank.le(positions):
+                positions, attrs["span_rank"] = rank, True
+            else:
+                attrs["incomparable"] = f"P_eff {positions} and the rank {rank} its inputs are confined to"
+        return attrs | {"positions": positions} if attrs else {}
+
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = frozenset({"transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated"})
+        declared = frozenset({"transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated",
+                              "builder_positions", *REFRESHED})
         if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
             return None
         if is_lookup_input(op.inputs[0]):

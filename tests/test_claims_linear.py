@@ -4,6 +4,7 @@ Per claim: (a) the claim's exponent equals what the current rule computes; (b) c
 changes the rule's output (tests marked ``needs rule integration`` fail until the rule is routed through the
 claim: the rule must read ``rules.<CLAIM_NAME>``; see the integration snippets in the worker report).
 """
+import dataclasses
 from fractions import Fraction
 
 import pytest
@@ -27,7 +28,7 @@ F = Fraction
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return dataclasses.replace(claim, terms=terms)
 
 
 def _linear_ops():
@@ -797,8 +798,7 @@ def test_lookup_rows_claim_drives_read_share(monkeypatch):
     assert read_share(op) == Mono()             # one use per example: the one-use floor dominates a growing vocab
     assert read_share(_lookup_with_uses(Mono.of(width=F(1, 2)))) == Mono.of(width=F(-1, 2))   # -uses beats -vocab
     assert read_share(_lookup_with_uses(Mono.of(width=2))) == Mono.of(width=-1)               # -vocab beats -uses
-    changed = LINEAR_LOOKUP_ROWS.__class__(**{**LINEAR_LOOKUP_ROWS.__dict__, "terms": ((("share", F(1, 2)),),),
-                                              "counts": (), "terms_kind": None})
+    changed = dataclasses.replace(LINEAR_LOOKUP_ROWS, terms=((("share", F(1, 2)),),), counts=(), terms_kind=None)
     patch_claim(monkeypatch, claims, "LINEAR_LOOKUP_ROWS", changed)
     assert read_share(op) == -op.inputs[0].size / 2
 
@@ -825,7 +825,7 @@ def test_lookup_claim_drives_the_rule(monkeypatch):
     _, op = _lookup_op()
     fi = op.param.fan_in          # the stored fan-in, which the lookup reads as 1
     assert fi == Mono.of(width=1)
-    changed = LINEAR_LOOKUP.__class__(**{**LINEAR_LOOKUP.__dict__, "constants": (("fan_in", F(1, 3)),)})
+    changed = dataclasses.replace(LINEAR_LOOKUP, constants=(("fan_in", F(1, 3)),))
     patch_claim(monkeypatch, claims, "LINEAR_LOOKUP", changed)
     assert rules.forward(op, [Mono()], rules.ParamScales(SIGMA, None), _Ctx("aligned")) == [SIGMA + fi / 6 + K]
     assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, GROWN), _Ctx("aligned")) == [GROWN + fi / 3 + K]

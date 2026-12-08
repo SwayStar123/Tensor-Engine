@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from . import provenance
 from .checks import Passed
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
-from .errors import DerivationError
+from .errors import DerivationError, UnlinkedAxes
 from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
 
@@ -216,7 +216,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         return {}                                       # nothing sliced reaches it and its parameter is no flip
     try:
         links = linked_slots(op, prim.axis_links(op))
-    except DerivationError:                            # positions not derived (an unrecorded layout): no slice facts
+    except UnlinkedAxes:                               # positions not derived (an unrecorded layout): no slice facts
         return {}
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
@@ -357,9 +357,10 @@ class Rows:
 
     def __init__(self, d):
         from . import onset
-        init = provenance.zero_set(d)
-        self.d, self.facts = d, analyse(d.graph, init)
-        self.zeros = onset.zero_at_init(d.graph, provenance.zero_params(d.graph, init))[1]
+        self.init = provenance.zero_set(d)        # every read below and in the lazy row rules is at d's zero set
+        with provenance.scoped(self.init):
+            self.d, self.facts = d, analyse(d.graph, self.init)
+            self.zeros = onset.zero_at_init(d.graph, provenance.zero_params(d.graph, self.init))[1]
         self._found: dict[tuple, str | None] = {}
 
     def of(self, t: Tensor, over: tuple) -> str | None:
@@ -369,7 +370,8 @@ class Rows:
         if key not in self._found:
             rows = bool(over) and t.producer is not None and not self.zeros[t.name] and t.dims[-len(over):] == key[1]
             rule = of(t.producer) if rows else None     # an op without a row rule (`InitRows`): none derived
-            self._found[key] = rule.init_rows(t.producer, key[1], self) if isinstance(rule, InitRows) else None
+            with provenance.scoped(self.init):
+                self._found[key] = rule.init_rows(t.producer, key[1], self) if isinstance(rule, InitRows) else None
         return self._found[key]
 
     def kept(self, t: Tensor, over: tuple, level: str | None, steps: list[Tensor]) -> str | None:
@@ -392,13 +394,14 @@ class Rows:
         cos^2(x, b) <= 1 / the dim's size and P(x . b >= 0) >= 1/2: EVERY (the dim grows), SOME (a fixed one)."""
         from .primitives import of
         from .primitives.base import RowMultiple
-        while b.producer is not None and isinstance(rule := of(b.producer), RowMultiple) and rule.row_multiple(
-                b.producer, over):
-            b = b.producer.inputs[0]
-        found = {EVERY if provenance.count_grows(b.dims[k].size) else SOME
-                 for k in range(len(b.dims) - len(over), len(b.dims))
-                 for flip in self.facts.sliced_along(b, k, spread=True)
-                 if all(self.facts.independent(t, flip) for t in others)}
+        with provenance.scoped(self.init):
+            while b.producer is not None and isinstance(rule := of(b.producer), RowMultiple) and rule.row_multiple(
+                    b.producer, over):
+                b = b.producer.inputs[0]
+            found = {EVERY if provenance.count_grows(b.dims[k].size) else SOME
+                     for k in range(len(b.dims) - len(over), len(b.dims))
+                     for flip in self.facts.sliced_along(b, k, spread=True)
+                     if all(self.facts.independent(t, flip) for t in others)}
         return EVERY if EVERY in found else SOME if found else None
 
     def summed(self, terms: list[tuple[Tensor, object]], over: tuple) -> str | None:

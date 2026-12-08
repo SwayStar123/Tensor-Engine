@@ -82,6 +82,7 @@ BRIDGES = {
     'gain_param_gradient': 'conditional',
     'graft_norm': 'undeclared',
     'gram_eigenvalue': 'undeclared',
+    'grouped_member_sum': 'conditional',
     'hyper_depth_bound': 'one-sided',
     'hyper_depth_sum_coherent': 'undeclared',
     'hyper_stream_deviation': 'one-sided',

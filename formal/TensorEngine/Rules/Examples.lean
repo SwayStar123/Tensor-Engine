@@ -21,7 +21,8 @@ def assumptions : Assumptions :=
 /-- A linear op `name` (fan in `fi`, fan out `fo`) reading tensor `i`, with init scale `sigma`, step `mu`. -/
 def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) (exact : Exp) : GOp :=
   { op := { kind := "linear", fn := "-", paramName := some name, paramFanIn := fi, paramFanOut := fo,
-            positions := some Exp.one, normKind := "-", inputSizes := [fi], outputSize := fo, outputName := name },
+            group := some Exp.one, positions := some Exp.one, normKind := "-", inputSizes := [fi], outputSize := fo,
+            outputName := name },
     inputs := [i], p := some { sigma := some sigma, mu := some mu, grown := some mu },
     ctx := { assumptions, factor := some Exp.one, exact := some exact } }
 
@@ -69,7 +70,8 @@ def assumptions : Assumptions :=
 
 def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) (exact : Exp) : GOp :=
   { op := { kind := "linear", fn := "-", paramName := some name, paramFanIn := fi, paramFanOut := fo,
-            positions := some Exp.one, normKind := "-", inputSizes := [fi], outputSize := fo, outputName := name },
+            group := some Exp.one, positions := some Exp.one, normKind := "-", inputSizes := [fi], outputSize := fo,
+            outputName := name },
     inputs := [i], p := some { sigma := some sigma, mu := some mu, grown := some mu },
     ctx := { assumptions, factor := some Exp.one, exact := some exact } }
 
@@ -128,7 +130,8 @@ def assumptions : Assumptions :=
 
 def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) : GOp :=
   { op := { kind := "linear", fn := "-", paramName := some name, paramFanIn := fi, paramFanOut := fo,
-            positions := some Exp.one, normKind := "-", inputSizes := [fi], outputSize := fo, outputName := name },
+            group := some Exp.one, positions := some Exp.one, normKind := "-", inputSizes := [fi], outputSize := fo,
+            outputName := name },
     inputs := [i], p := some { sigma := some sigma, mu := some mu, grown := some mu },
     ctx := { assumptions, factor := some Exp.one, exact := some Exp.one } }
 

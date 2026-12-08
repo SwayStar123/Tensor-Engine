@@ -747,7 +747,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #318, then #321: init coherence beyond width growth; rotated operands.
   - #330: a keymask hiding a self-contraction's diagonal.
   - #319: Muon capture entails attained step magnitude.
-  - #322, then #332: one copy-sum reading; group members and span rank.
   - #328: base betas and eps on the optimizer.
   - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
   - #262, #274, #278, #292, #310, #327: O6 claim credit.

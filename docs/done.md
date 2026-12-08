@@ -2386,6 +2386,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
+- **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
+  per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
+  (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
+  is read only through its broadcast mean, a matrix's prefix included (`linear.PARAM_ACTIVATION`, Lean in
+  `RuleCheck/Param.lean`). A broadcast group's members' input gradient is a copy sum (claims.GROUPED_MEMBER_SUM,
+  `coherent_members`). A coherent prefix is one position of a matrix use's P_eff, capped by the rank of a span its
+  inputs are confined to (`linear.refresh_use_attrs`, `span_rank`). Assumptions reading a coherent sum below coherent,
+  identical ones included, are refused (`CoherentCopySum`); only underived axis links make a bound (`UnlinkedAxes`).
+  A draw a parameter site's inputs do not read moves neither its value nor its Jacobian (a lerp factor's copies stay
+  mean zero through a random readout, `test_eps_gated`). The common-part P_eff reads `copy_sums` (one source) in place
+  of #322's `shared_along`; #296's fan-in sign caps are not ported.
 - **TP limit bands calibrated; hand slacks dropped (rescue of #335, 2026-12-08).** Bands are `bands.log_ratio`,
   calibrated at every operating point (seeds, declared count, pilot sd: `bands.OPERATING`). A test is one
   `tp_checks.Family` (one Bonferroni count, plants and growth at it), sized by `Sizing` for all plants to fire jointly.
