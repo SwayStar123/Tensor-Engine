@@ -2326,14 +2326,13 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
         op's parameter slots ``params``) derivative in the copy's value at ``t`` times ``t``'s Jacobian, each factor
         flipping alone or not at all, an odd number flipping. The value's flip counts where the Jacobian is constant (a
         copy; an added parameter: x + b is odd in x only at b = 0) and cancels the Jacobian's where ``t``'s parameter
-        multiplies (that parameter, shared by the copies, is no copy's draw); neither moves with a draw ``t``'s
-        producer's inputs do not read."""
+        multiplies (that parameter, shared by the copies, is no copy's draw); neither moves under a draw ``t`` does
+        not read (its lineage: the site's inputs and parameter)."""
         out = set()
         for w in facts.flips:
             value = None if zeros[t.name] else flipped(t, axis, w)      # at a zero value, facts are the point's
             if not constant:
-                unread = not any(w in lineage[x.name] for x in site.inputs)
-                value = frozenset() if unread or (multiplied and value is not None) else None
+                value = frozenset() if w not in lineage[t.name] or (multiplied and value is not None) else None
             own = [frozenset((s[1:],)) if not shared(op) else None for s in params if op.param.name == w]
             factors = [value, *(flipped(y, j, w) for y, j in ins), *own]
             flips = [f for f in factors if f]       # each: w's axes one copy's slice flip negates it along; must share one
