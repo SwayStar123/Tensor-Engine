@@ -1020,7 +1020,7 @@ NEXORT_SCALAR_PARTIALS_RANDOM = Claim(
         "initial scalars (not necessarily a probability, no s-finiteness), integrated against ρ.prod (entry laws). "
         "For each R, q there are C, D such that every jet of length ≤ R of every scalar has ∫|jet|^q ≤ "
         "C ∫(1+‖θ‖)^D dρ, and ≤ C ∫(1+‖θ‖)^D dρ / n^q after one more entry, as lower Lebesgue integrals: the bound "
-        "may be ∞, and no integrability is assumed. The integrand is jointly measurable (smooth in (θ, W)); the proof "
+        "may be ∞; no integrability is assumed. The integrand is jointly measurable (smooth in (θ, W)); the proof "
         "is Tonelli's inequality for Mathlib's product, which needs neither that nor s-finiteness of ρ (only of the "
         "probability entry law). The constant depends on the initial scalars only through one moment, item 3c of "
         "nongaussian_tp Def J.1 (TP4b: Defn I.1). Differences from Lemma 4.9.3 as for nexort_scalar_partials; θ "
