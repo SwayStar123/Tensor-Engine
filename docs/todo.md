@@ -368,6 +368,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
+  - **O31 SiTU's correlated product (2026-12-08).** Kimi K3's first step refuses at `mul_1` (`mul` reads `mul` and
+    `sigmoid_1` as independent), before its route: derive the joint law of `mul` and `sigmoid_1` (a gate of its own
+    operand) so `Mul.first_step` composes it.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

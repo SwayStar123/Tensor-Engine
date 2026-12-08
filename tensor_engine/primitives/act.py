@@ -503,9 +503,16 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def first_step(self, op, xs, y, sc):
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
                                  act_kurtosis, act_moment)
-        from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
+        from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses, union_mass
         fn, r = executed(op), xs[0].rms
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
+        activation = ACTIVATIONS[op.attrs["fn"]]
+        # fn' vanishes on the flat pieces: the gradient's zero atom there (an input atom's derivative is not derived)
+        flat = _gaussian_mass(activation.flat, r) if xs[0].atom is None else 0.0
+
+        def gradient_atom(g):
+            zeros = [a for a in (g.atom, PointMass(flat, zero=True) if flat else None) if a is not None and a.zero]
+            return PointMass(union_mass(zeros), zero=True) if zeros else None
 
         def backward(g):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
@@ -513,10 +520,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
             return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
                                           g.kurt * act_derivative_kurtosis(fn, r)),
-                            along=_derivative_along(hd, correlation, g.along), **radial(g)),)
+                            along=_derivative_along(hd, correlation, g.along), atom=gradient_atom(g), **radial(g)),)
         # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
         # entries along fixed axes, about the activation's mean
-        activation = ACTIVATIONS[op.attrs["fn"]]
 
         def radial(g):
             # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads
@@ -538,8 +544,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
                                                          zero=a.zero and at_zero == 0.0)
                           for a in (xs[0].atom, xs[0].row_atom))
         if activation.zero_pieces and r > 0:
-            share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
-                        for lo, hi in activation.zero_pieces)
+            share = _gaussian_mass(activation.zero_pieces, r)
             held = 0.0 if atom is None else atom.mass
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
@@ -586,6 +591,13 @@ def _forward_along(along, correlation, h, mean):
     second = h(correlation)
     np.fill_diagonal(second, 1.0)
     return Along(mean, second - mean ** 2)
+
+
+def _gaussian_mass(pieces, r: float) -> float:
+    """The mass of N(0, r^2) on the open ``pieces`` (0 at r = 0: the input sits at 0, a piece's end)."""
+    if r <= 0:
+        return 0.0
+    return sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2)))) for lo, hi in pieces)
 
 
 def _derivative_along(hd, correlation, g):

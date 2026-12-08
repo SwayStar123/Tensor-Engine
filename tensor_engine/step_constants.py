@@ -825,15 +825,19 @@ def expected_l1(law: GradientLaw) -> float:
     if law.root is not None and d.member is not None:
         raise FirstStepRefused("a gradient law integrated over a per-use latent (`GradientLaw.root`) whose signal "
                                "carries a route's selection (`Stat.member`): their joint root is not derived")
-    p = 1.0 if d.member is None else d.member.selected
+    # a use's energy is zero off the selection and on the signal's and input's zero atoms (independent): the count of
+    # nonzero uses is Binomial(K, p (1 - q)), their energies Gamma-matched among themselves
+    zero = union_mass([a for a in (d.atom, x.atom) if a is not None and a.zero])
+    p = (1.0 if d.member is None else d.member.selected) * (1.0 - zero)
     nu = max(p * d.kurt * x.kurt / 3.0 - 1.0, 0.0)
     root = masked_root(law.effective_uses, nu, p) if law.root is None else law.root
     return rows * law.cols * k * c * d.rms * x.rms * root
 
 
 def masked_root(k: float, nu: float, p: float) -> float:
-    """E sqrt(Sum_{u <= k} m_u w_u) for k uses kept independently with probability p (a route's selection, `Routed`),
-    whose energies w have mean 1 over all uses and variance ``nu`` (over p^-2) among the kept: given the count M ~
+    """E sqrt(Sum_{u <= k} m_u w_u) for k uses kept independently with probability p (a route's selection, `Routed`,
+    off the factors' zero atoms), whose energies w have mean 1 over all uses and variance ``nu`` (over p^-2) among the
+    kept: given the count M ~
     Binomial(k, p) of kept uses, the Gamma-matched root of M of them (`gamma_root_var`), exactly averaged over M; for
     p = 1, `gamma_root_var`. A non-integer k (correlated uses) is rounded for the count; counts beyond 12 SDs of
     the mean (mass below 1e-30) are dropped."""

@@ -39,6 +39,7 @@ import dataclasses
 import functools
 import math
 import sys
+from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -978,7 +979,9 @@ def _scaled(f: Factor, scale: float) -> Factor:
     return replace(f, ms=scale * scale * f.ms, abs=abs(scale) * f.abs)
 
 
-_EXACT: dict = {}           # `_exact`'s laws by route and maps: shared by every step context of a process
+# `_exact`'s laws by route and maps, shared by the step contexts of a process; bounded (each law's maps hold a context)
+_EXACT: OrderedDict = OrderedDict()
+EXACT_CACHE = 16
 
 
 def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax: Op | None, ctx, name: str) -> tuple:
@@ -990,6 +993,7 @@ def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax
     key = (n, k, rms, normalize, softmax is not None, repr([(c.kind, c.attrs) for c in entrywise]), values.tobytes(),
            b"".join(slopes[x].tobytes() for x in names))
     if key in _EXACT:
+        _EXACT.move_to_end(key)
         return _EXACT[key]
     if not np.all(slopes[names[0]] >= 0):
         raise FirstStepRefused(f"first-step coefficients of {name}: its scores' map is not increasing")
@@ -1020,6 +1024,8 @@ def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax
     _EXACT[key] = (factor(rm.values(route), None), Factor(out.ms, out.abs, out.kurt, None),
                    *(None if spec.divisor == rm.SELECTED and k == 1 else factor(rm.path(route, spec), spec)
                      for spec in paths))
+    if len(_EXACT) > EXACT_CACHE:
+        _EXACT.popitem(last=False)
     return _EXACT[key]
 
 
