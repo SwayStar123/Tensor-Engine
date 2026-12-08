@@ -9,7 +9,7 @@ import pytest
 
 from experiments.tp_engine_check import GRAPHS
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, derive_in_limit_regime
-from tensor_engine import onset
+from tensor_engine import onset, solve
 from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import mono_max, mono_min
@@ -142,7 +142,7 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
 def test_orders_are_memoised_on_what_they_read():
     """`derive_for`'s orders (`onset.alignment_params`) are the ones `orders` returns after; a copy with other scales,
     or another damping, reads anew."""
-    d = derive_for(mlp(), SGD)
+    d = getattr(solve.derive_for, "__wrapped__", solve.derive_for)(mlp(), SGD)    # fresh: a shared one's memo is empty
     ahead = orders(d, SGD)
     assert orders(d, SGD) is ahead and orders(d, SGD, damping=False) is ahead     # SGD damps nothing: one recurrence
     assert {id(out) for _, out in d.orders_memo.values()} == {id(ahead)}
