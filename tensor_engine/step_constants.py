@@ -1564,7 +1564,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     from .latent import conditioned
     from .onset import gradient_tracked
     from .primitives.base import GatedStatistic, pairwise_contractions
-    from .provenance import coherent_copies_stated, copy_sums
+    from .provenance import coherent_copies_stated, copy_sums, scoped
     from .torch_model import _measuring_param_groups
     from .torch_optim import DEFAULT_EPS
 
@@ -1603,7 +1603,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
                                "identically zero gradient, so there is no first step")
     tracked = frozenset(name for name, flag in gradient_tracked(graph).items() if flag)
-    bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph) if c.site in model.bounded_copies}
+    with scoped(model.derivation_init):
+        bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph) if c.site in model.bounded_copies}
     facts = measurable.analyse(graph)
     # eps unused: only transform / lr / sphere / step are read
     groups = {g["name"]: g for g in _measuring_param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,

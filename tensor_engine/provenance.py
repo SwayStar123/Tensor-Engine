@@ -46,6 +46,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
@@ -1909,11 +1910,12 @@ class _Along:
 def along_ray(d, rates: dict[str, Fraction]) -> _Along:
     from . import solve
     from .rules import ParamScales
-    graph = solve.along_graph(d.graph, rates)
+    with scoped(zero_set(d)):
+        graph = solve.along_graph(d.graph, rates)
+        assumptions = solve._along_assumptions(d.assumptions, rates, d.graph, graph)
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}
-    return _Along(graph, solve._along_assumptions(d.assumptions, rates, d.graph, graph), scales,
-                  {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
+    return _Along(graph, assumptions, scales, {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
 
 
 def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
@@ -1984,8 +1986,8 @@ def copy_sums(graph: Graph) -> list[CopySum]:
         if all(not p for p, _ in paths):
             return CopySum(op.output.name, count, over, True, members=members)
         reach = _reach(graph, op.output)
-        inputs = {t.name for t in graph.tensors.values() if t.producer is None} | {TARGETS, DIFFERING}
-        separators = frozenset().union(*(p for p, _ in paths)) - inputs      # the separating weights
+        inputs = {t.name for t in graph.tensors.values() if t.producer is None}
+        separators = frozenset(s for p, _ in paths for s in p if not isinstance(s, Apart)) - inputs     # the weights
         unread = sorted(y.name for y in graph.loss_inputs
                         if y.name in reach and not read_out(graph, y, reach, separators))
         bound = None
@@ -2290,9 +2292,16 @@ def random_sources(graph: Graph) -> frozenset[str]:
         op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)})
 
 
+def scope_init() -> dict:
+    """The enclosing `memoized`'s ``init``; refused outside one (the zero set the copy-sum reading rests on)."""
+    if (memo := _memo.get()) is None:
+        raise RuntimeError("the copy-sum reading needs a zero set: call it inside `memoized`")
+    return memo["init"]
+
+
 def zero_set_of(graph: Graph) -> frozenset:
-    """The parameters zero at init under the enclosing `memoized`'s ``init`` (`zero_params`), without a sweep."""
-    return zero_params(graph, (memoized_state() or {}).get("init", {}))
+    """The parameters zero at init under `scope_init` (`zero_params`), without a sweep."""
+    return zero_params(graph, scope_init())
 
 
 def zero_tensors(graph: Graph) -> dict[str, bool]:
@@ -2318,19 +2327,21 @@ def slice_facts(graph: Graph):
         joint = {name for name, ops in uses.items() if not any(
             op.has_copies or zeros[op.inputs[0].name] or not sign_symmetric_draw(op)
             or not of(op).rescaling(op).param_summand for op in ops)} - reread_params(graph)
-        return measurable.analyse(graph, (memoized_state() or {}).get("init", {}) | dict.fromkeys(joint, "zero"))
+        return measurable.analyse(graph, scope_init() | dict.fromkeys(joint, "zero"))
     return cached(("slice facts",), graph, compute)
 
 
-TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)
-DIFFERING = "unread operands"   # what separates copies an operand differs along, no random source read apart
+class Apart(Enum):
+    """A separating source that is no tensor (`separated`): typed, so it never meets a tensor's name."""
+    TARGETS = "loss targets"        # the data a loss reads apart along each axis of its input
+    DIFFERING = "unread operands"   # what separates copies an operand differs along, no random source read apart
 
 
 def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()) -> set[tuple[frozenset[str], bool]]:
     """Per live path from the copies along ``t``'s ``axis`` (already ``apart`` by those sources) to the loss, the
     sources separating them (an op's parameter drawn per entry along them, an operand of a non-affine op read apart,
     `read_apart`, and `own_odd`'s draws; empty: none) and whether they are mean zero: a path ends at the loss
-    (separated by its targets, `TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean
+    (separated by its targets, `Apart.TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean
     zero where `own_odd` finds a draw. Inputs given no gradient (`Primitive.backward_zero`) are not followed; a
     stream's last update carries the copies into its next block."""
     from .copies import exact_axes, shared
@@ -2356,7 +2367,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
         if apart or j in exact.get(y.name, ()):
             return apart
         # not exact copies (`copies.exact_axes`) though no source reads apart (a shared matrix's leaves): they differ
-        return lineage[y.name].keys() & random_sources(graph) or frozenset((DIFFERING,))
+        return lineage[y.name].keys() & random_sources(graph) or frozenset((Apart.DIFFERING,))
 
     def flipped(y, j, w) -> frozenset | None:
         """The axes of ``w`` (`measurable.Facts.sliced`' pairs) negating one copy's slice along which negates ``y``'s
@@ -2394,7 +2405,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
             continue
         seen.add((x.name, k, carried))
         if x.name in loss:
-            paths.add((carried | {TARGETS}, False))
+            paths.add((carried | {Apart.TARGETS}, False))
         if x.name in streams:
             todo.append((streams[x.name], k, carried))
         for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):

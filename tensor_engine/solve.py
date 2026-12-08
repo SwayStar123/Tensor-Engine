@@ -1218,8 +1218,10 @@ def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
     parameters, as `_attained_by_order`): the claims whose unattained readings (`attainment.Unattained`), or the
     coherent copy sums, cut its own use or an edge downstream of it. Empty where only the order refinement does
     (`_attained_by_order`)."""
+    from .provenance import zero_set     # cycle: provenance imports solve
     graph = d.graph
-    why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))}).why
+    with _scoped(zero_set(d)):
+        why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))}).why
     ops = {id(op): op for op in graph.ops}
     own = [op for op in graph.ops if op.param is not None and op.param.name == name]
     below = {op.output for op in own}
@@ -4533,7 +4535,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     from .provenance import memoized     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
-    assumptions, pruned = _without_pruned(full, graph, assumptions)
+    with memoized(dict(init or {})):        # the user's graph, at its zero set
+        assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
@@ -6717,9 +6720,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    absorption.refresh(graph)
-    refresh_use_attrs(graph)
-    with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
+    with nullcontext() if memoized_state() is not None else memoized({}):   # an evaluation's zero set: none
+        absorption.refresh(graph)
+        refresh_use_attrs(graph)
         return _evaluate(graph, scales, assumptions, factors, unsettled)
 
 

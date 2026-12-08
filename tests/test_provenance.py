@@ -35,6 +35,12 @@ from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_ze
 n = Mono.of
 
 
+def _means(graph: Graph) -> dict:
+    """`broadcast_parameter_means` at the graph's declared zero set."""
+    with provenance.memoized({}):
+        return dict(broadcast_parameter_means(graph))
+
+
 def test_parity_algebra():
     assert par_mul({"W": -1}, {"W": -1}) == {}
     assert par_merge({"W": -1}, {}) == {"W": 0}
@@ -63,10 +69,10 @@ def _copy_bias_graph(readout: bool = True):
 
 def test_broadcast_parameter_means_are_per_use_data_statistics():
     unread, output = _copy_bias_graph(readout=False)       # data copies no readout reads: their mean at init too
-    mean = dict(broadcast_parameter_means(unread))[output.name]
+    mean = _means(unread)[output.name]
     assert mean.exponent == Mono() and not mean.training_only and "at init too" in mean.statistic
     graph, output = _copy_bias_graph()
-    means = dict(broadcast_parameter_means(graph))
+    means = _means(graph)
     bias = output.producer
     mean = means[bias.output.name]
     assert mean.exponent == Mono()
@@ -85,7 +91,7 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     graph.loss(graph.act(direct, "gelu", "activated"),
                CROSS_ENTROPY)   # direct alone is a shift over keys: the cross-entropy ignores it
 
-    means = dict(broadcast_parameter_means(graph))
+    means = _means(graph)
     assert means[centred.name] == BroadcastMean(None)
     assert means[direct.name].exponent == Mono()
     assert means[direct.name].statistic is not None
@@ -142,7 +148,8 @@ def test_a_mean_edited_from_a_resolved_one_or_moved_to_another_graph_is_supplied
     assert dict(again.assumptions.broadcast_means)[use] == dict(fresh.assumptions.broadcast_means)[use]
     unread, _ = _copy_bias_graph(readout=False)
     resolved = ((use, dict(d.assumptions.broadcast_means)[use]),)     # the bias's: W_out is not in the other graph
-    moved = dict(resolve_assumptions(unread, replace(Assumptions(), broadcast_means=resolved)).broadcast_means)[use]
+    with provenance.memoized({}):
+        moved = dict(resolve_assumptions(unread, replace(Assumptions(), broadcast_means=resolved)).broadcast_means)[use]
     assert (moved.training_only, moved.bound, moved.carried) == (False, False, False)
 
 
@@ -186,7 +193,7 @@ def test_softmax_shift_forces_zero_broadcast_mean(mask):
     scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(heads,))
     graph.loss(graph.softmax(shifted, "probabilities", mask=mask), CROSS_ENTROPY)
-    means = dict(broadcast_parameter_means(graph))
+    means = _means(graph)
     assert means[shifted.name].exponent is None
     assert means[shifted.name].statistic is None
 
@@ -200,7 +207,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     graph.loss(graph.softmax(shifted, "probabilities", mask="none"), CROSS_ENTROPY)
 
     assert shifted.name not in invariances(graph).null_uses
-    mean = dict(broadcast_parameter_means(graph))[shifted.name]
+    mean = _means(graph)[shifted.name]
     assert mean.exponent == Mono()
     assert not mean.training_only       # the probabilities, no readout: the mean is read at init too
     assert mean.statistic.startswith("mean loss-gradient contribution over queries at key_shift, at init too")
@@ -355,7 +362,7 @@ def test_override_of_a_training_only_default_applies_at_init_and_is_stated():
     init = Assumptions(gradient_scale=GradientScale.INIT)
     default = derive_for(graph, ADAM, init)
     assert default.params[name].grad == Mono.of(width="-1/2")
-    assert dict(broadcast_parameter_means(graph))[output.name].bound           # graph-derived: an upper bound
+    assert _means(graph)[output.name].bound           # graph-derived: an upper bound
     equal = replace(init, broadcast_means=((output.name, BroadcastMean(Mono(), training_only=True)),))
     derivation = derive_for(graph, ADAM, equal)
     assert derivation.params[name].grad == Mono()
@@ -1496,7 +1503,9 @@ def _stated_coherent_over_clt(g: Graph, name: str) -> Fraction:
 def _without(g: Graph, name: str) -> Assumptions:
     """The default `init_coherent` but for ``name``'s entry: its sum read CLT, the sums over copies kept (identical
     copies cannot be read below coherent, `solve._check_copy_sums`)."""
-    return Assumptions(init_coherent=tuple((g.tensors[t], dims) for t, dims in coherent_at_init(g).items() if t != name))
+    with provenance.memoized({}):
+        coherent = coherent_at_init(g)
+    return Assumptions(init_coherent=tuple((g.tensors[t], dims) for t, dims in coherent.items() if t != name))
 
 
 def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_product():
@@ -2216,5 +2225,5 @@ def test_a_broadcast_mean_is_an_exact_zero_only_where_a_normaliser_its_eps_sets_
     for t in (x, y, z):
         t.layout = ("batch", ONE, d, f)
     graph.loss(graph.linear(z, (k,), "W_out", over=(d, f)), CROSS_ENTROPY)
-    mean = dict(broadcast_parameter_means(graph))["g"]
+    mean = _means(graph)["g"]
     assert (mean.exponent is None) == ("g" in gradient_free(graph)) == (not zero)
