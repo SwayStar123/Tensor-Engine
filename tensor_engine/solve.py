@@ -71,6 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, measurable, parts,
                primitives, rule_memo, rules)
+from .core import UNAVAILABLE, available as core_available
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -4588,6 +4589,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         )
         derivation.issues[:0] = [f"parameter {name} does not reach the loss"
                                  for name in unstepped if name in unreached] + pruned
+    if not core_available() and UNAVAILABLE not in derivation.stated:   # its fallbacks answered in its place
+        derivation.stated += (UNAVAILABLE,)
     return derivation
 
 
@@ -6642,6 +6645,7 @@ class _EvalContext(_Channels):
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a sweep on `exponents.free` axes through the rule language only (`_pass`)
+        self.regimes: tuple = ()        # the regimes its readings rest on (`_pass`, `_regimes_into`)
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
 
@@ -7098,7 +7102,35 @@ def _with_issues(derivation, issues: list[str]):
     return out
 
 
-def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
+# the contexts every `_sweep` inside an evaluation returns (`_swept_contexts`): their regimes are its stated ones
+_SWEPT: ContextVar[list | None] = ContextVar("_swept", default=None)
+
+
+@contextmanager
+def _swept_contexts():
+    """The contexts every `_sweep` run inside returns, so none of their regimes (`_pass`, `_regimes_into`) is dropped:
+    read them once the passes on them are done (`_swept_regimes`)."""
+    contexts: list = []
+    token = _SWEPT.set(contexts)
+    try:
+        yield contexts
+    finally:
+        _SWEPT.reset(token)
+
+
+def _swept_regimes(contexts: list) -> tuple:
+    return tuple(dict.fromkeys(regime for ctx in contexts for regime in ctx.regimes))
+
+
+def _sweep(*args, **kwargs):
+    """`_swept`, its context handed to the open `_swept_contexts`."""
+    out = _swept(*args, **kwargs)
+    if (contexts := _SWEPT.get()) is not None:
+        contexts.append(out[0])
+    return out
+
+
+def _swept(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
            sweeps: int | None = None, weak: tuple | None = None, ceiling: dict | None = None,
            held: dict | None = None):
@@ -7430,6 +7462,14 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
     return (ctx, *out)
 
 
+@contextmanager
+def _regimes_into(ctx):
+    """Adds the regimes the readings inside rest on to ``ctx.regimes`` (a pass after `_pass` logged its own)."""
+    with regimes_read(None) as log:
+        yield
+    ctx.regimes = tuple(dict.fromkeys(ctx.regimes + tuple(regime for _, regime in log)))
+
+
 def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: dict[str, ParamScales], ctx,
                         sweeps: int | None = None, previous: dict | None = None) -> dict:
     """By (tensor, copy axis) the trained deviation (`copies.deviations` at the init scales and changes within
@@ -7437,13 +7477,14 @@ def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: di
     ``deviation_parts`` of the context it was found in), one sweep of it from there (`copies.deviation_pass`). The
     parts are kept in ``ctx.deviation_parts``."""
     out, ctx.deviation_parts = {}, {}
-    for flow in flows:
-        updates = {name: scales[name].mu for name in flow.per_copy}
-        found = (copies.deviations(graph, flow, fwd, change, scales, updates, ctx, sweeps) if previous is None
-                 else copies.deviation_pass(graph, flow, fwd, change, scales, updates, ctx,
-                                            {t: v for (t, axis), v in previous.items() if axis == flow.axis}))
-        ctx.deviation_parts.update({(t, flow.axis): v for t, v in found.items()})
-        out.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
+    with _regimes_into(ctx):
+        for flow in flows:
+            updates = {name: scales[name].mu for name in flow.per_copy}
+            found = (copies.deviations(graph, flow, fwd, change, scales, updates, ctx, sweeps) if previous is None
+                     else copies.deviation_pass(graph, flow, fwd, change, scales, updates, ctx,
+                                                {t: v for (t, axis), v in previous.items() if axis == flow.axis}))
+            ctx.deviation_parts.update({(t, flow.axis): v for t, v in found.items()})
+            out.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
     return out
 
 
@@ -7466,12 +7507,14 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
-    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
-        return _resolved(graph, scales, assumptions, factors, unsettled, limit)
+    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}), _swept_contexts() as swept:
+        return _resolved(graph, scales, assumptions, factors, unsettled, limit, swept)
 
 
 def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-              unsettled: bool, limit: Callable | None) -> Derivation:
+              unsettled: bool, limit: Callable | None, swept: list) -> Derivation:
+    """``swept``: the contexts of the sweeps run here (`_swept_contexts`): the main one, the refined attained changes',
+    each block's earliest layer's; their regimes are stated."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
@@ -7576,7 +7619,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    decided=_latent_decided(graph, assumptions, change, ctx.required),
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
-                   stated=_stated(graph, assumptions, change, ctx.required) + ctx.regimes
+                   stated=_stated(graph, assumptions, change, ctx.required) + _swept_regimes(swept)
                    + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + tuple(coherent_copies_stated(c) for c in coherent_copy_sums(graph, assumptions))
@@ -7773,6 +7816,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     ``forward_at`` the same at the earliest layer (`earliest_layer`), whose copies' parameters are at ``earliest``
     (default ``scales``: grown as the representative's)."""
     forward = d.forward if forward is None else forward
+    # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
@@ -7816,6 +7860,7 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
     source of change off), every tensor at its trained scale (`Derivation.trained`) and the copies at their trained
     deviations (`state`'s sweep)."""
     a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
+    # no regime stated: a seeded-escape lint's path, no coefficient read off it
     ctx = _sweep(d.graph, d.scales, a, d.evaluated_factors, forward=d.forward)[0]
     if not ctx.settled:
         raise DerivationError(f"path change of {name}: its training-scale sweep did not settle: "
@@ -8562,6 +8607,7 @@ def _fixed_point(along):
     """(streams, copy deviations, context, rows) of the unprobed sweep on the ray ``along``, checked to be a fixed
     point of one hop (`_hop`)."""
     with rule_memo.scope(fresh=True):
+        # no regime stated: the crossover reach re-runs the derivation's own sweep (its regimes stated by `_resolved`)
         ctx, _, _, streams = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors)
         start = (streams, ctx.deviations)
         *again, rows = _hop(along, start, ctx)
@@ -8575,6 +8621,7 @@ def _hop(along, state: tuple, like):
     rows)."""
     streams, deviations = state
     graph, scales = along.graph, along.scales
+    # no regime stated: a probe's hop (`_reach`), a diagnostic resting on `crossover.CROSSOVER_PROBE`
     ctx, fwd, change, streams = _pass(graph, scales, along.assumptions, along.evaluated_factors, None, deviations,
                                       None, like, streams, (like.weak_params, like.unattained))
     deviations = _trained_deviations(graph, copies.flows(graph), fwd, change, scales, ctx,
@@ -8635,6 +8682,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
     token = _PROBE.set(probe)
     try:
         with rule_memo.scope(fresh=True):
+            # no regime stated: a probed sweep (`_reach`), a diagnostic resting on `crossover.CROSSOVER_PROBE`
             ctx, fwd, change, _ = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors,
                                          sweeps=sweeps)
     finally:
@@ -9134,7 +9182,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
     partial: dict[Tensor, dict] = {}    # tensors with an unattained change term -> their attained change per channel
-    unattained = _unattained(graph, {name for name, s in scales.items() if _zero_init(s)})
+    zero_inits = tuple(sorted(name for name, s in scales.items() if _zero_init(s)))
+    unattained = _unattained(graph, set(zero_inits))
     summed = _summed_streams(graph)
     for t in graph.tensors.values():
         if t.producer is None:
@@ -9193,15 +9242,17 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 inputs = {t: change[t] if t not in kept else kept[t] if carried else NO_CHANGE
                           for t in rules.operands(op)}
 
-                def run() -> dict:
-                    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
-                    scratch.deviations = ctx.deviations
-                    return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
-                                                 scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
-                                                 scratch)
-                typed = None if claims_ok else typed_run(unattained, op, "delta", run)
+                live = scales.get(name) if update_ok else frozen.get(name)
+                scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
+                scratch.deviations = ctx.deviations
+
+                def run(on) -> dict:
+                    return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs, live, frozen.get(name), on)
+                typed = None if claims_ok else rule_memo.typed_delta(
+                    lambda view: typed_run(unattained, op, "delta", lambda: run(view)), op, operand_xs, inputs, live,
+                    frozen.get(name), scratch, zero_inits)
                 if claims_ok:
-                    attained = {c: mono_max(terms) for c, terms in run().items()}
+                    attained = {c: mono_max(terms) for c, terms in run(scratch).items()}
                 else:
                     attained = NO_CHANGE if typed is None or not typed.tagged else {
                         c: mono_max(typed.lo[c]) for c in CHANNELS}
@@ -9289,38 +9340,39 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                      change: dict) -> dict:
     """Every tensor's noise in each noise channel the graph injects into (`_noise_terms`), the residual streams'
     noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``."""
-    frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
-    trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
-    result = {}
-    for c in _noise_channels(graph):
-        streams: dict[str, Mono | None] = {}
-        for _ in range(MAX_STREAM_ITERATIONS):
-            noise = {t: None for t in graph.tensors.values() if t.producer is None}
-            updated = dict(streams)
-            for op in graph.ops:
-                name = op.param.name if op.param else None
-                operands = rules.operands(op)
-                terms = _noise_terms(op, [trained[t] for t in operands], [noise[t] for t in operands],
-                                     frozen.get(name), ctx, c)
-                if _in_stream(op):
-                    stream = graph.stream_of(op.output).name
-                    updated[stream] = mono_max(terms + [v for v in (streams.get(stream), updated.get(stream))
-                                                        if v is not None])
-                    noise[op.output] = streams.get(stream, updated[stream])
-                else:
-                    noise[op.output] = mono_max(terms)
-            if updated == streams:
-                break
-            streams = updated
-        else:
-            ctx.unsettle(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
-                         f"sweeps; last state: {updated}")
-        for t, value in noise.items():
-            if value is not None:
-                # its row: the change's, whose closure (`rests_on`) covers the changes the noise reads
-                ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
-        result[c] = noise
-    return result
+    with _regimes_into(ctx):
+        frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
+        trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
+        result = {}
+        for c in _noise_channels(graph):
+            streams: dict[str, Mono | None] = {}
+            for _ in range(MAX_STREAM_ITERATIONS):
+                noise = {t: None for t in graph.tensors.values() if t.producer is None}
+                updated = dict(streams)
+                for op in graph.ops:
+                    name = op.param.name if op.param else None
+                    operands = rules.operands(op)
+                    terms = _noise_terms(op, [trained[t] for t in operands], [noise[t] for t in operands],
+                                         frozen.get(name), ctx, c)
+                    if _in_stream(op):
+                        stream = graph.stream_of(op.output).name
+                        updated[stream] = mono_max(terms + [v for v in (streams.get(stream), updated.get(stream))
+                                                            if v is not None])
+                        noise[op.output] = streams.get(stream, updated[stream])
+                    else:
+                        noise[op.output] = mono_max(terms)
+                if updated == streams:
+                    break
+                streams = updated
+            else:
+                ctx.unsettle(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                             f"sweeps; last state: {updated}")
+            for t, value in noise.items():
+                if value is not None:
+                    # its row: the change's, whose closure (`rests_on`) covers the changes the noise reads
+                    ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
+            result[c] = noise
+        return result
 
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

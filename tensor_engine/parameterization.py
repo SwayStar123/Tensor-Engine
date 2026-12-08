@@ -191,8 +191,10 @@ def inherited_premises(d: Derivation) -> dict[Crossover, frozenset]:
     return {c: premises(c) for c in divisors}
 
 
-def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tuple[PastCrossover, ...]:
-    """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on."""
+def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]],
+          inherited: Mapping[Crossover, frozenset]) -> tuple[PastCrossover, ...]:
+    """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on
+    (``inherited``: `inherited_premises` of ``d``)."""
     found: dict[Crossover, tuple[str, ...]] = {}
     for key, fields in rows.items():
         for c in d.crossovers.get(key, ()):
@@ -206,8 +208,6 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
         return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
 
-    inherited = inherited_premises(d)
-
     def premise(c: Crossover) -> tuple[str, ...]:
         return tuple(sorted({p.source for p in inherited[c]}))
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
@@ -217,14 +217,14 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
                  for c, fields in found.items())
 
 
-def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
+def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited: Mapping[Crossover, frozenset],
                     selections: Sequence[SelectionTail] = ()) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
     forward rows its ``uses`` (their outputs) feed (the multiplier and init the solve reads off them, `rests_on`'s
     closure) and their change rows' and its own gradient row's (the step's coefficients); and its eps operand's
-    ``selections`` (`route.eps_selections`), each once."""
+    ``selections`` (`route.eps_selections`), each once. ``inherited``: `inherited_premises` of ``d``."""
     rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
-    return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
+    return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS}, inherited)
             + tuple(PastCrossover(("eps",), tail.tensor, ", ".join(tail.axes), "selection", None, "unselected members",
                                   None, tail.selected[1], tail=tail)
                     for tail in dict.fromkeys(selections)))
@@ -233,7 +233,9 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
     """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds: what
     applying it is checked against (`require_factor_branch`); data, as `Rule.past_crossover` is."""
-    return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
+    inherited = inherited_premises(d)
+    return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])},
+                        inherited)
             for name in d.factors}
 
 
@@ -436,7 +438,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and lr wd is one horizon for every group; "init" holds the random-walk radius. A
-    zero-init weight under "init" falls back to "update".
+    zero-init weight, or a step above its init, under "init" holds the step's scale as "update" does.
     Under "update", a group whose step share is below 1 keeps the horizon reading and states its box without ``run``;
     with it, `decay_reading.readings` chooses. Weight-relative steps and gradient-coupled L2 keep their own decay.
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
@@ -493,6 +495,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         if op.param is not None:
             outputs.setdefault(op.param.name, []).append(op.output)
     premises = coefficient_premises(d)
+    inherited = inherited_premises(d)
     shares = step_shares(d)
     unruled = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if unruled else {}
@@ -507,7 +510,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
-            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name])
+            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name], inherited)
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
@@ -590,7 +593,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name],
                            update_identity=update_identity(descriptors[name]), step_share=share,
-                           past_crossover=past_crossovers(d, name, outputs[name], selections.get(name, ())),
+                           past_crossover=past_crossovers(d, name, outputs[name], inherited,
+                                                           selections.get(name, ())),
                            decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}

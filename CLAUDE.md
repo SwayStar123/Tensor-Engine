@@ -97,10 +97,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
     - gpt-6-pro (pasted by the user) only when the user offers it.
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
   - Codex on this PC runs no pytest, `lake` or `lean`; Codex in a sandbox runs them there.
-  - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
-    it only to run tests on a pushed branch (the suite, Lean builds; raw summary lines in its reply):
-    `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> "<run these commands>"`, then `codex cloud
-    status|diff <id>`. Code and review with local Codex.
+  - Codex runs locally only. Without a Boat box, builds, tests and profiles run in a Claude cloud task (ccpool
+    `mode="cloud"`, on the pushed branch); a lead that needs them is dispatched in cloud mode.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
   - Local: `ccpool run -- codex.cmd exec -m gpt-6.2-sol -s workspace-write|read-only -C <worktree> -o <file>
     - < <prompt-file>` (the prompt on stdin: codex.cmd truncates multi-line arguments)

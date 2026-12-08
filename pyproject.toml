@@ -21,6 +21,7 @@ experiments = ["matplotlib", "packaging"]
 
 [tool.setuptools.packages.find]
 include = ["tensor_engine*"]
+exclude = ["tensor_engine._core*"]  # the verified core's built library: package data (setup.py)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

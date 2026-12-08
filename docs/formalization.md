@@ -65,43 +65,44 @@ the models whose derivation reads the claim. Credit them in this order, each tie
 
 | # | claim | bridge | release share | grid share |
 |---:|---|---|---:|---:|
-| 1 | `linear_backward_random` | undeclared | 1.00 | 1.00 |
+| 1 | `linear_backward_random` | conditional | 1.00 | 1.00 |
 | 2 | `linear_init_forward` | conditional | 1.00 | 1.00 |
-| 3 | `weight_decay_equilibrium` | undeclared | 1.00 | 0.97 |
-| 4 | `linear_lookup` | undeclared | 1.00 | 0.96 |
-| 5 | `linear_lookup_rows` | undeclared | 1.00 | 0.96 |
-| 6 | `propagation_split` | conditional | 1.00 | 0.93 |
-| 7 | `act_backward` | one-sided | 1.00 | 0.87 |
-| 8 | `act_lipschitz` | one-sided | 1.00 | 0.87 |
-| 9 | `equicorrelated_sum` | undeclared | 1.00 | 0.78 |
-| 10 | `rms_norm_backward` | undeclared | 1.00 | 0.78 |
-| 11 | `rms_norm_output` | undeclared | 1.00 | 0.78 |
-| 12 | `adam_damping` | undeclared | 1.00 | 0.75 |
-| 13 | `adam_step_bound` | conditional | 1.00 | 0.75 |
-| 14 | `act_bounded_forward` | one-sided | 1.00 | 0.74 |
-| 15 | `gain_param_gradient` | conditional | 1.00 | 0.70 |
-| 16 | `mul_delta` | conditional | 1.00 | 0.70 |
-| 17 | `attend_backward_probs` | conditional | 1.00 | 0.61 |
-| 18 | `attend_backward_values` | conditional | 1.00 | 0.61 |
-| 19 | `attend_mean_plus_noise` | undeclared | 1.00 | 0.61 |
-| 20 | `contract_backward_keys` | conditional | 1.00 | 0.61 |
-| 21 | `contract_backward_queries` | conditional | 1.00 | 0.61 |
-| 22 | `contract_init_forward` | conditional | 1.00 | 0.61 |
-| 23 | `reshape_backward_scatter` | undeclared | 1.00 | 0.61 |
-| 24 | `reshape_forward` | undeclared | 1.00 | 0.61 |
-| 25 | `sign_update_coherence` | undeclared | 1.00 | 0.60 |
-| 26 | `add_forward` | undeclared | 1.00 | 0.57 |
-| 27 | `mul_backward` | undeclared | 1.00 | 0.22 |
-| 28 | `mul_forward` | undeclared | 1.00 | 0.22 |
-| 29 | `broadcast_backward_sum` | undeclared | 1.00 | 0.17 |
-| 30 | `expand_forward` | undeclared | 1.00 | 0.00 |
+| 3 | `weight_decay_equilibrium` | conditional | 1.00 | 0.97 |
+| 4 | `propagation_split` | conditional | 1.00 | 0.94 |
+| 5 | `linear_lookup_rows` | one-sided | 1.00 | 0.92 |
+| 6 | `act_backward` | one-sided | 1.00 | 0.88 |
+| 7 | `act_lipschitz` | conditional | 1.00 | 0.88 |
+| 8 | `equicorrelated_sum` | conditional | 1.00 | 0.80 |
+| 9 | `rms_norm_backward` | one-sided | 1.00 | 0.76 |
+| 10 | `adam_damping` | undeclared | 1.00 | 0.75 |
+| 11 | `adam_step_bound` | conditional | 1.00 | 0.75 |
+| 12 | `act_bounded_forward` | one-sided | 1.00 | 0.72 |
+| 13 | `gain_param_gradient` | conditional | 1.00 | 0.72 |
+| 14 | `mul_delta` | conditional | 1.00 | 0.68 |
+| 15 | `sign_update_coherence` | conditional | 1.00 | 0.61 |
+| 16 | `attend_backward_probs` | conditional | 1.00 | 0.60 |
+| 17 | `attend_backward_values` | conditional | 1.00 | 0.60 |
+| 18 | `attend_mean_plus_noise` | conditional | 1.00 | 0.60 |
+| 19 | `contract_backward_keys` | conditional | 1.00 | 0.60 |
+| 20 | `contract_backward_queries` | conditional | 1.00 | 0.60 |
+| 21 | `contract_init_forward` | conditional | 1.00 | 0.60 |
+| 22 | `reshape_backward_scatter` | conditional | 1.00 | 0.60 |
+| 23 | `broadcast_backward_sum` | conditional | 1.00 | 0.20 |
+| 24 | `mul_backward` | conditional | 1.00 | 0.20 |
+| 25 | `softmax_derivative` | conditional | 0.80 | 0.60 |
+| 26 | `softmax_uniform_init` | conditional | 0.80 | 0.60 |
+| 27 | `sde_filtered_noise` | undeclared | 1.00 | 0.00 |
+| 28 | `sde_fixed_integrated_covariance` | conditional | 1.00 | 0.00 |
+| 29 | `sde_fixed_mean_response` | conditional | 1.00 | 0.00 |
+| 30 | `sde_moment_candidate` | undeclared | 1.00 | 0.00 |
 
 Release models, coefficients per level (Adam; conformance-failed from the listed misses only):
 
 - **llama dense**: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
 - **llama gdn**: 0 proved, 0 derived, 420 stated, 0 conformance-failed, 0 undetermined
 - **llama kda**: 0 proved, 0 derived, 441 stated, 0 conformance-failed, 0 undetermined
-- **deepseek_v41**: 0 proved, 0 derived, 565 stated, 0 conformance-failed, 0 undetermined
+- **deepseek_v41**: 0 proved, 0 derived, 0 stated, 565 conformance-failed, 0 undetermined
+- **kimi_k3**: 0 proved, 0 derived, 415 stated, 0 conformance-failed, 0 undetermined
 
 <!-- END CREDIT ORDER -->
 
@@ -420,7 +421,8 @@ Statement review (what each says; what it does not):
   equilibrium at a given radius with its two-sided bound, the sphere lr-rescaling identity, and the correlated-step
   limit derived from the vector recurrence plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
   assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
-  `U sqrt(K)` step size. `Optimizer.weight_decay` reads it
+  `U sqrt(K)` step size. `Optimizer.weight_decay` reads it. `weight_decay_equilibrium_nonvacuous` (2026-12-07):
+  part (a)'s premises (`SchedWd.PartAPremises`, shared with `part_a`) hold off the equilibrium; part (a) only
 - [x] decay coherence (P46, 2026-11-10; `Proofs/Decay.lean`): `decay_tangent_momentum` (scale invariance gives tangent
   gradients; one-pole linear momentum at fixed beta in [0, 1) with |m_t|^2 -> U^2, or its expectation, has
   K = (1+a beta)/(1-a beta), proved per use as `DECAY_EQUILIBRIUM_TANGENT`; exact witness in ℂ),

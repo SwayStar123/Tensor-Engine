@@ -181,6 +181,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
+    Open (2026-12-07): `linear_init_forward` is stated by tied and pretrained graphs (`random forward independence`,
+    `vanishing Z-dot`) and by noise reads (`unbuilt change independence`), so per-claim credit needs per-read credit
+    or those reads on another claim; `equicorrelated_sum` needs the reductions' aligned c typed as an upper bound (#575);
+    `linear_backward_random` rests on gradient independence.
+    Open: onset's premises reach no derivation's stated list: `Orders.stated` (`TRANSIENT_PROPAGATION`, its
+    backward regimes) and its states' forward regimes (`solve.state`). readout_stack* read `unbuilt change
+    independence` there only (a step before a gradient is live reads its change unbuilt).
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
@@ -428,8 +435,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reaches of llama's stream change, vs (−0.0017, 0) at one) and held the decayed means at the old design (8 × 128
     uses); task 125's design puts every reaching crossover below width 128 and certifies d⊙K ∩ K = {0} per row
     (`design.certificate`), so the gap is the decay test's seeds, not its null. A 136.7 s `polar_support` run certified
-    no departure at numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose
-    multiplicatively on a path (option iii) is a separate task. Certificate exhaustion is inside the level since the
+    no departure at numerical D² 6476 vs threshold 11.39. Path composition (task 126) does not close it at width 128
+    (every mixed-reach pair non-additive, `tests/test_stream_reaches_compose.py`); the width trend (~n^-0.4) is open. Certificate exhaustion is inside the level since the
     screen reads a certified outer wedge (change log 2026-11-11, outer wedge); it costs power only (four tied reaches
     of integer exponents: a row at exact T± 108, threshold 5.1, undetermined). Both readings are ad hoc runs (no
     script) on the old per-draw certificate; re-check on `coord.family_slopes` (change log 2026-11-15).
@@ -643,6 +650,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
   critical path). Next: a paired first-step seed design (fewer seeds, its band re-calibrated at the operating point),
   one trace per build size.
+  Derivations 1.47x faster, byte-identical (2026-12-07); left: per-ray evaluations (`_couplings`, `_sampled_readers`;
+  80 % of Kimi hyperp, no two rays' `Graph.along` copies equal: a cross-ray memo needs each rule's graph reads
+  recorded), HiGHS (18 % of DeepSeek, cold by design), the replica trace (~10 s a shard, its graph does not pickle).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
@@ -683,6 +693,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   bound is refused (relu lowerings shift values by rounding, lose a vanishing input's scale, round the bound in fp16).
 
 ## Next: engine theory and correctness
+
+- **Rescue queue: unlanded PRs, triaged 2026-12-07.** Port by hand; plans and master-failing tests in PR #634's body.
+  Soundness first:
+  - #301: grown check for independence and symmetric-input reads.
+  - #313: use-site premise for add / residual forward reads.
+  - #318, then #321: init coherence beyond width growth; rotated operands.
+  - #330: a keymask hiding a self-contraction's diagonal.
+  - #319: Muon capture entails attained step magnitude.
+  - #322, then #332: one copy-sum reading; group members and span rank.
+  - #328: base betas and eps on the optimizer.
+  - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
+  - #262, #274, #278, #292, #310, #327: O6 claim credit.
+  - #314: Lean forward split.
+  - #315: routed first step.
+  - #320: clamped L2 first step, per-use refusals.
+  - #347: mHC lost directions, after #320.
+  - #317: latent interval.
+  - #335: limit-test tolerance on `tests/bands.py`.
+  - cl-revive-203: Muon Frobenius bound.
+  - cl-revive-232: research Lean, read by no rule.
 
 - **#484's fallout, failing on master 33432264b (found 2026-11-29).** Adjudicate
   each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
@@ -1037,7 +1067,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - p30: the decay horizon is invariant to its claim at a fixed gap; the aligned count and the trained-key lower
     bound are read from `EFFECTIVE_MEMORY`, not derived (the state cap bounds the weights' energy, not their sum); the
     aligned count: P54.
-  - p31 / p32: trained transport along executed streams: P55.
+  - p31 / p32: trained transport along executed streams: refuted as stated (P55, findings 2026-11-18);
+    separated inputs open.
   - p33: explicit-parameter Adam / Muon read the gradient's leading order without a cancellation check; the Lipschitz
     noise bound uses sup|φ'| (conservative); a shared-matrix pair's CLT is refused, not computed (P56), and its Lean
     joint CLT is open beyond the second moment; the particle-noise flags' boundary level is anti-conservative (11 of 120

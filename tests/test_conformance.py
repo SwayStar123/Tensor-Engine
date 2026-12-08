@@ -2400,12 +2400,8 @@ def _slice_concat_graph(kind):
     return g
 
 
-@pytest.mark.parametrize("kind", ["sliced", "joined"])
-def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(kind):
-    graph = _slice_concat_graph(kind)
-    sc = predict(graph, ADAM, SLICE_CONCAT_BASE, {"width": 1.0}, 1, 1)
-    ms = [measure_first_step(graph, ADAM, SLICE_CONCAT_BASE, {"width": 1.0}, batch=1, seq=1, seed=s)
-          for s in hashed_seeds(SLICE_CONCAT_SEEDS, SLICE_CONCAT_SEED_BLOCK)]
+def _slice_concat_compare(sc, ms):
+    """Every parameter's gain and step size (predicted over measured) within the budget plus the sampling margin."""
     k = sampling_sds(len(ms), 2 * len(sc.params))
     failures = []
     for key, p in sc.params.items():
@@ -2417,10 +2413,46 @@ def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(
             elif abs(ratio - 1) > SLICE_CONCAT_TOLERANCE + k * se:
                 failures.append((key, name, "off", ratio, se))
     assert not failures, failures
+
+
+@pytest.mark.parametrize("kind", ["sliced", "joined"])
+def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(kind):
+    graph = _slice_concat_graph(kind)
+    sc = predict(graph, ADAM, SLICE_CONCAT_BASE, {"width": 1.0}, 1, 1)
+    _slice_concat_compare(sc, [measure_first_step(graph, ADAM, SLICE_CONCAT_BASE, {"width": 1.0}, batch=1, seq=1, seed=s)
+                               for s in hashed_seeds(SLICE_CONCAT_SEEDS, SLICE_CONCAT_SEED_BLOCK)])
     if kind == "sliced":            # 48 of 64 rows identically zero, the rest at 4x the diluted mean square
         profile = sc.params[("W_in", 0)].law.delta.profile
         np.testing.assert_array_equal(profile, np.repeat([4.0, 0.0], [16, 48]))
 
+
+
+def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
+    """GPT-2's fused c_attn: nn.Linear with a bias, chunked in two, one chunk read out (the bias carries the profile)."""
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+
+    class Fused(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.c_attn = nn.Linear(16, 2 * width)
+            self.head = nn.Linear(width, 10)
+
+        def forward(self, x):
+            return self.head(self.c_attn(x).chunk(2, dim=-1)[0])
+
+    traced = trace(Fused, lambda model: (torch.randn(2, 4, 16),), (16, 32), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 16}), {}))
+    sc = step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+    rows = {key[0]: p.law.delta.profile for key, p in sc.params.items()}
+    np.testing.assert_array_equal(rows["c_attn.weight"], np.repeat([2.0, 0.0], [16, 16]))
+    np.testing.assert_array_equal(rows["c_attn.bias"], np.repeat([2.0, 0.0], [16, 16]))
+    _slice_concat_compare(sc, [measure_first_step(traced.graph, ADAM, base, traced.ratios({"width": 16}), batch=2,
+                                                  seq=4, seed=s, derivation=derivation)
+                               for s in hashed_seeds(SLICE_CONCAT_SEEDS, SLICE_CONCAT_SEED_BLOCK)])
 
 # A group norm's coefficients against the traced module (`module_conformance`) along width: a 3x3 conv, a group norm
 # and a pooled head. Finite-size allowance (`validate.off`): the pooled map's subleading terms; and the seeds giving

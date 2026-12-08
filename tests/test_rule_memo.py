@@ -796,3 +796,31 @@ def test_a_token_refuses_a_value_without_an_exact_key():
             rule_memo.token(_Holding(_Opaque()))
         with pytest.raises(TypeError, match=r"no exact key for assumptions\.field\[1\]\.field\[0\], a _Opaque"):
             rule_memo.token(_Holding((1, _Holding((_Opaque(),)))))
+
+
+@pytest.mark.parametrize("changed", ["zero_inits", "requirement_read"])
+def test_a_typed_replay_equals_a_fresh_run_on_a_key_differing_in_one_component(changed):
+    """`rule_memo.typed_delta` keys on the zero-init parameters and `requirement_read`: a call differing in one alone
+    runs afresh (it would replay the first call's result were that component left out of the key)."""
+    from tensor_engine.bound_types import Typed
+    from tensor_engine.claims.core import requiring
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+    ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis=None, channel=None)
+    change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+
+    def typed(value):
+        terms = {c: [value] for c in CHANGE_CHANNELS}
+        return Typed(terms, terms, {}, False)
+
+    def call(value, zero_inits=()):
+        return rule_memo.typed_delta(lambda view: typed(value), op, [ONE], change, None, None, ctx, zero_inits)
+
+    with rule_memo.scope():
+        assert call(ONE) == typed(ONE)
+        assert call(L) == typed(ONE)        # the same key: replayed, as recorded
+        if changed == "zero_inits":
+            assert call(L, ("s",)) == typed(L)
+        else:
+            with requiring():
+                assert call(L) == typed(L)

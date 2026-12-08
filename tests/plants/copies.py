@@ -167,7 +167,7 @@ PLANTS = {
     "tests.copy_deviation_audit:lookup_update_missed": Plant(
         lambda: _without(copies, "update_meets_curved", _linear_in_parameter_excluded, audit.lookup_update_missed),
         audit.lookup_update_missed),
-    "tensor_engine.copies:deviation_rule": tuple(
+    "tensor_engine.copies:_own_deviation_rule": tuple(
         Plant(lambda delta=delta: _deviation_rule_of(delta, *_mixing()), lambda: copies.deviation_rule(*_mixing()),
               raises=DerivationError)
         # a max inside the deviation arm; one around it, collapsing the arm's terms all the same
