@@ -67,3 +67,6 @@ CONSTANT_PROBE = {**PROBE, "batch": 32}
 def refused(found) -> str:
     """Return the stepped-logit refusal text, if any."""
     return found.reason.partition(kappa.REFUSES)[2] if isinstance(found, Undetermined) else ""
+
+
+REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
