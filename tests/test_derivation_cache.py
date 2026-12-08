@@ -1,6 +1,7 @@
 """The derivation cache: `encoding.canonical` (the digest its gate compares a hit with a fresh derive by) and the
 shared store (`derivation_cache.share`, `tools.derivation_store`)."""
 import gc
+import io
 import shutil
 import threading
 
@@ -8,7 +9,8 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from tensor_engine import derivation_cache, derive_for, manifest
+from tensor_engine import derivation_cache, derive_for, exponents, manifest
+from tensor_engine.claims.core import claims_computed
 from tensor_engine.encoding import canonical
 from tensor_engine.fingerprint import _MEMOS, MemoDict, memo
 from tensor_engine.model_zoo.models import mlp
@@ -187,3 +189,22 @@ def test_a_per_instance_memo_dies_with_its_owner():
     del held
     gc.collect()
     assert key not in _MEMOS
+
+
+def test_an_enclosing_claim_log_is_written_on_a_hit_as_on_a_fresh_derive(cached):
+    logs = []
+    for _ in range(2):
+        with claims_computed() as computed:
+            how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
+        logs.append((how, frozenset(computed)))
+    assert [how for how, _ in logs] == ["stored", "hit"] and logs[0][1] == logs[1][1] and logs[0][1]
+
+
+def test_an_engine_context_variable_without_content_is_stated_uncached(cached):
+    token = exponents._MESSAGE.set(io.BytesIO())
+    try:
+        with pytest.warns(RuntimeWarning, match="the inputs have no content"):
+            how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
+    finally:
+        exponents._MESSAGE.reset(token)
+    assert how.startswith("not cached")

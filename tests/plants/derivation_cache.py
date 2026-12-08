@@ -143,12 +143,9 @@ def _blas_threads(change: bool) -> str | None:
 
 
 def _unhashable(change: bool) -> dict:
-    """An engine ``ContextVar`` the derive left set to a value with no content (a C object)."""
-    token = []
-    try:
-        return _recorded(lambda: token.append(exponents._MESSAGE.set(io.BytesIO() if change else False)))
-    finally:
-        exponents._MESSAGE.reset(token[0])
+    """An engine global the derive read, left holding a value with no content (a C object)."""
+    with contextlib.ExitStack() as stack:
+        return _recorded(lambda: change and stack.enter_context(mock.patch.object(exponents, "_MESSAGE", io.BytesIO())))
 
 
 def _unreadable_maps(change: bool) -> str | None:

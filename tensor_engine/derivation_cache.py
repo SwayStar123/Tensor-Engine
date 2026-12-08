@@ -1,6 +1,7 @@
 """The persistent derivation cache: a derivation is reused only when nothing it depends on changed.
 
-The key is the inputs' fingerprint (`fingerprint.Fingerprint`: the function and its bound arguments). A key holds
+The key is the inputs' fingerprint (`fingerprint.Fingerprint`: the function, its bound arguments and the engine
+``ContextVar`` values set around it). A key holds
 several entries, one per environment that derived it, each a manifest (`manifest`) of everything the derive read; a
 hit needs one entry whose manifest matches in full. A hit replays the derive's changes to its inputs and decodes the
 stored derivation (`encoding`) sharing the caller's objects: the derivation a fresh derive returns, up to which equal
@@ -160,6 +161,18 @@ def _globals() -> dict:
     return found
 
 
+def _ambient() -> tuple:
+    """Each engine ``ContextVar`` set here, with its value (a memo left out): a derive reads it, and writes into it
+    (an enclosing log of claims read), as it does its arguments."""
+    found = []
+    for name, module in list(sys.modules.items()):
+        if name.split(".")[0] == ENGINE and isinstance(module, types.ModuleType):
+            found += [(f"{name}.{key}", held) for key, value in list(vars(module).items())
+                      if type(value) is contextvars.ContextVar and (held := value.get(None)) is not None
+                      and id(held) not in _MEMOS]
+    return tuple(found)
+
+
 def call(function, *args, **kwargs):
     """``function(*args, **kwargs)`` (an engine derive), through the cache; see the module docstring."""
     return run(function, *args, **kwargs)[0]
@@ -186,7 +199,7 @@ def _cached(function, args: tuple, kwargs: dict) -> tuple[object, str]:
         return function(*args, **kwargs), _state(f"off: {reason}")
     bound = inspect.signature(function).bind(*args, **kwargs)
     bound.apply_defaults()
-    inputs = (reference(function), tuple(bound.arguments.items()))
+    inputs = (reference(function), tuple(bound.arguments.items()), _ambient())
     try:
         pre = Fingerprint().add(inputs)
     except Unhashable as error:
