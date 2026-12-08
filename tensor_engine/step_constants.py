@@ -99,6 +99,12 @@ LOST_DIRECTIONS_DROPPED = Stated(
     "where a map does not transport derived lost directions, later reads treat the gradient as uncorrelated with "
     "them: its mean square is overstated by at most the removed mean square they carried (`Lost.removed_ms`), its "
     "directional moments not bounded")
+NORMALISED_COORDINATES = Stated(
+    "normalised coordinates read as Gaussian",
+    "a rule reading entries as Gaussian (not `Primitive.reads_moments`, or a drawn step's inputs) reads a "
+    "normalisation's coordinates over n > 2 Gaussian degrees of freedom (`Stat.direction`: kurtosis 3n / (n + 2)), or "
+    "a fixed sum of them, as Gaussian of their RMS: an O(1/n) error, a constant factor over a fixed group (a tanh "
+    "after a norm over n = 4: the readout's SGD gain 0.85 of the executed step); refused at n <= 2")
 LOST_CROSS_PATHS = Stated(
     "lost directions across paths",
     "gradient paths merged at a fan-out carry uncorrelated lost coefficients on keys they do not share: E[c_k c_l] = "
@@ -244,6 +250,10 @@ class Stat:
     # row of a linear map, of a variance that row's `GAUSSIAN_ROWS` mean square scales), or a frozenset of dims over
     # whose groups m is fixed (a normalised or one-hot row); None: not derived
     row: object = field(default=None, compare=False, repr=False)
+    # forward tensors only: the degrees of freedom of a normalisation over Gaussian rows it is (or is read from
+    # entrywise): each entry a coordinate of a uniform direction times its length, not Gaussian; None: not marked. A
+    # forward entry law, beside the backward's `lost` (a gradient's removed directions), which it does not affect
+    direction: float | None = None
     # backward signals only: (tensor, dims, directions) the signal has no part along, per group of ``dims`` of ``tensor``'s
     # rows (a normalisation's backward: "radial", LayerNorm's also "constant"); None: read as uncorrelated with them
     removed: tuple | None = field(default=None, compare=False, repr=False)
@@ -926,7 +936,8 @@ POPULATION_OMITTED = "first-step population gradient omitted"
 
 POPULATION_RADIAL = Stated(
     "first-step population radial share",
-    "RMS normalisation pulls back energy by gain² eps/(m+eps)², exact for a fixed statistic m.")
+    "a normalisation without centring pulls back energy by gain² d(m / divisor(m))/dm / scale (RMS: gain² "
+    "eps/(m+eps)²), exact for a fixed statistic m.")
 
 POPULATION_NEGLIGIBLE_RADIAL = Stated(
     "negligible first-step population gradient",
@@ -1162,6 +1173,11 @@ class StepResponse:
 INHERITED = object()        # a `StepRule` atom its output takes from its inputs (`inherited_atoms`)
 
 
+def fewest_dof(xs: Sequence[Stat]) -> float | None:
+    """The fewest degrees of freedom of the inputs' `Stat.direction` marks (None: none marked)."""
+    return min((x.direction for x in xs if x.direction is not None), default=None)
+
+
 def inherited_atoms(xs: Sequence[Stat]) -> dict:
     """An op's output atoms by default: each kind where an input has one, at their union mass with floor 0."""
     def kind(name):
@@ -1197,6 +1213,7 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
+    direction: float | None | object = INHERITED    # its output's `Stat.direction` (`INHERITED`: `fewest_dof`)
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
     fixed_samples: np.ndarray | None = field(default=None, compare=False, repr=False)
     head_variance: float | None = None     # effective entry variance of a private Gaussian map of a whole row
@@ -1401,6 +1418,8 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = 
     a, b = _draw(law, rng)
     if law.context is not None and not (spectral and (a is None or a.shape[1] == 1)):
         law.context.state(DRAWN_STEP)
+        if law.x is not None and law.x.direction is not None:      # the draw's inputs are i.i.d. Gaussian
+            _read_as_gaussian("drawn first step", None, law.x.direction, "a gradient's input", law.context)
     return a, b
 
 
@@ -1789,12 +1808,13 @@ class ParamStep:
 
 @dataclass
 class StepConstants:
-    """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's statistics:
-    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (the mean loss over the batch and
-    positions), ``classes`` the logits V, ``loss_rows`` the uses the loss reads (batch x the logits' positions)."""
+    """The result: every parameter use's first step (or why it is refused, ``refused``), the forward / backward
+    statistics (one entry per op instance, its `Refusal` where refused) and the loss gradient's statistics:
+    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (the mean loss over the batch
+    and positions), ``classes`` the logits V, ``loss_rows`` the uses the loss reads (batch x the logits' positions)."""
     params: dict[tuple[str, int], ParamStep]
-    forward: dict[str, list[Stat]] = field(default_factory=dict)
-    backward: dict[str, list[float]] = field(default_factory=dict)
+    forward: dict[str, list[Stat | Refusal]] = field(default_factory=dict)
+    backward: dict[str, list[float | Refusal]] = field(default_factory=dict)
     loss_gradient_ms: float = 0.0
     batch: int = 1
     seq_len: int = 1
@@ -1808,6 +1828,9 @@ class StepConstants:
     loss_rows: int = field(kw_only=True)
     loss_seed: float = field(kw_only=True)      # the loss's objective seed at the shape (`StepContext`)
     law: str = field(kw_only=True)              # the loss's objective law (`StepContext`)
+    # the parameter uses refused, each with why: a refused statistic their forward input or gradient reads (`Refusal`;
+    # an op's refused backward refuses the gradient of every input it does not cut, `_backward`)
+    refused: Mapping[tuple[str, int], FirstStepRefused] = field(default_factory=dict, kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
     lost_drops: Mapping[str, frozenset[tuple[str, str]]] = field(default_factory=dict)
@@ -1858,6 +1881,9 @@ class StepConstants:
         return _p_sq(self.classes, self.classes * self.loss_gradient_ms * (self.loss_rows / self.loss_seed) ** 2)
 
     def _selected(self, names):
+        """The steps of ``names`` (None: all); a refused one among them refuses (never left out of a total)."""
+        if refused := next((e for key, e in self.refused.items() if names is None or key[0] in names), None):
+            raise refused
         return [p for key, p in self.params.items() if names is None or key[0] in names]
 
     def gain(self, names=None) -> float:
@@ -2003,8 +2029,13 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     sc = composed.sc
     for key, entry in composed.entries.items():
         _law_entries(entry.op, laws[key], entry.transform.entrywise)
-    out = {key: replace(entry.step(key, laws[key], sc), quadrature_error=errors.get(key))
-           for key, entry in composed.entries.items()}
+    out, refusals = {}, dict(composed.refused)
+    for key, entry in composed.entries.items():
+        step = _attempt(sc, entry.step, key, laws[key], sc)       # its transform's refusal: this use's alone
+        if isinstance(step, Refusal):
+            refusals[key] = step.error
+        else:
+            out[key] = replace(step, quadrature_error=errors.get(key))
     reported_inputs = {t.name: stat for t, stat in composed.inputs.items()
                        if not is_lookup_input(t) or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
@@ -2013,7 +2044,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                          data, reported_inputs, probe is not None, theory, overridden_inputs=overridden_inputs,
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
                          lost_drops={reason: frozenset(sites) for reason, sites in sc.lost_drops.items()},
-                         betas=tuple(betas), loss_rows=sc.loss_rows, loss_seed=sc.loss_seed, law=sc.law)
+                         betas=tuple(betas), loss_rows=sc.loss_rows, loss_seed=sc.loss_seed, law=sc.law,
+                         refused=refusals)
 
 
 @dataclass(frozen=True)
@@ -2052,14 +2084,16 @@ class _Entry:
 @dataclass(frozen=True)
 class _Composition:
     """One composition of the first step through the graph: its context, input laws, forward statistics, backward mean
-    squares, each parameter use's `_Entry`, the loss gradient's mean square and the logits' count."""
+    squares (each per instance, a `Refusal` where refused), each parameter use's `_Entry` or refusal, the loss
+    gradient's mean square and the logits' count."""
     sc: StepContext
     inputs: dict
-    forward: dict[str, list[Stat]]
-    backward: dict[str, list[float]]
+    forward: dict[str, list[Stat | Refusal]]
+    backward: dict[str, list[float | Refusal]]
     entries: dict[tuple[str, int], _Entry]
     loss_ms: float
     classes: int
+    refused: dict[tuple[str, int], FirstStepRefused]
 
 
 def _p_sq(classes: int, loss_energy: float) -> float:
@@ -2129,15 +2163,15 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
     latent's sources set to its values and the ops on its values executed (``latent``: `latent.Latent`, None: none)."""
     from .latent import fixed_lost, row_origin
     from .primitives import of
-    from .primitives.base import UnsupportedFirstStepError
+    from .primitives.base import UnsupportedFirstStepError, backward_cuts
     graph, ctx = model.graph, sc.ctx
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     sc.graph_inputs = inputs
-    stats: list[Stat] = []
-    rules_: list[StepRule] = []
-    forward: dict[str, list[Stat]] = {}
+    stats: list[Stat | Refusal] = []
+    rules_: list[StepRule | None] = []
+    forward: dict[str, list[Stat | Refusal]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for iid, (op, layer, ins) in enumerate(instances):
         sc.layer = layer
@@ -2150,6 +2184,11 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                 f"first-step constants of {op.output.name}: it reads {p}'s own rows (`own_rows`); its init moment is "
                 f"{moment}, and neither the first step's joint gradient law of {p}'s two uses (whose sum this use's "
                 f"input correlates with the rows) nor its backward through them is: untie {p} for first-step constants")
+        if refused := next((x for x in xs if isinstance(x, Refusal)), None):
+            stats.append(refused)       # its input's law is not derived: nor is its own
+            rules_.append(None)
+            forward.setdefault(op.output.name, []).append(refused)
+            continue
         reads = of(op).first_step_reads_along(op, xs)
         if correlated := [c for c in model.correlated.get(op.output.name, ()) if c.along not in reads]:
             raise FirstStepRefused(correlated[0].refusal("first-step constant"))  # the rules read independence
@@ -2159,7 +2198,13 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
         else:
             if latent is not None:
                 latent.admit(op, xs)
-            rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer)
+            ruled = _attempt(sc, _rule, op, xs, factor, sc, ctx1, probe, layer)
+            if isinstance(ruled, Refusal):
+                stats.append(ruled)
+                rules_.append(None)
+                forward.setdefault(op.output.name, []).append(ruled)
+                continue
+            rule, stat = ruled
             if latent is not None and iid in latent.sources:
                 (i,) = [i for t, i in zip(op.inputs, ins) if any(d.size.powers for d in t.dims)]
                 origin = op.inputs[ins.index(i)].name if i is None else row_origin(i, instances, stats, ctx)
@@ -2168,6 +2213,8 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
     (logits,) = loss_inputs
+    if isinstance(stats[logits], Refusal):      # the loss's law reads it: every gradient is refused
+        raise stats[logits].error
     classes = ctx.numel(instances[logits][0].output.dims)
     logit_stat = stats[logits]
     sc.loss_rows = sc.batch * (sc.seq_len if logit_stat.positions is None else logit_stat.positions)
@@ -2202,105 +2249,138 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
 
     def sweep(seed_stat: Stat) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
-        grads: list[list[Stat]] = [[] for _ in instances]
+        grads: list[list[Stat | Refusal]] = [[] for _ in instances]
         grads[logits].append(seed_stat)
-        totals: list[Stat] = []
+        totals: list[Stat | Refusal] = []
         for iid in range(len(instances) - 1, -1, -1):
             op, layer, ins = instances[iid]
-            parts, value = grads[iid], stats[iid]
-            if len(parts) > 1 and value.value is not None and any(p.lost is not None and p.lost.stored for p in parts):
-                parts = [fixed_lost(op, p, value.value, sc) for p in parts]
-            g = _total(parts, value, ctx.numel(op.output.dims))
-            if sum(p.lost is not None and not p.lost.empty for p in parts) > 1:
-                sc.state(LOST_CROSS_PATHS)
+            g = _attempt(sc, total, op, grads[iid], stats[iid])
             totals.append(g)
-            if g.rms == 0.0:
+            if not isinstance(g, Refusal) and g.rms == 0.0:
                 continue
-            rule = rules_[iid]
-            requires_lost = of(op).first_step_requires_lost
-            incoming = g
-            if (not requires_lost and not rule.fixed_directions and not any(d.size.powers for d in op.output.dims)
-                    and lost.only_if_empty(g.lost) is None):
-                incoming = sc.drop_lost(op, g, g.lost_reason or "no adjoint probe map on fixed entries",
-                                        entries=ctx.numel(op.output.dims))
-            backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
-            untransported = [gi.lost_reason for gi in backward if gi.rms > 0.0 and gi.lost is None]
-            if untransported and not requires_lost and incoming.lost is not None and incoming.lost.deficit is not None:
-                # drop the derived directions before the map, where their removed mean square is known
-                incoming = sc.drop_lost(op, incoming, untransported[0] or "no adjoint probe map")
-                backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
-            for t, i, gi in zip(op.inputs, ins, backward):
-                if i is not None:
-                    growing = any(d.size.powers for d in t.dims)
-                    if not rule.structured:
-                        gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
-                    if gi.rms == 0:
-                        gi = replace(gi, lost=lost.Lost(), lost_reason=None)
-                    elif (growing and lost.only_if_empty(gi.lost) is None
-                          and not lost.supported(fixed_size(t.dims, ctx))):
-                        gi = gi.with_lost(None, "too many fixed rows to transport lost directions")
-                    elif not rule.structured:
-                        gi = gi.with_lost(lost.only_if_empty(incoming.lost),
-                                          incoming.lost_reason or "the primitive does not transport lost directions")
-                    if gi.rms > 0.0 and gi.lost is None:
-                        reason = gi.lost_reason or "no adjoint probe map"
-                        if requires_lost:
-                            if lost.only_if_empty(incoming.lost) is None:
-                                raise UnsupportedFirstStepError(op.kind, op,
-                                                                f"lost directions are not derived ({reason})")
-                        else:
-                            gi = sc.drop_lost(op, gi, reason)
-                    elif gi.rms > 0.0 and not requires_lost and not rule.fixed_directions and not growing:
-                        gi = sc.drop_lost(op, gi, "no adjoint probe map on fixed entries", entries=ctx.numel(t.dims))
-                    if gi.lost is not None and not gi.lost.empty and not gi.lost.stored and stats[i].rms == 0:
-                        gi = replace(gi, lost=lost.transformed(gi.lost, lambda a: 0 * a))   # its probe component: 0
-                    grads[i].append(gi)
+            sent = g if isinstance(g, Refusal) else _attempt(sc, through, op, ins, g, rules_[iid])
+            if isinstance(sent, Refusal):       # every input it does not cut (`backward_cuts`) reads the refusal
+                for i, cut in zip(ins, backward_cuts(op)[0]):
+                    if i is not None:
+                        grads[i].append(Stat(0.0) if cut else sent)
+                continue
+            for i, gi in sent:
+                grads[i].append(gi)
         return totals[::-1]
+
+    def total(op, parts: list[Stat | Refusal], value: Stat | Refusal) -> Stat | Refusal:
+        """The gradient of an instance's output from its readers' parts: a `Refusal` where a part is, or where its own
+        forward law is and a nonzero part reaches it."""
+        if refused := next((p for p in parts if isinstance(p, Refusal)), None):
+            return refused
+        if isinstance(value, Refusal):
+            return value if any(p.rms for p in parts) else Stat(0.0)
+        if len(parts) > 1 and value.value is not None and any(p.lost is not None and p.lost.stored for p in parts):
+            parts = [fixed_lost(op, p, value.value, sc) for p in parts]
+        g = _total(parts, value, ctx.numel(op.output.dims))
+        if sum(p.lost is not None and not p.lost.empty for p in parts) > 1:
+            sc.state(LOST_CROSS_PATHS)
+        return g
+
+    def through(op, ins, g: Stat, rule: StepRule) -> list[tuple[int, Stat]]:
+        """``rule``'s gradients of the instance's inputs (by instance id) on its output gradient ``g``."""
+        sent = []
+        requires_lost = of(op).first_step_requires_lost
+        incoming = g
+        if (not requires_lost and not rule.fixed_directions and not any(d.size.powers for d in op.output.dims)
+                and lost.only_if_empty(g.lost) is None):
+            incoming = sc.drop_lost(op, g, g.lost_reason or "no adjoint probe map on fixed entries",
+                                    entries=ctx.numel(op.output.dims))
+        backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
+        untransported = [gi.lost_reason for gi in backward if gi.rms > 0.0 and gi.lost is None]
+        if untransported and not requires_lost and incoming.lost is not None and incoming.lost.deficit is not None:
+            # drop the derived directions before the map, where their removed mean square is known
+            incoming = sc.drop_lost(op, incoming, untransported[0] or "no adjoint probe map")
+            backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
+        for t, i, gi in zip(op.inputs, ins, backward):
+            if i is not None:
+                growing = any(d.size.powers for d in t.dims)
+                if not rule.structured:
+                    gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
+                if gi.rms == 0:
+                    gi = replace(gi, lost=lost.Lost(), lost_reason=None)
+                elif (growing and lost.only_if_empty(gi.lost) is None
+                      and not lost.supported(fixed_size(t.dims, ctx))):
+                    gi = gi.with_lost(None, "too many fixed rows to transport lost directions")
+                elif not rule.structured:
+                    gi = gi.with_lost(lost.only_if_empty(incoming.lost),
+                                      incoming.lost_reason or "the primitive does not transport lost directions")
+                if gi.rms > 0.0 and gi.lost is None:
+                    reason = gi.lost_reason or "no adjoint probe map"
+                    if requires_lost:
+                        if lost.only_if_empty(incoming.lost) is None:
+                            raise UnsupportedFirstStepError(op.kind, op,
+                                                            f"lost directions are not derived ({reason})")
+                    else:
+                        gi = sc.drop_lost(op, gi, reason)
+                elif gi.rms > 0.0 and not requires_lost and not rule.fixed_directions and not growing:
+                    gi = sc.drop_lost(op, gi, "no adjoint probe map on fixed entries", entries=ctx.numel(t.dims))
+                if gi.lost is not None and not gi.lost.empty and not gi.lost.stored and stats[i].rms == 0:
+                    gi = replace(gi, lost=lost.transformed(gi.lost, lambda a: 0 * a))   # its probe component: 0
+                sent.append((i, gi))
+        return sent
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
     iid_seed = loss_stat(None)
     grams = sweep(iid_seed) if (seed.rho > 0 or seed.rho_across > 0) else totals
     entries: dict[tuple[str, int], _Entry] = {}
-    backward: dict[str, list[float]] = {}
+    refusals: dict[tuple[str, int], FirstStepRefused] = {}
+    backward: dict[str, list[float | Refusal]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
-        g = totals[iid]
-        backward.setdefault(op.output.name, []).append(g.rms ** 2)
-        if g.rms == 0.0:
+        g, rule = totals[iid], rules_[iid]
+        # one entry per instance: a refused gradient (in either sweep) or forward law is kept as its `Refusal`
+        refused = next((s for s in (grams[iid], g, stats[iid]) if isinstance(s, Refusal)), None)
+        backward.setdefault(op.output.name, []).append(g if isinstance(g, Refusal) else g.rms ** 2)
+        if not isinstance(g, Refusal) and g.rms == 0.0:
             continue
-        rule = rules_[iid]
-        if op.param is not None and rule.gradient is not None:
+        if op.param is not None and (rule is None or rule.gradient is not None):
             key = (op.param.name, layer)
-            if key in entries:
+            if key in entries or key in refusals:
                 raise FirstStepRefused(f"{op.param.name}: a parameter used by several ops (tied weights)")
             group = groups.get(model.key(op.param.name, layer))
             if group is None:                    # frozen
+                continue
+            if refused is not None:
+                refusals[key] = refused.error
                 continue
             sc.population = populations[iid]
             factor = model.op_scale.get((op, layer), 1.0)
             if isinstance(sc.population, PopulationPath) and factor != 1:
                 sc.population = replace(sc.population, coefficient=sc.population.coefficient * factor ** 2)
-            law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
-                                        spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
+            law = _attempt(sc, rule.gradient, replace(g, gram=grams[iid].uses if grams is not totals else None,
+                                                      spectrum=None if probe is None else
+                                                      probe.backward.get((op.output.name, layer))))
+            if isinstance(law, Refusal):
+                refusals[key] = law.error
+                continue
             if law.output_signal:
                 law = replace(law, row_repeats=law.rows // fixed_size(op.output.dims, ctx))
                 if iid in loss_inputs:
                     law = replace(law, loss_hits=(classes, data.targets))
                     sc.state(LOSS_HIT_UNIFORM)
             if group["step"] == "tangent":
-                raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
-                                          "(`Transform.first_step`)")
+                refusals[key] = FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its "
+                                                 "transform's (`Transform.first_step`)")
+                continue
             transform = group["transform"]
             jacobian = g.rms ** 2 * factor ** 2 / loss_unit if loss_unit else 0.0
             if law.delta.coupled is not None and not transform.entrywise:
-                raise FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) under "
-                                       f"{transform.name}: its coherent part's spectrum is not derived, only its energy")
+                refusals[key] = FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) "
+                                                 f"under {transform.name}: its coherent part's spectrum is not "
+                                                 "derived, only its energy")
+                continue
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
                                   logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
-    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes)
+    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes, refusals)
 
 
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:
@@ -2308,6 +2388,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     ``factor``, and its output's statistics."""
     from .primitives import of
     ctx = sc.ctx
+    if not of(op).reads_moments and (dof := fewest_dof(xs)) is not None:
+        _read_as_gaussian(op.kind, op, dof, "an input", sc)
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     rule = of(op).first_step(op, xs, y, sc)
@@ -2338,15 +2420,54 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     if factor != 1.0:           # the executed output scale scales the atoms' floors
         atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor) for k, a in atoms.items()}
+    direction = fewest_dof(xs) if rule.direction is INHERITED else rule.direction
     stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                             positions=positions, score_classes=classes, along=along,
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, value=None if rule.value is None else factor * rule.value,
+                            row=rule.row, direction=direction,
+                            value=None if rule.value is None else factor * rule.value,
                             fixed_samples=None if rule.fixed_samples is None else factor * rule.fixed_samples, **atoms))
+    if of(op).reads_moments and direction is not None and rule.abs_mean is None:     # `Stat.abs`: a Gaussian's
+        _read_as_gaussian(op.kind, op, direction, "its output, whose E|y| is a Gaussian's,", sc)
     return rule, stat
+
+
+def _read_as_gaussian(kind: str, op, dof: float, what: str, sc: StepContext) -> None:
+    """``what``, entries of a uniform direction over ``dof`` (`Stat.direction`), read as Gaussian by ``kind``'s rule (of
+    ``op``, if any): refused at dof <= 2, else stated (`NORMALISED_COORDINATES`)."""
+    from .primitives.base import UnsupportedFirstStepError
+    if dof <= 2:
+        raise UnsupportedFirstStepError(kind, op, f"{what} with entries that are coordinates of a uniform direction "
+                                        f"over {dof:g} degrees of freedom (`Stat.direction`), read as Gaussian: its "
+                                        "law is not derived (`NORMALISED_COORDINATES`)")
+    sc.state(NORMALISED_COORDINATES)
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """A forward or backward statistic the rules refused (``error``): every statistic read from it is refused, and so
+    is the first step of every parameter use whose forward input or gradient reads it."""
+    error: FirstStepRefused
+
+
+def _attempt(sc: StepContext, f: Callable, *args):
+    """``f(*args)``, or the `Refusal` of the `FirstStepRefused` it raises, the assumptions it stated and the lost
+    directions it dropped meanwhile undone; a `GatedStatistic` propagates (`step_constants` conditions on its
+    latent)."""
+    from .primitives.base import GatedStatistic
+    stated, drops = len(sc.stated), {reason: set(sites) for reason, sites in sc.lost_drops.items()}
+    try:
+        return f(*args)
+    except GatedStatistic:
+        raise
+    except FirstStepRefused as refused:
+        for assumption in list(sc.stated)[stated:]:
+            del sc.stated[assumption]
+        sc.lost_drops = drops
+        return Refusal(refused)
 
 
 def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:

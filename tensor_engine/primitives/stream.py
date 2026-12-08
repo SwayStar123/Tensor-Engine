@@ -61,6 +61,7 @@ def _largest_bound(rhos: tuple, blocks: int) -> float | None:
 
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
+    reads_moments = True
     assumes = ()
     sums_operands = False
     unit_constant = False

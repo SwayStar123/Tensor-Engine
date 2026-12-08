@@ -138,6 +138,7 @@ class _DerivedScales(dict):
 class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     first_step_requires_lost = True
     kind = "residual"
+    reads_moments = True
     assumes = ()
     sums_operands = False
     unit_constant = False

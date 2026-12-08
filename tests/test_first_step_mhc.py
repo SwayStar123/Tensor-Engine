@@ -34,7 +34,7 @@ from tests import bands
 from tests.first_step_mhc_cases import (BASE, BATCH, CASES, LOST_DIRECTIONS, SEED_BLOCK, SEQ, _assert_listed_misses,
                                         _back, _copies, _drop_mix_moments, _fixed_model, _latent_rule, _local, _misses,
                                         _mixed_biased_written, _mixed_copies, _model, _predict)
-from tests.step_constants_cases import hashed_seeds
+from tests.step_constants_cases import hashed_seeds, refused
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -55,15 +55,23 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
 
 
 # `mix.mixed_stream`'s backward refusals, each by its own text
-@pytest.mark.parametrize(("case", "missing", "refusal"), [
-    ("gated_mix_reshaped", "along", r"output gradient's correlation along fixed axes is not derived"),
-    ("gated_mix_normalised", "lost", LOST_DIRECTIONS),
+@pytest.mark.parametrize(("case", "missing", "refusal", "uses"), [
+    ("gated_mix_reshaped", "along", r"output gradient's correlation along fixed axes is not derived",
+     {"S_res", "W_res", "embed"}),
+    ("gated_mix_normalised", "lost", LOST_DIRECTIONS, None),
 ])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(monkeypatch, case, missing, refusal, name):
+def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(monkeypatch, case, missing, refusal, uses, name):
+    """A missing along refuses the ``uses`` whose gradients pass the mix (the gate's and the head's are derived);
+    missing lost directions, met under the latent quadrature (whose refusals are not confined), refuse all (None)."""
     _drop_mix_moments(monkeypatch, missing, lambda op: op.kind == "mix")
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
-        _predict(case, name)
+    if uses is None:
+        with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
+            _predict(case, name)
+        return
+    constants = _predict(case, name)
+    assert refused(constants, rf"op kind 'mix'.*{refusal}") == uses == {key[0] for key in constants.refused}
+    assert set(constants.params) == {("head", 0), ("E_gate", 0)}
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -285,7 +293,8 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
 
 
 def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
-    """A feature slice after the read pads its gradient (`Stat.profile`): the mix declares no map of it."""
+    """A feature slice after the read pads its gradient (`Stat.profile`): the mix declares no map of it, refusing the
+    uses before it; the head after it is derived."""
     g = Graph()
     vocab, d, n, x = _copies(g)
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
@@ -294,8 +303,9 @@ def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
     g.loss(g.linear(kept, vocab, "head"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1}), {}))
-    with pytest.raises(UnsupportedFirstStepError, match="mix.*declares no map of a gradient's per-coordinate scale"):
-        step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    constants = step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    assert refused(constants, "mix.*declares no map of a gradient's per-coordinate scale") == {"W_pre", "embed"}
+    assert set(constants.refused) == {("W_pre", 0), ("embed", 0)} and set(constants.params) == {("head", 0)}
 
 
 def _undeclared_copies(g, through):

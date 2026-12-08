@@ -532,7 +532,7 @@ def test_latent_partial_zero_requires_every_live_gain_to_be_unresolved():
         return _Entry(op, law, SGD.transform, DEFAULT_BETAS, 1.0, False, 1.0, False, 1.0, 1.0, False)
 
     large, residue = entry(1.0), entry(PREDICTED_ZERO / 2, Along(0.0, np.diag([0.0, 2.0])))
-    draws = [SimpleNamespace(entries=entries, sc=sc)
+    draws = [SimpleNamespace(entries=entries, sc=sc, refused={})
              for entries in ({live: large}, {live: large, partial: residue})]
     entries = latent_module._entries(draws)
     assert entries[live] == [large, large]
@@ -541,7 +541,7 @@ def test_latent_partial_zero_requires_every_live_gain_to_be_unresolved():
         step_constants_module._law_entries(e.op, e.law, e.transform.entrywise)
         assert e.step(partial, e.law, sc).gain == e.law.nonzero() == 0.0
     assert LATENT_ROUNDING in sc.stated
-    draws.append(SimpleNamespace(entries={live: large, partial: entry(2 * PREDICTED_ZERO)}, sc=sc))
+    draws.append(SimpleNamespace(entries={live: large, partial: entry(2 * PREDICTED_ZERO)}, sc=sc, refused={}))
     refusal = "^partial: a gradient that vanishes at some of the latent's draws only$"
     with pytest.raises(FirstStepRefused, match=refusal):
         latent_module._entries(draws)

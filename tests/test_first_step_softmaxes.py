@@ -28,7 +28,7 @@ from tensor_engine.validate import _backward_pass, measure_first_step
 from tests import bands
 from tests.cached import cache
 from tests.known_misses import listed
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, refused
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
 SCORE_ENERGY_BUDGET = 0.10  # budget: the score-row law's row-energy error, unbounded (findings 2026-11-25)
@@ -258,13 +258,20 @@ def test_a_sink_gradient_without_its_population_part_fails_against_execution(mon
         _check(*args, gaps=OPEN_LARGE_BATCH)
 
 
-@pytest.mark.parametrize("keys, values, zero_init, reason", [
-    ("tokens", "dense", True, "keys correlated across positions"),
-    ("dense", "tokens", True, "values correlated across positions"),
-    ("dense", "dense", False, "a drawn sink logit")])
-def test_sink_attention_refuses_what_its_row_law_does_not_carry(keys, values, zero_init, reason):
-    with pytest.raises(UnsupportedFirstStepError, match=reason):
-        predict(sink_attention(keys, values, zero_init), ADAM, SINK_BASE, {"width": 1.0}, 2, 4)
+@pytest.mark.parametrize("keys, values, zero_init, reason, uses", [
+    ("tokens", "dense", True, "keys correlated across positions", None),
+    ("dense", "tokens", True, "values correlated across positions", {"sink", "W_q", "W_k", "W_in"}),
+    ("dense", "dense", False, "a drawn sink logit", None)])
+def test_sink_attention_refuses_what_its_row_law_does_not_carry(keys, values, zero_init, reason, uses):
+    """A refused backward refuses the ``uses`` whose gradients pass the sink softmax (the value and output projections'
+    do not); a refused forward law, which the logits read, refuses all (None)."""
+    graph = sink_attention(keys, values, zero_init)
+    if uses is None:
+        with pytest.raises(UnsupportedFirstStepError, match=reason):
+            predict(graph, ADAM, SINK_BASE, {"width": 1.0}, 2, 4)
+    else:
+        constants = predict(graph, ADAM, SINK_BASE, {"width": 1.0}, 2, 4)
+        assert refused(constants, reason) == uses == {name for name, _ in constants.refused}
 
 
 def test_the_sink_claim_is_the_executed_ops_backward():

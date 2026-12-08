@@ -24,7 +24,8 @@ from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identi
                                     Sphere)
 from tensor_engine.claims import solver_certificates as SC
 from tensor_engine.claims.lipschitz import _growth
-from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
+from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
+                                  UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
@@ -301,7 +302,7 @@ def _partial(gains):
     def entry(gain):
         return SimpleNamespace(law=None, step=lambda key, law, sc: SimpleNamespace(gain=gain))
     return latent._entries([SimpleNamespace(entries={**({} if g is None else {("W", 0): entry(g)}),
-                                                     ("V", 0): entry(1.0)}, sc=None) for g in gains])
+                                                     ("V", 0): entry(1.0)}, sc=None, refused={}) for g in gains])
 
 
 LATENT = {
@@ -328,6 +329,9 @@ LATENT = {
                                                raises=DerivationError),
     "tensor_engine.latent:_entries": guards(_partial, ((1.0, 1.0),), [((math.nan, None),), ((1.0, None),)],
                                             raises=DerivationError),
+    "tensor_engine.latent:_unconfined": guards(
+        lambda *refused: latent._unconfined([SimpleNamespace(refused={}), SimpleNamespace(refused=dict(refused))]),
+        (), [((("W", 0), FirstStepRefused("W")),)], raises=FirstStepRefused),
     "tensor_engine.latent:_quadrature": Plant(lambda: _quadrature(False), lambda: _quadrature(True),
                                               raises=DerivationError),
     "tensor_engine.latent:conditional": guards(latent.conditional, (_GROUP_OF_DRAWS,), [(_GROUP_OF_DRAWS[:-1],)],

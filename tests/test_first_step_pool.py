@@ -28,7 +28,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import measure_first_step, measure_signals_batched
 from tests import bands
 from tests.known_misses import listed
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, refused, sampling_sds
 
 BASE = {"feats": 16, "d": 32, "d2": 64, "block": 4, "classes": 8}
 BATCH, SEQ = 4, 16                  # four blocks of four positions
@@ -376,15 +376,18 @@ def test_the_independent_reading_fails_where_the_shared_input_is_refused(monkeyp
 
 
 def test_coupled_gradients_are_refused_where_not_derived(monkeypatch):
-    """A spectral step, a coupled path merged with another, and a coupling to a tensor that is not the map's input."""
-    with pytest.raises(FirstStepRefused, match="under muon"):
-        predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
+    """A spectral step (refusing the coupled use alone), a coupled path merged with another, and a coupling to a tensor
+    that is not the map's input."""
+    constants = predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
+    assert refused(constants, "under muon") == {"W_z"}
+    assert set(constants.refused) == {("W_z", 0)} and set(constants.params) == {("W_in", 0), ("W_v", 0), ("W_out", 0)}
     graph = pool_graph(zero_logits=True, shared=True)
     with pytest.raises(FirstStepRefused, match="merged with other paths"):
         _total([Stat(1.0, coupled=Coupling(graph.tensors["x"], 1.4)), Stat(1.0)])
     monkeypatch.setattr(pool_module, "_shared_input", lambda *args: Coupling(graph.tensors["x"], 1.4))
-    with pytest.raises(UnsupportedFirstStepError, match="a gradient coupled to x, not its input"):
-        predict(graph, SGD, BASE, {}, BATCH, SEQ)
+    constants = predict(graph, SGD, BASE, {}, BATCH, SEQ)
+    assert refused(constants, "a gradient coupled to x, not its input") == {"W_z"}
+    assert set(constants.refused) == {("W_z", 0)}
 
 
 def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
@@ -444,9 +447,11 @@ def test_random_logits_of_a_shared_input_state_the_conditional_gram_law():
 
 
 def test_shared_pool_refuses_a_shared_output_gradient():
+    """The uses whose gradients pass the pool are refused; the output projection after it is derived."""
     data = DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)
-    with pytest.raises(UnsupportedFirstStepError, match="output gradient correlations within and between sequences"):
-        predict(pool_graph(shared=True, zero_logits=True), SGD, BASE, {}, BATCH, SEQ, data=data)
+    constants = predict(pool_graph(shared=True, zero_logits=True), SGD, BASE, {}, BATCH, SEQ, data=data)
+    assert refused(constants, "output gradient correlations within and between sequences") == {"W_in", "W_v", "W_z"}
+    assert set(constants.refused) == {("W_in", 0), ("W_v", 0), ("W_z", 0)} and set(constants.params) == {("W_out", 0)}
 
 
 def test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances():
@@ -454,8 +459,9 @@ def test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances():
     logits = graph.loss_inputs.pop()
     selected = graph.slice(logits, logits.dims, "strided", position_index=(1, slice(0, None, 2)))
     graph.loss(selected, CROSS_ENTROPY)    # independent gradients on the kept rows, zero gradients on the dropped rows
-    with pytest.raises(UnsupportedFirstStepError, match="requires equal per-row output gradient variances"):
-        predict(graph, SGD, BASE, {}, BATCH, SEQ)
+    constants = predict(graph, SGD, BASE, {}, BATCH, SEQ)
+    assert refused(constants, "requires equal per-row output gradient variances") == {"W_in", "W_v", "W_z"}
+    assert set(constants.refused) == {("W_in", 0), ("W_v", 0), ("W_z", 0)} and set(constants.params) == {("W_out", 0)}
 
 
 def test_shared_pool_refuses_a_fixed_projection_pseudo_input():

@@ -30,7 +30,7 @@ from tensor_engine.step_constants import (GAUSSIAN_ROWS, POPULATION_CROSS_PATHS,
                                           POPULATION_OMITTED, PointMass, PopulationPath, Stat, StepRule, Unavailable,
                                           chi2_mean)
 from tensor_engine.validate import measure_first_step
-from tests.step_constants_cases import check, hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import check, hashed_seeds, predict, refused, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
 BASE = {"feats": 32, "heads": 4, "head": 8, "d": 32, "out": 16}
@@ -697,7 +697,8 @@ COPY_BASE = {**BASE, "d": 16, "h": 16, "classes": 8}
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, monkeypatch):
-    """The statistic varies per use, and bypassing that guard still leaves the copy adjoint underived."""
+    """The statistic varies per use, and bypassing that guard still leaves the copy adjoint underived, refusing the
+    weight before the copies."""
     g = copied_rows()
     with pytest.raises(UnsupportedFirstStepError,
                        match=r"op kind 'norm'.*\}: copy_norm: its rows' mean square carries per-use factors"):
@@ -705,9 +706,10 @@ def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, 
     rule = Norm.first_step
     monkeypatch.setattr(Norm, "first_step", lambda self, op, xs, y, sc: rule(
         self, op, [replace(x, gated=False) for x in xs], y, sc))
-    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'expand'.*lost directions are not derived "
-                       r"\(the copy sum does not transport these lost directions\)$"):
-        predicted_gain(g, optimizer, COPY_BASE)
+    constants = predict(g, optimizer, COPY_BASE, {"width": 1.0}, BATCH, SEQ)
+    assert refused(constants, r"op kind 'expand'.*lost directions are not derived "
+                   r"\(the copy sum does not transport these lost directions\)$") == {"W"}
+    assert set(constants.refused) == {("W", 0)} and set(constants.params) == {("readout", 0), ("W_out", 0)}
 
 
 def test_sums_and_scalings_carry_the_flags():
@@ -807,3 +809,236 @@ def test_an_entrywise_op_keeps_a_row_atom(after, eps, mass, optimizer):
     with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + f" with probability {mass}"):
         predicted_gain(row_atom_after(2, after, eps), optimizer, {**MLP_BASE, "hidden": 2})
     assert predicted_gain(row_atom_after(32, after, eps), optimizer, {**MLP_BASE, "hidden": 32}) > 0
+
+
+# ---- `Stat.direction`: a norm's coordinates over Gaussian rows read as Gaussian ------------------------------------
+def head_graph(norm, act_after=None, heads_grow=True):
+    """x -> RMSNorm -> W (heads x head) -> ``norm`` over each head -> [act] -> merged -> readout."""
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    heads, head = (g.dim("heads"), g.dim("head", width=1)) if heads_grow else (g.dim("heads", width=1), g.dim("head"))
+    q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads, head), "W")
+    q = g.norm(q, "head_norm", over=(head,), **norm)
+    if act_after:
+        q = g.act(q, act_after, "after")
+    g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"), CROSS_ENTROPY)
+    return g
+
+
+def gain_ratio(graph, optimizer, base, name):
+    """``name``'s derived first-step gain, the shipped step's gains and the ratio's relative sampling margin."""
+    predicted = predict(graph, optimizer, base, {"width": 1.0}, BATCH, SEQ).params[(name, 0)].gain
+    derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
+    values = np.array([measure_first_step(graph, optimizer, base, {}, batch=BATCH, seq=SEQ, seed=s,
+                                          derivation=derivation).gain[(name, 0)]
+                       for s in hashed_seeds(SEEDS, SEED_BLOCK)])
+    return predicted, values, sampling_sds(SEEDS, 2) * values.std() / np.sqrt(SEEDS) / values.mean()
+
+
+GAINLESS = {"gain": False, "eps": 1e-12}
+ONE_ENTRY = {**BASE, "head": 1, "heads": 32}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_norms_coordinates_read_as_gaussian_are_refused_at_two_degrees_and_stated_above(optimizer):
+    """A norm over one Gaussian entry outputs sign(x): a tanh after it reading a Gaussian of that RMS (E tanh(z)^2 =
+    0.394 for tanh(1)^2 = 0.580) put the readout's gain 21% (Adam) / 35% (SGD) low, unstated. The coordinates are
+    marked (`Stat.direction`): refused at <= 2 degrees of freedom, `NORMALISED_COORDINATES` stated above, over a fixed
+    head of 8 too; the norm alone, read by the readout's moments, is derived within budget (W refused: E 1/m)."""
+    with pytest.raises(UnsupportedFirstStepError, match=r"coordinates of a uniform direction over 1 degrees"):
+        predict(head_graph(GAINLESS, "tanh"), optimizer, ONE_ENTRY, {"width": 1.0}, BATCH, SEQ)
+    for graph, base in ((head_graph(GAINLESS, "tanh"), {**BASE, "head": 4, "heads": 8}),
+                        (head_graph({"gain": False}, "tanh", heads_grow=False), BASE)):
+        constants = predict(graph, optimizer, base, {"width": 1.0}, BATCH, SEQ)
+        assert step_constants.NORMALISED_COORDINATES in constants.stated and not constants.refused
+    predicted, values, margin = gain_ratio(head_graph(GAINLESS), optimizer, ONE_ENTRY, "readout")
+    assert abs(predicted / values.mean() - 1) <= GAIN_BUDGET + margin
+
+
+def test_the_stated_size_of_reading_normalised_coordinates_as_gaussian():
+    """`NORMALISED_COORDINATES`' calibration point: a tanh after a norm over 4 Gaussian entries puts the readout's SGD
+    gain at 0.85 of the executed step, within sampling."""
+    predicted, values, margin = gain_ratio(head_graph(GAINLESS, "tanh"), SGD, {**BASE, "head": 4, "heads": 8},
+                                           "readout")
+    assert abs(predicted / values.mean() - 0.85) <= 0.85 * margin
+
+
+def test_a_norm_read_at_its_mean_keeps_its_input_mark():
+    """A norm over 2 Gaussian entries, merged, RMS-normalised over the growing width (read at its mean: a rescale by a
+    near-constant), then tanh: the mark survives the second norm and the tanh refuses at 2 degrees of freedom."""
+    g = Graph()
+    feats, heads, head = g.dim("feats"), g.dim("heads"), g.dim("head", width=1)
+    d, out = g.dim("d", width=1), g.dim("out")
+    q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads, head), "W")
+    q = g.reshape(g.norm(q, "head_norm", over=(head,), gain=False), (d,), "merge")
+    g.loss(g.linear(g.act(g.norm(q, "d_norm", gain=False), "tanh", "after"), out, "readout"), CROSS_ENTROPY)
+    for optimizer in (ADAM, SGD):
+        with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'act'.*over 2 degrees of freedom"):
+            predict(g, optimizer, {**BASE, "heads": 16, "head": 2}, {"width": 1.0}, BATCH, SEQ)
+
+
+ROWS, DRAWS = 200_000, 48
+
+
+def coordinates(n, rows):
+    """RMS-normalised Gaussian rows of ``n`` entries: a uniform direction's coordinates times n^1/2."""
+    x = torch.randn(rows, n, dtype=torch.float64)
+    return x / x.square().mean(-1, keepdim=True).sqrt()
+
+
+def entry_law(samples):
+    """(E|y| / RMS, kurtosis) per sample tensor: their means and the sampling margin of each mean."""
+    laws = np.array([[(y.abs().mean() / y.square().mean().sqrt()).item(),
+                      (y.pow(4).mean() / y.square().mean() ** 2).item()] for y in samples])
+    return laws.mean(0), sampling_sds(len(samples), 4) * laws.std(0) / np.sqrt(len(samples))
+
+
+def projected(outputs, init):
+    """An RMS norm over each head of 4 Gaussian entries, then a linear over the head to ``outputs``."""
+    g = Graph()
+    heads, head, e, d, out = g.dim("heads", width=1), g.dim("head"), g.dim("e"), g.dim("d", width=1), g.dim("out")
+    q = g.norm(g.input("x", (heads, head), encoding="dense"), "head_norm", over=(head,), gain=False)
+    g.loss(g.linear(g.reshape(g.linear(q, e, "P", over=(head,)), (d,), "merge"), out, "readout"), CROSS_ENTROPY)
+    return predict(g, SGD, {"heads": 8, "head": 4, "e": outputs, "d": 8 * outputs, "out": 16}, {"width": 1.0}, BATCH,
+                   SEQ, init_law=init)
+
+
+@pytest.mark.parametrize(("outputs", "init"), [(3, "orthogonal"), (16, "orthogonal"), (3, "uniform"),
+                                               (16, "uniform")])
+def test_a_fixed_fan_in_keeps_a_directions_law_only_through_orthonormal_rows(outputs, init):
+    """Orthonormal rows (3 <= 4 outputs) give each output the direction's coordinate law, rescaled (E|y| / RMS and
+    kurtosis as executed by the shipped init); 16 rows of orthonormal columns or uniform entries mix it (executed
+    kurtosis ~2.4-2.6, not the coordinates' 2.0): read as Gaussian, the mark kept, and stated."""
+    from tensor_engine.setup_runtime import orthogonal_, uniform_
+    constants = projected(outputs, init)
+    stat = constants.forward["P"][0]
+    torch.manual_seed(outputs)
+    samples = []
+    for _ in range(DRAWS):
+        w = torch.empty(outputs, 4, dtype=torch.float64)
+        orthogonal_(w, 1.0, 1, outputs) if init == "orthogonal" else uniform_(w, 1.0)
+        samples.append(coordinates(4, ROWS // DRAWS) @ w.T)
+    law, margin = entry_law(samples)
+    assert stat.direction == 4
+    if (outputs, init) == (3, "orthogonal"):
+        assert np.all(abs(np.array([stat.abs / stat.rms, stat.kurt]) - law) <= margin)
+        assert step_constants.NORMALISED_COORDINATES not in constants.stated
+    else:
+        assert stat.abs_mean is None and stat.kurt == 3.0 and step_constants.NORMALISED_COORDINATES in constants.stated
+        assert abs(constants.forward["head_norm"][0].kurt - law[1]) > margin[1]
+
+
+def test_a_layer_norm_of_an_input_with_a_mean_reads_its_output_as_gaussian():
+    """linear -> offset 2 -> LayerNorm over the growing d: centring removes the mean that the input's raw moments
+    (kurtosis 1.72, E|x| / RMS 0.902) include. Read as Gaussian, within the centred coordinates' O(1/n) gap (kurtosis
+    3 (n - 1) / (n + 1)) plus sampling of the executed op; the input's raw moments miss."""
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    h = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), d, "W")
+    h = g.norm(g.offset(h, "off", value=2.0), "ln", kind="layer", gain=False)
+    g.loss(g.linear(g.act(h, "tanh", "t"), out, "readout"), CROSS_ENTROPY)
+    n = 64
+    constants = predict(g, SGD, {"feats": 32, "d": n, "out": 16}, {"width": 1.0}, BATCH, SEQ)
+    stat, offset = constants.forward["ln"][0], constants.forward["off"][0]
+    torch.manual_seed(0)
+    law, margin = entry_law([F.layer_norm(torch.randn(ROWS // DRAWS, n, dtype=torch.float64) + 2.0, (n,))
+                             for _ in range(DRAWS)])
+    gap = 3 - 3 * (n - 1) / (n + 1)
+    assert stat.abs_mean is None and stat.kurt == 3.0
+    assert abs(stat.abs / stat.rms - law[0]) <= gap + margin[0] and abs(stat.kurt - law[1]) <= gap + margin[1]
+    assert abs(offset.kurt - law[1]) > gap + margin[1]
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_rope_keeps_a_directions_law_only_where_its_rotation_preserves_it(kind):
+    """An RMS norm's direction is uniform over the head: rotating its pairs keeps the coordinate law (as executed by the
+    shipped rope). LayerNorm's lies in the centred subspace, which the rotation moves: executed, a position-dependent
+    mixture (not the carried kurtosis), read as Gaussian and stated."""
+    from tensor_engine import torch_ops
+    g = Graph()
+    feats, heads, head, d, out = (g.dim("feats"), g.dim("heads", width=1), g.dim("head"), g.dim("d", width=1),
+                                  g.dim("out"))
+    q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads, head), "W")
+    q = g.rope(g.norm(q, "head_norm", over=(head,), gain=False, kind=kind), "rot", over=head)
+    g.loss(g.linear(g.act(g.reshape(q, (d,), "merge"), "tanh", "t"), out, "readout"), CROSS_ENTROPY)
+    constants = predict(g, ADAM, {"feats": 32, "heads": 4, "head": 4, "d": 16, "out": 16}, {"width": 1.0}, BATCH, SEQ)
+    stat, normed = constants.forward["rot"][0], constants.forward["head_norm"][0]
+    torch.manual_seed(1)
+    rows = (ROWS // DRAWS) // SEQ
+    law, margin = entry_law([torch_ops.rope(torch_ops.norm(torch.randn(rows, SEQ, 1, 4, dtype=torch.float64), (-1,),
+                                                           kind=kind), 1) for _ in range(DRAWS)])
+    assert stat.direction == normed.direction
+    if kind == "rms":
+        assert np.all(abs(np.array([stat.abs / stat.rms, stat.kurt]) - law) <= margin)
+    else:
+        assert stat.abs_mean is None and stat.kurt == 3.0 and step_constants.NORMALISED_COORDINATES in constants.stated
+        assert abs(normed.kurt - law[1]) > margin[1]
+
+
+def drawn(head):
+    """A norm over each head of ``head`` Gaussian entries (eps 0.5), merged, then a hidden map P and the readout."""
+    from tensor_engine import MUON
+    g = Graph()
+    feats, heads, size, d, out = (g.dim("feats"), g.dim("heads"), g.dim("head", width=1), g.dim("d", width=1),
+                                  g.dim("out"))
+    q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads, size), "W")
+    q = g.reshape(g.norm(q, "head_norm", over=(size,), gain=False, eps=0.5), (d,), "merge")
+    g.loss(g.linear(g.linear(q, d, "P"), out, "readout"), CROSS_ENTROPY)
+    return predict(g, MUON, {"feats": 32, "heads": 8, "head": head, "d": 8 * head, "out": 16}, {"width": 1.0}, BATCH,
+                   SEQ)
+
+
+def test_a_drawn_step_reads_a_directions_coordinates_as_gaussian():
+    """Muon's step on P is read on a draw of i.i.d. Gaussian inputs (`DRAWN_STEP`): over a head of 2 the coordinates'
+    law is not derived, so P's step is refused (and W's, through the head norm's unbounded E 1/m); over 4 it is
+    stated."""
+    two = drawn(2)
+    why = str(two.refused[("P", 0)])
+    assert "drawn first step" in why and "over 2 degrees of freedom" in why
+    assert set(two.refused) == {("P", 0), ("W", 0)} and set(two.params) == {("readout", 0)}
+    four = drawn(4)
+    assert not four.refused and step_constants.NORMALISED_COORDINATES in four.stated
+
+
+def test_a_norm_gains_input_carries_the_normalised_coordinates_law():
+    """A per-head norm's gain reads its normalised input as the norm's output law (E|x| of a uniform direction's
+    coordinates), not a Gaussian's."""
+    g = head_graph({"eps": 1e-12})
+    constants = predict(g, ADAM, BASE, {"width": 1.0}, BATCH, SEQ)
+    xhat, normed = constants.params[("head_norm", 0)].law.x, constants.forward["head_norm"][0]
+    assert xhat.abs == pytest.approx(normed.abs, rel=1e-12) and xhat.direction == normed.direction == BASE["head"]
+
+
+GATED_BASE = {"feats": 32, "zf": 32, "d": 64, "out": 16, "one": 1}
+GATED_SEEDS = hashed_seeds(32, SEED_BLOCK + 7)
+
+
+def gated_sum(gaussian=True) -> Graph:
+    """ln_f over E y + c(z) W x: a per-token gate c in (0.5, 1.5) scales one of two independent Gaussian-row parts, so
+    ln_f's statistic varies per token (not ``gaussian``: tanh(E y) in place of E y)."""
+    g = Graph()
+    feats, d, out, one = g.dim("feats"), g.dim("d", width=1), g.dim("out"), g.dim("one", base_size=1)
+
+    def normed(name, dim):
+        return g.norm(g.input(name, dim, encoding="dense"), f"{name}_norm", gain=False)
+    gate = g.offset(g.act(g.linear(normed("z", g.dim("zf", width=1)), (one,), "W_g"), "sigmoid", name="gate"), "s",
+                    value=0.5)
+    gated = g.mul(g.expand(gate, (d,), "sx", new=()), g.linear(normed("x", feats), d, "W"), "gated")
+    other = g.linear(normed("y", feats), d, "E")
+    other = other if gaussian else g.act(other, "tanh", name="bent")
+    g.loss(g.linear(g.norm(g.add(other, gated, "sum"), "ln_f", gain=False), out, "readout"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_norm_over_a_per_token_gated_sum_reads_chi2_per_latent_draw(optimizer):
+    """The latent conditions on the gate; given its draw the gated part and the sum of independent parts keep Gaussian
+    rows, so ln_f reads chi^2 at each draw's mean square (not its mean, stated), every gain within budget of the
+    executed step. With a part of no Gaussian rows the sum's row law is not derived: read at the mean."""
+    predicted = predict(gated_sum(), optimizer, GATED_BASE, {"width": 1.0}, BATCH, SEQ)
+    assert NORM_STATISTIC_AT_MEAN not in predicted.stated
+    assert NORM_STATISTIC_AT_MEAN in predict(gated_sum(False), optimizer, GATED_BASE, {"width": 1.0}, BATCH, SEQ).stated
+    derivation = derive_for(gated_sum(), optimizer, init_independent_of=("depth",))
+    measured = [measure_first_step(gated_sum(), optimizer, GATED_BASE, {}, batch=BATCH, seq=SEQ, seed=seed,
+                                   derivation=derivation) for seed in GATED_SEEDS]
+    check(predicted, measured, {name for name, _ in predicted.params}, CONTROL_BUDGET[optimizer])

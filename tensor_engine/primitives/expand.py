@@ -26,6 +26,7 @@ from .dependence import Gather
 class Expand(BaseValue, Gather, Primitive):
     first_step_requires_lost = True
     kind = "expand"
+    reads_moments = True
     assumes = ()
     sums_operands = False
     unit_constant = False

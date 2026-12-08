@@ -60,6 +60,7 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 class Dropout(Primitive):
     kind = "dropout"
+    reads_moments = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
