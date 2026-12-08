@@ -1,8 +1,5 @@
-/- Lemma 0 of the staged vector rate (task 136, G10 S7 §2.4(2)): under Setup 2.6.4 draws, every moment of every
-   executed row of a staged primitive program at fixed scalars is bounded uniformly in the width and the row
-   (`staged_row_moments`), so the largest row is Õ(1) (`staged_maxRow`). A run's MatMul sums n entries of its
-   matrix against coefficients read from rows that matrix does not reach: resampling those entries
-   (`measurePreserving_extend`) and `integral_wsum_pow_le` bound it, without Rosenthal or truncation. -/
+/- Lemma 0 of the staged vector rate (task 136, G10 S7 §2.4(2)): every moment of every row of a staged program at fixed
+   scalars is bounded uniformly under Setup 2.6.4 draws (`staged_row_moments`), so the largest row is Õ(1). -/
 import TensorEngine.Proofs.Programs.OuterNG.OTilde
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Defs
 
@@ -70,7 +67,7 @@ private lemma lintegral_wsum_le {m : ℕ → ℝ} {n : ℕ} {ν : Fin n → Meas
   exact ENNReal.ofReal_le_ofReal hle
 
 /-- E|Σ_β a_β W_(Jβ)|^(2q) ≤ (2q)! B^(2q) E(Σ_β a_β²)^q when the coefficients a do not read the entries W_(Jβ). -/
-theorem lintegral_wsum_le_of_local {Ω₀ ι : Type*} [MeasurableSpace Ω₀] [Fintype ι] [DecidableEq ι]
+private lemma lintegral_wsum_le_of_local {Ω₀ ι : Type*} [MeasurableSpace Ω₀] [Fintype ι] [DecidableEq ι]
     (μ₀ : Measure Ω₀) [IsProbabilityMeasure μ₀] {m : ℕ → ℝ} {ν : ι → Measure ℝ} (hν : ∀ i, Univ.InClass m (ν i))
     {n : ℕ} {J : Fin n → ι} (hJ : Injective J) {a : Ω₀ × (ι → ℝ) → Fin n → ℝ} (ha : Measurable a)
     (hloc : ∀ x (u : ι → ℝ), (∀ i, i ∉ Set.range J → u i = x.2 i) → a (x.1, u) = a x) (q : ℕ) :
@@ -99,7 +96,6 @@ theorem lintegral_wsum_le_of_local {Ω₀ ι : Type*} [MeasurableSpace Ω₀] [F
   refine (lintegral_wsum_le (fun β => hν (J β)) q (a x)).trans_eq ?_
   rw [ENNReal.ofReal_mul hK]
 
-/-- `eLpNorm` at a natural exponent N, raised to N, is the N-th absolute moment. -/
 private lemma eLpNorm_pow_eq {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f : Ω → ℝ}
     (hf : AEStronglyMeasurable f μ) {N : ℕ} (hN : N ≠ 0) : eLpNorm f N μ ^ N = ∫⁻ x, ‖f x‖ₑ ^ N ∂μ := by
   have h := eLpNorm_nnreal_pow_eq_lintegral (μ := μ) (p := (N : NNReal)) (by exact_mod_cast hN) hf
@@ -145,7 +141,6 @@ private lemma norm_next_le_add {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ
     · rw [Fin.snoc_castSucc]
       linarith [norm_le_pi_norm (X α) (Fin.natAdd k j)]
 
-/-- Rows at fixed scalars are measurable in the draw. -/
 lemma measurable_rows (P : PrimitiveProgram M V d) (k : ℕ) (c : Fin d → ℝ) (n : ℕ) :
     Measurable fun x : PrimitiveDraw M V n => P.rows k c x :=
   (measurable_primitive_rows P k n).comp (measurable_id.prodMk measurable_const)

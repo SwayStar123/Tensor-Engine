@@ -248,14 +248,13 @@ end UnifMoments
 /-- On one probability space, an Lᵖ root rate is exactly Õ(n^-1/2). -/
 theorem lpRootRate_iff {S : Type*} [MeasurableSpace S] {μ : Measure S} {Y : ℕ → S → ℝ} :
     LpRootRate μ Y ↔ OTilde (fun _ => μ) (-(1 / 2)) Y := by
-  have hpow {n : ℕ} (hn : 0 < n) (s : ℝ) : (n : ℝ≥0∞) ^ s = ENNReal.ofReal ((n : ℝ) ^ s) := by
-    rw [← ENNReal.ofReal_natCast, ENNReal.ofReal_rpow_of_pos (Nat.cast_pos.2 hn)]
   constructor
   · intro h p hp ε hε
     refine ⟨1, ?_⟩
     filter_upwards [(h p hp ε hε).eventually (gt_mem_nhds zero_lt_one), eventually_ge_atTop 1] with n hn hn₁
     have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
-    rw [hpow hn₁, one_mul] at *
+    rw [natCast_rpow hn₁] at hn
+    rw [one_mul]
     have hpos : 0 < (n : ℝ) ^ ((1 / 2 : ℝ) - ε) := Real.rpow_pos_of_pos hn₀ _
     rw [show -(1 / 2 : ℝ) + ε = -((1 / 2 : ℝ) - ε) by ring, Real.rpow_neg hn₀.le,
       ENNReal.ofReal_inv_of_pos hpos, ENNReal.le_inv_iff_mul_le, mul_comm]
@@ -269,7 +268,7 @@ theorem lpRootRate_iff {S : Type*} [MeasurableSpace S] {μ : Measure S} {Y : ℕ
       ?_
     filter_upwards [hC, eventually_ge_atTop 1] with n hn hn₁
     have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
-    rw [hpow hn₁]
+    rw [natCast_rpow hn₁]
     calc
       _ ≤ ENNReal.ofReal ((n : ℝ) ^ ((1 / 2 : ℝ) - ε)) * ENNReal.ofReal (max C 0 * (n : ℝ) ^ (-(1 / 2) + ε / 2)) :=
         mul_le_mul' le_rfl (hn.trans (ofReal_le_max (by positivity)))

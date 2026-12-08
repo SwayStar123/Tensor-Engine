@@ -1,6 +1,5 @@
-/- Staged primitive programs (task 136, G10 S7 §2.4): one run of consecutive MatMul lines per matrix, in one
-   orientation, whose registers read only the lines before the run. Staged Def 2.6.1 programs compile to them
-   (`Nexort.staged_prog`). -/
+/- Staged primitive programs (task 136, G10 S7 §2.4): one run of consecutive MatMul lines per matrix, whose registers
+   read only earlier lines. Staged Def 2.6.1 programs compile to them (`Nexort.staged_prog`). -/
 import Mathlib.Data.Fin.Tuple.Sort
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 
@@ -18,9 +17,7 @@ def pad {a k : ℕ} (R : Fin (a + a) → ℝ) : Fin (k + k) → ℝ :=
   Fin.append (fun j : Fin k => if hj : (j : ℕ) < a then R (Fin.castAdd a ⟨j, hj⟩) else 0)
     (fun j : Fin k => if hj : (j : ℕ) < a then R (Fin.natAdd a ⟨j, hj⟩) else 0)
 
-/-- Runs witnessing that a program is staged below line K: the MatMul lines of matrix w below K are exactly the lines
-    start w ≤ k < stop w, all with orientation flag w, and each of their kernels reads only the slots of the lines
-    before start w (in its own row and in every summed row; "reads" is semantic, per the s6 referee's M5). -/
+/-- Runs witnessing that a program is staged below line K ("reads" is semantic, per the s6 referee's M5). -/
 structure Stage (P : PrimitiveProgram M V d) (K : ℕ) where
   start : Fin M → ℕ
   stop : Fin M → ℕ
@@ -41,7 +38,6 @@ lemma mapSlot_comp {a b e : ℕ} (f : Fin a → Fin b) (g : Fin b → Fin e) (j 
 
 variable (P : PrimitiveProgram M V d) (c : Fin d → ℝ) {n : ℕ}
 
-/-- The rows at line K, read at the slots of line k ≤ K, are the rows at line k. -/
 theorem rows_mapSlot (x : PrimitiveDraw M V n) {k K : ℕ} (h : k ≤ K) (α : Fin n) (j : Fin (k + k)) :
     P.rows K c x α (mapSlot (Fin.castLE h) j) = P.rows k c x α j := by
   induction K, h using Nat.le_induction with
@@ -73,7 +69,6 @@ namespace Stage
 
 variable {P} {K : ℕ} (S : Stage P K)
 
-/-- Every MatMul line below K has its matrix's orientation. -/
 theorem flag_eq {k : ℕ} (hk : k < K) {w : Fin M} {t : Bool} {s : ℝ} (h : P.step k = .matMul w t s) :
     t = S.flag w := by
   obtain ⟨h₁, h₂⟩ := S.only k hk w t s h

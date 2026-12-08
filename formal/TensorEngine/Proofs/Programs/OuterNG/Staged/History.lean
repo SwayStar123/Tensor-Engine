@@ -1,8 +1,5 @@
-/- Leg R1 of the staged vector rate (task 136, G10 S7 §2.5): on one draw, the rows at fed-back scalars c_n and at
-   fixed scalars c' differ by an Lᵖ root rate when c_n → c' at that rate (`rows_scalar_lp_rate`). Pathwise, line by
-   line, a register moves by at most Env·(‖Δc‖ + (1 + r)Δ) (pseudo-Lipschitz kernels) and a MatMul by
-   |s|‖W/√n‖_op times its register's move. The envelope is Õ(1) through the rows at c' (`staged_maxRow`) and √nΔ,
-   the operator norm through `opNorm_moments`, so Δ stays Õ(n^-1/2) line by line. -/
+/- Leg R1 of the staged vector rate (task 136, G10 S7 §2.5): on one draw, rows at fed-back scalars c_n → c' stay at
+   that Lᵖ root rate from the rows at c' (`rows_scalar_lp_rate`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Moments
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Pathwise
 

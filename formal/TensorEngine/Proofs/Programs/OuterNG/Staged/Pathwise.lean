@@ -13,7 +13,6 @@ open OuterAS OuterRate
 
 variable {M V d n : ℕ}
 
-/-- The mean is at most the root mean square. -/
 lemma mean_le_sqrt_ms (u : Fin n → ℝ) : (∑ α, u α) / n ≤ Real.sqrt (Stab.ms u) := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
   · simp [Stab.ms]
@@ -51,7 +50,6 @@ lemma sqrt_ms_le {v u : Fin n → ℝ} {A B : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B)
         gcongr
     _ = _ := by ring
 
-/-- The root mean square of the rows' sup distances is at most the trace distance. -/
 lemma sqrt_ms_norm_le {k : ℕ} (X X' : Fin n → Fin k → ℝ) :
     Real.sqrt (Stab.ms fun α => ‖X α - X' α‖) ≤ traceDistance X X' := by
   refine Real.sqrt_le_sqrt ?_
@@ -211,7 +209,6 @@ lemma measurable_opFactor (s : PrimitiveStep M V) (n : ℕ) :
       measurable_pi_iff.2 fun j => ((measurable_pi_apply (w, i, j)).comp measurable_snd).div_const _))
   | input v => exact measurable_const
 
-/-- ‖σ B v‖_rms ≤ |σ|‖B‖_op‖v‖_rms. -/
 lemma sqrt_ms_mul_le (σ : ℝ) (B : Fin n → Fin n → ℝ) (v : Fin n → ℝ) :
     Real.sqrt (Stab.ms fun α => σ * ∑ j, B α j * v j) ≤ |σ| * Univ.opNorm B * Real.sqrt (Stab.ms v) := by
   have hle : Stab.ms (fun α => σ * ∑ j, B α j * v j) ≤ (|σ| * Univ.opNorm B) ^ 2 * Stab.ms v := by

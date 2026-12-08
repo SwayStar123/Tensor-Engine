@@ -31,7 +31,7 @@ theorem LpRootRate.eventually_le_one {Y : ℕ → S → ℝ} (h : LpRootRate μ 
   simp only [sub_self, ENNReal.rpow_zero, one_mul] at ht
   exact (ht.eventually (gt_mem_nhds zero_lt_one)).mono fun _ hn => hn.le
 
-private lemma natCast_rpow {n : ℕ} (hn : 0 < n) (s : ℝ) : (n : ℝ≥0∞) ^ s = ENNReal.ofReal ((n : ℝ) ^ s) := by
+lemma natCast_rpow {n : ℕ} (hn : 0 < n) (s : ℝ) : (n : ℝ≥0∞) ^ s = ENNReal.ofReal ((n : ℝ) ^ s) := by
   rw [← ENNReal.ofReal_natCast, ENNReal.ofReal_rpow_of_pos (Nat.cast_pos.2 hn)]
 
 /-- Markov at a large enough order: an Lᵖ root rate has its tails in every tail ideal. -/
