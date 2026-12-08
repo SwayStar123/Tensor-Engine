@@ -71,6 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, measurable, parts,
                primitives, rule_memo, rules)
+from .core import UNAVAILABLE, available as core_available
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -4577,6 +4578,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         )
         derivation.issues[:0] = [f"parameter {name} does not reach the loss"
                                  for name in unstepped if name in unreached] + pruned
+    if not core_available() and UNAVAILABLE not in derivation.stated:   # its fallbacks answered in its place
+        derivation.stated += (UNAVAILABLE,)
     return derivation
 
 
