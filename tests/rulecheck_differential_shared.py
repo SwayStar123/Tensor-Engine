@@ -6,10 +6,11 @@ zero-initialised matrix) under its cells of assumptions and optimizer (`_cells`)
 fixed point of `solve.derive`, without the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is
 re-run with `rules.forward`, `rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each
 call's op, inputs, parameter scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a
-query, and its result, the `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The first
-call of each context is also made with one scale at a time moved by ±1/2 and ±1 along each axis the call involves
-(`_moved`). The helpers `sum_gains`, `init_gain`, `update_gains`, `propagation_gain`, `_effective_count`,
-`value_change_gains` and `_prune` are also queried directly on a grid.
+query, and its result, the `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. A call
+is also made with one scale at a time moved by ±1/2 and ±1 along each axis it involves (`_moved`) wherever it reaches a
+scale and axis not yet moved in its context, so every scale of every rule call is moved along each of its axes. The
+helpers `sum_gains`, `init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and
+`_prune` are also queried directly on a grid.
 
 Equality is exact, in every channel (shared, local, prop, prop_grown and the noise and deviation channels): the same
 list of monomials in the same order (rational exponents), the same checks, the same emitted terms. Each corpus shard's
@@ -47,7 +48,6 @@ import gc
 import importlib
 import io
 import itertools
-import os
 import pickle
 import re
 from types import SimpleNamespace
@@ -800,12 +800,17 @@ ERROR = "error"
 STEPS = tuple(map(Fraction, (-1, "-1/2", "1/2", 1)))     # the moves of `_moved` along one axis
 
 
+def _scales(xs, dxs, g, p, factor, devs) -> list:
+    """A call's scales in one list (None where absent), in `_moved`'s order."""
+    return [*xs, *dxs, g, factor, *((p.sigma, p.mu, p.grown) if p is not None else ()),
+            *(t for d in devs or () for t in d or ())]
+
+
 def _moved(xs, dxs, g, p, factor, devs, axes):
     """The call's scales (xs, dxs, g, p, factor, devs) with one present scale moved by each of `STEPS` along each of
     ``axes`` in turn (none without axes). One scale at a time: an order between scales that only a gap above 1 or a
     joint move flips is not reached here."""
-    flat = [*xs, *dxs, g, factor, *((p.sigma, p.mu, p.grown) if p is not None else ()),
-            *(t for d in devs or () for t in d or ())]
+    flat = _scales(xs, dxs, g, p, factor, devs)
     for i, m in enumerate(flat):
         if m is None:
             continue
@@ -933,17 +938,17 @@ def _declares_own_parameter_regime_read(op) -> bool:
 
 def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=None) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call to ``queries`` (query -> expected
-    answer), and, with ``moves``, the first call of each context (rule, op, assumptions, channel, which scales are
-    absent) with its scales moved (`_moved`). A call with a piecewise scale among its inputs or results is added along
-    rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise`` records a repeated call (and
-    a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those calls (the evaluation and the
+    answer), and, with ``moves``, each call with a scale not yet moved along one of its axes in its context (rule, op,
+    assumptions, channel, copy axis) with its scales moved (`_moved`). A call with a piecewise scale among its inputs
+    or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
+    records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those calls (the evaluation and the
     replays, whose rule calls are recorded too, run whole)."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
     along_assumed: dict = {}
     done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
-    contexts: set = set()   # the contexts whose moves are recorded
+    moved: set = set()      # (rule, op, assumptions, channel, copy axis, scale, axis): the moves recorded
 
     def once(key, keep, compute) -> None:
         """Record a call's queries once per key (rules are pure functions of their arguments and the graph is fixed
@@ -974,14 +979,11 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
         return along_assumed[key][1]
 
-    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
-        """Add the call's queries; whether it is piecewise (made along rays)."""
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies):
         axis, devs = copies
-        piecewise = False
         try:
             calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)]
         except _Piecewise:
-            piecewise = True
             calls = []
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
                                      *(t for d in devs or () for t in d or ()))):
@@ -997,7 +999,6 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
                 assert queries.setdefault(q, expected) == expected, q
             else:
                 queries.setdefault(q, expected)
-        return piecewise
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
@@ -1005,13 +1006,12 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             return
 
         def compute():
-            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
-            absent = tuple(m is None for m in (*xs, *dxs, g, factor, *((p.sigma, p.mu, p.grown) if p else (None,))))
-            context = (fn, id(op), id(a), channel, copies[0], absent)
-            # a piecewise call is already made on every ray (`_rays`), each ordering its scales differently
-            if moves and not piecewise and context not in contexts:
-                contexts.add(context)
-                axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
+            record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
+            axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
+            reached = {(fn, id(op), id(a), channel, copies[0], i, ax)
+                       for i, m in enumerate(_scales(xs, dxs, g, p, factor, copies[1])) if m is not None for ax in axes}
+            if moves and not reached <= moved:      # every scale of every rule call is moved along each of its axes
+                moved.update(reached)
                 for ys, dys, h, q, f, devs in _moved(xs, dxs, g, p, factor, copies[1], axes):
                     record(fn, op, ys, dys, h, q, f, ys[0] if exact is not None else None, a, channel, False,
                            (copies[0], devs))
