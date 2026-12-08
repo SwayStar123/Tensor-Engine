@@ -23,7 +23,7 @@ change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--t
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
-without a key axis is read and executed differently. Five live under-statements, found by the fuzzer ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
+without a key axis is read and executed differently. Five live under-statements, found by the fuzzer; since #641 a weight's own gradient along a copy axis is read as its prefix's copy sum (its change along the copies stays live) ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
 
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.

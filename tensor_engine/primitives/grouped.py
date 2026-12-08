@@ -37,15 +37,16 @@ ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reac
 # W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: PROPAGATION_SPLIT on the rows dy reaches (active)
 PROPAGATION_FAN_OUT = If(Flag("batched"), linear.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
 BUILT, CLT, SPLIT_DELTA, DELTA = linear.delta(PROPAGATION_FAN_OUT)
-# the active members' random parts summed, coherent or CLT; each member's grown part on its own gradient, aligned over
-# the active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are read first: a
-# group routed over another dim is not supported.
+# the members' random parts summed over the whole group, coherent or CLT: the gradient's RMS is over all members, so
+# k active ones add to the CLT G / 2 exactly (coherent: G bounds sqrt(k G), claims.SPARSE_ALIGNED_SUM); each member's
+# grown part on its own gradient, aligned over the active members (`linear.routed_grown`). The active members are
+# read first: a group routed over another dim is not supported.
 MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
-MEMBER_SUM = claim("GROUPED_MEMBER_SUM", members=ACTIVE, mean=MEMBER, noise=MEMBER)
+MEMBER_SUM = claim("GROUPED_MEMBER_SUM", members=MEMBERS, mean=MEMBER, noise=MEMBER)
 BROADCAST_BACKWARD = Do(ACTIVE, Cat(
     If(Absent(linear.SIGMA), NOTHING,
        If(Flag("coherent_members"), Term(MEMBER_SUM, 0),
-          Under((UNCORRELATED_COPY_GRADIENTS,), Term(MEMBER_SUM, 1), ACTIVE))),
+          Under((UNCORRELATED_COPY_GRADIENTS,), Term(MEMBER_SUM, 1), MEMBERS))),
     If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 
 

@@ -1,6 +1,5 @@
 """The under-statement fuzzer's negative controls (experiments/fuzz/controls.py): each plant re-introduces its bug on
-its witness, a live bug fires on master, each witness has its bug's structure, and a planted hunt's detections are the
-flags its plant adds. Judged by the hunt's own path (`understate.screen`)."""
+its witness, each witness has its bug's structure, and a planted hunt's detections are the flags its plant adds. Judged by the hunt's own path (`understate.screen`)."""
 import dataclasses
 import random
 
@@ -9,7 +8,7 @@ import pytest
 
 from experiments.fuzz import controls, understate
 from experiments.fuzz.graphs import OPTIMIZERS, Recipe, Writer, build
-from tensor_engine import lineage, provenance
+from tensor_engine import lineage, provenance, rules
 from tensor_engine.primitives import bias, feature_reduce, norm
 from tests.test_fuzz_understate import SEEDS, planted_stat, verdict
 
@@ -17,9 +16,8 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 CONTROLS = {c.name: c for c in controls.CONTROLS}
 PLANTED = sorted(name for name, c in CONTROLS.items() if c.plant is not None)
-LIVE = sorted(name for name, c in CONTROLS.items() if c.plant is None)
 SLOW = {"broadcast_bias", "fixed_norm_of_copies", "contract_of_copies"}       # 5-7 s each
-OWNERS = (provenance, lineage, bias.Bias, norm.Norm, feature_reduce)     # where the plants patch
+OWNERS = (provenance, lineage, rules, bias.Bias, norm.Norm, feature_reduce)     # where the plants patch
 
 
 def _marked(names):
@@ -39,11 +37,6 @@ def shows(name: str, plant: bool) -> understate.Finding:
 def test_a_plant_makes_its_witness_under_state_where_the_engine_does_not(name):
     assert shows(name, plant=False).verdict not in understate.FLAGS
     assert shows(name, plant=True).verdict == "under"
-
-
-@pytest.mark.parametrize("name", LIVE)
-def test_a_live_bug_under_states_its_witness_on_master(name):
-    assert shows(name, plant=False).verdict == "under"
 
 
 def _snapshot():
