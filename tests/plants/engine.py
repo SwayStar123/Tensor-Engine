@@ -133,10 +133,11 @@ def _uncopied_bias():
 
 
 def _two_copies():
-    """A bias over data copies along two growing dims, read out by a random W_out: one sum over (c1, c2)."""
+    """An expand's copies along two growing dims, read out by a random W_out: one sum over (c1, c2)."""
     g = Graph()
     c1, c2, features = g.dim("c1", width=1), g.dim("c2", width=1), g.dim("features")
-    output = g.bias(g.input("x", (c1, c2, features), encoding="dense"), "shifted", dims=(features,))
+    hidden = g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (features,), "W1")
+    output = g.expand(hidden, (c1, c2, features), "shifted", new=(0, 1))
     g.loss(g.linear(output, g.dim("out"), "W_out"))
     return g, output
 
