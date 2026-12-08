@@ -8,15 +8,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = os.path.join(ROOT, "tensor_engine") + os.sep
 
 
-def record(names, optimizer="adam"):
+def record(names):
+    """Each name is a grid graph (Adam) or a `probe.run` case as CASE@OPTIMIZER."""
     from tests.derivation_grid import GRAPHS, OPTIMIZERS
+    from probe.run import graph_of
     from tensor_engine import derive_for
     mon = sys.monitoring
     tool = mon.PROFILER_ID
     mon.use_tool_id(tool, "probe")
     out = {}
     for name in names:
-        graph = GRAPHS[name]()
+        case, _, optimizer = name.partition("@")
+        graph = graph_of(case)[0] if optimizer else GRAPHS[case]()
+        optimizer = optimizer or "adam"
         seen, names = set(), set()
 
         def start(code, offset):
