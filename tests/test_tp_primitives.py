@@ -24,7 +24,8 @@ from tensor_engine.primitives.rope import rotary
 
 from . import bands
 from .cached import cache
-from .tp_checks import assert_converges, assert_decided, assert_matches, data, limit_vs_finite, series_at
+from .tp_checks import (assert_converges, assert_decided, assert_fires, assert_matches, data, half_order, limit_vs_finite,
+                        series_at)
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import UNDETERMINED
@@ -1249,11 +1250,11 @@ def test_expand_over_growing_heads_limit():
     # equal to the finite sum by coincidence (8 per unit saturated W_o's regression basis, 128 of 128: `SATURATED`); the
     # gradient of the shared value is the row the backward sum decides
     cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=32,
-                          limit_seeds=3, finite_seeds=4, gradients=True)
-    assert_matches(cmp, 64, at_least=2, slack=0.1)
+                          limit_seeds=8, finite_seeds=16, gradients=True)
+    assert_matches(cmp, 64, at_least=2)
     # without the sum's factor the shared value's gradient is 59% off at r = 16: the band must exclude that
-    errors = cmp.errors(16, {"grad W_v"})
-    assert errors and all(abs(err) <= tol + 0.1 < 0.59 for _, err, tol in errors), errors
+    assert cmp.failures(16, {"grad W_v"}) == []
+    assert_fires(cmp, 16, {"grad W_v"}, 1.59)
 
 
 def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads():
@@ -1261,17 +1262,19 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
     network's r^-1/2 (2.7 times too small at r = 64). Block 0's gradients pass through block 1's query norm over head_dim = 8
     (order 8, SGD's threshold 8), whose eps the limit keeps, bounding every derivative (`norm._tail_guard`,
-    `FIXED_EPS_PARTICLES`): nothing is refused, and both blocks are compared where the limit's seeds agree."""
+    `FIXED_EPS_PARTICLES`): nothing is refused, and both blocks are compared where every limit seed has converged (block
+    1's key at r = 64 has not in one of the eight). The seeds a side let the band exclude the missing sum."""
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
     cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(64, 128), virtual=8,
-                          base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
-    errors = cmp.errors(64, {"grad W_k", "grad W_v"}) + cmp.errors(128, {"grad W_v"})
-    assert {(r, key) for r, rows in ((64, cmp.errors(64, {"grad W_k", "grad W_v"})), (128, cmp.errors(128, {"grad W_v"})))
-            for key, _, _ in rows} == {(64, (0, ("grad W_k", 0))), (64, (0, ("grad W_k", 1))), (64, (0, ("grad W_v", 1))),
-                                       (128, (0, ("grad W_v", 0))), (128, (0, ("grad W_v", 1)))}
-    assert all(abs(err) <= tol + 0.15 for _, err, tol in errors), errors
+                          base_depth={"stream": 2}, limit_seeds=8, finite_seeds=16, gradients=True, lr=0.05)
+    compared = {64: {"grad W_k", "grad W_v"}, 128: {"grad W_v"}}
+    assert {(r, key) for r, names in compared.items() for key, _, _ in cmp.errors(r, names)} == {
+        (64, (0, ("grad W_k", 0))), (64, (0, ("grad W_v", 1))), (128, (0, ("grad W_v", 0))), (128, (0, ("grad W_v", 1)))}
+    assert [row for r, names in compared.items() for row in cmp.failures(r, names)] == []
+    for r, names in compared.items():
+        assert_fires(cmp, r, names, 2.7 * (r / 64) ** 0.5)      # the missing sum
     assert cmp.rows[(0, ("grad W_v", 0))]["lim"][128] > 1e-3     # block 0's value gradient: a converged nonzero limit
     assert not any(r.startswith("q_norm@") for r in cmp.refusals), cmp.refusals
 
@@ -1505,7 +1508,8 @@ def test_delta_rule_limit():
                           limit_seeds=6, finite_seeds=8)
     # the read's entries share their few scalar scores (positions x heads of them): its sampling error is that of those
     # (a step-2 error of 7% at six and eight seeds, 6-38% at two and three, over seeds and particle counts)
-    assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4, slack=0.12)
+    assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4)
+    assert_fires(cmp, 32, {"o", "merge", "beta", "decay", "q", "k"}, *half_order(32))
 
 
 def _gdn_head(eps: float) -> Graph:
@@ -1587,6 +1591,11 @@ def test_attnres_limit():
     assert f"read_attn0__0 (gradient): {UNDETERMINED}" in cmp.refusals
 
 
+# seeds a side where a gradient off by an exponent 1/2 leaves every band (delta_rule's few shared scores scatter most)
+SEEDS = {"attnres": {"limit_seeds": 8, "finite_seeds": 8}, "moe": {"limit_seeds": 8, "finite_seeds": 8},
+         "delta_rule": {"limit_seeds": 12, "finite_seeds": 16}}
+
+
 @pytest.mark.parametrize("case", ["attnres", "moe", "delta_rule"])
 def test_gradients_match_finite_width(case):
     """The backward pass of the limit through depth reads, a top-k route and the unrolled delta rule: every converged
@@ -1607,11 +1616,11 @@ def test_gradients_match_finite_width(case):
         tokens, targets, inputs = data(positions=6, dense=8)
         graph, extra = conformance_graph(), {"inputs": inputs}
         base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
-    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3, finite_seeds=4,
-                          gradients=True, **extra)
-    errors = [(k[1][0], round(e, 3), round(t + 0.1, 3)) for k, e, t in cmp.errors(16)
-              if k[1][0].startswith("grad") and abs(e) > t + 0.1]
-    assert errors == []
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, gradients=True,
+                          **SEEDS[case], **extra)
+    grads = {key[1][0] for key, _, _ in cmp.errors(16) if key[1][0].startswith("grad")}
+    assert [(key, round(e, 3), round(t, 3)) for key, e, t in cmp.failures(16, grads)] == []
+    assert_fires(cmp, 16, grads, *half_order(16))
     # (the routed block has two gradient tensors that have converged at this ratio, the others three or more)
     assert len([1 for k, *_ in cmp.errors(16) if k[1][0].startswith("grad")]) >= (2 if case == "moe" else 3)
 
@@ -1619,8 +1628,10 @@ def test_gradients_match_finite_width(case):
 def test_lerp_and_offset_limits():
     """A learned per-channel interpolation (random weight, bilinear against the difference) and a fixed offset."""
     tokens, targets, _ = data(positions=6)
-    cmp = limit_vs_finite(lerp_offset(), ADAM, {"vocab": 16, "d": 16}, tokens, targets, 2, ratios=(32,))
-    assert_matches(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4, slack=0.05)
+    cmp = limit_vs_finite(lerp_offset(), ADAM, {"vocab": 16, "d": 16}, tokens, targets, 2, ratios=(32,), limit_seeds=3,
+                          finite_seeds=4)
+    assert_matches(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4)
+    assert_fires(cmp, 32, {"skip", "shifted", "ln_f", "u"}, *half_order(32))
 
 
 def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
@@ -2066,9 +2077,10 @@ def test_dropout_limit(per):
     x = torch.randn(batch, 1, 8, generator=gen)
     tokens, targets = torch.zeros(batch, 1, dtype=torch.long), torch.randint(0, 4, (batch, 1), generator=gen)
     graph, base, virtual = dropout_mlp(p=0.3, per=per), {"in": 8, "hidden": 16, "out": 4}, 64 if per == "example" else 32
-    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), inputs={"x": x}, finite_seeds=4,
-                          limit_seeds=3, virtual=virtual)
-    assert_matches(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8, slack=0.15 if per == "example" else 0.05)
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), inputs={"x": x}, finite_seeds=8,
+                          limit_seeds=6, virtual=virtual)
+    assert_matches(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8)
+    assert_fires(cmp, 32, {"h0", "drop0", "h1", "drop1"}, *half_order(32))
     if per == "example":
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
         saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, base_lr=0.02, virtual=32, sample=256).train(
@@ -2096,8 +2108,10 @@ def test_stream_map_limit():
     x = torch.randn(4, 1, 8, generator=gen)
     tokens, targets = torch.zeros(4, 1, dtype=torch.long), torch.randint(0, 8, (4, 1), generator=gen)
     cmp = limit_vs_finite(conformance_graph(weights=True), ADAM, {"in": 8, "d_model": 16, "d_ff": 32, "out": 8},
-                          tokens, targets, 2, ratios=(32,), inputs={"x": x}, base_depth={"stream": 2})
-    assert_matches(cmp, 32, names={"map1", "map2"}, at_least=4, slack=0.05)
+                          tokens, targets, 2, ratios=(32,), inputs={"x": x}, base_depth={"stream": 2}, limit_seeds=3,
+                          finite_seeds=4)
+    assert_matches(cmp, 32, names={"map1", "map2"}, at_least=4)
+    assert_fires(cmp, 32, {"map1", "map2"}, *half_order(32))
     maps = [(t, key) for t, key in cmp.rows if key[0] in ("map1", "map2")]
     assert {key[0] for _, key in maps} == {"map1", "map2"}
     for t, (name, layer) in maps:
@@ -2232,10 +2246,12 @@ def test_feature_softmax_limit(normalize, optimizer):
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     graph = moe_block("softmax", shared_act="softplus", normalize=normalize)
-    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2, ratios=(8, 32) if normalize else (32,))
+    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2, ratios=(8, 32) if normalize else (32,),
+                          limit_seeds=3 if normalize else 2, finite_seeds=4 if normalize else 3)
     if normalize:
-        assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8,
-                       slack=0.08, refusals=(UNTRACKED,))
+        names = {"scores", "gate", "glu", "W_down", "routed", "moe", "res"}
+        assert_matches(cmp, 32, names=names, at_least=8, refusals=(UNTRACKED,))
+        assert_fires(cmp, 32, names, *half_order(32))
         assert_converges(cmp)
         return
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "moe", "res"}, at_least=8, refusals=(UNTRACKED,))

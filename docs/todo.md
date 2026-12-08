@@ -728,6 +728,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **TP limit comparisons at the default seeds (2 limit, 3 finite) are underpowered** since the calibrated band: 374 of
+  2171 rows of the TP test files no longer exclude an exponent off by 1/2 (mostly downward; their limit side's one
+  degree of freedom). Give each test whose claim needs it a planted control and the seeds it needs (finite seeds are
+  cheap), as the slack tests now do.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate

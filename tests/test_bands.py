@@ -164,6 +164,43 @@ def ratio_rel_cases() -> list[Case]:
     return ratio_family(bands.ratio_rel, abs, 40)
 
 
+GRID = 1000         # chi^2 quantiles a side in `welch_rate`'s quadrature
+SIZES = ((3, 2), (8, 2), (16, 8), (4, 8), (16, 12))      # (finite, limit) seeds `tp_checks.Comparison.band` reads
+
+
+def welch_rate(sizes, sds, shift: float) -> float:
+    """P(|mean(a) - mean(b)| > Welch's band) for Gaussian samples of ``sizes`` and ``sds`` whose means differ by
+    ``shift``: the normal tail at the band each pair of sample variances gives, over their independent chi^2 laws
+    (midpoint quadrature in their quantiles; derived here apart from `bands`)."""
+    u = (np.arange(GRID) + 0.5) / GRID
+    va, vb = (sd ** 2 * stats.chi2.ppf(u, n - 1) / (n - 1) / n for n, sd in zip(sizes, sds))
+    va, vb = np.meshgrid(va, vb)
+    df = (va + vb) ** 2 / (va ** 2 / (sizes[0] - 1) + vb ** 2 / (sizes[1] - 1))
+    half = stats.t.isf(ALPHA / 2, df) * np.sqrt(va + vb)
+    sd = math.sqrt(sum(s ** 2 / n for n, s in zip(sizes, sds)))
+    return float(np.mean(stats.norm.sf((half - shift) / sd) + stats.norm.cdf((-half - shift) / sd)))
+
+
+@cache
+def welch_cases() -> list[Case]:
+    """At each of `SIZES`: Gaussian draws of sds 1 and 2, null and at a planted shift of (Q + 1) SEs, against
+    `welch_rate` (Welch's approximation is off the level); exponential draws (a Gamma of CV 1, like a seed's mean
+    square), null, at most the larger of ALPHA and the Gaussian rate of equal sds."""
+    cases = []
+    for k, sizes in enumerate(SIZES):
+        sds = (1.0, 2.0)
+        a, b = (sd * rng(140 + 4 * k + j).standard_normal((EMPIRICAL, n)) for j, (n, sd) in enumerate(zip(sizes, sds)))
+        half = per_replicate(bands.welch, a, b)
+        shift = (Q + 1) * math.sqrt(sum(s ** 2 / n for n, s in zip(sizes, sds)))
+        label = f"gaussian sizes={sizes}"
+        cases += [symmetric(label, a.mean(1) - b.mean(1), half, welch_rate(sizes, sds, 0.0)),
+                  symmetric(f"{label} shifted", a.mean(1) - b.mean(1) + shift, half, welch_rate(sizes, sds, shift))]
+        a, b = (rng(142 + 4 * k + j).exponential(1.0, (EMPIRICAL, n)) for j, n in enumerate(sizes))
+        cases.append(symmetric(f"gamma cv=1 sizes={sizes}", a.mean(1) - b.mean(1), per_replicate(bands.welch, a, b),
+                               max(ALPHA, welch_rate(sizes, (1.0, 1.0), 0.0)), at_most=True))
+    return cases
+
+
 def normal_shifted(label, deviation, half, se) -> list[Case]:
     """A normal band's null case and its case at a planted shift of (Q + 1) ``se`` (NORMAL_POWER)."""
     return [symmetric(label, deviation, half, ALPHA),
@@ -306,6 +343,7 @@ def test_proportion_is_the_narrowest_symmetric_band_at_the_level(n, p, tests):
 
 
 FAMILIES = {"mean": mean_cases, "mean_rel": mean_rel_cases, "ratio": ratio_cases, "ratio_rel": ratio_rel_cases,
+            "welch": welch_cases,
             "gaussian_mean": gaussian_mean_cases, "second_moment_rel": second_moment_rel_cases,
             "uniform_mean_square": uniform_mean_square_cases,
             "moment_rel": moment_rel_cases, "std_and_variance_ratio": scale_cases, "correlation": correlation_cases,
@@ -371,6 +409,7 @@ def test_bonferroni_keeps_the_family_wise_rate_at_the_level(tests):
 @pytest.mark.parametrize("call, problem", [
     (lambda: bands.mean([[1.0, 2.0], [3.0, 4.0]]), "1-D"),
     (lambda: bands.mean([1.0]), "at least 2"),
+    (lambda: bands.welch([1.0, 2.0], [1.0]), "at least 2"),
     (lambda: bands.mean([1.0, float("nan")]), "non-finite"),
     (lambda: bands.ratio([1.0, 2.0, 3.0], [1.0, 2.0], 1.0), "differ in length"),
     (lambda: bands.ratio([1.0, 2.0], [1.0, -1.0], 1.0), "zero denominator"),

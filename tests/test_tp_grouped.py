@@ -5,8 +5,8 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, derive_for
 from tensor_engine.tp.select import UNTRACKED
 
-from .tp_checks import (assert_converges, assert_engine_polar, assert_matches, assert_muon_spectra, data, flat_failures,
-                        limit_vs_finite, record_muon)
+from .tp_checks import (assert_converges, assert_engine_polar, assert_fires, assert_matches, assert_muon_spectra, data,
+                        flat_failures, half_order, limit_vs_finite, record_muon)
 from .tp_models import grouped_heads
 
 pytestmark = pytest.mark.slow
@@ -17,17 +17,17 @@ def _derived(graph, optimizer):
     return derive_for(graph, optimizer, init_independent_of=("depth",))
 
 
-def _check_muon(optimizer, record, derivation, not_polar, not_flat, straddling=frozenset()):
+def _check_muon(optimizer, record, derivation, not_polar, not_flat):
     """``not_polar``: per step, the kinds of matrix with a gradient value below a^-K (`assert_muon_spectra`): from
     step 2 the momentum history's weak directions; at step 1 a stack member's, a head block's, a fixed block's decaying
-    spectrum. ``straddling``: step-1 kinds whose smallest values straddle a^-K across draws, allowed either way
-    (grouped stack: 4e-4 to 1e-2 against 2.1e-3 over seeds and particle counts). ``not_flat``: the parameters whose finite gradient's
+    spectrum (the seeds are fixed: grouped stack's smallest grown value, 3.1e-3, is above a^-K = 2.1e-3 at these
+    draws, and spans 4e-4 to 1e-2 over others). ``not_flat``: the parameters whose finite gradient's
     participation does not grow like their counted rank (`flat_failures`, both steps): every matrix whose counted rank
     grows, since B P is fixed. The limit's rank is finite, so no exponent of these tests moves. ``derivation``: the one
     the runs used (`_derived`)."""
     if optimizer is MUON:
         found = assert_muon_spectra(record, 2)
-        assert not_polar[1] <= found[1] <= not_polar[1] | straddling and found[2] == not_polar[2], found
+        assert found == not_polar, found
         assert set(flat_failures(record, derivation.graph, MUON)) == {(name, t) for name in not_flat for t in (1, 2)}
         assert_engine_polar(derivation)
     else:
@@ -44,13 +44,14 @@ def test_moe_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     record = record_muon(monkeypatch)
     d = _derived(moe_block("sqrt_softplus", shared_act="softplus"), optimizer)
-    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, derivation=d)
+    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, derivation=d, limit_seeds=3, finite_seeds=4)
     _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}},
                 {"W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down"})
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     # after a step the router's noise (its gradient's sampled moments) is not tracked: reported, the only issue
-    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08,
-                   refusals=(UNTRACKED,))
+    names = {"scores", "gate", "glu", "W_down", "routed", "moe", "res"}
+    assert_matches(cmp, 32, names=names, at_least=8, refusals=(UNTRACKED,))
+    assert_fires(cmp, 32, names, *half_order(32))
     assert cmp.refusals == [f"routed: {UNTRACKED} W_router__0 (updated)"]
     assert_converges(cmp)
 
@@ -67,8 +68,7 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     ratios = (8, 32) if optimizer is MUON else (32,)      # Muon's participation slope needs both widths
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           ratios=ratios, derivation=d)
-    _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}}, {"W_q", "W_block", "W_o"},
-                straddling={"grown"})
+    _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}}, {"W_q", "W_block", "W_o"})
     assert_matches(cmp, 32, at_least=6)
 
 

@@ -550,6 +550,12 @@ def _limit(trainable, optimizer, lr, virtual):
                            limit_seeds=2, finite_seeds=8, derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
 
 
+def _within(cmp, row) -> bool:
+    """The step-1 gradient of V at r = 64 inside its band (`Comparison.band`)."""
+    lo, hi = cmp.band(GRADIENT_V, 64)
+    return lo <= row["fin"][64] / row["lim"][64] - 1 <= hi
+
+
 class _GradientSummary(NamedTuple):
     lead: Fraction | None
     rms: dict[Fraction, float]
@@ -594,9 +600,9 @@ def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(opti
     correction = abs(trainable["lim"][64] / trainable["lim"][16] / 4.0 ** float(coherent) - 1)
     sampling = 0.5 * bands.ratio_rel(trainable["squares"][64][1], trainable["squares"][16][1], 16.0 ** float(coherent))
     assert trainable["fin"][64] == pytest.approx(4.0 ** float(coherent) * trainable["fin"][16], rel=correction + sampling)
-    assert trainable["fin"][64] == pytest.approx(trainable["lim"][64], rel=trained_cmp.tolerance(GRADIENT_V, 64))
+    assert _within(trained_cmp, trainable)
     assert frozen["lim"][64] == pytest.approx(4.0 ** float(frozen_clt) * frozen["lim"][16], rel=0.01)   # exactly CLT
-    assert frozen["fin"][64] == pytest.approx(frozen["lim"][64], rel=frozen_cmp.tolerance(GRADIENT_V, 64))
+    assert _within(frozen_cmp, frozen)
 
 
 @pytest.mark.slow

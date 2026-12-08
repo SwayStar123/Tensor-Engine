@@ -50,6 +50,15 @@ def mean(draws, tests: int = 1, level: float = LEVEL) -> float:
     return t(m.df, tests, level) * m.se
 
 
+def welch(a, b, tests: int = 1, level: float = LEVEL) -> float:
+    """Half-width for mean(a) - mean(b) of independent samples: t at the Welch-Satterthwaite df times the difference's
+    standard error (0 when neither sample varies). Welch's approximation: with b's draws twice a's spread, Gaussian draws
+    reject at 0.8x to 1.4x the level at sizes (3, 2), (4, 8), (16, 8), (16, 12), 13x at (8, 2); Gamma draws (means of
+    squares) at most the larger of the level and the Gaussian rate (`test_bands.welch_cases`)."""
+    d = Mean.of(_draws(a, 2, "a")) - Mean.of(_draws(b, 2, "b"))
+    return t(d.df, tests, level) * d.se if d.se > 0 else 0.0
+
+
 def mean_rel(draws, m0: float, tests: int = 1, level: float = LEVEL) -> float:
     """`mean` relative to |m0|, the hypothesised mean: |mean(draws) - m0| <= mean_rel |m0| is `mean`'s t-test (relative
     to the sample mean instead, the band moves with the estimate and its rate drifts once the draws' CV / sqrt(n) is
