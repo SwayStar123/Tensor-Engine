@@ -3251,6 +3251,11 @@ def _encoding_witness(key, args, owner, values, fields):
             if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
                 owner.attrs[attr] = value
                 encoded.append(_op_fields(op, a)[field])
+            elif isinstance(field, tuple):      # the attribute's own field, and those the encoder derives from it
+                owner.attrs[attr] = value
+                found = _op_fields(op, a)
+                encoded.append(tuple(_o(None if value is None else value.size) if name == attr else found[name]
+                                     for name in field))
             elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                 if isinstance(value, tuple):
                     size = total_size(value)
@@ -3346,7 +3351,8 @@ def _attribute_witness_calls(witnesses):
             owner.attrs.update(saved)
         assert calls[0][0] != calls[1][0], key
         for (query, _), value in zip(calls, encoded):
-            assert dict(token.split("=", 1) for token in query.split()[1:]).get(field) == value, key
+            sent = dict(token.split("=", 1) for token in query.split()[1:])
+            assert (tuple(map(sent.get, field)) if isinstance(field, tuple) else sent.get(field)) == value, key
         assert calls[0][1] != calls[1][1], key
         yield key, calls
 

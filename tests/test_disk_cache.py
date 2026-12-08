@@ -254,8 +254,9 @@ def test_the_controller_fixes_one_source_key_that_its_processes_read(monkeypatch
 def canonical(payloads):
     """Everything the corpus' consumers read, in comparable form."""
     summary, calls = payloads
-    queries, failed, arms, rule_arms = shared._loaded(summary)
+    queries, failed, arms, rule_arms, (reads, moves) = shared._loaded(summary)
     return (sorted((q, repr(a)) for q, a in queries.items()), failed, sorted(map(repr, arms)), sorted(rule_arms),
+            sorted(map(repr, reads)), sorted(map(repr, moves)),
             [(shared._call(*args)[0],
               sorted((repr(sorted(o.attrs.items())), sorted(attrs)) for o, attrs in reads.items()))
              for args, reads in shared._calls_of(calls)])
@@ -298,9 +299,9 @@ def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
 
 def exact(payloads):
     """`canonical`, with the order of the queries and of the branch arms kept and the answers' Lean readings."""
-    queries, failed, arms, rule_arms = shared._loaded(payloads[0])
+    queries, failed, arms, rule_arms, _ = shared._loaded(payloads[0])
     return ([(q, repr(a), repr(getattr(a, "lean", None))) for q, a in queries.items()], failed, arms, rule_arms,
-            canonical(payloads)[4])
+            canonical(payloads)[-1])
 
 
 def test_a_build_in_runs_equals_one_run():
