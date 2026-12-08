@@ -47,7 +47,8 @@ shares come from instrumented runs (~2x slower). Repeat runs of one case differ 
 ### What grows
 
 - **Not depth, heads, experts or groups.** A stream is one representative block plus `earliest_layer`; the trace builds
-  depth 1 and 2. DeepSeek-V4.1 traces to 281 ops with the experts axis based at 4, 8 and 16; clean derivation 255 s at 4, 195 s at 16.
+  depth 1 and 2. DeepSeek-V4.1 traces to 281 ops with the experts axis based at 4, 8 and 16; clean derivation 255 s
+  at 4, 195 s at 16.
 - **Ops: about linear** (clean s, Adam): unrolled MLP 2-32 layers (8-98 ops) 0.3-3.5; unrolled transformer 1-8 layers
   (18-123 ops) 1.2-15.6; collapsed stack of K = 1-12 distinct kinds (14-78 ops) 1.3-13.6, K copies of one kind 0.8-9.
   Equal blocks share nothing. Memory flat (810-860 MB with torch).
@@ -150,8 +151,8 @@ the LP, stream fixed point and whole-graph analyses stay global. Most of its reu
 
 Per change, goldens compare and only manifest misses re-derive; rule-patching tests bypass. Trains run `--no-cache`
 plus the gate. Suite today ~2,670 CPU-min (`tests/file_times.json`), ≥ 510 derivation-bound (replicas 246, grids 74,
-behaviour 20, conformance ~170). At 10x the models: ~7,260; with (c), re-deriving 37 % of the replicas' 2,460 and 35 % of the
-other 2,640: ~4,000 at best (1.5x today; the rates are upper bounds). (a)'s gains are unmeasured until built.
+behaviour 20, conformance ~170). At 10x the models: ~7,260; with (c), re-deriving 37 % of the replicas' 2,460 and
+35 % of the other 2,640: ~4,000 at best (1.5x today; the rates are upper bounds). (a)'s gains are unmeasured until built.
 
 ### Ranking (value per effort)
 
