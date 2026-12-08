@@ -252,7 +252,6 @@ private lemma input_moments (E : EntryLaws M) (v : Fin V) :
     UnifMoments (fun n => drawLaw E V n) fun n (α : Fin n) (x : PrimitiveDraw M V n) => x.1 α v := by
   intro p hp
   refine ⟨(eLpNorm id (ENNReal.ofReal p) (gaussianReal 0 1)).toReal, fun n α => ?_⟩
-  have : ∀ e, IsProbabilityMeasure (E.law n e) := fun e => (E.std n e).prob
   have : IsProbabilityMeasure (Univ.prodLaw (E.law n)) := by
     unfold Univ.prodLaw
     infer_instance
@@ -282,7 +281,6 @@ private lemma matMul_moments (S : Stage P K) (E : EntryLaws M) (c : Fin d → �
     exact one_le_mul_of_one_le_of_one_le (by exact_mod_cast (2 * N).factorial_pos)
       (one_le_pow₀ (Univ.one_le_momBound m _))
   refine ⟨Kq * (1 + |s|) * (1 + max C 0), fun n α => ?_⟩
-  have : ∀ e, IsProbabilityMeasure (E.law n e) := fun e => (E.std n e).prob
   let h (x : PrimitiveDraw M V n) : Fin n → ℝ := (P.line k).reg c (P.rows k c x)
   have hhm : Measurable h := measurable_reg P k c n
   let J (β : Fin n) : Idx M n := if t then (w, β, α) else (w, α, β)

@@ -253,6 +253,11 @@ def swapCouple {n : ℕ} (ν : Fin n → Measure ℝ) (A : Matrix (Fin n) (Fin k
 def swapLaw {n : ℕ} (ν : Fin n → Measure ℝ) (k : ℕ) : Measure ((Fin n → ℝ) × (Fin k → ℝ) × (Fin n → ℝ)) :=
   (Measure.pi ν).prod ((stdPi k).prod (stdPi n))
 
+instance {n : ℕ} (ν : Fin n → Measure ℝ) [∀ β, IsProbabilityMeasure (ν β)] (k : ℕ) :
+    IsProbabilityMeasure (swapLaw ν k) := by
+  unfold swapLaw
+  infer_instance
+
 private theorem normal_smul_one {c : ℝ} (hc : 0 ≤ c) :
     NT.normal (c • 1 : Matrix (Fin k) (Fin k) ℝ) = (stdPi k).map (Real.sqrt c • ·) := by
   have h := normal_map_mulVec (PosSemidef.one (n := Fin k) (R := ℝ)) (Real.sqrt c • (1 : Matrix (Fin k) (Fin k) ℝ))

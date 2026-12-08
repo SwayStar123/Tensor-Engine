@@ -23,12 +23,13 @@ def rademacherEntries (M : ℕ) : EntryLaws M where
   moments := ⟨_, fun _ _ => Univ.inClass_of_std Univ.std_subG_rademacher.1
     Univ.std_subG_rademacher.2.integrable_abs_pow⟩
 
+instance {M : ℕ} (E : EntryLaws M) (n : ℕ) (e : Idx M n) : IsProbabilityMeasure (E.law n e) := (E.std n e).prob
+
 /-- Only the matrix factor changes in the primitive draw of Setup 2.6.4. -/
 def drawLaw {M : ℕ} (E : EntryLaws M) (V n : ℕ) : Measure (PrimitiveDraw M V n) :=
   (Measure.pi fun _ : Fin n => stdPi V).prod (Univ.prodLaw (E.law n))
 
 instance {M : ℕ} (E : EntryLaws M) (V n : ℕ) : IsProbabilityMeasure (drawLaw E V n) := by
-  letI : ∀ e, IsProbabilityMeasure (E.law n e) := fun e => (E.std n e).prob
   unfold drawLaw
   infer_instance
 
@@ -57,8 +58,7 @@ private lemma gaussian_vector_read_preserving (V n : ℕ) :
 theorem readDraw_preserving {M : ℕ} (E : EntryLaws M) (V n : ℕ) :
     MeasurePreserving (readDraw (M := M) (V := V) (n := n))
       (Univ.prodLaw (encodedEntry E V n)) (drawLaw E V n) := by
-  letI : ∀ a, IsProbabilityMeasure (E.law n a) := fun a => (E.std n a).prob
-  letI : ∀ a, IsProbabilityMeasure (encodedEntry E V n a) := by
+  have : ∀ a, IsProbabilityMeasure (encodedEntry E V n a) := by
     intro a
     unfold encodedEntry
     split <;> infer_instance

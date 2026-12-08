@@ -1,11 +1,10 @@
 /- Theorem S (task 136, G10 S7 §2.4): a Setup 2.6.4 draw with independent Gaussian auxiliaries is mapped row by row by
    Theorem AB to an exact Setup 2.6.3 draw, and a staged program's rows move by Õ(n^-1/2) in every Lᵖ
    (`staged_coupling`); hence its rows' laws are Õ(n^-1/2) apart in the tensor W_q (`nongaussian_rows_wasserstein`). -/
-import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.OuterNG.PLWasserstein
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Adapted
+import TensorEngine.Proofs.Programs.OuterNG.Staged.Blocks
 import TensorEngine.Proofs.Programs.OuterNG.Staged.History
-import TensorEngine.Proofs.Programs.OuterNG.Swap.Chain
 
 open MeasureTheory ProbabilityTheory Filter Topology Function
 open scoped ENNReal Matrix
@@ -17,96 +16,6 @@ namespace TensorEngine.Programs.OuterNG
 open OuterAS OuterRate Swap
 
 variable {M V d K n : ℕ}
-
-instance (E : EntryLaws M) (n : ℕ) (e : Idx M n) : IsProbabilityMeasure (E.law n e) := (E.std n e).prob
-
-/-- The auxiliary Gaussians, per label and row: z ∈ ℝ^K and g ∈ ℝ^n. -/
-abbrev Aux (M K n : ℕ) := Fin M × Fin n → (Fin K → ℝ) × (Fin n → ℝ)
-
-abbrev auxLaw (M K n : ℕ) : Measure (Aux M K n) := Measure.pi fun _ => (stdPi K).prod (stdPi n)
-
-/-- 𝒫_n: a Setup 2.6.4 draw with independent auxiliary Gaussians. -/
-abbrev coupleLaw (E : EntryLaws M) (V K n : ℕ) : Measure (PrimitiveDraw M V n × Aux M K n) :=
-  (drawLaw E V n).prod (auxLaw M K n)
-
-/-- Row α of label w in orientation t: entry β sits at (w, α, β), or at (w, β, α) when t w. -/
-def orient (t : Fin M → Bool) (n : ℕ) : (Fin M × Fin n) × Fin n ≃ Idx M n where
-  toFun p := if t p.1.1 then (p.1.1, p.2, p.1.2) else (p.1.1, p.1.2, p.2)
-  invFun e := if t e.1 then ((e.1, e.2.2), e.2.1) else ((e.1, e.2.1), e.2.2)
-  left_inv p := by
-    by_cases h : t p.1.1 <;> simp [h]
-  right_inv e := by
-    by_cases h : t e.1 <;> simp [h]
-
-private lemma orient_symm_label (t : Fin M → Bool) (e : Idx M n) : ((orient t n).symm e).1.1 = e.1 := by
-  by_cases h : t e.1 <;> simp [orient, h]
-
-/-- A matrix draw read as its rows in orientation t. -/
-def rowsEquiv (t : Fin M → Bool) (n : ℕ) : (Idx M n → ℝ) ≃ᵐ (Fin M × Fin n → Fin n → ℝ) :=
-  (MeasurableEquiv.arrowCongr' (orient t n).symm (MeasurableEquiv.refl ℝ)).trans (MeasurableEquiv.curry _ _ ℝ)
-
-@[simp] lemma rowsEquiv_apply (t : Fin M → Bool) (Ws : Idx M n → ℝ) (i : Fin M × Fin n) (β : Fin n) :
-    rowsEquiv t n Ws i β = Ws (orient t n (i, β)) := rfl
-
-@[simp] lemma rowsEquiv_symm_apply (t : Fin M → Bool) (G : Fin M × Fin n → Fin n → ℝ) (e : Idx M n) :
-    (rowsEquiv t n).symm G e = G ((orient t n).symm e).1 ((orient t n).symm e).2 := rfl
-
-/-- The rows of independent entries are independent rows of independent entries. -/
-theorem measurePreserving_rowsEquiv (t : Fin M → Bool) (ρ : Idx M n → Measure ℝ) [∀ e, IsProbabilityMeasure (ρ e)] :
-    MeasurePreserving (rowsEquiv t n) (Measure.pi ρ)
-      (Measure.pi fun i => Measure.pi fun β => ρ (orient t n (i, β))) := by
-  have hcurry : MeasurePreserving (MeasurableEquiv.curry (Fin M × Fin n) (Fin n) ℝ)
-      (Measure.pi fun p : (Fin M × Fin n) × Fin n => ρ (orient t n (p.1, p.2)))
-      (Measure.pi fun i => Measure.pi fun β => ρ (orient t n (i, β))) :=
-    ⟨(MeasurableEquiv.curry _ _ ℝ).measurable, by
-      simpa only [Measure.infinitePi_eq_pi] using Measure.infinitePi_map_curry fun i β => ρ (orient t n (i, β))⟩
-  exact hcurry.comp (measurePreserving_arrowCongr' ρ _ (orient t n).symm (MeasurableEquiv.refl ℝ) fun e => by
-    simp only [Prod.mk.eta, Equiv.apply_symm_apply]
-    exact MeasurePreserving.id (ρ e))
-
-instance (ν : Fin n → Measure ℝ) [∀ β, IsProbabilityMeasure (ν β)] (k : ℕ) : IsProbabilityMeasure (swapLaw ν k) := by
-  unfold swapLaw
-  infer_instance
-
-/-- The entry laws along row i in orientation t. -/
-abbrev rowLaw (E : EntryLaws M) (t : Fin M → Bool) (n : ℕ) (i : Fin M × Fin n) : Fin n → Measure ℝ :=
-  fun β => E.law n (orient t n (i, β))
-
-/-- Theorem AB's inputs, per label and row: the matrix row in orientation t and its auxiliaries. -/
-abbrev Blocks (M K n : ℕ) := Fin M × Fin n → (Fin n → ℝ) × (Fin K → ℝ) × (Fin n → ℝ)
-
-def blocks (t : Fin M → Bool) (z : PrimitiveDraw M V n × Aux M K n) : (Fin n → Fin V → ℝ) × Blocks M K n :=
-  (z.1.1, fun i => (rowsEquiv t n z.1.2 i, z.2 i))
-
-/-- The draw read back from the blocks. -/
-def unblock (t : Fin M → Bool) (y : (Fin n → Fin V → ℝ) × Blocks M K n) : PrimitiveDraw M V n :=
-  (y.1, (rowsEquiv t n).symm fun i => (y.2 i).1)
-
-private lemma unblock_blocks (t : Fin M → Bool) (z : PrimitiveDraw M V n × Aux M K n) : unblock t (blocks t z) = z.1 :=
-  Prod.ext rfl ((rowsEquiv t n).symm_apply_apply z.1.2)
-
-private lemma measurable_unblock (t : Fin M → Bool) : Measurable (unblock (V := V) (K := K) (n := n) t) :=
-  measurable_fst.prodMk ((rowsEquiv t n).symm.measurable.comp
-    (measurable_pi_iff.2 fun i => measurable_fst.comp ((measurable_pi_apply i).comp measurable_snd)))
-
-/-- The blocks of 𝒫_n are independent Theorem AB inputs. -/
-private theorem measurePreserving_blocks (E : EntryLaws M) (t : Fin M → Bool) :
-    MeasurePreserving (blocks (V := V) (K := K) (n := n) t) (coupleLaw E V K n)
-      ((Measure.pi fun _ : Fin n => stdPi V).prod (Measure.pi fun i => swapLaw (rowLaw E t n i) K)) := by
-  have hrows := (measurePreserving_rowsEquiv t (E.law n)).prod (MeasurePreserving.id (auxLaw M K n))
-  have hzip := (measurePreserving_arrowProdEquivProdArrow (Fin n → ℝ) ((Fin K → ℝ) × (Fin n → ℝ)) (Fin M × Fin n)
-    (fun i => Measure.pi (rowLaw E t n i)) fun _ => (stdPi K).prod (stdPi n)).symm
-  exact (MeasurePreserving.id _).prod (hzip.comp hrows) |>.comp
-    (measurePreserving_prodAssoc (Measure.pi fun _ : Fin n => stdPi V) (Univ.prodLaw (E.law n)) (auxLaw M K n))
-
-/-- Rows written to the slot of a register: the register of that line. -/
-theorem rows_reg_slot (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (x : PrimitiveDraw M V n) (j : Fin K) (α : Fin n) :
-    P.rows K c x α (Fin.natAdd K j) = (P.line j).reg c (P.rows j c x) α := by
-  have hj : (j : ℕ) + 1 ≤ K := j.isLt
-  have hslot : (Fin.natAdd K j : Fin (K + K)) = mapSlot (Fin.castLE hj) (Fin.natAdd (j + 1) (Fin.last j)) := by
-    simp only [mapSlot, Fin.addCases_right]
-    rfl
-  rw [hslot, rows_mapSlot P c x hj, rows_succ, next_last_reg]
 
 namespace Stage
 
@@ -195,11 +104,11 @@ def couple (z : PrimitiveDraw M V n × Aux M K n) : PrimitiveDraw M V n :=
     swapCouple (rowLaw E S.flag n i) (Matrix.of (S.runMat c z.1 i.1)) (rowsEquiv S.flag n z.1.2 i, z.2 i))
 
 /-- Theorem AB on every block, A_w read off the blocks. -/
-def swapBlocks (y : (Fin n → Fin V → ℝ) × Blocks M K n) : (Fin n → Fin V → ℝ) × (Fin M × Fin n → Fin n → ℝ) :=
+private def swapBlocks (y : (Fin n → Fin V → ℝ) × Blocks M K n) : (Fin n → Fin V → ℝ) × (Fin M × Fin n → Fin n → ℝ) :=
   (y.1, fun i => swapCouple (rowLaw E S.flag n i) (Matrix.of (S.runMat c (unblock S.flag y) i.1)) (y.2 i))
 
 /-- Theorem AB's error on row i, read off the blocks. -/
-def blockGap (i : Fin M × Fin n) (y : (Fin n → Fin V → ℝ) × Blocks M K n) : Fin K → ℝ :=
+private def blockGap (i : Fin M × Fin n) (y : (Fin n → Fin V → ℝ) × Blocks M K n) : Fin K → ℝ :=
   (Matrix.of (S.runMat c (unblock S.flag y) i.1))ᵀ *ᵥ (y.2 i).1 -
     (Matrix.of (S.runMat c (unblock S.flag y) i.1))ᵀ *ᵥ (S.swapBlocks c E y).2 i
 
@@ -262,41 +171,10 @@ private theorem map_couple : (coupleLaw E V K n).map (S.couple c E) = primitiveL
   have hG : MeasurePreserving (Prod.map id (rowsEquiv S.flag n).symm)
       ((Measure.pi fun _ : Fin n => stdPi V).prod (Measure.pi fun _ : Fin M × Fin n => stdPi n)) (primitiveLaw M V n) :=
     (MeasurePreserving.id _).prod (measurePreserving_rowsEquiv S.flag fun _ : Idx M n => gaussianReal 0 1).symm
-  have hB := (measurePreserving_blocks (V := V) (K := K) (n := n) E S.flag).measurable
+  have hB := measurePreserving_blocks (V := V) (K := K) (n := n) E S.flag
   have hS := S.measurable_swapBlocks c E (V := V) (K := K) (n := n)
-  rw [couple_eq, ← Measure.map_map hG.measurable (hS.comp hB), ← Measure.map_map hS hB,
-    (measurePreserving_blocks E S.flag).map_eq, hAB, hG.map_eq]
-
-/-- Conditioning on every coordinate but i: a section bound in Lᵖ that does not read coordinate i bounds the Lᵖ
-    norm. -/
-private lemma eLpNorm_prod_pi_le {Θ ι : Type*} [MeasurableSpace Θ] [Fintype ι] [DecidableEq ι] {X : ι → Type*}
-    [∀ i, MeasurableSpace (X i)] (ν : Measure Θ) [SFinite ν] {μ : ∀ i, Measure (X i)}
-    [∀ i, IsProbabilityMeasure (μ i)] {p : ℝ} (hp : 0 < p) (i : ι) {G B : Θ × (∀ j, X j) → ℝ} (hG : Measurable G)
-    (hB : Measurable B) (hB₀ : ∀ y, 0 ≤ B y) (hBi : ∀ θ ω a, B (θ, update ω i a) = B (θ, ω))
-    (h : ∀ θ ω, eLpNorm (fun a => G (θ, update ω i a)) (ENNReal.ofReal p) (μ i) ≤ ENNReal.ofReal (B (θ, ω))) :
-    eLpNorm G (ENNReal.ofReal p) (ν.prod (Measure.pi μ)) ≤ eLpNorm B (ENNReal.ofReal p) (ν.prod (Measure.pi μ)) := by
-  have hp' : ENNReal.ofReal p ≠ 0 := (ENNReal.ofReal_pos.2 hp).ne'
-  rw [eLpNorm_eq_lintegral_rpow_enorm_toReal hp' ENNReal.ofReal_ne_top hG.aestronglyMeasurable,
-    eLpNorm_eq_lintegral_rpow_enorm_toReal hp' ENNReal.ofReal_ne_top hB.aestronglyMeasurable,
-    ENNReal.toReal_ofReal hp.le]
-  refine ENNReal.rpow_le_rpow ?_ (by positivity)
-  rw [lintegral_prod _ (hG.enorm.pow_const _).aemeasurable, lintegral_prod _ (hB.enorm.pow_const _).aemeasurable]
-  refine lintegral_mono fun θ => ?_
-  obtain ⟨ω₀⟩ : Nonempty (∀ j, X j) := ⟨fun j => (nonempty_of_isProbabilityMeasure (μ j)).some⟩
-  have hGθ : Measurable fun ω => ‖G (θ, ω)‖ₑ ^ p := (hG.comp measurable_prodMk_left).enorm.pow_const _
-  have hBθ : Measurable fun ω => ‖B (θ, ω)‖ₑ ^ p := (hB.comp measurable_prodMk_left).enorm.pow_const _
-  rw [lintegral_eq_lmarginal_univ ω₀, lintegral_eq_lmarginal_univ ω₀, lmarginal_erase' _ hGθ (Finset.mem_univ i),
-    lmarginal_erase' _ hBθ (Finset.mem_univ i)]
-  refine lmarginal_mono (fun ω => ?_) ω₀
-  have hsec := h θ ω
-  rw [eLpNorm_eq_lintegral_rpow_enorm_toReal (f := fun a => G (θ, update ω i a)) hp' ENNReal.ofReal_ne_top
-    (hG.comp (measurable_const.prodMk (measurable_update ω))).aestronglyMeasurable, ENNReal.toReal_ofReal hp.le]
-    at hsec
-  simp only [hBi, lintegral_const, measure_univ, mul_one]
-  rw [Real.enorm_of_nonneg (hB₀ _)]
-  calc ∫⁻ a, ‖G (θ, update ω i a)‖ₑ ^ p ∂μ i = ((∫⁻ a, ‖G (θ, update ω i a)‖ₑ ^ p ∂μ i) ^ (1 / p)) ^ p := by
-        rw [← ENNReal.rpow_mul, one_div_mul_cancel hp.ne', ENNReal.rpow_one]
-    _ ≤ _ := ENNReal.rpow_le_rpow hsec hp.le
+  rw [couple_eq, ← Measure.map_map hG.measurable (hS.comp hB.measurable), ← Measure.map_map hS hB.measurable,
+    hB.map_eq, hAB, hG.map_eq]
 
 /-- Theorem AB on row i: A_w does not read the row, so the row's error is at most C n^δ ‖A_w‖ in Lᵖ. -/
 private lemma eLpNorm_blockGap_le {p δ C : ℝ} (hp : 1 ≤ p) (hC : 0 ≤ C) (i : Fin M × Fin n)
@@ -326,8 +204,50 @@ private lemma eLpNorm_blockGap_le {p δ C : ℝ} (hp : 1 ≤ p) (hC : 0 ≤ C) (
   exact ((hL.measurable.comp measurable_fst).sub (hL.measurable.comp
     ((measurable_swapCouple (rowLaw E S.flag n i)).comp (measurable_const.prodMk measurable_id)))).aestronglyMeasurable
 
+/-- A run line's G-var moves by Õ(n^-1/2) under Φ_n at the original register: Theorem AB on each row. -/
+private theorem matMul_gap_otilde {k : ℕ} (hk : k < K) {w : Fin M} {t : Bool} {s : ℝ}
+    (hs : P.step k = .matMul w t s) :
+    OTilde (coupleLaw E V K) (-(1 / 2)) fun _ z => Real.sqrt (Stab.ms fun α =>
+      stepValue (.matMul w t s) z.1 ((P.line k).reg c (P.rows k c z.1)) α -
+        stepValue (.matMul w t s) (S.couple c E z) ((P.line k).reg c (P.rows k c z.1)) α) := by
+  have hrows : OTilde (coupleLaw E V K) 0 fun n z => ‖P.rows K c z.1‖ :=
+    OTilde.comp (fun n => measurePreserving_fst) (fun n => (measurable_rows P K c n).norm.aestronglyMeasurable)
+      (staged_maxRow ⟨S⟩ E c le_rfl)
+  have hA : OTilde (coupleLaw E V K) (-(1 / 2)) fun n z => ‖S.runMat c z.1 w‖ := by
+    have h := (hrows.const_mul (∑ j : Fin K, |P.encoded.scale j|)).width_mul (-(1 / 2))
+    rw [zero_add] at h
+    exact h.mono (fun n => ((S.measurable_runMat c w).comp measurable_fst).norm.aestronglyMeasurable) fun n z => by
+      rw [abs_norm]
+      exact S.norm_runMat_le c z.1 w
+  have hgap (n : ℕ) (z : PrimitiveDraw M V n × Aux M K n) (α : Fin n) :
+      stepValue (.matMul w t s) z.1 ((P.line k).reg c (P.rows k c z.1)) α -
+        stepValue (.matMul w t s) (S.couple c E z) ((P.line k).reg c (P.rows k c z.1)) α =
+      S.blockGap c E (w, α) (blocks S.flag z) ⟨k, hk⟩ := by
+    rw [S.stepValue_run c hk hs, S.stepValue_run c hk hs]
+    simp only [blockGap, swapBlocks, unblock_blocks]
+    simp only [couple, blocks, MeasurableEquiv.apply_symm_apply, Pi.sub_apply]
+  simp only [hgap]
+  have hQ (n : ℕ) := (measurePreserving_blocks (V := V) (K := K) (n := n) E S.flag).measurable
+  have hY (n : ℕ) (α : Fin n) :
+      Measurable fun z : PrimitiveDraw M V n × Aux M K n => ‖S.blockGap c E (w, α) (blocks S.flag z)‖ :=
+    ((S.measurable_blockGap c E (w, α)).comp (hQ n)).norm
+  refine (OTilde.sup hY fun p hp ε hε => ?_).mono (fun n => ?_) fun n z => ?_
+  · obtain ⟨m, hm⟩ := E.moments
+    obtain ⟨C₀, hC₀⟩ := swapCouple_lp K m hp (half_pos hε)
+    obtain ⟨C', hC'⟩ := ((hA.const_mul (max C₀ 0)).width_mul (ε / 2)) p hp (ε / 2) (half_pos hε)
+    refine ⟨C', hC'.mono fun n hn α => (S.eLpNorm_blockGap_le c E hp (le_max_right C₀ 0) (w, α) fun A =>
+      ((hC₀ n _ (fun β => ⟨E.std n _, hm n _⟩) (Matrix.of A) ‖A‖ fun β => norm_le_pi_norm A β).2).trans
+        (ENNReal.ofReal_le_ofReal (by gcongr; exact le_max_left C₀ 0))).trans (hn.trans_eq ?_)⟩
+    rw [show -(1 / 2 : ℝ) + ε / 2 + ε / 2 = -(1 / 2) + ε by ring]
+  · exact ((Finset.measurable_sum _ fun α _ => ((measurable_pi_apply _).comp
+      ((S.measurable_blockGap c E (w, α)).comp (hQ n))).pow_const 2).div_const _).sqrt.aestronglyMeasurable
+  · rw [abs_of_nonneg (Real.sqrt_nonneg _)]
+    refine (sqrt_ms_le_norm _).trans ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun α => ?_)
+    exact (norm_le_pi_norm _ _).trans ((norm_norm _).symm.le.trans
+      (norm_le_pi_norm (fun α => ‖S.blockGap c E (w, α) (blocks S.flag z)‖) α))
+
 /-- **Theorem S** [s7 §2.4]: Φ_n is measurable, keeps the vectors, pushes 𝒫_n exactly to Setup 2.6.3's Gaussian draw,
-    and moves the rows of the staged program by Õ(n^-1/2) in every Lᵖ, from some width on (referee F4). -/
+    and moves the rows of the staged program by Õ(n^-1/2) in every Lᵖ, from some width on. -/
 theorem staged_coupling :
     (∀ n, Measurable (S.couple c E (V := V) (K := K) (n := n))) ∧
       (∀ n (z : PrimitiveDraw M V n × Aux M K n), (S.couple c E z).1 = z.1.1) ∧
@@ -339,43 +259,7 @@ theorem staged_coupling :
     (by simpa only [sub_self, norm_zero] using OTilde.zero) fun k hk => ?_
   rcases hs : P.step k with _ | ⟨w, t, s⟩ | v
   · simpa [Stab.ms] using OTilde.zero (ν := coupleLaw E V K) (a := -(1 / 2))
-  · have hrows : OTilde (coupleLaw E V K) 0 fun n z => ‖P.rows K c z.1‖ :=
-      OTilde.comp (fun n => measurePreserving_fst) (fun n => (measurable_rows P K c n).norm.aestronglyMeasurable)
-        (staged_maxRow ⟨S⟩ E c le_rfl)
-    have hA : OTilde (coupleLaw E V K) (-(1 / 2)) fun n z => ‖S.runMat c z.1 w‖ := by
-      have h := (hrows.const_mul (∑ j : Fin K, |P.encoded.scale j|)).width_mul (-(1 / 2))
-      rw [zero_add] at h
-      exact h.mono (fun n => ((S.measurable_runMat c w).comp measurable_fst).norm.aestronglyMeasurable) fun n z => by
-        rw [abs_norm]
-        exact S.norm_runMat_le c z.1 w
-    have hgap (n : ℕ) (z : PrimitiveDraw M V n × Aux M K n) (α : Fin n) :
-        stepValue (.matMul w t s) z.1 ((P.line k).reg c (P.rows k c z.1)) α -
-          stepValue (.matMul w t s) (S.couple c E z) ((P.line k).reg c (P.rows k c z.1)) α =
-        S.blockGap c E (w, α) (blocks S.flag z) ⟨k, hk⟩ := by
-      rw [S.stepValue_run c hk hs, S.stepValue_run c hk hs]
-      simp only [blockGap, swapBlocks, unblock_blocks]
-      simp only [couple, blocks, MeasurableEquiv.apply_symm_apply, Pi.sub_apply]
-    simp only [hgap]
-    have hY (n : ℕ) (α : Fin n) :
-        Measurable fun z : PrimitiveDraw M V n × Aux M K n => ‖S.blockGap c E (w, α) (blocks S.flag z)‖ :=
-      ((S.measurable_blockGap c E (w, α)).comp (measurePreserving_blocks E S.flag).measurable).norm
-    refine (OTilde.sup hY fun p hp ε hε => ?_).mono (fun n => ?_) fun n z => ?_
-    · obtain ⟨m, hm⟩ := E.moments
-      obtain ⟨C₀, hC₀⟩ := swapCouple_lp K m hp (half_pos hε)
-      obtain ⟨C', hC'⟩ := ((hA.const_mul (max C₀ 0)).width_mul (ε / 2)) p hp (ε / 2) (half_pos hε)
-      refine ⟨C', hC'.mono fun n hn α => (S.eLpNorm_blockGap_le c E hp (le_max_right C₀ 0) (w, α) fun A =>
-        ((hC₀ n _ (fun β => ⟨E.std n _, hm n _⟩) (Matrix.of A) ‖A‖ fun β => norm_le_pi_norm A β).2).trans
-          (ENNReal.ofReal_le_ofReal (by gcongr; exact le_max_left C₀ 0))).trans (hn.trans_eq ?_)⟩
-      rw [show -(1 / 2 : ℝ) + ε / 2 + ε / 2 = -(1 / 2) + ε by ring]
-    · exact ((Finset.measurable_sum _ fun α _ => ((measurable_pi_apply _).comp
-        ((S.measurable_blockGap c E (w, α)).comp (measurePreserving_blocks E S.flag).measurable)).pow_const 2).div_const
-          _).sqrt.aestronglyMeasurable
-    · rw [abs_of_nonneg (Real.sqrt_nonneg _)]
-      refine (sqrt_ms_le (A := ‖fun α => ‖S.blockGap c E (w, α) (blocks S.flag z)‖‖) (B := 0) (u := fun _ => 0)
-        (norm_nonneg _) le_rfl (fun _ => le_rfl) fun α => ?_).trans_eq (by simp)
-      rw [mul_zero, add_zero, ← Real.norm_eq_abs]
-      exact (norm_le_pi_norm _ _).trans ((norm_norm _).symm.le.trans
-        (norm_le_pi_norm (fun α => ‖S.blockGap c E (w, α) (blocks S.flag z)‖) α))
+  · exact S.matMul_gap_otilde c E hk hs
   · simpa [Stab.ms, couple] using OTilde.zero (ν := coupleLaw E V K) (a := -(1 / 2))
 
 end Stage

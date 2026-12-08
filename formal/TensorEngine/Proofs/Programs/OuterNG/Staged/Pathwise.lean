@@ -50,6 +50,13 @@ lemma sqrt_ms_le {v u : Fin n → ℝ} {A B : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B)
         gcongr
     _ = _ := by ring
 
+/-- The root mean square is at most the sup norm. -/
+lemma sqrt_ms_le_norm (v : Fin n → ℝ) : Real.sqrt (Stab.ms v) ≤ ‖v‖ := by
+  have h := sqrt_ms_le (u := fun _ => 0) (norm_nonneg v) le_rfl (fun _ => le_rfl) fun α => by
+    rw [mul_zero, add_zero, ← Real.norm_eq_abs]
+    exact norm_le_pi_norm v α
+  rwa [zero_mul, add_zero] at h
+
 lemma sqrt_ms_norm_le {k : ℕ} (X X' : Fin n → Fin k → ℝ) :
     Real.sqrt (Stab.ms fun α => ‖X α - X' α‖) ≤ traceDistance X X' := by
   refine Real.sqrt_le_sqrt ?_

@@ -49,6 +49,15 @@ theorem rows_mapSlot (x : PrimitiveDraw M V n) {k K : ℕ} (h : k ≤ K) (α : F
       rw [mapSlot_comp]
       rfl, rows_succ, next_mapSlot, ih]
 
+/-- Rows written to the slot of a register: the register of that line. -/
+theorem rows_reg_slot (x : PrimitiveDraw M V n) {K : ℕ} (j : Fin K) (α : Fin n) :
+    P.rows K c x α (Fin.natAdd K j) = (P.line j).reg c (P.rows j c x) α := by
+  have hj : (j : ℕ) + 1 ≤ K := j.isLt
+  have hslot : (Fin.natAdd K j : Fin (K + K)) = mapSlot (Fin.castLE hj) (Fin.natAdd (j + 1) (Fin.last j)) := by
+    simp only [mapSlot, Fin.addCases_right]
+    rfl
+  rw [hslot, rows_mapSlot P c x hj, rows_succ, next_last_reg]
+
 /-- Rows read the draw only through the initial vectors and the matrices of the MatMul lines before them. -/
 theorem rows_congr_draw {x x' : PrimitiveDraw M V n} {K : ℕ} (h₁ : x.1 = x'.1)
     (h₂ : ∀ k < K, ∀ w t s, P.step k = .matMul w t s → blk x.2 w = blk x'.2 w) : P.rows K c x = P.rows K c x' := by

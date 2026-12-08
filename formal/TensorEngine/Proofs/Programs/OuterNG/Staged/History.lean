@@ -68,9 +68,8 @@ theorem rows_otilde (hP : Staged P K) {E : EntryLaws M} {Ω : ℕ → Type*} [�
             fun n Ws => Univ.opNorm fun i j => blk Ws w i j / Real.sqrt n := fun q hq ε hε => by
           obtain ⟨C, hC⟩ := Univ.opNorm_moments m hq hε
           exact ⟨C, (eventually_ge_atTop 1).mono fun n hn => by simpa only [zero_add] using hC hn _ (hmE n) w⟩
-        have hsnd (n : ℕ) : MeasurePreserving (fun ω => (X' n ω).2) (ν n) (Univ.prodLaw (E.law n)) := by
-          have : ∀ e, IsProbabilityMeasure (E.law n e) := fun e => (E.std n e).prob
-          exact (measurePreserving_snd (μ := Measure.pi fun _ : Fin n => stdPi V)).comp (hX' n)
+        have hsnd (n : ℕ) : MeasurePreserving (fun ω => (X' n ω).2) (ν n) (Univ.prodLaw (E.law n)) :=
+          (measurePreserving_snd (μ := Measure.pi fun _ : Fin n => stdPi V)).comp (hX' n)
         exact (OTilde.comp hsnd (fun n => (Univ.continuous_opNorm.measurable.comp (measurable_pi_iff.2 fun i =>
           measurable_pi_iff.2 fun j => (measurable_pi_apply (w, i, j)).div_const _)).aestronglyMeasurable)
           hW).const_mul |σ|
