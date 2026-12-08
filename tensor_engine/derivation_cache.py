@@ -144,8 +144,11 @@ def call(function, *args, **kwargs):
 
 
 def run(function, *args, **kwargs) -> tuple[object, str]:
-    """`call`'s result and what the cache did: ``hit``, ``shared hit``, ``stored`` (after the misses it names), or why
-    it was off or stored nothing (also stated as a warning)."""
+    """`call`'s result and what the cache did: ``hit``, ``shared hit``, ``stored`` (after the misses it names),
+    ``nested`` (run inside a recorded derive, which records it), or why it was off or stored nothing (also stated as a
+    warning)."""
+    if recorded.active():       # inside a recorded derive: recorded with it
+        return function(*args, **kwargs), "nested"
     root = location()
     reason = recorded.off_reason() if root is not None else "TE_DERIVATION_CACHE=off"
     if reason is not None:

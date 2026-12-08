@@ -103,6 +103,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exa
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from . import derivation_cache
 from .fingerprint import memo
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
@@ -3396,12 +3397,19 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     Assumptions:
         Besides ``assumptions``, the result records assumptions declared by each
         transform selected from parameter geometry; no role or name selects a rule.
+
+    Repeats come from the persistent cache (`derivation_cache`) where nothing the derivation read changed.
     """
     if not isinstance(graph, Graph):
         raise TypeError(f"derive_for takes a Graph (a trace's: traced.graph), not {type(graph).__name__}")
     if not isinstance(optimizer, Optimizer):
         raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
                         f"{optimizer!r}")
+    return derivation_cache.call(_derive_for, graph, optimizer, assumptions, init_independent_of, init)
+
+
+def _derive_for(graph: Graph, optimizer: Optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                init: dict[str, Mono | str] | None) -> Derivation:
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
@@ -4505,7 +4513,13 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`) and the eps sizes
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
-    / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
+    / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it). Repeats come from the
+    persistent cache (`derivation_cache`) where nothing the derivation read changed."""
+    return derivation_cache.call(_derive, graph, assumptions, init_independent_of, init, optimizer)
+
+
+def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+            init: dict[str, Mono | str] | None, optimizer) -> Derivation:
     with claims_computed() as read:
         d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
         # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read

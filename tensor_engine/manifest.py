@@ -58,6 +58,8 @@ def off_reason() -> str | None:
     if not seed.isdigit():
         return ("PYTHONHASHSEED is not pinned: string-set iteration order differs per process, so no stored derivation "
                 "can be trusted")
+    if (int(seed) == 0) != (sys.flags.hash_randomization == 0):
+        return "PYTHONHASHSEED was set after the interpreter started: it is not the seed in force"
     if all(sys.monitoring.get_tool(tool) not in (None, "derivation cache") for tool in _TOOLS):
         return "no free sys.monitoring tool id: the code a derivation runs cannot be recorded"
     return None
@@ -179,6 +181,11 @@ def _tool() -> int:
             sys.monitoring.use_tool_id(tool, "derivation cache")
             return tool
     raise RuntimeError("no free sys.monitoring tool id")
+
+
+def active() -> bool:
+    """Whether a recording is under way."""
+    return bool(_ACTIVE)
 
 
 @contextlib.contextmanager

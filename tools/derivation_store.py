@@ -1,7 +1,8 @@
 """The suite's shared derivation-cache store (`tensor_engine.derivation_cache.share`): entries in R2 under
 ``derivations/<key>/<entry digest>``, each signed with Ed25519. Only CI writes (it holds the private key,
 ``TE_DERIVATION_SIGNING_KEY``: a PEM file's path); readers verify every entry against `PUBLIC_KEY`, and an entry whose
-signature fails raises. Users' lookups stay local: a process reads this store only when its owner installs it.
+signature fails raises. Users' lookups stay local: a process reads this store only when it calls `install` (the
+suite's conftest does).
 
     python -m tools.derivation_store keygen <private key path>    # writes the key, then `PUBLIC_KEY`"""
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from tensor_engine import derivation_cache
 from tools import lean_cache
 
 PUBLIC_KEY = Path(__file__).with_name("derivation_store.pub")
@@ -64,6 +66,18 @@ def _reached():
         yield
     except lean_cache.CacheError as error:
         raise OSError(f"shared derivation store: {error}") from error
+
+
+def install() -> str:
+    """Share this store with the derivation cache where it can be read; what was done, for the run's header."""
+    if not PUBLIC_KEY.exists():
+        return f"off: no {PUBLIC_KEY.name} (python -m tools.derivation_store keygen)"
+    try:
+        shared = Shared.configured()
+    except lean_cache.CacheError as error:
+        return f"off: {error}"
+    derivation_cache.share(shared)
+    return "read and written (signing key set)" if shared.signer is not None else "read"
 
 
 def keygen(path: Path) -> None:

@@ -33,6 +33,7 @@ from tests.derivation_grid import OPTIMIZERS
 from tests.plants import Plant, guards
 
 ENGINE_ROOT = os.path.dirname(manifest.ENGINE_DIR)
+_IN_FORCE = "1" if sys.flags.hash_randomization else "0"      # a seed agreeing with the one in force
 
 
 def _recorded(after=None) -> dict:
@@ -152,12 +153,18 @@ def _unhashable(change: bool) -> dict:
 
 def _unreadable_maps(change: bool) -> str | None:
     with (mock.patch.object(manifest, "MAPS", "/proc/self/no-such-maps" if change else manifest.MAPS),
-          mock.patch.dict(os.environ, {"PYTHONHASHSEED": "0"})):
+          mock.patch.dict(os.environ, {"PYTHONHASHSEED": _IN_FORCE})):
         return manifest.off_reason()
 
 
 def _unpinned_seed(change: bool) -> str | None:
-    with mock.patch.dict(os.environ, {"PYTHONHASHSEED": "random" if change else "0"}):
+    with mock.patch.dict(os.environ, {"PYTHONHASHSEED": "random" if change else _IN_FORCE}):
+        return manifest.off_reason()
+
+
+def _seed_set_late(change: bool) -> str | None:
+    """``PYTHONHASHSEED`` naming randomization off where it is on, or on where it is off."""
+    with mock.patch.dict(os.environ, {"PYTHONHASHSEED": ("1" if _IN_FORCE == "0" else "0") if change else _IN_FORCE}):
         return manifest.off_reason()
 
 
@@ -331,7 +338,7 @@ PLANTS = {
         _data_file, _core_library, _environ, _seed, _seed_in_force, _blas_threads,
         functools.partial(_native, "MKL_CBWR"),
         functools.partial(_native, "OPENBLAS_CORETYPE")))),
-    "tensor_engine.manifest:off_reason": (_gate(_unreadable_maps), _gate(_unpinned_seed)),
+    "tensor_engine.manifest:off_reason": (_gate(_unreadable_maps), _gate(_unpinned_seed), _gate(_seed_set_late)),
     "tensor_engine.manifest:_deep": Plant(lambda: _unhashable(True), lambda: _unhashable(False),
                                           raises=manifest.Unhashable),
     "tensor_engine.manifest:_stale": _gate(_seed),

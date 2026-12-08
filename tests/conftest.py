@@ -62,7 +62,8 @@ from packaging.requirements import Requirement
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
-from tools import dep_map, test_select
+from tensor_engine import derivation_cache
+from tools import dep_map, derivation_store, test_select
 
 ROOT = Path(__file__).parent.parent
 CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
@@ -70,6 +71,7 @@ CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test file
 MAP_SELECTION = pytest.StashKey[list]()     # --select-from-map: the test files whose items are not deselected
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
+SHARED = pytest.StashKey[str]()       # what `tools.derivation_store.install` did
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 FILE_MEMORY = Path(__file__).with_name("file_memory.json")
 MEMORY_PLAN = pytest.StashKey[tuple[float | None, dict[str, float], set[str]]]()
@@ -471,7 +473,9 @@ def primcheck_replays():  # test-select: tests.primcheck_replay (the builder it 
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
     parser.addoption("--release", action="store_true",
-                     help="also run the release tier (`release` marker; deselected otherwise)")
+                     help="also run the release tier (`release` marker; deselected otherwise); implies --no-cache")
+    parser.addoption("--no-cache", action="store_true",
+                     help="derive every model afresh: the derivation cache off (TE_DERIVATION_CACHE=off)")
     parser.addoption("--write-file-times", action="store_true",
                      help="merge per-file durations and peak RSS into file_times.json and file_memory.json")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
@@ -489,7 +493,8 @@ def pytest_addoption(parser):
 
 
 def pytest_report_header(config):
-    lines = [f"frontier replicas: {config.getoption('replicas')} (--replicas)"]
+    lines = [f"frontier replicas: {config.getoption('replicas')} (--replicas)",
+             f"derivation cache: {derivation_cache.location() or 'off'}; shared store: {config.stash[SHARED]}"]
     if config.getoption("select_from_map") is not None:
         lines.append(f"dependency-map selection: {len(config.stash[MAP_SELECTION])} of {len(suite_files())} "
                      "test files (python tools/dep_map.py select MAP lists them with reasons)")
@@ -724,6 +729,12 @@ def pytest_configure(config):
     if budget is None and sys.platform != "linux" and config.getoption("dist", None) == "loadfile":
         raise pytest.UsageError("--dist loadfile off Linux needs --memory-budget GiB (no MemTotal default)")
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
+    if config.getoption("no_cache") or config.getoption("release"):
+        os.environ["TE_DERIVATION_CACHE"] = "off"
+        config.stash[SHARED] = "off: the cache is off"
+    else:
+        os.environ.setdefault("PYTHONHASHSEED", "0")    # in force in the workers, which the cache needs
+        config.stash[SHARED] = derivation_store.install()
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
                  "release: runs only with --release (the release verification, README's Release)",
