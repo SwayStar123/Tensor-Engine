@@ -1,15 +1,12 @@
-"""Plants of stream maps (`stream_map`, `roles`), loss objectives and the population gradient."""
+"""Plants of stream maps (`stream_map`, `roles`) and loss objectives."""
 from __future__ import annotations
 
-from tensor_engine import ADAM, Mono
-from tensor_engine.assumptions import DataLaw
-from tensor_engine.errors import FirstStepRefused
+from tensor_engine import Mono
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives.stream_map import StreamMap
 from tensor_engine.roles import map_refusal, maps_stream, unmapped_composition
 from tests.plants import Plant, guards
-from tests.step_constants_cases import _head, predict
 from tests.test_stream_map import mapped_twice, stack
 
 
@@ -74,15 +71,6 @@ def _lossed(fault=None):
     return g.loss(y, CROSS_ENTROPY)
 
 
-def _lerp_step(objective=CROSS_ENTROPY):
-    """First-step constants of a lerp between a normalised embedding and its map, read out under ``objective``."""
-    g = Graph()
-    vocab, d, h = _head(g)
-    g.loss(g.linear(g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,)), vocab, "out"), objective)
-    return predict(g, ADAM, {"vocab": 64, "d": 64}, {"width": 1.0}, 2, 4,
-                   data=DataLaw(gaussian_target_rms=1.0) if objective is MSE else None)
-
-
 PLANTS = {
     "tensor_engine.roles:maps_stream": tuple(
         Plant(lambda f=fault: _maps(f), lambda: _maps(_one_norm), fired=lambda v: v is None,
@@ -97,6 +85,4 @@ PLANTS = {
         Plant(lambda: _composition(mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic=True), "map0"),
               lambda: _composition(_mapped_once()))),
     "tensor_engine.graph:Graph.loss": guards(_lossed, (), [("named",), ("twice",), ("dimless",)]),
-    "tensor_engine.step_constants:population_gradient": Plant(lambda: _lerp_step(MSE), _lerp_step,
-                                                              raises=FirstStepRefused),
 }

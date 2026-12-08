@@ -1328,20 +1328,22 @@ def test_coherence_refuses_a_gradient_without_a_loss_kernel():
 
 
 def test_add_mixes_source_axis_spreads_at_the_source_extent():
-    from types import SimpleNamespace
-
-    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.step_constants import Stat
     from tensor_engine.use_kernels import Uses
+    from tests.first_step_mhc_cases import _local
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    op = graph.add(*(graph.input(name, d, encoding="dense") for name in ("a", "b")), "sum").producer
+    sc = _local({d: 8}, graph=graph)
     source_spread = np.diag([1.0, 2.0, 3.0, 4.0, 5.0])
     a = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
     b = Stat(1.0, uses=Uses(np.eye(5), 0.0, source_spread), positions=5)
-    rule = PRIMITIVES["add"].first_step(None, [a, b], None, sc)
+    rule = PRIMITIVES["add"].first_step(op, [a, b], None, sc)
     np.testing.assert_allclose(rule.uses.spread_within, source_spread / 4, rtol=0.0, atol=0.0)
     other_extent = Stat(1.0, uses=Uses(np.eye(4), 0.0), positions=4)
     with pytest.raises(ValueError, match=r"different position extents \[4, 5\]"):
-        PRIMITIVES["add"].first_step(None, [a, other_extent], None, sc)
+        PRIMITIVES["add"].first_step(op, [a, other_extent], None, sc)
 
 
 def test_auxiliary_stats_keep_the_source_position_extent():
