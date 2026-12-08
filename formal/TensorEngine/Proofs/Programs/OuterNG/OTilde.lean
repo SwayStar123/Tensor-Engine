@@ -120,6 +120,8 @@ theorem const [∀ n, IsProbabilityMeasure (ν n)] (A : ℝ) : OTilde ν 0 fun _
   exact ENNReal.ofReal_le_ofReal (le_mul_of_one_le_right (abs_nonneg A)
     (Real.one_le_rpow (by exact_mod_cast hn) hε.le))
 
+theorem zero : OTilde ν a fun _ _ => 0 := fun p hp ε hε => ⟨0, Eventually.of_forall fun n => by simp⟩
+
 /-- Powers multiply the exponent. -/
 theorem pow (h : OTilde ν a Y) (hY : ∀ n, AEStronglyMeasurable (Y n) (ν n)) (D : ℕ) (hD : 0 < D) :
     OTilde ν (D * a) fun n ω => |Y n ω| ^ D := fun p hp ε hε => by
@@ -149,18 +151,21 @@ theorem comp {T : ℕ → Type*} [∀ n, MeasurableSpace (T n)] {ρ : ∀ n, Mea
   obtain ⟨C, hC⟩ := h p hp ε hε
   exact ⟨C, hC.mono fun n hn => (eLpNorm_comp_measurePreserving (hY n) (hF n)).trans_le hn⟩
 
-/-- The sup over the n rows of uniformly bounded moments is Õ(1): E max^N ≤ n sup E |Y_α|^N for N ≥ 1/ε. -/
-theorem sup_of_bounded [∀ n, IsProbabilityMeasure (ν n)] {Y : ∀ n, Fin n → Ω n → ℝ} (hY : ∀ n α, Measurable (Y n α))
-    (h : UnifMoments ν Y) :
-    OTilde ν 0 fun n ω => ‖fun α => Y n α ω‖ := fun p hp ε hε => by
-  obtain ⟨N, hN⟩ := exists_nat_ge (max p (1 / ε))
+/-- The sup over the n rows of Õ(n^a) bounds uniform in the row is Õ(n^a): E max^N ≤ n max_α E|Y_α|^N, N ≥ 2/ε. -/
+theorem sup [∀ n, IsProbabilityMeasure (ν n)] {Y : ∀ n, Fin n → Ω n → ℝ} (hY : ∀ n α, Measurable (Y n α))
+    (h : ∀ p : ℝ, 1 ≤ p → ∀ ε : ℝ, 0 < ε → ∃ C : ℝ, ∀ᶠ n in atTop, ∀ α,
+      eLpNorm (Y n α) (ENNReal.ofReal p) (ν n) ≤ ENNReal.ofReal (C * (n : ℝ) ^ (a + ε))) :
+    OTilde ν a fun n ω => ‖fun α => Y n α ω‖ := fun p hp ε hε => by
+  obtain ⟨N, hN⟩ := exists_nat_ge (max p (2 / ε))
   have hNp : p ≤ N := (le_max_left _ _).trans hN
   have hN₁ : 1 ≤ N := by exact_mod_cast hp.trans hNp
   have hN₀ : (0 : ℝ) < N := by exact_mod_cast hN₁
-  obtain ⟨C, hC⟩ := h N (by exact_mod_cast hN₁)
+  obtain ⟨C, hC⟩ := h N (by exact_mod_cast hN₁) (ε / 2) (half_pos hε)
   refine ⟨max C 0, ?_⟩
-  filter_upwards [eventually_ge_atTop 1] with n hn₁
+  filter_upwards [hC, eventually_ge_atTop 1] with n hCn hn₁
   have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
+  set b := max C 0 * (n : ℝ) ^ (a + ε / 2)
+  have hb : 0 ≤ b := mul_nonneg (le_max_right C 0) (Real.rpow_nonneg hn₀.le _)
   have hNe : ENNReal.ofReal (N : ℝ) = (N : ℝ≥0∞) := ENNReal.ofReal_natCast N
   have hNne : (N : ℝ≥0∞) ≠ 0 := by exact_mod_cast (show N ≠ 0 by omega)
   have hsupm : AEStronglyMeasurable (fun ω => ‖fun α => Y n α ω‖) (ν n) :=
@@ -173,40 +178,53 @@ theorem sup_of_bounded [∀ n, IsProbabilityMeasure (ν n)] {Y : ∀ n, Fin n �
       rw [enorm_norm, enorm_eq_nnnorm, enorm_eq_nnnorm, Pi.nnnorm_def, hα₀]
     rw [he]
     exact Finset.single_le_sum (f := fun α => ‖Y n α ω‖ₑ ^ (N : ℝ)) (fun _ _ => zero_le) (Finset.mem_univ α₀)
-  have hint : ∫⁻ ω, ‖‖fun α => Y n α ω‖‖ₑ ^ (N : ℝ) ∂ν n ≤ n * ENNReal.ofReal (max C 0) ^ (N : ℝ) := by
+  have hint : ∫⁻ ω, ‖‖fun α => Y n α ω‖‖ₑ ^ (N : ℝ) ∂ν n ≤ n * ENNReal.ofReal b ^ (N : ℝ) := by
     calc
       _ ≤ ∫⁻ ω, ∑ α, ‖Y n α ω‖ₑ ^ (N : ℝ) ∂ν n := lintegral_mono hpt
       _ = ∑ α, ∫⁻ ω, ‖Y n α ω‖ₑ ^ (N : ℝ) ∂ν n :=
         lintegral_finsetSum' _ fun α _ => (hY n α).enorm.pow_const _ |>.aemeasurable
-      _ ≤ ∑ _α : Fin n, ENNReal.ofReal (max C 0) ^ (N : ℝ) := Finset.sum_le_sum fun α _ => by
+      _ ≤ ∑ _α : Fin n, ENNReal.ofReal b ^ (N : ℝ) := Finset.sum_le_sum fun α _ => by
         have he := eLpNorm_eq_lintegral_rpow_enorm_toReal (f := Y n α) (μ := ν n) hNne (ENNReal.natCast_ne_top N)
           (hY n α).aestronglyMeasurable
         rw [ENNReal.toReal_natCast] at he
-        have hb : eLpNorm (Y n α) N (ν n) ≤ ENNReal.ofReal (max C 0) :=
-          (hNe ▸ hC n α).trans (ENNReal.ofReal_le_ofReal (le_max_left C 0))
-        rw [he] at hb
+        have hb' : eLpNorm (Y n α) N (ν n) ≤ ENNReal.ofReal b :=
+          (hNe ▸ hCn α).trans (ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right (le_max_left C 0)
+            (Real.rpow_nonneg hn₀.le _)))
+        rw [he] at hb'
         calc
           _ = ((∫⁻ ω, ‖Y n α ω‖ₑ ^ (N : ℝ) ∂ν n) ^ (1 / (N : ℝ))) ^ (N : ℝ) := by
             rw [← ENNReal.rpow_mul, one_div_mul_cancel hN₀.ne', ENNReal.rpow_one]
-          _ ≤ _ := ENNReal.rpow_le_rpow hb hN₀.le
+          _ ≤ _ := ENNReal.rpow_le_rpow hb' hN₀.le
       _ = _ := by rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   calc
     _ ≤ eLpNorm (fun ω => ‖fun α => Y n α ω‖) N (ν n) :=
       eLpNorm_le_eLpNorm_of_exponent_le (hNe ▸ ENNReal.ofReal_le_ofReal hNp)
     _ = (∫⁻ ω, ‖‖fun α => Y n α ω‖‖ₑ ^ (N : ℝ) ∂ν n) ^ (1 / (N : ℝ)) := by
       rw [eLpNorm_eq_lintegral_rpow_enorm_toReal hNne (ENNReal.natCast_ne_top N) hsupm, ENNReal.toReal_natCast]
-    _ ≤ (n * ENNReal.ofReal (max C 0) ^ (N : ℝ)) ^ (1 / (N : ℝ)) := ENNReal.rpow_le_rpow hint (by positivity)
-    _ = ENNReal.ofReal (max C 0 * (n : ℝ) ^ (1 / (N : ℝ))) := by
+    _ ≤ (n * ENNReal.ofReal b ^ (N : ℝ)) ^ (1 / (N : ℝ)) := ENNReal.rpow_le_rpow hint (by positivity)
+    _ = ENNReal.ofReal (b * (n : ℝ) ^ (1 / (N : ℝ))) := by
       rw [ENNReal.mul_rpow_of_nonneg _ _ (by positivity), ← ENNReal.rpow_mul, mul_one_div_cancel hN₀.ne',
         ENNReal.rpow_one, ← ENNReal.ofReal_natCast, ENNReal.ofReal_rpow_of_pos hn₀,
         ← ENNReal.ofReal_mul (Real.rpow_nonneg hn₀.le _), mul_comm]
     _ ≤ _ := by
-      refine ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le
-        (by exact_mod_cast hn₁) ?_) (le_max_right C 0))
-      rw [zero_add, div_le_iff₀ hN₀]
-      have := (le_max_right p (1 / ε)).trans hN
-      rw [div_le_iff₀ hε] at this
-      linarith
+      refine ENNReal.ofReal_le_ofReal ?_
+      have hNε : 1 / (N : ℝ) ≤ ε / 2 := by
+        have := (le_max_right p (2 / ε)).trans hN
+        rw [div_le_iff₀ hε] at this
+        rw [div_le_iff₀ hN₀]
+        linarith
+      rw [mul_assoc, ← Real.rpow_add hn₀]
+      exact mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast hn₁) (by linarith))
+        (le_max_right C 0)
+
+/-- The sup over the n rows of uniformly bounded moments is Õ(1). -/
+theorem sup_of_bounded [∀ n, IsProbabilityMeasure (ν n)] {Y : ∀ n, Fin n → Ω n → ℝ} (hY : ∀ n α, Measurable (Y n α))
+    (h : UnifMoments ν Y) : OTilde ν 0 fun n ω => ‖fun α => Y n α ω‖ := sup hY fun p hp ε hε => by
+  obtain ⟨C, hC⟩ := h p hp
+  refine ⟨max C 0, (eventually_ge_atTop 1).mono fun n hn α => (hC n α).trans (ENNReal.ofReal_le_ofReal ?_)⟩
+  rw [zero_add]
+  exact (le_max_left C 0).trans (le_mul_of_one_le_right (le_max_right C 0)
+    (Real.one_le_rpow (by exact_mod_cast hn) hε.le))
 
 end OTilde
 
@@ -245,35 +263,36 @@ theorem of_nat [∀ n, IsProbabilityMeasure (ν n)]
 
 end UnifMoments
 
+/-- Õ(n^-1/2) is the root rate n^(1/2−ε)‖Y_n‖_p → 0. -/
+theorem OTilde.tendsto {Y : ∀ n, Ω n → ℝ} (h : OTilde ν (-(1 / 2)) Y) {p : ℝ} (hp : 1 ≤ p) {ε : ℝ} (hε : 0 < ε) :
+    Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * eLpNorm (Y n) (ENNReal.ofReal p) (ν n)) atTop (𝓝 0) := by
+  obtain ⟨C, hC⟩ := h p hp (ε / 2) (half_pos hε)
+  have hlim : Tendsto (fun n : ℕ => ENNReal.ofReal (max C 0 * (n : ℝ) ^ (-(ε / 2)))) atTop (𝓝 0) := by
+    simpa only [mul_zero, ENNReal.ofReal_zero, Function.comp_def] using ENNReal.tendsto_ofReal
+      (((tendsto_rpow_neg_atTop (half_pos hε)).comp tendsto_natCast_atTop_atTop).const_mul (max C 0))
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hlim (Eventually.of_forall fun _ => zero_le) ?_
+  filter_upwards [hC, eventually_ge_atTop 1] with n hn hn₁
+  have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
+  rw [natCast_rpow hn₁]
+  calc
+    _ ≤ ENNReal.ofReal ((n : ℝ) ^ ((1 / 2 : ℝ) - ε)) * ENNReal.ofReal (max C 0 * (n : ℝ) ^ (-(1 / 2) + ε / 2)) :=
+      mul_le_mul' le_rfl (hn.trans (ofReal_le_max (by positivity)))
+    _ = _ := by
+      rw [← ENNReal.ofReal_mul (Real.rpow_nonneg hn₀.le _), mul_left_comm, ← Real.rpow_add hn₀]
+      ring_nf
+
 /-- On one probability space, an Lᵖ root rate is exactly Õ(n^-1/2). -/
 theorem lpRootRate_iff {S : Type*} [MeasurableSpace S] {μ : Measure S} {Y : ℕ → S → ℝ} :
     LpRootRate μ Y ↔ OTilde (fun _ => μ) (-(1 / 2)) Y := by
-  constructor
-  · intro h p hp ε hε
-    refine ⟨1, ?_⟩
-    filter_upwards [(h p hp ε hε).eventually (gt_mem_nhds zero_lt_one), eventually_ge_atTop 1] with n hn hn₁
-    have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
-    rw [natCast_rpow hn₁] at hn
-    rw [one_mul]
-    have hpos : 0 < (n : ℝ) ^ ((1 / 2 : ℝ) - ε) := Real.rpow_pos_of_pos hn₀ _
-    rw [show -(1 / 2 : ℝ) + ε = -((1 / 2 : ℝ) - ε) by ring, Real.rpow_neg hn₀.le,
-      ENNReal.ofReal_inv_of_pos hpos, ENNReal.le_inv_iff_mul_le, mul_comm]
-    exact hn.le
-  · intro h p hp ε hε
-    obtain ⟨C, hC⟩ := h p hp (ε / 2) (half_pos hε)
-    have hlim : Tendsto (fun n : ℕ => ENNReal.ofReal (max C 0 * (n : ℝ) ^ (-(ε / 2)))) atTop (𝓝 0) := by
-      simpa only [mul_zero, ENNReal.ofReal_zero, Function.comp_def] using ENNReal.tendsto_ofReal
-        (((tendsto_rpow_neg_atTop (half_pos hε)).comp tendsto_natCast_atTop_atTop).const_mul (max C 0))
-    refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hlim (Eventually.of_forall fun _ => zero_le)
-      ?_
-    filter_upwards [hC, eventually_ge_atTop 1] with n hn hn₁
-    have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
-    rw [natCast_rpow hn₁]
-    calc
-      _ ≤ ENNReal.ofReal ((n : ℝ) ^ ((1 / 2 : ℝ) - ε)) * ENNReal.ofReal (max C 0 * (n : ℝ) ^ (-(1 / 2) + ε / 2)) :=
-        mul_le_mul' le_rfl (hn.trans (ofReal_le_max (by positivity)))
-      _ = _ := by
-        rw [← ENNReal.ofReal_mul (Real.rpow_nonneg hn₀.le _), mul_left_comm, ← Real.rpow_add hn₀]
-        ring_nf
+  refine ⟨fun h p hp ε hε => ?_, fun h p hp ε hε => h.tendsto hp hε⟩
+  refine ⟨1, ?_⟩
+  filter_upwards [(h p hp ε hε).eventually (gt_mem_nhds zero_lt_one), eventually_ge_atTop 1] with n hn hn₁
+  have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
+  rw [natCast_rpow hn₁] at hn
+  rw [one_mul]
+  have hpos : 0 < (n : ℝ) ^ ((1 / 2 : ℝ) - ε) := Real.rpow_pos_of_pos hn₀ _
+  rw [show -(1 / 2 : ℝ) + ε = -((1 / 2 : ℝ) - ε) by ring, Real.rpow_neg hn₀.le,
+    ENNReal.ofReal_inv_of_pos hpos, ENNReal.le_inv_iff_mul_le, mul_comm]
+  exact hn.le
 
 end TensorEngine.Programs.OuterNG

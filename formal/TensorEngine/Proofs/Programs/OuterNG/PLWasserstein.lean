@@ -32,7 +32,7 @@ private theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
   simp only [Equiv.symm_apply_apply, ← sub_div, div_pow, Real.sq_sqrt (Nat.cast_nonneg n), Finset.sum_div]
 
 /-- Any coupling of the two laws bounds the tensor W_q by its Lq transport cost. -/
-private theorem tensorWasserstein_le {n k : ℕ} {q : ℝ} (hq : 0 < q) {μ ν : Measure (Rows n k)}
+theorem tensorWasserstein_le {n k : ℕ} {q : ℝ} (hq : 0 < q) {μ ν : Measure (Rows n k)}
     {π : Measure (Rows n k × Rows n k)} (h₁ : π.map Prod.fst = μ) (h₂ : π.map Prod.snd = ν) :
     tensorWasserstein q μ ν ≤ eLpNorm (fun v => traceDistance v.1 v.2) (ENNReal.ofReal q) π := by
   have hf : Measurable (scaledFlat (n := n) (k := k)) :=
@@ -82,7 +82,7 @@ private theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A 
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
 /-- Selecting m columns, repeats allowed, stretches the tensor distance by at most √m. -/
-private theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n k) :
+theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n k) :
     traceDistance (fun i j => A i (σ j)) (fun i j => B i (σ j)) ≤ Real.sqrt m * traceDistance A B := by
   have h0 (c : Fin k) : 0 ≤ Stab.ms fun i => A i c - B i c :=
     div_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _)
