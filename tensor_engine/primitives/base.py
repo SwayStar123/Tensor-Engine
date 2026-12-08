@@ -1513,12 +1513,14 @@ def _omitted_positions(graph: Graph, x: Tensor, extra: Mono) -> dict:
 
 def rederive_positions(graph: Graph) -> None:
     """Every omitted P_eff (`declared_positions`) re-derived on ``graph``'s own scales (after `Graph.along`: counts
-    incomparable before may compare after); declared ones are kept."""
+    incomparable before may compare after); declared ones are kept, as is a refreshed one (under its builder's)."""
     for op in graph.ops:
         if "positions_prefix" in op.attrs:
-            for key in ("positions_stated", "builder_positions"):   # `linear.refresh_use_attrs` re-derives the latter
-                op.attrs.pop(key, None)
-            op.attrs.update(_omitted_positions(graph, op.inputs[0], op.attrs["positions_prefix"]))
+            op.attrs.pop("positions_stated", None)
+            derived = _omitted_positions(graph, op.inputs[0], op.attrs["positions_prefix"])
+            if "builder_positions" in op.attrs:     # `linear.refresh_use_attrs`' reading of it is kept, mapped
+                derived["builder_positions"] = derived.pop("positions")
+            op.attrs.update(derived)
 
 
 def coupled_examples(op: Op) -> tuple[Stated, ...]:

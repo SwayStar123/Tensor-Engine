@@ -188,8 +188,8 @@ def refresh_use_attrs(graph: Graph) -> None:
     (`grouped.BROADCAST_BACKWARD`); a linear use's P_eff without the growing prefix axes its weight gradient sums so
     (they add as one position: ``common_part``, `COMMON_PART_POSITIONS`), capped by `span_rank` (``span_rank``,
     `SPAN_RANK_POSITIONS`; ``incomparable``: a min that is no one power, `solve._check_sign_positions`). The builder's
-    P_eff is kept in ``builder_positions`` and restored first. Run by `solve.derive`, `solve.evaluate` (as
-    `route.refresh_routed_support`) and `Graph.along`."""
+    P_eff is kept in ``builder_positions`` and restored first. Run by `solve.derive` and `solve.evaluate` (as
+    `route.refresh_routed_support`)."""
     sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
     coherent = {c.site: c.over for c in sums if not c.members}
     members = {c.site for c in sums if c.members}
