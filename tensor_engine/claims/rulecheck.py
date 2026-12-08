@@ -572,7 +572,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "deltaHyp_gain_sound", "deltaHyp_lerp_sound", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",
     "change_graph_sound_of_claims", "find_set", "sweep_grows", "evaluateStreams_grows", "evaluateStreams_fixed",
     "nodeRun_sound", "stream_value_sound", "upper_of_upperSum_le", "fold_sound", "sweep_fixed_point_sound", "evaluate_sound",
-    "zipWith_maxList_none", "deltaWithForwardDirection_none", "mapM_getElem?_map", "sweepOpWithForwardDirection_eq",
+    "zipWith_maxList_none", "deltaWithForwardDirection_none", "mapM_lookup_map", "sweepOpWithForwardDirection_eq",
     "sweepWithForwardDirection_eq_sweep", "iterateStreams_forwardDirection_eq", "evaluate_sound_forwardDirection",
     "Ngpt.evaluate_forwardDirection_eq",
     "mlp2_relu_adam_sound",

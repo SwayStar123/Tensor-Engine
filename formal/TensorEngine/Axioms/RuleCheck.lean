@@ -192,7 +192,7 @@ namespace TensorEngine
 #print axioms Rules.evaluate_sound
 #print axioms Rules.zipWith_maxList_none
 #print axioms Rules.deltaWithForwardDirection_none
-#print axioms Rules.mapM_getElem?_map
+#print axioms Rules.mapM_lookup_map
 #print axioms Rules.sweepOpWithForwardDirection_eq
 #print axioms Rules.sweepWithForwardDirection_eq_sweep
 #print axioms Rules.iterateStreams_forwardDirection_eq

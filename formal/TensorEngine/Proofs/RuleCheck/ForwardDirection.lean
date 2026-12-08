@@ -45,7 +45,7 @@ theorem deltaWithForwardDirection_none (op : OpInfo) (xs : List Exp) (dS dL dP d
   | ok r => simp [Except.bind, h, Except.map, Except.pure, StateT.bind, StateT.pure, StateT.get, bind, pure]
 
 /-- Reading inputs from values with an absent init-direction channel. -/
-theorem mapM_getElem?_map (is : List Nat) (vals : List ChangeVal) :
+theorem mapM_lookup_map (is : List Nat) (vals : List ChangeVal) :
     is.mapM ((vals.map (·, (none : Option Exp)))[·]?) = (is.mapM (vals[·]?)).map (List.map (·, none)) := by
   induction is with
   | nil => rfl
@@ -59,7 +59,7 @@ theorem sweepOpWithForwardDirection_eq (strict : Bool) (S : Streams) (vals : Lis
     sweepOpWithForwardDirection strict S (vals.map (·, none), updated) o =
       (sweepOp strict S (vals, updated) o).map fun r => (r.1.map (·, none), r.2) := by
   unfold sweepOpWithForwardDirection sweepOp nodeRun
-  simp only [mapM_getElem?_map]
+  simp only [mapM_lookup_map]
   cases hm : o.inputs.mapM (vals[·]?) with
   | none => rfl
   | some vs =>
