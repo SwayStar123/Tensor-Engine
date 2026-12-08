@@ -260,9 +260,13 @@ def _shared(graph: Graph, expr):
 
 def _recorded_axis(t: Tensor):
     """The position axis extent ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a bare
-    number or scale there may be a size the trace saw, not an extent at every shape); None where it states none."""
+    number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch, else
+    (a channels-first layout) its one entry besides the batch and its dims; None where it states none."""
     layout = t.physical_layout
-    entry = layout[1] if layout is not None and len(layout) >= 2 and layout[0] == "batch" else None
+    if layout is None or len(layout) < 2 or layout[0] != "batch":
+        return None
+    rest = [entry for entry in layout[1:] if not any(entry is d for d in t.dims)]
+    entry = layout[1] if isinstance(layout[1], tuple) or len(rest) != 1 else rest[0]
     return entry if isinstance(entry, tuple) else None
 
 
@@ -374,6 +378,10 @@ class _Encoder:
             return " ".join([_KINDS[kind], str(len(args)), *map(self.expr, args)])
         if kind == "floordiv" and len(args) == 2:
             return f"/ {self.expr(args[0])} {self.expr(args[1])}"
+        if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
+            source, kernel, stride, padding, dilation = args
+            shift = 2 * padding - dilation * (kernel - 1) - 1
+            return self.expr(("add", ("floordiv", ("add", source, shift), stride), 1))
         if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
             return " ".join(["s", self.expr(args[0]), *("_" if b is None else str(b) for b in args[1:])])
         if kind == "slice":     # its kind names the bounds present, so different slices stay apart

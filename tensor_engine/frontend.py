@@ -197,8 +197,8 @@ def position_axis(n, value: "Value") -> Axis:
 
 
 def canonical_extent(extent):
-    """An extent expression with sums and products flattened, integer literals folded and operands in a fixed
-    order."""
+    """An extent expression with sums and products flattened, integer literals folded, a sum's equal terms combined
+    (those cancelling dropped: a crop to a literal stop is that literal) and operands in a fixed order."""
     if not isinstance(extent, tuple) or extent[0] == "input":
         return extent
     kind, *operands = extent
@@ -209,10 +209,34 @@ def canonical_extent(extent):
                 for part in (operand[1:] if isinstance(operand, tuple) and operand[0] == kind else [operand])]
     literals = [operand for operand in operands if isinstance(operand, int)]
     rest = [operand for operand in operands if not isinstance(operand, int)]
+    if kind == "add":
+        rest = _combined_terms(rest)
     folded = sum(literals) if kind == "add" else math.prod(literals)
     if folded != (0 if kind == "add" else 1) or not rest:
         rest.append(folded)
     return rest[0] if len(rest) == 1 else (kind, *sorted(rest, key=repr))
+
+
+def _combined_terms(terms: list) -> list:
+    """A sum's canonical non-literal terms with equal ones combined: each a term times its integer coefficient."""
+    coefficients = {}
+    for term in terms:
+        factors = term[1:] if isinstance(term, tuple) and term[0] == "mul" else (term,)
+        base = tuple(factor for factor in factors if not isinstance(factor, int))
+        coefficient = math.prod(factor for factor in factors if isinstance(factor, int))
+        found = coefficients.setdefault(repr(base), [base, 0])
+        found[1] += coefficient
+    return [base[0] if len(base) == 1 and coefficient == 1 else canonical_extent(("mul", *base, coefficient))
+            for base, coefficient in coefficients.values() if coefficient]
+
+
+def padded_extent(source, before, after):
+    """The extent of ``source`` padded by runtime amounts: the slice it keeps where it only crops to literal bounds (a
+    stop computed from the extent, ``x[..., :6]``), else the sum."""
+    stop = canonical_extent(("add", source, after))
+    if isinstance(before, int) and before <= 0 and isinstance(stop, int):
+        return ("slice", source, -before, stop, None)
+    return ("add", source, before, after)
 
 
 def finite_key_count(query_axis: Axis, key_axis: Axis):
@@ -7450,7 +7474,7 @@ class _Builder:
         for k in affected:
             source, (before, after) = axes[k].runtime_position, replayed[k]
             extent = self.sizes(n, k)[0] if source is None else ("add", source, before + after) \
-                if (before, after) == amounts[k] else ("add", source, before, after)
+                if (before, after) == amounts[k] else padded_extent(source, before, after)
             axes[k] = Axis("pos", runtime_position=extent)
         output = self.g.spatial_transform(x.tensor, n.name, ("pad", expressions, value),
                                           input_shape=self.position_shape(n.args[0], x.axes),

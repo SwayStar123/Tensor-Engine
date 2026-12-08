@@ -368,12 +368,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
-  - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of every row its rule reads
-    (`solve._premises_by_rule`: `rests_on`'s closure at the training gradient scale, over the charged readings and each
-    op's undischarged readings at the derivation's gradient scale on all its rows, own gradient readings included).
-    Over-inclusive, never omitting one of those: a row read need not move an exponent (a route's premises reach a
-    shared expert). `upstream_stated` premises (two-scale selection) go by their own reach, outside the closure. The
-    exact export is per-row premise provenance, the infrastructure of #551's tagged rows (its narrowing, todo there).
+  - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of the rows its rule reads
+    (`solve._premises_by_rule`: `rests_on` at the training gradient scale over the rows whose rules log each premise,
+    `claims.core.regimes_read`; an eps-only step's change reads no gradient premise, `solve._step_sized`). Left broad
+    and stated: a parameter held below its maximum (`NotMaximal`) reads every row its uses feed
+    (`BROAD_PREMISE_EXPORT`); an op premise no rule logs sits on all its op's rows. `upstream_stated` premises go by
+    their own reach, outside the closure.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

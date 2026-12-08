@@ -922,6 +922,12 @@ PEAK_STEP_ONSET = Stated(
     "aligned; under the non-cancellation the recurrence reads); derived where it is 1 at every step, bounded otherwise "
     "(a refused or cut recurrence leaves the derivation unsettled: `onset.peak_gradients`)")
 
+BROAD_PREMISE_EXPORT = Stated(
+    "premises read broadly",
+    "a row the derivation does not attribute holds this rule below its maximum (`NotMaximal`), so which downstream "
+    "rows bind it is not derived: its premises are those of every row its uses feed (`solve._premises_by_rule`), a "
+    "superset")
+
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",
     "under `GradientScale.INIT` a step linear in the gradient is sized by its init-scale gradient; where the "
