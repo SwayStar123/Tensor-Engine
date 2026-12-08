@@ -210,6 +210,19 @@ def _identical_sums(site: str, **given):
     return solve._check_copy_sums(g, replace(solve.resolve_assumptions(g, Assumptions()), **given))
 
 
+def _lerp_sums(tied: bool):
+    """`_check_copy_sums` given a below-coherent init mean of a lerp factor's copies over n, read by a matrix tied to
+    the one feeding the site (in the site's lineage: no flip, a bound) or by its own (each copy odd in it)."""
+    g = Graph()
+    n, k = g.dim("n", width=1), g.dim("classes", base_size=8)
+    h = g.linear(g.input("x", (n,), encoding="dense"), (n,), "W")
+    s = g.lerp(h, g.linear(g.act(h, "relu"), (n,), "W_mix"), "skip", "fac")
+    read = g.linear(s, (n,), "W_tied", shared="W") if tied else g.linear(s, (n,), "W_read")
+    g.loss(g.linear(g.act(read, "tanh"), (k,), "W_out"), CROSS_ENTROPY)
+    given = (("skip", BroadcastMean(Mono.of(width=-1))),)
+    return solve._check_copy_sums(g, replace(solve.resolve_assumptions(g, Assumptions()), broadcast_means=given))
+
+
 def _incomparable_span() -> Graph:
     """W's inputs confined to U's span of rank n (`linear.span_rank`) at P_eff seq: incomparable."""
     g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
@@ -408,7 +421,8 @@ SOLVE = {
         Plant(lambda: _identical_sums("expand", init_coherent=()), lambda: _identical_sums("expand"),
               raises=CoherentCopySum),
         Plant(lambda: _identical_sums("bias", broadcast_means=(("b", BroadcastMean(Mono.of(width=-1))),)),
-              lambda: _identical_sums("bias"), raises=CoherentCopySum)),
+              lambda: _identical_sums("bias"), raises=CoherentCopySum),
+        Plant(lambda: _lerp_sums(True), lambda: _lerp_sums(False), raises=CoherentCopySum)),
     "tensor_engine.solve:_check_sign_positions": Plant(lambda: derive_for(_incomparable_span(), ADAM),
                                                        lambda: derive_for(_incomparable_span(), SGD),
                                                        raises=DerivationError),
