@@ -897,7 +897,8 @@ GRAM_ACROSS_POSITIONS = Stated(
     "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
     "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) "
     "for ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
-    "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table)")
+    "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table)",
+    consequence=("keymask_hidden_diagonal",))
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
