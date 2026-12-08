@@ -46,6 +46,12 @@ namespace TensorEngine
 #print axioms ActLower.gauss_tanhVjp_sq
 #print axioms ActLower.gauss_sigmoidVjp_sq
 #print axioms ActLower.gauss_siluVjp_sq
+#print axioms ActLower.gauss_absVjp_sq
+#print axioms ActLower.gauss_relu6Vjp_sq
+#print axioms ActLower.gauss_hardSigmoidVjp_sq
+#print axioms ActLower.gauss_hardswishVjp_sq
+#print axioms ActLower.gauss_geluTanhVjp_sq
+#print axioms ActLower.gauss_sinVjp_sq
 #print axioms ActLower.integral_exp_neg_mul_sq
 #print axioms ActLower.bracketOk_sound
 #print axioms ActLower.vjp_sq_indep

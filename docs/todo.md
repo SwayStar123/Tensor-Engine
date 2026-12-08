@@ -187,8 +187,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `vanishing Z-dot`) and by noise reads (`unbuilt change independence`), so per-claim credit needs per-read credit
     or those reads on another claim; `equicorrelated_sum` needs the reductions' aligned c typed as an upper bound (#575);
     `linear_backward_random` rests on gradient independence.
-    Open (b6): `act_exp_nonpositive_backward` reads a gradient independent of x but states no premise (only the
-    subgaussian one is under `activation gradient independence`); `act_lipschitz` stays one-sided (act changes need
+    Open (b6): `act_lipschitz` stays one-sided (act changes need
     change lower bounds before the table gates them), and `act_bounded_decay_backward_lower` keeps its own premise.
     Open: onset's premises reach no derivation's stated list: `Orders.stated` (`TRANSIENT_PROPAGATION`, its
     backward regimes) and its states' forward regimes (`solve.state`). readout_stack* read `unbuilt change

@@ -142,22 +142,19 @@ ACT_BACKWARD_LOWER = Claim(
              "sin: the [g] term of `act_backward` is attained, under the 'activation gradient independence' reading); "
              "coefficient certificates (the gradient readings through tanh / sigmoid / silu: "
              "`act_gaussian_brackets`, moments ...D)"),
-    statement=("Per entry, in expectation. The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so (1) for "
-               "an incoming gradient G independent of the pre-activation X (both measurable), E[vjp(G, X)^2] = "
-               "E[G^2] E[phi'(X)^2] exactly, and E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): "
-               "E[relu'(z)^2] = 1/2 and E[abs'(z)^2] = 1, E[tanh'(z)^2] >= 1/sqrt(1 + 4v) (sech^2 >= exp(-z^2)), "
-               "E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = E cos^2 z = "
-               "(1 + e^(-2v))/2; pairing z with -z: c <= phi'(z)^2 + phi'(-z)^2 on (0, r) gives E[phi'(z)^2] >= "
-               "(c/2)(1 - v/r^2) (Chebyshev's minorant of 0 < |z| < r, `ActLower.gauss_sq_lower_interval`), and "
-               ">= c/2 when it holds on all of (0, inf): relu6 (c = 1, r = 6), hardsigmoid (slope fl32(1/6) >= 1/6 "
-               "on (-3, 3): c = 1/18, r = 3), hardswish and gelu_tanh (phi' >= 1/2 on (0, inf): c = 1/4). The kinked "
-               "maps (relu, abs, relu6, hardsigmoid, hardswish) need v > 0: at v = 0 the pre-activation is 0, where "
-               "torch's phi' may be 0. (3) Any law in L^2: E[tanh'(X)^2] >= exp(-2 E[X^2]) and E[sigmoid'(X)^2] >= "
-               "exp(-E[X^2]/2)/16 (the tangent line of exp). Exponent reading, E[G^2] = N^(2 gamma), v = N^(2 xi): "
-               "E[vjp^2] >= c N^(2 gamma) at every xi with c = 1/2 (relu), 1 (abs), 1/8 (silu, hardswish, "
-               "gelu_tanh), 1/2 (sin); at xi <= 0 with c = 1/3 (tanh), 1/32 (sigmoid), 35/72 (relu6), 2/81 "
-               "(hardsigmoid). These four saturate for xi > 0 (their [g] is not attained there); the derivation keeps "
-               "their input O(1) (scale class bounded_input), so it never reads them at xi > 0."),
+    statement=("Per entry, in expectation. The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so for "
+               "an incoming gradient G independent of the pre-activation X, E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] "
+               "exactly, and E[phi'(X)^2] is bounded below. Gaussian z ~ N(0, v): E[relu'(z)^2] = 1/2, "
+               "E[abs'(z)^2] = 1, E[tanh'(z)^2] >= 1/sqrt(1 + 4v), E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), "
+               "E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = (1 + e^(-2v))/2; pairing z with -z, c <= phi'(z)^2 + phi'(-z)^2 "
+               "on (0, r) gives E[phi'(z)^2] >= (c/2)(1 - v/r^2) (`ActLower.gauss_sq_lower_interval`), and >= c/2 "
+               "when it holds on all of (0, inf): relu6 (c = 1, r = 6), hardsigmoid (c = 1/18, r = 3), hardswish and "
+               "gelu_tanh (c = 1/4). The kinked maps need v > 0 (at v = 0 torch's phi'(0) may be 0). Any law in "
+               "L^2: E[tanh'(X)^2] >= exp(-2 E[X^2]), E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16. Exponent reading, "
+               "E[G^2] = N^(2 gamma), v = N^(2 xi): E[vjp^2] >= c N^(2 gamma) at every xi with c = 1/2 (relu), 1 "
+               "(abs), 1/8 (silu, hardswish, gelu_tanh), 1/2 (sin); at xi <= 0 with c = 1/3 (tanh), 1/32 "
+               "(sigmoid), 35/72 (relu6), 2/81 (hardsigmoid), which saturate for xi > 0 (the derivation keeps "
+               "their input O(1))."),
     terms=ACT_BACKWARD.terms,
     constants=(("relu_moment", F(1, 2)), ("tanh_coef", F(1, 3)), ("sigmoid_coef", F(1, 32)),
                ("silu_coef", F(1, 8)), ("abs_moment", F(1)), ("relu6_coef", F(35, 72)),
@@ -502,7 +499,9 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "ActLower.tanh_sq_lower_moments", "ActLower.silu_sq_lower_moments", "ActLower.tanhVjp_sq_lower_moments",
     "ActLower.sigmoidVjp_sq_lower_moments", "ActLower.gauss_tanh_sq_lower", "ActLower.gauss_tanh_sq_upper",
     "ActLower.gauss_silu_sq", "ActLower.gauss_sigmoid_sq", "ActLower.gauss_reluVjp_sq", "ActLower.gauss_tanhVjp_sq",
-    "ActLower.gauss_sigmoidVjp_sq", "ActLower.gauss_siluVjp_sq", "ActLower.integral_exp_neg_mul_sq",
+    "ActLower.gauss_sigmoidVjp_sq", "ActLower.gauss_siluVjp_sq", "ActLower.gauss_absVjp_sq",
+    "ActLower.gauss_relu6Vjp_sq", "ActLower.gauss_hardSigmoidVjp_sq", "ActLower.gauss_hardswishVjp_sq",
+    "ActLower.gauss_geluTanhVjp_sq", "ActLower.gauss_sinVjp_sq", "ActLower.integral_exp_neg_mul_sq",
     "ActLower.bracketOk_sound", "ActLower.vjp_sq_indep", "ActLower.kernel_pos", "ActLower.gauss_sq_lower_pair",
     "ActLower.gauss_sq_lower_interval", "ActLower.gauss_sq_lower_half", "ActLower.vjp_sq_indep_more",
     "Gelu.gauss_gelu_sq", "Gelu.gauss_geluVjp_sq", "Gelu.gelu_sq_lower_moments", "Gelu.geluVjp_sq_indep",

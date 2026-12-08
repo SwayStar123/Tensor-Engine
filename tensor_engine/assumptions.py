@@ -2146,12 +2146,12 @@ ATTAINED_SCAN_GRADIENT = Stated(
 ACT_GRADIENT_INDEPENDENCE = Stated(
     "activation gradient independence",
     "at init, per entry in expectation: an activation's incoming gradient entry is independent of its pre-activation "
-    "entry, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]; and the pre-activation is a centred Gaussian N(0, v), v > 0, which "
-    "the bounds E[phi'(x)^2] >= c read (at every v, or at v <= 1 for the saturating tanh, sigmoid, relu6 and "
-    "hardsigmoid, whose input the derivation keeps O(1)); exp on a sub-Gaussian input reads only the independence. A "
-    "pre-activation shifted off phi's active range (relu of a vanishing W x plus a bias -1) has phi' = 0 on almost "
-    "every entry: its gradient is not at the incoming one's scale",
-    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward"))
+    "entry, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]; and the pre-activation is a centred Gaussian N(0, v) (v <= 1 for "
+    "the saturating tanh, sigmoid, relu6 and hardsigmoid), which the bounds E[phi'(x)^2] >= c read; exp reads only "
+    "the independence. A pre-activation shifted off phi's active range (relu of a vanishing W x plus a bias -1) has "
+    "phi' = 0 on almost every entry",
+    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward",
+                 "act_exp_nonpositive_backward"))
 
 GAUSSIAN_ACT_INPUT = Stated(
     "Gaussian activation input",

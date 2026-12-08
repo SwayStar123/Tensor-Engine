@@ -1425,6 +1425,9 @@ READINGS = {key: (reading,) for key, reading in {
     **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
        if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN},
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}.items()}
+assert not {key for key, how in ATTAINS.items() if _paired(key, how)} & {
+    key for key, how in ATTAINS.items() if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}, \
+    'a key with both a symmetric and a Gaussian reading would be overwritten in READINGS'
 
 
 def add_readings(extra: dict) -> None:

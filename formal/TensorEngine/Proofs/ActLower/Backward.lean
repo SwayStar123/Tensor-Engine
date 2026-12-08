@@ -96,7 +96,6 @@ lemma measurable_absVjp_one : Measurable fun x : ℝ => absVjp 1 x := by
   simp_rw [absVjp_one]
   exact measurable_reluVjp_one.sub (measurable_reluVjp_one.comp measurable_neg)
 
-
 lemma measurable_relu6Vjp_one : Measurable fun x : ℝ => relu6Vjp 1 x := by
   simp_rw [relu6Vjp_real]
   exact Measurable.ite measurableSet_Ioo measurable_const measurable_const
@@ -165,7 +164,6 @@ theorem gauss_absVjp_sq {v : NNReal} (hv : v ≠ 0) : ∫ z, (absVjp 1 z) ^ 2 �
   rw [integral_add hI hneg, integral_comp_neg_gauss v (fun z => (reluVjp 1 z) ^ 2) hm, gauss_reluVjp_sq v hv]
   norm_num
 
-
 /-- relu6' = 1 on (0, 6): (1/2)(1 − v/36) ≤ E relu6'(z)². -/
 theorem gauss_relu6Vjp_sq {v : NNReal} (hv : v ≠ 0) :
     1 / 2 * (1 - v / 36) ≤ ∫ z, (relu6Vjp 1 z) ^ 2 ∂(gaussianReal 0 v) := by
@@ -210,8 +208,9 @@ theorem gauss_hardswishVjp_sq {v : NNReal} (hv : v ≠ 0) :
     1/8 ≤ E gelu_tanh'(z)², every v ≠ 0. -/
 theorem gauss_geluTanhVjp_sq {v : NNReal} (hv : v ≠ 0) :
     1 / 8 ≤ ∫ z, (geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v) := by
-  have hB := vjp_one_sq_le (f := geluTanhVjp) fun x =>
-    (act_backward_identity_holds 1 (fun _ => 1) (fun _ => x)).2.2.2.2.2.2.2.2.2.1
+  have hB := vjp_one_sq_le (f := geluTanhVjp) (c := 7 / 4) fun x => by
+    have h := act_backward_identity_holds 1 (fun _ => 1) (fun _ => x)
+    tauto
   have h := gauss_sq_lower_half measurable_geluTanhVjp_one hB (c := 1 / 4)
     (fun z hz => by
       have hp : 1 / 4 ≤ (geluTanhVjp 1 z) ^ 2 := by

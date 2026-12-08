@@ -2364,13 +2364,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
   `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
   Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
-- **O6 b6 ported (#310, 2026-12-08).** `act_backward`, `act_bounded_forward` and `hyper_depth_sum_coherent` read as
-  bounds (credited); `act_backward_lower` covers abs, relu6, hardsigmoid, hardswish, gelu_tanh, sin (Lean
-  `Proofs/ActLower/Backward`, one Gaussian pairing lemma). The backward rows' premises are now stated
-  (`activation gradient independence`, `Gaussian activation input`), beside relu / silu / gelu's symmetric input one
-  (`positivity.READINGS` holds a tuple of premises per key).
-  Derivation golden: `activation gradient independence` stated on 160 lines, `Gaussian activation input` on 20, and
-  `act_backward`, `act_bounded_forward` leave every `uncredited:` line.
+- **O6 b6 ported (#310, 2026-12-08).** `act_backward`, `act_bounded_forward`, `hyper_depth_sum_coherent` credited as
+  bounds; `act_backward_lower` covers abs, relu6, hardsigmoid, hardswish, gelu_tanh, sin (Lean `Proofs/ActLower/Backward`).
+  The backward rows' premises are stated (`activation gradient independence`, now also `act_exp_nonpositive_backward`'s;
+  `Gaussian activation input`); `positivity.READINGS` holds a tuple of premises per key.
 - **O6 b3 ported (#278, 2026-12-08).** `spectral_entry_scale` and `bounded_decay_forward` exact (Lean pins both
   sides), the four rate claims declared bounds, `sinkhorn_step_derivative` restated for the executed sum 1 - eps/(sum x + eps)
   <= 1 and linked from `BOUNDED_LOGITS`. `stochastic_rounding_variance` left one-sided (todo O6).
