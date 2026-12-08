@@ -357,6 +357,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
 
 GROUPED_MEMBER_SUM = Claim(
     name="grouped_member_sum",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (grouped, broadcast input: its gradient summed over the members)",
     statement=("The input gradient of a broadcast group (y_c = W_c x for each of G members, `grouped`) is the sum "
                "over the members of each one's executed backward, dx_j = sum_c (linearT k W_c g_c)_j (`Ops.linearT`). "
