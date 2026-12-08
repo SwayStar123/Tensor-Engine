@@ -682,6 +682,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `--write-file-times` train run; until then their split units are even-share guesses.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
+  Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against
+  distinct structure".
   Release conformance (lead ae65z5): the checker's symbolic work is now under half of a DeepSeek-V4.1 axis; module
   measurement leads (depth 2.3 h of 3.0 h, width 3.5 h of 3.9 h: class probes, the fused-reference float64 checks,
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
@@ -754,6 +756,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - cl-revive-203: Muon Frobenius bound.
   - cl-revive-232: research Lean, read by no rule.
 
+- **Symbolic explorer: invalid atlases above the default budget** (correctness; one graph so far). On the 2-block,
+  4-axis stack (`stack:2:distinct:width+depth+positions+ffn`, Adam; `probe/run.py` on `cl-derive-scaling-probe`),
+  `PARAMETRIC_REGION_BUDGET` 2048 returns "invalid explored symbolic atlas: region 0: active piece is not guarded
+  throughout the region" (inits floated: sampled instead), and 16384 raises it as `AtlasUncertified` for the held
+  family, failing the derivation. At 256 the budget runs out first and hides it. Fix `explore` and turn the repro
+  into a test.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate

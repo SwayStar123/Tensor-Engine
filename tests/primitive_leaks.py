@@ -1,5 +1,5 @@
-"""Attributes a test leaves on the registered primitive instances (an instance monkeypatch's undo of a method leaves
-the bound method behind, where `mutants.planted` refuses to plant)."""
+"""Attributes a test leaves on the registered primitive instances (a plain ``instance.method = ...`` leaves a bound
+method behind, where `mutants.planted` refuses to plant; pytest >= 9.2's monkeypatch undo does not)."""
 from tensor_engine.primitives import PRIMITIVES
 
 _ABSENT = object()
