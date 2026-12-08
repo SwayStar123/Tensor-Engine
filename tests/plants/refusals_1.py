@@ -53,7 +53,7 @@ def _linear():
     y = g.linear(g.input("x", g.dim("in", base_size=4)), g.dim("n", base_size=4, width=1), "W")
     g.loss(y)
     run = (y.producer, "forward", None, Assumptions(), ParamScales(*map(sym, SCALES)), (True,))
-    return run, InitStructure(g, *zero_at_init(g)), Symbolic().run(*run)
+    return run, InitStructure(g, *zero_at_init(g), Assumptions()), Symbolic().run(*run)
 
 
 def _attained(found):

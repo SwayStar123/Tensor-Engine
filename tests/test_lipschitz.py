@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from fractions import Fraction
 
 import numpy as np
@@ -665,7 +665,7 @@ def test_certify_composes_by_the_claim(monkeypatch):
     model = build(models.mlp(depth=2))
     before = L.certify(model, SEQ)
     claim = lipschitz_claims.LIPSCHITZ_COMPOSITION
-    doubled = replace(claim, formula=lambda terms: {k: v * 2 for k, v in claim.formula(terms).items()})
+    doubled = dataclasses.replace(claim, formula=lambda terms: {k: v * 2 for k, v in claim.formula(terms).items()})
     patch_claim(monkeypatch, lipschitz_claims, "LIPSCHITZ_COMPOSITION", doubled)
     after = L.certify(model, SEQ)
     (name,) = before.outputs
@@ -882,12 +882,12 @@ def test_growth_reads_the_claims(monkeypatch):
     assert rows["input:x"]["depth"] == G.power(0)
     residual = lipschitz_claims.RESIDUAL_PRODUCT
     patch_claim(monkeypatch, lipschitz_claims, "RESIDUAL_PRODUCT",
-                replace(residual, formula=lambda exponent: 1))
+                dataclasses.replace(residual, formula=lambda exponent: 1))
     ((_, rows),) = G.exponents(certificate, scales).outputs.items()
     assert rows["input:x"]["depth"] == G.power(1)
     algebra = lipschitz_claims.GROWTH_ALGEBRA
     patch_claim(monkeypatch, lipschitz_claims, "GROWTH_ALGEBRA",
-                replace(algebra, formula=lambda kind, es: 2 * algebra.formula(kind, es)))
+                dataclasses.replace(algebra, formula=lambda kind, es: 2 * algebra.formula(kind, es)))
     n = L.const(8.0, Mono.of(width=1))
     assert G.growth(n * L.symbol("w"), WIDTH, {"w": G.power(1)}.__getitem__) == G.power(4)
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang
+from .. import lineage, provenance, rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
@@ -29,6 +29,18 @@ def _window(transform, rank: int):
     if amounts.get(1, (0, 0)) == (0, 0):
         return "identity"
     return ("window", False) if all(isinstance(amount, int) and amount <= 0 for amount in amounts[1]) else "top"
+
+
+def _moved_axes(transform, rank: int) -> tuple[int, ...]:
+    """The physical axes (of ``rank``) whose entries the transform moves: rolled, padded or resized."""
+    if transform[0] == "roll":
+        return tuple(axis % rank for shift, axis in zip(transform[1], transform[2]) if shift)
+    if transform[0] == "pad":       # F.pad's (before, after) pairs, last axis first
+        pad = transform[1]
+        return tuple(rank - 1 - k for k in range(len(pad) // 2) if pad[2 * k] != 0 or pad[2 * k + 1] != 0)
+    if transform[0] == "interpolate":
+        return tuple(range(2, rank))    # a resize of the axes after (batch, channel)
+    raise ValueError(f"unknown spatial transform {transform[0]!r}")
 
 
 class SpatialTransform(Gather, Primitive):
@@ -115,6 +127,14 @@ class SpatialTransform(Gather, Primitive):
 
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged
+
+    def lineage(self, op, ins, sweep):
+        # lineage indexes every graph Dim (feature or spatial): moving one, or an unrecorded layout, spreads the reads;
+        # a batch or fixed-size axis is not a Dim, its entries untracked
+        shape = op.attrs["input_shape"]
+        moves = not shape or any(isinstance(d, Dim) for a in _moved_axes(op.attrs["transform"], len(shape))
+                                 for d in factors(shape[a]))
+        return lineage.spread(ins[0], op.output.dims) if moves else ins[0]
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)

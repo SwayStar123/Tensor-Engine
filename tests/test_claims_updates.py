@@ -3,7 +3,7 @@
 (a) the claims' exponent readings reproduce what the rule computes now, for every update structure;
 (b) changing a claim's coefficient changes the rule (no literal of its own). The (b) tests marked
 "needs rule integration" pass once rules.update_gains routes through the claims."""
-from dataclasses import replace
+import dataclasses
 from fractions import Fraction as F
 
 import pytest
@@ -23,7 +23,7 @@ def _with_terms(claim, terms):
     """``claim`` with other terms, its counts those still among their arguments."""
     arguments = {name for term in terms for name, _ in term}
     counts = tuple(name for name in claim.counts or () if name in arguments)
-    return replace(claim, terms=terms, counts=counts)
+    return dataclasses.replace(claim, terms=terms, counts=counts)
 
 
 # ----- (a) the claims reproduce the current rule --------------------------------------------------

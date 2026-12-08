@@ -35,6 +35,7 @@ def _map_sign(op) -> int | None:
 
 class Gain(BaseValue, Primitive):
     kind = "gain"
+    keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

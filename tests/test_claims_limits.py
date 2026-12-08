@@ -7,7 +7,7 @@ computes from them. Tests:
     -fan_in/2) on every hidden layer, activations Θ(1) at every depth;
   * the claim's coefficients drive the engine's linear forward rule (monkeypatch of LINEAR_INIT_FORWARD).
 """
-from dataclasses import replace
+import dataclasses
 from fractions import Fraction
 
 from tensor_engine import Mono, derive, rules
@@ -20,7 +20,7 @@ F = Fraction
 
 
 def _with_terms(claim, terms):
-    return replace(claim, terms=terms)
+    return dataclasses.replace(claim, terms=terms)
 
 
 # ----- exponent reading ------------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
+from ..assumptions import Assumptions
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -254,11 +255,13 @@ class Unattained:
 
 class InitStructure:
     """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``, ``zeros``: the parameters zero at
-    init and each tensor's exact-zero flag there (`onset.zero_at_init`)."""
+    init and each tensor's exact-zero flag there (`onset.zero_at_init`); ``assumptions``: the derivation's (a
+    predicate reading an unresolved one fails closed)."""
 
-    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool]):
+    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool], assumptions: Assumptions):
         self.graph = graph
         self.zero, self.zeros = zero, zeros
+        self.assumptions = assumptions
         self.parity = provenance.init_provenance(graph).parity
         users: dict[str, list[Op]] = {}
         for o in graph.ops:

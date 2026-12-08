@@ -14,7 +14,7 @@ check the new claims by Monte Carlo (float64): the deep MLP's closed form (relu)
 MLP-branch stream's exact recursion (relu, eps = 0) and depth bound (tanh), and the attention-branch stream's
 per-token recursion and |zeta|^2 <= n gamma^2.
 """
-from dataclasses import replace
+import dataclasses
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
@@ -33,7 +33,7 @@ F = Fraction
 
 
 def _with_terms(claim, terms):
-    return replace(claim, terms=terms)
+    return dataclasses.replace(claim, terms=terms)
 
 
 def _factor(d, op):

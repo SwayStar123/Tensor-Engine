@@ -179,4 +179,23 @@ def linear_backward_aligned_scaling : Prop :=
     N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))
       = N ^ ((1 : ℝ) * (υ + γ) + (1 : ℝ) * f + (1 : ℝ) * γ + (1 : ℝ) * κ)
 
+/-- The input gradient of a broadcast group (y_c = W_c x per member, `grouped`) sums each member's executed backward, dx_j = sum_c (linearT k W_c g_c)_j (`Ops.linearT`), over all G members. With t_c = m + xi_c (xi_c in L^2, mean zero, pairwise uncorrelated): E[dx_j^2] = G^2 m^2 + sum_c E[xi_c^2], as for any copy sum (`broadcast_backward_sum`). Read at one member scale N^member, the RMS over all G (`linear_backward_random`): max(members + member, members/2 + member), the first where `provenance.copy_sums` reads the sum coherent, else the CLT sum. The CLT sum is exact, G/2 for a routed group too (k active members at RMS (G/k)^1/2 times that over all). The coherent one is exact for identical members of an unrouted group (sum = G t); for a routed group's (sqrt(k G)) and for non-identical members it is an upper bound (Cauchy-Schwarz), outside the identity.
+    Used by: rules.backward (grouped, broadcast input: its gradient summed over the members).
+    Read by (generated): primitives.grouped.Grouped.rule_set.backward. -/
+def grouped_member_sum_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (G m n : ℕ) (k μ : ℝ) (W : Fin G → Fin m → Fin n → Ω → ℝ) (g : Fin G → Fin m → Ω → ℝ) (j : Fin n),
+    (∀ c, MemLp (fun ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) 2) →
+    (∀ c c', c ≠ c' → ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
+        * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0) →
+    (∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) = 0) →
+    ∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2
+      = (G : ℝ) ^ 2 * μ ^ 2 + ∑ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2
+
+/-- Exponent reading of `grouped_member_sum_identity` (coefficients generated from the engine). -/
+def grouped_member_sum_scaling : Prop :=
+  ∀ (N k μ σ : ℝ), 0 < N →
+    (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
+      = (N ^ ((1 : ℝ) * k + (1 : ℝ) * μ)) ^ 2 + (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * σ)) ^ 2
+
 end TensorEngine
