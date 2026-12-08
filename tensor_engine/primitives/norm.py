@@ -2,6 +2,7 @@
 gain."""
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -692,7 +693,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         from .. import lost
         from ..along import Along, fixed_dims, of_second, structured
         from ..step_constants import (GAUSSIAN_ROWS, INHERITED, GradientLaw, StepRule, Stat, broadcast_gain_probe,
-                                      chi2_mean, dense_columns, gain_population, scaled, with_profile)
+                                      chi2_mean, dense_columns, gain_population, gaussian_factors, scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs["norm_kind"]
         if why := _not_feature_statistics(op):
@@ -730,12 +731,22 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         growing = any(d.size.powers for d in op.inputs[0].dims)
         rows = math.prod(ctx.size(d) for d in axes) if growing else 1
         norm = op.output.name, sc.layer
-        gaussian = x.row == GAUSSIAN_ROWS
-        zero_mean = gaussian if x.along is None or x.along.mean is None else x.along.mean == 0
+        # the entries' law (`GaussianProduct`) over a group's distinct entries (copies along fixed rows read once)
+        factors = gaussian_factors(x)
+        distinct, row_kurt, row_abs = ((n, 1.0, 1.0) if x.row == GAUSSIAN_ROWS else
+                                       _distinct_entries(x, n, self._lost_groups(ctx, axes, dims)
+                                                         if growing and lost.supported(rows) else None, rows)
+                                       or (None, 1.0, 1.0))
+        gaussian = factors == 1 and distinct is not None and (kind != "layer" or distinct == n)
+        # a product of Gaussians (rms or l2, a negligible floor: t fixed, `FIXED_EPS`) reads m's exact law by Laplace
+        product = (factors is not None and factors > 1 and kind != "layer" and distinct is not None and distinct > 2
+                   and floor <= FIXED_EPS * ms)
+        statistics = _product_statistics(factors, distinct) if product else None
+        zero_mean = factors is not None if x.along is None or x.along.mean is None else x.along.mean == 0
         zero_mean = zero_mean and (x.value is None or not np.any(x.value))
         reduces_growing = all(d in dims for d in op.inputs[0].dims if d.size.powers)
         # the statistic's degrees of freedom over Gaussian entries: n, centred n (1 - 1/n) (claim `centred_mean_square`)
-        dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else n
+        dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else distinct if gaussian else n
         # its output's statistic t = m / divisor(m) over m's law: chi^2_dof over Gaussian rows, else at its mean
         law = (ms, dof if gaussian else None, floor, clamp)
         t_out = _output_moments(*law)
@@ -761,7 +772,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                     raise UnsupportedFirstStepError(self.kind, op,
                                                     "a normalisation group has zero statistic and epsilon")
                 if not np.all(group_ms == group_ms[0]):
-                    if gaussian:
+                    if gaussian or product:
                         raise UnsupportedFirstStepError(self.kind, op, "unequal random normalisation statistics whose "
                                                         "joint law is not derived")
                     row_scale = groups @ np.sqrt(divisor(ms) / divisor(group_ms))
@@ -783,10 +794,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # also removes the constant direction: (1 + u(2-u))/n, claim `layer_norm_backward_lower_init`), averaged over
         # m's law: chi^2_dof over Gaussian rows (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m itself over a
         # fixed statistic, else m at its mean (stated)
-        if not (gaussian or fixed):
-            self._concentrates(op, x, dims, floor, ms, n, kind, clamp)
+        if not (gaussian or fixed or product):
+            self._concentrates(op, x, dims, floor, ms, n if distinct is None else distinct, kind, clamp)
 
         def expected(f):
+            if product:     # u = 1 at the negligible floor
+                return f(1.0) * statistics[0] / (scale * ms)
             return _over_law(lambda m: f(1 - _radial_lost(m, floor, clamp)) / divisor(m), *law)
 
         random_groups = gaussian and groups is not None and groups.shape[1] > 1
@@ -799,7 +812,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) "
                                                 "has E 1/m infinite without eps, finite only through eps < E m: rare "
                                                 "uses where m nears 0 set the step's moments, whose law is not derived")
-            if not (gaussian or fixed):
+            if not (gaussian or fixed or product):
                 sc.state(NORM_STATISTIC_AT_MEAN)
             if g.profile is not None:
                 sc.state(NORM_PROFILE_FLOOR)
@@ -892,17 +905,21 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # normalised Gaussian rows: a uniform direction (coordinate kurtosis 3 dof / (dof + 2)) times an independent
         # length; centring an input with a mean (or one not derived) removes it from x.kurt, E|x|: read as Gaussian
         centred_mean = kind == "layer" and not zero_mean
-        if gaussian:
-            kurt = 3 * dof / (dof + 2) * t_out.square / t_out.mean ** 2 if t_out.mean else x.kurt
+        if gaussian or product:
+            kurt = ((statistics[1] if product else 3 * dof / (dof + 2)) * row_kurt * t_out.square / t_out.mean ** 2
+                    if t_out.mean else x.kurt)
         else:
             kurt = 3.0 if centred_mean else x.kurt
-        # y_i = gain (n t / scale)^1/2 v_i over Gaussian rows, v a uniform direction over dof (`Stat.direction`;
-        # LayerNorm's in the centred subspace), E|v_i| = Gamma(dof/2) / (pi^1/2 Gamma((dof+1)/2)); else a rescale
+        # y_i = gain (dof t / scale)^1/2 v_i over Gaussian rows, v a uniform direction over dof distinct entries
+        # (`Stat.direction`; LayerNorm's in the centred subspace), E|v_i| = Gamma(dof/2) / (pi^1/2 Gamma((dof+1)/2));
+        # else a rescale
         if gaussian:
-            direction = dof
-            centred = math.sqrt(1 - 1 / n) if kind == "layer" else 1.0
+            direction = dof if row_kurt == 1 else None      # rows of unequal scales: not one direction's coordinates
             coordinate = math.exp(math.lgamma(dof / 2) - math.lgamma((dof + 1) / 2)) / math.sqrt(math.pi)
-            unit_abs = math.sqrt(n / scale) * t_out.root * centred * coordinate
+            unit_abs = math.sqrt(dof / scale) * t_out.root * coordinate * row_abs
+        elif product:       # a product's normalised entries: E |z| / m^1/2 by Laplace, not a direction's coordinates
+            direction = None
+            unit_abs = statistics[2] * t_out.root * row_abs / math.sqrt(scale)
         else:
             direction = INHERITED
             rescaled_alike = not centred_mean and row_scale is None
@@ -1119,6 +1136,70 @@ def _output_moments(ms, dof, floor, clamp) -> _Moments:
     return _Moments(moment(t) if ms > 0 else 0.0, moment(lambda m: t(m) ** 2),
                     moment(lambda m: ((max(floor - m, 0.0) if clamp else floor) / _divisor(m, floor, clamp)) ** 2),
                     moment(lambda m: math.sqrt(t(m))) if ms > 0 else 0.0)
+
+
+def _distinct_entries(x, n: int, groups, rows: int) -> tuple[float, float, float] | None:
+    """The distinct entries of each of ``x``'s statistics over ``n`` entries: fixed rows correlated 0 or +-1 (scaled
+    copies, `Stat.along`; ``groups``: `Norm._lost_groups`) read once, m then a mean over them; None where another
+    correlation is, or classes of unequal total mean square or unequal counts per group. With the rows' scales' E s^4 /
+    (E s^2)^2 and E|s| / (E s^2)^1/2, which multiply the normalised entries' kurtosis and mean absolute value."""
+    if x.along is None or x.along.mean != 0:
+        return None
+    if x.along.cov is None:
+        return float(n), 1.0, 1.0
+    if groups is None:
+        return None
+    second = x.along.second(rows)
+    scale = np.sqrt(np.diag(second))
+    if not np.all(scale > 0):
+        return None
+    copies = np.abs(second) / np.outer(scale, scale)
+    if not np.all(np.isclose(copies, 0.0, rtol=0, atol=1e-12) | np.isclose(copies, 1.0, rtol=0, atol=1e-12)):
+        return None
+    shares = set()
+    for members in (np.flatnonzero(column) for column in groups.T):
+        classes = {}
+        for i in members:
+            key = tuple(copies[i][members] > 0.5)
+            classes[key] = classes.get(key, 0.0) + second[i, i]
+        weights = np.array(list(classes.values()))
+        if not np.allclose(weights, weights[0], rtol=1e-12, atol=0):
+            return None
+        shares.add(len(classes) / len(members))
+    power = np.diag(second)
+    return ((n * shares.pop(), float(np.mean(power ** 2) / np.mean(power) ** 2),
+             float(np.mean(scale) / math.sqrt(np.mean(power)))) if len(shares) == 1 else None)
+
+
+def _over_scales(g, factors: int) -> float:
+    """E g(r), r the square of a product of ``factors`` - 1 independent standard Gaussians (nested quadrature)."""
+    from scipy import integrate
+    if factors == 1:
+        return g(1.0)
+    return 2 * integrate.quad(lambda b: math.exp(-b * b / 2) / math.sqrt(2 * math.pi)
+                              * _over_scales(lambda r: g(b * b * r), factors - 1), 0.0, math.inf, limit=200)[0]
+
+
+@functools.lru_cache(maxsize=None)
+def _product_statistics(factors: int, dof: float) -> tuple[float, float, float]:
+    """Over ``dof`` i.i.d. entries z = a s (a standard Gaussian times an independent scale s, the product of
+    ``factors`` - 1 more) of mean square m: E 1/m, E z^4/m^2 (the normalised entry's kurtosis) and E |z|/m^1/2. Each by
+    Laplace, 1/m^p = dof^p / Gamma(p) Int t^(p-1) e^(-t sum w) dt (w = z^2), conditioned on s: E e^(-t w) =
+    (1 + 2 t r)^-1/2, E w^2 e^(-t w) = 3 r^2 (1 + 2 t r)^-5/2, E |z| e^(-t w) = (2 r / pi)^1/2 / (1 + 2 t r), r = s^2."""
+    from scipy import integrate
+
+    def over(g):
+        return lambda t: _over_scales(lambda r: g(t, r), factors)
+    phi = over(lambda t, r: (1 + 2 * t * r) ** -0.5)
+    square = over(lambda t, r: 3 * r * r * (1 + 2 * t * r) ** -2.5)
+    absolute = over(lambda t, r: math.sqrt(2 * r / math.pi) / (1 + 2 * t * r))
+
+    def laplace(f):         # Int_0^inf f(t) dt, over t = v^2 (a t^-1/2 at 0 stays integrable)
+        return integrate.quad(lambda v: 2 * v * f(v * v), 0.0, math.inf, limit=400)[0]
+    inverse = dof * laplace(lambda t: phi(t) ** dof)
+    kurt = dof * dof * laplace(lambda t: t * square(t) * phi(t) ** (dof - 1))
+    abs_mean = math.sqrt(dof / math.pi) * laplace(lambda t: t ** -0.5 * absolute(t) * phi(t) ** (dof - 1))
+    return inverse, kurt, abs_mean
 
 
 def _centred(op, a):

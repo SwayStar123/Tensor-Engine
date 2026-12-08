@@ -94,6 +94,18 @@ def sign_mean() -> float:
 GAUSSIAN_ROWS = "gaussian"
 SCALED_ROWS = "scaled gaussian"
 
+
+@dataclass(frozen=True)
+class GaussianProduct:
+    """`Stat.row`: each entry its RMS times a product of ``factors`` independent standard Gaussians, entries independent
+    along the growing dims; along fixed axes as `Stat.along` says (copies, possibly)."""
+    factors: int
+
+
+def gaussian_factors(x: "Stat") -> int | None:
+    """The independent standard Gaussians each entry of ``x`` is a product of (`GaussianProduct`; `GAUSSIAN_ROWS`: 1)."""
+    return 1 if x.row == GAUSSIAN_ROWS else x.row.factors if isinstance(x.row, GaussianProduct) else None
+
 LOST_DIRECTIONS_DROPPED = Stated(
     "lost directions dropped",
     "where a map does not transport derived lost directions, later reads treat the gradient as uncorrelated with "
@@ -247,8 +259,8 @@ class Stat:
     profile: np.ndarray | None = field(default=None, compare=False, repr=False)
     # forward tensors only: the law of each row's mean square, derived from structure: `GAUSSIAN_ROWS` (entries i.i.d.
     # Gaussian of one fixed variance: a group of n has m ~ ms chi^2_n / n), `SCALED_ROWS` (the same given the input
-    # row of a linear map, of a variance that row's `GAUSSIAN_ROWS` mean square scales), or a frozenset of dims over
-    # whose groups m is fixed (a normalised or one-hot row); None: not derived
+    # row of a linear map, of a variance that row's `GAUSSIAN_ROWS` mean square scales), a `GaussianProduct`, or a
+    # frozenset of dims over whose groups m is fixed (a normalised or one-hot row); None: not derived
     row: object = field(default=None, compare=False, repr=False)
     # forward tensors only: the degrees of freedom of a normalisation over Gaussian rows it is (or is read from
     # entrywise): each entry a coordinate of a uniform direction times its length, not Gaussian; None: not marked. A

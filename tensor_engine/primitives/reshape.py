@@ -628,7 +628,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
         from .. import lost
         from ..along import rounded, structured
-        from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
+        from ..step_constants import StepRule, gaussian_factors, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
@@ -739,7 +739,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
                             structured=True, fixed_directions=same_layout or order is not None,
                             along=forward_along, value=value, energy_scale=1.0 if kept is None and not moved else None,
-                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS
+                            row=source.row if gaussian_factors(source) is not None
                             and (blocks is None or forward_along is not None) else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:

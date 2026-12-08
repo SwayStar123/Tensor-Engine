@@ -78,8 +78,8 @@ def _streamed(op, xs) -> bool:
 
 def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, scale: float):
     """A weighted read of fixed rows with independent growing coordinates."""
-    from ..step_constants import (Stat, _correlation, fixed_values, has_zero_rows, inherited_atoms, product_stat,
-                                  scaled, shared_factor_of, summed_gradient, varies)
+    from ..step_constants import (Stat, _correlation, fixed_values, gaussian_factors, has_zero_rows, inherited_atoms,
+                                  product_stat, scaled, shared_factor_of, summed_gradient, varies)
     from ..use_kernels import Uses
     weights_tensor, values_tensor = operands
     over, targets = sc.ctx.numel(source_axes), sc.ctx.numel(target_axes)
@@ -105,8 +105,13 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
     def correlation(a, b):
         return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / energy if energy > 0 else np.zeros_like(a)
     single = over == 1 and targets == 1
-    out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
-               abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
+    # copies of one value read by weights fixed across uses: each target is that value times a constant, its law kept
+    copies = (identical_axes(x.along, source_axes, sc.ctx) == frozenset(range(len(source_axes)))
+              and not (varies(w) or w.gated))
+    rms = abs(scale) * w.rms * x.rms * math.sqrt(ms)
+    out = Stat(rms, row=x.row if copies and gaussian_factors(x) else None,
+               abs_mean=abs(scale) * w.abs * x.abs if single else rms * x.abs / x.rms if copies and x.rms else None,
+               kurt=w.kurt * x.kurt if single else x.kurt if copies else 3.0,
                uses=Uses(*(_correlation(correlation(a, b), len(parts)) for a, b in zip(vw, vx))),
                along=replace(along, mean=along.mean * math.copysign(1.0, scale)),
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),
@@ -634,7 +639,7 @@ class Mix(BaseValue, Primitive):
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                             structured=True, fixed_directions=True, along=out.along, gated=out.gated, atom=out.atom,
-                            row_atom=out.row_atom, random_gram=xs[1].random_gram)
+                            row_atom=out.row_atom, random_gram=xs[1].random_gram, row=out.row)
         if op.attrs["targets"]:
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs

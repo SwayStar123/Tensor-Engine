@@ -1042,3 +1042,18 @@ def test_a_norm_over_a_per_token_gated_sum_reads_chi2_per_latent_draw(optimizer)
     measured = [measure_first_step(gated_sum(), optimizer, GATED_BASE, {}, batch=BATCH, seq=SEQ, seed=seed,
                                    derivation=derivation) for seed in GATED_SEEDS]
     check(predicted, measured, {name for name, _ in predicted.params}, CONTROL_BUDGET[optimizer])
+
+
+def test_a_products_normalised_statistics_match_their_closed_form_and_monte_carlo():
+    """`norm._product_statistics`: one factor gives chi^2's E 1/m = n/(n-2), kurtosis 3n/(n+2) and E|z|/m^1/2 = n^1/2
+    Gamma(n/2) / (pi^1/2 Gamma((n+1)/2)); two factors (z = a b) match 400k Monte Carlo rows within 4 standard errors."""
+    for n in (8, 32):
+        coordinate = math.exp(math.lgamma(n / 2) - math.lgamma((n + 1) / 2)) / math.sqrt(math.pi)
+        assert norm_module._product_statistics(1, n) == pytest.approx((n / (n - 2), 3 * n / (n + 2),
+                                                                       math.sqrt(n) * coordinate), rel=1e-9)
+    n, rows = 32, 400_000
+    z = np.random.default_rng(0).standard_normal((2, rows, n)).prod(axis=0)
+    m = (z ** 2).mean(axis=1)
+    for exact, sample in zip(norm_module._product_statistics(2, n),
+                             (1 / m, z[:, 0] ** 4 / m ** 2, np.abs(z[:, 0]) / np.sqrt(m))):
+        assert abs(exact - sample.mean()) <= 4 * sample.std() / math.sqrt(rows)

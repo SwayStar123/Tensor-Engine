@@ -178,7 +178,8 @@ class Mul(Primitive):
 
         from .. import lost
         from ..along import Along, elementwise_size, fixed_size, identical_axes, nonnegative, product
-        from ..step_constants import GAUSSIAN_ROWS, StepRule, product_stat, scaled, shared_factor_of
+        from ..step_constants import (GaussianProduct, StepRule, gaussian_factors, product_stat, scaled,
+                                      shared_factor_of)
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
@@ -227,11 +228,18 @@ class Mul(Primitive):
             return tuple(out)
         # E|ab| = E|a| E|b|
         rms = a.rms * b.rms * math.sqrt(mean_square)
-        # Gaussian rows times a realised constant (a latent draw's value) stay Gaussian rows of one variance
-        rows = any(x.row == GAUSSIAN_ROWS and o.value is not None and np.ptp(o.value) == 0
-                   for x, o in ((a, b), (b, a)))
+        # a row law times realised values (a latent draw's, the same along the growing dims) is kept, rescaled per
+        # fixed entry as `along` says (one constant keeps `GAUSSIAN_ROWS`); the product of independent factors' entries
+        # is a product of their Gaussians
+        factors = [gaussian_factors(x) for x in (a, b)]
+        row = None
+        for x, k, other in ((a, factors[0], b), (b, factors[1], a)):
+            if k and other.value is not None:
+                row = x.row if np.ptp(other.value) == 0 else GaussianProduct(k)
+        if row is None and None not in factors:
+            row = GaussianProduct(sum(factors))
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=along, rms=rms, row=GAUSSIAN_ROWS if rows else None)
+                        along=along, rms=rms, row=row)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")
