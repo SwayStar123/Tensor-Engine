@@ -8117,17 +8117,18 @@ def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
     copies, or neither identical nor mean-zero (`provenance.CopySum.bound`): an expand's `init_coherent` leaves it out,
     or a parameter use's broadcast mean is not read at init or below the derived Theta(1) (a use the loss ignores has a
     derived zero mean, none to leave out; a ray's carried mean, the derivation's own, `BroadcastMean.carried`). The
-    rules would read it below what is derived. As `_check_averages`."""
+    rules would read it below what is derived. A use's members' sum is read from its derivation alone
+    (``coherent_members``): no assumption reads it. As `_check_averages`."""
     means = dict(assumptions.broadcast_means or ())
     ignored = {name for name, mean in broadcast_parameter_means(graph) if mean.exponent is None} | {
         name for name, mean in means.items() if mean.carried}
-    if left := [c for c in copy_sums(graph) if (c.bound or c.identical) and (c.members or c.site not in ignored)
+    if left := [c for c in copy_sums(graph) if (c.bound or c.identical) and not c.members and c.site not in ignored
                 and not (reads_copies_coherent(graph, c, assumptions)
-                         and (c.members or c.site not in means or ONE.le(means[c.site].exponent)))]:
+                         and (c.site not in means or ONE.le(means[c.site].exponent)))]:
         why = left[0].bound or f"{left[0].site}: its copies are identical (nothing separates them)"
         raise CoherentCopySum(f"{why}; the assumptions leave it out or read it below Theta(1) (leave init_coherent / "
                               "broadcast_means None to read it coherent)",
-                              frozenset().union(*(copy_sum_readers(graph, c.site, c.members) for c in left)))
+                              frozenset().union(*(copy_sum_readers(graph, c.site) for c in left)))
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:

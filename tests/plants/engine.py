@@ -23,7 +23,7 @@ from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
-from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
+from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
@@ -188,6 +188,26 @@ def _copy_sums(resolved: bool):
     g = _copy_readout()
     return solve._check_copy_sums(g, solve.resolve_assumptions(g, Assumptions()) if resolved
                                   else Assumptions(init_coherent=()))
+
+
+def _identical_copies(site: str) -> Graph:
+    """Copies along a growing d (an expand's, or a bias's over dense x) averaged over d: identical."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if site == "expand":
+        copies = g.expand(g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1"), (d, f),
+                          "copies", new=(0,))
+    else:
+        copies = g.bias(g.input("x", (d, f), "dense"), "b", dims=(f,))
+    copies.layout = ("batch", ONE, d, f)
+    g.loss(g.linear(g.feature_reduce(copies, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _identical_sums(site: str, **given):
+    """`_check_copy_sums` on `_identical_copies`' resolved assumptions with ``given`` in their place."""
+    g = _identical_copies(site)
+    return solve._check_copy_sums(g, replace(solve.resolve_assumptions(g, Assumptions()), **given))
 
 
 def _incomparable_span() -> Graph:
@@ -383,8 +403,12 @@ SOLVE = {
               lambda: _coherent(_two_contracted, lambda g, y: (y, ("a",))), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
               lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
-    "tensor_engine.solve:_check_copy_sums": Plant(lambda: _copy_sums(False), lambda: _copy_sums(True),
-                                                  raises=DerivationError),
+    "tensor_engine.solve:_check_copy_sums": (
+        Plant(lambda: _copy_sums(False), lambda: _copy_sums(True), raises=CoherentCopySum),
+        Plant(lambda: _identical_sums("expand", init_coherent=()), lambda: _identical_sums("expand"),
+              raises=CoherentCopySum),
+        Plant(lambda: _identical_sums("bias", broadcast_means=(("b", BroadcastMean(Mono.of(width=-1))),)),
+              lambda: _identical_sums("bias"), raises=CoherentCopySum)),
     "tensor_engine.solve:_check_sign_positions": Plant(lambda: derive_for(_incomparable_span(), ADAM),
                                                        lambda: derive_for(_incomparable_span(), SGD),
                                                        raises=DerivationError),

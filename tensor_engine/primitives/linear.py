@@ -33,7 +33,7 @@ from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accum
                    sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .base import ForwardSum, forward_accumulation
 from .route import support_stated
-from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -183,13 +183,11 @@ REFRESHED = ("coherent_members", "common_part", "span_rank", "incomparable")    
 
 
 def refresh_use_attrs(graph: Graph) -> None:
-    """Each matrix use's attributes derived from the graph, from the sums over copies read coherent (identical, or a
-    bound: `provenance.copy_sums`): ``coherent_members`` on a use whose members' input-gradient sum is read so
-    (`grouped.BROADCAST_BACKWARD`); a linear use's P_eff without the growing prefix axes its weight gradient sums so
-    (they add as one position: ``common_part``, `COMMON_PART_POSITIONS`), capped by `span_rank` (``span_rank``,
-    `SPAN_RANK_POSITIONS`; ``incomparable``: a min that is no one power, `solve._check_sign_positions`). The builder's
-    P_eff is kept in ``builder_positions`` and restored first. Run by `solve.derive` and `solve.evaluate` (as
-    `route.refresh_routed_support`)."""
+    """The use attributes the copy sums read coherent (`provenance.copy_sums`) set: ``coherent_members``
+    (`grouped.BROADCAST_BACKWARD`); a linear use's P_eff (its builder's counts its prefix) with each coherent growing
+    prefix axis one position (``common_part``), capped by `span_rank` (``span_rank``; ``incomparable``,
+    `solve._check_sign_positions`), the builder's kept in ``builder_positions``. Run by `solve.derive` and
+    `solve.evaluate`."""
     sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
     coherent = {c.site: c.over for c in sums if not c.members}
     members = {c.site for c in sums if c.members}
@@ -238,16 +236,19 @@ def span_rank(op, prefix: list[int], fan_in: list[int]) -> Mono | None:
     is no smaller than the use's fan-in."""
     from . import of            # cycle: the registry imports this module
     x = op.inputs[0]
-    while (p := x.producer) is not None and not of(p).applies_matrix(p):
-        if not of(p).keeps_span:
+    try:
+        while (p := x.producer) is not None and not of(p).applies_matrix(p):
+            if not of(p).keeps_span:
+                return None
+            linked = linked_slots(p, of(p).axis_links(p))
+            if any(s[0] not in ("in", "out") for k in prefix for s in linked.get(("out", k), ())):
+                return None     # a parameter (or its slice) indexing a prefix axis maps each coordinate apart
+            x = p.inputs[0]
+        if p is None or p.param is None or len(p.inputs) != 1:
             return None
         linked = linked_slots(p, of(p).axis_links(p))
-        if any(s[0] not in ("in", "out") for k in prefix for s in linked.get(("out", k), ())):
-            return None     # a parameter (or its slice) indexing a prefix axis maps each coordinate apart
-        x = p.inputs[0]
-    if p is None or p.param is None or len(p.inputs) != 1:
+    except UnlinkedAxes:        # the vectors' links are not derived: no span read, no cap
         return None
-    linked = linked_slots(p, of(p).axis_links(p))
     sides = [{s[0] for s in linked.get(("out", k), [("param",)])} for k in range(len(p.output.dims))]
     carried = {k for k, side in enumerate(sides) if "param" not in side}
     blocks = total_size(tuple(p.output.dims[k] for k, side in enumerate(sides) if {"param", "in"} <= side))

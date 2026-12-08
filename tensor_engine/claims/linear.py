@@ -365,8 +365,9 @@ GROUPED_MEMBER_SUM = Claim(
                "in each member's weight): E[dx_j^2] = G^2 m^2 + sum_c E[xi_c^2], as for any sum over copies "
                "(`broadcast_backward_sum`). The exponent reading takes the members' terms at one scale N^member "
                "(`linear_backward_random` with a member's fan-out): max(members + member, members/2 + member), "
-               "the first where the members' sum is read coherent (identical, or an upper bound: "
-               "`provenance.copy_sums`), else the CLT sum of mean-zero terms (each odd in its member's own draw)."),
+               "the first where the members' sum is read coherent (`provenance.copy_sums`: an upper bound, by "
+               "Cauchy-Schwarz, where the terms are not uncorrelated, identical members included, which the identity "
+               "does not cover), else the CLT sum of mean-zero terms (each odd in its member's own draw)."),
     terms=((("members", F(1)), ("mean", F(1))), (("members", F(1, 2)), ("noise", F(1)))),
     counts=("members",),
     terms_kind="identity",
