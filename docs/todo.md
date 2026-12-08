@@ -733,6 +733,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Muon: the momentum history's directions beyond one gradient.** Derive in the engine's spectrum theory when they
+  fall below the polar edge (O(lr) span move?), replacing `test_tp_grouped._beyond_one_gradient`'s lr-bound assumption.
+- **TP limit: the mHC head pre-gate's step-1 gradient.** Finite width has it (r^-1) in every seed; the limit agrees,
+  zeroes or refuses it by draw (`known_misses` "tp limit hyper residual"). Diagnose and decide it in every draw.
+- **TP limit: a normalised output's series RMS.** `ln_f`'s limit RMS sits above its finite 1 by O(r^-2)
+  (`known_misses` "tp limit expand over"); diagnose (truncated series' top order squared?) and fix the comparison.
 - **Rescue queue: unlanded PRs, triaged 2026-12-07.** Port by hand; plans and master-failing tests in PR #634's body.
   Soundness first:
   - #301: grown check for independence and symmetric-input reads.
@@ -749,7 +755,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #320: clamped L2 first step, per-use refusals.
   - #347: mHC lost directions, after #320.
   - #317: latent interval.
-  - #335: limit-test tolerance on `tests/bands.py`.
   - cl-revive-203: Muon Frobenius bound.
   - cl-revive-232: research Lean, read by no rule.
 
