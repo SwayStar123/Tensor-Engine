@@ -4,11 +4,16 @@ and nothing is left to cite)."""
 
 import ast
 import re
+import subprocess
+from pathlib import Path
+
 import pytest
+
 from tests import known_misses
 from tools import release_tree
 
 
+ROOT = Path(__file__).resolve().parents[1]
 RULES = release_tree.private()
 EXCLUDE = RULES.EXCLUDE if RULES else ()
 
@@ -18,11 +23,27 @@ def head():
     return release_tree.head_files()
 
 
+@pytest.fixture(scope="module")
+def export(head):
+    """The public tree's texts: here the export, in the exported tree itself."""
+    files = release_tree.export(head, RULES) if RULES else head
+    return {path: data for path, (_, data) in files.items()}
+
+
 def test_the_manifest_lists_files_of_head_once_each_and_none_excluded(head):
     paths = head[release_tree.MANIFEST][1].decode("utf-8").split()
     assert paths == sorted(set(paths))
     assert set(paths) <= set(head), "the manifest lists a file HEAD does not hold"
     assert not [path for path in paths if path.startswith(EXCLUDE)]
+
+
+def test_every_file_of_head_is_listed_or_excluded(head, export):
+    assert {"LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", "pyproject.toml", "tools/release_tree.py",
+            release_tree.MANIFEST} <= set(export)
+    assert release_tree.unreviewed(head, EXCLUDE) == []
+    ignored = subprocess.run(["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, capture_output=True,
+                             text=True, check=True).stdout.split()
+    assert not set(ignored) & set(export), "a tracked file the .gitignore ignores is exported"
 
 
 def _repository_paths(source: str) -> set[str]:
