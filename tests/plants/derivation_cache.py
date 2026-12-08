@@ -1,21 +1,35 @@
-"""The derivation cache's acceptance-gate plants (`tensor_engine.manifest`): each changes one thing a recorded derive
-depends on, beside a clean case that matches. A manifest is recorded here, in this process, from a real derive; a
-changed file or library is a copy of the real one, relocated in the manifest so the repository is never touched."""
+"""The derivation cache's plants (`tensor_engine.manifest`, `derivation_cache`, `encoding`, `fingerprint`). The
+acceptance gate's each change one thing a recorded derive depends on, beside a clean case that matches: a manifest is
+recorded here, in this process, from a real derive; a changed file or library is a copy of the real one, relocated in
+the manifest so the repository is never touched. The rest refuse a real input (a corrupt store entry, an unknown tag,
+a numpy array of objects, a replaced mapped library) beside the same call on a valid one."""
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import functools
+import hashlib
+import importlib.util
 import io
 import os
 import shutil
+import socket
+import sys
 import tempfile
+import types
+from fractions import Fraction
 from unittest import mock
 
-from tensor_engine import derive_for, exponents, manifest
-from tensor_engine.fingerprint import Fingerprint
+import _ctypes
+import numpy
+
+from tensor_engine.activations import Float32Contraction
+from tensor_engine import derivation_cache, derive_for, encoding, exponents, fingerprint, manifest
+from tensor_engine.encoding import Unencodable, changes, decode, encode, snapshot
+from tensor_engine.fingerprint import Fingerprint, Unhashable
 from tensor_engine.model_zoo.models import mlp
 from tests.derivation_grid import OPTIMIZERS
-from tests.plants import Plant
+from tests.plants import Plant, guards
 
 ENGINE_ROOT = os.path.dirname(manifest.ENGINE_DIR)
 
@@ -140,6 +154,167 @@ def _gate(check) -> Plant:
     return Plant(lambda: check(True), lambda: check(False))
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# the store, the encoding, the fingerprint
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _stored(how: str | None) -> list:
+    """The entries of a store holding one entry, damaged ``how``: renamed (its name no longer its digest) or junk (a
+    file without the magic, named by its digest)."""
+    with tempfile.TemporaryDirectory() as root:
+        store = derivation_cache.Store(root)
+        store.put("k", {}, b"", b"")
+        folder = os.path.join(root, "k")
+        (name,) = os.listdir(folder)
+        if how == "renamed":
+            os.rename(os.path.join(folder, name), os.path.join(folder, "0" * 64))
+        elif how == "junk":
+            os.remove(os.path.join(folder, name))
+            junk = b"not an entry"
+            with open(os.path.join(folder, hashlib.sha256(junk).hexdigest()), "wb") as f:
+                f.write(junk)
+        return list(store.entries("k"))
+
+
+def _entered(how: str | None) -> tuple:
+    """`derivation_cache._entry` of a derive of ``inputs`` returning a dict, with an engine global ``moved`` or the
+    inputs' pristine encoding ``forged`` (of other inputs)."""
+    inputs = (None, (("x", [1, 2]),))
+    pre = Fingerprint().add(inputs)
+    pristine = encode((None, (("x", [3]),)) if how == "forged" else inputs, Fingerprint())
+    bindings = derivation_cache._globals()
+    if how == "moved":
+        bindings["tensor_engine.derivation_cache.ENGINE"] = 0
+    return derivation_cache._entry(manifest.Recorder(), inputs, pre, snapshot(pre), pristine, bindings, {"y": 1})
+
+
+def _replayed(forged: bool) -> dict:
+    """`derivation_cache._replay` of a derive that changed nothing, against a header whose inputs digest is wrong
+    when ``forged``."""
+    inputs = [1, 2]
+    pre = Fingerprint().add(inputs)
+    header = {"inputs": "0" * 64 if forged else pre.digest().hex()}
+    return derivation_cache._replay(inputs, pre, header, encode(changes(pre, snapshot(pre)), pre),
+                                    encode({"y": 1}, pre))
+
+
+def _engine_class(name: str, **members) -> type:
+    """A class that names an engine module and ``name`` there: not the engine's own."""
+    return type(name, (), {"__module__": "tensor_engine.derivation_cache"} | members)
+
+
+class _Foreign:
+    pass
+
+
+class _Held(property):      # a C base's state no fingerprint reads
+    pass
+
+
+_VALID = (["a", 1], {"k": 1.5}, derivation_cache.Store)
+_SELF_HOLDING = ([],)
+_SELF_HOLDING[0].append(_SELF_HOLDING)
+
+
+def _written(value) -> bytes:
+    return encode(value, Fingerprint())
+
+
+def _memo_written() -> bytes:
+    """A memo that is not a container (the memo is dropped again)."""
+    held = fingerprint.memo(types.SimpleNamespace())
+    try:
+        return _written(held)
+    finally:
+        del fingerprint._MEMOS[id(held)]
+
+
+def _write_plant(fault) -> Plant:
+    return Plant(fault, lambda: _written(_VALID), raises=Unencodable)
+
+
+@contextlib.contextmanager
+def _mapped_copy():
+    """A copy of a small shared object, loaded: its path and the inode its mapping holds."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.realpath(os.path.join(folder, "copy.so"))
+        shutil.copyfile(importlib.util.find_spec("zlib").origin, path)
+        library = ctypes.CDLL(path)
+        try:
+            yield path, manifest._mapped()[path]
+        finally:
+            _ctypes.dlclose(library._handle)
+
+
+def _library(how: str | None) -> str:
+    """`manifest.library_digest` of a mapped copy, ``replaced`` or ``deleted`` on disk since."""
+    with _mapped_copy() as (path, inode):
+        if how == "replaced":
+            shutil.copyfile(path, path + ".new")
+            os.replace(path + ".new", path)
+        elif how == "deleted":
+            os.remove(path)
+            path = next(mapped for mapped in manifest._mapped() if mapped.startswith(path))
+        return manifest.library_digest(path, inode)
+
+
+def _file(how: str | None) -> str:
+    """`manifest.file_digest` of a file, a path through it (not a directory), or a socket (not readable)."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "file")
+        if how == "socket":
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.bind(path)
+                return manifest.file_digest(path)
+        with open(path, "w") as f:
+            f.write("content")
+        return manifest.file_digest(os.path.join(path, "inside") if how == "through" else path)
+
+
+def _tools(taken: bool) -> int:
+    """`manifest._tool` with every tool id it may use held by another tool (released again) when ``taken``."""
+    held = []
+    try:
+        if taken:
+            for tool in manifest._TOOLS:
+                if sys.monitoring.get_tool(tool) == "derivation cache":
+                    sys.monitoring.free_tool_id(tool)
+                if sys.monitoring.get_tool(tool) is None:
+                    sys.monitoring.use_tool_id(tool, "plant")
+                    held.append(tool)
+        return manifest._tool()
+    finally:
+        for tool in held:
+            sys.monitoring.free_tool_id(tool)
+
+
+def _nested(change: bool) -> None:
+    with manifest.recording():
+        if change:
+            with manifest.recording():
+                pass
+
+
+def _recorder(how: str | None) -> dict:
+    """`manifest.manifest` of a recorder that ``broken`` or read a file it ``wrote``."""
+    recorder = manifest.Recorder()
+    if how == "broken":
+        recorder.broken = "a file descriptor was opened (its file is unknown)"
+    elif how == "wrote":
+        recorder.read[__file__] = recorder.written[__file__] = None
+    return manifest.manifest(recorder, Fingerprint(), {})
+
+
+def _owners(code) -> list:
+    return manifest._generated_owners([code])
+
+
+def _compiled_outside_a_class():
+    scope: dict = {}
+    exec("def f(): pass", scope)
+    return scope["f"].__code__
+
+
 PLANTS = {
     "tensor_engine.manifest:stale": tuple(map(_gate, (
         _data_file, _core_library, _environ, _seed, _blas_threads, functools.partial(_native, "MKL_CBWR"),
@@ -147,4 +322,50 @@ PLANTS = {
     "tensor_engine.manifest:off_reason": (_gate(_unreadable_maps), _gate(_unpinned_seed)),
     "tensor_engine.manifest:_deep": Plant(lambda: _unhashable(True), lambda: _unhashable(False),
                                           raises=manifest.Unhashable),
+    "tensor_engine.manifest:_stale": _gate(_seed),
+    "tensor_engine.derivation_cache:Store.entries": (
+        Plant(lambda: _stored("renamed"), lambda: _stored(None), raises=RuntimeError),
+        Plant(lambda: _stored("junk"), lambda: _stored(None), raises=RuntimeError)),
+    "tensor_engine.derivation_cache:_entry": (
+        Plant(lambda: _entered("moved"), lambda: _entered(None), raises=Unhashable),
+        Plant(lambda: _entered("forged"), lambda: _entered(None), raises=Unencodable)),
+    "tensor_engine.derivation_cache:_replay": Plant(lambda: _replayed(True), lambda: _replayed(False),
+                                                    raises=RuntimeError),
+    "tensor_engine.encoding:_Reader._value": Plant(lambda: decode(b"Z\x00", Fingerprint()),
+                                                   lambda: decode(_written(_VALID), Fingerprint()),
+                                                   raises=Unencodable),
+    "tensor_engine.encoding:_Writer._one": tuple(map(_write_plant, (
+        lambda: _written(object()), lambda: _written(_SELF_HOLDING), _memo_written, lambda: _written(_Foreign()),
+        lambda: _written(_engine_class("Single", __reduce__=lambda self: "ENGINE")())))),
+    "tensor_engine.encoding:_by_name": Plant(lambda: encoding._by_name(_engine_class("Store")),
+                                             lambda: encoding._by_name(derivation_cache.Store), raises=Unencodable),
+    "tensor_engine.encoding:_global": guards(
+        encoding._global, ("tensor_engine.derivation_cache:Store",),
+        [("os:path",), ("tensor_engine.derivation_cache:Nope",)], raises=Unencodable),
+    "tensor_engine.encoding:_resolved": guards(
+        encoding._resolved, ("tensor_engine.derivation_cache:Store",), [("tensor_engine.derivation_cache:ENGINE",)],
+        raises=Unencodable),
+    "tensor_engine.fingerprint:Fingerprint._numpy": Plant(
+        lambda: Fingerprint().add(numpy.array([object()], dtype=object)), lambda: Fingerprint().add(numpy.zeros(2)),
+        raises=Unhashable),
+    "tensor_engine.fingerprint:instance_state": guards(
+        fingerprint.instance_state, (_Foreign(), _Foreign),
+        [(io.BytesIO(), io.BytesIO), (object(), object), (_Held(), _Held)], raises=Unhashable),
+    "tensor_engine.manifest:_class_digest": guards(
+        manifest._class_digest, (Fingerprint,), [(_engine_class("Nameless"),)], raises=Unhashable),
+    "tensor_engine.manifest:_generated_owners": Plant(
+        lambda: _owners(_compiled_outside_a_class()), lambda: _owners(Float32Contraction.__init__.__code__),
+        raises=Unhashable),
+    "tensor_engine.manifest:_manifest": (
+        Plant(lambda: _recorder("broken"), lambda: _recorder(None), raises=Unhashable),
+        Plant(lambda: _recorder("wrote"), lambda: _recorder(None), raises=Unhashable)),
+    "tensor_engine.manifest:_tool": Plant(lambda: _tools(True), lambda: _tools(False), raises=RuntimeError),
+    "tensor_engine.manifest:file_digest": (
+        Plant(lambda: _file("through"), lambda: _file(None), raises=Unhashable),
+        Plant(lambda: _file("socket"), lambda: _file(None), raises=Unhashable)),
+    "tensor_engine.manifest:library_digest": (
+        Plant(lambda: _library("deleted"), lambda: _library(None), raises=Unhashable),
+        Plant(lambda: _library("replaced"), lambda: _library(None), raises=Unhashable)),
+    "tensor_engine.manifest:recording": Plant(lambda: _nested(True), lambda: _nested(False), raises=RuntimeError),
 }
+NOT_CHECKS = {"tensor_engine.derivation_cache:location": "the store directory, or None when the cache is off"}
