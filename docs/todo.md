@@ -693,8 +693,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   80 % of Kimi hyperp, no two rays' `Graph.along` copies equal: a cross-ray memo needs each rule's graph reads
   recorded), HiGHS (18 % of DeepSeek, cold by design), the replica trace (~10 s a shard, its graph does not pickle).
   Derivation cache (2026-12-08): left are eviction; the shared store's key pair and CI writer (`python -m
-  tools.derivation_store keygen`); the stale check (~0.5 s a hit in a fresh process, most of a small model's hit);
-  a replay with the compiled core (87 of the 142 window commits did not revert cleanly).
+  tools.derivation_store keygen`; lookup stays local); the stale check, which re-walks the content of every namespace
+  the derive read on each hit (~0.5 s in any process, a warm small fresh derive ~0.2 s; a memo needs each value proved
+  deeply immutable); recording (a cold small derive ~1.8 s, mostly the manifest's content and file digests).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).

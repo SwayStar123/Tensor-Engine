@@ -30,6 +30,7 @@ import collections.abc
 import contextlib
 import contextvars
 import ctypes
+import functools
 import hashlib
 import importlib
 import importlib.machinery
@@ -261,8 +262,9 @@ def file_digest(path: str) -> str:
     return found[0]
 
 
+@functools.cache
 def _roots() -> list[tuple[str, str]]:
-    """Directories a portable path is written relative to, longest first."""
+    """Directories a portable path is written relative to, longest first (fixed for the process)."""
     roots = {"engine": os.path.dirname(ENGINE_DIR), "prefix": sys.prefix, "base": sys.base_prefix}
     return sorted(((label, os.path.realpath(path) + os.sep) for label, path in roots.items()),
                   key=lambda root: -len(root[1]))
@@ -367,6 +369,11 @@ def _engine_classes() -> dict[str, type]:
     return _classes(name for name in list(sys.modules) if name.split(".")[0] == ENGINE)
 
 
+@functools.cache
+def _stdlib() -> tuple[str, ...]:
+    return tuple(os.path.realpath(sysconfig.get_path(kind)) + os.sep for kind in ("stdlib", "platstdlib"))
+
+
 def _installed(module: types.ModuleType) -> bool:
     """Whether ``module`` belongs to an installed package or the standard library (pinned by its version or the
     interpreter's), not to the engine or a source tree."""
@@ -376,8 +383,7 @@ def _installed(module: types.ModuleType) -> bool:
     if not isinstance(path, str):
         return True     # builtin or frozen
     path = os.path.realpath(path)
-    return "site-packages" in path.split(os.sep) or "dist-packages" in path.split(os.sep) or any(
-        path.startswith(os.path.realpath(sysconfig.get_path(kind)) + os.sep) for kind in ("stdlib", "platstdlib"))
+    return "site-packages" in path.split(os.sep) or "dist-packages" in path.split(os.sep) or path.startswith(_stdlib())
 
 
 def _shallow(value) -> str:
@@ -538,7 +544,7 @@ def _manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]
     # a module's bytecode cache is not read for content: the code it holds is the code channel's
     files = {path: None for path in [*recorder.read, *recorder.listed]
              if not (path.endswith(".pyc") and os.path.basename(os.path.dirname(path)) == "__pycache__")}
-    modules = _module_of_file()
+    modules, real = _module_of_file(), functools.cache(os.path.realpath)     # paths fixed while it is taken
     code, names, classes = {}, set(inputs.strings), dict(inputs.classes) | dict(outputs)
     # code compiled from a string run here (its compiler ran here too, so the string is a function of what is recorded)
     compiled = {n for c in recorder.codes if generated(c) and c.co_name == "<module>" for n in _nested(c)}
@@ -548,7 +554,7 @@ def _manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]
         if c.co_filename.startswith("<frozen") or generated(c):
             continue
         outer = c.co_qualname.split(".<locals>.")[0]
-        module = modules.get(os.path.realpath(c.co_filename))
+        module = modules.get(real(c.co_filename))
         function = None if module is None or outer == "<module>" else _resolve(module, outer)
         if function is None:
             files[os.path.abspath(c.co_filename)] = None
@@ -556,9 +562,9 @@ def _manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]
             code[f"{module}:{outer}"], strings, found = _function_digest(function)
             names |= strings
             classes.update(found)
-    by_file = {os.path.realpath(path): name for name, module in list(sys.modules.items())
+    by_file = {real(path): name for name, module in list(sys.modules.items())
                if isinstance(path := getattr(module, "__file__", None), str)}
-    ran = {by_file.get(os.path.realpath(c.co_filename)) for c in recorder.codes}
+    ran = {by_file.get(real(c.co_filename)) for c in recorder.codes}
     namespaces, entries = _namespaces(_engine_classes(), ran), {}
     pending = names
     while pending:
