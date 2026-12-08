@@ -6,7 +6,8 @@
    Lipschitz, so the laws agree: μ_K = law of `zG K θ*` ξ (`limLaw_eq_map_zG`). -/
 import Mathlib.MeasureTheory.Measure.HasOuterApproxClosed
 import TensorEngine.Proofs.Programs.Measurable.Master
-import TensorEngine.Proofs.ProgramsAS.Cor
+import TensorEngine.Proofs.Programs.General.RowCvp
+import TensorEngine.Proofs.Programs.Rate.Rank
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -64,7 +65,7 @@ theorem integral_limLaw_eq_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.Pseu
   exact eq_of_invSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n)
     (fun ε hε => (netsor_measurable_master_rate hφm hφb hψ.continuous.measurable
       (PolyBounded.of_pseudoLipschitz hψ) hε).invSqRate)
-    (fun ε hε => (ProgramsAS.netsor_general_master_as.{0} mat tr σ φ hφ K ψ L p hψ).1 ε hε)
+    (Rate.netsor_general_master_invSq mat tr σ hφ K hψ)
 
 /-- **μ_K is the law of Z = `zG K θ*` ξ** for pseudo-Lipschitz φ. -/
 theorem limLaw_eq_map_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) (K : ℕ) :
