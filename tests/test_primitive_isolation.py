@@ -8,9 +8,7 @@ from tests import primitive_leaks
 def test_a_leaked_instance_patch_is_reported_and_reset():
     act = primitives.PRIMITIVES["act"]
     before = primitive_leaks.snapshot()
-    patch = pytest.MonkeyPatch()
-    patch.setattr(act, "forward", act.forward)
-    patch.undo()
+    act.forward = act.forward
     assert primitive_leaks.restored(before) == ["act.forward"]
     assert "forward" not in vars(act)
 
