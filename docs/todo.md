@@ -682,6 +682,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `--write-file-times` train run; until then their split units are even-share guesses.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
+  Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against
+  distinct structure".
   Release conformance (lead ae65z5): the checker's symbolic work is now under half of a DeepSeek-V4.1 axis; module
   measurement leads (depth 2.3 h of 3.0 h, width 3.5 h of 3.9 h: class probes, the fused-reference float64 checks,
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
