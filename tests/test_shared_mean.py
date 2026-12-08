@@ -14,6 +14,7 @@ import torch
 from scipy.stats import t as student_t
 
 from tensor_engine import ADAM, Graph, parameterize
+from tensor_engine import provenance
 from tensor_engine.provenance import UNCORRELATED_COORDINATES, dilution_extent
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -102,3 +103,36 @@ def test_dilution_is_credited_only_where_every_summed_dim_grows_along_width_alon
     wide, mixed, other = g.dim("wide", width=1), g.dim("mixed", width=1, fx=1), g.dim("other", fx=1)
     assert dilution_extent((wide,)) == 1 and dilution_extent((wide, wide)) == 2
     assert dilution_extent((wide, mixed)) == dilution_extent((other,)) == 0
+
+
+def _rereads(c_size: dict, summed_by_s: bool) -> Graph:
+    """s = sum of Q(e) K(e), then out = sum over d of x s (K x), re-reading K through s's sum (as in test_lineage's
+    diluted mix), with one more summed dim c: in s's sum (`summed_reads` dilutes K by its extent) or in out's, beside
+    s's second width dim a that out keeps (`product_coherence`)."""
+    g = Graph()
+    d, h, c = g.dim("d", width=1), g.dim("h"), g.dim("c", **c_size)
+    x, e = g.input("x", d, encoding="dense"), g.act(g.input("z", d, encoding="dense"), "relu", name="e")
+    if summed_by_s:
+        k = g.linear(x, (d, c), "K")
+        s = g.mix(g.linear(e, (d, c, h), "Q"), g.linear(e, (d, c), "K_e", shared="K"), (d, c), "s")
+        w = g.mul(g.expand(x, (d, c, h), "x2", new=(1, 2)), g.expand(s, (d, c, h), "s2", new=(0, 1)), "w")
+        out = g.mix(w, k, d, "out")
+    else:
+        a = g.dim("a", width=1)
+        k = g.linear(x, (d, a), "K")
+        s = g.mix(g.linear(e, (d, a, h), "Q"), g.linear(e, (d, a), "K_e", shared="K"), (d, a), "s")
+        w = g.mul(g.expand(x, (d, c, a, h), "x2", new=(1, 2, 3)), g.expand(s, (d, c, a, h), "s2", new=(0, 1, 2)), "w")
+        out = g.mix(w, g.expand(k, (d, c, a), "k2", new=(1,)), (d, c), "out")
+    g.loss(g.linear(out, g.dim("logits"), "head"))
+    return g
+
+
+@pytest.mark.parametrize("summed_by_s", (True, False), ids=("summed_reads", "product_coherence"))
+def test_a_reread_through_a_sum_over_a_dim_growing_along_another_axis_is_not_diluted(summed_by_s):
+    """Each `dilution_extent` site alone: out reads K diluted (CLT, `DILUTED_READS`) where c grows along width alone,
+    and coherent along d (the conservative over-statement) where c also grows along fx."""
+    def read(c_size):
+        (verdict,) = [r for r in provenance.init_coherence(_rereads(c_size, summed_by_s)) if r.op == "out"]
+        return [dim.name for dim in verdict.diluted], "d" in {dim.name for dim in verdict.coherent}
+    assert read({"width": 1}) == (["d"], False)
+    assert read({"width": 1, "fx": 1}) == ([], True)

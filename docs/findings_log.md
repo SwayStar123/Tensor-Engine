@@ -19,8 +19,8 @@ fx^-1/2 and executes about 0, as does a feature sum of them; the zero-mean contr
 cross moments execute far past the null (t 31 to 60). Now `grows` reads every axis and a shared mean is stated.
 A feature roll kept its lineage in place, hiding y + roll(y)'s repeated source; a moving roll, pad or resize, and
 hyper_residual's mixing, now spread it. Sign flips certify what lineage cannot (port of #321): RoPE's rms-normed q, k
-and GQA's normed repeated keys execute at their null and state nothing; copies, head regroups and a clamped l2 norm
-stay stated.
+and GQA's normed repeated keys execute at their null and state only `finite init product moments`; copies, head
+regroups and a clamped l2 norm stay stated.
 
 Open, on master too: a tied W^T W h over f ~ fx derives fx^-1/2 and executes slope -0.01 (fx 64 -> 256); its Z-dot
 part, f/d of the CLT part, grows when f and d grow along different axes.

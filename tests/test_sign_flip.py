@@ -20,7 +20,7 @@ from torch import nn
 from tensor_engine import ADAM, Graph, measurable
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
-from tensor_engine.provenance import UNCORRELATED_COORDINATES
+from tensor_engine.provenance import FINITE_PRODUCT_MOMENTS, UNCORRELATED_COORDINATES, correlated_operands
 from tensor_engine.solve import derive_for
 from tests.test_measurable import Experiment, build
 
@@ -86,6 +86,16 @@ def _layer_rope(g, x, c, D):
     return g.rope(y, f"{c}_rope", over=D["r"])
 
 
+def _rms_rope(g, x, c, D):
+    """A map's rows RMS-normed over r, then rotated: each coordinate reads a pair of entries, which flips certify."""
+    return g.rope(_rms(g, x, c, D), f"{c}_rope", over=D["r"])
+
+
+def _rms(g, x, c, D):
+    """A map's rows RMS-normed over r: zero-mean coordinates, each reading its own entry."""
+    return g.norm(g.linear(x, (D["heads"], D["r"]), f"W_{c}"), f"{c}_n", gain=False, over=(D["r"],))
+
+
 class RolledAttention(nn.Module):
     """Attention whose q and k views add a copy of themselves rolled by one along the head dim."""
     def __init__(self, width: int):
@@ -132,3 +142,14 @@ def test_correlated_operands_are_stated(name):
     assert not _certified(graph) and _states(graph), name
     largest, threshold = _largest_t(graph, sizes)
     assert largest > threshold, (name, largest, threshold)
+
+
+@pytest.mark.parametrize(("operand", "stated"), [(_rms_rope, [FINITE_PRODUCT_MOMENTS]), (_rms, []),
+                                                 (_layer_rope, [UNCORRELATED_COORDINATES])],
+                         ids=["certified-repeated", "zero-mean-unrepeated", "uncertified"])
+def test_a_certificate_is_stated_on_finite_moments_only_where_it_discharges_a_repeat_or_shared_mean(operand, stated):
+    """`_correlated_operands`: a flip certifying operands that read repeated entries states `FINITE_PRODUCT_MOMENTS`
+    in place of `UNCORRELATED_COORDINATES`; certified zero-mean operands reading their own entries need neither."""
+    graph = _scores(operand)
+    assert _certified(graph) == (operand is not _layer_rope)
+    assert [s.name for s in correlated_operands(graph)[1]] == [s.name for s in stated]
