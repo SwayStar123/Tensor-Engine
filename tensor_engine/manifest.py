@@ -22,11 +22,13 @@ A recorded item must match now; an item present now but absent then (a module or
 assumed, and tested only by the acceptance gate: the derive path does not branch on what the process has loaded or on
 a file's existence alone (``os.stat`` has no audit event); it orders nothing by address and reads no clock; it reads
 ``os.environ`` through ``os``, not a reference taken before; it reaches module attributes by names its code holds, not
-names built at run time; it changes no state outside the engine (numpy's RNG, ``warnings`` filters)."""
+names built at run time; it changes no state outside the engine (numpy's RNG, ``warnings`` filters); an installed
+package's state is its version's (read by reference: its context variables, such as numpy's error state, by type)."""
 from __future__ import annotations
 
 import collections.abc
 import contextlib
+import contextvars
 import ctypes
 import hashlib
 import importlib
@@ -419,11 +421,19 @@ def _entries(namespace: dict, keys: list[str], deep: bool, ns: str) -> dict[str,
     found = {}
     for key in keys:
         if deep:
-            f = _deep(Fingerprint(), namespace[key], f"{ns}.{key}")
+            f = _deep(Fingerprint(), _read(namespace[key], ns), f"{ns}.{key}")
             found[key] = (_hex(f.digest()), f.strings, f.classes)
         else:
             found[key] = (_shallow(namespace[key]), set(), {})
     return found
+
+
+def _read(value, ns: str):
+    """A namespace entry as read: an engine ``ContextVar`` by its name and its value's type, its value being a key
+    input (`derivation_cache._ambient`)."""
+    if type(value) is not contextvars.ContextVar or ns.split(".")[0] != ENGINE:
+        return value
+    return ("contextvar", value.name, reference(type(value.get(None))))
 
 
 def _deep(f: Fingerprint, value, where: str) -> Fingerprint:
@@ -438,7 +448,7 @@ def _content(namespace: dict, keys: list[str], deep: bool, ns: str) -> str:
     f = Fingerprint()
     for key in keys:
         f.add(key)
-        _deep(f, namespace[key], f"{ns}.{key}") if deep else f.add(_shallow(namespace[key]))
+        _deep(f, _read(namespace[key], ns), f"{ns}.{key}") if deep else f.add(_shallow(namespace[key]))
     return _hex(f.digest())
 
 

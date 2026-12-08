@@ -183,10 +183,10 @@ class Fingerprint:
         elif isinstance(value, enum.Enum) or _member(value, t):
             self._put(b"enum", f"{reference(t)}.{value.name}".encode())
             self.classes[t] = None
-        elif t is ContextVar:     # set or not, and to what type: its value is an input (`derivation_cache._ambient`)
+        elif t is ContextVar:     # its value here; a memo it holds reads as unset (made lazily, it never changes a result)
             self._put(b"contextvar", value.name.encode())
             current = value.get(_MISSING)
-            return ["<unset>" if current is _MISSING or id(current) in _MEMOS else reference(type(current))]
+            return ["<unset>" if current is _MISSING or id(current) in _MEMOS else current]
         elif isinstance(value, _LOCKS):
             self._put(b"lock")
         elif isinstance(value, _TYPING) or t.__module__ == "typing":

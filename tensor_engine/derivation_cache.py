@@ -162,15 +162,16 @@ def _globals() -> dict:
 
 
 def _ambient() -> tuple:
-    """Each engine ``ContextVar`` set here, with its value (a memo left out): a derive reads it, and writes into it
-    (an enclosing log of claims read), as it does its arguments."""
+    """Each engine module's ``ContextVar`` set in this context, with its value (a memo left out), by name: a derive
+    reads it, and writes into it (an enclosing log of claims read), as it does its arguments."""
+    context = contextvars.copy_context()
     found = []
     for name, module in list(sys.modules.items()):
         if name.split(".")[0] == ENGINE and isinstance(module, types.ModuleType):
-            found += [(f"{name}.{key}", held) for key, value in list(vars(module).items())
-                      if type(value) is contextvars.ContextVar and (held := value.get(None)) is not None
-                      and id(held) not in _MEMOS]
-    return tuple(found)
+            found += [(f"{name}.{key}", context[value]) for key, value in list(vars(module).items())
+                      if type(value) is contextvars.ContextVar and value in context
+                      and id(context[value]) not in _MEMOS]
+    return tuple(sorted(found, key=lambda entry: entry[0]))
 
 
 def call(function, *args, **kwargs):

@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tensor_engine import derivation_cache, derive_for, exponents, manifest
-from tensor_engine.claims.core import claims_computed
+from tensor_engine.claims.core import claims_computed, claims_used
 from tensor_engine.encoding import canonical
 from tensor_engine.fingerprint import _MEMOS, MemoDict, memo
 from tensor_engine.model_zoo.models import mlp
@@ -208,3 +208,12 @@ def test_an_engine_context_variable_without_content_is_stated_uncached(cached):
     finally:
         exponents._MESSAGE.reset(token)
     assert how.startswith("not cached")
+
+
+def test_an_enclosing_claims_used_log_is_extended_on_a_hit_as_on_a_fresh_derive(cached):
+    logs = []
+    for _ in range(2):
+        with claims_used() as used:
+            how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
+        logs.append((how, list(used)))
+    assert [how for how, _ in logs] == ["stored", "hit"] and logs[0][1] == logs[1][1] and logs[0][1]
