@@ -20,7 +20,7 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
          "TensorEngine.Rules.Protocol",
          # Lemma packages of the staged-program vector rate (task 136), awaiting their consumer.
          "TensorEngine.Proofs.Programs.OuterNG.Gluing", "TensorEngine.Proofs.Programs.OuterNG.Swap.OneDim",
-         "TensorEngine.Proofs.Programs.OuterNG.Swap.Potential", "TensorEngine.Proofs.Programs.OuterNG.Swap.Step",
+         "TensorEngine.Proofs.Programs.OuterNG.Swap.Potential", "TensorEngine.Proofs.Programs.OuterNG.Swap.Complete",
          "TensorEngine.Proofs.Programs.Univ.OpNormMoments"]
 
 # The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
