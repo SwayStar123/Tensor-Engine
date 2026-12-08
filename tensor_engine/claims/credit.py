@@ -154,7 +154,7 @@ BRIDGES = {
     'sde_moment_candidate': 'undeclared',
     'sde_step_diffusion': 'conditional',
     'sde_step_rms': 'rule',
-    'sde_steps': 'rule',
+    'sde_steps': 'conditional',
     'sde_transform_response': 'rule',
     'selected_rms': 'one-sided',
     'sgd_momentum': 'rule',
