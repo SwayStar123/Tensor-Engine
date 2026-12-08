@@ -4,9 +4,7 @@
    potential lemma of Lai–Wei 1982 and Abbasi-Yadkori–Pál–Szepesvári 2011; Fang–Koike–Su (arXiv:2609.11557, Thm 2.1)
    telescope the same log-determinant. -/
 import Mathlib.Algebra.Order.Star.Real
-import Mathlib.Analysis.Convex.SpecificFunctions.Basic
 import Mathlib.Analysis.Matrix.PosDef
-import Mathlib.LinearAlgebra.Matrix.SchurComplement
 
 open Matrix Finset
 
