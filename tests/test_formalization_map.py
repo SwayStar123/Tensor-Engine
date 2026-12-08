@@ -344,8 +344,8 @@ def test_every_lean_file_has_an_area():
 
 def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_bridged():
     from dataclasses import replace
-    from tensor_engine.claims import SDE_GRADIENT_NOISE
-    claim = replace(SDE_GRADIENT_NOISE, bounds=Bounds.EXACT)
+    from tensor_engine.claims import SDE_STEP_RMS
+    claim = replace(SDE_STEP_RMS, bounds=Bounds.EXACT)
     assert fm.claim_bridge(claim, "Schedules", set(), set(), total=NO_TOTAL) == ("cited", False)
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()[:1]}
     assert fm.claim_bridge(claim, "Schedules", set(), about_model, total=NO_TOTAL) == ("rule model", False)

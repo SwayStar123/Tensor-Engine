@@ -99,6 +99,8 @@ import TensorEngine.Rules.Claims.RouteNormalizer
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.RouteWeightsSplit
 import TensorEngine.Rules.Claims.RoutedEffectivePositions
+import TensorEngine.Rules.Claims.SelectBackwardScatter
+import TensorEngine.Rules.Claims.SelectForward
 import TensorEngine.Rules.Claims.SelectedRms
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
@@ -138,7 +140,7 @@ def concatForward : Expr :=
 
 /-- `primitives.concat.SLICE` -/
 def concatSlice : Expr :=
-  (.maxOf (.claim Claims.RESHAPE_FORWARD (.cons "x" (.var .grad) .nil) false))
+  (.maxOf (.claim Claims.SELECT_FORWARD (.cons "x" (.var .grad) .nil) false))
 
 /-- `primitives.delta_rule.QUERY` -/
 def deltaRuleQuery : Expr :=
@@ -712,9 +714,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `reshape` -/
 @[simp] def reshape : RuleSet where
-  forward := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false)
-  delta := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true)
-  backward := .inputs [(.ite (.le (.var .outputSize) (.var .inputSize)) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false) (.fail "{name}: the scatter backward needs an injective selection, but the output outgrows the input"))]
+  forward := (.ite (.flag .selectsEntries) (.claim Claims.SELECT_FORWARD (.cons "x" (.input 0) .nil) false) (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false))
+  delta := (.ite (.flag .selectsEntries) (.claim Claims.SELECT_FORWARD (.cons "x" (.change 0) .nil) true) (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true))
+  backward := .inputs [(.ite (.le (.var .outputSize) (.var .inputSize)) (.ite (.flag .selectsEntries) (.claim Claims.SELECT_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false)) (.fail "{name}: the scatter backward needs an injective selection, but the output outgrows the input"))]
   paramActivation := none
 
 /-- `residual` -/

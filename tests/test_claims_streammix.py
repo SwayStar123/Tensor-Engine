@@ -138,37 +138,26 @@ def test_weighted_sum_vjp_by_autograd():
     assert torch.allclose(w.grad, s * (g * x.detach()).sum(1))
 
 
-def test_sinkhorn_step_derivative():
+@pytest.mark.parametrize("eps", (0.0, 1e-2))
+def test_sinkhorn_step_derivative(eps):
+    """The bound holds at the shipped step x / (sum x + eps), whose sum is 1 - eps / (sum x + eps) <= 1, and the Stated
+    that decides the iterates' entries links the claim."""
+    from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
+    assert "sinkhorn_step_derivative" in BOUNDED_LOGITS.consequence
     torch.manual_seed(4)
     n = 6
     x = torch.rand(n, dtype=DT) + 0.1
     w = torch.randn(n, dtype=DT)
-    y = x / x.sum()
+    y = x / (x.sum() + eps)
+    assert y.sum() <= 1 and (eps == 0 or y.sum() < 1)
     want = y * (w - (y * w).sum())
     h = 1e-6
-    fd = ((x * (1 + h * w)) / (x * (1 + h * w)).sum() - (x * (1 - h * w)) / (x * (1 - h * w)).sum()) / (2 * h)
-    assert torch.allclose(fd, want, atol=1e-8)
+    step = lambda v: v / (v.sum() + eps)
+    fd = (step(x * (1 + h * w)) - step(x * (1 - h * w))) / (2 * h)
+    if eps == 0:
+        assert torch.allclose(fd, want, atol=1e-8)
     ymax = y.max().item()
     m = (y * w).sum()
-    assert (w - m).pow(2).sum() <= 2 * (1 + n * ymax) * w.pow(2).sum()
-    assert (y * (w - m)).pow(2).sum() <= ymax ** 2 * 2 * (1 + n * ymax) * w.pow(2).sum()
-
-
-def test_sinkhorn_step_derivative_covers_the_executed_sum_defect():
-    """The shipped step x / (sum x + eps) sums to 1 - eps / (sum x + eps) < 1: the claim's sum hypothesis must admit it,
-    and the Stated that decides the iterates' entries must link the claim."""
-    from tensor_engine.claims import CLAIMS as REGISTRY
-    from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
-    c = REGISTRY["sinkhorn_step_derivative"]
-    assert "∑ k, y k ≤ 1" in c.lean_identity
-    assert "sinkhorn_step_derivative" in BOUNDED_LOGITS.consequence
-    torch.manual_seed(5)
-    n, eps = 6, 1e-2
-    x = torch.rand(n, dtype=DT) + 0.1
-    w = torch.randn(n, dtype=DT)
-    y = x / (x.sum() + eps)
-    assert y.sum() < 1
-    ymax, m = y.max().item(), (y * w).sum()
     assert (w - m).pow(2).sum() <= 2 * (1 + n * ymax) * w.pow(2).sum()
     assert (y * (w - m)).pow(2).sum() <= ymax ** 2 * 2 * (1 + n * ymax) * w.pow(2).sum()
 

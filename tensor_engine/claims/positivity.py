@@ -893,7 +893,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('concat', 'backward', 'concat_forward', 0, role):
        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)'
        for role in ('in0: g', 'in0: g+x0-x1')},
-    **{('concat', 'backward', 'reshape_forward', 0, role):
+    **{('concat', 'backward', 'select_forward', 0, role):
        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established'
        for role in ('in0: g', 'in0: g+x0-x1')},
     # ----- contract -----
@@ -1246,6 +1246,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
+    ('reshape', 'forward', 'select_forward', 0, 'x0'): 'exact: given representative selection',
+    ('reshape', 'delta', 'select_forward', 0, 'dx0'): 'exact: given representative selection',
+    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact: given repeated selection',
     # ----- position reduce -----
     ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('position_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',

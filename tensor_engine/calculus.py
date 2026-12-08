@@ -47,10 +47,9 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS,
                      ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
-                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, ENTRY_FROBENIUS, FLAT_SINGULAR_VALUE,
-                     GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS,
-                     ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, ENTRY_FROBENIUS,
+                     FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE,
+                     KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
@@ -1651,7 +1650,8 @@ FLAT_SPECTRUM = Stated(
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
     "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
     "proved for calculus.Rotated.",
-    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
+    consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band",
+                 "spectral_entry_scale"),
     gradient_rank=True)
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
@@ -2760,7 +2760,8 @@ EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
     "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
     "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True)
+    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True,
+    consequence=("gram_eigenvalue", "kronecker_singular_map"))
 
 
 @dataclass(frozen=True)

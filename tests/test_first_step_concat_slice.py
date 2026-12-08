@@ -374,3 +374,29 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     torch.testing.assert_close(x.grad, expected)
     picked.producer.attrs["position_index"] = (1, [0, 2, 1])
     assert set(d.stated) - {REPEATED_SELECTION} == set(derive_for(graph, SGD).stated)    # nothing else moves
+
+
+def _selection_graph(**slice_args):
+    graph = Graph()
+    width, out = graph.dim("width", width=1), graph.dim("out")
+    h = graph.linear(graph.input("x", graph.dim("feats"), encoding="dense"), width, "W_in")
+    graph.loss(graph.linear(graph.slice(h, (width,), "picked", **slice_args), out, "W_out"))
+    return graph
+
+
+@pytest.mark.parametrize("slice_args, repeats", [
+    ({"select": {0: (Fraction(0), Fraction(1, 3))}}, False), ({"position_index": (1, [0, 2])}, False),
+    ({"position_index": (1, [0, 0])}, True), ({}, True)], ids=["range", "distinct", "repeated", "no index map"])
+def test_a_selection_states_that_its_kept_entries_are_representative(slice_args, repeats):
+    """A selection reads `select_forward` ([x], not the selected entries' own mean square): it states
+    `REPRESENTATIVE_SELECTION`, and `REPEATED_SELECTION` unless its index map takes each entry once (an unrecorded map
+    may repeat); a plain reshape states neither."""
+    from tensor_engine import derive_for
+    from tensor_engine.assumptions import REPEATED_SELECTION, REPRESENTATIVE_SELECTION
+    d = derive_for(_selection_graph(**slice_args), SGD)
+    assert REPRESENTATIVE_SELECTION in d.stated
+    assert (REPEATED_SELECTION in d.stated) is repeats
+    graph = Graph()
+    x = graph.input("x", graph.dim("feats"), encoding="dense")
+    graph.loss(graph.linear(graph.reshape(x, x.dims, "same"), graph.dim("out"), "W"))
+    assert {REPRESENTATIVE_SELECTION, REPEATED_SELECTION}.isdisjoint(derive_for(graph, SGD).stated)

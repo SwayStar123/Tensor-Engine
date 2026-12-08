@@ -113,6 +113,13 @@ NO_ISO_HORIZON_FAMILY = (
     "factors are derived on the family only (`TrainingScale.noise_dominated`)"
 )
 
+PER_SAMPLE_NOISE = Stated(
+    "independent per-sample noise",
+    "A minibatch gradient is the mean of B per-sample gradients whose noise parts are independent, mean zero and of "
+    "one second moment across the compared batch sizes (claims.SDE_GRADIENT_NOISE); packed or correlated samples "
+    "break it.",
+    consequence=("sde_gradient_noise", "sde_moment_candidate"),
+)
 AT_LEAST_ONE_STEP = Stated(
     "at least one full step",
     "The schedule reads K = D/B steps at every size it is applied at, so B <= D there (the executed ceil(D/B) is in "
@@ -1109,7 +1116,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if moment_error and off_family:
         moment_error = NO_ISO_HORIZON_FAMILY
     decided: list[Decided] = []
-    assumptions = [ISO_HORIZON, AT_LEAST_ONE_STEP, dominance,
+    assumptions = [ISO_HORIZON, AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE, dominance,
                    Stated("optimizer memory class",
                           f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
                           f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).")]

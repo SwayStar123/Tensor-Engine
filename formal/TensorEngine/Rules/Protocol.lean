@@ -76,8 +76,8 @@
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
-     nonpositive_input (bool: `act.nonpositive_read`).
-     floor_bound (bool: `primitives.base.floor_bound`).
+     nonpositive_input (bool: `act.nonpositive_read`),
+     floor_bound (bool: `primitives.base.floor_bound`), selects_entries (bool: a reshape's attrs["slice"], a selection).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -275,7 +275,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            memberValues := bool f "member_values", privateInput := bool f "private_input",
            selectsAll := bool f "selects_all",
            subgaussianInput := bool f "subgaussian_input", nonpositiveInput := bool f "nonpositive_input",
-           floorBound := bool f "floor_bound",
+           floorBound := bool f "floor_bound", selectsEntries := bool f "selects_entries",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
@@ -310,7 +310,7 @@ def flagOf : String → Except String Flag
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
-  | "floorBound" => pure .floorBound
+  | "floorBound" => pure .floorBound | "selectsEntries" => pure .selectsEntries
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String
