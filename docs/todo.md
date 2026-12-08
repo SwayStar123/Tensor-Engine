@@ -753,6 +753,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - cl-revive-203: Muon Frobenius bound.
   - cl-revive-232: research Lean, read by no rule.
 
+- **Symbolic explorer: invalid atlases above the default budget** (correctness; one graph so far). On the 2-block,
+  4-axis stack (`stack:2:distinct:width+depth+positions+ffn`, Adam; `probe/run.py` on `cl-derive-scaling-probe`),
+  `PARAMETRIC_REGION_BUDGET` 2048 returns "invalid explored symbolic atlas: region 0: active piece is not guarded
+  throughout the region" (inits floated: sampled instead), and 16384 raises it as `AtlasUncertified` for the held
+  family, failing the derivation. At 256 the budget runs out first and hides it. Fix `explore` and turn the repro
+  into a test.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
