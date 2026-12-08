@@ -686,14 +686,14 @@ One suite, one command, for every verification run (a change, a train, the relea
 16-vCPU box:
 
 ```bash
-CORPUS_BUILD_WORKERS=8 python -m pytest -n 14 --dist loadfile --basetemp=<dir>
+python -m pytest -n 14 --dist loadfile --basetemp=<dir>
 python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG   # also refreshes the time and memory tables
 python -m pytest                                                              # serial
 ```
 
-`CORPUS_BUILD_WORKERS` bounds the rulecheck corpus build inside a worker. The suite is CPU-bound. Shared builds (the
-rulecheck corpus, `rulecheck_corpus`) are session fixtures: the first reader builds through `tests/disk_cache.py`'s
-file lock, the others wait and read. `tests/derive_cache.py` computes each derivation once per run across workers.
+The suite is CPU-bound. Shared builds (the rulecheck corpus's eight shards, `rulecheck_corpus`) are session
+fixtures: the first reader builds through `tests/disk_cache.py`'s file lock, the others wait and read.
+`tests/derive_cache.py` computes each derivation once per run across workers.
 
 `--dist loadfile` keeps each file on one worker and hands files out longest first (`tests/file_times.json`, flat
 `{file: seconds}`) while the sum of the running files' recorded peak RSS (`tests/file_memory.json`, GiB) fits

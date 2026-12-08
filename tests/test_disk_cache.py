@@ -280,7 +280,7 @@ def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
 
     def payloads(chunk_size):
         monkeypatch.setattr(shared, "CALLS_PER_CHUNK", chunk_size)
-        return shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False, workers=1))
+        return shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
 
     try:
         whole, chunked = payloads(10 ** 9), payloads(50)
@@ -303,12 +303,12 @@ def exact(payloads):
             canonical(payloads)[4])
 
 
-def test_a_parallel_build_equals_the_serial_build():
+def test_a_build_in_runs_equals_one_run():
     graphs = ["frontier_pool", "frontier_keymask"]
     units = shared._units(graphs, False)
-    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, workers=1, per_task=10 ** 6))
-    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, workers=2, per_task=2))
-    assert len(units) > 2 * 2          # several runs per worker
+    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, per_task=10 ** 6))
+    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, per_task=2))
+    assert len(units) > 2 * 2          # several runs
     assert exact(parallel) == exact(serial)
     assert len(exact(serial)[0]) > 1000 and any(taken for _, taken in exact(serial)[2])
 

@@ -47,7 +47,6 @@ import gc
 import importlib
 import io
 import itertools
-import multiprocessing
 import os
 import pickle
 import re
@@ -73,7 +72,6 @@ from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
-from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
@@ -3006,11 +3004,11 @@ def _merged_arms(arms_lists) -> list | None:
     return merged
 
 
-def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | None = None,
-                           per_task: int = UNITS_PER_TASK, shard: int = 0, shards: int = 1) -> bytes:
+def _build_corpus_payloads(graphs=None, builtin: bool = True, per_task: int = UNITS_PER_TASK, shard: int = 0,
+                           shards: int = 1) -> bytes:
     """Shard ``shard`` of ``shards`` of the corpus of `collect`'s units (``graphs``, ``builtin``): its summary and its
-    calls in chunks, each pickled on its own, after a header of the part count and the parts' lengths. Runs of
-    ``per_task`` units are built by up to ``workers`` processes (default: ``CORPUS_BUILD_WORKERS``, else every core).
+    calls in chunks, each pickled on its own, after a header of the part count and the parts' lengths. Built in runs of
+    ``per_task`` units, one after another (the shards are what builds in parallel, `corpus`).
     The cells are dealt round-robin to all shards but the last (neighbouring cells, often alike in cost, spread out),
     which holds the named extras: the witness search streams the shards in order, so it meets the grid's contexts
     first (`_build_attribute_encoding_witnesses`).
@@ -3023,19 +3021,7 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | Non
         picked = range(cells, len(units))
     else:
         picked = range(shard, cells, shards - 1)
-    runs = [picked[lo:lo + per_task] for lo in range(0, len(picked), per_task)]
-    workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", cores())), len(runs))
-    if workers <= 1:
-        results = [_corpus_task(graphs, builtin, run) for run in runs]
-    else:
-        with concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            futures = [pool.submit(_corpus_task, graphs, builtin, run) for run in runs]
-            done, pending = concurrent.futures.wait(futures, return_when=concurrent.futures.FIRST_EXCEPTION)
-            if pending:             # a run failed: drop the runs not started and raise its error
-                pool.shutdown(cancel_futures=True)
-                for future in done:
-                    future.result()
-            results = [future.result() for future in futures]
+    results = [_corpus_task(graphs, builtin, picked[lo:lo + per_task]) for lo in range(0, len(picked), per_task)]
     queries: dict = {}
     for part, *_ in results:
         for query, expected in part.items():
@@ -3065,11 +3051,11 @@ def _split_corpus_payloads(body):
 def corpus_shard(shard: int):
     """The summary pickle and call chunks of one shard of the corpus, built once per run."""
     return _split_corpus_payloads(disk_cache.payload("corpus", f"{__name__}:_build_corpus_payloads",
-                                                     (None, True, None, UNITS_PER_TASK, shard, SHARDS)))
+                                                     (None, True, UNITS_PER_TASK, shard, SHARDS)))
 
 
 def corpus() -> list:
-    """Every shard (`corpus_shard`); those not built yet build at once, each in its own interpreter."""
+    """Every shard (`corpus_shard`); those not built yet build at once, each in one interpreter of its own."""
     with concurrent.futures.ThreadPoolExecutor(SHARDS) as pool:
         return list(pool.map(corpus_shard, range(SHARDS)))
 
