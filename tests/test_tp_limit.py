@@ -1076,7 +1076,7 @@ def test_growing_output_fluctuation_matches_finite_width_at_init():
     tokens = torch.randint(0, 16, (2, 4), generator=torch.Generator().manual_seed(0))
     cmp = limit_vs_finite(attention_growing_heads_and_dim(), SGD,
                           {"vocab": 16, "d_model": 4, "heads": 2, "head_dim": 2}, tokens, tokens.roll(1, 1), 0,
-                          ratios=(8, 32), virtual=32, seeds=seeds_for(8, 0.16, 18))
+                          ratios=(8, 32), virtual=32, seeds=seeds_for(8, 0.16, 20))
     with Family() as family:
         for r in (8, 32):
             assert {"scores", "probs", "attn"} <= {name for _, (name, _) in family.match(cmp, r)}
@@ -1419,7 +1419,7 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     targets = torch.randint(0, 3, (3, 4), generator=gen)
     cmp = limit_vs_finite(graph, opt, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
                           ratios=(16, 64), virtual=32, gradients=True,
-                          seeds=seeds_for(16, {"batch_positions": 0.32, "binding": 0.54, "grouped": 0.11}[variant], 12))
+                          seeds=seeds_for(16, *{"batch_positions": (0.32, 12), "binding": (0.54, 10), "grouped": (0.11, 12)}[variant]))
     names = {"norm", "W_in", "grad norm", "grad W_in"}
     # its eps bounds a particle statistic's derivatives; the clamp's branch reads untracked particle noise, and its norm
     # is eps-dominated at init (order r^-1)

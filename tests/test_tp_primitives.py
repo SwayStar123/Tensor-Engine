@@ -620,7 +620,7 @@ def test_position_reduce_removed_axis_limit_matches_finite_width():
     targets = torch.tensor([0, 1])
     inputs = {"x": torch.randn(5, 2, 7, 4, generator=torch.Generator().manual_seed(0))}
     cmp = limit_vs_finite(g, SGD, {"in": 4, "width": 16, "out": 3}, tokens, targets, 1, inputs=inputs,
-                          ratios=(32,), gradients=True, seeds=seeds_for(32, 0.84, 13))
+                          ratios=(32,), gradients=True, seeds=seeds_for(32, 0.84, 7))
     expected = {(0, "mean"), (0, "W_hidden"), (0, "grad mean"),
                 (0, "grad W_hidden"), (0, "grad W_out"), (1, "W_hidden")}
     with Family() as family:
@@ -934,7 +934,7 @@ def test_sink_softmax_limit():
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 2, "head_dim": 8, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs,
-                          seeds=seeds_for(32, 0.12, 22))
+                          seeds=seeds_for(32, 0.12, 44))
     with Family() as family:
         family.match(cmp, 32, at_least=6)
         family.converges(cmp)
@@ -1617,21 +1617,21 @@ def test_gradients_match_finite_width(case):
         tokens, targets, _ = data(positions=6)
         graph, base = attnres_graph(layers=1), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
         extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}, "derivation": derive_for(graph, ADAM)}
-        seeds = seeds_for(16, 0.20, 56)
+        seeds = seeds_for(16, 0.20, 11)
         stated, refusals = (FIXED_EPS_PARTICLES,), (UNDETERMINED,)     # qk norms; the first read's zero-init query
     elif case == "moe":
         from tensor_engine.primitives.route import moe_block
         tokens, targets, _ = data(positions=8)
         graph = moe_block("sqrt_softplus", shared_act="softplus")
         base, extra = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}, {}
-        seeds = seeds_for(16, 0.41, 30)
+        seeds = seeds_for(16, 0.41, 2)
         stated, refusals = (), (UNTRACKED,)     # the route's selection noise
     else:
         from tensor_engine.primitives.delta_rule import conformance_graph
         tokens, targets, inputs = data(positions=6, dense=8)
         graph, extra = conformance_graph(), {"inputs": inputs}
         base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
-        seeds = seeds_for(16, 0.75, 28)     # the few shared scores scatter most
+        seeds = seeds_for(16, 0.75, 4)     # the few shared scores scatter most
         stated, refusals = (), ()
     cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, gradients=True, seeds=seeds,
                           **extra)
@@ -2265,7 +2265,7 @@ def test_feature_softmax_limit(normalize, optimizer):
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     graph = moe_block("softmax", shared_act="softplus", normalize=normalize)
     cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2, ratios=(8, 32) if normalize else (32,),
-                          seeds=seeds_for(32, 0.06, 22))
+                          seeds=seeds_for(32, 0.06, 54 if normalize else 10))
     names = {"scores", "gate", "glu", "W_down", "moe", "res"} | ({"routed"} if normalize else set())
     with Family() as family:
         family.match(cmp, 32, names=names, at_least=8, refusals=(UNTRACKED,))
