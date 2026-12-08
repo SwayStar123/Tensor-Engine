@@ -8,8 +8,8 @@ re-run with `rules.forward`, `rules.delta` (every channel), `rules.backward` and
 call's op, inputs, parameter scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a
 query, and its result, the `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. A call
 is also made with one scale at a time moved by ±1/2 and ±1 along each axis it involves (`_moved`) wherever it reaches a
-scale and axis not yet moved in its context, so every scale of every rule call is moved along each of its axes. The
-helpers `sum_gains`, `init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and
+scale and axis not yet moved for its op kind, so every scale of each kind is moved along each axis a call reads it on.
+The helpers `sum_gains`, `init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and
 `_prune` are also queried directly on a grid.
 
 Equality is exact, in every channel (shared, local, prop, prop_grown and the noise and deviation channels): the same
@@ -938,8 +938,8 @@ def _declares_own_parameter_regime_read(op) -> bool:
 
 def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=None) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call to ``queries`` (query -> expected
-    answer), and, with ``moves``, each call with a scale not yet moved along one of its axes in its context (rule, op,
-    assumptions, channel, copy axis) with its scales moved (`_moved`). A call with a piecewise scale among its inputs
+    answer), and, with ``moves``, each call with a scale not yet moved along one of its axes in its context (rule, op
+    kind, assumptions, channel, copy axis) with its scales moved (`_moved`). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
     records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those calls (the evaluation and the
     replays, whose rule calls are recorded too, run whole)."""
@@ -948,7 +948,7 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
     grown: dict = {}
     along_assumed: dict = {}
     done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
-    moved: set = set()      # (rule, op, assumptions, channel, copy axis, scale, axis): the moves recorded
+    moved: set = set()      # (rule, op kind, assumptions, channel, copy axis, scale, axis): the moves recorded
 
     def once(key, keep, compute) -> None:
         """Record a call's queries once per key (rules are pure functions of their arguments and the graph is fixed
@@ -1008,9 +1008,9 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         def compute():
             record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
-            reached = {(fn, id(op), id(a), channel, copies[0], i, ax)
+            reached = {(fn, op.kind, id(a), channel, copies[0], i, ax)
                        for i, m in enumerate(_scales(xs, dxs, g, p, factor, copies[1])) if m is not None for ax in axes}
-            if moves and not reached <= moved:      # every scale of every rule call is moved along each of its axes
+            if moves and not reached <= moved:      # each kind's scales are moved along each axis a call reads them on
                 moved.update(reached)
                 for ys, dys, h, q, f, devs in _moved(xs, dxs, g, p, factor, copies[1], axes):
                     record(fn, op, ys, dys, h, q, f, ys[0] if exact is not None else None, a, channel, False,
