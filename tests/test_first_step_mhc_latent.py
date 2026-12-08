@@ -91,6 +91,27 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     assert abs(np.mean(mixed_gains) - sampled.mean()) < half
 
 
+SCALE = 2.0         # log-energy spread of the closed-form signals: a heavy-tailed energy, where a group's root is biased
+
+
+def _draws(rho, groups, seed):
+    """Signal energies exp(SCALE n) of source normals n = sqrt(rho) c + sqrt(1 - rho) u in `latent.GROUP` per-use draws
+    sharing each common draw c (groups x draws x 1)."""
+    rng = np.random.default_rng(seed)
+    c, u = rng.standard_normal((groups, 1, 1)), rng.standard_normal((groups, latent_module.GROUP, 1))
+    return np.exp(SCALE * (math.sqrt(rho) * c + math.sqrt(1.0 - rho) * u))
+
+
+@pytest.mark.parametrize("rho", [1 / 64])
+def test_the_root_reads_the_closed_form_of_the_conditional_expectation(rho):
+    """K = 1 uses of energies exp(SCALE n) (a Gamma match of nu = 0: the root is sqrt of the conditional mean energy):
+    E_c sqrt(E[e | c]) = exp(SCALE^2 (2 - rho) / 8). Over 16 independent draw sets of 512 groups the root
+    (`latent._jackknife`) holds it within the 95% t-interval of its sets."""
+    found = [np.mean([latent_module._jackknife(g, np.zeros_like(g), np.zeros(len(g)), 1.0)
+                      for g in _draws(rho, 512, seed)]) for seed in range(16)]
+    assert abs(np.mean(found) - math.exp(SCALE ** 2 * (2 - rho) / 8)) <= bands.mean(found)
+
+
 @pytest.mark.parametrize("stage", ["pilot", "fresh"])
 def test_a_quadrature_standard_error_that_is_not_a_number_is_refused(monkeypatch, stage):
     """A NaN standard error (a replica's gain not finite) is not within the tolerance: refused, after a finite one, at
