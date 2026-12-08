@@ -22,8 +22,8 @@ from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _witho
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
 from tensor_engine import lineage, provenance
-from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, first_steps,
-                                      init_coherence, init_provenance, broadcast_parameter_means, odd_product,
+from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, coherent_at_init,
+                                      first_steps, init_coherence, init_provenance, broadcast_parameter_means, odd_product,
                                       par_merge, par_mul, source_mask, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
@@ -1484,13 +1484,19 @@ def _sum_gain(d, name: str) -> Fraction:
 
 def _stated_coherent_over_clt(g: Graph, name: str) -> Fraction:
     """A sum whose entries read one source at several coordinates: read coherent with the upper bound stated; returns its
-    gain's width exponent (`_sum_gain`) over the CLT reading's (`Assumptions(init_coherent=())`)."""
+    gain's width exponent (`_sum_gain`) over the CLT reading's (`_without`: its own entry left out)."""
     from tensor_engine.primitives.feature_reduce import INIT_MEAN_READING
     (record,) = [c for c in init_provenance(g).contractions if c.op == name]
     assert record.coherent and "at several coordinates" in record.reason, record
     d = derive_for(g, SGD)
     assert INIT_MEAN_READING in d.stated
-    return _sum_gain(d, name) - _sum_gain(derive_for(g, SGD, Assumptions(init_coherent=())), name)
+    return _sum_gain(d, name) - _sum_gain(derive_for(g, SGD, _without(g, name)), name)
+
+
+def _without(g: Graph, name: str) -> Assumptions:
+    """The default `init_coherent` but for ``name``'s entry: its sum read CLT, the sums over copies kept (identical
+    copies cannot be read below coherent, `solve._check_copy_sums`)."""
+    return Assumptions(init_coherent=tuple((g.tensors[t], dims) for t, dims in coherent_at_init(g).items() if t != name))
 
 
 def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_product():
@@ -1845,7 +1851,7 @@ def test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_
         record
     d = derive_for(g, SGD)
     engine = float(d.forward["scores"].get("width"))
-    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["scores"].get("width"))
+    clt = float(derive_for(g, SGD, _without(g, "scores")).forward["scores"].get("width"))
     measured = _executed_rms_slope(g, d, "scores")
     assert measured.conforms(engine), (measured, engine)
     assert measured.rejects(clt, at=engine), (measured, clt)

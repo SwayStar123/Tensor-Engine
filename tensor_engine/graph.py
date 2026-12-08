@@ -729,6 +729,7 @@ class Graph:
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
         from .primitives.base import rederive_positions
+        from .primitives.linear import refresh_use_attrs
         _unreserved("along", (axis,))
 
         def mapped(m: Mono) -> Mono:
@@ -767,6 +768,7 @@ class Graph:
                 own = op.own_pairs
                 op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
         rederive_positions(g)
+        refresh_use_attrs(g)                # its copy-sum readings, on the ray's own scales
         return g
 
     def reaching(self) -> "Graph":
