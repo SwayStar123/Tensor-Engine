@@ -686,7 +686,7 @@ One suite, one command; the full suite (once per train and at the release) must 
 
 ```bash
 python -m pytest -n 14 --dist loadfile --basetemp=<dir>
-python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG   # also refreshes the time and memory tables
+python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG tests   # also refreshes the time and memory tables
 python -m pytest                                                              # serial
 ```
 

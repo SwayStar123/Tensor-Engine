@@ -1,8 +1,10 @@
 """Test-suite configuration: markers, shared fixtures and the `--dist loadfile` schedule.
 
     python -m pytest -n 14 --dist loadfile --basetemp=<dir>                        # the suite
-    python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG     # and refresh the tables
-    ... --record-times LOG --record-only memory      # only the peaks (box-independent, unlike the times)
+    python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG tests     # and refresh the tables
+    ... --record-times LOG --record-only memory tests      # only the peaks (box-independent, unlike the times)
+
+(`tests` is named so the xdist workers load this file, which defines the options, before parsing them.)
 
 Markers: ``corpus`` (needs `tests/requirements-corpus.txt`; selecting one with a package missing aborts the run) and
 ``torch_threads(n)`` (the test runs with n torch threads). A Lean test carries `tests.lean_runner.requires_lean` and
