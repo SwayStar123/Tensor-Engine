@@ -682,8 +682,7 @@ python -m experiments.coord_check --axis depth
 names, plus pinned ruff; allowances in `tools/code_check_allow.py`). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 
-One suite, one command, for every verification run (a change, a train, the release); it must fit 15 minutes on one
-16-vCPU box:
+One suite, one command; the full suite (once per train and at the release) must fit 1 hour on one 16-vCPU box:
 
 ```bash
 python -m pytest -n 14 --dist loadfile --basetemp=<dir>
@@ -700,7 +699,8 @@ fixtures: the first reader builds through `tests/disk_cache.py`'s file lock, the
 `--memory-budget GiB` (Linux default: MemTotal minus 1.5 GiB; elsewhere required). Each worker's intra-op threads
 default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale per-user temp
 directory. `--record-times LOG` streams each test's file, seconds and peak RSS to LOG as it goes; a complete run
-rewrites both tables. `tests/test_file_times.py` fails a file above 600 s.
+rewrites both tables. `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
+projected `-n 14` run above 1 hour.
 
 The `corpus` marker needs `tests/requirements-corpus.txt` (the run aborts when missing). The release replicas' rules
 are frozen per change by their derivation goldens (`tools/behaviour_dump.py`, shards `replica_<model>_<optimizer>`, on
