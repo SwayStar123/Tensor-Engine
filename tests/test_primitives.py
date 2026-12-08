@@ -339,6 +339,36 @@ def _carried(derivation, stated):
     return carry
 
 
+# Known over-carries (todo O32): extra carriers beyond the exact ones, sound but imprecise, each tied to its cause. A
+# test fails once the engine drops one, so the list only shrinks.
+EPS_EDGE = "eps edge: a step sized by eps alone reads its gradient's premises (a failure can only shrink the change)"
+CROSSED_ROW = "change-row crossing: a rule reads every premise on the change rows it crosses, no per-term logs"
+ROUTED_CLOSURE = "routed closure: an upper-side coherence failure reaches the router and readout through trained scales"
+OVER_CARRIES = {
+    **{("attention", case, "contract"): ({"R", "W_v"}, EPS_EDGE)
+       for case in ("self_attention", "causal", "growing_window", "blocks", "growing_topk")},
+    **{("attention", case, "values"): ({"R", "W_k", "W_q"}, EPS_EDGE)
+       for case in ("self_attention", "causal", "cross_attention", "growing_window", "blocks", "growing_topk")},
+    ("attention", "cross_attention", "contract"): ({"R", "W_q", "W_v"}, EPS_EDGE),
+    **{("attention", case, "contract"): ({"R", "W_k", "W_v"}, EPS_EDGE)
+       for case in ("fixed_queries", "window_over_fixed_queries")},
+    ("block", "contract"): ({"W_o", "W_v", "ln_f", "unembed"}, EPS_EDGE),
+    ("block", "grown", "coefficient"): ({"W_o", "W_v", "ln_f", "unembed"}, EPS_EDGE),
+    **{("block", grown, "values"): ({"W_k", "W_o", "W_q", "ln_f", "unembed"}, EPS_EDGE) for grown in ("grown", "fixed")},
+    ("tested use", "fixed_fan_in"): ({"V"}, CROSSED_ROW),
+    ("tested use swapped", "growing_fan_out"): ({"W"}, CROSSED_ROW),
+    ("routed", "growing_member_fan_out"): ({"R", "router"}, ROUTED_CLOSURE),
+    ("routed", "fixed_member_fan_out"): ({"B", "R", "router"}, ROUTED_CLOSURE),
+}
+
+
+def assert_carriers(found, expected, key):
+    """Soundness: every ``expected`` (exact) carrier is ``found``; precision: the rest is ``key``'s recorded
+    over-carry (`OVER_CARRIES`), none where none is recorded."""
+    assert expected <= found, (key, expected - found)
+    assert found - expected == OVER_CARRIES.get(key, (set(), None))[0], (key, found - expected)
+
+
 def _charged_readings(graph) -> set:
     """The `positivity.READINGS` of the op kinds in ``graph``."""
     from tensor_engine.claims.positivity import READINGS
@@ -471,7 +501,8 @@ def test_tested_use_conditions_are_stated_only_over_a_growing_fan_in(grows):
     for op in (op for op in g.ops if op.param is not None):
         stated = primitives.of(op).stated(op, d.assumptions)
         assert (TESTED_USE_NONCANCELLATION in stated) == (grows or op.param.name == "R")
-    assert (TESTED_USE_NONCANCELLATION in d.param_stated["V"]) == grows
+    found = {"V"} & {name for name, s in d.param_stated.items() if TESTED_USE_NONCANCELLATION in s}
+    assert_carriers(found, {"V"} if grows else set(), ("tested use", "growing_fan_in" if grows else "fixed_fan_in"))
 
 
 @pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_out", "fixed_fan_out"])
@@ -488,8 +519,9 @@ def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan
     forward = {op.param.name for op in g.ops
                if op.param is not None and TESTED_USE_NONCANCELLATION in primitives.of(op).stated(op, d.assumptions)}
     assert forward == ({"R"} if grows else set())
-    assert {name for name, found in d.param_stated.items() if TESTED_USE_NONCANCELLATION in found} == (
-        {"V", "R"} if grows else set())
+    assert_carriers({name for name, found in d.param_stated.items() if TESTED_USE_NONCANCELLATION in found},
+                    {"V", "R"} if grows else set(),
+                    ("tested use swapped", "growing_fan_out" if grows else "fixed_fan_out"))
 
 
 @pytest.mark.parametrize("grows,positions", [(True, True), (False, True), (True, False)],
@@ -516,7 +548,8 @@ def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows,
         assert forward == carrying == set()
         return
     assert forward == {"W"}
-    assert carrying == ({"B", "W"} if grows else {"W"})
+    assert_carriers(carrying, {"B", "W"} if grows else {"W"},
+                    ("routed", "growing_member_fan_out" if grows else "fixed_member_fan_out"))
 
 
 def test_a_gated_claim_reads_its_regime_only_at_a_growing_count():
@@ -733,7 +766,8 @@ def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_
     `positivity.ALIGNED_MEAN_READINGS`, charged per op kind)."""
     from tensor_engine import derive
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
-    assert _carriers(M.attention_block(), CONTRACT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
+    assert_carriers(_carriers(M.attention_block(), CONTRACT_GRADIENT_INDEPENDENCE), {"embed", "ln", "W_q", "W_k"},
+                    ("block", "contract"))
     g = M.attention_block()
     for name in ("embed", "ln", "W_q", "W_k"):
         g.freeze(name)
@@ -788,7 +822,7 @@ def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(ca
     puts it on W_k / W_v only, fixed queries over growing keys on W_q only; a fixed window shows a key to O(1) queries
     (claims.KEYMASK_ATTENDING_COUNTS), a fixed top-k over growing keys to max(1, Q k / K) = O(1) under balanced exposure
     (claims.ROUTED_EFFECTIVE_POSITIONS)."""
-    from tensor_engine import Graph
+    from tensor_engine import ADAM, Graph, derive_for
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
     seq_grows, counts, probabilities, contract_carriers, values_carriers = ATTENTION_COUNT_CASES[case]
     g = Graph(seq=Mono.of(seq=1) if seq_grows else ONE)
@@ -800,8 +834,9 @@ def test_attention_gradient_regimes_are_gated_on_the_count_each_gradient_sums(ca
     scores = g.contract(q, k, over=head_dim, name="scores", **counts)
     probs = (probabilities or (lambda g, s: g.softmax(s, "probs", mask="none", **counts)))(g, scores)
     g.loss(g.linear(g.attend(probs, v, "attn"), out, "R"), CROSS_ENTROPY)
-    assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == contract_carriers
-    assert _carriers(g, VALUES_GRADIENT_INDEPENDENCE) == values_carriers
+    d = derive_for(g, ADAM)
+    assert_carriers(_carried(d, CONTRACT_GRADIENT_INDEPENDENCE), contract_carriers, ("attention", case, "contract"))
+    assert_carriers(_carried(d, VALUES_GRADIENT_INDEPENDENCE), values_carriers, ("attention", case, "values"))
 
 
 def _scan_graph():
@@ -882,11 +917,13 @@ def test_attention_backward_regimes_rest_on_the_parameters_upstream_of_their_inp
     on the parameters upstream of its own input only, and only where its sum grows (a fixed head dim: no
     coefficient-gradient regime)."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
-    growing = M.attention_block(grow="head_dim")
-    assert _carriers(growing, COEFFICIENT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
-    assert _carriers(growing, VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
-    assert _carriers(M.attention_block(), COEFFICIENT_GRADIENT_INDEPENDENCE) == set()
-    assert _carriers(M.attention_block(), VALUES_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_v"}
+    from tensor_engine import ADAM, derive_for
+    grown, fixed = derive_for(M.attention_block(grow="head_dim"), ADAM), derive_for(M.attention_block(), ADAM)
+    assert_carriers(_carried(grown, COEFFICIENT_GRADIENT_INDEPENDENCE), {"embed", "ln", "W_q", "W_k"},
+                    ("block", "grown", "coefficient"))
+    assert_carriers(_carried(grown, VALUES_GRADIENT_INDEPENDENCE), {"embed", "ln", "W_v"}, ("block", "grown", "values"))
+    assert_carriers(_carried(fixed, COEFFICIENT_GRADIENT_INDEPENDENCE), set(), ("block", "fixed", "coefficient"))
+    assert_carriers(_carried(fixed, VALUES_GRADIENT_INDEPENDENCE), {"embed", "ln", "W_v"}, ("block", "fixed", "values"))
 
 
 @pytest.mark.parametrize("grown,expected", [(True, {"V", "W_r"}), (False, set())])

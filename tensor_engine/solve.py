@@ -2688,15 +2688,15 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
     return not token.startswith("dx") or d.delta[rules.operands(op)[names.index(token[2:])].name] is not None
 
 
-def _premises_by_rule(d: Derivation, structure: InitStructure, step_sized) -> dict[str, tuple[Stated, ...]]:
+def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -> dict[str, tuple[Stated, ...]]:
     """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
-    superset of the init one's reads, with ``step_sized`` its changes reading their parameters' gradients): its uses'
-    forward and change rows and its gradient row; a parameter a row the derivation does not attribute holds below its
-    maximum (`NotMaximal`) also reads every row its uses feed, stated (`BROAD_PREMISE_EXPORT`). On the rows: each
+    superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
+    forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
+    is attained; their closure is the other steps', not its own). On the rows: each
     charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
-    whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope).
-    `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
+    whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
+    `BROAD_PREMISE_EXPORT`). `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
     facts, own = measurable.analyse(d.graph), {}
     trained = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     logging = _op_rows_logging(d, trained)
@@ -2712,18 +2712,15 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, step_sized) -> di
         for premise in measurable.stated(op, facts, d.assumptions):
             read = [row for row in rows if _matches(premise, logging.get((id(op), row), set()))]
             for row in read or rows:
-                own[row] = _union(own.get(row, ()), (premise,))
-    closure = rests_on(d.graph, own, trained, step_sized)
-    held = {name for issue in d.issues if isinstance(issue, NotMaximal) for name in issue.params}
+                own[row] = _union(own.get(row, ()), (premise,) if read else (premise, BROAD_PREMISE_EXPORT))
+    closure = rests_on(d.graph, own, trained, gradient_sized)
     found = {}
     for name, p in d.graph.params.items():
         uses = [op.output for op in d.graph.ops if op.param is p]
-        fed = downstream(d.graph, uses) if name in held else uses
-        rows = [(quantity, t.name) for t in fed for quantity in ("forward", "delta")] + [("param", name)]
-        premises = _union(*(closure.get(row, ()) for row in rows))
-        if p.trainable and name in held and premises:
-            premises += (BROAD_PREMISE_EXPORT,)
-        if p.trainable and premises:
+        fed = downstream(d.graph, uses)
+        rows = [(quantity, t.name) for t in uses for quantity in ("forward", "delta")] + [("param", name)]
+        crossed = (own.get(("delta", t.name), ()) for t in fed)
+        if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows), *crossed)):
             found[name] = tuple(sorted(premises, key=lambda s: s.name))    # canonical: no op order leaks in
     return found
 
@@ -2766,15 +2763,17 @@ def _count_gated(op: Op) -> set[str]:
     return gated | {c.regime.name for c in read if c.regime is not None and c.over is not None}
 
 
-def _export_premises(d: Derivation, step_sized) -> None:
-    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set;
-    ``step_sized``: the parameters whose step size reads its gradient's scale (`_step_sized`)."""
+def _export_premises(d: Derivation, gradient_sized) -> None:
+    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and
+    `BROAD_PREMISE_EXPORT` to `stated` where some rule reads a premise placed on all its op's rows;
+    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`)."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     with scoped(zero_set(d)):
         structure = _init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None})
-        for name, stated in _premises_by_rule(d, structure, step_sized).items():
+        for name, found in _premises_by_rule(d, structure, gradient_sized).items():
+            stated = tuple(s for s in found if s is not BROAD_PREMISE_EXPORT)
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
-            d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in stated if s.name not in HELD_KINDS)))
+            d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in found if s.name not in HELD_KINDS)))
 
 
 class RowSource(NamedTuple):
@@ -3982,8 +3981,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     geometry = param_geometry(graph)
     _descriptor_operators(d, optimizer, geometry)
     readings = _use_crossovers(d, optimizer, geometry)
-    _export_premises(d, frozenset(name for name in d.gradient_sized
-                                  if _step_sized(d, optimizer, geometry, name)))
+    _export_premises(d, d.gradient_sized)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
@@ -4335,17 +4333,6 @@ def _gradient_sized(d: Derivation, optimizer, geometry, name: str) -> bool:
     gradient's."""
     try:
         return bool(gradient_coefficients(d, optimizer, geometry, name))
-    except DerivationError:
-        return True
-
-
-def _step_sized(d: Derivation, optimizer, geometry, name: str) -> bool:
-    """Whether ``name``'s step size follows its gradient's scale (an lr or decay read from it, `gradient_coefficients`),
-    so a change it makes reads its gradient's premises; an eps read alone tracks the gradient within a scale-invariant
-    step, which a failing premise can only shrink (the change's upper side reads none of it, its eps does). Where that
-    reading is not derived on this graph, it does."""
-    try:
-        return bool(set(gradient_coefficients(d, optimizer, geometry, name)) - {"eps"})
     except DerivationError:
         return True
 

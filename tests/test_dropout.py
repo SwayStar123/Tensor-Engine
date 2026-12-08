@@ -7,7 +7,6 @@ slopes (`validate.measure_noise`, through the shipped path: derive_for -> parame
 EngineOptimizer) are compared with them at several widths and depths; `experiments/dropout_noise.py` is the wider run.
 """
 import functools
-from dataclasses import replace
 import importlib
 import math
 from fractions import Fraction
@@ -17,7 +16,7 @@ import pytest
 import torch
 
 from experiments.dropout_noise import bigram_task, build, derive, measure, mlp_task, slope, train
-from tensor_engine import Assumptions, Graph, Mono, Propagation, measurable
+from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine.assumptions import UNBUILT_CHANGE_INDEPENDENCE
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterization import parameterize
@@ -30,6 +29,7 @@ from tensor_engine.validate import measure_noise, measure_noise_layers
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 from tests import bands
 from tests.cached import copied
+from tests.inserted_ops import assert_only_inserted_premises_added
 from tests.known_misses import listed
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
@@ -118,8 +118,8 @@ def test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument():
 def test_dropout_changes_no_coefficient_and_adds_only_its_premises(case, per, opt):
     """The mask has mean one, so every parameter's (sigma, mu), every derived factor and the rendered rules are those of
     the graph without the dropout ops, and the dropout adds no issue. Their statements but these: each rule also rests
-    on the masks' own premises its rows read (`assert_only_mask_premises_added`), and a dropout output is a tensor of
-    its own, non-lazy through the same attained change as its input, so 'attained change not cancelled' lists those
+    on the masks' own premises its rows read (`assert_only_inserted_premises_added`), and a dropout output is a tensor
+    of its own, non-lazy through the same attained change as its input, so 'attained change not cancelled' lists those
     found non-lazy so (`Derivation.uncancelled_non_lazy`) too, on the parameters nearest them."""
     build_graph, kwargs, independent = CASES[case]
     graph = build_graph(per=per, **kwargs)
@@ -131,25 +131,10 @@ def test_dropout_changes_no_coefficient_and_adds_only_its_premises(case, per, op
         assert (with_.params[name].sigma, with_.params[name].mu) == (r.sigma, r.mu), name
     masks = {op.output.name for op in graph.ops if op.kind == "dropout"}
     assert set(with_.uncancelled_non_lazy()) - set(without.uncancelled_non_lazy()) <= masks
-    assert_only_mask_premises_added(with_, parameterize(with_, opt), rules_without, ("attained change not cancelled",))
+    assert_only_inserted_premises_added(with_, "dropout", parameterize(with_, opt), rules_without,
+                                        ("attained change not cancelled",))
     for name, forward in without.forward.items():
         assert with_.forward[name] == forward and with_.delta[name] == without.delta[name], name
-
-
-def assert_only_mask_premises_added(with_, rules_with, rules_without, also=()):
-    """Every rule is its rule without the dropout ops but for its ``assumes``, which add exactly the dropout ops' own
-    premises (`measurable.stated`) the engine's read analysis places on its parameter (`Derivation.param_stated`), and
-    any of the ``also`` statements; some rule reads them."""
-    facts = measurable.analyse(with_.graph)
-    own = {s.name for op in with_.graph.ops if op.kind == "dropout"
-           for s in measurable.stated(op, facts, with_.assumptions)}
-    placed = {name: {s.name for s in found} & own for name, found in with_.param_stated.items()}
-    assert rules_with.keys() == rules_without.keys() and own and any(placed.values())
-    for name, rule in rules_with.items():
-        before = rules_without[name]
-        assert replace(rule, assumes=()) == replace(before, assumes=()), name
-        names, previous = {s.name for s in rule.assumes}, {s.name for s in before.assumes}
-        assert previous <= names and names - previous - set(also) == placed.get(name, set()), name
 
 
 # ----- the engine's noise exponents -------------------------------------------------------------------------------------
@@ -532,7 +517,7 @@ def test_traced_dropout_changes_no_coefficient_and_adds_only_its_premises():
     with_ = _trace_mlp(p=0.2)
     without = _trace_mlp(p=0.0)
     a, b = (derive_for(t.graph, ADAM) for t in (with_, without))
-    assert_only_mask_premises_added(a, parameterize(a, ADAM), parameterize(b, ADAM))
+    assert_only_inserted_premises_added(a, "dropout", parameterize(a, ADAM), parameterize(b, ADAM))
 
 
 # ----- the mask on the attention probabilities: its sequence-length rule ----------------------------------------------------

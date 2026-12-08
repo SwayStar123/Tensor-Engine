@@ -369,11 +369,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of the rows its rule reads
-    (`solve._premises_by_rule`: `rests_on` at the training gradient scale over the rows whose rules log each premise,
-    `claims.core.regimes_read`; an eps-only step's change reads no gradient premise, `solve._step_sized`). Left broad
-    and stated: a parameter held below its maximum (`NotMaximal`) reads every row its uses feed
-    (`BROAD_PREMISE_EXPORT`); an op premise no rule logs sits on all its op's rows. `upstream_stated` premises go by
-    their own reach, outside the closure.
+    (`solve._premises_by_rule`: `rests_on` at the training gradient scale over its uses' rows and gradient row, plus
+    the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
+    `claims.core.regimes_read`). Extra premises are sound, a missing one a bug. Known over-carries (sound, imprecise;
+    `tests/test_primitives.py` `OVER_CARRIES`, which fails when one goes):
+    - eps edge: a step sized by eps alone reads its gradient's premises; only a shrinking change, a Θ claim's lower
+      side. The attention and contraction gradient regimes reach the value path and the parameters after attention.
+    - change-row crossing: a rule reads every premise on a change row it crosses, its own term's or not (V reads R's
+      tested-use premise). Next: change rules log their regimes per operand term.
+    - routed closure: routed sign coherence reaches the router and the readout R (and B at a fixed member fan-out).
+    - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
+      contraction and norm premises on the grid. Next: log them per row.
+    `upstream_stated` premises go by their own reach, outside the closure.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

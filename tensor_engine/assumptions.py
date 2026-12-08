@@ -924,9 +924,8 @@ PEAK_STEP_ONSET = Stated(
 
 BROAD_PREMISE_EXPORT = Stated(
     "premises read broadly",
-    "a row the derivation does not attribute holds this rule below its maximum (`NotMaximal`), so which downstream "
-    "rows bind it is not derived: its premises are those of every row its uses feed (`solve._premises_by_rule`), a "
-    "superset")
+    "an op premise no row's rule logs (`claims.core.regimes_read`) is placed on every row of its op, so the rules "
+    "reading any of those rows carry it (`solve._premises_by_rule`), a superset of those whose exponents read it")
 
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",
