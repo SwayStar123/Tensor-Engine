@@ -733,6 +733,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Muon: the momentum history's directions beyond one gradient.** Derive in the engine's spectrum theory when they
+  fall below the polar edge (O(lr) span move?), replacing `test_tp_grouped._beyond_one_gradient`'s lr-bound assumption.
 - **TP limit: the mHC head pre-gate's step-1 gradient.** Finite width has it (r^-1) in every seed; the limit agrees,
   zeroes or refuses it by draw (`known_misses` "tp limit hyper residual"). Diagnose and decide it in every draw.
 - **TP limit: a normalised output's series RMS.** `ln_f`'s limit RMS sits above its finite 1 by O(r^-2)
