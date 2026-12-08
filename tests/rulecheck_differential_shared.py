@@ -2976,16 +2976,18 @@ UNITS_PER_TASK = 12             # units of `collect` built in one process (the r
 TASK_NUMBERS = 1 << 32          # `_TensorSource` numbers of one task
 
 
-def _corpus_task(graphs, builtin: bool, lo: int, hi: int):
-    """The corpus of ``_units(graphs, builtin)[lo:hi]``: (queries, failures, arms, rule arms by node number, its calls
-    in chunks), each chunk pickled on its own with its sources numbered from ``lo * TASK_NUMBERS``."""
-    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+def _corpus_task(graphs, builtin: bool, picked: range):
+    """The corpus of the ``picked`` units of ``_units(graphs, builtin)``: (queries, failures, arms, rule arms by node
+    number, its calls in chunks), each chunk pickled on its own with its sources numbered from ``picked[0] *
+    TASK_NUMBERS``."""
+    units = _units(graphs, builtin)
+    queries, failed, arms, calls, rule_arms = _build_attribute_corpus([units[i] for i in picked])
     numbers = _node_numbers()
     rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
     chunks, sources = [], {}
     for start in range(0, len(calls), CALLS_PER_CHUNK):
         out = io.BytesIO()
-        _SourcePickler(out, sources, lo * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
+        _SourcePickler(out, sources, picked[0] * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
         chunks.append(out.getvalue())
     disk_cache.check_keyed()
     return queries, failed, arms, rule_arms, chunks
@@ -3009,25 +3011,25 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | Non
     """Shard ``shard`` of ``shards`` of the corpus of `collect`'s units (``graphs``, ``builtin``): its summary and its
     calls in chunks, each pickled on its own, after a header of the part count and the parts' lengths. Runs of
     ``per_task`` units are built by up to ``workers`` processes (default: ``CORPUS_BUILD_WORKERS``, else every core).
-    The cells' runs are dealt round-robin to all shards but the last, which holds the named extras' runs: the witness
-    search streams the shards in order, so it meets the grid's contexts first (`_build_attribute_encoding_witnesses`).
+    The cells are dealt round-robin to all shards but the last (neighbouring cells, often alike in cost, spread out),
+    which holds the named extras: the witness search streams the shards in order, so it meets the grid's contexts
+    first (`_build_attribute_encoding_witnesses`).
     """
     units = _units(graphs, builtin)
     cells = sum(isinstance(unit, tuple) for unit in units)      # `_units` lists the cells before the extras
-    runs = [(lo, min(lo + per_task, cells)) for lo in range(0, cells, per_task)]
-    extras = [(lo, min(lo + per_task, len(units))) for lo in range(cells, len(units), per_task)]
     if shards == 1:
-        runs += extras
+        picked = range(len(units))
     elif shard == shards - 1:
-        runs = extras
+        picked = range(cells, len(units))
     else:
-        runs = runs[shard::shards - 1]
+        picked = range(shard, cells, shards - 1)
+    runs = [picked[lo:lo + per_task] for lo in range(0, len(picked), per_task)]
     workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", cores())), len(runs))
     if workers <= 1:
-        results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
+        results = [_corpus_task(graphs, builtin, run) for run in runs]
     else:
         with concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            futures = [pool.submit(_corpus_task, graphs, builtin, lo, hi) for lo, hi in runs]
+            futures = [pool.submit(_corpus_task, graphs, builtin, run) for run in runs]
             done, pending = concurrent.futures.wait(futures, return_when=concurrent.futures.FIRST_EXCEPTION)
             if pending:             # a run failed: drop the runs not started and raise its error
                 pool.shutdown(cancel_futures=True)
@@ -3066,6 +3068,12 @@ def corpus_shard(shard: int):
                                                      (None, True, None, UNITS_PER_TASK, shard, SHARDS)))
 
 
+def corpus() -> list:
+    """Every shard (`corpus_shard`); those not built yet build at once, each in its own interpreter."""
+    with concurrent.futures.ThreadPoolExecutor(SHARDS) as pool:
+        return list(pool.map(corpus_shard, range(SHARDS)))
+
+
 def _loaded(payload):
     with _gc_paused():
         return pickle.loads(payload)
@@ -3074,7 +3082,7 @@ def _loaded(payload):
 def _attribute_summary():
     """A fresh copy of the corpus' queries, failures, branches and rule-set arms (each shard's merged), without its
     calls."""
-    summaries = [corpus_shard(shard)[0] for shard in range(SHARDS)]    # built before the load's gc pause
+    summaries = [summary for summary, _ in corpus()]    # built before the load's gc pause
     parts = [_loaded(summary) for summary in summaries]
     queries: dict = {}
     for part, *_ in parts:
@@ -3101,7 +3109,7 @@ def _calls_of(chunks):
 
 def _attribute_calls():
     """The corpus' calls ``(args, recorded reads)``, one chunk in memory at a time; every stream is a fresh copy."""
-    return _calls_of([chunk for shard in range(SHARDS) for chunk in corpus_shard(shard)[1]])
+    return _calls_of([chunk for _, chunks in corpus() for chunk in chunks])
 
 
 def _attribute_supplemental_calls():
@@ -3266,8 +3274,7 @@ _attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_w
 
 def prebuild() -> None:
     """Build (or read) the entries the attribute tests read (conftest's `rulecheck_corpus`)."""
-    for shard in range(SHARDS):
-        corpus_shard(shard)
+    corpus()
     _attribute_witness_payload()
 
 
