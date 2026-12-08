@@ -317,6 +317,22 @@ def _tools(taken: bool) -> int:
             sys.monitoring.free_tool_id(tool)
 
 
+def _watched(how: str | None) -> str | None:
+    """`derivation_cache._watcher` with a ``profile`` function set or a ``tool`` registered (both cleared again)."""
+    tool = next(t for t in range(6) if sys.monitoring.get_tool(t) is None)
+    if how == "tool":
+        sys.monitoring.use_tool_id(tool, "planted watcher")
+    elif how == "profile":
+        sys.setprofile(lambda *_: None)
+    try:
+        return derivation_cache._watcher()
+    finally:
+        if how == "tool":
+            sys.monitoring.free_tool_id(tool)
+        elif how == "profile":
+            sys.setprofile(None)
+
+
 def _nested(change: bool) -> None:
     with manifest.recording():
         if change:
@@ -362,6 +378,11 @@ PLANTS = {
         Plant(lambda: _entered("moved"), lambda: _entered(None), raises=Unhashable),
         Plant(lambda: _entered("forged"), lambda: _entered(None), raises=Unencodable),
         Plant(lambda: _entered("written"), lambda: _entered(None), raises=Unhashable)),
+    "tensor_engine.derivation_cache:_watcher": (
+        Plant(lambda: _watched("profile"), lambda: _watched(None), fired=lambda found: "profile" in found,
+              silent=lambda found: found is None or "profile" not in found),
+        Plant(lambda: _watched("tool"), lambda: _watched(None), fired=lambda found: "planted watcher" in found,
+              silent=lambda found: found is None or "planted watcher" not in found)),
     "tensor_engine.derivation_cache:_replay": Plant(lambda: _replayed(True), lambda: _replayed(False),
                                                     raises=RuntimeError),
     "tensor_engine.encoding:_Reader._value": Plant(lambda: decode(b"Z\x00", Fingerprint()),
