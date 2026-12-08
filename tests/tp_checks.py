@@ -6,7 +6,7 @@ with the RMS of the finite-width tensor (key-masked entries left out, as `valida
 tensor is compared only where the series has converged at r (each lower order small against the leading one: the
 expansion in r^-1/2 is an asymptotic series, and a tensor whose leading order is small against its fluctuation, e.g. a
 normalised readout-like input, is only reached at larger r), within the band of the seeds' own scatter
-(`Comparison.band`).
+(`Comparison.deviation`), with no allowance for finite-width bias: a bias the band resolves fails.
 """
 from __future__ import annotations
 
@@ -50,16 +50,18 @@ def assert_decided(rows) -> None:
     assert kinds & {"agree", "real", "onset"} and "refused" not in kinds, kinds
 
 
-def assert_matches(cmp, ratio, names=None, at_least=3, stated=(), floor: float = 1e-3, refusals=()):
-    """No converged tensor differs from the limit by more than its band; enough tensors were compared; the limit rests
-    on no statement outside ``stated`` and refuses nothing outside ``refusals``."""
+def check_matches(cmp, ratio, names=None, at_least=3, stated=(), floor: float = 1e-3, refusals=()):
+    """No converged tensor differs from the limit beyond its band, and every band excludes an exponent off by 1/2
+    (`check_fires`); enough tensors were compared; the limit rests on no statement outside ``stated`` and refuses
+    nothing outside ``refusals``."""
     assert len(cmp.errors(ratio, names, floor)) >= at_least, "too few converged tensors compared"
     assert [(key, round(err, 3), round(tol, 3)) for key, err, tol in cmp.failures(ratio, names, floor)] == []
+    check_fires(cmp, ratio, names, *half_order(ratio), floor=floor)
     assert [s for _, s in cmp.stated if s not in stated] == []
     assert [i for i in cmp.refusals if not any(s in i for s in refusals)] == []
 
 
-def assert_fires(cmp, ratio, names, *factors: float, floor: float = 1e-3) -> None:
+def check_fires(cmp, ratio, names, *factors: float, floor: float = 1e-3) -> None:
     """The control: each compared tensor of ``names`` fails its band with its finite RMS planted each of ``factors``
     times off."""
     keys = [key for key, _, _ in cmp.errors(ratio, names, floor)]
@@ -74,14 +76,18 @@ def half_order(r: float) -> tuple[float, float]:
     return r ** 0.5, r ** -0.5
 
 
-def assert_converges(cmp, names=None):
-    """The finite network approaches the limit with the width: the larger width's mean |error| over the tensors
-    converged at both is no larger than the smaller one's (up to the sampling noise of a few entries)."""
+def check_converges(cmp, names=None):
+    """The finite network approaches the limit with the width: over the tensors converged at both ratios, the larger
+    width's mean |log RMS error| exceeds the smaller one's by at most the mean of their level-LEVEL half-widths, which
+    bounds that difference's band (its sd is at most the mean of the rows' two SEs whatever their dependence; normal
+    over the rows' mean)."""
     small, large = cmp.ratios[0], cmp.ratios[-1]
-    both = {key: (a, b) for (key, a, _), (k2, b, _) in zip(cmp.errors(small, names), cmp.errors(large, names)) if key == k2}
+    at = [{key: (err, tol) for key, err, tol in cmp.errors(r, names, tests=1)} for r in (small, large)]
+    both = at[0].keys() & at[1].keys()
     if both:
-        mean = lambda i: sum(abs(v[i]) for v in both.values()) / len(both)      # noqa: E731
-        assert mean(1) <= mean(0) + 0.03
+        mean = lambda f: sum(map(f, both)) / len(both)      # noqa: E731
+        growth = mean(lambda k: abs(at[1][k][0]) - abs(at[0][k][0]))
+        assert growth <= mean(lambda k: at[0][k][1] + at[1][k][1]), growth
 
 
 def dropout_case(seed: int):
@@ -154,11 +160,6 @@ def visible_rms(x: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[floa
     return (x.pow(2).mean().sqrt().item() if x.numel() else 0.0), x.numel()
 
 
-# the finite-width bias allowance: the series' floor and the moments' unrepresented CLT corrections are O(r^-1)
-# relative, 0.04 here (r^-1 at r = 25) whatever r: an approximation, not derived
-BIAS = 0.04
-
-
 @dataclass
 class Comparison:
     """limit RMS and finite RMS per width, per (step, tensor key)."""
@@ -169,25 +170,23 @@ class Comparison:
     refusals: list = field(default_factory=list)
     ratios: tuple = ()
 
-    def band(self, key, r: float) -> tuple[float, float]:
-        """(lo, hi) for fin / lim - 1: the finite's and the limit's seeds' mean squares differ within `bands.welch`
-        (their ratio within 1 -+ w), read as RMS, plus `BIAS` either side."""
-        lim, fin = self.rows[key]["squares"][r]
-        w = bands.welch(fin, lim) / statistics.fmean(lim)
-        return math.sqrt(max(1 - w, 0)) - 1 - BIAS, math.sqrt(1 + w) - 1 + BIAS
+    def compared(self, r: float, names=None, floor: float = 1e-3) -> list:
+        """The keys of the converged tensors above ``floor`` at width ratio r."""
+        return [key for key, row in self.rows.items() if (names is None or key[1][0] in names)
+                and row["lim"].get(r, 0) > floor and row["ok"].get(r) and row["fin"].get(r) is not None]
 
-    def errors(self, r: float, names=None, floor: float = 1e-3):
-        """[(key, relative error fin / lim - 1, the band's half on its side)] at width ratio r over the converged
-        tensors."""
-        out = []
-        for key, row in self.rows.items():
-            if names is not None and key[1][0] not in names:
-                continue
-            if row["lim"].get(r, 0) > floor and row["ok"].get(r) and row["fin"].get(r) is not None:
-                err = row["fin"][r] / row["lim"][r] - 1
-                lo, hi = self.band(key, r)
-                out.append((key, err, hi if err > 0 else -lo))
-        return out
+    def errors(self, r: float, names=None, floor: float = 1e-3, tests: int | None = None):
+        """[(key, *`deviation`)] at width ratio r over the converged tensors of ``names``, Bonferroni over ``tests``
+        (default: those tensors' compared rows at all the comparison's ratios)."""
+        tests = tests or sum(len(self.compared(x, names, floor)) for x in self.ratios)
+        return [(key, *self.deviation(key, r, tests)) for key in self.compared(r, names, floor)]
+
+    def deviation(self, key, r: float, tests: int) -> tuple[float, float]:
+        """(log(fin / lim) of ``key``'s RMS at r, its band's half-width): half `bands.log_ratio` of the seeds' mean
+        squares, Bonferroni over ``tests``."""
+        lim, fin = self.rows[key]["squares"][r]
+        estimate, half = bands.log_ratio(fin, lim, tests)
+        return estimate / 2, half / 2
 
     def failures(self, r: float, names=None, floor: float = 1e-3):
         return [(key, err, tol) for key, err, tol in self.errors(r, names, floor) if abs(err) > tol]
@@ -204,7 +203,7 @@ class Comparison:
 
 def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *, ratios=(8, 32), inputs=None,
                     base_depth=None, other=None, lr: float = 0.02, virtual: int = 32, sample: int = 256,
-                    limit_seeds: int = 2, finite_seeds: int = 3, eps: float | None = None, derivation=None,
+                    limit_seeds: int = 4, finite_seeds: int = 4, eps: float | None = None, derivation=None,
                     gradients: bool = False, gradient_row: tuple[int, tuple[str, int]] | None = None,
                     **limit_kwargs) -> Comparison:
     """Train ``graph`` under the engine's rules for ``optimizer`` in the limit (``limit_seeds`` samples of

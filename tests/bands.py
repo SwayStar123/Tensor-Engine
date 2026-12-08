@@ -50,17 +50,29 @@ def mean(draws, tests: int = 1, level: float = LEVEL) -> float:
     return t(m.df, tests, level) * m.se
 
 
-def welch(a, b, tests: int = 1, level: float = LEVEL) -> float:
-    """Half-width for mean(a) - mean(b) of independent samples: t at the Welch-Satterthwaite df times the difference's
-    standard error (0 when neither sample varies). Welch's approximation: with b's draws twice a's spread, Gaussian
-    draws reject at 0.8x to 1.4x the level at sizes (3, 2), (4, 8), (16, 8), (16, 12), 13x at (8, 2); Gamma draws
-    (means of squares) at most the larger of the level and the Gaussian rate (`test_bands.welch_cases`)."""
-    sides = [Mean.of(_draws(x, 2, name)) for x, name in ((a, "a"), (b, "b"))]
-    varying = [m for m in sides if m.se > 0]
+def log_ratio(a, b, tests: int = 1, level: float = LEVEL) -> tuple[float, float]:
+    """(estimate, half-width) for log(mean(a) / mean(b)) of independent samples of positive draws: the difference of the
+    mean logs, each corrected by a Gamma law's Jensen gap log k - digamma(k) at its sample's k = 1 / CV^2, and t at
+    Hsu's min(n_a, n_b) - 1 df times the logs' standard error (one side constant: the other's df; both: 0). Means of
+    squares are Gamma-like and skewed: a t band on them rejects up to 6x the level at sizes (8, 8), this one at most the
+    level at every variance ratio (`test_bands.log_ratio_cases`)."""
+    sides = [_draws(x, 2, name) for x, name in ((a, "a"), (b, "b"))]
+    assert all(np.all(x > 0) for x in sides), "a log ratio needs positive draws"
+    logs = [Mean.of(np.log(x)) for x in sides]
+    estimate = logs[0].value - logs[1].value + _jensen(sides[0]) - _jensen(sides[1])
+    varying = [m.df for m in logs if m.se > 0]
     if not varying:
+        return estimate, 0.0
+    return estimate, t(min(varying), tests, level) * math.hypot(*(m.se for m in logs))
+
+
+def _jensen(x: np.ndarray) -> float:
+    """log E[X] - E[log X] for a Gamma law of ``x``'s CV (0 when it is constant)."""
+    cv2 = float(np.var(x, ddof=1) / np.mean(x) ** 2)
+    if cv2 == 0:
         return 0.0
-    d = varying[0] if len(varying) == 1 else varying[0] - varying[1]
-    return t(d.df, tests, level) * math.hypot(*(m.se for m in sides))
+    k = 1 / cv2
+    return float(np.log(k) - special.digamma(k))
 
 
 def mean_rel(draws, m0: float, tests: int = 1, level: float = LEVEL) -> float:

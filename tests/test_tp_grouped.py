@@ -1,12 +1,15 @@
 """The Tensor Programs limits of the per-member primitives (`grouped` stacks, `route`d experts) against finite-width
 execution, with Muon's per-member spectra (`tests/test_tp_primitives.py` has the method and the other primitives)."""
+from dataclasses import replace
+
 import pytest
+import torch
 
 from tensor_engine import ADAM, MUON, SGD, derive_for
 from tensor_engine.tp.select import UNTRACKED
 
-from .tp_checks import (assert_converges, assert_engine_polar, assert_fires, assert_matches, assert_muon_spectra, data,
-                        flat_failures, half_order, limit_vs_finite, record_muon)
+from .tp_checks import (GAIN, assert_engine_polar, assert_muon_spectra, check_converges, check_matches, data,
+                        flat_failures, limit_vs_finite, record_muon)
 from .tp_models import grouped_heads
 
 pytestmark = pytest.mark.slow
@@ -50,10 +53,9 @@ def test_moe_limit(optimizer, monkeypatch):
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     # after a step the router's noise (its gradient's sampled moments) is not tracked: reported, the only issue
     names = {"scores", "gate", "glu", "W_down", "routed", "moe", "res"}
-    assert_matches(cmp, 32, names=names, at_least=8, refusals=(UNTRACKED,))
-    assert_fires(cmp, 32, names, *half_order(32))
+    check_matches(cmp, 32, names=names, at_least=8, refusals=(UNTRACKED,))
     assert cmp.refusals == [f"routed: {UNTRACKED} W_router__0 (updated)"]
-    assert_converges(cmp)
+    check_converges(cmp)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
@@ -69,7 +71,21 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           ratios=ratios, derivation=d)
     _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}}, {"W_q", "W_block", "W_o"})
-    assert_matches(cmp, 32, at_least=6)
+    if optimizer is MUON:       # the control: a step-1 value below a^-K is found
+        with pytest.raises(AssertionError, match=r"1: \{'grown'\}"):
+            _check_muon(optimizer, _weakened(record), d, {1: set(), 2: {"grown", "explicit"}},
+                        {"W_q", "W_block", "W_o"})
+    check_matches(cmp, 32, at_least=6)
+
+
+def _weakened(record):
+    """``record`` with one more direction in its first step-1 grown call, its gradient value a hundredth of a^-K."""
+    calls = list(record.calls)
+    i = next(i for i, c in enumerate(calls) if (c.step, c.kind) == (1, "grown"))
+    c = calls[i]
+    calls[i] = replace(c, gradient=torch.cat([c.gradient, c.gradient.new_tensor([0.01 / GAIN])]),
+                       update=torch.cat([c.update, c.update.new_zeros(1)]))
+    return replace(record, calls=calls)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
@@ -84,9 +100,9 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     d = _derived(grouped_heads(), optimizer)
     ratios = (8, 32) if optimizer is MUON else (32,)
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
-                          ratios=ratios, derivation=d)
+                          ratios=ratios, derivation=d, limit_seeds=5, finite_seeds=5)
     # the broadcast stack inits at its fan-in d_model, n^-1/2: its members are orthogonalised on their own, and polar
     _check_muon(optimizer, record, d, {1: {"dense"}, 2: {"dense", "grown", "explicit"}}, {"W_o"})
     if optimizer is MUON:
         assert {(c.step, c.kind) for c in record.calls} >= {(1, "member"), (2, "member")}
-    assert_matches(cmp, 32, at_least=4)
+    check_matches(cmp, 32, at_least=4)

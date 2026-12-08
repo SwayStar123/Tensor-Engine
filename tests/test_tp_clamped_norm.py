@@ -21,7 +21,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Floor, Series, Term
 
-from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
+from .tp_checks import check_converges, check_matches, data, limit_vs_finite
 
 BASE = {"in": 16, "heads": 4, "dk": 8, "hv": 32, "out": 8}
 
@@ -49,10 +49,11 @@ def test_clamped_norm_limit_matches_finite_width():
     compared = []
     for seed in (0, 1, 2, 3, 4):
         tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
-        cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
-        assert_matches(cmp, 8, at_least=8, stated=(CLAMP_BRANCH_PARTICLES,))
+        cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True,
+                              limit_seeds=5, finite_seeds=12)
+        check_matches(cmp, 8, at_least=8, stated=(CLAMP_BRANCH_PARTICLES,))
         assert cmp.refusals == []
-        assert_converges(cmp)
+        check_converges(cmp)
         assert cmp.stated == [("q", CLAMP_BRANCH_PARTICLES)]     # eps kept at order 0, the input's order 8 above 4
         compared += [seed for key, *_ in cmp.errors(8) if key[1][0] == "grad W_q"]
     assert set(compared) == {1, 2, 3}

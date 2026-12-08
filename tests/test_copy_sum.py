@@ -41,7 +41,7 @@ from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
 from tests import bands
 from tests.cached import cache, copied
 from tests.slope_null import SETS, Mean, log_slope
-from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
+from tests.tp_checks import converged, half_order, limit_vs_finite, series_at, visible_rms
 
 
 def test_copy_common_is_derived_from_which_weights_train():
@@ -547,13 +547,15 @@ def _limit(trainable, optimizer, lr, virtual):
     graph, d, _ = _series_setup(trainable, optimizer)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     return limit_vs_finite(graph, optimizer, BASE, tokens, targets, 2, ratios=(16, 64), virtual=virtual,
-                           limit_seeds=2, finite_seeds=8, derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
+                           limit_seeds=6, finite_seeds=8, derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
 
 
-def _within(cmp, row) -> bool:
-    """The step-1 gradient of V at r = 64 inside its band (`Comparison.band`)."""
-    lo, hi = cmp.band(GRADIENT_V, 64)
-    return lo <= row["fin"][64] / row["lim"][64] - 1 <= hi
+def _within(cmp) -> bool:
+    """The step-1 gradient of V at r = 64 inside its band (`Comparison.deviation`, the test's two rows), and outside it
+    planted an exponent off by 1/2 either way (the control)."""
+    err, tol = cmp.deviation(GRADIENT_V, 64, 2)
+    planted = [cmp.planted(GRADIENT_V, 64, f).deviation(GRADIENT_V, 64, 2) for f in half_order(64)]
+    return abs(err) <= tol and all(abs(e) > t for e, t in planted)
 
 
 class _GradientSummary(NamedTuple):
@@ -600,9 +602,9 @@ def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(opti
     correction = abs(trainable["lim"][64] / trainable["lim"][16] / 4.0 ** float(coherent) - 1)
     sampling = 0.5 * bands.ratio_rel(trainable["squares"][64][1], trainable["squares"][16][1], 16.0 ** float(coherent))
     assert trainable["fin"][64] == pytest.approx(4.0 ** float(coherent) * trainable["fin"][16], rel=correction + sampling)
-    assert _within(trained_cmp, trainable)
+    assert _within(trained_cmp)
     assert frozen["lim"][64] == pytest.approx(4.0 ** float(frozen_clt) * frozen["lim"][16], rel=0.01)   # exactly CLT
-    assert _within(frozen_cmp, frozen)
+    assert _within(frozen_cmp)
 
 
 @pytest.mark.slow
