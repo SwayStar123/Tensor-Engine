@@ -460,6 +460,12 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
+    "activation change in range": (
+        "conditional modelling assumption — the in-range share `claims.ACT_SATURATING_CHANGE` reads is not derived"
+    ),
+    "relu change unmasked": (
+        "conditional modelling assumption — the symmetry or active mass `claims.ACT_RELU_CHANGE` reads is not derived"
+    ),
     "rare threshold straddles": (
         "conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` bounds ms(Delta) by 2 c^2 ms(d) plus "
         "2 tau^2 times the straddling fraction, and the Lean delta link reads it with that fraction O(E ms(d)) in "

@@ -188,8 +188,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     or those reads on another claim; `equicorrelated_sum` needs the reductions' aligned c typed as an upper bound (#575);
     `linear_backward_random` rests on gradient independence.
     `kronecker_damping` stays undeclared: its Lean needs lam + eps > 0, and Shampoo never validates eps >= 0.
-    Open (b6): `act_lipschitz` stays one-sided (act changes need
-    change lower bounds before the table gates them), and `act_bounded_decay_backward_lower` keeps its own premise.
+    Open (b6): `act_bounded_decay_backward_lower` keeps its own premise.
+    Open (2026-12-08): `act_relu_change`'s unmasked premise and `act_saturating_change`'s range premise are not derived
+    from the graph (a weight sign flip is no symmetry of training; saturation under training); a leaky_relu two-sided
+    change (s^2 ms(d) <= ms(Delta) <= ms(d), EXACT, any slope) is dropped: `act_leaky_relu_change_lower` covers the lower side.
     Open: onset's premises reach no derivation's stated list: `Orders.stated` (`TRANSIENT_PROPAGATION`, its
     backward regimes) and its states' forward regimes (`solve.state`). readout_stack* read `unbuilt change
     independence` there only (a step before a gradient is live reads its change unbuilt).

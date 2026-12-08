@@ -2390,3 +2390,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   derived (`Decided`) for a unit-L2 key and no or a capped write strength within [0, 2] after the unit gauge's constant,
   else stated; values no longer followed through unit-scaled ops. `residual_depth_bound` two-sided (uncorrelated branches, a moment band); the depth
   Stateds link it.
+- **O6 credits ported (#327, 2026-12-08).** `rope_rotation` and the AbsInt `rope` kinds read the executed `Ops.ropeFreq`
+  (inverse, position scale, frequency buffer; `Ops.rope` deleted). Relu, tanh and sigmoid changes read
+  `act_relu_change` / `act_saturating_change`, conditional on the linked Stateds.

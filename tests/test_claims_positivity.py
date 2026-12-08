@@ -1328,3 +1328,21 @@ def test_an_act_bound_credited_as_a_bound_has_no_upper_only_activation(claim):
     assert CLAIMS[claim].terms_kind == "bound"
     entries = {key[4]: how for key, (how, _) in attainment.attains_table().items() if key[2] == claim}
     assert entries and set(entries.values()) <= {"lower", "exact", "conditional"}, entries
+
+
+def test_change_claims_retire_the_lipschitz_upper_only_reading():
+    """relu's, tanh's and sigmoid's changes read their change claims, attained in the table (relu under its stated
+    unmasked premise, tanh and sigmoid under their range premise), so no derivation states act_lipschitz as an
+    upper-only term read attained for them, and each states its premise; relu6's change still reads act_lipschitz
+    upper-only."""
+    def derived(act):
+        return derive_for(M.mlp(act=act), ADAM)
+    relu, tanh, sigmoid, relu6 = (derived(a) for a in ("relu", "tanh", "sigmoid", "relu6"))
+    upper = "upper-only terms read attained"
+    for d in (relu, tanh, sigmoid):
+        assert not any("act_lipschitz" in s.statement for s in d.stated if s.name == upper)
+    assert attainment.attains_table()[("act", "delta", "act_lipschitz", 0, "relu6: dx0")][0] == "upper_only"
+    assert any(op.kind == "act" for op in relu6.graph.ops)
+    names = lambda d: {s.name for s in d.stated}
+    assert "relu change unmasked" in names(relu) and "relu change unmasked" not in names(relu6)
+    assert all("activation change in range" in names(d) for d in (tanh, sigmoid))
