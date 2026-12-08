@@ -1348,7 +1348,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
     """Offset, lerp, and norm must derive their synthetic inputs on the source axis, not the query/loss axis."""
     from types import SimpleNamespace
 
-    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.step_constants import PopulationPath, Stat, StepContext
     from tensor_engine.use_kernels import Uses, equicorrelated
 
     graph = Graph()
@@ -1367,8 +1367,8 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         base_std={},
         unit=True,
     )
-    # a lerp reads the population gradient: its law and seed
-    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy", loss_seed=1.0)
+    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy", loss_seed=1.0,
+                     population=PopulationPath(0.0, 2))
     within = equicorrelated(5, 0.25)
     across = np.full((5, 5), 0.1)
     source_uses = Uses(within, across)
@@ -1384,7 +1384,8 @@ def test_auxiliary_stats_keep_the_source_position_extent():
     assert lerp_law.uses == 40
     assert lerp_law.corr == pytest.approx((4 * 0.25 + 5 * 0.1) / 9)
 
-    norm_law = PRIMITIVES["norm"].first_step(norm, [source], None, sc).gradient(gradient)
+    norm_rule = PRIMITIVES["norm"]
+    norm_law = norm_rule.first_step(norm, [source], norm_rule.predict(norm, [(1.0, 0.25)], ctx), sc).gradient(gradient)
     assert norm_law.x.positions == 5
     assert norm_law.uses == 10
     assert norm_law.corr == pytest.approx((4 * 0.25 + 5 * 0.1) / 9)
@@ -2077,10 +2078,10 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
     rms = float(weight.pow(2).mean().sqrt())
     assert float((g * u).sum()) == pytest.approx(rms * float(g.abs().sum()), rel=1e-9)
     x = Stat(1.0)
-    law = GradientLaw(16, dense_columns(24, 1, x), 1.0, Stat(0.1), 1.0, True, x, stored_std=0.3)
+    law = GradientLaw(16, dense_columns(24, 1, x), 1.0, Stat(0.1), 1.0, True, x, stored_rms=0.3)
     step, sign = LAMB.transform.first_step(law, DEFAULT_BETAS), LAMB.transform.inner.first_step(law, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(0.3 * sign.gain), pytest.approx(0.3 * math.sqrt(law.numel)))
-    for unscaled in (dataclasses.replace(law, stored_std=0.0), dataclasses.replace(law, matrix=False, stored_std=0.0)):
+    for unscaled in (dataclasses.replace(law, stored_rms=0.0), dataclasses.replace(law, matrix=False, stored_rms=0.0)):
         with pytest.raises(DerivationError, match="no init scale"):
             LAMB.transform.first_step(unscaled, DEFAULT_BETAS)
 
@@ -2314,7 +2315,7 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0,
-                                                  init_scale=lambda op: 1.0), state=lambda assumption: None)
+                                                  init_scale=lambda op: 1.0), state=lambda assumption: None, layer=0)
     x = Stat(2.0, row=GAUSSIAN_ROWS)
 
     def expected(dof, removed):     # E (1 - removed(t)) / (m + eps) over m = 4 chi^2_dof / 8 (Gaussian entries)
@@ -2337,7 +2338,7 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     op = output.producer
     context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
     assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None, layer=0)
     rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
     # E 1/m = 8 / 6 / 4 over 8 Gaussian entries of RMS 2, of which 7/8 passes
     assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 6))
@@ -2433,7 +2434,7 @@ def test_layer_norm_states_its_centring_assumption(source):
 def test_constant_norm_gain_scales_learned_gain_gradient_law():
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
-    from tensor_engine.step_constants import Stat
+    from tensor_engine.step_constants import PopulationPath, Stat
 
     graph = Graph()
     d = graph.dim("d", width=1)
@@ -2442,7 +2443,8 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, population=PopulationPath(0.0, 2), state=lambda _: None,
+                         layer=0)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
@@ -2469,7 +2471,7 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=eps)
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None, layer=0)
     rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
                              (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2

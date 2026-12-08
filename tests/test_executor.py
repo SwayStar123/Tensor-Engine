@@ -296,7 +296,7 @@ def test_a_random_bias_enters_the_first_step_forward_statistics():
     for name in ("b", "b0"):            # its stored init std (a sphere's radius), read from its drawn entries
         drawn = model.params[f"{name}__0"]
         low, high = bands.std_ratio(drawn.numel(), tests=2)
-        assert low <= drawn.std().item() / steps.params[(name, 0)].law.stored_std <= high, name
+        assert low <= drawn.std().item() / steps.params[(name, 0)].law.stored_rms <= high, name
 
 
 def test_a_zero_init_bias_leaves_the_statistics_unchanged():
@@ -307,7 +307,7 @@ def test_a_zero_init_bias_leaves_the_statistics_unchanged():
     assert predicted["b"] == predicted["W"] and predicted["b0"] == predicted["zero"]
     steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ, betas=DEFAULT_BETAS)
     x, y = steps.forward["W"][0], steps.forward["b"][0]
-    assert steps.params[("b", 0)].law.stored_std == 0.0
+    assert steps.params[("b", 0)].law.stored_rms == 0.0
     assert (y.rms, y.rho, y.rho_across, y.kurt, y.abs, y.uses) == (x.rms, x.rho, x.rho_across, x.kurt, x.abs, x.uses)
 
 

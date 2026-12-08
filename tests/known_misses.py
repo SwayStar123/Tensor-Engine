@@ -436,12 +436,6 @@ MISSES: tuple[Miss, ...] = (
          "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
     # tests/first_step_mhc_cases.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
     # predicted / measured gain, pinned at 1e-3 (hashed seeds: 48 unless stated)
-    *(Miss("first-step misses", ("gated_mix", "adam", 2, 4, 48, p),
-           f"{r} predicted / measured (se {se}) against 0.15",
-           "undiagnosed (possibly the sign step reading copies along the head's fan-in as independent)",
-           "todo R2 'Diagnose `_gated_mix`'s Adam miss'; findings 2026-11-18 'A product of two copied streams misses "
-           "the executed Adam step'", r)
-      for p, r, se in (("E_gate", 1.23, 0.015), ("embed", 1.224, 0.0169))),
     *(Miss("first-step misses", ("written_shared", "adam", 8, 16, seeds, "head"),
            f"{r} predicted / measured (se {se}) against 0.15 (SGD within its budget)",
            "read at the mean: a normalised input of nonzero mean",
@@ -451,12 +445,6 @@ MISSES: tuple[Miss, ...] = (
            f"{r} predicted / measured (se {se}) against 0.15", "token collisions at a vocabulary of 2",
            "todo R2 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
       for p, r, se in (("W_up", 1.398, 0.0795), ("W_down", 1.547, 0.0833))),
-    *(Miss("first-step misses", ("norm_stack", name, b, q, 48, "ln_f"),
-           f"{r} predicted / measured (se {se}) against {budget}",
-           "the final norm's gain reads the stream sum's row statistic at the mean (`NORM_STATISTIC_AT_MEAN`)",
-           "todo R2 'Engine-wide, not mHC's ... ln_f's first-step gain'; findings 2026-11-20", r)
-      for name, budget, b, q, r, se in (("adam", 0.15, 8, 16, 0.409, 0.0161), ("adam", 0.15, 2, 32, 0.558, 0.018),
-                                        ("sgd", 0.25, 8, 16, 0.18, 0.0284), ("sgd", 0.25, 2, 32, 0.313, 0.0368))),
     *(Miss("first-step misses", ("norm_stack_vocab4", name, b, q, 48, p),
            f"{r} predicted / measured (se {se}) against {0.15 if name == 'adam' else 0.25}",
            "token collisions at a vocabulary of 4 (and ln_f's statistic at the mean)",

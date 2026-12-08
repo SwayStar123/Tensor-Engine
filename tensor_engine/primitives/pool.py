@@ -47,8 +47,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..index_maps import IndexMap, Map
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
-                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
-                   weight_gradient, weight_std, use_positions, unmasked)
+                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_rms,
+                   weight_gradient, weight_rms, random_weight_std, use_positions, unmasked)
 from .base import ForwardSum, forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
@@ -369,7 +369,7 @@ class Pool(BaseValue, Primitive):
                              attend_output_correlation, attend_value_covariance)
         from .softmax import SCORE_ROWS, build_score_rows, centred_share, row_law
         values, logits = xs
-        if op.param is not None and weight_std(op, sc.ctx) != 0.0:
+        if op.param is not None and random_weight_std(op, sc.ctx) != 0.0:
             raise UnsupportedFirstStepError(self.kind, op, "a random positional bias is shared by every block, so the "
                                                            "blocks' weights are dependent rows: their joint law is not "
                                                            "derived")
@@ -424,7 +424,7 @@ class Pool(BaseValue, Primitive):
             kernel = Uses(*(gather(m) / scale for m in transport(g.loss_kernel.within, g.loss_kernel.across_matrix)))
             return replace(g, rms=math.sqrt(unit * scale), abs_mean=None, kurt=kurt * g.kurt, rho=uses.mean,
                            rho_across=uses.across_mean, uses=uses, positions=len(cov[0]), loss_kernel=kernel,
-                           share=share, score_rows=None, key_uses=None)
+                           share=share, score_rows=None, key_uses=None, shared_scale=())
 
         @functools.cache
         def logit_share():
@@ -461,7 +461,7 @@ class Pool(BaseValue, Primitive):
             uses = sc.batch * keys.rows
             ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(keys.rows), positions=keys.rows)
             return GradientLaw(sc.ctx.numel(op.param.shape), (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op),
-                               delta, uses, False, ones, stored_std(op, sc.ctx),
+                               delta, uses, False, ones, stored_rms(op, sc.ctx),
                                coherence=None if delta.rms == 0 else sc.coherence(op, ones, delta))
         return StepRule(backward, kurt=out_kurt, gradient=None if op.param is None else gradient,
                         uses=Uses(correlation, attend_across(law, across, power)), positions=keys.rows,
@@ -475,7 +475,7 @@ class Pool(BaseValue, Primitive):
         from .softmax import mean_sum_p2
         (x, rho), (z_rms, _) = xs
         n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        bias = 0.0 if op.param is None else weight_std(op, ctx)
+        bias = 0.0 if op.param is None else weight_rms(op, ctx)
         # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
         # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
         share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho

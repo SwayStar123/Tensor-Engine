@@ -12,7 +12,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import lineage, rulelang
-from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
+from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, nonnegative, structured
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
@@ -24,6 +24,7 @@ from .dependence import Gather
 
 
 class Expand(BaseValue, Gather, Primitive):
+    first_step_requires_lost = True
     kind = "expand"
     assumes = ()
     sums_operands = False
@@ -35,6 +36,9 @@ class Expand(BaseValue, Gather, Primitive):
 
     def keeps_entries(self, op):
         return False
+
+    def linear_inputs(self, op):
+        return (0,)
 
     def axis_links(self, op):
         x, out = op.inputs[0].dims, op.output.dims      # an axis copying its input's own dim (a repeat is not)
@@ -187,8 +191,13 @@ class Expand(BaseValue, Gather, Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import UNPROJECTED, StepRule, gaussian_read, varies
+        from .. import lost
+        from ..step_constants import StepRule, fixed_values, scaled, summed_gradient, varies
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
+        sources = op.attrs["sources"]
+        axes = tuple(j for j, (d, i) in enumerate(zip(op.output.dims, sources))
+                     if sc.ctx.size(d) != (1 if i is None else sc.ctx.size(op.inputs[0].dims[i])))
+        axis_map = tuple((j, i) for j, i in enumerate(sources) if i is not None and not op.inputs[0].dims[i].size.powers)
         coherent = op.output.name in sc.coherent
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
         entries = _fixed_map(op, sc.ctx)
@@ -204,54 +213,65 @@ class Expand(BaseValue, Gather, Primitive):
             second = x.second(size)
             along = Along(x.mean, np.mean([second[np.ix_(k, k)] for k in entries.T], axis=0) - x.mean ** 2)
 
-        # an input of fixed axes only, copied along growing ones: the sum over the copies is the gradient's projection
-        # on the copied direction, which a gradient orthogonal to the output loses (`_projected`)
-        projects = copies > 1 and not any(d.size.powers for d in op.inputs[0].dims)
-        # a growing output axis the input lacks (a fixed-ratio repeat of a growing axis counts, conservatively)
         copied = bool({d for d in op.output.dims if d.size.powers} - set(op.inputs[0].dims))
+        projects = copied and not any(d.size.powers for d in op.inputs[0].dims)
+        fixed_copies = not copied and entries is not None and entries.shape[1] == 1
+        constant_rows = projects and entries is not None and entries.shape[1] == 1
+        values = fixed_values(xs[0], size) if constant_rows else None
 
         def backward(g):
             # the gradient of a feature sums over its copies' gradients (claim BROADCAST_BACKWARD_SUM): read coherent,
             # K^2 s^2 (the derivation's `Assumptions.init_coherent`: identical copies, or an upper bound, `sc.bounded`),
-            # else independent ones add in mean square, those along fixed axes as their covariance says, read Gaussian.
-            # Its radial share follows from g_in . c = g . x: g's times K s^2 / out.rms^2, exactly g's (``kept``) where
-            # the copies' gradients add in mean square, out.rms^2 = K s^2 (independent copies, or unrepeated entries)
-            if copies == 1:
-                return (g,)
-            if g.along is None and repeats and not coherent:
-                raise UnsupportedFirstStepError(self.kind, op, "copies along fixed axes whose gradients' correlation "
-                                                "is not derived (a rule that derives none read a correlated gradient)")
+            # else independent ones add in mean square, those along fixed axes as their covariance says.
+            if copies == 1 and identity and not copied:
+                return (replace(g, shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale)),)
             if sc.reads(op.inputs[0], g) and (not coherent or op.output.name in sc.bounded):
                 sc.state(sc.bounded[op.output.name] if coherent else UNCORRELATED_COPY_GRADIENTS)
+            if projects and lost.only_if_empty(g.lost) is None:
+                if coherent:
+                    raise UnsupportedFirstStepError(self.kind, op, "a coherent sum over growing copies whose lost "
+                                                    "directions are not derived")
+                out = _projected(op, g, values, entries, size, copies)
+                return (summed_gradient(sc, op.inputs[0], out, axes, axis_map),)
+            if (g.along is None and repeats or entries is None and structured(g.along)) and not coherent:
+                raise UnsupportedFirstStepError(self.kind, op, "copies along fixed axes whose gradients' correlation "
+                                                "is not derived (a rule that derives none read a correlated gradient)")
             if coherent:
-                out, kept = replace(g, rms=g.rms * copies, along=None), False
-            elif projects and g.projected:
-                out, kept = _projected(op, g, x, entries, repeats, size, sc.ctx.numel(op.output.dims), copies), False
+                out = replace(g, rms=g.rms * copies, along=None)
             elif g.along is None or g.along.cov is None:
                 out = replace(g, rms=g.rms * copies ** 0.5, along=None if structured(g.along) else INDEPENDENT)
-                kept = True
             else:
-                kept = not repeats
                 summed = np.zeros((size, size))
+                second = g.along.second(len(entries))
                 for k in entries.T:                 # each index of the axes copied into growing ones: its own entries
-                    gathered = np.zeros((len(entries), size))
-                    gathered[np.arange(len(entries)), k] = 1.0
-                    summed += gathered.T @ g.along.second(len(entries)) @ gathered
+                    np.add.at(summed, (k[:, None], k), second)
                 per = float(np.mean(np.diag(summed)))
                 growing = copies * size / entries.size      # the copies along growing axes, independent
                 # unrepeated entries: growing per = copies tr(S) / len(entries), S of unit mean diagonal (`Along`)
-                ms = copies if kept else growing * per
-                out = replace(g, rms=g.rms * math.sqrt(ms), along=Along(0.0, summed / per))
-            if out.rms <= 0:
-                out = replace(out, **UNPROJECTED)
-            elif not kept:
-                out = replace(out, radial=None if g.radial is None else g.radial * copies * g.rms ** 2 / out.rms ** 2,
-                              projected=True)
-            return (gaussian_read(sc, op.inputs[0], out),)
+                ms = growing * per if repeats else copies
+                out = replace(g, rms=g.rms * math.sqrt(ms), along=Along(0.0, summed / per) if per > 0 else INDEPENDENT)
+            moments = lost.only_if_empty(g.lost)
+            if projects or out.rms == 0.0:
+                moments = lost.Lost()
+            elif fixed_copies and g.lost is not None and not g.lost.empty and not coherent:
+                gather = (np.arange(size)[:, None] == entries[:, 0]).astype(float)
+                moments = lost.mapped(g.lost, gather, None if g.lost.stored else gather)
+                if moments is not None:
+                    base = g.base_ms * (out.rms / g.rms) ** 2
+                    removed = moments.removed_ms
+                    energy = nonnegative(base - removed, abs(base) + abs(removed), size + 6,
+                                         "the copy sum's gradient mean square")
+                    out = scaled(replace(out, lost=lost.Lost()), math.sqrt(energy) / out.rms)
+            out = out.with_lost(moments, "the copy sum does not transport these lost directions")
+            if copies == 1:
+                return (replace(out, shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale)),)
+            return (summed_gradient(sc, op.inputs[0], out, axes, axis_map),)
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
+                        fixed_directions=projects,
                         gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
+                        value=values[entries[:, 0]] if values is not None else None,
                         row_atom=xs[0].row_atom)
 
     limit_masked = True
@@ -279,25 +299,43 @@ class Expand(BaseValue, Gather, Primitive):
         return out
 
 
-def _projected(op, g, x, entries, repeats, size: int, coordinates: int, copies: float):
-    """The input gradient of fixed entries c copied along growing axes, x = c (x) 1, under g = h - a (h . x^) x^ of
-    radial share q = (1 - a)^2 (h of covariance C over the entries): N [C - a (C P + P C) + a^2 tr(C P) P] with
-    P = E[c^ c^T] read at the ratio of expectations S_c / tr S_c (exact for a deterministic direction)."""
-    if g.radial is None or g.along is None or x is None or x.mean is None or repeats or entries.shape[1] != 1:
-        raise UnsupportedFirstStepError(op.kind, op, "a gradient orthogonal to copies along growing axes whose "
-                                        "orthogonality, correlation or copied direction is not derived")
-    order = np.argsort(entries[:, 0])               # the output entry each input entry is copied to
-    cg = Along(0.0, g.along.cov).fluctuation_cov(size)[np.ix_(order, order)]
-    second = x.second(size)
-    p = second / np.trace(second)
-    a = 1.0 - math.sqrt(g.radial)
-    shared = float(np.trace(cg @ p))
-    cov = cg - a * (cg @ p + p @ cg) + a * a * shared * p
-    energy = coordinates / (coordinates - (2 * a - a * a) * shared)     # g's energy over h's
-    per = float(np.mean(np.diag(cov)))
-    if per <= 0.0:
-        return replace(g, rms=0.0, along=Along(0.0))
-    return replace(g, rms=g.rms * math.sqrt(copies * energy * per), along=Along(0.0, None if size == 1 else cov / per))
+def _projected(op, g, values, entries, size: int, copies: float):
+    """Read the gradient against the constant direction in each row, then sum fixed copies."""
+    from ..along import cancelled, of_second
+    from ..lost import Lost, row_terms, stored, supported
+    if (g.lost is None or g.lost.own_only or g.lost.stored or g.along is None or entries is None
+            or entries.shape[1] != 1 or not supported(len(entries))):
+        raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the sum over growing "
+                                        f"copies are not derived ({g.lost_reason or 'missing constant-probe moments'})")
+    if values is None:
+        raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the sum over growing "
+                                        "copies are not derived (per-use copied values are unconditioned)")
+    order = entries[:, 0]
+    gather = (np.arange(size)[:, None] == order).astype(float)
+    rows = len(order)
+    c = values[order]
+    ms = float(np.mean(c ** 2))
+    if ms == 0.0:
+        raise UnsupportedFirstStepError(op.kind, op, "a zero-valued copy has no direction for the constant probe")
+    second = np.outer(c, c) / ms
+    base = g.base_ms * Along(0.0, g.along.cov).second(rows)
+    cross, square = row_terms(g.lost, second)
+    cov = base - cross - cross.T + square
+    cross_bound, square_bound = row_terms(g.lost, second, absolute=True)
+    terms = np.abs(base) + cross_bound + cross_bound.T + square_bound
+    magnitudes = np.einsum("ij,ij->i", gather @ terms, gather)
+    cov = cancelled(gather @ cov @ gather.T, magnitudes, 3 * rows + len(g.lost.keys) * (rows + 1) + 3)
+    per, along = of_second(cov, 0.0)
+    growing = copies * size / rows
+    moments = Lost()
+    if per > 0.0:
+        left, right = math.sqrt(growing) * gather, c[:, None] / math.sqrt(ms)
+        sigma = gather @ base @ gather.T
+        moments = stored(g.lost, lambda a: left @ a @ right, growing * sigma, growing * cov)
+        if moments is not None and not moments.empty:
+            _, along = of_second(sigma, 0.0)
+    return replace(g, rms=math.sqrt(growing * per), along=along).with_lost(
+        moments, "too many stored copy-sum entries for lost directions")
 
 
 def _fixed_map(op, ctx) -> np.ndarray | None:

@@ -38,7 +38,7 @@ from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
-from .primitives.base import Moments, weight_std
+from .primitives.base import Moments, weight_rms
 from .primitives.route import Run
 from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
@@ -114,6 +114,21 @@ class _Params(torch.nn.ParameterDict):
 
     def items(self):
         return [(k.replace(self.DOT, "."), v) for k, v in super().items()]
+
+
+def initial_parameter(op: Op, ctx: ops.Context) -> torch.Tensor:
+    """The stored init tensor before forward multipliers or views."""
+    shape = [ctx.size(d) if hasattr(d, "name") else d for d in op.attrs.get("parameter_shape", op.param.shape)]
+    scale = ctx.init_scale(op)
+    return torch.zeros(shape) if scale is None or op.param.zero_init else of(op).init(op, shape, scale, ctx)
+
+
+def parameter_for_use(op: Op, stored: torch.Tensor, multiplier: float) -> torch.Tensor:
+    """The parameter as read by one op."""
+    w = stored * multiplier
+    if op.attrs.get("parameter_detached"):
+        w = w.detach()
+    return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
 
 
 class GraphModel(torch.nn.Module):
@@ -205,6 +220,7 @@ class GraphModel(torch.nn.Module):
                            init_op=self._init_op, training=self.training,
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,
+                           init_constants=self.graph.init_constants,
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
@@ -304,9 +320,9 @@ class GraphModel(torch.nn.Module):
                 out[name] = row.refusal()
         return out
 
-    def weight_std(self, op: Op) -> float:
-        """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
-        return weight_std(op, self.ctx)
+    def weight_rms(self, op: Op) -> float:
+        """Entry RMS of the effective weight at init."""
+        return weight_rms(op, self.ctx)
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False, batch: int | None = None,
@@ -429,12 +445,7 @@ class GraphModel(torch.nn.Module):
 
     def _init(self, op: Op) -> torch.nn.Parameter:
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
-        shape = op.attrs.get("parameter_shape", op.param.shape)
-        shape = [self.shape.size(self.graph, extent.name) if hasattr(extent, "name") else extent
-                 for extent in shape]
-        scale = self._init_scale(op)
-        value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
-        return torch.nn.Parameter(value, requires_grad=op.param.trainable)
+        return torch.nn.Parameter(initial_parameter(op, self.ctx), requires_grad=op.param.trainable)
 
     def initial_params(self) -> dict[str, torch.nn.Parameter]:
         """Every stored parameter at a fresh engine init (`_init`), drawn in graph order from the global RNG; a shared
@@ -580,10 +591,7 @@ class GraphModel(torch.nn.Module):
 
     def used_parameter(self, op: Op, layer: int):
         """The op's parameter at ``layer`` as the op uses it: multiplier x stored, then any parameter map."""
-        w = self.params[self._key(op, layer)] * self.use_multiplier(op)
-        if op.attrs.get("parameter_detached"):
-            w = w.detach()
-        return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
+        return parameter_for_use(op, self.params[self._key(op, layer)], self.use_multiplier(op))
 
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""

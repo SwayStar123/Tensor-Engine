@@ -192,13 +192,15 @@ class Dropout(Primitive):
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
     def first_step(self, op, xs, y, sc):
+        from .. import lost
+        from ..along import Along, fixed_size
         from ..step_constants import StepRule
         from ..use_kernels import Uses
         import numpy as np
 
         x = xs[0]
         if not sc.ctx.training:
-            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
+            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True, structured=True, along=x.along)
         if op.attrs["per"] != "coordinate":
             raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
                                    "example's gradient at once, so the gradient entries are not independent given the mask")
@@ -206,6 +208,17 @@ class Dropout(Primitive):
             raise FirstStepRefused("first-step coefficients of dropout on attention probabilities: attend reads the "
                                    "softmax's weights (`ctx.notes`), not the dropped ones")
         q = 1.0 - rate(op, sc.ctx)
+        rows = fixed_size(op.output.dims, sc.ctx)
+
+        def along(a):
+            if q == 1 or a is None:
+                return a
+            mean = None if a.mean is None else math.sqrt(q) * a.mean
+            if a.cov is None:
+                return Along(mean)
+            if a.mean is None:
+                return None
+            return Along(mean, q * a.cov + (1.0 - q) * np.diag(np.diag(a.cov) + a.mean ** 2))
 
         def masked(stat):
             """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
@@ -216,9 +229,21 @@ class Dropout(Primitive):
             across = q * u.across_matrix
             return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across), score_rows=None)
+                           uses=Uses(within, across), score_rows=None, shared_scale=stat.shared_scale if q == 1 else ())
         out = masked(x)
-        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
+
+        def backward(g):
+            moments = g.lost if q == 1 else lost.only_if_empty(g.lost)
+            if (q != 1 and g.lost is not None and not g.lost.empty and not g.lost.own_only and not g.lost.stored):
+                pair = np.full((rows, rows), q)
+                np.fill_diagonal(pair, q + (1.0 - q))
+                moments = lost.transformed(g.lost, lambda a: a * (pair / math.sqrt(q)))
+                if moments.deficit is not None:
+                    moments = replace(moments, deficit=moments.deficit * (pair / q))
+            out = replace(masked(g), along=along(g.along))
+            return (out.with_lost(moments, "the dropout mask does not transport these lost directions"),)
+        return StepRule(backward, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
+                        structured=True, along=along(x.along),
                         **({} if q == 1 else _dropped(xs[0], q)))
 
     def limit(self, op, model, xs, layer, name):

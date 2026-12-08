@@ -14,7 +14,7 @@ from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
+from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_rms, random_weight_std,
                    param_axes, same_axes, suffix_axes, per_entry_support, use_positions)
 
 
@@ -155,7 +155,7 @@ class Lerp(Primitive):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
         (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
         (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
+        s2 = weight_rms(op, ctx) ** 2
         power = (1 + s2) * ra * ra + s2 * rb * rb
         return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
 
@@ -167,7 +167,7 @@ class Lerp(Primitive):
                                       scaled, sum_flags, sum_kurtosis)
         a, b = xs
         ctx = sc.ctx
-        s = weight_std(op, ctx)                                           # the weight's init std (`predict`)
+        s = random_weight_std(op, ctx)
         ma, mb = a.rms ** 2, b.rms ** 2
         # a + w (b - a) with w independent of a, b: E out^2 = (1 + s^2) ma + s^2 mb (as `predict`); the gradient to a is
         # (1 - w) g, to b is w g (claim LERP_BACKWARD), the weight's is Sum g (b - a) (claim GAIN_PARAM_GRADIENT)
@@ -191,11 +191,11 @@ class Lerp(Primitive):
             # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
             # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a
             # part with the sign of the weight's init value w ~ N(0, s^2) (its spread)
-            mean = population_gradient(sc, g, -n * ma, ctx.multiplier(op))
-            spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
+            mean = population_gradient(sc, op, -n * ma, ctx.multiplier(op))
+            spread = abs(population_gradient(sc, op, n * s * (ma + mb), ctx.multiplier(op)))
             return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
                                corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
-                               mean_sd=spread)
+                               mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))
 
         def through(g, factor):
             """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with
@@ -203,7 +203,7 @@ class Lerp(Primitive):
             f = factor(s * nodes)
             m2 = float((weights * f ** 2).sum())
             return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * float((weights * np.abs(f)).sum()),
-                           kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2)
+                           kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2 if m2 else 3.0)
         return StepRule(lambda g: (through(g, lambda w: 1 - w), through(g, lambda w: w)), gradient=gradient,
                         abs_mean=abs_mean, kurt=kurt, uses=uses,      # (1 - w) a + w b
                         **sum_flags([scaled(a, math.sqrt(1 + s * s)), scaled(b, s)]))

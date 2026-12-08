@@ -19,12 +19,13 @@ from typing import Callable, Sequence
 
 import numpy as np
 
+from . import lost
 from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
-from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, UNPROJECTED, Column, GradientLaw, Stat, StepContext,
-                             StepRule, _unit_diagonal, gamma_ratio)
+from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule,
+                             _unit_diagonal, dense_columns, gamma_ratio, scaled)
 from .use_kernels import Block, Coherence, Template, Uses
 
 LATENT_QUADRATURE = Stated(
@@ -38,10 +39,23 @@ LATENT_QUADRATURE = Stated(
     "conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
     "across-sequence use correlation, the within-sequence excess read as per-use (unbounded approximation); a value's "
     "use correlation is m^2 + (1 - m^2) u for its entries' mean ratio m and fluctuation correlation u, exact for "
-    "exchangeable entries, not bounded otherwise; given the common draw the uses' energies are Gamma-matched, one-hot "
-    "columns read at the draws' mean, and the function-space factors of the uses' coherence averaged over the draws "
+    "exchangeable entries, not bounded otherwise; one-hot columns are read at the draws' mean and the function-space "
+    "factors of the uses' coherence are averaged over the draws "
     "weighted by their gradient energy at the mixed step (`ParamStep.drawn`: their covariance with the energies' "
     "mixing not carried), none of these errors bounded")
+BROADCAST_COHERENCE = Stated(
+    "latent broadcast coherence",
+    "Broadcast parameter gradients contract feature covariance within a use and retain the primitive's across-use coherence.")
+CONDITIONAL_ENERGY = Stated(
+    "latent gradient energy",
+    "Uses' gradient energies are Gamma-matched conditional on the common draw.")
+MIXED_POPULATION = Stated(
+    "latent population gradient",
+    "Conditional on the common draw, population means average independently and their mixed law is read as Gaussian.")
+LATENT_ROUNDING = Stated(
+    "latent zero gain rounding",
+    "A use absent at some draws is read as zero if its gain on every other draw is at most sqrt(64 float64 eps) "
+    "times that draw's total absolute gain, the amplitude resolution of composed second moments.")
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
 GROUP = 8                   # per-use draws given one common draw
 # the largest relative standard error (one SE) of a gain over the latent: a policy, not derived. Its 95% interval
@@ -50,6 +64,7 @@ GROUP = 8                   # per-use draws given one common draw
 TOLERANCE = 0.03
 PILOT = 0.7                 # the pilot's target, of TOLERANCE: 8 scramblings estimate an SE to ~27%
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total
+PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)  # amplitude resolution of composed second moments
 ROUNDING = 1e-9             # a composed use correlation's rounding (as `use_kernels._variance` reads a structural 0)
 RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correlation that still reads it
 
@@ -80,7 +95,8 @@ class Latent:
         from .primitives import of
         from .primitives.base import UnsupportedFirstStepError
         for t, x in zip(op.inputs, xs):
-            if x.value is not None and not of(t.producer).noncancelling(t.producer):
+            if (x.value is not None and not any(d.size.powers for d in t.dims)
+                    and t.producer is not None and not of(t.producer).noncancelling(t.producer)):
                 raise UnsupportedFirstStepError(op.kind, op, f"{t.name}: a per-use factor not shown to stay away from "
                                                 "0 (`Primitive.noncancelling`): a normalisation's statistic "
                                                 "conditioned on it may reach 0")
@@ -126,45 +142,118 @@ class Latent:
         import torch
 
         from .primitives import of
-        from .primitives.base import UnsupportedFirstStepError
+        from .index_maps import POSITION_WISE, position_map
+        from .primitives.base import UnsupportedFirstStepError, unknown_value
+        from .torch_model import initial_parameter, parameter_for_use
         ctx = sc.ctx
+        primitive = of(op)
         w = None
         if op.param is not None:
-            if not op.param.zero_init:
-                raise UnsupportedFirstStepError(op.kind, op, "a parameter of nonzero init acting on the latent's "
-                                                "values: a draw is shared by every use, a constant init not executed")
-            w = torch.zeros(tuple(ctx.size(d) for d in op.param.shape), dtype=torch.float64)
+            first = ctx.init_op(op) if ctx.init_op is not None else op
+            if unknown := unknown_value(first):
+                raise UnsupportedFirstStepError(op.kind, op, f"a parameter acting on the latent's values has a "
+                                                f"{unknown} shared by every use, outside the conditioned latent")
+            stored = initial_parameter(first, ctx).double()
+            multiplier = ctx.multiplier(op)
+            w = parameter_for_use(op, stored, multiplier)
         shapes = [tuple(ctx.size(d) for d in t.dims) for t in op.inputs]
         values = [torch.tensor(x.value, dtype=torch.float64).reshape(1, 1, *s) for x, s in zip(xs, shapes)]
 
-        def run(inputs, at=ctx):
-            return factor * of(op).run(op, inputs, w, at).reshape(len(inputs[0]), -1)
-        value = run(values)[0].numpy()
+        def run(inputs, at=ctx, weight=w):
+            return primitive.run(op, inputs, weight, at).reshape(len(inputs[0]), -1)
+        raw = run(values)[0].numpy()
+        value = factor * raw
+        cotangents = factor * torch.eye(len(value), dtype=torch.float64)
 
         def jacobians(at):
             found = []
             for k in range(len(xs)):        # one batch row per output entry, a unit cotangent on each
                 batched = [v.expand(len(value), *v.shape[1:]).clone().requires_grad_(i == k)
                            for i, v in enumerate(values)]
-                (grad,) = torch.autograd.grad(run(batched, at), batched[k], torch.eye(len(value), dtype=torch.float64))
+                (grad,) = torch.autograd.grad(run(batched, at), batched[k], cotangents)
                 found.append(grad.reshape(len(value), -1).numpy())
             return found
         regularised = "eps" in op.attrs and ctx.numeric(op, "eps") != 0
-        free = replace(ctx, constant=lambda o, attribute: 0.0 if attribute == "eps" else ctx.numeric(o, attribute))
+        free = replace(ctx, constant=lambda o, a: 0.0 if a == "eps" else ctx.numeric(o, a)) if regularised else None
         pairs = list(zip(jacobians(ctx), jacobians(free) if regularised else [None] * len(xs)))
-        rule = of(op).first_step(op, xs, None, sc) if op.param is not None else None     # its parameter's law
+        stat = valued(value, _fluctuating(op, xs), sc, op.output.dims)
+        gradient = None
+        energy_scale, negligible = primitive.first_step_fixed_energy(op, xs, sc)
+        if op.param is not None and not op.attrs.get("parameter_detached"):
+            y = float(np.sqrt(np.mean(raw ** 2))), stat.rho
+            rule = primitive.first_step(op, xs, y, sc)
+            gradient = rule.gradient
+            if negligible is None and energy_scale is None:
+                energy_scale, negligible = rule.energy_scale, rule.energy_norm_negligible
+            if (gradient is not None and position_map(op) == POSITION_WISE and not op.param.is_matrix
+                    and stored.numel() != len(value)):
+                def output(weight):
+                    return run(values, weight=parameter_for_use(op, weight, multiplier))[0]
+                jacobian = torch.autograd.functional.jacobian(output, stored).reshape(len(value), -1).numpy()
+                gradient = _broadcast_gradient(op, gradient, jacobian, value, sc)
 
         def backward(g: Stat) -> tuple[Stat, ...]:
-            if g.along is None or g.along.mean != 0.0:
-                raise UnsupportedFirstStepError(op.kind, op, "a cotangent on the latent's values whose covariance over "
-                                                "their entries is not derived, or of nonzero mean")
-            cotangent = g.along.second(len(value))
-            if g.profile is not None:
-                scale = np.sqrt(g.profile)
-                cotangent = scale[:, None] * cotangent * scale[None, :]
-            return tuple(_through(g, cotangent, j, _vanishing(op, cotangent, j, j0)) for j, j0 in pairs)
-        return (StepRule(backward, gradient=None if rule is None else rule.gradient, structured=True),
-                valued(value, _fluctuating(op, xs), sc, op.output.dims))
+            g = fixed_lost(op, g, value, sc)
+            cotangent = _cotangent(op, g, len(value))
+            return tuple(_through(g, cotangent, j, *_project_cotangent(op, cotangent, j, j0),
+                                  shared_scale=g.shared_scale if g.shared_scale and t.dims == op.output.dims
+                                  and np.count_nonzero(j) == np.count_nonzero(j.diagonal()) else ())
+                         for t, (j, j0) in zip(op.inputs, pairs))
+        return StepRule(backward, gradient=None if gradient is None else lambda g: gradient(scaled(g, factor)),
+                        structured=True, fixed_directions=True, energy_norm_negligible=negligible,
+                        energy_scale=None if energy_scale is None else factor ** 2 * energy_scale), stat
+
+
+def fixed_lost(op, g: Stat, value: np.ndarray, sc: StepContext) -> Stat:
+    """Use the realised row to express a whole-row coefficient in stored coordinates."""
+    moments = g.lost
+    if moments is None or moments.empty or moments.stored:
+        return g
+    from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
+
+    norm = np.linalg.norm(value)
+    if moments.psi.shape[1:] == (1, 1) and norm and not moments.own_only and lost.supported(len(value)):
+        one = np.ones((1, 1))
+        cross, square = lost.row_terms(moments, one)
+        deficit = (2 * cross - square).item() / len(value)
+        rounding = 8 * np.finfo(float).eps * (2 * abs(cross.item()) + abs(square.item())) / len(value)
+        if abs(moments.removed_ms - deficit) <= rounding:
+            unit = (value / norm)[:, None]
+            lifted = lost.transformed(moments, lambda a: a * unit)
+            return replace(g, lost=replace(lifted, deficit=deficit * len(value) * (unit @ unit.T), stored=True))
+    reason = "a fixed cotangent whose lost directions are not derived in its stored coordinates"
+    if of(op).first_step_requires_lost:
+        raise UnsupportedFirstStepError(op.kind, op, reason)
+    return sc.drop_lost(op, g, reason)
+
+
+def _cotangent(op, g: Stat, size: int) -> np.ndarray:
+    from .primitives.base import UnsupportedFirstStepError
+    if g.along is None or g.along.mean != 0.0:
+        raise UnsupportedFirstStepError(op.kind, op, "a cotangent on the latent's values whose covariance over "
+                                        "their entries is not derived, or of nonzero mean")
+    cotangent = g.stored_second(size)
+    if g.profile is not None:
+        scale = np.sqrt(g.profile)
+        cotangent = scale[:, None] * cotangent * scale[None, :]
+    return cotangent
+
+
+def _broadcast_gradient(op, gradient, jacobian: np.ndarray, value: np.ndarray, sc: StepContext):
+    """One cotangent per stored entry per use, summing the copies with their conditioned covariance."""
+    def law(g: Stat) -> GradientLaw:
+        sc.state(BROADCAST_COHERENCE)
+        base = gradient(replace(g, profile=None))
+        x = replace(base.x, abs_mean=base.x.rms, kurt=1.0)
+        uses = sc.uses(op, x)
+        # The executor's parameter Jacobian already includes the forward multiplier and the input.
+        j = jacobian / (abs(base.multiplier) * x.rms or 1.0)
+        g = fixed_lost(op, g, value, sc)
+        cotangent = _cotangent(op, g, len(j))
+        delta = _through(g, cotangent, j, *_project_cotangent(op, cotangent, j, None))
+        return replace(base, delta=delta, x=x, uses=uses, columns=dense_columns(1, uses, x), output_signal=False)
+    return law
 
 
 def _fluctuating(op, xs: Sequence[Stat]) -> Stat:
@@ -209,43 +298,59 @@ def _close(a, b, atol: float) -> bool:
                for u, v in (zip(a, b) if isinstance(a, tuple) else [(a, b)]))
 
 
-def _vanishing(op, cotangent: np.ndarray, jacobian: np.ndarray, unregularised: np.ndarray | None) -> np.ndarray:
-    """The input entries a cotangent's covariance S reaches only to rounding through ``jacobian`` (`along.rounded` of
-    J^T S J against |J|^T |S| |J|: Sinkhorn's on copies), exactly 0. With an eps-free Jacobian J0 (the op's regulariser
-    at 0): only entries J0 annihilates are read so; one it annihilates that J reaches beyond rounding carries a gradient
-    of eps alone (Sinkhorn's last column normalisation, O(eps)), whose law is not derived, and one J alone annihilates
-    is cancelled by eps: both refused, as is a Jacobian not finite at eps = 0."""
+def _project_cotangent(op, cotangent: np.ndarray, jacobian: np.ndarray,
+                       unregularised: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    """J^T S J and its zero coordinates from `along.rounded` against |J|^T |S| |J|.
+
+    If the eps-free Jacobian is given, it must be finite and annihilate the same coordinates to rounding.
+    """
     from .primitives.base import UnsupportedFirstStepError
 
-    def zero(j):
-        return rounded(j.T @ cotangent @ j, np.abs(j).T @ np.abs(cotangent) @ np.abs(j), 2 * len(cotangent))
+    magnitude = np.abs(cotangent)
+
+    def project(j):
+        cov = j.T @ cotangent @ j
+        absolute = np.abs(j)
+        terms = np.einsum("ba,ab->b", absolute.T @ magnitude, absolute)
+        return cov, rounded(cov.diagonal(), terms, 2 * len(cotangent))
+
     if unregularised is None:
-        return zero(jacobian)
+        return project(jacobian)
     if not np.all(np.isfinite(unregularised)):
         raise UnsupportedFirstStepError(op.kind, op, "an op whose Jacobian at eps = 0 is not finite: whether its "
                                         "gradient is carried by eps is not decided")
-    free, real = zero(unregularised), zero(jacobian)
+    _, free = project(unregularised)
+    cov, real = project(jacobian)
     if np.any(free != real):
         raise UnsupportedFirstStepError(op.kind, op, "a gradient carried by its eps alone (annihilated at eps = 0 "
                                         "and not at its eps, or the reverse): its law is not derived")
-    return free
+    return cov, free
 
 
-def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndarray) -> Stat:
+def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, covariance: np.ndarray, zero: np.ndarray,
+             shared_scale=()) -> Stat:
     """``g`` (second moments ``cotangent`` over its entries, unit mean square) through a fixed Jacobian: J^T S J, its
-    ``zero`` entries (`_vanishing`) exactly 0. Each entry's variance v_b is a scale on it, which E|.| and the kurtosis
+    ``zero`` entries (`_project_cotangent`) exactly 0. Each entry's variance v_b is a scale on it, which E|.| and the kurtosis
     carry in place of the cotangent's own entries' spread u_a (as `Stat.abs` and `Stat.kurt` read a covariance's
     diagonal): E|.| by E sqrt(v) / E sqrt(u), the kurtosis by (E v^2 / (E v)^2) / E u^2."""
-    cov = jacobian.T @ cotangent @ jacobian * np.outer(~zero, ~zero)
+    cov = covariance * np.outer(~zero, ~zero)
     u, v = np.clip(np.diag(cotangent), 0.0, None), np.clip(np.diag(cov), 0.0, None)
     ms = float(v.mean())
-    common = dict(profile=None, score_rows=None, key_uses=None)
+    common = dict(profile=None, score_rows=None, key_uses=None, shared_scale=shared_scale)
     if ms <= 0.0:
-        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, **UNPROJECTED, **common)
-    return replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
-                   kurt=g.kurt * float((v * v).mean()) / ms ** 2 / float((u * u).mean()),
-                   along=Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT,
-                   radial=None if g.projected else g.radial, **common)
+        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, lost=lost.Lost(), **common)
+    moments = g.lost
+    along = Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT
+    if moments is not None and not moments.empty:
+        left = jacobian.T * (~zero)[:, None]
+        if g.profile is not None:
+            left *= np.sqrt(g.profile)
+        moments = lost.mapped(moments, left, None)
+        if moments is not None:
+            _, along = of_second(left @ g.along.second(len(u)) @ left.T, 0.0)
+    out = replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
+                  kurt=g.kurt * float((v * v).mean()) / ms ** 2 / float((u * u).mean()), along=along, **common)
+    return out.with_lost(moments, "the latent Jacobian does not transport these lost directions")
 
 
 def valued(value: np.ndarray, like: Stat, sc: StepContext, dims) -> Stat:
@@ -308,7 +413,7 @@ def _probe(instances, ctx, compose: Callable, refused):
     gated, error = [], refused
     while True:
         if any(error.op is g for g in gated):
-            raise UnsupportedFirstStepError("norm", None, "per-use factors that are not functions of the latent's "
+            raise UnsupportedFirstStepError(error.op.kind, None, "per-use factors that are not functions of the latent's "
                                             f"fixed-size Gaussian sources ({error})") from error
         gated.append(error.op)
         probe = sources(instances, ctx, gated)
@@ -355,14 +460,15 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
         replicas, extend = _drawn(latent, range(REPLICAS), compose)
         points = POINTS
         while True:
-            laws, errors = _quadrature(extend(replicas, points), replicas)
+            draws = extend(replicas, points)
+            held, laws, errors = _quadrature(draws, replicas)
             if _within(errors, PILOT * TOLERANCE) or points >= MAX_POINTS:
                 break
             points *= 2
         if _within(errors):
             replicas, extend = _drawn(latent, range(REPLICAS, 2 * REPLICAS), compose)
             draws = extend(replicas, points)
-            laws, errors = _quadrature(draws, replicas)
+            held, laws, errors = _quadrature(draws, replicas)
     finally:
         torch.set_num_threads(threads)
     if not _within(errors):
@@ -373,16 +479,19 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     for c in draws:
         for assumption in c.sc.stated:
             first.sc.state(assumption)
+        for reason, sites in c.sc.lost_drops.items():
+            first.sc.lost_drops.setdefault(reason, set()).update(sites)
     first.sc.state(LATENT_QUADRATURE)
 
     def mean(f) -> float:
         return float(np.mean([f(c) for c in draws]))
 
     # each use's step at every draw, weighted by its gradient energy there, for the function-space readings
-    entries = {key: replace(held[0], law=laws[key], draws=tuple(zip(_weights([e.law for e in held]), held)),
-                            **{f: float(np.mean([getattr(e, f) for e in held]))
-                               for f in ("jacobian", "share", "logit_moment")})
-               for key, held in _entries(draws).items()}
+    entries = {}
+    for key, samples in held.items():
+        entries[key] = replace(samples[0], law=laws[key], draws=tuple(zip(_weights([e.law for e in samples]), samples)),
+                               **{f: float(np.mean([getattr(e, f) for e in samples]))
+                                  for f in ("jacobian", "share", "logit_moment")})
     forward = {name: [mixed_stat([c.forward[name][i] for c in draws]) for i in range(len(stats))]
                for name, stats in first.forward.items()}
     backward = {name: [mean(lambda c, n=name, i=i: c.backward[n][i]) for i in range(len(values))]
@@ -397,13 +506,34 @@ def _within(errors: dict, tolerance: float | None = None) -> bool:
 
 
 def _entries(draws) -> dict:
-    """Each parameter use's entries over the draws. A use the composition drops at some draws only (an exactly zero
-    backward signal there, `_compose`) is refused: its law at those draws is not derived."""
-    keys = {key for c in draws for key in c.entries}
-    partial = [key for key in keys if any(key not in c.entries for c in draws)]
+    """Keep uses present at every draw and resolve partial zeros at the composition's rounding scale."""
+    keys = dict.fromkeys(key for c in draws for key in c.entries)
+    partial = {key for key in keys if any(key not in c.entries for c in draws)}
     if partial:
-        raise FirstStepRefused(f"{partial[0][0]}: a gradient that vanishes at some of the latent's draws only")
-    return {key: [c.entries[key] for c in draws] for key in keys}
+        for c in draws:
+            present = partial & c.entries.keys()
+            if not present:
+                continue
+            gains = {key: abs(e.step(key, e.law, c.sc).gain) for key, e in c.entries.items()}
+            if not all(math.isfinite(g) for g in gains.values()):
+                raise FirstStepRefused(f"a gain over the latent's draws is not finite: {gains}")
+            resolution = sum(PREDICTED_ZERO * g for g in gains.values())
+            for key in present:
+                if gains[key] > resolution:
+                    raise FirstStepRefused(f"{key[0]}: a gradient that vanishes at some of the latent's draws only")
+        draws[0].sc.state(LATENT_ROUNDING)
+    entries = {}
+    for key in keys:
+        if key in partial:
+            entry = next(c.entries[key] for c in draws if key in c.entries)
+            law = entry.law
+            cols = tuple(Column(c.count, 0.0, 0.0, 0.0) for c in law.columns)
+            zero = GradientLaw(law.rows, cols, law.multiplier, Stat(0.0, along=INDEPENDENT), law.uses, law.matrix,
+                               stored_rms=law.stored_rms)
+            entries[key] = [replace(entry, law=zero, jacobian=0.0)] * len(draws)
+        else:
+            entries[key] = [c.entries[key] for c in draws]
+    return entries
 
 
 def _weights(laws: Sequence[GradientLaw]) -> np.ndarray:
@@ -412,27 +542,29 @@ def _weights(laws: Sequence[GradientLaw]) -> np.ndarray:
     return energy / energy.sum() if energy.any() else np.full(len(laws), 1.0 / len(laws))
 
 
-def _quadrature(draws, replicas) -> tuple[dict, dict]:
+def _quadrature(draws, replicas) -> tuple[dict, dict, dict]:
     """Each parameter use's law mixed over every draw, and its gain's relative standard error over the scramblings
     (against the total gain for a gain below `NEGLIGIBLE` of it)."""
-    entries = {key: held[0] for key, held in _entries(draws).items()}
-    laws = {key: mixed_law([c.entries[key].law for c in draws]) for key in entries}
+    entries = _entries(draws)
+    laws = {key: mixed_law([e.law for e in held], sc=draws[0].sc) for key, held in entries.items()}
 
     def gain(key, mixed):
-        return entries[key].response(mixed, draws[0].sc)[0].gain
+        return entries[key][0].response(mixed, draws[0].sc)[0].gain
     pooled = {key: gain(key, mixed) for key, mixed in laws.items()}
     if not all(math.isfinite(g) for g in pooled.values()):
         raise FirstStepRefused(f"a gain over the latent's draws is not finite: {pooled}")
     total = sum(abs(g) for g in pooled.values())
     errors = {}
-    for key in laws:
-        gains = [gain(key, mixed_law([c.entries[key].law for c in replica])) for replica in replicas]
+    replica_size = len(replicas[0])
+    for key, held in entries.items():
+        gains = [gain(key, mixed_law([e.law for e in held[i:i + replica_size]]))
+                 for i in range(0, len(held), replica_size)]
         scale = max(abs(pooled[key]), NEGLIGIBLE * total)
         errors[key] = float(np.std(gains, ddof=1)) / math.sqrt(len(replicas)) / scale if scale > 0 else 0.0
-    return laws, errors
+    return entries, laws, errors
 
 
-def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
+def mixed_law(laws: Sequence[GradientLaw], *, sc: StepContext | None = None) -> GradientLaw:
     """One gradient law of K uses from its law at each draw, in groups of `GROUP` draws sharing the latent's common
     part c. A dense input's uses given c: i.i.d. energies of mean m, their coherent excess (K_eff - K at each draw) at
     the amplitude product E[s|c]^2 (`_amplitude_square`), so E ||G||_F^2 carries K m + excess and E|G_ij| is
@@ -443,7 +575,7 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
 
     def structure(law):
         c = law.coherence
-        return (law.rows, law.multiplier, law.uses, law.matrix, law.dense, law.stored_std, c is None,
+        return (law.rows, law.row_repeats, law.multiplier, law.uses, law.matrix, law.dense, law.stored_rms, c is None,
                 None if c is None else c.batch, tuple(col.count for col in law.columns))
     if len(laws) % GROUP or any(structure(law) != structure(first) or not _same(law.delta.profile, first.delta.profile)
                                 for law in laws):
@@ -473,6 +605,8 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
         e1 = float(energy.mean())
         rms = math.sqrt(e1 / x.rms ** 2) if x.rms else 0.0
         if e1:          # in units of the mean energy (a vanishing one would underflow its square)
+            if sc is not None:
+                sc.state(CONDITIONAL_ENERGY)
             energy, fourth = energy / e1, fourth / e1 / e1
             groups = list(zip(energy.reshape(-1, GROUP, energy.shape[1]), fourth.reshape(-1, GROUP, energy.shape[1]),
                               (uses - k).reshape(-1, GROUP)))
@@ -480,7 +614,7 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
             # uses that cancel exactly at every draw (`GradientLaw.nonzero`) cancel in the mix too
             effective = 0.0 if not uses.any() else k + float(np.mean(
                 [_excess(e, excess) * _amplitude_square(e) for e, _, excess in groups]))
-        delta = replace(first.delta, rms=rms, abs_mean=mean(lambda law: law.delta.abs * law.x.rms) / x.rms,
+        delta = replace(first.delta, rms=rms, abs_mean=mean(lambda law: law.delta.abs * law.x.rms) / x.rms if x.rms else 0.0,
                         kurt=3.0 * float(fourth.mean()) / x.kurt if e1 else 3.0, along=_common(deltas))
         roots = [math.sqrt(e1) * (root or 0.0) / rms if rms else 0.0] * len(first.columns)
     else:
@@ -498,8 +632,14 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
     columns = tuple(Column(col.count, mean(lambda law, c=c: law.delta.rms ** 2 * law.columns[c].energy) / rms ** 2
                            if rms else 0.0, root_c, mean(lambda law, c=c: law.columns[c].active))
                     for c, (col, root_c) in enumerate(zip(first.columns, roots)))
-    population = mean(lambda law: law.mean)
-    spread = mean(lambda law: law.mean_sd ** 2 + law.mean ** 2) - population ** 2
+    # Copies share a draw. Across positions, total variance is Var(E[m|c]) + E[Var(m|c)] / K.
+    populations = np.array([law.mean for law in laws]).reshape(-1, GROUP)
+    k = max(1.0, first.uses / first.copies)
+    population = float(populations.mean())
+    spread = float(populations.mean(axis=1).var() + populations.var(axis=1).mean() / k)
+    spread += mean(lambda law: law.mean_sd ** 2)
+    if sc is not None and (population or spread):
+        sc.state(MIXED_POPULATION)
     weights = _weights(laws)
     coherence = None if first.coherence is None else Coherence(**{
         f.name: _blend([getattr(law.coherence, f.name) for law in laws], weights) for f in fields(Coherence)
@@ -564,7 +704,7 @@ def _jackknife(energy: np.ndarray, fourth: np.ndarray, excess: np.ndarray, k: fl
 
 
 def _rows(law: GradientLaw) -> np.ndarray:
-    """The law's rows' signal mean squares over their mean (its along's diagonal; alike for independent entries)."""
+    """The distinct fixed-axis signal rows' mean squares, with equal repetitions omitted."""
     along = law.delta.along
     if law.delta.rms == 0.0:        # no signal: its energy is 0 whatever its rows' spread
         return np.ones(1)
@@ -573,9 +713,10 @@ def _rows(law: GradientLaw) -> np.ndarray:
                                "are not derived")
     if along.cov is None:
         return np.ones(1)
-    if len(along.cov) not in (1, law.rows):     # one fixed entry: the rows (growing) alike
-        raise FirstStepRefused(f"a gradient law of {law.rows} rows whose signal's along covers {len(along.cov)}")
-    spread = np.diag(along.second(len(along.cov)))
+    size = len(along.cov)
+    if size != 1 and size * law.row_repeats != law.rows:
+        raise FirstStepRefused(f"a gradient law of {law.rows} rows whose signal's along covers {size}")
+    spread = np.diag(law.delta.stored_second(size))
     if spread.min() < -1e-12 * np.abs(spread).max():
         raise FirstStepRefused(f"a signal's row mean square {spread.min():.3g} below 0 beyond rounding")
     return np.clip(spread, 0.0, None)       # mean squares: below 0 only by their rounding (refused beyond it above)

@@ -163,7 +163,7 @@ def _lars_law():
 
 def _relative_first_step(std=None):
     relative, law, betas = _lars_law()
-    return relative.first_step(law if std is None else replace(law, stored_std=std), betas)
+    return relative.first_step(law if std is None else replace(law, stored_rms=std), betas)
 
 
 def _relative_step(weight):

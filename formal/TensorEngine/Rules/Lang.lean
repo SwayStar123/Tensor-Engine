@@ -29,7 +29,8 @@ inductive Attr
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
-  | structure | depthHow | gradientScale | gradientCoherence | activationAlignment | valueIndependence | channel | fn | normKind
+  | structure | depthHow | forwardDepthHow | gradientScale | gradientCoherence | activationAlignment | valueIndependence
+  | channel | fn | normKind
   | per | slot | routeMarginExponent
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
@@ -240,6 +241,8 @@ def Env.str (env : Env) : Str → RuleM String
   | .lit s => pure s
   | .var .structure => structureOf env.op env.ctx.assumptions
   | .var .depthHow => pure (opDepthCoherencePolicy env.op env.ctx.assumptions env.ctx.channel)
+  | .var .forwardDepthHow => pure (opDepthCoherencePolicy env.op env.ctx.assumptions
+      (if ["noise", "example_noise"].contains env.ctx.channel then env.ctx.channel else "init_direction"))
   | .var .gradientScale => pure env.ctx.assumptions.gradientScale
   | .var .gradientCoherence => pure (if env.ctx.assumptions.gradientScale == "training" then "aligned" else "independent")
   | .var .channel => pure env.ctx.channel

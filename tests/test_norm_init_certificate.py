@@ -223,7 +223,7 @@ def test_a_broadcast_draw_has_no_row_floor_and_its_executed_share_below_does_not
         model, _ = _model_and_inputs(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=1, seq=1, seed=0,
                                      base_depth={}, data=None, derivation=d, init_independent_of=())
         op = _norm(d, "coordinate")
-        mean = (model.weight_std(op) * model.factor(op)) ** 2
+        mean = (model.weight_rms(op) * model.factor(op)) ** 2
         below = []
         for seed in range(SEEDS):
             torch.default_generator.manual_seed(seed)

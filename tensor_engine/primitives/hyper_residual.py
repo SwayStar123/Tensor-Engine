@@ -3,8 +3,8 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
-                           Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, FORWARD_WRITE_ORTHOGONALITY, PRODUCT_CHANGE_MOMENTS,
+                           SINKHORN_RANGE_CHECK, Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -14,7 +14,7 @@ from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
-                        Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
+                        Under, Var, activation_gain, claim, common_part, depth_product_delta, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
@@ -79,12 +79,13 @@ DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mix
 # residual's GROWN_RESPONSE) the response stays within e^K of this reading, up to the stream count (discrete Gronwall,
 # not formalised)
 GROWN_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"), present_(Change(0))))
-DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("depth_how")), Let(
-    "writes", Sum(Ref("over_depth"), K, WRITE_CHANGE),
-    Let("mixing", Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED)), Do(
-        If(GROWN_READ, Require(Cat(Ref("writes"), Ref("mixing")), "per-block grown-map action through {name} must be "
-                               "at most L^-1 relative to its incoming stream change", bound=Change(0)), NOTHING),
-        Cat(Ref("writes"), Acting(Cat(THROUGH, Ref("mixing")), init=(0,), grown=(1,), decorrelates=False)))))))
+DEPTH_DELTA = Let("sources", SOURCES, Let(
+    "writes", Sum(depth_product_delta(WRITE, Change(2), BRANCH, Change(3), DEPTH), K),
+    Let("mixing", Sum(SumGains(DEPTH, Str("depth_how")), mixed(SEEN_DEVIATION, TRAINED)), Do(
+        If(GROWN_READ, Require(Cat(Sum(DEPTH, K, WRITE_CHANGE), Ref("mixing")),
+                               "per-block grown-map action through {name} must be at most L^-1 relative to its "
+                               "incoming stream change", bound=Change(0)), NOTHING),
+        Cat(Ref("writes"), Acting(Cat(THROUGH, Ref("mixing")), init=(0,), grown=(1,), decorrelates=False))))))
 # the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
 GRADIENT_MEAN = common_part(FEATURES, Str("gradient_coherence"))
 
@@ -102,12 +103,14 @@ def coefficient_gradient(operand, factor):
 
 
 class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
+    first_step_requires_lost = True
     kind = "hyper_residual"
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
+    sums_forward_directions = True
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
     def keeps_entries(self, op):
@@ -274,7 +277,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return share.kept if covered else None
 
     def own_stated(self, op, assumptions=None):
-        return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
+        orthogonal = () if assumptions and rules.init_write_coherent(op, assumptions) else (FORWARD_WRITE_ORTHOGONALITY,)
+        return self.assumes + orthogonal + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
@@ -334,9 +338,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def depth_share(self, op, derivation):
-        """The L writes summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.MUL_DELTA,
-        claims.RESIDUAL_DEPTH_SUMS (2)), at init the forward rule's depth bound (claims.HYPER_DEPTH_BOUND: orthogonal
-        across blocks; claims.HYPER_DEPTH_SUM_COHERENT for writes read as one vector, `Assumptions.depth_tied`)."""
+        """Read the init and per-step depth sums at the derivation's scales."""
         stream, _, write, branch = op.inputs
         forward, delta = derivation.forward, derivation.delta
         dxs = [None, None, delta[write.name], delta[branch.name]]
@@ -345,10 +347,13 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         change = mono_max(changes) if changes else None
         each_change = mono_max(one_changes) if one_changes else None
         (each,) = (t + forward[stream.name] for t in one_required)
-        bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+        tied = rules.stream_depth_tied(op, derivation.assumptions)
+        bound = ("a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+                 if rules.init_write_coherent(op, derivation.assumptions) else
+                 "coefficient steps follow the init branch directions and branch changes add coherently")
         (gap,) = required
         reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`), "
-                   "claims.HYPER_DEPTH_SUM_COHERENT" if rules.stream_depth_tied(op, derivation.assumptions)
+                   "claims.HYPER_DEPTH_SUM_COHERENT" if tied
                    else "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND")
         init = gap + forward[stream.name]
         if (identical := identical_share(op, derivation)) is not None:
@@ -460,11 +465,9 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return frozenset({(0, op.inputs[0].dims[0].name)})
 
     def first_step(self, op, xs, y, sc):
-        """The mixed streams sum_j M_jk X_j and the write scale c_k b as two weighted sums of second moments
-        (`mix.mixed_stream`, `mix.STREAM_MOMENTS`: over the n sources into n targets, and over one source into the n
-        targets), independent (the branch reads the stream through fresh weights), added."""
-        from ..along import sum_rms, summand_cosines, summed
-        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient
+        """The stream mix and broadcast write use the same weighted-read rule."""
+        from ..along import sum_rms, summand_projections, summed
+        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradients
         from .base import UnsupportedFirstStepError
         from .mix import STREAM_MOMENTS, mixed_stream
         stream, mixing, write, branch = xs
@@ -473,22 +476,27 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                                             "derived")
         sc.state(STREAM_MOMENTS)
         ctx = sc.ctx
-        n, features = ctx.size(op.inputs[0].dims[0]), ctx.numel(op.inputs[3].dims)
-        mixed, mix_back = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0)
-        written, write_back = mixed_stream(sc, op, write, branch, 1, n, features, ctx.factor(op))
+        features = ctx.numel(op.inputs[3].dims)
+        sources, targets = op.inputs[1].dims[:1], op.inputs[1].dims[1:]
+        mixed, mix_back = mixed_stream(sc, op, (op.inputs[1], op.inputs[0]), mixing, stream, sources, targets,
+                                      features, 1.0)
+        written, write_back = mixed_stream(sc, op, op.inputs[2:], write, branch, (), op.inputs[2].dims,
+                                          features, ctx.factor(op))
         parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
 
         along_parts = [(mixed.along, mixed.rms), (written.along, written.rms)]
-        cosines = summand_cosines(along_parts)
+        projections = summand_projections(along_parts)
 
         def backward(g):
-            # each part is one summand of the output, along which g's radial share is (as `add`'s)
-            d_mixing, d_stream = mix_back(summand_gradient(g, cosines[0]))
-            d_write, d_branch = write_back(summand_gradient(g, cosines[1]))
+            mixed_grad, written_grad = summand_gradients(op, g, projections, sc, op.inputs[:2], op.inputs[2:],
+                                                       values=(mixed, written))
+            d_mixing, d_stream = mix_back(mixed_grad)
+            d_write, d_branch = write_back(written_grad)
             return d_stream, d_mixing, d_write, d_branch
         # a sum: gated where a part is, an atom at 0 only where both parts have one (`Add.first_step`)
         return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
-                        uses=mix_uses(sc, parts), structured=True, along=summed(along_parts, n),
+                        uses=mix_uses(sc, parts), structured=True, fixed_directions=True,
+                        along=summed(along_parts, ctx.numel(targets)),
                         **sum_flags([mixed, written]))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------

@@ -8,9 +8,10 @@ carrying per-use factors (`Stat.gated`) is read conditioned on their fixed-size 
   rest of its first-step rule: `Primitive.first_step`) from its inputs'.
 * Backward: the mean square of every gradient from the loss (its objective's law at the boundary, times its seed:
   `constants.cross_entropy_gradient_ms` for a cross-entropy, 4 (ms(y) + ms(targets)) for a squared error) back through
-  each op's `StepRule.backward`; gradients of a tensor read by several ops add in mean square (their paths are
-  uncorrelated at init). A feature slice's zero padding gives its gradient a per-coordinate scale fixed across uses
-  (`Stat.profile`), which the gradient law reads per row.
+  each op's `StepRule.backward`. Base covariances add at a merge (base paths are uncorrelated at init, with
+  coefficients created on different paths uncorrelated when the paths are otherwise independent). A feature slice's
+  zero padding gives its gradient a per-coordinate scale fixed across uses (`Stat.profile`), which the gradient law
+  reads per row.
 * Parameter: each parameter use reports the law of its summed gradient (`GradientLaw`: G_ij = k Sum_u delta_ui x_uj over K
   uses, Gaussian given the forward values), and its transform (`Transform.first_step`) the first-order gain
   <G, T(G)> and the step size ||T(G)||_F per unit lr. A parameter on a normalised sphere takes steps of length lr
@@ -38,9 +39,9 @@ covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; ra
 use; the steps without a closed form over the law, `drawn_step`, are the executed steps on that draw, whose Gaussian
 entries miss non-Gaussian signals such as the readout's); (6) the damping eps is negligible against the gradient (Adam is its
 sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
-by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
-everything predicted is the first step's fit of ITS OWN batch; a skewed unigram law of the targets gives every use the same logit
-gradient, whose shared part sums coherently. The law is a structural input, not derivable from the graph.
+by default uniform tokens and targets independent of the inputs. Rules that read a population gradient use the Gaussian
+head's input energy (`population_gradient`). A skewed target law also gives every
+use the same logit gradient, which sums coherently. The data law is a structural input.
 
 Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
 64-256 for Adam, SGD and Muon on an MLP and a GPT; the Muon hidden gain grows to +19-27% at width 256 with flat spectra, -4% with a
@@ -59,19 +60,21 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
+from scipy import integrate
 from scipy.special import gammaln
+from scipy.stats import binom
 
-from . import constants
+from . import constants, init_law, lost, measurable
+from .along import INDEPENDENT, Along, fixed_size, nonnegative, of_second, structured
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, USE_TRACE_ROUNDING, DataLaw,
                           SpectralProbe, Stated)
-from . import init_law, measurable
-from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
+from .lost import Lost
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Template, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
-from .graph import DENSE, POSITION_INDEX, Tensor
+from .graph import DENSE, POSITION_INDEX, Op, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
@@ -90,6 +93,11 @@ def sign_mean() -> float:
 
 GAUSSIAN_ROWS = "gaussian"
 SCALED_ROWS = "scaled gaussian"
+
+LOST_DIRECTIONS_DROPPED = Stated(
+    "lost directions dropped",
+    "Where a lost-direction transport is underived, later reads treat the gradient as uncorrelated with those "
+    "directions; no error bound.")
 
 
 # a_j = B_2j (2^(1-2j) - 2) / (2j (2j - 1)): log(Gamma(s + 1/2) / (Gamma(s) sqrt(s))) ~ sum_j a_j s^(1-2j)
@@ -154,6 +162,17 @@ class _KeyUses(np.ndarray):
 
 
 @dataclass(frozen=True)
+class SharedScale:
+    """One independent scale's E|s| / rms and E s^4 / rms^4, with s identical along `axes`."""
+    axes: frozenset[int]
+    abs_ratio: float
+    kurt: float
+
+    def remap(self, axis_map, new_axes=()) -> SharedScale:
+        return replace(self, axes=frozenset(j for i, j in axis_map if i in self.axes) | frozenset(new_axes))
+
+
+@dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
@@ -197,17 +216,11 @@ class Stat:
     # scores and the softmax weights read from them: their operands' position classes (`softmax.ScoreClasses`; None: one
     # law, independent keys, or dropped by an op that is not position-wise)
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
-    # its entries' second moments over its fixed-size feature axes (`along.Along`; None: not derived, possibly correlated)
+    # Fixed-axis moments of the values or the gradient's base (None: underived).
     along: Along | None = field(default=Along(), compare=False, repr=False)
-    # a gradient's: E (g . x)^2 / E g^2 per unit vector x along its forward tensor (1: independent of it; 0: orthogonal
-    # to it at every use, as a normalisation's input gradient; None: not derived). ``projected``: a computed or
-    # underived share (a direction removed upstream, or the share reweighted); False: exactly 1 by structure, which
-    # rules branch on, never on the share's value (`UNPROJECTED`); radial None and ``oblique`` imply projected.
-    # ``oblique``: that share came from a summand split with a cross term of means, so its lost direction is not the
-    # tensor's own (`summand_gradient`)
-    radial: float | None = 1.0
-    projected: bool = False
-    oblique: bool = False
+    # Gradient moments in the removed row directions. None means underived.
+    lost: Lost | None = field(default=Lost(), compare=False, repr=False)
+    lost_reason: str | None = field(default=None, compare=False, repr=False)
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
     # normalisation reads it conditioned on the factors' latent (`latent`)
@@ -231,9 +244,23 @@ class Stat:
     removed: tuple | None = field(default=None, compare=False, repr=False)
     # backward signals only: its correlation with the input of the linear map producing its tensor; None: independent
     coupled: Coupling | None = field(default=None, compare=False, repr=False)
-    # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
-    # over its fixed axes (flattened), the same at every use; None: not conditioned
+    # A forward tensor's realised fixed entries at this latent draw, repeated over any growing axes.
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+    fixed_samples: np.ndarray | None = field(default=None, compare=False, repr=False)  # equally weighted draws of fixed entries
+    shared_scale: tuple[SharedScale, ...] = ()     # independent gradient scale factors shared along fixed axes
+
+    @property
+    def base_ms(self) -> float:
+        return self.rms ** 2 + (0.0 if self.lost is None else self.lost.removed_ms)
+
+    def stored_second(self, size: int) -> np.ndarray:
+        second = self.along.second(size)
+        if self.lost is not None and self.lost.stored:
+            return self.lost.covariance(self.base_ms * second) / self.rms ** 2
+        return second
+
+    def with_lost(self, moments: Lost | None, reason: str) -> Stat:
+        return replace(self, lost=moments, lost_reason=(self.lost_reason or reason) if moments is None else None)
 
     def __post_init__(self, key_source):
         if key_source is not None and self.key_uses is not None:
@@ -267,27 +294,58 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
     their mean, a flat profile dropped."""
     mean = float(np.mean(ms))
     if mean <= 0:
-        return replace(stat, rms=0.0, abs_mean=0.0, profile=None)
+        return replace(stat, rms=0.0, abs_mean=0.0, profile=None, lost=lost.Lost())
     profile = np.asarray(ms, dtype=float) / mean
     flat = np.allclose(profile, 1.0, rtol=0.0, atol=1e-12)
-    return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile)
+    out = scaled(stat, math.sqrt(mean))
+    return (replace(out, profile=None) if flat else
+            replace(out, profile=profile).with_lost(lost.only_if_empty(out.lost), "an entrywise profile rescales the rows"))
 
 
-# a gradient whose radial share is exactly 1 by structure (`Stat.projected`)
-UNPROJECTED = {"radial": 1.0, "projected": False, "oblique": False}
+def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: "StepContext",
+                      *summands: tuple[Tensor | Op, ...], values: Sequence[Stat]) -> tuple[Stat, ...]:
+    """Keep each summand's component of the probe when the other components can be dropped."""
+    from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
+    from .provenance import fresh_sum, independent_summands
+
+    if g.lost is None or g.lost.empty or g.lost.stored:
+        return (g,) * len(projections)
+    active = tuple(part for part, scale2 in zip(summands, projections) if part and scale2 != 0.0)
+    if len(active) > 1:
+        fresh = sc.fresh_sums.get(active)
+        if fresh is None:
+            fresh = sc.fresh_sums[active] = fresh_sum(active, sc.provenance, sc.ctx.init_law)
+        if not fresh:
+            reason = "summand freshness is not established"
+            if not of(op).first_step_requires_lost or independent_summands(active, sc.provenance):
+                dropped = sc.drop_lost(op, g, reason)
+                return (dropped,) * len(projections)
+            raise UnsupportedFirstStepError(op.kind, op, f"lost directions for shared summands are not derived ({reason})")
+
+    def project(scale2, value, part):
+        operand = part[-1] if part else None
+        if isinstance(operand, Op):
+            operand = operand.output
+        if scale2 == 0.0 or has_zero_rows(value, check_fixed=operand is not None
+                                          and any(d.size.powers for d in operand.dims)):
+            return replace(g, lost=None, lost_reason="a zero-valued summand row has no direction")
+        if scale2 == 1.0:
+            return g
+        if scale2 is None:
+            return replace(g, lost=None, lost_reason="the summand's projection onto the sum is underived")
+        if g.lost.own_only:
+            return replace(g, lost=None, lost_reason="only the sum's own row direction is derived")
+        ratio = math.sqrt(scale2)
+        return replace(g, lost=lost.transformed(g.lost, lambda a: ratio * a))
+
+    return tuple(map(project, projections, values, summands))
 
 
-def summand_gradient(g: Stat, cosine: tuple[float | None, bool]) -> Stat:
-    """``g`` handed to one summand of its forward tensor (``cosine``: its squared cosine with the sum and whether the
-    split is oblique, `along.summand_cosines`): g's lost radial share times that cosine. Not derived (None) where either
-    is not, or where g's share already came from an oblique split: its lost direction is then not its tensor's, and a
-    radial share does not record which it is."""
-    value, oblique = cosine
-    if not g.projected:
-        return g
-    if g.radial is None or value is None or g.oblique:
-        return replace(g, radial=None)
-    return replace(g, radial=1.0 - (1.0 - g.radial) * value, oblique=oblique)
+def has_zero_rows(x: Stat, *, check_fixed: bool = True) -> bool:
+    a = x.along
+    return x.rms == 0.0 or (check_fixed and a is not None and a.cov is not None and a.mean is not None
+                            and bool(np.any(np.diag(a.cov) + a.mean ** 2 <= 0.0)))
 
 
 def gaussian(ms: float) -> Stat:
@@ -303,11 +361,11 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 
 def scaled(stat: Stat, factor: float) -> Stat:
-    """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
-    correlations do not."""
+    """Scale the signal and its absolute moments."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
+    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs,
+                   lost=lost.scaled(stat.lost, factor), **atoms)
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -315,19 +373,38 @@ def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
     where a trained parameter's gradient reads it (`StepContext.reads`)."""
     if sc.reads(to, g):
         sc.state(GAUSSIAN_BACKWARD_LAW)
-    return replace(g, abs_mean=None, kurt=3.0)
+    return replace(g, abs_mean=None, kurt=3.0, shared_scale=())
+
+
+def summed_gradient(sc: "StepContext", to, g: Stat, axes, axis_map=(), new_axes=()) -> Stat:
+    """Read a sum (RMS already computed) as Gaussian conditional on its common scales."""
+    axes = frozenset(axes)
+    shared = tuple(s.remap(axis_map, new_axes) for s in g.shared_scale if axes <= s.axes)
+    if not shared:
+        return gaussian_read(sc, to, g)
+    sc.state(SHARED_SCALE_SUM)
+    return replace(g, abs_mean=g.rms * sign_mean() * math.prod(s.abs_ratio for s in shared),
+                   kurt=3.0 * math.prod(s.kurt for s in shared), shared_scale=tuple(s for s in shared if s.axes))
+
+
+SHARED_SCALE_SUM = Stated(
+    "shared gradient scale",
+    "a gradient sum over fixed axes is Gaussian conditional on the independent scale factors common to its terms; "
+    "their normalised first absolute and fourth moments multiply")
 
 
 def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | None = None,
-                   orthogonal_rows: float | None = None) -> Stat:
+                   orthogonal_rows: float | None = None, *, summed=None, axis_map=(), new_axes=()) -> Stat:
     """The gradient formed for ``to`` as a sum over many independent terms (e.g. a random map's transpose): Gaussian of
     mean square ``ms`` (`gaussian_read`), the correlations of the uses kept (the same matrix acts on every use), and now a
     random Jacobian. ``fan_in``: the map's input size, which it adds to the Jacobian's anisotropy (`inv_width`, the
     recursion of claim `readout_coherence`); ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out
     (`haar_inv_width`), else Gaussian."""
     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
-    out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
-                                        along=INDEPENDENT, profile=None, coupled=None, **UNPROJECTED))
+    out = replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
+                  along=INDEPENDENT, profile=None, coupled=None)
+    out = out.with_lost(lost.only_if_empty(g.lost), "the Gaussian sum does not transport lost directions")
+    out = gaussian_read(sc, to, out) if summed is None else summed_gradient(sc, to, out, summed, axis_map, new_axes)
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -346,7 +423,8 @@ def restrict_gradient(sc: "StepContext", g: Stat, f: Callable[[np.ndarray], np.n
         return replace(g, rms=0.0, uses=None, loss_kernel=None, positions=positions, score_rows=None)
     part = Uses(within / scale, across / scale)
     kernel = Uses(f(g.loss_kernel.within) / scale, f(g.loss_kernel.across_matrix) / scale) if g.loss_kernel else None
-    return replace(g, rms=g.rms * math.sqrt(scale), rho=part.mean, rho_across=part.across_mean, uses=part,
+    gain = math.sqrt(scale)
+    return replace(g, rms=g.rms * gain, lost=lost.scaled(g.lost, gain), rho=part.mean, rho_across=part.across_mean, uses=part,
                    loss_kernel=kernel, positions=positions, score_rows=None)
 
 
@@ -377,7 +455,8 @@ def logit_moment(stat: Stat, classes: int) -> float:
     return 1.0 + (classes + 1) * stat.inv_width
 
 
-def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) -> Stat:
+def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0, *, shared=(), summed=None,
+                 axis_map=()) -> Stat:
     """The statistics of the gradient formed for ``to``, g times an independent factor x per entry (the gradient of
     the other factor of a product), summed over ``count`` entries: the correlation of the uses is the Hadamard product
     of g's and x's, a shared gradient stays shared in proportion to x's pair correlation, E|g x| = E|g| E|x|, the
@@ -390,8 +469,18 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     uses = times_x(ug)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
-                  loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
-    return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
+                  loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None,
+                  shared_scale=shared)
+    out = out.with_lost(lost.only_if_empty(g.lost), "the product does not transport lost directions")
+    if count == 1:
+        return out if summed is None else replace(out, shared_scale=tuple(s.remap(axis_map) for s in shared))
+    out = replace(out, mixed=True)
+    return gaussian_read(sc, to, out) if summed is None else summed_gradient(sc, to, out, summed, axis_map)
+
+
+def shared_factor_of(x: Stat, axes) -> tuple[SharedScale, ...]:
+    """The scale from an independent operand replicated along `axes`."""
+    return (SharedScale(frozenset(axes), x.abs / x.rms, x.kurt),) if axes and x.rms and x.kurt != 1.0 else ()
 
 
 def _unit_diagonal(m) -> np.ndarray:
@@ -418,7 +507,7 @@ def mapped_signal(sc: "StepContext", g: Stat, z: Uses, hd: Callable, factor: flo
     within, across = gu.within * _unit_diagonal(hd(z.within)), gu.across_matrix * hd(z.across_matrix)
     return replace(g, rms=g.rms * factor, abs_mean=abs_mean, kurt=kurt, rho=mean_offdiagonal(within),
                    rho_across=float(across.mean()), uses=Uses(within, across), share=g.share * float(hd(0.0)),
-                   score_rows=None)
+                   score_rows=None, shared_scale=())
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
@@ -467,6 +556,18 @@ def varies(x: Stat) -> bool:
     # a deterministic tensor's mean ratio E y / RMS rounds within a few ulps of 1 (its square within 8)
     return x.rms > 0 and x.value is None and (x.along is None or x.along.mean is None
                           or x.along.mean ** 2 < 1.0 - 8 * np.finfo(float).eps)
+
+
+def fixed_values(x: Stat, rows: int) -> np.ndarray | None:
+    """Realised fixed entries, including a uniform deterministic value."""
+    if x.value is not None:
+        return x.value
+    if x.rms == 0.0:
+        return np.zeros(rows)
+    if (not x.gated and x.along is not None and x.along.mean in (-1.0, 1.0)
+            and (x.along.cov is None or not np.any(x.along.cov))):
+        return np.full(rows, x.rms * x.along.mean)
+    return None
 
 
 def sum_flags(parts: Sequence[Stat], scales: Sequence[Mono | None] | None = None, ctx=None) -> dict:
@@ -545,7 +646,6 @@ def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) ->
     its width 1/sqrt(k) and at m = eps. The limits drop under e^-40 of the density's mass (and, without eps, of E 1/m:
     w < -40 / (k - 1); m above 1e-300 ms cuts this short only for dof < 2.12). Without eps, E 1/m is infinite for
     dof <= 2 (refused)."""
-    from scipy import integrate
     k = dof / 2.0
     if eps == 0 and k <= 1.0:
         raise FirstStepRefused(f"E 1/m of the mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
@@ -650,8 +750,8 @@ class GradientLaw:
     (`Column`; a vector parameter has one column holding its own coordinate's energy); ``multiplier``: k, the fused
     factor times the forward multiplier; ``delta``: the backward signal's statistics per use at the outputs; ``uses``: K;
     ``matrix``: whether the transform sees a rows x cols matrix (False: an elementwise vector parameter); ``x``: the
-    input's statistics when it is a dense random tensor (None: a one-hot lookup or a constant); ``stored_std``: the stored
-    weight's init entry std (a normalised sphere's radius is ||W||_F = stored_std sqrt(numel))."""
+    input's statistics when it is a dense random tensor (None: a one-hot lookup or a constant); ``stored_rms``: the stored
+    weight's init entry RMS (a normalised sphere's radius is ||W||_F = stored_rms sqrt(numel))."""
     rows: int
     columns: tuple[Column, ...]
     multiplier: float
@@ -659,28 +759,30 @@ class GradientLaw:
     uses: float
     matrix: bool = True
     x: Stat | None = None
-    stored_std: float = 0.0
+    stored_rms: float = 0.0
     dense: bool = True
     corr: float = 0.0                       # the average correlation of the input over two distinct uses (`StepContext.pair_correlation`)
     coherence: Coherence | None = None      # what the uses' correlations (input and signals) do to the step (`use_kernels`)
-    # the population gradient E_y G of every entry (the gradient of the expected loss, `population_gradient`), where it has a
-    # sign shared by all entries, and the spread of that mean over the init (a part proportional to the entry's own init
-    # value); 0: none modelled
+    # The population gradient and its init spread, per entry at unit signal profile (`population_gradient`).
     mean: float = 0.0
     mean_sd: float = 0.0
     # E sqrt(Sum_u w_u) / sqrt(E w) of the uses' energies where integrated over a per-use latent (`latent.mixed_law`;
     # None: Gamma-matched from the kurtoses)
     root: float | None = None
+    # The rule carries one untransformed signal per output coordinate.
+    output_signal: bool = False
+    # Direct cross-entropy signal: class count and target probabilities (None for uniform targets).
+    loss_hits: tuple[int, tuple[float, ...] | None] | None = None
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
+    # Equal multiplicity of each fixed-axis signal row among the stored rows.
+    row_repeats: int = 1
 
     def __post_init__(self):
         p = self.delta.profile
         if p is not None and len(p) != self.rows:
             raise FirstStepRefused(f"a gradient law of {self.rows} rows whose signal has a profile over {len(p)} "
                                       "coordinates: its rows are not the signal's features")
-        if p is not None and (self.mean or self.mean_sd):
-            raise FirstStepRefused("a population gradient with a signal profile: its mean per row is not derived")
 
     @property
     def effective_uses(self) -> float:
@@ -710,7 +812,7 @@ class GradientLaw:
     @property
     def radius(self) -> float:
         """||W||_F of the stored parameter at init."""
-        return self.stored_std * math.sqrt(self.numel)
+        return self.stored_rms * math.sqrt(self.numel)
 
     def grad_l1(self) -> float:
         """E ||G||_1 = the sign step's expected gain (`expected_l1`)."""
@@ -742,19 +844,113 @@ def sign_function_space(rows: float, sigma: float, ell: Sequence[float], v: int)
     return mean, rows * (rows - 1) * c ** 2 * sigma ** 2 * ell[v] ** 2 / norm_sq + rows * sigma ** 2
 
 
-def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, multiplier: float) -> float:
-    """The mean over the targets of a parameter entry's gradient at init: the loss gradient's mean is p - pi, not 0
-    (`_loss_stat`), and with the logits' dependence on the op's output y through a Jacobian J (entries of mean square
-    sigma_J^2 per unit loss gradient, J^T J ~ V sigma_J^2 on the outputs) and the softmax linearised at its uniform point, the
-    mean of y's backward signal is sigma_J^2 y / R (R: `StepContext.loss_rows` over its `loss_seed`): the gradient of
-    the expected loss is that of (sigma_J^2 / 2R) Sum_u |y_u|^2. A cross-entropy's softmax: other laws raise.
-    ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
-    energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
-    if sc.law != "cross_entropy":
-        raise FirstStepRefused(f"a population gradient under law {sc.law!r}: its linearisation reads a softmax")
-    rows = sc.loss_rows / sc.loss_seed
-    sigma2 = g.rms ** 2 * rows ** 2 / sc.loss_energy if sc.loss_energy else 0.0
-    return multiplier * sigma2 * energy_derivative / rows
+@dataclass(frozen=True)
+class PopulationPath:
+    coefficient: float
+    classes: int
+    radial: bool = False
+    negligible_radial: bool = False    # every live contribution passes through a negligible epsilon share
+    omitted_radial: bool = False
+    stated: frozenset[Stated] = frozenset()
+
+
+@dataclass(frozen=True)
+class Unavailable:
+    reason: str
+
+
+def population_gradient(sc: "StepContext", op: Op, energy_derivative: float, multiplier: float) -> float:
+    """Stein gives sigma_W^2 E(1 - |p|^2 | x) x / R at the head input x; each rule supplies its half-energy derivative."""
+    path = sc.population
+    if isinstance(path, Unavailable):
+        from .primitives.base import UnsupportedFirstStepError
+        raise UnsupportedFirstStepError(op.kind, op, f"population gradient at {op.output.name}: {path.reason}")
+    if path.omitted_radial:
+        sc.state(POPULATION_NEGLIGIBLE_RADIAL)
+    if not path.coefficient:
+        return 0.0
+    sc.state(POPULATION_GRADIENT)
+    for assumption in sorted(path.stated, key=lambda s: (s.name, s.statement)):
+        sc.state(assumption)
+    if path.radial:
+        sc.state(POPULATION_RADIAL)
+    return path.coefficient * energy_derivative * multiplier
+
+
+POPULATION_GRADIENT = Stated(
+    "first-step population gradient",
+    "independent targets and an untied i.i.d. Gaussian head: the head input's energy derivative sums over uses with "
+    "coefficient sigma_W^2 (1 - E|p|^2) / R, reading softmax at the predicted logit RMS where row energies vary")
+
+POPULATION_RADIAL = Stated(
+    "first-step population radial share",
+    "RMS normalisation pulls back energy by gain² eps/(m+eps)², exact for a fixed statistic m.")
+
+POPULATION_NEGLIGIBLE_RADIAL = Stated(
+    "negligible first-step population gradient",
+    "An underived population mean behind a normalisation is read as zero with relative factor eps/(m+eps) "
+    "≤ FIXED_EPS/(1+FIXED_EPS) on its Jacobian mean at the statistic m.")
+
+POPULATION_SPREAD = Stated(
+    "first-step population spread",
+    "Population variance uses squared pair angles and the head's linear softmax projection, with independent "
+    "target noise and no higher softmax terms.")
+
+POPULATION_SPREAD_UNDERIVED = "first-step population spread underived"
+
+
+def broadcast_gain_probe(op, g: Stat) -> None:
+    if lost.only_if_empty(g.lost) is not None or not any(
+            d.size.powers and d not in op.param.shape for d in op.output.dims):
+        return
+    from .primitives.base import UnsupportedFirstStepError
+
+    detail = (f"lost directions are not derived ({g.lost_reason or 'missing row moments'})" if g.lost is None
+              else "the probe does not read the derived nonempty lost directions")
+    raise UnsupportedFirstStepError(op.kind, op, f"the broadcast gain's probe is unsupported: {detail}")
+
+
+def gain_population(sc: "StepContext", op: Op, g: Stat, x: Stat, energy: float, multiplier: float,
+                    dof: float | None, *, gaussian: bool = False) -> tuple[float, float, Stat]:
+    mean = population_gradient(sc, op, energy, multiplier)
+    if not mean:
+        return mean, 0.0, g
+    path = sc.population
+    assert isinstance(path, PopulationPath)
+    reasons = [reason for applies, reason in (
+        (path.radial, "radial normalisation pullback"),
+        (dof is None and not gaussian, "no isotropic row law"),
+        (g.profile is not None, "coordinate-dependent gradient profile"),
+    ) if applies]
+    if reasons:
+        for reason in reasons:
+            sc.state(Stated(POPULATION_SPREAD_UNDERIVED, f"Population variance is omitted: {reason}."))
+        return mean, 0.0, g
+
+    uses = sc.uses_of(x)
+    # Average squared angles. Isotropic independent rows contribute 1/dof and coincident rows contribute 1.
+    within = uses.within ** 2 + (0.0 if uses.spread_within is None else uses.spread_within)
+    across = uses.across_matrix ** 2 + uses.spread_across_matrix
+    k = sc.batch * uses.seq
+    pair = (within.sum() + (sc.batch - 1) * across.sum()) / (uses.seq * k)
+    n = sc.ctx.numel(op.output.dims)
+    if gaussian:
+        entry_var, off_column = 2 * pair, (n - 1) * pair
+    else:
+        angle2 = pair + (1.0 - pair) / dof
+        # E[y_ui^2 y_vi^2] / E[y_ui^2]^2 = d(1 + 2 cos^2(u,v))/(d+2).
+        entry_var = max(dof / (dof + 2) * (1 + 2 * angle2) - 1, 0.0)
+        off_column = max(n * angle2 - 1 - entry_var, 0.0)
+    # Centred logits give a Wishart matrix with V-1 draws: raw column variance 2/V plus the centring correction.
+    relative_var = entry_var + (2 * (1 + entry_var) + off_column) / (path.classes - 1)
+    sc.state(POPULATION_SPREAD)
+    # Replace the loss kernel's p-1/V part; the target noise and the shared target skew keep their own energies.
+    energy = 1 - 1 / path.classes
+    noise = scaled(g, math.sqrt(energy / sc.loss_energy))
+    skew = sc.target_skew / energy
+    kernel = Uses(equicorrelated(uses.seq, skew), skew)
+    return mean, abs(mean) * math.sqrt(relative_var), replace(noise, rho=skew, rho_across=skew, uses=kernel,
+                                                            loss_kernel=kernel)
 
 
 def folded_mean(mean: float, sd: float) -> float:
@@ -765,18 +961,106 @@ def folded_mean(mean: float, sd: float) -> float:
     return sd * math.sqrt(2 / math.pi) * math.exp(-z * z / 2) + mean * math.erf(z / math.sqrt(2))
 
 
+LOSS_HIT_UNIFORM = Stated("first-step loss hits", "The two-point cross-entropy closure reads softmax at uniform.")
+
+
+def _loss_hit_l1(law: GradientLaw, count: float) -> float:
+    """Mean absolute gradient per entry in units of |k| rms(delta) rms(x), with uniform softmax probabilities."""
+    classes, targets = law.loss_hits
+    miss = 1 / classes
+    p = np.array([miss] if targets is None else targets)
+    uses = count * (law.effective_uses / law.uses)
+    if uses <= 0:
+        return 0.0
+    x = law.x
+    mean = x.along.mean
+    m2 = miss * (1 - miss)
+    skew = float(np.mean((p - miss) ** 2)) / m2
+    tol = 8 * np.finfo(float).eps
+    if not abs(mean) <= 1.0 + tol:
+        raise FirstStepRefused("the loss-hit input's mean is nonfinite or exceeds its RMS")
+    across = x.rho if x.rho_across is None else x.rho_across
+    if math.isclose(abs(mean), 1.0, rel_tol=0.0, abs_tol=tol) or all(
+            math.isclose(m, 1.0, rel_tol=0.0, abs_tol=tol) for m in (x.kurt, x.rho, across)):
+        # A constant input sums signed signals, with the skew already contributing to the sum's second moment.
+        n = math.floor(count)
+        fraction = count - n
+
+        def absolute(k):
+            if k == 0:
+                return 0.0
+            cut = k * miss
+            below = math.floor(cut)
+            l1 = k * p - cut + 2 * (cut * binom.cdf(below, k, p) - k * p * binom.cdf(below - 1, k - 1, p))
+            return float(l1.mean())
+
+        l1 = (1 - fraction) * absolute(n) + fraction * absolute(n + 1)
+        energy = m2 * (count + n * (n - 1 + 2 * fraction) * skew)
+        return l1 * math.sqrt(uses / energy)
+
+    # x = mean + s Z: match the scale energy of the symmetric fluctuations using their fourth moment.
+    variance = 1 - mean * mean
+    fourth = x.kurt - mean ** 4 - 6 * mean * mean * variance
+    nu = max(fourth / (3 * variance ** 2) - 1, 0.0)
+    atoms = np.array([miss - 1, miss]) / math.sqrt(m2 * uses)
+    squares = variance * atoms ** 2
+    n = math.floor(uses)
+    fraction = uses - n
+
+    def integrand(t):
+        energy = t * t * squares
+        log_atoms = -np.log1p(nu * energy) / nu if nu else -energy
+        if mean:
+            log_atoms = log_atoms + (math.sqrt(2) * mean * t * 1j) * atoms
+        hit_log, miss_log = log_atoms
+        # The binomial theorem sums the conditional transforms over the hit count.
+        with np.errstate(divide="ignore"):
+            log_draw = miss_log + np.log1p(p * np.expm1(hit_log - miss_log))
+        log_draw = np.where(p == 1, hit_log, log_draw)
+        deficit = -np.expm1(n * log_draw) if n else 0.0
+        # A fractional effective count mixes its neighbouring integers, preserving its mean energy.
+        deficit -= fraction * (1 - deficit) * np.expm1(log_draw)
+        return float(np.mean(deficit).real) / (t * t)
+
+    # E|Y| = sqrt(2)/pi times the integral of (1 - Re phi_Y(sqrt(2) t)) / t^2.
+    rtol = 1e-9
+    root, error, _, *failure = integrate.quad(integrand, 0, np.inf, epsabs=0.0, epsrel=rtol, full_output=True)
+    if failure or not (0.0 < root < math.inf and error <= rtol * root):
+        raise FirstStepRefused("the two-point loss-hit quadrature did not meet its relative error tolerance")
+    # The effective count already carries the cross-use energy from target skew.
+    energy = uses + n * (n - 1 + 2 * fraction) * mean ** 2 * skew
+    return sign_mean() * uses / math.sqrt(math.pi * energy) * root
+
+
+def _independent_loss_uses(law: GradientLaw) -> bool:
+    if law.corr != 0.0 or law.effective_uses != law.uses:
+        return False
+    coherence = law.coherence
+    if coherence is None:
+        return True
+    inputs = coherence.inputs
+    return coherence.mixed_uses == 1.0 and (inputs is None or (
+        np.array_equal(inputs.within, np.diag(np.diag(inputs.within)))
+        and (coherence.batch == 1 or not np.any(inputs.across_matrix))))
+
+
 def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
     Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
     energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
     whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
-    and sqrt(K) for a constant input, or the law's own root over a latent (`GradientLaw.root`); a lookup's inputs are
-    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
+    and sqrt(K) for a constant input. With independent input uses and uncorrected coherence, a direct loss signal uses
+    binomial target hits and Gamma-matched input scale energies,
+    approximating softmax probabilities as uniform at finite logits. A supplied latent root takes precedence; lookups
+    use their column counts and signal moments (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
         entries = law.numel
-        noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
-        return entries * folded_mean(law.mean, noise)
+        noise = _noise_f2(law) / entries if entries else 0.0
+        if law.delta.profile is None:
+            return entries * folded_mean(law.mean, math.sqrt(noise + law.mean_sd ** 2))
+        return law.cols * sum(folded_mean(p * law.mean, math.sqrt(p * noise + (p * law.mean_sd) ** 2))
+                              for p in law.delta.profile)
     k, d, x = abs(law.multiplier), law.delta, law.x
     c = STEP_GAIN_GAUSSIAN.value("sign_mean")
     columns = sum(col.count * col.root for col in law.columns)
@@ -785,6 +1069,12 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
+    if (law.loss_hits is not None and law.root is None and law.uses > 0 and x.rms > 0
+            and x.along is not None and x.along.mean is not None
+            and _independent_loss_uses(law)):
+        ms = x.rms ** 2
+        absolute = sum(col.count * _loss_hit_l1(law, col.energy / ms if ms else law.uses) for col in law.columns)
+        return rows * k * d.rms * x.rms * absolute
     root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)) if law.root is None else law.root
     return rows * law.cols * k * c * d.rms * x.rms * root
 
@@ -792,8 +1082,11 @@ def expected_l1(law: GradientLaw) -> float:
 def expected_f2(law: GradientLaw) -> float:
     """E ||G||_F^2 = m k^2 sigma^2 Sum_j E X_j (claim `step_gain_gaussian`, part 4: uncorrelated uses; the constant 1 of
     this second moment has nothing to read), times sum(Gamma o S) / K for correlated uses (a lookup's columns carry it), plus
-    the population gradient's square (`GradientLaw.mean`)."""
-    return _noise_f2(law) + law.numel * (law.mean ** 2 + law.mean_sd ** 2)
+    the population part's mean square (`GradientLaw.mean`^2 + `GradientLaw.mean_sd`^2)."""
+    noise = _noise_f2(law)
+    if not (law.mean or law.mean_sd):
+        return noise
+    return noise + law.numel * profile_square(law.delta) * (law.mean ** 2 + law.mean_sd ** 2)
 
 
 def _noise_f2(law: GradientLaw) -> float:
@@ -846,15 +1139,23 @@ class StepRule:
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
     classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
-    # the rule derives its output's `Stat.along` (``along``) and its backward's along and radial; otherwise an output or
+    # the rule derives its output's `Stat.along` (``along``) and its backward's along and lost moments; otherwise an output or
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
     structured: bool = False
+    fixed_directions: bool = False      # carries lost moments on fixed-size tensors
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
     random_gram: bool | None = None     # its output's `Stat.random_gram` (None: any input's)
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
+    value: np.ndarray | None = field(default=None, compare=False, repr=False)
+    fixed_samples: np.ndarray | None = field(default=None, compare=False, repr=False)
+    head_variance: float | None = None     # effective entry variance of a private Gaussian map of a whole row
+    energy_scale: float | None = None      # scalar pullback of the half-energy to its sole input
+    input_energy_scales: tuple[float | None, ...] | None = None   # optional scalar pullback for each input
+    input_energy_stated: Stated | None = None
+    energy_norm_negligible: bool | None = None   # radial pullback of a normalisation, with negligible positive eps
 
 
 @dataclass
@@ -872,14 +1173,30 @@ class StepContext:
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     loss_seed: float | None = None                      # its objective's seed at the shape (`objectives.at_shape`)
     law: str | None = None                              # its objective's law (`objectives.law`); None: not read
+    target_skew: float = 0.0                            # ||pi - uniform||^2
+    population: PopulationPath | Unavailable = Unavailable("the head input's energy path is unavailable")
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
+    lost_drops: dict[str, set[tuple[str, str]]] = field(default_factory=dict)   # reason -> (op kind, output)
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     overridden_inputs: frozenset[str] = frozenset()      # graph inputs supplied through input_stats
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
+    provenance: object = None
+    fresh_sums: dict[tuple[tuple[Tensor | Op, ...], ...], bool] = field(default_factory=dict, repr=False, compare=False)
+    layer: int = 0
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
         self.stated[assumption] = None
+
+    def drop_lost(self, op: Op, g: Stat, reason: str, *, entries: int | None = None) -> Stat:
+        if lost.only_if_empty(g.lost) is not None:
+            return g
+        self.state(LOST_DIRECTIONS_DROPPED)
+        self.lost_drops.setdefault(reason, set()).add((op.kind, op.output.name))
+        along = g.along
+        if entries is not None and g.lost is not None and g.lost.stored and along is not None:
+            _, along = of_second(g.stored_second(entries), 0.0)
+        return replace(g, along=along, lost=lost.Lost(), lost_reason=None, removed=None)
 
     def reads(self, to, g: Stat) -> bool:
         """Whether a trained parameter's gradient reads ``g``, a nonzero gradient formed for the tensor ``to``."""
@@ -1211,7 +1528,8 @@ def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
         norm = float(np.linalg.norm(noise))
         g[:, :noise.shape[1]] = noise * (math.sqrt(_noise_f2(law)) / norm if norm > 0 else 0.0)
     if law.mean or law.mean_sd:
-        g += law.mean + law.mean_sd * np.random.default_rng(1).standard_normal(g.shape)
+        population = law.mean + law.mean_sd * np.random.default_rng(1).standard_normal(g.shape)
+        g += population if law.delta.profile is None else population * law.delta.profile[:, None]
     return g, b
 
 
@@ -1392,13 +1710,13 @@ class ParamStep:
     def gain(self) -> float:
         """E <G, step> per unit base lr: the first-order loss decrease. On a normalised sphere the step is lr ||W||_F
         T(G) / ||T(G)||_F (its retraction only acts at second order)."""
-        scale = self.law.radius / self.response.fro if self.sphere else 1.0
+        scale = self.law.radius / self.response.fro if self.sphere and self.response.fro else 1.0
         return self.lr * self.response.gain * scale
 
     @property
     def step_fro(self) -> float:
         """||step||_F per unit base lr."""
-        return self.lr * (self.law.radius if self.sphere else self.response.fro)
+        return self.lr * (self.law.radius if self.sphere and self.response.fro else self.response.fro)
 
     @property
     def input_energy(self) -> float:
@@ -1439,6 +1757,7 @@ class StepConstants:
     law: str = field(kw_only=True)              # the loss's objective law (`StepContext`)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
+    lost_drops: Mapping[str, frozenset[tuple[str, str]]] = field(default_factory=dict)
 
     @property
     def quadrature_error(self) -> dict[tuple[str, int], float]:
@@ -1479,6 +1798,11 @@ class StepConstants:
     @property
     def uses(self) -> float:
         return float(self.loss_rows)
+
+    @property
+    def p_sq(self) -> float:
+        """The loss rule's E |softmax(logits)|^2."""
+        return _p_sq(self.classes, self.classes * self.loss_gradient_ms * (self.loss_rows / self.loss_seed) ** 2)
 
     def _selected(self, names):
         return [p for key, p in self.params.items() if names is None or key[0] in names]
@@ -1531,8 +1855,7 @@ class StepConstants:
         if self.law == "mse":
             curvature = 2 * v * rms_sq * self.loss_seed
         else:
-            p_sq = v * self.loss_gradient_ms * (self.loss_rows / self.loss_seed) ** 2 - 1 + 2 / v
-            curvature = (1 - p_sq) * rms_sq * self.loss_seed if v > 1 else 0.0
+            curvature = (1 - self.p_sq) * rms_sq * self.loss_seed if v > 1 else 0.0
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
                     greedy=gain / curvature if curvature else math.inf)
 
@@ -1564,7 +1887,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     from .latent import conditioned
     from .onset import gradient_tracked
     from .primitives.base import GatedStatistic, pairwise_contractions
-    from .provenance import coherent_copies_stated, copy_sums
+    from .provenance import coherent_copies_stated, copy_sums, init_provenance
     from .torch_model import _measuring_param_groups
     from .torch_optim import DEFAULT_EPS
 
@@ -1602,6 +1925,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     if law == "cross_entropy" and ctx.numel(t.dims) == 1:
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
                                "identically zero gradient, so there is no first step")
+    loss_inputs = frozenset(state[t] for t in graph.loss_inputs)
     tracked = frozenset(name for name, flag in gradient_tracked(graph).items() if flag)
     bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph)
                if not c.identical and c.site in model.init_coherent}
@@ -1610,10 +1934,14 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     groups = {g["name"]: g for g in _measuring_param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
                                                             base_betas=betas)}
 
+    source_provenance = init_provenance(graph, model.derivation_init)
+    fresh_sums = {}     # structural verdicts shared by the latent draws
+
     def compose(latent=None) -> _Composition:
         sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
-                         token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs, law=law)
-        return _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
+                         token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs, law=law,
+                         provenance=source_provenance, fresh_sums=fresh_sums)
+        return _compose(model, instances, loss_inputs, sc, input_stats, data, probe, groups, base_lr, latent)
     try:
         composed = compose()
         laws, errors = {key: entry.law for key, entry in composed.entries.items()}, {}
@@ -1631,6 +1959,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
                          data, reported_inputs, probe is not None, theory, overridden_inputs=overridden_inputs,
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
+                         lost_drops={reason: frozenset(sites) for reason, sites in sc.lost_drops.items()},
                          betas=tuple(betas), loss_rows=sc.loss_rows, loss_seed=sc.loss_seed, law=sc.law)
 
 
@@ -1680,12 +2009,74 @@ class _Composition:
     classes: int
 
 
-def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataLaw, probe, groups, base_lr: float,
-             latent) -> _Composition:
+def _p_sq(classes: int, loss_energy: float) -> float:
+    return loss_energy - 1 + 2 / classes
+
+
+def _population_paths(instances, rules, logits, coefficient, classes):
+    """Pull the head's energy back over each input edge and add the contributions at shared producers."""
+    missing = Unavailable("the loss has no untied, input-independent i.i.d. Gaussian head with a derived input energy")
+    paths = [None] * len(instances)
+    head, scale = logits, 1.0
+    while rules[head].head_variance is None:
+        rule = rules[head]
+        ins = instances[head][2]
+        if rule.energy_scale is None or rule.energy_norm_negligible is not None or len(ins) != 1 or ins[0] is None:
+            return [missing] * len(instances)
+        scale *= rule.energy_scale
+        head = ins[0]
+    (source,) = instances[head][2]
+    if source is None:
+        return [missing] * len(instances)
+    paths[source] = PopulationPath(coefficient * scale * rules[head].head_variance, classes)
+    for iid in range(source, -1, -1):
+        path = paths[iid]
+        if path is None:
+            continue
+        op, _, ins = instances[iid]
+        rule = rules[iid]
+        scales = rule.input_energy_scales if rule.input_energy_scales is not None else (rule.energy_scale,) * len(ins)
+        for i, edge_scale in zip(ins, scales):
+            if i is not None:
+                pulled = path
+                if isinstance(path, PopulationPath) and path.coefficient:
+                    negligible = path.negligible_radial or bool(rule.energy_norm_negligible)
+                    if edge_scale is not None:
+                        stated = path.stated
+                        if rule.input_energy_stated is not None:
+                            stated |= {rule.input_energy_stated}
+                        pulled = replace(path, coefficient=path.coefficient * edge_scale, negligible_radial=negligible,
+                                         radial=path.radial or rule.energy_norm_negligible is not None, stated=stated)
+                    elif negligible:
+                        pulled = replace(path, coefficient=0.0, omitted_radial=True)
+                    else:
+                        pulled = Unavailable(f"the head input's energy pullback through {op.kind} at "
+                                             f"{op.output.name} is underived")
+                paths[i] = _merge_population(paths[i], pulled)
+    return [missing if path is None else path for path in paths]
+
+
+def _merge_population(previous, incoming):
+    if isinstance(previous, Unavailable):
+        return previous
+    if previous is None or isinstance(incoming, Unavailable):
+        return incoming
+    return replace(previous, coefficient=previous.coefficient + incoming.coefficient,
+                   radial=(bool(previous.coefficient) and previous.radial) or
+                          (bool(incoming.coefficient) and incoming.radial),
+                   negligible_radial=(not previous.coefficient or previous.negligible_radial) and
+                                     (not incoming.coefficient or incoming.negligible_radial),
+                   omitted_radial=previous.omitted_radial or incoming.omitted_radial,
+                   stated=previous.stated | incoming.stated)
+
+
+def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, input_stats, data: DataLaw, probe, groups,
+             base_lr: float, latent) -> _Composition:
     """The forward statistics, the backward sweep and every parameter use's gradient law (`step_constants`), the per-use
     latent's sources set to its values and the ops on its values executed (``latent``: `latent.Latent`, None: none)."""
-    from .latent import row_origin
+    from .latent import fixed_lost, row_origin
     from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
     graph, ctx = model.graph, sc.ctx
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
@@ -1696,6 +2087,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for iid, (op, layer, ins) in enumerate(instances):
+        sc.layer = layer
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         row = model.own_rows.get(op.output.name)
         if row is not None:
@@ -1722,6 +2114,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
+    (logits,) = loss_inputs
     classes = ctx.numel(instances[logits][0].output.dims)
     logit_stat = stats[logits]
     sc.loss_rows = sc.batch * (sc.seq_len if logit_stat.positions is None else logit_stat.positions)
@@ -1745,6 +2138,11 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     loss_ms = raw / rows ** 2
     seed = loss_stat(sc.uses_of(logit_stat))
     sc.loss_energy = classes * raw
+    if data.targets is not None:
+        sc.target_skew = sum((p - 1 / classes) ** 2 for p in data.targets)
+    populations = ([Unavailable(f"a population gradient under law {sc.law!r}: its linearisation reads a softmax")]
+                   * len(instances) if sc.law != "cross_entropy" else
+                   _population_paths(instances, rules_, logits, (1 - _p_sq(classes, sc.loss_energy)) / rows, classes))
 
     def sweep(seed_stat: Stat) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
@@ -1753,14 +2151,45 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         totals: list[Stat] = []
         for iid in range(len(instances) - 1, -1, -1):
             op, layer, ins = instances[iid]
-            g = _total(grads[iid])
+            parts, value = grads[iid], stats[iid]
+            if len(parts) > 1 and value.value is not None and any(p.lost is not None and p.lost.stored for p in parts):
+                parts = [fixed_lost(op, p, value.value, sc) for p in parts]
+            g = _total(parts, value, ctx.numel(op.output.dims))
             totals.append(g)
             if g.rms == 0.0:
                 continue
-            for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
+            rule = rules_[iid]
+            requires_lost = of(op).first_step_requires_lost
+            incoming = g
+            if (not requires_lost and not rule.fixed_directions and not any(d.size.powers for d in op.output.dims)
+                    and lost.only_if_empty(g.lost) is None):
+                incoming = sc.drop_lost(op, g, g.lost_reason or "no adjoint probe map on fixed entries",
+                                        entries=ctx.numel(op.output.dims))
+            backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
+            for t, i, gi in zip(op.inputs, ins, backward):
                 if i is not None:
-                    grads[i].append(gi if rules_[iid].structured else
-                                    replace(gi, along=None if structured(g.along) else INDEPENDENT, **UNPROJECTED))
+                    growing = any(d.size.powers for d in t.dims)
+                    if not rule.structured:
+                        gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
+                    if gi.rms == 0.0:
+                        gi = replace(gi, lost=lost.Lost(), lost_reason=None)
+                    elif growing and lost.only_if_empty(gi.lost) is None and not lost.supported(fixed_size(t.dims, ctx)):
+                        gi = gi.with_lost(None, "too many fixed rows to transport lost directions")
+                    elif not rule.structured:
+                        gi = gi.with_lost(lost.only_if_empty(incoming.lost),
+                                          incoming.lost_reason or "the primitive does not transport lost directions")
+                    if gi.rms > 0.0 and gi.lost is None:
+                        reason = gi.lost_reason or "no adjoint probe map"
+                        if requires_lost:
+                            if lost.only_if_empty(incoming.lost) is None:
+                                raise UnsupportedFirstStepError(op.kind, op, f"lost directions are not derived ({reason})")
+                        else:
+                            gi = sc.drop_lost(op, gi, reason)
+                    elif gi.rms > 0.0 and not requires_lost and not rule.fixed_directions and not growing:
+                        gi = sc.drop_lost(op, gi, "no adjoint probe map on fixed entries", entries=ctx.numel(t.dims))
+                    if gi.lost is not None and not gi.lost.empty and not gi.lost.stored and stats[i].rms == 0.0:
+                        gi = replace(gi, lost=None, lost_reason="a zero-valued row has no direction")
+                    grads[i].append(gi)
         return totals[::-1]
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
@@ -1784,13 +2213,22 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             group = groups.get(model.key(op.param.name, layer))
             if group is None:                    # frozen
                 continue
+            sc.population = populations[iid]
+            factor = model.op_scale.get((op, layer), 1.0)
+            if isinstance(sc.population, PopulationPath) and factor != 1.0:
+                sc.population = replace(sc.population, coefficient=sc.population.coefficient * factor ** 2)
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
+            if law.output_signal:
+                law = replace(law, row_repeats=law.rows // fixed_size(op.output.dims, ctx))
+                if iid in loss_inputs:
+                    law = replace(law, loss_hits=(classes, data.targets))
+                    sc.state(LOSS_HIT_UNIFORM)
             if group["step"] == "tangent":
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
                                           "(`Transform.first_step`)")
             transform = group["transform"]
-            jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
+            jacobian = g.rms ** 2 * factor ** 2 / loss_unit if loss_unit else 0.0
             if law.delta.coupled is not None and not transform.entrywise:
                 raise FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) under "
                                        f"{transform.name}: its coherent part's spectrum is not derived, only its energy")
@@ -1814,15 +2252,21 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                       "prediction metadata; its consumers reconstruct unscaled moments")
         original = rule
         rule = replace(rule,
-                       backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
+                       backward=lambda g, r=original, f=factor: r.backward(
+                           scaled(g, f if g.lost is not None and g.lost.stored else abs(f))),
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
-                       abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
+                       abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
+                       rms=None if rule.rms is None else abs(factor) * rule.rms,
+                       head_variance=None if rule.head_variance is None else factor ** 2 * rule.head_variance,
+                       energy_scale=None if rule.energy_scale is None else factor ** 2 * rule.energy_scale,
+                       input_energy_scales=None if rule.input_energy_scales is None else
+                       tuple(None if s is None else factor ** 2 * s for s in rule.input_energy_scales))
         y = (abs(factor) * y[0], y[1])
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
     positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-    along = rule.along if rule.structured else _undeclared(xs)
+    along = rule.along if rule.structured else undeclared_along(xs)
     if factor < 0 and along is not None and along.mean:
         along = replace(along, mean=-along.mean)
     inherited = inherited_atoms(xs)
@@ -1835,7 +2279,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, **atoms))
+                            row=rule.row, value=None if rule.value is None else factor * rule.value,
+                            fixed_samples=None if rule.fixed_samples is None else factor * rule.fixed_samples, **atoms))
     return rule, stat
 
 
@@ -1850,7 +2295,8 @@ def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:
         raise UnsupportedFirstStepError(op.kind, op, "its first-step rule declares no map of a gradient's per-coordinate "
                                                      "scale (`Stat.profile`, a feature slice's zero padding)")
     out = []
-    for x, gi in zip(op.inputs, rule.backward(g)):
+    reason = "the entrywise gradient profile does not transport lost directions"
+    for x, gi in zip(op.inputs, rule.backward(g.with_lost(lost.only_if_empty(g.lost), reason))):
         if mode == CARRIES:
             if x.dims != op.output.dims:
                 raise UnsupportedFirstStepError(op.kind, op, f"{x.name} has other features than its output: the "
@@ -1858,14 +2304,14 @@ def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:
             gi = replace(gi, profile=g.profile)
         if gi.profile is not None and len(gi.profile) != sc.ctx.numel(x.dims):
             raise UnsupportedFirstStepError(op.kind, op, f"{x.name}'s gradient profile is not over its features")
-        out.append(gi)
+        out.append(gi.with_lost(lost.only_if_empty(gi.lost), reason))
     return out
 
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,
                energy: float | None = None, logits: Stat | None = None, uses: Uses | None = None) -> Stat:
-    """The mean cross-entropy gradient's entries (p - onehot(y)) / rows (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
-    `cross_entropy_uniform_gradient`; the kurtosis of that two-point law). Its mean over the targets is not zero: E l = p - pi,
+    """The mean cross-entropy gradient's entries (p - onehot(y)) / rows (mean |.| 2 (V - 1) / V^2, claim
+    `cross_entropy_uniform_gradient`; kurtosis at uniform p). Its mean over the targets is not zero: E l = p - pi,
     with pi the targets' law (uniform by default), a POPULATION gradient (the gradient of the expected loss) that each use
     has on top of its target noise e_y - pi (independent across uses). It has two parts: 1/V - pi, the same for every use (a
     skewed target law; energy Sum pi^2 - 1/V), and p - 1/V, which follows the use's logits (energy E |p|^2 - 1/V, zero at
@@ -1922,7 +2368,7 @@ def _mse_stat(ms: float, rows: float, logits: Stat, gaussian_target_rms: float, 
                 kernel, positions=t, loss_kernel=kernel)
 
 
-def _undeclared(xs: Sequence[Stat]) -> Along | None:
+def undeclared_along(xs: Sequence[Stat]) -> Along | None:
     """The along of a tensor computed by a rule that derives none from ``xs``: independent entries (their mean not
     derived) where every one of ``xs`` has independent entries, else not derived."""
     return None if any(structured(x.along) for x in xs) else Along()
@@ -1959,23 +2405,11 @@ def _correlated(stat: Stat) -> Stat:
     return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
-def _merged_radial(parts: Sequence[Stat], energy: Sequence[float], total: float) -> float | None:
-    """The merged paths' radial share: 1 minus their lost energy e (1 - q) over ``total``, the sum of every e in order,
-    an unprojected path's loss exactly 0. In [0, 1] in floats for shares in [0, 1]: each lost term rounds to at most its
-    e, and a float sum is monotone in its terms, so the losses' sum is at most ``total`` (equal when every path is
-    orthogonal: share exactly 0) and at least 0 (exactly 0 with no projected path: share exactly 1)."""
-    if any(p.radial is None for p in parts):
-        return None
-    return 1.0 - sum(e * (1.0 - p.radial) if p.projected else 0.0 for p, e in zip(parts, energy)) / total
-
-
-def _total(parts: list[Stat]) -> Stat:
-    """The gradient of a tensor read by several ops: independent paths add in mean square (a single path keeps its mean absolute
-    value, several are read as Gaussian); the use correlations, the Jacobian sharing and its anisotropy are the energy-weighted
-    means (the paths end in the same readout, whose anisotropy they share: not that of independent Jacobians, which would
-    average out)."""
+def _total(parts: list[Stat], value: Stat | None = None, features: float = 1.0) -> Stat:
+    """Merge independent path moments and their readout anisotropy."""
     if not parts:
         return Stat(0.0)
+
     if len(parts) == 1:
         return parts[0]
     energy = [p.rms ** 2 for p in parts]
@@ -2007,14 +2441,51 @@ def _total(parts: list[Stat]) -> Stat:
     loss_kernel = merged("loss_kernel", lambda ks: Uses(sum(wi * k.within for wi, k in zip(w, ks)),
                                                         sum(wi * k.across_matrix for wi, k in zip(w, ks))))
     key_uses = merged("key_uses", lambda vs: sum(wi * np.asarray(v) for wi, v in zip(w, vs)))
-    out = Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
+    moments = None
+    reason = next((p.lost_reason or "a merged path has underived lost directions"
+                   for p in active_parts if p.lost is None), None)
+    base_weights = w
+    merged_ms = total
+    if all(p.lost is not None for p in active_parts):
+        base_energy = [p.base_ms for p in active_parts]
+        base_total = sum(base_energy)
+        keyed = [p.lost for p in active_parts if not p.lost.empty]
+        moments = lost.Lost()
+        if any(p.flat for p in keyed):
+            moments = None
+            reason = "pooled normalisation probes cannot be merged"
+        elif keyed:
+            rows, probes = keyed[0].psi.shape[1:]
+            gram = None
+            if probes == 1:
+                gram = np.ones((1, 1))
+            elif value is not None and value.along is not None and value.along.mean is not None:
+                gram = value.along.second(probes)
+            width = features / rows
+            moments = lost.merged(keyed, gram, width)
+        if moments is None:
+            reason = reason or "the probe Gram for shared lost coefficients is not derived"
+        else:
+            if base_total > 0.0:
+                base_weights = [e / base_total for e in base_energy]
+            merged_ms = base_total - moments.removed_ms
+            if not math.isfinite(merged_ms) or merged_ms < 0.0:
+                magnitude = total + 2 * sum(float(np.abs(p.deficit.diagonal()).mean())
+                                            for p in keyed if p.deficit is not None)
+                depth = len(active_parts) + 3
+                if keyed and len(moments.keys) < sum(len(p.keys) for p in keyed):
+                    for p in (moments, *keyed):
+                        cross, square = lost.row_terms(p, gram, absolute=True)
+                        magnitude += float((2 * cross.diagonal() + square.diagonal()).mean()) / width
+                    depth += 2 * rows + probes + len(moments.keys) + 4
+                merged_ms = nonnegative(merged_ms, magnitude, depth, "the merged gradient mean square")
+    out = Stat(math.sqrt(merged_ms), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
                sum(wi * (p.rho if p.rho_across is None else p.rho_across)
                    for wi, p in zip(w, active_parts)), uses,
                sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
-               loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
-               radial=_merged_radial(active_parts, active_energy, total),
-               projected=any(p.projected for p in active_parts), oblique=any(p.oblique for p in active_parts))
+               loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, base_weights),
+               lost=moments, lost_reason=reason)
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out

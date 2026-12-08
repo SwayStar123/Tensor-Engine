@@ -84,7 +84,7 @@ def test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b(k)
     a mutant without b_perp misses it."""
     m = model(k)
     op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
-    sigma2, eta = WIDTH ** 2 * m.weight_std(op) ** 2, m.rules["norm"].lr.value(m.shape.ratios)
+    sigma2, eta = WIDTH ** 2 * m.weight_rms(op) ** 2, m.rules["norm"].lr.value(m.shape.ratios)
     rows = engine(m, "norm", k)
     for _, perp, d, radial, _ in rows:
         # Adam's first step is g / (|g| + eps): sign to its eps share eps / |g| (~1e-9 here)

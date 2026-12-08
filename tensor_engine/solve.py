@@ -84,6 +84,7 @@ from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attain
                                 operand_names, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
+                          FORWARD_WRITE_ORTHOGONALITY,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
@@ -360,8 +361,9 @@ class Derivation(DesiderataReport):
     params: dict[str, ParamResult]
     forward: dict[str, Mono]
     delta: dict[str, Mono | None]      # total change per step
-    own: dict[str, Mono | None]        # change caused by parameter updates (shared or local channel)
+    own: dict[str, Mono | None]        # change caused by parameter updates
     grad: dict[str, Mono | None]
+    directional_changes: dict[str, dict] = field(default_factory=dict)
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
     # a change with an unattained part (beside `attained_delta`): a bound on that part, its unattained claims' terms
@@ -672,6 +674,9 @@ class _Channels:
     def emit(self, channel: Channel, term) -> None:
         self.emitted[channel].append(term)
 
+    def join_changes(self, op, i, shared, fixed):
+        return mono_max([shared, fixed])
+
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
         """Attribution of failing requirements to op's rule: only evaluation records it (`_EvalContext`)."""
@@ -699,11 +704,26 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
     ctx.emitted = {c: [] for c in CHANNELS}
     if op.attrs.get("silent"):
         return {c: [] for c in CHANNELS}
-    terms = {}
+    primitive = primitives.of(op)
     operands = rules.operands(op)
+    direction = Channel.INIT_DIRECTION
+    direction_update = primitive.updates_forward_direction(op)
+    keeps_direction = primitive.keeps_forward_direction(op)
+    terms = {c: [] for c in CHANNELS}
     for c in CHANNELS:
+        dxs = [change[t][c] for t in operands]
+        if c == direction and (not keeps_direction or all(dx is None for dx in dxs)):
+            continue
+        if c == Channel.SHARED and not keeps_direction:
+            for i, t in enumerate(operands):
+                if (fixed := change[t][direction]) is not None:
+                    dxs[i] = ctx.join_changes(op, i, dxs[i], fixed) if dxs[i] is not None else fixed
         ctx.channel = c
-        terms[c] = rule_delta(op, xs, [change[t][c] for t in operands], live if c == Channel.SHARED else frozen, ctx)
+        params = live if c == Channel.SHARED and not direction_update else frozen
+        terms[c] = rule_delta(op, xs, dxs, params, ctx)
+    if direction_update and live is not None and live.mu is not None:
+        ctx.channel = direction
+        terms[direction] += rule_delta(op, xs, [None] * len(operands), live, ctx)
     return {c: [ctx.sound(t) for t in terms[c] + ctx.emitted[c]] for c in CHANNELS}
 
 
@@ -778,6 +798,8 @@ class _LPContext(_Channels):
         self.disjunctions: list[Desideratum] = []  # the stability case splits of the exact minimums (`minimum`)
         self.minimums: dict[tuple, Affine] = {}
         self.terms: dict[Var, list] = {}       # each upper-bound variable's terms (`_bound_var`)
+        self.change_joins: dict[tuple, Affine] = {}
+        self.join_context = self
         self.frozen_terms: set[Var] = set()    # those whose term rows are `Frozen`
         self.term_rows: dict[int, Var] = {}    # the index in `rows` of each term row, and its variable
         self.pieces: dict[Var, tuple] = {}     # each exact minimum's rows below its two pieces (`minimum`)
@@ -935,6 +957,14 @@ class _LPContext(_Channels):
     def factor(self, op: Op):
         fixed = op.factor
         return fixed if fixed is not None else Affine.var(Var("alpha", op.output.name))
+
+    def join_changes(self, op, i, shared, fixed):
+        ctx = self.join_context
+        key = op.output, i, shared, fixed
+        if key not in ctx.change_joins:
+            var = Var("Dshared", f"{op.output.name}:input:{i}:{len(ctx.change_joins)}")
+            ctx.change_joins[key] = _bound_var(ctx, [shared, fixed], var, f"changes reaching input {i} of {op.output.name}")
+        return ctx.change_joins[key]
 
 
 MAX_PROOF_FORMS = 64     # term substitutions `_LPContext._proved` tries before it reads a held scale as binding
@@ -1606,6 +1636,7 @@ def _scratch(ctx: _LPContext, exact: dict[str, Affine]) -> _LPContext:
     scratch.divisors, scratch.deviations, scratch.exact = ctx.divisors, ctx.deviations, exact
     scratch.minimums, scratch.pieces, scratch.minimum_rows = dict(ctx.minimums), dict(ctx.pieces), []
     scratch.feeds = ctx.rows               # `RowLog.keep`
+    scratch.join_context = ctx.join_context
     return scratch
 
 
@@ -1906,6 +1937,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
                 scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
+                scratch.join_context = ctx
                 scratch.deviations = ctx.deviations
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
@@ -1929,11 +1961,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                            for v, _ in x.coeffs}
             inherited = [t for t in at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or inherited, False, weak_updates),
-                        why)
+            own_exact = [term for c in rules.OWN_CHANNELS for term in at_exact[c]]
+            own = lower(typed(own_exact or inherited, False, weak_updates), why)
             if own is None and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]:
                 exempt.append(out.name)
-            if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
+            if start_terms and not own_exact:
                 carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
                                                     if s.startswith("stream "))
             if carried and carried.met:
@@ -1950,7 +1982,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             prop, grown = Affine.var(prop_var), Affine.var(grown_var)
             for term in terms[Channel.PROP]:
                 ctx.le(term - prop, ONE, f"init-map change of stream {stream}", RowSource("stream", prop_var))
-            for term in terms[Channel.PROP_GROWN] + terms[Channel.SHARED] + terms[Channel.LOCAL]:
+            for term in terms[Channel.PROP_GROWN] + [t for c in rules.OWN_CHANNELS for t in terms[c]]:
                 ctx.le(term - grown, ONE, f"grown-map change of stream {stream}", RowSource("stream", grown_var))
             ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step", RowSource("bound", prop_var))
             ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step", RowSource("bound", grown_var))
@@ -1985,7 +2017,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 # its own update's witnessed change alone (`_attained_change`'s, whatever else its rule reads): what
                 # its inputs' changes build reads their bounds
                 carried_of[out] = _Carried((f"parameter {name}",), {
-                    c: attained_terms_of[out].get(c, []) if c in (Channel.SHARED, Channel.LOCAL) else []
+                    c: attained_terms_of[out].get(c, []) if c in rules.OWN_CHANNELS else []
                     for c in CHANNELS}, ())
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
@@ -5435,6 +5467,8 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
             raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
+    if assumptions.coherent_write_means is None:
+        assumptions = replace(assumptions, coherent_write_means=roles.coherent_write_means(graph))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
     if assumptions.init_coherent is None:
@@ -7595,7 +7629,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_own=ctx.attained_own,
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
                    unattained_cuts=_cut_edges(graph, assumptions, zero),
-                   own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
+                   own={t.name: combined(t, rules.OWN_CHANNELS) for t in graph.tensors.values()},
+                   directional_changes={t.name: parts for t, parts in change.items()
+                                        if parts[Channel.INIT_DIRECTION] is not None},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
                    tensor_layers=tensor_layers,
@@ -8219,6 +8255,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(BUILT_READ_COHERENCE)
     if behind:
         stated.append(RANDOM_READER_CLT)
+    if any(primitives.of(op).sums_forward_directions and not rules.init_write_coherent(op, assumptions)
+           and any(change[t][Channel.INIT_DIRECTION] is not None for t in op.inputs) for op in growing):
+        stated.append(FORWARD_WRITE_ORTHOGONALITY)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:
         stated.append(GROWN_MAP_NEAR_IDENTITY)
@@ -9214,7 +9253,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             previous = streams.get(stream, {})
             current = updated.get(stream, {})
             writes = {Channel.PROP: terms[Channel.PROP],
-                      Channel.PROP_GROWN: terms[Channel.PROP_GROWN] + terms[Channel.SHARED] + terms[Channel.LOCAL]}
+                      Channel.PROP_GROWN: terms[Channel.PROP_GROWN] + [t for c in rules.OWN_CHANNELS for t in terms[c]]}
             updated[stream] = {c: mono_max(w + [v for v in (previous.get(c), current.get(c)) if v is not None])
                                for c, w in writes.items()}
             selected = streams.get(stream, updated[stream])
@@ -9250,7 +9289,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             ctx.unattained_change[out.name] = mono_max(bounds) if bounds else None
         values = [v for v in attained.values() if v is not None]
         ctx.attained_change[out.name] = mono_max(values) if values else None
-        own = [attained[c] for c in (Channel.SHARED, Channel.LOCAL) if attained[c] is not None]
+        own = [attained[c] for c in rules.OWN_CHANNELS if attained[c] is not None]
         ctx.attained_own[out.name] = mono_max(own) if own else None
     return fwd, change, updated
 

@@ -19,7 +19,7 @@ from tensor_engine import (ADAM, SGD, Graph, Mono, architecture_part, cross_arch
 from tensor_engine import calculus
 from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
-from tensor_engine.along import Along, summand_cosines
+from tensor_engine.along import Along
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold, Orthogonal,
                                     Rotated, _composed_memory_class, _outer_products, _rank_cap, _rank_terms,
                                     falling_step_cap, full_rank_reading, gap_order, group_transform, lag_count,
@@ -869,9 +869,6 @@ REST = {
     "tensor_engine.along:Along.second": tuple(
         Plant(lambda a=a: a.second(2), lambda: Along(0.0).second(2), raises=ValueError)
         for a in (Along(), Along(0.0, np.eye(3)))),
-    "tensor_engine.along:summand_cosines": Plant(lambda: summand_cosines([(Along(2.0), 1.0)] * 2),
-                                                 lambda: summand_cosines([(Along(0.5), 1.0)] * 2),
-                                                 raises=FirstStepRefused),
     "tensor_engine.precision.quantity:Quantity.at": tuple(
         Plant(lambda q=q: q.at({"width": 2.0}), lambda: Quantity(W, 2.0).at({"width": 2.0}), raises=raises)
         for q, raises in ((Quantity(W), ValueError), (Quantity(mono_max([W, Mono.of(depth=1)]), 1.0), DerivationError),

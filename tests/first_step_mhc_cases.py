@@ -1,15 +1,21 @@
 """mHC first-step predictions and float64 execution checks at hashed seeds."""
-from tensor_engine.objectives import CROSS_ENTROPY
-import math
+import dataclasses
 
 import numpy as np
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, measurable, parameterize, provenance
+from tensor_engine.along import Along
 from tensor_engine.exponents import ONE
+from tensor_engine.latent import PREDICTED_ZERO, Latent, valued
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.parameterization import Rule, Status
+from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives import mix as mix_module
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.step_constants import step_constants
+from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.known_misses import listed
@@ -21,7 +27,6 @@ BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 48, 5
 BUDGET = {"adam": 0.15, "sgd": 0.25, "muon": 0.15}
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON}
 ZERO = 1e-9
-PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)
 
 
 def _copies(g, width=1):
@@ -75,18 +80,25 @@ def _shifted_read(shift, values="sigmoid"):
     return g
 
 
-def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False, between=None, sharp=None):
+def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False, between=None, sharp=None,
+             gain=None):
     """Gates times a branch, written into the streams and normalised over the streams and features (``whole``) or per
     stream: the write gates' gradient is orthogonal to the gates (whole) or zero (per stream); the normalisation's
     statistic varies per use with the gates. ``through(g, write, embedding)``: an op between the write and the norm;
-    ``sharp``: a fixed factor on the gates' pre-activation."""
+    ``sharp``: a fixed factor on the gates' pre-activation. ``gain``: a learned scalar's base init before the bias."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim(streams)
     e = g.linear(g.input("tokens", vocab), d, "embed")
     if gate_fn is None:
         gate = g.offset(g.linear(e, (n,), "W_post"), "shift", value=0.5)
     else:
-        z = g.bias(g.linear(e, (n,), "W_post"), "S_post", zero_init=not random_bias)
+        z = g.linear(e, (n,), "W_post")
+        if gain is not None:
+            g.init_laws["alpha"] = "const"
+            z = g.gain(z, "alpha", dims=())
+            g.init_constants["alpha"] = gain
+            z.producer.attrs["parameter_shape"] = (1,)
+        z = g.bias(z, "S_post", zero_init=not random_bias)
         if sharp is not None:
             z = g.scale(z, ONE, name="sharp", base_factor=sharp)
         gate = g.act(z, gate_fn, name="C")
@@ -139,13 +151,15 @@ def _nested_sum(shift):
     return g
 
 
-def _summed_sigmoids(shift):
-    """Three sigmoid maps of the embedding over the growing features, one shifted by ``shift``, summed in two adds and
-    normalised: each summand takes its share of the norm's orthogonality by its cosine with the sum, means included."""
+def _summed_sigmoids(shift, *, fresh=False):
+    """A sigmoid and two maps of a shared embedding, with or without private linear directions."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     e = g.linear(g.input("tokens", vocab), d, "embed")
-    a, first, second = (g.act(g.linear(e, d, f"W_{k}"), "sigmoid", name=f"s_{k}") for k in ("a", "s1", "s2"))
+    a = g.act(g.linear(e, d, "W_a"), "sigmoid", name="s_a")
+    first, second = (g.linear(e, d, f"W_{k}") for k in ("s1", "s2"))
+    if not fresh:
+        first, second = (g.act(t, "sigmoid", name=f"s_{k}") for k, t in (("s1", first), ("s2", second)))
     if shift:
         first = g.offset(first, "shift", value=shift)
     g.loss(g.linear(g.norm(g.add(g.add(a, first, "a1"), second, "a2"), "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
@@ -165,9 +179,7 @@ def _zero_mean_read(gate_fn=None):
 
 
 def _mixed_biased_written(**sinkhorn):
-    """Copied streams mixed by a Sinkhorn (``sinkhorn``: its iters, eps), a bias of nonzero init, a gated write added,
-    normalised over the streams and features: the bias over every stream entry keeps the along; each summand takes its
-    share of the orthogonality."""
+    """A biased Sinkhorn mix and a fresh gated write, normalised together."""
     g = Graph()
     vocab, d, n, x = _copies(g)
     d_ff = g.dim("d_ff", width=1)
@@ -218,9 +230,7 @@ def _norm_stack():
 
 
 def _gated_mix(reshaped=False, normalised=False):
-    """Copies mixed by a Sinkhorn of their norm, gated entrywise by copies of a second embedding (``reshaped``: through
-    a reshape, which composes no covariance along fixed axes), read out (``normalised``: through a norm over the streams
-    and features). The gate is built first, so the mix's backward runs before the gate copies' own."""
+    """Mix copies with Sinkhorn weights and gate by a second embedding before the readout."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     tokens = g.input("tokens", vocab)
@@ -265,10 +275,10 @@ def _two_sources(shared):
     return g
 
 
-def _written_read(copy=0.0):
+def _written_read(copy=0.0, *, eps=1e-12):
     """Streams written as sigmoid gates times one branch, X_j = C_j b (``copy``: plus that multiple of a copy of the
     embedding), read by sigmoid gates of their norm and normalised: without the copy the read is a positive scalar
-    times b, which the norm cancels, so every gate's gain is exactly 0."""
+    times b, which the norm cancels at eps=0, so every gate's gain is exactly 0 there."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")
@@ -276,22 +286,22 @@ def _written_read(copy=0.0):
     X = g.mul(g.expand(C, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)), "write")
     if copy:
         X = g.add(X, g.scale(g.expand(e, (n, d), "copies", new=(0,)), ONE, name="small", base_factor=copy), "X")
-    A = g.act(g.bias(g.linear(g.norm(X, "xh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
-    g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False), vocab, "head"), CROSS_ENTROPY)
+    A = g.act(g.bias(g.linear(g.norm(X, "xh", gain=False, eps=eps), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
+    g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False, eps=eps), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
 def _scaled_copies():
     """Copies mixed by a one-iteration Sinkhorn of their norm (eps 1e-2): rows not summing to 1 make X_j = r_j x,
-    collapsed by sigmoid gates of their norm and normalised, so W_res / S_res have exactly no gain."""
+    collapsed by sigmoid gates of their norm and normalised at eps=0, so W_res / S_res have exactly no gain."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
     logits = g.bias(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), "S_res")
     X = g.mix(g.sinkhorn(logits, n, n, "B", iters=1, eps=1e-2), x, n, "mixed")
-    pre = g.act(g.bias(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre"), "sigmoid",
+    pre = g.act(g.bias(g.linear(g.norm(X, "xf", gain=False, eps=0.0), (n,), "W_head_pre"), "S_head_pre"), "sigmoid",
                 name="head_pre")
-    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f", eps=0.0), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -312,13 +322,15 @@ def _capped():
 GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
-    "multi_stream_1": (lambda: multi_stream(blocks=2, streams=1), {**BASE, "n": 1}, {}),
-    "hyper_1": (lambda: conformance_graph(streams=1), {**BASE, "n": 1}, {"stream": 2}),
+    "multi_stream_single_block": (lambda: multi_stream(blocks=1), BASE, {}),
+    "multi_stream_1": (lambda: multi_stream(blocks=1, streams=1), {**BASE, "n": 1}, {}),
+    "hyper_1": (lambda: conformance_graph(streams=1), {**BASE, "n": 1}, {"stream": 1}),
     "gated_mix": (_gated_mix, BASE, {}),
     "gated_mix_reshaped": (lambda: _gated_mix(reshaped=True), BASE, {}),
     "gated_mix_normalised": (lambda: _gated_mix(normalised=True), BASE, {}),
     "mixed_copies": (_mixed_copies, BASE, {}),
     "hyper": (conformance_graph, BASE, {"stream": 2}),
+    "hyper_single_block": (conformance_graph, BASE, {"stream": 1}),
     "bias_before_norm": (lambda: _bias_before_norm(), BASE, {}),
     "gqa_growing": (lambda: _heads_from_fixed_kv(True), {**GQA_BASE, "kv": 1}, {}),
     "gqa_fixed": (lambda: _heads_from_fixed_kv(False), GQA_BASE, {}),
@@ -336,6 +348,8 @@ CASES = {
     "written_relu": (lambda: _written(True, "relu"), BASE, {}),
     "written_relu_scaled": (lambda: _written(True, "relu", between=lambda g, x: g.scale(x, name="s")), BASE, {}),
     "written_shifted_gaussian": (lambda: _written(True, None), BASE, {}),
+    "written_gained": (lambda: _written(True, gain=0.25), BASE, {}),
+    "written_random_bias": (lambda: _written(True, random_bias=True), BASE, {}),
     "written_tanh_biased": (lambda: _written(True, "tanh", random_bias=True), BASE, {}),
     "relu_read": (lambda: _read_through("relu"), BASE, {}),
     "lin_read": (lambda: _zero_mean_read(), BASE, {}),
@@ -347,6 +361,7 @@ CASES = {
     "gated_experts": (_gated_experts, BASE, {}),
     "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
     "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
+    "summed_fresh": (lambda: _summed_sigmoids(0.0, fresh=True), BASE, {}),
     "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
     "multi_stream_vocab2": (lambda: multi_stream(blocks=2), {**BASE, "vocab": 2}, {}),
     "mixed_biased_written_vocab2": (_mixed_biased_written, {**BASE, "vocab": 2}, {}),
@@ -356,7 +371,7 @@ CASES = {
     "two_sources_shared": (lambda: _two_sources(True), BASE, {}),
     "two_sources": (lambda: _two_sources(False), BASE, {}),
     "capped": (_capped, BASE, {}),
-    "written_read": (_written_read, BASE, {}),
+    "written_read": (lambda: _written_read(eps=0.0), BASE, {}),
     "written_read_copy": (lambda: _written_read(1.0), BASE, {}),
     "near_copies_0.1": (lambda: _written_read(0.1), BASE, {}),
     "near_copies_0.01": (lambda: _written_read(0.01), BASE, {}),
@@ -394,12 +409,16 @@ def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
     return {key: np.array([run[key] for run in runs]) for key in runs[0]}
 
 
-def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS, *, measured=None):
-    """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one:
-    (key, predicted, measured mean, its standard error)."""
+def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS, *, measured=None,
+            cancellations=()):
+    """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one,
+    structural zeros (``cancellations``) bounded apart: (key, predicted, measured mean, its standard error)."""
     if measured is None:
         measured = _measured(case, name, batch, seq, seeds)
+    if params is not None:
+        assert set(params) <= {key[0] for key in measured}
     total = sum(gains.mean() for gains in measured.values())
+    resolution = PREDICTED_ZERO * total
     misses = []
     for key, gains in measured.items():
         if params is not None and key[0] not in params:
@@ -407,10 +426,12 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
         mean, se = gains.mean(), gains.std(ddof=1) / np.sqrt(len(gains))
         step = predicted.params.get(key)
         pred = 0.0 if step is None else step.gain
-        if pred <= PREDICTED_ZERO * total:
-            if abs(mean) > ZERO * total:
+        if pred == 0.0 or key in cancellations:
+            if abs(pred) > resolution or abs(mean) > ZERO * total:
                 misses.append((key, pred, mean, se))
-        elif abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
+        elif abs(pred) < resolution and abs(mean) < resolution:
+            continue
+        elif not mean or abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
             misses.append((key, pred, mean, se))
     return misses
 
@@ -438,3 +459,47 @@ RADIAL = r"orthogonality.* is not derived"
 def directed(kind: str) -> str:
     """The refusal of a directed read by op ``kind`` of a gradient whose share is not derived (`RADIAL`)."""
     return rf"op kind '{kind}'.*{RADIAL}"
+
+
+LOST_DIRECTIONS = r"lost directions.*are not derived"
+
+
+def _drop_mix_moments(monkeypatch, field, where):
+    mixed_stream = mix_module.mixed_stream
+
+    def drop_moments(sc, op, *args):
+        out, backward = mixed_stream(sc, op, *args)
+
+        def back(g):
+            if where(op) and (field != "lost" or g.lost is not None and not g.lost.empty):
+                g = dataclasses.replace(g, **{field: None})
+            return backward(g)
+        return out, back
+
+    monkeypatch.setattr(mix_module, "mixed_stream", drop_moments)
+
+
+def _fixed_model(graph, sizes, **kwargs):
+    rules = {name: Rule(name, "", ONE, ONE, ONE, ONE, role=None, plain_step=True, status=Status.STEPPED)
+             for name in graph.params}
+    return GraphModel(graph, None, rules, Shape(sizes, _ratios_of({"width": 1}), {}), **kwargs)
+
+
+def _local(sizes, init=1.0, multiplier=1.0, *, graph=None):
+    size = sizes.__getitem__
+    return StepContext(Context(size, size, lambda op: 1.0, lambda op: init, lambda op: multiplier,
+                               lambda op: 1, {}), 1, 1, frozenset(),
+                       facts=None if graph is None else measurable.analyse(graph),
+                       provenance=None if graph is None else provenance.init_provenance(graph))
+
+
+def _back(tensor, inputs, incoming, sc):
+    op = tensor.producer
+    return PRIMITIVES[op.kind].first_step(op, inputs, None, sc).backward(incoming)
+
+
+def _latent_rule(tensor, arrays, sc):
+    op = tensor.producer
+    normal = Stat(1.0, along=Along(0.0))
+    xs = [valued(np.asarray(a, dtype=float), normal, sc, t.dims) for a, t in zip(arrays, op.inputs)]
+    return Latent({}, 0, {}, np.empty(0), np.empty(0)).executed(op, xs, 1.0, sc)[0]

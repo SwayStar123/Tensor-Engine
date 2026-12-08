@@ -18,6 +18,8 @@ from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITI
                    same_axes)
 from .offset import _constant, table_rows
 
+SCALAR_ATTRS = frozenset({"factor", "free_axes", "base_factor", "imposed_scale_inputs"})
+
 
 def _multiplier(primitive, op, step):
     """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
@@ -66,12 +68,18 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def axis_links(self, op):
         return same_axes(op, [0])
 
+    def linear_inputs(self, op):
+        return (0,)
+
+    def keeps_forward_direction(self, op):
+        return op.attrs.keys() <= SCALAR_ATTRS
+
     builders = ("scale",)
 
     sums = Sums.NONE  # a multiplier
 
     def index_map(self, op):
-        return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+        return position_wise(op, 1 if self.keeps_forward_direction(op) else table_rows(op))
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
@@ -173,9 +181,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def lipschitz_layouts(self, op):
         return True                    # entrywise
 
@@ -214,6 +219,9 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return xs[0][0] * ctx.factor(op), xs[0][1]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step_fixed_energy(self, op, xs, sc):
+        return (sc.ctx.factor(op) ** 2 if self.keeps_forward_direction(op) else None), None
+
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
@@ -224,8 +232,14 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         along = xs[0].along
         if f < 0 and along is not None and along.mean:
             along = replace(along, mean=-along.mean)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
-                        structured=True, along=along)
+
+        def backward(g):
+            return (scaled(g, f if g.lost is not None and g.lost.stored else abs(f)),)
+
+        return StepRule(backward, abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
+                        structured=True, fixed_directions=True, along=along,
+                        value=None if xs[0].value is None else f * xs[0].value,
+                        energy_scale=self.first_step_fixed_energy(op, xs, sc)[0])
 
     limit_masked = True
 

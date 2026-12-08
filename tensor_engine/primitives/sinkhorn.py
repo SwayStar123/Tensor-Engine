@@ -328,7 +328,8 @@ class Sinkhorn(Primitive):
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
         from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
-        from ..step_constants import UNPROJECTED, StepRule, sign_mean
+        from ..lost import Lost, only_if_empty
+        from ..step_constants import StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
         z = xs[0]
@@ -354,6 +355,7 @@ class Sinkhorn(Primitive):
         kept = (1.0 - law.output_correlation(0.0)) ** 2      # two uses that held one index still do, others not
         spread = None if uz.spread_within is None else kept * uz.spread_within
         rms = math.sqrt(law.ms)
+        growing = any(d.size.powers for d in op.inputs[0].dims)
 
         def backward(g):
             if g.along is None:
@@ -366,7 +368,7 @@ class Sinkhorn(Primitive):
                 # their axis), so also one constant along the columns
                 centred = _centred(cotangent, n, columns=sigma <= 0)
                 if centred is None:     # exactly annihilated
-                    return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, **UNPROJECTED),)
+                    return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, score_rows=None, lost=Lost()),)
                 cotangent, scale = centred
             covariance, root, square = law.backward(cotangent)
             ms = float(np.mean(np.diag(covariance)))
@@ -380,13 +382,16 @@ class Sinkhorn(Primitive):
             ug = sc.uses_of(g)
             gw, ga = (u * transmission(v) / unit for u, v in zip((ug.within, ug.across_matrix), vz))
             np.fill_diagonal(gw, np.diag(ug.within))
-            return (replace(g, rms=rms_out, abs_mean=math.ldexp(g.rms * sign_mean() * root, scale // 2),
-                            kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
-                            rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
-                            score_rows=None, along=Along(0.0, covariance / ms), **UNPROJECTED),)
+            out = replace(g, rms=rms_out, abs_mean=math.ldexp(g.rms * sign_mean() * root, scale // 2), shared_scale=(),
+                          kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
+                          rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
+                          score_rows=None, along=Along(0.0, covariance / ms))
+            return (out.with_lost(only_if_empty(g.lost) if growing else Lost(),
+                                  "the averaged Sinkhorn Jacobian does not transport lost directions"),)
         return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
+                        fixed_samples=law.samples(),
                         atom=None, row_atom=None)   # positive entries: no atom at 0
 
     def noncancelling(self, op):
@@ -466,6 +471,10 @@ class ExecutedLaw:
     def _symmetric(self, matrix: np.ndarray) -> np.ndarray:
         """``matrix`` over the entries averaged over the shifts (P M P^T)."""
         return sum(matrix[np.ix_(p, p)] for p in self._shifts) / len(self._shifts)
+
+    def samples(self) -> np.ndarray:
+        """The quadrature draws averaged over the same shifts as the second moments."""
+        return self._out[:, self._shifts].reshape(-1, self.size)
 
     def _logits(self, c: float):
         """The logits c Z + sqrt(1 - c^2) W, correlated c entrywise with Z."""

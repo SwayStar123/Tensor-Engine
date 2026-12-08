@@ -6,6 +6,7 @@ import contextlib
 import copy
 import dataclasses
 import functools
+import math
 from fractions import Fraction
 from types import SimpleNamespace
 from unittest import mock
@@ -288,6 +289,16 @@ def _law(delta: Stat = Stat(1.0), rows: int = 4) -> GradientLaw:
 
 SINKHORN_LIKE = SimpleNamespace(kind="sinkhorn", attrs={})
 UNIT = np.eye(2)
+
+
+def _partial(gains):
+    """`latent._entries` over two draws: W's gain at each (None: W absent there), beside V's 1."""
+    def entry(gain):
+        return SimpleNamespace(law=None, step=lambda key, law, sc: SimpleNamespace(gain=gain))
+    return latent._entries([SimpleNamespace(entries={**({} if g is None else {("W", 0): entry(g)}),
+                                                     ("V", 0): entry(1.0)}, sc=None) for g in gains])
+
+
 LATENT = {
     "tensor_engine.latent:Latent.admit": Plant(lambda: _few("written_tanh"),
                                                lambda: Latent.admit(*_latent_calls("admit", Latent)[0]),
@@ -300,20 +311,18 @@ LATENT = {
          UnsupportedFirstStepError)),
     "tensor_engine.latent:Latent.executed": Plant(lambda: _few("written_tanh_biased"), _executed,
                                                   raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:Latent.executed.<locals>.backward": Plant(
-        lambda: _executed(Stat(1.0)), lambda: _executed(Stat(1.0, along=Along(0.0))), raises=UnsupportedFirstStepError),
     "tensor_engine.latent:_fluctuating": Plant(lambda: _few("two_sources_shared"),
                                                lambda: latent._fluctuating(*_latent_calls("_fluctuating")[0]),
                                                raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:_vanishing": guards(latent._vanishing, (SINKHORN_LIKE, UNIT, UNIT, UNIT), [
+    "tensor_engine.latent:_project_cotangent": guards(latent._project_cotangent, (SINKHORN_LIKE, UNIT, UNIT, UNIT), [
         (SINKHORN_LIKE, UNIT, UNIT, np.full((2, 2), np.nan)), (SINKHORN_LIKE, UNIT, UNIT, np.diag([1.0, 0.0]))],
         raises=UnsupportedFirstStepError),
     "tensor_engine.latent:sources": Plant(lambda: _sources(True), lambda: _sources(False), raises=DerivationError),
     "tensor_engine.latent:_probe": guards(_probe, (), [("again",), ("sourceless",)], raises=DerivationError),
     "tensor_engine.latent:conditioned": guards(_few, (), [("written_whole", "muon"), ("written_whole", "sgd", 0.0)],
                                                raises=DerivationError),
-    "tensor_engine.latent:_entries": guards(latent._entries, ([SimpleNamespace(entries={("W", 0): None})] * 2,), [
-        ([SimpleNamespace(entries={("W", 0): None}), SimpleNamespace(entries={})],)], raises=DerivationError),
+    "tensor_engine.latent:_entries": guards(_partial, ((1.0, 1.0),), [((math.nan, None),), ((1.0, None),)],
+                                            raises=DerivationError),
     "tensor_engine.latent:_quadrature": Plant(lambda: _quadrature(False), lambda: _quadrature(True),
                                               raises=DerivationError),
     "tensor_engine.latent:mixed_law": guards(latent.mixed_law, ([_law()] * latent.GROUP,), [([_law()],)],

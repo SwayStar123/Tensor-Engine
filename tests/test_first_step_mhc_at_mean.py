@@ -1,29 +1,31 @@
 """First-step comparisons for the at-mean reading and its controls."""
 import dataclasses
 import importlib
+import math
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM
+from tensor_engine import ADAM, Graph
 from tensor_engine.along import Along
-from tensor_engine.latent import Latent
+from tensor_engine.latent import Latent, valued
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.step_constants import GAUSSIAN_ROWS, SCALED_ROWS, Stat, StepContext
 from tensor_engine.torch_model import GraphModel
+from tensor_engine.torch_ops import act
 from tests import bands
-from tests.first_step_mhc_cases import BASE, BATCH, SEED_BLOCK, SEQ, _assert_listed_misses, _misses, _model, _predict
+from tests.first_step_mhc_cases import (BASE, BATCH, BUDGET, LOST_DIRECTIONS, SEED_BLOCK, SEQ, _assert_listed_misses,
+                                        _back, _latent_rule, _local, _misses, _model, _predict)
 from tests.step_constants_cases import hashed_seeds
 
 step_constants_module = importlib.import_module("tensor_engine.step_constants")
 
 
-@pytest.mark.parametrize("case", ["summed_sigmoids", "summed_sigmoids_shifted"])
 @pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_summands_of_nonzero_mean_carry_a_normalisation_orthogonality(case, name):
-    """Each summand of the normalised sum takes its share of the orthogonality by its cosine with the sum, the means'
-    cross term included: every gain within budget (no gated read, so the at-mean reading of the norm stands)."""
+def test_fresh_summands_carry_normalisation_orthogonality_with_nonzero_mean(name):
+    case = "summed_fresh"
     assert _misses(case, name, _predict(case, name)) == []
 
 
@@ -52,9 +54,7 @@ def _at_mean(monkeypatch):
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
 def test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses(name):
-    """Sigmoid gates of pre-activation std x4 written into four streams (8 sequences of 16): conditioned on the latent
-    every gain is within budget, where the at-mean reading misses W_post (0.60 SGD, 0.79 Adam:
-    `test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step`)."""
+    """Conditioning resolves the sharpened gates' direction and matches execution."""
     assert _misses("written_sharp", name, _predict("written_sharp", name, 8, 16), None, 8, 16) == []
 
 
@@ -103,20 +103,67 @@ def test_a_plain_norm_stack_pins_its_listed_misses(case, name, batch, seq):
     _assert_listed_misses(case, name, _predict(case, name, batch, seq), batch, seq)
 
 
-@pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [
-    *((case, name, None, BATCH, SEQ) for case in ("written_tanh", "written_tanh_two", "tanh_read", "written_tanh_relu")
-      for name in ("sgd", "adam")),
-    ("written_relu", "adam", None, BATCH, SEQ),
-    *(("written_shifted_gaussian", name, None, BATCH, SEQ) for name in ("sgd", "adam")),
-    *(("lin_read", name, {"W_pre"}, 8, 32) for name in ("sgd", "adam")),
-    *(("written_tanh_offset_0.05", name, None, 8, 16) for name in ("sgd", "adam")),
-    *(("written_sharp", name, None, 8, 16) for name in ("sgd", "adam"))])
-def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, params, batch, seq,
-                                                                           monkeypatch):
-    """Negative control for the latent reading and its refusals: read at its mean, tanh-gated writes over four streams
-    predict W_post 0.47 (SGD) and 0.74 (Adam) of measured. A read of copies by a gate sum reaching 0 predicts no gate
-    gradient where uses whose sum nears 0 leave one (bare linear gates, 256 uses per seed). A 0.05 shift of tanh-gated
-    writes: W_post 0.49 (SGD), 0.72 (Adam); sigmoid gates of pre-activation std x4: 0.60, 0.79. Not listed: relu gates
-    under SGD (W_post 0.37) and sigmoid gates over two streams (0.75, SGD), inside their budget at 48 seeds."""
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_the_at_mean_reading_misses_the_sharpened_gate_step(name):
+    """On a draw of small gates, substituting the population power misses even with the exact copy projector."""
+    from tensor_engine.constants import act_rms
+
+    graph = Graph()
+    n, d = graph.dim("n"), graph.dim("d", width=1)
+    gates = graph.act(graph.input("logits", n, encoding="dense"), "sigmoid", "gates")
+    copies = graph.expand(gates, (n, d), "copies", new=(1,))
+    norm = graph.norm(copies, "norm", gain=False, eps=0.0)
+    sharp = 4.0
+    logits = sharp * torch.tensor([-1.0, -0.5, -1.5, -2.0], dtype=torch.float64)
+    sc = _local({n: logits.numel(), d: 8})
+    normal = Stat(1.0, along=Along(0.0))
+    conditioned = valued(act(logits, "sigmoid").numpy(), normal, sc, (n,))
+    rows = dataclasses.replace(conditioned, row=frozenset(copies.dims))
+    gate_rule = _latent_rule(gates, [logits.numpy()], sc)
+
+    def covariance(rms):
+        (dy,) = _back(norm, [dataclasses.replace(rows, rms=rms)], normal, sc)
+        (dg,) = _back(copies, [conditioned], dy, sc)
+        (dl,) = gate_rule.backward(dg)
+        return dl.rms ** 2 * dl.stored_second(logits.numel())
+
+    def execute(z):
+        value = z.reshape(1, 1, -1)
+        for t in (gates, copies, norm):
+            op = t.producer
+            value = PRIMITIVES[op.kind].run(op, [value], None, sc.ctx)
+        return value.flatten()
+
+    j = torch.autograd.functional.jacobian(execute, logits).numpy()
+    actual = j.T @ j
+    np.testing.assert_allclose(covariance(rows.rms), actual, rtol=1e-12)
+    at_mean = covariance(act_rms("sigmoid", sharp))
+
+    def gain(cov):
+        variances = cov.diagonal()
+        return variances.sum() if name == "sgd" else np.sqrt((2 / math.pi) * variances).sum()
+
+    assert abs(gain(at_mean) / gain(actual) - 1) > BUDGET[name]
+
+
+@pytest.mark.parametrize("case", ["summed_sigmoids", "summed_sigmoids_shifted"])
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_shared_nonlinear_summands_refuse_normalisation_orthogonality(case, name):
+    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'add'.*lost directions for shared summands "
+                       r"are not derived \(summand freshness is not established\)$"):
+        _predict(case, name)
+
+
+@pytest.mark.parametrize(("case", "batch", "seq"), [
+    *((case, BATCH, SEQ) for case in ("written_tanh", "written_tanh_two", "tanh_read", "written_tanh_relu",
+                                     "written_relu", "written_shifted_gaussian", "lin_read",
+                                     "written_tanh_offset_0.05", "written_sharp")),
+    ("lin_read", 8, 32), ("written_tanh_offset_0.05", 8, 16), ("written_sharp", 8, 16),
+])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_an_at_mean_norm_cannot_supply_conditioned_directions(case, batch, seq, name, monkeypatch):
     _at_mean(monkeypatch)
-    assert _misses(case, name, _predict(case, name, batch, seq), params, batch, seq) != []
+    reason = (r"op kind 'act'.*lost directions are not derived \(the activation's per-use factors are unconditioned\)$"
+              if case == "written_tanh_relu" else LOST_DIRECTIONS)
+    with pytest.raises(UnsupportedFirstStepError, match=reason):
+        _predict(case, name, batch, seq)

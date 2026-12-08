@@ -292,7 +292,7 @@ def _perp(model, group: str, op: Op, classes: _Classes) -> float:
     k, d = classes.classes, len(classes.labels)
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
-    return (k - 1 - min(d, k - 1)) / (2 * k) * model.weight_std(op) ** 2 * n
+    return (k - 1 - min(d, k - 1)) / (2 * k) * model.weight_rms(op) ** 2 * n
 
 
 def kernel_step(k: torch.Tensor, lam: float, q: torch.Tensor, v: torch.Tensor, law: torch.Tensor) -> tuple[float, float]:

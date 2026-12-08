@@ -1,14 +1,17 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .. import rulelang
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
+                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, init_value_and_derivative, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
                    sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
@@ -65,7 +68,7 @@ class Gain(BaseValue, Primitive):
         are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
-                         uses=graph._parameter_uses(x, dims, name=name))
+                         uses=graph._parameter_uses(x, dims, name=name), fixed_coefficients=p.fan_out == ONE)
 
     def forward_sums(self, op):
         return ()                           # its parameter's gradient sums; the forward multiplies
@@ -107,6 +110,8 @@ class Gain(BaseValue, Primitive):
             return None
         drawn = unknown_value(op) is not None
         return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
+    def updates_forward_direction(self, op):
+        return op.attrs["fixed_coefficients"]
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -129,7 +134,7 @@ class Gain(BaseValue, Primitive):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
 
     def gradient_support(self, op):
-        return per_entry_support(op)
+        return per_entry_support(op, frozenset({"fixed_coefficients"}))
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # 0 g = 0 for a finite gain; -inf g has g's (either) sign
@@ -188,23 +193,31 @@ class Gain(BaseValue, Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
+        from ..along import structured
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, broadcast_gain_probe, dense_columns,
+                                      gain_population, scaled)
         refuse_unknown_gain(op)
         ctx, x = sc.ctx, xs[0]
-        w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
+        w, derivative = init_value_and_derivative(op, ctx)
 
         def gradient(g):
+            broadcast_gain_probe(op, g)
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            effective_init = ctx.init_scale(op)
-            effective_init = None if effective_init is None else effective_init * ctx.multiplier(op)
-            derivative = (mapped_parameter(op.attrs["parameter_map"], effective_init)[1]
-                          if "parameter_map" in op.attrs else 1.0)
-            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
-        # one init value for every entry: second moments along fixed axes per unit mean square are x's
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
+            multiplier = ctx.multiplier(op) * derivative
+            gaussian = x.row == GAUSSIAN_ROWS and rows == ctx.numel(op.output.dims) and not structured(x.along)
+            mean, spread, g = gain_population(sc, op, g, x, uses * w * x.rms ** 2, multiplier, None,
+                                              gaussian=gaussian)
+            return GradientLaw(rows, dense_columns(1, uses, x), multiplier, g, uses, False, x,
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g), mean=mean,
+                               mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))
+        along = replace(x.along, mean=-x.along.mean) if w < 0 and x.along is not None and x.along.mean else x.along
+        def backward(g):
+            return (scaled(g, w if g.lost is not None and g.lost.stored else abs(w)),)
+
+        return StepRule(backward, gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
+                        structured=True, fixed_directions=True, along=along,
+                        value=None if x.value is None else w * x.value, energy_scale=w ** 2)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

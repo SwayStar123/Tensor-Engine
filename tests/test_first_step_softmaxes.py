@@ -35,8 +35,8 @@ SCORE_ENERGY_BUDGET = 0.10  # budget: the score-row law's row-energy error, unbo
 SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "classes": 8}
 # Model error per configuration (the sampling margin comes on top). Achieved |predicted / measured - 1| at 100 seeds
 # (theory leaves the first-step model's finite-batch error open, so these are measured bounds just above the worst
-# parameter): gate Adam 8x4 worst 0.115 (readout); gate SGD 8x4 0.058; sink Adam 4x8 0.132 (the sink logit's own
-# gradient). The rest stay at 0.25 because the worst parameter is near it: gate Adam 1x1 0.244 (W_gate: one use,
+# parameter): gate Adam 8x4 worst 0.115 (readout); gate SGD 8x4 0.058. The rest stay at 0.25 because the worst
+# parameter is near it: gate Adam 1x1 0.244 (W_gate: one use,
 # non-Gaussian rows), sink SGD 4x8 0.233 (W_k); the 16x8 SGD pins sit beyond it.
 TOLERANCE = 0.25
 TOLERANCES = {("gate", ADAM, 8, 4): 0.15, ("gate", SGD, 8, 4): 0.10, ("sink", ADAM, 4, 8): 0.15}
@@ -90,10 +90,12 @@ def _measured(name, optimizer, batch, seq, count):
                                     derivation=derivation) for s in hashed_seeds(count, SEED_BLOCK))
 
 
-def _check(name, optimizer, batch, seq, count=100, keep=lambda key: True, gaps=()):
+def _check(name, optimizer, batch, seq, count=100, gaps=()):
     graph, base = GRAPHS[name]
     sc = predict(graph(), optimizer, base, {"width": 1.0}, batch, seq)
-    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), keep,
+    if name == "sink":
+        assert ("sink", 0) in sc.params
+    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), lambda _: True,
                        lambda key: TOLERANCES.get((name, optimizer, batch, seq), TOLERANCE), gaps)
     return sc
 
@@ -192,6 +194,10 @@ def test_sink_attention_has_the_measured_first_step(optimizer):
     assert sink_softmax.SINK_ROWS in sc.rules_stated
 
 
+# The readout and values have an open SGD gap at 16 x 8 (0.64 with the sink, 0.56 with a plain softmax).
+OPEN_LARGE_BATCH = {("W_out", 0), ("W_v", 0)}
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["sink", "plain"])
 def test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned(name):
@@ -243,16 +249,13 @@ def test_score_rows_without_the_sink_slot_fail_the_energy_check(monkeypatch):
 
 
 @pytest.mark.slow
-def test_a_sink_gradient_without_its_population_part_fails_the_comparison(monkeypatch):
-    """Mutant: the sink's population gradient (it shrinks every weight, coherently over the uses) dropped. At 16 x 8
-    uses it is most of the sink's SGD gain: the rule passes there (the other gains: the pinned gap above) and the
-    mutant does not."""
-    def sink(key):
-        return key[0] == "sink"
-    _check("sink", SGD, 16, 8, 150, sink)
+def test_a_sink_gradient_without_its_population_part_fails_against_execution(monkeypatch):
+    """Dropping the sink's coherent energy derivative misses its large-batch SGD gain."""
+    args = ("sink", SGD, 16, 8, 150)
+    assert _check(*args, gaps=OPEN_LARGE_BATCH).params["sink", 0].law.mean < 0.0
     monkeypatch.setattr(sink_softmax, "sink_shrink", lambda law, values: np.zeros(len(law.visible)))
     with pytest.raises(AssertionError, match="'sink'"):
-        _check("sink", SGD, 16, 8, 150, sink)
+        _check(*args, gaps=OPEN_LARGE_BATCH)
 
 
 @pytest.mark.parametrize("keys, values, zero_init, reason", [

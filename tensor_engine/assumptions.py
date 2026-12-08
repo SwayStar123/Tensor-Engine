@@ -1035,6 +1035,12 @@ RANDOM_READER_CLT = Stated(
     "it then reads up to L^-1/2 low (it damps no step, but does not transfer)",
 )
 
+FORWARD_WRITE_ORTHOGONALITY = Stated(
+    "init write directions orthogonal over depth",
+    "In untied blocks the initial write directions remain pairwise orthogonal after transport, within each "
+    "fixed-size coefficient slice, so reweighting them by coefficient steps preserves the random-sum exponent.",
+)
+
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
     "Nondegeneracy and non-laziness read the coherent grown-map (PROP_GROWN) depth sum as attained: the blocks' "
@@ -2424,10 +2430,13 @@ class Assumptions:
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
-        built from nothing that differs across blocks at init (`roles.identical_writes`). Their L branch outputs and
+        built from nothing that differs across blocks at init (`roles.identical_writes`); weight sharing alone does not make
+        the evaluated branch outputs equal, so the tied reading also assumes near-identical inputs. Their L branch outputs and
         propagated changes add coherently (L), not as a random sum (sqrt L); so do a tied weight's gradient contributions
         where every update of its block is listed, elsewhere as `provenance.depth_copy_sums` derives them. None (default):
         derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
+    coherent_write_means: depth writes with a shared init component, inferred by `roles.coherent_write_means`.
+        Coefficient-only steps on these writes take the coherent upper bound.
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
@@ -2511,6 +2520,7 @@ class Assumptions:
     init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = field(default=None, metadata={"names": "random"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    coherent_write_means: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     earliest: tuple[str, ...] = field(default=(), metadata={"names": "tensor"})

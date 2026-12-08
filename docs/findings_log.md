@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-08 — The lost-direction moments ported onto the objective-aware engine
+
+The 2026-11-19 entries' `Stat.lost`, population gradient and `init_direction` channel, ported onto master's objectives
+and constant inits. The population coefficient reads the loss seed (σ_W² (1 − E|p|²) s / R) and is unavailable under
+a squared error (its linearisation reads a softmax), so norm and gain parameters refuse there as before. A traced
+constant init's value is `Graph.init_constants`: the latent executes it, and a rule reading a zero-mean draw refuses
+it (`random_weight_std`). The `_gated_mix` Adam E_gate / embed misses and `norm_stack`'s ln_f misses leave the list.
+
 ## 2026-12-07 — The init decay radius read a radius below the step
 
 `decay_radius="init"` set wd = 2 (mu - sigma) - lr, holding the init radius. Where a group's step outgrows its init
@@ -2451,6 +2459,58 @@ on the init blocks only. Lean (`hdepth_of_flow`) now proves this given the init 
 E(1 + K)^12 = O(1); that moment bound at Gaussian init is open. HS1 (a Malliavin bound uniform in depth) is false for
 ReLU at every width: ReLU gates make the trained hidden change jump in an init entry (P137 §2, checked at n = 8).
 The Skorokhod / Theorem D route is closed for ReLU.
+
+## 2026-11-20 — hyper_residual summed a gate's change on its init branch over depth as aligned
+
+Refereed (results/pro_answers/verify/p134b.md §7). `hyper_residual`'s depth sum of the write's change read every term
+with the stream's depth coherence (`depth_how`, the shared channel aligned), while its own forward bound treats the
+blocks' branches as orthogonal. A gate's change times its block's init branch has the direction of a fixed per-block
+function, with no backward signal in it: over L blocks it sums as √L, and the aligned reading under-sizes the gate
+lr by L^-½ at init. The depth sum now splits by write direction (a new `init_direction` channel, also for learned
+scalar branch gains in `residual`): terms whose vector factor is a change follow the depth-coherence policy, terms on
+the init branch sum independently (stated: init write directions orthogonal over depth). The V4.1 replica's Adam
+table is unchanged (one added statement).
+
+## 2026-11-19 — mHC's normalised stream reads derive: lost directions as keyed moments over fixed-axes rows
+
+Row 11 (todo O2(a)). `Stat.radial` / `oblique` are replaced by `Stat.lost` (`tensor_engine/lost.py`): a gradient is
+b − Σ_k c_k ψ_k, b its base, ψ_k fixed coordinate vectors over its tensor's fixed-axes rows, c_k one coefficient per
+normalisation group, keyed by that group, with E[b c_k] and E[c_k c_l] carried. Every backward map acts on ψ_k and
+E[b c_k]; a norm adds its groups' keys; a merge adds the same key's factors across paths (skip and branch carry one
+downstream projection). A summand's part is dropped only where the other summand is fresh: linear in a private
+Gaussian draw (`provenance.fresh_sum`). Per-use values in a transform must be conditioned (latent) or deterministic,
+else refused (a projector's E[w²/|w|²] is not a ratio of expectations). Where another op's transport is not derived
+(attention values and scores, regroups of random power, a router at the base shape) the lost part is dropped as the
+engine read it before, stated (`LOST_DIRECTIONS_DROPPED`, not bounded). Three break-it reviews (sol, astra twice) found
+21 errors in the drafts, all fixed, refused or moved under that statement: shared coefficients across paths, fixed-size norms
+removing a direction twice, zero rows, constant-init draws read as random, the latent mixture dropping the
+population-mean variance, rounding bounds. `multi_stream` (2 and 3 blocks), `hyper`, the one-stream stacks and the
+near / exact copies now match the executed step within budget at 48 seeds (Adam and SGD); vocab 2 stays a strict Adam
+xfail (token collisions).
+
+## 2026-11-19 — `_gated_mix`, ln_f and the readout: three first-step misses diagnosed and fixed at their rules
+
+Row 12, on the shipped path (48 seeds; E|g|/rms and kurtosis, measured | engine before): the copy sum into E_gate
+0.626 / 9.6 | 0.798 / 3, the Sinkhorn mix's values gradient the same, while the product before them matched (0.63 /
+9). g ∘ b with b copied along n is x_i h_k,i; a sum over k keeps the scale mixture (`Stat.shared_scale`; 1/0.798 is
+the 1.23 / 1.22 miss). The head's 0.85: its signal's two-point law (a target hit or not) was Gamma-matched over 8 uses
+(shape ~0.04); the hit-count closure gives 0.305 against 0.327 measured (`expected_l1`, independent uses only).
+ln_f's 0.41–0.55 / 0.20 was not `NORM_STATISTIC_AT_MEAN` (a ~7% Jensen gap at d = 32): norm and gain parameters had
+no population gradient. Euler + Stein (untied head independent of its input): the expected loss's gradient is that of
+σ_W² (1 − E|p|²) / 2R Σ_u |x_u|², x the head's input, so the mean is nonzero only where the parameter reaches the head
+input without an eps-free norm (exactly 0 below one: inner gains included), with the engine's E|p|² (`p_sq`; the
+uniform linearisation reads 4% high) and a tied head refused; SGD also needs the target mean's spread across draws
+(`GradientLaw.mean_sd`: with the mean alone 0.77–0.94, refereed sims; results/pro_answers/verify/normstat.md).
+
+## 2026-11-19 — mHC's residual-gate transients: onset's orders are a loose upper bound at init
+
+Row 13. TP and finite width agree at θ0: the residual gate's gradient is r^-3/2 (r^-1.43 at r = 8..128), onset reads
+r^-1/2. Block 2's copies differ at init only by the write gates' centred fluctuation (a readout of a sign-symmetric
+draw, r^-1/2), and at uniform logits the Sinkhorn Jacobian double-centres the head overlap. Onset reads the copy
+deviation at its trained order from step 1; reading the copy symmetry in `solve.state`, or the θ0 forward in place of
+the steady one, changes no order. F11 (Muon, W_res r^-3/2 vs r^-1) is the same mechanism. The engine side is the loose
+one, inside `TRANSIENT_PROPAGATION`'s upper-bound reading. Closing it needs per-step copy deviations (centred init and
+accumulated update parts carried apart through `copies.deviation_pass` and `onset._recurrence`). Open.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

@@ -230,11 +230,11 @@ def sampled_factor(graph, base, seeds=4000):
 
     def randn(*shape):
         return torch.randn(*shape, generator=gen, dtype=torch.float64)
-    def weight_std(op):
-        return model.weight_std(op) * model.factor(op)
+    def weight_rms(op):
+        return model.weight_rms(op) * model.factor(op)
 
     def linear(x, t):
-        w = weight_std(t.producer) * randn(seeds, 1, model.ctx.numel(t.dims), x.shape[-1])
+        w = weight_rms(t.producer) * randn(seeds, 1, model.ctx.numel(t.dims), x.shape[-1])
         return x @ w.transpose(-1, -2)
 
     h = randn(seeds, BATCH, SEQ, base["feats"])
@@ -242,13 +242,13 @@ def sampled_factor(graph, base, seeds=4000):
     for op in graph.ops:
         if op is values.producer:
             break
-        variance *= h.shape[-1] * weight_std(op) ** 2
+        variance *= h.shape[-1] * weight_rms(op) ** 2
         h = linear(h, op.output)
     channels = model.ctx.numel(values.dims)
     shape = (seeds * BATCH, SEQ, channels)
     fan_rms = (variance * h.shape[-1]) ** 0.5
-    value_rms = fan_rms * weight_std(values.producer)
-    logit_rms = fan_rms * weight_std(logits.producer)
+    value_rms = fan_rms * weight_rms(values.producer)
+    logit_rms = fan_rms * weight_rms(logits.producer)
 
     def energy(v, z, x):
         z.requires_grad_()

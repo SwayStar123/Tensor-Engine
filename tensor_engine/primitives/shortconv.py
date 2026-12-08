@@ -32,7 +32,7 @@ from ..rulelang import semantics
 from . import linear
 from ..index_maps import IndexMap, Map
 from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   weight_gradient, weight_std, same_axes, use_positions)
+                   weight_gradient, weight_rms, random_weight_std, same_axes, use_positions)
 from .base import ForwardSum
 
 TAP_INDEPENDENCE = Stated(
@@ -204,19 +204,18 @@ class ShortConv(Primitive):
         x, rho = xs[0]
         K, T = ctx.size(op.attrs["kernel"]), ctx.seq_len
         taps = sum(min(t + 1, K) for t in range(T)) / T
-        return weight_std(op, ctx) * x * math.sqrt(taps), rho
+        return weight_rms(op, ctx) * x * math.sqrt(taps), rho
 
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
         from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, gaussian_read, sign_mean
-        from .base import weight_std
         ctx, x = sc.ctx, xs[0]
         taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.seq_len, sc.batch
         # the window of position t holds min(t + 1, K) taps (zero padding): the mean count over positions; the input gradient's
         # window (the next K output gradients) holds the same counts mirrored
         taps = sum(min(t + 1, taps_max) for t in range(T)) / T
-        s = weight_std(op, ctx)
+        s = random_weight_std(op, ctx)
         # given a channel's taps (shared by all its positions) the output is Gaussian of variance ||w||^2 ms_x, ||w|| = s chi_taps:
         # E|y| = sqrt(2/pi) rms s chi_mean(taps), kurtosis 3 (1 + 2 / taps) (SHORTCONV_WINDOW at random taps, Gaussian x)
         scale = s * math.sqrt(taps)
@@ -230,7 +229,7 @@ class ShortConv(Primitive):
             # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel
             columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
-                               corr=sc.pair_correlation(x))
+                               corr=sc.pair_correlation(x), output_signal=True)
         return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
