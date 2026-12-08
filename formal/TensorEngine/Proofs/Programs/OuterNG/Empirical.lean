@@ -21,7 +21,7 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measu
 
 /-- Smooth non-Gaussian readouts control fixed-tolerance deviations of the empirical row law. -/
 theorem nongaussian_empirical_cvI (hs : SmoothPrefix P.encoded K)
-    {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+    {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : ∀ a, CvI I μ (fun n ω => θ n ω a) (c₀ a)) {q : ℝ} (hq : 1 ≤ q) :
     TransportConvergence I μ (fun n ω => empiricalKetDistance P K q c₀ (θ n ω) (X n ω)) :=

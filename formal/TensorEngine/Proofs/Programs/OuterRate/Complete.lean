@@ -7,104 +7,56 @@ open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.Programs.OuterRate
+namespace TensorEngine.Rate.RateIdeal
 
-/-- Tail-probability sequences closed under domination and sums that contain C/(n+1)^order: the classes the
-    moving-threshold rates below are stated in. `summable` is P74's complete rate, `poly s` the rate O(n^-s). -/
-structure TailIdeal where
-  rate : (ℕ → ℝ≥0∞) → Prop
-  order : ℕ
-  mono : ∀ {a b : ℕ → ℝ≥0∞}, (∀ n, a n ≤ b n) → rate b → rate a
-  add : ∀ {a b : ℕ → ℝ≥0∞}, rate a → rate b → rate (a + b)
-  inv_pow : ∀ C : ℝ≥0∞, C ≠ ∞ → rate fun n => C / ((n : ℝ≥0∞) + 1) ^ order
-
-namespace TailIdeal
-
-/-- Complete convergence, P74 (CR). -/
-abbrev summable : TailIdeal where
-  rate := Rate.SummableRate
-  order := 2
-  mono := Rate.rateIdeal_summableRate.mono
-  add := Rate.rateIdeal_summableRate.add
-  inv_pow := Rate.rateIdeal_summableRate.inv_sq
-
-/-- The rate O(n^-s). -/
-def poly (s : ℕ) : TailIdeal where
-  rate a := ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n, a n ≤ C / ((n : ℝ≥0∞) + 1) ^ s
-  order := s
-  mono h := fun ⟨C, hC, hb⟩ => ⟨C, hC, fun n => (h n).trans (hb n)⟩
-  add := fun ⟨C, hC, ha⟩ ⟨D, hD, hb⟩ => ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n => by
-    rw [Pi.add_apply, ENNReal.add_div]
-    exact add_le_add (ha n) (hb n)⟩
-  inv_pow C hC := ⟨C, hC, fun _ => le_rfl⟩
-
-variable (I : TailIdeal)
-
-theorem zero : I.rate 0 :=
-  I.mono (fun _ => zero_le) (I.inv_pow 0 ENNReal.zero_ne_top)
-
-theorem of_eq_zero {a : ℕ → ℝ≥0∞} (h : ∀ n, a n = 0) : I.rate a :=
-  I.mono (fun n => (h n).le) I.zero
-
-theorem finset_sum {ι : Type*} {a : ι → ℕ → ℝ≥0∞} (s : Finset ι) (h : ∀ i ∈ s, I.rate (a i)) :
-    I.rate fun n => ∑ i ∈ s, a i n := by
-  classical
-  induction s using Finset.induction_on with
-  | empty =>
-      simp only [Finset.sum_empty]
-      exact I.zero
-  | insert j s hj ih =>
-      simp_rw [Finset.sum_insert hj]
-      exact I.add (h j (Finset.mem_insert_self j s)) (ih fun i hi => h i (Finset.mem_insert_of_mem hi))
-
-/-- A bound C/n^order at positive widths on a sequence bounded by 1. -/
-theorem of_le_div_pow {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ≥0∞} (hC : C ≠ ∞)
-    (h : ∀ n, 1 ≤ n → a n ≤ C / (n : ℝ≥0∞) ^ I.order) : I.rate a := by
-  let D : ℝ≥0∞ := 1 + 2 ^ I.order * C
-  refine I.mono (fun n => ?_) (I.inv_pow D (by simp [D, hC, ENNReal.mul_ne_top]))
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · simpa [D] using (h1 0).trans le_self_add
-  have hn₀ : (n : ℝ≥0∞) ≠ 0 := by exact_mod_cast hn.ne'
-  -- Widths are at least one, so n + 1 ≤ 2n.
-  have h2 : ((n : ℝ≥0∞) + 1) ^ I.order ≤ 2 ^ I.order * (n : ℝ≥0∞) ^ I.order := by
-    rw [← mul_pow]
-    exact pow_le_pow_left₀ zero_le (by
-      rw [two_mul]
-      exact add_le_add_right ((Nat.one_le_cast (α := ℝ≥0∞)).mpr hn) _) _
-  calc a n ≤ C / (n : ℝ≥0∞) ^ I.order := h n hn
-    _ = 2 ^ I.order * C / (2 ^ I.order * (n : ℝ≥0∞) ^ I.order) :=
-      (ENNReal.mul_div_mul_left _ _ (by simp) (by simp)).symm
-    _ ≤ 2 ^ I.order * C / ((n : ℝ≥0∞) + 1) ^ I.order := ENNReal.div_le_div_left h2 _
-    _ ≤ D / ((n : ℝ≥0∞) + 1) ^ I.order := ENNReal.div_le_div_right le_add_self _
-
-/-- A bound C/(n+1)^order from some index on, on a sequence bounded by 1. -/
-theorem of_eventually_le_div_pow {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ≥0∞} (hC : C ≠ ∞)
-    (h : ∀ᶠ n in atTop, a n ≤ C / ((n : ℝ≥0∞) + 1) ^ I.order) : I.rate a := by
-  obtain ⟨N, hN⟩ := eventually_atTop.1 h
-  let B : ℝ≥0∞ := ((N : ℝ≥0∞) + 1) ^ I.order
-  refine I.mono (fun n => ?_) (I.inv_pow (B + C) (ENNReal.add_ne_top.2 ⟨by simp [B], hC⟩))
-  rw [ENNReal.add_div]
-  rcases lt_or_ge n N with hn | hn
-  · refine (h1 n).trans (le_add_right ?_)
-    rw [ENNReal.le_div_iff_mul_le (Or.inl (by simp)) (Or.inl (by simp)), one_mul]
-    show ((n : ℝ≥0∞) + 1) ^ I.order ≤ ((N : ℝ≥0∞) + 1) ^ I.order
-    gcongr
-  · exact (hN n hn).trans le_add_self
-
-/-- A geometric tail lies in every tail ideal. -/
-theorem of_geometric {a : ℕ → ℝ≥0∞} {r : ℝ} (hr₀ : 0 ≤ r) (hr : r < 1)
-    (h : ∀ n, a n ≤ ENNReal.ofReal (r ^ n)) : I.rate a := by
+/-- A geometric tail lies in every rate ideal. -/
+theorem of_geometric {I : (ℕ → ℝ≥0∞) → Prop} {k : ℕ} (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} {r : ℝ} (hr₀ : 0 ≤ r)
+    (hr : r < 1) (h : ∀ n, a n ≤ ENNReal.ofReal (r ^ n)) : I a := by
   have hr' : |r| < 1 := by rwa [abs_of_nonneg hr₀]
   have h1 (n : ℕ) : a n ≤ 1 :=
     (h n).trans (ENNReal.ofReal_le_one.2 (pow_le_one₀ hr₀ hr.le))
-  obtain ⟨C, hC⟩ := (tendsto_pow_const_mul_const_pow_of_abs_lt_one I.order hr').bddAbove_range
-  refine I.of_le_div_pow h1 (C := ENNReal.ofReal C) ENNReal.ofReal_ne_top fun n hn => (h n).trans ?_
+  obtain ⟨C, hC⟩ := (tendsto_pow_const_mul_const_pow_of_abs_lt_one k hr').bddAbove_range
+  refine hI.of_le_div_pow h1 (C := ENNReal.ofReal C) ENNReal.ofReal_ne_top fun n hn => (h n).trans ?_
   have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
   rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_pow (Nat.cast_nonneg n),
     ← ENNReal.ofReal_div_of_pos (pow_pos hn' _)]
   refine ENNReal.ofReal_le_ofReal ((le_div_iff₀ (pow_pos hn' _)).2 ?_)
   rw [mul_comm]
   exact hC ⟨n, rfl⟩
+
+end TensorEngine.Rate.RateIdeal
+
+namespace TensorEngine.Programs.OuterRate
+
+/-- A rate ideal of any order, bundled: the classes the moving-threshold rates below are stated in. `summable` is P74's
+    complete rate, `poly s` the rate O(n^-s). -/
+structure TailIdeal where
+  rate : (ℕ → ℝ≥0∞) → Prop
+  order : ℕ
+  ideal : Rate.RateIdeal rate order
+
+namespace TailIdeal
+
+/-- Complete convergence, P74 (CR). -/
+abbrev summable : TailIdeal := ⟨Rate.SummableRate, 2, Rate.rateIdeal_summableRate⟩
+
+/-- The rate O(n^-s); s ≥ 1 makes it null. -/
+def poly (s : ℕ) (hs : s ≠ 0) : TailIdeal where
+  rate a := ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n, a n ≤ C / ((n : ℝ≥0∞) + 1) ^ s
+  order := s
+  ideal :=
+    { null := fun ⟨C, hC, h⟩ => by
+        have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
+          simpa only [mul_zero, div_eq_mul_inv] using
+            ENNReal.Tendsto.const_mul ENNReal.tendsto_inv_nat_nhds_zero (Or.inr hC)
+        refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds h0 (fun _ => zero_le) fun n =>
+          (h n).trans (ENNReal.div_le_div_left ?_ C)
+        exact le_self_add.trans (le_self_pow₀ le_add_self hs)
+      mono := fun h ⟨C, hC, hb⟩ => ⟨C, hC, fun n => (h n).trans (hb n)⟩
+      add := fun ⟨C, hC, ha⟩ ⟨D, hD, hb⟩ => ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n => by
+        rw [Pi.add_apply, ENNReal.add_div]
+        exact add_le_add (ha n) (hb n)⟩
+      inv_pow := fun C hC => ⟨C, hC, fun _ => le_rfl⟩ }
 
 end TailIdeal
 
@@ -132,7 +84,7 @@ theorem rootRate_zero (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) : RootRate I 
     intro ω
     simpa only [Set.mem_setOf_eq, abs_zero] using (not_le.mpr hp)
   simp only [empty_tail, measure_empty]
-  exact I.zero
+  exact I.ideal.zero
 
 /-- The Frobenius distance of two traces divided by the square root of the width. -/
 def traceDistance {n k : ℕ} (A B : Fin n → Fin k → ℝ) : ℝ :=
@@ -176,7 +128,7 @@ theorem rootRate_of_even_moments {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabil
     exact_mod_cast h0.trans hp
   have hpε : (I.order : ℝ) + 1 < (p : ℝ) * ε := (div_lt_iff₀ hε).mp hp
   obtain ⟨C, hC⟩ := h p hp₀
-  refine I.mono (fun m => ?_) (I.inv_pow (ENNReal.ofReal (C / δ ^ (2 * p))) ENNReal.ofReal_ne_top)
+  refine I.ideal.mono (fun m => ?_) (I.ideal.inv_pow (ENNReal.ofReal (C / δ ^ (2 * p))) ENNReal.ofReal_ne_top)
   let n := m + 1
   have hn : 0 < n := Nat.succ_pos m
   have hn₁ : (1 : ℝ) ≤ n := by exact_mod_cast Nat.succ_le_succ (Nat.zero_le m)
@@ -251,8 +203,8 @@ theorem rootRate_of_polynomial_bound {μ : ∀ n, Measure (Ω n)} [∀ n, IsProb
   have hbTail : I.rate (fun m => μ (m + 1) (bTail (m + 1))) := by
     simpa only [bTail, zero_add, one_mul] using hB η hη 1 one_pos
   have heTail : I.rate (fun m => ∑ j, μ (m + 1) (eTail j (m + 1))) :=
-    I.finset_sum (a := fun j m => μ (m + 1) (eTail j (m + 1))) Finset.univ (fun j _ => he j η hη d hd)
-  refine I.mono (fun m => ?_) (I.add (I.add hbad hbTail) heTail)
+    I.ideal.finset_sum (a := fun j m => μ (m + 1) (eTail j (m + 1))) Finset.univ (fun j _ => he j η hη d hd)
+  refine I.ideal.mono (fun m => ?_) (I.ideal.add (I.ideal.add hbad hbTail) heTail)
   let n := m + 1
   have hn : 0 < n := Nat.succ_pos m
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn

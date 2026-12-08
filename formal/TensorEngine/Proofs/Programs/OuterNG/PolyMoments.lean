@@ -134,7 +134,8 @@ theorem polyMoments_pi {ι : ℕ → Type*} [∀ n, Fintype (ι n)] {a b : ℕ}
 theorem lpRate_of_tail [∀ n, IsProbabilityMeasure (ν n)] {Y : ∀ n, Ω n → ℝ} (hY : ∀ n, Measurable (Y n))
     {q : ℝ} (hq : 1 ≤ q) {C : ℝ≥0∞} (hC : C ≠ ∞) {r s : ℕ}
     (hr : ∀ᶠ n in atTop, eLpNorm (Y n) (ENNReal.ofReal (2 * q)) (ν n) ≤ C * ((n : ℝ≥0∞) + 1) ^ r)
-    (hs : 2 * q * ((r : ℝ) + 1) ≤ s) (ht : RootRate (.poly s) ν Y) {ε : ℝ} (hε : 0 < ε) :
+    (hs : 2 * q * ((r : ℝ) + 1) ≤ s) (hs₀ : s ≠ 0)
+    (ht : RootRate (.poly s hs₀) ν Y) {ε : ℝ} (hε : 0 < ε) :
     Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * eLpNorm (Y n) (ENNReal.ofReal q) (ν n))
       atTop (𝓝 0) := by
   obtain ⟨B, hB, htail⟩ := ht (ε / 2) (half_pos hε) 1 one_pos

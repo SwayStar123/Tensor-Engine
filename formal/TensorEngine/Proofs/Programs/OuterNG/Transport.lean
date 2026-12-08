@@ -942,7 +942,7 @@ def TransportConvergence {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
 theorem transport_of_tests {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {j b : ℕ}
     (R : ∀ n, Ω n → Fin n → Fin j → ℝ) {Z : (Fin b → ℝ) → Fin j → ℝ}
-    (hZ : Outer.CoordPL Z) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+    (hZ : Outer.CoordPL Z) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
     (h : ∀ f, Univ.PolySmooth f →
       CvI I μ (fun n ω => (∑ i, f (R n ω i)) / n) (∫ ξ, f (Z ξ) ∂stdPi b))
     {q : ℝ} (hq : 1 ≤ q) :

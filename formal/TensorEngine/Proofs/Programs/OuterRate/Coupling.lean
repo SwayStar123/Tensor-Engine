@@ -74,7 +74,7 @@ private theorem traceRate_rowMap {Ω : ℕ → Type*} [∀ n, MeasurableSpace (�
       (empirical_outer_perturbation (t := fun _ _ => (0 : Fin 0 → ℝ)) hq hz hA hB hAB)
   -- The joint Frobenius distance is at most the sum of the column RMS errors.
   refine rootRate_of_polynomial_bound (bad := fun _ => ∅) (C := 1) (q := 0)
-    (I.of_eq_zero fun _ => measure_empty) hA he ?_
+    (I.ideal.of_eq_zero fun _ => measure_empty) hA he ?_
   intro n _ v _
   simp only [traceDistance, e, pow_zero, one_mul, abs_of_nonneg (Real.sqrt_nonneg _)]
   apply Real.sqrt_le_iff.mpr
@@ -108,7 +108,7 @@ theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
     intro ε hε δ hδ
     let bad (n : ℕ) := {E : Rows n K | δ * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤
       |traceDistance (resampledShadow P K E) (fun i => Z (E i))|}
-    refine I.mono (b := fun m => Limits.weightLaw (m + 1) K (bad (m + 1)))
+    refine I.ideal.mono (b := fun m => Limits.weightLaw (m + 1) K (bad (m + 1)))
       (fun m => ?_) (hr ε hε δ hδ)
     let n := m + 1
     calc
@@ -350,7 +350,7 @@ theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ
   let exc (n : ℕ) : Set (CoupledInput M d K n) := {v | v.1.1 ∈ bad n}
   -- Pull the exponential Gaussian matrix tail (`opNorm_bad_le`) back through the two first marginals.
   have hbadPos : I.rate (fun m => γ (m + 1) (exc (m + 1))) := by
-    refine I.of_geometric (by positivity) Stab.eighty_one_exp_lt_one fun m => ?_
+    refine I.ideal.of_geometric (by positivity) Stab.eighty_one_exp_lt_one fun m => ?_
     let n := m + 1
     have law : (γ n).map (fun v => v.1.1) = matsLaw M n := by
       calc
@@ -379,9 +379,9 @@ theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ
       I.rate (fun m => γ (m + 1) (tail f (m + 1))) :=
     hf ε hε (δ / C) (div_pos hδ hC)
   -- A successor deviation requires the matrix event or one of the three smaller deviations.
-  refine I.mono (fun m => ?_)
-    (I.add (I.add hbadPos (summableTail prev ih))
-      (I.add (summableTail shadow hs) (summableTail reg hr)))
+  refine I.ideal.mono (fun m => ?_)
+    (I.ideal.add (I.ideal.add hbadPos (summableTail prev ih))
+      (I.ideal.add (summableTail shadow hs) (summableTail reg hr)))
   let n := m + 1
   calc
     _ ≤ γ n ((exc n ∪ tail prev n) ∪ (tail shadow n ∪ tail reg n)) := by

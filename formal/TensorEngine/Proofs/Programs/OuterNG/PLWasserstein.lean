@@ -22,7 +22,7 @@ def scaledFlat {n k : ℕ} (A : Rows n k) : Fin (n * k) → ℝ := fun j =>
 def tensorWasserstein {n k : ℕ} (q : ℝ) (μ ν : Measure (Rows n k)) : ℝ≥0∞ :=
   wasserstein q (μ.map scaledFlat) (ν.map scaledFlat)
 
-theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
+private theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
     rowDistance (scaledFlat A) (scaledFlat B) = ENNReal.ofReal (traceDistance A B) := by
   rw [rowDistance, edist_dist, EuclideanSpace.dist_eq]
   congr 2
@@ -32,7 +32,7 @@ theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
   simp only [Equiv.symm_apply_apply, ← sub_div, div_pow, Real.sq_sqrt (Nat.cast_nonneg n), Finset.sum_div]
 
 /-- Any coupling of the two laws bounds the tensor W_q by its Lq transport cost. -/
-theorem tensorWasserstein_le {n k : ℕ} {q : ℝ} (hq : 0 < q) {μ ν : Measure (Rows n k)}
+private theorem tensorWasserstein_le {n k : ℕ} {q : ℝ} (hq : 0 < q) {μ ν : Measure (Rows n k)}
     {π : Measure (Rows n k × Rows n k)} (h₁ : π.map Prod.fst = μ) (h₂ : π.map Prod.snd = ν) :
     tensorWasserstein q μ ν ≤ eLpNorm (fun v => traceDistance v.1 v.2) (ENNReal.ofReal q) π := by
   have hf : Measurable (scaledFlat (n := n) (k := k)) :=
@@ -56,7 +56,7 @@ theorem tensorWasserstein_le {n k : ℕ} {q : ℝ} (hq : 0 < q) {μ ν : Measure
     abs_of_nonneg (show 0 ≤ traceDistance v.1 v.2 from Real.sqrt_nonneg _)]
 
 /-- The tensor distance is at most √k times the sum of the sup norms. -/
-theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Real.sqrt k * (‖A‖ + ‖B‖) := by
+private theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Real.sqrt k * (‖A‖ + ‖B‖) := by
   have hM : 0 ≤ ‖A‖ + ‖B‖ := by positivity
   have hms (c : Fin k) : Stab.ms (fun i => A i c - B i c) ≤ (‖A‖ + ‖B‖) ^ 2 := by
     unfold Stab.ms
@@ -82,7 +82,7 @@ theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Re
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
 /-- Selecting m columns, repeats allowed, stretches the tensor distance by at most √m. -/
-theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n k) :
+private theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n k) :
     traceDistance (fun i j => A i (σ j)) (fun i j => B i (σ j)) ≤ Real.sqrt m * traceDistance A B := by
   have h0 (c : Fin k) : 0 ≤ Stab.ms fun i => A i c - B i c :=
     div_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _)
@@ -115,7 +115,7 @@ private lemma centred_laws (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw
   refine ⟨hZ, fun n => ?_, fun I ε hε δ hδ => ?_, fun p hp => ⟨1, ENNReal.one_ne_top, 0, ?_⟩⟩
   · rw [AEMeasurable.map_map_of_aemeasurable measurable_fst.aemeasurable (hZ n)]
     exact (hX n).map_eq
-  · refine I.mono (fun m => le_of_eq ?_) (hθ.rootRate I ε hε δ hδ)
+  · refine I.ideal.mono (fun m => le_of_eq ?_) (hθ.rootRate I ε hε δ hδ)
     have hs : MeasurableSet {x : VectorInput M V r (m + 1) | δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |‖x.2‖|} :=
       measurableSet_le measurable_const (continuous_abs.measurable.comp measurable_snd.norm)
     dsimp only
@@ -142,7 +142,7 @@ private lemma abs_avg_le {n K : ℕ} {f : (Fin (K + K) → ℝ) → ℝ} {L : �
 
 /-- One PL Avg of Setup 2.6.3 keeps the Lᵖ root rate of its scalar inputs under any coupling with the draw: tails in
     every O(n^-s) from `nexort_scalar_rate`, moments from `polyMoments_rows`. -/
-theorem readout_lp_rate_pl (P : PrimitiveProgram M V r) {K : ℕ} {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+private theorem readout_lp_rate_pl (P : PrimitiveProgram M V r) {K : ℕ} {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hf : Limits.PseudoLipschitz f L p) (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n))
     (hm : ∀ n, AEMeasurable (θ n) μ) (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) :
     LpRootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀) := by
@@ -172,8 +172,13 @@ theorem readout_lp_rate_pl (P : PrimitiveProgram M V r) {K : ℕ} {f : (Fin (K +
   intro q hq ε hε
   obtain ⟨C, hC, s₀, hs₀⟩ := hM (2 * q) (by linarith)
   obtain ⟨s, hs⟩ := exists_nat_ge (2 * q * ((s₀ : ℝ) + 1))
-  have ht := nexort_scalar_rate Q hfst (htail (.poly s)) K hg
-  refine (lpRate_of_tail he hq hC hs₀ hs ht hε).congr fun n => ?_
+  have hspos : s ≠ 0 := by
+    rintro rfl
+    have : (0 : ℝ) ≤ s₀ := Nat.cast_nonneg _
+    push_cast at hs
+    nlinarith
+  have ht := nexort_scalar_rate Q hfst (htail (.poly s hspos)) K hg
+  refine (lpRate_of_tail he hq hC hs₀ hs hspos ht hε).congr fun n => ?_
   rw [eLpNorm_map_measure (he n).aestronglyMeasurable (hZ n)]
   congr 2
   funext ω
@@ -215,7 +220,7 @@ theorem nexort_pl_wasserstein {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d �
 
 /-- The executed rows of a PL primitive program, any columns selected, are within Õ(n^-1/2) of n iid joint ket rows
     in the tensor W_q for every finite real q ≥ 1, under any coupling of scalars and draw with Lᵖ-rate scalars. -/
-theorem rows_wasserstein (P : PrimitiveProgram M V r) (K : ℕ) {m : ℕ} (σ : Fin m → Fin (K + K))
+private theorem rows_wasserstein (P : PrimitiveProgram M V r) (K : ℕ) {m : ℕ} (σ : Fin m → Fin (K + K))
     (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
     (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) (q : ℝ) (hq : 1 ≤ q) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
@@ -255,7 +260,12 @@ theorem rows_wasserstein (P : PrimitiveProgram M V r) (K : ℕ) {m : ℕ} (σ : 
   obtain ⟨C₂, hC₂, r₂, h₂⟩ := polyMoments_ket Q.encoded K (2 * q) (by linarith)
   let w : ℝ≥0∞ := ENNReal.ofReal (Real.sqrt ((K + K : ℕ) : ℝ))
   obtain ⟨s, hs⟩ := exists_nat_ge (2 * q * (((r₁ + r₂ : ℕ) : ℝ) + 1))
-  obtain ⟨π, hπ₁, hπ₂, hπ⟩ := nexort_vector_rate Q hfst (htail (.poly s)) K
+  have hspos : s ≠ 0 := by
+    rintro rfl
+    have : (0 : ℝ) ≤ ((r₁ + r₂ : ℕ) : ℝ) := Nat.cast_nonneg _
+    push_cast at hs this
+    nlinarith
+  obtain ⟨π, hπ₁, hπ₂, hπ⟩ := nexort_vector_rate Q hfst (htail (.poly s hspos)) K
   have : ∀ n, IsProbabilityMeasure (π n) := fun n =>
     (Measure.isProbabilityMeasure_map_iff measurable_fst.aemeasurable).1 (by rw [hπ₁ n]; infer_instance)
   have hmom' : ∀ᶠ n in atTop, eLpNorm (fun v : Rows n (K + K) × Rows n (K + K) => traceDistance v.1 v.2)
@@ -289,7 +299,7 @@ theorem rows_wasserstein (P : PrimitiveProgram M V r) (K : ℕ) {m : ℕ} (σ : 
         · exact hn₂.trans (mul_le_mul_right (pow_le_pow_right₀ hw (Nat.le_add_left r₂ r₁)) C₂)
       _ = _ := by ring
   have hlim := lpRate_of_tail (ν := π) (fun n => measurable_traceDistance) hq
-    (ENNReal.mul_ne_top ENNReal.ofReal_ne_top (ENNReal.add_ne_top.2 ⟨hC₁, hC₂⟩)) hmom' hs hπ hε
+    (ENNReal.mul_ne_top ENNReal.ofReal_ne_top (ENNReal.add_ne_top.2 ⟨hC₁, hC₂⟩)) hmom' hs hspos hπ hε
   have hlim' := ENNReal.Tendsto.const_mul hlim (Or.inr (ENNReal.ofReal_ne_top (r := Real.sqrt m)))
   rw [mul_zero] at hlim'
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim' (fun _ => zero_le) fun n => ?_

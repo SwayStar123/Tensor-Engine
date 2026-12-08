@@ -45,8 +45,8 @@ theorem LpRootRate.rootRate [IsProbabilityMeasure μ] {Y : ℕ → S → ℝ} (h
     linarith
   have hev := (tendsto_add_atTop_nat 1).eventually
     ((h k (by exact_mod_cast hk₀) (ε / 2) (half_pos hε)).eventually (gt_mem_nhds zero_lt_one))
-  refine I.of_eventually_le_div_pow (fun _ => prob_le_one) (C := ENNReal.ofReal (δ ^ k)⁻¹) ENNReal.ofReal_ne_top
-    (hev.mono fun m hm => ?_)
+  refine I.ideal.mono_eventually (fun _ => prob_le_one) (hev.mono fun m hm => ?_)
+    (I.ideal.inv_pow (ENNReal.ofReal (δ ^ k)⁻¹) ENNReal.ofReal_ne_top)
   rw [ENNReal.ofReal_natCast, natCast_rpow (Nat.succ_pos m)] at hm
   have hN : (0 : ℝ) < ((m + 1 : ℕ) : ℝ) := by positivity
   rw [← ofReal_div_pow]

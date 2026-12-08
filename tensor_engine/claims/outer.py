@@ -333,8 +333,9 @@ _RATE_SPACE = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
 _RATE_PROGRAM = ("Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any "
                  "order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] "
                  "centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. ")
-_TAIL_IDEAL = ("I is any tail ideal (`TailIdeal`): a class of tail-probability sequences closed under domination and "
-               "sums that contains C/(n+1)^order, e.g. summable sequences (complete convergence) or O(n^-s) for any s. "
+_TAIL_IDEAL = ("I is any tail ideal (`TailIdeal`): a rate ideal of some order (`Rate.RateIdeal`), i.e. a class of "
+               "null tail-probability sequences closed under domination and sums that contains C/(n+1)^order, e.g. "
+               "summable sequences (complete convergence) or O(n^-s) for any s ≥ 1. "
                "The rate in I means: for every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) at "
                "positive widths form a sequence in I. ")
 _RATE_TEST = "∀ (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PLn f L p →"
@@ -961,7 +962,7 @@ NEXORT_PL_WASSERSTEIN = Claim(
         "Setup 2.6.3 draws under any coupling of the widths, with a.e.-measurable initial scalars Õ(n^-1/2) around "
         "c₀ and any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`), the scalars are Õ(n^-1/2) around v and "
         "their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: (+) every W_q, not "
-        "only W_2; (+) Avg feedback and any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (=) "
+        "only W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (=) "
         "Setup 2.6.4 (polynomially smooth kernels) is nexort_scalar_wasserstein; (−) the initial Õ is read in L^p, "
         "not Def 1.2.5's a.s. sense (needed: nexort_wasserstein_witness)."),
     terms=(),
@@ -985,7 +986,7 @@ NEXORT_VECTOR_WASSERSTEIN = Claim(
         "nexort_ket_law), the law of the n × a array of executed vectors is within Õ(n^-1/2) of n iid copies of "
         "the kets' joint law (each vector's G-var or register ket, `Nexort.col`) in W_q for the metric "
         "√⟨‖x_α − y_α‖²⟩_α (`tensorWasserstein`), for every finite real q ≥ 1. Differences: (+) every W_q, not only "
-        "W_2; (+) Avg feedback and any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (−) the "
+        "W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (−) the "
         "initial Õ is read in L^p (as for the scalars); (−) Setup 2.6.4 is not covered."),
     terms=(),
     lean_identity=f"""

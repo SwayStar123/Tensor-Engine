@@ -127,9 +127,9 @@ private theorem rootRate_differentiableAt {Ω : ℕ → Type*} [∀ n, Measurabl
   have hd : 0 < d := lt_min hr (div_pos hδ hC)
   let w (n : ℕ) (s : ℝ) := ((n + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + s)
   let E (n : ℕ) (i : ι) : Set (Ω (n + 1)) := {ω | d * w n η ≤ |X (n + 1) ω i - x i|}
-  have hE := I.finset_sum
+  have hE := I.ideal.finset_sum
     (a := fun i n => μ (n + 1) (E n i)) Finset.univ (fun i _ => hX i η hη d hd)
-  refine I.mono (fun n => ?_) hE
+  refine I.ideal.mono (fun n => ?_) hE
   refine (measure_mono (t := ⋃ i, E n i) ?_).trans (measure_iUnion_fintype_le _ _)
   intro ω hω
   by_contra hout
@@ -209,7 +209,7 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
   have zeroPivot (b : ℕ) (hb : b ≤ k) (hc : c b = c k) (h0 : cholRec c S b b = 0)
       (F : (ℕ → ℕ → ℝ) → ℝ) (hF : ∀ H, cholRec c H b b = 0 → F H = 0) : R F := by
     intro ε hε δ hδ
-    refine I.mono (fun n => measure_mono ?_) (hz b hb hc h0)
+    refine I.ideal.mono (fun n => measure_mono ?_) (hz b hb hc h0)
     intro ω hω he
     change δ * ((n + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |F (G (n + 1) ω) - F S| at hω
     rw [hF _ he, hF S h0, sub_self, abs_zero] at hω
@@ -255,7 +255,7 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
             lt_of_le_of_ne (Real.sqrt_nonneg _) (fun he => h0 ((diag S).trans he.symm))
           -- Multiply the tail threshold by the fixed limiting pivot before bounding the radicand.
           intro ε hε δ hδ
-          refine I.mono (fun n => measure_mono ?_)
+          refine I.ideal.mono (fun n => measure_mono ?_)
             (hv ε hε (δ * Real.sqrt (v S)) (mul_pos hδ hp))
           intro ω hω
           change δ * _ ≤ |cholRec c (G (n + 1) ω) a a - cholRec c S a a| at hω
@@ -287,7 +287,7 @@ private theorem rootRate_initCol {k : ℕ} {X : ∀ n, Rows n k → ℝ}
     (h : RootRate I (fun n => Limits.weightLaw n k) X) :
     RootRate I (fun n => Limits.weightLaw n (k + 1)) (fun n E => X n (initCol E)) := by
   intro ε hε δ hδ
-  refine I.mono (fun m => ?_) (h ε hε δ hδ)
+  refine I.ideal.mono (fun m => ?_) (h ε hε δ hδ)
   -- The preimage bound also applies to tails without a measurability hypothesis.
   have ht := Measure.le_map_apply (μ := Limits.weightLaw (m + 1) (k + 1))
     (measurable_initCol (m + 1) k).aemeasurable
@@ -339,7 +339,7 @@ theorem momentFree_cholesky_slots (hφ : GenX.JointPL φ) (hm : GenX.MomentFree 
   -- Exactness includes u = k, as needed for the new diagonal.
   have hL := cholesky_row_rootRate (fun n => Limits.weightLaw n (k + 1)) (cls mat tr)
     G S k (fun a _ b _ => hG a b) (fun u hu _ h0 =>
-      I.of_eq_zero fun n => momentFree_rowPivot_null mat tr σ φ hφ hm hk hu h0 (n + 1))
+      I.ideal.of_eq_zero fun n => momentFree_rowPivot_null mat tr σ φ hφ hm hk hu h0 (n + 1))
   exact fun t => hL t
 
 private theorem orderZero_of_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
@@ -361,7 +361,7 @@ private theorem rootRate_mul_error {Ω : ℕ → Type*} [∀ n, MeasurableSpace 
     · exact hX
     · exact hY
   refine rootRate_of_polynomial_bound (bad := fun _ => ∅) (C := 1 + |x| + |y|) (q := 1)
-    (I.of_eq_zero fun _ => measure_empty) (orderZero_of_rootRate hX) he ?_
+    (I.ideal.of_eq_zero fun _ => measure_empty) (orderZero_of_rootRate hX) he ?_
   intro n _ ω _
   rw [Fin.sum_univ_two, pow_one]
   -- Expand about the limits, using the first factor's error to bound its empirical magnitude.
@@ -392,7 +392,7 @@ private theorem rootRate_sub_sum_error {Ω : ℕ → Type*} [∀ n, MeasurableSp
     · simpa only [e, Fin.cons_zero] using hX
     · simpa only [e, Fin.cons_succ] using hY u
   refine rootRate_of_polynomial_bound (bad := fun _ => ∅) (C := 1) (q := 0)
-    (I.of_eq_zero fun _ => measure_empty) (orderZero_of_rootRate hX) he ?_
+    (I.ideal.of_eq_zero fun _ => measure_empty) (orderZero_of_rootRate hX) he ?_
   intro n _ ω _
   simp only [pow_zero, one_mul, Fin.sum_univ_succ, e, Fin.cons_zero, Fin.cons_succ]
   calc
@@ -478,7 +478,7 @@ private theorem rootRate_inv_pivot {Ω : ℕ → Type*} [∀ n, MeasurableSpace 
     positivity
   rcases hp.eq_or_lt with h0 | hpos
   · -- A zero limiting reciprocal is exact outside a null event at each width.
-    refine I.of_eq_zero fun m => measure_mono_null ?_ (hz h0.symm (m + 1))
+    refine I.ideal.of_eq_zero fun m => measure_mono_null ?_ (hz h0.symm (m + 1))
     intro ω hω hzero
     change δ * w m ≤ |(P (m + 1) ω)⁻¹ - p⁻¹| at hω
     rw [hzero, ← h0, sub_self, abs_zero] at hω
@@ -488,8 +488,8 @@ private theorem rootRate_inv_pivot {Ω : ℕ → Type*} [∀ n, MeasurableSpace 
       simpa only [neg_add_cancel, Real.rpow_zero, mul_one] using
         hP (1 / 2) (by norm_num) (p / 2) (half_pos hpos)
     have hsmall := hP ε hε (δ * p ^ 2 / 2) (by positivity)
-    refine I.mono (fun m => ?_)
-      (I.add hhalf hsmall)
+    refine I.ideal.mono (fun m => ?_)
+      (I.ideal.add hhalf hsmall)
     -- A reciprocal tail forces either a half-pivot error or a scaled moving-threshold error.
     refine (measure_mono (t := {ω | p / 2 ≤ |P (m + 1) ω - p|} ∪
       {ω | (δ * p ^ 2 / 2) * w m ≤ |P (m + 1) ω - p|}) ?_).trans (measure_union_le _ _)
@@ -514,10 +514,10 @@ private theorem rootRate_growP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω 
   let A (m : ℕ) : Set (Ω (m + 1)) := {ω | d m ≤ |‖θ (m + 1) ω - θs‖|}
   let B (i : Fin (k + 1) × Fin 5) (m : ℕ) : Set (Ω (m + 1)) :=
     {ω | d m ≤ |r (m + 1) ω i.1 i.2 - rs i.1 i.2|}
-  have hsum := I.finset_sum
+  have hsum := I.ideal.finset_sum
     (a := fun i m => μ (m + 1) (B i m)) Finset.univ (fun i _ => hrow i.1 i.2 ε hε δ hδ)
-  refine I.mono (fun m => ?_)
-    (I.add (hold ε hε δ hδ) hsum)
+  refine I.ideal.mono (fun m => ?_)
+    (I.ideal.add (hold ε hε δ hδ) hsum)
   -- The padded entries agree, so only the old norm and the new slots contribute.
   refine (measure_mono (t := A m ∪ ⋃ i, B i m) ?_).trans
     ((measure_union_le _ _).trans (add_le_add le_rfl (measure_iUnion_fintype_le _ _)))
@@ -677,8 +677,8 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
   let tail (n : ℕ) := {E : Rows n K | δ / C * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |err n E|}
   have htail : I.rate fun m => Limits.weightLaw (m + 1) K (tail (m + 1)) :=
     hθ ε hε (δ / C) (div_pos hδ hC)
-  refine I.mono (fun m => ?_)
-    (I.add (I.add hball hweight) htail)
+  refine I.ideal.mono (fun m => ?_)
+    (I.ideal.add (I.ideal.add hball hweight) htail)
   -- Split off the tail, then bound the union of the ball and weight events.
   refine (measure_mono (t := ballBad (m + 1) ∪ weightBad (m + 1) ∪ tail (m + 1)) ?_).trans
     ((measure_union_le _ _).trans

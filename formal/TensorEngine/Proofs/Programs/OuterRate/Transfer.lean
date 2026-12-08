@@ -23,7 +23,7 @@ private lemma reference_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm :
   obtain ⟨q, hq⟩ := exists_nat_gt (((I.order : ℝ) + 1) / ε)
   have hdegree : (I.order : ℝ) + 1 ≤ ε * (q : ℝ) := ((div_lt_iff₀ hε).mp hq).le.trans_eq (mul_comm _ _)
   let M := ∫ ξ, (1 + ‖Φ ξ‖) ^ q ∂(stdPi j)
-  refine I.mono (fun m => ?_) (I.inv_pow (ENNReal.ofReal (M / δ ^ q)) ENNReal.ofReal_ne_top)
+  refine I.ideal.mono (fun m => ?_) (I.ideal.inv_pow (ENNReal.ofReal (M / δ ^ q)) ENNReal.ofReal_ne_top)
   let n := m + 1
   have hn : 0 < n := Nat.succ_pos m
   have hn₁ : (1 : ℝ) ≤ n := by exact_mod_cast Nat.succ_le_of_lt hn
@@ -88,7 +88,7 @@ theorem coupled_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, 
   have href := reference_coordinate_envelope (I := I) hm hlaw hΦ ε hε (δ / 2) hhalf
   have herr := hR ε hε (δ / 2) hhalf
   simp only [zero_add, abs_norm] at href ⊢
-  refine I.mono (fun m => ?_) (I.add href herr)
+  refine I.ideal.mono (fun m => ?_) (I.ideal.add href herr)
   let n := m + 1
   have hn : 0 < n := Nat.succ_pos m
   -- Multiplication by the square root of the width cancels the root-rate exponent.
@@ -239,9 +239,9 @@ theorem empirical_outer_perturbation {q : (Fin d → ℝ) × ((Fin k → ℝ) ×
   have hmax {X Y : ∀ n, Ω n → ℝ} (hX : CompleteOrder I μ 0 X) (hY : CompleteOrder I μ 0 Y) :
       CompleteOrder I μ 0 (fun n ω => max (X n ω) (Y n ω)) := by
     intro ε hε δ hδ
-    refine I.mono
+    refine I.ideal.mono
       (fun m => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
-      (I.add (hX ε hε δ hδ) (hY ε hε δ hδ))
+      (I.ideal.add (hX ε hε δ hδ) (hY ε hε δ hδ))
     by_cases hxy : X (m + 1) ω ≤ Y (m + 1) ω
     · exact Or.inr (by simpa only [Set.mem_setOf_eq, max_eq_right hxy] using hω)
     · exact Or.inl (by simpa only [Set.mem_setOf_eq, max_eq_left (le_of_not_ge hxy)] using hω)
@@ -252,7 +252,7 @@ theorem empirical_outer_perturbation {q : (Fin d → ℝ) × ((Fin k → ℝ) ×
   -- The polynomial envelope multiplies just the scalar error and the trace distance.
   refine rootRate_of_polynomial_bound (e := e) (bad := fun _ => ∅)
     (C := |L| * 2 ^ p * ((r : ℝ) + 1)) (q := p)
-    (I.of_eq_zero fun _ => measure_empty) hR ?_ ?_
+    (I.ideal.of_eq_zero fun _ => measure_empty) hR ?_ ?_
   · intro j
     by_cases hj : j = 0
     · simpa only [e, if_pos hj] using ht
@@ -273,8 +273,8 @@ private theorem rootRate_rms_triangle {A B C : ∀ n, Ω n → Fin n → ℝ}
     RootRate I μ fun n ω => ResNet.nrm (A n ω - C n ω) := by
   intro ε hε δ hδ
   -- If the total RMS reaches the threshold, one of the two errors reaches half of it.
-  refine I.mono (fun m => ?_)
-    (I.add (hAB ε hε (δ / 2) (half_pos hδ))
+  refine I.ideal.mono (fun m => ?_)
+    (I.ideal.add (hAB ε hε (δ / 2) (half_pos hδ))
       (hBC ε hε (δ / 2) (half_pos hδ)))
   refine (measure_mono ?_).trans (measure_union_le _ _)
   intro ω hω
@@ -338,7 +338,7 @@ theorem coupled_outer_register_rate {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, 
         (L := |L|) (b := p) hΦ hzero
     -- Pull the iid tail bound back through the driver at each positive width.
     intro ε hε δ hδ
-    refine I.mono (fun m => ?_) (hiid ε hε δ hδ)
+    refine I.ideal.mono (fun m => ?_) (hiid ε hε δ hδ)
     let S : Set (Rows (m + 1) j) :=
       {x | δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |residual (m + 1) x|}
     change μ (m + 1) (E (m + 1) ⁻¹' S) ≤ Limits.weightLaw (m + 1) j S

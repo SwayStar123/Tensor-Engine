@@ -261,7 +261,7 @@ NETSOR_MOMENT_JOINT_PL_WITNESS = Claim(
     lean_identity=f"""
 Programs.GenX.JointPL {_W}wPhi ∧ Programs.GenX.JointPL {_W}wPsi ∧
   ¬ Programs.NoRank.RankStableOpp {_WP} 4 ∧ ¬ Programs.GenX.RankStableG {_WP} 4 ∧
-  (∀ I : (ℕ → ENNReal) → Prop, Rate.RateIdeal I → ¬ Rate.RankStableI I {_WP} 4) ∧
+  (∀ I : (ℕ → ENNReal) → Prop, Rate.RateIdeal I 2 → ¬ Rate.RankStableI I {_WP} 4) ∧
   Programs.NoRank.MomBdd (fun n Ws => {_WG}) ∧
   (∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => {_WG})
     (Programs.GenX.zG {_W}wMat ({_W}wTr true) {_W}wSig {_W}wPhi 4 (Programs.GenX.thetaStarG {_WP} 4 4))) ∧

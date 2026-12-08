@@ -163,7 +163,7 @@ private lemma norm_next_le {k : ℕ} (ℓ : Line M V d k) :
       exact ((norm_le_pi_norm (X α) _).trans (norm_le_pi_norm X α)).trans hX
 
 /-- Executed rows grow polynomially in the scalars, the draw and the width. -/
-theorem norm_rows_le (P : PrimitiveProgram M V d) (K : ℕ) :
+private theorem norm_rows_le (P : PrimitiveProgram M V d) (K : ℕ) :
     ∃ A : ℝ, 0 ≤ A ∧ ∃ D : ℕ, ∀ (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n),
       ‖P.rows K c x‖ ≤ A * ((1 + ‖c‖ + ‖x‖) * (n + 1)) ^ D := by
   induction K with
@@ -198,7 +198,7 @@ theorem norm_rows_le (P : PrimitiveProgram M V d) (K : ℕ) :
       _ = _ := by rw [mul_pow, ← pow_mul]; ring
 
 /-- A row map with pseudo-Lipschitz coordinates has every Lᵖ norm under N(0, I). -/
-theorem eLpNorm_coordPL_ne_top {j k : ℕ} {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) {p : ℝ}
+private theorem eLpNorm_coordPL_ne_top {j k : ℕ} {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) {p : ℝ}
     (hp : 1 ≤ p) : eLpNorm (fun ξ => ‖Φ ξ‖) (ENNReal.ofReal p) (stdPi j) ≠ ∞ := by
   have hp₀ : 0 < p := zero_lt_one.trans_le hp
   have hc : Continuous fun ξ => ‖Φ ξ‖ := hΦ.continuous.norm

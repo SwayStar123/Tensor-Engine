@@ -201,7 +201,7 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measu
 
 /-- Transfer the uniform local estimate to the realized, possibly dependent initial scalars. -/
 theorem readout_cvI (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
-    {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+    {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : ∀ a, CvI I μ (fun n ω => θ n ω a) (c₀ a)) :
     CvI I μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) := by
@@ -215,7 +215,7 @@ theorem readout_cvI (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
   let bad (n : ℕ) := {x : PrimitiveDraw M V n | ε / 2 ≤ |U n x - 0|}
   have hbad : I (fun n => drawLaw E V n (bad n)) := by
     obtain ⟨C, hC, hbound⟩ := hUi (ε / 2) (by positivity)
-    exact hI.of_inv_sq (fun _ => prob_le_one) hC hbound
+    exact hI.of_le_div_pow (fun _ => prob_le_one) hC hbound
   refine hI.mono (fun n => ?_) (hI.add ((CvI.norm_pi hI hθ) δ hδ) hbad)
   have hsub : {ω | ε ≤ |P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀|} ⊆
       {ω | δ ≤ |‖θ n ω - c₀‖ - 0|} ∪ (X n) ⁻¹' bad n := by

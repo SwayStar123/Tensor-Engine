@@ -38,7 +38,7 @@ theorem complete_order_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, Measur
       exact h1
     let budget (j : ℕ) : ℝ≥0∞ := 1 / ((j + 1 : ℕ) : ℝ≥0∞) ^ 2
     have hbudget : SummableRate budget := by
-      simpa only [budget, Nat.cast_add, Nat.cast_one] using rateIdeal_summableRate.inv_sq 1 (by simp)
+      simpa only [budget, Nat.cast_add, Nat.cast_one] using rateIdeal_summableRate.inv_pow 1 (by simp)
     have hcut (j : ℕ) : ∃ s : Finset ℕ,
         (∑' n, ((↑s : Set ℕ)ᶜ).indicator (fun k => μ k (E j k)) n) ≤ budget j := by
       have hb : 0 < budget j := by
