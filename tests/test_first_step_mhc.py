@@ -917,17 +917,31 @@ def test_the_copy_sum_reads_a_per_use_projector_with_a_zero_row():
         _back(copies, [stat], g, sc)
 
 
-@pytest.mark.parametrize("downstream_norm", [False, True])
-def test_copies_through_a_concat_refuse_a_non_entrywise_step(downstream_norm):
+def _concat_read(normed: bool, downstream_norm: bool) -> Graph:
     g = Graph()
     vocab, d, n, kept = _undeclared_copies(g, "concat")
-    read = g.linear(g.norm(kept, "xh", gain=False), d, "W_read")
+    read = g.linear(g.norm(kept, "xh", gain=False) if normed else kept, d, "W_read")
     if downstream_norm:
         read = g.norm(read, "ln", gain=False)
     g.loss(g.linear(read, vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("downstream_norm", [False, True])
+def test_copies_through_a_concat_refuse_a_non_entrywise_step(downstream_norm):
+    """The copies read straight by W_read: Muon refuses them, Adam (entrywise) derives."""
     refusal = "input entries may be correlated along fixed axes.*not entrywise"
     with pytest.raises(UnsupportedFirstStepError, match=refusal):
-        _step(g, MUON)
+        _step(_concat_read(False, downstream_norm), MUON)
+    _step(_concat_read(False, downstream_norm), ADAM)
+
+
+def test_a_norm_of_copies_through_a_concat_refuses_its_underived_directions():
+    """A norm of the concat's copies, whose rows' Gram is underived, keeps its lost directions opaque: the copies'
+    expand, which reads them, refuses."""
+    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'expand'.*not derived \(the normalisation's row "
+                                                      r"Gram is underived\)"):
+        _step(_concat_read(True, False), MUON)
 
 
 def test_feature_concat_preserves_empty_lost_moments_and_explains_unsupported_ones():
