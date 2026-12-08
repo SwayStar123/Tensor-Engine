@@ -1589,6 +1589,15 @@ def test_a_reader_passing_the_joined_axis_states_it_at_every_gradient_scale(scal
     assert CONTRACTED_CONCAT_AXIS not in head.stated
 
 
+def test_the_concat_premises_carry_the_slice_reading_they_license():
+    """The concat backward reads each part's slice as `select_forward` (g's scale): the premises it states for that
+    (`CONTRACTED_CONCAT_AXIS`, `INPUT_PROPORTIONAL_UPDATE`) name that claim, so its credit is conditional on them."""
+    for premise in (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE):
+        assert "select_forward" in premise.consequence
+    d = derive_for(_row_weighted_reader(), SGD, init_independent_of=("depth",))
+    assert any("select_forward" in s.consequence for s in d.stated)
+
+
 def test_a_positions_concat_states_no_joined_axis_premise():
     g = Graph()
     d = g.dim("d", width=1)

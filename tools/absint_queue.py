@@ -199,7 +199,7 @@ INIT: tuple[Open, ...] = (
           "hi = hi_x.", "CONVEX_MEAN_PLUS_NOISE", "convex_mean_plus_noise_identity_holds", needs="cross_entry"),
     _init("reshape_slice", "reshape",
           "Injective slice m ≤ n, Ops.reindex; for the exact bound, per-entry second moments equal.",
-          "Exact under equal per-entry second moments, else upper only, hi = (n/m) hi_x.", "RESHAPE_FORWARD",
+          "Exact under equal per-entry second moments, else upper only, hi = (n/m) hi_x.", "SELECT_FORWARD",
           needs="per_entry"),
     _init("residual_orthogonal", "residual",
           "x + f b with E⟨x, b⟩ = 0 though b's deps overlap x's (the branch ends in a fresh mean-zero matrix "

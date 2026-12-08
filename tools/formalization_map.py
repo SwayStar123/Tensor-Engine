@@ -484,6 +484,8 @@ ASSUMPTION_DISPOSITIONS = {
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (tests/test_backward_chronology.py)"),
+    "representative selection": ("conditional modelling assumption — a selection's kept entries read at the whole "
+                                 "input's scale [x]; Lean proves only m ms(out) = sum_j c_j x_j^2 (claims.SELECT_FORWARD)"),
     "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
                            "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
                            "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),

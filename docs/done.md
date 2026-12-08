@@ -2375,3 +2375,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   sides; the entry scale rests on `FLAT_SPECTRUM`, so conditional), the four rate claims and
   `sinkhorn_step_derivative` declare `terms_kind="bound"`; the latter is restated for the executed row sum
   1 - eps/(sum x + eps) <= 1 and linked from `BOUNDED_LOGITS`. `stochastic_rounding_variance` stays one-sided (todo O6).
+- **O6 batch 2 ported (2026-12-08).** `reshape` reads `select_forward` / `select_backward_scatter` for a selection and
+  `reshape_forward` / `reshape_backward_scatter` for a bijection; the selection claims are conditional on
+  `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
+  `step_first_order_gain` is exact for G = 0.
