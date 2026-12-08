@@ -36,7 +36,7 @@ def test_steps_come_from_the_claim(monkeypatch):
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 @pytest.mark.parametrize("name, claim, field", [

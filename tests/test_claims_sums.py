@@ -25,7 +25,7 @@ HOWS = ("aligned", "independent", "1/2", "3/4", "0", "1")
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return dataclasses.replace(claim, terms=terms)
 
 
 def _expect(outcomes, f):

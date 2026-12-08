@@ -214,7 +214,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
-  - **O8 Unowned soundness backlog.** Unattributed failed requirements.
+  - **O8 Unowned soundness backlog.** Unattributed failed requirements; a tied W^T W h over a dim growing off width
+    reads its Z-dot part at the width ratio (fx^-1/2 against Theta(1), findings 2026-12-07).
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
@@ -737,6 +738,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Muon: the momentum history's directions beyond one gradient.** Derive in the engine's spectrum theory when they
+  fall below the polar edge (O(lr) span move?), replacing `test_tp_grouped._beyond_one_gradient`'s lr-bound assumption.
+- **TP limit: the mHC head pre-gate's step-1 gradient.** Finite width has it (r^-1) in every seed; the limit agrees,
+  zeroes or refuses it by draw (`known_misses` "tp limit hyper residual"). Diagnose and decide it in every draw.
+- **TP limit: a normalised output's series RMS.** `ln_f`'s limit RMS sits above its finite 1 by O(r^-2)
+  (`known_misses` "tp limit expand over"); diagnose (truncated series' top order squared?) and fix the comparison.
 - **Rescue queue: unlanded PRs, triaged 2026-12-07.** Port by hand; plans and master-failing tests in PR #634's body.
   Soundness first:
   - #301: grown check for independence and symmetric-input reads.
@@ -744,7 +751,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #318, then #321: init coherence beyond width growth; rotated operands.
   - #330: a keymask hiding a self-contraction's diagonal.
   - #319: Muon capture entails attained step magnitude.
-  - #322, then #332: one copy-sum reading; group members and span rank.
   - #328: base betas and eps on the optimizer.
   - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
   - #262, #274, #278, #292, #310, #327: O6 claim credit.
@@ -753,7 +759,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #320: clamped L2 first step, per-use refusals.
   - #347: mHC lost directions, after #320.
   - #317: latent interval.
-  - #335: limit-test tolerance on `tests/bands.py`.
   - cl-revive-203: Muon Frobenius bound.
   - cl-revive-232: research Lean, read by no rule.
 
@@ -882,11 +887,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   step-constant Stateds.
   The norm backward is conditional on its stated share at init everywhere (init parities are no exact symmetry
   through contractions; findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
-  Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
-  alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
-  (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
-  atoms; slices through a chunking reshape (fused gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random
-  bias: the UNet); the 26 Z-dot uses read a tied, depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
+  Dependence and sign-flip symmetry (tasks 113, 122, `measurable`) are init only and discharge only readings read at
+  init alone. Open: certifying uncorrelated coordinates through entry copies, row-major regroups (a reshape into heads)
+  and a clamped l2 norm (#321's grids, to redo on `index_maps`); uncorrelated selected members and LayerNorm
+  uncorrelated coordinates are also read at trained scale (split each into an init reading the facts discharge and a
+  trained one); trained and cotangent dependence; per-position atoms; slices through a chunking reshape (fused
+  gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random bias: the UNet); the 26 Z-dot uses read a tied,
+  depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
   Spread routing over fixed members needs a score floor at a positive constant; a softmax or a sigmoid of unbounded
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
@@ -1030,6 +1037,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - Muon's flat spectrum and saturated branch at a fixed fan: capture cannot entail them (scale-free); a claim
+    proving a reading-level pair (comparable singular values, band fraction) from a sound parent would deduplicate them.
   - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,
@@ -1037,9 +1046,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - b1 > b2 with b1² < b2 (1 < κ < 2) on the step clock: decided by `adam_horizon_bound` under `RUN_WITHIN_STEPS`,
     though `adam_clock_bound`'s all-time K bound needs no run shape and has an O(1) constant; route it there.
   - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges are
-    reachable only via
-    `schedule(betas=, eps=)`, conditional on `representable second moment` at rendered coefficients and state dtype
-    (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
+    reachable via
+    `parameterize(base=)` (checked at render), conditional on `representable second moment` at rendered coefficients
+    and state dtype; open: the base on the optimizer descriptor and `Rule` so `param_groups` renders only from the
+    rule (rest of #328), and `ademamix
     slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
     `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
     (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.

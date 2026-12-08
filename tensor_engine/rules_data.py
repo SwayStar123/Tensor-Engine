@@ -8,8 +8,10 @@ import math
 from types import SimpleNamespace
 import typing
 
-from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
+from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Deduplicated, Propagation, Stated,
+                          supplied)
 from .capture import Capture, Law, Obligation, Outcome
+from .claims import CLAIMS
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
@@ -18,9 +20,9 @@ from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
-from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
-from .errors import BoundedCopySum, CertificateValidationError, DerivationError
-from .provenance import across_overlaps, averages, coherent_at_init, memoized
+from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
+from .errors import CoherentCopySum, CertificateValidationError, DerivationError
+from .provenance import across_overlaps, averages, coherent_at_init, memoized, scoped, zero_set
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
@@ -28,7 +30,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -122,6 +124,32 @@ def _load_stated(item, where: str) -> Stated:
     if decided.irreducible is None:
         raise ValueError(f"{where}.irreducible: the recorded {record['owner']} does not supply {stated.name!r}")
     return decided
+
+
+def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[Deduplicated, ...]:
+    """The parameter's deduplicated records, each with its parent among ``assumes`` and a claim declaring the pair
+    (`Stated.deduplicates`)."""
+    if not isinstance(data, list):
+        raise ValueError(f"{name}.deduplicated: expected a list")
+    records = []
+    for i, item in enumerate(data):
+        where = f"{name}.deduplicated[{i}]"
+        if not isinstance(item, Mapping) or not isinstance(item.get("claim"), str):
+            raise ValueError(f"{where}: expected child, parent and a claim name")
+        child, parent = (_load_stated(item.get(key), f"{where}.{key}") for key in ("child", "parent"))
+        if parent not in assumes:
+            raise ValueError(f"{where}: parent {parent.name!r} is not in the parameter's rests_on")
+        if child.name in {s.name for s in assumes}:
+            raise ValueError(f"{where}: child {child.name!r} is dropped yet in the parameter's rests_on")
+        claim = CLAIMS.get(item["claim"])
+        if claim is None or (parent.name, child.name) not in claim.entails:
+            raise ValueError(f"{where}: claim {item['claim']!r} does not declare that {parent.name!r} implies "
+                             f"{child.name!r}")
+        if not parent.reports(child):
+            raise ValueError(f"{where}: parent {parent.name!r} carries evidence that does not discharge "
+                             f"{child.name!r}, so the child would be reported nowhere")
+        records.append(Deduplicated(child, parent, item["claim"]))
+    return tuple(records)
 
 
 def _decided(item: Decided) -> dict:
@@ -256,8 +284,10 @@ def _ablations(derivation: Derivation):
     parameters = tuple(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
     from .primitives import of
+    with scoped(zero_set(derivation)):       # the graph read at the derivation's zero set
+        overlaps, coherent = across_overlaps(graph), coherent_at_init(graph, every=True)
     structural_items = {
-        "across_overlaps": across_overlaps(graph),
+        "across_overlaps": overlaps,
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
@@ -266,8 +296,7 @@ def _ablations(derivation: Derivation):
     member_key = {"across_overlaps": lambda pair: pair[0]}
     # init_coherent's members: a sum's summed dims (all of them, `coherent_at_init`), an average's averaged count
     # (`graph.AVERAGED`)
-    coherent_parts = (list(coherent_at_init(graph, every=True).items())
-                      + [(name, (AVERAGED,)) for name in averages(graph)])
+    coherent_parts = list(coherent.items()) + [(name, (AVERAGED,)) for name in averages(graph)]
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections and per-op activation alignments are a measurement's readings (the latter
@@ -456,7 +485,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             ablated = derive(derivation.source, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
-        except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency
+        except CoherentCopySum as error:        # the coherent reading the gradients rest on: a dependency
             geometry = param_geometry(derivation.graph)
             for name in error.params & rules.keys():
                 for coefficient in gradient_coefficients(derivation, optimizer, geometry, name):
@@ -497,7 +526,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
-                 include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
+                 base: BaseHyperparameters | None = None, include_provenance: bool = False,
+                 base_dims: Mapping[str, int] | None = None) -> dict:
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
     a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
     its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
@@ -508,7 +538,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run)
+    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run, base)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -568,6 +598,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
+            "deduplicated": [{"child": _stated(r.child), "parent": _stated(r.parent), "claim": r.claim}
+                             for r in rule.deduplicated],
             "decided": [_decided(item) for item in rule.decided],
             "premises": [_stated(item) for item in rule.qualified_by],
             "diagnostics": {
@@ -733,7 +765,8 @@ def _capture(c: Capture) -> dict:
             **{part: obligation(getattr(c, part)) for part in ("own", "population", "persistence", "depth")}}
 
 
-def _load_capture(data, name: str) -> Capture | None:
+def _load_capture(data, name: str, dropped: tuple[Stated, ...]) -> Capture | None:
+    """The certificate, without the premises in ``dropped`` (the parameter's deduplicated children)."""
     if data is None:
         return None
     where = f"{name}.capture"
@@ -765,9 +798,10 @@ def _load_capture(data, name: str) -> Capture | None:
         if not isinstance(data["law_rests_on"], list):
             raise ValueError(f"{where}: law_rests_on must be a list")
         law_stated = [_load_stated(item, f"{where}.law_rests_on") for item in data["law_rests_on"]]
-        return Capture(Law(data["law"]), data["position_null"], data["first_update"],
-                       *(obligation(data[part], part) for part in ("own", "population", "persistence")),
-                       obligation(data["depth"], "depth", optional=True), tuple(law_stated))
+        capture = Capture(Law(data["law"]), data["position_null"], data["first_update"],
+                          *(obligation(data[part], part) for part in ("own", "population", "persistence")),
+                          obligation(data["depth"], "depth", optional=True), tuple(law_stated))
+        return replace(capture, deduplicated=tuple(s for s in capture.stated if s in dropped))
     except (KeyError, TypeError) as error:
         raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
@@ -788,6 +822,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         if missing:
             raise ValueError(f"{name}: missing coefficients {sorted(missing)}")
         assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
+        deduplicated = _load_deduplicated(parameter["deduplicated"], assumes, name)
         kept = _load_premises(parameter, name)
         if not set(kept) <= set(assumes):
             raise ValueError(f"{name}.premises: not among its rests_on")
@@ -876,7 +911,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             response_source=diagnostics["response_source"],
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
                             contract=_load_contract(parameter["contract"], name),
-                            capture=_load_capture(parameter["capture"], name),
+                            capture=_load_capture(parameter["capture"], name, tuple(r.child for r in deduplicated)),
+                            deduplicated=deduplicated,
                             past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
                                                                math.inf if c["at"] == "inf" else c["at"], c["branch"],
                                                                None if c["limit"] is None else Fraction(c["limit"]),
