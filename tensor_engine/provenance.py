@@ -113,7 +113,7 @@ class Parity(Mapping):
         return self._hash
 
     def __reduce__(self):
-        return Parity.of, (dict(self),)
+        return Parity.of, (dict(sorted(self.items())),)      # sorted: the bit order is the registry's, a process's history
 
     def __repr__(self) -> str:
         return repr(dict(self))

@@ -12,6 +12,7 @@ before, the new content of each input object it changed, and `apply` replays it 
 from __future__ import annotations
 
 import enum
+import hashlib
 import sys
 import types
 from fractions import Fraction
@@ -430,3 +431,52 @@ def apply(inputs: Fingerprint, found: list) -> None:
             if base is not None:
                 obj.clear()
                 obj.extend(base[1]) if base[0] == "list" else obj.update(base[1])
+
+
+
+def canonical(*values) -> bytes:
+    """A digest of ``values`` as `encode` would write them, blind to which equal immutable parts (tuples, frozensets,
+    immutable instances) are one object, which a process's caches decide. Mutable objects keep their sharing (an alias
+    is part of a value), numbered by first visit with every immutable part walked where it occurs; an instance's
+    state parts are its own, never shared."""
+    writer = _Writer(Fingerprint())
+    index, pure, held = {}, {}, []      # mutables by visit; immutables holding none, by digest
+    stack = [[values, hashlib.sha256(), [*values], 0, False, False]]   # value, hash, children, next, own parts, impure
+    while True:
+        frame = stack[-1]
+        v, h, children, i, own, impure = frame
+        if i == len(children):
+            stack.pop()
+            digest = h.digest()
+            if not stack:
+                return digest
+            tracked = id(v) in index
+            if not tracked and not impure:
+                pure[id(v)] = digest
+                held.append(v)
+            stack[-1][1].update(digest)
+            stack[-1][5] |= tracked or impure
+            continue
+        frame[3] += 1
+        child = children[i]
+        if id(child) in index:
+            h.update(b"r" + _varint(index[id(child)]))
+            frame[5] = True
+            continue
+        if id(child) in pure:
+            h.update(pure[id(child)])
+            continue
+        writer.seen, writer.held, writer.open, writer.out = {}, [], set(), bytearray()
+        parts = [c for c in writer._one(child) if type(c) is not _Close]
+        header = bytes(writer.out)
+        t = type(child)
+        if not own and (t in (dict, list, set) or header[:1] == b"I" and not _immutable(child)):
+            index[id(child)] = len(index)
+            held.append(child)
+        stack.append([child, hashlib.sha256(header), parts, 0, header[:1] == b"I", False])
+
+
+def _immutable(v) -> bool:
+    t = type(v)
+    params = getattr(t, "__dataclass_params__", None)
+    return params is not None and params.frozen or any("__reduce__" in vars(c) for c in t.__mro__ if c is not object)
