@@ -8,6 +8,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
+from ..assumptions import SYMMETRIC_ACT_INPUT
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -318,10 +319,11 @@ class InitStructure:
         row (conservative)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         return tuple(dict.fromkeys(
-            reading for key, reading in READINGS.items()
+            reading for key, readings in READINGS.items() for reading in readings
             if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
                    and set(STRUCTURAL.get(key, {})) <= self.met(o)
-                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
+                   and not (reading is SYMMETRIC_ACT_INPUT and key in SYMMETRIC_READS
+                            and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:

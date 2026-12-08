@@ -257,8 +257,10 @@ CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
     positivity.ATTAINS.update(getattr(_m, "ATTAINS_ENTRIES", {}))
-    positivity.READINGS.update(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
-    positivity.READINGS.update(getattr(_m, "READINGS", {}))
+    positivity.add_readings(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
+    if _m is not positivity:     # its own READINGS is the table `add_readings` extends
+        positivity.add_readings(getattr(_m, "READINGS", {}))
+positivity.add_readings(positivity.gradient_readings())
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
 

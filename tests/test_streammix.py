@@ -1074,7 +1074,7 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     g = _indexer_graph()
     d = derive_for(g, ADAM)
     assert attainment.attains_table()[SCORE_GRADIENT][0] == "conditional"
-    assert positivity.READINGS[SCORE_GRADIENT] in d.stated
+    assert set(positivity.READINGS[SCORE_GRADIENT]) <= set(d.stated)
     read = next(read for read in d.reads if read.op == "probs")
     assert (read.forward is not None, read.change is not None) == (True, True) and d.regimes()[read] is None
     assert d.unmet() == {}

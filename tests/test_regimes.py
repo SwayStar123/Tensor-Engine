@@ -319,7 +319,7 @@ def _parameter_read_cut(kind, d) -> bool:
     how = attains_table()[_PARAMETER_READ_CUTS[kind]][0]
     assert how in ("upper_only", "conditional")
     if how == "conditional":
-        assert READINGS[_PARAMETER_READ_CUTS[kind]] in d.stated
+        assert set(READINGS[_PARAMETER_READ_CUTS[kind]]) <= set(d.stated)
     return how == "upper_only"
 
 

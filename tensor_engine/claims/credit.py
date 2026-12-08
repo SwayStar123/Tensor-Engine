@@ -2,8 +2,8 @@
 the engine computes from, its bridge (`tools/formalization_map.py`); rule and executor are Lean-credited."""
 BRIDGES = {
     'act_abs_forward': 'rule',
-    'act_backward': 'one-sided',
-    'act_bounded_forward': 'one-sided',
+    'act_backward': 'rule',
+    'act_bounded_forward': 'rule',
     'act_exp_backward': 'conditional',
     'act_exp_forward': 'conditional',
     'act_exp_lipschitz': 'conditional',
@@ -83,7 +83,7 @@ BRIDGES = {
     'graft_norm': 'rule',
     'gram_eigenvalue': 'conditional',
     'hyper_depth_bound': 'one-sided',
-    'hyper_depth_sum_coherent': 'undeclared',
+    'hyper_depth_sum_coherent': 'rule',
     'hyper_stream_deviation': 'one-sided',
     'independent_update_action': 'rule',
     'key_position_null': 'rule',

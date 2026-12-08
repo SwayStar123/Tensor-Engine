@@ -2364,3 +2364,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
   `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
   Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
+- **O6 b6 ported (#310, 2026-12-08).** `act_backward`, `act_bounded_forward` and `hyper_depth_sum_coherent` read as
+  bounds (credited); `act_backward_lower` covers abs, relu6, hardsigmoid, hardswish, gelu_tanh, sin (Lean
+  `Proofs/ActLower/Backward`, one Gaussian pairing lemma). The backward rows' premises are now stated
+  (`activation gradient independence`, `Gaussian activation input`), beside relu / silu / gelu's symmetric input one
+  (`positivity.READINGS` holds a tuple of premises per key).
