@@ -2113,6 +2113,7 @@ formal/TensorEngine/Proofs/Programs/Univ/Mix.lean
 formal/TensorEngine/Proofs/Programs/Univ/MlpPoly.lean
 formal/TensorEngine/Proofs/Programs/Univ/MlpT.lean
 formal/TensorEngine/Proofs/Programs/Univ/OpNorm.lean
+formal/TensorEngine/Proofs/Programs/Univ/OpNormMoments.lean
 formal/TensorEngine/Proofs/Programs/Univ/PolyComp.lean
 formal/TensorEngine/Proofs/Programs/Univ/PolySmooth.lean
 formal/TensorEngine/Proofs/Programs/Univ/ReluWitness.lean
