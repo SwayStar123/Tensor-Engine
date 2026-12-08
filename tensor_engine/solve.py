@@ -963,7 +963,8 @@ class _LPContext(_Channels):
         key = op.output, i, shared, fixed
         if key not in ctx.change_joins:
             var = Var("Dshared", f"{op.output.name}:input:{i}:{len(ctx.change_joins)}")
-            ctx.change_joins[key] = _bound_var(ctx, [shared, fixed], var, f"changes reaching input {i} of {op.output.name}")
+            ctx.change_joins[key] = _bound_var(ctx, [shared, fixed], var,
+                                               f"changes reaching input {i} of {op.output.name}")
         return ctx.change_joins[key]
 
 

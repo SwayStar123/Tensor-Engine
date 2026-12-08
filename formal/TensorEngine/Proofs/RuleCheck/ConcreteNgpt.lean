@@ -153,6 +153,16 @@ theorem Ngpt.evaluate_eq :
       = some (Ngpt.vals, [("stream", (some (Ex.depth (-1/2)), some one))], true, 2) := by
   decide +kernel
 
+/-- The run solve's differential test checks (`sweepWithForwardDirection`, the logit scale's `forwardDirectionUpdate`
+    splitting its step into `init_direction`): the four channels are `Ngpt.vals`, so `ngpt_sphere_bounds` bounds them;
+    the logits' `init_direction`, width^-1/2, has no soundness theorem. -/
+theorem Ngpt.evaluate_forwardDirection_eq :
+    iterateStreams (sweepWithForwardDirection true Ngpt.ops ((inputVals 1).map (·, none)))
+        ((inputVals 1).map (·, none)) MAX_STREAM_ITERATIONS [] 0
+      = some (Ngpt.vals.zip (List.replicate 22 none ++ [some (Ex.width (-1/2))]),
+          [("stream", (some (Ex.depth (-1/2)), some one))], true, 2) := by
+  decide +kernel
+
 /-- The norms' inputs whose lower bounds the forward pass gives (embed 1, W_q 4, W_k 5), closed under first inputs
     (stream 3, embed_norm 2, tokens 0). -/
 def Ngpt.lowerSet (i : Nat) : Bool := [0, 1, 2, 3, 4, 5].contains i

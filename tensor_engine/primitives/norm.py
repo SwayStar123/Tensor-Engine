@@ -686,8 +686,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def first_step(self, op, xs, y, sc):
         from .. import lost
         from ..along import Along, fixed_dims, of_second, structured
-        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, broadcast_gain_probe, chi2_mean, dense_columns,
-                                      gain_population, scaled, with_profile)
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, broadcast_gain_probe, chi2_mean,
+                                      dense_columns, gain_population, scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs["norm_kind"]
         if kind == "l2":
@@ -742,7 +742,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             if gram is not None:
                 group_ms = ms * (groups.T @ np.diag(gram)) / group_sizes
                 if np.any(group_ms + eps == 0):
-                    raise UnsupportedFirstStepError(self.kind, op, "a normalisation group has zero statistic and epsilon")
+                    raise UnsupportedFirstStepError(self.kind, op,
+                                                    "a normalisation group has zero statistic and epsilon")
                 if not np.all(group_ms == group_ms[0]):
                     if gaussian:
                         raise UnsupportedFirstStepError(self.kind, op, "unequal random normalisation statistics whose "
@@ -791,7 +792,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             if g.profile is not None:
                 sc.state(NORM_PROFILE_FLOOR)
                 out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
-                return (replace(out, shared_scale=()).with_lost(None, "the profiled normalisation reads only a variance floor"),)
+                reason = "the profiled normalisation reads only a variance floor"
+                return (replace(out, shared_scale=()).with_lost(None, reason),)
             if g.lost is not None and g.lost.flat:
                 raise UnsupportedFirstStepError(self.kind, op, "its gradient carries only a pooled normalisation probe")
             if g.lost is not None and not g.lost.empty and not reduces_growing:
@@ -885,7 +887,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean,
                                mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))
 
-        # At a constant gain the output energy is fixed at eps=0; for RMSNorm its radial derivative is g^2 eps/(m+eps)^2.
+        # At a constant gain the output energy is fixed at eps=0; for RMSNorm its radial derivative is
+        # g^2 eps / (m + eps)^2.
         energy_scale = _population_energy_scale(gain, eps, ms, kind == "rms" and row_scale is None and (whole or fixed))
         negligible = settled and eps > 0 and (group_ms is None or eps <= FIXED_EPS * float(group_ms.min()))
         output_along = replace(along, mean=-along.mean) if gain < 0 and along is not None and along.mean else along
@@ -951,8 +954,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 or group_sizes is not None and np.all(group_sizes == 1)
                 or gram is not None and np.array_equal(gram, np.diag(np.diag(gram)))):
             return 1.0
-        raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: a gradient whose lost directions or row moments for the "
-                                        f"normalisation are not derived ({g.lost_reason or 'missing row moments'})")
+        raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: a gradient whose lost directions or row "
+                                        "moments for the normalisation are not derived "
+                                        f"({g.lost_reason or 'missing row moments'})")
 
     def _profile_floor(self, op, g, kind, expected, n):
         """Each coordinate's gradient mean square through the normalisation, per unit of g's: with dx_i = (g_i - [mean g]

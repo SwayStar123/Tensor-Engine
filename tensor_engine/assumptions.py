@@ -2430,8 +2430,9 @@ class Assumptions:
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
-        built from nothing that differs across blocks at init (`roles.identical_writes`); weight sharing alone does not make
-        the evaluated branch outputs equal, so the tied reading also assumes near-identical inputs. Their L branch outputs and
+        built from nothing that differs across blocks at init (`roles.identical_writes`); weight sharing alone does not
+        make the evaluated branch outputs equal, so the tied reading also assumes near-identical inputs. Their L branch
+        outputs and
         propagated changes add coherently (L), not as a random sum (sqrt L); so do a tied weight's gradient contributions
         where every update of its block is listed, elsewhere as `provenance.depth_copy_sums` derives them. None (default):
         derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.

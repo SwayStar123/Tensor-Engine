@@ -35,7 +35,8 @@ def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP dG : List (Option Exp)
   return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop", tG ++ into "prop_grown")
 
 /-- The sweep's extra channel for coefficient steps on init vectors. A rule that cannot preserve their direction
-    sees them together with its shared input changes. -/
+    sees them together with its shared input changes. The init-direction calls' emits are collected into their
+    channels, as `deltaChannels` collects its calls'; its calls' emits into "init_direction" are dropped as there. -/
 def deltaWithForwardDirection (op : OpInfo) (xs : List Exp) (dS dL dP dG dF : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp × List Exp × List Exp × List Exp × List Exp) := do
   let frozen := p.map fun q => ({ q with mu := none } : ParamScales)
@@ -43,10 +44,14 @@ def deltaWithForwardDirection (op : OpInfo) (xs : List Exp) (dS dL dP dG dF : Li
     List.zipWith (fun a b => Exp.maxList (a.toList ++ b.toList)) dS dF
   let (tS, tL, tP, tG) ← deltaChannels op xs shared dL dP dG
     (if op.forwardDirectionUpdate then frozen else p) ctx
+  let before := (← get).emits.length
   let forwardCtx := { ctx with channel := "init_direction" }
   let through ← if op.keepsForwardDirection && dF.any Option.isSome then delta op xs dF frozen forwardCtx else pure []
   let own ← if op.forwardDirectionUpdate && (p.bind (·.mu)).isSome then
     delta op xs (List.replicate dF.length none) p forwardCtx else pure []
-  return (tS, tL, tP, tG, through ++ own)
+  let emitted := (← get).emits.drop before
+  let into (c : String) : List Exp := (emitted.filter (·.1 == c)).map (·.2)
+  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop", tG ++ into "prop_grown",
+    through ++ own ++ into "init_direction")
 
 end TensorEngine.Rules

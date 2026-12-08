@@ -42,7 +42,7 @@ DERIVED_GATED = ("written_whole", "written_two", "written_per_stream", "shifted_
                  "mixed_biased_written", "gated_experts")
 # factors that can vanish or change sign (zero-mean, tanh, relu, shifted Gaussian gates; copies of a fixed-size
 # Gaussian value along growing heads), a gate bias drawn at init (shared by every use), and refusals of the rules
-# after the latent (a radial share not derived, or lost along a shifted read: `Stat.oblique`; an atom)
+# after the latent (a radial share not derived, or lost along a shifted read: `Stat.lost`; an atom)
 REFUSED_GATED = {**{case: POSITIVE for case in ("written_tanh", "written_tanh_two", "written_relu",
                                                 "written_relu_scaled", "written_shifted_gaussian", "tanh_read",
                                                 "lin_read", "gqa_growing", "parallel_block",
@@ -366,6 +366,16 @@ def test_a_normalised_read_of_streams_matches_the_executed_gate_step(monkeypatch
         kind = "expand"
     with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{LOST_DIRECTIONS}"):
         _predict(case, name)
+
+
+@pytest.mark.parametrize("case, gates", [("written_read_eps", ("W_pre", "S_pre", "W_post", "S_post")),
+                                         ("scaled_copies_eps", ("W_res", "S_res", "W_head_pre", "S_head_pre"))])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_the_default_norm_eps_leaves_the_cancelled_gates_below_rounding(case, gates, name):
+    """At the norms' default eps (1e-12) the normalised read is not exactly scale-free: the gates' gains, predicted and
+    executed, stay below the composed moments' resolution (`PREDICTED_ZERO`), every other gain within budget."""
+    predicted = _predict(case, name)
+    assert _misses(case, name, predicted, cancellations=tuple((p, 0) for p in gates)) == []
 
 
 def test_values_of_sources_with_different_use_correlations_are_refused():

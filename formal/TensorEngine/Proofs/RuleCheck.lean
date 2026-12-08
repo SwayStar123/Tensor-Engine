@@ -12,6 +12,7 @@
    * `Proofs/RuleCheck/Bridge*.lean`, `ChannelGraph.lean`, `ChannelBridge.lean`: the per-op theorems feeding whole
      graphs (forward, backward, change channels);
    * `Proofs/RuleCheck/Sweep.lean`: `solve.evaluate`'s whole propagation, residual streams at their fixed point;
+     `ForwardDirection.lean`: solve's init-direction run is that propagation where no op has a forward-direction update;
    * `Proofs/RuleCheck/Lower.lean`, `Lower2.lean`: the forward exponents attained (lower bounds), for the norms'
      deltas; a concatenation's scale and the flat update's rank from below;
    * `Proofs/RuleCheck/Sizes.lean`: sizes are integers, so only of order N^e up to constants (`SizeTheta`; the exact

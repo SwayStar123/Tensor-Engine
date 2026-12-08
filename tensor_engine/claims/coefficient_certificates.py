@@ -15,9 +15,11 @@ Per-op constant readings (each the limit coefficient c of a mean square c N^e, e
 of a coordinate where it is known, and the claims and assumptions it rests on):
 
 * one-hot input over d entries: ms = 1/d, E|x| = 1/d (exact);
-* linear, random init (not a coherent output, `Assumptions.init_coherent`: no reading there): ms(Wx) = s^2 N^(2 sigma) fan_in ms(x) (`linear_init_forward`), with the executed init std s =
-  std[p] x base gain (1/sqrt(base fan-in) for dense inputs, 1 for one-hot ones; `primitives.base.weight_rms`); coordinates
-  Gaussian (exact for a fixed input, in the width limit otherwise: assumption `gp_limit`), E|y| = sqrt(2 ms / pi);
+* linear, random init (not a coherent output, `Assumptions.init_coherent`: no reading there):
+  ms(Wx) = s^2 N^(2 sigma) fan_in ms(x) (`linear_init_forward`), with the executed init std s =
+  std[p] x base gain (1/sqrt(base fan-in) for dense inputs, 1 for one-hot ones; `primitives.base.weight_rms`);
+  coordinates Gaussian (exact for a fixed input, in the width limit otherwise: assumption `gp_limit`),
+  E|y| = sqrt(2 ms / pi);
 * zero-init bias: the identity at init; relu of a Gaussian: ms / 2, E|y| = sqrt(ms / pi) (`act_relu_forward`);
   tanh / silu / sigmoid / gelu of an exact Theta(1) Gaussian of variance v: ms = E phi(sqrt(v) Z)^2, a Gaussian-moment
   atom with rational brackets (`act_gaussian_brackets`; Lean `ActLower.bracketOk`), E|y| >= ms for tanh / sigmoid

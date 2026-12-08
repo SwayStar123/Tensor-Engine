@@ -962,7 +962,8 @@ class Primitive:
         changes = self.delta(op, xs, shared, p, reading)
         reading.channel = direction
         frozen = None if p is None else rules.ParamScales(p.sigma, None, derivation.scales[op.param.name].grown)
-        return reading.required, changes + self.delta(op, xs, [parts.get(direction) for parts in fixed], frozen, reading)
+        own = self.delta(op, xs, [parts.get(direction) for parts in fixed], frozen, reading)
+        return reading.required, changes + own
 
     def axis_links(self, op: Op) -> tuple[tuple, ...]:
         """Which axes of the op index one coordinate space, as groups of slots: ``("in", i, k)`` input i's feature axis
@@ -2320,7 +2321,9 @@ def refuse_unknown_gain(op: Op) -> None:
 def constant_start(op: Op, shape, scale, ctx):
     """A scaled constant (ones by default), or a draw under a traced "normal" law."""
     import torch
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.full(shape, base_constant(op, ctx) * scale)
+    if op.param.init_law == "normal":
+        return draw(op, shape, scale, ctx)
+    return torch.full(shape, base_constant(op, ctx) * scale)
 
 
 def base_constant(op: Op, ctx) -> float:

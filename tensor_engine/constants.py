@@ -13,7 +13,7 @@ from scipy.integrate import quad
 
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
-from .activations import function, numpy_functions
+from .activations import function, numpy_functions, resolve
 from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
@@ -356,12 +356,17 @@ def _normals(classes: int, samples: int) -> np.ndarray:
 
 @functools.lru_cache(maxsize=64)
 def act_adjoint_row(fn: str, r: float) -> tuple[float, float]:
-    """Gaussian own-row overlap and base variance per unit isotropic variance."""
-    f, h = _numpy(fn), 1e-5
+    """Gaussian own-row overlap and base variance per unit isotropic variance, by the executed function's autograd
+    derivative (float64)."""
+    import torch
+
+    f, executed = _numpy(fn), resolve(_gaussian(fn).torch)
     breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
 
     def adjoint(z):
-        return z * (f(r * z + h) - f(r * z - h)) / (2 * h)
+        x = torch.tensor(r * np.asarray(z, dtype=float), requires_grad=True)
+        (derivative,) = torch.autograd.grad(executed(x).sum(), x)
+        return z * derivative.numpy()
 
     overlap = gaussian_mean(lambda z: adjoint(z) * f(r * z), feature=1.0 / r, breaks=breaks) / act_rms(fn, r)
     base = gaussian_mean(lambda z: adjoint(z) ** 2, feature=1.0 / r, breaks=breaks)

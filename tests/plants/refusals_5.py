@@ -738,7 +738,8 @@ def _projected(values=(0.5, 1.0), lost=Lost()):
 
 
 def _copy_back(coherent=True, lost=Lost()):
-    """The backward of a fixed scalar copied along a growing axis, its sum ``coherent``, under lost directions ``lost``."""
+    """The backward of a fixed scalar copied along a growing axis, its sum ``coherent``, under lost directions
+    ``lost``."""
     graph = Graph()
     copies = graph.expand(graph.input("fixed", (), encoding="dense"), (graph.dim("d", width=1),), "copies", new=(0,))
     sc = StepContext(SimpleNamespace(size=lambda d: 8, numel=lambda dims: 8 if dims else 1), 1, 1, frozenset(),

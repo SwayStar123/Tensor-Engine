@@ -59,7 +59,6 @@ CONCENTRATES = {"heads": True, "head_dim": True, "control": False, "bottleneck_h
 WIDTHS_OF = {"q_bias": (64.0, 512.0)}
 
 
-# Keep input gains fixed in the activation-statistic fixtures.
 def block(grow: str, scale: Mono | None, final_norm: bool, keys_grow: bool, bottleneck: bool, moe: bool,
           dropped: bool, copied_qk: bool = False) -> Graph:
     g = Graph(seq=Mono.of(width=1) if keys_grow else Mono())
@@ -70,13 +69,13 @@ def block(grow: str, scale: Mono | None, final_norm: bool, keys_grow: bool, bott
     h = (g.linear(g.norm(g.linear(tokens, g.dim("m"), "embed"), "ln_e", gain=False), d, "up") if bottleneck
          else g.linear(tokens, d, "embed"))
     if moe:             # a fixed-size router's softmax weighing fixed experts: its draw reaches the stream as weights only
-        experts, x = g.dim("experts"), g.norm(h, "ln_m", gain=False)
+        experts, x = g.dim("experts"), g.norm(h, "ln_m")
         weights = g.feature_softmax(g.linear(x, experts, "router"), experts, "gates")
         if dropped:     # per-use noise between the softmax and the mix: the weights are not uniform in the limit
             weights = g.dropout(weights, 0.5, "gates_drop")
         values = g.linear(g.act(g.linear(x, g.dim("ff", width=1), "up"), "relu", "hidden"), (experts, d), "experts")
         h = g.add(h, g.mix(weights, values, experts, "moe"), "res_m")
-    a = g.norm(h, "ln", gain=False)
+    a = g.norm(h, "ln")
     v = g.linear(a, (heads, head_dim), "W_v")
     if copied_qk:       # one shared q / k head copied onto every head: the weights are shared, not independent per head
         kv = g.dim("kv")
@@ -107,7 +106,7 @@ def branch(kind: str, norm: str, final_norm: bool) -> Graph:
     s = {"sigmoid": lambda: g.act(small, "sigmoid", "s"), "softmax": lambda: g.feature_softmax(small, d, "s"),
          "zero_sum": lambda: g.add(g.linear(hn, d, "z", zero_init=True), small, "s"),
          "drawn_sum": lambda: g.add(g.linear(hn, d, "z"), small, "s")}[kind]()
-    a, x = g.norm(s, "ln", kind=norm, gain=False), g.norm(h, "ln_qk", gain=False)
+    a, x = g.norm(s, "ln", kind=norm), g.norm(h, "ln_qk")
     q, k = (g.linear(x, (heads, head_dim), f"W_{c}") for c in "qk")
     return attention(g, q, k, g.linear(a, (heads, head_dim), "W_v"), h, None, final_norm)
 
@@ -119,10 +118,9 @@ def qk_bottleneck(final_norm: bool) -> Graph:
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     tokens = g.input("tokens", vocab)
     h = g.linear(tokens, d, "embed")
-    x = g.norm(g.linear(g.norm(g.linear(tokens, g.dim("m"), "e_m"), "ln_e", gain=False), d, "up"),
-               "ln_qk", gain=False)
+    x = g.norm(g.linear(g.norm(g.linear(tokens, g.dim("m"), "e_m"), "ln_e", gain=False), d, "up"), "ln_qk")
     q, k = (g.linear(x, (heads, head_dim), f"W_{c}") for c in "qk")
-    return attention(g, q, k, g.linear(g.norm(h, "ln", gain=False), (heads, head_dim), "W_v"), h, None, final_norm)
+    return attention(g, q, k, g.linear(g.norm(h, "ln"), (heads, head_dim), "W_v"), h, None, final_norm)
 
 
 def biased(target: str, final_norm: bool) -> Graph:
@@ -131,7 +129,7 @@ def biased(target: str, final_norm: bool) -> Graph:
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     h = g.linear(g.input("tokens", vocab), d, "embed")
-    a = g.norm(h, "ln", gain=False)
+    a = g.norm(h, "ln")
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     q, v = (g.bias(t, f"b_{c}", dims=(head_dim,), zero_init=False) if c == target else t for c, t in (("q", q), ("v", v)))
     return attention(g, q, k, v, h, None, final_norm)
@@ -142,7 +140,6 @@ GRAPHS = ({case: (lambda final_norm, a=args: block(a[0], a[1], final_norm, *a[3:
           | {"qk_bottleneck": qk_bottleneck, "v_bias": lambda final_norm: biased("v", final_norm),
              "q_bias": lambda final_norm: biased("q", final_norm)})
 CASES = tuple(CONCENTRATES)
-GATE_CASES = tuple(case for case in CASES if case != "zero_sum")
 
 
 @cache
@@ -194,12 +191,12 @@ def executed_cv(case: str, width: float) -> np.ndarray:
     return _executed_cvs(GRAPH_CASE.get(case, case), width)[read]
 
 
-@pytest.mark.parametrize("case", GATE_CASES)
+@pytest.mark.parametrize("case", CASES)
 def test_the_weights_gate_exactly_where_the_executed_statistic_does_not_concentrate(case):
     assert verdict(case) is not CONCENTRATES[case]
 
 
-@pytest.mark.parametrize("case", GATE_CASES)
+@pytest.mark.parametrize("case", CASES)
 def test_a_norm_after_gated_weights_refuses_and_after_ungated_ones_does_not(case):
     run = lambda: step_constants(model(case, 1.0, final_norm=True), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
     if verdict(case):
@@ -215,16 +212,6 @@ def test_a_softmax_of_the_vanishing_draw_is_refused_before_the_gate():
     with pytest.raises(DerivationError) as error:
         branch("softmax", "layer", False)
     assert str(error.value) == "feature_softmax s: " + JOINT.format("d_model", "width", "n", "linear down", "forward")
-
-
-def test_a_zero_summand_refuses_the_probe_with_or_without_a_later_norm():
-    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'add'.*lost directions are not derived "
-                       r"\(a zero-valued summand row has no direction\)$"):
-        verdict("zero_sum")
-    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'linear'.*ln_m: a per-use factor not shown to "
-                       r"stay away from 0 \(`Primitive\.noncancelling`\): a normalisation's statistic conditioned "
-                       r"on it may reach 0$"):
-        step_constants(model("zero_sum", 1.0, final_norm=True), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
 
 
 def test_a_growing_key_count_at_order_one_scores_is_refused_before_the_gate():
@@ -250,7 +237,7 @@ def test_a_fixed_size_draw_reaches_the_values_gram_only_where_it_survives():
     g = Graph()
     vocab, d, m = g.dim("vocab"), g.dim("d_model", width=1), g.dim("m")
     h = g.linear(g.input("tokens", vocab), d, "embed")
-    h = g.add(h, g.linear(g.linear(g.norm(h, "ln_b", gain=False), m, "down"), d, "up"), "res_b")
+    h = g.add(h, g.linear(g.linear(g.norm(h, "ln_b"), m, "down"), d, "up"), "res_b")
     g.loss(g.linear(h, vocab, "unembed"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM)
     m = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1.0}), {})).double()

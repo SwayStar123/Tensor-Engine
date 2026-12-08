@@ -10,16 +10,15 @@ from scipy import integrate
 
 from tensor_engine import ADAM, Graph, latent
 from tensor_engine.along import Along, nonnegative
-from tensor_engine.errors import FirstStepRefused
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.exponents import ONE as ONE_MONO
 from tensor_engine.lost import MAX_KEYS, Lost, Projection, _check_keys, merged
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import mix as mix_module
 from tensor_engine.primitives.base import GatedStatistic, UnsupportedFirstStepError, random_weight_std
-from tensor_engine.step_constants import (GAUSSIAN_ROWS, GradientLaw, Stat, broadcast_gain_probe, dense_columns,
-                                          step_constants)
+from tensor_engine.step_constants import GAUSSIAN_ROWS, GradientLaw, Stat, broadcast_gain_probe, dense_columns
 from tensor_engine.step_constants import _loss_hit_l1
-from tensor_engine.torch_optim import DEFAULT_BETAS
 from tests.plants import guards
 
 ONE = np.ones((1, 1))
@@ -118,6 +117,14 @@ def _gain_op():
     return graph.gain(graph.input("x", d, encoding="dense"), "alpha", dims=()).producer
 
 
+def _forward_direction(dropped):
+    """Whether a gain's step only rescales fixed init vectors, its `fixed_coefficients` attribute ``dropped``."""
+    op = _gain_op()
+    if dropped:
+        op = dataclasses.replace(op, attrs={k: v for k, v in op.attrs.items() if k != "fixed_coefficients"})
+    return PRIMITIVES["gain"].updates_forward_direction(op)
+
+
 def _constant_lerp(law):
     graph = Graph()
     d = graph.dim("d", width=1)
@@ -152,14 +159,20 @@ def _summands(shared):
     return _back(y, [NORMAL, NORMAL], _normalised(1.0), _local({d: 8}, graph))
 
 
-def _sweep(zero):
-    """A residual add of a zero-init summand (`_compose`'s sweep): a zero-valued row has no direction to keep."""
-    from tests.test_attend_gate import model
-    return step_constants(model("zero_sum" if zero else "drawn_sum", 1.0), ADAM, betas=DEFAULT_BETAS, seq_len=4)
+def _sweep(heads):
+    """A sum over ``heads`` fixed rows read by a per-row norm (`_compose`'s sweep): past `lost.supported` rows the
+    norm's probe covariance is underived, so the add's summands have no derived lost directions."""
+    from tests.step_constants_cases import predict
+    graph = Graph()
+    vocab, d, h = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("h", base_size=heads)
+    parts = (graph.linear(graph.input(f"tokens{i}", vocab), (h, d), f"embed{i}") for i in range(2))
+    graph.loss(graph.linear(graph.norm(graph.add(*parts, "sum"), "ln", over=(d,)), vocab, "head"), CROSS_ENTROPY)
+    return predict(graph, ADAM, {"vocab": 16, "d": 32, "h": heads}, {"width": 1.0}, 2, 4)
 
 
 def _fixed_lost(mismatched):
-    """A whole-row coefficient lifted into a fixed sum's stored coordinates, refused where its deficit does not match."""
+    """A whole-row coefficient lifted into a fixed sum's stored coordinates, refused where its deficit does not
+    match."""
     graph = Graph()
     d = graph.dim("d", base_size=2)
     y = graph.add(*(graph.input(name, d, encoding="dense") for name in ("a", "b")), "sum")
@@ -167,6 +180,18 @@ def _fixed_lost(mismatched):
     if mismatched:
         g = dataclasses.replace(g, lost=dataclasses.replace(g.lost, deficit=2 * g.lost.deficit))
     return latent.fixed_lost(y.producer, g, np.array([1.0, 2.0]), _local({d: 2}, graph))
+
+
+def _broadcast_law(input_rms):
+    """A broadcast gain's per-entry law (`latent._broadcast_gradient`) on a nonzero executed Jacobian."""
+    graph = Graph()
+    d = graph.dim("d", base_size=2)
+    op = graph.gain(graph.input("x", d, encoding="dense"), "alpha", dims=()).producer
+    x = Stat(input_rms, along=Along(0.0))
+    law = GradientLaw(2, dense_columns(2, 8, x), 1.0, NORMAL, 8, True, x)
+    gradient = latent._broadcast_gradient(op, lambda g: law, np.array([[1.0], [2.0]]), np.array([1.0, 2.0]),
+                                          _local({d: 2}, graph))
+    return gradient(NORMAL)
 
 
 def _cotangent(along):
@@ -185,7 +210,11 @@ PLANTS = {
         ([_part(("a", 0, 0)), _part(("a", 0, 0), s=2.0)], ONE, 1.0)], raises=FirstStepRefused),
     "tensor_engine.latent:_cotangent": guards(_cotangent, (Along(0.0),), [(None,), (Along(1.0),)],
                                               raises=UnsupportedFirstStepError),
+    "tensor_engine.latent:_broadcast_gradient.<locals>.law": guards(_broadcast_law, (1.0,), [(0.0,)],
+                                                                    raises=UnsupportedFirstStepError),
     "tensor_engine.latent:fixed_lost": guards(_fixed_lost, (False,), [(True,)], raises=UnsupportedFirstStepError),
+    "tensor_engine.primitives.gain:Gain.updates_forward_direction": guards(_forward_direction, (False,), [(True,)],
+                                                                          raises=DerivationError),
     "tensor_engine.primitives.base:random_weight_std": guards(_constant_lerp, ("normal",), [("const",)],
                                                                raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.act:Act.first_step.<locals>.backward": guards(_act, (False, NORMAL), [(True, OWN_ONLY)],
@@ -206,6 +235,6 @@ PLANTS = {
         raises=UnsupportedFirstStepError),
     "tensor_engine.step_constants:summand_gradients": guards(_summands, (False,), [(True,)],
                                                               raises=UnsupportedFirstStepError),
-    "tensor_engine.step_constants:_compose.<locals>.sweep": guards(_sweep, (False,), [(True,)],
+    "tensor_engine.step_constants:_compose.<locals>.sweep": guards(_sweep, (4,), [(65,)],
                                                                     raises=UnsupportedFirstStepError),
 }

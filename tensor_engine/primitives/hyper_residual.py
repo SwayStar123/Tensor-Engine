@@ -277,7 +277,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return share.kept if covered else None
 
     def own_stated(self, op, assumptions=None):
-        orthogonal = () if assumptions and rules.init_write_coherent(op, assumptions) else (FORWARD_WRITE_ORTHOGONALITY,)
+        coherent = assumptions and rules.init_write_coherent(op, assumptions)
+        orthogonal = () if coherent else (FORWARD_WRITE_ORTHOGONALITY,)
         return self.assumes + orthogonal + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 
     def sum_rule(self, op, d):

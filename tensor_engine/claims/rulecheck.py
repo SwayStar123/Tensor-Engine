@@ -20,7 +20,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef"
                                  "TensorEngine.Proofs.RuleCheck.SweepConv", "TensorEngine.Proofs.RuleCheck.LangSound",
                                  "TensorEngine.Proofs.RuleCheck.WitnessGrown")
 LEAN_OPENS = ("MeasureTheory",)
-AXIOM_IMPORTS = ("TensorEngine.Generated.RuleCheckHomogeneity",)
+AXIOM_IMPORTS = ("TensorEngine.Generated.RuleCheckHomogeneity", "TensorEngine.Proofs.RuleCheck.ForwardDirection")
 
 
 def _homogeneity_certificates() -> tuple[tuple[str, str], ...]:
@@ -307,10 +307,14 @@ RULE_LANGUAGE_FORWARD_GRAPH_SOUND = Claim(
 RULE_MODEL_EVALUATE_SOUND = Claim(
     name="rule_model_evaluate_sound",
     bounds=Bounds.UPPER,
-    used_by="solve.evaluate (the whole propagation: forward scales, changes per channel, residual streams' fixed point)",
+    used_by="solve.evaluate on a graph without a forward-direction update (the whole propagation: forward scales, "
+            "changes per channel, residual streams' fixed point)",
     statement=(
         "The four-channel propagation of solve.evaluate, residual streams included (`sweep` and `evaluateStreams`). "
-        "The executable differential test includes the init-direction split through `sweepWithForwardDirection`. Run from the "
+        "Solve's run, which the differential test checks, is `sweepWithForwardDirection`: on a graph without a "
+        "forward-direction update it is this run with no init-direction change (`sweepWithForwardDirection_eq_sweep`, "
+        "`evaluate_sound_forwardDirection`); nGPT's logit scale has one, and only its four channels are credited "
+        "(`Ngpt.evaluate_forwardDirection_eq`), its `init_direction` checked differentially only. Run from the "
         "graph's inputs (scale 1, no change), when the stream iteration converges within the loop's cap (the model's "
         "default Rules.MAX_STREAM_ITERATIONS = 20; any cap: `evaluate_sound_cap`; a larger cap gives the same "
         "converged run: `evaluateStreams_fuel_mono`; the differential test passes solve.MAX_STREAM_ITERATIONS) and every rule's require_le checks hold, every tensor's computed forward exponent and change "
@@ -568,6 +572,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "deltaHyp_gain_sound", "deltaHyp_lerp_sound", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",
     "change_graph_sound_of_claims", "find_set", "sweep_grows", "evaluateStreams_grows", "evaluateStreams_fixed",
     "nodeRun_sound", "stream_value_sound", "upper_of_upperSum_le", "fold_sound", "sweep_fixed_point_sound", "evaluate_sound",
+    "zipWith_maxList_none", "deltaWithForwardDirection_none", "mapM_getElem?_map", "sweepOpWithForwardDirection_eq",
+    "sweepWithForwardDirection_eq_sweep", "iterateStreams_forwardDirection_eq", "evaluate_sound_forwardDirection",
+    "Ngpt.evaluate_forwardDirection_eq",
     "mlp2_relu_adam_sound",
     # round 6: kernel-reducible exponents, lower bounds and the norm's delta, concrete networks
     "Exp.sortAxes_eq_merge", "Exp.mem_sortAxes", "eq_pure_of_run", "pureLike_updateGains", "pureLike_propagationGain",

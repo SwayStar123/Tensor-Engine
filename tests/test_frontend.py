@@ -2053,7 +2053,8 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          init_constants=traced.graph.init_constants, multiplier=lambda operation: 3.0, dtype=torch.float64)
+                          init_constants=traced.graph.init_constants, multiplier=lambda operation: 3.0,
+                          dtype=torch.float64)
     effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     mapped = effective.square()
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5

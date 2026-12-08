@@ -77,11 +77,13 @@ NOT_CHECKS = {
 
 
 # ----- validate -------------------------------------------------------------------------------------------------------
-_WIDE_LOST = Lost((("norm", 0, 0),), np.zeros((1, 65, 4)), np.zeros((1, 65, 4)), np.zeros((1, 1)))  # 65^2 rows: unmapped
+# 65^2 rows: unmapped
+_WIDE_LOST = Lost((("norm", 0, 0),), np.zeros((1, 65, 4)), np.zeros((1, 65, 4)), np.zeros((1, 1)))
 
 
 def _one_source_back(**change):
-    """A one-source mix of 4 targets with realised weights, its backward under a normalised cotangent with ``change``."""
+    """A one-source mix of 4 targets with realised weights, its backward under a normalised cotangent with
+    ``change``."""
     op = next(op for op in hyper_residual_graph().ops if op.kind == "hyper_residual")
     sizes = {**MHC_BASE, "n": 4}
     ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], numel=lambda dims: math.prod(sizes[d.name] for d in dims))

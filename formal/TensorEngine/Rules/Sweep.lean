@@ -69,26 +69,31 @@ def iterateStreams {α : Type} (step : Streams → Option (List α × Streams)) 
 abbrev evaluateStreams (strict : Bool) (ops : List GOp) (env : List ChangeVal) :=
   iterateStreams (sweep strict ops env) env
 
+/-- `sweepOp` with the extra coefficient channel alongside the four change channels. -/
+def sweepOpWithForwardDirection (strict : Bool) (S : Streams) (st : List (ChangeVal × Option Exp) × Streams)
+    (o : GOp) : Option (List (ChangeVal × Option Exp) × Streams) := do
+  let (vals, updated) := st
+  let vs ← o.inputs.mapM (vals[·]?)
+  let xs := vs.map (·.1.1)
+  let run := deltaWithForwardDirection o.op xs (vs.map (·.1.2.1)) (vs.map (·.1.2.2.1))
+    (vs.map (·.1.2.2.2.1)) (vs.map (·.1.2.2.2.2)) (vs.map (·.2)) o.p o.ctx
+  match (forward o.op xs o.p o.ctx).run {}, run.run {} with
+  | .ok (fts, fe), .ok ((tS, tL, tP, tG, tF), de) =>
+    if strict && !(fe.requires.all (fun b => b.1.le b.2) && de.requires.all (fun b => b.1.le b.2)) then none
+    else do
+      let f ← Exp.maxList fts
+      match o.stream with
+      | none => pure (vals ++ [((f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP, Exp.maxList tG),
+          Exp.maxList tF)], updated)
+      | some s =>
+        let u := streamUpdate tS tL tP (tG ++ tF) (S.find s) (updated.find s)
+        let pv := (S.find s).getD u
+        pure (vals ++ [((f, none, none, pv.1, pv.2), none)], updated.set s u)
+  | _, _ => none
+
 /-- The executable sweep keeps the extra coefficient channel alongside the four change channels. -/
 def sweepWithForwardDirection (strict : Bool) (ops : List GOp) (env : List (ChangeVal × Option Exp))
     (S : Streams) : Option (List (ChangeVal × Option Exp) × Streams) :=
-  ops.foldlM (init := (env, S)) fun (vals, updated) o => do
-    let vs ← o.inputs.mapM (vals[·]?)
-    let xs := vs.map (·.1.1)
-    let run := deltaWithForwardDirection o.op xs (vs.map (·.1.2.1)) (vs.map (·.1.2.2.1))
-      (vs.map (·.1.2.2.2.1)) (vs.map (·.1.2.2.2.2)) (vs.map (·.2)) o.p o.ctx
-    match (forward o.op xs o.p o.ctx).run {}, run.run {} with
-    | .ok (fts, fe), .ok ((tS, tL, tP, tG, tF), de) =>
-      if strict && !(fe.requires.all (fun b => b.1.le b.2) && de.requires.all (fun b => b.1.le b.2)) then none
-      else do
-        let f ← Exp.maxList fts
-        match o.stream with
-        | none => pure (vals ++ [((f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP, Exp.maxList tG),
-            Exp.maxList tF)], updated)
-        | some s =>
-          let u := streamUpdate tS tL tP (tG ++ tF) (S.find s) (updated.find s)
-          let pv := (S.find s).getD u
-          pure (vals ++ [((f, none, none, pv.1, pv.2), none)], updated.set s u)
-    | _, _ => none
+  ops.foldlM (sweepOpWithForwardDirection strict S) (env, S)
 
 end TensorEngine.Rules

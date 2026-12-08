@@ -311,7 +311,7 @@ def _written_read(copy=0.0, *, eps=1e-12):
     return g
 
 
-def _scaled_copies():
+def _scaled_copies(eps=0.0):
     """Copies mixed by a one-iteration Sinkhorn of their norm (eps 1e-2): rows not summing to 1 make X_j = r_j x,
     collapsed by sigmoid gates of their norm and normalised at eps=0, so W_res / S_res have exactly no gain."""
     g = Graph()
@@ -319,9 +319,9 @@ def _scaled_copies():
     x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
     logits = g.bias(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), "S_res")
     X = g.mix(g.sinkhorn(logits, n, n, "B", iters=1, eps=1e-2), x, n, "mixed")
-    pre = g.act(g.bias(g.linear(g.norm(X, "xf", gain=False, eps=0.0), (n,), "W_head_pre"), "S_head_pre"), "sigmoid",
+    pre = g.act(g.bias(g.linear(g.norm(X, "xf", gain=False, eps=eps), (n,), "W_head_pre"), "S_head_pre"), "sigmoid",
                 name="head_pre")
-    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f", eps=0.0), vocab, "head"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f", eps=eps), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -343,8 +343,8 @@ GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
     "multi_stream_single_block": (lambda: multi_stream(blocks=1), BASE, {}),
-    "multi_stream_1": (lambda: multi_stream(blocks=1, streams=1), {**BASE, "n": 1}, {}),
-    "hyper_1": (lambda: conformance_graph(streams=1), {**BASE, "n": 1}, {"stream": 1}),
+    "multi_stream_1": (lambda: multi_stream(blocks=2, streams=1), {**BASE, "n": 1}, {}),
+    "hyper_1": (lambda: conformance_graph(streams=1), {**BASE, "n": 1}, {"stream": 2}),
     "gated_mix": (_gated_mix, BASE, {}),
     "gated_residual": (_gated_residual, {**BASE, "one": 1}, {}),
     "gated_residual_loud": (lambda: _gated_residual(sharp=4.0, loud=4.0), {**BASE, "one": 1}, {}),
@@ -399,6 +399,8 @@ CASES = {
     "near_copies_0.1": (lambda: _written_read(0.1), BASE, {}),
     "near_copies_0.01": (lambda: _written_read(0.01), BASE, {}),
     "scaled_copies": (_scaled_copies, BASE, {}),
+    "written_read_eps": (_written_read, BASE, {}),
+    "scaled_copies_eps": (lambda: _scaled_copies(1e-12), BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
@@ -449,11 +451,9 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
         mean, se = gains.mean(), gains.std(ddof=1) / np.sqrt(len(gains))
         step = predicted.params.get(key)
         pred = 0.0 if step is None else step.gain
-        if pred == 0.0 or key in cancellations:
+        if abs(pred) <= resolution or key in cancellations:
             if abs(pred) > resolution or abs(mean) > ZERO * total:
                 misses.append((key, pred, mean, se))
-        elif abs(pred) < resolution and abs(mean) < resolution:
-            continue
         elif not mean or abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
             misses.append((key, pred, mean, se))
     return misses

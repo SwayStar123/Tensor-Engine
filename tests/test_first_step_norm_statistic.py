@@ -5,7 +5,6 @@ and per-use factors m is read at its mean (stated with its Jensen gap), else it 
 part left for the norm before it (the projection applies once). Checked on the executed op and on the shipped first
 step, each against a mutant: the concentration step (m at its mean), the projection applied twice, an atom read at
 its mean."""
-from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -18,14 +17,18 @@ import torch.nn.functional as F
 from scipy import special
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine.assumptions import DataLaw
 from tensor_engine import step_constants, validate
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.lost import Projection
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, PopulationPath, Stat, StepRule, Unavailable, chi2_mean
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, POPULATION_CROSS_PATHS, POPULATION_GRADIENT_MSE,
+                                          POPULATION_OMITTED, PointMass, PopulationPath, Stat, StepRule, Unavailable,
+                                          chi2_mean)
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import check, hashed_seeds, predict, sampling_sds
 
@@ -488,8 +491,8 @@ def test_model_sampled_targets_cancel_the_population_gradient(monkeypatch):
     measured, (grad_sum, _, conditional_f2) = population_measure(g, SGD, batch, seq, monkeypatch, sample_targets=True)
     assert within_sampling(0, grad_sum)
     assert not within_sampling(law.rows * law.mean, grad_sum)
-    noise = replace(law, mean=0.0, mean_sd=0.0,
-                    delta=step_constants.scaled(law.delta, math.sqrt((1 - predicted.p_sq) / (1 - 1 / predicted.classes))))
+    centred = math.sqrt((1 - predicted.p_sq) / (1 - 1 / predicted.classes))
+    noise = replace(law, mean=0.0, mean_sd=0.0, delta=step_constants.scaled(law.delta, centred))
     assert within_sampling(noise.grad_f2(), conditional_f2)
     assert within_sampling(0, np.array([m.grad_f2[FINAL_GAIN] for m in measured]) - conditional_f2)
     assert not within_sampling(law.grad_f2(), conditional_f2)
@@ -539,15 +542,78 @@ def test_a_tied_head_refuses_population_gradient():
     assert predict(population_graph(), SGD, POP_BASE, POP_RATIOS, 2, 4).params[FINAL_GAIN].law.mean > 0.0
 
 
-def test_a_nonindependent_head_refuses_the_population_term(monkeypatch):
+def test_a_nonindependent_head_omits_the_population_term_and_states_it(monkeypatch):
     from tensor_engine import provenance
 
     g = population_graph()
     private = provenance.private_draw
     head = g.tensors["head"].producer
     monkeypatch.setattr(provenance, "private_draw", lambda op, prov: op is not head and private(op, prov))
-    with pytest.raises(UnsupportedFirstStepError, match=r"ln_f:.*no untied, input-independent i\.i\.d\. Gaussian head"):
-        predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
+    predicted = predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
+    (omitted,) = [s for s in predicted.stated if s.name == POPULATION_OMITTED]
+    assert "ln_f" in omitted.statement and "no untied, input-independent i.i.d. Gaussian head" in omitted.statement
+    assert predicted.params[FINAL_GAIN].law.mean == 0
+
+
+# the executed objective's feature seed is one at the base (`validate._seeded`), the predicted one absolute
+# (`objectives.at_shape`): a summed squared error has the same seed in both
+MSE_SUMMED = Objective("mse", "sum", "mean", "mean")
+BRANCH_BASE = {"vocab": 16, "d": 32}
+BRANCH_SEEDS = hashed_seeds(96, SEED_BLOCK + 3)
+BRANCH_BUDGET = {"adam": 0.15, "sgd": 0.25}
+
+
+def branch_graph(final_norm: bool, loss, zero_branch: bool = False) -> Graph:
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    branch = g.linear(g.act(g.linear(g.norm(h, "ln1"), d, "W_up"), "relu", name="r"), d, "W_down",
+                      zero_init=zero_branch)
+    h = g.add(h, branch, "res")
+    g.loss(g.linear(g.norm(h, "ln_f") if final_norm else h, vocab, "head"), loss)
+    return g
+
+
+def branch_check(g, optimizer, data, gaps=()):
+    """Every parameter's gain against the executed step at `BRANCH_SEEDS`."""
+    predicted = predict(g, optimizer, BRANCH_BASE, POP_RATIOS, 2, 4, data=data)
+    derivation = derive_for(g, optimizer, init_independent_of=("depth",))
+    measured = [measure_first_step(g, optimizer, BRANCH_BASE, POP_RATIOS, batch=2, seq=4, seed=seed, data=data,
+                                   derivation=derivation) for seed in BRANCH_SEEDS]
+    check(predicted, measured, {name for name, _ in predicted.params}, BRANCH_BUDGET[optimizer.name], gaps)
+    return predicted
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_residual_stack_without_a_final_norm_omits_ln1s_population_mean(optimizer):
+    """No final norm: the head input's energy pulls back through the residual add (fresh summands) but not through
+    the branch's linear maps, so ln1's population mean is read as zero (stated), every gain within budget."""
+    predicted = branch_check(branch_graph(False, CROSS_ENTROPY), optimizer, None)
+    (omitted,) = [s for s in predicted.stated if s.name == POPULATION_OMITTED]
+    assert "at ln1" in omitted.statement and "through linear at W_down" in omitted.statement
+    assert predicted.params["ln1", 0].law.mean == 0
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_squared_error_reads_the_final_gains_population_mean_by_stein(optimizer, monkeypatch):
+    """A squared error on a linear head: Stein's divergence 2 V gives ln_f's population mean; every gain within budget,
+    and ln_f's misses without it under Adam."""
+    data = DataLaw(gaussian_target_rms=1.0)
+    g = branch_graph(True, MSE_SUMMED)
+    predicted = branch_check(g, optimizer, data)
+    assert POPULATION_GRADIENT_MSE in predicted.stated
+    assert predicted.params[FINAL_GAIN].law.mean != 0
+    if optimizer is ADAM:
+        monkeypatch.setattr(step_constants, "population_gradient", lambda *args: 0.0)
+        branch_check(g, optimizer, data, gaps={FINAL_GAIN})
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_zero_init_residual_branch_derives_and_matches_the_executed_step(optimizer):
+    """A zero-init branch output is a zero summand of the residual add: its probe component is zero, the stream's
+    lost directions pass to the other summand, and every gain is within budget."""
+    predicted = branch_check(branch_graph(True, CROSS_ENTROPY, zero_branch=True), optimizer, None)
+    assert predicted.params["W_down", 0].gain > 0
 
 
 @pytest.mark.parametrize("underived", [None, 1, 2])
@@ -558,9 +624,10 @@ def test_population_energy_adds_fanout_contributions_and_preserves_refusals(unde
     rules = [StepRule(None, energy_scale=None if i == underived else scale)
              for i, scale in enumerate((None, 2.0, 3.0))]
     rules += [StepRule(None, input_energy_scales=(4.0, 5.0)), StepRule(None, head_variance=0.5)]
-    path = step_constants._population_paths(instances, rules, 4, 0.25, 8)[0]
+    path = step_constants._population_paths(instances, rules, 4, 0.25, 8, POPULATION_GRADIENT_MSE)[0]
     if underived is None:
-        assert path == PopulationPath(0.25 * 0.5 * (4.0 * 2.0 + 5.0 * 3.0), 8)
+        assert path == PopulationPath(0.25 * 0.5 * (4.0 * 2.0 + 5.0 * 3.0), 8,
+                                      stated=frozenset({POPULATION_GRADIENT_MSE, POPULATION_CROSS_PATHS}))
     else:
         assert path == Unavailable(f"the head input's energy pullback through map at x{underived} is underived")
 

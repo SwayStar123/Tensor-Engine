@@ -4,6 +4,7 @@
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.RuleCheck
 import TensorEngine.Generated.RuleCheckHomogeneity
+import TensorEngine.Proofs.RuleCheck.ForwardDirection
 
 namespace TensorEngine
 
@@ -189,6 +190,14 @@ namespace TensorEngine
 #print axioms Rules.fold_sound
 #print axioms Rules.sweep_fixed_point_sound
 #print axioms Rules.evaluate_sound
+#print axioms Rules.zipWith_maxList_none
+#print axioms Rules.deltaWithForwardDirection_none
+#print axioms Rules.mapM_getElem?_map
+#print axioms Rules.sweepOpWithForwardDirection_eq
+#print axioms Rules.sweepWithForwardDirection_eq_sweep
+#print axioms Rules.iterateStreams_forwardDirection_eq
+#print axioms Rules.evaluate_sound_forwardDirection
+#print axioms Rules.Ngpt.evaluate_forwardDirection_eq
 #print axioms Rules.mlp2_relu_adam_sound
 #print axioms Rules.Exp.sortAxes_eq_merge
 #print axioms Rules.Exp.mem_sortAxes

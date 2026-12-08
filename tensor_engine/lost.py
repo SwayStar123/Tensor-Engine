@@ -113,7 +113,8 @@ def mapped(lost: Lost | None, left: np.ndarray | None, right: np.ndarray | None)
 def permuted(lost: Lost, order: np.ndarray) -> Lost:
     """Apply the same permutation to the rows and their probes."""
     deficit = None if lost.deficit is None else lost.deficit[np.ix_(order, order)]
-    return replace(transformed(lost, lambda a: a[:, order] if lost.stored else a[:, order][:, :, order]), deficit=deficit)
+    moved = transformed(lost, lambda a: a[:, order] if lost.stored else a[:, order][:, :, order])
+    return replace(moved, deficit=deficit)
 
 
 def rescaled(lost: Lost, left: np.ndarray, right: np.ndarray) -> Lost:

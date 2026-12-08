@@ -70,7 +70,8 @@ MIXED_POPULATION = Stated(
 LATENT_ROUNDING = Stated(
     "latent zero gain rounding",
     "a use absent at some draws is read as zero where its gain at every draw holding it is at most sqrt(64 float64 "
-    "eps) times that draw's total absolute gain, the amplitude resolution of composed second moments")
+    "eps) times that draw's total absolute gain, the amplitude resolution of composed second moments; the rounding "
+    "depth 64 is a policy, not derived")
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
 GROUP = 8                   # per-use draws given one common draw
 CONFIDENCE = 0.95           # of a gain's t-interval over the scramblings
@@ -79,7 +80,7 @@ CONFIDENCE = 0.95           # of a gain's t-interval over the scramblings
 HALF_WIDTH = 0.075
 PILOT = 0.7                 # the pilot's target, of HALF_WIDTH: 8 scramblings estimate a spread to ~27%
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total
-PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)  # amplitude resolution of composed second moments
+PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)  # composed second moments' amplitude resolution, depth 64 a policy
 ROUNDING = 1e-9             # a composed use correlation's rounding (as `use_kernels._variance` reads a structural 0)
 RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correlation that still reads it
 
@@ -236,8 +237,10 @@ def fixed_lost(op, g: Stat, value: np.ndarray, sc: StepContext) -> Stat:
         one = np.ones((1, 1))
         cross, square = lost.row_terms(moments, one)
         deficit = (2 * cross - square).item() / len(value)
-        rounding = 8 * np.finfo(float).eps * (2 * abs(cross.item()) + abs(square.item())) / len(value)
-        if abs(moments.removed_ms - deficit) <= rounding:
+        abs_cross, abs_square = lost.row_terms(moments, one, absolute=True)
+        terms = (2 * abs_cross + abs_square).item() / len(value) + abs(moments.removed_ms)
+        # two key contractions, the row division and the comparison (as `lost.directed_bound`)
+        if rounded(abs(moments.removed_ms - deficit), terms, 2 * (1 + len(moments.keys)) + 3):
             unit = (value / norm)[:, None]
             lifted = lost.transformed(moments, lambda a: a * unit)
             return replace(g, lost=replace(lifted, deficit=deficit * len(value) * (unit @ unit.T), stored=True))
@@ -261,13 +264,18 @@ def _cotangent(op, g: Stat, size: int) -> np.ndarray:
 
 def _broadcast_gradient(op, gradient, jacobian: np.ndarray, value: np.ndarray, sc: StepContext):
     """One cotangent per stored entry per use, summing the copies with their conditioned covariance."""
+    from .primitives.base import UnsupportedFirstStepError
+
     def law(g: Stat) -> GradientLaw:
         sc.state(BROADCAST_COHERENCE)
         base = gradient(replace(g, profile=None))
         x = replace(base.x, abs_mean=base.x.rms, kurt=1.0)
         uses = sc.uses(op, x)
         # The executor's parameter Jacobian already includes the forward multiplier and the input.
-        j = jacobian / (abs(base.multiplier) * x.rms or 1.0)
+        scale = abs(base.multiplier) * x.rms
+        if not scale and np.any(jacobian):
+            raise UnsupportedFirstStepError(op.kind, op, "a nonzero parameter Jacobian at a zero multiplier or input")
+        j = jacobian / scale if scale else jacobian
         g = fixed_lost(op, g, value, sc)
         cotangent = _cotangent(op, g, len(j))
         delta = _through(g, cotangent, j, *_project_cotangent(op, cotangent, j, None))

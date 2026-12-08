@@ -117,7 +117,8 @@ def summed_share(primitive, op, derivation) -> DepthShare:
     directional = (branch.name in derivation.directional_changes
                    and not rules.init_write_coherent(op, derivation.assumptions))
     return DepthShare(stream, (branch,), each, mono_max(one_changes) if one_changes else None, init,
-                      mono_max(changes) if changes else None, reading, DIRECTIONAL_BOUND if directional else SUMMED_BOUND)
+                      mono_max(changes) if changes else None, reading,
+                      DIRECTIONAL_BOUND if directional else SUMMED_BOUND)
 
 
 def stream_blocks(self, op, graph) -> tuple[BaseCount, ...]:
@@ -518,7 +519,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import INDEPENDENT, elementwise_size, structured, summand_projections, summed
-        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_gradients, summand_scales
+        from ..step_constants import (StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_energy,
+                                      summand_gradients, summand_scales)
         if _normalized(op):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
@@ -539,7 +541,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
         along = summed(parts, elementwise_size(op, [p[0] for p in parts], sc.ctx))
         return StepRule(backward, kurt=sum_kurtosis(xs[0], branch), uses=uses, structured=True, fixed_directions=True,
-                        along=along,
+                        along=along, **summand_energy(sc, (op.inputs[:1], op.inputs[1:]), (1.0, a * a)),
                         **sum_flags([xs[0], branch], scales, sc.ctx))
 
     def limit(self, op, model, xs, layer, name):

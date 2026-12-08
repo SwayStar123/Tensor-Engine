@@ -197,7 +197,8 @@ class Expand(BaseValue, Gather, Primitive):
         sources = op.attrs["sources"]
         axes = tuple(j for j, (d, i) in enumerate(zip(op.output.dims, sources))
                      if sc.ctx.size(d) != (1 if i is None else sc.ctx.size(op.inputs[0].dims[i])))
-        axis_map = tuple((j, i) for j, i in enumerate(sources) if i is not None and not op.inputs[0].dims[i].size.powers)
+        axis_map = tuple((j, i) for j, i in enumerate(sources)
+                         if i is not None and not op.inputs[0].dims[i].size.powers)
         coherent = op.output.name in sc.coherent
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
         entries = _fixed_map(op, sc.ctx)

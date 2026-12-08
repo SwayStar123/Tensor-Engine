@@ -731,7 +731,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
             ms[kept] = 1.0 if g.profile is None else g.profile
             out = replace(g, along=along(g.along, None), shared_scale=())
-            return with_profile(out.with_lost(lost.only_if_empty(g.lost), "feature selection changes the row probes"), ms)
+            out = out.with_lost(lost.only_if_empty(g.lost), "feature selection changes the row probes")
+            return with_profile(out, ms)
         if "position_index" not in op.attrs:
             # Selection and regrouping preserve i.i.d. rows, but do not carry a fixed statistic's groups.
             return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,

@@ -78,8 +78,8 @@ def _streamed(op, xs) -> bool:
 
 def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, scale: float):
     """A weighted read of fixed rows with independent growing coordinates."""
-    from ..step_constants import (Stat, _correlation, fixed_values, has_zero_rows, inherited_atoms, product_stat, scaled,
-                                  shared_factor_of, summed_gradient, varies)
+    from ..step_constants import (Stat, _correlation, fixed_values, has_zero_rows, inherited_atoms, product_stat,
+                                  scaled, shared_factor_of, summed_gradient, varies)
     from ..use_kernels import Uses
     weights_tensor, values_tensor = operands
     over, targets = sc.ctx.numel(source_axes), sc.ctx.numel(target_axes)
@@ -157,7 +157,8 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         right = None if moments.empty else weights / math.sqrt(ms)
         in_rows = lost.mapped(moments, None, right)
         if in_rows is None:
-            raise UnsupportedFirstStepError(op.kind, op, "the weighted sum cannot map its lost directions into source rows")
+            raise UnsupportedFirstStepError(op.kind, op,
+                                            "the weighted sum cannot map its lost directions into source rows")
         sigma = cg * g.base_ms
         dw2 = lost.directed(in_rows, sigma, x2)
         size = over * targets
@@ -224,7 +225,8 @@ def _weighted_scale(sc, w, scale, core, over):
         q = nonnegative(q, terms, targets ** 2 + 2, "the weighted gradient's draw variance")
         mean = float(q.mean())
         if mean == 0:
-            raise FirstStepRefused("the weighted gradient's draws have zero variance despite its positive second moment")
+            raise FirstStepRefused("the weighted gradient's draws have zero variance despite its positive second "
+                                   "moment")
         return replace(scale, abs_mean=scale.rms * float(np.sqrt(q).mean()) / math.sqrt(mean),
                        kurt=float(np.mean(q ** 2)) / mean ** 2)
     if w.row == GAUSSIAN_ROWS and w.along.mean == 0 and w.along.cov is None:
@@ -657,7 +659,8 @@ class Mix(BaseValue, Primitive):
         summed = tuple(i + prefix for i, d in enumerate(op.output.dims) if sc.ctx.size(d) > 1) if mapped else None
         axis_map = tuple((i, i) for i in source_axes)
         value_scale = shared_factor_of(x, identical_axes(x.along, op.inputs[1].dims, sc.ctx)) if mapped else ()
-        weight_scale = shared_factor_of(w, rest_axes | identical_axes(w.along, op.inputs[0].dims, sc.ctx)) if mapped else ()
+        weight_axes = rest_axes | identical_axes(w.along, op.inputs[0].dims, sc.ctx)
+        weight_scale = shared_factor_of(w, weight_axes) if mapped else ()
         centred = not structured(x.along) and x.along.mean == 0
         uniform = _uniform(op, sc.ctx)
         value_op = op.inputs[1].producer
@@ -673,7 +676,8 @@ class Mix(BaseValue, Primitive):
             directed = lost.only_if_empty(moments) is None
             if directed_weights and directed and (not orthogonal or moments is None or moments.own_only
                                                   or moments.stored or moments.psi.shape[1:] != (1, 1)):
-                reason = g.lost_reason or ("the value-probe Gram is underived" if not orthogonal else "missing row moments")
+                reason = g.lost_reason or ("the value-probe Gram is underived" if not orthogonal
+                                           else "missing row moments")
                 raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: a gradient whose lost directions "
                                                 f"for the weighted sum are not derived ({reason})")
             if directed_weights and directed and fixed_over:
@@ -682,7 +686,8 @@ class Mix(BaseValue, Primitive):
             if directed and (not directed_weights or source_axes):
                 raise UnsupportedFirstStepError(self.kind, op, "lost directions for the weighted sum are not derived")
             shared = tuple(s.remap(rest_map, source_axes) for s in g.shared_scale) if mapped else ()
-            dw = product_stat(sc, op.inputs[0], g, x, rest, shared=shared + value_scale, summed=summed, axis_map=axis_map)
+            dw = product_stat(sc, op.inputs[0], g, x, rest, shared=shared + value_scale, summed=summed,
+                              axis_map=axis_map)
             dx = product_stat(sc, op.inputs[1], g, w, shared=shared + weight_scale)
             along = None if structured(g.along) else INDEPENDENT
             dw, dx = replace(dw, along=along), replace(dx, along=along)

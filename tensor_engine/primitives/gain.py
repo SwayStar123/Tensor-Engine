@@ -5,16 +5,17 @@ from dataclasses import replace
 
 from .. import rulelang
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, init_value_and_derivative,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
-                   multiplied_ceiling)
+                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
+                   init_value_and_derivative, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
+                   same_axes, sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient,
+                   NONNEGATIVE, multiplied_ceiling)
 
 
 def aligned(op, w):
@@ -111,6 +112,9 @@ class Gain(BaseValue, Primitive):
         drawn = unknown_value(op) is not None
         return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
     def updates_forward_direction(self, op):
+        if "fixed_coefficients" not in op.attrs:     # set by `gain` from the gain's fan-out
+            raise DerivationError(f"{op.output.name}: a gain op without `fixed_coefficients`, so whether its step only "
+                                  "rescales fixed init vectors is unknown")
         return op.attrs["fixed_coefficients"]
 
     # ----- theory --------------------------------------------------------------------------------------------------

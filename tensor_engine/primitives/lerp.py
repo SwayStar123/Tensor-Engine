@@ -14,8 +14,8 @@ from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_rms, random_weight_std,
-                   param_axes, same_axes, suffix_axes, per_entry_support, use_positions)
+from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient,
+                   weight_rms, random_weight_std, param_axes, same_axes, suffix_axes, per_entry_support, use_positions)
 
 
 # the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)

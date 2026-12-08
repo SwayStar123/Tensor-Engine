@@ -1881,7 +1881,8 @@ def test_lean_rule_model_equals_rules_py():
     assert any(re.search(r" dxs_g=\S*[^_;\-\s]", q) for q in lines if q.startswith("delta_terms ")), \
         "a delta_terms query with a prop_grown change"
     assert any(" kind=residual " in q and re.search(r" dxs_f=\S*[^_;\-\s]", q)
-               for q in lines if q.startswith("delta_terms ")), "a residual delta_terms query with an init-direction change"
+               for q in lines if q.startswith("delta_terms ")), \
+        "a residual delta_terms query with an init-direction change"
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
     for fn in ("forward", "delta", "backward"):
         for per in ("coordinate", "example"):

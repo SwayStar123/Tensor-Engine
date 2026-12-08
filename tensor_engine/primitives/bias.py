@@ -19,7 +19,8 @@ from ..index_maps import position_wise
 from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
-                   sign_symmetric_draw, stored_rms, suffix_axes, weight_gradient, weight_rms, random_weight_std, use_positions)
+                   sign_symmetric_draw, stored_rms, suffix_axes, weight_gradient, weight_rms, random_weight_std,
+                   use_positions)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 

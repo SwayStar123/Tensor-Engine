@@ -237,7 +237,6 @@ def _gated_read(offset=0.5):
     z = g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre")
     gate = g.gain(g.offset(g.act(z, "sigmoid", name="sig"), "shift", value=offset), "alpha", (n,))
     g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"), CROSS_ENTROPY)
-    g.freeze("alpha")  # this fixture measures the forward gain reading
     return g
 
 
@@ -529,7 +528,8 @@ def test_a_negative_mix_scale_preserves_the_sign_of_stored_lost_directions():
 @pytest.mark.parametrize("case", ["gated_mix_reshaped", "gated_mix_normalised"])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_gated_mix_derives_its_mix_weights_through_a_reshape_or_norm(case, name):
-    assert _misses(case, name, _predict(case, name), ("W_res", "S_res")) == []
+    """Every parameter's gain within budget of the executed step, the mix weights' (W_res, S_res) included."""
+    assert _misses(case, name, _predict(case, name)) == []
 
 
 def test_directed_moments_match_two_explicit_projections():
