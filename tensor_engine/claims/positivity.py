@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           ATTAINED_ALIGNMENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM, ATTAINED_UPDATE_ACTION,
                            CONTRACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
@@ -641,6 +642,12 @@ def _orthogonal_inputs(op, init) -> bool:
     return any(x.get(source, 1) * b.get(source, 1) == -1 for source in init.flip_sources(op))
 
 
+def _orthogonal_ends(op, init) -> bool:
+    """The lerp's ends are odd-product under some random source: E[XY] = 0 exactly, `lerp_lower`'s hypothesis."""
+    from ..provenance import odd_product  # Import cycle: provenance -> primitives -> rules -> claims -> positivity.
+    return odd_product(*(init.parity[t.name] for t in op.inputs[:2]))
+
+
 def _constant_step(op, init) -> bool:
     """The step (the op's parameter) starts at a nonzero constant."""
     return op.param is not None and init.fresh(op.param)
@@ -667,6 +674,8 @@ STRUCTURAL = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
+    **{('lerp', 'forward', 'lerp_forward', i, role): {"orthogonal ends": _orthogonal_ends}
+       for i, role in ((0, 'x0'), (1, 'sigma+x1'))},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -1396,6 +1405,61 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
                    "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0), ("propagation_split", 1))}
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
+
+# The upper_only rows of EXACT / LOWER claims, typed by premise: the engine reads them attained, so each row is
+# conditional on the Stated that names what attains it (a bound's reading is an upper bound only). A premise given as
+# a name is one the entry's primitive already states. Rows whose reason names a further clause (a flat update's rank, a
+# fractional coherence, P_eff, a depth policy, a degenerate parameter) and the routed rows (their premise is stated by
+# `rules.update_gains`, not by a primitive) stay upper_only.
+_PLAIN_UPDATE_HEADS = (
+    "a zero-init bias is exactly 0 at init; a training statement (the accumulated updates)",
+    "grown map acting on the input change, routed separately because the map and change are correlated; a training "
+    "statement (the accumulated updates)",
+    "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); a training "
+    "statement (the accumulated updates)",
+    "grown part acting on the input's change: a training statement (the accumulated updates)",
+    "own update dW x (the step acting on the layer's input): a training statement (one step's update)",
+    "grown part acting on the gradient: a training statement (the accumulated updates)")
+_QUERY_UPDATE_HEAD = "the pseudo-query's update moves the weights coherently with the sources"
+TYPED_PREMISES = (
+    (ATTAINED_UPDATE_ACTION, lambda key, reason: any(reason == f"{head}: {_PAIRING}" for head in _PLAIN_UPDATE_HEADS)),
+    (ATTAINED_ALIGNMENT, lambda key, reason: reason in (
+        "assumed alignment (activation_alignment aligned)",
+        "assumed alignment of the changed sums (activation_alignment aligned)",
+        "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently")),
+    (ATTAINED_TRAINING_GRADIENT_SUM, lambda key, reason: reason in (
+        "training-scale gradient: the backward sums are assumed aligned (gradient_scale training)",
+        "the coherent sum over copies rests on training alignment (gradient_scale training)",
+        "coherent sum over copies rests on training alignment")),
+    (NONCANCELLING_CHANGE_TERMS, lambda key, reason: reason == "product terms of a change can cancel (ties)"
+     or reason.endswith(_TIES)),
+    ("query update as a readout", lambda key, reason: reason.startswith(_QUERY_UPDATE_HEAD)),
+    (ATTAINED_SCAN_GRADIENT, lambda key, reason: reason.startswith(("erasure path: at most the write path's",
+                                                               "the write path (delta_rule_backward_key"))),
+    (ATTAINED_MEMORY_SUM, lambda key, reason: reason == (
+        "Phi(t, s) carries k_s at most at its own norm (delta_rule_contraction): the reading is attained while the "
+        "decay over the effective memory is Theta(1) (stated: effective memory)")),
+)
+
+
+def type_upper_only(entries: dict, claims: dict) -> dict:
+    """Type the upper_only rows of ``entries`` (an ATTAINS dict) whose source is an EXACT or LOWER claim of ``claims``
+    (`TYPED_PREMISES`): each becomes conditional on its premise. Returns the premises the primitive does not state (a
+    `Stated`), which READINGS charges."""
+    charged = {}
+    for key, value in list(entries.items()):
+        how, _, reason = value.partition(":")
+        if how != "upper_only" or key[2] == "passthrough" or claims[key[2]].bounds is Bounds.UPPER:
+            continue
+        premises = [premise for premise, matches in TYPED_PREMISES if matches(key, reason.strip())]
+        if len(premises) > 1:
+            raise ValueError(f"{key} typed twice: {premises}")
+        for premise in premises:
+            entries[key] = f"conditional: {key[2]} given {getattr(premise, 'name', premise)}"
+            if not isinstance(premise, str):
+                charged[key] = premise
+    return charged
+
 
 # the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input;
 # act_backward_lower pairs them for relu (P(z > 0) = 1/2) and silu only, its tanh / sigmoid clause holds for any law

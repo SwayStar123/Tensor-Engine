@@ -9,6 +9,7 @@ from tensor_engine import ADAM, Assumptions, derive_for
 from tensor_engine.bound_types import Divisors, Lowered, lower
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import InitStructure, Unattained, _in_slot
+from tensor_engine.claims.positivity import _QUERY_UPDATE_HEAD, _TIES, type_upper_only
 from tensor_engine.claims.solver_certificates import _lean_columns
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import DerivationError
@@ -44,6 +45,11 @@ def _upper(claim: str, direction: str):
     return reader.upper(CLAIMS[claim], op, direction)
 
 
+def _typed(reason: str):
+    """The premises `type_upper_only` charges for one upper_only row of an EXACT claim with this reason."""
+    return type_upper_only({("linear", "delta", "equicorrelated_sum", 0, "x0"): f"upper_only: {reason}"}, CLAIMS)
+
+
 def _witnessed(graph, scale: str):
     """What the last `witness` call of the derivation's consumer-sum statement returned (a nested check, reached only
     through its caller). Its fire is a found witness (the sum is witnessed); its clean case none."""
@@ -71,6 +77,8 @@ PLANTS = {
     "tensor_engine.claims.attainment:Unattained.upper": guards(
         _upper, ("selected_rms", "forward"), (("selected_rms", "nowhere"),), DerivationError),
     "tensor_engine.claims.attainment:_in_slot": Plant(lambda: _in_slot("in0: dx0"), lambda: _in_slot("x0")),
+    "tensor_engine.claims.positivity:type_upper_only": guards(
+        _typed, ("product terms of a change can cancel (ties)",), ((_QUERY_UPDATE_HEAD + "; " + _TIES,),)),
     "tensor_engine.claims.solver_certificates:_lean_columns": guards(
         _lean_columns, ("L", ["a", "b"]), (("L", ["a", "a"]), ("L", ["a»"])), ValueError),
     "tensor_engine.desiderata:Desideratum.__post_init__": (

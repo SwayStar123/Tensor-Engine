@@ -1048,6 +1048,61 @@ def _residual_conditions(g, zero=()):
     return {op.output.name: init.met(op) for op in g.ops if op.kind == "residual"}
 
 
+TYPED_ROWS = {      # an upper_only row of an EXACT or LOWER claim: the premise its attainment rests on
+    ("linear", "delta", "independent_update_action", 0, "factor+gain+mu+x0"): "attained update action",
+    ("attend", "delta", "equicorrelated_sum", 0, "dx0+dx1+gain"): "attained alignment",
+    ("bias", "param_activation", "broadcast_backward_sum", 0, "1"): "attained training-scale gradient sum",
+    ("depth_read", "delta", "aligned_update_action", 0, "gain+mu+x0"): "query update as a readout",
+    ("delta_rule", "backward", "delta_rule_backward_query", 0, "in_q: g+gain+x_beta+x_k+x_v"): "attained memory sum",
+    ("route", "delta", "route_weights_split", 1, "dx0+factor-x0+x1"): "change terms not anticorrelated",
+}
+
+
+@pytest.mark.parametrize("key", TYPED_ROWS, ids=lambda k: "/".join(map(str, k)))
+def test_an_exact_claims_upper_only_row_is_conditional_on_its_premise(key):
+    """The engine reads these rows attained although their reading is an upper bound: each rests on a named premise
+    (the entry's primitive states it, or READINGS charges it), not on an untyped read."""
+    how, detail = attains(*key)
+    assert how == "conditional" and detail == f"{key[2]} given {TYPED_ROWS[key]}"
+    assert CLAIMS[key[2]].bounds is not Bounds.UPPER
+
+
+def test_a_dense_mlp_charges_the_update_action_premise():
+    g = M.mlp()
+    names = {reading.name for reading in attainment.InitStructure(g, *zero_at_init(g, set())).readings()}
+    assert "attained update action" in names
+
+
+LERP_KEYS = (("lerp", "forward", "lerp_forward", 0, "x0"), ("lerp", "forward", "lerp_forward", 1, "sigma+x1"))
+
+
+def _lerp_reads(ends):
+    """How each lerp_lower row reads at the lerp of ``ends(g, x, n)`` (a builder of the two end tensors from the graph, x and the dim)."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    a, b = ends(g, g.input("x", n), n)
+    g.lerp(a, b, "y", "w")
+    op = next(o for o in g.ops if o.kind == "lerp")
+    init = attainment.InitStructure(g, *zero_at_init(g, set()))
+    return {key: attainment.gated(key, attains(*key), lambda: init.met(op))[0] for key in LERP_KEYS}
+
+
+def test_lerp_lower_needs_orthogonal_ends():
+    """`lerp_lower` reads orthogonal ends (E[XY] = 0): lerp(x, x) has equal ends, lerp(x, x + W x) a shared x, and
+    neither is attained; lerp(x, W x) is odd in the fresh W, so its ends are orthogonal (also outside a repeated
+    block), and the HDiT skip's two paths stay attained."""
+    assert set(positivity.STRUCTURAL[LERP_KEYS[0]]) == {"orthogonal ends"}
+    equal = _lerp_reads(lambda g, x, n: (x, x))
+    shared = _lerp_reads(lambda g, x, n: (x, g.add(x, g.linear(x, n, "W"), "xw")))
+    odd = _lerp_reads(lambda g, x, n: (x, g.linear(x, n, "W")))
+    assert set(equal.values()) == set(shared.values()) == {"upper_only"}
+    assert set(odd.values()) == {"lower"}
+    hourglass = M.hdit_graph()
+    init = attainment.InitStructure(hourglass, *zero_at_init(hourglass, set()))
+    skip = next(op for op in hourglass.ops if op.kind == "lerp")
+    assert {attainment.gated(key, attains(*key), lambda: init.met(skip))[0] for key in LERP_KEYS} == {"lower"}
+
+
 def test_normalized_residual_lower_matches_the_rule():
     op = next(op for op in M.deep_transformer(stream="normalized").ops if op.kind == "residual")
     assert NORMALIZED_RESIDUAL_FORWARD_LOWER.exponent() == rules.forward(op, [X, X], rules.ParamScales(SIGMA, None),

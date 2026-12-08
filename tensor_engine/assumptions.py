@@ -2108,6 +2108,25 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it")
 
+# the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on
+ATTAINED_UPDATE_ACTION = Stated(
+    "attained update action",
+    "a linear use's update (its own step, the grown part it has added, the grown part acting on the input's change or "
+    "on the gradient) acts at the scale its structure's claim reads, uniformly in N and at every step the schedule "
+    "reads. The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0), not "
+    "a constant uniform in N for the action on the layer's input, nor pairing at t >= 2 with momentum "
+    "(`momentum_late_step_no_pairing`)")
+
+ATTAINED_ALIGNMENT = Stated(
+    "attained alignment",
+    "where `activation_alignment` is aligned, the changed sums reach the coherent gain K up to a constant: training "
+    "correlates them, uniformly in N. `activation alignment` itself reads aligned as an upper bound only")
+
+ATTAINED_TRAINING_GRADIENT_SUM = Stated(
+    "attained training-scale gradient sum",
+    "at `gradient_scale` training the backward sums over copies, consumers or members add coherently, so the aligned "
+    "reading is attained up to a constant, not only an upper bound")
+
 # the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
 ATTAINED_MEMORY_SUM = Stated(
     "attained memory sum",
@@ -2234,6 +2253,13 @@ BOUNDED_PARTIAL_SUMS = Stated(
     "every partial sum of a recursively computed sum has second moment at most the whole sum's (true, in any order, "
     "when the terms' uncentered products E[x_i x_l] are nonnegative, e.g. the `rules.sum_gains` model); the computed "
     "partial sums are read as the exact ones, to first order in u K")
+
+SWAMPING_AT_RMS_VALUES = Stated(
+    "swamping read at RMS values",
+    "round-to-nearest swamping compares the result's RMS with a typical term's: the partial sums are read as reaching "
+    "the result's size (`BOUNDED_PARTIAL_SUMS` only bounds them above) and every term as its RMS. Terms with mass near "
+    "zero are absorbed earlier; smaller partial sums let terms through later. A size read from it is where absorption "
+    "of a typical term becomes possible (the `move` bound) or happens (the `stall` bound), under that reading")
 
 GAUSSIAN_ENTRIES = Stated(
     "gaussian entries",

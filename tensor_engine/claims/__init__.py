@@ -261,6 +261,8 @@ for _m in AREAS.values():
     positivity.READINGS.update(getattr(_m, "READINGS", {}))
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
+for _entries in (positivity.ATTAINS, *(getattr(_m, "ATTAINS_ENTRIES", {}) for _m in AREAS.values())):
+    positivity.READINGS.update(positivity.type_upper_only(_entries, CLAIMS))
 
 FORMAL = Path(__file__).resolve().parents[2] / "formal"
 LEAN_DIR = FORMAL / "TensorEngine"
