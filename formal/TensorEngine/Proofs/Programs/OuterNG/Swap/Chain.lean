@@ -1,5 +1,6 @@
 /- The rank-one swap chain: `swapCouple` makes ξ ~ N(0, I_n) exactly with ‖Aᵀw − Aᵀξ‖_p ≤ C·max_β‖u_β‖·n^δ
-   (`swapCouple_lp`). Cf. Fang–Koike–Su (arXiv:2609.11557, Thm 2.1, unrefereed preprint). -/
+   (`swapCouple_lp`). Prior art: the swap scheme follows Fang–Koike–Su (arXiv:2609.11557, unrefereed) and Zhai (2018);
+   the proof here is self-contained. -/
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Complete
 import TensorEngine.Proofs.Programs.OuterNG.Swap.OneDim
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Potential
@@ -230,7 +231,7 @@ private theorem swapReg_of_ne {n : ℕ} {A : Matrix (Fin n) (Fin k) ℝ} (hA : A
     swapReg A = (∑ β, A β ⬝ᵥ A β) / n ^ 2 := by
   simp [swapReg, hA, dotProduct, sq]
 
-theorem swapReg_pos {n : ℕ} (A : Matrix (Fin n) (Fin k) ℝ) : 0 < swapReg A := by
+private theorem swapReg_pos {n : ℕ} (A : Matrix (Fin n) (Fin k) ℝ) : 0 < swapReg A := by
   by_cases hA : A = 0
   · simp [swapReg, hA]
   obtain ⟨β, hβ⟩ : ∃ β, A β ≠ 0 := by
@@ -415,8 +416,7 @@ private theorem rpow_le_one_add {x a : ℝ} (hx : 0 ≤ x) (ha0 : 0 ≤ a) (ha1 
 
 /-- **Lemma AB.** One map, every p: with C = C(k, m, p, δ) uniform over n, A and the laws ν_β ∈ 𝒞(m),
     ξ = `swapCouple ν A (w, z, g)` is exactly N(0, I_n) under `swapLaw` and ‖Aᵀw − Aᵀξ‖_p ≤ C·M·n^δ for every
-    bound M ≥ max_β ‖u_β‖ on the rows. The law alone holds for any map such as (w, z, g) ↦ g; the bound is the
-    content. -/
+    bound M ≥ max_β ‖u_β‖ on the rows. -/
 theorem swapCouple_lp (k : ℕ) (m : ℕ → ℝ) {p δ : ℝ} (hp : 1 ≤ p) (hδ : 0 < δ) :
     ∃ C : ℝ, ∀ (n : ℕ) (ν : Fin n → Measure ℝ), (∀ β, Std (ν β) ∧ InClass m (ν β)) →
       ∀ (A : Matrix (Fin n) (Fin k) ℝ) (M : ℝ), (∀ β, ‖A β‖ ≤ M) →

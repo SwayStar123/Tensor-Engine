@@ -1,5 +1,4 @@
-/- ‖Y − Q(Y)‖_p ≤ C·min(1, σ^{−2(1−δ)}) for Y = σZ + w, Q = `swapMap ν σ` (`swap_displacement`). Cf. Fang–Koike–Su
-   (arXiv:2609.11557, unrefereed), Prop 2.1 at d = 1: a W_p bound, ours since the 1-D quantile map is W_p-optimal. -/
+/- ‖Y − Q(Y)‖_p ≤ C·min(1, σ^{−2(1−δ)}) for Y = σZ + w, Q = `swapMap ν σ` (`swap_displacement`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Mixture
 
 open MeasureTheory ProbabilityTheory Set Filter Topology

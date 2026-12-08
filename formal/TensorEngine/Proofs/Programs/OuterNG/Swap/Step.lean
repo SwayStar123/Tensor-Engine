@@ -1,5 +1,5 @@
 /- One Gaussian rank-one swap: for G ~ N(0, V), replacing ζ = cᵀG by Q(ζ + w) ~ N(0, σ² + 1) gives N(0, V + uuᵀ)
-   (`swapStep_law`). Cf. Zhai 2018, as cited in Fang–Koike–Su (arXiv:2609.11557, unrefereed preprint). -/
+   (`swapStep_law`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Quantile
 import TensorEngine.Proofs.TP4bLimits.NT.Kets
 

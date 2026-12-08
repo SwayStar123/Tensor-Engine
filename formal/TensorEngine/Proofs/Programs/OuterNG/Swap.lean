@@ -1,4 +1,4 @@
-/- The lemma packages of the staged-program vector rate (task 136): the swap chain, Wasserstein gluing and NG
+/- The lemma packages of the staged-program vector rate: the swap chain, Wasserstein gluing and NG
    operator-norm moments. -/
 import TensorEngine.Proofs.Programs.OuterNG.Gluing
 import TensorEngine.Proofs.Programs.OuterNG.Swap.Chain

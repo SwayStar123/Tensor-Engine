@@ -35,7 +35,7 @@ theorem gram_inv_nonneg {lam : ℝ} (hlam : 0 < lam) (u : Fin n → Fin k → �
   simpa using (gram_posDef hlam u β).inv.posSemidef.dotProduct_mulVec_nonneg v
 
 /-- Matrix determinant lemma along the chain. -/
-theorem det_gram_succ {lam : ℝ} (hlam : 0 < lam) (u : Fin n → Fin k → ℝ) (β : Fin n) :
+private theorem det_gram_succ {lam : ℝ} (hlam : 0 < lam) (u : Fin n → Fin k → ℝ) (β : Fin n) :
     (gram lam u (β + 1)).det = (gram lam u β).det * (1 + u β ⬝ᵥ (gram lam u β)⁻¹ *ᵥ u β) := by
   rw [gram_succ, vecMulVec_eq Unit,
     det_add_replicateCol_mul_replicateRow (isUnit_iff_ne_zero.2 (gram_posDef hlam u β).det_pos.ne'),
