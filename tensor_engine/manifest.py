@@ -32,7 +32,9 @@ import importlib.util
 import os
 import platform
 import sys
+import time
 import types
+import warnings
 
 from .fingerprint import Fingerprint, Unhashable, class_definition, code_digest, code_names, functions_in, generated, \
     heap_type, memo, reference, RUNTIME
@@ -201,7 +203,11 @@ def _hex(data: bytes) -> str:
     return data.hex()
 
 
-_FILES: dict[tuple, str] = memo({})     # (dev, ino, size, mtime_ns, ctime_ns) -> content digest
+# stat key -> (content digest, when it was hashed); `derivation_cache` keeps it across processes
+FILE_DIGESTS: dict[str, tuple[str, int]] = memo({})
+# a digest is reused for a file last changed this long before it was hashed (git's racy-entry rule: a write in the
+# same coarse clock tick as the hashing keeps the stat key)
+RACY_NS = 2_000_000_000
 
 
 def file_digest(path: str) -> str:
@@ -216,18 +222,18 @@ def file_digest(path: str) -> str:
         with os.scandir(path) as entries:
             listing = sorted((e.name, e.is_dir()) for e in entries)
         return hashlib.sha256(repr(listing).encode()).hexdigest()
-    key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-    found = _FILES.get(key)
-    if found is None:
-        h = hashlib.sha256()
+    key = f"{st.st_dev}:{st.st_ino}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}"
+    found = FILE_DIGESTS.get(key)
+    if found is None or st.st_ctime_ns > found[1] - RACY_NS:
+        hashed_at, h = time.time_ns(), hashlib.sha256()
         try:
             with open(path, "rb") as f:
                 while block := f.read(1 << 20):
                     h.update(block)
         except OSError as error:
             raise Unhashable(f"{path}: {error.strerror}") from error
-        found = _FILES[key] = h.hexdigest()
-    return found
+        found = FILE_DIGESTS[key] = (h.hexdigest(), hashed_at)
+    return found[0]
 
 
 def _roots() -> list[tuple[str, str]]:
@@ -378,25 +384,40 @@ def _namespaces(classes: dict[str, type], ran: set[str]) -> dict[str, tuple[dict
     return found
 
 
-def _entries(namespace: dict, names: set[str], deep: bool, ns: str) -> dict[str, tuple[str, set, dict]]:
-    """Namespace ``ns``'s entries under ``names`` -> (digest, strings, classes); not a module's submodules
-    (import-system state) or ``__builtins__``."""
+def _keys(namespace: dict, names: set[str], ns: str) -> list[str]:
+    """Namespace ``ns``'s keys under ``names``, not a module's submodules (import-system state) or `RUNTIME`'s."""
     module = None if ":" in ns else ns
+    return [key for key in sorted(namespace.keys() & names) if key not in RUNTIME and not (
+        isinstance(value := namespace[key], types.ModuleType) and module is not None
+        and value.__name__ == f"{module}.{key}")]
+
+
+def _entries(namespace: dict, keys: list[str], deep: bool, ns: str) -> dict[str, tuple[str, set, dict]]:
+    """Namespace ``ns``'s entries ``keys`` -> (digest, strings, classes)."""
     found = {}
-    for key in sorted(namespace.keys() & names):
-        value = namespace[key]
-        if key in RUNTIME or isinstance(value, types.ModuleType) and module is not None and \
-                value.__name__ == f"{module}.{key}":
-            continue
+    for key in keys:
         if deep:
-            try:
-                f = Fingerprint().add(value)
-            except Unhashable as error:
-                raise Unhashable(f"{ns}.{key}: {error}") from None
+            f = _deep(Fingerprint(), namespace[key], f"{ns}.{key}")
             found[key] = (_hex(f.digest()), f.strings, f.classes)
         else:
-            found[key] = (_shallow(value), set(), {})
+            found[key] = (_shallow(namespace[key]), set(), {})
     return found
+
+
+def _deep(f: Fingerprint, value, where: str) -> Fingerprint:
+    try:
+        return f.add(value)
+    except Unhashable as error:
+        raise Unhashable(f"{where}: {error}") from None
+
+
+def _content(namespace: dict, keys: list[str], deep: bool, ns: str) -> str:
+    """One digest of namespace ``ns``'s entries ``keys``: objects they share walked once, unlike their own digests."""
+    f = Fingerprint()
+    for key in keys:
+        f.add(key)
+        _deep(f, namespace[key], f"{ns}.{key}") if deep else f.add(_shallow(namespace[key]))
+    return _hex(f.digest())
 
 
 def _platform() -> dict[str, str]:
@@ -463,11 +484,26 @@ def _versions() -> dict[str, str]:
 def manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]) -> dict:
     """The manifest of what ``recorder`` saw, given the inputs' fingerprint and the classes the output holds (raises
     `Unhashable` where a read has no content)."""
+    with _quiet():
+        return _manifest(recorder, inputs, outputs)
+
+
+@contextlib.contextmanager
+def _quiet():
+    """Reading every namespace entry trips modules' deprecation warnings: none is the user's."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        yield
+
+
+def _manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]) -> dict:
     if recorder.broken:
         raise Unhashable(recorder.broken)
     if recorder.written.keys() & recorder.read.keys():
         raise Unhashable(f"read a file it wrote: {sorted(recorder.written.keys() & recorder.read.keys())[0]}")
-    files = dict.fromkeys(recorder.read) | dict.fromkeys(recorder.listed)
+    # a module's bytecode cache is not read for content: the code it holds is the code channel's
+    files = {path: None for path in [*recorder.read, *recorder.listed]
+             if not (path.endswith(".pyc") and os.path.basename(os.path.dirname(path)) == "__pycache__")}
     modules = _module_of_file()
     code, names, classes = {}, set(inputs.strings), dict(inputs.classes) | dict(outputs)
     # code compiled from a string run here (its compiler ran here too, so the string is a function of what is recorded)
@@ -494,7 +530,7 @@ def manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None])
     while pending:
         new = set()
         for ns, (namespace, deep) in namespaces.items():
-            for key, (value, strings, found) in _entries(namespace, pending, deep, ns).items():
+            for key, (value, strings, found) in _entries(namespace, _keys(namespace, pending, ns), deep, ns).items():
                 entries.setdefault(ns, {})[key] = value
                 new |= strings
                 classes.update(found)
@@ -512,6 +548,7 @@ def manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None])
         "names": sorted(names),
         "scanned": sorted(namespaces),
         "namespaces": entries,
+        "content": {ns: _content(namespaces[ns][0], sorted(keys), namespaces[ns][1], ns) for ns, keys in entries.items()},
         "classes": {reference(cls): _class_digest(cls) for cls in classes},
         "files": {portable(path): file_digest(path) for path in files},
         "libraries": {portable(path): library_digest(path, inode) for path, inode in mapped.items()},
@@ -549,7 +586,8 @@ def _class_digest(cls: type) -> str:
 def stale(manifest: dict) -> str | None:
     """The first recorded item that differs now (None: every one matches, a hit)."""
     try:
-        return _stale(manifest)
+        with _quiet():
+            return _stale(manifest)
     except Unhashable as error:
         return f"unhashable now: {error}"
 
@@ -563,7 +601,9 @@ def _stale(m: dict) -> str | None:
         current = os.environ.get(key)
         if (None if current is None else hashlib.sha256(current.encode()).hexdigest()) != value:
             return f"environ {key}: changed"
-    for name in m["imports"]:
+    # the modules holding recorded content, loaded as the derive found them (one it imported lazily may not be yet)
+    held = {key.split(":")[0] for key in [*m["code"], *m["classes"], *(k for k, v in m["namespaces"].items() if v)]}
+    for name in [*m["imports"], *sorted(held - sys.modules.keys())]:
         try:
             importlib.import_module(name)
         except Exception as error:
@@ -592,7 +632,7 @@ def _stale(m: dict) -> str | None:
         if ns not in namespaces:
             if ":" in ns and ns.split(":")[0] in sys.modules:
                 return f"class {ns}: gone"
-            continue        # a module not loaded now
+            continue        # a module not loaded now, none of whose entries was recorded
         namespace, deep = namespaces[ns]
         recorded = m["namespaces"].get(ns, {})
         if ":" not in ns and "__getattr__" in namespace:       # a module making names on first access (PEP 562)
@@ -602,10 +642,12 @@ def _stale(m: dict) -> str | None:
             names_now = names - (namespace.keys() - recorded.keys())
         else:
             names_now = names
-        found = {key: value for key, (value, _, _) in _entries(namespace, names_now, deep, ns).items()}
-        if found != recorded:
-            key = next(k for k in sorted(found.keys() | recorded.keys()) if found.get(k) != recorded.get(k))
-            return f"name {ns}.{key}: changed"
+        keys = _keys(namespace, names_now, ns)
+        if keys != sorted(recorded):
+            return f"name {ns}.{min(set(keys) ^ recorded.keys())}: {'made' if set(keys) - recorded.keys() else 'gone'}"
+        if keys and _content(namespace, keys, deep, ns) != m["content"][ns]:
+            found = _entries(namespace, keys, deep, ns)
+            return f"name {ns}.{next(k for k in keys if found[k][0] != recorded[k])}: changed"
     for ref, value in m["classes"].items():
         cls = _resolve_class(ref)
         if cls is None or _hex(class_definition(cls)) != value:

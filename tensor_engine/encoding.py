@@ -5,7 +5,10 @@ back-references to objects met before (the inputs' first, so a decoded derivatio
 fresh one does), classes, enum members and functions by name, and instances by the state their class declares
 (`fingerprint.instance_state`). Decoding builds only these: the one code it runs is an engine class's ``__new__`` or
 ``__setstate__`` and a ``__reduce__`` reconstructor, each resolved by name in `TYPES`: the engine's modules and the
-builtin types listed there."""
+builtin types listed there.
+
+A derive may annotate its inputs (an op's analysis attributes): `changes` records, against a `snapshot` taken
+before, the new content of each input object it changed, and `apply` replays it on a hit's inputs."""
 from __future__ import annotations
 
 import enum
@@ -13,7 +16,7 @@ import sys
 import types
 from fractions import Fraction
 
-from .fingerprint import _EMPTY, Fingerprint, atom, heap_type, instance_state, items, reference, slot_names
+from .fingerprint import _EMPTY, _MEMOS, Fingerprint, Unhashable, atom, heap_type, instance_state, items, reference, slot_names
 
 ENGINE = __name__.rsplit(".", 1)[0]
 _CONTAINER_TAGS = {tuple: b"T", list: b"L", dict: b"D", set: b"S", frozenset: b"F"}
@@ -329,3 +332,93 @@ def _scalar(tag: bytes, payload: bytes):
 def decode(data: bytes, inputs: Fingerprint):
     """The value `encode` wrote, sharing the inputs' objects (``inputs``: the same inputs' fingerprint walk)."""
     return _Reader(data, inputs).read()
+
+
+def _key(x):
+    """``x`` for comparison across a derive: a scalar by value, anything else by identity."""
+    return id(x) if atom(x, type(x)) is None else (type(x), x)
+
+
+def _contents(obj) -> tuple[str, object] | None:
+    """A mutable input object's own (kind, content), the objects it holds kept as they are; None for one held
+    immutable here (a scalar, a tuple, a memo, a class, an instance rebuilt by ``__reduce__``)."""
+    t = type(obj)
+    if id(obj) in _MEMOS:
+        return None
+    if t is dict:
+        return "dict", dict(obj)
+    if t in (list, set):
+        return t.__name__, list(obj)
+    if t in _CONTAINER_TAGS or not heap_type(t) or isinstance(obj, (type, enum.Enum)):
+        return None
+    try:
+        kind, parts = instance_state(obj, t)
+    except Unhashable:
+        return None
+    if kind == "reduce":
+        return None
+    content, _, state, slots = parts
+    base = None if type(content) not in (dict, list, set) else _contents(content)     # a mutable builtin base's
+    return "state", (dict(state), slots, base)
+
+
+def _compared(contents) -> object:
+    kind, content = contents
+    if kind == "dict":
+        return tuple((_key(k), _key(v)) for k, v in content.items())
+    if kind == "set":
+        return frozenset(map(_key, content))
+    if kind == "list":
+        return tuple(map(_key, content))
+    state, slots, base = content
+    return _compared(("dict", state)), tuple(map(_key, slots)), None if base is None else _compared(base)
+
+
+def snapshot(inputs: Fingerprint) -> dict[int, object]:
+    """The content of each mutable object the inputs' walk met, by visit index, for `changes`."""
+    found = {}
+    for i, obj in enumerate(inputs.held):
+        contents = _contents(obj)
+        if contents is not None:
+            found[i] = _compared(contents)
+    return found
+
+
+def changes(inputs: Fingerprint, before: dict[int, object]) -> list:
+    """``[(visit index, kind, new content)]`` of each input object whose content differs from ``before``."""
+    found = []
+    for i, was in before.items():
+        contents = _contents(inputs.held[i])
+        if _compared(contents) != was:
+            found.append((i, *contents))
+    return found
+
+
+def apply(inputs: Fingerprint, found: list) -> None:
+    """Replay `changes` (decoded against ``inputs``) on the inputs' objects."""
+    for i, kind, content in found:
+        obj = inputs.held[i]
+        if kind == "dict":
+            obj.clear()
+            obj.update(content)
+        elif kind == "list":
+            obj[:] = content
+        elif kind == "set":
+            obj.clear()
+            obj.update(content)
+        else:
+            state, slots, base = content
+            if hasattr(type(obj), "__setstate__"):
+                obj.__setstate__(state)
+            else:
+                obj.__dict__.clear()
+                obj.__dict__.update(state)
+            for name, value in zip(slot_names(type(obj)), slots):
+                if value is _EMPTY:
+                    if hasattr(obj, name):
+                        object.__delattr__(obj, name)
+                else:
+                    object.__setattr__(obj, name, value)
+            if base is not None:
+                obj.clear()
+                obj.extend(base[1]) if base[0] == "list" else obj.update(base[1])

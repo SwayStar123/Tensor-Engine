@@ -67,30 +67,40 @@ class Fingerprint:
 
     def __init__(self):
         self._hash = hashlib.sha256()
+        self._out = bytearray()     # tokens not yet hashed
         self.seen: dict[int, int] = {}      # id -> visit index of every object met (`encoding` reads it)
         self.held: list = []        # the objects met, in visit order (held, so no id is reused while this runs)
         self.strings: set[str] = set()
         self.classes: dict[type, None] = {}
 
     def digest(self) -> bytes:
+        self._hash.update(self._out)
+        self._out.clear()
         return self._hash.digest()
 
     def _put(self, tag: bytes, payload: bytes = b"") -> None:
-        self._hash.update(tag + len(payload).to_bytes(8, "little") + payload)
+        self._out += tag
+        self._out += len(payload).to_bytes(8, "little")
+        self._out += payload
 
     def add(self, value) -> Fingerprint:
         stack = [value]
         while stack:
             stack.extend(reversed(self._one(stack.pop())))
+            if len(self._out) > 1 << 16:
+                self._hash.update(self._out)
+                self._out.clear()
         return self
 
     def _one(self, value) -> list:
         """Write ``value``'s own tokens; return the values that follow it, in order."""
         t = type(value)
+        if t is str:
+            self.strings.add(value)
+            self._put(b"s", value.encode("utf-8", "surrogatepass"))
+            return []
         token = atom(value, t)
         if token is not None:
-            if t is str:
-                self.strings.add(value)
             self._put(*token)
             return []
         key = id(value)
@@ -272,9 +282,18 @@ def digest(value) -> bytes:
     return Fingerprint().add(value).digest()
 
 
-@functools.cache
+_CODES: dict[int, tuple[types.CodeType, bytes]] = memo({})    # by identity: equal code objects may differ in qualname
+
+
 def code_digest(code: types.CodeType) -> bytes:
     """A code object's content, nested code included, without its file name, line numbers or positions."""
+    found = _CODES.get(id(code))
+    if found is None:
+        found = _CODES[id(code)] = (code, _code_digest(code))
+    return found[1]
+
+
+def _code_digest(code: types.CodeType) -> bytes:
     h = hashlib.sha256()
     for part in (code.co_code, code.co_exceptiontable, repr((code.co_names, code.co_varnames, code.co_cellvars,
                  code.co_freevars, code.co_flags, code.co_argcount, code.co_posonlyargcount, code.co_kwonlyargcount,

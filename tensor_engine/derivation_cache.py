@@ -1,0 +1,196 @@
+"""The persistent derivation cache: a derivation is reused only when nothing it depends on changed.
+
+The key is the inputs' fingerprint (`fingerprint.Fingerprint`: the function and its bound arguments). A key holds
+several entries, one per environment that derived it, each a manifest (`manifest`) of everything the derive read; a
+hit needs one entry whose manifest matches in full. A hit replays the derive's changes to its inputs and decodes the
+stored derivation (`encoding`) sharing the caller's objects, byte for byte the derivation a fresh derive returns.
+Only a derive that returned is stored, and only after the hit path has been replayed on a decoded copy of the inputs.
+
+Off paths are stated (`warnings`, once per reason): the cache is off where `manifest.off_reason` says so or
+``TE_DERIVATION_CACHE=off``; an input or read with no content (`Unhashable`), an output outside the type table
+(`Unencodable`) or a derive that rebinds an engine global or leaves an engine ``ContextVar`` set is derived and not
+stored."""
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import hashlib
+import inspect
+import json
+import os
+import sys
+import tempfile
+import types
+import warnings
+
+from . import manifest as recorded
+from .encoding import Unencodable, apply, changes, decode, encode, snapshot
+from .fingerprint import _MEMOS, Fingerprint, Unhashable, reference
+
+ENGINE = __name__.rsplit(".", 1)[0]
+_MAGIC = b"tensor-engine derivation 1\n"
+_STATED: set[str] = set()
+
+
+def location() -> str | None:
+    """The local store's directory (``TE_DERIVATION_CACHE``: a path, or ``off``); None when off."""
+    chosen = os.environ.get("TE_DERIVATION_CACHE", "")
+    if chosen == "off":
+        return None
+    if chosen:
+        return os.path.abspath(chosen)
+    home = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(home, "tensor-engine", "derivations")
+
+
+def _state(reason: str) -> str:
+    if reason not in _STATED:
+        _STATED.add(reason)
+        warnings.warn(f"derivation cache: {reason}", RuntimeWarning, stacklevel=4)
+    return reason
+
+
+class Store:
+    """Entries on disk: ``<root>/<key>/<entry digest>``, each a header (JSON: manifest, digests, sizes) and two
+    encodings (the inputs' changes, the derivation)."""
+
+    def __init__(self, root: str):
+        self.root = root
+
+    @contextlib.contextmanager
+    def digests(self):
+        """`manifest.FILE_DIGESTS` loaded from and saved to the store (merged with other processes' writes)."""
+        path = os.path.join(self.root, "file digests.json")
+        known = len(recorded.FILE_DIGESTS)
+        recorded.FILE_DIGESTS.update({k: tuple(v) for k, v in self._json(path).items()} | recorded.FILE_DIGESTS)
+        try:
+            yield
+        finally:
+            if len(recorded.FILE_DIGESTS) != known:
+                self._write(path, json.dumps(self._json(path) | recorded.FILE_DIGESTS).encode())
+
+    @staticmethod
+    def _json(path: str) -> dict:
+        try:
+            with open(path, "rb") as f:
+                return json.loads(f.read())
+        except FileNotFoundError:
+            return {}
+
+    def _write(self, path: str, data: bytes) -> None:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+
+    def entries(self, key: str):
+        folder = os.path.join(self.root, key)
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            with open(os.path.join(folder, name), "rb") as f:
+                data = f.read()
+            if hashlib.sha256(data).hexdigest() != name or not data.startswith(_MAGIC):
+                raise RuntimeError(f"derivation cache: entry {folder}/{name} is corrupt")
+            body = data[len(_MAGIC):]
+            size = int.from_bytes(body[:8], "little")
+            header = json.loads(body[8:8 + size])
+            rest = body[8 + size:]
+            yield header, rest[:header["patch"]], rest[header["patch"]:]
+
+    def put(self, key: str, header: dict, patch: bytes, output: bytes) -> None:
+        head = json.dumps(header | {"patch": len(patch)}, sort_keys=True).encode()
+        data = _MAGIC + len(head).to_bytes(8, "little") + head + patch + output
+        self._write(os.path.join(self.root, key, hashlib.sha256(data).hexdigest()), data)
+
+
+def _globals() -> dict:
+    """Each engine module's and engine class's bindings, and each engine ``ContextVar``'s value (a memo it holds
+    left out), by identity."""
+    found = {}
+    for name, module in list(sys.modules.items()):
+        if name.split(".")[0] != ENGINE or not isinstance(module, types.ModuleType):
+            continue
+        for key, value in list(vars(module).items()):
+            found[f"{name}.{key}"] = id(value)
+            if type(value) is contextvars.ContextVar and id(held := value.get(None)) not in _MEMOS:
+                found[f"{name}.{key}()"] = id(held)
+            elif isinstance(value, type) and value.__module__ == name:
+                found.update((f"{name}.{key}.{k}", id(v)) for k, v in list(vars(value).items()))
+    return found
+
+
+def call(function, *args, **kwargs):
+    """``function(*args, **kwargs)`` (an engine derive), through the cache; see the module docstring."""
+    return run(function, *args, **kwargs)[0]
+
+
+def run(function, *args, **kwargs) -> tuple[object, str]:
+    """`call`'s result and what the cache did: ``hit``, ``stored`` (after the misses it names), or why it was off or
+    stored nothing (also stated as a warning)."""
+    root = location()
+    reason = recorded.off_reason() if root is not None else "TE_DERIVATION_CACHE=off"
+    if reason is not None:
+        return function(*args, **kwargs), _state(f"off: {reason}")
+    bound = inspect.signature(function).bind(*args, **kwargs)
+    bound.apply_defaults()
+    inputs = (reference(function), tuple(bound.arguments.items()))
+    try:
+        pre = Fingerprint().add(inputs)
+    except Unhashable as error:
+        return function(*args, **kwargs), _state(f"not cached, the inputs have no content: {error}")
+    store = Store(root)
+    with store.digests():
+        return _run(store, inputs, pre, function, args, kwargs)
+
+
+def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, kwargs: dict) -> tuple[object, str]:
+    key, missed = pre.digest().hex(), []
+    for header, patch, output in store.entries(key):
+        if (stale := recorded.stale(header["manifest"])) is None:
+            return _replay(inputs, pre, header, patch, output), "hit"
+        missed.append(stale)
+    try:
+        before, pristine = snapshot(pre), encode(inputs, Fingerprint())
+    except Unencodable as error:
+        return function(*args, **kwargs), _state(f"not stored, the inputs are outside the type table: {error}")
+    bindings = _globals()
+    with recorded.recording() as recorder:
+        result = function(*args, **kwargs)
+    try:
+        header, patch, output = _entry(recorder, inputs, pre, before, pristine, bindings, result)
+    except (Unhashable, Unencodable) as error:
+        return result, _state(f"not stored: {error}")
+    store.put(key, header, patch, output)
+    return result, "stored" + "".join(f"; missed: {m}" for m in missed)
+
+
+def _entry(recorder, inputs, pre: Fingerprint, before: dict, pristine: bytes, bindings: dict, result):
+    """The stored form of a derive that returned ``result``, after replaying its hit on a decoded copy."""
+    moved = sorted(k for k, v in _globals().items() if bindings.get(k, v) != v)
+    if moved:
+        raise Unhashable(f"the derive rebound an engine global or left a ContextVar set: {moved[0]}")
+    post = Fingerprint().add(inputs)
+    patch = encode(changes(pre, before), pre)
+    output = encode(result, post)
+    m = recorded.manifest(recorder, post, Fingerprint().add(result).classes)
+    header = {"manifest": m, "inputs": post.digest().hex()}
+    copy = decode(pristine, Fingerprint())
+    walked = Fingerprint().add(copy)
+    if walked.digest() != pre.digest() or _replay(copy, walked, header, patch, output, check=output) is None:
+        raise Unencodable("a decoded copy of the inputs does not replay the derive")
+    return header, patch, output
+
+
+def _replay(inputs, pre: Fingerprint, header: dict, patch: bytes, output: bytes, check: bytes | None = None):
+    """A hit: the inputs changed as the derive changed them, and the derivation decoded against them. With ``check``
+    (the derivation's encoding), None unless the replay re-encodes to it."""
+    apply(pre, decode(patch, pre))
+    post = Fingerprint().add(inputs)
+    if post.digest().hex() != header["inputs"]:
+        if check is not None:
+            return None
+        raise RuntimeError("derivation cache: a stored derive's changes to its inputs did not replay")
+    result = decode(output, post)
+    if check is not None and encode(result, post) != check:
+        return None
+    return result
