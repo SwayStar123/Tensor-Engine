@@ -7,6 +7,7 @@ say.
     the claim (no literal of its own). These need the rule routing reported with the claims (rules.py importing and
     using the claims) and fail until it is integrated.
 """
+from dataclasses import replace
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.attend import attend
@@ -64,7 +65,7 @@ def _op(graph, kind):
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 def _block(self_contract: bool = False) -> Graph:

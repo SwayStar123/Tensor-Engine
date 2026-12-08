@@ -4,6 +4,7 @@ Per claim: (a) the claim's exponent equals what the current rule computes; (b) c
 changes the rule's output (tests marked ``needs rule integration`` fail until the rule is routed through the
 claim: the rule must read ``rules.<CLAIM_NAME>``; see the integration snippets in the worker report).
 """
+from dataclasses import replace
 from fractions import Fraction
 
 from tensor_engine import Graph, Mono, rules
@@ -19,7 +20,7 @@ A = rules.Assumptions()
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 def _l2_graph():
