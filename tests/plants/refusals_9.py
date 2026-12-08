@@ -12,6 +12,7 @@ from unittest import mock
 
 import numpy as np
 import torch
+from scipy.special import stdtrit
 from torch import nn
 
 from tensor_engine import (ADAM, SGD, Coherence, Mono, bounds, calculus, depth_law, derive_for, desiderata, latent,
@@ -36,7 +37,8 @@ from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act, input_regime
-from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
+from tensor_engine.primitives.base import (GatedStatistic, UndeclaredSums, UnsupportedFirstStepError,
+                                           forward_accumulation)
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_deviation
 from tensor_engine.primitives.linear import Linear
@@ -204,9 +206,9 @@ SEEDED = {
 FEW = {"REPLICAS": 2, "POINTS": 1, "MAX_POINTS": 1, "GROUP": 4}    # a few draw groups: a cheap quadrature
 
 
-def _few(case: str = "written_whole", optimizer: str = "sgd", half_width: float = 100.0):
-    """`_predict` on a few of the latent's draw groups (2 scramblings: a t-interval of 1 degree of freedom, 12.7 standard
-    errors wide), its errors judged against ``half_width``."""
+def _few(case: str = "written_whole", optimizer: str = "sgd", half_width: float = stdtrit(1, 0.975)):
+    """`_predict` on a few of the latent's draw groups (2 scramblings: an interval of t_1 standard errors, which a
+    relative standard error up to 1 keeps within the default ``half_width``)."""
     with mock.patch.multiple(latent, **FEW, HALF_WIDTH=half_width):
         return _predict(case, optimizer)
 
@@ -394,9 +396,8 @@ def _pool_builder(overlap: bool, out: bool):
 
 POOL = {
     "tensor_engine.primitives.pool:Pool.pool": guards(_pool_builder, (True, True), [(True, False), (False, True)]),
-    "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",),
-                                                                      ("values",)],
-                                                       raises=FrontendError),
+    "tensor_engine.primitives.pool:Pool.trace": guards(
+        _trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",), ("values",)], raises=FrontendError),
     "tensor_engine.primitives.pool:Pool.first_step": _against(
         _pool_step, (lambda: _pooled(pool_graph(bias=True, random_bias=True)), UnsupportedFirstStepError),
         (lambda: _pooled(seq=2), UnsupportedFirstStepError),

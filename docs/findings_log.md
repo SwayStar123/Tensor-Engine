@@ -8,12 +8,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 The integrand at a draw is the whole composition, known only at points: with no regularity bound no quadrature of it is
 certified at any dimension (Bakhvalov), and interval evaluation of every op on the path does not exist yet.
 - **Exact now:** the uses' conditional independence. Each conditional expectation reads every draw, weighted by its
-  Gaussian density given the common draw (balance heuristic, `latent.conditional`): ~60 effective draws of 64 at
-  rho = 1/64 for a 4-entry source (~49 for 24 entries) against the group's 8 before; the group's own 8 at rho = 0.9,
-  rho = 1, or a rho varying with call site or draw. At rho = 1/64 the group-only root, even jackknifed, lay 5.3
-  half-widths off its closed form on a heavy-tailed energy; the weighted reading is within 0.1.
+  Gaussian density given the common draw (balance heuristic, `latent.conditional`). Effective draws 1 / sum w^2 of a
+  replica's 512 (64 groups of 8), at rho 1/64 / 0.3 / 0.9: ~500 / ~400 / ~150 for 1 entry, ~480 / ~200 / ~13 for 4
+  entries, ~360 / ~14 / 8 for 24 entries; the group's own 8 at rho = 1 or a rho varying with call site. The variance
+  of a weighted mean, q sigma^2, is exact for i.i.d. draws only: balance-pooled draws of other groups make it
+  approximate. At rho = 1/64 the group-only root, even jackknifed, misses its closed form on a heavy-tailed energy
+  (the closed-form test's control); the weighted reading holds it.
 - **Sampled:** the integral over the common draws, by RQMC; its error a 95% t-interval over 8 scramblings (refused above
-  `HALF_WIDTH`), not the 3% standard-error policy.
+  `HALF_WIDTH` = 7.5%), replacing the 3% standard-error policy. That loosens it: the old policy's interval was
+  2.36 x 3% = 7.08%; 7.5% is half the 15% sign-gain budget, the stated reason, not a derived value.
 
 ## 2026-12-07 — The init decay radius read a radius below the step
 

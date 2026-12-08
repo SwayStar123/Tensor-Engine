@@ -40,10 +40,12 @@ LATENT_QUADRATURE = Stated(
     "per-use draws sharing a common draw; the composition at a draw has no derived regularity bound, so no quadrature "
     "of it is certified. Its error is a 95% t-interval (t_7) over 8 independent scramblings fresh after a pilot set "
     "the points (refused above `HALF_WIDTH`, a policy of half the 15% sign-gain budget), valid as the scramblings' "
-    "estimates are near normal; the gains and conditional readings are smooth functions of means, the root's O(1 / "
-    "n) bias removed by a weighted jackknife and its O(1 / n^2) rest, like the other readings' ratio bias, not in "
-    "the interval (n the conditional weights' effective draws 1 / sum w^2: 8 to 60 on the tested graphs, the group's 8 "
-    "where a source's shared part varies with its call site or draw). Factors "
+    "gains are near normal (not checked). A conditional reading is a weighted mean of draws, its variance q sigma^2 "
+    "(q = sum w^2) exact for i.i.d. draws and approximate for balance-pooled draws of other groups; the root, "
+    "nonlinear in the means (a Gamma match with clipped branches), has its O(1 / n) bias removed by a weighted "
+    "jackknife and its rest, like the other readings' ratio bias, outside the interval (n = 1 / q draws: 8 to 500 of "
+    "a replica's 512 for sources of 1 to 24 entries at rho 1/64 to 0.9, the group's 8 where a source's shared part "
+    "varies with its call site). Factors "
     "whose entries are one-signed and nonvanishing with at most exponential decay toward 0 (`Primitive.noncancelling`) "
     "keep the conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
     "across-sequence use correlation, the within-sequence excess read as per-use (unbounded approximation); a value's "
@@ -357,16 +359,15 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
     rho)) per source entry (rho = 1: c_g(j) = c_i only); its chi^2 scales do not depend on c. Weighed by the balance
     heuristic p_i(j) / sum_l p_l(j), the draws of every group give an unbiased conditional expectation (Veach's
     multiple importance sampling), normalised per row exact on constants. rho = 0 pools every draw alike; rho = 1, or
-    a rho differing between call sites or draws (no one shift of u_j reproduces every site's normals), reads each
-    group's own, i.i.d. given c."""
+    a rho differing between call sites (None in `Latent.shared`: no one shift of u_j reproduces every site's normals),
+    reads each group's own, i.i.d. given c."""
     if len(latents) % GROUP:
         raise ValueError(f"{len(latents)} draws: not whole groups of {GROUP}")
     first = latents[0]
     kappa = np.zeros(first.size)
     starts = list(first.sources.values())
     for iid, start, end in zip(first.sources, starts, starts[1:] + [first.size]):
-        rhos = [d.shared[iid] for d in latents]
-        rho = None if None in rhos or max(rhos) - min(rhos) > ROUNDING else rhos[0]
+        rho = first.shared[iid]     # one record for every draw of a latent (`_drawn`)
         kappa[start:end] = math.inf if rho is None or rho == 1.0 else math.sqrt(rho / (1.0 - rho))
     groups = len(latents) // GROUP
     common = np.array([latents[i * GROUP].common for i in range(groups)])
@@ -429,7 +430,7 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
         return float(np.mean([f(c) for c in draws]))
 
     # each use's step at every draw, weighted by its gradient energy there, for the function-space readings
-    entries = {key: replace(held[0], law=laws[key], draws=tuple(zip(_weights([e.law for e in held]), held)),
+    entries = {key: replace(held[0], law=laws[key], draws=tuple(zip(_energy_shares([e.law for e in held]), held)),
                             **{f: float(np.mean([getattr(e, f) for e in held]))
                                for f in ("jacobian", "share", "logit_moment")})
                for key, held in _entries(draws).items()}
@@ -456,7 +457,7 @@ def _entries(draws) -> dict:
     return {key: [c.entries[key] for c in draws] for key in keys}
 
 
-def _weights(laws: Sequence[GradientLaw]) -> np.ndarray:
+def _energy_shares(laws: Sequence[GradientLaw]) -> np.ndarray:
     """Each draw's share of the gradient energy E ||G||_F^2 (alike where every draw's is 0: nothing to weigh)."""
     energy = np.array([law.grad_f2() for law in laws])
     return energy / energy.sum() if energy.any() else np.full(len(laws), 1.0 / len(laws))
@@ -497,8 +498,9 @@ def mixed_law(laws: Sequence[GradientLaw], weights: np.ndarray) -> GradientLaw:
     conditional expectation given each common draw c. A dense input's uses given c: i.i.d. energies of mean m, their
     coherent excess (K_eff - K at each draw) at the amplitude product E[s|c]^2 (`_amplitude_square`), so E ||G||_F^2
     carries K m + excess and E|G_ij| is sqrt(2/pi) E_c E[sqrt(S) | c] (`_root`); one use or a lookup's columns, the
-    draws' mean. The coherence's ratios and the input correlation are the draws' weighted by their gradient energy (`_blend`, `_weights`): exact for what
-    reads them linearly; the function-space readings average over the draws themselves (`ParamStep.drawn`)."""
+    draws' mean. The coherence's ratios and the input correlation are the draws' weighted by their gradient energy
+    (`_blend`, `_energy_shares`): exact for what reads them linearly; the function-space readings average over the
+    draws themselves (`ParamStep.drawn`)."""
     first = laws[0]
 
     def structure(law):
@@ -560,7 +562,7 @@ def mixed_law(laws: Sequence[GradientLaw], weights: np.ndarray) -> GradientLaw:
                     for c, (col, root_c) in enumerate(zip(first.columns, roots)))
     population = mean(lambda law: law.mean)
     spread = mean(lambda law: law.mean_sd ** 2 + law.mean ** 2) - population ** 2
-    shares = _weights(laws)
+    shares = _energy_shares(laws)
     coherence = None if first.coherence is None else Coherence(**{
         f.name: _blend([getattr(law.coherence, f.name) for law in laws], shares) for f in fields(Coherence)
         if f.name not in ("effective_uses", "batch", "rounded")}, effective_uses=effective / first.copies,
@@ -570,7 +572,7 @@ def mixed_law(laws: Sequence[GradientLaw], weights: np.ndarray) -> GradientLaw:
 
 
 def _blend(values: Sequence, weights: np.ndarray):
-    """The draws' ``values`` (numbers, arrays, `Uses`, `Block`, `Template`) averaged with ``weights``, field by field."""
+    """The draws' ``values`` (numbers, arrays, `Uses`, `Block`, `Template`) averaged with ``weights``, by field."""
     if all(v is None for v in values):
         return None
     if any(v is None for v in values):
@@ -589,8 +591,8 @@ def _blend(values: Sequence, weights: np.ndarray):
 def _amplitude_square(mean: np.ndarray, energy: np.ndarray, q: np.ndarray) -> np.ndarray:
     """E[s|c]^2 from the conditional means of the amplitude s and the energy s^2 under weights of square sum q: the
     mean's square less its variance q (energy - mean^2) / (1 - q), energy - mean^2 clipped at its rounding below 0
-    (for equal weights the mean product of two distinct draws, unbiased); a reading of one draw (q = 1: rho near 1, no
-    per-use spread to read) its square."""
+    (for equal weights the mean product of two distinct draws, unbiased); a reading of one draw (q = 1, a weight
+    underflowing the others') has no per-use spread to read: its square."""
     spread = np.maximum(energy - mean ** 2, 0.0)
     return mean ** 2 - np.where(q < 1.0, q * spread / np.where(q < 1.0, 1.0 - q, 1.0), 0.0)
 
@@ -618,12 +620,12 @@ def _gamma_root(k: float, m: np.ndarray, fourth: np.ndarray, coherent: np.ndarra
 
 
 def _root(weights: np.ndarray, energy: np.ndarray, fourth: np.ndarray, excess: np.ndarray, k: float) -> float:
-    """E_c E[sqrt(S) | c] from the draws' energies, fourth moments (draws x rows) and K_eff - K (``excess``), each
-    common draw's reading (`_gamma_root` of the ``weights``' conditional means) less its weighted jackknife bias
-    sum_j c_j (theta_-j - theta): theta_-j deletes draw j (the others' weights renormalised), c_j = kappa (1 - w_j)
-    cancels the linear term exactly, and kappa = q / sum_j w_j^2 (1 - 2 w_j + q) / (1 - w_j) (q = sum_j w_j^2)
-    matches the delta method's bias q theta'' var / 2 in expectation for i.i.d. draws (balance-weighted draws of
-    several groups are so only approximately); for equal weights the standard jackknife (c_j = (n - 1) / n)."""
+    """E_c E[sqrt(S) | c] from the draws' energies, fourth moments (draws x rows) and K_eff - K (``excess``): each
+    common draw's `_gamma_root` of the ``weights``' conditional means, less its weighted jackknife bias sum_j c_j
+    (theta_-j - theta) (theta_-j: draw j deleted, the others' weights renormalised). c_j = kappa (1 - w_j) cancels
+    the linear term, and kappa = q / sum_j w_j^2 (1 - 2 w_j + q) / (1 - w_j) (q = sum_j w_j^2) matches the delta
+    method's bias q theta'' var / 2 for i.i.d. draws, only approximately for balance-pooled draws of other groups;
+    equal weights give the standard jackknife (c_j = (n - 1) / n)."""
     values = np.stack([energy, fourth, excess[:, None] * energy, np.sqrt(energy)])     # read x draws x rows
 
     def theta(sums, q):

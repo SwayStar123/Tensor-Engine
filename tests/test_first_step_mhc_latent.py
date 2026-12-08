@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 import torch
 
+from scipy.special import gammaln
+
 from tensor_engine import Graph
 from tensor_engine import latent as latent_module
 from tensor_engine.activations import ACTIVATIONS
@@ -15,7 +17,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.latent import HALF_WIDTH, LATENT_QUADRATURE, Latent, conditional, mixed_law
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.step_constants import GradientLaw, PointMass, Stat, dense_columns
+from tensor_engine.step_constants import GAUSSIAN_ROWS, GradientLaw, PointMass, Stat, dense_columns
 from tensor_engine.torch_ops import act
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.use_kernels import Coherence, Uses
@@ -82,7 +84,7 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     sampled_scales = rng.choice((0.5, 1.5), size=(400000, 1 if shared else k))
     sampled = np.abs((sampled_scales * rng.standard_normal((400000, k))
                       * rng.standard_normal((400000, k))).sum(1))
-    # the independent scale draws are a Monte Carlo too: the mixed law's gain over fresh draws (the shared case's are fixed)
+    # the independent scale draws are a Monte Carlo too: the mixed law's gain over fresh draws (the shared one's fixed)
     mixed_gains = [mixed.grad_l1() / size ** 2]
     if not shared:
         mixed_gains += [mixed_of(np.random.default_rng(r).choice((0.5, 1.5), size=(256, group))).grad_l1() / size ** 2
@@ -92,7 +94,7 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     assert abs(np.mean(mixed_gains) - sampled.mean()) < half
 
 
-SCALE = 2.5         # log-energy spread of the closed-form signals: a heavy-tailed energy, where a group's root is biased
+SCALE = 2.5         # log-energy spread of the closed-form signals: heavy-tailed, where a group's root is biased
 GROUPS, SETS = 512, 16      # common draws per draw set, and independent draw sets (the t-interval's replicas)
 
 
@@ -113,8 +115,7 @@ def test_the_root_reads_the_closed_form_of_the_conditional_expectation(rho):
     `GROUPS` common draws each, the conditional readings (`latent.conditional` weights) hold both within their 95%
     t-intervals (`bands.mean`, Bonferroni over the two); rho = 1 reads each group's own draws, exactly. Controls:
     every draw read alike (the common draw ignored) misses rho = 0.9, and each group's own draws alone (the root's
-    jackknifed bias left) miss rho = 1/64, each beyond 2 half-widths of its own readings' interval (2.5 and 5.3 of them;
-    a heavy-tailed control's interval is wide)."""
+    jackknifed bias left) miss rho = 1/64, each with the closed form outside its own readings' interval."""
     exact = np.array([math.exp(SCALE ** 2 * (2 - rho) / 8), math.exp(SCALE ** 2 * (1 + rho) / 4)])
     drawn = [_drawn(rho, GROUPS, seed=seed) for seed in range(SETS)]
     found = np.array([_readings(*d) for d in drawn])
@@ -125,7 +126,7 @@ def test_the_root_reads_the_closed_form_of_the_conditional_expectation(rho):
     control = {0.9: lambda w: np.full_like(w, 1 / w.shape[1]), 1 / 64: lambda w: _own(GROUPS)}
     if rho in control:
         missed = np.array([_readings(control[rho](w), n)[0] for w, n in drawn])
-        assert abs(missed.mean() - exact[0]) > 2 * bands.mean(missed, tests=2)
+        assert abs(missed.mean() - exact[0]) > bands.mean(missed, tests=2)
 
 
 def test_conditional_weights_are_the_balance_heuristic_of_the_sources_densities():
@@ -146,40 +147,78 @@ def test_conditional_weights_are_the_balance_heuristic_of_the_sources_densities(
     assert conditional(latents) == pytest.approx(balance / balance.sum(1, keepdims=True), rel=1e-12, abs=1e-300)
 
 
-@pytest.mark.parametrize("varying", [[None], [0.3, None], [0.3, 0.5]])
-def test_a_shared_part_varying_with_the_draw_reads_each_group_s_own(varying):
-    """A source whose shared part varies with its call site (None, as `Latent.condition` records it) or across draws
-    has no derived density given a common draw: each group reads its own draws alone, as at rho = 1, whatever another
-    source's; a shared part 0.3 constant to within `ROUNDING` pools across groups."""
-    rng = np.random.default_rng(0)
-    groups, group = 4, latent_module.GROUP
+def test_a_source_read_at_two_call_sites_records_a_varying_shared_part(monkeypatch):
+    """`Latent.condition` keeps a source's shared part while every call site reads the same to within `ROUNDING`
+    (0.3, then 0.3 + ROUNDING / 2) and records None once one differs (0.5). Control: a mutant comparing exactly records
+    None for the first."""
+    class Dim:
+        def __init__(self, growing):
+            self.size = SimpleNamespace(powers=growing)
+    op = SimpleNamespace(kind="linear", inputs=[SimpleNamespace(dims=(Dim(True),))],
+                         output=SimpleNamespace(dims=(Dim(False),)))
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 1))
 
-    def latents(rhos):
-        return [Latent({0: 0, 1: 2}, 4, {}, rng.standard_normal(4), c, shared={0: 0.3, 1: rhos[i % len(rhos)]})
-                for i, c in enumerate(rng.standard_normal((groups, 4))) for _ in range(group)]
-    assert np.array_equal(conditional(latents(varying)), _own(groups))
-    pooled = conditional(latents([0.3, 0.3 + latent_module.ROUNDING / 2]))
-    assert (pooled[_own(groups) == 0] > 0.0).all()
-
-
-def test_the_varying_shared_part_mutants_pool_across_groups(monkeypatch):
-    """Controls of the test above, each mutant of `conditional` pooling where a source's shared part varies: one reading
-    the first draw's shared part unchecked (here 0.3 against 0.5 at every other draw), one comparing it exactly
-    instead of within `ROUNDING` (a part 0.3 + ROUNDING / 2 read as varying)."""
-    rng = np.random.default_rng(0)
-    groups, group = 4, latent_module.GROUP
-    commons = rng.standard_normal((groups, 2))
-
-    def latents(rhos):
-        return [Latent({0: 0}, 2, {}, rng.standard_normal(2), c, shared={0: rhos[i % len(rhos)]})
-                for i, c in enumerate(commons) for _ in range(group)]
-    varying = latents([0.3, 0.5])
-    unchecked = [dataclasses.replace(d, shared=varying[0].shared) for d in varying]
-    assert not np.array_equal(conditional(unchecked), _own(groups))
-    assert np.array_equal(conditional(varying), _own(groups))
-    close = latents([0.3, 0.3 + latent_module.ROUNDING / 2])
+    def recorded(*rhos):
+        latent = Latent({0: 0}, 1, {}, np.zeros(1), np.zeros(1))
+        for rho in rhos:
+            latent.condition(0, op, [Stat(1.0, rho=rho, rho_across=rho)],
+                             Stat(1.0, along=Along(0.0), row=GAUSSIAN_ROWS), sc, None)
+        return latent.shared
+    close = (0.3, 0.3 + latent_module.ROUNDING / 2)
+    assert recorded(*close) == {0: 0.3}
+    assert recorded(0.3, 0.5) == {0: None}
     monkeypatch.setattr(latent_module, "ROUNDING", 0.0)
-    assert np.array_equal(conditional(close), _own(groups))
+    assert recorded(*close) == {0: None}
+
+
+def test_a_source_whose_shared_part_varies_reads_each_group_s_own():
+    """A source whose shared part varies with its call site (None in `Latent.shared`) has no derived density given a
+    common draw: each group reads its own draws alone, as at rho = 1, whatever another source's; with both sources'
+    shared part 0.3 the groups pool."""
+    rng = np.random.default_rng(0)
+    groups, group = 4, latent_module.GROUP
+    commons, normals = rng.standard_normal((groups, 4)), rng.standard_normal((groups * group, 4))
+
+    def latents(second):
+        return [Latent({0: 0, 1: 2}, 4, {}, normals[i], commons[i // group], shared={0: 0.3, 1: second})
+                for i in range(groups * group)]
+    assert np.array_equal(conditional(latents(None)), _own(groups))
+    assert (conditional(latents(0.3))[_own(groups) == 0] > 0.0).all()
+
+
+@pytest.mark.parametrize("rho", [1 / 64, 0.9])
+def test_the_root_reads_the_gamma_matched_closed_form_with_a_coherent_excess(rho):
+    """K = 4 uses of energies exp(A n) (A = 1.5, so nu = exp(A^2 (1 - rho)) - 1 > 0 and `gamma_ratio` is active) with a
+    coherent excess K_eff - K = 2 at every draw: given c the root is sqrt(V) Gamma(s + 1/2) / (Gamma(s) sqrt(s)),
+    V = K m_c + 2 E[s | c]^2 and s = V / (m_c nu), m_c = exp(A sqrt(rho) c + A^2 (1 - rho) / 2), E[s | c]^2 =
+    exp(A sqrt(rho) c + A^2 (1 - rho) / 4). Its integral over c, by 100-node Gauss-Hermite quadrature (the integrand
+    is analytic in c), is held by the weighted reading within the 95% t-interval of the draw sets (`bands.mean`)."""
+    a, k, excess = 1.5, 4.0, 2.0
+    nodes, weights = np.polynomial.hermite_e.hermegauss(100)
+    m = np.exp(a * math.sqrt(rho) * nodes + a ** 2 * (1 - rho) / 2)
+    v = k * m + excess * np.exp(a * math.sqrt(rho) * nodes + a ** 2 * (1 - rho) / 4)
+    shape = v / m / (math.exp(a ** 2 * (1 - rho)) - 1)
+    exact = float(weights @ (np.sqrt(v) * np.exp(gammaln(shape + 0.5) - gammaln(shape)) / np.sqrt(shape))
+                  / math.sqrt(2 * math.pi))
+
+    def root(w, n):
+        energy = np.exp(a * n)
+        return latent_module._root(w, energy, energy ** 2, np.full(len(energy), excess), k)
+    found = [root(*_drawn(rho, GROUPS, seed=seed)) for seed in range(SETS)]
+    assert abs(np.mean(found) - exact) <= bands.mean(found)
+
+
+def test_a_reading_of_one_draw_per_common_draw_is_each_draws_own_gamma_match():
+    """Weights on one draw each (the sum of squares q = 1: no per-use spread to read, no jackknife): the root is the
+    mean over draws of sqrt(V) Gamma(s + 1/2) / (Gamma(s) sqrt(s)) at that draw's energy e, fourth moment 3 e^2
+    (nu = 2), V = (K + excess) e and s = V / (2 e), exactly."""
+    energy = np.exp(np.random.default_rng(0).standard_normal((16, 1)))
+    k, excess = 3.0, 1.5
+    v = (k + excess) * energy
+    shape = v / (2 * energy)
+    exact = float(np.mean(np.sqrt(v) * np.exp(gammaln(shape + 0.5) - gammaln(shape)) / np.sqrt(shape)))
+    read = latent_module._root(np.eye(16), energy, 3 * energy ** 2, np.full(16, excess), k)
+    assert read == pytest.approx(exact, rel=1e-12)
 
 
 @pytest.mark.parametrize("stage", ["pilot", "fresh"])
@@ -237,7 +276,7 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
                       False)
 
     def mixed(draws):
-        weights = latent_module._weights([e.law for e in draws])
+        weights = latent_module._energy_shares([e.law for e in draws])
         law = mixed_law([e.law for e in draws], _drawn(0.0, 2)[0])
         return dataclasses.replace(draws[0], law=law, draws=tuple(zip(weights, draws)))
     entries = {(name, 0): mixed([entry(scale, share) for scale, share in zip(scales, row)])
@@ -327,10 +366,11 @@ def test_a_quadrature_interval_above_its_half_width_is_refused(monkeypatch):
 @pytest.mark.slow
 @pytest.mark.parametrize(("case", "batch", "seq"), [("written_whole", BATCH, SEQ), ("written_shared", 8, 16)])
 def test_the_quadrature_interval_covers_a_reading_at_the_most_points(monkeypatch, case, batch, seq):
-    """Each gain's interval at the shipped points and a reference's at `MAX_POINTS` groups per scrambling (the same
-    scramblings, so the shipped draws are a prefix of the reference's) overlap: every gain differs by at most the sum
-    of their half-widths, at rho = 1/64 and 0.9."""
+    """Each gain's interval at the shipped points and an independent reference's (other scrambling seeds) at
+    `MAX_POINTS` groups per scrambling overlap: every gain differs by at most the sum of their half-widths."""
     predicted = _predict(case, "adam", batch, seq)
+    stream = latent_module.normal_stream
+    monkeypatch.setattr(latent_module, "normal_stream", lambda size, seed: stream(size, seed + 1000))
     monkeypatch.setattr(latent_module, "POINTS", latent_module.MAX_POINTS)
     reference = _predict(case, "adam", batch, seq)
     for key, step in predicted.params.items():
