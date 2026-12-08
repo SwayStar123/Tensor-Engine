@@ -39,12 +39,14 @@ SEED_BLOCK = 24                     # of this file's other measurements
 SEEDS = 64
 SEQ_GROUPED = 16
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
+# a vocabulary of distinct tokens at batch x seq: `ROUTED_FIRST_STEP`'s tokens are independent (repeats are co-selected)
+VOCAB = 8192
 # the model error of a gain (`route.ROUTED_FIRST_STEP`, findings 2026-12-08): the router's score gradient reads g
-# independent of the selected member's output, which the final norm projects g off (-8% to -11% at 1 / 4); repeated
-# tokens' co-selection (Adam's experts -3% to -5% over 64 ids); SGD's experts +3% to +9% (selection-specific, open)
+# independent of the selected member's output, which the final norm projects g off (todo R2); the final norm's
+# statistic read at its mean (`NORM_STATISTIC_AT_MEAN`, todo R2) over-reads the experts' gradient energy by 6-8%
 BUDGET = {"adam": 0.12, "sgd": 0.15}
-# the conformance claim: the routed groups (the experts and the router). Below k / N = 1 / 8 the router's and, over
-# repeated tokens, the experts' gains leave the budget, so no lower exposure is claimed for them
+# the conformance claim: the routed groups (the experts and the router). Below k / N = 1 / 8 the router's gain leaves
+# the budget (todo R2), so no lower exposure is claimed for it
 ROUTED = {"expert_up", "expert_down", "gate"}
 # (top, members, normalised, seeds): 1 / 4 under SGD needs 128 seeds to resolve the router within its budget
 VARIANTS = {"2/8 normalised": (2, 8, True, SEEDS), "1/4 unnormalised": (1, 4, False, 2 * SEEDS)}
@@ -57,7 +59,7 @@ def moe(variant):
 
 def base(variant):
     top, members, _, _ = VARIANTS[variant]
-    return {"vocab": 64, "d_model": 32, "ff": 64, "experts": members, "topk": top}
+    return {"vocab": VOCAB, "d_model": 32, "ff": 64, "experts": members, "topk": top}
 
 
 def measure(graph, optimizer, sizes, groups=None, seeds=SEEDS, batch=BATCH, block=SEED_BLOCK, seq=SEQ, buffers=None):
@@ -89,12 +91,11 @@ def test_routed_gains_match_the_executed_first_step(optimizer, variant, block):
 
 
 @pytest.mark.parametrize("block", SEED_BLOCKS)
-def test_experts_at_low_exposure_match_within_their_sampling_bands_without_repeated_tokens(block):
+def test_experts_at_low_exposure_match_within_their_sampling_bands(block):
     """At k / N = 1 / 32 an expert keeps about one use per step: the sign step's root counts the uses off the selection
-    and off the factors' zero atoms (relu's input and backward), exactly averaged over that count. A vocabulary without
-    repeated tokens (`ROUTED_FIRST_STEP`: co-selected repeats are not counted) leaves the experts' gains inside their
-    calibrated bands, with no model budget."""
-    graph, sizes = topk_moe(False, top=1, members=32), {"vocab": 8192, "d_model": 32, "ff": 64, "experts": 32,
+    and off the factors' zero atoms (relu's input and backward), exactly averaged over that count. Adam's experts' gains
+    lie inside their calibrated bands, with no model budget."""
+    graph, sizes = topk_moe(False, top=1, members=32), {"vocab": VOCAB, "d_model": 32, "ff": 64, "experts": 32,
                                                          "topk": 1}
     sc, ms = predict(graph, ADAM, sizes, {}, BATCH, SEQ), measure(graph, ADAM, sizes, block=block)
     experts = ("expert_up", "expert_down")
@@ -126,17 +127,20 @@ def test_a_relu_gradient_atom_holds_its_derivative_s_mass_and_a_dense_read_drops
     assert sc.params[("W_h1", 0)].law.x.atom.mass == pytest.approx(0.5, abs=1e-12)
 
 
+ROUTER_BASE = {**MOE_BASE, "vocab": VOCAB}
+
+
 @functools.cache
 def softmax_router():
     """`moe_block` with a softmax router over the experts (its backward spreads off the selection: the logits' gradient
     is dense), SwiGLU experts and a shared expert."""
     graph = moe_block("softmax", shared_act="silu", normalize=False)
-    return graph, measure(graph, ADAM, MOE_BASE, block=SEED_BLOCK + 1)
+    return graph, measure(graph, ADAM, ROUTER_BASE, block=SEED_BLOCK + 1)
 
 
 def test_a_softmax_router_matches_the_executed_first_step():
     graph, ms = softmax_router()
-    sc = predict(graph, ADAM, MOE_BASE, {}, BATCH, SEQ)
+    sc = predict(graph, ADAM, ROUTER_BASE, {}, BATCH, SEQ)
     assert sc.params[("W_router", 0)].law.delta.member.over is None     # dense past the softmax
     assert sc.params[("W_down", 0)].law.delta.member.over.name == "experts"
     assert_routed(sc, ms, "adam", {"W_gate", "W_up", "W_down", "W_router"})
@@ -146,7 +150,7 @@ class ReplicaLM(nn.Module):
     """A replica's MoE block (``block(width, experts)``) as a pre-norm residual layer between an embedding and a
     readout."""
 
-    def __init__(self, block, width: int, experts: int, vocab: int = 64):
+    def __init__(self, block, width: int, experts: int, vocab: int = VOCAB):
         super().__init__()
         self.embed, self.norm, self.final = nn.Embedding(vocab, width), nn.RMSNorm(width), nn.RMSNorm(width)
         self.moe, self.head = block(width, experts), nn.Linear(width, vocab, bias=False)
@@ -159,7 +163,7 @@ class ReplicaLM(nn.Module):
 @functools.cache
 def replica(block):
     """The traced `ReplicaLM` of ``block``, its base sizes and its buffers (each block's zero selection bias)."""
-    traced = trace(lambda width, experts: ReplicaLM(block, width, experts), lambda m: (torch.randint(0, 64, (2, 8)),),
+    traced = trace(lambda width, experts: ReplicaLM(block, width, experts), lambda m: (torch.randint(0, VOCAB, (2, 8)),),
                    None, {"idx": "BT"}, axes={"width": (64, 128), "experts": (4, 8)}, objective=CROSS_ENTROPY)
     graph = traced.graph
     sizes = {d.name: d.base_size for d in graph.dims.values()}
@@ -226,7 +230,6 @@ EXECUTED = {"2/8 normalised": lambda: moe("2/8 normalised"), "1/4 unnormalised":
             "softmax normalised": lambda: moe_block("softmax", shared_act="silu", normalize=True)}
 SIZES = {"2/8 normalised": base("2/8 normalised"), "1/4 unnormalised": base("1/4 unnormalised"), "softmax": MOE_BASE,
          "softmax normalised": MOE_BASE}
-RHO = 1 / 64                 # the ranking tensors' correlation between two positions the rules read (1 / vocab)
 
 
 def executed_factors(graph, ctx, law, rms, rho):
@@ -293,8 +296,9 @@ def test_the_routed_law_matches_the_executed_route(monkeypatch, variant):
     graph = EXECUTED[variant]()
     predict(graph, ADAM, SIZES[variant], {}, BATCH, SEQ)
     law, ctx, rms = reads[-1]
-    samples = executed_factors(graph, ctx, law, rms, RHO)
-    z = z_scores(law, samples, RHO)
+    rho = 1 / SIZES[variant]["vocab"]           # the ranking tensors' correlation between two positions the rules read
+    samples = executed_factors(graph, ctx, law, rms, rho)
+    z = z_scores(law, samples, rho)
     assert max(map(abs, z.values())) < 4.5, z
     route = next(op for op in graph.ops if op.kind == "route")
     entrywise, softmax = route_module._shape(route, list(law.chain), ctx)
@@ -302,7 +306,7 @@ def test_the_routed_law_matches_the_executed_route(monkeypatch, variant):
     other = route_module._exact(n, k, rms, not route.attrs["normalize"], entrywise, softmax, ctx, "flipped")
     scale = route_module.executed_scale(route, ctx)
     flipped = replace(law, factors={VALUES_FACTOR: route_module._scaled(other[0], scale)})
-    assert max(map(abs, z_scores(flipped, samples, RHO, cross=False).values())) > 20
+    assert max(map(abs, z_scores(flipped, samples, rho, cross=False).values())) > 20
 
 
 def test_the_gain_gate_catches_expert_uses_read_as_every_position(monkeypatch):
