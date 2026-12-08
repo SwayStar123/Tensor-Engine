@@ -1319,3 +1319,21 @@ def test_a_backward_rule_lists_only_its_uncut_inputs_gradients(monkeypatch):
     monkeypatch.setattr(attainment, "backward_cuts", lambda op: ([False], None))
     with pytest.raises(ValueError, match="lists 0 of 1 gradients"):
         attainment.Symbolic().run(y.producer, "backward", None, a, None, (True,))
+
+
+def test_change_claims_retire_the_lipschitz_upper_only_reading():
+    """relu's, tanh's and sigmoid's changes read their change claims, attained in the table (relu under its stated
+    unmasked premise, tanh and sigmoid under their range premise), so no derivation states act_lipschitz as an
+    upper-only term read attained for them, and each states its premise; relu6's change still reads act_lipschitz
+    upper-only."""
+    def derived(act):
+        return derive_for(M.mlp(act=act), ADAM)
+    relu, tanh, sigmoid, relu6 = (derived(a) for a in ("relu", "tanh", "sigmoid", "relu6"))
+    upper = "upper-only terms read attained"
+    for d in (relu, tanh, sigmoid):
+        assert not any("act_lipschitz" in s.statement for s in d.stated if s.name == upper)
+    assert attainment.attains_table()[("act", "delta", "act_lipschitz", 0, "relu6: dx0")][0] == "upper_only"
+    assert any(op.kind == "act" for op in relu6.graph.ops)
+    names = lambda d: {s.name for s in d.stated}
+    assert "relu change unmasked" in names(relu) and "relu change unmasked" not in names(relu6)
+    assert all("activation change in range" in names(d) for d in (tanh, sigmoid))

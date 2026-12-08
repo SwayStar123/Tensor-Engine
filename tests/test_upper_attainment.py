@@ -26,18 +26,19 @@ def test_upper_backward_cuts_the_upstream_gradient(act, how, weak):
     assert all(f"{name}: " in stated[0].statement for name in weak) if weak else not stated
 
 
-@pytest.mark.parametrize("act, how", [("relu", "upper_only"), ("identity", "exact")])
-def test_attained_change_excludes_the_unattained_act_term(act, how):
-    """An activation's change is its `act_lipschitz` term on the input's change: relu's entry is upper_only, so the
-    attained change leaves it out (none is left) and it bounds the rest; the identity's is exact. Both backward entries
-    are attained, so the input layer's change is."""
-    assert attains_table()[("act", "delta", "act_lipschitz", 0, f"{act}: dx0")][0] == how
+@pytest.mark.parametrize("act, claim, how", [("relu6", "act_lipschitz", "upper_only"),
+                                             ("relu", "act_relu_change", "lower"), ("identity", "act_lipschitz", "exact")])
+def test_attained_change_excludes_the_unattained_act_term(act, claim, how):
+    """An activation's change is its change claim's term on the input's change (relu's `act_relu_change`, the others'
+    `act_lipschitz`): relu6's entry is upper_only, so the attained change leaves it out (none is left) and it bounds the
+    rest; relu's is a lower bound and the identity's exact, so both attain it (the input layer's change too, their
+    backward entries being attained)."""
+    assert attains_table()[("act", "delta", claim, 0, f"{act}: dx0")][0] == how
     d = derive_for(mlp(2, act, biases=False), ADAM)
-    assert d.attained_delta["W_in"] == d.delta["W_in"]
-    if how == "exact":
-        assert d.attained_delta["h0"] == d.delta["h0"]
-    else:
+    if how == "upper_only":
         assert d.attained_delta.get("h0") is None and d.unattained_delta["h0"] == d.delta["h0"]
+    else:
+        assert d.attained_delta["W_in"] == d.delta["W_in"] and d.attained_delta["h0"] == d.delta["h0"]
 
 
 def _init_width(g):
