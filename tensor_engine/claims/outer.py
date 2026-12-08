@@ -944,28 +944,23 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
 
 _PARTIALS_SETUP = (
     "for a family of Def 2.6.1 programs N t of one shape (instructions, matrices, transposes, read vectors, "
-    "OuterNonlin arities; Avg feedback included) whose OuterNonlins share one smoothness profile over the labels t "
-    "(`Nexort.SmoothFam`: one polynomial bound per derivative order, common to every t; a single program with "
-    "polynomially smooth OuterNonlins is the case τ = Unit, `Nexort.Smooth.fam`), with fixed initial scalars c. The draw is the entry array Idx((M+1)+V) n: the M matrices, a dummy matrix at index M "
-    "that `readDraw` discards, and the V blocks whose row sums are the initial vectors. `spd es` takes √n ∂/∂W̃ "
-    "along each listed entry of the standardized array (the paper's ∂/∂W for variance-1/n entries), total "
-    "derivatives through every fed-back scalar. For each "
-    "jet order R and moment order q there are C, D such that for every label t, every width n, every independent entry "
-    "law in the moment class m (`InClass`, variance ≤ 1), every c")
+    "OuterNonlin arities; Avg feedback included) whose OuterNonlins share one smoothness profile "
+    "(`Nexort.SmoothFam`: one polynomial bound per derivative order, common to every label t; e.g. an OuterNonlin "
+    "dilated by every s ∈ [0, 1], `Nexort.SmoothFam.dilate`, `PolySmooth.dilate`), with fixed initial scalars c. "
+    "The draw is the entry array Idx((M+1)+V) n: the M matrices, a dummy matrix at index M that `readDraw` "
+    "discards, and the V blocks whose row sums are the initial vectors. `spd es` takes √n ∂/∂W̃ along each listed "
+    "entry of the standardized array (the paper's ∂/∂W for variance-1/n entries), total derivatives through every "
+    "fed-back scalar. For each jet order R and moment order q there are C, D such that for every label t, every "
+    "width n, every independent entry law in the moment class m (`InClass`, variance ≤ 1), every c")
 _PARTIALS_DIFFS = (
-    "(+) derivatives also along the initial-vector blocks, whose entries may have any class-m law (Setup 2.6.4's "
-    "Gaussian initial vectors are one case); (+) an explicit polynomial in c, every width; (=) uniform over entry "
-    "lists of length ≤ R and over the moment class m; (=) Setup 4.9.1 with ν₂ = 1: a general ν₂ reduces by "
-    "rescaling (Wx = W'(√ν₂ x) with an OuterNonlin ×√ν₂ before each MatMul; sketched, not formalized); "
-    "(=) the obliviousness of [TP4b:5469,5495] (nongaussian_tp Def J.1, TP4b: Defn I.1) in items 1, 2 and 3b: C is "
-    "free of n, depends on 𝒫 only through the bound R on |𝒫|, and is uniform over the nonlinearities of a fixed "
-    "program structure sharing one profile; "
-    "(−) natural moment orders q (real p ≥ 1 follows from ⌈p⌉ by Lyapunov); (−) initial scalars held fixed: a "
-    "supplied scalar reading a matrix entry is differentiated too, which breaks Lemma 4.9.3 (tp4b 9a#27, "
-    "`copied_entry_partial`); (−) the family shares a bound at every derivative order, where item 3b reads only the "
-    "first K; items 3a (the entry laws only through ν₂, …, ν_K: here the whole moment sequence m) and 3d (C an "
-    "oblivious function of these bounds) are not shown, a proof device of the paper [TP4b:5457-5458] that no "
-    "conclusion of Thm 2.6.10 carries.")
+    "(+) derivatives also along the initial-vector blocks, whose entries may have any class-m law; (+) an explicit "
+    "polynomial in c, every width; (=) Setup 4.9.1 with ν₂ = 1: a general ν₂ reduces by rescaling (Wx = W'(√ν₂ x) "
+    "with an OuterNonlin ×√ν₂ before each MatMul; sketched, not formalized); (=) obliviousness [TP4b:5469,5495] "
+    "(nongaussian_tp Def J.1, TP4b: Defn I.1) items 1 and 2: C is free of n and depends on 𝒫 only through |𝒫| ≤ R; "
+    "(−) item 3b only for C^∞ families with one all-order profile (the paper needs only the first K orders); 3a "
+    "only through the whole moment sequence m, not ν₂, …, ν_K; 3d not shown; (−) natural moment orders q (real "
+    "p ≥ 1 follows from ⌈p⌉ by Lyapunov); (−) initial scalars held fixed: a supplied scalar reading a matrix entry "
+    "is differentiated too, which breaks Lemma 4.9.3 (tp4b 9a#27, `copied_entry_partial`).")
 _PARTIALS_SPACE = """∀ {M V d a b : ℕ} {τ : Type} {N : τ → Programs.OuterNG.Nexort M V d a b},
     Programs.OuterNG.Nexort.SmoothFam N →"""
 _PARTIALS_LAWS = """∃ (C : ℝ) (D : ℕ), ∀ (t : τ) n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),

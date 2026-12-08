@@ -541,7 +541,7 @@ private theorem scalarPartial_const_cons {d : ℕ} (x : ℝ) (j : Fin d) (l : Li
   rw [scalarPartial, hp, hz]
 
 /-- Bounded labels can multiply a field without changing its dependence on the draw. -/
-theorem paramTame_const {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
+private theorem paramTame_const {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
     (v : ∀ n, ι n → ℝ) {C : ℝ} (hC : 0 ≤ C) (hv : ∀ n i, |v n i| ≤ C) :
     ParamTame (M := M) (d := d) m (fun n i _ _ => v n i) := by
   apply paramTame_fixed (fun n i _ => v n i) (fun _ _ => contDiff_const)
@@ -550,6 +550,19 @@ theorem paramTame_const {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
   cases l with
   | nil => simpa only [scalarPartial, pow_zero, mul_one] using hv n i
   | cons j l => simpa only [scalarPartial_const_cons, abs_zero, pow_zero, mul_one] using hC
+
+/-- Zero gain: entry derivatives of a family that does not read the draw vanish, so whatever they weight is tame. -/
+private theorem paramTame_zero_gain {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ} {F : ScalarFamily M d ι}
+    (h : ∀ n i c W, F n i c W = 0) : ParamTame m F := by
+  convert paramTame_const (M := M) (d := d) (ι := ι) (m := m) (fun _ _ => (0 : ℝ)) le_rfl (fun _ _ => by simp)
+    using 1
+  funext n i c W
+  exact h n i c W
+
+/-- The constant register the initial-vector blocks multiply. -/
+theorem rowRegular_one {M d : ℕ} {τ : Type} (m : ℕ → ℝ) :
+    RowRegular (M := M) (d := d) m (fun n (_ : τ × Fin n) _ _ => (1 : ℝ)) :=
+  ⟨paramTame_const _ zero_le_one (fun _ _ => by simp), fun _ _ => paramTame_zero_gain fun _ _ _ _ => by simp [dir]⟩
 
 /-- A fixed scale is a smooth function of one input field. -/
 private theorem ParamTame.scale {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
@@ -674,12 +687,8 @@ structure ScalarInputs {M d₀ d : ℕ} {τ : Type} (m : ℕ → ℝ) (S : Fin d
 
 /-- External scalars read directly do not depend on the draw. -/
 theorem scalarInputs_coord {M d : ℕ} {τ : Type} (m : ℕ → ℝ) :
-    ScalarInputs (M := M) m (fun (a : Fin d) _ (_ : τ) c _ => c a) := by
-  refine ⟨fun a => paramTame_coord a, fun a => ?_⟩
-  convert paramTame_const (M := M) (d := d) (ι := fun n => τ × Idx M n) (m := m) (fun _ _ => (0 : ℝ)) le_rfl
-    (fun _ _ => by simp) using 1
-  funext n p c W
-  simp [dir]
+    ScalarInputs (M := M) m (fun (a : Fin d) _ (_ : τ) c _ => c a) :=
+  ⟨fun a => paramTame_coord a, fun _ => paramTame_zero_gain fun _ _ _ _ => by simp [dir]⟩
 
 /-- The number of summands is fixed independently of width. -/
 private theorem paramTame_sum {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ} {J : Type} [Fintype J]
@@ -911,51 +920,35 @@ theorem regular_prefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) (hs : Smoot
       · simpa only [Fin.append_right, Fin.snoc_castSucc] using hR (Fin.natAdd K a)
       · simpa only [Fin.append_right, Fin.snoc_last] using hH
 
+/-- An Avg of row-regular rows is tame, and its scaled entry derivatives are the rows' pull against 1. -/
+theorem RowRegular.average {M d : ℕ} {τ : Type} {m : ℕ → ℝ} {F : ScalarFamily M d (fun n => τ × Fin n)}
+    (h : RowRegular m F) :
+    ParamTame m (fun n (t : τ) c W => (∑ i, F n (t, i) c W) / n) ∧
+    ParamTame m (fun n (p : τ × Idx M n) c W => (n : ℝ) * dir p.2 (fun U => (∑ i, F n (p.1, i) c U) / n) W) := by
+  refine ⟨by simpa only [Fintype.card_fin] using paramTame_average (ι := fun _ => τ) (β := Fin) _ h.values, ?_⟩
+  convert h.pull _ (paramTame_const (fun _ _ => (1 : ℝ)) zero_le_one (fun _ _ => by simp)) using 1
+  funext n p c W
+  have hn : (0 : ℝ) < n := Nat.cast_pos.2 (Nat.zero_lt_of_lt p.2.2.1.isLt)
+  have hrow (i : Fin n) : ContDiff ℝ ∞ (F n (p.1, i) c) :=
+    (h.values.smooth n (p.1, i)).comp (contDiff_const.prodMk contDiff_id)
+  have hsum : (fun U => (∑ i, F n (p.1, i) c U) / n) = fun U => (n : ℝ)⁻¹ * ∑ i, F n (p.1, i) c U := by
+    funext U
+    exact div_eq_inv_mul _ _
+  simp only [hsum, one_mul]
+  rw [dir_const_mul _ (ContDiff.sum fun i _ => hrow i), dir_sum _ (fun i _ => hrow i), ← mul_assoc,
+    mul_inv_cancel₀ hn.ne', one_mul]
+
 /-- An Avg of a smooth prefix is tame, and every nonempty scaled entry derivative gains 1/n [TP4b:5484-5495]. -/
 theorem readout_partials {M d K : ℕ} (P : ScalarProgram M d) (hs : SmoothPrefix P K)
     {f : (Fin (K + K) → ℝ) → ℝ} (hf : PolySmooth f) (m : ℕ → ℝ) :
     ParamTame m (fun n (_ : Unit) c W => P.avg f c n W) ∧
     ParamTame m (fun n (e : Idx M n) c W => (n : ℝ) * dir e (fun V => P.avg f c n V) W) := by
-  let row (j : Fin (K + K)) : ScalarFamily M d (fun n => Unit × Fin n) := fun n p c W => P.rows K c n W p.2 j
-  have hrow (j : Fin (K + K)) : RowRegular m (row j) := regular_prefix P K hs j
-  let test : ScalarFamily M d (fun n => Unit × Fin n) := fun n p c W => f (fun j => row j n p c W)
-  have htest : ParamTame m test := paramTame_comp (hf.fam Unit) (fun _ _ => ()) row (fun j => (hrow j).values)
-  constructor
-  · simpa only [test, row, ScalarProgram.avg, Fintype.card_fin] using
-      paramTame_average (ι := fun _ => Unit) (β := Fin) test htest
-  · let cotangent (j : Fin (K + K)) : ScalarFamily M d (fun n => Unit × Fin n) :=
-      fun n p c W => pdv f j (fun a => row a n p c W)
-    have hcotangent (j : Fin (K + K)) : ParamTame m (cotangent j) :=
-      paramTame_comp ((hf.pdv j).fam Unit) (fun _ _ => ()) row (fun a => (hrow a).values)
-    let pullback (j : Fin (K + K)) : ScalarFamily M d (fun n => Unit × Idx M n) :=
-      fun n p c W => ∑ i, cotangent j n (p.1, i) c W * dir p.2 (row j n (p.1, i) c) W
-    have hpullback (j : Fin (K + K)) : ParamTame m (pullback j) :=
-      (hrow j).pull (cotangent j) (hcotangent j)
-    have hsum : PolySmooth (fun v : Fin (K + K) → ℝ => ∑ j, v j) :=
-      PolySmooth.sum Finset.univ (fun j _ => polySmooth_coord j)
-    have hscaled : (fun n (e : Idx M n) c W => (n : ℝ) * dir e (fun V => P.avg f c n V) W) =
-        (fun n e c W => ∑ j, pullback j n ((), e) c W) := by
-      funext n e c W
-      have hn : (0 : ℝ) < n := Nat.cast_pos.2 (Nat.zero_lt_of_lt e.2.1.isLt)
-      have hfix : ContDiff ℝ ∞ (fun B : Idx M n → ℝ => (c, B)) :=
-        contDiff_const.prodMk contDiff_id
-      have hrow_fixed (i : Fin n) (j : Fin (K + K)) : ContDiff ℝ ∞ (row j n ((), i) c) :=
-        ((hrow j).values.smooth n ((), i)).comp hfix
-      have htest_fixed (i : Fin n) : ContDiff ℝ ∞ (test n ((), i) c) :=
-        (htest.smooth n ((), i)).comp hfix
-      have havg : (fun V => P.avg f c n V) = fun B => (n : ℝ)⁻¹ * ∑ i, test n ((), i) c B := by
-        funext B
-        simp only [ScalarProgram.avg, test, row, div_eq_inv_mul]
-      calc
-        (n : ℝ) * dir e (fun V => P.avg f c n V) W = ∑ i, dir e (test n ((), i) c) W := by
-          rw [havg, dir_const_mul _ (ContDiff.sum fun i _ => htest_fixed i) e,
-            dir_sum _ (fun i _ => htest_fixed i) e, ← mul_assoc, mul_inv_cancel₀ hn.ne', one_mul]
-        _ = ∑ i, ∑ j, cotangent j n ((), i) c W * dir e (row j n ((), i) c) W := by
-          refine Finset.sum_congr rfl (fun i _ => ?_)
-          exact congrFun (dir_comp hf.1 (hrow_fixed i) e) W
-        _ = ∑ j, pullback j n ((), e) c W := Finset.sum_comm
-    rw [hscaled]
-    exact (paramTame_comp (hsum.fam Unit) (fun _ _ => ()) pullback hpullback).reindex fun _ e => ((), e)
+  have htest : RowRegular m (fun n (p : Unit × Fin n) c W => f (P.rows K c n W p.2)) := by
+    convert regular_outer (r := 0) (hf.fam Unit) (fun j => .inr (none, j)) (scalarInputs_coord m) _
+      (regular_prefix P K hs) using 1
+    funext n p c W
+    simp only [Finset.univ_unique, Finset.sum_singleton, pow_zero, div_one, Sum.elim_inr, Option.elim]
+  exact ⟨htest.average.1, htest.average.2.reindex fun _ e => ((), e)⟩
 
 /-- Broadcast and average one normalized matrix entry supplied as the initial scalar. -/
 def copiedEntry {n : ℕ} (e : Idx 1 n) (B : Idx 1 n → ℝ) : ℝ :=

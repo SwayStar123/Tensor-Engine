@@ -16,15 +16,6 @@ open OuterAS Univ
 
 variable {M V d r a b : ℕ}
 
-/-- The constant register the initial-vector blocks multiply. -/
-private theorem rowRegular_one {M d : ℕ} {τ : Type} (m : ℕ → ℝ) :
-    RowRegular (M := M) (d := d) m (fun n (_ : τ × Fin n) _ _ => (1 : ℝ)) := by
-  refine ⟨paramTame_const _ zero_le_one (fun _ _ => by simp), fun A _ => ?_⟩
-  convert paramTame_const (M := M) (d := d) (ι := fun n => τ × Idx M n) (m := m) (fun _ _ => (0 : ℝ)) le_rfl
-    (fun _ _ => by simp) using 1
-  funext n p c W
-  simp [dir]
-
 /-- Prepending a tame scalar with the gain keeps the scalar inputs. -/
 private theorem ScalarInputs.cons {M d₀ d : ℕ} {τ : Type} {m : ℕ → ℝ} {S : Fin d → ScalarFamily M d₀ (fun _ => τ)}
     (hS : ScalarInputs m S) {y : ScalarFamily M d₀ (fun _ => τ)} (hy : ParamTame m y)
@@ -41,6 +32,11 @@ private def outerSlot (a b r : ℕ) : Fin ((r + 1) * a + b) → Fin b ⊕ Option
   Fin.append (fun q => .inr (Fin.cases (motive := fun _ => Option (Fin r)) none some (finProdFinEquiv.symm q).1,
     (finProdFinEquiv.symm q).2)) .inl
 
+/-- A family beyond one program: an OuterNonlin dilated by every s ∈ [0, 1]. -/
+theorem Nexort.SmoothFam.dilate {ψ : (Fin ((0 + 1) * V + d) → ℝ) → ℝ} (hψ : PolySmooth ψ) :
+    Nexort.SmoothFam fun s : Set.Icc (0 : ℝ) 1 => (Nexort.init (M := M)).outer 0 fun u => ψ ((s : ℝ) • u) :=
+  .outer 0 .init hψ.dilate
+
 /-- Every vector of a program family is row-regular and every scalar a scalar input with the gain. -/
 theorem Nexort.SmoothFam.regular {τ : Type} {N : τ → Nexort M V d a b} (hN : Nexort.SmoothFam N) (m : ℕ → ℝ) :
     (∀ j : Fin a, RowRegular m (fun n (p : τ × Fin n) c (W : Idx ((M + 1) + V) n → ℝ) =>
@@ -54,22 +50,9 @@ theorem Nexort.SmoothFam.regular {τ : Type} {N : τ → Nexort M V d a b} (hN :
     simp only [Nexort.exec, readDraw, OuterRate.decodeVectorInput, IV.xiOf, Ops.linear_apply, blk,
       Bool.false_eq_true, ↓reduceIte, mul_one, one_mul]
     ring
-  | @avg _ _ N x _ ih =>
+  | avg x _ ih =>
     obtain ⟨hrows, hS⟩ := ih
-    refine ⟨hrows, hS.cons ?_ ?_⟩
-    · simpa only [Fintype.card_fin] using paramTame_average (ι := fun _ => τ) (β := Fin) _ (hrows x).values
-    · convert (hrows x).pull _ (paramTame_const (fun _ _ => (1 : ℝ)) zero_le_one (fun _ _ => by simp)) using 1
-      funext n p c W
-      have hn : (0 : ℝ) < n := Nat.cast_pos.2 (Nat.zero_lt_of_lt p.2.2.1.isLt)
-      have hrow (α : Fin n) : ContDiff ℝ ∞ (fun U => ((N p.1).exec (readDraw U) c).1 α x) :=
-        ((hrows x).values.smooth n (p.1, α)).comp (contDiff_const.prodMk contDiff_id)
-      have hsum : (fun (U : Idx ((M + 1) + V) n → ℝ) => (∑ α, ((N p.1).exec (readDraw U) c).1 α x) / n) =
-          fun U => (n : ℝ)⁻¹ * ∑ α, ((N p.1).exec (readDraw U) c).1 α x := by
-        funext U
-        exact div_eq_inv_mul _ _
-      simp only [hsum, one_mul]
-      rw [dir_const_mul _ (ContDiff.sum fun α _ => hrow α), dir_sum _ (fun α _ => hrow α), ← mul_assoc,
-        mul_inv_cancel₀ hn.ne', one_mul]
+    exact ⟨hrows, hS.cons (hrows x).average.1 (hrows x).average.2⟩
   | matMul w tr x _ ih =>
     obtain ⟨hrows, hS⟩ := ih
     refine ⟨fun j => ?_, hS⟩
@@ -113,7 +96,7 @@ private theorem momLe_of_gain {n : ℕ} {ν : Idx M n → Measure ℝ} {G : (Idx
 -- [TP4b:5486,5490] "and any scalar $c$ of the program," and "\EV \left|\partial^\PP c \right|^p = O(n^{-p})".
 /-- **Lemma 4.9.3** [TP4b:5484-5498] for every scalar of a polynomially smooth Def 2.6.1 program, Avg feedback
     included, initial scalars c held fixed (9a#27), uniformly over a program family of one shape whose OuterNonlins
-    share one smoothness profile (one program: `Nexort.Smooth.fam`). Entries `Idx ((M + 1) + V) n` are the matrices and
+    share one smoothness profile. Entries `Idx ((M + 1) + V) n` are the matrices and
     the blocks encoding the initial vectors (`readDraw`); `spd` takes √n ∂/∂W̃ (∂/∂W for variance-1/n entries); total
     derivatives through the fed-back scalars. Every moment of an order-≤ R jet is O(1), and O(n^-q) when nonempty,
     uniformly in the label, n, the entries, every class-m entry law, and polynomially in c. -/

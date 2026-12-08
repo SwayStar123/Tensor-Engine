@@ -91,13 +91,6 @@ inductive SmoothFam {τ : Type} : {a b : ℕ} → (τ → Nexort M V d a b) → 
   | outer {a b : ℕ} {N : τ → Nexort M V d a b} (r : ℕ) {ψ : τ → (Fin ((r + 1) * a + b) → ℝ) → ℝ} :
       SmoothFam N → Univ.PolySmoothFam ψ → SmoothFam fun t => .outer (N t) r (ψ t)
 
-/-- One smooth program is a family with one label. -/
-theorem Smooth.fam {N : Nexort M V d a b} (h : N.Smooth) : SmoothFam fun _ : Unit => N := by
-  induction N with
-  | init => exact .init
-  | avg N x ih => exact .avg x (ih h)
-  | matMul N W t x ih => exact .matMul W t x (ih h)
-  | outer N r ψ ih => exact .outer r (ih h.1) (h.2.fam Unit)
 
 end Nexort
 

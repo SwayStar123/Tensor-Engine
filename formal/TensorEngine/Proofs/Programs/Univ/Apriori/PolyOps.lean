@@ -16,6 +16,34 @@ def pdv {j : ℕ} (f : (Fin j → ℝ) → ℝ) (a : Fin j) (y : Fin j → ℝ) 
 /-- Read the first `a` coordinates of a row of length `k`. -/
 def restr {k a : ℕ} (h : a ≤ k) (u : Fin k → ℝ) : Fin a → ℝ := fun i => u (Fin.castLE h i)
 
+/-- Dilations f(s·u), s ∈ [0, 1], of one polynomially smooth f share its profile. -/
+theorem PolySmooth.dilate {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : PolySmooth f) :
+    PolySmoothFam fun (s : Set.Icc (0 : ℝ) 1) u => f ((s : ℝ) • u) := by
+  refine ⟨fun s => hf.1.comp (contDiff_const_smul _), fun r => ?_⟩
+  obtain ⟨C, p, hC⟩ := hf.2 r
+  have hC0 : 0 ≤ C := by
+    by_contra hneg
+    have hpos : (0 : ℝ) < (1 + ‖(0 : Fin k → ℝ)‖) ^ p := by positivity
+    nlinarith [(norm_nonneg _).trans (hC 0)]
+  refine ⟨C, p, fun s u => ?_⟩
+  let g : (Fin k → ℝ) →L[ℝ] (Fin k → ℝ) := (s : ℝ) • ContinuousLinearMap.id ℝ _
+  have hgu (v : Fin k → ℝ) : ‖g v‖ ≤ 1 * ‖v‖ := by
+    simp only [g, FunLike.coe_smul, Pi.smul_apply, ContinuousLinearMap.id_apply, norm_smul, Real.norm_eq_abs,
+      abs_of_nonneg s.2.1]
+    exact mul_le_mul_of_nonneg_right s.2.2 (norm_nonneg _)
+  have hg : ‖g‖ ≤ 1 := g.opNorm_le_bound zero_le_one hgu
+  change ‖iteratedFDeriv ℝ r (f ∘ g) u‖ ≤ _
+  rw [g.iteratedFDeriv_comp_right hf.1 u (by exact_mod_cast le_top)]
+  calc _ ≤ ‖iteratedFDeriv ℝ r f (g u)‖ * ∏ _ : Fin r, ‖g‖ :=
+        ContinuousMultilinearMap.norm_compContinuousLinearMap_le _ _
+    _ ≤ C * (1 + ‖u‖) ^ p * 1 := by
+        have hprod : ∏ _ : Fin r, ‖g‖ ≤ 1 := by
+          simpa only [Finset.prod_const, Finset.card_univ, Fintype.card_fin] using pow_le_one₀ (norm_nonneg g) hg
+        refine mul_le_mul ((hC _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ p) hC0))
+          hprod (by positivity) (by positivity)
+        linarith [hgu u]
+    _ = _ := mul_one _
+
 variable {α : Type*}
 
 /-- Nonnegative functions bounded by one polynomial in `1 + ‖u‖`. -/
