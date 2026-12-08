@@ -36,8 +36,8 @@ from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
 # the shipped engine, and the test-side audits that guard it
-SOURCES = ("tensor_engine", "tests/branch_coverage.py", "tests/primcheck_audit.py", "tests/copy_deviation_audit.py",
-           "tests/softmax_change_audit.py")
+SOURCES = ("tensor_engine", "tests/branch_coverage.py", "tests/primcheck_audit.py", "tests/tp_checks.py",
+           "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py")
 LAYER = ("tensor_engine.validate", "tensor_engine.verification", "tests.branch_coverage", "tests.primcheck_audit")
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")

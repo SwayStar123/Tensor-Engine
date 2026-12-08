@@ -645,6 +645,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `tests/file_times.json` holds one flat row per file, rewritten by a complete `--record-times` run.
   The replica width gate (an experiment now): alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
+  Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against
+  distinct structure".
   Release conformance (lead ae65z5): the checker's symbolic work is now under half of a DeepSeek-V4.1 axis; module
   measurement leads (depth 2.3 h of 3.0 h, width 3.5 h of 3.9 h: class probes, the fused-reference float64 checks,
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
@@ -694,6 +696,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Muon: the momentum history's directions beyond one gradient.** Derive in the engine's spectrum theory when they
+  fall below the polar edge (O(lr) span move?), replacing `test_tp_grouped._beyond_one_gradient`'s lr-bound assumption.
+- **TP limit: the mHC head pre-gate's step-1 gradient.** Finite width has it (r^-1) in every seed; the limit agrees,
+  zeroes or refuses it by draw (`known_misses` "tp limit hyper residual"). Diagnose and decide it in every draw.
+- **TP limit: a normalised output's series RMS.** `ln_f`'s limit RMS sits above its finite 1 by O(r^-2)
+  (`known_misses` "tp limit expand over"); diagnose (truncated series' top order squared?) and fix the comparison.
 - **Rescue queue: unlanded PRs, triaged 2026-12-07.** Port by hand; plans and master-failing tests in PR #634's body.
   Soundness first:
   - #301: grown check for independence and symmetric-input reads.
@@ -710,10 +718,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #320: clamped L2 first step, per-use refusals.
   - #347: mHC lost directions, after #320.
   - #317: latent interval.
-  - #335: limit-test tolerance on `tests/bands.py`.
   - cl-revive-203: Muon Frobenius bound.
   - cl-revive-232: research Lean, read by no rule.
 
+- **Symbolic explorer: invalid atlases above the default budget** (correctness; one graph so far). On the 2-block,
+  4-axis stack (`stack:2:distinct:width+depth+positions+ffn`, Adam; `probe/run.py` on `cl-derive-scaling-probe`),
+  `PARAMETRIC_REGION_BUDGET` 2048 returns "invalid explored symbolic atlas: region 0: active piece is not guarded
+  throughout the region" (inits floated: sampled instead), and 16384 raises it as `AtlasUncertified` for the held
+  family, failing the derivation. At 256 the budget runs out first and hides it. Fix `explore` and turn the repro
+  into a test.
 - **#484's fallout, failing on master 33432264b (found 2026-11-29).** Adjudicate
   each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
   engine or the expectation:

@@ -10,8 +10,12 @@ engine's reading did not enter) and
 (2) finite-width execution (`experiments/copy_gradient.py`: the gradient at the shared value's output along width over
 independent seed sets (`tests/slope_null.py`), Adam and SGD).
 """
+import gc
+import math
+import statistics
 from dataclasses import replace
 from fractions import Fraction
+from typing import NamedTuple
 
 import numpy as np
 import pytest
@@ -28,13 +32,16 @@ from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.bounds import bounds
 from tensor_engine.rules import sum_gains
+from tensor_engine.tp.finite import finite_trace
+from tensor_engine.tp.program import LimitModel
 from tensor_engine.validate import Check, gradient_reading
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
 from tests import bands
-from tests.cached import cache
+from tests.cached import cache, copied
 from tests.slope_null import SETS, Mean, log_slope
+from tests.tp_checks import Family, Sizing, converged, limit_vs_finite, series_at, visible_rms
 
 
 def test_copy_common_is_derived_from_which_weights_train():
@@ -205,9 +212,9 @@ def test_any_readout_reads_separated_copies_as_mean_zero_executed(weight, residu
     assert "x_c" not in {t.name for t, _ in d.assumptions.init_coherent}
     assert UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]
     rules = parameterize(d, SGD)
-    ratios = []
+    logs = []       # per width ratio and seed: log(sum's mean square / a copy's)
     for ratio in (4, 64):
-        sums = copies = 0.0
+        logs.append([])
         for seed in range(4):
             torch.manual_seed(seed)
             model = GraphModel(g, d, rules, Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8},
@@ -216,9 +223,10 @@ def test_any_readout_reads_separated_copies_as_mean_zero_executed(weight, residu
             t = torch.randn(y.shape[-1], generator=torch.Generator().manual_seed(seed), dtype=y.dtype)
             ((y - t).pow(2).sum() / 2).backward()
             grad = rec["x_c"][0].grad
-            sums, copies = sums + float(grad.sum(-2).pow(2).mean()), copies + float(grad.pow(2).mean())
-        ratios.append(np.sqrt(sums / copies))
-    assert np.log(ratios[1] / ratios[0]) / np.log(16) == pytest.approx(0.5, abs=0.1)
+            logs[-1].append(math.log(float(grad.sum(-2).pow(2).mean()) / float(grad.pow(2).mean())))
+    slopes = (np.array(logs[1]) - np.array(logs[0])) / (2 * np.log(16))     # each seed's RMS-ratio slope in K
+    half = bands.mean(slopes)
+    assert abs(slopes.mean() - 0.5) <= half < abs(slopes.mean() - 1), (slopes, half)     # CLT, not a coherent sum
 
 
 def test_a_readout_mixed_with_a_separating_weights_other_use_is_read_coherent():
@@ -523,6 +531,136 @@ def test_the_coherent_sum_enters_the_gradient_exponent_only_where_it_is_derived(
 
 # ----- (1) the Tensor Programs limit ---------------------------------------------------------------------------------
 
+BASE = {"in": 8, "slot": 4, "heads": 2, "hidden": 16, "out": 8}
+
+
+@copied
+def _series_setup(trainable, optimizer, grow_slot=False):
+    graph = M.copy_sum(trainable, grow_slot)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    return graph, d, parameterize(d, optimizer)
+
+
+GRADIENT_V = (1, ("grad V", 0))
+
+
+def _limit(trainable, optimizer, lr, virtual):
+    graph, d, _ = _series_setup(trainable, optimizer)
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    return limit_vs_finite(graph, optimizer, BASE, tokens, targets, 2, ratios=(16, 64), virtual=virtual,
+                           seeds=Sizing(16, 0.55, 3), derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
+
+
+class _GradientSummary(NamedTuple):
+    lead: Fraction | None
+    rms: dict[Fraction, float]
+    unresolved: int
+
+
+@cache
+def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
+    """Orders and RMS coefficients of the limit's step-1 gradient of V, and its unresolved null tests."""
+    graph, d, rules = _series_setup(trainable, optimizer, grow_slot)
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    trace = LimitModel(graph, d, rules, optimizer, BASE, base_lr=lr, virtual=virtual, seed=seed,
+                       base_eps=None).train(tokens, targets, 2)
+    series = trace.grads[1][("V", 0)]
+    rms = {e: float(term.coef.pow(2).mean().sqrt()) for e, term in series.terms.items()}
+    result = _GradientSummary(series.lead, rms, trace.resolution.unresolved)
+    del series, trace
+    gc.collect()                                  # the run's graphs are cyclic: ~1.1 GB per series otherwise
+    return result
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer, lr, virtual", [(SGD, 0.5, 128), (ADAM, 0.02, 512)], ids=["sgd", "adam"])
+def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(optimizer, lr, virtual):
+    """After one step the shared value's gradient has a part r^1/2 above its CLT init order (a law of large numbers
+    over the copies) when the consumers train (the trained weights build a part the copies share), and none when they
+    are frozen; besides it, in both, the CLT sum of the copies' independent Gaussian parts (Z-hat of W_c, a fresh
+    Gaussian per copy, at the init order). So the trained case's RMS is its coherent order plus a correction r^-1/2
+    below it (not flat to 1% between ratios 16 and 64), the frozen one exactly its CLT order. The orders are the
+    engine's (`_grads`)."""
+    trained = _series(True, optimizer, lr, virtual)
+    frozen = _series(False, optimizer, lr, virtual)
+    (coherent, clt), (_, frozen_clt) = ((g.get("width") for g in _grads(t, optimizer)) for t in (True, False))
+    assert trained.lead == coherent == clt + Fraction(1, 2) and trained.rms.get(coherent, 0.0) > 0.01
+    assert frozen.lead == frozen_clt and frozen.rms.get(frozen_clt + Fraction(1, 2), 0.0) == 0.0
+    # the copies' common part is a sum of identical terms and their Gaussian parts an exact CLT sum (`GaussianMatrix.parts`):
+    # no entry is left to the null test's resolution
+    assert trained.unresolved == 0
+    trained_cmp, frozen_cmp = _limit(True, optimizer, lr, virtual), _limit(False, optimizer, lr, virtual)
+    frozen = frozen_cmp.rows[GRADIENT_V]
+    # exactly CLT: each limit draw's mean square at 64 is 16^order times its own at 16, to rounding
+    np.testing.assert_allclose(frozen["squares"][64][0], 16.0 ** float(frozen_clt) * np.array(frozen["squares"][16][0]),
+                               rtol=1e-12)
+    # the finite RMS follows the limit's, its r^-1/2 correction included, at both ratios
+    with Family() as family:
+        for r in (16, 64):
+            family.match(trained_cmp, r, keys=[GRADIENT_V])
+        family.match(frozen_cmp, 64, keys=[GRADIENT_V])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer, lr", [(SGD, 0.5), (ADAM, 0.02)], ids=["sgd", "adam"])
+@pytest.mark.parametrize("grow_slot, virtuals, bound", [(False, (128, 1024), 1.5), (True, (16, 64), 1.25)],
+                         ids=["fixed_slot", "growing_slot"])
+def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, lr, grow_slot, virtuals, bound):
+    """V is one draw shared by every copy of the shared value (`expand` copies it along heads, which V's entries do not
+    vary along): a part of the copies' gradients odd under flipping V has a nonzero mean over the copies for the V drawn, so
+    their sum is a law of large numbers, not a CLT sum (`tape.Layout.along`). Read as CLT, its particle sum scaled by
+    sqrt(base / particles) grew like sqrt(particles): the step-1 CLT coefficient was 0.27, 0.36, 0.48 at 128, 512, 2048
+    particles per base unit with V of fixed size (in x slot), 0.10, 0.20, 0.37 at 16, 64, 256 with a growing slot (SGD;
+    W_c's init then one r^1/2 too small; now 0.088, 0.090, 0.086). Now it does not depend on the particle count beyond
+    Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian entries (relative spread 1 / sqrt(32) = 0.18
+    per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x
+    (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the ratio) within 1.25x where it was 2x.
+    The law-of-large-numbers coefficient with a fixed slot within the band of its seeds' difference (its per-seed spread
+    is 11% at 128 particles, 6% at 1024; ten seeds' means 0.0207 and 0.0193, a 1.7-sigma gap, possibly a finite-particle
+    share of the CLT part, not derived). Eight seeds give each side's standard error 7 degrees of freedom."""
+    seeds = 3 if grow_slot else 8
+    series = {v: [_series(True, optimizer, lr, v, seed, grow_slot) for seed in range(seeds)] for v in virtuals}
+    coarse, fine = virtuals
+    clt = series[coarse][0].lead - Fraction(1, 2)
+    mean = {v: statistics.fmean(s.rms.get(clt, 0.0) for s in series[v][:3]) for v in virtuals}
+    assert 1 / bound < mean[fine] / mean[coarse] < bound
+    if not grow_slot:
+        lln = {v: [s.rms.get(0, 0.0) for s in series[v]] for v in virtuals}
+        band = math.hypot(*(bands.mean(x) for x in lln.values()))
+        assert abs(statistics.fmean(lln[fine]) - statistics.fmean(lln[coarse])) <= band, lln
+
+
+@pytest.mark.slow
+def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
+    """With a growing slot z = W_c v_rep is r^-1/2 at init (coefficient ~0.96) and its step-1 change r^0 (~0.14), so the
+    limit's relu mask is that of the change alone; the init part still dominates until r ~ 50 and relu has no Taylor
+    correction to carry it. A unit off at step 0 for every token gets no W_c update: its change is r^-1 (through V
+    alone), so there the limit's lead is the init part, mask off. The limit's step-1 gradient at W_c's output matches
+    the finite network's gradient taken with that mask (1{z1 - z0 > 0, unit updated} dL/dz) within its seed bands (64
+    seeds each, the bootstrap-t: the t band rejects at 2.3x its level at eight) at r = 16 and 64; the
+    finite gradient itself (mask 1{z1 > 0}) is 0.75-0.85 of it there (W_c^T of it, the shared value's gradient,
+    follows): a known pre-asymptotic gap, not a rule."""
+    graph = M.copy_sum(True, True)
+    d = derive_for(graph, SGD, init_independent_of=("depth",))
+    rules = parameterize(d, SGD)
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    traces = [LimitModel(graph, d, rules, SGD, BASE, base_lr=0.5, virtual=16, seed=s, base_eps=None)
+              .train(tokens, targets, 2) for s in range(GROWTH_SEEDS)]
+    for r in (16, 64):
+        assert not any(converged(t.values[1][("W_c", 0)], r) for t in traces)
+        limits = [visible_rms(series_at(t.grads[1][("W_c", 0)], r))[0] ** 2 for t in traces]
+        limit = np.sqrt(np.mean(limits))
+        masked, actual = [], []
+        for s in range(GROWTH_SEEDS):
+            f = finite_trace(graph, d, rules, SGD, BASE, {"width": float(r)}, tokens, targets, 2, base_lr=0.5, seed=s,
+                             base_eps=None)
+            change = f["values"][1][("W_c", 0)] - f["values"][0][("W_c", 0)]
+            updated = (f["values"][0][("W_c", 0)] > 0).any(0, keepdim=True)
+            masked.append(((change > 0) * updated * f["grads"][1][("z", 0)]).double().pow(2).mean().item())
+            actual.append(f["grads"][1][("W_c", 0)].double().pow(2).mean().item())
+        low, high = bands.ratio_bootstrap(masked, limits, 1.0, tests=2)
+        assert low <= np.mean(masked) / limit ** 2 <= high, (np.mean(masked) / limit ** 2, low, high)
+        assert 0.75 < np.sqrt(np.mean(actual)) / limit < 0.85
 
 
 # ----- (2) finite width ---------------------------------------------------------------------------------------------
