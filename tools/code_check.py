@@ -2008,8 +2008,8 @@ def read_by_pytest(project: Project, src: Source, alias: ast.alias) -> bool:
             and src.path.startswith(TESTS + "/") and Path(src.path).name.startswith("test_"):
         return True
     local = alias.asname or alias.name
-    return imported_fixture(project, src, alias) and any(
-        local in {a.arg for a in all_args(fn.args)} for fn in src.own if isinstance(fn, DEFS) and requests(project, src, fn))
+    return imported_fixture(project, src, alias) and any(local in {a.arg for a in all_args(fn.args)} for fn in src.own
+                                                         if isinstance(fn, DEFS) and requests(project, src, fn))
 
 
 def fixture_request(project: Project, src: Source, line: int, column: int) -> bool:
@@ -2041,16 +2041,25 @@ def requests(project: Project, src: Source, fn) -> bool:
 
 
 def fixture(project: Project, src: Source, decorator, seen: frozenset = frozenset()) -> bool:
-    """``@pytest.fixture`` (called or not), or a project decorator that returns ``pytest.fixture(...)(f)``, itself or
-    through a def it holds (`tests.prebuild.shared_build`)."""
+    """``@pytest.fixture`` (called or not), or a project decorator whose def (itself or one it holds) returns
+    ``pytest.fixture(...)(f)`` of its own parameter ``f`` (`tests.prebuild.shared_build`)."""
     name = project.qualified(src, decorator.func if isinstance(decorator, ast.Call) else decorator)
     if name == "pytest.fixture":
         return True
     hit = project.follow(name) if name and name not in seen else None
     if hit is None or hit[1].kind != "def":
         return False
-    returned = (n.value for n in ast.walk(hit[1].node) if isinstance(n, ast.Return) and isinstance(n.value, ast.Call))
-    return any(fixture(project, hit[0], value.func, seen | {name}) for value in returned)
+    return any(fixture(project, hit[0], call.func, seen | {name}) for call in _wrapping_returns(hit[1].node))
+
+
+def _wrapping_returns(node: ast.AST):
+    """The calls a def in ``node`` returns applied to one of its own parameters (``return wrap(...)(f)``)."""
+    for fn in (n for n in ast.walk(node) if isinstance(n, DEFS)):
+        params = {a.arg for a in all_args(fn.args)}
+        for ret in ast.walk(fn):
+            call = ret.value if isinstance(ret, ast.Return) else None
+            if isinstance(call, ast.Call) and any(isinstance(a, ast.Name) and a.id in params for a in call.args):
+                yield call
 
 
 def repo_violations() -> list[Violation]:

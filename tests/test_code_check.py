@@ -768,14 +768,15 @@ def test_an_unused_import_is_a_violation_unless_pytest_reads_it_as_a_fixture_or_
 
 
 def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_requests_an_imported_fixture(tmp_path):
-    """A shadowed def, a test parameter shadowing an imported non-fixture and a def rebinding an imported fixture fire;
-    a test or fixture parameter requesting an imported fixture, plain or made by a project decorator, is clean."""
+    """A shadowed def, a test parameter shadowing an imported non-fixture (one a project decorator returns as it is) and
+    a def rebinding an imported fixture fire; a test or fixture parameter requesting an imported fixture, plain or made
+    by a project decorator, is clean."""
     files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
              "tests/__init__.py": "",
              "tests/fixtures.py": "import pytest\ndef factory():\n    def declare(f):\n"
                                   "        return pytest.fixture(scope='session')(f)\n    return declare\n"
                                   "@pytest.fixture\ndef lean():\n    return 1\n@factory()\ndef made():\n    return 1\n"
-                                  "def plain():\n    return 1\n",
+                                  "def relabel(f):\n    return f\n@relabel\ndef plain():\n    return 1\n",
              "tests/test_a.py": "import pytest\nfrom tests.fixtures import lean, made, plain\n"
                                 "def test_x(lean, made):\n    assert lean and made\n"
                                 "@pytest.fixture\ndef both(lean):\n    return lean\n"
@@ -790,6 +791,7 @@ def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_reques
     assert found == [("tests/test_a.py", 8, "Redefinition of unused `plain` from line 2"),
                      ("tests/test_a.py", 12, "Redefinition of unused `shadowed` from line 10"),
                      ("tests/test_b.py", 2, "Redefinition of unused `lean` from line 1")]
+
 
 def test_every_rule_has_a_rationale_and_a_planted_case():
     planted = {c[0] for c in CASES} | {"constant-hook", "duplicate-function"}
