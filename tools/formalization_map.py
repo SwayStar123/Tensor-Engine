@@ -299,7 +299,6 @@ ASSUMPTION_DISPOSITIONS = {
     "sign_rank_one_step": "exact case: the first step of a one-use run (or zero momentum) is rank one and aligned",
     "sign_shared_input": "open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4)",
     "uncertified input capture": "conditional modelling assumption, not proved: a step no certified capture describes (a graft's norm part, a manifold's retraction) captures a Theta(1) input share",
-    "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "displacement read at the parameter's data": "conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not",
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
@@ -600,6 +599,10 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian scalar-map sources": "conditional modelling assumption — a scalar map's source is read as Gaussian per entry with one variance at every position (its width limit) and jointly Gaussian across positions, which a lookup's rows are not",
     "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
     "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",
+    "finite init product moments": ("conditional modelling assumption — a sign-flip certificate's zero raw cross "
+                                    "moment presumes finite second moments of the certified coordinates' products "
+                                    "at init (`claims.sign_flip` conditional_on); stated where the certificate "
+                                    "discharges operand coordinates uncorrelated"),
     "constant-key rows unconfirmed": "validation record — execution does not confirm a constant key's score class at four queries over four keys (the key slot, the key projection's RMS, the key and value projections' step coherence); stated where the rows have a constant key",
     "masked-row effects unconfirmed": "validation record — execution does not confirm a fixed mask's moves of a first-step statistic below the score-row law's error; stated on masked rows",
     "query cross-row correlation unconfirmed": "validation record — execution does not confirm the query gradient's cross-row correlation at i.i.d. targets (below the score-row law's error); stated on every fully visible row set, a blanket flag",
@@ -1372,7 +1375,7 @@ def certificate_modules() -> set[str]:
 def roots(total: frozenset[str]) -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules.
     ``total``: the claims Lean finds total (`total_claims`)."""
-    readers, mentions = claim_readers.readers(), claim_readers.mentions()
+    readers, mentions = claim_reads(), claim_readers.mentions()
     out = []
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
@@ -1657,7 +1660,7 @@ def credit_text(total: dict[str, str]) -> str:
     dropped, so its claim is undeclared until a train's Lean run (``--write``) finds it total again."""
     current = {name: key for name, key in sorted(total.items())
                if name in CLAIMS and statement_key(CLAIMS[name]) == key}
-    readers, mentions = claim_readers.readers(), claim_readers.mentions()
+    readers, mentions = claim_reads(), claim_readers.mentions()
     bridges = {c.name: claim_category(c, area, readers[c.name], mentions.get(c.name, ()), total=frozenset(current))
                for area, module in AREAS.items() for c in module.CLAIMS
                if {_top(r) for r in readers.get(c.name, ())} - set(VALIDATION_MODULES)}
@@ -1688,7 +1691,7 @@ def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
         raise SystemExit(f"Lean finds these claims' conclusions one-sided; declare `bounds`: {mismatched}")
     lines = line_categories(deps)
     areas = file_areas()
-    readers, mentions = claim_readers.readers(), claim_readers.mentions()
+    readers, mentions = claim_reads(), claim_readers.mentions()
 
     table: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     generated: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -1896,13 +1899,13 @@ def _literal_names(node, constants: dict[str, str]) -> list[str]:
 
 
 class _StatedCalls(ast.NodeVisitor):
-    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases), and the labels
-    of the calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or class
-    constant it is assigned to."""
+    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases, entailment claims), and
+    the labels of the calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or
+    class constant it is assigned to."""
 
     def __init__(self, label: str, constants: dict[str, str]):
         self.scope, self.constants, self.in_function = [label], constants, False
-        self.calls: list[tuple[list[str], str, tuple[str, ...], tuple[str, ...]]] = []
+        self.calls: list[tuple[list[str], str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = []
         self.computed: list[str] = []
 
     def _enter(self, node, name: str, function: bool) -> None:
@@ -1940,6 +1943,18 @@ class _StatedCalls(ast.NodeVisitor):
                 raise ValueError(f"{site}: a Stated's linked claims are computed; add its site to COMPUTED_LINKS")
             return COMPUTED_LINKS[site]()
 
+    def _entailment_claims(self, node) -> tuple[str, ...]:
+        """The claims of a literal ``entails=((child, "claim"), ...)``; ValueError on any other form."""
+        if node is None:
+            return ()
+        pairs = getattr(node, "elts", None)
+        literal = pairs is not None and all(isinstance(p, ast.Tuple) and len(p.elts) == 2
+                                            and isinstance(p.elts[1], ast.Constant)
+                                            and isinstance(p.elts[1].value, str) for p in pairs)
+        if not literal:
+            raise ValueError(f"{'.'.join(self.scope)}: a Stated's entails is a literal tuple of (child, claim name)")
+        return tuple(p.elts[1].value for p in pairs)
+
     def visit_Call(self, node):
         if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
             keywords = {k.arg: k.value for k in node.keywords}
@@ -1948,16 +1963,17 @@ class _StatedCalls(ast.NodeVisitor):
             if names:
                 links = (self._links(keywords[k], k) if k in keywords else ()
                          for k in ("consequence", "special_cases"))
-                self.calls.append((names, ".".join(self.scope), *links))
+                entails = self._entailment_claims(keywords.get("entails"))
+                self.calls.append((names, ".".join(self.scope), *links, entails))
             else:
                 self.computed.append(".".join(self.scope))
         self.generic_visit(node)
 
 
 def stated_sites() -> tuple[dict[str, dict], list[str]]:
-    """Every stated assumption of the engine -> {"sites", "consequence", "special_cases"}: the static scan of every
-    ``Stated(...)`` call in tensor_engine whose name is literal (`_literal_names`), joined with the constants and class
-    ``assumes`` holding one (`held_stateds`). And the sites of the calls whose name is computed."""
+    """Every stated assumption of the engine -> {"sites", "consequence", "special_cases", "entails"}: the static scan of
+    every ``Stated(...)`` call in tensor_engine whose name is literal (`_literal_names`), joined with the constants and
+    class ``assumes`` holding one (`held_stateds`). And the sites of the calls whose name is computed."""
     package = ROOT / "tensor_engine"
     computed, calls = [], []
     for path in sorted(package.rglob("*.py")):
@@ -1971,24 +1987,35 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
         calls += visitor.calls
     sites = _sites(calls)
     for name, holders in held_stateds().items():
-        sites.setdefault(name, {"sites": [], "consequence": [], "special_cases": []})["sites"] += holders
+        sites.setdefault(name, {"sites": [], "consequence": [], "special_cases": [], "entails": []})["sites"] += \
+            holders
     for info in sites.values():
         info["sites"] = list(dict.fromkeys(info["sites"]))
     return sites, computed
 
 
 def _sites(calls) -> dict[str, dict]:
-    """Stated name -> its sites, consequence and special cases."""
-    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": []})
-    for names, site, consequence, special in calls:
+    """Stated name -> its sites, consequence, special cases and entailment claims."""
+    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": [], "entails": []})
+    for names, site, consequence, special, entails in calls:
         for name in names:
             sites[name]["sites"].append(site)
             sites[name]["consequence"] += consequence
             sites[name]["special_cases"] += special
+            sites[name]["entails"] += entails
     for info in sites.values():
-        for key in ("consequence", "special_cases"):
+        for key in ("consequence", "special_cases", "entails"):
             info[key] = list(dict.fromkeys(info[key]))
     return dict(sites)
+
+
+def claim_reads() -> dict[str, tuple[str, ...]]:
+    """`claim_readers.readers`, plus `Stated.deduplicates` for each claim a ``Stated(entails=...)`` names
+    (`stated_sites`): its proof decides which stated assumptions a derivation drops."""
+    found = dict(claim_readers.readers())
+    for claim in {claim for info in stated_sites()[0].values() for claim in info["entails"]}:
+        found[claim] = (*found.get(claim, ()), "assumptions.Stated.deduplicates")
+    return found
 
 
 def _stated_conditions(sites: dict[str, dict], claims) -> dict[str, tuple[str, ...]]:
@@ -2148,8 +2175,8 @@ def flags(bridge) -> list[str]:
     for name in sorted(sites):
         info = sites[name]
         links = "".join(f"; {label}: {linked(info[key])}" for key, label in
-                        (("consequence", "consequence proved"), ("special_cases", "special case proved"))
-                        if info[key])
+                        (("consequence", "consequence proved"), ("special_cases", "special case proved"),
+                         ("entails", "entailment proved")) if info[key])
         line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
                 + ", ".join(f"`{s}`" for s in info["sites"]))
         group = ("e" if name in only_decided else "d" if name in OUTSIDE_THE_DERIVATION else "a" if info["consequence"] else

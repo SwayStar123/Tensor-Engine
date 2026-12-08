@@ -16,9 +16,13 @@ this layer's. Per tensor the analysis keeps
   unknown (0) or invariant (absent), at every width (`Primitive.flip_parity`; `provenance.Parity` is the algebra);
 * ``sliced``: per certified flip, the (axis, parameter axis, alike) along which negating the parameter's slice e negates
   the tensor's entries at index e and leaves the rest unchanged (a positional coordinate map: `Primitive.axis_links`
-  and `Primitive.local_along`); a slice fact implies odd parity. ``alike``: the entries along the axis are also
-  identically distributed given the rest (a parameter axis indexing the output alone, as a linear map's rows, carried
-  by one scalar function per place of that one varying slot), so no few entries hold the energy.
+  with `Primitive.local_along` or `Primitive.sign_equivariant`); a slice fact implies odd parity. ``alike``: the entries
+  along the axis are also identically distributed given the rest, so no few entries hold the energy: `IID` from a
+  parameter axis indexing the output alone (a linear map's rows), carried by one scalar function per place of that one
+  varying slot; `EXCHANGEABLE` where a normalisation over the axis (`sign_equivariant`) maps i.i.d. groups; else None;
+* ``uncorrelated``: the axes along which the tensor's entries differing along that axis alone have zero raw cross
+  moments given the data: a sliced axis (the flip negates one of the two), or one a rotation of fixed pairs (an
+  `index_maps` "rotate") keeps so, its input sliced and alike along it (`ROPE_PAIR_ZERO_CROSS_MOMENT`).
 
 Independence and zero covariance are separate predicates: atoms decide the first, an odd product (`par_mul`) the second
 (X^2 is even in X yet depends on it). A symmetric law is certified entry by entry, by slices growing along every axis
@@ -34,6 +38,7 @@ from dataclasses import dataclass, field
 
 from . import provenance
 from .checks import Passed
+from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
@@ -41,6 +46,7 @@ from .provenance import Parity, par_merge, par_mul, par_generic
 DATA = "data"                   # the atom of every graph input
 OTHER = "@"                     # suffix: the other layers' copies of a layer-local parameter
 SWEEP_BUDGET = provenance.SWEEP_BUDGET      # a stream's facts that still change after it are unknown
+IID, EXCHANGEABLE = "iid", "exchangeable"   # a slice's ``alike`` levels (module docstring)
 
 
 @dataclass
@@ -48,6 +54,7 @@ class Facts:
     atoms: dict[str, frozenset[str] | None] = field(default_factory=dict)
     parity: dict[str, Parity] = field(default_factory=dict)
     sliced: dict[str, dict[str, frozenset[tuple]]] = field(default_factory=dict)
+    uncorrelated: dict[str, frozenset[int]] = field(default_factory=dict)
     draws: frozenset[str] = frozenset()     # the random sign-symmetric draws (parameter names)
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
     grown: set[str] = field(default_factory=set)
@@ -59,9 +66,9 @@ class Facts:
 
     def sliced_along(self, t: Tensor, axis: int, spread: bool = False) -> frozenset[str]:
         """The certified flips whose slices negate ``t``'s entries one index of ``axis`` at a time (``spread``: only
-        where those entries are also alike in law given the rest)."""
+        where those entries are also i.i.d. given the rest)."""
         return frozenset(k for k, facts in self.sliced[t.name].items()
-                         if any(a == axis and (alike or not spread) for a, _, alike in facts))
+                         if any(a == axis and (alike == IID or not spread) for a, _, alike in facts))
 
     def symmetric(self, t: Tensor) -> bool:
         """Whether each entry's sign flips alone under a law-preserving slice flip and the entries are alike in law
@@ -132,6 +139,7 @@ def _analyse(graph: Graph, init: dict) -> Facts:
         if settled[name] != written.get(name):
             for t in _after(graph, streams[name].stream):
                 facts.atoms[t.name], facts.parity[t.name], facts.sliced[t.name] = None, _unknown(flips), {}
+                facts.uncorrelated[t.name] = frozenset()
     return facts
 
 
@@ -160,10 +168,11 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
 def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset) -> Facts:
     from .primitives import of
     facts = Facts(draws=_random_draws(values), flips=flips)
-    atoms, parity, sliced = facts.atoms, facts.parity, facts.sliced
+    atoms, parity, sliced, uncorrelated = facts.atoms, facts.parity, facts.sliced, facts.uncorrelated
     for t in graph.tensors.values():
         if t.producer is None:
             atoms[t.name], parity[t.name], sliced[t.name] = frozenset({DATA}), Parity(), {}
+            uncorrelated[t.name] = frozenset()
     for op in graph.ops:
         name = op.output.name
         prim = of(op)
@@ -173,7 +182,7 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: di
                 t.name in facts.grown for t in op.inputs):
             facts.grown.add(name)
         if zeros.get(name):                             # exactly zero: a function of nothing
-            atoms[name], parity[name], sliced[name] = frozenset(), Parity(), {}
+            atoms[name], parity[name], sliced[name], uncorrelated[name] = frozenset(), Parity(), {}, frozenset()
         else:
             noise = frozenset({f"noise:{name}"}) if prim.noise_channel(op) is not None else frozenset()
             atoms[name] = None if None in ins else frozenset().union(*ins, {own} - {None}, noise)
@@ -183,12 +192,13 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: di
             odd = frozenset(k for k in flips if parity[name].get(k) == -1)
             sliced[name] = _sliced(op, prim, [None if zeros.get(t.name) else sliced[t.name] for t in op.inputs],
                                    ins, w, own is not None, odd)
+            uncorrelated[name] = _uncorrelated(op, prim, sliced[name], sliced[op.inputs[0].name] if op.inputs else {})
         if name in written:                             # plus the other layers' writes: no entry flips alone
             layers_atoms, layers_parity, layers_grown = written[name]
             if layers_grown:
                 facts.grown.add(name)
             atoms[name] = None if atoms[name] is None or layers_atoms is None else atoms[name] | layers_atoms
-            parity[name], sliced[name] = par_merge(parity[name], layers_parity), {}
+            parity[name], sliced[name], uncorrelated[name] = par_merge(parity[name], layers_parity), {}, frozenset()
     return facts
 
 
@@ -196,9 +206,10 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
     """The output's slicing facts (module docstring) under ``flips`` (those it is odd under) from its inputs' (None: an
     exactly zero input) and its parameter's parity ``w`` (None: none, or zero; ``varies``: it is not one known value).
     An input's entries stay alike where it is the op's only varying slot and the op is one scalar function per place
-    or a sum (`Primitive.scalar_function`, `Primitive.flip_sum`). Through a sum (`Primitive.flip_sum`)
-    every nonzero term must carry the slice to the output axis; otherwise exactly one odd slot (`Primitive.odd_slots`)
-    reads the flip and carries its slice: an input locally (`Primitive.local_along`), the parameter where the output
+    or a sum (`Primitive.scalar_function`, `Primitive.flip_sum`); through a normalisation over the axis
+    (`Primitive.sign_equivariant`) i.i.d. ones become exchangeable. Through a sum every nonzero term must carry the
+    slice to the output axis; otherwise exactly one odd slot (`Primitive.odd_slots`) reads the flip and carries its
+    slice: an input locally (`Primitive.local_along`) or through a sign-equivariant dim, the parameter where the output
     axis is linked to one of its axes (each output entry then reads its own slice only)."""
     from .primitives.base import PARAM, linked_slots
     if not any(ins_ for ins_ in ins if ins_) and (w is None or not any(v == -1 for v in w.values())):
@@ -209,8 +220,19 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         return {}
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
-    keeps = (len(nonzero) - (w is not None and not varies) == 1
-             and (prim.flip_sum or prim.scalar_function(op) is not None))
+    single = len(nonzero) - (w is not None and not varies) == 1
+    keeps = single and (prim.flip_sum or prim.scalar_function(op) is not None)
+    equivariant = prim.sign_equivariant(op)
+
+    def carries(slot, axis) -> bool:     # an input slice along ``axis`` reaches the output's entries there alone
+        dim = op.inputs[slot].dims[axis]
+        return prim.local_along(op, dim, slot) is True or slot == 0 and dim in equivariant
+
+    def level(alike, slot, axis):   # an input slice's alike level at the output
+        if not alike or not single:
+            return None
+        normalised = slot == 0 and op.inputs[0].dims[axis] in equivariant
+        return alike if keeps else EXCHANGEABLE if normalised and alike == IID else None
     out: dict[str, set] = {}
     for k in range(len(op.output.dims)):
         linked = links.get(("out", k), ())
@@ -222,13 +244,30 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
                 continue
             carried = None
             for slot in readers:
-                pairs = {(pair, not any(s[0] == "in" for s in linked)) for pair in params} if slot == PARAM else {
-                    (pair, alike and keeps) for axis, pair, alike in ins[slot].get(flip, ())
-                    if ("in", slot, axis) in linked and prim.local_along(op, op.inputs[slot].dims[axis], slot) is True}
+                if slot == PARAM:
+                    pairs = {(pair, None if any(s[0] == "in" for s in linked) else IID) for pair in params}
+                else:
+                    pairs = {(pair, level(alike, slot, axis)) for axis, pair, alike in ins[slot].get(flip, ())
+                             if ("in", slot, axis) in linked and carries(slot, axis)}
                 carried = pairs if carried is None else carried & pairs
             if carried:
                 out.setdefault(flip, set()).update((k, pair, alike) for pair, alike in carried)
     return {flip: frozenset(pairs) for flip, pairs in out.items()}
+
+
+def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]:
+    """The output's uncorrelated axes (module docstring) from its slice facts and its one input's (``sliced_in``)."""
+    if "flip_zero_cross_moment" not in SLICE_FLIP_ZERO_CROSS_MOMENT.facts:
+        return frozenset()
+    axes = {k for facts in sliced.values() for k, _, _ in facts}
+    rotates = "rotation_keeps_zero_cross_moments" in ROPE_PAIR_ZERO_CROSS_MOMENT.facts
+    alike = {k for facts in sliced_in.values() for k, _, level in facts if level}
+    if rotates and alike and len(op.inputs) == 1 and op.param is None:     # a rotation of its one input's fixed pairs
+        x, out = op.inputs[0].dims, op.output.dims
+        axes |= {out.index(d) for kind, d, d_in, lo, hi in prim.index_map(op).inputs[0].features
+                 if kind == "rotate" and (lo, hi) == (0, 1) and out.count(d) == 1 and x.count(d_in) == 1
+                 and x.index(d_in) in alike}
+    return frozenset(axes)
 
 
 def odd_in(xs: list[Mapping | None], w: Mapping | None, odd) -> Parity:
@@ -282,6 +321,12 @@ def independent_where_read(facts: Facts, op: Op) -> Passed:
     """`independent_of_weight`, its input not grown (`Facts.grown`): a grown input is built through the weight's
     transpose where the rules read it."""
     return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
+
+
+def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
+    """``t``'s entries differing along ``axis`` alone have zero raw cross moments given the data
+    (`Facts.uncorrelated`)."""
+    return axis in facts.uncorrelated[t.name]
 
 
 def symmetric_input(facts: Facts, op: Op) -> Passed:

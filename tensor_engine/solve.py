@@ -91,7 +91,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
-                          Checked, Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal,
+                          Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
@@ -431,6 +431,8 @@ class Derivation(DesiderataReport):
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
+    # per parameter, the stated assumptions dropped beside one implying them (`calculus.deduplicated`)
+    deduplicated: dict[str, tuple[Deduplicated, ...]] = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
     # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it); empty for a
     # graph without a noise source
@@ -3951,6 +3953,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     laws = param_input_laws(d, updates)
     require_input_laws(d, optimizer, laws)
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates, laws)
+    _deduplicate(d, by_param)
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
@@ -3962,6 +3965,24 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
                   if r.mu is not None}
     return d
+
+
+def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None:
+    """Drop, per parameter, a stated assumption or capture premise that one of its stated assumptions provably implies
+    (`calculus.deduplicated`; the parent is in what its rule rests on, `Rule.assumes`), recording each drop in
+    `Derivation.deduplicated`."""
+    from .calculus import deduplicated
+    for name, stated in by_param.items():
+        capture = d.capture.get(name)
+        records = tuple(r for r in deduplicated(stated + (capture.stated if capture is not None else ()))
+                        if r.parent in stated)
+        if not records:
+            continue
+        d.deduplicated[name] = records
+        dropped = {record.child for record in records}
+        by_param[name] = tuple(s for s in stated if s not in dropped)
+        if capture is not None:
+            d.capture[name] = replace(capture, deduplicated=tuple(s for s in capture.stated if s in dropped))
 
 
 def _decide_product_scales(d: Derivation) -> None:

@@ -132,7 +132,7 @@ RANK_FRACTION_SPREAD = Claim(
 
 DAMPING_FLOOR_LIMIT = Claim(
     name="damping_floor_limit",
-    used_by=("capture.NORMALISATION_FLOOR (a special case: the floor from a positive relative Frobenius scale under a "
+    used_by=("assumptions.NORMALISATION_FLOOR (a special case: the floor from a positive relative Frobenius scale under a "
              "damping on the same scale)"),
     statement=("Relative-scale damping floor, over real sequences: with F_n = ||G_n||_F >= 0, a reference scale "
                "c_n = a_n sqrt(N M) > 0, "
