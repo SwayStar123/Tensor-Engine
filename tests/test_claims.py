@@ -351,7 +351,7 @@ def test_equal_claims_restrict_to_their_own_regime_entails_and_terms():
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 def _op(graph, kind):

@@ -693,6 +693,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
   critical path). Next: a paired first-step seed design (fewer seeds, its band re-calibrated at the operating point),
   one trace per build size.
+  Derivations 1.47x faster, byte-identical (2026-12-07); left: per-ray evaluations (`_couplings`, `_sampled_readers`;
+  80 % of Kimi hyperp, no two rays' `Graph.along` copies equal: a cross-ray memo needs each rule's graph reads
+  recorded), HiGHS (18 % of DeepSeek, cold by design), the replica trace (~10 s a shard, its graph does not pickle).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).

@@ -853,29 +853,30 @@ def refresh_routed_support(graph: Graph) -> None:
     route counts). A support declared on a use no route carries keeps its attrs, its spread `SPREAD_ROUTING` unless
     declared."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
-    for op in graph.ops:
-        if op.kind != Route.kind and op.attrs.get("support_over") in groups:
-            for attr in SELECTION_ATTRS:
-                op.attrs.pop(attr, None)
-    for over in groups:
-        carried = carried_selections(graph, over)
+    with provenance.refreshing(graph, SELECTION_ATTRS + ("member_values",)):
         for op in graph.ops:
-            route = carried.get(id(op.output))
-            if op.param is None or over not in op.param.shape or not isinstance(route, Op):
-                continue
-            if "support_over" in op.attrs:
-                raise DerivationError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
-                                      f"and {over}: nested routing is not derived")
-            op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
-                                               route.attrs["exposure_constant"],
-                                               spreads(route))))   # Mono attrs: `Graph.along` maps them
-            op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
-    for op in graph.ops:
-        if op.kind == Route.kind:
-            op.attrs["member_values"] = member_values(op)
-        elif op.attrs.get("support_over") not in (None, *groups):
-            # a support declared on the use with no route carrying it: nothing decides its spread
-            op.attrs.setdefault("support_spreads", (SPREAD_ROUTING,))
+            if op.kind != Route.kind and op.attrs.get("support_over") in groups:
+                for attr in SELECTION_ATTRS:
+                    op.attrs.pop(attr, None)
+        for over in groups:
+            carried = carried_selections(graph, over)
+            for op in graph.ops:
+                route = carried.get(id(op.output))
+                if op.param is None or over not in op.param.shape or not isinstance(route, Op):
+                    continue
+                if "support_over" in op.attrs:
+                    raise DerivationError(f"{op.output.name} carries the selections of routes over "
+                                          f"{op.attrs['support_over']} and {over}: nested routing is not derived")
+                op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
+                                                   route.attrs["exposure_constant"],
+                                                   spreads(route))))   # Mono attrs: `Graph.along` maps them
+                op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
+        for op in graph.ops:
+            if op.kind == Route.kind:
+                op.attrs["member_values"] = member_values(op)
+            elif op.attrs.get("support_over") not in (None, *groups):
+                # a support declared on the use with no route carrying it: nothing decides its spread
+                op.attrs.setdefault("support_spreads", (SPREAD_ROUTING,))
 
 
 def selects_every_member(op: Op) -> bool:
