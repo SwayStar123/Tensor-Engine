@@ -8,6 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
@@ -2094,12 +2095,12 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "least 1/K. K is free of depth at each fixed width, with high probability over a random initialization and "
     "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
     "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
-    "that average is open. Risks: over the whole sphere, or trained, the bound can fail polynomially in width for "
-    "activations whose derivative grows polynomially (p32, unverified gpt-pro answer, Thm 4.1, Thm 5.1: auxiliary "
-    "loss, one Adam step, fixed large L). That answer's section 9 plausibility discussion covers only a depth-first "
-    "limit with bounded phi' and phi'' "
-    "and a final-output loss; it establishes no transport bound and gives no plausibility argument for ReLU or "
-    "joint width-depth limits. The engine enforces none of these restrictions",
+    "that average is open. Risks: over the whole sphere the bound can fail polynomially in width for activations whose "
+    "derivative grows polynomially. Trained it is refuted as stated (P55, findings 2026-11-18), asymptotically: one "
+    "Adam step, a specific C^3 activation (not every smooth one), a readout and loss fixed before the init, and inputs "
+    "within O(1/n) of each other give S >~ sqrt(n), V >~ n with probability bounded below in n; the width threshold is "
+    "~1e190 at the proof's constants, the mechanism checked at larger constants in 320-bit arithmetic. The engine "
+    "enforces none of these restrictions",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
@@ -2611,6 +2612,7 @@ class NamedField(NamedTuple):
     fallback: str | None         # sibling attribute read for an unlisted name
 
 
+@functools.cache          # pure in the class declarations
 def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
     """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
     ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).

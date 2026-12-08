@@ -569,9 +569,9 @@ def _homogeneity(patched: str | None):
     stream = PRIMITIVES["stream"]
     with pytest.MonkeyPatch.context() as patch:
         if patched == "stale":
-            patch.setattr(stream, "rule_set", replace(stream.rule_set, forward_homogeneity="stale_theorem"))
+            patch.setitem(vars(stream), "rule_set", replace(stream.rule_set, forward_homogeneity="stale_theorem"))
         elif patched == "regime":
-            patch.setattr(stream, "regime_reads", lambda op: ("a read",))
+            patch.setitem(vars(stream), "regime_reads", lambda op: ("a read",))
         return forward_homogeneity_theorem(op)
 
 

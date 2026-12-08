@@ -1,4 +1,6 @@
 # Done
+- **Path composition (task 126, 2026-11-11).** Non-additive at width 128 for every mixed-reach pair of Llama's
+  block (`tests/test_stream_reaches_compose.py`); the width trend is open.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
@@ -2370,3 +2372,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   A draw a parameter site's inputs do not read moves neither its value nor its Jacobian (a lerp factor's copies stay
   mean zero through a random readout, `test_eps_gated`). The common-part P_eff reads `copy_sums` (one source) in place
   of #322's `shared_along`; #296's fan-in sign caps are not ported.
+- **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
+  memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
+  changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.

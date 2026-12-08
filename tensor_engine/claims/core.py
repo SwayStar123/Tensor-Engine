@@ -11,7 +11,7 @@ from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import DEPTH_COHERENCE, Stated
-from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
+from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
 
 F = Fraction
 
@@ -350,6 +350,7 @@ class Enclosure:
             raise ValueError(f"an enclosure needs rational 0 < lo < hi, not {self.lo}, {self.hi}")
 
 
+@cached_hash         # its generated hash reads every field
 @dataclass(frozen=True)
 class Claim:
     """One finite-size statement the engine uses, with its exponent reading.
