@@ -245,7 +245,7 @@ Entries are written only from a fresh interpreter, whose process caches are empt
 - Release verification runs `--no-cache` and fails on any difference from the cached bytes.
 - Determinism is a precondition, checked, not assumed. On the 2- and 4-block 4-axis stacks, the clean run, the run
   with the typed memo off and the run with every rule memo off produce byte-identical outputs (4 blocks: 1415-1557 s
-  with memos, 1830 s without). My first, faulty instrument changed the 4-block verdicts (cause not isolated),
+  with memos, 1830 s without). A faulty first probe instrument changed the 4-block verdicts (cause not isolated),
   so the canary must also cover the manifest recorder itself.
 
 **Store.** One object per key digest, holding the manifest and the value, in the R2 bucket `tools/lean_cache.py` uses,
