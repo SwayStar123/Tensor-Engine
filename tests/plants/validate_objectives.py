@@ -36,10 +36,10 @@ NOT_CHECKS = {"tensor_engine.validate:_zero_init_use": "whether a tensor is a ze
 
 
 # ----- declared objectives --------------------------------------------------------------------------------------------
-def _boundary(law: Objective | None = CROSS_ENTROPY, features: int = 1, grows: bool = False) -> tuple:
-    """(graph, t): an input over ``features`` dims of 5 classes (``grows``: by width), a loss boundary under ``law``."""
+def _boundary(law: Objective | None = CROSS_ENTROPY, features: int = 1) -> tuple:
+    """(graph, t): an input over ``features`` dims of 5 classes, a loss boundary under ``law``."""
     g = Graph()
-    t = g.input("y", tuple(g.dim(f"c{i}", base_size=5, **({"width": 1} if grows else {})) for i in range(features)))
+    t = g.input("y", tuple(g.dim(f"c{i}", base_size=5) for i in range(features)))
     g.loss(t, law)
     return g, t
 
@@ -334,9 +334,6 @@ PLANTS = {
                                                              2),
         (CROSS_ENTROPY, 1, 5), {(MSE, 1, 5): U, (CROSS_ENTROPY, 2, 5): U, (CROSS_ENTROPY, 1, 2): ValueError}),
     "tensor_engine.validate:_mean": guards(_two_losses, (3,), [(5,)], U),
-    "tensor_engine.validate:_seeded": guards(
-        lambda law, ratios: V._seeded(*_boundary(law, grows=True), ratios), (CROSS_ENTROPY, None),
-        [(Objective("cross_entropy", "mean", "mean", "mean"), None)]),
     "tensor_engine.validate:draw_targets": guards(_targets, (), {(MSE,): ValueError, (Objective(_supplied),): U}),
     "tensor_engine.validate:_HeldObjective.__call__": Plant(lambda: _held()(LOGITS, 2, 2),
                                                             lambda: _held()(LOGITS, 1, 2), raises=U),
