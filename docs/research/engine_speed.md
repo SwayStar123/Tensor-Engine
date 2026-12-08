@@ -126,6 +126,10 @@ the LP, stream fixed point and whole-graph analyses stay global. Most of its reu
     module in `sys.modules`, HiGHS and BLAS thread counts, and the CPU dispatch level torch and numpy report;
   - environment keys read: `os.environ` is replaced by a recording mapping during derive (today it sees
     `TE_CORE_LOG`); only each key's value hash is stored, never the value.
+  - native-read environment (C `getenv` bypasses the mapping): every variable prefixed `OMP_`, `OPENBLAS_`, `MKL_`,
+    `GOTO_`, `KMP_`, `HIGHS_`, by value hash.
+  Where `/proc/self/maps` cannot be read (non-Linux, the Windows execution-golden machine, restricted containers) the
+  cache is off: the conservative path.
   `PYTHONHASHSEED` must be pinned (the cache is off otherwise, since string-set iteration order would differ per run
   and no hit could be trusted); the seed is part of the manifest.
   Assumed, and tested only by the gate below: no ordering by `id()` or address on the derive path (a lint forbids
@@ -140,7 +144,7 @@ the LP, stream fixed point and whole-graph analyses stay global. Most of its reu
   1. planted faults (`tests/plants/`), deterministic, each a planted case that must miss beside a clean case that
      must hit: a mutated data file under `tensor_engine/`; a swapped core `.so`; a changed `os.environ` key the engine
      reads; a different `PYTHONHASHSEED`; a changed BLAS thread count; an unhashable value (a closure, a `ContextVar`
-     set non-default);
+     set non-default); an unreadable maps file; a changed `MKL_CBWR` or `OPENBLAS_CORETYPE`;
   2. regression layer: history replay over the 142 commits of the measured window that touch `tensor_engine/`,
      `formal/` or packaging, where every derivation whose manifest hits at a commit is re-derived there in a fresh
      process and must be byte-identical; and mutation testing, with mutants sampled only where a derivation's
