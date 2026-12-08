@@ -1088,18 +1088,13 @@ def test_a_typed_premise_links_exactly_the_claims_it_conditions(premise):
 
 @pytest.mark.parametrize("entry", positivity.TYPED_PREMISES, ids=lambda e: e[0].name)
 def test_every_typed_reason_pattern_types_a_row(entry):
-    """Typing matches free-text reasons: a reworded reason leaves its pattern matching nothing, which fails here. The
-    rows a premise types are exactly those whose reason one of its patterns matches, and no row left upper_only (of an
-    EXACT or LOWER claim) matches one."""
+    """Typing matches free-text reasons: rewording every reason a pattern matches leaves it matching nothing, which
+    fails here (rewording only some moves those rows back to upper_only, which the derivation golden shows)."""
     premise, patterns = entry
     typed = {key for key in positivity.TYPED if positivity.READINGS[key] is premise}
     for pattern in patterns:
         assert any(pattern.fullmatch(positivity.TYPED[key]) for key in typed), pattern.pattern[:80]
-    assert typed == {key for key in positivity.TYPED if any(p.fullmatch(positivity.TYPED[key]) for p in patterns)}
     assert typed <= _given(premise)
-    left = [key for key, value in ATTAINS.items() if value.startswith("upper_only:") and key[2] != "passthrough"
-            and CLAIMS[key[2]].bounds is not Bounds.UPPER]
-    assert not [key for key in left if any(p.fullmatch(attains(*key)[1]) for p in patterns)]
 
 
 def _charged(graph) -> set[str]:
