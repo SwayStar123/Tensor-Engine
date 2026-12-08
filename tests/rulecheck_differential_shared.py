@@ -800,7 +800,8 @@ STEPS = tuple(map(Fraction, (-1, "-1/2", "1/2", 1)))     # the moves of `_moved`
 
 def _moved(xs, dxs, g, p, factor, devs, axes):
     """The call's scales (xs, dxs, g, p, factor, devs) with one present scale moved by each of `STEPS` along each of
-    ``axes`` in turn: it passes the others along that axis either way, at two magnitudes."""
+    ``axes`` in turn (none without axes). One scale at a time: an order between scales that only a gap above 1 or a
+    joint move flips is not reached here."""
     flat = [*xs, *dxs, g, factor, *((p.sigma, p.mu, p.grown) if p is not None else ()),
             *(t for d in devs or () for t in d or ())]
     for i, m in enumerate(flat):
@@ -1546,8 +1547,9 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
 def _cells(gname: str) -> list[tuple[str, str]]:
     """The graph's (assumptions, optimizer) cells: Adam under default assumptions and under every other assumption set
     the graph is run with; for a `FULL` or `RANKED` graph also every other optimizer under default assumptions (the
-    `RANK_OPTS` only for a `RANKED` one). The grid's other cells reach no branch or rule-set arm these lack: the gates'
-    stale checks (`UNEXERCISED_BRANCHES`, `UNEXERCISED_RULE_ARMS`) pin the taken sets to the whole grid's."""
+    `RANK_OPTS` only for a `RANKED` one). Branch-level only: the gates (`UNEXERCISED_BRANCHES`,
+    `UNEXERCISED_RULE_ARMS`, listed from the whole grid) pin the taken branch and rule-set arm sets to the whole
+    grid's, but the dropped cells' values (rule answers, sweeps, derivation failures) are not compared."""
     assumed = [a for a in ASSUME if a == "default" or gname in ASSUMPTION_GRAPHS.get(a, FULL)]
     opts = [o for o in OPTS if o != "adam" and o in SLOW.get(gname, OPTS) and (o not in RANK_OPTS or gname in RANKED)]
     return [(a, "adam") for a in assumed] + [("default", o) for o in opts if gname in FULL or gname in RANKED]
@@ -3004,16 +3006,22 @@ def _merged_arms(arms_lists) -> list | None:
 
 def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | None = None,
                            per_task: int = UNITS_PER_TASK, shard: int = 0, shards: int = 1) -> bytes:
-    """The corpus of shard ``shard`` of ``shards`` of the units of `collect` (``graphs``, ``builtin``): the cells' runs
-    of ``per_task`` dealt round-robin to all shards but the last, the named extras' runs to the last (with one shard,
-    all of them). Its summary and its calls in chunks, each pickled on its own, after a header of the part count and
-    the parts' lengths. The units are independent: up to ``workers`` processes (default: ``CORPUS_BUILD_WORKERS``,
-    else every core available) build the runs and the results merge in order."""
+    """Shard ``shard`` of ``shards`` of the corpus of `collect`'s units (``graphs``, ``builtin``): its summary and its
+    calls in chunks, each pickled on its own, after a header of the part count and the parts' lengths. Runs of
+    ``per_task`` units are built by up to ``workers`` processes (default: ``CORPUS_BUILD_WORKERS``, else every core).
+    The cells' runs are dealt round-robin to all shards but the last, which holds the named extras' runs: the witness
+    search streams the shards in order, so it meets the grid's contexts first (`_build_attribute_encoding_witnesses`).
+    """
     units = _units(graphs, builtin)
-    cells = sum(isinstance(unit, tuple) for unit in units)      # the cells come first
+    cells = sum(isinstance(unit, tuple) for unit in units)      # `_units` lists the cells before the extras
     runs = [(lo, min(lo + per_task, cells)) for lo in range(0, cells, per_task)]
     extras = [(lo, min(lo + per_task, len(units))) for lo in range(cells, len(units), per_task)]
-    runs = runs + extras if shards == 1 else extras if shard == shards - 1 else runs[shard::shards - 1]
+    if shards == 1:
+        runs += extras
+    elif shard == shards - 1:
+        runs = extras
+    else:
+        runs = runs[shard::shards - 1]
     workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", cores())), len(runs))
     if workers <= 1:
         results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
@@ -3051,7 +3059,6 @@ def _split_corpus_payloads(body):
     return parts[0], parts[1:]
 
 
-# the corpus' summary pickle and call chunks, built once per run
 @cached.cache
 def corpus_shard(shard: int):
     """The summary pickle and call chunks of one shard of the corpus, built once per run."""
@@ -3212,7 +3219,10 @@ def _encoding_witness(key, args, owner, values, fields):
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
     """A witness per (kind, attribute) the rules read, restricted to ``only`` in focused mutation tests.
 
-    Keep just the first witness per key as the calls stream through one chunk at a time.
+    Keep just the first witness per key as the calls stream through one chunk at a time. Order matters: the
+    `coherent_reduction` extra's context, met first, makes a `position_reduce` ``size`` witness on which Lean's answer
+    carries an extra seq^1/2 (not run down: the mutated size may contradict the context's assumptions); the extras
+    come last (`_build_corpus_payloads`), so a grid context witnesses it.
     """
     from tests.test_rulecheck import MODELLED_KINDS
 
