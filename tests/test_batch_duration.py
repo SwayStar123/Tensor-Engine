@@ -28,7 +28,7 @@ from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
-from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
+from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
                                NO_JOINT_DRIFT_DIFFUSION_SCALING, EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON,
@@ -155,6 +155,12 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert result.weight_decay is not None
     assert ISO_HORIZON in result.assumes
     assert "trajectory-matching choice" in ISO_HORIZON.statement
+
+
+def test_a_schedule_reading_d_over_b_steps_states_at_least_one_full_step():
+    """`sde_steps` pins ceil(D/B) to [D/B, 2D/B] only for B <= D, which no size ratio decides: the read states it."""
+    assert AT_LEAST_ONE_STEP in schedule(Elementwise(), ranged()).assumes
+    assert AT_LEAST_ONE_STEP.consequence == ("sde_steps",)
 
 
 def test_optimum_transfer_is_stated_exactly_where_the_schedule_determines_the_lr():
