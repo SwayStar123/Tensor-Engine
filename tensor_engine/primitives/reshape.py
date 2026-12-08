@@ -637,7 +637,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 return g                    # a row-major regroup: the profile's order is the output's
             if g.score_rows is not None:
                 raise self._unsupported(op, "a score gradient's row moments under a feature selection")
-            ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
+            ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.SELECT_BACKWARD_SCATTER)
             ms[kept] = 1.0 if g.profile is None else g.profile
             return with_profile(g, ms)
         if "position_index" not in op.attrs:

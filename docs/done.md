@@ -2364,10 +2364,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
   `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
   Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
-- **O6 batch 2 ported (2026-12-08).** `reshape` reads `select_forward` / `select_backward_scatter` when it is a selection
-  (`selects_entries` flag, `attrs["slice"]`) and `reshape_forward` / `reshape_backward_scatter` for a bijection, so the
-  bijection's backward is credited. The selection claims state `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION` (linked:
-  conditional); the concat slice reads `select_forward`. `concat_forward` is k-ary (`Ops.concatParts`, primcheck
-  `concat_parts`). `step_first_order_gain` is exact for G = 0 (`sign_norm`, `muon_rank_one` drop their nonzero premises).
-  Attribute witnesses: a flag choosing between arms of identical reading is owed no differing answer
-  (`_equal_reading_flags`). Open: the Rescue-queue todo line exists only in #634.
+- **O6 batch 2 ported (2026-12-08).** `reshape` reads `select_forward` / `select_backward_scatter` for a selection and
+  `reshape_forward` / `reshape_backward_scatter` for a bijection; the selection claims are conditional on
+  `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
+  `step_first_order_gain` is exact for G = 0.

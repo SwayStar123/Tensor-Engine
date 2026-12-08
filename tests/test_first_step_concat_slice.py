@@ -400,3 +400,10 @@ def test_a_selection_states_that_its_kept_entries_are_representative(slice_args,
     x = graph.input("x", graph.dim("feats"), encoding="dense")
     graph.loss(graph.linear(graph.reshape(x, x.dims, "same"), graph.dim("out"), "W"))
     assert {REPRESENTATIVE_SELECTION, REPEATED_SELECTION}.isdisjoint(derive_for(graph, SGD).stated)
+
+
+def test_a_non_permutation_reshape_order_is_refused():
+    graph = Graph()
+    x = graph.input("x", graph.dim("feats"), encoding="dense")
+    with pytest.raises(ValueError, match="not a permutation"):
+        graph.reshape(x, x.dims, "bad", order=(0, 0))

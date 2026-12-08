@@ -1371,7 +1371,7 @@ CONCAT_FORWARD = Claim(
            (("b", F(1)), ("size_b", F(1, 2)), ("total", F(-1, 2)))),
     counts=("size_a", "size_b", "total"),
     terms_kind="identity",
-    term_constants=(F(1), F(1)),          # (m ms(a) + n ms(b)) / (m + n), exactly
+    term_constants=(F(1), F(1)),          # each part's share of the total (m + n) ms(cat), exactly
     lean_identity="""
 (∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
   ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b) ∧
