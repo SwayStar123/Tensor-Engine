@@ -3,34 +3,40 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-08 — Routed first steps: a relu's zero atom set the low-exposure excess; repeats and the router's projection remain
+## 2026-12-08 — Routed first steps: a relu's zero atom set the low-exposure excess; the rest is the final norm (R2)
 
-The 1/32 excess (Adam's experts +21% over-read) was not the selected tokens' inverse-Mills moments: on a Gaussian-token
-law their coupling moves E||G||_1 by < 1% and E||G||_F^2 by +1.5% to +2%. It was the sign step's root at about one kept
-use: a relu factor (the expert input, the backward's relu') puts half the energies at exactly 0, which the
-Gamma-matched root cannot hold (one use: E sqrt(w) = 0.564 against 0.633). `expected_l1` now counts the uses off the
-selection and the zero atoms, Binomial(K, p (1 - q)) exactly averaged, Gamma-matched among the nonzero; `Act`'s
-backward carries relu's zero atom. Measured / predicted - 1 (`bands.mean_rel`, 3 groups, three 64-seed blocks; vocab
-64 unless noted):
+The 1/32 excess (Adam's experts +21% over-read) was the sign step's root at about one kept use: a relu factor (the
+expert input, the backward's relu') puts half the energies at exactly 0, which the Gamma-matched root cannot hold (one
+use: E sqrt(w) = 0.564 against 0.633). `expected_l1` now counts the uses off the selection and the zero atoms,
+Binomial(K, p (1 - q)) exactly averaged (`INDEPENDENT_ZERO_ATOMS`). topk_moe at a vocabulary of distinct tokens (8192;
+64 ids repeat at batch x seq 32, outside `ROUTED_FIRST_STEP`'s independent tokens), measured / predicted - 1, three
+64-seed blocks (SGD 1/4: 128) pooled, `bands.mean_rel` over 3 groups:
 
 | k/N | Adam experts | Adam router | SGD experts | SGD router |
 | --- | --- | --- | --- | --- |
-| 1/1 (vocab 8192) | -0.004, -0.002 | -0.04 | +0.006, +0.008 | -0.06 |
-| 2/8 normalised | -0.025 .. -0.045 | -0.01 .. +0.02 | +0.045 .. +0.089 | +0.03 .. +0.11 |
-| 1/4 | -0.040 .. -0.049 | -0.08 .. -0.10 | +0.025 .. +0.051 | -0.09 .. -0.11 |
-| 1/32 | -0.105 .. -0.119 | -0.21 .. -0.25 | +0.063 .. +0.093 | -0.21 .. -0.29 |
-| 1/32 (vocab 8192) | -0.016, -0.007 | -0.07 | +0.063, +0.054 | -0.12 |
-| 1/64 | -0.108 .. -0.126 | -0.22 .. -0.23 | +0.039 .. +0.112 | -0.21 .. -0.24 |
-| 1/64 (vocab 8192) | -0.018, -0.012 | -0.15 | +0.066, +0.047 | -0.25 |
+| 2/8 normalised | +0.008, +0.005 (±0.010) | +0.017 ±0.044 | +0.066, +0.062 (±0.02) | +0.05 ±0.10 |
+| 1/4 | -0.000, -0.010 (±0.015) | -0.09 ±0.04 | +0.047, +0.030 (±0.02) | -0.14 ±0.05 |
+| 1/32 | -0.014, -0.008 (±0.014) | -0.09 ±0.04 | +0.070, +0.055 (±0.025) | -0.13 ±0.09 |
+| 1/64 | -0.017, -0.013 (±0.013) | -0.14 ±0.04 | +0.064, +0.041 (±0.022) | -0.24 ±0.08 |
 
-Bands: experts +-0.02 .. 0.03 (Adam), +-0.04 .. 0.06 (SGD); router +-0.06 .. 0.10 (Adam), +-0.11 .. 0.21 (SGD).
-Adam's experts without repeated tokens now sit inside their bands at 1/32 and 1/64. Open: (1) repeated tokens are
-routed together (same input and weight), which the independent count misses: Adam's experts -11% at 1/32 over 64 ids;
-(2) the router's score gradient reads the output gradient independent of the selected member's output, which ln_f
-projects it off; it grows as the top weight grows (-7% to -25% below 1/4, both optimizers, with or without repeats);
-(3) SGD's experts read +3% to +9% at every exposure below 1, 0 at 1/1: selection-specific, not repeats (vocab 8192 the
-same), not the gate rows' norm spread (E sum r^2 moves < 1%). The DeepSeek replica (Adam): experts 0.97-0.98, router
-1.02. The Kimi replica refuses at SiTU's correlated product before its route (todo O31).
+SGD's experts (+3% to +7%) are the final norm read at its mean (`NORM_STATISTIC_AT_MEAN`, todo R2), not selection.
+Per selected use, measured over the engine (64 seeds; 1/1, 1/4, 1/32):
+- ln_f's output gradient +3.2%, +3.4%, +4.1%: all radial (share 5.9% against 1/d; the head's softmax tilts toward its
+  input), which ln_f projects off; tangential +0.2%.
+- ln_f's backward: E[1/m] E[m] = 1.077, 1.080, 1.074 over res = embed + s v (a per-token scale mixture through the gate
+  s); res's gradient +6.3%, +9.3%, +7.9%.
+- the gate against it: E[s^2 |g|^2] / (E s^2 E |g|^2) = 0.940, 0.974, 0.997 (unnormalised; s saturates as selection
+  sharpens, sd 0.21 -> 0.05), 1.000 normalised (2/8). The engine factorises them; at 1/1 this cancelled the Jensen gap.
+- expert_up's energy per use +1.0%, +6.1%, +6.4% (2/8 normalised +6.8%), as the gains.
+Ruled out: the selection-conditioned expert input (inverse Mills; x = ln(h) has |x|^2 = d fixed, and the cross-token
+terms carrying the selection's shared direction are -0.17% and +0.15% of ||G||^2); the router's step feeding the
+experts (the gain is <G, step> at the init gradient, per parameter); the gate's conditional law (E s^2 | selected
+0.77411 against the quadrature's 0.77409 at 1/32).
+
+Adam's experts' -1.3% to -1.7% at 1/32 and 1/64 (just beyond the pooled band) read the same per-token scale at first
+power: their backward rows are a scale mixture (E sigma / sqrt(E sigma^2) = 0.973). The router's rows (-9% to -24%) are
+the final norm projecting the score gradient off the selected member's output (todo R2). The DeepSeek replica (Adam):
+experts 0.97-0.98, router 1.02. The Kimi replica refuses at SiTU's correlated product before its route (todo O31).
 
 ## 2026-12-07 — The init decay radius read a radius below the step
 

@@ -716,7 +716,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Routed first steps: a relu's zero atom set the low-exposure excess; repeats and the router's projection remain](findings_log.md#2026-12-08--routed-first-steps-a-relus-zero-atom-set-the-low-exposure-excess-repeats-and-the-routers-projection-remain)
+- [Routed first steps: a relu's zero atom set the low-exposure excess; the rest is the final norm (R2)](findings_log.md#2026-12-08--routed-first-steps-a-relus-zero-atom-set-the-low-exposure-excess-the-rest-is-the-final-norm-r2)
 - [The init decay radius read a radius below the step](findings_log.md#2026-12-07--the-init-decay-radius-read-a-radius-below-the-step)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)
 - [The replica router's width slope is its own step plus its input's change through the init weight](findings_log.md#2026-12-02--the-replica-routers-width-slope-is-its-own-step-plus-its-inputs-change-through-the-init-weight)

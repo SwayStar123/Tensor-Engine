@@ -2369,6 +2369,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   factor (`Stat.member`) through primitives marked `first_step_routed`. An executed selection bias equal across the
   members selects as the scores (checked on the buffer); an unequal one or a normaliser eps refuses. topk_moe's routed
   groups at k / N = 1/4 and 2/8 (three seed blocks) and the DeepSeek replica's match the executed first step within
-  the model budgets (12% Adam, 15% SGD). The sign step's root counts the uses off the factors' zero atoms (relu): Adam's
-  experts at 1/32 without repeated tokens match within their sampling bands. Open (findings 2026-12-08): repeated
-  tokens' co-selection, the router's ln_f projection below 1/4, SGD's experts' +3% to +9%; Kimi refuses at SiTU (O31).
+  the model budgets (12% Adam, 15% SGD), except SGD's router at 1/4 (-18% in one block: todo R2). The sign step's root counts the uses off the factors' zero atoms (relu): Adam's
+  experts match within their sampling bands down to 1/32 (a vocabulary of distinct tokens). Open (findings
+  2026-12-08, todo R2): the final norm read at its mean (SGD's experts +3% to +7%) and its projection of the router's
+  score gradient; Kimi refuses at SiTU (O31).
