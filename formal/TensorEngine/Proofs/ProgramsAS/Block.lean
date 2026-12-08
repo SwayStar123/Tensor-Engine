@@ -16,7 +16,7 @@ open Rate
 variable {D : ℕ} (S : Blocks.Spec D) {I : (ℕ → ENNReal) → Prop}
 
 /-- Block programs that do not read the moments, or are rank stable with rate I, are rank stable with rate I. -/
-lemma rankStableI_block (hI : RateIdeal I) (hPL : Blocks.BlockPL S) (K : ℕ)
+lemma rankStableI_block (hI : RateIdeal I 2) (hPL : Blocks.BlockPL S) (K : ℕ)
     (h : Blocks.BlockMomentFree S ∨
       RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) :
     RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) :=
@@ -25,7 +25,7 @@ lemma rankStableI_block (hI : RateIdeal I) (hPL : Blocks.BlockPL S) (K : ℕ)
 
 /-- The block test averages and block moments have bad events in I (the first and second conjunct of
     `block_master_rate_identity` part (1)). -/
-theorem block_events_I (hI : RateIdeal I) (hPL : Blocks.BlockPL S) (K : ℕ)
+theorem block_events_I (hI : RateIdeal I 2) (hPL : Blocks.BlockPL S) (K : ℕ)
     (hRS : RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) :
     (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
       ∀ (ε : ℝ), 0 < ε →

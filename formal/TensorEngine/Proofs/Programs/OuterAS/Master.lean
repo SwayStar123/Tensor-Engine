@@ -50,7 +50,7 @@ theorem nexort_tight_moments (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLa
     ((add_le_add hn (((hW n).measure_preimage_le A).trans htn)).trans_eq (ENNReal.add_halves η)))
 
 /-- A bad readout requires a bad scalar draw or a bad Gaussian array for the entire local cube. -/
-theorem avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+theorem avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
     (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLaw M n))
     (hθ : ∀ i, CvI I μ (fun n ω => θ n ω i) (c₀ i)) :
     CvI I μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀) := by
@@ -58,7 +58,7 @@ theorem avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop}
   obtain ⟨δ, hδ, C, hC, hbad⟩ := local_avg_invSq P hf c₀ ε hε
   let A := fun n => {V : Idx M n → ℝ | ∃ c : Fin d → ℝ,
     ‖c - c₀‖ < δ ∧ ε ≤ |P.avg f c n V - P.ketAvg f c₀|}
-  have hA : I (fun n => matsLaw M n (A n)) := hI.of_inv_sq (fun _ => prob_le_one) hC hbad
+  have hA : I (fun n => matsLaw M n (A n)) := hI.of_le_div_pow (fun _ => prob_le_one) hC hbad
   have hs := (CvI.norm_pi hI hθ) δ hδ
   refine hI.mono (fun n => ?_) (hI.add hs hA)
   have hsub : {ω | ε ≤ |P.avg f (θ n ω) n (W n ω) - P.ketAvg f c₀|} ⊆
@@ -86,7 +86,7 @@ variable {M V d K : ℕ} (P : PrimitiveProgram M V d)
     {X : ∀ n, Ω n → PrimitiveDraw M V n} {θ : ∀ n, Ω n → Fin d → ℝ}
 
 /-- Product cylinders have their original outer measure even for nonmeasurable scalar inputs. -/
-private lemma primitive_avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+private lemma primitive_avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
     (hθ : ∀ a, CvI I μ (fun n ω => θ n ω a) (c₀ a)) :
     CvI I μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) := by

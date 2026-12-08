@@ -90,7 +90,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     at Θ(1) scores is refused earlier, with no gate branch.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
-  - G10: a population W rate for PL kernels and vectors.
+  - G10: the W_q vector rate on Setup 2.6.4 (in Lean; paper proof for staged programs only, tp4b 9a#31).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in

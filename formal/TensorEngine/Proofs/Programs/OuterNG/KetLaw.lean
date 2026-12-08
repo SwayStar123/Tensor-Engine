@@ -474,13 +474,14 @@ private theorem ket_law_unique (P : PrimitiveProgram M V d) (c : Fin d → ℝ) 
         P.KetClauses c μ zh Z H →
           μ.map (fun ω => (zh ω, Fin.append (Z ω) (H ω))) =
             (stdPi K).map (fun ξ => (zHat ξ, P.encoded.ketRow c K K ξ)) ∧
+          AEMeasurable (fun ω => (zh ω, Fin.append (Z ω) (H ω))) μ ∧
           ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f →
             ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c := by
   obtain ⟨zHat, hcl⟩ := ketClauses_ket P c K
   refine ⟨zHat, hcl, fun μ _ zh Z H h => ?_⟩
   obtain ⟨hlaw, hmeas⟩ := ketClauses_law_eq hcl h (memLp_ketReg P c K)
   simp only [Fin.append_castAdd_natAdd] at hlaw
-  refine ⟨hlaw.symm, fun f hf => ?_⟩
+  refine ⟨hlaw.symm, hmeas, fun f hf => ?_⟩
   have hΦ : Outer.CoordPL (P.encoded.ketRow c K K) := (Outer.frRows_good (kernPL_at P.encoded c) le_rfl).1
   rw [← integral_map (f := fun x : (Fin K → ℝ) × (Fin (K + K) → ℝ) => f x.2) hmeas
     (hf.comp measurable_snd).aestronglyMeasurable, ← hlaw, integral_map (f := fun x => f x.2)
@@ -489,8 +490,9 @@ private theorem ket_law_unique (P : PrimitiveProgram M V d) (c : Fin d → ℝ) 
   rfl
 
 /-- **TP4b Def 2.6.5's clauses fix the kets' law** [TP4b:1097-1130]: Lean's ket satisfies them, any hats and kets
-    satisfying them on any probability space have its joint law, so every Avg equals Lean's c̊; and eqn:dotket's
-    E ∂ form of Dot, given a differentiable pseudo-Lipschitz unwinding, is the clause's normal-equation form. -/
+    satisfying them on any probability space are a.e. measurable with its joint law, so every Avg equals Lean's c̊;
+    and eqn:dotket's E ∂ form of Dot, given a differentiable pseudo-Lipschitz unwinding, is the clause's
+    normal-equation form. -/
 theorem nexort_ket_law (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ) :
     (∃ zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ),
       P.KetClauses c (stdPi K) zHat (fun ξ k => P.encoded.ketRow c K K ξ (Fin.castAdd K k))
@@ -499,6 +501,7 @@ theorem nexort_ket_law (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ
         P.KetClauses c μ zh Z H →
           μ.map (fun ω => (zh ω, Fin.append (Z ω) (H ω))) =
             (stdPi K).map (fun ξ => (zHat ξ, P.encoded.ketRow c K K ξ)) ∧
+          AEMeasurable (fun ω => (zh ω, Fin.append (Z ω) (H ω))) μ ∧
           ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f →
             ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (zh Z H : Ω → Fin K → ℝ),
@@ -524,7 +527,7 @@ theorem ScalarHistory.ketLimit_iff (c₀ : Fin d → ℝ) {r : ℕ} (H : ScalarH
   | @avg r K H P i ih =>
     constructor
     · rintro ⟨hH, Ω, _, μ, zh, Z, X, hμ, hcl, hv⟩
-      have hv' := ((ket_law_unique P (Fin.tail v) K).choose_spec.2 μ zh Z X hcl).2 _ (measurable_pi_apply i)
+      have hv' := ((ket_law_unique P (Fin.tail v) K).choose_spec.2 μ zh Z X hcl).2.2 _ (measurable_pi_apply i)
       rw [← Fin.cons_self_tail v, hv, hv', (ih _).1 hH]
       rfl
     · rintro rfl

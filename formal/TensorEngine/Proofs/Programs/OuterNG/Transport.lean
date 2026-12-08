@@ -40,7 +40,7 @@ def wasserstein {j : ℕ} (q : ℝ) (μ ν : Measure (Fin j → ℝ)) : ℝ≥0�
     (∫⁻ z, rowDistance z.1 z.2 ^ q ∂π) ^ (1 / q)
 
 /-- Allows change of variables for the powered transport cost. -/
-private theorem measurable_rowDistance {j : ℕ} :
+theorem measurable_rowDistance {j : ℕ} :
     Measurable (fun z : (Fin j → ℝ) × (Fin j → ℝ) => rowDistance z.1 z.2) := by
   have h : Measurable (WithLp.toLp 2 : (Fin j → ℝ) → EuclideanSpace ℝ (Fin j)) :=
     (PiLp.continuous_toLp 2 _).measurable
@@ -942,7 +942,7 @@ def TransportConvergence {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
 theorem transport_of_tests {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {j b : ℕ}
     (R : ∀ n, Ω n → Fin n → Fin j → ℝ) {Z : (Fin b → ℝ) → Fin j → ℝ}
-    (hZ : Outer.CoordPL Z) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+    (hZ : Outer.CoordPL Z) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
     (h : ∀ f, Univ.PolySmooth f →
       CvI I μ (fun n ω => (∑ i, f (R n ω i)) / n) (∫ ξ, f (Z ξ) ∂stdPi b))
     {q : ℝ} (hq : 1 ≤ q) :

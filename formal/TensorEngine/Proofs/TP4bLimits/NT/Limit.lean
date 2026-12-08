@@ -784,7 +784,7 @@ private abbrev FieldRate {k m : ℕ} (I : (ℕ → ENNReal) → Prop)
 set_option maxHeartbeats 3000000 in
 /-- The BP covariance recursion retains the complete-deviation bounds of the register program. -/
 private theorem bp_field_rate {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) {I : (ℕ → ENNReal) → Prop} (hI : Rate.RateIdeal I) :
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) {I : (ℕ → ENNReal) → Prop} (hI : Rate.RateIdeal I 2) :
     let idx := (Fintype.equivFin (FieldIndex H T B)).symm
     FieldRate I (fun _ => fieldRows (T := T) φ ξ ρ)
       (fun z c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2) := by

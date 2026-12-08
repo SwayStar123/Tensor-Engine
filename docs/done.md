@@ -2408,3 +2408,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `vardim_shared_feedback_witness`.
 - **G10 uniform constants (2026-12-08).** Lemmas 4.9.2–3 uniform over program families of one structure sharing one
   smoothness profile (`Nexort.SmoothFam`, `PolySmoothFam`), proved by induction over the program.
+- **R3 G10 (2026-12-08).** Rem 2.6.11's population W_q rate under an L^p initial rate on Setup 2.6.3 for PL programs'
+  scalars (`nexort_pl_wasserstein`) and vectors against iid kets (`nexort_vector_wasserstein`); vectors on Setup 2.6.4
+  stay open. The OuterRate chain is generic in a rate ideal of any order (`Rate.RateIdeal I k`, bundled as `TailIdeal`).

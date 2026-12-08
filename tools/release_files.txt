@@ -1956,9 +1956,12 @@ formal/TensorEngine/Proofs/Programs/OuterNG/InterleavedMaster.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Ket.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/KetLaw.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Master.lean
+formal/TensorEngine/Proofs/Programs/OuterNG/PLWasserstein.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Partials.lean
+formal/TensorEngine/Proofs/Programs/OuterNG/PolyMoments.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Rademacher.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/RateReplacements.lean
+formal/TensorEngine/Proofs/Programs/OuterNG/RowGrowth.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/ScalarHistory.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/ScalarPartials.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Setup.lean
