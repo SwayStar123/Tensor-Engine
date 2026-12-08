@@ -865,7 +865,7 @@ class StepContext:
     batch: int
     seq_len: int
     tracked: frozenset[str]                             # tensors a trained gradient reads (`onset.gradient_tracked`)
-    coherent: frozenset[str] = frozenset()              # sums read coherent at init (`GraphModel.init_coherent`)
+    coherent: frozenset[str] = frozenset()              # sums over copies read coherent at init (`coherent_copy_sums`)
     bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
@@ -1603,15 +1603,14 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
                                "identically zero gradient, so there is no first step")
     tracked = frozenset(name for name, flag in gradient_tracked(graph).items() if flag)
-    bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph)
-               if not c.identical and c.site in model.init_coherent}
+    bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph) if c.site in model.bounded_copies}
     facts = measurable.analyse(graph)
     # eps unused: only transform / lr / sphere / step are read
     groups = {g["name"]: g for g in _measuring_param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
                                                             base_betas=betas)}
 
     def compose(latent=None) -> _Composition:
-        sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
+        sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.coherent_copies, bounded=bounded,
                          token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs, law=law)
         return _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
     try:
@@ -1804,9 +1803,14 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     """An op's first-step rule on its inputs' statistics (`Primitive.first_step`), with the executed output scale
     ``factor``, and its output's statistics."""
     from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
+    if op.param is not None and op.output.name in sc.coherent:
+        raise UnsupportedFirstStepError(op.kind, op, "its parameter's broadcast copies are read coherent at init "
+                                        "(`provenance.coherent_copy_sums`); its gradient law counts them as "
+                                        "independent uses")
     rule = of(op).first_step(op, xs, y, sc)
     if factor != 1.0:
         if op.output in ctx.notes:

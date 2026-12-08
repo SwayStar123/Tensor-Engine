@@ -19,7 +19,7 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Past
                                coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
-from .errors import BoundedCopySum, CertificateValidationError, DerivationError
+from .errors import CoherentCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
@@ -456,7 +456,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             ablated = derive(derivation.source, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
-        except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency
+        except CoherentCopySum as error:        # the coherent reading the gradients rest on: a dependency
             geometry = param_geometry(derivation.graph)
             for name in error.params & rules.keys():
                 for coefficient in gradient_coefficients(derivation, optimizer, geometry, name):

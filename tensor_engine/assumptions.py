@@ -429,7 +429,7 @@ def consumer_sum_noncancellation(sums) -> Stated:
 # why a gradient is only an upper bound (`Derivation.unattained_grads`)
 UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests "
                       "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
-                      "bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the "
+                      "bound (`provenance.bounded_copy_sums`) or passes a weight that is exactly zero at init, or the "
                       "attained part's envelope is incomparable with it (read unattained)")
 
 
@@ -1542,6 +1542,22 @@ USE_EFFECTIVE_POSITIONS = Stated(
     "A parameter use whose positions are neither the sequence's, a fixed count, nor declared independent "
     "(`counts.positions_at`) sums its weight gradient over the graph's P_eff (`Graph.positions`), capped by its count "
     "(correlated positions in contiguous groups): not derived, so its batch and duration coherence rests on it.")
+
+COMMON_PART_POSITIONS = Stated(
+    "common part along a position axis",
+    "A matrix use's weight gradient sums coherently over a growing prefix axis (identical copies, or a bound: "
+    "`provenance.copy_sums`): the axis is read as one position of its update. Exact for identical copies; for a bound, "
+    "an upper bound on the update's gain (a smaller learning rate than maximal).")
+
+SPAN_RANK_POSITIONS = Stated(
+    "positions confined to a span",
+    "A matrix use's inputs, at every position and prefix coordinate, lie in the column span of the weight U producing "
+    "them (`linear.span_rank`): its gradient sum_p g_p (U v_p)^T is exactly sum_{j <= r} G_j u_j^T, r rank-one terms "
+    "with input side U's columns u_j (G_j = sum_p g_p v_pj), each input a combination of them, so a sign step reads "
+    "r positions (claims.SIGN_UPDATE_COHERENCE), not the positions summed (a bias between adds one rank-one term, "
+    "(sum_p g_p) b^T). The rank and the rewriting are exact; reading the u_j as the claim's independent Gaussian "
+    "inputs, independent of their G_j, is the P_eff reading's hypothesis (`declared_positions`), here on U's columns "
+    "at init.")
 
 USE_POSITIONS = Stated(
     "use positions",

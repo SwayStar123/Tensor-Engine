@@ -36,7 +36,7 @@ inductive StrVar
 inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
-  | memberValues | heldSelection | selectsAll | subgaussianInput | nonpositiveInput | floorBound
+  | memberValues | heldSelection | selectsAll | subgaussianInput | coherentMembers | nonpositiveInput | floorBound
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -273,6 +273,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .heldSelection => env.ctx.assumptions.heldSelection
   | .selectsAll => env.op.selectsAll
   | .subgaussianInput => env.op.subgaussianInput
+  | .coherentMembers => env.op.coherentMembers
   | .nonpositiveInput => env.op.nonpositiveInput
   | .floorBound => env.op.floorBound
 

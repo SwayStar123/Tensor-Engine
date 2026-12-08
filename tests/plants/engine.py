@@ -13,8 +13,8 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
-                           finite_width, parts, solve, structural)
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
+                           effective_positions, finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
@@ -27,6 +27,7 @@ from tensor_engine.errors import CertificateValidationError, DerivationError, Op
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset
 from tensor_engine.param_geometry import Share, param_geometry
@@ -187,6 +188,15 @@ def _copy_sums(resolved: bool):
     g = _copy_readout()
     return solve._check_copy_sums(g, solve.resolve_assumptions(g, Assumptions()) if resolved
                                   else Assumptions(init_coherent=()))
+
+
+def _incomparable_span() -> Graph:
+    """W's inputs confined to U's span of rank n (`linear.span_rank`) at P_eff seq: incomparable."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    r, f, o, k = g.dim("r", width=1), g.dim("f", width=2), g.dim("o", width=1), g.dim("classes", base_size=8)
+    y = g.linear(g.linear(g.input("x", (r,), encoding="dense"), (f,), "U"), (o,), "W")
+    g.loss(g.linear(g.act(y, "tanh"), (k,), "W_out"), CROSS_ENTROPY)
+    return g
 
 
 def _averages(resolved: bool):
@@ -375,6 +385,9 @@ SOLVE = {
               lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
     "tensor_engine.solve:_check_copy_sums": Plant(lambda: _copy_sums(False), lambda: _copy_sums(True),
                                                   raises=DerivationError),
+    "tensor_engine.solve:_check_sign_positions": Plant(lambda: derive_for(_incomparable_span(), ADAM),
+                                                       lambda: derive_for(_incomparable_span(), SGD),
+                                                       raises=DerivationError),
     "tensor_engine.solve:_check_averages": Plant(lambda: _averages(False), lambda: _averages(True),
                                                  raises=DerivationError),
     "tensor_engine.solve:_check_solved_streams": (

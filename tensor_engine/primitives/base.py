@@ -794,6 +794,11 @@ class Primitive:
     affine: bool = False    # Top: read non-affine, a bound (`seeded`, `copies`, `entrywise_cones`)
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
     constant_param: bool = False    # Probed: `soundness.check_constant_param`
+    # it maps its one input's vectors by one affine map at every coordinate its parameter does not index (none of its
+    # attributes varies along them), so their span gains at most one direction (`linear.span_rank`)
+    keeps_span: bool = False    # Top: no rank caps a P_eff read through it
+    # the attr whose axis links index a slice of its parameter (`provenance.broadcast_axes`)
+    param_slice_attr: str | None = None     # Top: an axis an attr links is read as copies, a bound where not derived
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False    # Top: no score clip is applied or reported for the op
@@ -1511,7 +1516,8 @@ def rederive_positions(graph: Graph) -> None:
     incomparable before may compare after); declared ones are kept."""
     for op in graph.ops:
         if "positions_prefix" in op.attrs:
-            op.attrs.pop("positions_stated", None)
+            for key in ("positions_stated", "builder_positions"):   # `linear.refresh_use_attrs` re-derives the latter
+                op.attrs.pop(key, None)
             op.attrs.update(_omitted_positions(graph, op.inputs[0], op.attrs["positions_prefix"]))
 
 

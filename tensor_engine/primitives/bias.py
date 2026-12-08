@@ -156,7 +156,7 @@ class AddedParameter(Primitive):
         for group in self.axis_links(op):
             outs = [s[1] for s in group if s[0] == "out"] or [s[2] for s in group if s[0] == "in"]  # x's axes are y's
             for slot in group:
-                if slot[0] in ("param", "attr") and len(outs) == 1:
+                if (slot[0] == "param" or slot[:2] == ("attr", self.param_slice_attr)) and len(outs) == 1:
                     to[slot[2]] = outs[0]                   # a bias_dims or out_dims slot
         return tuple(stored), to
 
@@ -186,6 +186,8 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
+    keeps_span = True         # its vector added (`linear.span_rank`)
+    param_slice_attr = "bias_dims"
     assumes = ()
     sums_operands = False
     unit_constant = False

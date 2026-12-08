@@ -55,7 +55,7 @@ from itertools import product
 from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
-from .errors import DerivationError, ScaleTooComplex, SearchExhausted
+from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedAxes
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
@@ -1911,71 +1911,89 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
 @dataclass(frozen=True)
 class CopySum:
     """A sum over copies in a trained gradient (`copy_sums`)."""
-    site: str                   # the summing op's output (an expand, a broadcast parameter use)
+    site: str                   # the summing op's output (an expand, a parameter use)
     count: Mono                 # the summed count
     over: tuple[Dim, ...]       # the summed axes' dims (`Assumptions.init_coherent` names them)
     identical: bool             # nothing on the copies' paths separates them: their gradients are identical
     common: bool = False        # training builds a common part (`Assumptions.copy_common`)
-    mean: bool = False          # a broadcast use's copies, apart in the forward, of no derived zero mean at init
     bound: str | None = None    # why it is read coherent as an upper bound: neither identical nor mean-zero derived
     tied: tuple[str, ...] = ()  # depth sums: the trained depth-tied parameters the mean-zero copies are computed from
+    members: bool = False       # a broadcast use's input gradient over its parameter's members (`member_axes`)
 
 
 def copy_sums(graph: Graph) -> list[CopySum]:
-    """The sums over copies a trained parameter's gradient reads (`onset.gradient_tracked`): an ``expand``'s backward
-    over `Primitive.copy_axes`, a trained broadcast parameter's over its output's axes no parameter axis indexes
-    (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2), along each summed axis that grows (each if none does).
-
-    Copies nothing separates (`separated`, `read_apart`) have identical gradients: coherent at either scale. Copies
-    random weights or data separate have gradients J_c^T l'(y) of mean zero where every loss input y they reach is read
-    out (`read_out`): by Stein's lemma in the readouts' random weights their mean sums over their fixed outputs
-    (data alone gives none: d f(x d) is even in d; cases executed in test_copy_sum). Over a growing count a sum that is
-    neither is read coherent, an upper bound (``bound``, stated: `coherent_at_init`); a broadcast use's copies apart
-    in the forward have their ``mean`` read instead (`broadcast_parameter_means`). ``common``: training
+    """The sums over copies a trained parameter's gradient reads (`onset.gradient_tracked`; claims.BROADCAST_BACKWARD_SUM:
+    K^2 m^2 + K s^2): an ``expand``'s backward over `Primitive.copy_axes`, a trained parameter use's over its output
+    axes no parameter axis indexes (`broadcast_axes`: a vector's copies, a matrix's prefix), where its own gradient
+    reading sums that count (`_summed_count`), and a broadcast use's input gradient over its members (`member_axes`,
+    claims.GROUPED_MEMBER_SUM: each member's term separated by its own draw); along each summed axis that grows (each if
+    none does). Copies nothing separates (`separated`) have identical gradients (coherent); copies whose gradient
+    summand is odd on every path in each copy's own draw of a sign-symmetric weight are mean zero at init up to a Stein
+    term, an r^-1/2 one where every loss input they reach reads them out into fixed outputs (`read_out`; CLT,
+    experiments/copy_gradient.py); otherwise the coherent reading is an upper bound (``bound``). ``common``: training
     builds a common part (`_trained_after`, `solve._copy_stated`)."""
     from .onset import gradient_tracked
-    from .primitives import of
+    from .primitives import differs_at_init, of
+    from .primitives.base import linked_slots
+
+    def verdict(op, axes, count, paths, members) -> CopySum | None:
+        over = tuple(op.output.dims[k] for k in axes)
+        if not paths:
+            return None                 # no live path: an identically zero sum
+        if all(not p for p, _ in paths):
+            return CopySum(op.output.name, count, over, True, members=members)
+        reach = _reach(graph, op.output)
+        inputs = {t.name for t in graph.tensors.values() if t.producer is None} | {TARGETS, DIFFERING}
+        separators = frozenset().union(*(p for p, _ in paths)) - inputs      # the separating weights
+        unread = sorted(y.name for y in graph.loss_inputs
+                        if y.name in reach and not read_out(graph, y, reach, separators))
+        bound = None
+        if count.powers and (not all(zero for _, zero in paths) or unread):     # at a fixed count the exponent is exact
+            bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor of mean zero "
+                     "(on every path odd in each copy's own draw of a sign-symmetric weight, and every loss input "
+                     "they reach read out by a contraction into fixed outputs; not "
+                     f"{', '.join(unread) or 'odd on every path: unseparated, apart by data, or no draw flips one copy alone'}"
+                     "), so their mean and its size are not derived")
+        common = op.param is None and bound is None and _trained_after(graph, op)
+        return CopySum(op.output.name, count, over, False, common, bound, members=members)
+
+    def sums_of(op, axes, count, term_paths, members=False) -> list[CopySum]:
+        growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
+        try:
+            paths = set().union(*(term_paths(k) for k in growing))
+        except UnlinkedAxes as e:       # what reads the copies apart is not derived: read coherent, a bound
+            return [CopySum(op.output.name, count, tuple(op.output.dims[k] for k in axes), False,
+                            bound=f"{op.kind} {op.output.name}: {e}", members=members)]
+        found = verdict(op, axes, count, paths, members)
+        return [found] if found is not None else []
 
     def compute() -> list[CopySum]:
         tracked, out = gradient_tracked(graph), []
-        inputs = {t.name for t in graph.tensors.values() if t.producer is None}
         for op in (op for op in graph.ops if tracked[op.output.name]):
-            axes = of(op).copy_axes(op, repeated=True)
-            apart = frozenset()         # what reads the copies apart in the forward (`read_apart`)
+            if op.param is not None and op.param.group_dims and op.inputs:
+                axes = member_axes(op, linked_slots(op, of(op).axis_links(op)))
+                if axes and copy_sum_readers(graph, op.output.name, members=True):
+                    apart = frozenset((op.param.name,)) if differs_at_init(op) else frozenset()
+                    out += sums_of(op, axes, total_size(tuple(op.output.dims[k] for k in axes)),
+                                   lambda k, op=op, apart=apart: separated(graph, op.output, k, apart), members=True)
+            axes, linked = of(op).copy_axes(op, repeated=True), {}
             if axes:
                 count = op.output.size - op.inputs[0].size
             else:
-                if op.param is None or not op.param.trainable or not op.has_copies:
+                if op.param is None or not op.param.trainable or not (op.param.is_matrix or op.has_copies):
                     continue
-                axes = broadcast_axes(op)
+                linked = linked_slots(op, of(op).axis_links(op))
+                axes = broadcast_axes(op, linked)
                 count = total_size(tuple(op.output.dims[k] for k in axes))
-                if not axes or count != _summed_count(op):
-                    continue            # its gradient sums over a count no output axis carries (keys, sources)
-                apart = frozenset().union(*(read_apart(graph, op.output, k) for k in axes))
-            over = tuple(op.output.dims[k] for k in axes)
-            growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
-            paths = [separated(graph, op.output, k) for k in growing]
-            verdicts = set().union(*(v for v, _ in paths))
-            if not verdicts:
-                continue                # no live path: an identically zero sum
-            if verdicts == {False} and not apart:
-                out.append(CopySum(op.output.name, count, over, True))
-                continue
-            common = op.param is None and _trained_after(graph, op)
-            separators = apart.union(*(s for _, s in paths)) - inputs
-            reach = _reach(graph, op.output)
-            unread = [y for y in reach & {t.name for t in graph.loss_inputs}
-                      if not read_out(graph, graph.tensors[y], reach, separators)]
-            if apart:                   # its mean is read, an upper bound (`broadcast_parameter_means`)
-                out.append(CopySum(op.output.name, count, over, False, mean=bool(count.powers and unread)))
-                continue
-            bound = None
-            if count.powers and (False in verdicts or unread):
-                bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor of mean zero "
-                         "(every path separated and every loss input they reach read out by a contraction into fixed "
-                         f"outputs; not {', '.join(sorted(unread)) or 'a path reading no random source'}): their common "
-                         "part's size is not derived")
-            out.append(CopySum(op.output.name, count, over, False, common, bound=bound))
+                if not axes:
+                    continue
+                summed = _summed_count(op)
+                if count != summed:         # what its own reading sums is not these axes: not derived
+                    out.append(CopySum(op.output.name, count, tuple(op.output.dims[k] for k in axes), False,
+                                       bound=f"{op.kind} {op.output.name}: its gradient sums over {summed}, its "
+                                       f"unindexed output axes over {count}"))
+                    continue
+            out += sums_of(op, axes, count, lambda k, op=op, linked=linked: _term_paths(graph, op, k, linked))
         return out
     return cached(("copy sums",), graph, compute)      # its verdicts read the zero set (`init_provenance`)
 
@@ -2009,12 +2027,41 @@ def depth_copy_sums(graph: Graph) -> list[tuple[CopySum, tuple[str, ...]]]:
     return cached(("depth copy sums",), graph, compute)
 
 
-def broadcast_axes(op) -> tuple[int, ...]:
-    """The output axes of a parameter use that no parameter axis indexes (`Primitive.axis_links`): its copies."""
+def member_axes(op, linked: dict) -> tuple[int, ...]:
+    """The output axes of a parameter use that only its parameter's group axes index (``linked``: its `linked_slots`):
+    its input, read alike by every member, has its gradient summed over them."""
+    return tuple(k for k in range(len(op.output.dims))
+                 if any(s[:2] == ("param", "group_dims") for s in linked.get(("out", k), ()))
+                 and not any(s[0] == "in" for s in linked[("out", k)]))
+
+
+def broadcast_axes(op, linked: dict) -> tuple[int, ...]:
+    """The output axes of a parameter use no parameter axis indexes (``linked``: its `linked_slots`; a slice of it
+    through `Primitive.param_slice_attr`): its gradient sums over them. An axis no link places (a pooled one, its
+    entries each from several of its inputs') copies nothing."""
     from .primitives import of
-    from .primitives.base import linked_slots
-    linked = linked_slots(op, of(op).axis_links(op))
-    return tuple(k for k in range(len(op.output.dims)) if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+    key = of(op).param_slice_attr
+    return tuple(k for k in range(len(op.output.dims)) if ("out", k) in linked
+                 and not any(s[0] == "param" or s[:2] == ("attr", key) for s in linked[("out", k)]))
+
+
+def _term_paths(graph: Graph, op, k: int, linked: dict) -> set[tuple[frozenset[str], bool]]:
+    """`separated` for the gradient terms of copy axis ``k`` of ``op``'s output: a matrix's term g_k x_k^T is also
+    separated by the sources its input reads apart along the linked axis (`read_apart`)."""
+    if op.param is None or not op.param.is_matrix:
+        return separated(graph, op.output, k)
+    ins = [(op.inputs[s[1]], s[2]) for s in linked.get(("out", k), ()) if s[0] == "in"]
+    return separated(graph, op.output, k, frozenset().union(*(read_apart(graph, y, j) for y, j in ins)))
+
+
+def _summed_count(op) -> Mono:
+    """The count a parameter's own gradient reading sums its copies over: its rule's `rulelang.Under` ``over`` (ONE if
+    none)."""
+    from .primitives import of
+    from .rulelang import Under, semantics, walk
+    counts = [semantics.quantity(n.over, op) for n in walk(of(op).rule_set.param_activation)
+              if isinstance(n, Under) and n.over is not None]
+    return mono_max(counts) if counts else ONE
 
 
 def copy_common(graph: Graph) -> list[str]:
@@ -2022,44 +2069,55 @@ def copy_common(graph: Graph) -> list[str]:
     return [c.site for c in copy_sums(graph) if c.common]
 
 
-def identical_copies(graph: Graph) -> list[str]:
-    """The sums over copies whose gradients are identical (`copy_sums`)."""
-    return [c.site for c in copy_sums(graph) if c.identical]
-
-
 def coherent_at_init(graph: Graph, every: bool = False) -> dict[str, tuple[str, ...]]:
     """The sums read coherent at init by default and the names of the dims they are coherent along
-    (`Assumptions.init_coherent` None, with `coherent_reads`' averaged counts; a given tuple replaces it, but must keep
-    the bounded ones, `solve._check_copy_sums`): the growing contractions coherent at init (`init_coherence`), the sums over identical
-    copies and those bounded so (`CopySum.bound`). ``every``: each such sum along every dim it sums over, coherent or
-    not (the members `rules_data` ablates)."""
+    (`Assumptions.init_coherent` None; a given tuple replaces it, but must keep the bounded ones,
+    `solve._check_copy_sums`): the growing contractions coherent at init (`init_coherence`), the expands' sums over
+    identical copies and those bounded so (`CopySum.bound`; a parameter use's are read through its mean,
+    `broadcast_parameter_means`). ``every``: each such sum along every dim it sums over, coherent or not (the members
+    `rules_data` ablates)."""
     out = {c.op: tuple(d.name for d in (c.over if every else c.coherent)) for c in init_coherence(graph)
            if every or c.coherent}
     for c in copy_sums(graph):
-        if every or c.identical or c.bound:
+        if (every or c.identical or c.bound) and graph.tensors[c.site].producer.param is None:
             out[c.site] = out.get(c.site, ()) + tuple(d.name for d in c.over)
     return out
 
 
-def reads_copies_coherent(c: CopySum, assumptions) -> bool:
-    """Whether ``assumptions`` read the sum over copies ``c`` coherent: its `Assumptions.init_coherent` entry names
-    every summed dim of it."""
-    dims = next((dims for t, dims in assumptions.init_coherent or () if t.name == c.site), ())
-    return not Counter(d.name for d in c.over) - Counter(dims)
+def reads_copies_coherent(graph: Graph, c: CopySum, assumptions) -> bool:
+    """Whether resolved ``assumptions`` read the sum over copies ``c`` coherent at init: an expand's
+    `Assumptions.init_coherent` entry names every summed dim of it; a parameter use's broadcast mean is read at init; a
+    use's members' sum, derived alone (``coherent_members``, `grouped.BROADCAST_BACKWARD`), where identical or bounded."""
+    if c.members:
+        return c.identical or c.bound is not None
+    if graph.tensors[c.site].producer.param is None:
+        dims = next((dims for t, dims in assumptions.init_coherent or () if t.name == c.site), ())
+        return not Counter(d.name for d in c.over) - Counter(dims)
+    mean = dict(assumptions.broadcast_means or ()).get(c.site)
+    return mean is not None and mean.exponent is not None and not mean.training_only
 
 
 def coherent_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
-    """The sums over copies not derived identical that ``assumptions`` read coherent (`Assumptions.init_coherent`):
-    an upper bound on each, so the gradients reading them are not attained (`solve.unattained_gradients`)."""
-    return [c for c in copy_sums(graph) if not c.identical and reads_copies_coherent(c, assumptions)]
+    """The sums over copies resolved ``assumptions`` read coherent at init (`reads_copies_coherent`), identical ones
+    included: the first step's backward reads them so (`step_constants`)."""
+    return [c for c in copy_sums(graph) if reads_copies_coherent(graph, c, assumptions)]
 
 
-def copy_sum_readers(graph: Graph, site: str) -> set[str]:
+def bounded_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
+    """Those of `coherent_copy_sums` read so as an upper bound: not identical, and an expand's or bounded
+    (`CopySum.bound`; a parameter use's mean given exact is no bound), so the gradients reading them are not attained
+    (`solve.unattained_gradients`)."""
+    return [c for c in coherent_copy_sums(graph, assumptions)
+            if not c.identical and (c.bound or c.members or graph.tensors[c.site].producer.param is None)]
+
+
+def copy_sum_readers(graph: Graph, site: str, members: bool = False) -> set[str]:
     """The trained parameters whose gradient reads the sum over copies at ``site``: a broadcast use's own, or those an
-    expand's input gradient reaches along the inputs a gradient flows to (`primitives.base.backward_cuts`)."""
+    expand's input gradient (or a use's, summed over its ``members``) reaches along the inputs a gradient flows to
+    (`primitives.base.backward_cuts`)."""
     from .primitives.base import backward_cuts
     op = graph.tensors[site].producer
-    if op.param is not None:
+    if op.param is not None and not members:
         return {op.param.name} if op.param.trainable else set()
     found, seen, todo = set(), set(), list(op.inputs)
     while todo:
@@ -2079,10 +2137,9 @@ BOUND_ERRS = ("an over-estimated gradient makes a gradient-scaled lr (SGD's) sma
 
 
 def coherent_copies_stated(c: CopySum) -> Stated:
-    """A coherent reading (`Assumptions.init_coherent`) of a sum over copies not derived identical: an upper bound on
-    it, derived so (``bound``) or given."""
-    why = c.bound or ("given; derived apart in the forward, its mean read at init" if c.mean else
-                      "given; derived a sum of mean-zero copies at init (a readout reads them)")
+    """A coherent reading of a sum over copies not derived identical (an expand's, `Assumptions.init_coherent`; a use's
+    members'): an upper bound on it, derived so (``bound``) or given."""
+    why = c.bound or "given; derived a sum of mean-zero copies at init (each odd in its own draw)"
     return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
                   f"gradient scale, an upper bound ({why}): where it is smaller, {BOUND_ERRS}")
 
@@ -2166,106 +2223,183 @@ def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> 
         for x in producer.inputs if x.name not in reach)
 
 
-def _summed_count(op) -> Mono:
-    """The count a parameter's own gradient reading sums its copies over: its rule's `rulelang.Under` ``over`` (ONE if
-    none)."""
-    from .primitives import of
-    from .rulelang import Under, semantics, walk
-    counts = [semantics.quantity(n.over, op) for n in walk(of(op).rule_set.param_activation)
-              if isinstance(n, Under) and n.over is not None]
-    return mono_max(counts) if counts else ONE
-
-
 def read_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
-    """The random sources ``t``'s entries along feature ``axis`` read apart: graph inputs and parameters drawn per entry
-    (`primitives.differs_at_init`) not read only as copies along it (`lineage.copied_along`). A zero or constant init
-    is no source: copies it reads alike stay alike; nor is any along an axis of exact copies (`copies.exact_axes`: at
-    init; at every step too, the dynamics keeping copies of symmetric parameters symmetric, computed ones exactly so
-    only under `assumptions.EXACT_COPIES`, which `copies.exact_copies` states)."""
+    """The random sources ``t``'s entries along feature ``axis`` read apart: those of `random_sources` not read only as
+    copies along it (`lineage.copied_along`). A zero or constant init is no source: copies it reads alike stay alike;
+    nor is any along an axis of exact copies (`copies.exact_axes`: at init; at every step too, the dynamics keeping
+    copies of symmetric parameters symmetric, computed ones exactly so only under `assumptions.EXACT_COPIES`, which
+    `copies.exact_copies` states)."""
     from .copies import exact_axes
-    from .primitives import differs_at_init
     if axis in exact_axes(graph).get(t.name, ()):       # a graph input's slices: never exact copies
         return frozenset()
-    random = {x.name for x in graph.tensors.values() if x.producer is None} | {
-        op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)}
     read = init_provenance(graph).lineage[t.name]
-    return frozenset((read.keys() & random) - lineage.copied_along(read, axis))
+    return frozenset((read.keys() & random_sources(graph)) - lineage.copied_along(read, axis))
 
 
-def separated(graph: Graph, t: Tensor, axis: int) -> tuple[set[bool], set[str]]:
-    """Per live path from the copies along ``t``'s feature ``axis`` to the loss, whether an op on it reads a random
-    source along them, and those sources: a parameter drawn per entry (`copies.shared`)
-    or an operand with sources apart along its linked axis (`read_apart`: a graph input's data, a per-copy
-    projection's output). A path ends unseparated where the copies reach the loss or an op reads them along no
-    output axis (alike: summed, normalised over), and separated at a random source; a stream's last update carries
-    them into its next block."""
-    from .copies import shared
+def random_sources(graph: Graph) -> frozenset[str]:
+    """The graph inputs and the parameters drawn per entry (`primitives.differs_at_init`): what reads apart."""
+    from .primitives import differs_at_init
+    return frozenset({x.name for x in graph.tensors.values() if x.producer is None} | {
+        op.param.name for op in graph.ops if op.param is not None and differs_at_init(op)})
+
+
+def zero_set_of(graph: Graph) -> frozenset:
+    """The parameters zero at init under the enclosing `memoized`'s ``init`` (`zero_params`), without a sweep."""
+    return zero_params(graph, (memoized_state() or {}).get("init", {}))
+
+
+def zero_tensors(graph: Graph) -> dict[str, bool]:
+    """Per tensor, whether it is exactly zero at init (`onset.zero_at_init` at `zero_set_of`)."""
+    from .onset import zero_at_init
+    return cached(("zero tensors",), graph, lambda: zero_at_init(graph, zero_set_of(graph))[1])
+
+
+def slice_facts(graph: Graph):
+    """`measurable.analyse` (negating one slice of a draw: which entries flip alone) with each draw whose every read
+    adds it per entry to a value nonzero at init, and whose entries no two reads see (`reread_params`), taken as zero:
+    it flips along with its input's slice (x + b at -x, -b), as a zero one does (added to a zero value, it would be
+    taken for an exact zero)."""
+    from . import measurable
+    from .primitives import of
+    from .primitives.base import sign_symmetric_draw
+
+    def compute():
+        zeros, uses = zero_tensors(graph), {}
+        for op in graph.ops:
+            if op.param is not None:
+                uses.setdefault(op.param.name, []).append(op)
+        joint = {name for name, ops in uses.items() if not any(
+            op.has_copies or zeros[op.inputs[0].name] or not sign_symmetric_draw(op)
+            or not of(op).rescaling(op).param_summand for op in ops)} - reread_params(graph)
+        return measurable.analyse(graph, (memoized_state() or {}).get("init", {}) | dict.fromkeys(joint, "zero"))
+    return cached(("slice facts",), graph, compute)
+
+
+TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)
+DIFFERING = "unread operands"   # what separates copies an operand differs along, no random source read apart
+
+
+def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()) -> set[tuple[frozenset[str], bool]]:
+    """Per live path from the copies along ``t``'s ``axis`` (already ``apart`` by those sources) to the loss, the
+    sources separating them (an op's parameter drawn per entry along them, an operand of a non-affine op read apart,
+    `read_apart`, and `own_odd`'s draws; empty: none) and whether they are mean zero: a path ends at the loss
+    (separated by its targets, `TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean
+    zero where `own_odd` finds a draw. Inputs given no gradient (`Primitive.backward_zero`) are not followed; a
+    stream's last update carries the copies into its next block."""
+    from .copies import exact_axes, shared
     from .onset import loss_upstream
     from .primitives import of
-    from .primitives.base import backward_cuts, linked_slots
+    from .primitives.base import PARAM, Sums, backward_cuts, linked_slots
     from .roles import blocks
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
+    facts, zeros, exact = slice_facts(graph), zero_tensors(graph), exact_axes(graph)
+    lineage = init_provenance(graph).lineage
+    site = t.producer
+    constant = site.param is None or of(site).rescaling(site).param_summand     # a copy, an added parameter
+    multiplied = not constant and PARAM in of(site).odd_slots(site)
 
-    def sources(op, slot, x, k) -> frozenset[str]:
+    def sources(op, slot) -> frozenset[str]:
         if slot[0] == "param":
             return frozenset() if shared(op) else frozenset((op.param.name,))
-        y = op.inputs[slot[1]] if slot[0] == "in" else None
-        return frozenset() if y is None or (y is x and slot[2] == k) else read_apart(graph, y, slot[2])
+        if slot[0] != "in" or of(op).affine:
+            return frozenset()
+        y, j = op.inputs[slot[1]], slot[2]
+        apart = read_apart(graph, y, j)
+        if apart or j in exact.get(y.name, ()):
+            return apart
+        # not exact copies (`copies.exact_axes`) though no source reads apart (a shared matrix's leaves): they differ
+        return lineage[y.name].keys() & random_sources(graph) or frozenset((DIFFERING,))
 
-    verdicts, separators, seen, todo = set(), set(), set(), [(t, axis)]
+    def flipped(y, j, w) -> frozenset | None:
+        """The axes of ``w`` (`measurable.Facts.sliced`' pairs) negating one copy's slice along which negates ``y``'s
+        entry of that copy along axis ``j`` alone; empty where ``y`` is independent of ``w`` (zero at init: reading no
+        entry of it at all); None where neither."""
+        if zeros[y.name]:       # its slice facts hold at the point only; the summand differentiates through it
+            return None if w in lineage[y.name] else frozenset()
+        pairs = frozenset(pair for axis, pair, _ in facts.sliced[y.name].get(w, ()) if axis == j)
+        return pairs or (frozenset() if facts.independent(y, w) else None)
+
+    def own_odd(op, ins, params) -> frozenset[str]:
+        """The draws negating one copy's slice of which along one of their axes (a symmetry of their law) negates that
+        copy's gradient summand at ``op`` and no other's: the summand is the summed term's (operands ``ins``, times the
+        op's parameter slots ``params``) derivative in the copy's value at ``t`` times ``t``'s Jacobian, each factor
+        flipping alone or not at all, an odd number flipping. The value's flip counts where the Jacobian is constant (a
+        copy; an added parameter: x + b is odd in x only at b = 0) and cancels the Jacobian's where ``t``'s parameter
+        multiplies (that parameter, shared by the copies, is no copy's draw)."""
+        out = set()
+        for w in facts.flips:
+            value = None if zeros[t.name] else flipped(t, axis, w)      # at a zero value, facts are the point's
+            if not constant:
+                value = frozenset() if multiplied and value is not None else None
+            own = [frozenset((s[1:],)) if not shared(op) else None for s in params if op.param.name == w]
+            factors = [value, *(flipped(y, j, w) for y, j in ins), *own]
+            flips = [f for f in factors if f]       # each: w's axes one copy's slice flip negates it along; must share one
+            if None not in factors and len(flips) % 2 and frozenset.intersection(*flips):
+                out.add(w)
+        return frozenset(out)
+
+    paths, seen, todo = set(), set(), [(t, axis, apart)]
     while todo:
-        x, k = todo.pop()
-        if (x.name, k) in seen:
+        x, k, carried = todo.pop()
+        if (x.name, k, carried) in seen:
             continue
-        seen.add((x.name, k))
+        seen.add((x.name, k, carried))
         if x.name in loss:
-            verdicts.add(False)
+            paths.add((carried | {TARGETS}, False))
         if x.name in streams:
-            todo.append((streams[x.name], k))
+            todo.append((streams[x.name], k, carried))
         for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
-            cut, _ = backward_cuts(op)
             linked = linked_slots(op, of(op).axis_links(op))
+            cut, _ = backward_cuts(op)
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
-                if read := frozenset().union(*(sources(op, slot, x, k) for slot in group)):
-                    verdicts.add(True)
-                    separators |= read
-                    continue
+                read = carried.union(*(sources(op, slot) for slot in group))
                 outs = [slot[1] for slot in group if slot[0] == "out"]
-                todo += [(op.output, m) for m in outs]
+                if not outs and of(op).sums is Sums.NONE:      # regrouped, not summed: kept apart along its output
+                    outs = list(range(len(op.output.dims)))
+                todo += [(op.output, m, read) for m in outs]
                 if not outs:
-                    verdicts.add(False)
-    return verdicts, separators
+                    ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
+                    params = [s for s in group if s[0] == "param" and of(op).affine]
+                    if len(ins) + len(params) < 2 and not of(op).affine:
+                        paths.add((read, False))            # a nonlinear sum of one operand: not read
+                        continue
+                    odd = own_odd(op, ins, params)
+                    paths.add((read | odd, bool(odd)))
+    return paths
 
 
 def broadcast_parameter_means(graph: Graph):
-    """Return each broadcast-parameter use's structural zero, derived whole-gradient mean (identical copies,
-    `identical_copies`) or stated Theta(1) loss/data mean: training-built, or at init too where its copies, apart in
-    the forward, reach the loss through no readout (`CopySum.mean`)."""
-    from .onset import invariances            # cycle: onset imports solve, which imports provenance
+    """Return each parameter use's broadcast sum's (a vector's over its copies, a matrix's over its output axes no
+    parameter axis indexes: `copy_sums`) structural zero, derived whole-gradient mean (identical copies,
+    `copy_sums`) or stated Theta(1) loss/data mean: training-built, or at init too, an upper bound, where its copies'
+    mean is not derived zero (`CopySum.bound`)."""
+    from .onset import eps_dominated, invariances     # cycle: onset imports solve, which imports provenance
 
-    null, identical = invariances(graph).null_uses, set(identical_copies(graph))
-    unread = {c.site for c in copy_sums(graph) if c.mean}
+    dominated = eps_dominated(graph, zero_set_of(graph))     # a normaliser its eps sets is no invariance
+    null = invariances(graph, dominated=dominated).null_uses
+    sums = {c.site: c for c in copy_sums(graph) if not c.members}
     out = []
     for op in graph.ops:
         p = op.param
-        if p is None or p.is_matrix:
+        if p is None:
             continue
+        c = sums.get(op.output.name)
         if op.output.name in null:
             mean = BroadcastMean(None)
-        elif op.output.name in identical:
+        elif c is not None and c.identical:
             mean = BroadcastMean(Mono())
-        elif not op.has_copies:
+        elif not (c is not None if p.is_matrix else op.has_copies):
             mean = BroadcastMean(Mono(), training_only=True)
         else:
-            axes = sorted(d.name for d in op.output.dims if d not in p.out_dims + p.in_dims)
+            axes = sorted(d.name for d in (c.over if c is not None else (d for d in op.output.dims if d not in p.shape)))
             over = f"over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
-            if op.output.name in unread:
-                statistic = (f"mean loss-gradient contribution {over}, at init too (copies apart in the forward that "
-                             "reach the loss through no readout: their mean is not derived zero)")
+            if c is not None and c.bound:
+                mean = BroadcastMean(Mono(), f"mean loss-gradient contribution {over}, at init too ({c.bound})",
+                                     bound=True)
             else:
-                statistic = f"training-time mean loss-gradient contribution {over}"
-            mean = BroadcastMean(Mono(), statistic, training_only=op.output.name not in unread, bound=True)
+                mean = BroadcastMean(Mono(), f"training-time mean loss-gradient contribution {over}",
+                                     training_only=True, bound=True)
         out.append((op.output.name, mean))
     return out
