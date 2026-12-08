@@ -819,6 +819,13 @@ BACKWARD_CLT_CONSTANT = Stated(
     "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
 )
 
+INDEPENDENT_ZERO_ATOMS = Stated(
+    "independent zero atoms",
+    "A use's entry sits at 0 on an activation's flat piece, forward or in its backward fn' (`Stat.atom`), independently "
+    "of the other factor's zero atom and of a route's selection; a sign step's root counts the uses off them "
+    "(`step_constants.expected_l1`). A whole use at 0 (`Stat.row_atom`) is not counted.",
+)
+
 GAUSSIAN_BACKWARD_LAW = Stated(
     "gaussian backward law",
     "A formed gradient read as a Gaussian law in a step constant (a Gaussian's E|x| and kurtosis; "

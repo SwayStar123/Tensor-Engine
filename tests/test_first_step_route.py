@@ -18,7 +18,7 @@ from tensor_engine.constants import act_derivative_abs, act_derivative_kurtosis,
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.frontend import trace
-from tensor_engine.model_zoo.models import topk_moe
+from tensor_engine.model_zoo.models import mlp, topk_moe
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import route as route_module
 from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
@@ -114,6 +114,16 @@ def test_the_sign_root_counts_the_uses_off_a_zero_atom():
         draws = np.abs((rng.standard_normal((200_000, uses)) * np.maximum(rng.standard_normal((200_000, uses)), 0))
                        .sum(1))
         assert abs(draws.mean() / expected_l1(law) - 1) <= bands.mean_rel(draws, expected_l1(law), 3), uses
+
+
+def test_a_relu_gradient_atom_holds_its_derivative_s_mass_and_a_dense_read_drops_it():
+    """relu' is 0 on half its inputs: each hidden weight's gradient signal carries that zero atom (mass 1/2, not a
+    union with the next layer's), and a matrix read of it (the input layer's x) none."""
+    sc = predict(mlp(depth=3, biases=False), ADAM, {"in": 16, "hidden": 64, "out": 16}, {}, 8, 1)
+    for name in ("W_in", "W_h1", "W_h2"):
+        assert sc.params[(name, 0)].law.delta.atom.mass == pytest.approx(0.5, abs=1e-12), name
+    assert sc.params[("W_out", 0)].law.delta.atom is None
+    assert sc.params[("W_h1", 0)].law.x.atom.mass == pytest.approx(0.5, abs=1e-12)
 
 
 @functools.cache

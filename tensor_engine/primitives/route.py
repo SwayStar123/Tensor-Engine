@@ -1022,12 +1022,12 @@ def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax
             return out
         return Factor(stats.ms, stats.abs, stats.kurt, correlation, spec is None or spec.divisor != rm.ALL)
     out = rm.output(route)
-    _EXACT[key] = (factor(rm.values(route), None), Factor(out.ms, out.abs, out.kurt, None),
-                   *(None if spec.divisor == rm.SELECTED and k == 1 else factor(rm.path(route, spec), spec)
-                     for spec in paths))
+    built = (factor(rm.values(route), None), Factor(out.ms, out.abs, out.kurt, None),
+             *(None if spec.divisor == rm.SELECTED and k == 1 else factor(rm.path(route, spec), spec) for spec in paths))
+    _EXACT[key] = built
     if len(_EXACT) > EXACT_CACHE:
         _EXACT.popitem(last=False)
-    return _EXACT[key]
+    return built
 
 
 def routed_law(op: Op, sc) -> RoutedLaw:

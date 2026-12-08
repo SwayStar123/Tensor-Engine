@@ -65,8 +65,8 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, USE_TRACE_ROUNDING, DataLaw,
-                          SpectralProbe, Stated)
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, INDEPENDENT_ZERO_ATOMS, USE_TRACE_ROUNDING,
+                          DataLaw, SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -337,7 +337,7 @@ def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
     where a trained parameter's gradient reads it (`StepContext.reads`)."""
     if sc.reads(to, g):
         sc.state(GAUSSIAN_BACKWARD_LAW)
-    return replace(g, abs_mean=None, kurt=3.0)
+    return replace(g, abs_mean=None, kurt=3.0, atom=None)        # a sum of many terms has no entry atom
 
 
 def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | None = None,
@@ -421,7 +421,9 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     def times_x(u: Uses | None) -> Uses | None:
         return None if u is None else u * ux
     uses = times_x(ug)
+    zeros = [a for a in (g.atom, x.atom) if a is not None and a.zero]
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
+                  atom=PointMass(union_mass(zeros), zero=True) if zeros else None,
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
                   loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
     return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
@@ -809,7 +811,8 @@ def expected_l1(law: GradientLaw) -> float:
     energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
     whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
     and sqrt(K) for a constant input, or the law's own root over a latent (`GradientLaw.root`); a lookup's inputs are
-    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
+    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`). Uses off a route's
+    selection or on a zero atom (`Stat.atom`) add no energy (`masked_root`)."""
     if law.mean or law.mean_sd:
         entries = law.numel
         noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
@@ -828,6 +831,8 @@ def expected_l1(law: GradientLaw) -> float:
     # a use's energy is zero off the selection and on the signal's and input's zero atoms (independent): the count of
     # nonzero uses is Binomial(K, p (1 - q)), their energies Gamma-matched among themselves
     zero = union_mass([a for a in (d.atom, x.atom) if a is not None and a.zero])
+    if zero and law.context is not None:
+        law.context.state(INDEPENDENT_ZERO_ATOMS)
     p = (1.0 if d.member is None else d.member.selected) * (1.0 - zero)
     nu = max(p * d.kurt * x.kurt / 3.0 - 1.0, 0.0)
     root = masked_root(law.effective_uses, nu, p) if law.root is None else law.root
@@ -835,14 +840,15 @@ def expected_l1(law: GradientLaw) -> float:
 
 
 def masked_root(k: float, nu: float, p: float) -> float:
-    """E sqrt(Sum_{u <= k} m_u w_u) for k uses kept independently with probability p (a route's selection, `Routed`,
-    off the factors' zero atoms), whose energies w have mean 1 over all uses and variance ``nu`` (over p^-2) among the
-    kept: given the count M ~
-    Binomial(k, p) of kept uses, the Gamma-matched root of M of them (`gamma_root_var`), exactly averaged over M; for
-    p = 1, `gamma_root_var`. A non-integer k (correlated uses) is rounded for the count; counts beyond 12 SDs of
+    """E sqrt(Sum_{u <= k} m_u w_u) for k uses each nonzero independently with probability p (a route's selection
+    times 1 - the zero atoms' mass), energies w of mean 1 over all uses and variance ``nu`` (over p^-2) among the
+    nonzero: given the count M ~ Binomial(k, p) of nonzero uses, the Gamma-matched root of M of them
+    (`gamma_root_var`), exactly averaged over M; for p = 1, `gamma_root_var`. A non-integer k (correlated uses) is rounded for the count; counts beyond 12 SDs of
     the mean (mass below 1e-30) are dropped."""
     if p >= 1.0:
         return gamma_root_var(k, nu)
+    if p <= 0.0:
+        return 0.0
     n = int(round(k))
     pmf = np.exp(_log_binom_pmf(n, p))
     reach = 12 * math.sqrt(n * p * (1 - p))
