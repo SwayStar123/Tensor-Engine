@@ -84,6 +84,7 @@ lemma _root_.TensorEngine.Programs.Measurable.Controlled.memLp_two {f : (Fin k �
     simpa only [sq] using TPCor.RowProgram.controlled_integrable_stdPi (f := fun u => f u * f u) (hm.mul hm)
       (hf.mul hf))
 
+/-- (1 + ‖u‖)^q is controlled. -/
 lemma controlled_one_add_norm_pow (q : ℕ) : Controlled fun u : Fin k → ℝ => (1 + ‖u‖) ^ q := by
   induction q with
   | zero => simpa only [pow_zero] using controlled_const (k := k) 1
@@ -510,5 +511,15 @@ theorem Typical.tendsto_mv (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : 
       exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (mul_le_mul_of_nonneg_left
         (Real.rpow_le_rpow (norm_nonneg _) hmv h0.le) hB)) hA₁
     _ ≤ A' * expEnv m j u := hle u
+
+/-- `Typical.tendsto_mv` with no parameter: a Borel controlled f, continuous at a.e. point Aξ. -/
+theorem Typical.tendsto_mv_fixed (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : ι → ℕ}
+    (hN : Tendsto N l atTop) {Λ : ι → Fin k → Fin k → ℝ} {A : Fin k → Fin k → ℝ}
+    (hg : ∀ a b, Tendsto (fun z => ∑ t, Λ z a t * Λ z b t) l (𝓝 (∑ t, A a t * A b t)))
+    {f : (Fin k → ℝ) → ℝ} (hm : Measurable f) (hf : Controlled f) (hc : ∀ᵐ ξ ∂stdPi k, ContinuousAt f (mv A ξ)) :
+    Tendsto (fun z => prefixAverage k (fun u => f (mv (Λ z) u)) E (N z)) l (𝓝 (∫ ξ, f (mv A ξ) ∂stdPi k)) :=
+  hE.tendsto_mv hN hg (f := fun _ : Unit => f) (θ := fun _ => ()) tendsto_const_nhds hm
+    ⟨fun v => |f v|, hf.of_abs_le fun _ => (abs_abs _).le, fun _ _ _ => le_rfl⟩
+    (hc.mono fun _ h => ContinuousAt.comp (x := ((), _)) h continuousAt_snd)
 
 end TensorEngine.VardimReal.Forward

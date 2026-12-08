@@ -1477,12 +1477,12 @@ VARDIM_SHARED_FEEDBACK_AS = Claim(
         "at α = Spec.alpha 1) as the minimum width grows, uniformly over the whole width lattice. The quantifier "
         "order is the content, as in vardim_shared_innovations_as. The proof is rank-free: a stage induction "
         "carries the moments with ΛΛᵀ of the sample factors. Versus TP3's NETSOR⊤⁺ VarDim theorem [A:366-379] "
-        "(setup [A:311]: converging ratios; rank stability [A:103]; a.s. on TP's product space): no ratio limit "
-        "and no rank stability; forward only (no transposes); pseudo-Lipschitz maps and tests as there (not TP3's "
-        "parameter-controlled version [A:383-399]); constant initial vectors and no initial scalars; almost sure under "
-        "P72's coupling, not TP's product space, on which TP1's analogue [L:3771] fails "
-        "(vardim_slow_min_not_as). Versus vardim_shared_innovations_as: adds moment reads, with pseudo-Lipschitz "
-        "in place of Borel controlled maps continuous a.e."
+        "(setup [A:311]: converging ratios; rank stability [A:103]): no ratio limit and no rank stability; forward "
+        "only (no transposes); pseudo-Lipschitz maps and tests as there (not TP3's parameter-controlled version "
+        "[A:383-399]); constant initial vectors and no initial scalars; almost sure under P72's coupling. On TP1's "
+        "product space [L:4102-4113] TP1's minimum-width statement [L:3771] fails (vardim_slow_min_not_as). Versus "
+        "vardim_shared_innovations_as: adds moment reads, with pseudo-Lipschitz in place of Borel controlled maps "
+        "continuous a.e."
     ),
     terms=(),
     lean_identity="""
@@ -1510,8 +1510,8 @@ VARDIM_SHARED_FEEDBACK_WITNESS = Claim(
     statement=(
         "A forward feedback program on two classes covered by vardim_shared_feedback_as: h⁰ = A·1 (class 0 to "
         "class 1), h¹ = B h⁰ and h² = B (h⁰ / √(max μ₁ 0 + 1)) (class 1 to class 0), μ₁ the class-1 mean of "
-        "(h⁰)². It is jointly pseudo-Lipschitz (L = 2, degree 1), its third input reads μ₁ (changing μ₁ changes "
-        "it), and off one null set of the shared innovations every pseudo-Lipschitz class-row average converges "
+        "(h⁰)². It is jointly pseudo-Lipschitz (L = 2, degree 1), its third input reads μ₁ (moving μ₁ from its "
+        "realised limit 1 to 0 changes it), and off one null set of the shared innovations every pseudo-Lipschitz class-row average converges "
         "to its ratio-free class-row limit on the whole width lattice."
     ),
     terms=(),
@@ -1519,7 +1519,7 @@ VARDIM_SHARED_FEEDBACK_WITNESS = Claim(
 VardimReal.FeedbackPLProgram {_RMS} 3 2 1 ∧ {_RMS}.Forward 3 ∧
   {_RMS}.inputClass 0 = false ∧ {_RMS}.outputClass 0 = true ∧ {_RMS}.inputClass 2 = true ∧
   {_RMS}.outputClass 2 = false ∧ {_RMS}.momentClass 1 = true ∧
-  {_RMS}.φ 2 (fun _ => 0) (fun _ => 1) ≠ {_RMS}.φ 2 (fun _ => 3) (fun _ => 1) ∧
+  {_RMS}.φ 2 (fun _ => 1) (fun _ => 1) ≠ {_RMS}.φ 2 (fun _ => 0) (fun _ => 1) ∧
   ∀ᵐ E ∂VardimReal.Forward.sharedLaw 3, ∀ (c : Bool) (f : (Fin (3 + 3) → ℝ) → ℝ) (Lf : ℝ) (pf : ℕ),
     Limits.PseudoLipschitz f Lf pf → ∀ ε > 0, ∃ N : ℕ, ∀ n : Bool → ℕ, N ≤ VardimReal.minDim n →
       |VardimReal.empiricalAverage {_RMS} n (VardimReal.Forward.sharedHistory {_RMS} n E) c (fun u => f (Fin.append
@@ -1936,7 +1936,8 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_FEEDBACK_INITIAL_AS_OF_SUMMABLE, VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES,
           VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO, VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW, VARDIM_FEEDBACK_INITIAL_WITNESS,
           VARDIM_SHARED_INNOVATIONS_AS, VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS, VARDIM_SHARED_VS_PRODUCT,
-          VARDIM_SHARED_FEEDBACK_AS, VARDIM_SHARED_FEEDBACK_WITNESS, VARDIM_SHARED_INNOVATIONS_RATE, VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
+          VARDIM_SHARED_FEEDBACK_AS, VARDIM_SHARED_FEEDBACK_WITNESS, VARDIM_SHARED_INNOVATIONS_RATE,
+          VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
           VARDIM_CONTROLLED_AS_POLY_PROFILES,
           VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS, VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,

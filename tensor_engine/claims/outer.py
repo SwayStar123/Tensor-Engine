@@ -945,8 +945,9 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
 _PARTIALS_SETUP = (
     "for a Def 2.6.1 program with polynomially smooth OuterNonlins (`Nexort.Smooth`, Avg feedback included) and "
     "fixed initial scalars c. The draw is the entry array Idx((M+1)+V) n: the M matrices, a dummy matrix at index M "
-    "that `readDraw` discards, and the V blocks whose row sums are the initial vectors. `spd es` takes √n ∂/∂W̃ along each listed entry of the standardized "
-    "array (the paper's ∂/∂W for variance-1/n entries), total derivatives through every fed-back scalar. For each "
+    "that `readDraw` discards, and the V blocks whose row sums are the initial vectors. `spd es` takes √n ∂/∂W̃ "
+    "along each listed entry of the standardized array (the paper's ∂/∂W for variance-1/n entries), total "
+    "derivatives through every fed-back scalar. For each "
     "jet order R and moment order q there are C, D such that for every width n, every independent entry law in the "
     "moment class m (`InClass`, variance ≤ 1), every c")
 _PARTIALS_DIFFS = (
@@ -1024,7 +1025,7 @@ NEXORT_SCALAR_PARTIALS_RANDOM = Claim(
         "is Tonelli's inequality for Mathlib's product, which needs neither that nor s-finiteness of ρ (only of the "
         "probability entry law). The constant depends on the initial scalars only through one moment, item 3c of "
         "nongaussian_tp Def J.1 (TP4b: Defn I.1). Differences from Lemma 4.9.3 as for nexort_scalar_partials; θ "
-        "independent of the matrices is Setup 2.6.4's reading (tp4b 9a#27)."),
+        "independent of the matrices is the reading under which the lemma holds (tp4b 9a#27)."),
     terms=(),
     lean_identity=f"""
 {_PARTIALS_SPACE} ∀ (m : ℕ → ℝ) (i : Fin b) (R q : ℕ),

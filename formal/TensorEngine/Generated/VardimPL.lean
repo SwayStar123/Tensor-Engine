@@ -91,12 +91,12 @@ def uniform_moments_feedback_identity : Prop :=
       ∀ i : Fin (N (S.outputClass k)), Integrable (fun W => |VardimReal.outVec S N W k i| ^ q) (VardimReal.law S N) ∧
         ∫ W, |VardimReal.outVec S N W k i| ^ q ∂VardimReal.law S N ≤ M k q
 
-/-- uniform_moments_feedback applies to an RMSNorm-type program with genuine moment feedback (one class, one square matrix A used three times, each use reading the first one's output): h0 = A 1, h1 = A h0, mu_1 = (1/n) sum_i (h0_i)^2, h2 = A (h0 / sqrt(max(mu_1, 0) + 1)) (instruction k reads only mu_b, b < k, so h2 is the first to read mu_1). Its inputs and moment maps are jointly pseudo-Lipschitz of degree 1 with L = 2, its third input changes with the moment it reads (so it is not moment-free), and its empirical moments and its scalar moments' absolute moments of every order are bounded uniformly over all balanced profiles.
+/-- uniform_moments_feedback applies to an RMSNorm-type program with genuine moment feedback (one class, one square matrix A used three times, each use reading the first one's output): h0 = A 1, h1 = A h0, mu_1 = (1/n) sum_i (h0_i)^2, h2 = A (h0 / sqrt(max(mu_1, 0) + 1)) (instruction k reads only mu_b, b < k, so h2 is the first to read mu_1). Its inputs and moment maps are jointly pseudo-Lipschitz of degree 1 with L = 2, its third input changes with the moment it reads at its realised limit mu_1 = 1 (so it is not moment-free), and its empirical moments and its scalar moments' absolute moments of every order are bounded uniformly over all balanced profiles.
     Used by: Nondegenerate witness for uniform_moments_feedback (moment feedback, matrix reuse on an earlier output); no engine rule. -/
 def feedback_witness_moments_identity : Prop :=
   ∀ R : ℝ,
     VardimReal.FeedbackPLProgram VardimReal.rmsSpec 3 2 1 ∧
-    VardimReal.rmsSpec.φ 2 (fun _ => 0) (fun _ => 1) ≠ VardimReal.rmsSpec.φ 2 (fun _ => 3) (fun _ => 1) ∧
+    VardimReal.rmsSpec.φ 2 (fun _ => 1) (fun _ => 1) ≠ VardimReal.rmsSpec.φ 2 (fun _ => 0) (fun _ => 1) ∧
     (∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), VardimReal.Balanced N R ν → ∀ k < 3, ∀ q : ℕ,
       Integrable (fun W => VardimReal.empMoment VardimReal.rmsSpec N W k q) (VardimReal.law VardimReal.rmsSpec N) ∧
         ∫ W, VardimReal.empMoment VardimReal.rmsSpec N W k q ∂VardimReal.law VardimReal.rmsSpec N ≤ M k q) ∧

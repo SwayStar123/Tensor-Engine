@@ -1190,7 +1190,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     coupling of [L:4104] (stated there for equal dimensions), even with one draw per strictly increasing tested width (`vardim_slow_min_not_as`).
     Under P72's shared-innovation coupling (extension to a.e.-continuous Borel 𝒞 ours), `vardim_shared_innovations_as`
     gives a.s. convergence on the whole width lattice for Borel 𝒞 gates continuous at almost every point of their limit
-    law, one null set for every class and every such test, with the exact program law at every profile. Its proof is
+    law, one null set for every class and every such test, with the exact program law at every profile
+    (`vardim_shared_feedback_as`: the same with forward PL moment feedback). Its proof is
     rank-free (`Forward.Typical.tendsto_mv`, no zero-pivot exactness). `vardim_shared_step_witness`: a step gate and
     step test, both discontinuous, converge a.s. to 1 − Φ(√2) on the whole lattice;
     `vardim_shared_innovations_rate` bounds the maximal deviation over min n ≥ N by K N⁻ˢ (K not explicit). It still
@@ -1210,14 +1211,15 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   - **Polynomial-ratio sub-lattices.** `vardim_controlled_as_poly_profiles`: Borel 𝒞 forward programs, one draw
     per profile with max n ≤ (min n)^D under any coupling, a.s. uniformly in the minimum width
     (`profile_sum_of_pow_bound` counts the profiles; P72 Prop 19's box count is its e = 1 case).
-  - **Shared innovations with moment feedback.** `vardim_shared_feedback_as`: forward jointly PL feedback programs,
+  - **Shared innovations with moment feedback (P72's coupling, numbering cited from P72, not in docs/papers;
+    extension ours).** `vardim_shared_feedback_as`, for forward, PL, constant initial vectors, no initial scalars:
     exact program law at every profile (the padded queries read moments of the resampled history), a.s. on the whole
     lattice to `classRowLimit T 1`, one null set for all PL tests; a stage induction carries μ_{<k} with ΛΛᵀ through
     the rank-free engine (`stage_tendsto`). Witness: `vardim_shared_feedback_witness`, RMSNorm-type feedback on two
-    classes. The whole-lattice a.s. statement fails for some bounded Borel ψ with a Lipschitz gate (tp1 9a#13,
-    sketched, unproved). Transposes: no
-    row-shared coupling exists; at (N, N²) the average has law N(0, 1), so the statement is false in probability for
-    TP3's centre (`vardim_unbalanced_transpose_not_prob`); for every deterministic centre it is sketched, unproved.
+    classes. Not covered: Borel (non-PL) feedback, and transposes, which have no row-shared coupling (at (N, N²) the
+    average has law N(0, 1), false in probability for TP3's centre: `vardim_unbalanced_transpose_not_prob`; for every
+    deterministic centre sketched, unproved). The whole-lattice a.s. statement fails for some bounded Borel test ψ
+    with a Lipschitz gate (tp1 9a#13, sketched, unproved).
   - **G6.** `vardim_modes` and `vardim_moment_free_modes` give a.s. for PL programs on positive proportional
     schedules, including rank-free feedback. The `_reindex` forms cover mean and distribution modes.
 - **G10 (NE⊗OR⊤ readouts and empirical laws).** `nexort_ae`, `nexort_feedback_rate_as` and `nongaussian_master`

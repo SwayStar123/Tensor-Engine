@@ -338,7 +338,7 @@ theorem rmsVarSpec_shared_feedback_as :
     FeedbackPLProgram rmsVarSpec 3 2 1 ∧ rmsVarSpec.Forward 3 ∧
     rmsVarSpec.inputClass 0 = false ∧ rmsVarSpec.outputClass 0 = true ∧ rmsVarSpec.inputClass 2 = true ∧
     rmsVarSpec.outputClass 2 = false ∧ rmsVarSpec.momentClass 1 = true ∧
-    rmsVarSpec.φ 2 (fun _ => 0) (fun _ => 1) ≠ rmsVarSpec.φ 2 (fun _ => 3) (fun _ => 1) ∧
+    rmsVarSpec.φ 2 (fun _ => 1) (fun _ => 1) ≠ rmsVarSpec.φ 2 (fun _ => 0) (fun _ => 1) ∧
     ∀ᵐ E ∂Forward.sharedLaw 3, ∀ (c : Bool) (f : (Fin (3 + 3) → ℝ) → ℝ) (Lf : ℝ) (pf : ℕ),
       Limits.PseudoLipschitz f Lf pf → ∀ ε > 0, ∃ N : ℕ, ∀ n : Bool → ℕ, N ≤ minDim n →
         |empiricalAverage rmsVarSpec n (Forward.sharedHistory rmsVarSpec n E) c (fun u => f (Fin.append

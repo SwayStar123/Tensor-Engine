@@ -280,15 +280,22 @@ theorem measurable_rowGate {T : ℕ} (P : MeasProgram S T) (a : ℕ) : Measurabl
   · simp only [if_neg ha]
     exact measurable_const
 
+omit [Fintype C] in
+/-- The padded query is Borel once each gate, at the moments of the array, is Borel in the array. -/
+theorem measurable_paddedInput_of {T : ℕ} (n : C → ℕ) (h : ∀ q a (i : Fin q),
+    Measurable fun x : Fin q → Fin a → ℝ => rowGate (S.freeze fun b => moments S n (natRows x) b) T a (x i)) :
+    GenX.Meas (paddedInput S T n) := fun q a => measurable_pi_iff.2 fun i => by
+  simp only [paddedInput]
+  split_ifs
+  · exact (h q a i).const_mul _
+  · exact measurable_const
+
 variable {S} in
 theorem MeasProgram.measurable_paddedInput {T : ℕ} (P : MeasProgram S T) (n : C → ℕ) :
-    GenX.Meas (paddedInput S T n) := by
-  intro q a
-  refine measurable_pi_iff.2 fun i => ?_
-  simp only [paddedInput_momentFree S P.momentFree]
-  split_ifs
-  · exact ((measurable_rowGate S P a).comp (measurable_pi_apply i)).const_mul _
-  · exact measurable_const
+    GenX.Meas (paddedInput S T n) :=
+  measurable_paddedInput_of S n fun _ a i => by
+    simp only [rowGate_freeze S P.momentFree]
+    exact (measurable_rowGate S P a).comp (measurable_pi_apply i)
 
 omit [Fintype C] in
 variable {S} in
@@ -320,25 +327,22 @@ theorem MeasFbProgram.measurable_moments {T : ℕ} (P : MeasFbProgram S T) (n : 
 
 variable {S} in
 theorem MeasFbProgram.measurable_paddedInput {T : ℕ} (P : MeasFbProgram S T) (n : C → ℕ) :
-    GenX.Meas (paddedInput S T n) := by
-  intro q a
-  refine measurable_pi_iff.2 fun i => ?_
-  simp only [paddedInput, rowGate_freeze_apply]
-  split_ifs with _ ha
-  · -- The gate reads the moments of the whole array and the masked row i.
-    have hrows (t : Fin a) (j : ℕ) : Measurable fun x : Fin q → Fin a → ℝ => natRows x t j := by
-      unfold natRows eg
-      split_ifs
-      exacts [(measurable_pi_apply t).comp (measurable_pi_apply _), measurable_const]
-    have hrow (t : Fin a) : Measurable fun x : Fin q → Fin a → ℝ =>
-        if h : t.val < a then (if S.outputClass t = S.inputClass a then x i ⟨t, h⟩ else 0) else 0 := by
-      split_ifs
-      exacts [(measurable_pi_apply _).comp (measurable_pi_apply i), measurable_const, measurable_const]
-    exact ((P.input a ha).comp ((measurable_pi_iff.2 fun t : Fin a =>
-      P.measurable_moments n (H := natRows) hrows t (t.isLt.trans ha)).prodMk
-        (measurable_pi_iff.2 hrow))).const_mul _
-  · exact measurable_const
-  · exact measurable_const
+    GenX.Meas (paddedInput S T n) :=
+  measurable_paddedInput_of S n fun q a i => by
+    simp only [rowGate_freeze_apply]
+    split_ifs with ha
+    · -- The gate reads the moments of the whole array and the masked row i.
+      have hrows (t : Fin a) (j : ℕ) : Measurable fun x : Fin q → Fin a → ℝ => natRows x t j := by
+        unfold natRows eg
+        split_ifs
+        exacts [(measurable_pi_apply t).comp (measurable_pi_apply _), measurable_const]
+      have hrow (t : Fin a) : Measurable fun x : Fin q → Fin a → ℝ =>
+          if h : t.val < a then (if S.outputClass t = S.inputClass a then x i ⟨t, h⟩ else 0) else 0 := by
+        split_ifs
+        exacts [(measurable_pi_apply _).comp (measurable_pi_apply i), measurable_const, measurable_const]
+      exact (P.input a ha).comp ((measurable_pi_iff.2 fun t : Fin a =>
+        P.measurable_moments n (H := natRows) hrows t (t.isLt.trans ha)).prodMk (measurable_pi_iff.2 hrow))
+    · exact measurable_const
 
 omit [DecidableEq C] in
 theorem measurable_cropHistory (n : C → ℕ) {k : ℕ} : Measurable (cropHistory S n (k := k)) := by
