@@ -203,8 +203,7 @@ class DesiderataReport:
         if self.reads is None or self.exempt is None:
             zero = {name for name, p in self.graph.params.items() if p.zero_init}
             from . import solve
-            with solve._scoped({}):     # built by `evaluate`: no zero set beyond the declared
-                built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
+            built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
             self.reads, self.exempt = built.reads, built.exempt
 
     def unmet(self) -> dict[str, dict]:

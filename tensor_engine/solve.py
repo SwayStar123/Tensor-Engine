@@ -6004,8 +6004,10 @@ def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies
 
     if gradient_scale is not None:
         assumptions = replace(assumptions, gradient_scale=gradient_scale)
+    from .provenance import zero_set     # cycle: provenance imports solve
     scales = {name: s for name, s in aliased(d.scales, copies.params).items() if name in graph.params}
-    return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors, copies.tensors))
+    with _scoped(zero_set(d)):
+        return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors, copies.tensors))
 
 
 PIECE_STEP = Fraction(1, 8)

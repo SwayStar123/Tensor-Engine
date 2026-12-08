@@ -797,8 +797,6 @@ class Primitive:
     # it maps its one input's vectors by one affine map at every coordinate its parameter does not index (none of its
     # attributes varies along them), so their span gains at most one direction (`linear.span_rank`)
     keeps_span: bool = False    # Top: no rank caps a P_eff read through it
-    # the attr whose axis links index a slice of its parameter (`provenance.broadcast_axes`)
-    param_slice_attr: str | None = None     # Top: an axis an attr links is read as copies, a bound where not derived
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False    # Top: no score clip is applied or reported for the op
@@ -1520,11 +1518,9 @@ REFRESHED = ("coherent_members", "common_part", "span_rank", "incomparable")    
 
 
 def refresh_use_attrs(graph: Graph) -> None:
-    """Set from the copy sums read coherent (`provenance.copy_sums`): ``coherent_members`` (`grouped.BROADCAST_BACKWARD`)
-    and each use's `Primitive.refreshed_positions`, the builder's P_eff kept in ``builder_positions``. Not a
-    `provenance.refreshing` scope, which refuses any write once the copy sums read the graph: the memos taken before it
-    (the copy sums, `absorption.contributions`) read none of these attrs
-    (`test_the_copy_sums_do_not_read_what_their_refresh_writes`)."""
+    """``coherent_members`` and each use's `Primitive.refreshed_positions` (its builder's P_eff kept in
+    ``builder_positions``) from the copy sums read coherent. No `provenance.refreshing` scope: the memos before it read
+    none of these attrs (`test_the_copy_sums_do_not_read_what_their_refresh_writes`)."""
     from . import of            # cycle: the registry imports this module
     sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
     coherent = {c.site: c.over for c in sums if not c.members}
@@ -1542,7 +1538,8 @@ def refresh_use_attrs(graph: Graph) -> None:
 
 def rederive_positions(graph: Graph) -> None:
     """Every omitted P_eff (`declared_positions`) re-derived on ``graph``'s own scales (after `Graph.along`: counts
-    incomparable before may compare after); declared ones are kept, as is a refreshed one (under its builder's)."""
+    incomparable before may compare after); declared ones are kept. Where `refresh_use_attrs` divided or capped one
+    (declared or omitted), its builder's is the one re-derived, the refresh reapplied by the next derive or evaluate."""
     for op in graph.ops:
         if "positions_prefix" in op.attrs:
             op.attrs.pop("positions_stated", None)

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-08 — A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M
+
+x (a fixed dim) -> B -> routed W, positions growing. Master read W's sign-step P_eff as its routed count M and stated
+routed sign coherence at W, and at B where W's member fan-out grows. W's inputs B x lie in B's column span, of rank at
+most dim(x), fixed: a sign step summed over the positions meets at most that many directions, so P_eff is the rank
+(`SPAN_RANK_POSITIONS`, stated) and no routed sign coherence is read. Executed for the unrouted prefix (#332's case:
+master's delta W slope +0.00 against a measured +0.31); the routed case is derived, not executed. A nonlinearity
+between B and W (tanh) spans no fixed rank and keeps M.
+
 ## 2026-12-07 — The init decay radius read a radius below the step
 
 `decay_radius="init"` set wd = 2 (mu - sigma) - lr, holding the init radius. Where a group's step outgrows its init

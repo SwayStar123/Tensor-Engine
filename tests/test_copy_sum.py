@@ -45,24 +45,16 @@ from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
 
 
-def _copy_sums(graph):
-    """`provenance.copy_sums` at the graph's declared zero set."""
-    with provenance.memoized({}):
-        return provenance.copy_sums(graph)
-
-
-
 def test_copy_common_is_derived_from_which_weights_train():
-    with provenance.memoized({}):
-        assert provenance.copy_common(M.copy_sum()) == ["v_rep"]
-        assert provenance.copy_common(M.copy_sum(trainable=False)) == []
-        assert provenance.copy_common(M.deep_transformer(kv_groups=True)) == ["k_rep", "v_rep"]   # grouped-query attention
-        assert provenance.copy_common(M.deep_transformer()) == []                                   # no expand at all
+    assert provenance.copy_common(M.copy_sum()) == ["v_rep"]
+    assert provenance.copy_common(M.copy_sum(trainable=False)) == []
+    assert provenance.copy_common(M.deep_transformer(kv_groups=True)) == ["k_rep", "v_rep"]       # grouped-query attention
+    assert provenance.copy_common(M.deep_transformer()) == []                                       # no expand at all
     # GQA's copies (and the norms' gains over heads): separated and read out, CLT at init (executed, untied and tied:
     # the v_rep copies' mean fraction falls as r^-0.52, r^-0.49, experiments/copy_gradient.py)
     for tied in (False, True):      # a tied head reads them as an independent one does (`test_any_readout_...`)
         sums = {c.site: (c.identical, c.bound)
-                for c in _copy_sums(M.deep_transformer(kv_groups=True, tied=tied))}
+                for c in provenance.copy_sums(M.deep_transformer(kv_groups=True, tied=tied))}
         assert {"k_rep", "v_rep"} <= sums.keys() and set(sums.values()) == {(False, None)}, sums
 
 
@@ -189,9 +181,8 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
         with pytest.raises(CoherentCopySum):
             derive_for(g, SGD, replace(at, init_coherent=()))
     else:
-        with provenance.memoized({}):
-            over = provenance.coherent_at_init(g, every=True)["x_c"]
-        other = derive_for(g, SGD, replace(at, init_coherent=((g.tensors["x_c"], over),)))
+        other = derive_for(g, SGD, replace(at, init_coherent=(
+            (g.tensors["x_c"], provenance.coherent_at_init(g, every=True)["x_c"]),)))
         assert abs(expected - float(other.grad["E"].get("width"))) == 0.5
         assert "coherent copies at x_c" in {s.name for s in other.stated}
     shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
@@ -462,7 +453,7 @@ def test_a_sum_no_trained_gradient_reads_is_no_sum():
                  CROSS_ENTROPY)
     stopped.loss(stopped.linear(e, stopped.dim("out", base_size=8), "W_out"))
     for graph in (g, stopped):
-        assert _copy_sums(graph) == []
+        assert provenance.copy_sums(graph) == []
         derive_for(graph, SGD)
 
 
@@ -740,13 +731,12 @@ def test_a_live_broadcast_bias_derives_on_every_ray():
     assert derived.params["b"].mu is not None
     rates = {"depth": Fraction(1)}
     projected = g.along(rates)
-    with provenance.scoped(provenance.zero_set(derived)):
-        along = solve._along_assumptions(derived.assumptions, rates, g, projected)
-        solve._check_coherent_tensors(projected, along)
-        solve._check_broadcast_means(projected, along)
+    along = solve._along_assumptions(derived.assumptions, rates, g, projected)
     assert not projected.tensors["b"].producer.has_copies and g.tensors["b"].producer.has_copies
     assert "b" not in {t.name for t, _ in along.init_coherent}
     assert dict(along.broadcast_means)["b"].carried       # the derivation's rule reads it on the ray too
+    solve._check_coherent_tensors(projected, along)
+    solve._check_broadcast_means(projected, along)
 
 
 def _width_ray(deep: bool, at: Assumptions = Assumptions(), mid: bool = False):
@@ -826,8 +816,7 @@ def test_a_projection_keeps_an_overriding_broadcast_mean():
     d, ray, _ = _width_ray(False, Assumptions(broadcast_means=(("w", BroadcastMean(None)),)))
     mean = dict(ray.assumptions.broadcast_means)["w"]
     assert mean == dict(d.assumptions.broadcast_means)["w"] and mean.exponent is None
-    with provenance.scoped(provenance.zero_set(d)):
-        assert mean != dict(solve.broadcast_parameter_means(ray.graph))["w"]
+    assert mean != dict(solve.broadcast_parameter_means(ray.graph))["w"]
 
 
 @pytest.mark.parametrize("dims, source, copies, kept", [
@@ -915,7 +904,7 @@ def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, read
     the sum against its execution at init."""
     param, name = COPY_SITES[site]
     graph = _copy_graph(site, read)
-    (c,) = (c for c in _copy_sums(graph) if c.site == name)
+    (c,) = (c for c in provenance.copy_sums(graph) if c.site == name)
     assert {"identical": c.identical, "bound": c.bound is not None,
             "mean-zero": not c.identical and c.bound is None}[reading]
     checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
@@ -932,7 +921,7 @@ def test_a_bounded_parameter_use_refuses_a_broadcast_mean_that_drops_its_bound(m
     or one below its Theta(1), would read it below its coherent reading (n^-3/2 against the executed n^-1), refused as
     an expand's `init_coherent=()` is."""
     graph = _copy_graph("bias", "gelu")
-    assert next(c for c in _copy_sums(graph) if c.site == "b").bound
+    assert next(c for c in provenance.copy_sums(graph) if c.site == "b").bound
     with pytest.raises(CoherentCopySum):
         derive_for(graph, SGD, Assumptions(gradient_scale=scale, broadcast_means=(("b", mean),)))
 
@@ -954,7 +943,7 @@ def test_a_weight_separates_a_linears_prefix_terms_to_mean_zero_only_through_an_
         y = g.act(y, after, "after")
         y.layout = ("batch", ONE, d, o)
     g.loss(g.linear(g.feature_reduce(y, d, (one, o), "mean", "mean", (2,), True), (k,), "W_out"), CROSS_ENTROPY)
-    (c,) = (c for c in _copy_sums(g) if c.site == "W")
+    (c,) = (c for c in provenance.copy_sums(g) if c.site == "W")
     assert (c.bound is not None) == (reading == "bound") and not c.identical
     checks = validate.conformance(g, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
                                   batch=2, seq=8, seeds=COPY_SEEDS)
@@ -970,7 +959,7 @@ def test_a_pretrained_weight_does_not_separate_copies_to_mean_zero():
         g = _copy_graph("expand", "weight")
         if pretrained:
             g.freeze("W2", pretrained=True)
-        (c,) = _copy_sums(g)
+        (c,) = provenance.copy_sums(g)
         readings.append("bound" if c.bound else "mean-zero")
     assert readings == ["mean-zero", "bound"]
 
@@ -980,7 +969,7 @@ def test_a_shared_factor_is_no_copys_own_draw_in_its_own_copy_sum():
     its own: each copy's term reads Wp through Sb itself, shared by every copy, and through the even gate^2, so it is
     not mean zero (a bound). The engine's init-scale gradient of Wm, which reads that sum, against execution."""
     graph = _copy_graph("expand", "shared_odd_matrix")
-    (c,) = (c for c in _copy_sums(graph) if c.site == "Sb")
+    (c,) = (c for c in provenance.copy_sums(graph) if c.site == "Sb")
     assert c.bound is not None
     checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
                                   batch=2, seq=8, seeds=COPY_SEEDS)
@@ -1032,7 +1021,7 @@ def _reading(c) -> str:
 def _executed_off(graph: Graph, **scale) -> list[str]:
     """The init gradients of the trained parameters reading a copy sum and Adam's first change of their outputs (a sign
     step acts on a coherent prefix as one position, `Linear.refreshed_positions`), against execution (`validate.off`)."""
-    readers = set().union(*(provenance.copy_sum_readers(graph, c.site, c.members) for c in _copy_sums(graph)))
+    readers = set().union(*(provenance.copy_sum_readers(graph, c.site, c.members) for c in provenance.copy_sums(graph)))
     outputs = {op.output.name for op in graph.ops if op.param is not None and op.param.name in readers}
     checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, batch=2, seq=8,
                                   seeds=COPY_SEEDS, **scale)
@@ -1065,7 +1054,7 @@ def test_a_bias_in_an_odd_gate_is_read_by_its_gradients_parity_executed(case, re
     bias drawn per copy (flipping with its slice) or none keep the CLT sum. The engine's init-scale gradients of every
     parameter reading a sum against execution."""
     graph = _bias_gated(**case)
-    assert {c.site: _reading(c) for c in _copy_sums(graph)} == readings
+    assert {c.site: _reading(c) for c in provenance.copy_sums(graph)} == readings
     assert _executed_off(graph, gradient_scale="init") == []
 
 
@@ -1075,7 +1064,7 @@ def test_a_frozen_random_bias_in_the_gate_bounds_the_copy_sum_at_the_training_sc
     readout), training builds no common part (`CopySum.common`), so the default training-scale derivation reads W1's
     sum at init: a bound, the bias added alike to every copy. Its gradient against execution."""
     graph = _bias_gated("random", product=product, frozen=("Wp", "bz", "W_out") + ("Wm",) * (product is not None))
-    (c,) = _copy_sums(graph)
+    (c,) = provenance.copy_sums(graph)
     assert _reading(c) == "bound" and not c.common
     assert _executed_off(graph) == []
 
@@ -1109,11 +1098,11 @@ def _sliced_bias(per_entry: bool) -> Graph:
 @pytest.mark.parametrize("per_entry", [False, True], ids=["alone", "beside-a-per-entry-half"])
 def test_a_shared_slice_of_a_bias_storage_is_read_by_its_own_reads_executed(per_entry):
     """A slice of a bias storage shared by the copies is a broadcast use (its slice's axis is the parameter's,
-    `Primitive.param_slice_attr`), never skipped, and is no draw added per entry because another slice of the same
+    `provenance.broadcast_axes`), never skipped, and is no draw added per entry because another slice of the same
     storage is (`provenance.slice_facts` reads a storage by every read of it): W1's and bz's sums are bounds. Init
     gradients against execution."""
     graph = _sliced_bias(per_entry)
-    assert {c.site: _reading(c) for c in _copy_sums(graph)} == {"copies": "bound", "shared": "bound"}
+    assert {c.site: _reading(c) for c in provenance.copy_sums(graph)} == {"copies": "bound", "shared": "bound"}
     assert _executed_off(graph, gradient_scale="init") == []
 
 
@@ -1159,7 +1148,7 @@ def test_a_factor_zero_at_init_is_no_slice_fact_of_its_derivative_executed(case,
     W1's carry tanh(b)^2 tanh(Wp tok)^2 (even) or tanh(b) tanh(Wp tok)^2 (odd in b's slice: the CLT sum). Init
     gradients against execution."""
     graph = _zero_factor(case)
-    assert {c.site: _reading(c) for c in _copy_sums(graph)} == readings
+    assert {c.site: _reading(c) for c in provenance.copy_sums(graph)} == readings
     assert _executed_off(graph, gradient_scale="init") == []
 
 
@@ -1182,7 +1171,7 @@ def test_a_per_entry_bias_read_twice_flips_with_neither_read():
     for t in (copies, *laid):
         t.layout = ("batch", ONE, d, f)
     g.loss(g.linear(g.feature_reduce(gated, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"), CROSS_ENTROPY)
-    assert {c.site: _reading(c) for c in _copy_sums(g)} == {"copies": "bound"}
+    assert {c.site: _reading(c) for c in provenance.copy_sums(g)} == {"copies": "bound"}
 
 
 def test_copies_differing_only_through_a_shared_matrix_are_not_identical_executed():
@@ -1203,7 +1192,7 @@ def test_copies_differing_only_through_a_shared_matrix_are_not_identical_execute
     for t in (copies, v, gate, gated):
         t.layout = ("batch", ONE, d, e)
     g.loss(g.linear(g.feature_reduce(gated, d, (one, e), "mean", "mean", (2,), True), (k,), "W_out"), CROSS_ENTROPY)
-    assert {c.site: _reading(c) for c in _copy_sums(g)} == {"copies": "bound", "Wm": "bound"}
+    assert {c.site: _reading(c) for c in provenance.copy_sums(g)} == {"copies": "bound", "Wm": "bound"}
     assert _executed_off(g, gradient_scale="init") == []
 
 
@@ -1226,8 +1215,7 @@ def test_a_depth_tied_per_entry_bias_is_read_at_every_layer_so_never_taken_as_ze
         t.layout = ("batch", ONE, d, f)
     g.tie_depth("b")
     g.loss(g.linear(g.feature_reduce(out, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"), CROSS_ENTROPY)
-    with provenance.memoized({}):
-        facts = provenance.slice_facts(g)
+    facts = provenance.slice_facts(g)
     assert "b" in facts.flips and not facts.sliced["gate"]
 
 
@@ -1280,7 +1268,7 @@ def test_a_supplied_assumption_reading_identical_copies_below_coherent_is_refuse
     a broadcast mean below its derived Theta(1), would read them CLT (gradient n^-3/2 against the derived n^-1); refused
     as a bound's is (`solve._check_copy_sums`), never silently taken."""
     graph = _copy_graph(site, "mean")
-    (c,) = _copy_sums(graph)
+    (c,) = provenance.copy_sums(graph)
     assert c.identical
     with pytest.raises(CoherentCopySum):
         derive_for(graph, SGD, Assumptions(gradient_scale="init", **given))
@@ -1311,7 +1299,7 @@ def test_a_broadcast_groups_members_are_summed_as_copies_executed(fn, readout, r
     executed -0.21, rising); a readout over the members' rows, odd in each one's slice, keeps the CLT sum. E's init
     gradient against execution."""
     graph = _grouped_members(fn, readout)
-    (c,) = _copy_sums(graph)
+    (c,) = provenance.copy_sums(graph)
     assert c.members and _reading(c) == reading
     base = {"vocab": 16, "d": 8, "G": 8, "h": 8, "classes": 8, "merged": 64, "one": 1}
     checks = validate.conformance(graph, SGD, "width", ratios=(1, 2, 4, 8), base=base, gradient_scale="init",
@@ -1354,11 +1342,11 @@ def test_only_underived_axis_links_make_a_copy_sum_a_bound(monkeypatch):
         graph = _copy_graph("expand", "weight")
         monkeypatch.setattr(provenance, "separated", raising)
         if bound:
-            (c,) = _copy_sums(graph)
+            (c,) = provenance.copy_sums(graph)
             assert c.bound and "no links" in c.bound
         else:
             with pytest.raises(DerivationError, match="boom"):
-                _copy_sums(graph)
+                provenance.copy_sums(graph)
 
 
 def test_an_incomparable_span_cap_refuses_only_a_sign_step():
@@ -1387,7 +1375,22 @@ def test_the_copy_sums_do_not_read_what_their_refresh_writes(case):
         with provenance.memoized({}):
             return provenance.copy_sums(g), absorption.contributions(g)
     before = memos()
-    with provenance.memoized({}):           # as `_derive` runs it
-        refresh_use_attrs(g)
+    refresh_use_attrs(g)
     assert any(set(op.attrs) & {*REFRESHED, "builder_positions"} for op in g.ops)     # it wrote something
     assert memos() == before
+
+
+@pytest.mark.parametrize("positions", [ONE, Mono.of(positions=1)], ids=["fixed", "growing"])
+def test_a_transformers_first_step_derives_over_its_positions(positions):
+    """A standard transformer's matrices over a (growing) positions axis: their prefix copies are not read coherent
+    (`copy_sums`), so its first step is not refused (`step_constants._rule`) and steps them."""
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+    from tests.derivation_grid import BASE
+    g = M.deep_transformer(modern=True, positions=positions)
+    d = derive_for(g, ADAM)
+    ratios = {"width": 1.0, "depth": 1.0} | ({"positions": 1.0} if positions.powers else {})
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, ratios, {"stream": 2}))
+    assert not model.coherent_copies
+    stepped = {name for name, _ in step_constants(model, ADAM, betas=DEFAULT_BETAS).params}
+    assert {"embed", "W_v", "W_o", "W_gate", "W_up", "W_down"} <= stepped

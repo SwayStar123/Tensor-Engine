@@ -6,10 +6,9 @@ mixture-of-experts experts (with `route`), a block-diagonal (grouped) projection
 written as a group over heads (per-head Muon): the same function as a linear map, with a different matrix structure.
 
 Every rule is the linear map's on one member (`primitives.linear`: the fans exclude the group), except two readings of a
-broadcast use. Its input's gradient sums the members' contributions, dx = sum_g W_g^T dy_g (claims.GROUPED_MEMBER_SUM),
-each member's random part claims.LINEAR_BACKWARD_RANDOM over its own fan-out: a CLT sum over the members where their
-terms are mean zero (each odd in its member's own draw), coherent where `provenance.copy_sums` reads the members' sum
-identical or bounded (``coherent_members``: after a map even in a member's weight, its Stein term is common to them). Its
+broadcast use. Its input's gradient sums the members' contributions, dx = sum_g W_g^T dy_g (claims.GROUPED_MEMBER_SUM
+of each member's claims.LINEAR_BACKWARD_RANDOM): CLT where `provenance.copy_sums` reads the members' terms mean zero,
+else coherent (``coherent_members``). Its
 init's action on an input change reads claims.PROPAGATION_SPLIT on the stacked matrix: W_h's coherent term W_h W_h^T
 dy_h reaches only the members dy reaches, the other members' terms are independent of W_h, so a routed group's
 (`Graph.route` sets the op's ``support`` = k from the dims) is read on its k active members, k x out rows, the bound for
@@ -24,10 +23,10 @@ from __future__ import annotations
 import functools
 
 from .. import rulelang
+from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..objectives import CROSS_ENTROPY
-from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from . import linear
 from .base import first_order, declared_positions
@@ -38,9 +37,8 @@ ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reac
 # W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: PROPAGATION_SPLIT on the rows dy reaches (active)
 PROPAGATION_FAN_OUT = If(Flag("batched"), linear.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
 BUILT, CLT, SPLIT_DELTA, DELTA = linear.delta(PROPAGATION_FAN_OUT)
-# the active members' random parts summed (claims.GROUPED_MEMBER_SUM over each one's LINEAR_BACKWARD_RANDOM): coherent
-# where the members' sum is read so, else CLT over them; each member's grown part on its own gradient, aligned over the
-# active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are read first: a
+# the active members' random parts summed, coherent or CLT; each member's grown part on its own gradient, aligned over
+# the active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are read first: a
 # group routed over another dim is not supported.
 MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
 MEMBER_SUM = claim("GROUPED_MEMBER_SUM", members=ACTIVE, mean=MEMBER, noise=MEMBER)
