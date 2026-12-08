@@ -56,7 +56,7 @@ class _Resolution:
 
 
 def _changed(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 def _sum_claim(mean=2, noise=Fraction(1, 3)):

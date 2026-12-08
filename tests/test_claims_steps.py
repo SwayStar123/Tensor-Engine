@@ -10,6 +10,7 @@
 (d) round 3: which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
     exact moments) and the gain bound for an input change with any dependence on W (`transpose_reuse_upper`).
 """
+from dataclasses import replace
 from fractions import Fraction
 
 import math
@@ -31,7 +32,7 @@ DT = torch.float64
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 def _lin(x, w, k, transpose=False):

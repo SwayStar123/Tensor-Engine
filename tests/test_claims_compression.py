@@ -7,6 +7,7 @@
 """
 import itertools
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -52,7 +53,7 @@ class _Ctx:
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 # ---------------------------------------------------------------- (a) exponent readings

@@ -7,6 +7,7 @@ and the claims hold for the code torch executes.
     claims (changing a claim's coefficient must change the transform's output)."""
 import itertools
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -35,7 +36,7 @@ CALCULUS = AREAS["Calculus"]
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 def _coefs(claim, **overrides):

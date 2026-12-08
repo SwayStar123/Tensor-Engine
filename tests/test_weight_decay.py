@@ -7,6 +7,7 @@ import dataclasses
 import itertools
 import math
 import re
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -449,8 +450,7 @@ def test_unknown_radius_is_rejected():
 
 # needs rule integration
 def test_weight_decay_comes_from_the_claim(monkeypatch):
-    patched = WEIGHT_DECAY_EQUILIBRIUM.__class__(**{**WEIGHT_DECAY_EQUILIBRIUM.__dict__,
-                                                   "terms": ((("ratio", F(1)), ("lr", F(-1))),)})
+    patched = replace(WEIGHT_DECAY_EQUILIBRIUM, terms=((("ratio", F(1)), ("lr", F(-1))),))
     patch_claim(monkeypatch, calculus, "WEIGHT_DECAY_EQUILIBRIUM", patched)
     _, rules = _rules(ADAM, decay_radius="init")
     assert rules["W_h1"].weight_decay == n * F(1, 2)          # (mu - sigma) - lr = -1/2 + 1
