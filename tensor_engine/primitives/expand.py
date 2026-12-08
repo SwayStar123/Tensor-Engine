@@ -251,7 +251,7 @@ class Expand(BaseValue, Gather, Primitive):
                 ms = growing * per if repeats else copies
                 out = replace(g, rms=g.rms * math.sqrt(ms), along=Along(0.0, summed / per) if per > 0 else INDEPENDENT)
             moments = lost.only_if_empty(g.lost)
-            if projects or out.rms == 0.0:
+            if projects or out.rms == 0:
                 moments = lost.Lost()
             elif fixed_copies and g.lost is not None and not g.lost.empty and not coherent:
                 gather = (np.arange(size)[:, None] == entries[:, 0]).astype(float)
@@ -315,7 +315,7 @@ def _projected(op, g, values, entries, size: int, copies: float):
     rows = len(order)
     c = values[order]
     ms = float(np.mean(c ** 2))
-    if ms == 0.0:
+    if ms == 0:
         raise UnsupportedFirstStepError(op.kind, op, "a zero-valued copy has no direction for the constant probe")
     second = np.outer(c, c) / ms
     base = g.base_ms * Along(0.0, g.along.cov).second(rows)

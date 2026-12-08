@@ -125,7 +125,7 @@ def rescaled(lost: Lost, left: np.ndarray, right: np.ndarray) -> Lost:
 
 
 def scaled(lost: Lost | None, factor: float) -> Lost | None:
-    if lost is None or lost.empty or factor == 1.0:
+    if lost is None or lost.empty or factor == 1:
         return lost
     deficit = None if lost.deficit is None else factor ** 2 * lost.deficit
     return replace(transformed(lost, lambda a: factor * a), deficit=deficit)
@@ -137,7 +137,7 @@ def transformed(lost: Lost, transform) -> Lost:
 
 def with_uncorrelated(lost: Lost, key: Key, psi: np.ndarray, second: float) -> Lost:
     """Append a signed diagonal correction to existing keys."""
-    if second == 0.0:
+    if second == 0:
         return lost
     keys = (*lost.keys, key)
     _check_keys(keys)

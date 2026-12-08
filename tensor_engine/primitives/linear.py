@@ -821,7 +821,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         if carries_rows and fixed_rows > 1:
             if x.along is None or x.along.mean is None or not lost.supported(fixed_rows):
                 along = None
-            elif x.along.mean != 0.0 or x.along.cov is not None:
+            elif x.along.mean != 0 or x.along.cov is not None:
                 along = Along(0.0, x.along.second(fixed_rows))
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,

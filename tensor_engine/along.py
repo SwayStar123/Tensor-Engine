@@ -66,7 +66,7 @@ def identical_axes(along: Along | None, dims, ctx) -> frozenset[int]:
     if along is None or not fixed:
         return frozenset()
     if along.cov is None:
-        return frozenset(i for i, d in fixed if along.mean in (-1.0, 1.0) or ctx.size(d) == 1)
+        return frozenset(i for i, d in fixed if along.mean in (-1, 1) or ctx.size(d) == 1)
     grid = np.arange(len(along.cov)).reshape(tuple(ctx.size(d) for _, d in fixed))
     diagonal = np.diag(along.cov)
     identical = []
@@ -183,7 +183,7 @@ def sum_rms(parts: list[tuple[Along, float]]) -> float:
 def summand_projections(parts: list[tuple[Along | None, float]]) -> list[float | None]:
     """Squared RMS ratio of each independent summand of y = sum x_i to y (each part: its along and RMS); None where
     a summand's cross term of means, decided exactly, is nonzero or its means are not derived."""
-    means = [Fraction(0) if r == 0.0 else None if a is None or a.mean is None else Fraction(a.mean) * Fraction(r)
+    means = [Fraction(0) if r == 0 else None if a is None or a.mean is None else Fraction(a.mean) * Fraction(r)
              for a, r in parts]
     squares = [Fraction(r) ** 2 for _, r in parts]
     if sum(m != 0 for m in means) <= 1:

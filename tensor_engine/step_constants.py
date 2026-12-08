@@ -311,7 +311,7 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
 
     if g.lost is None or g.lost.empty or g.lost.stored:
         return (g,) * len(projections)
-    active = tuple(part for part, scale2 in zip(summands, projections) if part and scale2 != 0.0)
+    active = tuple(part for part, scale2 in zip(summands, projections) if part and scale2 != 0)
     if len(active) > 1:
         fresh = sc.fresh_sums.get(active)
         if fresh is None:
@@ -327,10 +327,10 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
         operand = part[-1] if part else None
         if isinstance(operand, Op):
             operand = operand.output
-        if scale2 == 0.0 or has_zero_rows(value, check_fixed=operand is not None
+        if scale2 == 0 or has_zero_rows(value, check_fixed=operand is not None
                                           and any(d.size.powers for d in operand.dims)):
             return replace(g, lost=None, lost_reason="a zero-valued summand row has no direction")
-        if scale2 == 1.0:
+        if scale2 == 1:
             return g
         if scale2 is None:
             return replace(g, lost=None, lost_reason="the summand's projection onto the sum is underived")
@@ -344,7 +344,7 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
 
 def has_zero_rows(x: Stat, *, check_fixed: bool = True) -> bool:
     a = x.along
-    return x.rms == 0.0 or (check_fixed and a is not None and a.cov is not None and a.mean is not None
+    return x.rms == 0 or (check_fixed and a is not None and a.cov is not None and a.mean is not None
                             and bool(np.any(np.diag(a.cov) + a.mean ** 2 <= 0.0)))
 
 
@@ -480,7 +480,7 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0, *,
 
 def shared_factor_of(x: Stat, axes) -> tuple[SharedScale, ...]:
     """The scale from an independent operand replicated along `axes`."""
-    return (SharedScale(frozenset(axes), x.abs / x.rms, x.kurt),) if axes and x.rms and x.kurt != 1.0 else ()
+    return (SharedScale(frozenset(axes), x.abs / x.rms, x.kurt),) if axes and x.rms and x.kurt != 1 else ()
 
 
 def _unit_diagonal(m) -> np.ndarray:
@@ -562,9 +562,9 @@ def fixed_values(x: Stat, rows: int) -> np.ndarray | None:
     """Realised fixed entries, including a uniform deterministic value."""
     if x.value is not None:
         return x.value
-    if x.rms == 0.0:
+    if x.rms == 0:
         return np.zeros(rows)
-    if (not x.gated and x.along is not None and x.along.mean in (-1.0, 1.0)
+    if (not x.gated and x.along is not None and x.along.mean in (-1, 1)
             and (x.along.cov is None or not np.any(x.along.cov))):
         return np.full(rows, x.rms * x.along.mean)
     return None
@@ -1033,13 +1033,13 @@ def _loss_hit_l1(law: GradientLaw, count: float) -> float:
 
 
 def _independent_loss_uses(law: GradientLaw) -> bool:
-    if law.corr != 0.0 or law.effective_uses != law.uses:
+    if law.corr != 0 or law.effective_uses != law.uses:
         return False
     coherence = law.coherence
     if coherence is None:
         return True
     inputs = coherence.inputs
-    return coherence.mixed_uses == 1.0 and (inputs is None or (
+    return coherence.mixed_uses == 1 and (inputs is None or (
         np.array_equal(inputs.within, np.diag(np.diag(inputs.within)))
         and (coherence.batch == 1 or not np.any(inputs.across_matrix))))
 
@@ -2171,7 +2171,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                     growing = any(d.size.powers for d in t.dims)
                     if not rule.structured:
                         gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
-                    if gi.rms == 0.0:
+                    if gi.rms == 0:
                         gi = replace(gi, lost=lost.Lost(), lost_reason=None)
                     elif growing and lost.only_if_empty(gi.lost) is None and not lost.supported(fixed_size(t.dims, ctx)):
                         gi = gi.with_lost(None, "too many fixed rows to transport lost directions")
@@ -2187,7 +2187,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                             gi = sc.drop_lost(op, gi, reason)
                     elif gi.rms > 0.0 and not requires_lost and not rule.fixed_directions and not growing:
                         gi = sc.drop_lost(op, gi, "no adjoint probe map on fixed entries", entries=ctx.numel(t.dims))
-                    if gi.lost is not None and not gi.lost.empty and not gi.lost.stored and stats[i].rms == 0.0:
+                    if gi.lost is not None and not gi.lost.empty and not gi.lost.stored and stats[i].rms == 0:
                         gi = replace(gi, lost=None, lost_reason="a zero-valued row has no direction")
                     grads[i].append(gi)
         return totals[::-1]
@@ -2215,7 +2215,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                 continue
             sc.population = populations[iid]
             factor = model.op_scale.get((op, layer), 1.0)
-            if isinstance(sc.population, PopulationPath) and factor != 1.0:
+            if isinstance(sc.population, PopulationPath) and factor != 1:
                 sc.population = replace(sc.population, coefficient=sc.population.coefficient * factor ** 2)
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))

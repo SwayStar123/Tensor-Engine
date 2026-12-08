@@ -369,7 +369,7 @@ class Pool(BaseValue, Primitive):
                              attend_output_correlation, attend_value_covariance)
         from .softmax import SCORE_ROWS, build_score_rows, centred_share, row_law
         values, logits = xs
-        if op.param is not None and random_weight_std(op, sc.ctx) != 0.0:
+        if op.param is not None and random_weight_std(op, sc.ctx) != 0:
             raise UnsupportedFirstStepError(self.kind, op, "a random positional bias is shared by every block, so the "
                                                            "blocks' weights are dependent rows: their joint law is not "
                                                            "derived")

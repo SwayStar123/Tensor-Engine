@@ -5,10 +5,12 @@ import numpy as np
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, measurable, parameterize, provenance
 from tensor_engine.along import Along
+from tensor_engine.contract import update_contract
 from tensor_engine.exponents import ONE
 from tensor_engine.latent import PREDICTED_ZERO, Latent, valued
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import Rule, Status
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import mix as mix_module
@@ -109,6 +111,22 @@ def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=Fa
     if through is not None:
         write = through(g, write, e)
     g.loss(g.linear(g.norm(write, "ny", gain=False, over=write.dims if whole else (d,)), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def _gated_residual(kind="rms", sharp=1.0, loud=1.0):
+    """The embedding plus a per-token scalar gate (sigmoid of a linear of the embedding, its pre-activation times
+    ``sharp``) times a branch (times ``loud``), then a gained final norm and a head: the norm's statistic varies per
+    token with the gate."""
+    g = Graph()
+    vocab, d, one = g.dim("vocab"), g.dim("d", width=1), g.dim("one")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    z = g.scale(g.bias(g.linear(e, (one,), "W_gate"), "b_gate"), ONE, name="sharp", base_factor=sharp)
+    branch = g.scale(g.linear(e, d, "W_b"), ONE, name="loud", base_factor=loud)
+    write = g.mul(g.expand(g.act(z, "sigmoid", name="s"), (one, d), "sx", new=(1,)),
+                  g.expand(branch, (one, d), "bx", new=(0,)), "write")
+    res = g.add(g.expand(e, (one, d), "ex", new=(0,)), write, "res")
+    g.loss(g.linear(g.norm(res, "ln_f", over=(d,), kind=kind), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -326,6 +344,9 @@ CASES = {
     "multi_stream_1": (lambda: multi_stream(blocks=1, streams=1), {**BASE, "n": 1}, {}),
     "hyper_1": (lambda: conformance_graph(streams=1), {**BASE, "n": 1}, {"stream": 1}),
     "gated_mix": (_gated_mix, BASE, {}),
+    "gated_residual": (_gated_residual, {**BASE, "one": 1}, {}),
+    "gated_residual_loud": (lambda: _gated_residual(sharp=4.0, loud=4.0), {**BASE, "one": 1}, {}),
+    "gated_residual_loud_layer": (lambda: _gated_residual("layer", 4.0, 4.0), {**BASE, "one": 1}, {}),
     "gated_mix_reshaped": (lambda: _gated_mix(reshaped=True), BASE, {}),
     "gated_mix_normalised": (lambda: _gated_mix(normalised=True), BASE, {}),
     "mixed_copies": (_mixed_copies, BASE, {}),
@@ -479,9 +500,12 @@ def _drop_mix_moments(monkeypatch, field, where):
     monkeypatch.setattr(mix_module, "mixed_stream", drop_moments)
 
 
-def _fixed_model(graph, sizes, **kwargs):
-    rules = {name: Rule(name, "", ONE, ONE, ONE, ONE, role=None, plain_step=True, status=Status.STEPPED)
-             for name in graph.params}
+def _fixed_model(graph, sizes, optimizer, **kwargs):
+    """Unit rules for ``optimizer``'s contract."""
+    geometry = param_geometry(graph)
+    rules = {name: Rule(name, "", ONE, ONE, ONE, ONE, role=None, stock=None, status=Status.STEPPED,
+                        contract=update_contract(optimizer, p, geometry[name]))
+             for name, p in graph.params.items()}
     return GraphModel(graph, None, rules, Shape(sizes, _ratios_of({"width": 1}), {}), **kwargs)
 
 

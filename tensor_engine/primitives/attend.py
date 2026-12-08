@@ -333,7 +333,7 @@ class Attend(Primitive):
             weights_energy = d * ms_v
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
                         gated=True if noisy else None, structured=True, fixed_directions=True,
-                        along=INDEPENDENT if not structured(xs[1].along) and xs[1].along.mean == 0.0
+                        along=INDEPENDENT if not structured(xs[1].along) and xs[1].along.mean == 0
                         else undeclared_along(xs), random_gram=xs[1].random_gram,
                         input_energy_scales=(weights_energy, None),
                         input_energy_stated=ATTEND_POPULATION_ENERGY)

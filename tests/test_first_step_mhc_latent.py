@@ -408,7 +408,7 @@ def test_a_private_linear_skip_shares_the_downstream_projector():
     g.loss(g.linear(z, c, "head"), CROSS_ENTROPY)
     n = 256
     head_std = 1e-8 / math.sqrt(n)
-    m = _fixed_model(g, {"s": 1, "d": n, "c": 2}, base_std={"head": head_std, "branch": 1 / math.sqrt(n)})
+    m = _fixed_model(g, {"s": 1, "d": n, "c": 2}, SGD, base_std={"head": head_std, "branch": 1 / math.sqrt(n)})
     predicted = step_constants(m, SGD, betas=DEFAULT_BETAS, input_stats={"values": Stat(1.0, along=Along(0.0))})
     assert predicted.forward["one"][0].along.mean == 1.0
     assert not predicted.forward["read"][0].gated
@@ -427,7 +427,7 @@ def test_two_fixed_rms_normalisations_remove_the_direction_once():
         for i in range(count):
             x = g.norm(x, f"n{i}", gain=False, eps=0.0)
         g.loss(g.linear(x, v, "head"), CROSS_ENTROPY)
-        m = _fixed_model(g, {"ids": 8, "f": 4, "v": 8})
+        m = _fixed_model(g, {"ids": 8, "f": 4, "v": 8}, SGD)
         return step_constants(m, SGD, betas=DEFAULT_BETAS).params["W", 0].law.grad_f2()
 
     assert energy(2) / energy(1) == pytest.approx(1.0, rel=1e-12)
@@ -500,7 +500,7 @@ def test_a_later_rms_normalisation_annihilates_the_population_gain(learned_norm)
     x = g.input("x", d, encoding="dense")
     a = g.norm(x, "a", eps=0.0) if learned_norm else g.gain(x, "a", dims=(d,))
     g.loss(g.linear(g.norm(a, "n", gain=False, eps=0.0), v, "head"), CROSS_ENTROPY)
-    m = _fixed_model(g, {"d": 32, "v": 8}).double()
+    m = _fixed_model(g, {"d": 32, "v": 8}, SGD).double()
     p = step_constants(m, SGD, betas=DEFAULT_BETAS)
     logits, _ = m(None, inputs={"x": torch.linspace(-1.0, 1.0, 32, dtype=torch.float64).reshape(1, 1, -1)})
     loss_fn(logits, torch.zeros(1, 1, dtype=torch.long)).backward()
@@ -514,7 +514,7 @@ def test_a_binary_readout_with_repeated_inputs_uses_the_previous_closure():
     v, d, c = g.dim("v", base_size=1), g.dim("d", width=1), g.dim("c")
     x = g.linear(g.input("tokens", v), d, "embed")
     g.loss(g.linear(x, c, "head", zero_init=True), CROSS_ENTROPY)
-    m = _fixed_model(g, {"v": 1, "d": 32, "c": 2})
+    m = _fixed_model(g, {"v": 1, "d": 32, "c": 2}, ADAM)
     law = step_constants(m, ADAM, batch=2, betas=DEFAULT_BETAS).params["head", 0].law
     assert law.corr == 1.0
     assert law.loss_hits == (2, None)
@@ -534,3 +534,35 @@ def test_loss_hits_for_nearly_unit_mean_mix_neighbouring_integer_counts():
     law = GradientLaw(2, dense_columns(1, n, x), 1.0, Stat(1.0, kurt=1.0), n, x=x, loss_hits=(2, None))
     # Two fair target hits give E|H - 1| = 1/2; three give E|H - 3/2| = 3/4 before normalising by the signal RMS.
     assert law.grad_l1() / law.numel == pytest.approx((1 / 2 + 3 / 4) / 2 / 0.5)
+
+
+@pytest.mark.parametrize("case", ["gated_residual", "gated_residual_loud", "gated_residual_loud_layer"])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_final_norm_over_a_per_token_gated_branch_reads_its_statistic_per_token(monkeypatch, case, name):
+    """A sigmoid gate per token times a branch, added to the embedding, then the final norm: its statistic varies per
+    token and is read conditioned on the gate's latent; reading it at its mean (1/E[m]) misses the gate and branch."""
+    predicted = _predict(case, name)
+    assert LATENT_QUADRATURE in predicted.stated
+    measured = _measured(case, name)
+    assert _misses(case, name, predicted, measured=measured) == []
+    if case == "gated_residual":
+        return
+    norm = type(PRIMITIVES["norm"])
+    first_step = norm.first_step
+    seen = []
+
+    def recording(self, op, xs, y, sc):
+        seen.append(xs[0].rms)
+        return first_step(self, op, xs, y, sc)
+
+    with monkeypatch.context() as record:
+        record.setattr(norm, "first_step", recording)
+        _predict(case, name)
+    mean = float(np.mean(seen))
+
+    def at_mean(self, op, xs, y, sc):
+        return first_step(self, op, [dataclasses.replace(xs[0], rms=mean), *xs[1:]], y, sc)
+
+    monkeypatch.setattr(norm, "first_step", at_mean)
+    missed = {key[0] for key, *_ in _misses(case, name, _predict(case, name), measured=measured)}
+    assert {"W_gate", "W_b"} <= missed

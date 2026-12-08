@@ -399,7 +399,7 @@ def population_graph(upstream="plain", *, tied=False, eps=1e-12, tail_eps=None, 
         h = g.norm(h, "tail", gain=False, eps=tail_eps)
     if scale != 1.0:
         h = g.scale(h, ONE, name="scale", base_factor=scale)
-    g.loss(g.linear(h, vocab, "head", shared="embed" if tied else None))
+    g.loss(g.linear(h, vocab, "head", shared="embed" if tied else None), CROSS_ENTROPY)
     return g
 
 
@@ -490,9 +490,9 @@ def test_model_sampled_targets_cancel_the_population_gradient(monkeypatch):
     assert not within_sampling(law.rows * law.mean, grad_sum)
     noise = replace(law, mean=0.0, mean_sd=0.0,
                     delta=step_constants.scaled(law.delta, math.sqrt((1 - predicted.p_sq) / (1 - 1 / predicted.classes))))
-    assert math.sqrt(noise.grad_f2() / conditional_f2.mean()) == pytest.approx(1.0, rel=0.01)
+    assert within_sampling(noise.grad_f2(), conditional_f2)
     assert within_sampling(0, np.array([m.grad_f2[FINAL_GAIN] for m in measured]) - conditional_f2)
-    assert abs(math.sqrt(law.grad_f2() / conditional_f2.mean()) - 1) > 0.01
+    assert not within_sampling(law.grad_f2(), conditional_f2)
 
 
 @pytest.mark.slow
@@ -571,7 +571,7 @@ def test_lerp_population_terms_follow_the_head_input_energy():
         d, vocab = g.dim("d", width=1), g.dim("vocab")
         a, b = (g.input(name, d, encoding="dense") for name in ("a", "b"))
         y = g.lerp(a, b, "lerp", "weight", dims=(d,))
-        g.loss(g.linear(g.norm(y, "cut", gain=False, eps=0.0) if cut else y, vocab, "head"))
+        g.loss(g.linear(g.norm(y, "cut", gain=False, eps=0.0) if cut else y, vocab, "head"), CROSS_ENTROPY)
         return predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4).params["weight", 0].law
 
     direct, after_norm = law(False), law(True)

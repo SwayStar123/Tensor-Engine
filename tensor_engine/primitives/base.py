@@ -706,10 +706,11 @@ class Primitive:
         Top: no input's values are read through the op."""
         return ()
 
-    sums_forward_directions = False
+    sums_forward_directions = False  # Top: claims no sum of init directions (read in the shared channel)
 
     def updates_forward_direction(self, op: Op) -> bool:
-        """Whether the parameter changes only the coefficients of fixed init vectors."""
+        """Whether the parameter changes only the coefficients of fixed init vectors.
+        Top: False claims no such structure (its step is read as a general change)."""
         return False
 
     def keeps_forward_direction(self, op: Op) -> bool:
@@ -1433,7 +1434,8 @@ class Primitive:
         return frozenset()
 
     def first_step_fixed_energy(self, op: Op, xs: list, sc) -> tuple[float | None, bool | None]:
-        """A conditioned op's energy pullback and, for normalisation, whether its positive eps is negligible."""
+        """A conditioned op's energy pullback and, for normalisation, whether its positive eps is negligible.
+        Top: (None, None) claims neither; the first-step rule's own reading is used."""
         return None, None
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------

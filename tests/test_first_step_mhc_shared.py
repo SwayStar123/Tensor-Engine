@@ -96,7 +96,7 @@ def test_a_renamed_stream_keeps_the_copy_sums_shared_scale(rename):
         left = g.reshape(left, (t, d), "rename")
     right = g.expand(g.linear(ids, d, "right"), (axis, d), "right_copies", new=(0,))
     g.loss(g.linear(g.mul(left, right, "product"), c, "head"), CROSS_ENTROPY)
-    m = _fixed_model(g, {"v": 8, "d": 32, "c": 2, "s": 2, "t": 2}, base_std={"head": 1e-8})
+    m = _fixed_model(g, {"v": 8, "d": 32, "c": 2, "s": 2, "t": 2}, ADAM, base_std={"head": 1e-8})
     delta = step_constants(m, ADAM, betas=DEFAULT_BETAS).params["left", 0].law.delta
     assert delta.abs / delta.rms == pytest.approx(2 / math.pi, rel=1e-12)
     assert delta.kurt == pytest.approx(9.0, rel=1e-12)

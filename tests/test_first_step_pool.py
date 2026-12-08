@@ -468,7 +468,7 @@ def test_shared_pool_refuses_a_fixed_projection_pseudo_input():
 def test_shared_pool_refuses_a_nondrawn_nonzero_logit_map():
     graph = pool_graph(shared=True)
     graph.params["W_z"].init_law = "const"
-    with pytest.raises(UnsupportedFirstStepError, match="requires .* a fresh Gaussian logit map"):
+    with pytest.raises(UnsupportedFirstStepError, match="a nonzero constant init where the rule reads a zero-mean draw"):
         predict(graph, SGD, BASE, {}, BATCH, SEQ)
 
 

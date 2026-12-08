@@ -230,7 +230,7 @@ def fixed_lost(op, g: Stat, value: np.ndarray, sc: StepContext) -> Stat:
 
 def _cotangent(op, g: Stat, size: int) -> np.ndarray:
     from .primitives.base import UnsupportedFirstStepError
-    if g.along is None or g.along.mean != 0.0:
+    if g.along is None or g.along.mean != 0:
         raise UnsupportedFirstStepError(op.kind, op, "a cotangent on the latent's values whose covariance over "
                                         "their entries is not derived, or of nonzero mean")
     cotangent = g.stored_second(size)

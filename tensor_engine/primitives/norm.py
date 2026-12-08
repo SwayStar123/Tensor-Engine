@@ -698,7 +698,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
-        if ms + eps == 0.0:
+        if ms + eps == 0:
             raise UnsupportedFirstStepError(self.kind, op, "its normalisation statistic and epsilon are both zero")
         r = ms / (ms + eps)
         constant_gain = op.attrs.get("constant_gain", 1.0)
@@ -723,7 +723,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         rows = math.prod(ctx.size(d) for d in axes) if growing else 1
         norm = op.output.name, sc.layer
         gaussian = x.row == GAUSSIAN_ROWS
-        zero_mean = gaussian if x.along is None or x.along.mean is None else x.along.mean == 0.0
+        zero_mean = gaussian if x.along is None or x.along.mean is None else x.along.mean == 0
         zero_mean = zero_mean and (x.value is None or not np.any(x.value))
         reduces_growing = all(d in dims for d in op.inputs[0].dims if d.size.powers)
         groups = group_sizes = gram = row_scale = row_scale2 = group_ms = probe_scale = rms = None
@@ -741,7 +741,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 gram = x.along.second(rows)
             if gram is not None:
                 group_ms = ms * (groups.T @ np.diag(gram)) / group_sizes
-                if np.any(group_ms + eps == 0.0):
+                if np.any(group_ms + eps == 0):
                     raise UnsupportedFirstStepError(self.kind, op, "a normalisation group has zero statistic and epsilon")
                 if not np.all(group_ms == group_ms[0]):
                     if gaussian:
@@ -859,7 +859,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             elif moments is None:
                 reason = reason or "the normalisation's row or probe covariance is underived"
             # A zero row contributes nothing to a nonzero group's radial direction.
-            if moments is not None and not moments.empty and x.rms == 0.0:
+            if moments is not None and not moments.empty and x.rms == 0:
                 moments, reason = None, "a zero-valued normalisation row has no direction"
             base = replace(g, lost=lost.Lost(), lost_reason=None)
             return (replace(scaled(base, abs(gain) * math.sqrt(kept)),

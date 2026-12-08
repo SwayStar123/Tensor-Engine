@@ -171,9 +171,9 @@ def test_a_one_source_mix_hands_its_values_the_executed_share(a, targets):
     # The single source's share is independent of the realised weights.
     for weight_law in (weights, 0.5) if targets > 1 else (weights,):
         share, se = _executed_share(a, cov, weight_law, rest=rest)
-        assert share == pytest.approx(predicted, abs=4 * se)
+        assert share == pytest.approx(predicted, abs=bands.z(tests=2) * se)
         if a:
-            assert share != pytest.approx(1 - a, abs=4 * se)
+            assert share != pytest.approx(1 - a, abs=bands.z(tests=2) * se)
     if targets > 1 and a:
         _, unconditioned = mix_module.mixed_stream(sc, op, op.inputs[2:], Stat(1.0, along=Along(0.5)), values,
                                                    (), op.inputs[2].dims, rest, 1.0)
@@ -451,10 +451,6 @@ def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
     _assert_listed_misses("mixed_biased_written_vocab2", "adam", predicted)
 
 
-
-
-
-
 @pytest.mark.parametrize(("case", "kind"), [("multi_stream_single_block", "mix"), ("multi_stream", "mix"),
                                             ("multi_stream_3", "mix"), ("hyper_single_block", "hyper_residual"),
                                             ("hyper", "hyper_residual")])
@@ -575,10 +571,10 @@ def test_directed_moments_match_two_explicit_projections():
     g_rows = np.einsum("di,fij->dfj", h, jacobian)
     probes = g_rows @ x_probes.T
     samples = np.einsum("dfq,dsp->dfqsp", probes, probes)
-    se = samples.std(axis=0, ddof=1) / math.sqrt(draws)
-    np.testing.assert_allclose((samples.mean(axis=0) - expected) / se, 0.0, atol=5.0, rtol=0.0)
+    se, z = samples.std(axis=0, ddof=1) / math.sqrt(draws), bands.z(tests=expected.size + 1)
+    np.testing.assert_allclose((samples.mean(axis=0) - expected) / se, 0.0, atol=z, rtol=0.0)
     energy = np.mean(g_rows ** 2, axis=(1, 2))
-    assert result.rms ** 2 == pytest.approx(energy.mean(), abs=5 * energy.std(ddof=1) / math.sqrt(draws))
+    assert result.rms ** 2 == pytest.approx(energy.mean(), abs=z * energy.std(ddof=1) / math.sqrt(draws))
 
 
 def test_a_keyed_merge_matches_a_shared_projection_in_numpy():
@@ -611,11 +607,11 @@ def test_a_keyed_merge_matches_a_shared_projection_in_numpy():
     gradients = (maps[0] + maps[1]) @ (bases - coefficient[:, None, None] * unit)
     probes = gradients @ rows.T
     samples = np.einsum("dfq,dsp->dfqsp", probes, probes)
-    # Five standard errors per second moment, estimated from independent draws.
-    se = samples.std(axis=0, ddof=1) / math.sqrt(draws)
-    np.testing.assert_allclose((samples.mean(axis=0) - expected) / se, 0.0, atol=5.0, rtol=0.0)
+    # Each second moment and the energy within a Bonferroni band of their standard errors over independent draws.
+    se, z = samples.std(axis=0, ddof=1) / math.sqrt(draws), bands.z(tests=expected.size + 1)
+    np.testing.assert_allclose((samples.mean(axis=0) - expected) / se, 0.0, atol=z, rtol=0.0)
     energy = np.mean(gradients ** 2, axis=(1, 2))
-    assert merged.rms ** 2 == pytest.approx(energy.mean(), abs=5 * energy.std(ddof=1) / math.sqrt(draws))
+    assert merged.rms ** 2 == pytest.approx(energy.mean(), abs=z * energy.std(ddof=1) / math.sqrt(draws))
 
 
 def test_a_fixed_jacobian_carries_the_coefficients_of_a_projected_cotangent():
@@ -740,13 +736,14 @@ def test_flattened_rms_norm_carries_the_directed_moments_of_copies_plus_a_write(
     grad = (base - radial[:, None, None] * values) / math.sqrt(ms + eps)
     read = grad @ probes.T
     products = np.einsum("dfq,dsp->dfqsp", read, read)
-    # Each directed second moment must agree within five Monte Carlo standard errors.
+    # Each directed second moment and covariance entry within a Bonferroni band of its Monte Carlo standard error.
+    cov = dx.lost.covariance(dx.base_ms * dx.along.second(rows))
+    z = bands.z(tests=expected.size + cov.size)
     se = products.std(axis=0, ddof=1) / math.sqrt(draws)
-    np.testing.assert_allclose((products.mean(axis=0) - expected) / se, 0.0, atol=5.0, rtol=0.0)
+    np.testing.assert_allclose((products.mean(axis=0) - expected) / se, 0.0, atol=z, rtol=0.0)
     actual_cov = np.einsum("dfi,dsi->dfs", grad, grad) / width
     cov_se = actual_cov.std(axis=0, ddof=1) / math.sqrt(draws)
-    cov = dx.lost.covariance(dx.base_ms * dx.along.second(rows))
-    np.testing.assert_allclose((actual_cov.mean(axis=0) - cov) / cov_se, 0.0, atol=5.0, rtol=0.0)
+    np.testing.assert_allclose((actual_cov.mean(axis=0) - cov) / cov_se, 0.0, atol=z, rtol=0.0)
 
     (roundtrip,) = _back(split, [y_stat], dx, sc)
     assert roundtrip.lost.keys == dy.lost.keys
@@ -783,7 +780,7 @@ def test_an_interleaving_regroup_states_that_its_unmapped_probe_is_dropped():
     x = g.linear(g.input("ids", ids), (heads, channels), "map")
     y = g.reshape(x, (width,), "regroup")
     g.loss(g.linear(g.norm(y, "norm", gain=False, eps=0.25), vocab, "head"), CROSS_ENTROPY)
-    model = _fixed_model(g, {"ids": 8, "vocab": 8, "heads": 8, "channels": 2, "width": 16})
+    model = _fixed_model(g, {"ids": 8, "vocab": 8, "heads": 8, "channels": 2, "width": 16}, SGD)
     result = step_constants(model, SGD, betas=DEFAULT_BETAS)
     assert LOST_DIRECTIONS_DROPPED in result.stated
     assert ("reshape", "regroup") in result.lost_drops["the reshape does not map the fixed rows of lost directions"]

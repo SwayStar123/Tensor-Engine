@@ -9,7 +9,11 @@ The 2026-11-19 entries' `Stat.lost`, population gradient and `init_direction` ch
 and constant inits. The population coefficient reads the loss seed (σ_W² (1 − E|p|²) s / R) and is unavailable under
 a squared error (its linearisation reads a softmax), so norm and gain parameters refuse there as before. A traced
 constant init's value is `Graph.init_constants`: the latent executes it, and a rule reading a zero-mean draw refuses
-it (`random_weight_std`). The `_gated_mix` Adam E_gate / embed misses and `norm_stack`'s ln_f misses leave the list.
+it (`random_weight_std`). The `_gated_mix` Adam E_gate / embed misses and the ln_f misses of `norm_stack` and
+`norm_stack_vocab4` leave the list. A final norm over a per-token sigmoid gate times a branch, added to the embedding
+(`gated_residual*`), reads its statistic per token through the latent (`LATENT_QUADRATURE`) and matches the executed
+gate, branch and ln_f gains under SGD and Adam; reading it at its mean misses W_gate and W_b. Master refuses it at the
+expand. A discrete (top-k) gate is untested.
 
 ## 2026-12-07 — The init decay radius read a radius below the step
 

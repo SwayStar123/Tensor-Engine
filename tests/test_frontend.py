@@ -1985,7 +1985,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
                    objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "gain")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          multiplier=lambda operation: 3.0)
+                          init_constants=traced.graph.init_constants, multiplier=lambda operation: 3.0)
     effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     reference = effective.square()
     with caller_mode():
@@ -2018,7 +2018,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     traced = trace(OffsetGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
     op = next(op for op in traced.graph.ops if op.kind == "gain")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          multiplier=lambda operation: 3.0)
+                          init_constants=traced.graph.init_constants, multiplier=lambda operation: 3.0)
     model = OffsetGain(4).double()
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
     x = torch.tensor([[1., -1., 1., -1.]], dtype=torch.float64, requires_grad=True)
@@ -2053,7 +2053,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
                    (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
-                          multiplier=lambda operation: 3.0, dtype=torch.float64)
+                          init_constants=traced.graph.init_constants, multiplier=lambda operation: 3.0, dtype=torch.float64)
     effective = torch.tensor(2.0 * 3.0, requires_grad=True)
     mapped = effective.square()
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5

@@ -3,28 +3,15 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, rules
+from tensor_engine import ADAM, Mono, derive, derive_for, parameterize, rules
 from tensor_engine.assumptions import FORWARD_WRITE_ORTHOGONALITY
 
 from tensor_engine.model_zoo.models import deep_transformer
 from tests import references as ref
+from tests.models_coverage import scalar_gain_stack
 from .patching import patch_depth_coherence
 
 BIASES = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down")
-
-
-def scalar_gain_stack(*, recurrent=True):
-    graph = Graph()
-    width = graph.dim("hidden", width=1)
-    features = graph.dim("features")
-    depth = Mono.of(depth=1)
-    x = graph.linear(graph.input("x", features, encoding="dense"), width, "input")
-    stream = graph.stream(x, "stream", depth)
-    branch = graph.linear(stream if recurrent else x, width, "branch")
-    gain = graph.gain(branch, "gain", ())
-    graph.loss(graph.linear(graph.residual(stream, gain, "res", scale=-depth / 2), features, "readout"))
-    graph.freeze("input", "branch", "readout")
-    return graph
 
 
 def test_scalar_branch_gain_lr_follows_the_init_write_depth_sum():

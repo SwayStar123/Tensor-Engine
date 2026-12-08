@@ -1411,24 +1411,20 @@ def test_zero_backward_stats_keep_the_source_position_extent():
 
 @pytest.mark.parametrize(("rms", "direction"), [((0.92, 2.29, 1.89), -1), ((1.3, 0.5, 1.2), 1)],
                          ids=["below", "above"])
-def test_merged_gradients_keep_their_radial_share_in_range(rms, direction):
-    """Energy weights need not sum to 1.0 in floats (here just below or above): unprojected paths (`Stat.projected`)
-    lose no share, so they merge unprojected at exactly 1.0; orthogonal paths merge at exactly 0, never below (a
-    square root reads it); one unprojected and one half-kept path of equal energy merge at exactly 3/4, projected;
-    a projected path keeps the merge projected even where its lost share rounds away."""
+def test_merged_gradients_keep_an_empty_lost_exactly(rms, direction):
+    """Energy weights need not sum to 1.0 in floats (here just below or above): paths with no lost directions merge
+    with none, removing no energy; a path with underived lost directions leaves the merge underived."""
+    from tensor_engine.lost import Lost
     from tensor_engine.step_constants import Stat, _total
 
-    parts = [Stat(r) for r in rms]
+    parts = [Stat(r, lost=Lost()) for r in rms]
     total = sum(p.rms ** 2 for p in parts)
     weights = sum(p.rms ** 2 / total for p in parts)
     assert (weights > 1.0) - (weights < 1.0) == direction
     merged = _total(parts)
-    assert merged.radial == 1.0 and not merged.projected
-    orthogonal = _total([dataclasses.replace(p, radial=0.0, projected=True) for p in parts])
-    assert orthogonal.radial == 0.0 and orthogonal.projected and math.sqrt(orthogonal.radial) == 0.0
-    half = _total([Stat(1.0), Stat(1.0, radial=0.5, projected=True)])
-    assert half.radial == 0.75 and half.projected
-    assert _total([parts[0], dataclasses.replace(parts[1], radial=math.nextafter(1.0, 0.0), projected=True)]).projected
+    assert merged.lost.empty and merged.rms ** 2 == total and merged.base_ms == merged.rms ** 2
+    underived = _total([parts[0], dataclasses.replace(parts[1], lost=None)])
+    assert underived.lost is None and underived.lost_reason == "a merged path has underived lost directions"
 
 
 def _copies_backward(copies: int, covariance: bool):
@@ -1454,23 +1450,17 @@ def _copies_backward(copies: int, covariance: bool):
 
 @pytest.mark.parametrize("covariance", [False, True], ids=["independent", "covariance"])
 @pytest.mark.parametrize("copies", [2, 3], ids=["below", "above"])
-def test_independent_copies_hand_on_their_gradient_s_radial_share_exactly(copies, covariance):
-    """Copies whose gradients add in mean square keep g's radial share exactly (`Expand.first_step`), where
-    copies g.rms^2 / out.rms^2 rounds to 1 - 2^-52 (2 copies) or 1 + 2^-52 (3), with or without a covariance over the
-    copied entries: a later summand split then reads no share lost along an oblique direction, and a projected share
-    passes unchanged."""
+def test_independent_copies_keep_an_empty_lost_exactly(copies, covariance):
+    """Copies whose gradients add in mean square (`Expand.first_step`), where copies g.rms^2 / out.rms^2 rounds to
+    1 - 2^-52 (2 copies) or 1 + 2^-52 (3), with or without a covariance over the copied entries, hand on no lost
+    direction and remove no energy, so a later summand split reads nothing lost."""
     from tensor_engine.along import Along
-    from tensor_engine.step_constants import Stat, summand_gradient
+    from tensor_engine.step_constants import Stat
 
     root = np.random.default_rng(1).normal(size=(3, 3))
     along = Along(0.0, root @ root.T / np.mean(np.diag(root @ root.T)) if covariance else None)
-    backward = _copies_backward(copies, covariance)
-    (unprojected,) = backward(Stat(1.0, along=along))
-    split = summand_gradient(unprojected, (0.5, True))
-    assert not split.oblique and split.radial == 1.0 and not split.projected
-    if not covariance:      # copies of growing features: no projection of a projected share onto the copies
-        (projected,) = backward(Stat(1.0, along=along, radial=0.25, projected=True))
-        assert projected.radial == 0.25 and projected.projected
+    (out,) = _copies_backward(copies, covariance)(Stat(1.0, along=along))
+    assert out.lost.empty and out.base_ms == out.rms ** 2
 
 
 def test_merged_gradients_preserve_and_validate_the_position_extent():

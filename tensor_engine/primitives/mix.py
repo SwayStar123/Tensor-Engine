@@ -176,7 +176,7 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
                 _, dw_along = of_second(base, 0.0)
             else:
                 dw_reason = "too many stored weight entries for lost directions"
-        if ms_x == 0.0:
+        if ms_x == 0:
             dx_lost = lost.Lost()
         elif right is None:
             dx_lost = moments
@@ -223,17 +223,17 @@ def _weighted_scale(sc, w, scale, core, over):
         terms = np.einsum("ij,jk,ik->i", np.abs(rows), np.abs(core), np.abs(rows))
         q = nonnegative(q, terms, targets ** 2 + 2, "the weighted gradient's draw variance")
         mean = float(q.mean())
-        if mean == 0.0:
+        if mean == 0:
             raise FirstStepRefused("the weighted gradient's draws have zero variance despite its positive second moment")
         return replace(scale, abs_mean=scale.rms * float(np.sqrt(q).mean()) / math.sqrt(mean),
                        kurt=float(np.mean(q ** 2)) / mean ** 2)
-    if w.row == GAUSSIAN_ROWS and w.along.mean == 0.0 and w.along.cov is None:
+    if w.row == GAUSSIAN_ROWS and w.along.mean == 0 and w.along.cov is None:
         if np.array_equal(core, np.eye(targets)):
             return replace(scale, abs_mean=scale.rms * chi_mean(targets) / math.sqrt(targets), kurt=1 + 2 / targets)
         spectrum = nonnegative(np.linalg.eigvalsh(core), np.linalg.norm(core, ord=np.inf), targets ** 2 + 2,
                                "the weighted gradient covariance's eigenvalue")
         trace = spectrum.sum()
-        if trace == 0.0:
+        if trace == 0:
             raise FirstStepRefused("the weighted gradient covariance has zero trace")
         spectrum /= trace
 
@@ -658,7 +658,7 @@ class Mix(BaseValue, Primitive):
         axis_map = tuple((i, i) for i in source_axes)
         value_scale = shared_factor_of(x, identical_axes(x.along, op.inputs[1].dims, sc.ctx)) if mapped else ()
         weight_scale = shared_factor_of(w, rest_axes | identical_axes(w.along, op.inputs[0].dims, sc.ctx)) if mapped else ()
-        centred = not structured(x.along) and x.along.mean == 0.0
+        centred = not structured(x.along) and x.along.mean == 0
         uniform = _uniform(op, sc.ctx)
         value_op = op.inputs[1].producer
         independent = (value_op is not None and of(value_op).applies_matrix and sc.provenance is not None
