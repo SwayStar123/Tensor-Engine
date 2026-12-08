@@ -883,6 +883,8 @@ ASSUMPTION_DISPOSITIONS = {
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
     "random forward independence": "conditional modelling assumption — parity does not prove weight-input independence or factorisation of joint second products",
+    "unbuilt change independence": ("conditional modelling assumption — a change nothing built through W^T can "
+                                    "still depend on W through the forward pass in training"),
     "multiplier scale bounds": ("conditional modelling assumption — positive lower and finite upper bounds on "
                                  "squared multipliers at their declared scale, uniform over entries and sizes; "
                                  "a multiplier's RMS alone gives no attained product scale"),
@@ -930,6 +932,10 @@ ASSUMPTION_DISPOSITIONS = {
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "
                           "(`solve._order_choices`): the gauge point no spelling picks"),
+    "verified core unavailable": ("environment, not an assumption — the verified core's library is not built in "
+                                  "this process (`tensor_engine.core`): its conservative fallbacks answered, so an "
+                                  "order between scales reads as unknown and the derivation proves no more than with "
+                                  "the core"),
     "exchange execution arithmetic": ("conditional numerical assumption — `exchange.certify` proves real update "
                                       "identities; finite-precision trajectory equality additionally requires "
                                       "representable intermediates and states without lost underflow contributions, "
@@ -1575,7 +1581,7 @@ def is_generated(module: str) -> bool:
 def file_areas() -> dict[str, str]:
     """Lean module -> the area it belongs to: Proofs/<A>.lean and Proofs/<A>/**, else the areas whose proof roots
     (Proofs/<A>.lean, and Proofs/<A><L>.lean per non-default library L) import it (transitively; "shared" if several),
-    Rules/** -> "RuleModel", Ops / OpsReal -> "Ops"."""
+    Rules/** -> "RuleModel", Ops / OpsReal -> "Ops", Core and Proofs/Core -> "Core"."""
     imports: dict[str, list[str]] = {}
     for path in (FORMAL / "TensorEngine").rglob("*.lean"):
         module = path.relative_to(FORMAL).with_suffix("").as_posix().replace("/", ".")
@@ -1601,6 +1607,8 @@ def file_areas() -> dict[str, str]:
             out[module] = "Ops"
         elif parts[1] == "Rules":
             out[module] = "RuleModel"
+        elif parts[1] == "Core" or parts[1:3] == ["Proofs", "Core"]:
+            out[module] = "Core"        # the verified core (`tensor_engine.core`) and its soundness proofs
         elif parts[1] == "Proofs" and len(parts) > 2 and parts[2] in stems:
             out[module] = stems[parts[2]]
         elif parts[1] == "Proofs" and parts[2:] == ["Common"]:

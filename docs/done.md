@@ -1,4 +1,6 @@
 # Done
+- **Path composition (task 126, 2026-11-11).** Non-additive at width 128 for every mixed-reach pair of Llama's
+  block (`tests/test_stream_reaches_compose.py`); the width trend is open.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
@@ -2369,3 +2371,16 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   lookup's distinct and colliding ids) reads P^1/2 of h's input Gram below the scores (`overlap.gram`; a dense input's
   Gram stated). `keymask_restriction`'s forward is attained only where structure derives it ("visible scores kept").
   Executed slope at vocab ~ width: -0.51 ± 0.043 vs the old reading 0 (`tests/test_keymask_diagonal.py`).
+- **O6 credit pass: `weight_decay_equilibrium` declared exact; the init decay radius capped at the step (2026-12-07).**
+  The claim's (b) pins lr wd on both sides where the step is at most the radius; `weight_decay_equilibrium_nonvacuous`
+  shows (a)'s hypotheses hold off the equilibrium. The cap fixes findings 2026-12-07 'The init decay radius read a
+  radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
+  premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
+  now states `unbuilt change independence`. The credit table is regenerated.
+- **TP limit bands calibrated; hand slacks dropped (rescue of #335, 2026-12-08).** Bands are `bands.log_ratio`,
+  calibrated at every operating point (seeds, declared count, pilot sd: `bands.OPERATING`). A test is one
+  `tp_checks.Family` (one Bonferroni count, plants and growth at it), sized by `Sizing` for all plants to fire jointly.
+  Slacks gone. compressed_attention's `grouped` refusals were a stale expectation.
+- **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
+  memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
+  changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.

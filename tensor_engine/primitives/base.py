@@ -2187,8 +2187,11 @@ def _upstream_ops(t: Tensor) -> list[Op]:
     return found
 
 
-def _upstream_params(t: Tensor) -> set[str]:
-    return {op.param.name for op in _upstream_ops(t) if op.param is not None}
+def _upstream_params(t: Tensor) -> frozenset[str]:
+    """The parameters ``t`` is computed from: once per tensor within a `provenance.memoized` derive (producers and
+    inputs are fixed at trace)."""
+    params = lambda: frozenset(op.param.name for op in _upstream_ops(t) if op.param is not None)     # noqa: E731
+    return provenance.once_in_scope("upstream_params", id(t), t, params, False)
 
 
 def fresh_use(op: Op) -> bool:

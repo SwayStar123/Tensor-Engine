@@ -182,7 +182,7 @@ BRIDGES = {
     'sum_of_mean_plus_noise': 'undeclared',
     'unit_rms_rescale': 'undeclared',
     'used_once_init_rate': 'one-sided',
-    'weight_decay_equilibrium': 'undeclared',
+    'weight_decay_equilibrium': 'conditional',
     'weighted_sum_coherent': 'conditional',
     'weighted_sum_orthogonal': 'rule',
     'weighted_sum_vjp': 'rule',
