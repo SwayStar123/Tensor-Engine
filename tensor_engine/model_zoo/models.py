@@ -610,7 +610,7 @@ def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False, norm
     and ``top`` at the reference); the sigmoid gates weight the selected experts as they are (MSSP's,
     `docs/papers/moe_mss.md`) or renormalised over them (``normalize``, Complete-μE's)."""
     names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
-    members = members or top
+    members = top if members is None else members
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     experts = g.dim("experts", base_size=members, width=1) if growing_experts else g.dim("experts", base_size=members)

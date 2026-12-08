@@ -180,7 +180,8 @@ PLANTS = {
         Plant(lambda: _shape("scores", 1.01), lambda: _shape("scores"), raises=FirstStepRefused)),
     "tensor_engine.primitives.route:_exact": Plant(_decreasing, _predict, raises=FirstStepRefused),
     "tensor_engine.step_constants:within_member": Plant(
-        lambda: within_member(Stat(1.0), Routed(EXPERTS, None)), lambda: within_member(Stat(1.0), Routed(EXPERTS, FACTOR)),
+        lambda: within_member(Stat(1.0), Routed(EXPERTS, None)),
+        lambda: within_member(Stat(1.0), Routed(EXPERTS, FACTOR)),
         raises=FirstStepRefused),
     "tensor_engine.step_constants:_merged_routed": Plant(
         lambda: _merged_routed(Stat(1.0), [Routed(EXPERTS, FACTOR), None]),

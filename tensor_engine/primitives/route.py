@@ -331,8 +331,8 @@ ROUTED_FIRST_STEP = Stated(
     "outputs (P123 §6.4); only the selected weights' derivatives reach the router. The selection's dependence on the "
     "members' and the router's input coordinates (O(1 / fan-in) per coordinate) is dropped. A parameter's kept uses "
     "are counted as independent Bernoulli(k / N) (`step_constants.masked_root`): a router reading tokens keeps a "
-    "member's uses on the few tokens routed to it, which the count misses (findings 2026-11-12: the gains' excess grows "
-    "as the exposure falls)")
+    "member's uses on the few tokens routed to it, which the count misses (findings 2026-11-12, 2026-12-08: the "
+    "gains' excess grows as the exposure falls)")
 
 GAUSSIAN_EXPERTS = Stated(
     "Gaussian routed experts",
@@ -750,7 +750,6 @@ class Route(Primitive):
         law's derivative of the routed sum, carried to the ranking tensor through the maps' derivatives
         (`Routed.chain`)."""
         from ..step_constants import Routed, StepRule, mapped_uses, product_stat
-        from ..use_kernels import Uses
         values, over = xs[1], op.inputs[0].dims[0]
         if not member_private(op.inputs[1], over):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its values are not each member's own "
@@ -763,8 +762,6 @@ class Route(Primitive):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its ranking tensor {law.ranking} and "
                                    "its values have different position extents")
 
-        def hadamard(a: Uses, b: Uses) -> Uses:
-            return Uses(a.within * b.within, a.across_matrix * b.across_matrix)
         mapped = {name: mapped_uses(ranking, f.correlation) for name, f in law.factors.items()}
         weights, v_uses = law.factors[VALUES_FACTOR], sc.uses_of(values)
         d = sc.ctx.numel(op.output.dims)
@@ -776,7 +773,7 @@ class Route(Primitive):
                 return replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, uses=None, loss_kernel=None, member=None)
             f = law.factors[t.name]
             x = replace(values, rms=values.rms * math.sqrt(f.ms), abs_mean=values.rms * f.abs,
-                        uses=hadamard(v_uses, mapped[t.name]))
+                        uses=v_uses * mapped[t.name])
             return replace(product_stat(sc, t, g, x, count=d), abs_mean=math.sqrt(d) * g.rms * values.rms * f.abs,
                            kurt=f.kurt, member=Routed(over, None, chain, law.exposure) if f.selected else
                            Routed(None, None, chain))
@@ -790,7 +787,7 @@ class Route(Primitive):
             return path(g, op.inputs[0], chain), dv
         out = law.out
         return StepRule(backward, abs_mean=values.rms * out.abs, kurt=out.kurt, rms=values.rms * math.sqrt(out.ms),
-                        uses=hadamard(v_uses, mapped[VALUES_FACTOR]))
+                        uses=v_uses * mapped[VALUES_FACTOR])
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):
@@ -906,7 +903,8 @@ class RoutedLaw:
     """A route's first step at init (`ROUTED_FIRST_STEP`): ``exposure`` k / N; ``out`` the routed sum's moments per
     unit RMS of the values (its correlation unused); ``factors``: the values' factor (`VALUES_FACTOR`) and, by tensor
     name, the derivative of the routed sum (per unit value and output gradient) at the scores and every tensor of the
-    path back to ``ranking`` (none for normalised weights over one member, identically 1) (`rules.ranking_tensor`), whose ops ``chain`` lists from the scores back."""
+    path back to ``ranking`` (`rules.ranking_tensor`; none for normalised weights over one member, identically 1),
+    whose ops ``chain`` lists from the scores back."""
     exposure: float
     out: Factor
     factors: dict
@@ -989,7 +987,7 @@ def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax
     names = [str(i) for i in range(len(entrywise) + 1)]
     g = _entrywise(entrywise, ctx, n, names)
     values, slopes = g(np.linspace(-8, 8, 33) * rms)          # the executed maps, as the cache's key
-    key = (n, k, rms, normalize, softmax is not None, values.tobytes(),
+    key = (n, k, rms, normalize, softmax is not None, repr([(c.kind, c.attrs) for c in entrywise]), values.tobytes(),
            b"".join(slopes[x].tobytes() for x in names))
     if key in _EXACT:
         return _EXACT[key]
@@ -1041,15 +1039,17 @@ def routed_law(op: Op, sc) -> RoutedLaw:
         chain.append(t.producer)
         t = t.producer.inputs[0]
     bias = executed_bias(op, sc.buffer)
-    why = (f"the ranking tensor {t.name} is not a random map's own rows per member on an input without the group"
-           if t.producer is None or not private_rows(t.producer, over) or t.dims != (over,)
-           or over in t.producer.inputs[0].dims or ctx.init_law != InitLaw.GAUSSIAN else
-           f"its normaliser's eps = {op.attrs['eps']} is not integrated (`routed_moments` reads s / S)"
-           if op.attrs["eps"] else
-           "its selection bias differs across the members (a biased ranking's law is not derived)"
-           if bias is not None and not bool((bias == bias[0]).all()) else None)
-    if why is not None:
-        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: {why}")
+    refused = f"first-step coefficients of {op.output.name}:"
+    if (t.producer is None or not private_rows(t.producer, over) or t.dims != (over,)
+            or over in t.producer.inputs[0].dims or ctx.init_law != InitLaw.GAUSSIAN):
+        raise FirstStepRefused(f"{refused} the ranking tensor {t.name} is not a random map's own rows per member on "
+                               "an input without the group")
+    if op.attrs["eps"]:
+        raise FirstStepRefused(f"{refused} its normaliser's eps = {op.attrs['eps']} is not integrated "
+                               "(`routed_moments` reads s / S)")
+    if bias is not None and not bool((bias == bias[0]).all()):
+        raise FirstStepRefused(f"{refused} its selection bias differs across the members (a biased ranking's law is "
+                               "not derived)")
     n, k, scale = ctx.size(over), executed_k(op, ctx), executed_scale(op, ctx)
     rms = sc.forward[t.name].rms
     key = (id(op), rms, n, k, scale)            # a depth stack's layers at one ranking scale share the law

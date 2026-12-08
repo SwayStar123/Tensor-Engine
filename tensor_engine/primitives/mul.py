@@ -175,11 +175,10 @@ class Mul(Primitive):
 
         from ..along import elementwise_size, product
         from ..step_constants import StepRule, product_stat
-        from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
-        out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
+        out = ua * ub
         # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
         size = elementwise_size(op, (a.along, b.along), sc.ctx)
 

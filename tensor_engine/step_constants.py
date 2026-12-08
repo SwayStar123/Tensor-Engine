@@ -419,7 +419,7 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     ug, ux = sc.uses_of(g), sc.uses_of(x)
 
     def times_x(u: Uses | None) -> Uses | None:
-        return None if u is None else Uses(u.within * ux.within, u.across_matrix * ux.across_matrix)
+        return None if u is None else u * ux
     uses = times_x(ug)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
@@ -823,10 +823,11 @@ def expected_l1(law: GradientLaw) -> float:
     if law.uses == 1:
         return rows * k * d.abs * columns
     if law.root is not None and d.member is not None:
-        raise FirstStepRefused("a gradient law integrated over a per-use latent (`GradientLaw.root`) whose signal carries "
-                               "a route's selection (`Stat.member`): their joint root is not derived")
+        raise FirstStepRefused("a gradient law integrated over a per-use latent (`GradientLaw.root`) whose signal "
+                               "carries a route's selection (`Stat.member`): their joint root is not derived")
     p = 1.0 if d.member is None else d.member.selected
-    root = masked_root(law.effective_uses, max(p * d.kurt * x.kurt / 3.0 - 1.0, 0.0), p) if law.root is None else law.root
+    nu = max(p * d.kurt * x.kurt / 3.0 - 1.0, 0.0)
+    root = masked_root(law.effective_uses, nu, p) if law.root is None else law.root
     return rows * law.cols * k * c * d.rms * x.rms * root
 
 
@@ -834,12 +835,15 @@ def masked_root(k: float, nu: float, p: float) -> float:
     """E sqrt(Sum_{u <= k} m_u w_u) for k uses kept independently with probability p (a route's selection, `Routed`),
     whose energies w have mean 1 over all uses and variance ``nu`` (over p^-2) among the kept: given the count M ~
     Binomial(k, p) of kept uses, the Gamma-matched root of M of them (`gamma_root_var`), exactly averaged over M; for
-    p = 1, `gamma_root_var`. A non-integer k (correlated uses) is rounded for the count."""
+    p = 1, `gamma_root_var`. A non-integer k (correlated uses) is rounded for the count; counts beyond 12 SDs of
+    the mean (mass below 1e-30) are dropped."""
     if p >= 1.0:
         return gamma_root_var(k, nu)
     n = int(round(k))
     pmf = np.exp(_log_binom_pmf(n, p))
-    return float(sum(pmf[m] * gamma_root_var(m, nu) for m in range(1, n + 1))) / math.sqrt(p)
+    reach = 12 * math.sqrt(n * p * (1 - p))
+    counts = range(max(1, math.floor(n * p - reach)), min(n, math.ceil(n * p + reach)) + 1)
+    return float(sum(pmf[m] * gamma_root_var(m, nu) for m in counts)) / math.sqrt(p)
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -1084,7 +1088,7 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = 
     are drawn (signals rows x K and inputs cols x K: correlated, or few independent ones), else (G, None). Correlated draws require
     O((rows + cols) * K) memory; they never replace large-K correlations with independence. States `DRAWN_STEP` in the
     law's step context, except for a ``spectral`` read of a single rank-one pair (or none): its spectrum is exact."""
-    if getattr(law.delta.member, "over", None) is not None:
+    if law.delta.member is not None and law.delta.member.over is not None:
         raise FirstStepRefused(f"a drawn first step of a gradient carrying a route's selection over "
                                f"{law.delta.member.over.name}: the Gaussian draw misses its members' masks (a member's "
                                "gradient has rank at most the positions routed to it)")
@@ -1579,8 +1583,10 @@ class StepConstants:
         # their paths to the logits they share, at least as anisotropic as the less anisotropic of the two
         coherent = sum(aligned[id(p)] * aligned[id(q)] * p.paired(q, lambda a, b: a.cross_factor(b, k) * min(
             a.logit_moment, b.logit_moment)) for p in mixed for q in mixed)
+        # a grouped weight's shared factor spreads over every member's rows (`GradientLaw.members`)
         own = [max(k * p.over_draws(lambda s: s.incoherent(v) * (s.coupling if s.spectral else 1.0))
-                   - (aligned[id(p)] ** 2 * p.over_draws(lambda s: s.shared_factor) * (v + 1) / (p.law.rows * p.law.members)
+                   - (aligned[id(p)] ** 2 * p.over_draws(lambda s: s.shared_factor) * (v + 1)
+                      / (p.law.rows * p.law.members)
                       if id(p) in aligned else 0.0), 0.0)
                for p in params]
         total = coherent + sum(own)
@@ -1913,8 +1919,9 @@ def _backward(op, g: Stat, rule: StepRule, sc: StepContext) -> Sequence[Stat]:
     if g.member is not None and op.output.name in g.member.chain:
         return (g.member.chain[op.output.name],)
     if g.member is not None and not of(op).first_step_routed:
-        raise UnsupportedFirstStepError(op.kind, op, "its first-step rule declares no map of a gradient a route's "
-                                                     "selection supports (`Stat.member`, `Primitive.first_step_routed`)")
+        raise UnsupportedFirstStepError(op.kind, op, "its first-step rule declares no map of a gradient a "
+                                                     "route's selection supports (`Stat.member`, "
+                                                     "`Primitive.first_step_routed`)")
     return rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)
 
 
@@ -1932,7 +1939,8 @@ def _check_routed(op, x, g: Stat, routed: Mapping[int, object]) -> None:
     """Refuse an input gradient whose `Stat.member` disagrees with the graph: a gradient a route's selection supports
     carries it, any other none (a rule that does not map a routed gradient would read its masked moments as dense)."""
     route = routed.get(id(x))
-    over, mine = None if route is None else route.inputs[0].dims[0], getattr(g.member, "over", None)
+    over = None if route is None else route.inputs[0].dims[0]
+    mine = None if g.member is None else g.member.over
     if g.rms > 0 and mine != over:
         carries = "carries no route's selection" if over is None else f"carries the selection over {over.name}"
         raise FirstStepRefused(f"{op.output.name} ({op.kind}): the gradient its first-step rule gives {x.name} "

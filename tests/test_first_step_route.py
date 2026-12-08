@@ -175,7 +175,8 @@ def test_the_law_selects_each_member_at_its_rules_exposure_off_the_base(monkeypa
     exposure = parameterize(derive_for(graph, ADAM), ADAM)["expert_down"].exposure
     assert exposure.scale != ONE
     expected = float(exposure.constant) * exposure.scale.value(_ratios_of({"width": 2}))
-    assert laws[0].exposure == pytest.approx(expected) == 1 / 8
+    assert expected == pytest.approx(1 / 8)
+    assert laws[0].exposure == pytest.approx(expected)
     assert sc.params[("expert_down", 0)].law.delta.member.selected == laws[0].exposure
 
 

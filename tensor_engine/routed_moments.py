@@ -61,7 +61,6 @@ class Mark:
 
 
 ONE = Mark()
-SEL = Mark(status=True)
 
 
 def value(mark: Mark, point, selected: bool) -> np.ndarray:

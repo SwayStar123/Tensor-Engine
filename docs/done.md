@@ -2366,4 +2366,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`MatrixUse.first_step`, `members`) read exact routed moments (`routed_moments`); a routed gradient carries its member
   factor (`Stat.member`) through primitives marked `first_step_routed`. An executed selection bias equal across the
   members selects as the scores (checked on the buffer); an unequal one or a normaliser eps refuses. topk_moe's routed
-  groups and the DeepSeek replica's match the executed first step (three seed blocks).
+  groups at k / N = 1/4 and 2/8 (three seed blocks) and the DeepSeek replica's match the executed first step within
+  the model budgets (12% Adam, 15% SGD); at 1/32 they over-read (open), and the Kimi replica refuses at SiTU's product.

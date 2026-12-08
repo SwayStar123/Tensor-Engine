@@ -62,6 +62,10 @@ class Uses:
             raise ValueError(f"between-sequence covariance has shape {across.shape}; expected {self.within.shape}")
         return across
 
+    def __mul__(self, other: "Uses") -> "Uses":
+        """The uses of a product of independent factors: their correlations multiply entry by entry (spreads dropped)."""
+        return Uses(self.within * other.within, self.across_matrix * other.across_matrix)
+
     @property
     def across_mean(self) -> float:
         """The mean of the between-sequence covariance over position pairs."""

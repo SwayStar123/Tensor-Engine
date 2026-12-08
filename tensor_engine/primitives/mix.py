@@ -507,7 +507,6 @@ class Mix(BaseValue, Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, product_stat, scaled, varies
-        from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
         if _streamed(op, xs):
@@ -539,7 +538,7 @@ class Mix(BaseValue, Primitive):
         fixed_over = not any(d.size.powers for d in op.attrs["over"])
         # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
         # uses is the product of the factors'; a single term is the product itself
-        out = Uses(uw.within * ux.within, uw.across_matrix * ux.across_matrix)
+        out = uw * ux
         single = n == 1
         # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
         # dx_ir = s w_i g_r

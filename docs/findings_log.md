@@ -7,8 +7,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 `Route.first_step` reads the routed moments exactly (`routed_moments`: Laplace integrals and threshold quadrature over
 the Gaussian scores). Executed/predicted gains over 64 seeds, Adam: experts 1.05-1.06, router 0.98-1.11 at 2/8
-(normalised) and 1/4 (unnormalised); SGD 0.96-0.98 and 0.90-1.14, all inside the bands. At 1/32 under Adam the experts
-read 1.21-1.23 and the router 1.26, beyond the band: an expert seeing ~3% of tokens is not at the large-exposure
+(normalised) and 1/4 (unnormalised); SGD 0.96-0.98 and 0.90-1.14, inside the model budgets (12% Adam, 15% SGD:
+the router's dropped projection and the Gamma-matched root's over-read, not calibrated bands). At 1/32 under Adam the experts
+read 1.21-1.23 and the router 1.26, beyond the budget: an expert seeing ~3% of tokens is not at the large-exposure
 regime the gradient law reads (open; `ROUTED_FIRST_STEP` states it). DeepSeek replica, Adam: experts 0.97-0.98, router
 1.02. The Kimi replica refuses at SiTU's correlated product before its route. ln_f (0.47-0.71) is R2's norm-gain miss.
 
