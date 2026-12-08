@@ -40,6 +40,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
 from tests import bands
 from tests.cached import cache, copied
+from tests.plants.engine import routed_group
 from tests.test_conformance import MLP_SIZES
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
@@ -1306,6 +1307,19 @@ def test_a_broadcast_groups_members_are_summed_as_copies_executed(fn, readout, r
                                   batch=2, seq=8, seeds=COPY_SEEDS)
     grads = [c for c in checks if c.name == "E" and c.quantity in ("grad", "param")]
     assert grads and validate.off(grads, MLP_SIZES) == []
+
+
+@pytest.mark.parametrize("routed", [True, False])
+def test_identical_members_of_a_routed_group_are_a_bound(routed, monkeypatch):
+    """Members nothing separates are identical, but a route reaches only k of the G: their sum over all G, read
+    coherent, is an upper bound (sqrt(k G) times its RMS over all), so the gradients reading it are not attained. The
+    route's weights separate the members of every graph, so their separation is stubbed away to reach the reading."""
+    monkeypatch.setattr(provenance, "separated", lambda *args: {(frozenset(), False)})
+    graph = routed_group()[0] if routed else _grouped_members("abs", False)
+    (c,) = [c for c in provenance.copy_sums(graph) if c.members]
+    assert _reading(c) == ("bound" if routed else "identical")
+    assumptions = solve.resolve_assumptions(graph, Assumptions())
+    assert (c in provenance.bounded_copy_sums(graph, assumptions)) == routed
 
 
 def test_a_batched_groups_span_has_a_block_per_member():

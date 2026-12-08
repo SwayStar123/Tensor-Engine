@@ -59,7 +59,7 @@ from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedAxes
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
-from .graph import AVERAGED, DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
+from .graph import AVERAGED, DENSE, Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -1971,6 +1971,17 @@ class CopySum:
     members: bool = False       # a broadcast use's input gradient over its parameter's members (`member_axes`)
 
 
+def _routed_members(op: Op) -> str | None:
+    """Why identical members of a routed group (`Graph.route` set its ``support`` k over its group of G) are a bound:
+    the gradient reaches k of them, so their coherent sum is sqrt(k G) times its RMS over all, below the G it is read
+    at (claims.GROUPED_MEMBER_SUM)."""
+    over = op.attrs.get("support_over")
+    if over is None or over not in op.param.group_dims or op.attrs["support"] == op.param.group:
+        return None
+    return (f"{op.kind} {op.output.name}: its identical members are routed, {op.attrs['support']} of "
+            f"{op.param.group}: their sum over all is an upper bound")
+
+
 def copy_sums(graph: Graph) -> list[CopySum]:
     """The sums over copies a trained gradient reads (claims.BROADCAST_BACKWARD_SUM): an expand's (`Primitive.copy_axes`),
     a parameter use's (`broadcast_axes`), a broadcast use's input gradient over its members (`member_axes`). Identical
@@ -1985,7 +1996,8 @@ def copy_sums(graph: Graph) -> list[CopySum]:
         if not paths:
             return None                 # no live path: an identically zero sum
         if all(not p for p, _ in paths):
-            return CopySum(op.output.name, count, over, True, members=members)
+            routed = _routed_members(op) if members else None
+            return CopySum(op.output.name, count, over, routed is None, bound=routed, members=members)
         reach = _reach(graph, op.output)
         inputs = {t.name for t in graph.tensors.values() if t.producer is None}
         separators = frozenset(s for p, _ in paths for s in p if not isinstance(s, Apart)) - inputs     # the weights

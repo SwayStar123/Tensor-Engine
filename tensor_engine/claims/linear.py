@@ -360,12 +360,14 @@ GROUPED_MEMBER_SUM = Claim(
     bounds=Bounds.EXACT,
     used_by="rules.backward (grouped, broadcast input: its gradient summed over the members)",
     statement=("The input gradient of a broadcast group (y_c = W_c x per member, `grouped`) sums each member's "
-               "executed backward, dx_j = sum_c (linearT k W_c g_c)_j (`Ops.linearT`), over the G members it reaches "
-               "(a routed group's active ones). With t_c = m + xi_c (xi_c in L^2, mean zero, pairwise uncorrelated): "
-               "E[dx_j^2] = G^2 m^2 + sum_c E[xi_c^2], as for any copy sum (`broadcast_backward_sum`). Read at one "
-               "member scale N^member (`linear_backward_random`): max(members + member, members/2 + member), the "
-               "first where `provenance.copy_sums` reads the sum coherent (exact for identical members, sum = G t; "
-               "else a Cauchy-Schwarz upper bound, outside the identity), else the CLT sum."),
+               "executed backward, dx_j = sum_c (linearT k W_c g_c)_j (`Ops.linearT`), over all G members. With "
+               "t_c = m + xi_c (xi_c in L^2, mean zero, pairwise uncorrelated): E[dx_j^2] = G^2 m^2 + "
+               "sum_c E[xi_c^2], as for any copy sum (`broadcast_backward_sum`). Read at one member scale N^member, "
+               "the RMS over all G (`linear_backward_random`): max(members + member, members/2 + member), the first "
+               "where `provenance.copy_sums` reads the sum coherent, else the CLT sum. The CLT sum is exact, G/2 for "
+               "a routed group too (k active members at RMS (G/k)^1/2 times that over all). The coherent one is exact "
+               "for identical members of an unrouted group (sum = G t); for a routed group's (sqrt(k G)) and for "
+               "non-identical members it is an upper bound (Cauchy-Schwarz), outside the identity."),
     terms=((("members", F(1)), ("mean", F(1))), (("members", F(1, 2)), ("noise", F(1)))),
     counts=("members",),
     terms_kind="identity",

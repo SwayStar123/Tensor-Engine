@@ -1,5 +1,6 @@
 """The under-statement fuzzer's negative controls (experiments/fuzz/controls.py): each plant re-introduces its bug on
-its witness, each witness has its bug's structure, and a planted hunt's detections are the flags its plant adds. Judged by the hunt's own path (`understate.screen`)."""
+its witness, each witness has its bug's structure, and a planted hunt's detections are the flags its plant adds.
+Judged by the hunt's own path (`understate.screen`)."""
 import dataclasses
 import random
 

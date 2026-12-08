@@ -38,7 +38,7 @@ from tensor_engine.primitives.depth_read import _whole
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.provenance import broadcast_parameter_means
+from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine import sde
 from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
@@ -158,6 +158,28 @@ def _two_contracted():
     s = g.contract(g.input("x", (a, b), encoding="dense"), g.input("y", (a, b), encoding="dense"), (a, b), "s")
     g.loss(s)
     return g, s
+
+
+def routed_group() -> tuple:
+    """tok -> E -> a broadcast group of G members (growing), routed to k = 2 of them by its own router -> a readout;
+    with its grouped use."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8)
+    members, h = g.dim("G", width=1, base_size=8), g.dim("h", base_size=8)
+    e = g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E")
+    y = g.grouped(e, members, (h,), "W_g")
+    scores = g.act(g.linear(e, members, "router"), "sigmoid", "scores")
+    g.loss(g.linear(g.route(scores, y, members, g.dim("top", base_size=2), "routed"),
+                    (g.dim("classes", base_size=8),), "W_out"), CROSS_ENTROPY)
+    return g, y.producer
+
+
+def _unrouted_group():
+    """A broadcast group of G members every gradient reaches: its grouped use."""
+    g = Graph()
+    y = g.grouped(g.input("x", (g.dim("d", base_size=8),), "dense"), g.dim("G", width=1), (g.dim("h"),), "W_g")
+    g.loss(y)
+    return y.producer
 
 
 def _coherent(build, entry):
@@ -418,6 +440,8 @@ SOLVE = {
               lambda: _coherent(_two_contracted, lambda g, y: (y, ("a",))), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
               lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
+    "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
+                                                        lambda: _routed_members(_unrouted_group())),
     "tensor_engine.solve:_check_copy_sums": (
         Plant(lambda: _copy_sums(False), lambda: _copy_sums(True), raises=CoherentCopySum),
         Plant(lambda: _identical_sums("expand", init_coherent=()), lambda: _identical_sums("expand"),
