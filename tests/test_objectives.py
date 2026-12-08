@@ -437,13 +437,14 @@ def test_a_module_backward_reads_its_declared_objective_and_the_probe_only_where
 
 def test_module_conformance_steps_on_the_declared_objective(monkeypatch):
     """Every pass `module_conformance` backpropagates (the measured pass, both steps, the signal probe) reads the
-    boundary's cross-entropy (torch's, times its seed) on targets held per seed, and its result states that loss."""
+    boundary's cross-entropy (torch's: a feature sum, its seed one) on targets held per seed, and its result states that
+    loss."""
     seen, original = [], validate._HeldObjective.__call__
 
     def spy(self, y, features, batch):
         loss = original(self, y, features, batch)
         torch.testing.assert_close(loss, nn.functional.cross_entropy(
-            y.reshape(-1, y.shape[-1]), self.targets.reshape(-1), reduction="sum") * self.seed)
+            y.reshape(-1, y.shape[-1]), self.targets.reshape(-1), reduction="sum"))
         seen.append((self, self.targets))
         return loss
     monkeypatch.setattr(validate._HeldObjective, "__call__", spy)
