@@ -32,6 +32,13 @@ saturated branch's Frobenius reading; both stay stated. Proved for every input: 
 (`muon_frobenius_bound`): an r-independent cap, looser than `muon_rank_cap` below r ~ 1.6e5, that bounds the band
 fraction, so the saturated branch has no uniform positive fraction as r grows at fixed K, and no universal rank cutoff: polar is asymptotically exact only with K >~ log r / (2 log a). No eps
 floor makes an executed second moment representable (`tests/test_representable_second_moment.py`); the statement stays.
+## 2026-12-08 — Muon's step-2 history directions below the polar edge: a test assumption
+
+`test_tp_grouped._beyond_one_gradient` expects a kind below the polar edge at step 2 iff its history spans more
+directions than one gradient (grown 24 vs 12, explicit 15 vs 12; member 8 vs 8 stays polar). The extra directions sit
+at 1e-6..1e-4 against the edge's 1.5e-3 at lr 0.02. Unproven and lr-dependent; todo 'Muon: the momentum history's
+directions beyond one gradient'.
+
 ## 2026-12-07 — The init decay radius read a radius below the step
 
 `decay_radius="init"` set wd = 2 (mu - sigma) - lr, holding the init radius. Where a group's step outgrows its init
