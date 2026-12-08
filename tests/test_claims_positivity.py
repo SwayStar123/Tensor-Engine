@@ -1076,7 +1076,7 @@ def test_a_feature_softmax_derivative_is_conditional_only_where_its_op_states_it
                                       "shrinking": {"experts": -1, "base_size": 8},
                                       "mixed": {"width": 1, "experts": -1}}[case])
         p = g.feature_softmax(g.input("x", members, encoding="dense"), members, "p")
-    init = attainment.InitStructure(g, *zero_at_init(g))
+    init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
     spread = case in ("members", "fixed members")
     for key in positivity.SPREAD_FEATURE_READINGS:
         how, detail = positivity.ATTAINS[key].split(": ", 1)

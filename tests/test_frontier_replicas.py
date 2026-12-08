@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as torch_f
 import torch.nn as nn
 
-from tensor_engine import ADAM, SGD, Exposure, Graph, Mono, derive_for
+from tensor_engine import ADAM, SGD, Assumptions, Exposure, Graph, Mono, derive_for
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
@@ -446,7 +446,7 @@ def test_deepseek_pools_gate_their_derivative_on_several_slots(model, replica_ti
     from tensor_engine.index_maps import reads
     from tensor_engine.onset import zero_at_init
     graph = traced(model, replica_tier).graph
-    init = attainment.InitStructure(graph, *zero_at_init(graph))
+    init = attainment.InitStructure(graph, *zero_at_init(graph), Assumptions())
     pools = [op for op in graph.ops if op.kind == "pool"]
     found = reads(graph)[0]
     assert pools

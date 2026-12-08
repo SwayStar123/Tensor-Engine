@@ -235,7 +235,7 @@ def test_a_pools_derivative_is_conditional_only_over_several_slots(case):
     from tensor_engine.onset import zero_at_init
     *built, several = READ_CASES[case]
     g, out = _pool_graph(*built)
-    init = attainment.InitStructure(g, *zero_at_init(g))
+    init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
     for key in C.READINGS:
         how, detail = C.ATTAINS_ENTRIES[key].split(": ", 1)
         assert attainment.gated(key, (how, detail), lambda: init.met(out.producer))[0] == (
@@ -267,7 +267,7 @@ def test_a_pool_read_at_its_first_output_beside_another_part_read_later_is_not_c
         g.loss(g.linear(g.slice(part, part.dims, f"{name}_at", position_index=(1, k)), g.dim(f"{name}_classes"),
                         f"W_{name}_out"), CROSS_ENTROPY)
     assert reads(g)[0][p].must == frozenset({0})
-    init = attainment.InitStructure(g, *zero_at_init(g))
+    init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
     assert p.producer not in {op for _, op in init.charged().get(SPREAD_POOLING_DERIVATIVE, ())}
 
 
