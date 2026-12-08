@@ -122,4 +122,7 @@ def test_rope(lean):
     frequencies = _randn(g, 3).abs() * 2
     case(_randn(g, 1, 5, 2, 6), 1, 3, frequencies=frequencies)
     case(_randn(g, 1, 5, 1, 6), 1, 3, inverse=True, position_scale=2.5, frequencies=frequencies)
+    # the edges: scale 0 does not rotate, and a long sequence rotates by large angles
+    case(_randn(g, 1, 5, 1, 4), 1, 2, position_scale=0.0)
+    case(_randn(g, 1, 1200, 1, 4), 1, 2, inverse=True, position_scale=1.3)
     _check(lean(cases), refs, "rope")

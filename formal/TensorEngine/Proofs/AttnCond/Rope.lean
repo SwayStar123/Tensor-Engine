@@ -1,6 +1,6 @@
 /- RoPE keeps the hypotheses of the conditional score claim exactly (claim `contract_init_forward`).
 
-   RoPE (`Ops.rope`) rotates the pair (x_i, x_(h+i)) by an angle fixed by its position, frequencies, scale and
+   RoPE (`Ops.ropeFreq`) rotates the pair (x_i, x_(h+i)) by an angle fixed by its position, frequencies, scale and
    direction (`ropeTurn`), so it is a fixed orthogonal map of the row. Hence
 
    * `rope_isotropy`: a row whose second-moment matrix is s² I (the query row's hypothesis) has second-moment matrix

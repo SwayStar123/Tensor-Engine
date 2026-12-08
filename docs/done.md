@@ -2366,7 +2366,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
 - **O6 credits ported (#327, 2026-12-08).** `rope_rotation` was credited over `Ops.rope` (forward, base frequencies,
   natural positions) while `torch_ops.rope` also runs inverse, position scale and a frequency buffer: the claim is now
-  over `Ops.ropeFreq` (`Ops/Rope.lean`, `OpsReal/Rope.lean`; `Ops.rope` is its default case, `rope_eq_ropeFreq`),
+  over `Ops.ropeFreq` (`Ops/Rope.lean`, `OpsReal/Rope.lean`; `Ops.rope` is deleted, the AbsInt `rope` kinds read `ropeFreq` too),
   primcheck's `rope` takes scale / inverse / frequencies, and the differential test runs each variant. Relu, tanh
   and sigmoid read new change claims (`act_relu_change`, `act_saturating_change`, conditional credits) whose premises
   are linked Stateds (`relu change unmasked`, `activation change in range`); `act_lipschitz` keeps the rest.
