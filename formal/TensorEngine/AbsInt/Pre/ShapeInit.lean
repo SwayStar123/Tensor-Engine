@@ -70,10 +70,12 @@ def expandRepeat : Precond Ω := fun _ _ _ _ n _ ins od =>
 
 /-- RoPE: one input of the output's size, no pretrained part, its entries the `P N` rows of `h N + h N` features
     (`ix` a bijection onto row × feature), row `p` rotated by `Ops.ropeFreq (freq N) (scale N) (inverse N)` at its
-    position `t N p` (`torch_ops.rope`: any frequencies, position scale and direction), constants `passκ`, law `ropeLaw`. -/
+    position `t N p` (`torch_ops.rope`: any frequencies, position scale and direction), constants `passκ`, law
+    `ropeLaw`. -/
 def ropeRows : Precond Ω := fun _ _ _ _ n _ ins od =>
   ∃ v, ∃ P h : ℝ → ℕ, ∃ ix : ∀ N, Fin (od N) ≃ Fin (P N) × Fin (h N + h N),
-      ∃ (freq : ∀ N, Fin (h N) → ℝ) (scale : ℝ → ℝ) (inverse : ℝ → Bool) (t : ∀ N, Fin (P N) → ℕ),
+      ∃ (freq : ∀ N, Fin (h N) → ℝ) (scale : ℝ → ℝ) (inverse : ℝ → Bool)
+        (t : ∀ N, Fin (P N) → ℕ),
     ins.dims = [od] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
     n.exec = (fun N _ xs i => if hi : i < od N then
       Ops.ropeFreq (freq N) (scale N) (inverse N) (t N (ix N ⟨i, hi⟩).1)

@@ -258,7 +258,8 @@ theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := b
     rw [Finset.sum_range]
     exact congrArg (· / _) ((ix N).symm.sum_comp fun i => |tt N ω i - t0 N ω i| ^ k).symm
   have hpair : ∀ k : ℕ, 2 ≤ k → ∀ N ω,
-      ∑ q : Fin (P N) × Fin (h N + h N), |Ops.ropeFreq (freq N) (scale N) (inverse N) (pos N q.1) (blk N ω q.1) q.2| ^ k ≤
+      ∑ q : Fin (P N) × Fin (h N + h N),
+          |Ops.ropeFreq (freq N) (scale N) (inverse N) (pos N q.1) (blk N ω q.1) q.2| ^ k ≤
         2 ^ ((k : ℝ) / 2 - 1) * ∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k ∧
       ∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k ≤
         2 ^ ((k : ℝ) / 2 - 1) * ∑ q : Fin (P N) × Fin (h N + h N),

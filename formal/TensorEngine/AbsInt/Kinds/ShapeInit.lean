@@ -189,11 +189,12 @@ theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (freq : 
   exact Finset.sum_le_sum fun p _ => rope_sum_four_le _ _ _ _ _
 
 /-- **`rope`** executed as `Ops.ropeFreq` on each row (at its own position, any frequencies, position scale and
-    direction): a rotation of each feature pair keeps every row's sum of squares, so the mean square is kept exactly and the input's certificate (two-sided if the input's
-    is) holds unchanged at the rule's exponent; the entry fourth moment at most doubles (`ropeLaw`); the sources are
-    the input's. -/
+    direction): a rotation of each feature pair keeps every row's sum of squares, so the mean square is kept exactly
+    and the input's certificate (two-sided if the input's is) holds unchanged at the rule's exponent; the entry fourth
+    moment at most doubles (`ropeLaw`); the sources are the input's. -/
 theorem rope_kindSound : KindSound "rope" (Pre.ropeRows (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨v, P, h, ix, freq, scale, inverse, t, hd, hv, hng, hexec, hκ, hlaw⟩ cs c hcs _ hc
+  intro A r _ asm S n μ ins od hkind ⟨v, P, h, ix, freq, scale, inverse, t, hd, hv, hng, hexec, hκ, hlaw⟩ cs c hcs _
+    hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inl hkind)) hng he
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]

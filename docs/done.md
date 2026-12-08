@@ -2364,9 +2364,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
   `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
   Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
-- **O6 credits ported (#327, 2026-12-08).** `rope_rotation` was credited over `Ops.rope` (forward, base frequencies,
-  natural positions) while `torch_ops.rope` also runs inverse, position scale and a frequency buffer: the claim is now
-  over `Ops.ropeFreq` (`Ops/Rope.lean`, `OpsReal/Rope.lean`; `Ops.rope` is deleted, the AbsInt `rope` kinds read `ropeFreq` too),
-  primcheck's `rope` takes scale / inverse / frequencies, and the differential test runs each variant. Relu, tanh
-  and sigmoid read new change claims (`act_relu_change`, `act_saturating_change`, conditional credits) whose premises
-  are linked Stateds (`relu change unmasked`, `activation change in range`); `act_lipschitz` keeps the rest.
+- **O6 credits ported (#327, 2026-12-08).** `rope_rotation` and the AbsInt `rope` kinds read the executed `Ops.ropeFreq`
+  (inverse, position scale, frequency buffer; `Ops.rope` deleted). Relu, tanh and sigmoid changes read
+  `act_relu_change` / `act_saturating_change`, conditional on the linked Stateds.

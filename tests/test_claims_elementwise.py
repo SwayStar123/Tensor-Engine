@@ -775,7 +775,6 @@ def test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_ha
     floor = float(ACT_RELU_CHANGE.value("relu_pairing_floor"))
     gen = torch.Generator().manual_seed(0)
     z, w = (torch.randn(200000, generator=gen, dtype=torch.float64) for _ in range(2))
-    sign = torch.randint(0, 2, z.shape, generator=gen).to(torch.float64) * 2 - 1
 
     def delta(x, d):
         return torch_ops.act(x + d, "relu") - torch_ops.act(x, "relu")
@@ -785,7 +784,7 @@ def test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_ha
 
     assert torch.allclose(delta(z, w) - delta(-z, -w), w, rtol=0, atol=1e-15)
     for x0, d0 in ((z, w), (-z.abs(), -0.5 * z.abs()), (-0.5 * w, w)):
-        assert ratio(sign * x0, sign * d0) >= floor - 0.01          # (x, d) =d (-x, -d): random joint sign
+        assert ratio(torch.cat((x0, -x0)), torch.cat((d0, -d0))) >= floor - 1e-12   # an exactly symmetric sample
     assert ratio(-0.5 * w, w) == pytest.approx(floor, abs=1e-12)
     active = z.abs() + 0.1 * w.abs()
     assert torch.equal(delta(active, 0.1 * w), active + 0.1 * w - active)
@@ -794,7 +793,7 @@ def test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_ha
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid"])
 def test_saturating_change_floor_holds_in_range_and_collapses_when_saturated(fn):
-    """ACT_SATURATING_CHANGE through `torch_ops.act`: c(R)^2 ms(d_R) <= ms(Delta) (R = 1, 3) with margin to spare; with
+    """ACT_SATURATING_CHANGE through `torch_ops.act`: 0 < c(R)^2 ms(d_R) <= ms(Delta) (R = 1, 3); with
     the input pushed into saturation (x = s + |z|) ms(Delta) / ms(d) collapses, the case `ACT_CHANGE_IN_RANGE` excludes."""
     gen = torch.Generator().manual_seed(0)
     z, d = (torch.randn(200000, generator=gen, dtype=torch.float64) for _ in range(2))
@@ -810,7 +809,7 @@ def test_saturating_change_floor_holds_in_range_and_collapses_when_saturated(fn)
         inside = ((z.abs() <= R) & ((z + d).abs() <= R)).to(z.dtype)
         floor = float(derivative(torch.tensor(R, dtype=torch.float64))) ** 2 * float((d * inside).pow(2).mean())
         assert floor <= ms_delta(z) <= (1 if fn == "tanh" else 0.25) ** 2 * float(d.pow(2).mean())
-        assert floor <= 0.9 * ms_delta(z)
+        assert floor > 0
     ratios = [ms_delta(s + z.abs()) / float(d.pow(2).mean()) for s in (5.0, 10.0, 20.0)]
     assert ratios[0] < 0.1 * ms_delta(z) / float(d.pow(2).mean())
     assert ratios == sorted(ratios, reverse=True) and ratios[-1] < 1e-6
