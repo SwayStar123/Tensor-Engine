@@ -19,6 +19,7 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
          "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
          "TensorEngine.Proofs.Programs.OuterNG.Swap.Potential",
+         "TensorEngine.Proofs.Programs.OuterNG.Swap.Step",
          "TensorEngine.Rules.Protocol"]
 
 # The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
