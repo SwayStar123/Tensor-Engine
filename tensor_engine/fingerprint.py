@@ -59,6 +59,16 @@ def memo(obj):
     return obj
 
 
+REPLAYED: set = memo(set())     # the ContextVars declared `replayed`
+
+
+def replayed(var):
+    """Declare ``var`` (a ``ContextVar``) a log a derive writes into that a derivation cache hit replays: what it
+    gains holds no object identity (`derivation_cache`)."""
+    REPLAYED.add(var)
+    return var
+
+
 class MemoDict(dict):
     """A dict a weak reference reaches: a per-instance `memo` that dies with its owner."""
     __slots__ = ("__weakref__",)

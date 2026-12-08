@@ -10,10 +10,11 @@ Only a derive that returned is stored, and only after the hit path has been repl
 
 Off paths are stated (`warnings`, once per reason): the cache is off where `manifest.off_reason` says so or
 ``TE_DERIVATION_CACHE=off``; an input or read with no content (`Unhashable`), an output outside the type table
-(`Unencodable`), a derive that rebinds an engine global or leaves an engine ``ContextVar`` set, or an unwritable store
-is derived and not stored; a corrupt entry, an unreadable store or an unreachable shared store (`share`) is skipped; a
-derive while another thread records one runs uncached (that thread's recording may then hold this one's reads too:
-more misses, never a wrong hit)."""
+(`Unencodable`), a derive that rebinds an engine global, leaves an engine ``ContextVar`` set or writes into one not
+declared `fingerprint.replayed`, or an unwritable store is derived and not stored; a derive something watches execute (a
+trace function, a monitoring tool) runs uncached; a corrupt entry, an unreadable store or an unreachable shared store
+(`share`) is skipped; a derive while another thread records one runs uncached (that thread's recording may then hold
+this one's reads too: more misses, never a wrong hit)."""
 from __future__ import annotations
 
 import contextlib
@@ -30,7 +31,7 @@ import warnings
 
 from . import manifest as recorded
 from .encoding import Unencodable, apply, changes, decode, encode, snapshot
-from .fingerprint import _MEMOS, Fingerprint, Unhashable, memo, reference
+from .fingerprint import _MEMOS, REPLAYED, Fingerprint, Unhashable, memo, reference
 
 ENGINE = __name__.rsplit(".", 1)[0]
 _MAGIC = b"tensor-engine derivation 1\n"
@@ -161,17 +162,28 @@ def _globals() -> dict:
     return found
 
 
-def _ambient() -> tuple:
-    """Each engine module's ``ContextVar`` set in this context, with its value (a memo left out), by name: a derive
-    reads it, and writes into it (an enclosing log of claims read), as it does its arguments."""
+def _set_vars():
+    """(name, variable, value) of each engine module's ``ContextVar`` set in this context, a memo value left out."""
     context = contextvars.copy_context()
-    found = []
     for name, module in list(sys.modules.items()):
         if name.split(".")[0] == ENGINE and isinstance(module, types.ModuleType):
-            found += [(f"{name}.{key}", context[value]) for key, value in list(vars(module).items())
-                      if type(value) is contextvars.ContextVar and value in context
-                      and id(context[value]) not in _MEMOS]
-    return tuple(sorted(found, key=lambda entry: entry[0]))
+            for key, var in list(vars(module).items()):
+                if type(var) is contextvars.ContextVar and var in context and id(context[var]) not in _MEMOS:
+                    yield f"{name}.{key}", var, context[var]
+
+
+def _ambient() -> tuple:
+    """The set engine ``ContextVar`` values by name (`_set_vars`): a derive reads them, and writes into them (a
+    `fingerprint.replayed` log), as it does its arguments."""
+    return tuple(sorted(((name, value) for name, _, value in _set_vars()), key=lambda entry: entry[0]))
+
+
+def _watcher() -> str | None:
+    """What watches the derive execute (a hit would skip it): a trace or profile function, another monitoring tool."""
+    if sys.gettrace() is not None or sys.getprofile() is not None:
+        return "a trace or profile function"
+    return next((f"the sys.monitoring tool {name!r}" for name in map(sys.monitoring.get_tool, range(6))
+                 if name not in (None, recorded.TOOL)), None)
 
 
 def keyed(function, *args, **kwargs) -> tuple:
@@ -205,6 +217,8 @@ def _cached(function, args: tuple, kwargs: dict) -> tuple[object, str]:
     reason = recorded.off_reason() if root is not None else "TE_DERIVATION_CACHE=off"
     if reason is not None:
         return function(*args, **kwargs), _state(f"off: {reason}")
+    if (watcher := _watcher()) is not None:
+        return function(*args, **kwargs), _state(f"not cached: {watcher} watches the derive")
     inputs = keyed(function, *args, **kwargs)
     try:
         pre = Fingerprint().add(inputs)
@@ -235,13 +249,15 @@ def _run(store: Store, inputs: tuple, pre: Fingerprint, function, args: tuple, k
         missed.append(stale)
     try:
         before, pristine = snapshot(pre), encode(inputs, Fingerprint())
+        logs = [(name, walk, snapshot(walk)) for name, var, value in _set_vars() if var not in REPLAYED
+                for walk in [Fingerprint().add(value)]]
     except Unencodable as error:
         return function(*args, **kwargs), _state(f"not stored, the inputs are outside the type table: {error}")
     bindings = _globals()
     with recorded.recording() as recorder:
         result = function(*args, **kwargs)
     try:
-        data = pack(*_entry(recorder, inputs, pre, before, pristine, bindings, result))
+        data = pack(*_entry(recorder, inputs, pre, before, pristine, bindings, logs, result))
     except (Unhashable, Unencodable) as error:
         return result, _state(f"not stored: {error}")
     unwritten = _put(store, key, data)
@@ -279,11 +295,14 @@ def _candidates(store: Store, key: str):
         yield from ((where, raw, shared) for where, raw in found)
 
 
-def _entry(recorder, inputs, pre: Fingerprint, before: dict, pristine: bytes, bindings: dict, result):
+def _entry(recorder, inputs, pre: Fingerprint, before: dict, pristine: bytes, bindings: dict, logs: list, result):
     """The stored form of a derive that returned ``result``, after replaying its hit on a decoded copy."""
     moved = sorted(k for k, v in _globals().items() if bindings.get(k, v) != v)
     if moved:
         raise Unhashable(f"the derive rebound an engine global or left a ContextVar set: {moved[0]}")
+    written = next((name for name, walk, was in logs if changes(walk, was)), None)
+    if written is not None:
+        raise Unhashable(f"the derive wrote into {written}, not declared `fingerprint.replayed`")
     post = Fingerprint().add(inputs)
     patch = encode(changes(pre, before), pre)
     output = encode(result, post)

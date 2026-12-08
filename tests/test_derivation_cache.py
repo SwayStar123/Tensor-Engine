@@ -129,11 +129,12 @@ def test_an_unwritable_store_is_stated_and_the_derivation_returned(cached):
 
 def test_a_corrupt_entry_is_stated_removed_and_replaced(cached):
     assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "stored"
-    (entry,) = [p for p in cached.rglob("*") if p.is_file() and p.parent != cached]
+    entries = lambda: [p for p in cached.rglob("*") if p.is_file() and p.parent != cached]
+    (entry,) = entries()
     entry.write_bytes(b"damaged")
     with pytest.warns(RuntimeWarning, match="skipped, it is corrupt"):
         how = derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1]
-    assert how.startswith("stored; missed: entry ") and entry.read_bytes() != b"damaged"
+    assert how.startswith("stored; missed: entry ") and [p.read_bytes() for p in entries()] != [b"damaged"]
     assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["sgd"])[1] == "hit"
 
 

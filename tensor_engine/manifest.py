@@ -49,6 +49,7 @@ ENGINE = __name__.rsplit(".", 1)[0]
 ENGINE_DIR = os.path.dirname(os.path.abspath(__file__))
 NATIVE = ("OMP_", "OPENBLAS_", "MKL_", "GOTO_", "KMP_", "HIGHS_")      # read by C getenv, past `os.environ`
 MAPS = "/proc/self/maps"
+TOOL = "derivation cache"     # its sys.monitoring tool name
 _TOOLS = (3, 4)     # free sys.monitoring tool ids (0-2 and 5 are the debugger's, coverage's, profiler's, optimizer's)
 
 
@@ -65,7 +66,7 @@ def off_reason() -> str | None:
                 "can be trusted")
     if (int(seed) == 0) != (sys.flags.hash_randomization == 0):
         return "PYTHONHASHSEED was set after the interpreter started: it is not the seed in force"
-    if all(sys.monitoring.get_tool(tool) not in (None, "derivation cache") for tool in _TOOLS):
+    if all(sys.monitoring.get_tool(tool) not in (None, TOOL) for tool in _TOOLS):
         return "no free sys.monitoring tool id: the code a derivation runs cannot be recorded"
     return None
 
@@ -180,10 +181,10 @@ class _Environ(collections.abc.MutableMapping):
 
 def _tool() -> int:
     for tool in _TOOLS:
-        if sys.monitoring.get_tool(tool) == "derivation cache":
+        if sys.monitoring.get_tool(tool) == TOOL:
             return tool
         if sys.monitoring.get_tool(tool) is None:
-            sys.monitoring.use_tool_id(tool, "derivation cache")
+            sys.monitoring.use_tool_id(tool, TOOL)
             return tool
     raise RuntimeError("no free sys.monitoring tool id")
 

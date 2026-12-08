@@ -201,15 +201,20 @@ def _put(unwritable: bool) -> str | None:
 
 
 def _entered(how: str | None) -> tuple:
-    """`derivation_cache._entry` of a derive of ``inputs`` returning a dict, with an engine global ``moved`` or the
-    inputs' pristine encoding ``forged`` (of other inputs)."""
+    """`derivation_cache._entry` of a derive of ``inputs`` returning a dict, with an engine global ``moved``, the
+    inputs' pristine encoding ``forged`` (of other inputs), or a log not declared replayed ``written``."""
     inputs = (None, (("x", [1, 2]),))
     pre = Fingerprint().add(inputs)
     pristine = encode((None, (("x", [3]),)) if how == "forged" else inputs, Fingerprint())
     bindings = derivation_cache._globals()
     if how == "moved":
         bindings["tensor_engine.derivation_cache.ENGINE"] = 0
-    return derivation_cache._entry(manifest.Recorder(), inputs, pre, snapshot(pre), pristine, bindings, {"y": 1})
+    log = []
+    logs = [("a log", walk := Fingerprint().add(log), snapshot(walk))]
+    if how == "written":
+        log.append(id(log))
+    return derivation_cache._entry(manifest.Recorder(), inputs, pre, snapshot(pre), pristine, bindings, logs,
+                                   {"y": 1})
 
 
 def _replayed(forged: bool) -> dict:
@@ -301,7 +306,7 @@ def _tools(taken: bool) -> int:
     try:
         if taken:
             for tool in manifest._TOOLS:
-                if sys.monitoring.get_tool(tool) == "derivation cache":
+                if sys.monitoring.get_tool(tool) == manifest.TOOL:
                     sys.monitoring.free_tool_id(tool)
                 if sys.monitoring.get_tool(tool) is None:
                     sys.monitoring.use_tool_id(tool, "plant")
@@ -355,7 +360,8 @@ PLANTS = {
                                                    raises=RuntimeError),
     "tensor_engine.derivation_cache:_entry": (
         Plant(lambda: _entered("moved"), lambda: _entered(None), raises=Unhashable),
-        Plant(lambda: _entered("forged"), lambda: _entered(None), raises=Unencodable)),
+        Plant(lambda: _entered("forged"), lambda: _entered(None), raises=Unencodable),
+        Plant(lambda: _entered("written"), lambda: _entered(None), raises=Unhashable)),
     "tensor_engine.derivation_cache:_replay": Plant(lambda: _replayed(True), lambda: _replayed(False),
                                                     raises=RuntimeError),
     "tensor_engine.encoding:_Reader._value": Plant(lambda: decode(b"Z\x00", Fingerprint()),

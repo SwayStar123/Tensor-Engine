@@ -12,6 +12,7 @@ from typing import Any, Callable, Mapping
 
 from ..assumptions import DEPTH_COHERENCE, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
+from ..fingerprint import replayed
 
 F = Fraction
 
@@ -23,11 +24,11 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+)\}")
 
 
 # (log, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`), as for `_REGIMES`
-_USED: ContextVar[tuple[list, list] | None] = ContextVar("claims_used", default=None)
-_COMPUTED: ContextVar[set | None] = ContextVar("claims_computed", default=None)
-_READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
+_USED: ContextVar[tuple[list, list] | None] = replayed(ContextVar("claims_used", default=None))
+_COMPUTED: ContextVar[set | None] = replayed(ContextVar("claims_computed", default=None))
+_READS: ContextVar[list | None] = replayed(ContextVar("claim_reads", default=None))
 # (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`, `effect_regimes`)
-_REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
+_REGIMES: ContextVar[tuple[list, int | None, list] | None] = replayed(ContextVar("regimes_read", default=None))
 _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 

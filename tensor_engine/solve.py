@@ -3405,11 +3405,11 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     if not isinstance(optimizer, Optimizer):
         raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
                         f"{optimizer!r}")
-    return derivation_cache.call(_derive_for, graph, optimizer, assumptions, init_independent_of, init)
+    return derivation_cache.call(_derive_for_fresh, graph, optimizer, assumptions, init_independent_of, init)
 
 
-def _derive_for(graph: Graph, optimizer: Optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                init: dict[str, Mono | str] | None) -> Derivation:
+def _derive_for_fresh(graph: Graph, optimizer: Optimizer, assumptions: Assumptions,
+                      init_independent_of: tuple[str, ...], init: dict[str, Mono | str] | None) -> Derivation:
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
@@ -4515,11 +4515,11 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it). Repeats come from the
     persistent cache (`derivation_cache`) where nothing the derivation read changed."""
-    return derivation_cache.call(_derive, graph, assumptions, init_independent_of, init, optimizer)
+    return derivation_cache.call(_derive_fresh, graph, assumptions, init_independent_of, init, optimizer)
 
 
-def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-            init: dict[str, Mono | str] | None, optimizer) -> Derivation:
+def _derive_fresh(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                  init: dict[str, Mono | str] | None, optimizer) -> Derivation:
     with claims_computed() as read:
         d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
         # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
