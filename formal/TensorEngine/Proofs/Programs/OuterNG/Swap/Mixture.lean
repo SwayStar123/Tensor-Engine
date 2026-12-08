@@ -1,12 +1,12 @@
 /- The Gaussian-smoothed law of the S7 1-D lemma (plan §2.2 (b)–(f)). For w ~ ν ∈ 𝒞(m) (`Univ.Std`, `Univ.InClass m`),
-   Z ~ N(0,1) independent and σ > 0, Y = σZ + w has CDF F(y) = E Φ((y − w)/σ) (`mixCdf`). With s² = σ² + 1, the upper
+   Z ~ N(0,1) independent and σ > 0, Y = σZ + w (`smoothLaw`) has CDF F(y) = E Φ((y − w)/σ) (`mixCdf`). With s² = σ² + 1, the upper
    tail of Y/s is relatively close to the Gaussian one on [0, T₁], T₁ = √(c·log σ):
    |(1 − F(st))/Φ̄(t) − 1| ≤ B(log σ)²/σ³ (`mix_tail_rel`), through the density ratio of Y/s against φ, expanded to
    second order in w (the variance cancels exactly, the third moment leaves σ⁻³); P(Y > sT₁) ≤ σ^{−k} for
    T₁ = √(8k·log σ) (`mix_tail_abs`). Fang–Koike–Su (arXiv:2609.11557, Prop 2.1 at d = 1) give the sharp quantile
    rate C_p/(σ² + 1) without the log. -/
 import TensorEngine.Proofs.ErfBridge.Erfc
-import TensorEngine.Proofs.Programs.Stability.Tail
+import TensorEngine.Proofs.Programs.OuterNG.Swap.Quantile
 import TensorEngine.Proofs.Programs.Univ.Defs
 
 open MeasureTheory ProbabilityTheory Set Filter Topology
@@ -17,13 +17,12 @@ namespace TensorEngine.Programs.OuterNG.Swap
 
 open Univ Ops Gelu
 
-/-- F_{ν,σ}(y) = E Φ((y − w)/σ), the CDF of σZ + w (`cdf_mix`). -/
+/-- F_{ν,σ}(y) = E Φ((y − w)/σ), the CDF of σZ + w (`cdf_smoothLaw_eq`). -/
 def mixCdf (ν : Measure ℝ) (σ y : ℝ) : ℝ := ∫ w, normCdf ((y - w) / σ) ∂ν
 
 variable {ν : Measure ℝ} {σ : ℝ}
 
-theorem cdf_mix [IsProbabilityMeasure ν] (hσ : 0 < σ) :
-    ⇑(cdf (((gaussianReal 0 1).prod ν).map fun p => σ * p.1 + p.2)) = mixCdf ν σ := by
+theorem cdf_smoothLaw_eq [IsProbabilityMeasure ν] (hσ : 0 < σ) : ⇑(cdf (smoothLaw ν σ)) = mixCdf ν σ := by
   ext y
   have hm : Measurable fun p : ℝ × ℝ => σ * p.1 + p.2 := by fun_prop
   have hpre : ∀ w, (fun z => (z, w)) ⁻¹' ((fun p : ℝ × ℝ => σ * p.1 + p.2) ⁻¹' Iic y) = Iic ((y - w) / σ) := by
@@ -31,7 +30,7 @@ theorem cdf_mix [IsProbabilityMeasure ν] (hσ : 0 < σ) :
     ext z
     simp only [mem_preimage, mem_Iic, le_div_iff₀ hσ]
     constructor <;> intro h <;> linarith
-  rw [cdf_eq_real, map_measureReal_apply hm measurableSet_Iic, measureReal_def,
+  rw [smoothLaw, cdf_eq_real, map_measureReal_apply hm measurableSet_Iic, measureReal_def,
     Measure.prod_apply_symm (measurableSet_Iic.preimage hm)]
   simp_rw [hpre, ← ofReal_cdf]
   show _ = ∫ w, cdf (gaussianReal 0 1) ((y - w) / σ) ∂ν
@@ -521,14 +520,6 @@ theorem abs_mixRatio_sub_one_le {m : ℕ → ℝ} (hs : Std ν) (hc : InClass m 
   ring
 
 /-! ### Tails -/
-
-/-- Chernoff: Φ̄(x) ≤ e^{−x²/2} for x ≥ 0. -/
-theorem one_sub_normCdf_le_exp {x : ℝ} (hx : 0 ≤ x) : 1 - normCdf x ≤ Real.exp (-x ^ 2 / 2) := by
-  have h := Stab.gaussian_tail (v := 1) (by simp) hx
-  rw [normCdf, cdf_eq_real, ← probReal_compl_eq_one_sub measurableSet_Iic, compl_Iic]
-  refine (measureReal_mono (s₂ := {y | x ≤ y}) fun y (hy : y ∈ Ioi x) => (le_of_lt hy : x ≤ y)).trans ?_
-  rw [measureReal_def]
-  exact ENNReal.toReal_le_of_le_ofReal (Real.exp_pos _).le h
 
 /-- Φ̄(x) ≥ φ(x + 1) for x ≥ 0 (the mass of (x, x + 1]). -/
 theorem normPdf_le_one_sub_normCdf {x : ℝ} (hx : 0 ≤ x) : normPdf (x + 1) ≤ 1 - normCdf x := by

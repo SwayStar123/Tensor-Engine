@@ -4,6 +4,7 @@
    Zhai 2018 (Lemma 1.6) and Fang–Koike–Su (arXiv:2609.11557, Thm 2.1) swap the same Gaussian-smoothed summand; the
    explicit 1-D map Q is this chain's. -/
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
+import TensorEngine.Proofs.Programs.OuterNG.Swap.Quantile
 
 open MeasureTheory ProbabilityTheory Matrix
 
@@ -192,3 +193,15 @@ theorem swapStep_law {V : Matrix (Fin k) (Fin k) ℝ} (hV : V.PosDef) {u : Fin k
       add_mulVec, dotProduct_add, vecMulVec_mulVec, dotProduct_smul, op_smul_eq_smul, smul_eq_mul,
       dotProduct_comm u b]
     ring
+
+/-- σ = (uᵀV⁻¹u)^{−1/2}, the smoothing scale of the step. -/
+def swapScale (V : Matrix (Fin k) (Fin k) ℝ) (u : Fin k → ℝ) : ℝ := (Real.sqrt (u ⬝ᵥ V⁻¹ *ᵥ u))⁻¹
+
+/-- The step with the swap map Q_{ν,σ} of `Swap.Quantile` at σ = `swapScale V u`. -/
+theorem swapStep_swapMap_law {V : Matrix (Fin k) (Fin k) ℝ} (hV : V.PosDef) {u : Fin k → ℝ} (hu : u ≠ 0)
+    {ν : Measure ℝ} [IsProbabilityMeasure ν] :
+    ((gaussCov V).prod ν).map (swapStep V u (swapMap ν (swapScale V u))) = gaussCov (V + vecMulVec u u) := by
+  have hx : 0 < u ⬝ᵥ V⁻¹ *ᵥ u := by simpa using hV.inv.dotProduct_mulVec_pos hu
+  refine swapStep_law hV ((measurable_swapMap (ν := ν)).comp (measurable_const.prodMk measurable_id)) ?_
+    (swapMap_law (inv_pos.2 (Real.sqrt_pos.2 hx)))
+  rw [swapScale, inv_pow, Real.sq_sqrt hx.le, inv_mul_cancel₀ hx.ne']

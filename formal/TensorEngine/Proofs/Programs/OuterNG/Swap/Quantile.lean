@@ -160,6 +160,14 @@ theorem swapMap_law {σ : ℝ} (hσ : 0 < σ) :
   ext
   simp [Real.sq_sqrt (by positivity : (0 : ℝ) ≤ σ ^ 2 + 1), Real.coe_toNNReal _ (by positivity : (0 : ℝ) ≤ σ ^ 2 + 1)]
 
+/-- Chernoff: Φ̄(x) ≤ e^{−x²/2} for x ≥ 0. -/
+theorem one_sub_normCdf_le_exp {x : ℝ} (hx : 0 ≤ x) : 1 - normCdf x ≤ Real.exp (-x ^ 2 / 2) := by
+  have h := Stab.gaussian_tail (v := 1) (by simp) hx
+  rw [normCdf, cdf_eq_real, ← probReal_compl_eq_one_sub measurableSet_Iic, compl_Iic]
+  refine (measureReal_mono (s₂ := {y | x ≤ y}) fun y (hy : y ∈ Ioi x) => (le_of_lt hy : x ≤ y)).trans ?_
+  rw [measureReal_def]
+  exact ENNReal.toReal_le_of_le_ofReal (Real.exp_pos _).le h
+
 /-- φ(x) ≥ φ(1) Φ̄(x) for x ≥ −1: φ(x) ≥ φ(1) on [−1, 1], and Chernoff Φ̄(x) ≤ e^{−x²/2} = √(2π) φ(x) beyond. -/
 private lemma normPdf_ge_tail {x : ℝ} (hx : -1 ≤ x) : normPdf 1 * (1 - normCdf x) ≤ normPdf x := by
   have hΦ : 1 - normCdf x ≤ 1 := by linarith [normCdf_nonneg x]
@@ -169,18 +177,7 @@ private lemma normPdf_ge_tail {x : ℝ} (hx : -1 ≤ x) : normPdf 1 * (1 - normC
       exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (by nlinarith)) (by positivity)
     nlinarith [normPdf_pos 1]
   push Not at h1
-  have htail : 1 - normCdf x ≤ Real.exp (-(x ^ 2) / 2) := by
-    have h := Stab.gaussian_tail (v := 1) (by simp) (s := x) (by linarith)
-    have hset : gaussianReal 0 1 {y | x ≤ y} = gaussianReal 0 1 (Iic (-x)) := by
-      have hneg := gaussianReal_map_neg (μ := 0) (v := 1)
-      rw [neg_zero] at hneg
-      nth_rewrite 2 [← hneg]
-      rw [Measure.map_apply measurable_neg measurableSet_Iic]
-      congr 1
-      ext y
-      simp
-    rw [hset, ← ofReal_cdf, ← normCdf, normCdf_neg] at h
-    exact (ENNReal.ofReal_le_ofReal_iff (Real.exp_pos _).le).1 h
+  have htail := one_sub_normCdf_le_exp (x := x) (by linarith)
   have hpdf : Real.exp (-(x ^ 2) / 2) = Real.sqrt (2 * Real.pi) * normPdf x := by
     unfold normPdf
     rw [← mul_assoc, mul_inv_cancel₀ (by positivity), one_mul, neg_div]
