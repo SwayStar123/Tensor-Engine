@@ -429,11 +429,11 @@ def _entries(namespace: dict, keys: list[str], deep: bool, ns: str) -> dict[str,
 
 
 def _read(value, ns: str):
-    """A namespace entry as read: an engine ``ContextVar`` by its name and its value's type, its value being a key
-    input (`derivation_cache._ambient`)."""
+    """A namespace entry as read: an engine ``ContextVar`` by its name, its value being a key input
+    (`derivation_cache._ambient`) or a memo."""
     if type(value) is not contextvars.ContextVar or ns.split(".")[0] != ENGINE:
         return value
-    return ("contextvar", value.name, reference(type(value.get(None))))
+    return ("contextvar", value.name)
 
 
 def _deep(f: Fingerprint, value, where: str) -> Fingerprint:
