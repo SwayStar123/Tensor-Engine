@@ -1968,6 +1968,7 @@ formal/TensorEngine/Proofs/Programs/OuterNG/ScalarHistory.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/ScalarPartials.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Setup.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Defs.lean
+formal/TensorEngine/Proofs/Programs/OuterNG/Staged/History.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Staged/Moments.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Swap/Quantile.lean
 formal/TensorEngine/Proofs/Programs/OuterNG/Transport.lean

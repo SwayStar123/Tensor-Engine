@@ -40,6 +40,21 @@ theorem opNorm_le_sum_abs (A : Fin n → Fin n → ℝ) : opNorm A ≤ ∑ i, �
 
 theorem opNorm_nonneg (A : Fin n → Fin n → ℝ) : 0 ≤ opNorm A := norm_nonneg _
 
+/-- ‖A v‖² ≤ ‖A‖²_op ‖v‖². -/
+theorem opNormLe_opNorm (A : Fin n → Fin n → ℝ) : Stab.OpNormLe A (opNorm A) := fun v => by
+  have h := (Matrix.toEuclideanCLM (𝕜 := ℝ) (Matrix.of A)).le_opNorm (WithLp.toLp 2 v)
+  change _ ≤ opNorm A * _ at h
+  rw [Matrix.toEuclideanCLM_toLp, EuclideanSpace.norm_eq, EuclideanSpace.norm_eq,
+    ← Real.sqrt_sq (opNorm_nonneg A), ← Real.sqrt_mul (sq_nonneg _), Real.sqrt_le_sqrt_iff (by positivity)] at h
+  simpa [Matrix.mulVec, dotProduct, Real.norm_eq_abs, sq_abs, opNorm] using h
+
+/-- Transposing keeps the operator norm. -/
+theorem opNorm_transpose (A : Fin n → Fin n → ℝ) : opNorm (fun i j => A j i) = opNorm A := by
+  have h : Matrix.of (fun i j => A j i) = star (Matrix.of A) := by
+    ext i j
+    simp [Matrix.star_apply]
+  rw [opNorm, opNorm, h, map_star, ContinuousLinearMap.star_eq_adjoint, LinearIsometryEquiv.norm_map]
+
 theorem opNorm_add_le (A B : Fin n → Fin n → ℝ) : opNorm (A + B) ≤ opNorm A + opNorm B := by
   unfold opNorm
   rw [show Matrix.of (A + B) = Matrix.of A + Matrix.of B from rfl, map_add]

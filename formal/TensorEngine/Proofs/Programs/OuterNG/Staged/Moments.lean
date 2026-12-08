@@ -4,9 +4,7 @@
    matrix against coefficients read from rows that matrix does not reach: resampling those entries
    (`measurePreserving_extend`) and `integral_wsum_pow_le` bound it, without Rosenthal or truncation. -/
 import TensorEngine.Proofs.Programs.OuterNG.OTilde
-import TensorEngine.Proofs.Programs.OuterNG.Setup
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Defs
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Moment
 
 open MeasureTheory ProbabilityTheory Function
 open scoped ENNReal
@@ -147,7 +145,8 @@ private lemma norm_next_le_add {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ
     · rw [Fin.snoc_castSucc]
       linarith [norm_le_pi_norm (X α) (Fin.natAdd k j)]
 
-private lemma measurable_rows (P : PrimitiveProgram M V d) (k : ℕ) (c : Fin d → ℝ) (n : ℕ) :
+/-- Rows at fixed scalars are measurable in the draw. -/
+lemma measurable_rows (P : PrimitiveProgram M V d) (k : ℕ) (c : Fin d → ℝ) (n : ℕ) :
     Measurable fun x : PrimitiveDraw M V n => P.rows k c x :=
   (measurable_primitive_rows P k n).comp (measurable_id.prodMk measurable_const)
 
@@ -412,13 +411,13 @@ theorem staged_row_moments (hP : Staged P K) (E : EntryLaws M) (c : Fin d → �
     exact norm_next_le_add (P.line k) c x (P.rows k c x) α
 
 /-- The largest executed row of a staged program at fixed scalars is Õ(1) under Setup 2.6.4 draws. -/
-theorem staged_maxRow (hP : Staged P K) (E : EntryLaws M) (c : Fin d → ℝ) :
-    OTilde (fun n => drawLaw E V n) 0 fun _ x => ‖P.rows K c x‖ := by
-  refine (OTilde.sup_of_bounded (fun n α => ((measurable_pi_apply α).comp (measurable_rows P K c n)).norm)
-    (staged_row_moments hP E c le_rfl)).mono (fun n => (measurable_rows P K c n).norm.aestronglyMeasurable)
+theorem staged_maxRow (hP : Staged P K) (E : EntryLaws M) (c : Fin d → ℝ) {k : ℕ} (hk : k ≤ K) :
+    OTilde (fun n => drawLaw E V n) 0 fun _ x => ‖P.rows k c x‖ := by
+  refine (OTilde.sup_of_bounded (fun n α => ((measurable_pi_apply α).comp (measurable_rows P k c n)).norm)
+    (staged_row_moments hP E c hk)).mono (fun n => (measurable_rows P k c n).norm.aestronglyMeasurable)
     fun _ x => ?_
   rw [abs_norm]
   exact (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun α =>
-    (norm_norm _).symm.le.trans (norm_le_pi_norm (fun α => ‖P.rows K c x α‖) α)
+    (norm_norm _).symm.le.trans (norm_le_pi_norm (fun α => ‖P.rows k c x α‖) α)
 
 end TensorEngine.Programs.OuterNG
