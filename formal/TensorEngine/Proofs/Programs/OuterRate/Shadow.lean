@@ -9,9 +9,11 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
 
+variable {I : TailIdeal}
+
 private lemma gaussian_mean_rootRate_of_growth {k : ℕ} {f : (Fin k → ℝ) → ℝ}
     (hf : Continuous f) {C : ℝ} {q : ℕ} (hg : ∀ u, |f u| ≤ C * (1 + ‖u‖) ^ q) :
-    RootRate (fun n => Limits.weightLaw n k) fun n E =>
+    RootRate I (fun n => Limits.weightLaw n k) fun n E =>
       (∑ i, f (E i)) / n - ∫ u, f u ∂(stdPi k) := by
   apply rootRate_of_even_moments
   intro p hp
@@ -35,21 +37,21 @@ private lemma gaussian_mean_rootRate_of_growth {k : ℕ} {f : (Fin k → ℝ) �
 theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
     {F : T → (Fin k → ℝ) → ℝ} {t : T} (hF : LocPL F t)
     {θ : ∀ n, Rows n k → T}
-    (hθ : RootRate (fun n => Limits.weightLaw n k) fun n E => ‖θ n E - t‖) :
-    RootRate (fun n => Limits.weightLaw n k) fun n E =>
+    (hθ : RootRate I (fun n => Limits.weightLaw n k) fun n E => ‖θ n E - t‖) :
+    RootRate I (fun n => Limits.weightLaw n k) fun n E =>
       (∑ i, F (θ n E) (E i)) / n - ∫ ξ, F t ξ ∂(stdPi k) := by
   classical
   let avg (f : (Fin k → ℝ) → ℝ) (n : ℕ) (E : Rows n k) := (∑ i, f (E i)) / n
   let c := ∫ u, F t u ∂(stdPi k)
   obtain ⟨_, _, hfixed⟩ := hF.pl_at
-  have hfrozen : RootRate (fun n => Limits.weightLaw n k) (fun n E => avg (F t) n E - c) :=
+  have hfrozen : RootRate I (fun n => Limits.weightLaw n k) (fun n E => avg (F t) n E - c) :=
     gaussian_mean_rootRate_of_growth hfixed.continuous hfixed.growth
   -- At the same row, the local PL multiplier has a polynomial bound of its own.
   obtain ⟨L, p, hL, hloc⟩ := hF.abs
   let W (u : Fin k → ℝ) := L * (1 + ‖u‖ + ‖u‖) ^ p
   let mW := ∫ u, W u ∂(stdPi k)
   let B (n : ℕ) (E : Rows n k) := avg W n E - mW
-  have hW : RootRate (fun n => Limits.weightLaw n k) B := by
+  have hW : RootRate I (fun n => Limits.weightLaw n k) B := by
     apply gaussian_mean_rootRate_of_growth (f := W) (C := L * 2 ^ p) (q := p)
       (by
         dsimp only [W]
@@ -61,22 +63,18 @@ theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
           mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith) p) hL
       _ = (L * 2 ^ p) * (1 + ‖u‖) ^ p := by rw [mul_pow, mul_assoc]
   -- Shifting the allowance by one half gives order zero for the centered multiplier.
-  have hB : CompleteOrder (fun n => Limits.weightLaw n k) 0 B := by
+  have hB : CompleteOrder I (fun n => Limits.weightLaw n k) 0 B := by
     intro ε hε δ hδ
     simpa only [show -(1 / 2 : ℝ) + (1 / 2 + ε) = 0 + ε by ring] using
       hW (1 / 2 + ε) (by positivity) δ hδ
-  -- At allowance one half the parameter tail has fixed radius. Width zero adds a finite term.
+  -- At allowance one half the parameter tail has fixed radius.
   let bad (n : ℕ) : Set (Rows n k) := {E | 1 ≤ ‖θ n E - t‖}
-  have hbad : Rate.SummableRate (fun n => Limits.weightLaw n k (bad n)) := by
-    have hs : Rate.SummableRate (fun m => Limits.weightLaw (m + 1) k (bad (m + 1))) := by
-      simpa only [bad, neg_add_cancel, Real.rpow_zero, one_mul, abs_norm] using
-        hθ (1 / 2) (by norm_num) 1 one_pos
-    unfold Rate.SummableRate
-    rw [tsum_eq_zero_add' ENNReal.summable]
-    exact ENNReal.add_ne_top.mpr ⟨measure_ne_top _ _, hs⟩
+  have hbad : I.rate (fun m => Limits.weightLaw (m + 1) k (bad (m + 1))) := by
+    simpa only [bad, neg_add_cancel, Real.rpow_zero, one_mul, abs_norm] using
+      hθ (1 / 2) (by norm_num) 1 one_pos
   let errors : Fin 2 → ∀ n, Rows n k → ℝ :=
     ![fun n E => ‖θ n E - t‖, fun n E => avg (F t) n E - c]
-  have herr (j : Fin 2) : RootRate (fun n => Limits.weightLaw n k) (errors j) := by
+  have herr (j : Fin 2) : RootRate I (fun n => Limits.weightLaw n k) (errors j) := by
     fin_cases j
     · exact hθ
     · exact hfrozen
@@ -116,8 +114,8 @@ theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
 private theorem rootRate_differentiableAt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} {ι : Type*} [Fintype ι] {X : ∀ n, Ω n → ι → ℝ}
     {x : ι → ℝ} {f : (ι → ℝ) → ℝ} (hf : DifferentiableAt ℝ f x)
-    (hX : ∀ i, RootRate μ fun n ω => X n ω i - x i) :
-    RootRate μ fun n ω => f (X n ω) - f x := by
+    (hX : ∀ i, RootRate I μ fun n ω => X n ω i - x i) :
+    RootRate I μ fun n ω => f (X n ω) - f x := by
   classical
   obtain ⟨C, hC, hnear⟩ := Asymptotics.isBigO_iff'.mp hf.isBigO_sub
   obtain ⟨r, hr, hball⟩ := Metric.eventually_nhds_iff.mp hnear
@@ -129,9 +127,9 @@ private theorem rootRate_differentiableAt {Ω : ℕ → Type*} [∀ n, Measurabl
   have hd : 0 < d := lt_min hr (div_pos hδ hC)
   let w (n : ℕ) (s : ℝ) := ((n + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + s)
   let E (n : ℕ) (i : ι) : Set (Ω (n + 1)) := {ω | d * w n η ≤ |X (n + 1) ω i - x i|}
-  have hE := Rate.rateIdeal_summableRate.finset_sum
+  have hE := I.finset_sum
     (a := fun i n => μ (n + 1) (E n i)) Finset.univ (fun i _ => hX i η hη d hd)
-  refine Rate.rateIdeal_summableRate.mono (fun n => ?_) hE
+  refine I.mono (fun n => ?_) hE
   refine (measure_mono (t := ⋃ i, E n i) ?_).trans (measure_iUnion_fintype_le _ _)
   intro ω hω
   by_contra hout
@@ -168,12 +166,12 @@ private theorem rootRate_differentiableAt {Ω : ℕ → Type*} [∀ n, Measurabl
 theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)] {m : ℕ} (c : ℕ → Fin m)
     (G : ∀ n, Ω n → ℕ → ℕ → ℝ) (S : ℕ → ℕ → ℝ) (k : ℕ)
-    (hg : ∀ a ≤ k, ∀ b ≤ k, RootRate μ fun n ω => G n ω a b - S a b)
+    (hg : ∀ a ≤ k, ∀ b ≤ k, RootRate I μ fun n ω => G n ω a b - S a b)
     (hz : ∀ u ≤ k, c u = c k → cholRec c S u u = 0 →
-      Rate.SummableRate fun n => μ n {ω | cholRec c (G n ω) u u ≠ 0}) :
-    ∀ t, RootRate μ fun n ω => cholRec c (G n ω) k t - cholRec c S k t := by
+      I.rate fun m => μ (m + 1) {ω | cholRec c (G (m + 1) ω) u u ≠ 0}) :
+    ∀ t, RootRate I μ fun n ω => cholRec c (G n ω) k t - cholRec c S k t := by
   classical
-  let R (F : (ℕ → ℕ → ℝ) → ℝ) := RootRate μ fun n ω => F (G n ω) - F S
+  let R (F : (ℕ → ℕ → ℝ) → ℝ) := RootRate I μ fun n ω => F (G n ω) - F S
   -- Arithmetic on two entries is a differentiable map of their pair at the limiting Gram.
   have pair (A B : (ℕ → ℕ → ℝ) → ℝ) (hA : R A) (hB : R B) (f : ℝ → ℝ → ℝ)
       (hf : DifferentiableAt ℝ (fun z : Bool → ℝ => f (z false) (z true))
@@ -200,7 +198,7 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
         exact pair (fun H => cholRec c H b t) (fun H => cholRec c H a t)
           (hbrow t) (harow t) (fun x y => x * y)
           ((differentiableAt_apply false _).mul (differentiableAt_apply true _))
-      · simpa only [R, term, if_neg ht, sub_self] using rootRate_zero μ
+      · simpa only [R, term, if_neg ht, sub_self] using rootRate_zero I μ
     have hsum : R (fun H => ∑ t, term H t) :=
       rootRate_differentiableAt (X := fun n ω => term (G n ω)) (x := term S)
         (f := fun z => ∑ t, z t)
@@ -211,12 +209,7 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
   have zeroPivot (b : ℕ) (hb : b ≤ k) (hc : c b = c k) (h0 : cholRec c S b b = 0)
       (F : (ℕ → ℕ → ℝ) → ℝ) (hF : ∀ H, cholRec c H b b = 0 → F H = 0) : R F := by
     intro ε hε δ hδ
-    have hbad := hz b hb hc h0
-    refine Rate.rateIdeal_summableRate.mono
-      (b := fun n => μ (n + 1) {ω | cholRec c (G (n + 1) ω) b b ≠ 0})
-      (fun n => measure_mono ?_) (ne_top_of_le_ne_top hbad
-        (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective
-          (fun n => μ n {ω | cholRec c (G n ω) b b ≠ 0})))
+    refine I.mono (fun n => measure_mono ?_) (hz b hb hc h0)
     intro ω hω he
     change δ * ((n + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |F (G (n + 1) ω) - F S| at hω
     rw [hF _ he, hF S h0, sub_self, abs_zero] at hω
@@ -248,7 +241,7 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
             exact (differentiableAt_apply false z₀).mul
               ((differentiableAt_apply true z₀).inv (show z₀ true ≠ 0 from h0))
           · have entry (H : ℕ → ℕ → ℝ) := cholRec_lt_ne c H hba hc
-            simpa only [R, entry, sub_self] using rootRate_zero μ
+            simpa only [R, entry, sub_self] using rootRate_zero I μ
         · -- On the diagonal the inner induction gives every preceding entry of row a.
           subst b
           by_cases h0 : cholRec c S a a = 0
@@ -262,7 +255,7 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
             lt_of_le_of_ne (Real.sqrt_nonneg _) (fun he => h0 ((diag S).trans he.symm))
           -- Multiply the tail threshold by the fixed limiting pivot before bounding the radicand.
           intro ε hε δ hδ
-          refine Rate.rateIdeal_summableRate.mono (fun n => measure_mono ?_)
+          refine I.mono (fun n => measure_mono ?_)
             (hv ε hε (δ * Real.sqrt (v S)) (mul_pos hδ hp))
           intro ω hω
           change δ * _ ≤ |cholRec c (G (n + 1) ω) a a - cholRec c S a a| at hω
@@ -272,29 +265,29 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
           exact (mul_le_mul_of_nonneg_right hω hp.le).trans
             (RatesGen.abs_sqrt_sub_mul_le (Real.sqrt_pos.mp hp))
         · have entry (H : ℕ → ℕ → ℝ) := cholRec_gt c H hab
-          simpa only [R, entry, sub_self] using rootRate_zero μ
+          simpa only [R, entry, sub_self] using rootRate_zero I μ
   exact rows k le_rfl rfl
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
     (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
-abbrev parameterRate (K k : ℕ) :=
-  RootRate (fun n => Limits.weightLaw n k) fun _ E =>
+abbrev parameterRate (I : TailIdeal) (K k : ℕ) :=
+  RootRate I (fun n => Limits.weightLaw n k) fun _ E =>
     ‖GenX.thetaHatG mat tr σ φ Outer.psi0 K k E - GenX.thetaStarG mat tr σ φ Outer.psi0 K k‖
 
 /-- A single slot of the new row in the exact conditional Gaussian simulation. -/
-abbrev newSlotRate (K k : ℕ) (t : Fin (k + 1)) (q : Fin 5) :=
-  RootRate (fun n => Limits.weightLaw n (k + 1)) fun _ E =>
+abbrev newSlotRate (I : TailIdeal) (K k : ℕ) (t : Fin (k + 1)) (q : Fin 5) :=
+  RootRate I (fun n => Limits.weightLaw n (k + 1)) fun _ E =>
     GenX.newRowHat mat tr σ φ Outer.psi0 K k
       (GenX.thetaHatG mat tr σ φ Outer.psi0 K k (initCol E)) E t q -
     GenX.newRowStar mat tr σ φ Outer.psi0 K k
       (GenX.thetaStarG mat tr σ φ Outer.psi0 K k) t q
 
 private theorem rootRate_initCol {k : ℕ} {X : ∀ n, Rows n k → ℝ}
-    (h : RootRate (fun n => Limits.weightLaw n k) X) :
-    RootRate (fun n => Limits.weightLaw n (k + 1)) (fun n E => X n (initCol E)) := by
+    (h : RootRate I (fun n => Limits.weightLaw n k) X) :
+    RootRate I (fun n => Limits.weightLaw n (k + 1)) (fun n E => X n (initCol E)) := by
   intro ε hε δ hδ
-  refine Rate.rateIdeal_summableRate.mono (fun m => ?_) (h ε hε δ hδ)
+  refine I.mono (fun m => ?_) (h ε hε δ hδ)
   -- The preimage bound also applies to tails without a measurability hypothesis.
   have ht := Measure.le_map_apply (μ := Limits.weightLaw (m + 1) (k + 1))
     (measurable_initCol (m + 1) k).aemeasurable
@@ -327,15 +320,15 @@ private theorem momentFree_rowPivot_null (hφ : GenX.JointPL φ) (hm : GenX.Mome
 
 /-- The empirical Cholesky slots of the new resampling row use only moment-free pivots. -/
 theorem momentFree_cholesky_slots (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ)
-    {K k : ℕ} (hk : k < K) (ih : parameterRate mat tr σ φ K k) :
-    ∀ t, newSlotRate mat tr σ φ K k t 0 := by
+    {K k : ℕ} (hk : k < K) (ih : parameterRate mat tr σ φ I K k) :
+    ∀ t, newSlotRate mat tr σ φ I K k t 0 := by
   let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ Outer.psi0 K k E
   let θs := GenX.thetaStarG mat tr σ φ Outer.psi0 K k
   let G (n : ℕ) (E : Rows n (k + 1)) := GenX.empGramM σ φ (θ n (initCol E))
     (fun i => GenX.zG mat tr σ φ k (θ n (initCol E)) (Fin.init (E i)))
   let S := GenX.gramG mat tr σ φ k θs
   -- Each Gram entry is a local-PL average on the first k innovation columns.
-  have hG (a b : ℕ) : RootRate (fun n => Limits.weightLaw n (k + 1))
+  have hG (a b : ℕ) : RootRate I (fun n => Limits.weightLaw n (k + 1))
       (fun n E => G n E a b - S a b) := by
     let F (j : ℕ) (p : GenX.ParG k) (e : Fin k → ℝ) :=
       GenX.inpM σ φ p k j (GenX.zG mat tr σ φ k p e)
@@ -346,13 +339,12 @@ theorem momentFree_cholesky_slots (hφ : GenX.JointPL φ) (hm : GenX.MomentFree 
   -- Exactness includes u = k, as needed for the new diagonal.
   have hL := cholesky_row_rootRate (fun n => Limits.weightLaw n (k + 1)) (cls mat tr)
     G S k (fun a _ b _ => hG a b) (fun u hu _ h0 =>
-      Rate.rateIdeal_summableRate.measure_zero
-        (fun n => momentFree_rowPivot_null mat tr σ φ hφ hm hk hu h0 n))
+      I.of_eq_zero fun n => momentFree_rowPivot_null mat tr σ φ hφ hm hk hu h0 (n + 1))
   exact fun t => hL t
 
 private theorem orderZero_of_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    {μ : ∀ n, Measure (Ω n)} {X : ∀ n, Ω n → ℝ} (hX : RootRate μ X) :
-    CompleteOrder μ 0 X := by
+    {μ : ∀ n, Measure (Ω n)} {X : ∀ n, Ω n → ℝ} (hX : RootRate I μ X) :
+    CompleteOrder I μ 0 X := by
   intro ε hε
   -- Shift the allowance so the two moving thresholds agree at every width.
   have h := hX (ε + 1 / 2) (by linarith)
@@ -361,15 +353,15 @@ private theorem orderZero_of_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpa
 private theorem rootRate_mul_error {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
     {X Y : ∀ n, Ω n → ℝ} {x y : ℝ}
-    (hX : RootRate μ fun n ω => X n ω - x) (hY : RootRate μ fun n ω => Y n ω - y) :
-    RootRate μ fun n ω => X n ω * Y n ω - x * y := by
+    (hX : RootRate I μ fun n ω => X n ω - x) (hY : RootRate I μ fun n ω => Y n ω - y) :
+    RootRate I μ fun n ω => X n ω * Y n ω - x * y := by
   let e : Fin 2 → (∀ n, Ω n → ℝ) := ![fun n ω => X n ω - x, fun n ω => Y n ω - y]
-  have he (j : Fin 2) : RootRate μ (e j) := by
+  have he (j : Fin 2) : RootRate I μ (e j) := by
     fin_cases j
     · exact hX
     · exact hY
   refine rootRate_of_polynomial_bound (bad := fun _ => ∅) (C := 1 + |x| + |y|) (q := 1)
-    (Rate.rateIdeal_summableRate.measure_zero fun _ => measure_empty) (orderZero_of_rootRate hX) he ?_
+    (I.of_eq_zero fun _ => measure_empty) (orderZero_of_rootRate hX) he ?_
   intro n _ ω _
   rw [Fin.sum_univ_two, pow_one]
   -- Expand about the limits, using the first factor's error to bound its empirical magnitude.
@@ -390,17 +382,17 @@ private theorem rootRate_mul_error {Ω : ℕ → Type*} [∀ n, MeasurableSpace 
 private theorem rootRate_sub_sum_error {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {k : ℕ}
     {X : ∀ n, Ω n → ℝ} {x : ℝ} {Y : Fin k → ∀ n, Ω n → ℝ} {y : Fin k → ℝ}
-    (hX : RootRate μ fun n ω => X n ω - x) (hY : ∀ u, RootRate μ fun n ω => Y u n ω - y u) :
-    RootRate μ fun n ω => (X n ω - ∑ u, Y u n ω) - (x - ∑ u, y u) := by
+    (hX : RootRate I μ fun n ω => X n ω - x) (hY : ∀ u, RootRate I μ fun n ω => Y u n ω - y u) :
+    RootRate I μ fun n ω => (X n ω - ∑ u, Y u n ω) - (x - ∑ u, y u) := by
   -- Put the leading mean and each correction in a single finite family of errors.
   let e : Fin (k + 1) → (∀ n, Ω n → ℝ) :=
     Fin.cons (fun n ω => X n ω - x) (fun u n ω => Y u n ω - y u)
-  have he (j : Fin (k + 1)) : RootRate μ (e j) := by
+  have he (j : Fin (k + 1)) : RootRate I μ (e j) := by
     refine Fin.cases ?_ (fun u => ?_) j
     · simpa only [e, Fin.cons_zero] using hX
     · simpa only [e, Fin.cons_succ] using hY u
   refine rootRate_of_polynomial_bound (bad := fun _ => ∅) (C := 1) (q := 0)
-    (Rate.rateIdeal_summableRate.measure_zero fun _ => measure_empty) (orderZero_of_rootRate hX) he ?_
+    (I.of_eq_zero fun _ => measure_empty) (orderZero_of_rootRate hX) he ?_
   intro n _ ω _
   simp only [pow_zero, one_mul, Fin.sum_univ_succ, e, Fin.cons_zero, Fin.cons_succ]
   calc
@@ -414,8 +406,8 @@ private theorem rootRate_sub_sum_error {Ω : ℕ → Type*} [∀ n, MeasurableSp
 
 /-- P74 (4)–(7), the projected innovation and the transpose correction in empirical row coordinates. -/
 theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
-    (ih : parameterRate mat tr σ φ K k) (hc : ∀ t, newSlotRate mat tr σ φ K k t 0) :
-    ∀ t q, q = 1 ∨ q = 2 → newSlotRate mat tr σ φ K k t q := by
+    (ih : parameterRate mat tr σ φ I K k) (hc : ∀ t, newSlotRate mat tr σ φ I K k t 0) :
+    ∀ t q, q = 1 ∨ q = 2 → newSlotRate mat tr σ φ I K k t q := by
   let μ := fun n => Limits.weightLaw n (k + 1)
   let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ Outer.psi0 K k E
   let θs := GenX.thetaStarG mat tr σ φ Outer.psi0 K k
@@ -423,7 +415,7 @@ theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
   have hS := GenX.locPL_stGM mat tr σ φ hφ k θs
   have hdir (u : ℕ) : LocPL (dir u) θs := locPL_sg hS 1 u
   rintro t q (rfl | rfl)
-  · change RootRate μ fun n E => (if cls mat tr t = oppClass mat tr k then
+  · change RootRate I μ fun n E => (if cls mat tr t = oppClass mat tr k then
       (∑ i, dir t (θ n (initCol E)) (Fin.init (E i)) * E i (Fin.last k)) / n else 0) - 0
     by_cases ht : cls mat tr t = oppClass mat tr k
     · -- The old direction ignores the last coordinate, so its innovation product has mean zero.
@@ -435,7 +427,7 @@ theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
         (hp.mul (LocPL.of_pl (pseudoLipschitz_coord (Fin.last k)))) hθ
       rw [integral_init_mul_last (hdir t).continuous_at₀] at h
       simpa only [if_pos ht] using h
-    · simpa only [if_neg ht, sub_self] using rootRate_zero μ
+    · simpa only [if_neg ht, sub_self] using rootRate_zero I μ
   · let row (p : GenX.ParG k) (e : Fin k → ℝ) :=
       GenX.aRow mat tr p (GenX.stG mat tr σ φ k p e) (eg e) t
     let F (p : GenX.ParG k) (e : Fin k → ℝ) :=
@@ -451,13 +443,13 @@ theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
     let Y (u : Fin k) (n : ℕ) (E : Rows n (k + 1)) :=
       if cls mat tr u = cls mat tr k then L u n E * emp (G u) n E else 0
     let y (u : Fin k) := if cls mat tr u = cls mat tr k then l u * pop (G u) else 0
-    change RootRate μ fun n E =>
+    change RootRate I μ fun n E =>
       (if cls mat tr t = oppClass mat tr k then emp F n E - ∑ u, Y u n E else 0) -
       (if cls mat tr t = oppClass mat tr k then pop F - ∑ u, y u else 0)
     by_cases ht : cls mat tr t = oppClass mat tr k
     · -- Apply the parameter LLN on the prefix and pull its tail bound back to the full array.
       have avg (f : GenX.ParG k → (Fin k → ℝ) → ℝ) (hf : LocPL f θs) :
-          RootRate μ fun n E => emp f n E - pop f :=
+          RootRate I μ fun n E => emp f n E - pop f :=
         rootRate_initCol (X := fun n E => (∑ i, f (θ n E) (E i)) / n - pop f)
           (locPL_mean_rootRate (θ := θ) hf ih)
       have hrow : LocPL row θs :=
@@ -471,14 +463,14 @@ theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
       · simp only [Y, y, if_pos hu]
         exact rootRate_mul_error (X := L u) (x := l u) (Y := emp (G u)) (y := pop (G u))
           (hc u.castSucc) (avg (G u) (hrow.mul (hdir u)))
-      · simpa only [Y, y, if_neg hu, sub_self] using rootRate_zero μ
-    · simpa only [if_neg ht, sub_self] using rootRate_zero μ
+      · simpa only [Y, y, if_neg hu, sub_self] using rootRate_zero I μ
+    · simpa only [if_neg ht, sub_self] using rootRate_zero I μ
 
 private theorem rootRate_inv_pivot {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} {P : ∀ n, Ω n → ℝ} {p : ℝ} (hp : 0 ≤ p)
-    (hP : RootRate μ fun n ω => P n ω - p)
+    (hP : RootRate I μ fun n ω => P n ω - p)
     (hz : p = 0 → ∀ n, μ n {ω | P n ω ≠ 0} = 0) :
-    RootRate μ fun n ω => (P n ω)⁻¹ - p⁻¹ := by
+    RootRate I μ fun n ω => (P n ω)⁻¹ - p⁻¹ := by
   intro ε hε δ hδ
   let w (m : ℕ) := ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε)
   have hw (m : ℕ) : 0 < δ * w m := by
@@ -486,20 +478,18 @@ private theorem rootRate_inv_pivot {Ω : ℕ → Type*} [∀ n, MeasurableSpace 
     positivity
   rcases hp.eq_or_lt with h0 | hpos
   · -- A zero limiting reciprocal is exact outside a null event at each width.
-    apply Rate.rateIdeal_summableRate.measure_zero (μ := fun m => μ (m + 1))
-    intro m
-    refine measure_mono_null ?_ (hz h0.symm (m + 1))
+    refine I.of_eq_zero fun m => measure_mono_null ?_ (hz h0.symm (m + 1))
     intro ω hω hzero
     change δ * w m ≤ |(P (m + 1) ω)⁻¹ - p⁻¹| at hω
     rw [hzero, ← h0, sub_self, abs_zero] at hω
     exact (not_le.mpr (hw m)) hω
   · -- The half-pivot tail uses the exponent zero in the root-rate hypothesis.
-    have hhalf : Rate.SummableRate fun m => μ (m + 1) {ω | p / 2 ≤ |P (m + 1) ω - p|} := by
+    have hhalf : I.rate fun m => μ (m + 1) {ω | p / 2 ≤ |P (m + 1) ω - p|} := by
       simpa only [neg_add_cancel, Real.rpow_zero, mul_one] using
         hP (1 / 2) (by norm_num) (p / 2) (half_pos hpos)
     have hsmall := hP ε hε (δ * p ^ 2 / 2) (by positivity)
-    refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
-      (Rate.rateIdeal_summableRate.add hhalf hsmall)
+    refine I.mono (fun m => ?_)
+      (I.add hhalf hsmall)
     -- A reciprocal tail forces either a half-pivot error or a scaled moving-threshold error.
     refine (measure_mono (t := {ω | p / 2 ≤ |P (m + 1) ω - p|} ∪
       {ω | (δ * p ^ 2 / 2) * w m ≤ |P (m + 1) ω - p|}) ?_).trans (measure_union_le _ _)
@@ -515,19 +505,19 @@ private theorem rootRate_inv_pivot {Ω : ℕ → Type*} [∀ n, MeasurableSpace 
 private theorem rootRate_growP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} {k : ℕ} {θ : ∀ n, Ω n → GenX.ParG k} {θs : GenX.ParG k}
     {r : ∀ n, Ω n → Fin (k + 1) → Fin 5 → ℝ} {rs : Fin (k + 1) → Fin 5 → ℝ}
-    (hold : RootRate μ fun n ω => ‖θ n ω - θs‖)
-    (hrow : ∀ t q, RootRate μ fun n ω => r n ω t q - rs t q) :
-    RootRate μ fun n ω => ‖GenX.growP (θ n ω) (r n ω) - GenX.growP θs rs‖ := by
+    (hold : RootRate I μ fun n ω => ‖θ n ω - θs‖)
+    (hrow : ∀ t q, RootRate I μ fun n ω => r n ω t q - rs t q) :
+    RootRate I μ fun n ω => ‖GenX.growP (θ n ω) (r n ω) - GenX.growP θs rs‖ := by
   classical
   intro ε hε δ hδ
   let d (m : ℕ) := δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε)
   let A (m : ℕ) : Set (Ω (m + 1)) := {ω | d m ≤ |‖θ (m + 1) ω - θs‖|}
   let B (i : Fin (k + 1) × Fin 5) (m : ℕ) : Set (Ω (m + 1)) :=
     {ω | d m ≤ |r (m + 1) ω i.1 i.2 - rs i.1 i.2|}
-  have hsum := Rate.rateIdeal_summableRate.finset_sum
+  have hsum := I.finset_sum
     (a := fun i m => μ (m + 1) (B i m)) Finset.univ (fun i _ => hrow i.1 i.2 ε hε δ hδ)
-  refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
-    (Rate.rateIdeal_summableRate.add (hold ε hε δ hδ) hsum)
+  refine I.mono (fun m => ?_)
+    (I.add (hold ε hε δ hδ) hsum)
   -- The padded entries agree, so only the old norm and the new slots contribute.
   refine (measure_mono (t := A m ∪ ⋃ i, B i m) ?_).trans
     ((measure_union_le _ _).trans (add_le_add le_rfl (measure_iUnion_fintype_le _ _)))
@@ -544,10 +534,10 @@ private theorem rootRate_growP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω 
 
 /-- P74 (7)–(8), append the parameter row including the reciprocal on reused pivots. -/
 theorem momentFree_parameters_succ (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ)
-    {K k : ℕ} (hk : k < K) (ih : parameterRate mat tr σ φ K k)
-    (hc : ∀ t, newSlotRate mat tr σ φ K k t 0)
-    (ho : ∀ t q, q = 1 ∨ q = 2 → newSlotRate mat tr σ φ K k t q) :
-    parameterRate mat tr σ φ K (k + 1) := by
+    {K k : ℕ} (hk : k < K) (ih : parameterRate mat tr σ φ I K k)
+    (hc : ∀ t, newSlotRate mat tr σ φ I K k t 0)
+    (ho : ∀ t q, q = 1 ∨ q = 2 → newSlotRate mat tr σ φ I K k t q) :
+    parameterRate mat tr σ φ I K (k + 1) := by
   let θs := GenX.thetaStarG mat tr σ φ Outer.psi0 K k
   let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ Outer.psi0 K k E
   let p := cholRec (cls mat tr) (GenX.gramG mat tr σ φ k θs) k k
@@ -557,7 +547,7 @@ theorem momentFree_parameters_succ (hφ : GenX.JointPL φ) (hm : GenX.MomentFree
     dsimp only [p]
     rw [cholRec_diag]
     exact Real.sqrt_nonneg _
-  have hinv : RootRate (fun n => Limits.weightLaw n (k + 1)) (fun n E => (P n E)⁻¹ - p⁻¹) :=
+  have hinv : RootRate I (fun n => Limits.weightLaw n (k + 1)) (fun n E => (P n E)⁻¹ - p⁻¹) :=
     rootRate_inv_pivot (P := P) hp (hc (Fin.last k))
       (fun h0 n => momentFree_rowPivot_null mat tr σ φ hφ hm hk le_rfl h0 n)
   -- Carry the old array through the innovation marginal and append all five slots.
@@ -571,28 +561,28 @@ theorem momentFree_parameters_succ (hφ : GenX.JointPL φ) (hm : GenX.MomentFree
   · exact hc t
   · exact ho t 1 (Or.inl rfl)
   · exact ho t 2 (Or.inr rfl)
-  · change RootRate _ (fun n E =>
+  · change RootRate I _ (fun n E =>
       (if (t : ℕ) = k ∧ usedLater mat K k then (P n E)⁻¹ else 0) -
       (if (t : ℕ) = k ∧ usedLater mat K k then p⁻¹ else 0))
     by_cases hu : (t : ℕ) = k ∧ usedLater mat K k
     · simpa only [if_pos hu] using hinv
-    · simpa only [if_neg hu, sub_self] using rootRate_zero (fun n => Limits.weightLaw n (k + 1))
+    · simpa only [if_neg hu, sub_self] using rootRate_zero I (fun n => Limits.weightLaw n (k + 1))
   · -- The moment slot averages the identically zero readout.
-    change RootRate (fun n => Limits.weightLaw n (k + 1)) (fun n _ =>
+    change RootRate I (fun n => Limits.weightLaw n (k + 1)) (fun n _ =>
       (if (t : ℕ) = k then (∑ _i : Fin n, (0 : ℝ)) / n else 0) -
       (if (t : ℕ) = k then (∫ _x : Fin k → ℝ, (0 : ℝ) ∂(stdPi k)) else 0))
     simpa only [Finset.sum_const_zero, zero_div, integral_zero, sub_self] using
-      rootRate_zero (fun n => Limits.weightLaw n (k + 1))
+      rootRate_zero I (fun n => Limits.weightLaw n (k + 1))
 
 /-- P74 §4, empirical parameters and their deterministic counterparts on the same innovations. -/
 theorem momentFree_parameters_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ) (K : ℕ) :
-    ∀ k, k ≤ K → parameterRate mat tr σ φ K k := by
+    ∀ k, k ≤ K → parameterRate mat tr σ φ I K k := by
   intro k
   induction k with
   | zero =>
     intro hk
     simpa only [parameterRate, GenX.thetaHatG, GenX.thetaStarG, sub_self, norm_zero] using
-      (rootRate_zero (fun n => Limits.weightLaw n 0))
+      (rootRate_zero I (fun n => Limits.weightLaw n 0))
   | succ k ih =>
     intro hk
     have h := ih (Nat.le_of_succ_le hk)
@@ -602,8 +592,8 @@ theorem momentFree_parameters_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree
 
 /-- P74 §4.5, the empirical and limiting row maps use the very same Gaussian row. -/
 theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
-    (hθ : parameterRate mat tr σ φ K K) :
-    TraceRate (fun n => Limits.weightLaw n K)
+    (hθ : parameterRate mat tr σ φ I K K) :
+    TraceRate I (fun n => Limits.weightLaw n K)
       (fun _ E => GenX.resGen mat tr (GenX.xM σ φ Outer.psi0) K E)
       (fun _ E i => GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ Outer.psi0 K K) (E i)) := by
   classical
@@ -613,12 +603,12 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
   let Z := GenX.zG mat tr σ φ K
   let gap (n : ℕ) (E : Rows n K) := traceDistance
     (fun i => Z (θ n E) (E i)) (fun i => Z t (E i))
-  change RootRate (fun n => Limits.weightLaw n K) err at hθ
+  change RootRate I (fun n => Limits.weightLaw n K) err at hθ
   -- Each simulated column uses the same innovation as its limiting column.
   have hrow (n : ℕ) (E : Rows n K) : GenX.resGen mat tr (GenX.xM σ φ Outer.psi0) K E =
       fun i => Z (θ n E) (E i) := funext (GenX.resGenM_eq_rowmap mat tr σ φ Outer.psi0 K E)
   simp only [TraceRate, hrow]
-  change RootRate (fun n => Limits.weightLaw n K) gap
+  change RootRate I (fun n => Limits.weightLaw n K) gap
   choose L p hL hloc using fun c : Fin K => (GenX.locPL_stGM mat tr σ φ hφ K t c 0).abs
   let w (c : Fin K) (u : Fin K → ℝ) := (L c * 2 ^ p c) * (1 + ‖u‖) ^ (p c + 1)
   let W (u : Fin K → ℝ) := ∑ c, (w c u) ^ 2
@@ -633,10 +623,9 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
       w c u * w c u) (fun c _ => (hw c).mul (hw c))
   obtain ⟨_, _, hpl⟩ := hW.pl_at
   let weightBad (n : ℕ) := {E : Rows n K | 1 ≤ |avg n E - b|}
-  have hweight : Rate.SummableRate fun m => Limits.weightLaw (m + 1) K (weightBad (m + 1)) := by
-    exact ne_top_of_le_ne_top (Rate.lln_rows_I Rate.rateIdeal_summableRate hpl 1 one_pos)
-      (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective
-        (fun n => Limits.weightLaw n K (weightBad n)))
+  have hweight : I.rate fun m => Limits.weightLaw (m + 1) K (weightBad (m + 1)) := by
+    simpa only [neg_add_cancel, Real.rpow_zero, one_mul] using
+      gaussian_mean_rootRate_of_growth (I := I) hpl.continuous hpl.growth (1 / 2) (by norm_num) 1 one_pos
   let C := Real.sqrt (|b| + 1)
   have hC : 0 < C := Real.sqrt_pos.2 (by positivity)
   have bound (n : ℕ) (E : Rows n K) (he : err n E < 1) (hb : E ∉ weightBad n) :
@@ -682,14 +671,14 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
   -- Pay separately for leaving the local ball and for the Gaussian weight exceeding its bound.
   intro ε hε δ hδ
   let ballBad (n : ℕ) := {E : Rows n K | 1 ≤ err n E}
-  have hball : Rate.SummableRate fun m => Limits.weightLaw (m + 1) K (ballBad (m + 1)) := by
+  have hball : I.rate fun m => Limits.weightLaw (m + 1) K (ballBad (m + 1)) := by
     simpa only [ballBad, err, neg_add_cancel, Real.rpow_zero, one_mul,
       abs_of_nonneg (norm_nonneg _)] using hθ (1 / 2) (by norm_num) 1 one_pos
   let tail (n : ℕ) := {E : Rows n K | δ / C * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |err n E|}
-  have htail : Rate.SummableRate fun m => Limits.weightLaw (m + 1) K (tail (m + 1)) :=
+  have htail : I.rate fun m => Limits.weightLaw (m + 1) K (tail (m + 1)) :=
     hθ ε hε (δ / C) (div_pos hδ hC)
-  refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
-    (Rate.rateIdeal_summableRate.add (Rate.rateIdeal_summableRate.add hball hweight) htail)
+  refine I.mono (fun m => ?_)
+    (I.add (I.add hball hweight) htail)
   -- Split off the tail, then bound the union of the ball and weight events.
   refine (measure_mono (t := ballBad (m + 1) ∪ weightBad (m + 1) ∪ tail (m + 1)) ?_).trans
     ((measure_union_le _ _).trans
@@ -711,7 +700,7 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
 
 /-- P74 Prop 5.2 and Lem 4.3 give the shadow coupling for TP4b Thm 4.7.2 (`thm:scalarless_vMT`). -/
 theorem momentFree_resampled_trace_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ) (K : ℕ) :
-    TraceRate (fun n => Limits.weightLaw n K)
+    TraceRate I (fun n => Limits.weightLaw n K)
       (fun _ E => GenX.resGen mat tr (GenX.xM σ φ Outer.psi0) K E)
       (fun _ E i => GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ Outer.psi0 K K) (E i)) :=
   resampled_trace_of_parameterRate mat tr σ φ hφ K

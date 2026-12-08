@@ -320,9 +320,9 @@ NEXORT_COPY_PRODUCT_DIVERGES = Claim(
 """,
 )
 
-_RATE_LAWS = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+_RATE_LAWS = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {I : Programs.OuterRate.TailIdeal}
     {μ : ∀ n, Measure (Programs.OuterRate.VectorInput M V d n)},
-    (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →"""
+    (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate I μ (fun _ x => ‖x.2‖) →"""
 
 _RATE_SPACE = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
     {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
@@ -333,21 +333,24 @@ _RATE_SPACE = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
 _RATE_PROGRAM = ("Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any "
                  "order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] "
                  "centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. ")
+_TAIL_IDEAL = ("I is any tail ideal (`TailIdeal`): a class of tail-probability sequences closed under domination and "
+               "sums that contains C/(n+1)^order, e.g. summable sequences (complete convergence) or O(n^-s) for any s. "
+               "The rate in I means: for every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) at "
+               "positive widths form a sequence in I. ")
 _RATE_TEST = "∀ (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PLn f L p →"
 
 NEXORT_SCALAR_RATE = Claim(
     name="nexort_scalar_rate",
     used_by="No rule consumes this claim",
-    statement=(_RATE_PROGRAM +
-               "If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then each jointly PL "
+    statement=(_RATE_PROGRAM + _TAIL_IDEAL +
+               "If the initial scalar norm has the Õ(n^-1/2) rate in I around zero, then each jointly PL "
                "average of the scalars and executed rows has that rate around its frozen ket expectation. "
-               "For every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) sum to a finite "
-               "value over positive widths. The scalars may depend on the matrices."),
+               "The scalars may depend on the matrices."),
     terms=(),
     lean_identity=f"""
 {_RATE_LAWS}
     {_RATE_TEST}
-    Programs.OuterRate.RootRate μ fun n x =>
+    Programs.OuterRate.RootRate I μ fun n x =>
       P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0
 """,
 )
@@ -355,18 +358,18 @@ NEXORT_SCALAR_RATE = Claim(
 NEXORT_VECTOR_RATE = Claim(
     name="nexort_vector_rate",
     used_by="No rule consumes this claim",
-    statement=(_RATE_PROGRAM +
-               "If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then at each width the "
+    statement=(_RATE_PROGRAM + _TAIL_IDEAL +
+               "If the initial scalar norm has the Õ(n^-1/2) rate in I around zero, then at each width the "
                "executed trace of any fixed prefix couples to n iid rows with the joint ket law of its G-vars "
-               "and registers. The Frobenius distance divided by √n has the same complete rate across widths. "
+               "and registers. The Frobenius distance divided by √n has the same rate in I across widths. "
                "This is the Gaussian vector comparison of TP4b Thm 4.7.2 and Lemma 4.8.2."),
     terms=(),
     lean_identity=f"""
 {_RATE_LAWS}
     ∀ K : ℕ, ∃ π : ∀ n, Measure (Programs.OuterRate.Rows n (K + K) × Programs.OuterRate.Rows n (K + K)),
       (∀ n, (π n).map Prod.fst = (μ n).map (fun x => P.rows K x.2 x.1)) ∧
-      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
-      Programs.OuterRate.RootRate π (fun _ v => Programs.OuterRate.traceDistance v.1 v.2)
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded 0 K) ∧
+      Programs.OuterRate.RootRate I π (fun _ v => Programs.OuterRate.traceDistance v.1 v.2)
 """,
 )
 
@@ -401,7 +404,7 @@ NEXORT_VECTOR_RATE_AS = Claim(
     lean_identity=f"""
 {_RATE_SPACE}
     ∀ K : ℕ, ∃ Q : Measure (Ω × (∀ n, Programs.OuterRate.Rows n (K + K))), Q.map Prod.fst = ρ ∧
-      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
+      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded 0 K) ∧
       Programs.OuterRate.ASRootRate Q
         (fun n z => Programs.OuterRate.traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n))
 """,
@@ -417,10 +420,10 @@ NEXORT_SCALAR_RATE_WITNESS = Claim(
     ),
     terms=(),
     lean_identity="""
-Programs.OuterRate.RootRate Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
+Programs.OuterRate.RootRate .summable Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
   (∀ n : ℕ, 0 < n → (Programs.OuterRate.gaussianMeanLaw n).map
     (fun x => Real.sqrt n * Programs.OuterRate.gaussianMean n x) = ProbabilityTheory.gaussianReal 0 1) ∧
-  ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder Programs.OuterRate.gaussianMeanLaw
+  ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder .summable Programs.OuterRate.gaussianMeanLaw
     (-(1 / 2 : ℝ) - η) Programs.OuterRate.gaussianMean
 """,
 )
@@ -599,8 +602,8 @@ NONGAUSSIAN_SCALAR_RATE = Claim(
     lean_identity=f"""
 {_NG_SCALAR} {_WIDTH_SPACES},
     {_SMOOTH_READOUT} → {_NG_WIDTH_LAW} →
-    Programs.OuterRate.RootRate μ (fun n ω => ‖θ n ω - c₀‖) →
-    Programs.OuterRate.RootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
+    Programs.OuterRate.RootRate .summable μ (fun n ω => ‖θ n ω - c₀‖) →
+    Programs.OuterRate.RootRate .summable μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
 """,
 )
 
@@ -740,7 +743,7 @@ COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE = Claim(
     lean_identity="""
 ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     [∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ),
-    Programs.OuterRate.CompleteOrder μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
+    Programs.OuterRate.CompleteOrder .summable μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
       (∀ n, 0 < u n) ∧ (∀ ε : ℝ, 0 < ε →
         Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε) * u n) atTop (𝓝 0)) ∧
       (∀ n, MeasurableSet (B n)) ∧ Rate.SummableRate (fun n => μ n (B n)) ∧

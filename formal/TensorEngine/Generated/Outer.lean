@@ -153,26 +153,26 @@ def nexort_copy_product_diverges_identity : Prop :=
   ∀ᵐ ω ∂(Measure.infinitePi fun _ : ℕ => Programs.OuterAS.copyLaw), ¬ ∃ c : ℝ,
     Tendsto (fun n => Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n (ω n)) atTop (𝓝 c)
 
-/-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then each jointly PL average of the scalars and executed rows has that rate around its frozen ket expectation. For every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) sum to a finite value over positive widths. The scalars may depend on the matrices.
+/-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. I is any tail ideal (`TailIdeal`): a class of tail-probability sequences closed under domination and sums that contains C/(n+1)^order, e.g. summable sequences (complete convergence) or O(n^-s) for any s. The rate in I means: for every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) at positive widths form a sequence in I. If the initial scalar norm has the Õ(n^-1/2) rate in I around zero, then each jointly PL average of the scalars and executed rows has that rate around its frozen ket expectation. The scalars may depend on the matrices.
     Used by: No rule consumes this claim. -/
 def nexort_scalar_rate_identity : Prop :=
-  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {I : Programs.OuterRate.TailIdeal}
       {μ : ∀ n, Measure (Programs.OuterRate.VectorInput M V d n)},
-      (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →
+      (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate I μ (fun _ x => ‖x.2‖) →
       ∀ (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PLn f L p →
-      Programs.OuterRate.RootRate μ fun n x =>
+      Programs.OuterRate.RootRate I μ fun n x =>
         P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0
 
-/-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then at each width the executed trace of any fixed prefix couples to n iid rows with the joint ket law of its G-vars and registers. The Frobenius distance divided by √n has the same complete rate across widths. This is the Gaussian vector comparison of TP4b Thm 4.7.2 and Lemma 4.8.2.
+/-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. I is any tail ideal (`TailIdeal`): a class of tail-probability sequences closed under domination and sums that contains C/(n+1)^order, e.g. summable sequences (complete convergence) or O(n^-s) for any s. The rate in I means: for every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) at positive widths form a sequence in I. If the initial scalar norm has the Õ(n^-1/2) rate in I around zero, then at each width the executed trace of any fixed prefix couples to n iid rows with the joint ket law of its G-vars and registers. The Frobenius distance divided by √n has the same rate in I across widths. This is the Gaussian vector comparison of TP4b Thm 4.7.2 and Lemma 4.8.2.
     Used by: No rule consumes this claim. -/
 def nexort_vector_rate_identity : Prop :=
-  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {I : Programs.OuterRate.TailIdeal}
       {μ : ∀ n, Measure (Programs.OuterRate.VectorInput M V d n)},
-      (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →
+      (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate I μ (fun _ x => ‖x.2‖) →
       ∀ K : ℕ, ∃ π : ∀ n, Measure (Programs.OuterRate.Rows n (K + K) × Programs.OuterRate.Rows n (K + K)),
         (∀ n, (π n).map Prod.fst = (μ n).map (fun x => P.rows K x.2 x.1)) ∧
-        (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
-        Programs.OuterRate.RootRate π (fun _ v => Programs.OuterRate.traceDistance v.1 v.2)
+        (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded 0 K) ∧
+        Programs.OuterRate.RootRate I π (fun _ v => Programs.OuterRate.traceDistance v.1 v.2)
 
 /-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. On the given probability space, suppose the initial scalar norm is Õ(n^-1/2) almost surely in TP4b Def 1.2.5's sense. For each fixed prefix and jointly PL readout, n^(1/2−ε) times the difference between its executed average and frozen ket expectation tends to zero almost surely for every ε > 0. Widths may be dependent. This is the rate clause of Thm 2.6.10 for readouts with external scalars in Setup 2.6.3.
     Used by: No rule consumes this claim. -/
@@ -195,17 +195,17 @@ def nexort_vector_rate_as_identity : Prop :=
       (∀ n, (ρ.map (X n)).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) →
       Programs.OuterRate.ASRootRate ρ (fun n ω => ‖(X n ω).2‖) →
       ∀ K : ℕ, ∃ Q : Measure (Ω × (∀ n, Programs.OuterRate.Rows n (K + K))), Q.map Prod.fst = ρ ∧
-        (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
+        (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded 0 K) ∧
         Programs.OuterRate.ASRootRate Q
           (fun n z => Programs.OuterRate.traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n))
 
 /-- Avg of one initial vector with iid standard Gaussian entries satisfies the complete Õ(n^-1/2) rate around zero. At every positive width n, √n times this same executed average has law N(0, 1). For every η > 0 the complete order −1/2−η fails.
     Used by: No rule consumes this claim. -/
 def nexort_scalar_rate_witness_identity : Prop :=
-  Programs.OuterRate.RootRate Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
+  Programs.OuterRate.RootRate .summable Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
     (∀ n : ℕ, 0 < n → (Programs.OuterRate.gaussianMeanLaw n).map
       (fun x => Real.sqrt n * Programs.OuterRate.gaussianMean n x) = ProbabilityTheory.gaussianReal 0 1) ∧
-    ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder Programs.OuterRate.gaussianMeanLaw
+    ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder .summable Programs.OuterRate.gaussianMeanLaw
       (-(1 / 2 : ℝ) - η) Programs.OuterRate.gaussianMean
 
 /-- The order-one register averages a supplied Gaussian vector and adds (1+U)/√n, with one shared uniform U on [0,1]. It feeds a MatMul. The scalar input norm and the executed register average centred at its frozen ket expectation both have the a.s. Õ(n^-1/2) rate on the original space.
@@ -285,8 +285,8 @@ def nongaussian_scalar_rate_identity : Prop :=
       [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n}
       {θ : ∀ n, Ω n → Fin d → ℝ},
       Programs.OuterNG.SmoothPrefix P.encoded K → Programs.Univ.PolySmooth f → (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterNG.drawLaw E V n)) →
-      Programs.OuterRate.RootRate μ (fun n ω => ‖θ n ω - c₀‖) →
-      Programs.OuterRate.RootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
+      Programs.OuterRate.RootRate .summable μ (fun n ω => ‖θ n ω - c₀‖) →
+      Programs.OuterRate.RootRate .summable μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
 
 /-- With independent sign entries B, let g = B1/√n and c = Avg(1 + g²), whose limit is 2. Reuse B to compute h = s B((1+c)1)/√n. Its ket coordinate is 3|s|ξ for standard normal ξ (|s|ξ with the feedback removed). On the product space Avg(h²) converges to 9s² a.s. and in every finite real L^p, p ≥ 1.
     Used by: No rule consumes this claim. -/
@@ -372,7 +372,7 @@ def nongaussian_empirical_ae_identity : Prop :=
 def complete_order_iff_subpower_envelope_identity : Prop :=
   ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
       [∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ),
-      Programs.OuterRate.CompleteOrder μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
+      Programs.OuterRate.CompleteOrder .summable μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
         (∀ n, 0 < u n) ∧ (∀ ε : ℝ, 0 < ε →
           Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε) * u n) atTop (𝓝 0)) ∧
         (∀ n, MeasurableSet (B n)) ∧ Rate.SummableRate (fun n => μ n (B n)) ∧

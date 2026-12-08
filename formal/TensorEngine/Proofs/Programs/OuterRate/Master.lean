@@ -10,18 +10,18 @@ namespace TensorEngine.Programs.OuterRate
 open OuterAS
 
 variable {M d : ℕ} (P : ScalarProgram M d) {μ : ∀ n, Measure (Input M d n)}
-    [∀ n, IsProbabilityMeasure (μ n)] {K : ℕ}
+    [∀ n, IsProbabilityMeasure (μ n)] {K : ℕ} {I : TailIdeal}
 
-/-- The joint law of all vector kets, including the registers, for a single row. -/
-def ketLaw (K : ℕ) : Measure (Fin (K + K) → ℝ) :=
-  (stdPi K).map (P.ketRow 0 K K)
+/-- The joint law of all vector kets at the scalars c, including the registers, for a single row. -/
+def ketLaw (c : Fin d → ℝ) (K : ℕ) : Measure (Fin (K + K) → ℝ) :=
+  (stdPi K).map (P.ketRow c K K)
 
 theorem rootRate_map_iff {A B : ℕ → Type*}
     [∀ n, MeasurableSpace (A n)] [∀ n, MeasurableSpace (B n)]
     {ρ : ∀ n, Measure (A n)} {ν : ∀ n, Measure (B n)}
     (F : ∀ n, A n → B n) (hF : ∀ n, Measurable (F n)) (hν : ∀ n, (ρ n).map (F n) = ν n)
     {X : ∀ n, B n → ℝ} (hX : ∀ n, Measurable (X n)) :
-    RootRate ν X ↔ RootRate ρ (fun n a => X n (F n a)) := by
+    RootRate I ν X ↔ RootRate I ρ (fun n a => X n (F n a)) := by
   -- Every moving-threshold event has the same probability as its preimage.
   have htail (n : ℕ) (t : ℝ) :
       ν n {b | t ≤ |X n b|} = ρ n {a | t ≤ |X n (F n a)|} := by
@@ -34,11 +34,11 @@ private theorem ketRow_coordPL : Outer.CoordPL (P.ketRow 0 K K) :=
 
 /-- Mapping the common driver to its ket rows gives the product of the one-row joint laws. -/
 theorem ket_coupling_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
-    (hc : DriverCoupling μ γ) (hx : ExecutedApprox P γ (k := K) le_rfl) :
+    (hc : DriverCoupling μ γ) (hx : ExecutedApprox P I γ (k := K) le_rfl) :
     ∃ π : ∀ n, Measure (Rows n (K + K) × Rows n (K + K)),
       (∀ n, (π n).map Prod.fst = (μ n).map (inputRows P K n)) ∧
-      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P K) ∧
-      RootRate π (fun _ v => traceDistance v.1 v.2) := by
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P 0 K) ∧
+      RootRate I π (fun _ v => traceDistance v.1 v.2) := by
   let rows := fun n (E : Rows n K) (i : Fin n) => P.ketRow 0 K K (E i)
   have hk : Measurable (P.ketRow 0 K K) := (ketRow_coordPL P).continuous.measurable
   have hrows (n : ℕ) : Measurable (rows n) :=
@@ -74,20 +74,20 @@ theorem ket_coupling_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
     exact (rootRate_map_iff (ρ := γ) pair hp (fun _ => rfl) hd).2 hx
 
 /-- P74 Thm 1.2 (V), complete dequivalence in TP4b Rem 2.6.11 [TP4b:1241-1246] and Lem 4.8.2 (`lem:otimes_tp_comparison`). -/
-theorem encoded_vector_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x => ‖x.2‖) (K : ℕ) :
+theorem encoded_vector_rate (hμ : GaussianInputs μ) (hi : RootRate I μ fun _ x => ‖x.2‖) (K : ℕ) :
     ∃ π : ∀ n, Measure (Rows n (K + K) × Rows n (K + K)),
       (∀ n, (π n).map Prod.fst = (μ n).map (inputRows P K n)) ∧
-      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P K) ∧
-      RootRate π (fun _ v => traceDistance v.1 v.2) := by
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P 0 K) ∧
+      RootRate I π (fun _ v => traceDistance v.1 v.2) := by
   obtain ⟨γ, hc, hx⟩ := executed_driver_rate P hμ hi K
   exact ket_coupling_of_driver P hc hx
 
 /-- P74 §5 (12), Avg contributes a centered iid fluctuation in addition to the row error. -/
 theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
-    (hc : DriverCoupling μ γ) (hx : ExecutedApprox P γ (k := K) le_rfl)
-    (hi : RootRate μ fun _ x => ‖x.2‖) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
+    (hc : DriverCoupling μ γ) (hx : ExecutedApprox P I γ (k := K) le_rfl)
+    (hi : RootRate I μ fun _ x => ‖x.2‖) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
     {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
-    RootRate μ fun n x => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0 := by
+    RootRate I μ fun n x => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0 := by
   -- Avg is a one-slot outer kernel reading the summed row and ignoring the anchor.
   let A : ((Fin d → ℝ) × ((Fin (K + K) → ℝ) × Rows 1 (K + K))) →+
       ((Fin d → ℝ) × (Fin (K + K) → ℝ)) :=
@@ -99,7 +99,7 @@ theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
     exact max_le (norm_fst_le z)
       ((norm_le_pi_norm z.2.2 0).trans ((norm_snd_le z.2).trans (norm_snd_le z)))
   let input := fun n (v : CoupledInput M d K n) => v.1
-  have ht : RootRate γ (fun _ v => ‖v.1.2‖) :=
+  have ht : RootRate I γ (fun _ v => ‖v.1.2‖) :=
     (rootRate_map_iff input (fun _ => measurable_fst) hc.input
       (X := fun _ x => ‖x.2‖) (fun _ => measurable_snd.norm)).1 hi
   -- The Gaussian driver marginal gives the coupling total mass one.
@@ -119,7 +119,7 @@ theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
   let center := ∫ ξ, f (0, P.ketRow 0 K K ξ) ∂(stdPi K)
   have hlim : Outer.vlim (P.ketRow 0 K K) 1 (fun w => f (0, w 0)) = center := by
     simp only [Outer.vlim, Fin.cons_zero, center]
-  change RootRate γ (fun n v => Real.sqrt (Stab.ms (n := n) (fun _ =>
+  change RootRate I γ (fun n v => Real.sqrt (Stab.ms (n := n) (fun _ =>
     Outer.vstat (fun w : Rows 1 (K + K) => f (v.1.2, w 0)) (inputRows P K n v.1) -
       Outer.vlim (P.ketRow 0 K K) 1 (fun w => f (0, w 0))))) at hr
   simp only [havg, hlim] at hr
@@ -138,9 +138,9 @@ theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
   simpa only [hms, Real.sqrt_sq_eq_abs, abs_abs, input] using hr ε hε δ hδ
 
 /-- P74 Thm 1.2 (S), the complete-rate form of TP4b Thm 2.6.10 [TP4b:1219-1239] for Gaussian initialization. -/
-theorem encoded_scalar_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x => ‖x.2‖)
+theorem encoded_scalar_rate (hμ : GaussianInputs μ) (hi : RootRate I μ fun _ x => ‖x.2‖)
     (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
-    RootRate μ fun n x => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0 := by
+    RootRate I μ fun n x => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0 := by
   obtain ⟨γ, hc, hx⟩ := executed_driver_rate P hμ hi K
   exact readout_rate_of_driver P hc hx hi hf
 
@@ -166,7 +166,7 @@ theorem encoded_scalar_rate_as (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) �
 /-- TP4b Rem 2.6.11 and P74 §8, with the entire original sample retained on the extension. -/
 theorem encoded_vector_rate_as (K : ℕ) :
     ∃ Q : Measure (Ω × (∀ n, Rows n (K + K))), Q.map Prod.fst = ρ ∧
-      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => ketLaw P K) ∧
+      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => ketLaw P 0 K) ∧
       ASRootRate Q (fun n z => traceDistance (inputRows P K n (X n z.1)) (z.2 n)) := by
   obtain ⟨Y, hY, hG, hI, he⟩ := complete_input_modification X hm hμ hi
   obtain ⟨π, hfst, hsnd, hd⟩ := encoded_vector_rate P hG hI K
