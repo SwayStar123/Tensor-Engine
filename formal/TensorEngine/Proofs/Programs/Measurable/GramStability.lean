@@ -13,19 +13,11 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-/-- Basis vectors of an orthonormal basis of `EuclideanSpace ℝ (Fin l)` are orthonormal for `dotProduct`. -/
-private lemma orthonormal_dotProduct {l : ℕ} (b : OrthonormalBasis (Fin l) ℝ (EuclideanSpace ℝ (Fin l)))
-    (j k : Fin l) : WithLp.ofLp (b j) ⬝ᵥ WithLp.ofLp (b k) = if j = k then 1 else 0 := by
-  have h := orthonormal_iff_ite.1 b.orthonormal j k
-  simp only [PiLp.inner_apply, RCLike.inner_apply, conj_trivial] at h
-  rw [dotProduct]
-  exact (Finset.sum_congr rfl fun i _ => mul_comm (WithLp.ofLp (b j) i) (WithLp.ofLp (b k) i)).trans h
-
 /-- Expand a vector in `Fin l → ℝ` in an orthonormal basis of `EuclideanSpace ℝ (Fin l)`. -/
 private lemma sum_repr_ofLp {l : ℕ} (b : OrthonormalBasis (Fin l) ℝ (EuclideanSpace ℝ (Fin l)))
     (x : Fin l → ℝ) : x = ∑ j : Fin l, b.repr (WithLp.toLp 2 x) j • WithLp.ofLp (b j) := by
   have h := congrArg WithLp.ofLp (b.sum_repr (WithLp.toLp 2 x))
-  simp only [WithLp.ofLp_toLp, WithLp.ofLp_sum, WithLp.ofLp_smul] at h
+  simp only [WithLp.ofLp_sum, WithLp.ofLp_smul] at h
   exact h.symm
 
 /-- Dot product of two combinations of an orthonormal basis equals the dot product of their coordinates. -/
@@ -33,18 +25,10 @@ private lemma dotProduct_sum_orthonormal {l : ℕ} (b : OrthonormalBasis (Fin l)
     (u w : Fin l → ℝ) :
     (∑ j : Fin l, u j • WithLp.ofLp (b j)) ⬝ᵥ (∑ k : Fin l, w k • WithLp.ofLp (b k))
       = ∑ j : Fin l, u j * w j := by
-  simp only [dotProduct, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, Finset.sum_mul_sum]
-  rw [Finset.sum_comm]
-  calc ∑ j : Fin l, ∑ i : Fin l, ∑ k : Fin l, u j * WithLp.ofLp (b j) i * (w k * WithLp.ofLp (b k) i)
-      = ∑ j : Fin l, ∑ k : Fin l, u j * w k * (WithLp.ofLp (b j) ⬝ᵥ WithLp.ofLp (b k)) := by
-        refine Finset.sum_congr rfl fun j _ => ?_
-        rw [Finset.sum_comm]
-        refine Finset.sum_congr rfl fun k _ => ?_
-        simp only [dotProduct, Finset.mul_sum]
-        exact Finset.sum_congr rfl fun i _ => by ring
-    _ = ∑ j : Fin l, u j * w j := by
-        refine Finset.sum_congr rfl fun j _ => ?_
-        simp only [orthonormal_dotProduct, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
+  have h := b.orthonormal.inner_sum u w Finset.univ
+  simp only [EuclideanSpace.inner_eq_star_dotProduct, WithLp.ofLp_sum, WithLp.ofLp_smul, star_trivial,
+    conj_trivial] at h
+  rw [dotProduct_comm, h]
 
 /-- If every zero-eigenvalue eigenvector of Hermitian A lies in ker B, then ker A ≤ ker B. -/
 private lemma ker_le_of_zero_eigenvectors {l : ℕ} {A B : Matrix (Fin l) (Fin l) ℝ} (hH : A.IsHermitian)
@@ -92,27 +76,12 @@ private lemma gram_ker_eq_of_close {l : ℕ} {A : Matrix (Fin l) (Fin l) ℝ} (h
   set lam := hH.eigenvalues
   set e : Fin l → Fin l → ℝ := fun j => WithLp.ofLp (b j)
   have he : ∀ j, A *ᵥ e j = lam j • e j := fun j => hH.mulVec_eigenvectorBasis j
-  have hlam : ∀ j, 0 ≤ lam j := fun j => by
-    have h1 : 0 ≤ e j ⬝ᵥ (A *ᵥ e j) := by simpa using hA.dotProduct_mulVec_nonneg (e j)
-    have hjj : e j ⬝ᵥ e j = 1 := by simpa [e] using orthonormal_dotProduct b j j
-    rw [he j, dotProduct_smul, hjj, smul_eq_mul, mul_one] at h1
-    exact h1
-  have hpos_min : ∀ S : Finset (Fin l), ∃ μ : ℝ, 0 < μ ∧ ∀ j ∈ S, 0 < lam j → μ ≤ lam j := by
-    intro S
-    induction S using Finset.induction_on with
-    | empty => exact ⟨1, one_pos, by simp⟩
-    | insert a S _ ih =>
-      obtain ⟨μ, hμ, hle⟩ := ih
-      by_cases ha : 0 < lam a
-      · refine ⟨min μ (lam a), lt_min hμ ha, fun j hj hlamj => ?_⟩
-        rcases Finset.mem_insert.1 hj with rfl | hjS
-        · exact min_le_right _ _
-        · exact (min_le_left _ _).trans (hle j hjS hlamj)
-      · refine ⟨μ, hμ, fun j hj hlamj => ?_⟩
-        rcases Finset.mem_insert.1 hj with rfl | hjS
-        · exact absurd hlamj ha
-        · exact hle j hjS hlamj
-  obtain ⟨μ, hμ, hμle⟩ := hpos_min Finset.univ
+  have hlam : ∀ j, 0 ≤ lam j := hA.eigenvalues_nonneg
+  obtain ⟨μ, hμ, hμle⟩ : ∃ μ : ℝ, 0 < μ ∧ ∀ j, 0 < lam j → μ ≤ lam j := by
+    rcases (Finset.univ.filter fun j => 0 < lam j).eq_empty_or_nonempty with h | h
+    · exact ⟨1, one_pos, fun j hj => absurd hj (Finset.filter_eq_empty_iff.1 h (Finset.mem_univ j))⟩
+    · obtain ⟨j₀, hj₀, hmin⟩ := Finset.exists_min_image _ lam h
+      exact ⟨lam j₀, (Finset.mem_filter.1 hj₀).2, fun j hj => hmin j (by simpa using hj)⟩
   set δ : ℝ := μ / ((l : ℝ) + 1)
   have hδ : 0 < δ := div_pos hμ (by positivity)
   refine ⟨δ, hδ, fun B hker hclose => le_antisymm ?_ hker⟩
@@ -161,7 +130,7 @@ private lemma gram_ker_eq_of_close {l : ℕ} {A : Matrix (Fin l) (Fin l) ℝ} (h
     by_cases hj : lam j = 0
     · simp [d, hj]
     · have hpos : 0 < lam j := lt_of_le_of_ne (hlam j) (Ne.symm hj)
-      exact mul_le_mul_of_nonneg_right (hμle j (Finset.mem_univ j) hpos) (sq_nonneg _)
+      exact mul_le_mul_of_nonneg_right (hμle j hpos) (sq_nonneg _)
   have hdiff : v ⬝ᵥ (A *ᵥ v) = ∑ p : Fin l, ∑ q : Fin l, v p * ((A p q - B p q) * v q) := by
     have h0 : v ⬝ᵥ (B *ᵥ v) = 0 := by simp [dotProduct, hBv]
     have hsub : v ⬝ᵥ (A *ᵥ v) = v ⬝ᵥ (A *ᵥ v) - v ⬝ᵥ (B *ᵥ v) := by linarith
