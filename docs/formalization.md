@@ -601,6 +601,10 @@ Since done (`docs/done.md`):
   `lower_feasible`, `contains_sound` (`Proofs/Solver/FixedPoint.lean`); per certified derivation
   `Solver.<Name>.fixed_point_greatest` and `fixed_point_rejects_flipped`.
 
+- [x] P448 trained alignment (`docs/research/p448_trained_alignment/` §7; areas UpdateBounds, IntervalBounds,
+  NormChange, OrderAttainment, SoftmaxZero): Newton-Schulz peak, damped Adam history bound, T3 Lemma 0 with node and
+  DAG soundness, Lemma N and the either-input RMSNorm change, T2 Lemma 3, Prop 5, Thms 7-8, the depth read's zero.
+
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
   from the graph); a coherent linear use reads `linear_init_coherent` (x_j = c W_ij + z_j: E[y] = k c n s², exact second

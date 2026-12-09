@@ -1,7 +1,7 @@
 /- Proofs for `tensor_engine/claims/filter_states.py`: the stationary state of a fixed-memory EMA of the shipped
    `Ops.adamEma` recursion, and the executed Adam step's entrance and bias corrections at finite step. -/
 import TensorEngine.Generated.FilterStates
-import TensorEngine.OpsReal.Updates
+import TensorEngine.Proofs.UpdateBounds.AdamDamped
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 
 open Finset
@@ -123,11 +123,6 @@ theorem sde_fixed_stationary_state_identity_holds : sde_fixed_stationary_state_i
 
 section Entrance
 
-lemma emaWeights_nonneg {b : ℝ} (hb : 0 ≤ b) (hb1 : b < 1) {t : ℕ} (k : Fin t) : 0 ≤ Ops.emaWeights b t k := by
-  have : 0 < 1 - b ^ t := by linarith [pow_lt_one₀ hb hb1 (Fin.pos k).ne']
-  unfold Ops.emaWeights Ops.emaWeight
-  exact div_nonneg (mul_nonneg (by linarith) (pow_nonneg hb _)) this.le
-
 /-- The bias-corrected EMA of x is the weighted average of x over the steps (as in `Ops.adamUpdate_eq`). -/
 lemma ema_div_eq {b : ℝ} (hb : 0 ≤ b) (hb1 : b < 1) (x : ℕ → ℝ) (t : ℕ) :
     Ops.adamEma b (fun k => (1 - b) * x k) t / Ops.biasCorrection b t =
@@ -139,24 +134,6 @@ lemma ema_div_eq {b : ℝ} (hb : 0 ≤ b) (hb1 : b < 1) (x : ℕ → ℝ) (t : �
   simp only [Ops.emaWeights, Ops.emaWeight, add_comm 1]
   ring
 
-lemma adam_step_le {b1 b2 e G : ℝ} {g : ℕ → ℝ} {t : ℕ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 ≤ b2)
-    (hb2' : b2 < 1) (he : 0 < e) (ht : 1 ≤ t) (hg : ∀ k, 1 ≤ k → k ≤ t → |g k| ≤ G) :
-    |Ops.adamUpdate b1 b2 e g t| ≤ G / e := by
-  have hG : 0 ≤ G := (abs_nonneg _).trans (hg 1 le_rfl ht)
-  rw [Ops.adamUpdate_eq]
-  have hnum : |∑ k : Fin t, Ops.emaWeights b1 t k * g (k + 1)| ≤ G := by
-    calc _ ≤ ∑ k : Fin t, |Ops.emaWeights b1 t k * g (k + 1)| := abs_sum_le_sum_abs _ _
-      _ ≤ ∑ k : Fin t, Ops.emaWeights b1 t k * G := sum_le_sum fun k _ => by
-        rw [abs_mul, abs_of_nonneg (emaWeights_nonneg hb1 hb1' k)]
-        exact mul_le_mul_of_nonneg_left (hg _ (by omega) (by omega)) (emaWeights_nonneg hb1 hb1' k)
-      _ = G := by rw [← sum_mul, Ops.sum_emaWeights hb1 hb1' ht, one_mul]
-  have hden : e ≤ Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * g (k + 1) ^ 2) + e := by
-    linarith [Real.sqrt_nonneg (∑ k : Fin t, Ops.emaWeights b2 t k * g (k + 1) ^ 2)]
-  rw [abs_div, abs_of_pos (he.trans_le hden)]
-  calc _ ≤ G / (Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * g (k + 1) ^ 2) + e) :=
-        div_le_div_of_nonneg_right hnum (he.trans_le hden).le
-    _ ≤ G / e := div_le_div_of_nonneg_left hG he hden
-
 lemma second_moment_ge {b2 lam : ℝ} {g : ℕ → ℝ} {t : ℕ} (hb : 0 ≤ b2) (hb1 : b2 < 1) (ht : 1 ≤ t)
     (hg : ∀ k, 1 ≤ k → k ≤ t → lam ≤ g k ^ 2) :
     lam ≤ Ops.adamEma b2 (fun k => (1 - b2) * g k * g k) t / Ops.biasCorrection b2 t := by
@@ -166,12 +143,12 @@ lemma second_moment_ge {b2 lam : ℝ} {g : ℕ → ℝ} {t : ℕ} (hb : 0 ≤ b2
         rw [← sum_mul, Ops.sum_emaWeights hb hb1 ht, one_mul]
     _ ≤ _ := sum_le_sum fun k _ => mul_le_mul_of_nonneg_left (by
         have := hg (k + 1) (by omega) (by omega)
-        simpa [sq] using this) (emaWeights_nonneg hb hb1 k)
+        simpa [sq] using this) (UpdateBounds.adamWeights_nonneg hb k)
 
 end Entrance
 
 theorem sde_adam_entrance_identity_holds : sde_adam_entrance_identity := by
-  refine ⟨fun b1 b2 e G g t hb1 hb1' hb2 hb2' he ht hg => adam_step_le hb1 hb1' hb2 hb2' he ht hg,
+  refine ⟨fun b1 b2 e G g t hb1 hb1' hb2 hb2' he ht hg => UpdateBounds.abs_adamUpdate_le_history b2 hb1 hb1' he g ht hg,
     fun b2 lam g t hb hb1 ht hg => second_moment_ge hb hb1 ht hg,
     0, 0, 1, fun _ => 1, 1, by norm_num, by norm_num,
     by norm_num, by norm_num, by norm_num, le_rfl, ?_⟩
