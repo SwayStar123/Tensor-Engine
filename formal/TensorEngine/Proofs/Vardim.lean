@@ -316,4 +316,10 @@ theorem vardim_borel_witness_identity_holds : vardim_borel_witness_identity :=
     VardimRate.transpose_hyps.2.2.1, VardimRate.transpose_hyps.2.2.2, VardimRate.transpose_profile_balanced,
     fun _ hρ => VardimRate.transpose_realLimit hρ, fun _ _ hε s => VardimRate.transpose_balanced_rate hε s⟩
 
+theorem vardim_transpose_spike_degree_identity_holds : vardim_transpose_spike_degree_identity :=
+  VardimRate.spikeDegree_le
+
+theorem vardim_transpose_refocus_identity_holds : vardim_transpose_refocus_identity :=
+  ⟨VardimRate.aat_row_eq, VardimRate.reflection_half⟩
+
 end TensorEngine

@@ -23,6 +23,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
     "TensorEngine.Proofs.VardimRate.GaussianStepWitness",
+    "TensorEngine.Proofs.VardimRate.TransposeExponent",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -1950,6 +1951,43 @@ VARDIM_BOREL_WITNESS = Claim(
 """,
 )
 
+VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
+    name="vardim_transpose_spike_degree",
+    used_by="Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it.",
+    statement=(
+        "Spike degrees of the conditioned row maps (P445 (2.2)). MatMul t refocuses the H-vars h^{r-1} of earlier "
+        "steps r (same matrix, opposite orientation) and h^t reads G-vars g^r with r ≤ t. If each G-var's degree is "
+        "at most max(1, the refocused H-var degrees), each H-var's at most (p + 1) times the largest G-var degree it "
+        "reads, and h⁰ is constant (degree 0), then g^t has degree at most (p+1)^⌊(t-1)/2⌋ and h^t at most "
+        "(p+1)^⌊(t+1)/2⌋: amplification costs two MatMuls, so the class exponent is "
+        "min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋))."),
+    terms=(),
+    lean_identity="""
+∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
+  (∀ t r, r ∈ refocus t → 1 ≤ r ∧ r < t) → (∀ t r, r ∈ reads t → 1 ≤ r ∧ r ≤ t) → dh 0 = 0 →
+  (∀ t, 1 ≤ t → dg t ≤ max 1 ((refocus t).sup fun r => dh (r - 1))) →
+  (∀ t, 1 ≤ t → dh t ≤ (p + 1) * (reads t).sup dg) →
+  ∀ t, 1 ≤ t → dg t ≤ (p + 1) ^ ((t - 1) / 2) ∧ dh t ≤ (p + 1) ^ ((t + 1) / 2)
+""",
+)
+
+VARDIM_TRANSPOSE_REFOCUS = Claim(
+    name="vardim_transpose_refocus",
+    used_by="Refocusing step of the sharp transpose witnesses (P444 Thm 1.7, P445 (3.1), G9); no rule consumes it.",
+    statement=(
+        "Row 1 of A Aᵀ h is ‖v‖² h₁ + ⟨v, w⟩ with v the first row of A and w = Σ_{i ≠ 1} h_i (row i of A). If v has a "
+        "sign-symmetric law and is independent of w, then ⟨v, w⟩ ≥ 0 on at least half of the event ‖v‖² ≥ a, so a "
+        "spike h₁ ≥ 0 comes back as (A Aᵀ h)₁ ≥ a h₁ with no control of the bulk."),
+    terms=(),
+    lean_identity="""
+(∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
+  (A * A.transpose).mulVec h 0 = (∑ j, A 0 j ^ 2) * h 0 + ∑ j, A 0 j * ∑ i ∈ Finset.univ.erase 0, A i j * h i) ∧
+∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] {N : ℕ} {v w : Ω → Fin N → ℝ},
+  Measurable v → Measurable w → ProbabilityTheory.IndepFun v w P → P.map (fun ω => -v ω) = P.map v →
+  ∀ a : ℝ, P {ω | a ≤ ∑ i, v ω i ^ 2} ≤ 2 * P {ω | 0 ≤ ∑ i, v ω i * w ω i ∧ a ≤ ∑ i, v ω i ^ 2}
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
@@ -1976,7 +2014,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
-          VARDIM_BOREL_WITNESS)
+          VARDIM_BOREL_WITNESS, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
