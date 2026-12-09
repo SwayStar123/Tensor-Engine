@@ -136,6 +136,77 @@ NETSOR_MEASURABLE_PL_LIMIT = Claim(
 """,
 )
 
+_ROW = "Programs.gvarsT mat tr σ φ n K {0} i"
+
+NETSOR_MEASURABLE_RANK_STABILITY = Claim(
+    name="netsor_measurable_rank_stability",
+    used_by=("No rule reads it: TP3's rank stability (`thm:rankstabilitymain` [PS:129-130]) and zero stability "
+             "(`lemma:zerofunStability` [P:2395], via `netsor_measurable_master_rate`) for the Borel polynomially "
+             "bounded φ of `netsor_measurable_master_rate`, beyond the pseudo-Lipschitz φ and continuous y, f_i of "
+             "`netsor_rank_stability_general`"),
+    statement=("For the program of `netsor_measurable_master_rate` (NETSOR⊤, any transposes, φ_k Borel and "
+               "polynomially bounded, no nondegeneracy), let f be any function of the G-row with f = 0 μ_K-a.e. "
+               "(no measurability or growth bound). (1) For every s there is C < ∞, independent of f, with "
+               "P(f(g_i) ≠ 0 for some row i) ≤ C/nˢ for every n ≥ 1. (2) Under any coupling of the widths, a.s. "
+               "f(g_i) = 0 at every row for all large n. TP3's rank stability is (2) with f = y − Σ_j b_j y^j, "
+               "each vector read as a function of the G-row (h = φ(g) is one), and μ_K is the law of TP3's Z "
+               "(`netsor_measurable_zdot_identification`; initial vectors as G-vars of fresh matrices), so this "
+               "covers any vectors of the program. Proof (P446 Thm 2.1): on the prefix event, whose failure is "
+               "O(n⁻ˢ) for every s, P76's restricted absolute continuity (5.2) keeps every row out of a fixed "
+               "μ_K-null Borel set containing {f ≠ 0}, a.s.; first Borel–Cantelli for (2)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
+  (∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[Programs.Measurable.limLaw mat tr σ φ 1 K] 0 →
+    ∀ n : ℕ, 1 ≤ n →
+      Programs.matsLaw M n {{Ws | ∃ i, f ({_ROW.format("Ws")}) ≠ 0}} ≤ C / (n : ENNReal) ^ s) ∧
+  ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[Programs.Measurable.limLaw mat tr σ φ 1 K] 0 →
+    ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, ∀ i : Fin n, f ({_ROW.format("(W n ω)")}) = 0
+""",
+)
+
+
+def _gram_ker(ws: str) -> str:
+    row = _ROW.format(ws)
+    return f"LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l => (∑ i, ψ a ({row}) * ψ b ({row})) / n))"
+
+
+_GRAM_STAR = ("LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l =>\n"
+              "          ∫ u, ψ a u * ψ b u ∂(Programs.Measurable.limLaw mat tr σ φ 1 K)))")
+
+NETSOR_MEASURABLE_GRAM_RANK_STABILITY = Claim(
+    name="netsor_measurable_gram_rank_stability",
+    used_by=("No rule reads it: TP3's `lemma:rankStability` (1) [P:2361-2391] (kernel, image and rank of the "
+             "empirical Gram matrix) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`"),
+    statement=("For the program of `netsor_measurable_master_rate` and Borel polynomially bounded ψ_1..ψ_l of the "
+               "G-row, let K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ and K* = E_μ_K ψψᵀ. (1) For every s there is C < ∞ with "
+               "P(ker K_n ≠ ker K*) ≤ C/nˢ for every n ≥ 1. (2) Under any coupling of the widths, a.s. "
+               "ker K_n = ker K* for all large n. Equal kernels give equal ranks and, K_n and K* being symmetric, "
+               "equal images; TP3's part (2) (ψ_i = Σ_j F_ij ψ_j at every row) is "
+               "`netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j. Proof (P446 Thm 2.1(3)): "
+               "ker K* ⊆ ker K_n off the event of "
+               "`netsor_measurable_rank_stability` (1) for f = Σ_a (v_aᵀψ)², v_a a basis of ker K* "
+               "(E(vᵀψ)² = vᵀK*v = 0); ker K_n ⊆ ker K* once K_n is entrywise close to K*, which is positive "
+               "definite on (ker K*)^⊥, failing with probability O(n⁻ˢ) by `netsor_measurable_master_rate` on the "
+               "entries ψ_aψ_b; first Borel–Cantelli for (2)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ (K l : ℕ) (ψ : Fin l → (Fin K → ℝ) → ℝ),
+  (∀ a, Measurable (ψ a)) → (∀ a, {_poly("ψ a")}) →
+  (∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+    Programs.matsLaw M n {{Ws | {_gram_ker("Ws")}
+        ≠ {_GRAM_STAR}}} ≤ C / (n : ENNReal) ^ s) ∧
+  ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+    (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+    ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, {_gram_ker("(W n ω)")}
+        = {_GRAM_STAR}
+""",
+)
+
 _W_MAT, _W_TR, _W_SIG = "(fun _ : ℕ => (0 : Fin 1))", "(fun k => decide (k = 1))", "(fun _ => 1)"
 
 NETSOR_MEASURABLE_WITNESS = Claim(
@@ -385,7 +456,8 @@ NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
 """,
 )
 
-CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_WITNESS,
+CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
+          NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
           NETSOR_MEASURABLE_MASTER_TP3, ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE, NETSOR_CONTROLLED_GAUSSIAN_LIMIT,
           NETSOR_BPLIKE_GAUSSIAN_LIMIT)

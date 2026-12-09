@@ -1,11 +1,12 @@
 /- Proofs of the generated claim statements of area ProgramsMeasurable (`Generated/ProgramsMeasurable.lean`, from
    `tensor_engine/claims/programs_measurable.py`): P76 Theorems A and B (`Programs/Measurable/Master.lean`), a.s.
    under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
-   limit (`PLLimit.lean`), the witnesses (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z
-   (`Identify.lean`), with initial vectors (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars
-   (`TPCor/BorelMaster.lean`). -/
+   limit (`PLLimit.lean`), zero, rank and Gram stability (`RankStability.lean`, `GramStability.lean`), the witnesses
+   (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z (`Identify.lean`), with initial vectors
+   (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
+import TensorEngine.Proofs.Programs.Measurable.GramStability
 import TensorEngine.Proofs.TPCor.BorelMaster
 import TensorEngine.Proofs.TPCor.BorelZInit
 
@@ -33,6 +34,15 @@ theorem netsor_measurable_master_rate_identity_holds : netsor_measurable_master_
 theorem netsor_measurable_pl_limit_identity_holds : netsor_measurable_pl_limit_identity :=
   fun _ _ _ _ hφ K => ⟨fun _ _ _ hψ => Programs.Measurable.integral_limLaw_eq_zG hφ hψ,
     Programs.Measurable.limLaw_eq_map_zG hφ K⟩
+
+theorem netsor_measurable_rank_stability_identity_holds : netsor_measurable_rank_stability_identity :=
+  fun _ _ _ _ hφm hφ K => ⟨fun s => Programs.Measurable.netsor_measurable_zero_stability hφm hφ K s,
+    fun _ hf P W hW hlaw => Programs.Measurable.netsor_measurable_rank_stability hφm hφ hf P W hW hlaw⟩
+
+theorem netsor_measurable_gram_rank_stability_identity_holds : netsor_measurable_gram_rank_stability_identity :=
+  fun _ _ _ _ hφm hφ _ _ _ hψm hψ =>
+    ⟨fun s => Programs.Measurable.netsor_measurable_gram_rank_stability_rate hφm hφ hψm hψ s,
+      fun P W hW hlaw => Programs.Measurable.netsor_measurable_gram_rank_stability hφm hφ hψm hψ P W hW hlaw⟩
 
 theorem netsor_measurable_witness_identity_holds : netsor_measurable_witness_identity := by
   obtain ⟨hm, hb, hψm, hψb, hpl, hc⟩ := Programs.Measurable.witness_hyps
