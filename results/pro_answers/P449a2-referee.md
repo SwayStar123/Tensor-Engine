@@ -1,0 +1,43 @@
+# P449a2 referee (native Opus, 2026-12-09): T1 retry, answer P449a2-neon.md
+
+Bottom line: a real improvement. Partial-clamping repair, (3.5) on the clamp-inactive event, the downward cancellation barrier for MLPs, the Upper-Suffix Linearisation Lemma 3.1 and the S^= ≠ ∅ backward step hold. Overclaimed: Thm 3(1) (ResNet/transformer upper bound) false as stated — degree bookkeeping breaks for a Type Ia block above a Type Ib block; Thm 3(2)'s Type Ib "any norm" exactness false with an internal ε = 0 norm. Forbidden inline repair at line 460 ("Wait: check d(ȳ^{L,a}) with W_read…") leaves the Type Ib d(x̄^L) definition self-contradictory; exclamation marks at lines 343, 643.
+
+## Per result
+- Thm 1 Part 1 (partial-clamping localisation): ACCEPT (g quantified outside the cover, non-decreasing; ratio-box max ρ/min ρ < R; δ₀ = min(ε, r/2, 1); L² frozen maps; clamped subset S_clamp; causal agreement correct).
+- Thm 1 Part 2: ACCEPT WITH FIXES (Setting I Lemma 5 still "P445b Steps A–D go through with the exact same bounds" — by reference; the T4a/(MDT) bullet inherits T4a's "sketched as a delta" status, downgrade to conditional).
+- (3.5) on the clamp-inactive event: ACCEPT (Lemma 6b on the forward prefix puts E_good inside the clamp-inactive event; m̄, ω̃ unclamped, (1.3), (3.5′) exact on Q).
+- §2 delta proofs of P445b Lemmas 3, 4, 5, 6b (Setting II, backward statistics in Θ): ACCEPT WITH FIXES (Lemma 3 Kink boundary term with nonzero mean, v ≥ v₀/2; Lemma 4 Y-dependent nets, k-halfspace nets, Lemma 4(5) on 2-dim V_ℓ; Lemma 5 non-circular radii; Lemma 6b continuity/compactness on K_{ρ₀} × D_K and cancelled surrogate = Yang's limit). Remaining: Setting I Lemma 5 by reference; "requiring zero joint Gram invertibility" (§2.2) garbled.
+- Lemmas A, B, B′, C: ACCEPT (B window [a, 10³a], m − |G| ≤ 9; B′ counts 4τ²‖P_E Z‖² ≤ 0.01N, Anderson 0.96, e^{−1.6} < 0.25, Markov 0.1; C k-halfspace growth (N+1)^{k(d+1)}, C̃₂ = E Z² + 1, max(16C₁, 1)).
+- Thm 2 Part 1 (MLP upper bound with barrier j_bar): ACCEPT WITH FIXES, given the P445b givens. B1 (final ε = 0 norm): ⟨g^L, u^L⟩ ≡ 0 for RMSNorm₀ and LayerNorm₀ any bias, W_L used once forward so b^{L−1} = P_{h⊥}W̃ᵀu exactly; B2 (Pre-Act ε = 0) same; B3 (Post-Act self-cancelled) P_{V⊥}b^j = λP_{V⊥}G_b, m̄* = κβ, ω̃* = κγ; downward step E[G_g φ′(G_g)G_b] = 0, cross terms O(√Y); Region A degree accounting right.
+- Thm 2 Part 2 (class witnesses): ACCEPT WITH FIXES. Lemma 3.1 trace factors recomputed (Pre/Post-Act ε > 0: γ²ε/(v+ε)²; Post-Act RMSNorm₀ with bias −γβc/r³ using E Â = c/r*; final ε > 0 α_L = γ²ε/(v+ε)²); 4b asymptotics κ ≍ T^{p+3/4}e^{T²/8}, s* ≍ T^{−3/2}e^{−T²/4}. Weaknesses: Fréchet second-derivative bound "by induction" and E_small/F_tot replacement asserted; Lemma 3.1 proved only for MLP suffixes but reused in Thm 3 Cases 2, 4 for residual suffixes; branch 5 needs q > 2 (harmless, state it).
+- Prop 2.1 Part 1 (odd/locally zero-mean φ at Post-Act RMSNorm₀ with bias): ACCEPT WITH FIX (E[Zφ′(λZ)] ≡ 0 only near λ*; enough on the clamped box, say so).
+- Prop 2.1 Part 2 (β = 3/(4p+3)): ACCEPT WITH FIXES, upper bound a sketch. Typo "E[Â²] = 0" → "E[Â] = 0". Exponent re-derived by optimising (tn)^{1/(p+1)} + (√n/t)^{2/(2p+1)}: a = p/(4p+3), β = 3/(4p+3). Competing routes costlier (heavy-tailed spike in Ave(a²) 3/(3p+2); Gaussian moderate deviation 1/(p+1); spike in G_b 1/(p+1)). Lower bound checked (ā₁ ≍ M^{3p+3}/n → ∞, |u₁| ≍ C₀^{4p+3}√n, M^{2p+2}/n ≫ n^{−1/2}). Upper bound delta sketch, Lemma 4/5 bookkeeping at new Y not written.
+- Prop 2.1 Part 3: β_m formula verified; proof and even-loss bullet sketches.
+- Overclaim: the "specifically…" list of curves is incomplete (unnormalised nonlinear suffix: reflection trace τ_j = Sτ_{j+1}E[(φφ′)′] ∝ (d/dλ)E[φ(λZ)²]; a stationary point cancels the reflection). Per-network exponent OPEN; proved: not a function of the architecture alone.
+- Thm 3 Part 1 (ResNet/transformer upper bound): REJECT as stated.
+  - First failing step: d_top(ℓ) for Type Ib (§4.2, "Wait" at line 460) counts only d(x̄^L) and d_in(W_j), j > ℓ; omits Type Ia gate degrees d_U(j), j > ℓ, which enter the stream cotangent via δx^{j−1} = NormVjp(φ′(y^j) ⊙ b^j) (not a MatMul output) and get multiplied by φ′(g^ℓ) in the Type Ib gate.
+  - Counterexample: S = 1, L = 2, x⁰ = W₀1, Pre-Norm ε > 0, MSE, p = 1; block 1 Type Ib ReLU², block 2 Type Ia ReLU². (4.3′): 1/d_F(2) = 1/4, d_U(2) = p(p+1) + (p+1)² = 6, d_U(1) = 1 + max(2, 4) = 5, β_Res = 1/6. Witness: spike g¹₁ ∈ [M, 2M]: x¹₁ ≈ M², a²₁ ≈ M⁴, b²₁ ≈ ‖W₂e₁‖²a²₁, u²₁ ≈ M⁶, x̄¹₁ ≈ M⁶, u¹₁ = φ′(g¹₁)x̄¹₁ ≈ M⁷; Lemma B on W₁ (y = Norm(x⁰)) at M ≍ n^{1/14}: P(|dev| ≥ 0.78) ≥ c exp(−Cν^{1/7}), contradicting exp(−cν^{1/6}).
+  - Fix: d_top(ℓ) := max(d(x̄^L), max_{j>ℓ} d_in(W_j), max_{j>ℓ, Type Ia} d_U(j)); gives 1/7 in the example, matching the witness.
+  - Within the repaired scope: ACCEPT WITH FIXES (sketch level). S^= ≠ ∅ step now proved (Stein chain rule Σ_s E[G_sΦ]û_s = Σ_r E[∂_rΦ](σ/√n)h^{r−1}, A_coeff never inverted, λ = 0 / collinear fine). 1/n attention correct as moment feedback (softmax P_ab functions of moments s_ab in Θ; cross-position coupling absorbed by uniform-in-Θ nets on F_{t,s}(Θ); Ṗ, š, q̄ linear in backward remainders). Stream barriers: exact ⟨x_cent, x̄⟩ = 0 plus G_s = c x_cent + W^⊥, W^⊥ ⫫ x_cent rowwise at fixed Θ; Post-Norm barrier ω̃* = 0 at lower ε > 0 Post-Norms.
+  - G9 T2 consistency structural: every forward MatMul a first use (remainder 0); every backward map (residual adds, gating ū = φ′χ ⊙ ā, softmax VJP, LayerNorm ω̃x̂) linear in backward remainders; no |R|^{p+1}.
+- Thm 3 Part 2: S = 1 Types Ia, II, III and L = 1 boundary without W₀: ACCEPT WITH FIXES (spike source is the readout matrix; literal SwiGLU/GeGLU 1/3 and cancelled 1/2 check; σ₀ in Case 2 from the limit's L² norm; residual-suffix Lemma 3.1 unproved). Type Ib "any norm": REJECT (internal LayerNorm₀ or bias-free RMSNorm₀, L = 1, MSE: ā = (γ/r)P_{span{1,â}⊥}x⁰ exactly since h ∈ V, u has degree p+1, Case 3's spike annihilated; plausibly 1/(p+1) not 1/(2p+1); Type Ib witnesses through intermediate ε = 0 Post-Norms unverified). Case 6 (S = 2 attention breaking ε = 0 SubLN): ACCEPT WITH FIXES, sketch (P₁₁P₁₂ + P₂₁P₂₂ → 1/2 unmasked, 1/4 causal; E[Â^{1,1}Â^{1,2}] → ρ₁₂²; surviving coefficient ≥ 2γ₁₂â^{1,1}₁; Lemma B′ d = 2). Case (i) attention-free mixing with SwiGLU and SubLN: not written. Case 7 (depth-tied W_down): plausible sketch (row-flip symmetry not exact when β_sub ≠ 0; "rank-2 O(1/n)" asserted).
+- Thm 4 Part 1: ACCEPT WITH FIXES (expression-tree induction written; (E-D), (E-B), (E-T) events, Bernstein min ratio e/4 at u = e; L_Y = log(e/c₀) at Y = c₀ν, ‖Δ‖_{L²} ≤ C(log(e/c₀))^m√c₀; reword "exact β = 1" as class level). Part 2: ACCEPT. Part 3: ACCEPT (≥ with polylog; removal OPEN; (LND) claim withdrawn).
+- Cor 4.1 (2-step SGD, 2-layer tanh): ACCEPT WITH FIX (μP rescaling of ∇W₁ drops n₁/n₂, harmless).
+- CE 6 (1-step SGD at p ≥ 1 below 1/(2p+1)): ACCEPT (M^{(p+1)(2p+1)} ≍ √N; φ(g − φ′(g)b) is not a PL(p) Nonlin of G-vars, so no contradiction with G9 T2).
+- CE 5: ACCEPT WITH FIXES (sketch). CE 7: ACCEPT.
+- §7 "cleanly formalisable as stated": overclaim.
+
+## Certified T1 verdicts
+- (a) MLP: PROVED at architecture-class level with fixes: Thm 2 under (PD) and Smooth-PL (or Kink-PL(0) with positive pre-activation variance), P(|dev| ≥ ε) ≤ C exp(−cν^{β_NMLP}), β_NMLP from (3.2′), j_bar from Def 3.1, matching class witnesses for every branch. Per-network exponent OPEN (proved not architectural; 3/(4p+3) network correct in mechanism, upper bound sketched).
+- (b) ResNets: upper bound REFUTED as stated for Type Ia above Type Ib; correct (sketch level) with corrected d_top or without Type Ia above Type Ib. Exactness correct (sketch level) for S = 1 untied homogeneous Ia/II/III, stream barriers, boundary case. Type Ib exactness REFUTED with an internal ε = 0 norm.
+- (c) Transformer-shaped: upper bound (S ≥ 2, collinear positions, 1/n attention, tying) holds within the repaired scope at sketch level. Exact exponent OPEN in general; S = 2 attention and tied-W_down witnesses sketched; attention-free mixing SwiGLU witness and fully tied FFN OPEN.
+- Thm 4: PROVED Parts 1–3 with minor fixes; polylog removal OPEN.
+
+## Must-fix for the next round
+1. Correct d_top for Type Ib (add Type Ia gate degrees); delete the "Wait" text at line 460.
+2. Add internal ε = 0 norm cancellation to the Type Ib classification.
+3. Prove a residual-suffix version of Lemma 3.1.
+4. Write Prop 2.1 Part 2's upper bound at the new Y.
+5. Write the attention-free mixing witness; make Case 7's symmetry exact.
+6. Write Setting I's Lemma 5.
+7. Drop exclamation marks.
