@@ -651,6 +651,13 @@ before they are relied on.
   transient orders"; finite width supports TP at step 0). Copy-invariant Jacobians pass centered cotangents;
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
+**Infrastructure:**
+- **A sound per-derive manifest cache does not pay in this suite** (2026-12-09): derives are ~630 of 3,564
+  worker-seconds; a store costs 1.3–2 s and a hit 0.9 s against a 1.5 s median derive; at the history's 53% hit rate
+  the suite nets −9%, and −27% even with free stores. Lessons: memo-skipped callees, non-engine modules and
+  process-history ledgers each break warm-process manifests (reproduced), so soundness needs whole-file records of
+  every loaded non-installed module ([log](findings_log.md#2026-12-09--a-sound-per-derive-manifest-cache-does-not-pay-in-this-suite)).
+
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
   12-pair blocks: batch 4→16 within 1% of the approximate finite-horizon recursion; duration through 16x tokens falls
@@ -719,10 +726,12 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A sound per-derive manifest cache does not pay in this suite](findings_log.md#2026-12-09--a-sound-per-derive-manifest-cache-does-not-pay-in-this-suite)
 - [A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)
 - [Capture does not entail attainment](findings_log.md#2026-12-07--capture-does-not-entail-attainment)
 - [Init coherence read sums over width only; shared means and rolled copies went unstated](findings_log.md#2026-12-07--init-coherence-read-sums-over-width-only-shared-means-and-rolled-copies-went-unstated)
 - [The init decay radius read a radius below the step](findings_log.md#2026-12-07--the-init-decay-radius-read-a-radius-below-the-step)
+- [A read is certain over a closed count class from a derived length L0, possible at every length](findings_log.md#2026-12-05--a-read-is-certain-over-a-closed-count-class-from-a-derived-length-l0-possible-at-every-length)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)
 - [The replica router's width slope is its own step plus its input's change through the init weight](findings_log.md#2026-12-02--the-replica-routers-width-slope-is-its-own-step-plus-its-inputs-change-through-the-init-weight)
 - [A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)](findings_log.md#2026-12-02--a-routed-routers-gradient-carries-the-selections-order-statistic-proposed-below-any-power-of-n-checked-at-n--4--16)

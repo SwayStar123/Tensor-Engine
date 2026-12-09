@@ -350,8 +350,8 @@ def _scores(masked: bool = False, objective: Objective = CROSS_ENTROPY) -> Graph
     return g
 
 
-def _forward(fault=None, build=_mlp, grown=None, inputs=DENSE, keep=None):
-    return _limit(build(fault), grown).forward(TOKENS, inputs=inputs, keep=keep)
+def _forward(fault=None, build=_mlp, grown=None, inputs=DENSE):
+    return _limit(build(fault), grown).forward(TOKENS, inputs=inputs)
 
 
 def _backward(fault=None, build=_mlp, grown=None, targets=TOKENS, objective=CROSS_ENTROPY, **how):
@@ -439,7 +439,7 @@ LIMIT = {
         Plant(lambda: _limit(_mlp(), momentum=0.9), lambda: _limit(_mlp()), raises=ValueError)),
     "tensor_engine.tp.program:LimitModel.forward": (
         *_keyed(_forward, [{"fault": "grows"}], LimitRefusal),
-        *_keyed(_forward, [{"inputs": None}, {"inputs": {"x": torch.ones(2, 3)}}, {"keep": set()}])),
+        *_keyed(_forward, [{"inputs": None}, {"inputs": {"x": torch.ones(2, 3)}}])),
     "tensor_engine.tp.program:LimitModel._run": (
         *_keyed(_forward, [{"fault": "unverified"}, {"fault": True, "build": _scores}], LimitRefusal),
         *_keyed(_forward, [{"grown": "W_in"}], Saturated),

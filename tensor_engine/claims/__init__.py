@@ -120,6 +120,7 @@ from . import tp4b_mu
 from . import tp_cor
 from . import tp4b_dich
 from . import vardim_zdot
+from . import vardim_stretched
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -244,6 +245,12 @@ from .vardim_modes import (EVERY_COUPLING_EQUIVALENCE as EVERY_COUPLING_EQUIVALE
                            VARDIM_BOX_MODES as VARDIM_BOX_MODES, VARDIM_RATIO_MODES as VARDIM_RATIO_MODES,
                            VARDIM_RATIO_MODES_AS as VARDIM_RATIO_MODES_AS,
                            VARDIM_SHARED_ADVERSARIAL_FIELDS as VARDIM_SHARED_ADVERSARIAL_FIELDS)
+from .vardim_stretched import (
+    GAUSSIAN_LIPSCHITZ_CONCENTRATION as GAUSSIAN_LIPSCHITZ_CONCENTRATION,
+    VARDIM_FORWARD_STRETCHED_IFF as VARDIM_FORWARD_STRETCHED_IFF,
+    VARDIM_FORWARD_STRETCHED_RATE as VARDIM_FORWARD_STRETCHED_RATE,
+    VARDIM_LIPSCHITZ_BALANCED_RATE as VARDIM_LIPSCHITZ_BALANCED_RATE,
+    VARDIM_LIPSCHITZ_STRETCHED_IFF as VARDIM_LIPSCHITZ_STRETCHED_IFF)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -265,13 +272,14 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
                              tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
-                             vardim_modes)}
+                             vardim_modes, vardim_stretched)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
     positivity.ATTAINS.update(getattr(_m, "ATTAINS_ENTRIES", {}))
     positivity.READINGS.update(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
     positivity.READINGS.update(getattr(_m, "READINGS", {}))
+    positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
 

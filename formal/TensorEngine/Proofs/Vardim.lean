@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.VardimRate.BorelInitial
 import TensorEngine.Proofs.VardimRate.ForwardFeedback
 import TensorEngine.Proofs.VardimRate.SharedRate
 import TensorEngine.Proofs.VardimRate.SharedStepWitness
@@ -239,7 +240,8 @@ theorem vardim_shared_vs_product_identity_holds : vardim_shared_vs_product_ident
   VardimRate.vardim_shared_vs_product
 
 theorem vardim_shared_innovations_rate_identity_holds : vardim_shared_innovations_rate_identity :=
-  fun S _ _ _ _ _ P hf c ψ hψ ε hε s => VardimReal.vardim_shared_innovations_rate S P hf c ψ hψ ε hε s
+  fun S _ P hf hφ hφc c ψ hψm hψ hψc ε hε s =>
+    VardimReal.vardim_shared_innovations_rate S P hf hφ hφc c ψ hψm hψ hψc ε hε s
 
 theorem vardim_borel_forward_rate_identity_holds : vardim_borel_forward_rate_identity :=
   ⟨fun S _ _ _ hmf hm hf hφ _ _ hψm hψ _ hε s =>
@@ -279,7 +281,30 @@ theorem vardim_borel_gaussian_as_of_summable_identity_holds : vardim_borel_gauss
       (((h.2 I S φ hf hφm hφ).2.2.2.2 c ψ hψm hψ).2 ε hε s).tsum_ne_top n hn hs) μ q hq hlaw⟩
 
 theorem vardim_borel_gaussian_witness_identity_holds : vardim_borel_gaussian_witness_identity :=
-  VardimRate.gaussian_step_witness
+  have hφm : ∀ k < 1, Measurable fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u := fun k _ => by
+    simpa only [VardimRate.gaussStepSpec, one_mul] using VardimRate.gaussStepGate_measurable k
+  have hφ : ∀ k < 1, Programs.Measurable.PolyBounded fun u =>
+      VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u := fun k _ => by
+    simpa only [VardimRate.gaussStepSpec, one_mul] using VardimRate.gaussStepGate_polyBounded k
+  have hf : VardimRate.gaussStepSpec.Forward 1 := fun _ _ => rfl
+  have hrate := ((vardim_borel_gaussian_forward_rate_identity_holds.1 VardimRate.gaussStepInputs
+    VardimRate.gaussStepSpec VardimRate.gaussStepGate hf hφm hφ).2.2.2.2 false VardimRate.gaussStepTest
+    VardimRate.gaussStepTest_measurable VardimRate.gaussStepTest_polyBounded).2
+  have hs : (∑' m, ((VardimReal.minDim (VardimRate.stepProfile m) : ENNReal)⁻¹) ^ 2) ≠ ⊤ := by
+    convert Rate.tsum_inv_sq_ne_top (C := 1) ENNReal.one_ne_top using 2
+    funext m
+    rw [VardimRate.minDim_stepProfile, ← ENNReal.inv_pow, one_div, Nat.cast_add_one]
+  ⟨fun h0 => by simpa using congrFun h0 0, VardimRate.classLoading_block.1, VardimRate.classLoading_block.2,
+    by simp, hf, hφm, hφ, VardimRate.gaussStepTest_measurable, VardimRate.gaussStepTest_polyBounded,
+    VardimRate.not_continuous_gaussStepGate, VardimRate.not_continuous_gaussStepTest, VardimRate.integral_test,
+    by simpa only [VardimRate.integral_test] using hrate,
+    fun μ q hq hlaw => by
+      have h := vardim_borel_gaussian_as_of_summable_identity_holds.{_, 0}.1 VardimRate.gaussStepInputs
+        VardimRate.gaussStepSpec VardimRate.gaussStepGate hf hφm hφ false VardimRate.gaussStepTest
+        VardimRate.gaussStepTest_measurable VardimRate.gaussStepTest_polyBounded VardimRate.stepProfile
+        VardimRate.stepProfile_pos 2 hs μ q hq hlaw
+      rw [VardimRate.integral_test] at h
+      exact h⟩
 
 theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_identity :=
   have hP := VardimRate.stepGate_program (S := VardimRate.stepSpec) (fun _ => rfl) rfl

@@ -721,10 +721,6 @@ def _stage2(**edit) -> list:
     return collect._stage2(_runs(**edit), _ladder()[0], "small")
 
 
-def _scan(row: dict) -> bool:
-    return row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == "hidden"
-
-
 def _edge_average(row: dict) -> dict:
     """Seed 1 best at -8 (interior), a near-best edge at -9.5; seeds 2 and 3 good only at that edge."""
     if row["seed"] > 1:
@@ -732,8 +728,8 @@ def _edge_average(row: dict) -> dict:
     return {"val_loss": {-8.0: 1.0, -9.5: 1.1}.get(row["log2_lr"], 5.0)}
 
 
-def _own(row: dict) -> bool:
-    return row["stage"] == "X" and row.get("transfer_source") in ("own", "llama-zero") and row["seed"] == 2
+def _l_seed_2(row: dict) -> bool:
+    return row["stage"] == "L" and row["arch"] == "deepseek" and row["seed"] == 2
 
 
 def _w_256(row: dict) -> bool:
@@ -745,9 +741,9 @@ def _beside_best(row: dict) -> bool:
     return _w_256(row) and row["seed"] == 2 and row["log2_lr"] == -7.5
 
 
-def _x_waiting(**edit) -> list:
-    """`_stage2` with the exploratory arm's seed 2 missing (gate 2.5's input incomplete)."""
-    return collect._stage2([r for r in _runs(**edit) if not _own(r)], _ladder()[0], "small")
+def _waiting(**edit) -> list:
+    """`_stage2` with DeepSeek's L seed-2 runs missing (gate 2.5's input incomplete)."""
+    return collect._stage2([r for r in _runs(**edit) if not _l_seed_2(r)], _ladder()[0], "small")
 
 
 def _gates(status: str, *numbers: str):
@@ -790,21 +786,6 @@ def _settled(*statuses: str, waiting: tuple = ()) -> gates.Verdict:
 STABILITY = "2.5"
 
 
-def _key(stage: str = "W", arch: str = "llama", arm: str | None = "sp", width: int = 256, depth: int = 8,
-         role: str = "", source: str = "", duration: float = 1.0) -> tuple:
-    """A stage-2 curve key (`collect._stage2`'s)."""
-    return stage, arch, arm, width, depth, 1000, 8, role, (), source, duration
-
-
-PRESENT = (    # (required item, its curve's key, a key it is not)
-    (("W", "llama", "sp", 256), _key(), _key(width=512)),
-    (("L", "llama", "sp", 4), _key("L", depth=4), _key("L", width=4, depth=8)),
-    (("P", "llama", "sp", None), _key("P"), _key("P", arm="mup")),
-    (("D", "llama", "sp", 0.25), _key("D", duration=0.25), _key("D")),
-    (("X-role", "llama", None, "hidden"), _key("X", role="hidden"), _key("X", role="embed")),
-    (("X-retuned", "deepseek", None, None), _key("X", "deepseek", source="llama-retuned"),
-     _key("X", "deepseek", source="own")),
-)
 
 
 # ----- the power rules: how many seeds are powered evidence --------------------------------------------------------
@@ -1135,9 +1116,6 @@ PLANTS = {
         Plant(lambda fault=fault: collect.coord_passed(_coord_result(**fault)),
               lambda: collect.coord_passed(_coord_result(row={"passed": False, "reported": True})))
         for fault in COORD_PASS_FAULTS),
-    "experiments.release.collect:_present": tuple(
-        Plant(lambda item=item, other=other: collect._present(item, {other}),
-              lambda item=item, key=key: collect._present(item, {key})) for item, key, other in PRESENT),
     "experiments.release.collect:_environment": (
         *(Plant(lambda fault=fault: _environment(**fault), _environment, fired=_gate_is("FAIL"), silent=_passes)
           for fault in ENVIRONMENT_FAULTS.values()),
@@ -1225,22 +1203,17 @@ PLANTS = {
         Plant(lambda: _stage2(select=_p_spread,
                               change=lambda row: {"val_loss": 1 + 0.2 * (row["log2_lr"] - planted_optimum(row)) ** 2}),
               _stage2, fired=_gates("FAIL", "2.3", "2.4"), silent=_gates("PASS", "2.3", "2.4"), slow=True),
-        Plant(lambda: _x_waiting(select=_beside_best, change=lambda row: DIVERGED), _x_waiting,
+        Plant(lambda: _waiting(select=_beside_best, change=lambda row: DIVERGED), _waiting,
               fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "MISSING"), slow=True),
-        Plant(lambda: _x_waiting(select=_w_256, change=_edge_average),
+        Plant(lambda: _waiting(select=_w_256, change=_edge_average),
               lambda: _stage2(select=_w_256, change=_edge_average),
               fired=_gate_row(STABILITY, "MISSING"), silent=_gate_row(STABILITY, "FAIL"), slow=True),
         Plant(lambda: _stage2(extra=[{**next(r for r in _ladder()[1] if _w_256(r)), "name": "duplicate"}]), _stage2,
               fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True),
-        Plant(lambda: _stage2(select=_scan), _stage2, fired=_gate_row(STABILITY, "MISSING"),
-              silent=_gate_row(STABILITY, "PASS"), slow=True),
         Plant(lambda: _stage2(select=MISSING_W), _stage2, fired=_gate_row(STABILITY, "MISSING"),
               silent=_gate_row(STABILITY, "PASS"), slow=True),
-        Plant(lambda: _stage2(select=_own), _stage2, fired=_gate_row(STABILITY, "MISSING"),
+        Plant(lambda: _stage2(select=_l_seed_2), _stage2, fired=_gate_row(STABILITY, "MISSING"),
               silent=_gate_row(STABILITY, "PASS"), slow=True),
-        Plant(lambda: _stage2(select=_scan,
-                              change=lambda row: {"val_loss": 1 + math.log2(row["role_lr"]["hidden"]) / 100}),
-              _stage2, fired=_gate_row(STABILITY, "FAIL"), silent=_gate_row(STABILITY, "PASS"), slow=True),
         Plant(lambda: _stage2(select=_w_256, change=_edge_average), _stage2, fired=_gate_row(STABILITY, "FAIL"),
               silent=_gate_row(STABILITY, "PASS"), slow=True),
         Plant(lambda: _stage2(select=lambda row: _w_256(row) and row["seed"] == 1, change=lambda row: DIVERGED),
