@@ -89,6 +89,7 @@ from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph
 from tensor_engine.primitives.grouped import grouped_block
+from tensor_engine.primitives.base import refresh_use_attrs
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
 from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
@@ -1591,6 +1592,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "coherent_reduction": ((), lambda queries: queries.update(_coherent_reduction_query())),
     "partial_coherence": ((), lambda queries: queries.update(_partial_coherence_queries())),
     "coherent_params": ((), lambda queries: queries.update(_coherent_param_queries())),
+    "coherent_members": ((), lambda queries: queries.update(_coherent_members_queries())),
     "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
 }
 
@@ -2308,6 +2310,25 @@ def _partial_coherence_queries() -> dict:
             queries.update(_direct_query(graph, kind, "forward", xs[:len(graph.tensors[name].producer.inputs)],
                                          p=None, assumptions=a))
     return queries
+
+
+def _coherent_members_queries() -> dict:
+    """A broadcast group's backward where its members' sum is read coherent: G growing members of one input, through
+    abs (even in each W_c), averaged into a fixed readout, so `provenance.copy_sums` reads the sum a bound and
+    `refresh_use_attrs` sets ``coherent_members`` (the graph of `test_copy_sum._grouped_members`)."""
+    g = Graph()
+    members, h, one = g.dim("G", width=1), g.dim("h", base_size=8), g.dim("one", base_size=1)
+    e = g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (g.dim("d", base_size=8),), "E")
+    y = g.act(g.grouped(e, members, (h,), "W_g"), "abs", "a")
+    y.layout = ("batch", Mono(), members, h)
+    g.loss(g.linear(g.feature_reduce(y, members, (one, h), "mean", "mean", (2,), True), (g.dim("classes", base_size=8),),
+                    "W_out"), CROSS_ENTROPY)
+    refresh_use_attrs(g)
+    op = next(op for op in g.ops if op.kind == "grouped")
+    assert op.attrs["coherent_members"]
+    return _direct_query(g, "grouped", "backward", [Mono.of(width=Fraction(1, 3))],
+                         p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None),
+                         assumptions=solve.resolve_assumptions(g, Assumptions(gradient_scale="init")))
 
 
 def _coherent_param_queries() -> dict:
