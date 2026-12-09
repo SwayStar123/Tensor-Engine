@@ -55,6 +55,7 @@ NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS"}
 NOT_EXPONENT_READS = {
     "CENTRED_MEAN_SQUARE": "LayerNorm's first-step prediction (`Norm.predict` / `first_step`)",
     "KEY_POSITION_NULL": "the softmax / contraction invariances (`Primitive.invariance`)",
+    "NORM_SIGN_EQUIVARIANT": "the sign-flip certificates (`Norm.sign_equivariant`, `measurable`)",
     "ATTENTION_VALUE_WEIGHT_GRADIENT": "coefficient certificates, `Primitive.averaging`",
     "ATTENTION_AVERAGE_ENERGY": "coefficient certificates, `Primitive.averaging`",
     "SINKHORN_COLUMN_SENSITIVITY": "the sinkhorn copy rule's stated assumptions (`sinkhorn._copy_defect`)",

@@ -53,6 +53,10 @@ or stated, never filled in empirically. Results resting on an approximation say 
   soundness proofs, compiled into the native library the engine calls (`tensor_engine/core.py`, `tools/build_core.py`).
   No Python twin. Without the compiled core the engine takes a conservative path, sound by construction, and states
   that the core was unavailable. The Lean-model-vs-torch boundary stays covered by differential tests.
+- **Certified derivations.** Coefficients are proved by checking each derivation's certificate (its LP, each row's
+  rule instance, facts and stated premises, an exact dual), not by porting the Python that found them. The verified
+  checker reports each coefficient certified or uncertified with its first rejected row; ported deciders are its fact
+  checkers. Credit kinds follow from what is certified.
 - **Lean, readable code.** No dead code, duplication, unneeded abstraction, or `;`-chained lines. One concept per module.
   Tests must test what they claim (no count-only asserts, no tolerances loosened to pass, no silent opt-outs).
 - **Short docs.** Docstrings do not restate signatures; comments are one line where possible; todo / done / findings /

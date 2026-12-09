@@ -735,20 +735,6 @@ def check_entry_ceiling(site: Site):
     return [refute(site, "entry_ceiling", f"nonpositive, but an entry is {high:.3g}")] if high > 0 else []
 
 
-def check_fixed_radius(site: Site):
-    """`Primitive.fixed_radius`: each position's squared output norm does not depend on the input (a uniform gain)."""
-    if not of(site.op).fixed_radius(site.op):
-        return None
-    w = None if site.w is None else torch.full_like(site.w, 1.3)
-    out = site.run(w=w)
-    p = lead(site.op.output, out)
-    if p is None:
-        return Skipped("a feature axis precedes a position axis")
-    norms = [site.run(xs, w).pow(2).flatten(p).sum(-1)
-             for xs in (site.xs, other_point(site, torch.Generator().manual_seed(13)))]
-    return [] if same(*norms) else [refute(site, "fixed_radius", "per-position norms depend on the input")]
-
-
 def check_unit_l2_over(site: Site):
     """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon (its premises are not
     checked here)."""
@@ -1108,7 +1094,6 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
-    check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
     check_noise_channel, check_constant_param, check_eps_moment, check_added_table)}

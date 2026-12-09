@@ -395,7 +395,6 @@ def test_a_rule_sets_out_of_range_input_read_is_an_error():
 
 
 def test_identical_operand_scales_keep_the_declared_input():
-    from tensor_engine import rules
     from tensor_engine.assumptions import Assumptions
     from tensor_engine.solve import _LPContext
     g = Graph()

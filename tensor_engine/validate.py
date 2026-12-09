@@ -949,22 +949,6 @@ def _auxiliary(graph, traced, base_positions: Mapping, ratios, draw: int, data=N
             for index, (node, name) in enumerate(traced.objective_tensors.items(), 1)}
 
 
-def _expected_objective(graph, t, y, law: torch.Tensor, batch: int) -> torch.Tensor:
-    """`_objective` integrated exactly over its target, which the data law draws independently of the inputs: a class
-    cross-entropy against ``law`` (over the first ``len(law)`` classes), a pairwise one against a uniform visible key."""
-    if objective_law(graph, t) != "cross_entropy":
-        raise UnsupportedMeasurementError(f"{t.name}: an expected loss integrates a cross-entropy's class targets")
-    if y.dim() == 3 + len(t.dims):
-        rows, finite = _visible_rows(y)
-        logp = torch.log_softmax(rows, -1).where(finite, torch.zeros_like(rows))
-        return -(logp.sum(1) / finite.sum(1)).sum() / batch
-    if len(t.dims) != 1:
-        raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
-    if y.shape[-1] < len(law):
-        raise ValueError(f"a target law over {len(law)} classes for {t.name}'s {y.shape[-1]}")
-    return -(torch.log_softmax(y, -1)[..., :len(law)] * law.to(y.dtype)).sum() / batch
-
-
 def _loss_positions(t, y, batch: int) -> int:
     """The positions T of loss input ``t`` (executed value ``y``) the mean runs over: a pairwise input's queries, else
     its lead (non-feature) entries per sequence (1 without a position axis, e.g. after a `position_reduce`)."""
@@ -1000,12 +984,6 @@ def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
 def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | None = None) -> torch.Tensor:
     """The mean loss (`_mean`) of every loss input's `_objective`."""
     return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
-
-
-def expected_loss(graph, logits, law: torch.Tensor, batch: int,
-                  ratios: Mapping[str, float] | None = None) -> torch.Tensor:
-    """`mean_loss` with each objective's target integrated exactly (`_expected_objective`; ``law`` the targets')."""
-    return _mean(graph, logits, batch, lambda t, y: _expected_objective(graph, t, y, law, batch), ratios)
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int) -> Graph:
@@ -1917,7 +1895,6 @@ class Executed:
     held: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
     # of the rows unread, those whose coverage is lost, by kind (`Check.unresolved`)
     lost: Mapping[tuple[str, str], Unresolved] = field(default_factory=lambda: MappingProxyType({}))
-
 
 
 def executed_eps(op: Op, dtype: torch.dtype, eps: float) -> float:

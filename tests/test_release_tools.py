@@ -7,21 +7,34 @@ import shutil
 import statistics
 import types
 from pathlib import Path
+
 import numpy as np
 import pytest
 from scipy import stats
 import torch
+
 from experiments import verdicts
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
-from experiments.release import advance, analyze, arms, check_env, collect, coord, gates, gpt2_reference, pack, preprocess, sweep, train
-from experiments.release.arms import TUNED_ROLES
+from experiments.release import (
+    advance,
+    analyze,
+    arms,
+    check_env,
+    collect,
+    coord,
+    gates,
+    gpt2_reference,
+    pack,
+    preprocess,
+    sweep,
+    train,
+)
 from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards, manifest_identity
 from experiments.release.train import NO_EDITS, digest, main as train_main
 from tests.release_fixtures import due_looks, planted_result, write_planted, write_run
 from tests.test_release_train import REAL_AUTHORIZE, _tiny_config, _write_data, tiny_registry
-
 
 CONFIG_FIELDS = {field.name for field in dataclasses.fields(RunConfig)}
 pytestmark = pytest.mark.usefixtures("one_thread", tiny_registry.__name__)    # tiny models: one thread; their own registry
@@ -64,17 +77,16 @@ def test_sweep_grid_and_reference():
 @pytest.mark.parametrize("arch", sweep.ARCHS)
 def test_every_stage_reads_its_base_constants_at_the_p_build(arch):
     """P tunes the base constants at the proxy, so its reference is its own build; every other stage's is the proxy's
-    shape, and T / XT, which transfer in batch and duration too, the whole P build."""
+    shape, and T, which transfers in batch and duration too, the whole P build."""
     proxy = sweep.PROTOCOL["proxy"][arch]
     tuning = sweep.base_config("medium", "P", arch, "engine", *proxy, 0.0, 1)
     shape = ("width", "depth", *(("experts",) if arch == "deepseek" else ()))
     built = {field: tuning[field] for field in (*shape, "batch_seqs", "tokens")}
     assert tuning["reference"] == built
-    for stage in ("W", "L", "D", "X", "T", "XT"):
-        config = sweep.base_config("medium", stage, arch, "engine",
-                                   *(proxy if stage == "X" else sweep._shape(stage, arch, "medium")[0]), 0.0, 1)
+    for stage in ("W", "L", "D", "T"):
+        config = sweep.base_config("medium", stage, arch, "engine", *sweep._shape(stage, arch, "medium")[0], 0.0, 1)
         own = {field: config[field] for field in ("batch_seqs", "tokens")}
-        assert config["reference"] == ({**built, **own} if stage in ("W", "L", "D", "X") else built), stage
+        assert config["reference"] == ({**built, **own} if stage in ("W", "L", "D") else built), stage
 
 
 def test_tiny_grid_and_pack_decision(tmp_path):
@@ -319,7 +331,7 @@ def test_planned_targets_are_the_registered_seeds_target_set_and_the_ladders_par
         (target, runs), *parity = sweep.planned_runs(variant, "T", arch)
         assert (target["width"], target["depth"]) == sweep.PROTOCOL["variants"][variant]["targets"][arch]
         assert runs == sweep.target_runs(len(sweep.PROTOCOL["seeds"]) - 1, variant)
-        ladder = any(due.key == "parity" for due in advance.phases(variant, []))
+        ladder = any(due.key == "parity" for due in advance.phases(variant))
         expected = sweep.generate(variant, "T", "parity", tmp_path) if arch == "llama" and ladder else []
         identity = ("stage", "arch", "width", "depth", "batch_seqs", "tokens")
         assert [(tuple(config[key] for key in identity), runs) for config, runs in parity] == [
@@ -621,7 +633,6 @@ def _write_run(root, row, events=()):
         "experts": row.get("experts", 0),
         "tokens": row.get("tokens", 1),
         "batch_seqs": row.get("batch_seqs", 1),
-        "role_lr": row.get("role_lr", {}),
         "engine_hold_betas": row.get("engine_hold_betas", False),
         "transfer_source": row.get("transfer_source", ""),
         "duration_factor": row.get("duration_factor", 1.0),
@@ -927,7 +938,6 @@ def test_stage1b_summary_reports_the_release_size_engine_trace(tmp_path):
     assert "cumulative peak RSS (GiB)" in summary
     assert "| llama | 310.5 | 14.2 | 0 |" in summary
     assert "| deepseek | 1.0 | None | None |" in summary    # absent fields show as None
-
 
 def _write_bench_matrix(root, variants=sweep.BENCH_VARIANTS):
     configs = {c["name"]: c for variant in variants for c in sweep.generate(variant, "1b", "bench", root / "absent")}
@@ -1240,6 +1250,17 @@ def _passing_parity(root):
     (root / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0, "tokens": 4096, "data": "test split"}))
 
 
+def _run_dir(root, **fields):
+    (match,) = [
+        path.parent for path in (root / "runs").glob("*/final.json")
+        if all(json.loads(path.read_text()).get(key) == value for key, value in fields.items())
+    ]
+    return match
+
+
+DIVERGED = {"test_loss": None, "val_loss": None, "diverged": 40, "finished": False}    # as train.py writes it
+
+
 def test_only_small_and_medium_run_the_retuned_engine():
     assert sweep.RETUNED_VARIANTS == ("small", "medium")
     for variant in sweep.PROTOCOL["variants"]:
@@ -1267,10 +1288,6 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
         while looks := due_looks("small", stage, root / "runs"):
             write_planted(root, looks, engine_drift, noise)
     for stage, phase in (("T", "target"), ("T", "target-seeds"), ("T", "parity")):
-        save(stage, phase)
-    for role in TUNED_ROLES:
-        assert {row["scan_role"] for row in save("X", "xroles")} == {role}
-    for stage, phase in (("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget")):
         save(stage, phase)
 
 
@@ -1466,6 +1483,17 @@ def test_gpt2_reference_rejects_bad_inputs(tmp_path):
         gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
     with pytest.raises(SystemExit):
         gpt2_reference.main(["--root", str(tmp_path), "--variant", "small", "--source", str(source)])    # --data is required
+
+
+def test_a_duplicate_target_seed_is_that_lines_error_not_a_crash(tmp_path, planted):
+    planted(tmp_path, _synthetic_small_run)
+    target = _run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=sweep.confirmation_seeds(1)[0],
+                      transfer_source="", engine_hold_betas=False)
+    shutil.copytree(target, tmp_path / "runs" / "duplicate-target")
+    analyze.main(["--root", str(tmp_path), "--variant", "small"])
+    report = (tmp_path / "analysis" / "small" / "gates.md").read_text()
+    assert f"- gate 2.3: llama target: FAIL: seed {sweep.confirmation_seeds(1)[0]} has two runs" in report
+    assert "deepseek Engine vs tuned SP" in report
 
 
 def test_the_gate_table_is_closed():
@@ -1736,7 +1764,7 @@ def test_recipe_id_reads_a_config_as_the_trainer_does():
     assert sweep.run_name({**config, **executed}) != config["name"] == sweep.run_name(config)
     assert sweep.recipe_id({**config, "stop_at_step": 3}) != rid
     assert sweep.recipe_id(json.loads(json.dumps(config))) == rid
-    assert sweep.recipe_id({**config, "nested_init": False, "role_lr": None}) == rid
+    assert sweep.recipe_id({**config, "nested_init": False}) == rid
     assert sweep.recipe_id({**config, "nested_init": True}) != rid != sweep.recipe_id({**config, "final_eval_tokens": 4096})
     with pytest.raises(ValueError, match="not a release run config"):
         sweep.recipe_id({**config, "unknown": 1})

@@ -85,10 +85,9 @@ def test_every_config_fills_whole_gpus_with_whole_microbatches(independent_sweep
     variant, root, phases = independent_sweep_configs
     monkeypatch.setenv("RELEASE_ROOT", str(root / "root"))
     configs = [c for _, rows in phases for c in rows]
-    for stage in ("T", "XT"):
-        for arch in ("llama", "deepseek"):
-            width, depth = sweep._shape("T", arch, variant)[0]
-            configs.append(sweep.base_config(variant, stage, arch, "engine", width, depth, -8, 1))
+    for arch in ("llama", "deepseek"):
+        width, depth = sweep._shape("T", arch, variant)[0]
+        configs.append(sweep.base_config(variant, "T", arch, "engine", width, depth, -8, 1))
     for c in configs:
         gpus = 1 if c["stage"] == "smoke" else 4 * c["nodes"]    # the smoke stage runs as one-GPU packed tasks
         assert c["batch_seqs"] % (gpus * c["micro_seqs"]) == 0, c["name"]
@@ -97,9 +96,9 @@ def test_every_config_fills_whole_gpus_with_whole_microbatches(independent_sweep
 def test_proxy_stages_share_the_proxy_batch():
     batches = {
         stage: sweep.base_config("small", stage, "llama", "engine", 512, 8, -8, 1)["batch_seqs"]
-        for stage in ("P", "D", "X")
+        for stage in ("P", "D")
     }
-    assert batches == {"P": 128, "D": 128, "X": 128}    # PROTOCOL: X runs at the P shapes, token counts and batch
+    assert batches == {"P": 128, "D": 128}
 
 
 def test_requeue_job_literals_match_the_protocol():

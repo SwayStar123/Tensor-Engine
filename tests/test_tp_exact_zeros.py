@@ -554,7 +554,7 @@ def test_a_checkpoint_leaves_a_node_its_block_closes_over_to_the_outer_pass():
             m = t.detach(t.add(t.bilinear(torch.mul, x, u, ("B", d)), t.bilinear(torch.mul, x, v, ("B", d))))
             return t.bilinear(torch.mul, m, w, ("B", d))
         y = t.add(t.checkpoint(block, [x, u, v]) if checkpointed else block(x, u, v), before)
-        t.backward([(y, Series.of(one))], release=True)
+        t.backward([(y, Series.of(one))])
         assert not w.grad.undetermined and not any("w (gradient)" in r for r in w.grad_refused), checkpointed
         grads.append(w.grad.coef(Fraction(0)))
     torch.testing.assert_close(*grads, rtol=0, atol=0)

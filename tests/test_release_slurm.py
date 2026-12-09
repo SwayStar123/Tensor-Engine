@@ -1,6 +1,7 @@
 """CPU checks for release Slurm launch logic and environment probe wiring."""
 
 from __future__ import annotations
+
 import os
 import re
 import shlex
@@ -10,13 +11,14 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
 import pytest
+
 from experiments.p06_jupiter import staged_inputs
 from experiments.release import check_env, sweep, train
 from experiments.release.config import RunConfig
 from experiments.release.pack import commands, outcome
 from tests.test_release_train import TINY, _tiny_config, tiny_registry
-
 
 pytestmark = pytest.mark.usefixtures(tiny_registry.__name__)    # the trainer admits the tiny configs `_tiny_config` built
 ROOT = Path(__file__).parents[1]
@@ -113,6 +115,8 @@ def test_slurm_jobs_resolve_repository_from_submit_directory():
     assert 'source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"' in check
     assert 'source "$(dirname "$0")/env.sh"' not in run + check
 
+
+# ----- the scripts as bash runs them, with Slurm replaced by stubs --------------------------------------------------
 
 def _script(path, text):
     path.write_text(text)

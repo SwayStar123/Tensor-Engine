@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from dataclasses import dataclass
-from functools import partial
 from hashlib import sha256
 import json
 import math
@@ -26,7 +25,6 @@ from typing import Any, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
 from . import analyze, sweep
-from .arms import TUNED_ROLES
 from .analyze import Pending
 from .data import manifest_identity
 
@@ -67,7 +65,7 @@ STAGES = {
     "medium": Stage("3", "stage3.sh", STAGE_GATES, after="small", requires=STAGE_GATES, approval="GO_MEDIUM"),
 }
 GATED_STAGES = (*sweep.CALIBRATED_STAGES, "parity")    # the Stage 2 / 3 runs `authorize` decides
-SEEDED_STAGES = ("T", "X", "XT")    # runs whose phases follow the paired seed counts (target, X's seeds): ACCEPT_SEEDS
+SEEDED_STAGES = ("T",)    # runs whose phases follow the paired seed counts (the target): ACCEPT_SEEDS
 
 
 class Input(NamedTuple):
@@ -420,11 +418,7 @@ class Curve(NamedTuple):
     label: str
     first: Any         # runs -> (its registered seed-1 coordinates, their terminal seed-1 runs)
     follow: Any        # runs -> its registered follow-up configs (ValueError while seed 1 cannot derive them yet)
-    coordinate: Any    # a run's (or config's) coordinate: log2 lr, a role scan's log2 multiplier
-
-
-def _unknown(why, runs):
-    raise ValueError(why)
+    coordinate: Any    # a run's (or config's) coordinate: its log2 lr
 
 
 def _required(runs, variant):
@@ -459,31 +453,6 @@ def _required(runs, variant):
             curves.append(Curve(f"T {arch} {label}", grid,
                                 lambda runs, tuned=tuned: [c for c in tuned("target") + tuned("target-seeds")
                                                            if c["seed"] != 1], lr))
-        try:
-            fixed = sweep.fitted_role_lrs(runs, arch)
-        except ValueError as error:    # P's lr not known yet
-            fixed = str(error)
-        for index, role in enumerate(TUNED_ROLES):
-            if isinstance(fixed, str) or index > len(fixed):    # P's lr or an earlier role's multiplier not known yet
-                why = fixed if isinstance(fixed, str) else f"the {TUNED_ROLES[len(fixed)]} scan is incomplete"
-                curves.append(Curve(f"X {arch} {role} scan", partial(_unknown, why), None, None))
-                continue
-            scan = sweep.shared(lambda v, role=role, index=index: sweep.role_scan_configs(
-                v, runs, arch, role, dict(list(fixed.items())[:index])))
-            octave = lambda row, role=role: math.log2(row["role_lr"][role])
-            curves.append(Curve(f"X {arch} {role} scan",
-                                lambda runs, scan=scan, octave=octave: (
-                                    sorted({octave(c) for c in scan}),
-                                    [r for r in sweep.registered(runs, scan) if analyze.terminal(r)]),
-                                lambda runs: [], octave))
-
-    def retuned(phase, runs):
-        return [c for c in sweep.phase_configs(variant, "X", phase, runs) if c["transfer_source"] == "llama-retuned"]
-
-    def transfer_grid(runs):
-        grid = retuned("xtransfer", runs)
-        return [c["log2_lr"] for c in grid], [r for r in sweep.registered(runs, grid) if analyze.terminal(r)]
-    curves.append(Curve("X deepseek llama-retuned", transfer_grid, lambda runs: retuned("xtransfer-seeds", runs), lr))
     return curves
 
 
@@ -496,21 +465,16 @@ def landscapes(runs, variant):
     """Gate 2.5's input as (missing reason or None, {unstable curve: `Unstable`}, whether two read runs share a recipe),
     on terminal runs at registered points only (`_required`): every required curve holds a terminal run at each
     registered seed-1 point (its extension included once the grid is in) and at each follow-up point its phases register
-    (W / L / D / P: at every look reached, `sweep.registered_points`; T and the retuned transfer: their compared seeds
-    at the best); the single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is
+    (W / L / D / P: at every look reached, `sweep.registered_points`; T: its compared seeds at the best). Stable: every required curve's seed-1 best is
     interior with finite neighbours, and its seed-averaged curve (over the points read) has a finite interior minimum;
     only the last can change as later looks add seeds. Every curve readable is read, past the first missing one, so a
     duplicate among the registered points is found whatever else waits."""
     terminal = [row for row in runs if analyze.terminal(row)]
     waiting, unstable, read = None, {}, {}
-    try:
-        counts = {arch: analyze.arch_seed_count(terminal, arch) for arch in ARCHS}
-    except ValueError as error:    # Pending or undetermined: the seeded curves cannot be complete
-        waiting, counts = f"the paired seed counts: {error}", None
     for label, first_of, follow_of, coordinate in _required(terminal, variant):
         try:
             grid, first = first_of(terminal)
-        except ValueError as error:    # not known yet: P's or W's optima, the role fits
+        except ValueError as error:    # not known yet: P's or W's optima
             waiting = waiting or f"{label}: {error}"
             continue
         read.update((id(row), row) for row in first)
@@ -549,16 +513,6 @@ def landscapes(runs, variant):
             unstable[label] = Unstable("a diverged run at seed 1's best or a neighbour", True)
         elif analyze.interior_minimum(ys) is None:
             unstable[label] = Unstable("no finite interior minimum of its seed average", False)
-    single = [row for phase in ("xfinal", "xtransfer") for row in sweep.registered(terminal, sweep.shared(
-        lambda v, phase=phase: sweep.derivable(lambda: sweep.phase_configs(v, "X", phase, terminal))))]
-    read.update((id(row), row) for row in single)
-    if counts is not None:
-        compared = sweep.exploratory_seeds(counts["deepseek"])
-        for arch, source, needed in (("llama", "own", sweep.PROTOCOL["seeds"]), ("deepseek", "own", compared),
-                                     ("deepseek", "llama-zero", compared)):
-            seeds = {row["seed"] for row in single if row["arch"] == arch and row["transfer_source"] == source}
-            if not set(needed) <= seeds:
-                waiting = waiting or f"X {arch} {source}: seeds {list(needed)} not all in"
     return waiting, unstable, _duplicated(read)
 
 
@@ -756,7 +710,7 @@ def authorize(config, root):
     """Why the run ``config`` (the very config to be executed) may not be listed or trained, or None. Run before any
     side effect. Every run must be its own content (`_content`). A diagnostic one must be a registered diagnostic run
     (`sweep.DIAGNOSTIC_PHASES`). A `GATED_STAGES` run needs a variant it belongs to (`sweep.in_variant`; the parity run:
-    those that run it; P, D and X runs are shared) that may launch (`launch`), the seed counts' approval for a
+    those that run it; P and D runs are shared) that may launch (`launch`), the seed counts' approval for a
     `SEEDED_STAGES` run, Stage 1b's micro-batch for its shape, and a recipe that variant registers now (`authorizer`)."""
     return authorizer(root)(config)
 

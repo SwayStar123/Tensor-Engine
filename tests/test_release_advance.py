@@ -1,8 +1,8 @@
 import json
-import shutil
-import pytest
-from experiments.release import advance, analyze, sweep
-from tests.release_fixtures import due_looks, write_planted, write_run
+
+
+from experiments.release import advance, sweep
+from tests.release_fixtures import write_run
 
 
 def _finish(root, configs, edge=False, jitter=0.0):
@@ -94,62 +94,24 @@ def test_submitted_phase_is_not_resubmitted(tmp_path):
     assert advance.decide(tmp_path, "small", active_jobs=["123", "9"])[3] == []    # one is queued already
 
 
-@pytest.fixture(scope="module")
-def proxy(tmp_path_factory):
-    """P (both architectures, to the end of its κ looks) and every role scan, as the ladder runs them on the planted
-    landscape: DeepSeek's exploratory phases are derivable from it."""
-    root = tmp_path_factory.mktemp("proxy")
-    for phase in ("grid", "extend", "seeds"):
-        write_planted(root, sweep.generate("small", "P", phase, root / "runs"))
-    while looks := due_looks("small", "P", root / "runs"):
-        write_planted(root, looks)
-    while scan := sweep.generate("small", "X", "xroles", root / "runs"):
-        write_planted(root, scan)
-    return root
-
-
-def _design(root):
-    return analyze.arch_design(sweep._results(root / "runs"), "deepseek")
-
-
-def _own(seed):
-    """DeepSeek's own constants' val loss: a seed spread far above Δ, shared by every arm paired with it."""
-    return 1.0 + 0.1 * (seed - 3)
-
-
-def _write(root, configs, val):
-    """Runs of ``configs`` at val loss ``val(config)`` (None: diverged), test loss 1."""
-    for config in configs:
-        loss = val(config)
-        write_run(root, config, val_loss=loss, test_loss=None if loss is None else 1.0, finished=loss is not None,
-                  diverged=None if loss is not None else 17, gpu_seconds=3600.0)
-
-
-def _phase(root, phase, source=None):
-    return [c for c in sweep.generate("small", "X", phase, root / "runs")
-            if c["arch"] == "deepseek" and source in (None, c["transfer_source"])]
-
-
-def _exploratory(root, proxy, zero, retuned=None, best=2, own=_own):
-    """``proxy`` with DeepSeek's exploratory runs: (a) at ``own(seed)``, (b) at ``zero(seed)``; with ``retuned``, (c)'s
-    grid with its seed-1 best at index ``best`` and its seeds at ``retuned(seed)``. Returns the runs."""
-    shutil.copytree(proxy, root, dirs_exist_ok=True)
-    _write(root, _phase(root, "xfinal"), lambda c: own(c["seed"]))
-    _write(root, _phase(root, "xtransfer", "llama-zero"), lambda c: zero(c["seed"]))
-    if retuned:
-        grid = _phase(root, "xtransfer", "llama-retuned")
-        _write(root, grid, lambda c: own(1) + 1.0 + abs(c["log2_lr"] - grid[best]["log2_lr"]))
-        _write(root, _phase(root, "xtransfer-seeds"), lambda c: retuned(c["seed"]))
-    return sweep._results(root / "runs")
-
-
-def test_xtarget_criterion_both_ways(tmp_path, proxy):
-    delta = _design(proxy)["delta"]
-    assert sweep.qualifying_transfers(_exploratory(tmp_path / "close", proxy, lambda seed: _own(seed) + delta / 4))
-    assert not sweep.qualifying_transfers(_exploratory(tmp_path / "far", proxy, lambda seed: _own(seed) + 4 * delta))
+GRID = (-11.5, -11.0, -10.5, -10.0, -9.5, -9.0, -8.5)    # Llama SP's registered W grid
 
 
 def test_advance_prints_only_the_plan_that_advance_sh_parses(tmp_path, capsys):
     advance.main(["--variant", "small", "--root", str(tmp_path)])
     plan = json.loads(capsys.readouterr().out)    # sweep.generate must not print into the plan
     assert plan["state"] == "submit" and plan["phase"] == "grid" and plan["jobs"] == []
+
+
+
+
+
+
+
+
+
+
+
+
+
+

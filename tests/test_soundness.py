@@ -351,7 +351,6 @@ PLANTED = [
     ("noncancelling", "linear", "noncancelling", _plant(True)),
     ("entry_floor", "linear", "entry_floor", _plant(POSITIVE)),
     ("entry_ceiling", "linear", "entry_ceiling", _plant(NONPOSITIVE)),
-    ("fixed_radius", "act", "fixed_radius", _plant(True)),
     ("unit_l2_over", "act", "unit_l2_over", _plant(lambda op: (op.output.dims, ()))),
     ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
     ("order_preserving", "linear", "order_preserving", _plant(True)),

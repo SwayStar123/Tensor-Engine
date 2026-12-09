@@ -1421,7 +1421,7 @@ def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():
 
 
 def test_a_per_class_scale_of_slice_views_stays_a_view_mapped_once():
-    """A tensor broadcasting into the slices' value (a per-row scale, `tp.kappa`'s reduced classes) maps the whole value
+    """A tensor broadcasting into the slices' value (a per-row scale) maps the whole value
     once, keyed by its entries: every row's product is a view of it, equal to the op on the masked copy. One that is not
     zero at zero (+ t) or widens the value's shape runs on the masked copies."""
     from tensor_engine.tp.slices import SliceView

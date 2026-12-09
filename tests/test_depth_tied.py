@@ -14,7 +14,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
-from tensor_engine.solve import DerivationError, evaluate
+from tensor_engine.solve import evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import differs_at_init, of
 from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identical_share

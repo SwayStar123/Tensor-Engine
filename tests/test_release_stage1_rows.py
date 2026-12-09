@@ -1,11 +1,21 @@
 from dataclasses import replace
 from fractions import Fraction
 import math
+
 import numpy as np
 import pytest
+
 from experiments.release import coord, design
 from tensor_engine import crossover, solve
-from tests.release_coord import KEYS, LLAMA_WIDTHS, _criteria, _derivation, _fresh_derivation, _judged, _seeds, _slope_holds
+from tests.release_coord import (
+    KEYS,
+    LLAMA_WIDTHS,
+    _criteria,
+    _fresh_derivation,
+    _judged,
+    _seeds,
+    _slope_holds,
+)
 
 
 def _edge(arm, derivation, key, side, widths=(128, 256, 512)):
@@ -63,6 +73,9 @@ def _slope_criteria(arm, derivation, key, slope, widths=(128, 256, 512)):
 
 
 FIRST_ORDER_SEEDS = len(LLAMA_WIDTHS) - 1    # a two-term law at Llama's widths: Hotelling needs seeds > p = 4
+
+
+FOURTH_ORDER = "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3 + b4 n^-4"    # a tie's path mix at Llama's six widths
 
 
 def _reached(derivation, key, *reaches):

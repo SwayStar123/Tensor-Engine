@@ -32,8 +32,6 @@ def _noise_key(config):
     suffix = "-beta" if config["engine_hold_betas"] else ""
     if config.get("duration_factor", 1) != 1:
         suffix += f"-Dx{config['duration_factor']:g}"
-    if config.get("scan_role"):
-        suffix += f"-{config['scan_role']}x{config['role_lr'][config['scan_role']]:g}"
     if config.get("transfer_source"):
         suffix += f"-{config['transfer_source']}"
     return (f"{config['stage']}-{config['arch']}-{config['arm']}-d{config['width']}-L{config['depth']}"
@@ -63,15 +61,14 @@ def planted_optimum(config, engine_drift=0.0):
 
 
 def planted_result(config, engine_drift=0.0, noise=True):
-    """A finished run on the planted landscape; every role multiplier off 1 costs its squared octaves. Val loss gets
+    """A finished run on the planted landscape. Val loss gets
     the seed noise (``noise`` False: none on the landscapes, whose planted optima are then exact; P and the other stages
     keep their quiet noise), test loss stays exact (the target gates compare it)."""
     loss = 1 + CURVATURE / 2 * (config["log2_lr"] - planted_optimum(config, engine_drift)) ** 2
-    roles = sum(math.log2(value) ** 2 for value in config["role_lr"].values())
     return {
         "finished": True,
-        "val_loss": loss + roles + (seed_noise(config) if noise or config["stage"] not in LANDSCAPES else 0),
-        "test_loss": loss + roles,
+        "val_loss": loss + (seed_noise(config) if noise or config["stage"] not in LANDSCAPES else 0),
+        "test_loss": loss,
         "gpu_seconds": 3600.0 * config["nodes"] * sweep.GPUS_PER_NODE,
         "nonembedding_params": nonembedding_params(config["arch"], config["width"], config["depth"]),
     }

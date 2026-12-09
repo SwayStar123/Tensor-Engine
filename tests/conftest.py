@@ -68,12 +68,6 @@ def rulecheck_corpus():
 
 
 @pytest.fixture(scope="session")
-def cross_arch_gpt_setup():
-    from tests.cross_arch_gpt import gpt_setup
-    return gpt_setup
-
-
-@pytest.fixture(scope="session")
 def primcheck_replays():
     def read(args, sources):
         return disk_cache.payload("primcheck-replays", "tests.primcheck_replay:build_replays", args, sources)
