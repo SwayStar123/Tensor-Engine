@@ -30,6 +30,7 @@ from tensor_engine.step_constants import (GAUSSIAN_ROWS, POPULATION_CROSS_PATHS,
                                           POPULATION_LINEARISED, PointMass, PopulationPath, Stat, StepRule, Unavailable,
                                           chi2_mean)
 from tensor_engine.validate import measure_first_step
+from tests.known_misses import listed
 from tests.step_constants_cases import check, hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
@@ -609,6 +610,21 @@ def test_a_squared_error_reads_the_final_gains_population_mean_by_stein(optimize
     if optimizer is ADAM:
         monkeypatch.setattr(step_constants, "population_gradient", lambda *args: 0.0)
         branch_check(g, optimizer, data, gaps={FINAL_GAIN})
+
+
+SPREAD_GAPS = listed("first-step population spread gaps")
+
+
+def test_ln1_behind_a_final_norm_at_64_by_32_is_a_listed_miss():
+    """Behind ln_f the population term's Stein mean is 0, but its value given the head draw is coherent over the 2048
+    uses: ln1's gain is under-predicted (listed); the test fails once that gap closes."""
+    g = branch_graph(True, CROSS_ENTROPY)
+    predicted = predict(g, ADAM, BRANCH_BASE, POP_RATIOS, 64, 32)
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    measured = [measure_first_step(g, ADAM, BRANCH_BASE, POP_RATIOS, batch=64, seq=32, seed=seed,
+                                   derivation=derivation) for seed in BRANCH_SEEDS]
+    gaps = {("ln1", 0)} if ("branch_graph final norm", "cross_entropy", "adam", 64, 32, "ln1") in SPREAD_GAPS else ()
+    check(predicted, measured, {"ln1"}, BRANCH_BUDGET["adam"], gaps)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
