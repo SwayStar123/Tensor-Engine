@@ -20,6 +20,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from . import core, dataflow
+from .checks import Fired
 from .graph import Dim, Graph, Op, Tensor, exact_count
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
@@ -567,6 +568,17 @@ def fitted_blocks(graph: Graph) -> tuple[Tensor, ...]:
                      and any(m.kind == "block" for m in of(op).index_map(op).inputs)
                      and not _seed(_Bound(spans[op.output]), EVENTUALLY)[0].some)
     return once(("fitted blocks", graph), graph, compute)
+
+
+def rests_on_fitted(graph: Graph, cut=frozenset()) -> Fired:
+    """Whether the loss's reads through no ``cut`` edge rest on `assumptions.BLOCKS_FIT`: a tensor read there has a
+    floor resting on a `fitted_blocks` output's (that floor, passed on or bounded from)."""
+    floors = _floors(graph, _spans(graph))
+    assumed = [floors[t] for t in fitted_blocks(graph)]
+
+    def rests(floor) -> bool:
+        return any(floor is a for a in assumed) or isinstance(floor, tuple) and any(map(rests, floor[1:]))
+    return bool(assumed) and any(not read.unread and rests(floors[t]) for t, read in reads(graph, cut)[0].items())
 
 
 def _floors(graph: Graph, spans: dict) -> dict:

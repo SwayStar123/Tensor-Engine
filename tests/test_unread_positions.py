@@ -12,8 +12,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import core
+from tensor_engine import core, index_maps
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve, trace
+from tensor_engine.assumptions import BLOCKS_FIT
 from tensor_engine.graph import count_value
 from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, NONE, SOME, TOP, Input, Map, Reads, _Bound, _Count,
                                       _eventually, _reads_at, _seed, certified_from, exactly, join, pulled, reads,
@@ -787,3 +788,59 @@ def test_a_read_through_a_possible_broadcast_is_sound_at_every_extent(kind, same
         for n in range(1, 6):
             for n_in in {n} if same else {1, n}:
                 _check(found, out, n, lambda ps: pre(ps, n_in), n_in)
+
+
+EXACT_BLOCK = 4
+
+
+def _fitted(read: str):
+    """A dense input's values and logits pooled over blocks growing along compression (``exact``: of `EXACT_BLOCK`),
+    the loss reading a readout of: the pool (``direct``, ``exact``); a branch of the stream the pool starts, its update
+    unread, so the pool reaches the loss through the branch read `position_reads` cuts only (``branched``); the input,
+    the pool reaching no loss (``unread``)."""
+    g = Graph()
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    block = g.dim("block", base_size=EXACT_BLOCK) if read == "exact" else g.dim("block", compression=1)
+    y = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), block, "pooled")
+    if read == "branched":
+        s = g.stream(y, "s", Mono.of(depth=1))
+        y = g.linear(s, d, "W_b")
+        g.residual(s, y, "res")
+    g.loss(g.linear(h if read == "unread" else y, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("read, fitted, stated", [("exact", False, False), ("direct", True, True),
+                                                  ("branched", True, True), ("unread", True, False)])
+def test_blocks_fit_is_stated_exactly_where_a_read_rests_on_a_fitted_block(read, fitted, stated):
+    """A free block's T // r has no position the core certifies (`index_maps.fitted_blocks`, an exact block's it
+    does): its floor is 1 under `BLOCKS_FIT`, stated where a read rests on it (`index_maps.rests_on_fitted`), past the
+    pool or past a cut branch read, and nowhere the pool reaches no loss. Every edge before the pool is proven read."""
+    g = _fitted(read)
+    assert bool(index_maps.fitted_blocks(g)) is fitted
+    assert index_maps.rests_on_fitted(g, solve._branched(g)) is stated
+    assert (BLOCKS_FIT in derive_for(g, ADAM).stated) is stated
+    assert not solve.unproven_edges(g)
+
+
+def test_a_read_past_a_cut_branch_rests_on_the_fitted_block_it_never_reads():
+    """The branch read is cut from the position reads, so the pool itself is unread there, yet the readout the loss
+    reads carries its floor: certain only under `BLOCKS_FIT`, which a gate on the pool's own read would not state."""
+    g = _fitted("branched")
+    found = solve.position_reads(g)[0]
+    assert found[g.tensors["pooled"]].unread and found[g.tensors["W_out"]].some
+
+
+def test_an_exact_blocks_position_is_certified_from_its_size():
+    """T // r for a block of fixed size r: certain from T = r on (`certified_from`), with nothing stated."""
+    g = _fitted("exact")
+    assert certified_from(g, solve._branched(g)) == g.dims["block"].base_size
+
+
+def test_a_free_blocks_reads_rest_on_blocks_fit(monkeypatch):
+    """Without `BLOCKS_FIT`'s floor no position of a free block's T // r is certain: every edge before the pool is
+    unproven."""
+    monkeypatch.setattr(index_maps, "fitted_blocks", lambda graph: ())
+    g = _fitted("direct")
+    assert {op.output.name for op in g.ops if (id(op), 0) in solve.unproven_edges(g)} >= {"W_v", "W_z", "pooled"}
