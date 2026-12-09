@@ -14,7 +14,7 @@ import TensorEngine.Proofs.VardimRate.Unbalanced
 import TensorEngine.Proofs.VardimEpsFree.NormWitness
 import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness
-import TensorEngine.Proofs.VardimRate.BorelWitness
+import TensorEngine.Proofs.VardimRate.GaussianStepWitness
 open MeasureTheory
 open Filter
 open Topology
