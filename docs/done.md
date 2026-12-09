@@ -2415,3 +2415,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   no manifest records, 200 equal. `test_behaviour_dump.py` on a no-op change: 842 s uncached, 378 s warm (-55 %); a
   cold run costs +42 % (recording).
 
+- **Derivation cache: history-independent manifest (2026-12-09).** A warm process no longer stores a manifest a cold one
+  would extend: every function met adds its code's names to the names fixed point (memoised callees reached by name),
+  special methods of every scanned class are read, and engine file and environment reads outside a recording go to a
+  process ledger that every manifest includes. The mutation gate gains a warm class (callees only a memo reached):
+  200 cold pairs equal, 200 warm pairs miss. Replay over 142 commits: 625 hits, all re-derived equal. Two processes
+  with different allocation histories derive identical canonical digests on 125 grid cases. `test_behaviour_dump.py`:
+  849 s uncached, 449 s warm (-47 %), cold +49 %.
