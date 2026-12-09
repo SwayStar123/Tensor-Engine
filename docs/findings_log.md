@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — A sound per-derive manifest cache does not pay in this suite
+
+#652 (closed) keyed each derive on its inputs and reused it when a manifest of everything it read (code, names, files,
+libraries, environment, platform) still matched. `tests/test_behaviour_dump.py`, `-n 4 --dist loadfile`, fresh disk
+cache per run: 891.4 s uncached, 1272.4 s cold, 475.9 s warm (92.4% of top-level derives hit). Its 212 derives are
+~630 of 3,564 worker-seconds; median derive 1.51 s, store 3.39 s, hit 0.91 s. Interpolated at the commit-history
+replay's 53% hit rate the suite nets −8.7%; with free stores (cold = uncached) −27%. A store's overhead is mostly the
+manifest's deep namespace walk; skipping stores cheaper than a hit removes 101 of its 364 s. Soundness lessons, each
+reproduced as a stale hit: a memo-skipped callee drops out of a warm process's manifest; code outside the engine
+reached by a built name, a memoised chain or a registry value escapes a name closure; reads made before the recording
+need a process ledger. Only a whole-file record of every loaded non-installed module closes the second.
+
 ## 2026-12-08 — A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M
 
 x (a fixed dim) -> B -> routed W, positions growing. Master read W's sign-step P_eff as its routed count M and stated
