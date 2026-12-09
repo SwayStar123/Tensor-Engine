@@ -16,7 +16,7 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, certificate, core, derive_for, rules
+from tensor_engine import ADAM, certificate, core, derive_for, param_geometry, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -170,6 +170,29 @@ def test_the_cores_noise_channels_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Cert.lean").read_text(encoding="utf-8")
     listed = re.search(r"def noiseChannels : List String := \[(.*?)\]", source).group(1)
     assert re.findall(r'"([^"]+)"', listed) == [str(c) for c in rules.NOISE_CHANNELS]
+
+
+def test_the_cores_lookup_encodings_are_the_engines():
+    """`Core/Lookup.lean`'s `encodings` are `param_geometry.LOOKUP_ENCODINGS`."""
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")
+    listed = re.search(r"def encodings : List String := \[(.*?)\]", source).group(1)
+    assert set(re.findall(r'"([^"]+)"', listed)) == set(param_geometry.LOOKUP_ENCODINGS)
+
+
+@needs_core
+def test_the_core_decides_lookup_input_whatever_the_op_line_says():
+    """An op line's `selects` (the engine's `is_lookup_input`) is not read: lookup_mlp's what-if is the same with every
+    op line claiming the opposite."""
+    e = plants._lookup_emitted()
+    flip = {"selects=1": "selects=0", "selects=0": "selects=1"}
+    lines = [re.sub(r"selects=[01]", lambda m: flip[m.group(0)], line) if line.startswith("op ") else line
+             for line in e.text.split("\n")]
+    assert lines != e.text.split("\n")
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    flipped = certificate.check(replace(e, text="\n".join(lines), bound_digest=bound), what_if=True)
+    report = certificate.check(e, what_if=True)
+    assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
+    assert any(verdict == "certified" for verdict in report.verdicts.values())
 
 
 def _context(assumptions: Assumptions, channel: str):

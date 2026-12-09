@@ -3,7 +3,8 @@ the binding on stand-ins for the core's replies, and each hole the Phase 2b revi
 certificate under Adam and checked by the built core in a what-if (decided reads accepted: the strict check
 certifies none of mlp's exponents with the solve's duals; its clean case: that certificate, `mu[b_h1]` certified), the
 decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
-read no decided fact). The rule-call serializer the certificate writes calls with (`rulecheck_fields`) too."""
+read no decided fact), and the core's fact checkers (init coherence per op, lookup input from the bound encodings). The
+rule-call serializer the certificate writes calls with (`rulecheck_fields`) too."""
 from __future__ import annotations
 
 import re
@@ -37,6 +38,23 @@ def _emitted() -> certificate.Emitted:
     the planted holes sit in rows a step reads."""
     with mock.patch.object(certificate, "_accepted_duals", lambda cert, rejected: cert.steps):
         return certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
+
+
+LOOKUP_ROW = 2      # a rule term of lookup_mlp's certificate on its embedding's lookup (`mu[embed]`'s step)
+
+
+@cache
+def _lookup_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(M.lookup_mlp(), ADAM))[1][0]
+
+
+def _lookup_checked(enc: str):
+    """lookup_mlp's certificate with its embedding's input declared ``enc``, as the bound lines of a derivation, in a
+    what-if (its decided reads accepted)."""
+    e = _lookup_emitted()
+    lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), what_if=True)
 
 
 def _lines() -> list[str]:
@@ -352,9 +370,16 @@ PLANTS = {
         Plant(lambda: _calls(r"channel=", "exact=$0:1 channel="), _clean,
               fired=_uncertified(CLEAN, "an unknown in exact"), silent=_certified(CLEAN), core=True),
         # hole 9: a decided read names its decider; a premise stated and decided is rejected where read
-        Plant(lambda: _checked(_lines(), what_if=False), lambda: _assume("ic=-", "ic=_", what_if=False),
+        # init coherence is decided only for an op with its own `ic` entry (`Core/Coherence.lean`)
+        Plant(lambda: _assume("ic=-", "ic=W_in>fan~1", what_if=False),
+              lambda: _assume("ic=-", "ic=W_h1>fan~1", what_if=False),
               fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
+        # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
+        # replay where the graph declares the input dense
+        Plant(lambda: _lookup_checked("enc=dense"), lambda: _lookup_checked("enc=one_hot"),
+              fired=lambda r: "no replayed term" in r.rejected.get(LOOKUP_ROW, ""),
+              silent=lambda r: LOOKUP_ROW not in r.rejected, core=True),
         Plant(lambda: _checked(_lines(), what_if=False), _clean,
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),

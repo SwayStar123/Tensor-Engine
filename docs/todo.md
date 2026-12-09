@@ -33,16 +33,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
-- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 /
-  Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
-  certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
-  (findings 2026-12-09, 18 of 355 with duals over accepted rows). Next, in order: completeness of the row set
-  (rebuild each op's rows from the graph, so a missing row is rejected: `test_a_certificate_missing_rows_of_the_derivation_is_not_certified`); the per-op
-  premises `rests` cannot tabulate (`assumptions.bounded_input_range` and kin:
-  `test_every_premise_with_a_consequence_is_in_the_cores_table`); core fact checkers for the decided reads (init coherence, floor bound, lookup
-  input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
-  lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
-  (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
+- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
+  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
+  checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
+  2026-12-09, 18 of 355 with duals over accepted rows). Next, in order: completeness of the row set (rebuild each op's
+  rows from the graph, so a missing row is rejected:
+  `test_a_certificate_missing_rows_of_the_derivation_is_not_certified`); the per-op premises `rests` cannot tabulate
+  (`assumptions.bounded_input_range` and kin: `test_every_premise_with_a_consequence_is_in_the_cores_table`); core fact
+  checkers for the decided reads (floor bound once its floor premise is per op in the table, update structure, update
+  attained, `measurable.independent_where_read`: the reason names each decider); chained certificates for frozen reads
+  and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1
+  and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its call). →
+  `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs

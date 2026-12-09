@@ -5,7 +5,7 @@
    which is not their order. `linear` holds where no comparison reads a value that may hold an unknown: decided from the
    syntax of the branches an evaluation takes (`specialize`), every branch of an `each` body. `decided` lists the
    vocabulary items a replay reads whose value the engine's Python decided. Lean core only. -/
-import TensorEngine.Rules.Lang
+import TensorEngine.Core.Coherence
 
 namespace TensorEngine.Rules
 
@@ -141,11 +141,6 @@ A vocabulary item whose value the engine's Python decided (an analysis of the gr
 derives), with no core fact checker yet: a replay that reads one rests on that decision, so `Core/Cert.lean` rejects
 it naming the decider. Graph IR fields, the stated assumption settings and the LP's unknowns are not decided. -/
 
-/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set; unset, the recipe's default
-    reads every sum incoherent). -/
-def Env.coherenceDecided (env : Env) : Option String :=
-  if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
-
 def Var.decided (env : Env) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
@@ -173,7 +168,6 @@ def StrVar.decided (env : Env) (aaEntry : Bool) : StrVar → Option String
   | _ => none
 
 def Flag.decided (env : Env) : Flag → Option String
-  | .selects => some "lookup input (param_geometry.is_lookup_input)"
   | .subgaussianInput => some "subgaussian input (act.subgaussian_read)"
   | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
   | .floorBound => some "floor bound (base.floor_bound)"

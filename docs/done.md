@@ -2445,3 +2445,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
 - **Certificate duals over accepted rows (2026-12-09).** Each step's duals re-solved over the rows the strict check
   accepts (`certificate._accepted_duals`): strict coverage 0 → 18 of 355 (mlp 3/9, gpt 15/57).
+- **Core fact checkers: lookup input, init coherence (2026-12-09).** Decided in Lean (`Core/Lookup.lean`,
+  `Core/Coherence.lean`) with soundness proofs; 56 decided reads checked, strict coverage still 18 of 355.

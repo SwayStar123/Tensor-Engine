@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — Core fact checkers for lookup input and init coherence: 56 decided reads checked, 18 of 355 still
+
+The core decides lookup input from the bound graph (input 0 unproduced, a lookup encoding: `Core/Lookup.lean`) and
+reads init coherence as decided only for an op with its own `ic` entry (`Core/Coherence.lean`). All 56 exponents those
+blocked now stop at the next decided read; strict coverage stays 18 (mlp 3/9, gpt 15/57). First blockers: 184 decided
+read (157 floor bound, 27 update structure), 62 frozen read, 29 pinned, 20 decided premise
+(`measurable.independent_where_read`), 18 premise not stated, 15 reads a pinned variable, 1 union piece, 1 attained
+update, 7 other. With every decided read accepted and duals chosen for it (a what-if) 168 certify; of those, 33 need
+only floor bound, 26 only update structure, 19 only update attained, 55 floor bound and update attained.
+
 ## 2026-12-09 — Duals over the rows the strict check accepts certify 18 of 355 coefficients
 
 The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so
