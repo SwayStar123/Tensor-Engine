@@ -4,7 +4,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
-import TensorEngine.Proofs.Programs.NonSmooth.ThmA
 import TensorEngine.Proofs.Programs.NonSmooth.RankPWExample
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
