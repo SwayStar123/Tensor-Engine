@@ -40,8 +40,8 @@ _BUILTIN_BASES = {tuple: tuple, list: list, dict: dict, set: set, frozenset: fro
                   Fraction: lambda q: Fraction(q.numerator, q.denominator)}
 
 
-# the runtime's own entries in a namespace: a module's builtins, copyreg's and abc's per-class caches
-RUNTIME = frozenset({"__builtins__", "__slotnames__", "_abc_impl"})
+# the runtime's own entries in a namespace: a module's builtins, warnings', copyreg's and abc's caches
+RUNTIME = frozenset({"__builtins__", "__warningregistry__", "__slotnames__", "_abc_impl"})
 
 
 class Unhashable(Exception):
