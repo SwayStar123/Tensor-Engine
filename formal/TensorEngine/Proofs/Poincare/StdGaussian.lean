@@ -17,22 +17,22 @@ variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDim
 
 /-- The point of `E` with coordinates `x` in the standard orthonormal basis; `stdGaussian E` is `stdPi` mapped
 by it. -/
-def coords (x : Fin (finrank ℝ E) → ℝ) : E := ∑ i, x i • stdOrthonormalBasis ℝ E i
+def stdGaussianCoords (x : Fin (finrank ℝ E) → ℝ) : E := ∑ i, x i • stdOrthonormalBasis ℝ E i
 
-lemma measurable_coords : Measurable (coords (E := E)) := by
-  unfold coords
+lemma measurable_stdGaussianCoords : Measurable (stdGaussianCoords (E := E)) := by
+  unfold stdGaussianCoords
   fun_prop
 
 lemma integral_stdGaussian {g : E → ℝ} (hg : Continuous g) :
-    ∫ x, g x ∂stdGaussian E = ∫ x, g (coords x) ∂stdPi (finrank ℝ E) :=
-  integral_map measurable_coords.aemeasurable hg.aestronglyMeasurable
+    ∫ x, g x ∂stdGaussian E = ∫ x, g (stdGaussianCoords x) ∂stdPi (finrank ℝ E) :=
+  integral_map measurable_stdGaussianCoords.aemeasurable hg.aestronglyMeasurable
 
 omit [MeasurableSpace E] [BorelSpace E] in
 /-- A `K`-Lipschitz function of `E` is Euclidean `K`-Lipschitz in orthonormal coordinates. -/
-lemma euclLip_comp (hf : LipschitzWith K f) : EuclLip K (f ∘ coords) := by
+lemma euclLip_comp (hf : LipschitzWith K f) : EuclLip K (f ∘ stdGaussianCoords) := by
   intro x y
-  have hn : ‖coords x - coords y‖ ^ 2 = ∑ i, (x i - y i) ^ 2 := by
-    rw [← real_inner_self_eq_norm_sq, coords, coords, ← Finset.sum_sub_distrib]
+  have hn : ‖stdGaussianCoords x - stdGaussianCoords y‖ ^ 2 = ∑ i, (x i - y i) ^ 2 := by
+    rw [← real_inner_self_eq_norm_sq, stdGaussianCoords, stdGaussianCoords, ← Finset.sum_sub_distrib]
     simp_rw [← sub_smul]
     rw [(stdOrthonormalBasis ℝ E).orthonormal.inner_sum]
     simp [sq]
@@ -43,7 +43,7 @@ lemma euclLip_comp (hf : LipschitzWith K f) : EuclLip K (f ∘ coords) := by
 theorem integral_centered_pow_le_of_lipschitzWith (hf : LipschitzWith K f) (r : ℕ) (hr : 1 ≤ r) :
     ∫ x, (f x - ∫ y, f y ∂stdGaussian E) ^ (2 * r) ∂stdGaussian E ≤ (r * K) ^ (2 * r) := by
   rw [integral_stdGaussian hf.continuous,
-    integral_stdGaussian (g := fun x => (f x - ∫ y, f (coords y) ∂stdPi (finrank ℝ E)) ^ (2 * r))
+    integral_stdGaussian (g := fun x => (f x - ∫ y, f (stdGaussianCoords y) ∂stdPi (finrank ℝ E)) ^ (2 * r))
       ((hf.continuous.sub continuous_const).pow _)]
   exact gaussian_lipschitz_moment (euclLip_comp hf) r hr
 
@@ -56,7 +56,7 @@ theorem variance_le_of_lipschitzWith (hf : LipschitzWith K f) : Var[f; stdGaussi
 lemma integrable_abs_pow (hf : LipschitzWith K f) (c : ℝ) (k : ℕ) :
     Integrable (fun x => |f x - c| ^ k) (stdGaussian E) :=
   (integrable_map_measure ((hf.continuous.sub continuous_const).abs.pow k).aestronglyMeasurable
-    measurable_coords.aemeasurable).2 ((euclLip_comp hf).integrable_abs_pow c k)
+    measurable_stdGaussianCoords.aemeasurable).2 ((euclLip_comp hf).integrable_abs_pow c k)
 
 /-- `E g ≤ (A + c)^(2r)` for `0 ≤ g ≤ (|Y| + c)^(2r)` and `E |Y|^(2r) ≤ A^(2r)`, by `pow_add_le` at `c / A`. -/
 lemma integral_le_add_pow {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]

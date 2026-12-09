@@ -583,19 +583,19 @@ variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDim
 theorem lipschitzWith_tail {K : ℝ≥0} (hf : LipschitzWith K f) (hK : 0 < K) {u : ℝ} (hu : 0 ≤ u) :
     stdGaussian E {x | u ≤ |f x - ∫ y, f y ∂stdGaussian E|} ≤
       ENNReal.ofReal (2 * Real.exp (-(2 * u ^ 2 / (Real.pi ^ 2 * (K : ℝ) ^ 2)))) := by
-  have hm : ∫ y, f y ∂stdGaussian E = ∫ y, (f ∘ coords) y ∂stdPi (Module.finrank ℝ E) :=
+  have hm : ∫ y, f y ∂stdGaussian E = ∫ y, (f ∘ stdGaussianCoords) y ∂stdPi (Module.finrank ℝ E) :=
     integral_stdGaussian hf.continuous
   rw [hm]
   have hset : MeasurableSet
-      {x : E | u ≤ |f x - ∫ y, (f ∘ coords) y ∂stdPi (Module.finrank ℝ E)|} :=
+      {x : E | u ≤ |f x - ∫ y, (f ∘ stdGaussianCoords) y ∂stdPi (Module.finrank ℝ E)|} :=
     measurableSet_le measurable_const
       ((hf.continuous.sub continuous_const).abs.measurable)
-  -- Pull the tail event back along `coords` to apply `euclLip_tail`.
-  have hmeas : stdGaussian E {x | u ≤ |f x - ∫ y, (f ∘ coords) y ∂stdPi (Module.finrank ℝ E)|} =
+  -- Pull the tail event back along `stdGaussianCoords` to apply `euclLip_tail`.
+  have hmeas : stdGaussian E {x | u ≤ |f x - ∫ y, (f ∘ stdGaussianCoords) y ∂stdPi (Module.finrank ℝ E)|} =
       stdPi (Module.finrank ℝ E)
-        {x | u ≤ |(f ∘ coords) x - ∫ y, (f ∘ coords) y ∂stdPi (Module.finrank ℝ E)|} := by
-    rw [show stdGaussian E = (stdPi (Module.finrank ℝ E)).map coords from rfl,
-      Measure.map_apply measurable_coords hset]
+        {x | u ≤ |(f ∘ stdGaussianCoords) x - ∫ y, (f ∘ stdGaussianCoords) y ∂stdPi (Module.finrank ℝ E)|} := by
+    rw [show stdGaussian E = (stdPi (Module.finrank ℝ E)).map stdGaussianCoords from rfl,
+      Measure.map_apply measurable_stdGaussianCoords hset]
     rfl
   rw [hmeas]
   exact euclLip_tail (euclLip_comp hf) (NNReal.coe_pos.2 hK) hu

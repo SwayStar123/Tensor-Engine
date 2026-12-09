@@ -1196,12 +1196,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     innovation prefixes are typical along the rate filter (`TypicalAlong`).
     `vardim_gaussian_shared_innovations_as` adds Gaussian initial rows; `vardim_shared_vs_product` fails a.s. under
     the product coupling; `vardim_unbalanced_transpose_not_prob` shows why TP3 [A:311] needs ratio control (CE 21).
-  - **Sharp stretched rates (P444 §4 items 4–5).** `vardim_forward_stretched_rate`: forward moment-free PL, tail
-    K exp(−a(ε) (min n)^β) on all positive profiles, β = min(1, 2/(pψ+1)) at one MatMul, min(1, 1/(p+1), 2/(pψ+1))
-    from two; `vardim_forward_stretched_iff`: on ratio schedules, a.s. for the class under every coupling ⇔
-    Σ exp(−a w^β) < ∞ for every a > 0 (witnesses W1, W2). Degree-0 Lipschitz programs with transposes and feedback:
-    K exp(−a min n · min(ε², 1)) on balanced boxes and the β = 1 iff (`vardim_lipschitz_*`), via Maurey–Pisier
-    (`gaussian_lipschitz_concentration`). Not covered: forward moment feedback, p_out = 1, a's ε-dependence, item 6.
+  - **Sharp stretched rates (P444 §4 items 4–5).** Forward moment-free PL: tail K exp(−a(ε) (min n)^β), β =
+    min(1, 2/(pψ+1)) at one MatMul, min(1, 1/(p+1), 2/(pψ+1)) from two; a.s. for the class under every coupling ⇔
+    Σ exp(−a w^β) < ∞ ∀ a > 0 (`vardim_forward_stretched_*`; W1, W2). Degree-0 Lipschitz with transposes: β = 1
+    (`vardim_lipschitz_*`, Maurey–Pisier). Not covered: forward moment feedback, p_out = 1, a's ε-dependence, item 6.
   - **Rank-free a.s. feedback.** Proportional schedules (`classAverage_complete`, `vardim_modes`: complete, the w = m
     case of `feedback_ratio_tail`, so P72 Thm 15's pivot hypothesis is not needed there); balanced boxes at every order,
     summable schedules, one draw per profile and ratio schedules with summable w⁻ˢ (`vardim_feedback_*`; the moment-free

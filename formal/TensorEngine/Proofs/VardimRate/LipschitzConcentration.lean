@@ -24,20 +24,14 @@ theorem gaussian_seed_concentration (n : C → ℕ) {F : (WIdx S n → ℝ) → 
     (hF : ∀ W W', |F W - F W'| ≤ D * Real.sqrt (∑ i, (W i - W' i) ^ 2)) :
     law S n {W | u ≤ |F W - ∫ W', F W' ∂law S n|} ≤
       ENNReal.ofReal (2 * Real.exp (-(2 * u ^ 2 / (Real.pi ^ 2 * D ^ 2)))) := by
-  let e := MeasurableEquiv.toLp 2 (WIdx S n → ℝ)
   let μ := ProbabilityTheory.stdGaussian (EuclideanSpace ℝ (WIdx S n))
-  let G : EuclideanSpace ℝ (WIdx S n) → ℝ := F ∘ e.symm
-  have hμ : (law S n).map e = μ := map_law_toLp S
-  -- In Euclidean coordinates the raw seed distance gives a global Lipschitz bound.
-  have hG : LipschitzWith (NNReal.mk D hD.le) G := by
-    have hOn : LipschitzOnWith (NNReal.mk D hD.le) G Set.univ :=
-      lipschitzOnWith_ofLp S (A := Set.univ) (f := F) hD.le (fun W _ W' _ => hF W W')
-    exact lipschitzOnWith_univ.mp hOn
+  let G : EuclideanSpace ℝ (WIdx S n) → ℝ := F ∘ (MeasurableEquiv.toLp 2 (WIdx S n → ℝ)).symm
+  obtain ⟨hG, hint, hset⟩ := seed_transport S hD.le hF
   let m := ∫ x, G x ∂μ
-  have hm : m = ∫ W, F W ∂law S n := by
-    simp only [m, ← hμ, integral_map_equiv, G, Function.comp_apply, e.symm_apply_apply]
+  have hm : m = ∫ W, F W ∂law S n := hint id
   have hmeas : law S n {W | u ≤ |F W - ∫ W', F W' ∂law S n|} = μ {x | u ≤ |G x - m|} := by
-    simp only [hm, ← hμ, e.map_apply, Set.preimage_ofPred_eq, G, Function.comp_apply, e.symm_apply_apply]
+    rw [hm]
+    exact (hset fun y => u ≤ |y - ∫ W', F W' ∂law S n|).symm
   have hK : (0 : ℝ≥0) < NNReal.mk D hD.le := NNReal.coe_pos.1 hD
   rw [hmeas]
   exact Poincare.lipschitzWith_tail (E := EuclideanSpace ℝ (WIdx S n)) (f := G) (K := NNReal.mk D hD.le)
@@ -79,10 +73,8 @@ private lemma gaussian_seed_lipschitz_L2 (n : C → ℕ) {F : (WIdx S n → ℝ)
   let μ := ProbabilityTheory.stdGaussian (EuclideanSpace ℝ (WIdx S n))
   let G : EuclideanSpace ℝ (WIdx S n) → ℝ := F ∘ e.symm
   have hμ : (law S n).map e = μ := map_law_toLp S
-  have hG : LipschitzWith (NNReal.mk D hD) G :=
-    lipschitzOnWith_univ.mp (lipschitzOnWith_ofLp S (A := Set.univ) (f := F) hD (fun W _ W' _ => hF W W'))
-  have hm : ∫ x, G x ∂μ = ∫ W, F W ∂law S n := by
-    simp only [← hμ, integral_map_equiv, G, Function.comp_apply, e.symm_apply_apply]
+  obtain ⟨hG, hint, -⟩ := seed_transport S hD hF
+  have hm : ∫ x, G x ∂μ = ∫ W, F W ∂law S n := hint id
   -- Transport square-integrability from `stdGaussian` along `e`.
   have hGsq : Integrable (fun x => G x ^ 2) μ := by
     simpa only [sub_zero, sq_abs] using Poincare.integrable_abs_pow (E := EuclideanSpace ℝ (WIdx S n)) hG 0 2
@@ -105,8 +97,8 @@ private lemma gaussian_seed_lipschitz_L2 (n : C → ℕ) {F : (WIdx S n → ℝ)
   simp only [Nat.cast_one, mul_one, one_mul, NNReal.coe_mk] at hvar
   have heq : (∫ W, (F W - ∫ W', F W' ∂law S n) ^ 2 ∂law S n) =
       ∫ x, (G x - ∫ y, G y ∂μ) ^ 2 ∂μ := by
-    rw [hm, ← hμ, integral_map_equiv]
-    simp only [G, Function.comp_apply, e.symm_apply_apply]
+    rw [hm]
+    exact (hint fun y => (y - ∫ W', F W' ∂law S n) ^ 2).symm
   rw [heq]
   exact hvar
 
