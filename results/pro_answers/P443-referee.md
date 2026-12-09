@@ -1062,3 +1062,329 @@ no false statement.
 
 ---
 
+
+
+# Re-referee of the [fix4] repairs (commit 486231dd03)
+
+Part I: GAPS REMAIN (minor; no new error) -> residual items fixed by hand in [fix5]. Part II and Appendices: CLOSED (k0 cosmetic -> [fix5]).
+
+---
+
+# R6: referee check of the fix4 repairs to Part I (commit 486231dd03)
+
+Scope: every Part I item tagged R1 (N-2, G-2, C-1, L-1, N-1, G-1, G-3, R-1, ℓ-1, ℓ-2, S1) and R2 (g1, m1–m6), plus every
+other change the diff makes to lines 1–1552 (Part I and the Summary). Each item was read against the original report
+(P443-referee.md), the diff and the repaired passage in context. Every new inequality and exponent was re-derived.
+Line numbers refer to docs/research/g10_nongaussian_vector_rate.md at 486231dd03.
+
+## Verdict table
+
+| item | lines | verdict |
+|---|---|---|
+| R1 N-2 NF(f) Faà di Bruno rate | 650–662 | CLOSED |
+| R1 G-2 GF(a)/(b) for W-free maps; GF(d) OuterNonlin Jacobians | 792–796, 918–932, 951–990 | CLOSED |
+| R1 C-1 Cor 5.3(iii) (and 5.3(i) rewrite) | 1009–1051 | CLOSED |
+| R1 L-1 LOC(iii) c_op | 430–449 | CLOSED |
+| R1 N-1 NF(d) bare terms | 638–642 | CLOSED |
+| R1 G-1 Hadamard of two (E)-factors | 928–930 | CLOSED |
+| R1 G-3 σ_min wording | 862 | CLOSED |
+| R1 R-1 RED(b) per-p coupling | 335–342 | CLOSED |
+| R1 ℓ-1 (B1′) | 508, 528–534 | CLOSED |
+| R1 ℓ-2 flattened OuterNonlin norm | 557–566 | CLOSED |
+| R1 S1 absent-file claims | 33, 56–74, 100–147, 188 | NOT CLOSED (minor residue, non-load-bearing) |
+| R2 g1 TRUNC(b) | 1257–1264 | CLOSED |
+| R2 m1 χ̃ never contributes | 1070–1074, 1179–1186 | CLOSED |
+| R2 m2 PB(d) scope, D_fP_N, all i | 1104–1142 | CLOSED |
+| R2 m3 c_* independent of k | 1221–1225 | CLOSED |
+| R2 m4 column count, quantifier order | 301–303, 1358–1369 | CLOSED |
+| R2 m5 input lists | 1396–1415, 1536–1545 | NOT CLOSED (minor: F1 Lemma 8.8 missing from both lists) |
+| R2 m6 "(F3)" | 1205 | CLOSED |
+| untagged: frame-direction induction | 692–699 | GAP (minor, wording): the stated induction covers the wrong derivative order |
+| other Part I changes: (H2) reduction, LOC (1−s)^{i/2} factors, §7.2/§7.3 ξ inside E and δ/4 removal, GF(c′) Ñ-consequence bullet | 213–216, 473–480, 837–841, 1155–1202 | CORRECT |
+
+No NEW ERROR. No new hypothesis beyond Setup 2.6.4. No changed statement that the rest of the proof uses in a stronger
+form: every edited statement is unchanged or strengthened, except PB(d), now stated on U_1 ⊃ supp χ, and every use of
+PB(d) (§7.3, through F1 8.6) is on supp χ.
+
+## Checks per item
+
+**N-2.** ‖d^qg(G)‖ ≤ C_q g_0^{-1/2−q} follows from G^{-1/2} = π^{-1}∫t^{-1/2}(G+t)^{-1}dt, since
+∫t^{-1/2}(g_0+t)^{-1-q}dt = B(½, q+½)g_0^{-1/2-q}. Each Leibniz term of ∇^i(NᵀN) has at least one differentiated N, so
+the bound is ≤ √nΩ^c. The Faà di Bruno term is n^{-1/2−q}(√n)^q = n^{-1/2−q/2} ≤ n^{-1}, with the maximum at q = 1. The
+Leibniz sum on N·g then gives √n·n^{-1} and Λ^d·n^{-1/2}, both ≤ n^{-1/2}Ω^c. Downstream uses (PB(d) i = 1, the
+consequence for Ñ) use only q = 1 or the L² form, so they are consistent.
+
+**G-2.** A W-free map is a Nonlin/OuterNonlin composition of (x⁰, S), so GF(a)/(b)'s steps apply verbatim. Its
+intermediate sup norms are ≤ CΛ^d by polynomial growth.
+- Jacobian bullet: ∇_Y^c(∇G(S)[v]) = Σ_π∇^{|π|+1}G[v, h_B] is exact Faà di Bruno with v fixed.
+- HS-cov needs a Ĝ-free tensor and independent (G)-tangents of S. Both hold.
+- (B-HS′) at order |π|+1 ≥ 2 gives ‖T_v‖_HS, ‖T′_v‖_HS ≤ CΛ^d|v|.
+- Mixed case: contracting a non-(G) block costs |h_B| by Cauchy–Schwarz.
+- Products/inverses: the right-to-left conditioning in the inverse chain is valid.
+- n^{-1}abᵀ: the four Leibniz cases give ≤ Ω^c|v|², n^{-1}Ω^c|v|², n^{-1}Ω^c|v|², and the cross case.
+- Gram block: tr(E[uuᵀ]E[u′u′ᵀ]) ≤ ‖·‖_op·tr ≤ nΩ^c. Checked.
+
+**C-1.** The partition expansion of ∇^{|C|}V_e[Ĝ_C] over (I_0, I_2..I_a) is correct, with F_1 = E_e constant.
+- The identity Q_r∘S ≡ 0 is applied with the matrix arguments held fixed. This is legitimate because it is a
+  deterministic identity in Y for any fixed directions.
+- Ĝ-sets are disjoint across blocks.
+- The E_e block is deterministic or (E), so GF(c) applies with j = |π| ≥ 2.
+- In step 3, W_{B,C}'s r-th coordinate is Σ_π∇^{|π|+1}Q_r[U, h_D] with |π|+1 ≥ 2. GF(c) holds with U as the
+  deterministic argument, and E|U|² ≤ Ω^c by (i).
+- Factor 1: E‖∇^{|A|}(NᵀN)^{-1/2}‖² ≤ n^{-1}Ω^c is the L² form at line 830.
+- Independent factors multiply, giving n^{-1}Ω^c. Correct.
+- 5.3(i) now cites GF(d) for ∇Γ̄^{-1}, which removes the PB(d)↔5.3(ii) circularity. n^{-1}|Jᵀu·w′| ≤
+  n^{-1/2}‖Γ₀‖^{1/2}|u||w′| holds. E|w′|² ≤ nΩ^c then gives Ω^c.
+
+**L-1.** The cyclic factorisation tr(B_1e_{a_1}e_{b_1}ᵀ⋯) = Π(B_r)_{b_{r−1},a_r} is correct, including Eᵀ letters
+(a and b swap). Each free index lies in exactly one factor, so Σ_fT² factorises.
+- s_2 ≤ i, since each both-free factor uses two of the 2i free indices.
+- ‖B‖_F² ≤ n‖B‖², and a row/column norm or an entry is ≤ ‖B‖.
+- ‖Y‖^{2(2k−m)} ≤ (2nθ)^{2−m/k}.
+- σ_s^{2i}: n^{s_2−i−m/k}(2θ)^{2−m/k} ≤ (2θ)², using 2θ_op ≥ 1 (C₁ ≥ 2).
+- i = 0: n^{-1}(2nθ)^{1−j/2k} ≤ 2θ.
+- The trace-bound parenthetical, tr A^{2k−1} ≤ ‖A‖^{k−1}tr A^k, is correct.
+- The new (1−s)^{i/2} factors on c_∞, κ and χ follow from the Ĝ-trick.
+- κ: 2⟨K−K̊, ∂K⟩ + ∂K·∂K gives n^{-1/2}M^c. Checked.
+
+**N-1.** For l ∈ {1,2}: CS + (B2) with the other h in the ℓ² slot. For l ≥ 3: ℓ¹/ℓ^∞ and (B1) at order j−1 ≥ 2. Correct.
+
+**G-1.** E|v⊙w|² = Σ_αEv_α²Ew_α² ≤ E|v|²E|w|², with independence from disjoint Ĝ-sets. Correct.
+
+**R-1.** |d_a| is a function of V_{<a}(M). The p-dependent coupling gives ‖|d_a|‖_{L^p}. The Hölder step uses marginal
+moments only. Correct.
+
+**ℓ-1.** (B1′) one instruction: Σ_{α,β}n^{-r}|h_{1,γ}| = ‖h_1‖_1 whether γ = α or γ = β_m. In compositions, (B1′)
+handles the single-block (|π| = 1) case that (B1) could not. For two blocks: (B1) outer, (B2) inner. Correct.
+
+**ℓ-2.** The own-only, β-only and mixed counts were re-derived: op ≤ CΛ^d, Frobenius² ≤ CΛ^dn^{1−d′}, and slice CS
+n^{d′}·n^{-2d′}. The α-slices are disjoint. Correct.
+
+**g1.** The decomposition (W−T)1_B + (T−W̃) is right, since T = W off B. |T| < |W| on B, so the ≤ 8|W|²1_B step holds.
+- E(ΣX)^p ≤ |𝓔|^p max EX^p, and EX^p ≤ (E|W|^{4p})^{1/2}P(B)^{1/2} = ν_{4p}^{1/2}n^{-p}ν_k^{1/2}n^{-kδ₃/2}.
+- The recentring error is n^{-1/2−(k−3)δ₃}. I re-derived it from |E W1_B| ≤ ν_kn^{-1/2−(k−1)δ₃} and the variance
+  deficit ≤ ν_kn^{-1−(k−2)δ₃}. Its total is dominated once k(1−1/(8q)) ≥ 3.
+- Final: n^{1+δ−kδ₃/(8q)} ≤ n^{-K} for k ≥ 8q(K+2)/δ₃. Correct.
+
+**m1.** δ is local, and ζ_e ∝ ∂^jχ is supported in supp χ ⊂ U_1. Iterated δ's stay supported there. Correct.
+
+**m2.**
+- i = 1: HS ≤ ‖N‖‖dg‖‖h↦∇(NᵀN)[h]‖_HS|c| = √n·n^{-3/2}·n. The first term is √R√n·n^{-1/2}. The rank-R piece is
+  √R n^{-1/2}. Checked.
+- All i:
+  - ‖v‖_H² = nE⟨v,Ĝ_0⟩².
+  - ⟨Jᵀw, Ĝ_0⟩ = ⟨∇S[Ĝ_0], w⟩, differentiated with w and Ĝ_0 fixed.
+  - Leibniz over A ⊂ [i].
+  - GF(a) on the (G)-tangent ∇^{|A|+1}S[Ĝ_0, Ĝ_A].
+  - GF(d) for Γ̄^{-1}, with Γ̄ ∈ 𝔐 and λ_min ≥ λ̄ by PB(a).
+  - Prefactor (1−s)^{i−1}, with i ≥ 1. Correct.
+- The supp χ̃ parenthetical is also correct: (1−s)^{j/2}·(1−s)^{-1/2} with j ≥ 1.
+
+**m3.** LOC(i) has M-exponent ≤ 1 (θ_∞^{1/2k} is an n-free constant). The c_op M-exponent is 0. κ uses M² and Ω^c.
+Order P → c_* → (δ₃, δ′) → k. Correct.
+
+**m4.** Freezing removes scalars only, and RED is one-for-one, so the column count is preserved.
+- Theorem T at (2q, r = 2q, δ/2) gives ‖S−S′‖_{L^{2q}} unconditionally.
+- CS with ‖Q(Λ_vec)‖_{L^{2q}} ≤ n^{δ/2}, then n^{-1/2}, gives Cn^{-1/2+δ}.
+- 2q ≥ 2 meets step 4's q ≥ 2. Correct.
+
+**m6.** Closed.
+
+## Findings (not closed or new)
+
+1. **m5 residue (minor, bookkeeping).** Line 1205 now cites "F1 Lemma 8.8, condition (F3)", and PV(iii) (762) proves
+   "F1 8.8's (F2)" for the 8.7c procedure. Yet neither the Inputs list (1401–1404) nor Final status (1538–1539) lists F1
+   Lemma 8.8 (Part II line 2224). The fix-log claim "aligned completely" (1518) and "Every item closed" (1498) are
+   therefore slightly overstated. Add F1 Lemma 8.8 to both lists.
+2. **S1 residue (minor, non-load-bearing).** These still lean on files absent from the bundle:
+   - line 158: "[proved]: proved from … the cited lemmas (A, B, C, **O**, F1)" (O_obstructions is absent and unused);
+   - lines 1431–1432: §9 check item 6 says "REF_F1b checked 8.7c … REF_F4b checked §7.3", offered as evidence;
+   - line 223: "(REF_F4a remark on (H3))".
+
+   None is used by a proof step. Mark them historical or delete them, consistent with lines 188 and 1550.
+3. **Untagged change, lines 692–699 (frame-direction induction): GAP (wording); the conclusion is true.**
+   - The new paragraph proves only that derivatives of a depth-(d+1) direction along E_e or directions of depth ≤ d are
+     frame directions.
+   - The IBP step needs the reverse order. Pairing with the new direction σ_sAV_k differentiates the remaining slots
+     V_l along it. This produces ∇F^{old}[F^{new}]: an older direction differentiated along a newer, deeper one.
+     The stated induction does not cover this, so "the induction is well-founded … at every IBP step" (699) does not
+     follow as written.
+   - The gap is harmless. PB(c) (1087–1099) is stated and proved for derivatives along *any* frame direction E. Its
+     ingredients (PV(ii) with direction E, rules 2/3ᵀ, 7ᵀ, 8) need only that E satisfies the frame-direction
+     requirement, and a new direction does as soon as it is created, because v_e ∈ 𝔉.
+   - Fix: induct on creation order. Each new direction is a frame direction once v_e ∈ 𝔉. Derivatives of any existing
+     direction along any already-created frame direction or E_e are frame directions by PB(c).
+4. **Scope wording (minor).** GF(c′)'s "consequence for Ñ" is stated "on supp χ" (820). PB(d)'s new all-i proof applies
+   it, through GF(d)'s P_N generator, on U_1 ⊋ supp χ (1131). The consequence's proof uses only NF on the full-rank set
+   (U_1 ⊂ {λ_min K ≥ 0.56λ̊}), so it holds there. State the consequence for every full-rank configuration.
+
+## Overall: GAPS REMAIN (minor)
+
+All eleven R1 repairs and all of R2's g1 and m1–m4, m6 are closed, with every new inequality and exponent checked. No repair
+introduced a false statement or a hypothesis stronger than Setup 2.6.4. What remains is bookkeeping (m5: F1 Lemma 8.8
+missing from the input lists; S1: three leftover references to absent files) and one untagged explanatory paragraph
+(692–699) whose induction is stated in the wrong derivative order. PB(c)'s general statement already covers that order.
+None affects a statement, a hypothesis or the rate.
+
+
+---
+
+# R7: referee report on the fix4 repairs in Part II (F1) and Appendices A–C
+
+File: `docs/research/g10_nongaussian_vector_rate.md` at 486231dd03 (Part II = lines 1553–2433, App. A 2436–2874,
+B 2875–3406, C 3407–3761). Read-only. Every new inequality and exponent below was re-derived by hand.
+
+**Overall verdict: CLOSED** (no false statement introduced; every load-bearing item closes). One residual
+constants-line defect (G-7, moot under Setup 2.6.4) and a few cosmetic points remain.
+
+## Verdict table
+
+| item | verdict | where |
+|---|---|---|
+| R3 G-1 exponent bookkeeping | CLOSED | 1586–1593, 1990–2014, 2160–2177, 2235–2244, 2273–2296, 2349–2363 |
+| R3 G-1 norm forms of 8.9 | CLOSED (true, and sufficient) | 2278–2282, 2287–2296 |
+| R3 G-2 G2 uniform in s (diagonal) | CLOSED | 2299–2311, 1586–1590 |
+| R3 G-3 D-file citations, 8.2 term | CLOSED | 1562–1564, 1730–1733, 1900–1910, 1807 |
+| R3 G-4 higher-order inductions | CLOSED | 2055–2064, 2082–2112, 2194, 2196–2203 |
+| R3 G-5 citation hygiene | CLOSED (one cosmetic omission) | 1594–1598, 2116–2122, 2217–2220 |
+| R3 G-6 Corollary V′ scope | CLOSED | 1600–1612, 1801–1809 |
+| R3 G-7 moment order k₀ | NOT CLOSED (cosmetic; moot under Setup 2.6.4) | 1592, 2311, 1923–1926, 2358 |
+| R3 cosmetic (8.3(i) a ≥ 1; 8.4c Latała) | CLOSED | 1920–1922, 2009 |
+| R4 GAP-1 general-family Lemma 7 | CLOSED | 2689–2726 |
+| R4 GAP-2 ξ_{e,p} inside E, W-measurable | CLOSED | 2705–2708, 2724–2726; Part I 1159–1162 |
+| R4 N1 (A0) provenance | CLOSED | 100–102, 2497–2505, 1398–1401 |
+| R4 N2 Lemma 2 scope, continuity | CLOSED | 2529–2541 |
+| R5 Lemma P hypotheses, Wᵀ rule | CLOSED | 3136–3138, 3164–3170 |
+| R5 C initial scalars; Thm B Step 0 | CLOSED | 3564, 3613, 3662, 3671–3677, 3760 |
+| R5 (H2) Σ⁰ reduction | CLOSED | 214–216, 2962–2964 |
+
+No NEW ERROR found.
+
+## Findings
+
+### G-1 (CLOSED)
+Parameters (1591, 2350–2354): P = ⌈12/δ⌉, δ₂ = δ/2, δ₃ = δ/(8P), δ₄ = δ′ = δ/(16P·c_tot), c_tot ≥ c_IBP·c_Ω, c_rem, c_cut,
+3κ+1. Checked:
+- δ₄ = δ′ ≤ δ₃ (c_tot ≥ 1).
+- 8.4c condition: δ₃ + (κ+1)(δ₄+δ′) ≤ δ/(8P) + δ/(8P) (c_tot ≥ κ+1) = δ/(4P) < δ/8 = δ₂/4 (P ≥ 12). This condition does
+  make the exponential moment work: Θ_e² ≲ n^{2κδ₄+2(κ+1)δ′}(1+‖Y_s‖)² + h², h sub-Gaussian with proxy n^{2δ₃}, and
+  2δ₃ + 2(κ+1)(δ₄+δ′) < δ₂/2 < 2(δ₂−δ₃).
+- Main terms: Pδ₃ + c_IBP·c_Ω·(δ₄+δ′) ≤ δ/8 + δ/(8P) ≤ δ/4; integrated against (1+(1−s)^{-(p−1)/2}) with the cut
+  τ = n^{-1+δ} gives n^{δ/4}(log n + (τn)^{(3−p)/2}) ≤ Cn^{δ/2}.
+- Remainders: 3/2 − Pδ₂ + (2P+1)δ₃ + c_rem(δ₄+δ′) ≤ 3/2 − 6 + δ/4 + δ/(4P) < −4. The count n²·n^{-(P+1)/2}·ε^{-P} =
+  n^{3/2−Pδ₂} re-derived.
+- Cut: c_cut = κ+1 suffices (the Lipschitz constant of ψ̃ is ≤ CR^κ(1+max|e|)^κ). This gives n^{δ/2+δ/(8P)} ≤ n^{3δ/4}.
+- Non-circularity holds: c_IBP, c_rem and c_Ω depend only on (P, κ), and Ω's exponents never involve δ's, q or k₀.
+  The exponents are existential ("explicit" means a finite exponent produced by finitely many Hölder/Leibniz steps,
+  and no number is written down). That is what G-1 needs.
+- Dropped n^δ in the final pairing: replaced by Minkowski, ‖Σ_eζ_e²‖_{L^q} ≤ Σ_e‖ζ_e‖²_{L^{2q}} ≤ n² max_e‖ζ_e‖²_{L^{2q}}.
+  This is correct and loses nothing. It is consistent with Part I §7.3 (1185, Minkowski in L^{q/2}).
+- The "+δ" of old 8.9 is gone.
+
+Norm forms (2278–2280), all true and all that 8.8′ and 8.4c use:
+- λ_*^{-1} ≤ (1+‖Y‖‖Ψ̃′‖)²(s_x^{-2} + (|a|²/n)^{-1}), with ‖Ψ̃′‖_∞ ≤ CR^κ(1+max|e|)^κ ≤ Cn^{κ(δ₄+δ′)} off 𝓑. Cauchy–Schwarz
+  gives n^{2κ(δ₄+δ′)}.
+- λ̄^{-1} ≤ 1 + λ_*^{-1}.
+- Ω: n^{2κ(δ₄+δ′)}·n^{δ′}·n^{(κ+1)δ₄} ≤ n^{(3κ+1)(δ₄+δ′)}, so c_Ω = 3κ+1 is correct.
+- ‖Ω^c‖_{L^r} = ‖Ω‖^c_{L^{cr}}.
+- Ω ≥ R^{κ+1}(1+max|e|) dominates ‖Ψ̃^{(k)}‖_∞ ≤ CΩ^κ and |q_a| ≤ CΩ^{κ+1} (a ≥ 1).
+- The step-(0) requirement ‖(|a|²/n)^{-1}‖_{L^{2r}} ≤ C_r independent of R is proved by steps (1)–(4). Here v ≤ C_v uses
+  |ψ̃| ≤ C(1+|t|+|e|)^κ, which does not depend on R, so c₂ is R-free.
+- 8.7e only needs finiteness, so it is unaffected.
+
+### G-2 (CLOSED)
+At each fixed n, sup_s E|·|^p < ∞, so divergence of sup_n sup_s forces n_j → ∞. Then "Y_{s_j} at width n_j, G
+otherwise" is a Setup 2.6.4 sequence with ν′_k, since W̃ and G are both Setup 2.6.4. The Avg limit σ_ψ² is law-free.
+G2 contradicts the divergence.
+- Markov at p = ⌈8K₁⌉ (ε = 1/4) gives n^{-2K₁}.
+- Conditional-to-unconditional Markov gives the factor 2. There are Cn^{2κδ₄} grid points, and 2K₁ − 2κδ₄ ≥ 2K+2.
+- The constant's dependence on (W_n)_n is stated (1586–1590, 2275–2276, 2347).
+- Cosmetic: "uniformity ... holds **iff** G2's constant is uniform" (1589). Only "if" is shown.
+
+### G-3 (CLOSED)
+8.2 re-derived:
+- |nv_e − 1| ≤ ν_k n^{-(k−2)δ₃};
+- |W̃_e − T_e| ≤ Cn^{-1/2−(k−3)δ₃};
+- the 8|W_e|²1_{B_e} bound (|T_e| < |W_e| on B_e);
+- ‖‖W−W̃‖_F‖_{L^{2p}} ≤ Cn^{1/2−kδ₃/(4p)}, which matches TRUNC(b) at p = 2q;
+- the √n-restored Lipschitz bound;
+- k ≥ 4p(K+2)/δ₃.
+
+Cosmetic: "which has L^{2p} norm" (1906) refers to ‖W−W̃‖_F, not to the displayed squared sum. The remaining D mentions
+(1635, 1638, 1665, 1668, 1740, 1810) are in unused or historical text.
+
+### G-4 (CLOSED)
+- 8.5′(iv): the ordered-partition expansion is correct. Row-locality (ii) restricts I₀ to row i, giving (1−s)^{m/2}. Each
+  block B_l contributes |x|·‖D^{|B_l|}F_l‖_{F⊗HS} ≤ s_xΩ^c. At most one factor is vector-valued.
+- 8.6(d):
+  - Step 1: the sum n^{r+1}, times (1−s)^{r−1}n^{-(r+1)}, gives (1−s)^{(r−1)/2}.
+  - Step 2, a = 0: (1−s)^{b/2}.
+  - Step 2, 1 ≤ a ≤ b−1: Cauchy–Schwarz over j gives n·n^a·n^{b−a+1} = n^{b+2}, which is cancelled exactly.
+  - Step 3: ‖D^m∇Q‖² = σ_s^{2m}|x|^{2m}Σq_{m+1}(h_i)², with N_Q^{-1/2}√n ≤ s_x^{-1}. The corrected m = 1 split is
+    right: the ν⟨∇ν[D_fS],u⟩ piece is σ_s‖J‖‖∇ν‖ = √(1−s)Ω^c/|x|.
+  - Step 4: the r = 0 term is (1−s)^{(i−1)/2}.
+  - The dependence 8.6(d) → 8.7d(2)–(3) is non-circular.
+- 8.7d(5): ∇^b_Y(∇Q)[E] = (−q_{b+1}(h)⊙Π(E_lx), 0) and ∇^b_YN_Q[E] = Σ_α(q₁²)^{(b)}(h_α)Π(E_lx)_α (h is linear in Y).
+  The bounds Ω^c and Ω^c/|x|, and the Leibniz step for ⟨ν, W⟩, check out.
+
+### G-5 (CLOSED)
+The stale 8.7b / Phase-4 / "Conditioning" citations are removed, and the Meyer numbering is unified. Cosmetic: Prop 1.3.2
+(commutation, cited in 8.7 Inputs, 2118) is missing from the input lists of the statement block (1594–1598) and the 8.10
+header (2339–2341). Part I §9 and the Final status list it.
+
+### G-6 (CLOSED)
+Corollary V′ is scoped correctly. A Gaussian matrix shared between e and later instructions is harmless, because the
+S-coupling is conditional on (x, e) and S ⊥ M given (x, e).
+
+### G-7 (NOT CLOSED; cosmetic, moot because Setup 2.6.4 makes every ν_k finite)
+The new k₀ (1592) is still below what the proof uses.
+- (a) 8.9(1)(a) needs entry moments up to ⌈(2K₁+1)/δ₄⌉ = ⌈(2K+2κ+3)/δ₄⌉ (2311). k₀ lists ⌈(2K+2κ+2)/δ₄⌉.
+- (b) 8.3(ii) at L^q, as used in 8.10 step (1) (2358), needs P(max_α|h_α| > R) ≤ n^{-2q(K+1)}, i.e. k ≳ (2q(K+1)+1)/δ₄.
+  The q-free term (2K+2κ+2)/δ₄ does not cover this, and neither does 8q(K+2)/δ₃ = 4q(K+2)/(c_tot·δ₄) once c_tot is
+  large.
+- (c) k_{G2} is undefined in Part II (1592). It is defined only in Part I (1230), for a different program.
+
+Fix: k₀ ⊇ ⌈(2q(K+κ+2)+1)/δ₄⌉, and define k_{G2}.
+
+### R4 GAP-1, GAP-2 (CLOSED)
+The general-family Lemma 7 needs only f_e ∈ C^P, independent of (W_e, G_e).
+- Stein uses f′.
+- Both Taylor expansions and the (b) re-expansion stop at f^{(P)}, so the remainders are ∂_e^PF_e. This is consistent
+  with F1 Lemma 3.3 and 8.4c.
+- The gradient special case reproduces the old statement, and Theorem A1 is unaffected.
+- κ₁ ≡ 0 needs only Var W̃_e = 1/n.
+- Truncated bounds |ξ_{e,p}| ≤ Cn^{-p/2+Pδ₃} and |η| ≤ Cn^{-(P+1)/2+(P+1)δ₃}, re-derived. These include the μ₂b^{P−1}
+  term, which gives n^{-(P+1)/2+(P−1)δ₃}.
+- ξ_{e,p} is W_e-measurable, so Dξ = 0 in the G-calculus, and it now sits inside E.
+- Stale but harmless: F1 Lemma 3.3's proof (1748–1750) still argues via "A Lemma 7 uses of H only …". It could now cite
+  the general-family form directly.
+
+### R4 N1, N2 (CLOSED)
+- The three provenance statements agree.
+- Lemma 2's fixed-n finiteness is correct (x_α is polynomial in (Y, x⁰), and all moments are finite).
+- The extension to W̃ is the same argument.
+
+### R5 Lemma P (CLOSED)
+- The Wᵀ rule Δ = (M−M′)ᵀz(M) + M′ᵀΔ^z is correct.
+- Hypotheses (ii) and (iii) are consequences of Setup 2.6.4, not new assumptions.
+- Lemma P is removed from Part I's inputs.
+
+### R5 C initial scalars / Thm B Step 0 (CLOSED)
+A Lemma 3(b) is deterministic and applies to C's programs. Λ (A §0.2: op norms, sup norms, |c₀|) is Õ(1) from C Lemmas
+5.1–5.3 at deterministic c₀, without G2. √n|c⁰ − c₀| = Õ(1) by hypothesis, so d = Õ(n^{-1/2}). The added independence
+hypotheses in Cor 3.4, 5.1 and 6.1 are exactly what Lemma 5.1's proof ("x does not descend from U, hence independent")
+uses. None of this affects Part I.
+
+### R5 (H2) (CLOSED)
+x⁰ = x̃⁰(Σ⁰)^{1/2} is a row-wise linear Nonlin on iid N(0,1) initial vectors. It is valid also for singular Σ⁰, and the
+projection to the original array is 1-Lipschitz in d.
+
+## Other observations (cosmetic, no verdict change)
+- 8.10 step (1) (2358) now says that 8.2 and 8.3 cost n^{-K} "in L^q(·|x, e) off 𝓑", but 8.2 is proved unconditionally.
+  The claim is true: W ⊥ (x, e), and off 𝓑 the polynomial x- and e-dependence costs n^{O(δ′)}, which n^{-K} absorbs.
+  The text does not say this.
+- 8.9's constant list (2275) names only ν₄. The proof also uses the truncation moments of G-7(a) and Rosenthal moments.
+- Interface: none of the statements Part I cites (F1 3.3, 3.4, 8.2, 8.4a, 8.4b, 8.7a, 8.7c procedure, 8.7e, Prop 8.11;
+  A Lemmas 1–4, 7–8; B Lemma F; C Lemma 3.1) was changed in a way Part I does not track. 8.7c's final pairing and
+  Part I §7.3 now use the same Minkowski step. A Lemma 7's general form is what Part I §7.2 invokes.
+- No new hypothesis stronger than Setup 2.6.4 enters Theorem V′, Part I, or the A/B items Part I uses.
