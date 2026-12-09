@@ -15,7 +15,6 @@ from tensor_engine.claims import coefficient_certificates as cc, solver_certific
 from tensor_engine.claims.coefficient_certificates import _unsupported_norm
 from tensor_engine.claims.solver_certificates import NEGATIVE_DELTA, Gauge, envelope_rules, perturbed
 from tensor_engine.compounding import entry_root_law
-from tensor_engine.cross_arch import _Unit, _unlike
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.exponents import Affine, Envelope, Mono, Var
 from tensor_engine.graph import Graph, Reduction
@@ -29,7 +28,6 @@ from tensor_engine.parametric_verify import (_check_certificate, _check_family_p
                                              _verify_enumerated_disjunction, _verify_status, verify_atlas,
                                              verify_region)
 from tensor_engine.roles import MEAN_ZERO, _worst
-from tensor_engine.sde import Undetermined
 from tensor_engine.seeded import _between
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import FEWER, check_robust
@@ -202,10 +200,6 @@ def _norm(kind: str = "rms", executed: bool = False):
     return _unsupported_norm(_op(g, g.norm(x, "n", gain=False, over=over, kind=kind).name))
 
 
-def _unit(**change) -> _Unit:
-    return replace(_Unit(("a",), ("rms",), None, None, None, (), "g", None), **change)
-
-
 FAMILY = ParametricFamily(("x", "y"), ("w",), (), (), (0,))
 ROW = ParametricRow({0: Fraction(1)}, (Fraction(0), (Fraction(1),)))
 PIN = ParametricPin(1, (Fraction(0), (Fraction(0),)))
@@ -314,11 +308,6 @@ PLANTS = {
         Plant(fault=lambda: _departure(exchanged=("U",)), clean=_departure),
         Plant(fault=lambda: _departure(rule_change=lambda rule: {"lr": rule.lr + Mono.of(width=-1)}),
               clean=_departure)),
-    "tensor_engine.cross_arch:_unlike": (
-        Plant(fault=lambda: _unlike([_unit(), _unit(names=("b",), geometry=("l2",))]),
-              clean=lambda: _unlike([_unit(), _unit(names=("b",), forward=(Mono(),))])),
-        Plant(fault=lambda: _unlike([_unit(first_step=Undetermined("x")), _unit(first_step=Undetermined("x"))]),
-              clean=lambda: _unlike([_unit(), _unit(names=("b",))]))),
     "tensor_engine.compounding:entry_root_law": tuple(
         Plant(fault=lambda optimizer=optimizer: entry_root_law(optimizer.transform),
               clean=lambda: entry_root_law(ADAM.transform))

@@ -38,7 +38,8 @@ import sys
 import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING,
+from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
+                           TRAINED_GAIN_READING,
                            Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
@@ -52,14 +53,6 @@ from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseVal
 from .base import ForwardSum, forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
-SPREAD_POOLING = Stated(
-    "spread pooling",
-    "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
-    "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
-    "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
-    "not concentrated on their weighted mean (their centred part at their own scale)",
-    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
 POOLED_FIRST_STEP = Stated(
     "pooled first-step law",
     "a pool's first step (`Pool.first_step`) reads each output as a softmax row over its block's slots "

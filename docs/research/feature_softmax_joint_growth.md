@@ -124,6 +124,20 @@ the check bypassed (Adam, 12 seeds), its weights' change is -0.97 +- 0.03, compa
 A fixed-k stack along granularity gives -1.10 +- 0.03. That refusal is the criterion's conservative side, not a
 measured departure: whether a growing *selection* sum departs, as a growing contraction does, is open.
 
+## Spread weights (`SPREAD_MEMBERS`, `SPREAD_POOLING`)
+
+The premise is per weight: each of the N weights in [a/N, b/N]. A logit RMS rate does not give it: logits
+(2 ln N, 0, ..., 0) have RMS -> 0, yet one weight -> 1 and the rest are Theta(N^-2)
+(`test_a_logit_rms_rate_does_not_give_the_spread_derivative`). Gaussian logits of scale O(1 / sqrt(log N)) meet it
+with high probability. At O(1) logits of RMS sigma the rules omit e^{sigma sqrt(2 ln N)} on the largest weights: an
+effective exponent of +sigma / sqrt(2 ln N), 0.5 at N = 8 and 0.3 at N = 256 for sigma = 1. A sharp softmax is
+therefore under-estimated: along an axis that moves it, the forward's factor is `sharpness_deviation` and the change's
+is not derived (todo O30). A sharp pooling (its weight on O(1) of the n slots) keeps the values' independent part, an
+output up to n^1/2 larger, and its derivatives O(1) instead of ~1/n.
+The derivative's two-sided reading adds a second premise (`SPREAD_MEMBERS_DERIVATIVE`, `SPREAD_POOLING_DERIVATIVE`):
+each signal it maps not concentrated on its mean. A rule reading only the forward (values pooled by fixed logits)
+rests on the weight bound alone.
+
 ## Scope
 
 - The `Tensor Programs` limit (width only) was not re-examined: no limit test covers a softmax over a width-growing N.

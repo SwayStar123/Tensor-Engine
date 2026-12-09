@@ -460,9 +460,10 @@ def test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_insi
     assert _slope_holds(unbounded) and unbounded["slope_powered"] and not unbounded["passed"]
 
 
-def _look_row(_derivation, mean_square, seeds, rng, noise=NOISE):
-    """The judged mup logits' change (a tie at Llama's widths) measured as ``mean_square`` at ``seeds`` seeds."""
-    return _law_row(_derivation("mup"), ("delta", "out.weight"), mean_square, seeds, rng, noise)
+def _look_row(derived, mean_square, seeds, rng, noise=NOISE):
+    """The judged mup logits' change (a tie at Llama's widths) measured as ``mean_square`` at ``seeds`` seeds, from
+    ``derived`` (the `_derivation` fixture)."""
+    return _law_row(derived("mup"), ("delta", "out.weight"), mean_square, seeds, rng, noise)
 
 
 def test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_continues_to_the_cap(_derivation):

@@ -8,10 +8,19 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Focus: the open-source release (owner, 2026-11-12)
 
 The goal is a few paths fully working, not breadth. Everything below this section waits unless it blocks an item here.
-- **R1 Cross-architecture transfer demos (tasks 131–133).** The base lr tuned once on dense Llama at the proxy,
-  zero-shot across width and to 3:1 Gated DeltaNet / Kimi Delta Attention hybrids on their engine rules, Engine vs SP
-  and μP tuned per condition; predictions generated and frozen, gate 2.1's seeds in group-sequential looks. GPU runs on the
-  owner's vast.ai credit. → `experiments/demos/PROTOCOL.md`, `cloud_leads/131.md`
+- **R1 Width-transfer demos (tasks 131–133; owner, 2026-11-27 / 12-01).** Per architecture, on its own engine rules:
+  the Engine's base lr tuned at its d256 proxy stays the optimum zero-shot 256 → 2048, against SP and μP tuned per
+  condition; predictions frozen, gate 2.1's seeds in group-sequential looks; no base constant crosses architectures.
+  Each runs past its readiness gate: release-tier width conformance with no unlisted misses, width targets not refused.
+  GPU runs on the owner's vast.ai credit. → `experiments/demos/PROTOCOL.md`, `cloud_leads/131.md`
+  - Dense Llama: ready; runs first.
+  - DeepSeek-V4.1-Flash, reduced: not ready. Its width targets apply given their premises (O26a done); the replica
+    gate (`tests/test_conformance_coverage_replica.py`) fails on listed width misses and lost coverage (counts and
+    sources: PROTOCOL "Architectures and readiness"). Blocked by R9 and O21. Then its demos config, predictions and a
+    dated PROTOCOL entry.
+  - Kimi K3, reduced: not ready. Its gate is the same test (8 seeds): no listed miss, width targets apply, but most
+    parameter tests lose coverage (O21, O31; count and source in the same PROTOCOL table). Blocked by R9. Then its
+    runner config, micro-batch and FLOP model.
   Task 133 opens:
   - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
     gradients instead (derive, don't state).
@@ -47,7 +56,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `solve.evaluate` takes no optimizer contract; a layout-viewed weight states no dense gradient support (findings
   2026-11-28); demo results and the Lean status (task 136). Owner actions: licence (Apache-2.0 placeholder),
   borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
-- **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
+- **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
   `report` done (findings 2026-11-23). Open:
@@ -75,13 +84,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
-  - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
-    random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
-    delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
-  - **Certified κ for arm (d)** (future work; arm (d) runs on estimated κ, owner 2026-11-24). Needs a derived
-    width certificate per mean (`tp.width`; `KAPPA_PARTICLE_BIAS` bounds nothing, P410 §6.4), the sampling interval of
-    #430, an operating point past the hybrids' gate saturation (1 sequence at V = 64, P411), freed stencil values and a fast
-    `ShortConv.limit`.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
@@ -108,7 +110,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     3 min, 2.0 GB).
   - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
-  - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
+  - **O4 Unexplained.** The execution
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
     1200 s on master. Executed (`experiments/eps_onset_check.py`, `sgd_onset_check.py`): the transformers' `ln_f` gain
     gradient falls ~n^-1.5 (engine n^-1) at widths to 256, under any ε sizing; at 32–1024 it reads n^-1.01.
@@ -308,12 +310,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
+  - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of the rows its rule reads
+    (`solve._premises_by_rule`: `rests_on` at the training gradient scale over its uses' rows and gradient row, plus
+    the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
+    `claims.core.regimes_read`). Extra premises are sound, a missing one a bug. Known over-carries (sound, imprecise;
+    `tests/test_primitives.py` `OVER_CARRIES`, which fails when one goes):
+    - eps edge: a step sized by eps alone reads its gradient's premises; only a shrinking change, a Θ claim's lower
+      side. The attention and contraction gradient regimes reach the value path and the parameters after attention.
+    - change-row crossing: a rule reads every premise on a change row it crosses, its own term's or not (V reads R's
+      tested-use premise). Next: change rules log their regimes per operand term.
+    - routed closure: routed sign coherence reaches the router and the readout R (and B at a fixed member fan-out).
+    - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
+      contraction and norm premises; 25 of the 27 grid golden shards state it. Next: log them per row.
+    `upstream_stated` premises go by their own reach, outside the closure.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
-    attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
-    for the whole TP calculator into O0.
-- **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
-  frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
+    attainment step for SGD, P59) and the delta-rule rank hypothesis into O5.
+- **Paused (breadth):** frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
 
 ## Now: the library path and the release
 
@@ -541,6 +554,42 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rules' gauge (read it from `Rule.unit`); whether unit scaling should render eps per group (P152's factor E) is an
     experiment, not a rule yet; Llama's unit constants need init statistics for RoPE's fixed tables (`scale` refuses
     them).
+- **First-step predictions (from the retired R2, 2026-12-01).** Engine-wide first-step reads and refusals.
+  - Read at the mean, stated: a stream sum's row law (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
+  - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout: the step constants over-state the readout 2.7x
+    (Adam) / 7x (SGD) measured.
+  - Refused: per-use factors that can cancel (`latent`, `noncancelling`: tanh, relu, linear gates; `parallel_block`'s
+    kv copies, then its contract on value-conditioned keys), a mix's weights under an oblique radial share; at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys
+    or values correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several
+    signal parts' joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix
+    coordinates of unequal profile.
+  - mHC's latent quadrature converges at about the Monte Carlo rate (52 coordinates; 1024 draws per 3% SE): variance
+    reduction, a bound on the conditioned statistic for cancelling factors (an ungated summand), the Gamma match given
+    a common draw, the within-sequence excess read per use, the energy-coherence covariance of the per-draw
+    function-space readings, and an executed control for `Stat.oblique` are open. A normalised read of several
+    streams hands dx a lost direction W ŷ that no share carries, so a directed read after it refuses: `multi_stream`,
+    `hyper`, scaled and near copies. Re-admitting them needs each gradient path's lost direction (a fixed-axes map of
+    its stream) with its own covariance, through sums, products, copies, norms and mixes. A gradient carried by an
+    op's eps alone (annihilated at eps = 0) is refused, a Sinkhorn's at 20 iterations too (eps 1e-3). Over-refused: a
+    final whole norm over (n, d) in place of the gated collapse (`Stat.row`), nonzero-init gate biases.
+  - Diagnose `_gated_mix`'s Adam miss (copied streams times copies of a second embedding; `tests/known_misses.py`
+    "first-step misses", findings 2026-11-18), and `written_shared`'s head under Adam (1.64x: read at the mean of a
+    normalised input of nonzero mean; SGD within budget).
+  - "One source" is structural (a summed dim of exact extent 1): a dim of base size 1 without an exact extent takes
+    the generic mix rule, which predicts nonzero read-gate gains the executed step annihilates.
+  - Engine-wide, not mHC's: ln_f's first-step gain (`NORM_STATISTIC_AT_MEAN`) and small vocabularies (token
+    collisions) miss the executed step (`tests/known_misses.py` "first-step misses": a plain norm stack, vocab 4 and 2;
+    findings 2026-11-20). Diagnose; state or refuse token collisions (a vocabulary small against batch x seq: vocab
+    4's SGD gains are 0.27-0.46x); measure the release models' first steps, so their misses can block the release.
+  - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
+  - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
+    verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the
+    executed step, W_k matching (predates O2(b); probe on branch `cl-breakit-280-259`); a norm reading a fixed-size
+    draw's tensor (`Stat.random_gram`, a shared bias or a bottleneck) reads its statistic at the mean over inits (CV
+    0.53 → 0.55 at width 8 → 64; gains within budget); over-gates: a drawn k bias (softmax cancels it), a sigmoid → RMS-norm branch, Θ(1) deterministic logits (ALiBi, positional: RMS stands
+    for noise), a value-preserving op between a softmax and its mix (`_uniform`), and every sum part downstream of a
+    zero-init parameter (a default zero-init bias included: `init_growth` reads no scale there). A growing key count
+    at Θ(1) scores is refused earlier, with no gate branch.
 - **Pooled first steps (task 134).** Carry `function_space` templates across position extents. Extend the joint Gram
   law to other input and cotangent laws, bound the independent-reading errors and resolve `expected_l1`'s one-use kurtosis.
 - **Attention query Gram.** Bound the random-score and readout-cotangent errors.
@@ -624,6 +673,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against
   distinct structure".
+  Persistent derivation cache: closed (#652, −9% at the replayed hit rate) → findings.md, "A sound per-derive
+  manifest cache does not pay in this suite".
   Release conformance (lead ae65z5): the checker's symbolic work is now under half of a DeepSeek-V4.1 axis; module
   measurement leads (depth 2.3 h of 3.0 h, width 3.5 h of 3.9 h: class probes, the fused-reference float64 checks,
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
@@ -708,10 +759,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
   each against #484 (a regression or a real change; the MoE conflict bisects to #484, 8b968f495), then fix the
   engine or the expectation:
-  - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
-    `test_community_model_corpus[hf_mixtral_batched_mm, hf_qwen3_moe_batched_mm]`, `test_lint_demo` (Mixtral,
-    Qwen3-MoE, OLMoE and their four experts cases), DeepSeek's compressor gate in
-    `test_engine_arm_executes_every_lint_fix[deepseek]`;
   - `test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent`: the marked stack's proj init is
     L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
@@ -719,9 +766,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Deviation parts' roles.** A derived Vi / Vt row's symbols show the deviation parts it reads unnamed (`?Vt[W@n]`):
     `attainment.symbols` has no role for a part the run passes as an operand's x or dx (the cites are right).
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
-    undetermined: W_z's (`block_softmax_derivative`, `test_damped`'s coherent-reading check) and the AttnRes queries'
-    (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) are strict xfails until those readings
-    have a lower bound or a conditional premise (the noise-fires control stays).
+    undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
+    strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
+  - **Desiderata on a partial witness.** A nondegeneracy desideratum is enforced on the witnessed part of its terms
+    alone; where that part cannot reach the read while the unwitnessed rest could, the solve is infeasible and lint
+    reports "no stable parameterization exists" (it was the MoE routers' conflict while their gradients were upper
+    only). Witness: `_stacked_moe(squashed=True)`'s second tanh read (its experts' silu change a Lipschitz bound),
+    `test_a_partly_witnessed_read_is_no_stability_conflict` (strict xfail); DeepSeek's `wgate_c` (sinkhorn and
+    sink_softmax cut its gradient: `test_engine_arm_executes_every_lint_fix[deepseek]`). Such a row should be open,
+    not a conflict. A first cut (branch `claude/fix-tensor-engine-defects-imitvo-witness`: open the partial rows a
+    conflict names, state them, keep their all-terms row as a necessary condition) also opens three conflicts tests
+    hold (`test_desiderata` half-depth tradeoff, `test_frozen_reads` binding, `test_tied_head_gauge` free uses), and
+    DeepSeek's opened width solve lands where `dec.stream`'s grown change diverges in evaluation.
+  - **one_sided's cut message.** A gradient cut at a use (`unattained_paths.uses`, e.g. a per-head norm gain's
+    coherent `gain_param_gradient` term) reads "no single cut edge": `_cut_edges` drops the cut uses.
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose
