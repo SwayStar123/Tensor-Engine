@@ -143,12 +143,11 @@ def test_unknown_zero_parameter():
         nd.onset(mlp(), zero=["nope"])
 
 
-def test_concat_gradient_slices_are_upper_only_without_exchangeability():
-    table = nd.attains_table()
-    for part in ("in0: g", "in0: g+x0-x1"):     # an exchangeable rule set numbers every input as input 0
-        status, reason = table[("concat", "backward", "select_forward", 0, part)]
-        assert status == "upper_only"
-        assert "exchangeable gradient coordinates are not structurally established" in reason
+def test_a_concat_gradient_slice_is_exact_given_representative_selection_and_its_training_term_upper_only():
+    table = nd.attains_table()      # an exchangeable rule set numbers every input as input 0
+    assert table[("concat", "backward", "select_forward", 0, "in0: g")] == ("exact", "given representative selection")
+    status, reason = table[("concat", "backward", "select_forward", 0, "in0: g+x0-x1")]
+    assert status == "upper_only" and reason.startswith("training term"), reason
 
 
 # ----- witness paths -----------------------------------------------------------------------------------------
