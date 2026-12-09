@@ -16,8 +16,8 @@ open Programs
 
 variable {C : Type} [Fintype C] [Nonempty C]
 
-/-- P444's class-sharp forward exponent (W1/W2 attain it): `min(1, 2/(pψ+1))` with at most one MatMul, `min(1, 1/(p+1), 2/(pψ+1))` from two
-    on. -/
+/-- P444's class-sharp forward exponent (W1/W2 attain it): `min(1, 2/(pψ+1))` with at most one MatMul,
+    `min(1, 1/(p+1), 2/(pψ+1))` from two on. -/
 def forwardExponent (T p pψ : ℕ) : ℝ :=
   if T ≤ 1 then min 1 (2 / ((pψ : ℝ) + 1)) else min 1 (min (1 / ((p : ℝ) + 1)) (2 / ((pψ : ℝ) + 1)))
 

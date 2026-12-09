@@ -1,7 +1,7 @@
 /- P444 §4 item 5 (A Thm 1.1(1), Thm 1.5; B Thm T1.A1(1), T1.B1): Lipschitz programs (degree 0) with transposes and
-   moment feedback and a Lipschitz test. At `p = pf = 0` the clipped surrogate's Lipschitz constant `H (1 + U)^e / √ν`
-   has `e = 0`, so the unclipped average composed with the spectral projection is `H / √ν`-Lipschitz; Gaussian
-   concentration gives `exp (-a ν ε²)` around its mean, the operator tail `exp (-2ν)` covers the projection, and
+   moment feedback and a Lipschitz test. On the operator-norm event the executed rows move by `O(1/√ν)` per unit
+   seed distance with no polynomial factor, so the average composed with the spectral projection is
+   `H / √ν`-Lipschitz; Gaussian concentration gives `exp (-a ν ε²)` around its mean, the operator tail `exp (-2ν)` covers the projection, and
    `feedback_balanced_mean_bias` anchors the mean at the moving limit. -/
 import TensorEngine.Proofs.Poincare.Concentration
 import TensorEngine.Proofs.VardimRate.BalancedTracking
@@ -150,8 +150,7 @@ private lemma abs_mean_sub_le_of_eqOn_var {Ω : Type*} [MeasurableSpace Ω] {μ 
     simp only [Set.indicator_of_mem (Set.mem_univ _), probReal_univ, Real.sqrt_one, mul_one] at hcs
     exact abs_integral_le_integral_abs.trans (hcs.trans (Real.sqrt_le_sqrt hAV))
   have hp_sqrt : p ≤ Real.sqrt p := by
-    rw [← Real.sqrt_sq hp0]
-    exact Real.sqrt_le_sqrt (by nlinarith [hp0, hp'])
+    exact (Real.le_sqrt hp0 hp0).2 (by nlinarith [hp0, hp'])
   have hm : |m| ≤ |a| + |a - m| := by
     have h : m = a - (a - m) := by ring
     rw [h]

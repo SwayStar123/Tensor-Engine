@@ -571,31 +571,6 @@ theorem euclLip_tail {F : (Fin n → ℝ) → ℝ} (hF : EuclLip K F) (hK : 0 < 
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
   [MeasurableSpace E] [BorelSpace E] {f : E → ℝ}
 
-/-- The point of `E` with coordinates `x` in the standard orthonormal basis; `stdGaussian E` is `stdPi` mapped
-by it. -/
-private def coords (x : Fin (Module.finrank ℝ E) → ℝ) : E :=
-  ∑ i, x i • stdOrthonormalBasis ℝ E i
-
-private lemma measurable_coords : Measurable (coords (E := E)) := by
-  unfold coords
-  fun_prop
-
-private lemma integral_stdGaussian {g : E → ℝ} (hg : Continuous g) :
-    ∫ x, g x ∂stdGaussian E = ∫ x, g (coords x) ∂stdPi (Module.finrank ℝ E) :=
-  integral_map measurable_coords.aemeasurable hg.aestronglyMeasurable
-
-omit [MeasurableSpace E] [BorelSpace E] in
-/-- A `K`-Lipschitz function of `E` is Euclidean `K`-Lipschitz in orthonormal coordinates. -/
-private lemma euclLip_comp {K : ℝ≥0} (hf : LipschitzWith K f) : EuclLip (K : ℝ) (f ∘ coords) := by
-  intro x y
-  have hn : ‖coords x - coords y‖ ^ 2 = ∑ i, (x i - y i) ^ 2 := by
-    rw [← real_inner_self_eq_norm_sq, coords, coords, ← Finset.sum_sub_distrib]
-    simp_rw [← sub_smul]
-    rw [(stdOrthonormalBasis ℝ E).orthonormal.inner_sum]
-    simp [sq]
-  rw [← Real.dist_eq, ← hn, Real.sqrt_sq (norm_nonneg _), ← dist_eq_norm]
-  exact hf.dist_le_mul _ _
-
 /-- The Gaussian tail of a `K`-Lipschitz function under `stdGaussian E`, `K > 0`. -/
 theorem lipschitzWith_tail {K : ℝ≥0} (hf : LipschitzWith K f) (hK : 0 < K) {u : ℝ} (hu : 0 ≤ u) :
     stdGaussian E {x | u ≤ |f x - ∫ y, f y ∂stdGaussian E|} ≤

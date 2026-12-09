@@ -38,7 +38,7 @@ private lemma iid_average_ge_half {Ω : Type*} [MeasurableSpace Ω] (μ : Measur
     have hlt : (∑ i, f (x i)) / n < (∫ y, f y ∂μ) - t := not_le.1 hx
     change t ≤ |(∑ i, f (x i)) / n - ∫ y, f y ∂μ|
     rw [abs_sub_comm]
-    exact (by linarith).trans (le_abs_self _)
+    exact le_trans (by linarith) (le_abs_self _)
   have hM_le : M / (n : ℝ) ≤ 1 / 2 := by
     have h2Mn : 2 * M ≤ (n : ℝ) := hK.le.trans (by exact_mod_cast (show K ≤ n by omega))
     rw [div_le_iff₀ hnR]
@@ -272,8 +272,7 @@ theorem onesSpec_avg_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
       have hm : (n c₀ : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
       simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, pow_two]
       rw [← mul_assoc, mul_inv_cancel₀ hm, one_mul]
-    rw [← hvar]
-    exact ⟨by fun_prop, Programs.Stab.map_sum_gaussian (fun _ : Fin (n c₀) => (n c₀ : ℝ)⁻¹)⟩
+    exact ⟨by fun_prop, (Programs.Stab.map_sum_gaussian fun _ : Fin (n c₀) => (n c₀ : ℝ)⁻¹).trans (by rw [hvar])⟩
   have heq : (fun W : WIdx (onesSpec c₀) n → ℝ =>
       empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0)) =
       (fun x : Fin (n c₀) → ℝ => ∑ i : Fin (n c₀), x i * (n c₀ : ℝ)⁻¹) ∘
@@ -491,7 +490,7 @@ theorem onesSpec_power_lower (c₀ : C) {q : ℕ} (hq : 2 ≤ q) {a : ℝ} (ha :
       empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => |u 0| ^ q) at hW
     change ε ≤ |empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => |u 0| ^ q) -
       ∫ z, |z| ^ q ∂gaussianReal 0 1|
-    exact (by linarith).trans (le_abs_self _)
+    exact le_trans (by linarith) (le_abs_self _)
   calc
     ENNReal.ofReal (Real.exp (-(a * (m : ℝ) ^ (2 / (q : ℝ)))))
         = ENNReal.ofReal (Real.exp (-(t ^ 2))) := by rw [ht2]
