@@ -94,7 +94,7 @@ def measured(router: str, normalize: bool = True, axis: str = "experts", init: f
                 model.params[f"{ROUTER}__0"].mul_(init)
             targets = torch.randint(0, _classes(d.graph, shape), (BATCH, SEQ))
             logits, _ = model(None, record=True, inputs=_inputs(d.graph, shape, BATCH, SEQ))
-            mean_loss(d.graph, logits, targets, BATCH, shape.ratios).backward()
+            mean_loss(d.graph, logits, targets, BATCH).backward()
             for key, p in model.params.items():
                 if p.grad is not None:
                     found.setdefault(key.rsplit("__", 1)[0], []).append(p.grad.square().mean().sqrt().item())

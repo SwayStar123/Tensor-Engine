@@ -1434,7 +1434,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             return net(held_out[0], inputs=held_out[2] or None, fold=True)[0]
 
         def loss(c: float) -> float:
-            return expected_loss(model.graph, at(c), law, batch, net.shape.ratios).item()
+            return expected_loss(model.graph, at(c), law, batch).item()
         if h is None:
             if _uniform_targets(data) and _class_constant(at(0.0)):
                 raise UnsupportedMeasurementError(_NO_GRADIENT)

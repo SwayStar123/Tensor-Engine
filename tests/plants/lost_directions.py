@@ -8,7 +8,7 @@ from unittest import mock
 import numpy as np
 from scipy import integrate
 
-from tensor_engine import ADAM, Graph, latent
+from tensor_engine import ADAM, Graph, derive_for, latent, parameterize
 from tensor_engine.along import Along, nonnegative
 from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.exponents import ONE as ONE_MONO
@@ -19,7 +19,10 @@ from tensor_engine.primitives import mix as mix_module
 from tensor_engine.primitives.base import GatedStatistic, UnsupportedFirstStepError, random_weight_std
 from tensor_engine.step_constants import (GAUSSIAN_ROWS, GaussianProduct, GradientLaw, Stat, broadcast_gain_probe,
                                           dense_columns)
-from tensor_engine.step_constants import _loss_hit_l1
+from tensor_engine.step_constants import _loss_hit_l1, step_constants
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import _ratios_of
 from tests.plants import guards
 
 ONE = np.ones((1, 1))
@@ -177,16 +180,17 @@ def _sweep(heads):
 
 
 def _opaque_sweep(kind):
-    """A norm of ``kind`` over a sum of sigmoid rows (nonzero mean): LayerNorm's centred directions are underived
-    (`Lost.opaque`), refused at the sum, which transports lost directions; RMSNorm's are derived."""
-    from tests.step_constants_cases import predict
+    """A norm of ``kind`` over a bias on rows of nonzero mean: LayerNorm's centred directions are underived
+    (`Lost.opaque`), refusing the bias at the sweep's last total; RMSNorm's are derived."""
     graph = Graph()
     vocab, d = graph.dim("vocab"), graph.dim("d", width=1)
-    parts = (graph.act(graph.linear(graph.input(f"tokens{i}", vocab), d, f"embed{i}"), "sigmoid", name=f"s{i}")
-             for i in range(2))
-    graph.loss(graph.linear(graph.norm(graph.add(*parts, "sum"), "ln", kind=kind, gain=False), vocab, "head"),
-               CROSS_ENTROPY)
-    return predict(graph, ADAM, {"vocab": 16, "d": 32}, {"width": 1.0}, 2, 4)._selected(None)
+    biased = graph.bias(graph.input("x", d, encoding="dense"), "b")
+    graph.loss(graph.linear(graph.norm(biased, "ln", kind=kind, gain=False), vocab, "head"), CROSS_ENTROPY)
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape({"vocab": 16, "d": 32}, _ratios_of({"width": 1.0}), {}))
+    return step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS,
+                          input_stats={"x": Stat(1.0, along=Along(0.5))})._selected(None)
 
 
 def _fixed_lost(mismatched):

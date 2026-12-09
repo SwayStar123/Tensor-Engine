@@ -934,6 +934,12 @@ def _radial_spread(exact):
     return chi2_mean(lambda m: (1 - lost(m) - (1 - eps)) ** 2, 1.0, 16.0, eps)
 
 
+def _population(divergence):
+    """A population gradient on a path whose head divergence is ``divergence`` (None: underived)."""
+    sc = StepContext(context(), 2, 4, frozenset(), population=sc_module.Unavailable("planted", divergence))
+    return sc_module.population_gradient(sc, SimpleNamespace(output=SimpleNamespace(name="y")), Stat(1.0), 1.0, 1.0)
+
+
 STEP = {
     "tensor_engine.step_constants:step_constants": (
         Plant(_tied_depth, _clean_step, raises=FirstStepRefused),
@@ -978,9 +984,11 @@ STEP = {
     "tensor_engine.step_constants:mix_uses": guards(
         lambda parts: mix_uses(_sc(), parts), (((Stat(1.0), 1.0), (Stat(1.0), 1.0)),),
         [(((Stat(1.0, positions=2), 1.0), (Stat(1.0, positions=3), 1.0)),)]),
-    "tensor_engine.step_constants:chi2_mean": (
-        *guards(lambda dof: chi2_mean(lambda m: 1.0 / m, 1.0, dof, 0.0), (8.0,), [(2.0,)], FirstStepRefused),
-        *guards(_radial_spread, (True,), [(False,)], FirstStepRefused)),
+    "tensor_engine.step_constants:chi2_mean": guards(lambda dof: chi2_mean(lambda m: 1.0 / m, 1.0, dof, 0.0), (8.0,),
+                                                     [(2.0,)], FirstStepRefused),
+    "tensor_engine.step_constants:chi2_mean.<locals>.integral": guards(_radial_spread, (True,), [(False,)],
+                                                                       FirstStepRefused),
+    "tensor_engine.step_constants:population_gradient": guards(_population, (1.0,), [(None,)], FirstStepRefused),
     "tensor_engine.step_constants:_row_scale": guards(
         lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),
         (None,), [(np.arange(16.0, 0.0, -1.0),)], FirstStepRefused),
