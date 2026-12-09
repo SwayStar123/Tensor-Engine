@@ -20,6 +20,8 @@ from tensor_engine.model_zoo import models as M
 
 # blocker classes: (name, pattern of a first-rejection reason)
 CLASSES = [
+    ("recipe row left out", r"violates a row the recipe imposes"),
+    ("recipe rows not rebuilt", r"the recipe's rows are not rebuilt"),
     ("decided read", r"decided by the engine: no core fact checker"),
     ("attained update", r"update as attained"),
     ("attained inputs", r"at their attained parts"),

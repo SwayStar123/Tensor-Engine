@@ -25,9 +25,12 @@ point, a copy axis or deviations, an attained update, a desideratum's coverage, 
 the strict check, naming the decider; pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
 follow the bound order.
 
-Not checked: that the rows are all the derivation's (a deleted row loosens the LP: `MISSING` in
-`tests/test_derivation_certificate.py`, a strict failing test), and which calls the derivation makes beyond each row's
-own (the order and the call shapes are bound or checked as above, the set is the emitter's).
+Completeness: the rows the recipe imposes are rebuilt from the bound graph (`required`): each capped variable's
+bound; for each owning op and channel, every term and require of its listed recipe calls (op fields, inputs at their
+forward variables, changes at their change variables, no exact point); each mapped parameter's step bound. A missing
+recipe call, a replay error, a decided coverage (strict), a unit tensor or a variable kind outside the recipe makes
+every coefficient uncertified; so does `x*` violating a rebuilt row (plant `MISSING`). Not checked: rows beyond the
+recipe's (a listed row only tightens).
 
 ## Rows
 
@@ -46,8 +49,8 @@ conditions and an empty `orElse` first operand included) whose premise is unstat
 
 ## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Replay.lean`)
 
-`certified`: a coefficient the strict report certifies is `LexMax` over the listed rows in its closure order without
-pins, and over its masked LP, every row of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`:
+`certified`: a coefficient the strict report certifies is `LexMax` over the listed rows plus rows meeting `Imposed`
+(every row the recipe imposes, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`:
 replay commutes with substituting a point of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to
 it is not proved, and the report says per coefficient whether its rows' replays stay in the fragment.
 
