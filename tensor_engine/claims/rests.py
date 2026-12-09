@@ -22,11 +22,12 @@ def _calls() -> list[tuple[str, ast.Call]]:
 
 def _literal(node: ast.Call) -> tuple[str, tuple[str, ...]] | None:
     """The call's name and consequence, where both are literals."""
+    name = node.args[0]
     consequence = next(k.value for k in node.keywords if k.arg == "consequence")
-    try:
-        return ast.literal_eval(node.args[0]), tuple(ast.literal_eval(consequence))
-    except ValueError:
+    if not (isinstance(name, ast.Constant) and isinstance(consequence, (ast.Tuple, ast.List))
+            and all(isinstance(e, ast.Constant) for e in consequence.elts)):
         return None
+    return name.value, tuple(e.value for e in consequence.elts)
 
 
 @cache
