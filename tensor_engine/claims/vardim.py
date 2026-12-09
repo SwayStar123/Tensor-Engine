@@ -1368,13 +1368,13 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
         "P72's shared-innovation coupling (Prop 20, numbered as in P72): for moment-free forward programs with "
         "constant initial vectors and Borel controlled gates (TP1's class [L:479]), each continuous at almost every "
         "point of the limit law of the rows it reads (L_k ξ, ξ ~ N(0, I), L_k = `refFactor`), every profile n reads "
-        "the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, "
-        "so each profile's marginal is the exact program law (conjunct 1). Off one null set, for every class and "
+        "the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling "
+        "(the coupling is on the G-var history, not on the weight draws), so each profile's marginal is the exact "
+        "program law (conjunct 1). Off one null set, for every class and "
         "every Borel controlled test continuous a.e. under the class limit row, the class average converges as the "
-        "minimum width grows (∀ᵐ before ∀ψ: one fixed test under some exact-marginal coupling would be trivial by "
-        "the quantile coupling). Rank-free: only ΛΛᵀ of the sample Cholesky factors converges. Versus TP1 [L:3771, "
+        "minimum width grows (∀ᵐ before ∀ψ, with conjunct 1, excludes the per-test quantile coupling). Rank-free: only ΛΛᵀ of the sample Cholesky factors converges. Versus TP1 [L:3771, "
         "L:3811]: (+) the whole width lattice, no ratio or summability condition; (−) maps and tests continuous a.e. "
-        "under the limit law (a test discontinuous on positive limit mass fails even here, tp1 9a#13, sketched); "
+        "under the limit law (some bounded Borel test can fail even here: tp1 §9a#13, sketch, unproved); "
         "(≠) coupling: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as)."
     ),
     terms=(),
@@ -1402,14 +1402,12 @@ VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
     name="vardim_gaussian_shared_innovations_as",
     used_by="No rule consumes this claim",
     statement=(
-        "vardim_shared_innovations_as with independent Gaussian input rows of any within-class mean and "
-        "covariance, singular allowed (R2), drawn as extra innovation columns of P72's shared-innovation "
-        "construction (Prop 20). Conjunct 1 is only the scalar-average law: at every positive profile, for each "
+        "The pseudo-Lipschitz case of vardim_shared_innovations_as (PL gates and tests; no Borel or a.e.-continuous "
+        "maps), with independent Gaussian input rows of any within-class mean and covariance, singular allowed (R2), "
+        "drawn as extra innovation columns of P72's shared-innovation construction (Prop 20). Conjunct 1 is only the scalar-average law: at every positive profile, for each "
         "class and test, the coupled class average has the law of the native class average; no joint law of "
         "histories is identified. One null set serves every class, pseudo-Lipschitz test and width profile at "
-        "once. This quantifier order is the content: a single fixed test converging a.s. under some "
-        "exact-marginal coupling is trivial by the quantile coupling, and conjunct 1 (exact marginals at every "
-        "positive profile) together with ∀ᵐ∀ψ is what excludes that. Off that null set every test converges to "
+        "once (∀ᵐ before ∀ψ, with conjunct 1, excludes the per-test quantile coupling). Off that null set every test converges to "
         "TP1's E ψ(Z^c) (Z^c = `limitRow` = (μ^c, 0) + Bξ with the [L:3806] covariance, see "
         "vardim_borel_gaussian_forward_rate), uniformly over the width lattice."
     ),
@@ -1520,9 +1518,10 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
     name="vardim_shared_innovations_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "Rate form of vardim_shared_innovations_as (P72's shared-innovation construction, Prop 20): for each "
-        "test, tolerance and order s, the outer probability (no measurability asserted) that some profile of "
-        "minimum width at least N deviates is at most K N⁻ˢ. K exists but is not explicit."
+        "Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling) for moment-free pseudo-Lipschitz "
+        "programs and pseudo-Lipschitz tests only (the Borel a.e.-continuous class has no rate yet): for each test, "
+        "ε and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by "
+        "≥ ε is ≤ K N⁻ˢ; K exists, not explicit."
     ),
     terms=(),
     lean_identity="""
@@ -1634,9 +1633,9 @@ VARDIM_CONTROLLED_AS_POLY_PROFILES = Claim(
         "with max n ≤ (min n)^D, under every coupling with exact marginals: almost surely the class average is "
         "within ε of TP1's limit at every such profile of large enough minimum width (Borel–Cantelli on the "
         "order-((D + 1)(|C| − 1) + 2) tail, polynomially many profiles per minimum width). Versus TP1 [L:3771, "
-        "L:3811]: the a.s. mode holds on this polynomial-ratio sub-lattice, not on the whole lattice, where it fails "
-        "for a bounded Borel test even under shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} "
-        "(tp1 §9a#13, sketched, unproved)."
+        "L:3811]: the a.s. mode holds on this polynomial-ratio sub-lattice, not on the whole lattice: there it fails "
+        "under TP1's product coupling (vardim_slow_min_not_as, proved) and, for a bounded Borel test, even under "
+        "shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} (tp1 §9a#13, sketch, unproved)."
     ),
     terms=(),
     lean_identity=_BOREL_PROGRAM.format(cls=_BOREL_CLASSES[1]) + f"""
@@ -1776,7 +1775,8 @@ VARDIM_BOREL_LOCAL_RATE = Claim(
         "n/min n ∈ U (Z_i: row i of the G-vars, other classes set to 0). realLimit is the expectation under TP3's "
         "`defn:ZVarDim` [A:321-352]: for a use B of the matrix A (B = A or Aᵀ), hats with covariance t_B E[X X'], "
         "t_B = ρ of B's fan-in class over ρ_in(A), with in and out read in A's orientation (1 for A, "
-        "ρ_out(A)/ρ_in(A) for Aᵀ), and Ż = Σ a_i Y_i, a = γ_B⁻¹ C⁺ b. Ż can be nonzero (vardim_borel_witness), so "
+        "ρ_out(A)/ρ_in(A) for Aᵀ), and Ż = Σ a_i Y_i, a = γ_B⁻¹ C⁺ b (ZDot read as "
+        "`rem:ExpectationPartialDerVarDim` [A:346-352], tp3 §9a#20). Ż can be nonzero (vardim_borel_witness), so "
         "the law need not be TP2's Gaussian N(μ, Σ). Versus TP2 "
         "[F:520-541] and TP3 [A:356-364]: not only BP-like; no input G-vars or input vectors; a tail of every order, "
         "uniform near ρ, in place of almost-sure convergence (vardim_borel_ratio_tendsto)."
@@ -1799,10 +1799,10 @@ VARDIM_BOREL_BALANCED_RATE = Claim(
         "vardim_borel_local_rate made uniform on each balanced box (min n ≤ n_b ≤ R min n): one K with "
         "P(|(1/n_c) Σ_i ψ(Z_i) − realLimit (n/min n) c ψ| ≥ ε) ≤ K (min n)⁻ˢ at every profile of the box; the "
         "centre moves with the profile. Versus TP2 `thm:netsorMasterTheoremVarDim` [F:520-541] and TP3 "
-        "`thm:NetsorTMasterTheoremVarDim` [A:356-364]: stronger, Borel gates without continuity, not only BP-like "
-        "(TP2), no ratio convergence; weaker, no input G-vars or input vectors, and a rate in probability in place "
-        "of almost-sure convergence; the centre is TP3's `defn:ZVarDim` expectation at the profile's ratios, not "
-        "TP2's Gaussian N(μ, Σ)."
+        "`thm:NetsorTMasterTheoremVarDim` [A:356-364]: the same gate and test class (Borel, polynomially "
+        "bounded). Stronger: not only BP-like (vs TP2), a tail of every order, no ratio convergence needed. Weaker: "
+        "no input G-vars or input vectors, and a rate in probability in place of almost-sure convergence. Centre: "
+        "TP3's `defn:ZVarDim` expectation at the profile's ratios, not TP2's N(μ, Σ)."
     ),
     terms=(),
     lean_identity=f"""
@@ -1887,11 +1887,12 @@ VARDIM_BOREL_WITNESS = Claim(
     statement=(
         "A Borel program outside the pseudo-Lipschitz and BP-like theorems: x⁰ = 1 on class false, g⁰ = A x⁰ on "
         "class true, g¹ = Aᵀ 1{g⁰ > 0} back on class false, one matrix in both orientations and a step gate that "
-        "is not pseudo-Lipschitz. realLimit ρ of the class-false average of g¹ "
-        "is (ρ_true/ρ_false)/√(2π) at every ρ > 0 (the Ż term), and on every balanced "
+        "is not pseudo-Lipschitz; its Ż ≠ 0, so it is outside TP2's BP-like Gaussian limit. realLimit ρ of the "
+        "class-false average of g¹ is (ρ_true/ρ_false)/√(2π) at every ρ > 0 (the Ż term), and on every balanced "
         "box the average is within ε of (n_true/n_false)/√(2π) except with probability ≤ K (min n)⁻ˢ. The program "
         "and test meet every hypothesis of vardim_borel_balanced_rate (moment-free, Borel, polynomially bounded), "
-        "and the profiles (n_false, n_true) = (m + 1, 2(m + 1)) lie in the box R = 2 at every minimum width."
+        "and the profiles (n_false, n_true) = (m + 1, 2(m + 1)) lie in the box R = 2 at every minimum width. The "
+        "test, u ↦ u₁, is continuous; vardim_borel_step_witness carries a discontinuous test (forward only)."
     ),
     terms=(),
     lean_identity=f"""

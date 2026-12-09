@@ -119,6 +119,19 @@ theorem nexort_scalar_partials {τ : Type} {N : τ → Nexort M V d a b} (hN : N
   refine (momLe_of_gain hG (h₂ n (t, e) c ν hν es hes)).mono (div_le_div_of_nonneg_right ?_ (by positivity))
   exact scalarEnvelope_mono c ((le_abs_self C₂).trans (le_max_right _ _)) hC (le_max_right _ _)
 
+/-- Tonelli for a moment bound polynomial in the initial scalars: integrating it against any measure ρ of θ. -/
+private theorem lintegral_prod_momLe {n D q : ℕ} {ν : Idx ((M + 1) + V) n → Measure ℝ}
+    [IsProbabilityMeasure (prodLaw ν)] (ρ : Measure (Fin d → ℝ)) {G : (Fin d → ℝ) → (Idx ((M + 1) + V) n → ℝ) → ℝ}
+    {B : ℝ} (hB : 0 ≤ B) (hG : ∀ θ, MomLe (prodLaw ν) (G θ) q (B * (1 + ‖θ‖) ^ D)) :
+    ∫⁻ z, ENNReal.ofReal (|G z.1 z.2| ^ q) ∂ρ.prod (prodLaw ν) ≤
+      ENNReal.ofReal B * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ := by
+  refine (lintegral_prod_le _).trans ?_
+  rw [← lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
+  refine lintegral_mono fun θ => ?_
+  rw [← ofReal_integral_eq_lintegral_ofReal (hG θ).1 (ae_of_all _ fun W => by positivity),
+    ← ENNReal.ofReal_mul hB]
+  exact ENNReal.ofReal_le_ofReal (hG θ).2
+
 /-- Lemma 4.9.3 with initial scalars θ independent of the draw (any law ρ): the bounds pass through E(1 + ‖θ‖)^D,
     the dependence on the initial scalars through finitely many moments of nongaussian_tp Def J.1, item 3c
     (TP4b: Defn I.1), uniformly over the program family. -/
@@ -133,21 +146,11 @@ theorem nexort_scalar_partials_random {τ : Type} {N : τ → Nexort M V d a b} 
   obtain ⟨C, D, h⟩ := nexort_scalar_partials hN m i R q
   refine ⟨max C 0, D, fun t n ν hν ρ es hes => ?_⟩
   have := isProbabilityMeasure_prodLaw hν
-  have key {G : (Fin d → ℝ) → (Idx ((M + 1) + V) n → ℝ) → ℝ} {B : ℝ} (hB : 0 ≤ B)
-      (hG : ∀ θ, MomLe (prodLaw ν) (G θ) q (B * (1 + ‖θ‖) ^ D)) :
-      ∫⁻ z, ENNReal.ofReal (|G z.1 z.2| ^ q) ∂ρ.prod (prodLaw ν) ≤
-        ENNReal.ofReal B * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ := by
-    refine (lintegral_prod_le _).trans ?_
-    rw [← lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
-    refine lintegral_mono fun θ => ?_
-    rw [← ofReal_integral_eq_lintegral_ofReal (hG θ).1 (ae_of_all _ fun W => by positivity),
-      ← ENNReal.ofReal_mul hB]
-    exact ENNReal.ofReal_le_ofReal (hG θ).2
   have hp (θ : Fin d → ℝ) : (0 : ℝ) ≤ (1 + ‖θ‖) ^ D := by positivity
   let G (l : List (Idx ((M + 1) + V) n)) (θ : Fin d → ℝ) := spd l (fun W => ((N t).exec (readDraw W) θ).2 i)
-  refine ⟨key (G := G es) (le_max_right _ _) fun θ => (h t n ν hν θ es hes).1.mono
+  refine ⟨lintegral_prod_momLe ρ (G := G es) (le_max_right _ _) fun θ => (h t n ν hν θ es hes).1.mono
     (mul_le_mul_of_nonneg_right (le_max_left _ _) (hp θ)), fun e => ?_⟩
-  refine key (G := G (e :: es)) (div_nonneg (le_max_right _ _) (by positivity)) fun θ =>
+  refine lintegral_prod_momLe ρ (G := G (e :: es)) (div_nonneg (le_max_right _ _) (by positivity)) fun θ =>
     ((h t n ν hν θ es hes).2 e).mono ?_
   rw [div_mul_eq_mul_div]
   exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right (le_max_left _ _) (hp θ)) (by positivity)
@@ -177,5 +180,19 @@ theorem nexort_vector_partials {τ : Type} {N : τ → Nexort M V d a b} (hN : N
         (hI.values s).reindex fun n (p : τ × (Fin r → Fin n)) => p.1
   obtain ⟨C, D, hC⟩ := (paramTame_comp hψ (fun n (p : τ × (Fin r → Fin n)) => p.1) Φ hΦ).moments [] R q
   exact ⟨C, D, fun t n ν hν c α es hes => hC n (t, α) c ν hν es hes⟩
+
+/-- Lemma 4.9.2 with initial scalars θ independent of the draw (any law ρ), as `nexort_scalar_partials_random`. -/
+theorem nexort_vector_partials_random {τ : Type} {N : τ → Nexort M V d a b} (hN : Nexort.SmoothFam N)
+    {ψ : τ → (Fin (r * a + b) → ℝ) → ℝ} (hψ : PolySmoothFam ψ) (m : ℕ → ℝ) (R q : ℕ) :
+    ∃ (C : ℝ) (D : ℕ), ∀ (t : τ) n (ν : Idx ((M + 1) + V) n → Measure ℝ), (∀ e, InClass m (ν e)) →
+      ∀ (ρ : Measure (Fin d → ℝ)) (α : Fin r → Fin n) (es : List (Idx ((M + 1) + V) n)), es.length ≤ R →
+        ∫⁻ z, ENNReal.ofReal (|spd es (fun W => ψ t (outerArg (fun s => ((N t).exec (readDraw W) z.1).1 (α s))
+          ((N t).exec (readDraw W) z.1).2)) z.2| ^ q) ∂ρ.prod (prodLaw ν) ≤
+            ENNReal.ofReal C * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ := by
+  obtain ⟨C, D, h⟩ := nexort_vector_partials hN hψ m R q
+  refine ⟨max C 0, D, fun t n ν hν ρ α es hes => ?_⟩
+  have := isProbabilityMeasure_prodLaw hν
+  exact lintegral_prod_momLe ρ (le_max_right _ _) fun θ => (h t n ν hν θ α es hes).mono
+    (mul_le_mul_of_nonneg_right (le_max_left _ _) (by positivity))
 
 end TensorEngine.Programs.OuterNG

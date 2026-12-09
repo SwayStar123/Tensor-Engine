@@ -403,8 +403,9 @@ EXECUTED_FROZEN_GAP = Claim(
 
 _SCALARS_SETUP = (
     "Initial vectors: VardimReal.ClassSeeds E, N(mean_c, cov_c) per class, possibly singular. Initial scalars: "
-    "E.setScalars c reads the registers c as the first r moments (register b readable from instruction b + 1; "
-    "registers below D sit on input slots, so r <= D is cdc_plus_initial_master_as). Program: jointly "
+    "E.setScalars c writes the registers c as the first r moments; registers b < D are overwritten by input slots "
+    "and have no effect, so only D <= b < r are initial scalars, read from instruction b + 1 on (pad with an "
+    "unused instruction; r <= D is cdc_plus_initial_master_as). Program: jointly "
     "pseudo-Lipschitz feedback (VardimReal.FeedbackPLProgram on E.body; no parameter-controlled phi such as "
     "z / theta); no rank or BP-like hypothesis. ")
 _SCALARS_DIFF = (

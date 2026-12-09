@@ -138,6 +138,9 @@ theorem nexort_scalar_partials_random_identity_holds : nexort_scalar_partials_ra
 theorem nexort_vector_partials_identity_holds : nexort_vector_partials_identity :=
   @Programs.OuterNG.nexort_vector_partials
 
+theorem nexort_vector_partials_random_identity_holds : nexort_vector_partials_random_identity :=
+  @Programs.OuterNG.nexort_vector_partials_random
+
 theorem nexort_vector_wasserstein_nongaussian_identity_holds : nexort_vector_wasserstein_nongaussian_identity :=
   @Programs.OuterNG.nexort_vector_wasserstein_nongaussian
 

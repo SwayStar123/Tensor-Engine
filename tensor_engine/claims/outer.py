@@ -932,11 +932,11 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
     name="nexort_scalar_wasserstein",
     used_by="No rule consumes this claim",
     statement=(
-        "TP4b Rem 2.6.11 [TP4b:1241-1246] (see nexort_wasserstein_witness) with Õ read in every L^p "
-        "(`LpRootRate`: n^(1/2-ε) ‖·‖_p → 0 for all real p ≥ 1, ε > 0), for scalars: for a polynomially smooth "
+        "TP4b Rem 2.6.11 [TP4b:1241-1246] (see nexort_wasserstein_witness) with Õ read in every L^p, one reading of the "
+        "expectation-based Õ the paper suggests [TP4b:4420-4421] (`LpRootRate`: n^(1/2-ε) ‖·‖_p → 0 for all real p ≥ 1, ε > 0), for scalars: for a polynomially smooth "
         "Def 2.6.1 program (Avg feedback included) on Setup 2.6.4 draws (which contain Setup 2.6.3), under any "
-        "coupling of the widths, with initial scalars Õ(n^-1/2) around c₀ and any v satisfying Def 2.6.5's clauses "
-        "at c₀ (`KetLimit`, inhabited by nexort_ket_clauses / nexort_master_theorem), the scalars are Õ(n^-1/2) "
+        "coupling of the widths and of scalars and draw, with a.e.-measurable initial scalars Õ(n^-1/2) around c₀ "
+        "and any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`, inhabited by nexort_ket_clauses / nexort_master_theorem), the scalars are Õ(n^-1/2) "
         "around v and their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: every "
         "W_q, not only W_2; the L^p hypothesis replaces Def 1.2.5's a.s. Õ (some strengthening is needed: "
         "nexort_wasserstein_witness); kernels are polynomially smooth (PL kernels on Setup 2.6.3: "
@@ -1018,7 +1018,8 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN = Claim(
     used_by="No rule consumes this claim",
     statement=(
         "nexort_vector_wasserstein on Setup 2.6.4 [TP4b:1073-1090] (TP4b Rem 2.6.11's vector half [TP4b:1244-1246] "
-        "in its Wasserstein reading [TP4b:4413-4423], Õ read in every L^p [TP4b:4420-4421]), for " + _STAGED + ". "
+        "in its Wasserstein reading [TP4b:4413-4423], Õ read in every L^p, one reading of the expectation-based Õ the paper suggests "
+        "[TP4b:4420-4421]), for " + _STAGED + ". "
         "For a staged Def 2.6.1 program with polynomially smooth kernels (Avg feedback included) on Setup 2.6.4 draws "
         "(`EntryLaws`, `drawLaw`) under any coupling of the widths, with a.e.-measurable initial scalars Õ(n^-1/2) "
         "around c₀, any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`) and any ẑ, Z, H satisfying the compiled "
@@ -1051,7 +1052,7 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_WITNESS = Claim(
     statement=(
         "Non-vacuity of nexort_vector_wasserstein_nongaussian, the 2-layer tanh MLP witness (`tanhMlp`): one "
         "Gaussian input vector x and one initial scalar θ (d = 1); h₁ = W₀x; the Avg of h₁ fed back as a scalar; "
-        "h₂ = tanh(h₁ + Avg h₁ + θ); then W₁ᵀh₂ and W₁ᵀh₁ (W₁ used twice, consecutively). It is polynomially smooth "
+        "h₂ = tanh(h₁ + Avg h₁ + θ); then W₁ᵀh₂ and W₁ᵀh₁ (W₁ used twice, in one orientation (transposed), consecutively). It is polynomially smooth "
         "and staged, and with independent Rademacher sign entries (`rademacherEntries`) on the product of the width "
         "laws and θ = 1 + n^-1/2 (→ c₀ = 1 at an L^p root rate) its executed vectors are within Õ(n^-1/2) of n iid "
         "copies of Lean's ket law (`ketLaw`) at the scalars' limit in the tensor W_q for every finite real q ≥ 1. "
@@ -1164,6 +1165,26 @@ NEXORT_SCALAR_PARTIALS_RANDOM = Claim(
 """,
 )
 
+NEXORT_VECTOR_PARTIALS_RANDOM = Claim(
+    name="nexort_vector_partials_random",
+    used_by="No rule consumes this claim",
+    statement=(
+        "nexort_vector_partials with random initial scalars θ independent of the draw, as nexort_scalar_partials_random "
+        "(ρ any measure, lower Lebesgue integrals against ρ.prod (entry laws), Tonelli): every jet of length ≤ R of "
+        "ψ t (x_α₁; …; x_α_r; scalars) has ∫|jet|^q ≤ C ∫(1+‖θ‖)^D dρ, for every multi-index α."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M V d r a b : ℕ}} {{τ : Type}} {{N : τ → Programs.OuterNG.Nexort M V d a b}}, Programs.OuterNG.Nexort.SmoothFam N →
+  ∀ {{ψ : τ → (Fin (r * a + b) → ℝ) → ℝ}}, Programs.Univ.PolySmoothFam ψ → ∀ (m : ℕ → ℝ) (R q : ℕ),
+    {_PARTIALS_LAWS}
+      ∀ (ρ : Measure (Fin d → ℝ)) (α : Fin r → Fin n) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
+        ∫⁻ z, ENNReal.ofReal (|Programs.Univ.spd es (fun W => ψ t (Programs.OuterNG.outerArg
+          (fun s => ((N t).exec (Programs.OuterNG.readDraw W) z.1).1 (α s))
+          ((N t).exec (Programs.OuterNG.readDraw W) z.1).2)) z.2| ^ q) ∂ρ.prod (Programs.Univ.prodLaw ν) ≤
+            ENNReal.ofReal C * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS,
     NEXORT_DETERMINISTIC, NEXORT_TIGHT_MOMENTS, NEXORT_IN_PROBABILITY, NEXORT_COMPLETE,
@@ -1180,7 +1201,7 @@ CLAIMS: tuple[Claim, ...] = (
     NEXORT_KET_CLAUSES,
     NEXORT_KET_LAW,
     NEXORT_WASSERSTEIN_WITNESS, NEXORT_SCALAR_WASSERSTEIN, NEXORT_PL_WASSERSTEIN, NEXORT_VECTOR_WASSERSTEIN,
-    NEXORT_SCALAR_PARTIALS, NEXORT_SCALAR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS,
+    NEXORT_SCALAR_PARTIALS, NEXORT_SCALAR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS,
     NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN, NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_WITNESS,
 )
 
