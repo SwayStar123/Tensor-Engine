@@ -1518,16 +1518,25 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
     name="vardim_shared_innovations_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling) for moment-free pseudo-Lipschitz "
-        "programs and pseudo-Lipschitz tests only (the Borel a.e.-continuous class has no rate yet): for each test, "
-        "ε and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by "
-        "≥ ε is ≤ K N⁻ˢ; K exists, not explicit."
+        "Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling, exact program law at every profile by its "
+        "first conjunct; extension ours), with its hypotheses: moment-free forward programs with constant initial "
+        "vectors and Borel gates, controlled (TP1 [L:479]), "
+        "each continuous at almost every point of the limit law of the rows it reads, and a Borel controlled test ψ "
+        "continuous a.e. under the class limit row. For each class, ψ, ε > 0 and s, the outer probability (no "
+        "measurability asserted) that some profile with min n ≥ N deviates by ≥ ε is ≤ K N⁻ˢ for all N ≥ 1; K exists, "
+        "not explicit. No pivot or rank condition."
     ),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
-  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+  {T : ℕ} (P : VardimReal.Forward.MeasProgram S T) (hf : S.Forward T)
+  (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+  (hφc : ∀ k < T, ∀ᵐ ξ ∂Programs.stdPi k,
+    ContinuousAt (fun u => S.rowInput u k) (Programs.mv (VardimReal.Forward.refFactor S T k) ξ))
+  (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψm : Measurable ψ) (hψ : Programs.Measurable.Controlled ψ)
+  (hψc : ∀ᵐ ξ ∂Programs.stdPi T, ContinuousAt ψ fun t : Fin T =>
+    if S.outputClass t = c then Programs.mv (VardimReal.Forward.refFactor S T T) ξ t else 0)
+  (ε : ℝ) (hε : 0 < ε) (s : ℕ),
   ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → VardimReal.Forward.sharedLaw T {E | ∃ n : C → ℕ, N ≤ VardimReal.minDim n ∧
     ε ≤ |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
       S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((N : ℝ≥0∞)⁻¹) ^ s
