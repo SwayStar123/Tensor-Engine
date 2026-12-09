@@ -237,7 +237,8 @@ from .tp_rmt import *  # noqa: F401,F403
 from .tp4b_mu import *  # noqa: F401,F403
 from .tp_cor import *  # noqa: F401,F403
 from .tp4b_dich import *  # noqa: F401,F403
-from .vardim_zdot import *  # noqa: F401,F403
+from .vardim_zdot import (CLASS_ZDOT_IDENTIFICATION as CLASS_ZDOT_IDENTIFICATION,
+                          LOCAL_FEEDBACK_ZDOT_IDENTIFICATION as LOCAL_FEEDBACK_ZDOT_IDENTIFICATION)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,

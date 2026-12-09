@@ -32,9 +32,6 @@ theorem cdf_smoothLaw_eq [IsProbabilityMeasure ν] (hσ : 0 < σ) : ⇑(cdf (smo
   rw [integral_eq_lintegral_of_nonneg_ae (ae_of_all _ fun _ => cdf_nonneg _ _)
     ((continuous_normCdf.comp (by fun_prop : Continuous fun w : ℝ => (y - w) / σ)).aestronglyMeasurable)]
 
-private theorem mixCdf_nonneg [IsProbabilityMeasure ν] (y : ℝ) : 0 ≤ mixCdf ν σ y :=
-  integral_nonneg fun _ => normCdf_nonneg _
-
 private theorem mixCdf_le_one [IsProbabilityMeasure ν] (y : ℝ) : mixCdf ν σ y ≤ 1 := by
   have h := integral_mono_of_nonneg (ae_of_all ν fun w => normCdf_nonneg ((y - w) / σ)) (integrable_const (1 : ℝ))
     (ae_of_all _ fun w => normCdf_le_one ((y - w) / σ))

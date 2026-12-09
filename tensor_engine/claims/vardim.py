@@ -1365,23 +1365,17 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
     name="vardim_shared_innovations_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72's shared-innovation construction (Prop 20; the numbering is cited from P72): for moment-free forward "
-        "programs with constant initial vectors and Borel controlled gates (|f(u)| ≤ A e^{B‖u‖^β}, β < 2, TP1's "
-        "class [L:479]), each continuous at almost every point of the limit law of the rows it reads (L_k ξ, ξ ~ "
-        "N(0, I), L_k the reference Cholesky factor `refFactor`), every profile n reads the first max_c n_c rows of "
-        "one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, so every profile's marginal "
-        "is the exact program law. One null set serves every class, width profile and Borel controlled test "
-        "continuous at almost every point of the class limit row at once. This quantifier order is the content: a "
-        "single fixed test converging a.s. under some exact-marginal coupling is trivial by the quantile coupling, "
-        "and conjunct 1 (exact marginals at every positive profile) together with ∀ᵐ∀ψ is what excludes that. Off "
-        "that null set every class average converges as the minimum width grows. The proof is rank-free: no pivot "
-        "condition, only convergence of ΛΛᵀ for the sample Cholesky factors Λ. Versus TP1 [L:3771, L:3811] it is "
-        "stronger (uniform over the whole width lattice, no ratio or summability condition), narrower (maps and "
-        "tests continuous a.e. under the limit law; TP1's controlled class asks no continuity, and a Borel "
-        "controlled test discontinuous on a set of positive limit mass fails even under this coupling, tp1 9a#13, "
-        "sketched, unproved; Gaussian input rows only with pseudo-Lipschitz maps, "
-        "vardim_gaussian_shared_innovations_as) and differently coupled: TP1's product space "
-        "[L:4102-4113] makes it false (vardim_slow_min_not_as)."
+        "P72's shared-innovation coupling (Prop 20, numbered as in P72): for moment-free forward programs with "
+        "constant initial vectors and Borel controlled gates (TP1's class [L:479]), each continuous at almost every "
+        "point of the limit law of the rows it reads (L_k ξ, ξ ~ N(0, I), L_k = `refFactor`), every profile n reads "
+        "the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling, "
+        "so each profile's marginal is the exact program law (conjunct 1). Off one null set, for every class and "
+        "every Borel controlled test continuous a.e. under the class limit row, the class average converges as the "
+        "minimum width grows (∀ᵐ before ∀ψ: one fixed test under some exact-marginal coupling would be trivial by "
+        "the quantile coupling). Rank-free: only ΛΛᵀ of the sample Cholesky factors converges. Versus TP1 [L:3771, "
+        "L:3811]: (+) the whole width lattice, no ratio or summability condition; (−) maps and tests continuous a.e. "
+        "under the limit law (a test discontinuous on positive limit mass fails even here, tp1 9a#13, sketched); "
+        "(≠) coupling: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as)."
     ),
     terms=(),
     lean_identity="""
@@ -1467,22 +1461,16 @@ VARDIM_SHARED_FEEDBACK_AS = Claim(
     name="vardim_shared_feedback_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72's shared-innovation construction (Prop 20; the numbering is cited from P72, not in docs/papers) with "
-        "moment feedback (extension ours): for forward programs whose inputs φ_k(μ_{<k}, row) and moment maps "
-        "ψ_b(μ_{<b}, row) are jointly pseudo-Lipschitz (FeedbackPLProgram; matrix reuse allowed, constant initial "
-        "vectors), (1) every positive profile's coupled history, moments computed from it, has the exact program "
-        "law; (2) the class average of the class rows (moments, class-masked history) is the history average with "
-        "the moments prepended; (3) off one null set, for every class and every pseudo-Lipschitz test of the class "
-        "row, the class average converges to the ratio-free class-row limit classRowLimit T 1 (the program frozen "
-        "at α = Spec.alpha 1) as the minimum width grows, uniformly over the whole width lattice. The quantifier "
-        "order is the content, as in vardim_shared_innovations_as. The proof is rank-free: a stage induction "
-        "carries the moments with ΛΛᵀ of the sample factors. Versus TP3's NETSOR⊤⁺ VarDim theorem [A:366-379] "
-        "(setup [A:311]: converging ratios; rank stability [A:103]): no ratio limit and no rank stability; forward "
-        "only (no transposes); pseudo-Lipschitz maps and tests as there (not TP3's parameter-controlled version "
-        "[A:383-399]); constant initial vectors and no initial scalars; almost sure under P72's coupling. On TP1's "
-        "product space [L:4102-4113] TP1's minimum-width statement [L:3771] fails (vardim_slow_min_not_as). Versus "
-        "vardim_shared_innovations_as: adds moment reads, with pseudo-Lipschitz in place of Borel controlled maps "
-        "continuous a.e."
+        "vardim_shared_innovations_as's coupling (P72 Prop 20) with moment feedback (extension ours): for forward "
+        "programs whose inputs φ_k(μ_{<k}, row) and moment maps ψ_b(μ_{<b}, row) are jointly pseudo-Lipschitz "
+        "(FeedbackPLProgram; matrix reuse allowed, constant initial vectors), (1) every positive profile's coupled "
+        "history, moments computed from it, has the exact program law; (2) the class average of the class rows is "
+        "the history average with the moments prepended; (3) off one null set, for every class and pseudo-Lipschitz "
+        "test, the class average converges to the ratio-free classRowLimit T 1 as the minimum width grows. "
+        "Rank-free: a stage induction carries the moments with ΛΛᵀ. Versus TP3 [A:366-379] (setup [A:311], rank "
+        "stability [A:103]): (+) no ratio limit, no rank stability; (−) forward only, PL (not [A:383-399]'s "
+        "parameter-controlled maps), no initial scalars; (≠) P72's coupling, not TP1's product space, where "
+        "[L:3771] fails (vardim_slow_min_not_as)."
     ),
     terms=(),
     lean_identity="""
@@ -1591,10 +1579,10 @@ def _borel_gaussian(cls: str) -> str:
 
 
 _BOREL_MODE = (
-    "Versus TP1 [L:3771] the mode is weaker: a tail of every order at every profile, not almost-sure convergence "
-    "as all dimensions grow. TP1's almost-sure mode is false in general under its product coupling (tp1 §9a#13, "
-    "vardim_slow_min_not_as); almost-sure convergence follows only on schedules with Σ (min n)⁻ˢ < ∞ for some s "
-    "(vardim_borel_as_of_summable). Order s uses P76 Lemma 4.1 at moments of order 4s + 4. K is not explicit."
+    "Versus TP1 [L:3771] the mode is weaker: a tail of every order at every profile, not a.s. convergence as all "
+    "dimensions grow (along the minimum width TP1's a.s. mode fails under its product coupling: tp1 §9a#13, "
+    "vardim_slow_min_not_as); a.s. follows on schedules with Σ (min n)⁻ˢ < ∞ (vardim_borel_as_of_summable). "
+    "Order s uses P76 Lemma 4.1 at moments of order 4s + 4. K is not explicit."
 )
 
 VARDIM_BOREL_FORWARD_RATE = Claim(
@@ -1626,7 +1614,8 @@ VARDIM_BOREL_AS_OF_SUMMABLE = Claim(
         "For the programs and tests of vardim_borel_forward_rate (class 𝒫 or 𝒞) and a width schedule with "
         "Σ_m (min n_m)⁻ˢ < ∞ for some s, the class average converges almost surely to TP1's limit under every "
         "coupling of the Gaussian matrix draws (Borel–Cantelli on the order-s tail). Schedules with Σ_m (min n_m)⁻ˢ "
-        "divergent for every s are not covered: there TP1's almost-sure mode fails in general under its product coupling (tp1 §9a#13)."
+        "divergent for every s are not covered; along the minimum width TP1's almost-sure mode fails under its product "
+        "coupling (tp1 §9a#13)."
     ),
     terms=(),
     lean_identity=f"""
@@ -1704,7 +1693,8 @@ VARDIM_BOREL_STEP_WITNESS = Claim(
         "class, g¹ = B 1{g⁰ > 0} back on the tested class, with the step gate not pseudo-Lipschitz. The class "
         "average of 1{g¹ > 1} is within ε of P(N(0, 1/2) > 1) = 1 − Φ(√2) except with probability ≤ K (min n)⁻ˢ "
         "for every s at every positive profile, and converges almost surely to it under every coupling of the widths "
-        "(m + 1, (m + 1)²) for the tested and hidden classes."
+        "(m + 1, (m + 1)²) for the tested and hidden classes. The identity certifies the theorems' hypotheses "
+        "(moment-free, Borel, forward, class 𝒫 gates and test)."
     ),
     terms=(),
     lean_identity=f"""
@@ -1712,7 +1702,9 @@ VARDIM_BOREL_STEP_WITNESS = Claim(
   {_STEP}.outputClass 1 = false ∧ {_STEP}.mat 0 ≠ {_STEP}.mat 1 ∧ (∀ k, {_STEP}.tr k = false ∧ {_STEP}.σ k = 1) ∧
   {_STEP}.φ = (fun k _ => VardimRate.stepGate k) ∧
   VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
-  (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧
+  (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧ VardimReal.Forward.MeasProgram {_STEP} 2 ∧
+  {_STEP}.Forward 2 ∧ (∀ k < 2, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => {_STEP}.σ k * {_STEP}.φ k 0 u) ∧
+  Measurable {_STEP_TEST} ∧ Programs.Measurable.PolyBounded {_STEP_TEST} ∧
   (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law {_STEP} n {{W | ε ≤
     |VardimReal.empiricalAverage {_STEP} n (VardimReal.execute {_STEP} n W 2) false {_STEP_TEST} - {_STEP_LIMIT}|}}) ∧
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx {_STEP} ({_STEP_PROFILE} m) → ℝ),
@@ -1729,11 +1721,15 @@ VARDIM_SHARED_STEP_WITNESS = Claim(
         "vardim_borel_step_witness's program under P72's shared-innovation coupling (Prop 20): the gate 1{g⁰ > 0} "
         "and the test 1{g¹ > 1} are not continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2, so each is "
         "continuous at almost every point of its limit law. Off one null set of the shared innovations the class "
-        "average of 1{g¹ > 1} converges to 1 − Φ(√2) uniformly over the whole width lattice."
+        "average of 1{g¹ > 1} converges to 1 − Φ(√2) uniformly over the whole width lattice. The identity certifies "
+        "vardim_shared_innovations_as's hypotheses (moment-free, Borel, forward, class 𝒞 gates and test)."
     ),
     terms=(),
     lean_identity=f"""
-¬ Continuous (VardimRate.stepGate 1) ∧ ¬ Continuous {_STEP_TEST} ∧
+VardimReal.Forward.MeasProgram {_STEP} 2 ∧ {_STEP}.Forward 2 ∧
+  (∀ k < 2, Programs.Measurable.Controlled fun u : Fin k → ℝ => {_STEP}.σ k * {_STEP}.φ k 0 u) ∧
+  Measurable {_STEP_TEST} ∧ Programs.Measurable.Controlled {_STEP_TEST} ∧
+  ¬ Continuous (VardimRate.stepGate 1) ∧ ¬ Continuous {_STEP_TEST} ∧
   VardimReal.Forward.refFactor {_STEP} 2 1 0 0 = 1 ∧ VardimReal.Forward.refFactor {_STEP} 2 2 1 0 = 0 ∧
   VardimReal.Forward.refFactor {_STEP} 2 2 1 1 = Real.sqrt (1 / 2) ∧
   (∀ k < 2, ∀ᵐ ξ ∂Programs.stdPi k, ContinuousAt (fun u => {_STEP}.rowInput u k)
@@ -1753,8 +1749,8 @@ VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE = Claim(
         "For the programs and tests of vardim_borel_gaussian_forward_rate (Gaussian inputs, class 𝒫 or 𝒞) and a "
         "width schedule with Σ_m (min n_m)⁻ˢ < ∞ for some s, the native class average converges almost surely to "
         "TP1's E ψ(Z^c) (Z^c = `limitRow`, [L:3806]) under every coupling of the input rows and matrix draws with "
-        "the program's marginals (Borel–Cantelli on the order-s tail). Other schedules are not covered: there TP1's "
-        "almost-sure mode fails in general under its product coupling (tp1 §9a#13)."
+        "the program's marginals (Borel–Cantelli on the order-s tail). Other schedules are not covered; along the minimum "
+        "width TP1's almost-sure mode fails under its product coupling (tp1 §9a#13)."
     ),
     terms=(),
     lean_identity=f"""
@@ -1826,8 +1822,8 @@ VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE = Claim(
         "vardim_borel_balanced_rate tracks its moving centre realLimit (n_m/min n_m) almost surely under every "
         "coupling of the draws, even when the ratios oscillate. Versus vardim_borel_as_of_summable: transposes, "
         "but class 𝒫 only, balanced schedules and a moving centre (there the forward limit is ratio-free). Versus "
-        "TP2 [F:520-541] and TP3 [A:356-364]: summability replaces ratio convergence; some summability is needed in "
-        "general under the product coupling (vardim_slow_min_not_as, tp1 §9a#13)."
+        "TP2 [F:520-541] and TP3 [A:356-364]: summability replaces ratio convergence; balanced schedules without "
+        "summability are not covered (the slow-min failure, vardim_slow_min_not_as, is for unbalanced schedules)."
     ),
     terms=(),
     lean_identity=f"""
@@ -1849,8 +1845,8 @@ VARDIM_BOREL_RATIO_TENDSTO = Claim(
         "class (any normaliser w, no monotonicity): if w → ∞ the class average converges in probability to "
         "realLimit ρ c ψ, and if Σ_m w_m⁻ˢ < ∞ for some s it converges almost surely under every coupling. This is "
         "the schedule and limit of TP2 [F:520-541] and TP3 [A:356-364] (TP3's `defn:ZVarDim` at ρ); the "
-        "almost-sure mode needs the summability, since TP's fails in general under the product coupling "
-        "(tp1 §9a#13). No input G-vars or input vectors."
+        "almost-sure mode without summability is not covered (the slow-min failure, vardim_slow_min_not_as, tp1 "
+        "§9a#13, is for unbalanced schedules). No input G-vars or input vectors."
     ),
     terms=(),
     lean_identity=f"""
@@ -1891,8 +1887,8 @@ VARDIM_BOREL_WITNESS = Claim(
     statement=(
         "A Borel program outside the pseudo-Lipschitz and BP-like theorems: x⁰ = 1 on class false, g⁰ = A x⁰ on "
         "class true, g¹ = Aᵀ 1{g⁰ > 0} back on class false, one matrix in both orientations and a step gate that "
-        "is not pseudo-Lipschitz. g¹ is a MatMul G-var whose BP-like Z has mean 0, yet realLimit ρ of the "
-        "class-false average of g¹ is (ρ_true/ρ_false)/√(2π) at every ρ > 0 (the Ż term), and on every balanced "
+        "is not pseudo-Lipschitz. realLimit ρ of the class-false average of g¹ "
+        "is (ρ_true/ρ_false)/√(2π) at every ρ > 0 (the Ż term), and on every balanced "
         "box the average is within ε of (n_true/n_false)/√(2π) except with probability ≤ K (min n)⁻ˢ. The program "
         "and test meet every hypothesis of vardim_borel_balanced_rate (moment-free, Borel, polynomially bounded), "
         "and the profiles (n_false, n_true) = (m + 1, 2(m + 1)) lie in the box R = 2 at every minimum width."

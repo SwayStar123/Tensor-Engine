@@ -71,11 +71,13 @@ lemma step_refFactor_two : L 2 1 0 = 0 ∧ L 2 1 1 = Real.sqrt (1 / 2) := by
   rw [cholRec_diag]
   simp [step_mat_ne, hΓ]
 
-/-- **The step witness under shared innovations**: gate and test are not continuous, yet continuous at almost every
-point of their limit laws, so the class average of 1{g¹ > 1} converges to 1 − Φ(√2) almost surely, uniformly over
-the whole width lattice. -/
+/-- **The step witness under shared innovations**: the program and test meet `vardim_shared_innovations_as`'s
+hypotheses; gate and test are not continuous, yet continuous at almost every point of their limit laws, so the class
+average of 1{g¹ > 1} converges to 1 − Φ(√2) almost surely, uniformly over the whole width lattice. -/
 theorem step_shared_as :
-    ¬ Continuous (stepGate 1) ∧ ¬ Continuous stepTest ∧ L 1 0 0 = 1 ∧ L 2 1 0 = 0 ∧ L 2 1 1 = Real.sqrt (1 / 2) ∧
+    Forward.MeasProgram stepSpec 2 ∧ stepSpec.Forward 2 ∧
+    (∀ k < 2, Controlled fun u : Fin k → ℝ => stepSpec.σ k * stepSpec.φ k 0 u) ∧
+    Measurable stepTest ∧ Controlled stepTest ∧ ¬ Continuous (stepGate 1) ∧ ¬ Continuous stepTest ∧ L 1 0 0 = 1 ∧ L 2 1 0 = 0 ∧ L 2 1 1 = Real.sqrt (1 / 2) ∧
     (∀ k < 2, ∀ᵐ ξ ∂stdPi k, ContinuousAt (fun u => stepSpec.rowInput u k) (mv (L k) ξ)) ∧
     (∀ᵐ ξ ∂stdPi 2, ContinuousAt stepTest fun t : Fin 2 =>
       if stepSpec.outputClass t = false then mv (L 2) ξ t else 0) ∧
@@ -106,15 +108,17 @@ theorem step_shared_as :
   have hctrl : ∀ k < 2, Controlled fun u : Fin k → ℝ => stepSpec.σ k * stepSpec.φ k 0 u := fun k hk =>
     (controlled_const 1).of_abs_le fun u => by
       interval_cases k <;> simp only [stepSpec, stepGate, one_mul] <;> (try split_ifs) <;> norm_num
-  refine ⟨fun h => not_continuous_step 0 (h.comp (continuous_pi fun _ => continuous_id)),
+  have hψm : Measurable stepTest := (measurable_step 1).comp (measurable_pi_apply 1)
+  have hψ : Controlled stepTest := (controlled_const 1).of_abs_le fun u => by
+    unfold stepTest
+    split_ifs <;> norm_num
+  refine ⟨hP, fun _ _ => rfl, hctrl, hψm, hψ,
+    fun h => not_continuous_step 0 (h.comp (continuous_pi fun _ => continuous_id)),
     fun h => not_continuous_step 1 (h.comp (continuous_pi fun _ => continuous_id)), step_refFactor_one, h10, h11,
     hgate, htest, ?_⟩
   filter_upwards [(vardim_shared_innovations_as stepSpec hP (fun _ _ => rfl) hctrl hgate).2] with E hE
   rw [← step_realLimit]
-  exact hE false stepTest ((measurable_step 1).comp (measurable_pi_apply 1))
-    ((controlled_const 1).of_abs_le fun u => by
-      unfold stepTest
-      split_ifs <;> norm_num) htest
+  exact hE false stepTest hψm hψ htest
 
 #print axioms step_shared_as
 

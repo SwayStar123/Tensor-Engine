@@ -1190,17 +1190,12 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     With transposes, `vardim_balanced_rate`, `vardim_balanced_complete` and `vardim_balanced_as_of_summable` track the
     moving expectation in a balanced box (R1). TP1 [L:3811] is false as an a.s. statement under the product
     coupling of [L:4104] (stated there for equal dimensions), even with one draw per strictly increasing tested width (`vardim_slow_min_not_as`).
-    Under P72's shared-innovation coupling (extension to a.e.-continuous Borel 𝒞 ours), `vardim_shared_innovations_as`
-    gives a.s. convergence on the whole width lattice for Borel 𝒞 gates continuous at almost every point of their limit
-    law, one null set for every class and every such test, with the exact program law at every profile
-    (`vardim_shared_feedback_as`: the same with forward PL moment feedback). Its proof is
-    rank-free (`Forward.Typical.tendsto_mv`, no zero-pivot exactness). `vardim_shared_step_witness`: a step gate and
-    step test, both discontinuous, converge a.s. to 1 − Φ(√2) on the whole lattice;
-    `vardim_shared_innovations_rate` bounds the maximal deviation over min n ≥ N by K N⁻ˢ (K not explicit). It still
-    uses the PL pivot path (`ae_shared_zero_pivot`, `empiricalAverage_tendsto_of`); porting it is open.
-    `vardim_gaussian_shared_innovations_as` adds Gaussian initial rows (scalar-average law only), and
-    `vardim_shared_vs_product` shows the same marginals failing a.s. under the product coupling.
-    `vardim_unbalanced_transpose_not_prob` shows why TP3 [A:311] requires ratio control (CE 21).
+    Under P72's shared-innovation coupling (extension to a.e.-continuous Borel 𝒞 ours) `vardim_shared_innovations_as`
+    is a.s. on the whole width lattice, rank-free (witness `vardim_shared_step_witness`: discontinuous gate and test).
+    `vardim_shared_innovations_rate` (a K N⁻ˢ maximal deviation) still uses the PL pivot path (`ae_shared_zero_pivot`);
+    porting it is open. `vardim_gaussian_shared_innovations_as` adds Gaussian initial rows; `vardim_shared_vs_product`
+    fails a.s. under the product coupling; `vardim_unbalanced_transpose_not_prob` shows why TP3 [A:311] needs ratio
+    control (CE 21).
   - **Rank-free a.s. feedback.** Proportional schedules (`classAverage_complete`, `vardim_modes`: complete, the w = m
     case of `feedback_ratio_tail`, so P72 Thm 15's pivot hypothesis is not needed there); balanced boxes at every order,
     summable schedules, one draw per profile and ratio schedules with summable w⁻ˢ (`vardim_feedback_*`; the moment-free
@@ -1213,15 +1208,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   - **Polynomial-ratio sub-lattices.** `vardim_controlled_as_poly_profiles`: Borel 𝒞 forward programs, one draw
     per profile with max n ≤ (min n)^D under any coupling, a.s. uniformly in the minimum width
     (`profile_sum_of_pow_bound` counts the profiles; P72 Prop 19's box count is its e = 1 case).
-  - **Shared innovations with moment feedback (P72's coupling, numbering cited from P72, not in docs/papers;
-    extension ours).** `vardim_shared_feedback_as`, for forward, PL, constant initial vectors, no initial scalars:
-    exact program law at every profile (the padded queries read moments of the resampled history), a.s. on the whole
-    lattice to `classRowLimit T 1`, one null set for all PL tests; a stage induction carries μ_{<k} with ΛΛᵀ through
-    the rank-free engine (`stage_tendsto`). Witness: `vardim_shared_feedback_witness`, RMSNorm-type feedback on two
-    classes. Not covered: Borel (non-PL) feedback, and transposes, which have no row-shared coupling (at (N, N²) the
-    average has law N(0, 1), false in probability for TP3's centre: `vardim_unbalanced_transpose_not_prob`; for every
-    deterministic centre sketched, unproved). The whole-lattice a.s. statement fails for some bounded Borel test ψ
-    with a Lipschitz gate (tp1 9a#13, sketched, unproved).
+  - **Shared innovations with moment feedback** (P72's coupling, extension ours): `vardim_shared_feedback_as` (forward,
+    PL, constant initial vectors, no initial scalars; witness `vardim_shared_feedback_witness`). Not covered: Borel
+    feedback, and transposes, which have no row-shared coupling (`vardim_unbalanced_transpose_not_prob`). The
+    whole-lattice statement fails for some bounded Borel test with a Lipschitz gate (tp1 9a#13, sketched, unproved).
   - **G6.** `vardim_modes` and `vardim_moment_free_modes` give a.s. for PL programs on positive proportional
     schedules, including rank-free feedback. The `_reindex` forms cover mean and distribution modes.
 - **G10 (NE⊗OR⊤ readouts and empirical laws).** `nexort_ae`, `nexort_feedback_rate_as` and `nongaussian_master`
@@ -1243,27 +1233,18 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   probability or completely for each fixed finite q ≥ 1; the given-space a.s. form allows feedback and holds on
   one event for all such q. `complete_order_iff_subpower_envelope` characterizes the subpower allowance (the
   lemma `logCopy_scaled_moments` records that Õ admits log factors). Three Gaussian input columns give a
-  ¼n^(-1/3) empirical W₂ floor. Rem 2.6.11's W_q rate (every finite q ≥ 1, any
-  coupling, feedback) holds when the initial scalars are Õ(n^-1/2) in every L^p: for the scalars of polynomially
-  smooth programs in both setups (`nexort_scalar_wasserstein`) and of PL programs on Setup 2.6.3
-  (`nexort_pl_wasserstein`), and for the executed vectors against n iid copies of any Def 2.6.5 kets in TP4b's
-  tensor distance on Setup 2.6.3 (`nexort_vector_wasserstein`); O(n^-s) tails for every s ≥ 1 (the rate chain is
-  generic in a rate ideal of any order) and polynomially growing moments give the L^p rate. It fails under Def 1.2.5's a.s. Õ
-  (`nexort_wasserstein_witness`, tp4b 9a#30). Lemmas
-  4.9.2–3 hold with Avg feedback and initial scalars held fixed (`nexort_vector_partials`, `nexort_scalar_partials`:
-  total derivatives through fed-back scalars, uniform in n, in jets of bounded order, in the multi-index, in
-  class-m entry laws and over a program family of one structure whose nonlinearities share one smoothness profile
-  (`Nexort.SmoothFam`), polynomial in c; `nexort_scalar_partials_random`: independent random initial scalars
-  through one moment); a supplied scalar reading an entry breaks Lemma 4.9.3 (tp4b 9a#27). The vector half on Setup
-  2.6.4 holds for staged programs (`nexort_vector_wasserstein_nongaussian`, `Nexort.Staged`; witness: the 2-layer
-  tanh MLP on Rademacher entries with an initial scalar, a fed-back Avg and a matrix used twice,
-  `nexort_vector_wasserstein_nongaussian_witness`): Theorem S (`nongaussian_rows_wasserstein`, by a rank-one
-  quantile swap chain and an exact Gaussian completion, `swapCouple_lp`) at the scalars' limit, glued by the W_q
-  triangle to the same-draw scalar leg (`rows_scalar_lp_rate`) and the Gaussian rate. Open maths: a matrix reused on
-  its own outputs, tied weights, backward passes (tp4b 9a#31); both orientations together may follow from
-  Fang–Su–Wang–Wang (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. A limit of the Lean class, not
-  open maths: uses of one matrix separated by another vector instruction fail `Nexort.Staged` even on inputs
-  independent of it (e.g. `W x; u = ψ(x); W u`); such programs can often be reordered.
+  ¼n^(-1/3) empirical W₂ floor.
+  Rem 2.6.11's W_q rate holds under an Lᵖ initial rate: scalars of polynomially smooth programs
+  (`nexort_scalar_wasserstein`) and of PL programs (`nexort_pl_wasserstein`), vectors against iid kets on Setup 2.6.3
+  (`nexort_vector_wasserstein`) and, for staged programs, on Setup 2.6.4 (`nexort_vector_wasserstein_nongaussian`:
+  Theorem S, a rank-one quantile swap chain with an exact Gaussian completion, glued by the W_q triangle). It fails
+  under Def 1.2.5's a.s. Õ (`nexort_wasserstein_witness`, tp4b 9a#30: the pure copy program, so it refutes only the
+  literal a.s.-Õ reading, not the rate for an interacting program). Lemmas 4.9.2–3 hold with Avg feedback and fixed
+  initial scalars, uniform over program families (`nexort_vector_partials`, `nexort_scalar_partials`, `_random`); a
+  supplied scalar reading an entry breaks Lemma 4.9.3 (tp4b 9a#27). Open maths (tp4b 9a#31, gap): a matrix reused
+  on its own outputs, tied weights, backward passes; both orientations together may follow from Fang–Su–Wang–Wang
+  (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector instruction
+  fail `Nexort.Staged` (a limit of the Lean class, not open maths: such programs can often be reordered).
 
 ### Applications (not in the contract)
 

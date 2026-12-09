@@ -402,19 +402,16 @@ EXECUTED_FROZEN_GAP = Claim(
 )
 
 _SCALARS_SETUP = (
-    "Initial vectors: VardimReal.ClassSeeds E, N(mean_c, cov_c) per class, possibly singular, as in "
-    "cdc_plus_initial_master_as. Initial scalars: E.setScalars c reads the registers c as the first r moments "
-    "(VardimReal.Spec.setScalars), so register b is readable from instruction b + 1 on; only registers with index "
-    "b >= D are live (those below D sit on input slots and are discarded), so r <= D reduces to "
-    "cdc_plus_initial_master_as. Program: jointly pseudo-Lipschitz feedback (VardimReal.FeedbackPLProgram on "
-    "E.body), so parameter-controlled phi (e.g. z / theta) is excluded; no rank or BP-like hypothesis. ")
+    "Initial vectors: VardimReal.ClassSeeds E, N(mean_c, cov_c) per class, possibly singular. Initial scalars: "
+    "E.setScalars c reads the registers c as the first r moments (register b readable from instruction b + 1; "
+    "registers below D sit on input slots, so r <= D is cdc_plus_initial_master_as). Program: jointly "
+    "pseudo-Lipschitz feedback (VardimReal.FeedbackPLProgram on E.body; no parameter-controlled phi such as "
+    "z / theta); no rank or BP-like hypothesis. ")
 _SCALARS_DIFF = (
-    "TP2's computed C-vars (eqn:mathringthetaVarDim) are covered only as the moments b < T, and the terminal read "
-    "b = T is not included; PL tests rather than polynomially bounded ones (as corrected in tp2 9a#22, tp3 9a#16); "
-    "couplings of the seed W rather than of the sampled inputs (the register-uniform bad events are seed events). "
-    "Identifying the limit at E.setScalars c0 (ClassSeeds.feedbackPL_setScalars, then cdc_plus_initial_master_as, "
-    "and class_zdot_identification for TP3's Z recursion) needs E.body.MomentPL T; TP2's N(mu^c, Sigma^c) form "
-    "(cdc_bplike_plus_master_as) also needs BP-like.")
+    "TP2's computed C-vars (eqn:mathringthetaVarDim) only as the moments b < T, no terminal read b = T; PL tests "
+    "(as corrected in tp2 9a#22, tp3 9a#16); couplings of the seed W, not of the sampled inputs. The limit at "
+    "E.setScalars c0 is TP3's Z (class_zdot_identification) given E.body.MomentPL T, and TP2's N(mu^c, Sigma^c) "
+    "(cdc_bplike_plus_master_as) given BP-like too.")
 
 VARDIM_INITIAL_SCALARS_BALANCED_RATE = Claim(
     name="vardim_initial_scalars_balanced_rate",
@@ -426,10 +423,8 @@ VARDIM_INITIAL_SCALARS_BALANCED_RATE = Claim(
         "For every jointly PL test, class c, tolerance eps > 0 and order s there are delta > 0 and K such that, "
         "uniformly on each balanced box, the seed draws for which SOME register within delta of c0 moves the class "
         "average eps away from the decoded frozen class-row limit of E.setScalars c0 at the profile's own ratios "
-        "have outer probability at most K (min n)^-s; the set need not be measurable. Proof: clip at U, the clipping error "
-        "is small uniformly over registers in a ball off an O((min n)^-s) event (grid of mesh 1/min n, P68 (27)), "
-        "the clipped average is Lipschitz in the registers on the operator event, and "
-        "vardim_feedback_balanced_rate at c0. Differences: a moving limit (no ratio convergence) and a rate, "
+        "have outer probability at most K (min n)^-s (the set need not be measurable). Proof: clipping, uniform over "
+        "registers on an O((min n)^-s) event, then vardim_feedback_balanced_rate at c0. Differences: a moving limit (no ratio convergence) and a rate, "
         "neither in TP; " + _SCALARS_DIFF),
     terms=(),
     lean_identity="""
@@ -451,11 +446,11 @@ VARDIM_INITIAL_SCALARS_AS_OF_SUMMABLE = Claim(
     statement=(
         "vardim_initial_scalars_balanced_rate (same setup and differences) almost surely: on every balanced schedule "
         "with summable (min n_m)^-s, even with oscillating ratios, for any coupling W_m of the Gaussian seed and "
-        "registers theta_m -> c0 almost surely (theta may depend on the draws and needs no measurability), a.s. "
-        "class averages under E.setScalars (theta_m), moments b < T, and tests jointly PL in a.s. convergent "
-        "external parameters Theta_m track their limits frozen at c0 at the profile's own ratios. TP assumes "
-        "ratio convergence and states a.s. along every schedule, which fails without some summability "
-        "(vardim_slow_min_not_as). Proof: Borel-Cantelli on the outer bad sets (no measurability needed) at "
+        "registers theta_m -> c0 almost surely (theta may depend on the draws and needs no measurability), for each "
+        "class and test, a.s., class averages under E.setScalars (theta_m) and tests jointly PL in a.s. convergent "
+        "external parameters Theta_m track their limits frozen at c0 at the profile's own ratios, and a.s. every "
+        "moment b < T does. TP assumes ratio convergence and states a.s. along every schedule; schedules without "
+        "summability are not covered (the slow-min failure, vardim_slow_min_not_as, is for unbalanced schedules). Proof: Borel-Cantelli on the outer bad sets (no measurability needed) at "
         "tolerances 1/(j+1), intersected with theta_m -> c0. Witness for the class-average clause "
         "(VardimReal.VarDimWitness.random_scalars_alternating): the seeds of vardim_initial_scalars_as on the "
         "widths (m + 1, (m + 1)(1 + m mod 2)), whose ratios do not converge."),
@@ -516,11 +511,11 @@ VARDIM_INITIAL_SCALARS_AS = Claim(
         "Widths n_c(m)/w_m -> rho_c > 0 for a normaliser w with summable w_m^-s for some s; proportional schedules "
         "are w = m + 1, s = 2. For any coupling W_m of the full Gaussian seed, whose image E.sample is the initial "
         "vectors and matrices with law E.sampleLaw, and registers theta_m -> c0 almost surely, where theta may "
-        "depend on the draws and needs no measurability: a.s., for every class and jointly PL test of (moments, "
-        "class row), the class average under E.setScalars (theta_m) converges to the frozen limit of "
-        "E.setScalars c0 at rho, every moment b < T converges to its alpha, and tests jointly PL in a.s. "
-        "convergent external parameters converge too. Differences: a.s. needs the summability (TP's a.s. along "
-        "every ratio schedule fails, vardim_slow_min_not_as); " + _SCALARS_DIFF + " Proof: "
+        "depend on the draws and needs no measurability: for each class and jointly PL test of (moments, class row), "
+        "a.s. the class average under E.setScalars (theta_m) converges to the frozen limit of "
+        "E.setScalars c0 at rho, a.s. every moment b < T converges to its alpha, and each test jointly PL in a.s. "
+        "convergent external parameters converges a.s. Differences: ratio schedules without summability are not "
+        "covered (the slow-min failure, vardim_slow_min_not_as, is for unbalanced schedules); " + _SCALARS_DIFF + " Proof: "
         "vardim_initial_scalars_as_of_summable on the eventually balanced schedule (eventually min n >= a w), and "
         "the frozen limit is continuous in the ratios. Witness for the class-average clause "
         "(VardimReal.VarDimWitness.random_scalars): the "

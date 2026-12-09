@@ -2301,37 +2301,19 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
-- **R3 (task 136).** P71 Lemma 8 proved once in ClipMom (`ProfileRun.Executes.mean_square_gap_le`); `VardimPL/ClipGap`
-  deleted, claim statements unchanged.
-- **R3 G5a (task 136).** Borel limits as stated: TP1 / TP2 N(μ, Σ) (`netsor_controlled_gaussian_limit`,
-  `netsor_bplike_gaussian_limit`), TP3's Z without 𝒱 (`netsor_measurable_zdot_identification`, `_master_tp3`); tp3 9a#20.
-- **R3 G10 (task 136).** TP4b Thm 2.6.10 for Def 2.6.1's syntax (`nexort_master_theorem`); Lean's ket satisfies
-  Def 2.6.5's clauses (`nexort_ket_clauses`); one `stepValue` / `stepKernel` and row API in `OuterAS/Primitive`.
-- **R3 G1 (task 136).** `Program.limit` is TP4 Def 7.3's Z and θ̊ (`master_initial_identification`); Setup 7.2's
-  missing 𝒱 ⟂ 𝒲 is needed (`master_initial_dependent_witness`, tp4 9a#20).
-- **R3 G6 (task 136).** TP3's modes for Borel tests (`netsor_measurable_modes`, `_quad_modes`, `netsor_pl_poly_modes`);
-  `RowModel` takes its test class.
-- **VarDim⁺ a.s. and Ż (task 136, G2⁺/G3/G9, 2026-12-05).** VarDim⁺ a.s. with Gaussian 𝒱 on proportional schedules (`cdc_plus_initial_master_as`, `cdc_bplike_plus_master_as`); VarDim Ż for local feedback and 𝒱 (`local_feedback_zdot_identification`, `class_zdot_identification`).
-- **VarDim random initial scalars (task 136, G1, 2026-12-05).** `vardim_initial_scalars_as`: θ_m → c₀ a.s. gives a.s. VarDim class averages and moments on proportional schedules; one P71 Lemma 6 recursion (`outVec_outMoment_sub_le_with`).
-- **TP3 with initial vectors (task 136, G5a, 2026-12-05).** `netsor_measurable_master_tp3` and `netsor_measurable_zdot_identification` now cover Gaussian initial vectors (ZInit) for Borel φ; TP3's row is COVERED. IdentifyAdjoint's four Gram lemmas are one `gram_normal`.
-- **VarDim initial scalars with initial vectors (task 136, G1, 2026-12-05).** `vardim_initial_scalars_as` strengthened in place: random θ_m → c₀ together with Gaussian 𝒱 and external Θ, a.s. on proportional schedules.
-- **TP4b ket law (task 136, G10, 2026-12-06).** Def 2.6.5's clauses fix the kets' joint law on any probability space, with the eqn:dotket bridge (`nexort_ket_law`); `nexort_master_theorem` converges to the c̊ of any kets satisfying them (`KetLimit`, `ketLimit_iff`).
-- **R3 G6 / G5a (task 136).** P76 Theorems A/B at every rate n⁻ˢ (`FastRate`, moment order 4s+4); TP3's conjecture
-  [X:80] for square NETSOR⊤ with Borel polynomially bounded φ and tests (`netsor_measurable_modes`, replacing
-  `_quad_modes` and `netsor_pl_poly_modes`; discontinuous witness `netsor_measurable_modes_witness`).
-- **R3 one clipping proof (task 136).** The Outer clipping lemmas (`momDom_row`, `defect_le`, `clippable_xO`,
-  `momBdd_xO`) take width-indexed kernels with uniform constants (`KernPLU`); `OuterAS/Clipping` reuses them instead
-  of its own P71 Lemma 8 induction (−277 lines).
-- **VarDim feedback beyond proportional schedules (task 136, G9, 2026-12-06).** `vardim_feedback_*`: box rate,
-  a.s. on summable, profile and ratio schedules; `vardim_balanced_*` are their `dropMoments` case.
-- **VarDim Gaussian 𝒱 with feedback (task 136, G1/G9, 2026-12-06).** `vardim_feedback_initial_*`: the four
-  `vardim_feedback_*` forms with Gaussian initial vectors and external Θ via `ClassSeeds`; BP-like N(μ^c, Σ^c).
-- **P72 Prop 20 (task 136, G9, 2026-12-06).** `vardim_shared_innovations_as`: forward PL VarDim a.s. on the whole
-  width lattice under shared innovations, one null set for all PL tests; `_rate` O(N⁻ˢ); Gaussian corollary;
-  `vardim_shared_vs_product` witness.
-- **VarDim Borel forward (task 136, G5a/G9, 2026-12-06).** `vardim_borel_forward_rate`: P76 on a padded per-class
-  design, Borel 𝒫 and controlled φ, ψ, tail K (min n)⁻² on every positive profile, TP1's limit; Gaussian inputs,
-  a.s. on summable schedules, step witness 1 − Φ(√2).
+- **R3 Tensor Programs Master Theorems (task 136, 2026-12-05 to 12-08; `formalization.md` "Master Theorem coverage").**
+  - P71 Lemma 8 proved once (`ClipMom`); the VarDim and `OuterAS` clipping are its instances.
+  - G5a: Borel master theorems at every rate n⁻ˢ with the papers' limits (TP1/TP2 N(μ, Σ), TP3's Z with Gaussian 𝒱);
+    TP3's Borel modes conjecture (`netsor_measurable_modes`); Borel VarDim, forward and with transposes
+    (`vardim_borel_*`).
+  - G1: `Program.limit` is TP4 Def 7.3's Z; random initial scalars with Gaussian 𝒱 at VarDim
+    (`vardim_initial_scalars_*`).
+  - G9: VarDim⁺ a.s. and Ż with Gaussian 𝒱; rank-free feedback beyond proportional schedules (`vardim_feedback_*`);
+    P72 Prop 20's shared innovations, Borel and with feedback (`vardim_shared_*`).
+  - G10: TP4b Thm 2.6.10 for Def 2.6.1's syntax and the ket law (`nexort_master_theorem`, `nexort_ket_law`);
+    Lemmas 4.9.2–3 with feedback, uniform over families; Rem 2.6.11's W_q rate under an Lᵖ initial rate (scalars,
+    PL vectors, non-Gaussian staged vectors); its literal a.s.-Õ reading fails (`nexort_wasserstein_witness`).
+  - Open: todo R3.
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
@@ -2395,37 +2377,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
-- **G5a VarDim Gaussian inputs (2026-12-07).** Borel and PL centres are TP1's E ψ(Z^c), Z^c = `limitRow` [L:3806].
-- **S2 stage 1a (2026-12-07).** The limit-law factor θ is threaded through `limLaw`; adjoint E[x_a Ż_k] = θ_k E[Ẑ_a x_k].
-- **S2 stages 1b/1c (2026-12-07).** `vardim_borel_local_rate`: P76 design with per-class windows along a filter, tails
-  uniform near each ratio with transposes.
-- **S2 stage 2 (2026-12-07).** The Borel limit is `realLimit` at every ρ > 0 with transposes; the Cholesky bridge is
-  retired.
-- **S2 stage 3 (2026-12-07).** Borel VarDim with transposes: `vardim_borel_balanced_rate`, `_balanced_as_of_summable`,
-  `_ratio_tendsto`, `_reallimit_continuous`, witness `vardim_borel_witness` ((ρ_true/ρ_false)/√(2π)).
-- **S3 (2026-12-07).** VarDim random initial scalars with Gaussian 𝒱 beyond proportional schedules:
-  `vardim_initial_scalars_balanced_rate`, `_as_of_summable`, `_in_probability`; `vardim_initial_scalars_as` on ratio
-  schedules.
-- **S5 1a/1b (2026-12-07).** Rem 2.6.11's scalar W_q rate: `nexort_scalar_wasserstein` (L^p initial rate, smooth
-  kernels); `nexort_wasserstein_witness` refutes it under the a.s. Õ (tp4b 9a#30).
-- **G9 shared innovations, rank-free (2026-12-07).** `vardim_shared_innovations_as` for Borel 𝒞 maps continuous a.e. under
-  the limit law (`VardimRate/Engine.lean`), `vardim_shared_step_witness`, `vardim_controlled_as_poly_profiles` (any
-  coupling, max n ≤ (min n)^D), `vardim_feedback_forward_rate` (ratio-free forward centre); Borel-ψ failure and
-  transposes for every centre sketched, unproved (tp1 9a#13).
-- **S5 Lemmas 4.9.2-3 (2026-12-07).** `nexort_scalar_partials`, `nexort_vector_partials`, `_random`: Avg feedback,
-  fixed initial scalars; `readout_partials` and `regular_outer` take draw-dependent scalar inputs.
-- **S4 step 4 (2026-12-08).** `vardim_shared_feedback_as`: P72's shared innovations with moment feedback (forward,
-  PL, constant initial vectors), exact law and a.s. on the whole lattice to `classRowLimit T 1`; witness
-  `vardim_shared_feedback_witness`.
-- **G10 uniform constants (2026-12-08).** Lemmas 4.9.2–3 uniform over program families of one structure sharing one
-  smoothness profile (`Nexort.SmoothFam`, `PolySmoothFam`), proved by induction over the program.
-- **R3 G10 (2026-12-08).** Rem 2.6.11's population W_q rate under an L^p initial rate on Setup 2.6.3 for PL programs'
-  scalars (`nexort_pl_wasserstein`) and vectors against iid kets (`nexort_vector_wasserstein`); vectors on Setup 2.6.4
-  stay open. The OuterRate chain is generic in a rate ideal of any order (`Rate.RateIdeal I k`, bundled as `TailIdeal`).
-- **R3 G10 non-Gaussian vectors (2026-12-08).** Rem 2.6.11's vector half on Setup 2.6.4 for staged programs
-  (`nexort_vector_wasserstein_nongaussian`, 2-layer tanh MLP witness on Rademacher entries), by a rank-one quantile
-  swap chain per matrix row (`nongaussian_rows_wasserstein`). Open: non-staged programs (tp4b 9a#31); uses of one
-  matrix separated by another vector instruction fail `Nexort.Staged`, a Lean-class limit.
 - **A zero-init bias no longer decides `random forward independence` (port of #301's fix, 2026-12-07).** `measurable`
   marks tensors read at a grown size (`Facts.grown`: exactly zero at init, a zero-init parameter's use, or downstream of
   one); the linear forward certificates (`independent_where_read`), `symmetric_input` and the contraction product-law

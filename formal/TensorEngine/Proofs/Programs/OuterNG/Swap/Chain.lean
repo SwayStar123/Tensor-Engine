@@ -57,11 +57,6 @@ private theorem measurePreserving_split {n : ℕ} (μ : Measure (Fin k → ℝ))
   ((MeasurePreserving.id μ).prod (measurePreserving_snoc ν)).comp
     (measurePreserving_prodAssoc μ (Measure.pi (Fin.init ν)) (ν (Fin.last n)))
 
-private theorem measurable_swapGap (ν : Measure ℝ) [IsProbabilityMeasure ν] (σ : ℝ) : Measurable (swapGap ν σ) := by
-  unfold swapGap
-  have hy : Measurable fun p : ℝ × ℝ => σ * p.1 + p.2 := by fun_prop
-  exact hy.sub (measurable_swapMap.comp (measurable_const.prodMk hy))
-
 private theorem measurable_swapStep_swapMap {α : Type*} [MeasurableSpace α] (ν : Measure ℝ) [IsProbabilityMeasure ν]
     {V : α → Matrix (Fin k) (Fin k) ℝ} {u G : α → Fin k → ℝ} {a : α → ℝ} (hV : Measurable V) (hu : Measurable u)
     (hG : Measurable G) (ha : Measurable a) :

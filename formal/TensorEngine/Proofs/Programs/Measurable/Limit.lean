@@ -39,10 +39,6 @@ def RowWeighted (X : GenX.InMap) (n : ℕ) (w : ℕ → ℕ → ℝ) : Prop :=
     ∀ a b, cls mat tr a = cls mat tr b → w a = w b
 
 variable {mat tr σ φ} in
-lemma rowWeighted_rowX (n : ℕ) : RowWeighted mat tr σ φ (rowX σ φ) n fun _ _ => 1 :=
-  ⟨fun _ G a i => by rw [one_mul, xin_rowX], fun _ _ _ => rfl⟩
-
-variable {mat tr σ φ} in
 /-- A row-wise relation among same-class inputs is a relation among the weighted input vectors. -/
 lemma RowWeighted.xin_comb {X : GenX.InMap} {n : ℕ} {w : ℕ → ℕ → ℝ} (hW : RowWeighted mat tr σ φ X n w)
     {k s : ℕ} {G : Fin n → Fin k → ℝ} {T : Finset ℕ} (hT : ∀ j ∈ T, cls mat tr j = cls mat tr s) {β : ℕ → ℝ}

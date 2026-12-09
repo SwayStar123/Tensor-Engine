@@ -122,8 +122,8 @@ theorem ClassSeeds.average_sub_le (N : C → ℕ) (q : E.Sample N) (c : C)
     (Finset.sum_le_sum fun i _ => h _ _)) (Nat.cast_nonneg _)
 
 omit [DecidableEq C] [Fintype C] in
-/-- Averages monotone in the test whose PL tests track bounded targets a.s. also track them on tests PL in external
-    Θ_m → Θ₀ a.s., at the frozen Θ₀. -/
+/-- If test-monotone averages A_m track bounded targets ℓ_m a.s. for every PL test, they do so for every test PL
+    in external parameters Θ_m → Θ₀ a.s., with targets taken at Θ₀. -/
 theorem ParamRowPL.ae_tendsto {Ω : Type*} [MeasurableSpace Ω] {Pr : Measure Ω}
     {A : ℕ → Ω → ((Fin T → ℝ) → (Fin T → ℝ) → ℝ) → ℝ}
     (hA : ∀ m ω {f g w : (Fin T → ℝ) → (Fin T → ℝ) → ℝ} {K : ℝ},

@@ -280,8 +280,10 @@ theorem vardim_borel_gaussian_as_of_summable_identity_holds : vardim_borel_gauss
       (((h.2 I S φ hf hφm hφ).2.2.2.2 c ψ hψm hψ).2 ε hε s).tsum_ne_top n hn hs) μ q hq hlaw⟩
 
 theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_identity :=
+  have hP := VardimRate.stepGate_program (S := VardimRate.stepSpec) (fun _ => rfl) rfl
   ⟨rfl, rfl, rfl, rfl, by simp [VardimRate.stepSpec], fun _ => ⟨rfl, rfl⟩, rfl, rfl, fun _ => rfl,
-    VardimRate.stepGate_not_pl,
+    VardimRate.stepGate_not_pl, hP.1, fun _ _ => rfl, hP.2,
+    (VardimRate.measurable_step 1).comp (measurable_pi_apply 1), VardimRate.polyBounded_step 1 1,
     fun _ hε s => VardimRate.step_forward_rate hε s, fun μ W hW hlaw => VardimRate.step_as μ W hW hlaw⟩
 
 theorem vardim_shared_step_witness_identity_holds : vardim_shared_step_witness_identity :=

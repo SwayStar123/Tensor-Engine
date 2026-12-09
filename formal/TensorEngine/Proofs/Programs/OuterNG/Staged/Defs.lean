@@ -105,20 +105,6 @@ theorem run_reg_eq (x : PrimitiveDraw M V n) {w : Fin M} {k : ℕ} (h₁ : S.sta
   rw [S.masked w k h₁ h₂]
   simp only [hrow]
 
-/-- A run line's G-var is the run's matrix, in the run's orientation, applied to a register read from the rows at the
-    run's start. -/
-theorem rows_run (x : PrimitiveDraw M V n) {w : Fin M} {k : ℕ} (h₁ : S.start w ≤ k) (h₂ : k < S.stop w) :
-    ∃ s, ∀ α, P.rows K c x α (Fin.castAdd K ⟨k, h₂.trans_le (S.stop_le w)⟩) =
-      stepValue (.matMul w (S.flag w) s) x ((P.line k).reg c fun β => pad (P.rows (S.start w) c x β)) α := by
-  obtain ⟨s, hs⟩ := S.run w k h₁ h₂
-  have hk : k + 1 ≤ K := h₂.trans_le (S.stop_le w)
-  refine ⟨s, fun α => ?_⟩
-  have hslot : (Fin.castAdd K ⟨k, hk⟩ : Fin (K + K)) = mapSlot (Fin.castLE hk) (Fin.castAdd (k + 1) (Fin.last k)) := by
-    simp only [mapSlot, Fin.addCases_left]
-    rfl
-  rw [hslot, rows_mapSlot P c x hk, rows_succ, next_last_gvar, ← S.run_reg_eq c x h₁ h₂]
-  simp only [PrimitiveProgram.line, hs]
-
 /-- The labels sorted by the start of their runs. -/
 def order : Equiv.Perm (Fin M) := Tuple.sort S.start
 

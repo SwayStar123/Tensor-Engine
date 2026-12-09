@@ -901,7 +901,8 @@ NEXORT_WASSERSTEIN_WITNESS = Claim(
                "`nexort_as_init_not_complete` (PL and polynomially smooth test, smooth prefix, Setup 2.6.3 draws) "
                "the bounded initial scalar 1{0 < U ≤ 1/log(n+3)} and its Avg are a.s. Õ(n^-1/2), yet for every "
                "finite real q ≥ 1 and n ≥ 1 the Avg's law is at W_q distance exactly log(n+3)^(-1/q) from δ at its "
-               "ket value, and n^ε log(n+3)^(-1/q) → ∞ for every ε > 0: no power rate holds."),
+               "ket value, and n^ε log(n+3)^(-1/q) → ∞ for every ε > 0: no power rate holds. The program is the pure "
+               "copy program: it refutes the literal a.s.-Õ reading, not the rate for an interacting program."),
     terms=(),
     lean_identity=f"""
 Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
@@ -922,6 +923,11 @@ Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
 """,
 )
 
+_W_WITNESS = (
+    " Witness for the program hypotheses: nexort_vector_wasserstein_nongaussian_witness's `tanhMlp` (polynomially "
+    "smooth, hence PL by `Nexort.Smooth.pl`; a fed-back Avg; θ = 1 + n^-1/2 at an L^p root rate; KetLimit at "
+    "`hist.limit 1`)")
+
 NEXORT_SCALAR_WASSERSTEIN = Claim(
     name="nexort_scalar_wasserstein",
     used_by="No rule consumes this claim",
@@ -934,7 +940,8 @@ NEXORT_SCALAR_WASSERSTEIN = Claim(
         "around v and their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: every "
         "W_q, not only W_2; the L^p hypothesis replaces Def 1.2.5's a.s. Õ (some strengthening is needed: "
         "nexort_wasserstein_witness); kernels are polynomially smooth (PL kernels on Setup 2.6.3: "
-        "nexort_pl_wasserstein; vectors: nexort_vector_wasserstein)."),
+        "nexort_pl_wasserstein; vectors: nexort_vector_wasserstein)." + _W_WITNESS + ", on Setup 2.6.4's "
+        "`rademacherEntries`."),
     terms=(),
     lean_identity=f"""
 ∀ {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} {{M V d : ℕ}} (E : Programs.OuterNG.EntryLaws M)
@@ -965,7 +972,7 @@ NEXORT_PL_WASSERSTEIN = Claim(
         "their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: (+) every W_q, not "
         "only W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (=) "
         "Setup 2.6.4 (polynomially smooth kernels) is nexort_scalar_wasserstein; (−) the initial Õ is read in L^p, "
-        "not Def 1.2.5's a.s. sense (needed: nexort_wasserstein_witness)."),
+        "not Def 1.2.5's a.s. sense (needed: nexort_wasserstein_witness)." + _W_WITNESS + "."),
     terms=(),
     lean_identity=f"""
 {_PL_GIVEN}
@@ -989,7 +996,7 @@ NEXORT_VECTOR_WASSERSTEIN = Claim(
         "√⟨‖x_α − y_α‖²⟩_α (`tensorWasserstein`), for every finite real q ≥ 1. Differences: (+) every W_q, not only "
         "W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (−) the "
         "initial Õ is read in L^p (as for the scalars); (−) Setup 2.6.4 only for staged programs "
-        "(nexort_vector_wasserstein_nongaussian)."),
+        "(nexort_vector_wasserstein_nongaussian)." + _W_WITNESS + "."),
     terms=(),
     lean_identity=f"""
 {_PL_GIVEN}
@@ -1003,11 +1010,8 @@ NEXORT_VECTOR_WASSERSTEIN = Claim(
 
 _STAGED = (
     "staged programs (`Nexort.Staged`): each matrix is used by consecutive MatMuls (Avgs may interleave), in one "
-    "orientation, on vectors computed before its first use. This excludes a matrix reused on its own outputs, both "
-    "orientations of one matrix, tied weights and backward passes (tp4b 9a#31; both orientations together may "
-    "follow from Fang–Su–Wang–Wang (arXiv:2610.35354) Prop 3.1, an unrefereed preprint). Uses of one "
-    "matrix separated by another vector instruction fail the class even on inputs independent of it (W x; u = ψ(x); "
-    "W u): a limit of the Lean class, since such programs can often be reordered, not open maths")
+    "orientation, on vectors computed before its first use; reuse on its own outputs, both orientations, tied weights "
+    "and backward passes are excluded (tp4b 9a#31), and so are uses separated by another vector instruction")
 
 NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN = Claim(
     name="nexort_vector_wasserstein_nongaussian",
@@ -1020,9 +1024,7 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN = Claim(
         "around c₀, any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`) and any ẑ, Z, H satisfying the compiled "
         "program's clauses at v (`KetClauses`), the law of the n × a array of executed vectors is within Õ(n^-1/2) "
         "of n iid copies of the kets' joint law (`Nexort.col`) in the tensor W_q (`tensorWasserstein`), for every "
-        "finite real q ≥ 1. TP4b does not prove it: its vector sentence cites Lemma 4.8.2, stated for Gaussian "
-        "matrices (tp4b 9a#31). Proof: rows_scalar_lp_rate, nongaussian_rows_wasserstein and rows_wasserstein, "
-        "joined by the W_q triangle. Differences: (+) every W_q, not only W_2; (+) any coupling of scalars and draw; "
+        "finite real q ≥ 1. TP4b does not prove it (tp4b 9a#31). Differences: (+) every W_q, not only W_2; (+) any coupling of scalars and draw; "
         "(=) Õ is n^(-1/2+ε) for every ε > 0; (=) polynomially smooth kernels, Setup 2.6.4's own (4*); (−) the "
         "initial Õ is read in L^p (as for the scalars); (−) staged programs only (non-vacuous: "
         "nexort_vector_wasserstein_nongaussian_witness)."),
@@ -1077,14 +1079,11 @@ _PARTIALS_SETUP = (
     "fed-back scalar. For each jet order R and moment order q there are C, D such that for every label t, every "
     "width n, every independent entry law in the moment class m (`InClass`, variance ≤ 1), every c")
 _PARTIALS_DIFFS = (
-    "(+) derivatives also along the initial-vector blocks, whose entries may have any class-m law; (+) an explicit "
-    "polynomial in c, every width; (=) Setup 4.9.1 with ν₂ = 1: a general ν₂ reduces by rescaling (Wx = W'(√ν₂ x) "
-    "with an OuterNonlin ×√ν₂ before each MatMul; sketched, not formalized); (=) obliviousness [TP4b:5469,5495] "
-    "(nongaussian_tp Def J.1, TP4b: Defn I.1) items 1 and 2: C is free of n and depends on 𝒫 only through |𝒫| ≤ R; "
-    "(−) item 3b only for C^∞ families with one all-order profile (the paper needs only the first K orders); 3a "
-    "only through the whole moment sequence m, not ν₂, …, ν_K; 3d not shown; (−) natural moment orders q (real "
-    "p ≥ 1 follows from ⌈p⌉ by Lyapunov); (−) initial scalars held fixed: a supplied scalar reading a matrix entry "
-    "is differentiated too, which breaks Lemma 4.9.3 (tp4b 9a#27, `copied_entry_partial`).")
+    "(+) derivatives also along initial-vector blocks of any class-m law; (+) an explicit polynomial in c, every "
+    "width; (=) ν₂ = 1 (general ν₂ by rescaling, sketched); (=) obliviousness [TP4b:5469,5495] (nongaussian_tp "
+    "Def J.1) items 1 and 2; (−) item 3b only for C^∞ families with one all-order profile, 3a only through the whole "
+    "moment sequence, 3d not shown; (−) natural moment orders (real p by Lyapunov); (−) initial scalars held fixed "
+    "(a scalar reading a matrix entry breaks Lemma 4.9.3: tp4b 9a#27, `copied_entry_partial`).")
 _PARTIALS_SPACE = """∀ {M V d a b : ℕ} {τ : Type} {N : τ → Programs.OuterNG.Nexort M V d a b},
     Programs.OuterNG.Nexort.SmoothFam N →"""
 _PARTIALS_LAWS = """∃ (C : ℝ) (D : ℕ), ∀ (t : τ) n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),
