@@ -13,7 +13,6 @@ from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
 
-needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
 
@@ -28,12 +27,6 @@ def test_soundness_rests_on_the_standard_axioms_only():
     assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
 
 
-@requires_lean
-def test_the_core_is_built_where_lean_is():
-    """Where a toolchain is installed every core test below runs: none skips on a missing build."""
-    assert core.available(), "build it: python tools/build_core.py"
-
-
 def _scales():
     n, L, odd = Mono.of(width=1), Mono.of(depth=1), Mono.of(**{":free x%": Fraction(1, 3), "ä": -2})
     monos = [Mono(), n, L, odd, n * Fraction(1, 2) - L, L * 2 - n]
@@ -41,7 +34,6 @@ def _scales():
                     mono_max([odd, n - L]), mono_min([mono_max([n, L]), n * 2 - L])]
 
 
-@needs_core
 @pytest.mark.parametrize("x, y", list(product(_scales(), repeat=2)), ids=lambda s: str(s))
 def test_answers_agree_with_exponents(x, y):
     """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y; max and sum equal to
@@ -56,7 +48,6 @@ def test_answers_agree_with_exponents(x, y):
     assert total.le(x + y) and (x + y).le(total)
 
 
-@needs_core
 def test_axis_names_round_trip():
     odd = Mono.of(**{"a b%c\tä": 1})
     assert core.witness(odd, Mono()) == {"a b%c\tä": 1}
@@ -64,7 +55,6 @@ def test_axis_names_round_trip():
         core.le(Mono.from_dict({"": 1}), Mono())
 
 
-@needs_core
 def test_malformed_requests_are_refused():
     assert core.request("le 1 0 1 0").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
@@ -73,7 +63,6 @@ def test_malformed_requests_are_refused():
         core._reply("nope", ((Mono(),),), ((Mono(),),))
 
 
-@needs_core
 def test_count_expressions_outside_the_class_reach_the_core():
     """A spatial pool's extent holds a bool (``ceil_mode``) and a slice its bounds by position: each is an expression
     the core reads (no lower bound proven outside the class), and slices differing only in which bound they set
@@ -86,7 +75,6 @@ def test_count_expressions_outside_the_class_reach_the_core():
     starts, stops = e.expr(("slice", seq, seq, None, None)), e.expr(("slice", seq, None, seq, None))
     assert starts != stops and "False" not in e.expr(pool)
 
-@needs_core
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     log = tmp_path / "core.log"
     core.clear_cache()                  # every call below reaches the library, so the log holds it
@@ -112,17 +100,17 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
     }
     pairs = list(product(_scales()[4:], repeat=2))
-    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs] if core.available() else None
+    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):
             bool(core.le(x, y))
-    for (x, y), answers in zip(pairs, built or [None] * len(pairs)):
+    for (x, y), answers in zip(pairs, built):
         fell = core.scale_max(x, y), core.scale_add(x, y)
         assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[1].le(x + y) and (x + y).le(fell[1])
-        assert answers is None or all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
+        assert all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
 
     im = index_maps
     inputs = [im.Input(im.Map(), 1, im._Bound(1), ())]
@@ -154,7 +142,6 @@ def _assert_read_overstates(fallback, verified, start):
                    for lo, hi in expected.get(dim, whole))
 
 
-@needs_core
 @pytest.mark.parametrize("name", GRAPHS)
 def test_without_the_core_reads_only_over_state(name, monkeypatch):
     """The fallback widens possible reads and never adds certain ones, including across branch cuts."""
@@ -178,7 +165,6 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
                 _assert_read_overstates(got[key], read, start)
 
 
-@needs_core
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
     graph = GRAPHS["mlp2_relu"]()
