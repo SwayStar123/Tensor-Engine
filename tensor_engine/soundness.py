@@ -672,17 +672,18 @@ def check_dead_entries(site: Site):
 
 
 def check_kinked(site: Site):
-    """`Primitive.kinked` of a scalar function (`scalar_function`'s nonsmooth values): moving each free input at one
-    place, the others held at their recorded values there, its executed derivative jumps exactly at the declared
-    values (`kinks.check_kinks`)."""
+    """`Primitive.kinked` of a scalar function: moving each free input at one place (the others held at their recorded
+    values there), phi and phi' jump only at the declared values, and at each of them (`kinks.check_kinks`)."""
     declared = of(site.op).scalar_function(site.op)
     if declared is None:
         return None
+    if len(site.free) < len(site.xs):
+        return Skipped("an id input has no place to hold")
     out = site.run()
     try:
-        place = [x.expand(out.shape).reshape(-1)[:1] if x.is_floating_point() else x for x in site.xs]
+        place = [x.expand(out.shape).reshape(-1)[:1] for x in site.xs]
     except RuntimeError:
-        return None
+        return Skipped("an input does not broadcast to the output (`check_scalar_function` refutes it)")
     found = []
     for i in site.free:
         def moved(t, i=i):
@@ -712,7 +713,8 @@ def check_projects_backward(site: Site):
             return None
         for k, i in enumerate(site.free):
             if i in carried and grads[k] is not None:
-                reached = (grads[k].nan_to_num() != 0).movedim(axis, 0).reshape(out.shape[axis], -1).any(1).sum().item()
+                hit = (grads[k].nan_to_num() != 0).movedim(axis, 0)
+                reached = hit.reshape(hit.shape[0], -1).any(1).sum().item()
                 if reached > out.shape[axis] // 2:
                     return [refute(site, "projects_backward", f"one index's gradient reaches {reached} of input "
                                                               f"{i}'s axis {axis} ({out.shape[axis]})")]

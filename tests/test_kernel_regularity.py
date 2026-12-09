@@ -8,7 +8,7 @@ from tensor_engine.assumptions import KINKED_NORM_STEP, RANK_STABLE_LIMIT
 from tensor_engine.calculus import (_TRANSFORMS, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                     Transform)
 from tensor_engine.dual import Dual
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.kernel_regularity import eps_vanishes
 from tensor_engine.primitives import of
 from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
@@ -52,7 +52,8 @@ def test_adam_at_a_vanishing_relative_eps_is_a_non_pl_kernel():
     (Identity(), False, False),
     (Orthogonal(), False, False),
     (Kronecker(), False, False),
-    (Kronecker(block=(ONE, ONE)), True, True),              # a one-entry block: g / |g|
+    (Kronecker(block=(ONE, ONE)), False, True),             # a one-entry block: g / (|g| + eps)
+    (Kronecker(block=(Mono.of(hidden=1), ONE)), False, True),       # a growing block: its own norm + eps
     (UnitRMS(Orthogonal(), 0.2), False, False),             # a wrapper reads its inner's
     (Elementwise(), False, True),
     (Rotated(), False, True),                               # Adam in a rotated basis

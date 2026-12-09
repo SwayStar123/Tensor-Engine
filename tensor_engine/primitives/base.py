@@ -1023,7 +1023,7 @@ class Primitive:
     def kinked(self, op: Op) -> bool:
         """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
         scalar function with a nonsmooth point; a hard selection declares its own.
-        Probed: `soundness.check_kinked` (a scalar function's derivative jumps exactly at its declared points)."""
+        Probed for a scalar function: `soundness.check_kinked`."""
         return bool(self.scalar_function(op))
 
     def dead_entries(self, op: Op) -> bool:

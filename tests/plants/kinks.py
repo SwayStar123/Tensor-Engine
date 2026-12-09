@@ -1,4 +1,5 @@
-"""Plants of the kink check (`kinks.check_kinks`): an undeclared jump and a declared kink without one."""
+"""Plants of the kink check (`kinks.check_kinks`): undeclared jumps of phi' and phi, a non-finite phi', a jump just
+above the band, and a declared kink where nothing jumps."""
 from __future__ import annotations
 
 import torch
@@ -6,10 +7,25 @@ import torch
 from tensor_engine import kinks
 from tests.plants import Plant
 
+
+def _shifted(x):
+    return torch.relu(x - 1 / 3)            # off the grid
+
+
+def _slight(x):
+    return torch.where(x > 0.5, x, (1 - 2.5e-3) * x)       # a slope change of 2.5 BAND
+
+
+def _signed_sqrt(x):
+    return torch.sign(x) * x.abs().sqrt()
+
+
 PLANTS = {
     "tensor_engine.kinks:check_kinks": (
         Plant(lambda: kinks.check_kinks(torch.relu, ()), lambda: kinks.check_kinks(torch.relu, (0.0,))),
-        Plant(lambda: kinks.check_kinks(lambda x: torch.relu(x - 1 / 3), (0.0,)),       # off the scanned grid
-              lambda: kinks.check_kinks(lambda x: torch.relu(x - 1 / 3), (1 / 3,))),
+        Plant(lambda: kinks.check_kinks(_shifted, ()), lambda: kinks.check_kinks(_shifted, (1 / 3,))),
+        Plant(lambda: kinks.check_kinks(_slight, ()), lambda: kinks.check_kinks(_slight, (0.5,))),
+        Plant(lambda: kinks.check_kinks(torch.sign, ()), lambda: kinks.check_kinks(torch.sign, (0.0,))),  # phi jumps
+        Plant(lambda: kinks.check_kinks(_signed_sqrt, ()), lambda: kinks.check_kinks(torch.sqrt, ())),  # a domain edge
         Plant(lambda: kinks.check_kinks(torch.tanh, (0.0,)), lambda: kinks.check_kinks(torch.tanh, ()))),
 }

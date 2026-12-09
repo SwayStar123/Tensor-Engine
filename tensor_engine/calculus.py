@@ -2594,7 +2594,7 @@ class Kronecker(Transform):
         return GRAM_STATISTICS
 
     def sign_type(self, eps_vanishing):
-        return self.block is not None       # unblocked: normalised as a whole; a block of O(1) entries is a sign
+        return self.block is not None and eps_vanishing     # a block normalised by its own norm + eps (unblocked: whole)
 
     def __post_init__(self):
         try:
