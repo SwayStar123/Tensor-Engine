@@ -6,7 +6,8 @@
    pseudo-Lipschitz kernel q(v; w₁, …, w_r) the V-statistic n^-r Σ_β q(v; R_β₁, …, R_β_r) (diagonals included)
    converges to `vlim Φ r (q v)` uniformly over bounded parameters v (`unif_vstat`): by induction on r, peeling the
    first summed row; the single-row case is a finite δ-net (`unif_lln`), the rest moment tails. With the outer row
-   R_α as parameter the convergence holds in mean square over α (`ms_vstat`). -/
+   R_α as parameter the convergence holds in mean square over α (`ms_vstat`). `vlim` is the integral against the
+   product of r copies of the row law (`vlim_eq_integral_pi`). -/
 import TensorEngine.Proofs.Programs.Outer.Kernel
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -244,6 +245,49 @@ lemma _root_.TensorEngine.Limits.PLn.growth_split {r : ℕ} {q : E × (Fin r →
   rw [mul_assoc, prod_pow, ← mul_pow]
   gcongr
   exact (one_add_norm_prod_le v w).trans (mul_le_mul_of_nonneg_left (one_add_norm_pi_le w) (by positivity))
+
+/-- `vlim` integrates against r iid copies of the row law: ∫ q d((Φ_* N(0, I_j))^⊗r). -/
+theorem vlim_eq_integral_pi (hΦ : CoordPL Φ) : ∀ (r : ℕ) {E : Type*} [SeminormedAddCommGroup E]
+    {q : E × (Fin r → Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}, PLn q L p → ∀ v,
+      vlim Φ r (fun w => q (v, w)) = ∫ w, q (v, w) ∂Measure.pi fun _ => (stdPi j).map Φ
+  | 0, E, _, q, L, p, _, v => by
+      rw [Measure.pi_of_empty _ Fin.elim0, integral_dirac]
+      rfl
+  | r + 1, E, _, q, L, p, hq, v => by
+      have hq' := hq.comp_hom (consHom E (Fin k → ℝ) r) norm_consHom
+      have hΦm : Measurable Φ := hΦ.continuous.measurable
+      set ν := (stdPi j).map Φ
+      obtain ⟨L', hF⟩ := vlim_pl hΦ r hq'
+      have hG : Continuous fun y => vlim Φ r (fun w => q (consHom E (Fin k → ℝ) r ((v, y), w))) :=
+        hF.continuous.comp (continuous_const.prodMk continuous_id)
+      have e := (measurePreserving_piFinSuccAbove (fun _ : Fin (r + 1) => ν) 0).symm
+      have he (z : (Fin k → ℝ) × (Fin r → Fin k → ℝ)) :
+          (MeasurableEquiv.piFinSuccAbove (fun _ : Fin (r + 1) => Fin k → ℝ) 0).symm z = Fin.cons z.1 z.2 := by
+        simp only [MeasurableEquiv.piFinSuccAbove_symm_apply, Fin.insertNthEquiv, Equiv.coe_fn_mk,
+          Fin.insertNth_zero']
+      have hgrow : Integrable (fun w : Fin (r + 1) → Fin k → ℝ => q (v, w)) (Measure.pi fun _ => ν) := by
+        have hν : Integrable (fun y : Fin k → ℝ => (1 + ‖y‖) ^ (p + 1)) ν :=
+          (integrable_map_measure (by fun_prop) hΦm.aemeasurable).2 (hΦ.integrable_pow (p + 1))
+        refine ((Integrable.fintype_prod (f := fun _ y => (1 + ‖y‖) ^ (p + 1)) fun _ => hν).const_mul
+          ((|q 0| + |L|) * (1 + ‖v‖) ^ (p + 1))).mono'
+          (hq.continuous.comp (continuous_const.prodMk continuous_id)).aestronglyMeasurable
+          (Filter.Eventually.of_forall fun w => ?_)
+        rw [Real.norm_eq_abs]
+        exact hq.growth_split v w
+      have hprod : Integrable (fun z : (Fin k → ℝ) × (Fin r → Fin k → ℝ) => q (v, Fin.cons z.1 z.2))
+          (ν.prod (Measure.pi fun _ => ν)) := by
+        have := (e.integrable_comp_emb (MeasurableEquiv.measurableEmbedding _)).2 hgrow
+        simpa only [Function.comp_def, he] using this
+      calc vlim Φ (r + 1) (fun w => q (v, w))
+          = ∫ ξ, vlim Φ r (fun w => q (consHom E (Fin k → ℝ) r ((v, Φ ξ), w))) ∂stdPi j := rfl
+        _ = ∫ y, vlim Φ r (fun w => q (consHom E (Fin k → ℝ) r ((v, y), w))) ∂ν :=
+          (integral_map hΦm.aemeasurable hG.aestronglyMeasurable).symm
+        _ = ∫ y, ∫ w, q (v, Fin.cons y w) ∂Measure.pi (fun _ => ν) ∂ν :=
+          integral_congr_ae (Filter.Eventually.of_forall fun y => vlim_eq_integral_pi hΦ r hq' (v, y))
+        _ = ∫ z, q (v, Fin.cons z.1 z.2) ∂ν.prod (Measure.pi fun _ => ν) := (integral_prod _ hprod).symm
+        _ = ∫ w, q (v, w) ∂Measure.pi fun _ => ν := by
+          rw [← e.integral_comp' (fun w => q (v, w))]
+          simp only [he]
 
 /-- Outside the ball ‖z‖ ≤ ρ the weight (1 + ‖z‖)^(p+1) is at most (1 + ‖z‖)^(p+2) / (1 + ρ). -/
 lemma tail_weight {ρ : ℝ} (hρ : 0 ≤ ρ) {z : Fin k → ℝ} (hz : ρ < ‖z‖) (p : ℕ) :

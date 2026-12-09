@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ProgramsModes"
-LEAN_IMPORTS = ("TensorEngine.Proofs.ProgramsModes.Models",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.ProgramsModes.Models", "TensorEngine.Proofs.Programs.Measurable.Moments")
 LEAN_OPENS = ("Filter", "Topology")
 LEAN_UNIVERSES = ("u",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -155,6 +155,62 @@ VARDIM_MOMENTFREE_MODES_REINDEX = Claim(
 """,
 )
 
+_SQUARE_PROGRAM = (
+    "The program has no initial vectors 𝒱; Gaussian 𝒱 encodes exactly, since a spare matrix applied to the "
+    "constant vector (φ_k ≡ 1) gives iid N(0, σ_k²) coordinates that later nonlinearities combine linearly. Each "
+    "step k has its own σ_k, more general than TP3's per-matrix σ_W."
+)
+
+NETSOR_MEASURABLE_MODES = Claim(
+    name="netsor_measurable_modes",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP3's conjecture `conj:NetsorTMeanConvergence` [X:80] for square NETSOR⊤ (any reuse of each matrix in either "
+        "orientation): `thm:NetsorTMeanConvergence` [X:11-32], with [X:89-96] and [X:103-116], for every polynomially "
+        "bounded test, with limit μ_K (identified with TP3's Z for pseudo-Lipschitz φ, below). The nonlinearities are "
+        "Borel with |φ_k(u)| ≤ A(1 + ‖u‖)^p (TP3's |φ(x)| ≤ C‖x‖^p + c [N:190] up to constants and integer p; TP3 "
+        "states no measurability), and so are the tests ψ. The executed rows are exchangeable. For every such ψ the "
+        "average converges to E_μ_K ψ in every finite L^r, r ≥ 1 (TP3 states L¹), and the single-row means converge "
+        "uniformly in the row index, so each row's law converges setwise (stronger than convergence in law, "
+        "[X:89-96]). Under any coupling, the conditional averages given any sequence of sub-σ-algebras B_n converge in "
+        "L¹ and almost surely, extending the fixed sub-σ-algebra of [X:24]. Any fixed number of distinct rows "
+        "converges jointly in law to iid μ_K rows, uniformly over the selected indices. With 𝒱 encoded as below, this "
+        "contains `thm:NetsorTMeanConvergenceLinearlyBounded` [X:50-71] (linearly bounded φ, quadratically bounded ψ; "
+        "TP3 [X:40] prints both bounds one-sided, 9a#11) and the bounded and pseudo-Lipschitz cases. The limit is the "
+        "row law μ_K of P76 (2.4); that it is the law of TP3's Z is `netsor_measurable_pl_limit` for pseudo-Lipschitz "
+        "φ and on paper otherwise. The proof uses P76 Theorem A at every polynomial rate and Gaussian operator-norm "
+        "tails, not the sub-Weibull tails TP3 expects [X:83-85]. "
+    ) + _SQUARE_PROGRAM,
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
+  (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, Programs.Measurable.PolyBounded (φ k)) (K : ℕ),
+  ProgramsModes.RowModel.Modes.{u} (ProgramsModes.measurableRowModel mat tr σ hφm K)
+    {f : (Fin K → ℝ) → ℝ | Measurable f ∧ Programs.Measurable.PolyBounded f}
+""",
+)
+
+NETSOR_MEASURABLE_MODES_WITNESS = Claim(
+    name="netsor_measurable_modes_witness",
+    used_by="non-vacuity of `netsor_measurable_modes` beyond linearly bounded and pseudo-Lipschitz nonlinearities",
+    statement=(
+        "φ_0 = 1 and φ_k(u) = 𝟏{u_0 > 0}(1 + u_0²) (k ≥ 1) are Borel and polynomially bounded (A = 1, p = 2); "
+        "φ_1 is discontinuous, so not pseudo-Lipschitz, and not linearly bounded, so outside TP3 [X:50-71]. For "
+        "the program with one matrix used forward then transposed (g⁰ = W1/√n, g¹ = Wᵀφ_1(g⁰)/√n), every Borel "
+        "polynomially bounded test of the rows (g⁰_i, g¹_i) has every mode of `netsor_measurable_modes`."
+    ),
+    terms=(),
+    lean_identity="""
+let φ : (k : ℕ) → (Fin k → ℝ) → ℝ :=
+  fun k u => if h : 0 < k then (if 0 < u ⟨0, h⟩ then 1 + u ⟨0, h⟩ ^ 2 else 0) else 1
+∃ hφm : ∀ k, Measurable (φ k), (∀ k, Programs.Measurable.PolyBounded (φ k)) ∧ ¬ Continuous (φ 1) ∧
+  (¬ ∃ C, ∀ u, |φ 1 u| ≤ C * (1 + ‖u‖)) ∧
+  ProgramsModes.RowModel.Modes.{u} (ProgramsModes.measurableRowModel (fun _ : ℕ => (0 : Fin 1))
+      (fun k => decide (k = 1)) (fun _ => 1) hφm 2)
+    {f : (Fin 2 → ℝ) → ℝ | Measurable f ∧ Programs.Measurable.PolyBounded f}
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NETSOR_GENERAL_MODES,
     NETSOR_INITIAL_VECTORS_MODES,
@@ -163,6 +219,8 @@ CLAIMS: tuple[Claim, ...] = (
     VARDIM_MODES_REINDEX,
     VARDIM_MOMENTFREE_MODES,
     VARDIM_MOMENTFREE_MODES_REINDEX,
+    NETSOR_MEASURABLE_MODES,
+    NETSOR_MEASURABLE_MODES_WITNESS,
 )
 
 __all__ = claim_exports(globals())

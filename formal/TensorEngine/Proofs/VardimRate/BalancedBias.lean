@@ -1,6 +1,7 @@
 import Mathlib.Topology.Sequences
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
-import TensorEngine.Proofs.VardimPL.Master
+import TensorEngine.Proofs.ProgramsModes.ClassRows
+import TensorEngine.Proofs.VardimPL.FeedbackContinuity
 import TensorEngine.Proofs.VardimRate.BalancedProfile
 
 open Filter MeasureTheory Topology
@@ -72,29 +73,33 @@ theorem uniform_of_balanced_subsequences {R : ℝ} (hR : 1 ≤ R) (g : (C → �
   obtain ⟨j, hj⟩ := (Metric.tendsto_nhds.1 hg ε hε).exists
   exact (not_lt_of_ge (hfail (s (t j)))) (by simpa only [Real.dist_eq, sub_zero] using hj)
 
-variable [DecidableEq C] (S : Spec C) {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
+variable [DecidableEq C] (S : Spec C) {T p pf : ℕ} {L Lf R : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
 
-/-- The L¹ clause of the real-ratio theorem controls the signed finite-width means along the extracted profiles. -/
-theorem mean_tendsto_at_minima (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+open ProgramsModes
+
+/-- The L¹ clause of P71 Theorem 1 controls the signed finite-width means of a class average along the extracted
+    profiles. -/
+theorem feedback_mean_tendsto_at_minima (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) {n : ℕ → C → ℕ} {ρ : C → ℝ} (hN : StrictMono fun j => minDim (n j))
     (hρ : ∀ c, 0 < ρ c) (hr : Tendsto (fun j => minimumRatios (n j)) atTop (𝓝 ρ)) :
-    Tendsto (fun j => ∫ W, executedAverage S (n j) c ψ W ∂law S (n j)) atTop
-      (𝓝 (S.realLimit ρ c ψ)) := by
+    Tendsto (fun j => ∫ W, classAverage S T c (n j) f W ∂law S (n j)) atTop (𝓝 (S.classRowLimit T ρ c f)) := by
   -- Fill the unused indices so the real-ratio theorem uses the minimum as denominator at each insertion.
   obtain ⟨a, ha, har⟩ := extend_profiles_at_minima hN hρ hr
-  let A (m : ℕ) := executedAverage S (a m) c ψ
-  let ℓ := S.realLimit ρ c ψ
-  obtain ⟨hint, hL1⟩ := (netsor_master_vardim_real_pl S P c ψ hψ ρ hρ a har).2.2 1 le_rfl
-  simp only [pow_one] at hint hL1
+  let A (m : ℕ) := classAverage S T c (a m) f
+  let ℓ := S.classRowLimit T ρ c f
+  obtain ⟨hint, hL1⟩ := classAverage_powerMeans c P hρ har f ⟨Lf, pf, hf⟩ 1 le_rfl
+  simp only [pow_one, classRowModel_expectation] at hint hL1
   have hmean : Tendsto (fun m => ∫ W, A m W ∂law S (a m)) atTop (𝓝 ℓ) := by
     refine Metric.tendsto_nhds.2 fun ε hε => ?_
     filter_upwards [hint, (tendsto_order.1 hL1).2 ε hε] with m hm hsmall
     -- The integrable absolute deviation from the constant gives integrability of the average.
-    have hc : Continuous (A m) := continuous_empiricalAverage S (N := a m) P hψ.continuous c
+    have hc : Continuous (A m) := continuous_classAverage c (fun _ h => P.continuous_input h)
+      (fun _ h => P.continuous_moment h) (a m) hf.continuous
     have hA : Integrable (A m) (law S (a m)) := by
       refine integrable_of_norm_sub_le hc.aestronglyMeasurable (integrable_const ℓ) hm ?_
       exact Eventually.of_forall fun W => by
-        simpa only [Real.norm_eq_abs] using (abs_sub_comm ℓ (A m W)).le
+        rw [Real.norm_eq_abs, abs_sub_comm]
+        exact le_rfl
     -- Center inside the probability integral to bound the mean error by the L¹ error.
     have hsub : (∫ W, A m W - ℓ ∂law S (a m)) = (∫ W, A m W ∂law S (a m)) - ℓ := by
       rw [integral_sub hA (integrable_const ℓ), integral_const, probReal_univ, one_smul]
@@ -102,18 +107,19 @@ theorem mean_tendsto_at_minima (P : PLProgram S T L p) (hψ : Limits.PseudoLipsc
     exact abs_integral_le_integral_abs.trans_lt hsmall
   -- Restrict the extended sequence of means to the prescribed minima.
   exact (hmean.comp hN.tendsto_atTop).congr fun j =>
-    congrArg (fun b : C → ℕ => ∫ W, executedAverage S b c ψ W ∂law S b) (ha j)
+    congrArg (fun b : C → ℕ => ∫ W, classAverage S T c b f W ∂law S b) (ha j)
 
-/-- P72 R1 gives a qualitative onset for (45), uniform even at ratios where a regression rank changes. -/
-theorem balanced_mean_bias (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+/-- P72 R1 for feedback programs: a qualitative onset for the bias, uniform even at ratios where a regression rank
+    changes. -/
+theorem feedback_balanced_mean_bias (P : FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) :
     ∃ N₀ : ℕ, ∀ n : C → ℕ, Balanced n R (minDim n) → N₀ ≤ minDim n →
-      |(∫ W, executedAverage S n c ψ W ∂law S n) - S.realLimit (minimumRatios n) c ψ| < ε := by
+      |(∫ W, classAverage S T c n f W ∂law S n) - S.classRowLimit T (minimumRatios n) c f| < ε := by
   refine uniform_of_balanced_subsequences hR
-    (fun n => (∫ W, executedAverage S n c ψ W ∂law S n) - S.realLimit (minimumRatios n) c ψ) ?_ hε
+    (fun n => (∫ W, classAverage S T c n f W ∂law S n) - S.classRowLimit T (minimumRatios n) c f) ?_ hε
   intro n ρ _ hN hρ hr
-  have hmean := mean_tendsto_at_minima S P hψ c hN hρ hr
-  have hlim := (S.realLimit_pl_continuousAt P c ψ hψ ρ hρ).tendsto.comp hr
+  have hmean := feedback_mean_tendsto_at_minima S P hf c hN hρ hr
+  have hlim := (P.classRowLimit_continuousAt hf c hρ).tendsto.comp hr
   simpa only [Function.comp_apply, sub_self] using hmean.sub hlim
 
 end TensorEngine.VardimRate

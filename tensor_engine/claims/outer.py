@@ -4,15 +4,18 @@ Lean: statements generated into `formal/TensorEngine/Generated/Outer.lean`; proo
 `formal/TensorEngine/Proofs/Outer.lean` link to the program proofs. P73 covers readout and empirical
 Wasserstein convergence. P74 gives Gaussian coupled-row rates. A quantization floor bounds empirical W_q below.
 Thm 2.6.10's scalar conclusions hold with Avg feedback: a.s. and the a.s. root rate in both setups, every
-finite real L^p (p ≥ 1) in Setup 2.6.4. No rule consumes these claims.
+finite real L^p (p ≥ 1) in Setup 2.6.4. Rem 2.6.11's W_q rate holds for smooth-kernel scalars under an L^p initial
+rate and fails under the a.s. one; for vectors it holds on Setup 2.6.3, and on 2.6.4 for staged programs.
+Lemmas 4.9.2-3's partial bounds hold with Avg feedback, initial scalars fixed.
+No rule consumes these claims.
 """
 from __future__ import annotations
 
 from .core import Claim, claim_exports
 
 AREA = "Outer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
-                                 "TensorEngine.Proofs.Programs.OuterNG.Rademacher",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterNG.Rademacher",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Staged.Headline",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
@@ -21,8 +24,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.OuterAS.complete_inputs_of_all_programs",
     "Programs.OuterAS.nexort_as_init_not_complete",
     "Programs.OuterAS.nexort_copy_product_diverges",
-    "Programs.OuterNG.replayPrefix_agrees",
-    "Programs.OuterNG.replayPrefix_smooth",
+    "Programs.OuterNG.Nexort.compile_exec",
+    "Programs.OuterNG.copied_entry_partial",
     "Programs.OuterNG.logCopy_scaled_moments",
     "Programs.OuterNG.wasserstein_sampling_comparison",
 )
@@ -286,13 +289,18 @@ NEXORT_AS_INIT_NOT_COMPLETE = Claim(
 Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
   (∀ n, MeasurePreserving (fun ω : Programs.OuterAS.CopySpace => ω.2 n) Programs.OuterAS.copyLaw
     (Programs.OuterAS.primitiveLaw 1 0 n)) ∧
-  (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyParam n ω) atTop (𝓝 0)) ∧
-  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw (fun n ω => ‖Programs.OuterAS.copyParam n ω‖) ∧
-  (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyAvg n ω) atTop
+  (∀ᵐ ω ∂Programs.OuterAS.copyLaw,
+    Tendsto (fun n => Programs.OuterAS.copyParam Programs.OuterAS.harmonicCutoff n ω) atTop (𝓝 0)) ∧
+  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw
+    (fun n ω => ‖Programs.OuterAS.copyParam Programs.OuterAS.harmonicCutoff n ω‖) ∧
+  (∀ᵐ ω ∂Programs.OuterAS.copyLaw,
+    Tendsto (fun n => Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n ω) atTop
     (𝓝 ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0))) ∧
-  (∀ n, 1 ≤ n → Programs.OuterAS.copyLaw {ω | (1 / 2 : ℝ) ≤ |Programs.OuterAS.copyAvg n ω -
+  (∀ n, 1 ≤ n → Programs.OuterAS.copyLaw
+    {ω | (1 / 2 : ℝ) ≤ |Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n ω -
     ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)|} = ENNReal.ofReal (1 / ((n : ℝ) + 1))) ∧
-  ¬ Rate.CvI Rate.SummableRate (fun _ => Programs.OuterAS.copyLaw) Programs.OuterAS.copyAvg
+  ¬ Rate.CvI Rate.SummableRate (fun _ => Programs.OuterAS.copyLaw)
+    (Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff)
     ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)
 """,
 )
@@ -309,13 +317,13 @@ NEXORT_COPY_PRODUCT_DIVERGES = Claim(
     terms=(),
     lean_identity="""
 ∀ᵐ ω ∂(Measure.infinitePi fun _ : ℕ => Programs.OuterAS.copyLaw), ¬ ∃ c : ℝ,
-  Tendsto (fun n => Programs.OuterAS.copyAvg n (ω n)) atTop (𝓝 c)
+  Tendsto (fun n => Programs.OuterAS.copyAvg Programs.OuterAS.harmonicCutoff n (ω n)) atTop (𝓝 c)
 """,
 )
 
-_RATE_LAWS = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+_RATE_LAWS = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {I : Programs.OuterRate.TailIdeal}
     {μ : ∀ n, Measure (Programs.OuterRate.VectorInput M V d n)},
-    (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →"""
+    (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate I μ (fun _ x => ‖x.2‖) →"""
 
 _RATE_SPACE = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
     {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
@@ -326,21 +334,25 @@ _RATE_SPACE = """∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
 _RATE_PROGRAM = ("Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any "
                  "order and degree, external scalar slots, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] "
                  "centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. ")
+_TAIL_IDEAL = ("I is any tail ideal (`TailIdeal`): a rate ideal of some order (`Rate.RateIdeal`), i.e. a class of "
+               "null tail-probability sequences closed under domination and sums that contains C/(n+1)^order, e.g. "
+               "summable sequences (complete convergence) or O(n^-s) for any s ≥ 1. "
+               "The rate in I means: for every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) at "
+               "positive widths form a sequence in I. ")
 _RATE_TEST = "∀ (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PLn f L p →"
 
 NEXORT_SCALAR_RATE = Claim(
     name="nexort_scalar_rate",
     used_by="No rule consumes this claim",
-    statement=(_RATE_PROGRAM +
-               "If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then each jointly PL "
+    statement=(_RATE_PROGRAM + _TAIL_IDEAL +
+               "If the initial scalar norm has the Õ(n^-1/2) rate in I around zero, then each jointly PL "
                "average of the scalars and executed rows has that rate around its frozen ket expectation. "
-               "For every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) sum to a finite "
-               "value over positive widths. The scalars may depend on the matrices."),
+               "The scalars may depend on the matrices."),
     terms=(),
     lean_identity=f"""
 {_RATE_LAWS}
     {_RATE_TEST}
-    Programs.OuterRate.RootRate μ fun n x =>
+    Programs.OuterRate.RootRate I μ fun n x =>
       P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0
 """,
 )
@@ -348,18 +360,18 @@ NEXORT_SCALAR_RATE = Claim(
 NEXORT_VECTOR_RATE = Claim(
     name="nexort_vector_rate",
     used_by="No rule consumes this claim",
-    statement=(_RATE_PROGRAM +
-               "If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then at each width the "
+    statement=(_RATE_PROGRAM + _TAIL_IDEAL +
+               "If the initial scalar norm has the Õ(n^-1/2) rate in I around zero, then at each width the "
                "executed trace of any fixed prefix couples to n iid rows with the joint ket law of its G-vars "
-               "and registers. The Frobenius distance divided by √n has the same complete rate across widths. "
+               "and registers. The Frobenius distance divided by √n has the same rate in I across widths. "
                "This is the Gaussian vector comparison of TP4b Thm 4.7.2 and Lemma 4.8.2."),
     terms=(),
     lean_identity=f"""
 {_RATE_LAWS}
     ∀ K : ℕ, ∃ π : ∀ n, Measure (Programs.OuterRate.Rows n (K + K) × Programs.OuterRate.Rows n (K + K)),
       (∀ n, (π n).map Prod.fst = (μ n).map (fun x => P.rows K x.2 x.1)) ∧
-      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
-      Programs.OuterRate.RootRate π (fun _ v => Programs.OuterRate.traceDistance v.1 v.2)
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded 0 K) ∧
+      Programs.OuterRate.RootRate I π (fun _ v => Programs.OuterRate.traceDistance v.1 v.2)
 """,
 )
 
@@ -394,7 +406,7 @@ NEXORT_VECTOR_RATE_AS = Claim(
     lean_identity=f"""
 {_RATE_SPACE}
     ∀ K : ℕ, ∃ Q : Measure (Ω × (∀ n, Programs.OuterRate.Rows n (K + K))), Q.map Prod.fst = ρ ∧
-      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
+      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded 0 K) ∧
       Programs.OuterRate.ASRootRate Q
         (fun n z => Programs.OuterRate.traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n))
 """,
@@ -410,10 +422,10 @@ NEXORT_SCALAR_RATE_WITNESS = Claim(
     ),
     terms=(),
     lean_identity="""
-Programs.OuterRate.RootRate Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
+Programs.OuterRate.RootRate .summable Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
   (∀ n : ℕ, 0 < n → (Programs.OuterRate.gaussianMeanLaw n).map
     (fun x => Real.sqrt n * Programs.OuterRate.gaussianMean n x) = ProbabilityTheory.gaussianReal 0 1) ∧
-  ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder Programs.OuterRate.gaussianMeanLaw
+  ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder .summable Programs.OuterRate.gaussianMeanLaw
     (-(1 / 2 : ℝ) - η) Programs.OuterRate.gaussianMean
 """,
 )
@@ -592,8 +604,8 @@ NONGAUSSIAN_SCALAR_RATE = Claim(
     lean_identity=f"""
 {_NG_SCALAR} {_WIDTH_SPACES},
     {_SMOOTH_READOUT} → {_NG_WIDTH_LAW} →
-    Programs.OuterRate.RootRate μ (fun n ω => ‖θ n ω - c₀‖) →
-    Programs.OuterRate.RootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
+    Programs.OuterRate.RootRate .summable μ (fun n ω => ‖θ n ω - c₀‖) →
+    Programs.OuterRate.RootRate .summable μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
 """,
 )
 
@@ -733,7 +745,7 @@ COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE = Claim(
     lean_identity="""
 ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     [∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ),
-    Programs.OuterRate.CompleteOrder μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
+    Programs.OuterRate.CompleteOrder .summable μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
       (∀ n, 0 < u n) ∧ (∀ ε : ℝ, 0 < ε →
         Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε) * u n) atTop (𝓝 0)) ∧
       (∀ n, MeasurableSet (B n)) ∧ Rate.SummableRate (fun n => μ n (B n)) ∧
@@ -757,6 +769,425 @@ GAUSSIAN_QUANTIZATION_FLOOR = Claim(
 """,
 )
 
+_NEXORT_EXEC = "(N.exec (X n ω) (θ n ω)).2"
+
+NEXORT_MASTER_THEOREM = Claim(
+    name="nexort_master_theorem",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Thm 2.6.10 [TP4b:1219-1239] for programs in Def 2.6.1's syntax [TP4b:1020-1046] "
+        "(`Programs.OuterNG.Nexort`, ψ reading all current vectors and scalars: tp4b 9a#7), run by `Nexort.exec` on "
+        "draws of Setup 2.6.3 or 2.6.4 [TP4b:1058-1090] under any coupling of the widths, with initial scalars θ → "
+        "c₀ a.s. (c₀ = 0 is the paper's case), and c̊ defined by Def 2.6.5 [TP4b:1097-1130]: `(N.hist "
+        "_).KetLimit c₀ v` says each Avg entry of v is E of its slot under some hats and kets, on any probability "
+        "space in `Type`, satisfying the clauses (`nexort_ket_law`: Dot read as Rem 2.6.6's normal equations, which "
+        "eqn:dotket's E ∂ coefficients solve under a differentiable PL unwinding, so eqn:dotket systems without "
+        "such an unwinding are not covered; Init implied by Hat and OuterNonlin) of its compiled prefix `Nexort.prog` "
+        "at the earlier entries. The clauses are stated on the compiled program (equal to Def 2.6.1's execution by "
+        "`Nexort.compile_exec`): Def 2.6.1's vectors plus a constant-one register per initial vector and a copying "
+        "register per MatMul. Such a v exists (it is `(N.hist _).limit c₀`), and for every such v: in both setups "
+        "the scalars converge to v a.s., and an a.s. Õ(n^-1/2) initial error (Def 1.2.5 [TP4b:433]) gives the same "
+        "for the scalars (Gaussian: θ a.e. measurable). Setup 2.6.4 needs only polynomially smooth ψ; with "
+        "a.e.-measurable initial scalars of uniform moments every scalar converges in each real L^p, p ≥ 1, and is "
+        "in L^p at positive widths."
+    ),
+    terms=(),
+    lean_identity=f"""
+∀ {{M V d a b : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}}
+    {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}}
+    (N : Programs.OuterNG.Nexort M V d a b), {_SCALAR_AE_INPUT} →
+    (∀ hN : N.PL, ∃ v, (N.hist hN).KetLimit c₀ v) ∧ ∀ v : Fin b → ℝ,
+    (∀ hN : N.PL, (N.hist hN).KetLimit c₀ v →
+      (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
+      (∀ᵐ ω ∂μ, Tendsto (fun n => {_NEXORT_EXEC}) atTop (𝓝 v)) ∧
+      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+        Programs.OuterRate.ASRootRate μ (fun n ω => ‖{_NEXORT_EXEC} - v‖))) ∧
+    (∀ (E : Programs.OuterNG.EntryLaws M) (hS : N.Smooth), (N.hist hS.pl).KetLimit c₀ v → {_NG_GIVEN_LAW} →
+      (∀ᵐ ω ∂μ, Tendsto (fun n => {_NEXORT_EXEC}) atTop (𝓝 v)) ∧
+      (Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+        Programs.OuterRate.ASRootRate μ (fun n ω => ‖{_NEXORT_EXEC} - v‖)) ∧
+      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterNG.ScalarMoments (fun _ => μ) θ → ∀ p : ℝ, 1 ≤ p →
+        ∀ i : Fin b, (∀ n, 0 < n → MemLp (fun ω => {_NEXORT_EXEC} i) (ENNReal.ofReal p) μ) ∧
+          Tendsto (fun n => eLpNorm (fun ω => {_NEXORT_EXEC} i - v i) (ENNReal.ofReal p) μ) atTop (𝓝 0)))
+""",
+)
+
+NEXORT_KET_CLAUSES = Claim(
+    name="nexort_ket_clauses",
+    used_by=("No rule consumes this claim; the c̊ of `nexort_ae`, `nexort_feedback_rate_as` and "
+             "`nongaussian_master` averages this ket (`ketAvg` at `H.limit c₀`)"),
+    statement=(
+        "For every primitive NE⊗OR⊤ program P, scalars c and horizon K, the ket row `P.encoded.ketRow c K K ξ`, "
+        "ξ ~ N(0, I_K), satisfies each clause of TP4b Def 2.6.5 [TP4b:1097-1130]. Hat (eqn:hatketcovar): some linear "
+        "ẑ = zHat ξ is centred Gaussian, E ẑ_i ẑ_j = [same symbol] E x̃^i x̃^j, independent across symbols "
+        "(Wᵀ distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot (Rem 2.6.6 [TP4b:1147-1170]): line k's normal "
+        "equations are solvable, and every solution gives Z_k = ẑ_k + Σ_t a_t x̃^t. A differentiable PL unwinding "
+        "x̃^k = Φ(ẑ_<k) exists for order-0 differentiable kernels, so there `nexort_ket_law`'s bridge makes "
+        "eqn:dotket's coefficients solve the normal equations; otherwise Dot rests on the normal equations. Init: an "
+        "input line has x̃ = 1 and Z = ẑ ~ N(0, 1). OuterNonlin: stage kets are consistent and H_k is `Outer.vlim` "
+        "of ψ_k. Avg holds by definition (`ketAvg`). These are the pointwise forms on Lean's latent space; "
+        "`nexort_ket_law` states the clauses on any probability space and proves that they fix the kets' law."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ),
+  (∃ zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ), P.HatKet c zHat ∧ ∀ k : Fin K,
+    P.DotKet c zHat k ∧
+    ((∀ a ≤ (k : ℕ), P.order a = 0 ∧ ∀ w, Differentiable ℝ (fun x => P.lineKernel c a x w)) →
+      ∃ Φ, P.Unwinding c zHat k Φ) ∧ P.InitKet c zHat k) ∧
+  P.encoded.StageConsistent c K ∧ P.encoded.OuterNonlinKet c K
+""",
+)
+
+NEXORT_KET_LAW = Claim(
+    name="nexort_ket_law",
+    used_by="No rule consumes this claim; `nexort_master_theorem` reads its clauses through `KetLimit`",
+    statement=(
+        "TP4b Def 2.6.5 [TP4b:1097-1130] fixes the kets' law, for every primitive NE⊗OR⊤ program P, scalar tuple "
+        "c and horizon K. `P.KetClauses c μ zh Z H` states the clauses for random hats ẑ, G-var kets Z and "
+        "register kets H of the lines < K on any probability space, x̃^k = σ_k H_k being the vector line k "
+        "multiplies. Hat (eqn:hatketcovar): ẑ is jointly Gaussian and centred, E ẑ_i ẑ_j = [same symbol] E "
+        "x̃^i x̃^j (Wᵀ a symbol distinct from W, TP4 Def 7.3 [TP4:1473-1508]). Dot: some solution a of Rem "
+        "2.6.6's normal equations [TP4b:1147-1170] gives Z_k = ẑ_k + Σ_t a_t x̃^t a.s. OuterNonlin: H_k = "
+        "f(row_k) a.s., f(y) = ∫ ψ_k(y, w) dν^⊗r, ν the law of row_k = (Z_<k, H_<k). Avg: c̊ = E f(Z, H). "
+        "Lean's ket (ξ ~ N(0, I_K), ẑ = zHat ξ) satisfies the clauses, and any solution is a.e. measurable with the "
+        "joint law of (zHat ξ, `P.encoded.ketRow c K K ξ`), so every Avg of a measurable f equals Lean's `ketAvg f c`. If line "
+        "k's x̃ is a.s. Φ(ẑ_<k) with Φ differentiable and PL, eqn:dotket's coefficients a_t = E ∂Φ/∂ẑ_t "
+        "solve the normal equations (Stein's lemma), so an eqn:dotket system with such an unwinding satisfies Dot. "
+        "Differences from the paper: Dot is read as Rem 2.6.6's normal equations with x the vectors multiplied by "
+        "Wᵀ before line k (line k computing Wx), any solution accepted, and eqn:dotket systems are covered only "
+        "through that form: those without a differentiable PL unwinding are not covered. Init is not a clause: in the "
+        "compiled encoding an initial vector is the hat line of a constant-one register with its own symbol, so Hat "
+        "and OuterNonlin give x̃ = 1 and Z = ẑ ~ N(0, 1). The iid copies are a product measure; c is any tuple "
+        "(the paper's initial c̊ = 0 is one case); no measurability or moment hypothesis is put on Z or H."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (c : Fin d → ℝ) (K : ℕ),
+  (∃ zHat : (Fin K → ℝ) →L[ℝ] (Fin K → ℝ),
+    P.KetClauses c (Programs.stdPi K) zHat (fun ξ k => P.encoded.ketRow c K K ξ (Fin.castAdd K k))
+      (fun ξ k => P.encoded.ketRow c K K ξ (Fin.natAdd K k)) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (zh Z H : Ω → Fin K → ℝ),
+      P.KetClauses c μ zh Z H →
+        μ.map (fun ω => (zh ω, Fin.append (Z ω) (H ω))) =
+          (Programs.stdPi K).map (fun ξ => (zHat ξ, P.encoded.ketRow c K K ξ)) ∧
+        AEMeasurable (fun ω => (zh ω, Fin.append (Z ω) (H ω))) μ ∧
+        ∀ f : (Fin (K + K) → ℝ) → ℝ, Measurable f →
+          ∫ ω, f (Fin.append (Z ω) (H ω)) ∂μ = P.encoded.ketAvg f c) ∧
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (zh Z H : Ω → Fin K → ℝ),
+    P.HatClauses μ zh H → ∀ (k : Fin K) (Φ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ),
+      Limits.PseudoLipschitz Φ L p → Differentiable ℝ Φ →
+      (∀ᵐ ω ∂μ, P.xt (H ω) k = Φ fun j => zh ω (j.castLE k.isLt.le)) →
+      P.KetDotSum μ zh Z H k
+        (fun t => ∫ ω, fderiv ℝ Φ (fun j => zh ω (j.castLE k.isLt.le)) (Pi.single t 1) ∂μ) →
+      P.DotClause μ zh Z H k
+""",
+)
+
+_REM_2_6_11 = (
+    "TP4b Rem 2.6.11 [TP4b:1241-1246] says the laws of the scalars “almost” converge to δ at c̊ in Wasserstein "
+    "distance at rate Õ(n^-1/2) when the initial scalars are Õ(n^-1/2); §sec:Wasserstein_dequiv [TP4b:4413-4423] "
+    "calls this moral, since W_2 measures expected movement and Õ (Def 1.2.5 [TP4b:433]) is almost sure, and says "
+    "Õ via expectations would sidestep it. The remark is about laws, not empirical measures. "
+)
+_LP_RATE = "Programs.OuterNG.LpRootRate"
+_COPY_KET = "(Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0"
+
+NEXORT_WASSERSTEIN_WITNESS = Claim(
+    name="nexort_wasserstein_witness",
+    used_by="No rule consumes this claim",
+    statement=(_REM_2_6_11 +
+               "Under Def 1.2.5 the rate fails (tp4b 9a#30). In the Gaussian copy program of "
+               "`nexort_as_init_not_complete` (PL and polynomially smooth test, smooth prefix, Setup 2.6.3 draws) "
+               "the bounded initial scalar 1{0 < U ≤ 1/log(n+3)} and its Avg are a.s. Õ(n^-1/2), yet for every "
+               "finite real q ≥ 1 and n ≥ 1 the Avg's law is at W_q distance exactly log(n+3)^(-1/q) from δ at its "
+               "ket value, and n^ε log(n+3)^(-1/q) → ∞ for every ε > 0: no power rate holds. The program is the pure "
+               "copy program: it refutes the literal a.s.-Õ reading, not the rate for an interacting program."),
+    terms=(),
+    lean_identity=f"""
+Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
+  Programs.OuterNG.SmoothPrefix (Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded 1 ∧
+  Programs.Univ.PolySmooth Programs.OuterAS.copyTest ∧
+  (∀ n, MeasurePreserving (fun ω : Programs.OuterAS.CopySpace => ω.2 n) Programs.OuterAS.copyLaw
+    (Programs.OuterAS.primitiveLaw 1 0 n)) ∧
+  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw
+    (fun n ω => ‖Programs.OuterAS.copyParam Programs.OuterNG.logCutoff n ω‖) ∧
+  Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw
+    (fun n ω => Programs.OuterAS.copyAvg Programs.OuterNG.logCutoff n ω - {_COPY_KET}) ∧
+  ∀ q : ℝ, 1 ≤ q →
+    (∀ n, 1 ≤ n → Programs.OuterNG.wasserstein q
+        (Programs.OuterAS.copyLaw.map fun ω (_ : Fin 1) => Programs.OuterAS.copyAvg Programs.OuterNG.logCutoff n ω)
+        (Measure.dirac fun _ => {_COPY_KET}) =
+      ENNReal.ofReal (Real.log ((n : ℝ) + 3) ^ (-(1 / q)))) ∧
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ℝ) ^ ε * Real.log ((n : ℝ) + 3) ^ (-(1 / q))) atTop atTop
+""",
+)
+
+_W_WITNESS = (
+    " Witness for the program hypotheses: nexort_vector_wasserstein_nongaussian_witness's `tanhMlp` (polynomially "
+    "smooth, hence PL by `Nexort.Smooth.pl`; a fed-back Avg; θ = 1 + n^-1/2 at an L^p root rate; KetLimit at "
+    "`hist.limit 1`)")
+
+NEXORT_SCALAR_WASSERSTEIN = Claim(
+    name="nexort_scalar_wasserstein",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Rem 2.6.11 [TP4b:1241-1246] (see nexort_wasserstein_witness) with Õ read in every L^p, one reading of the "
+        "expectation-based Õ the paper suggests [TP4b:4420-4421] (`LpRootRate`: n^(1/2-ε) ‖·‖_p → 0 for all real p ≥ 1, ε > 0), for scalars: for a polynomially smooth "
+        "Def 2.6.1 program (Avg feedback included) on Setup 2.6.4 draws (which contain Setup 2.6.3), under any "
+        "coupling of the widths and of scalars and draw, with a.e.-measurable initial scalars Õ(n^-1/2) around c₀ "
+        "and any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`, inhabited by nexort_ket_clauses / nexort_master_theorem), the scalars are Õ(n^-1/2) "
+        "around v and their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: every "
+        "W_q, not only W_2; the L^p hypothesis replaces Def 1.2.5's a.s. Õ (some strengthening is needed: "
+        "nexort_wasserstein_witness); kernels are polynomially smooth (PL kernels on Setup 2.6.3: "
+        "nexort_pl_wasserstein; vectors: nexort_vector_wasserstein)." + _W_WITNESS + ", on Setup 2.6.4's "
+        "`rademacherEntries`."),
+    terms=(),
+    lean_identity=f"""
+∀ {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} {{M V d : ℕ}} (E : Programs.OuterNG.EntryLaws M)
+    {{c₀ : Fin d → ℝ}} [IsProbabilityMeasure μ] {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}}
+    {{θ : ℕ → S → Fin d → ℝ}} {{a b : ℕ}} (N : Programs.OuterNG.Nexort M V d a b) (hS : N.Smooth),
+    {_NG_GIVEN_LAW} → (∀ n, AEMeasurable (θ n) μ) → {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) →
+    ∀ {{v : Fin b → ℝ}}, (N.hist hS.pl).KetLimit c₀ v →
+      {_LP_RATE} μ (fun n ω => ‖{_NEXORT_EXEC} - v‖) ∧
+        ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
+          Programs.OuterNG.wasserstein q (μ.map fun ω => {_NEXORT_EXEC}) (Measure.dirac v)) atTop (𝓝 0)
+""",
+)
+
+_PL_GIVEN = f"""∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [IsProbabilityMeasure μ]
+    {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}} {{a b : ℕ}}
+    (N : Programs.OuterNG.Nexort M V d a b) (hN : N.PL),
+    (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) → (∀ n, AEMeasurable (θ n) μ) →
+    {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) → ∀ {{v : Fin b → ℝ}}, (N.hist hN).KetLimit c₀ v →"""
+
+NEXORT_PL_WASSERSTEIN = Claim(
+    name="nexort_pl_wasserstein",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Rem 2.6.11 [TP4b:1241-1246] for the scalars of PL programs, with Õ read in every L^p as the paper's "
+        "fix [TP4b:4420-4421] (`LpRootRate`): for a Def 2.6.1 program with PL kernels (Avg feedback included) on "
+        "Setup 2.6.3 draws under any coupling of the widths, with a.e.-measurable initial scalars Õ(n^-1/2) around "
+        "c₀ and any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`), the scalars are Õ(n^-1/2) around v and "
+        "their law is within Õ(n^-1/2) of δ_v in W_q for every finite real q ≥ 1. Differences: (+) every W_q, not "
+        "only W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (=) "
+        "Setup 2.6.4 (polynomially smooth kernels) is nexort_scalar_wasserstein; (−) the initial Õ is read in L^p, "
+        "not Def 1.2.5's a.s. sense (needed: nexort_wasserstein_witness)." + _W_WITNESS + "."),
+    terms=(),
+    lean_identity=f"""
+{_PL_GIVEN}
+      {_LP_RATE} μ (fun n ω => ‖{_NEXORT_EXEC} - v‖) ∧
+        ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε → Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) *
+          Programs.OuterNG.wasserstein q (μ.map fun ω => {_NEXORT_EXEC}) (Measure.dirac v)) atTop (𝓝 0)
+""",
+)
+
+NEXORT_VECTOR_WASSERSTEIN = Claim(
+    name="nexort_vector_wasserstein",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Rem 2.6.11's vector half [TP4b:1244-1246] in its Wasserstein reading [TP4b:4413-4423], with "
+        "Õ read in every L^p as the paper's fix [TP4b:4420-4421]: for a Def 2.6.1 program with PL kernels (Avg "
+        "feedback included) on Setup 2.6.3 draws under any coupling of the widths, with a.e.-measurable initial "
+        "scalars Õ(n^-1/2) around c₀, any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`) and any hats and kets "
+        "ẑ, Z, H satisfying the clauses of the compiled program at v on any probability space (`KetClauses`, "
+        "nexort_ket_law), the law of the n × a array of executed vectors is within Õ(n^-1/2) of n iid copies of "
+        "the kets' joint law (each vector's G-var or register ket, `Nexort.col`) in W_q for the metric "
+        "√⟨‖x_α − y_α‖²⟩_α (`tensorWasserstein`), for every finite real q ≥ 1. Differences: (+) every W_q, not only "
+        "W_2; (+) any coupling of scalars and draw; (=) Õ is n^(-1/2+ε) for every ε > 0; (−) the "
+        "initial Õ is read in L^p (as for the scalars); (−) Setup 2.6.4 only for staged programs "
+        "(nexort_vector_wasserstein_nongaussian)." + _W_WITNESS + "."),
+    terms=(),
+    lean_identity=f"""
+{_PL_GIVEN}
+      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ] {{zh Z H : Ω → Fin a → ℝ}},
+      (N.prog hN).KetClauses v ρ zh Z H → ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+        Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+          (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
+          (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
+""",
+)
+
+_STAGED = (
+    "staged programs (`Nexort.Staged`): each matrix is used by consecutive MatMuls (Avgs may interleave), in one "
+    "orientation, on vectors computed before its first use; reuse on its own outputs, both orientations, tied weights "
+    "and backward passes are excluded (tp4b 9a#31), and so are uses separated by another vector instruction")
+
+NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN = Claim(
+    name="nexort_vector_wasserstein_nongaussian",
+    used_by="No rule consumes this claim",
+    statement=(
+        "nexort_vector_wasserstein on Setup 2.6.4 [TP4b:1073-1090] (TP4b Rem 2.6.11's vector half [TP4b:1244-1246] "
+        "in its Wasserstein reading [TP4b:4413-4423], Õ read in every L^p, one reading of the expectation-based Õ the paper suggests "
+        "[TP4b:4420-4421]), for " + _STAGED + ". "
+        "For a staged Def 2.6.1 program with polynomially smooth kernels (Avg feedback included) on Setup 2.6.4 draws "
+        "(`EntryLaws`, `drawLaw`) under any coupling of the widths, with a.e.-measurable initial scalars Õ(n^-1/2) "
+        "around c₀, any v satisfying Def 2.6.5's clauses at c₀ (`KetLimit`) and any ẑ, Z, H satisfying the compiled "
+        "program's clauses at v (`KetClauses`), the law of the n × a array of executed vectors is within Õ(n^-1/2) "
+        "of n iid copies of the kets' joint law (`Nexort.col`) in the tensor W_q (`tensorWasserstein`), for every "
+        "finite real q ≥ 1. TP4b does not prove it (tp4b 9a#31). Differences: (+) every W_q, not only W_2; (+) any coupling of scalars and draw; "
+        "(=) Õ is n^(-1/2+ε) for every ε > 0; (=) polynomially smooth kernels, Setup 2.6.4's own (4*); (−) the "
+        "initial Õ is read in L^p (as for the scalars); (−) staged programs only (non-vacuous: "
+        "nexort_vector_wasserstein_nongaussian_witness)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M V d : ℕ}} {{S : Type*}} [MeasurableSpace S] {{μ : Measure S}} [IsProbabilityMeasure μ]
+    {{X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n}} {{θ : ℕ → S → Fin d → ℝ}} {{c₀ : Fin d → ℝ}} {{a b : ℕ}}
+    (N : Programs.OuterNG.Nexort M V d a b) (hS : N.Smooth), N.Staged → ∀ (E : Programs.OuterNG.EntryLaws M),
+    {_NG_GIVEN_LAW} → (∀ n, AEMeasurable (θ n) μ) → {_LP_RATE} μ (fun n ω => ‖θ n ω - c₀‖) →
+    ∀ {{v : Fin b → ℝ}}, (N.hist hS.pl).KetLimit c₀ v →
+      ∀ {{Ω : Type*}} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ] {{zh Z H : Ω → Fin a → ℝ}},
+      (N.prog hS.pl).KetClauses v ρ zh Z H → ∀ q : ℝ, 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+        Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+          (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
+          (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
+""",
+)
+
+_TANH_MLP = "Programs.OuterNG.tanhMlp"
+
+NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_WITNESS = Claim(
+    name="nexort_vector_wasserstein_nongaussian_witness",
+    used_by="No rule consumes this claim",
+    statement=(
+        "Non-vacuity of nexort_vector_wasserstein_nongaussian, the 2-layer tanh MLP witness (`tanhMlp`): one "
+        "Gaussian input vector x and one initial scalar θ (d = 1); h₁ = W₀x; the Avg of h₁ fed back as a scalar; "
+        "h₂ = tanh(h₁ + Avg h₁ + θ); then W₁ᵀh₂ and W₁ᵀh₁ (W₁ used twice, in one orientation (transposed), consecutively). It is polynomially smooth "
+        "and staged, and with independent Rademacher sign entries (`rademacherEntries`) on the product of the width "
+        "laws and θ = 1 + n^-1/2 (→ c₀ = 1 at an L^p root rate) its executed vectors are within Õ(n^-1/2) of n iid "
+        "copies of Lean's ket law (`ketLaw`) at the scalars' limit in the tensor W_q for every finite real q ≥ 1. "
+        "Not instantiated: a random initial scalar, a matrix in both orientations or reused on its own outputs."),
+    terms=(),
+    lean_identity=f"""
+{_TANH_MLP}.Smooth ∧ {_TANH_MLP}.Staged ∧ ∀ (h : {_TANH_MLP}.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+  Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
+    ((Measure.infinitePi fun n => Programs.OuterNG.drawLaw (Programs.OuterNG.rademacherEntries 2) 1 n).map
+      fun x => ({_TANH_MLP}.exec (x n) fun _ => 1 + (n : ℝ) ^ (-(1 / 2 : ℝ))).1)
+    (Measure.pi fun _ : Fin n =>
+      (Programs.OuterRate.ketLaw ({_TANH_MLP}.prog h).encoded (({_TANH_MLP}.hist h).limit 1) 5).map
+        fun u j => u ({_TANH_MLP}.col j))) atTop (𝓝 0)
+""",
+)
+
+_PARTIALS_SETUP = (
+    "for a family of Def 2.6.1 programs N t of one shape (instructions, matrices, transposes, read vectors, "
+    "OuterNonlin arities; Avg feedback included) whose OuterNonlins share one smoothness profile "
+    "(`Nexort.SmoothFam`: one polynomial bound per derivative order, common to every label t; e.g. an OuterNonlin "
+    "dilated by every s ∈ [0, 1], `Nexort.SmoothFam.dilate`, `PolySmooth.dilate`), with fixed initial scalars c. "
+    "The draw is the entry array Idx((M+1)+V) n: the M matrices, a dummy matrix at index M that `readDraw` "
+    "discards, and the V blocks whose row sums are the initial vectors. `spd es` takes √n ∂/∂W̃ along each listed "
+    "entry of the standardized array (the paper's ∂/∂W for variance-1/n entries), total derivatives through every "
+    "fed-back scalar. For each jet order R and moment order q there are C, D such that for every label t, every "
+    "width n, every independent entry law in the moment class m (`InClass`, variance ≤ 1), every c")
+_PARTIALS_DIFFS = (
+    "(+) derivatives also along initial-vector blocks of any class-m law; (+) an explicit polynomial in c, every "
+    "width; (=) ν₂ = 1 (general ν₂ by rescaling, sketched); (=) obliviousness [TP4b:5469,5495] (nongaussian_tp "
+    "Def J.1) items 1 and 2; (−) item 3b only for C^∞ families with one all-order profile, 3a only through the whole "
+    "moment sequence, 3d not shown; (−) natural moment orders (real p by Lyapunov); (−) initial scalars held fixed "
+    "(a scalar reading a matrix entry breaks Lemma 4.9.3: tp4b 9a#27, `copied_entry_partial`).")
+_PARTIALS_SPACE = """∀ {M V d a b : ℕ} {τ : Type} {N : τ → Programs.OuterNG.Nexort M V d a b},
+    Programs.OuterNG.Nexort.SmoothFam N →"""
+_PARTIALS_LAWS = """∃ (C : ℝ) (D : ℕ), ∀ (t : τ) n (ν : Programs.Idx ((M + 1) + V) n → Measure ℝ),
+      (∀ e, Programs.Univ.InClass m (ν e)) →"""
+
+NEXORT_SCALAR_PARTIALS = Claim(
+    name="nexort_scalar_partials",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Lemma 4.9.3 [TP4b:5484-5498] (E|∂^𝒫 c|^p = O(n^-p) for nonempty 𝒫 and every scalar c) "
+        + _PARTIALS_SETUP + " and every entry list es of length ≤ R, every scalar's jet along es has q-th absolute "
+        "moment ≤ C(1+‖c‖)^D, and its jet along e :: es at most C(1+‖c‖)^D/n^q (trivial for an initial scalar, "
+        "whose entry derivatives vanish). Proof: by induction over the program (`Nexort.SmoothFam.regular`), every "
+        "scalar is a tame family of c whose n-scaled entry derivatives are tame, closed under Avg by the rows' "
+        "pull. Differences: " + _PARTIALS_DIFFS),
+    terms=(),
+    lean_identity=f"""
+{_PARTIALS_SPACE} ∀ (m : ℕ → ℝ) (i : Fin b) (R q : ℕ),
+    {_PARTIALS_LAWS}
+      ∀ (c : Fin d → ℝ) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
+        Programs.Univ.MomLe (Programs.Univ.prodLaw ν)
+            (Programs.Univ.spd es (fun W => ((N t).exec (Programs.OuterNG.readDraw W) c).2 i)) q
+            (C * (1 + ‖c‖) ^ D) ∧
+          ∀ e, Programs.Univ.MomLe (Programs.Univ.prodLaw ν)
+            (Programs.Univ.spd (e :: es) (fun W => ((N t).exec (Programs.OuterNG.readDraw W) c).2 i)) q
+            (C * (1 + ‖c‖) ^ D / (n : ℝ) ^ q)
+""",
+)
+
+NEXORT_VECTOR_PARTIALS = Claim(
+    name="nexort_vector_partials",
+    used_by="No rule consumes this claim",
+    statement=(
+        "TP4b Lemma 4.9.2 [TP4b:5460-5474] (sup over α ∈ [n]^r of E|∂^𝒫 ψ(g_α₁; …; g_α_r; c)|^p = O(1) for "
+        "polynomially smooth ψ) " + _PARTIALS_SETUP + ", every multi-index α ∈ [n]^r (diagonals included) and every "
+        "entry list of length ≤ R, the jet of ψ t (x_α₁; …; x_α_r; scalars) (`outerArg`: every vector's row, then the "
+        "program's scalars), ψ t sharing the profile too (`PolySmoothFam`), has q-th absolute moment ≤ C(1+‖c‖)^D. "
+        "Proof: every vector is row-regular (`Nexort.SmoothFam.regular`: `regular_matvec`, and `regular_outer`, "
+        "whose Avg-feedback pull term is an average times a scalar's gain). Differences: " + _PARTIALS_DIFFS),
+    terms=(),
+    lean_identity=f"""
+∀ {{M V d r a b : ℕ}} {{τ : Type}} {{N : τ → Programs.OuterNG.Nexort M V d a b}}, Programs.OuterNG.Nexort.SmoothFam N →
+  ∀ {{ψ : τ → (Fin (r * a + b) → ℝ) → ℝ}}, Programs.Univ.PolySmoothFam ψ → ∀ (m : ℕ → ℝ) (R q : ℕ),
+    {_PARTIALS_LAWS}
+      ∀ (c : Fin d → ℝ) (α : Fin r → Fin n) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
+        Programs.Univ.MomLe (Programs.Univ.prodLaw ν) (Programs.Univ.spd es (fun W =>
+          ψ t (Programs.OuterNG.outerArg (fun s => ((N t).exec (Programs.OuterNG.readDraw W) c).1 (α s))
+            ((N t).exec (Programs.OuterNG.readDraw W) c).2))) q (C * (1 + ‖c‖) ^ D)
+""",
+)
+
+_JET_LINTEGRAL = """∫⁻ z, ENNReal.ofReal (|Programs.Univ.spd {jet} (fun W => ((N t).exec (Programs.OuterNG.readDraw W) z.1).2 i) z.2| ^ q)
+            ∂ρ.prod (Programs.Univ.prodLaw ν)"""
+
+NEXORT_SCALAR_PARTIALS_RANDOM = Claim(
+    name="nexort_scalar_partials_random",
+    used_by="No rule consumes this claim",
+    statement=(
+        "nexort_scalar_partials with random initial scalars θ independent of the draw: ρ is any measure on the "
+        "initial scalars (not necessarily a probability, no s-finiteness), integrated against ρ.prod (entry laws). "
+        "For each R, q there are C, D such that every jet of length ≤ R of every scalar has ∫|jet|^q ≤ "
+        "C ∫(1+‖θ‖)^D dρ, and ≤ C ∫(1+‖θ‖)^D dρ / n^q after one more entry, as lower Lebesgue integrals: the bound "
+        "may be ∞; no integrability is assumed. The integrand is jointly measurable (smooth in (θ, W)); the proof "
+        "is Tonelli's inequality for Mathlib's product, which needs neither that nor s-finiteness of ρ (only of the "
+        "probability entry law). The constant depends on the initial scalars only through one moment, item 3c of "
+        "nongaussian_tp Def J.1 (TP4b: Defn I.1), uniformly over the program family. Differences from Lemma 4.9.3 as "
+        "for nexort_scalar_partials except the last item (initial scalars held fixed); θ "
+        "independent of the matrices is the reading under which the lemma holds (tp4b 9a#27)."),
+    terms=(),
+    lean_identity=f"""
+{_PARTIALS_SPACE} ∀ (m : ℕ → ℝ) (i : Fin b) (R q : ℕ),
+    {_PARTIALS_LAWS}
+      ∀ (ρ : Measure (Fin d → ℝ)) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
+        {_JET_LINTEGRAL.format(jet="es")} ≤
+            ENNReal.ofReal C * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ ∧
+        ∀ e, {_JET_LINTEGRAL.format(jet="(e :: es)")} ≤
+            ENNReal.ofReal (C / (n : ℝ) ^ q) * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ
+""",
+)
+
+NEXORT_VECTOR_PARTIALS_RANDOM = Claim(
+    name="nexort_vector_partials_random",
+    used_by="No rule consumes this claim",
+    statement=(
+        "nexort_vector_partials with random initial scalars θ independent of the draw, as nexort_scalar_partials_random "
+        "(ρ any measure, lower Lebesgue integrals against ρ.prod (entry laws), Tonelli): every jet of length ≤ R of "
+        "ψ t (x_α₁; …; x_α_r; scalars) has ∫|jet|^q ≤ C ∫(1+‖θ‖)^D dρ, for every multi-index α. The bound may be ∞: no integrability of "
+        "θ's D-th moment is assumed, and ρ need not be a probability. C, D depend only on (R, q) and the family's profile, "
+        "not on ρ, n, α or t; the initial scalars enter only through one moment (Def J.1 item 3c). No "
+        "non-vacuity witness; the conclusion is vacuous for ρ without a D-th moment."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M V d r a b : ℕ}} {{τ : Type}} {{N : τ → Programs.OuterNG.Nexort M V d a b}}, Programs.OuterNG.Nexort.SmoothFam N →
+  ∀ {{ψ : τ → (Fin (r * a + b) → ℝ) → ℝ}}, Programs.Univ.PolySmoothFam ψ → ∀ (m : ℕ → ℝ) (R q : ℕ),
+    {_PARTIALS_LAWS}
+      ∀ (ρ : Measure (Fin d → ℝ)) (α : Fin r → Fin n) (es : List (Programs.Idx ((M + 1) + V) n)), es.length ≤ R →
+        ∫⁻ z, ENNReal.ofReal (|Programs.Univ.spd es (fun W => ψ t (Programs.OuterNG.outerArg
+          (fun s => ((N t).exec (Programs.OuterNG.readDraw W) z.1).1 (α s))
+          ((N t).exec (Programs.OuterNG.readDraw W) z.1).2)) z.2| ^ q) ∂ρ.prod (Programs.Univ.prodLaw ν) ≤
+            ENNReal.ofReal C * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NEXORT_LANGUAGE, NEXORT_MASTER, NEXORT_WITNESS,
     NEXORT_DETERMINISTIC, NEXORT_TIGHT_MOMENTS, NEXORT_IN_PROBABILITY, NEXORT_COMPLETE,
@@ -769,6 +1200,12 @@ CLAIMS: tuple[Claim, ...] = (
     GAUSSIAN_EMPIRICAL_PROBABILITY, GAUSSIAN_EMPIRICAL_COMPLETE, GAUSSIAN_EMPIRICAL_AE,
     NONGAUSSIAN_EMPIRICAL_PROBABILITY, NONGAUSSIAN_EMPIRICAL_COMPLETE, NONGAUSSIAN_EMPIRICAL_AE,
     COMPLETE_ORDER_IFF_SUBPOWER_ENVELOPE, GAUSSIAN_QUANTIZATION_FLOOR,
+    NEXORT_MASTER_THEOREM,
+    NEXORT_KET_CLAUSES,
+    NEXORT_KET_LAW,
+    NEXORT_WASSERSTEIN_WITNESS, NEXORT_SCALAR_WASSERSTEIN, NEXORT_PL_WASSERSTEIN, NEXORT_VECTOR_WASSERSTEIN,
+    NEXORT_SCALAR_PARTIALS, NEXORT_SCALAR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS_RANDOM, NEXORT_VECTOR_PARTIALS,
+    NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN, NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_WITNESS,
 )
 
 __all__ = claim_exports(globals())

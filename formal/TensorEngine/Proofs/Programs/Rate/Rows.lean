@@ -37,7 +37,7 @@ lemma lln_rows_rate {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} 
   exact ⟨C, h⟩
 
 /-- The rows LLN with bad events in any rate ideal. -/
-theorem lln_rows_I {I : (ℕ → ENNReal) → Prop} (hI : RateIdeal I) {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+theorem lln_rows_I {I : (ℕ → ENNReal) → Prop} (hI : RateIdeal I 2) {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hf : PseudoLipschitz f L p) :
     CvI I (fun n => Limits.weightLaw n k) (fun n E => (∑ i, f (E i)) / n) (∫ ξ, f ξ ∂(stdPi k)) := by
   intro ε hε

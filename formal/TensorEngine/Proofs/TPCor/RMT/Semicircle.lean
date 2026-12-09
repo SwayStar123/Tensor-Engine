@@ -247,8 +247,8 @@ theorem goe_trace_to_program (X : SquareDraw P 1) (t : ℕ) :
     | succ n =>
       exact (goe_join_law (n + 1)).comp
         (((measurePreserving_eval_infinitePi γ (n + 1)).prod (X.law n)).comp Measure.measurePreserving_swap)
-  have hlim := modes.conditionalAS f L p hf (P.prod ν) W hW (fun _ => (MeasurableSpace.comap (Prod.fst : Ω × B → Ω) inferInstance))
-    (fun _ => measurable_fst.comap_le)
+  have hlim := modes.conditionalAS f ⟨L, p, hf⟩ (P.prod ν) W hW
+    (fun _ => (MeasurableSpace.comap (Prod.fst : Ω × B → Ω) inferInstance)) (fun _ => measurable_fst.comap_le)
   let z {n : ℕ} (b : Fin n × Fin n → ℝ) (i : Fin n) := (1 / Real.sqrt n) * ∑ j : Fin n, b (i, j)
   have htrace (n : ℕ) : condExp (MeasurableSpace.comap (Prod.fst : Ω × B → Ω) inferInstance) (P.prod ν) (D.average f (n + 1) ∘ W (n + 1))
       =ᵐ[P.prod ν] fun q => normalizedTrace (goe (X.weight n q.1 0) ^ t) := by
@@ -260,7 +260,7 @@ theorem goe_trace_to_program (X : SquareDraw P 1) (t : ℕ) :
     have hint : Integrable (D.average f (n + 1) ∘ W (n + 1)) (P.prod ν) := by
       refine (hW _).integrable_comp_of_integrable ?_
       unfold ProgramsModes.RowModel.average
-      exact (integrable_finsetSum _ fun i _ => ((modes.mean f L p hf).1 (n + 1) i).1).div_const _
+      exact (integrable_finsetSum _ fun i _ => ((modes.mean f ⟨L, p, hf⟩).1 (n + 1) i).1).div_const _
     refine (goe_condExp_fst hmeas hint).trans (Filter.Eventually.of_forall fun q => ?_)
     let A := goe (X.weight n q.1 0) ^ t
     let Q : (Fin (n + 1) → ℝ) → ℝ := fun u => (∑ i, u i * A.mulVec u i) / ((n + 1 : ℕ) : ℝ)

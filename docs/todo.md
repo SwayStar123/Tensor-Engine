@@ -44,12 +44,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
   lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
   (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
-  done; G5a (#273), G7, G8 and G1's scalar part (#270), G9a (#282), G1, G6 and G10 partly (`formalization.md`
-  "Master Theorem coverage"). Open in Lean: G9 beyond G9a (math refereed, P67–P76), G1 and G6 remainders, G10's
-  random initial scalars, a.s. / complete and Õ(n^-1/2) (P73–P74), the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
-  One clipping proof: derive #270's square `MomBdd` (`SquareMom`, `VardimReal/Square`) from
-  `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
+  "Master Theorem coverage". Open in Lean:
+  - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
+    or in a backward pass is open maths; both orientations together may follow from Fang–Su–Wang–Wang
+    (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
+    instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
+  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
+  - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
+  - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
+    without summable w⁻ˢ.
+  - G9: port `vardim_shared_innovations_rate` off the PL pivot path (`ae_shared_zero_pivot`).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in

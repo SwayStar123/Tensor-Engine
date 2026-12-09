@@ -29,7 +29,7 @@ namespace TensorEngine
 
 theorem as_rate_ideals_identity_holds : as_rate_ideals_identity :=
   ⟨Rate.rateIdeal_probRate, Rate.rateIdeal_summableRate, Rate.rateIdeal_invSqRate,
-    fun _ hI _ h1 => ⟨fun ⟨_, hC, h⟩ => hI.of_inv_sq h1 hC h, hI.null⟩⟩
+    fun _ hI _ h1 => ⟨fun ⟨_, hC, h⟩ => hI.of_le_div_pow h1 hC h, hI.null⟩⟩
 
 theorem as_coupling_identity_holds : as_coupling_identity :=
   ⟨fun _ _ _ hX _ _ P W hW hlaw => ProgramsAS.ae_tendsto_of_summable hX P W hW hlaw,

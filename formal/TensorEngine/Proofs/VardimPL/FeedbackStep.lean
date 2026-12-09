@@ -127,46 +127,80 @@ theorem norm_history_execute_le (W : WIdx S N → ℝ) {k : ℕ} (c : C) (j : Fi
   simp only [history, Pi.zero_apply, ite_self, sub_zero] at h
   simpa only [history, rowNorm, rowVec_execute] using h
 
-/-- A history column gap of two executions has norm at most their vectors' gap. -/
-theorem norm_history_execute_sub_le (W W' : WIdx S N → ℝ) {k : ℕ} (c : C) (j : Fin k) :
+section Moments
+
+variable (ψ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+
+/-- A history column gap of an execution and one with moment maps `ψ'` is at most their vectors' gap. -/
+theorem norm_history_execute_sub_le_with (W W' : WIdx S N → ℝ) {k : ℕ} (c : C) (j : Fin k) :
     ‖(WithLp.toLp 2 fun i : Fin (N c) =>
-      history S c (execute S N W k) i j - history S c (execute S N W' k) i j : Vec _)‖ ≤
-      ‖outVec S N W j - outVec S N W' j‖ := by
-  simpa only [rowNorm, rowVec_execute_sub] using
-    norm_history_sub_le S (N := N) c (execute S N W k) (execute S N W' k) j
+      history S c (execute S N W k) i j - history S c (execute { S with ψ := ψ' } N W' k) i j : Vec _)‖ ≤
+      rowNorm N (S.outputClass j)
+        (next S N W (execute S N W j) - next { S with ψ := ψ' } N W' (execute { S with ψ := ψ' } N W' j)) := by
+  have h := norm_history_sub_le S (N := N) c (execute S N W k) (execute { S with ψ := ψ' } N W' k) j
+  rwa [execute_at, execute_at] at h
 
 variable {S} {T : ℕ} {L Lm : ℝ}
 
-/-- The input gap of two executions: `Lm √n Σ_b |Δμ_b| + L Σ_j ‖Δh^j‖`. -/
+/-- The input gap of an execution and one with moment maps `ψ'`: `Lm √n Σ_b |Δμ_b| + L Σ_j ‖Δh^j‖`. -/
 theorem FeedbackLipProgram.inputE_execute_sub_le (P : FeedbackLipProgram S T L Lm) {k : ℕ} (hk : k < T)
     (W W' : WIdx S N → ℝ) :
-    ‖inputE S N (execute S N W k) - inputE S N (execute S N W' k)‖ ≤
-      Lm * (Real.sqrt (N (S.inputClass k)) * ∑ b : Fin k, |outMoment S N W b - outMoment S N W' b|) +
-        L * ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ := by
-  have he : inputE S N (execute S N W k) - inputE S N (execute S N W' k) =
-      WithLp.toLp 2 fun i : Fin (N (S.inputClass k)) =>
+    rowNorm N (S.inputClass k)
+        (input S N (execute S N W k) - input { S with ψ := ψ' } N (execute { S with ψ := ψ' } N W' k)) ≤
+      Lm * (Real.sqrt (N (S.inputClass k)) *
+        ∑ b : Fin k, |outMoment S N W b - outMoment { S with ψ := ψ' } N W' b|) +
+        L * ∑ j : Fin k, rowNorm N (S.outputClass j)
+          (next S N W (execute S N W j) - next { S with ψ := ψ' } N W' (execute { S with ψ := ψ' } N W' j)) := by
+  have he : rowNorm N (S.inputClass k)
+        (input S N (execute S N W k) - input { S with ψ := ψ' } N (execute { S with ψ := ψ' } N W' k)) =
+      ‖(WithLp.toLp 2 fun i : Fin (N (S.inputClass k)) =>
         S.σ k * S.φ k (fun b : Fin k => outMoment S N W b) (history S (S.inputClass k) (execute S N W k) i) -
-          S.σ k * S.φ k (fun b : Fin k => outMoment S N W' b)
-            (history S (S.inputClass k) (execute S N W' k) i) := by
-    ext i
-    simp [inputE, input_execute]
+          S.σ k * S.φ k (fun b : Fin k => outMoment { S with ψ := ψ' } N W' b)
+            (history S (S.inputClass k) (execute { S with ψ := ψ' } N W' k) i) : Vec _)‖ := by
+    simp only [rowNorm, rowVec, Pi.sub_apply, input_execute]
+    rfl
   rw [he]
   refine (norm_rowMap_sub_le P.L_nonneg P.Lm_nonneg (P.input_lip k hk) _ _ _ _).trans ?_
   gcongr with j
   · exact P.L_nonneg
-  · exact norm_history_execute_sub_le S W W' _ j
+  · exact norm_history_execute_sub_le_with S ψ' W W' _ j
 
-/-- The moment gap of two executions: `Lm (Σ_a |Δμ_a| + Σ_j ‖Δh^j‖ / √n)`. -/
+/-- The moment gap of an execution and one with moment maps `ψ'` within `e` of `ψ_b`:
+    `e + Lm (Σ_a |Δμ_a| + Σ_j ‖Δh^j‖ / √n)`. -/
 theorem FeedbackLipProgram.abs_outMoment_sub_le (P : FeedbackLipProgram S T L Lm) {b : ℕ} (hb : b < T)
-    (hn : 0 < N (S.momentClass b)) (W W' : WIdx S N → ℝ) :
-    |outMoment S N W b - outMoment S N W' b| ≤
-      Lm * (∑ a : Fin b, |outMoment S N W a - outMoment S N W' a| +
-        ∑ j : Fin b, ‖outVec S N W j - outVec S N W' j‖ / Real.sqrt (N (S.momentClass b))) := by
-  rw [outMoment_eq, outMoment_eq]
-  refine (abs_rowMap_avg_sub_le hn P.Lm_nonneg (P.moment_lip b hb) _ _ _ _).trans ?_
+    (hn : 0 < N (S.momentClass b)) {e : ℝ} (he : ∀ μ u, |S.ψ b μ u - ψ' b μ u| ≤ e) (W W' : WIdx S N → ℝ) :
+    |outMoment S N W b - outMoment { S with ψ := ψ' } N W' b| ≤
+      e + Lm * (∑ a : Fin b, |outMoment S N W a - outMoment { S with ψ := ψ' } N W' a| +
+        ∑ j : Fin b, rowNorm N (S.outputClass j)
+          (next S N W (execute S N W j) - next { S with ψ := ψ' } N W' (execute { S with ψ := ψ' } N W' j)) /
+            Real.sqrt (N (S.momentClass b))) := by
+  let μ' := fun a : Fin b => outMoment { S with ψ := ψ' } N W' a
+  let u' (i : Fin (N (S.momentClass b))) := history S (S.momentClass b) (execute { S with ψ := ψ' } N W' b) i
+  -- Swapping `ψ_b` for `ψ'_b` at the second execution's arguments costs at most `e` per row.
+  have hswap :
+      |(∑ i, S.ψ b μ' (u' i)) / N (S.momentClass b) - (∑ i, ψ' b μ' (u' i)) / N (S.momentClass b)| ≤ e := by
+    rw [← sub_div, ← sum_sub_distrib, abs_div, Nat.abs_cast, div_le_iff₀ (Nat.cast_pos.2 hn)]
+    refine (abs_sum_le_sum_abs _ _).trans ?_
+    simpa only [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_comm] using
+      sum_le_sum fun i (_ : i ∈ univ) => he μ' (u' i)
+  rw [outMoment_eq S N W b, outMoment_eq { S with ψ := ψ' } N W' b]
+  refine (abs_sub_le _ ((∑ i, S.ψ b μ' (u' i)) / N (S.momentClass b)) _).trans ?_
+  rw [add_comm e]
+  refine add_le_add ((abs_rowMap_avg_sub_le hn P.Lm_nonneg (P.moment_lip b hb) _ _ _ _).trans ?_) hswap
   gcongr with j
   · exact P.Lm_nonneg
-  · exact norm_history_execute_sub_le S W W' _ j
+  · exact norm_history_execute_sub_le_with S ψ' W W' _ j
+
+end Moments
+
+/-- A history column gap of two executions has norm at most their vectors' gap. -/
+theorem norm_history_execute_sub_le (W W' : WIdx S N → ℝ) {k : ℕ} (c : C) (j : Fin k) :
+    ‖(WithLp.toLp 2 fun i : Fin (N c) =>
+      history S c (execute S N W k) i j - history S c (execute S N W' k) i j : Vec _)‖ ≤
+      ‖outVec S N W j - outVec S N W' j‖ :=
+  norm_history_execute_sub_le_with S S.ψ W W' c j
+
+variable {S} {T : ℕ} {L Lm : ℝ}
 
 /-- The input of an execution: `√n (B + Lm Σ_b |μ_b|) + L Σ_j ‖h^j‖`. -/
 theorem FeedbackLipProgram.inputE_execute_norm_le (P : FeedbackLipProgram S T L Lm) {B : ℝ}

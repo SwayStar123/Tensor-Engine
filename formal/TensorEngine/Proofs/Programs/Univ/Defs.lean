@@ -59,6 +59,19 @@ theorem isProbabilityMeasure_prodLaw {n : ℕ} {m : ℕ → ℝ} {ν : Idx M n �
 def PolySmooth {k : ℕ} (f : (Fin k → ℝ) → ℝ) : Prop :=
   ContDiff ℝ ∞ f ∧ ∀ r : ℕ, ∃ (C : ℝ) (p : ℕ), ∀ u, ‖iteratedFDeriv ℝ r f u‖ ≤ C * (1 + ‖u‖) ^ p
 
+/-- C^∞ functions sharing one polynomial bound per derivative order (one profile, nongaussian_tp Def J.1(3b)). -/
+def PolySmoothFam {α : Type*} {k : ℕ} (f : α → (Fin k → ℝ) → ℝ) : Prop :=
+  (∀ t, ContDiff ℝ ∞ (f t)) ∧
+    ∀ r : ℕ, ∃ (C : ℝ) (p : ℕ), ∀ t u, ‖iteratedFDeriv ℝ r (f t) u‖ ≤ C * (1 + ‖u‖) ^ p
+
+theorem PolySmooth.fam {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : PolySmooth f) (α : Type*) :
+    PolySmoothFam (fun _ : α => f) :=
+  ⟨fun _ => hf.1, fun r => let ⟨C, p, hC⟩ := hf.2 r; ⟨C, p, fun _ => hC⟩⟩
+
+theorem PolySmoothFam.apply {α : Type*} {k : ℕ} {f : α → (Fin k → ℝ) → ℝ} (hf : PolySmoothFam f) (t : α) :
+    PolySmooth (f t) :=
+  ⟨hf.1 t, fun r => let ⟨C, p, hC⟩ := hf.2 r; ⟨C, p, hC t⟩⟩
+
 /-- The conclusion of the general NETSOR⊤ master theorem (`netsorGen_master_free`) under the matrix laws P: the
     test average converges in probability to its expectation under the GAUSSIAN limit (`zG`, `thetaStarG`). -/
 def MasterConcl (P : (n : ℕ) → Measure (Idx M n → ℝ)) (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)

@@ -65,22 +65,7 @@ theorem hatG_kernel (hφ : JointPL φ) (u : ℕ) (θ : ParG u) (a b : Fin u) :
     exact integral_nonneg fun ξ => mul_self_nonneg _
   unfold hatG
   rw [integral_mv_mul]
-  by_cases hm : cls mat tr (a : ℕ) = cls mat tr b
-  · rw [if_pos hm]
-    rcases lt_trichotomy (b : ℕ) a with h | h | h
-    · rw [← hΓ]
-      exact cholRec_inner_offdiag0 (cls mat tr) (l2Form u) X hsymm hpos h a.isLt hm.symm
-    · have hab : a = b := Fin.ext h.symm
-      subst hab
-      exact cholRec_inner_diag (cls mat tr) (gramG mat tr σ φ u θ) a.isLt
-        (gram_radicand_nonneg (l2Form u) (cls mat tr) X hsymm hpos a)
-    · have hsym : gramG mat tr σ φ u θ a b = gramG mat tr σ φ u θ b a := by
-        simp only [gramG, mul_comm]
-      rw [hsym, ← hΓ,
-        ← cholRec_inner_offdiag0 (cls mat tr) (l2Form u) X hsymm hpos h b.isLt hm]
-      exact sum_congr rfl fun t _ => mul_comm _ _
-  · rw [if_neg hm]
-    exact cholRec_inner_ne (cls mat tr) (gramG mat tr σ φ u θ) hm
+  exact cholRec_gram_sum (cls mat tr) (l2Form u) X hsymm hpos a.isLt b.isLt
 
 variable (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 

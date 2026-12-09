@@ -16,7 +16,7 @@ local notation "Case" => FeedbackCase C T J p L B R
 
 /-- Integrating the scalar growth estimate uses only the preceding vector table. -/
 theorem scalar_table {M : ℕ → ℕ → ℝ} {k : ℕ} (hk : k < T)
-    (hM : PrefixBounds (fun z : Case => z.run) k M) (q : ℕ) :
+    (hM : PrefixBounds (fun z : Case => specRun z.spec z.width) k M) (q : ℕ) :
     ∃ B' : ℝ, ∀ z : Case, ∫⁻ W, ENNReal.ofReal (|outMoment z.spec z.width W k| ^ q) ∂law z.spec z.width ≤
       ENNReal.ofReal B' := by
   obtain ⟨A, m, hA, hs⟩ := scalar_growth (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R) q
