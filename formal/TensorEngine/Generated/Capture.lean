@@ -20,6 +20,19 @@ def capture_frame_identity : Prop :=
       ((17 : ℝ) / 25) ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
         ≤ ∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2)
 
+/-- For the matrix g that the executed Muon direction `Ops.orthogonalise k eps g` normalises (eps >= 0, as `EngineOptimizer` requires; g is the filtered buffer, the floor's Y): with ||g||_F > 0 (an attained step is nonzero), `attained step magnitude`'s damping clause read at Muon's Frobenius damping, c eps <= ||g||_F for a share c > 0 (any entry, column or singular-pair reading implies it: ||g||_F dominates each), is the `damped normalisation floor` ||g||_F / (||g||_F + eps) >= v0 at v0 = c / (1 + c). The implication is algebra; the reading is the step Lean does not check. The second conjunct is `capture_frame`'s corollary: with it that claim's lower bound (17/25)^2 ||g u||^2 / (||g||_F + eps)^2 on the executed direction's action is at least (17/25)^2 v0^2 ||g u||^2 / ||g||_F^2 for every u. Without ||g||_F > 0 the implication fails (g = 0, eps = 0, where the floor's ratio is 0 in Lean's 0/0 = 0). Nondegenerate instance: g = 1 (1 x 1), eps = 1/2, c = 1 meets every hypothesis and the executed direction's action on u = 1 is positive at every k. Exact real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py).
+    Used by: assumptions.ATTAINED_STEP_MAGNITUDE entails assumptions.NORMALISATION_FLOOR (`calculus.deduplicated` drops the floor beside it at the same use). -/
+def attained_damping_floor_identity : Prop :=
+  (∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c → 0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2) →
+    (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) ↔ c / (1 + c) ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)) ∧
+    (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) → ∀ u : Fin n → ℝ,
+      (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
+        ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2)) ∧
+  ¬ (∀ (m n : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c →
+    c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) → c / (1 + c) ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)) ∧
+  ∀ k : ℕ, let g : Fin 1 → Fin 1 → ℝ := fun _ _ => 1
+    0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2) ∧ 1 * (1 / 2 : ℝ) ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) ∧ 0 < ∑ i, (∑ l, Ops.orthogonalise k (1 / 2) g i l * 1) ^ 2
+
 /-- The executed Muon direction has the stated positive inner-product lower bound.
     Used by: capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents).
     Mentioned, not read, by (generated): capture.certificates. -/
@@ -54,8 +67,8 @@ def momentum_ledger_identity : Prop :=
           (∑ k ∈ Finset.range L', (k : ℝ) * |e k| +
             ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2)) * qmax * dmax
 
-/-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only; the engine's composition also passes through reshape, scale, offset, add and bias ops, which it does not cover.
-    Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``.
+/-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only and no rule reads it: the engine's composition (`onset.invariances`, also through reshape, scale, offset, add and bias ops) is uncredited.
+    Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`), per op only: `onset.invariances` composing them through other ops into ``position_null`` is not credited here.
     Read by (generated): primitives.contract.Contract.invariance, primitives.softmax.Softmax.invariance. -/
 def key_position_null_identity : Prop :=
   (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),

@@ -107,7 +107,8 @@ MUON_OPERATOR_NORM = Claim(
                "the transposed case is the same iterate), and the scalar orbit bound p^k(s) <= 121/100 on [0, 1] "
                "(p(t) = a t + b t^3 + c t^5, the upper half of `spectral_entry_scale`'s orbit bounds) bounds every "
                "eigenvalue d_j = s_j^2. An upper bound only: it does not say the singular values are near 1 (small ones "
-               "come out as Theta(s) times a step-count constant, see `spectral_entry_scale`, `newton_schulz_band`)."),
+               "come out as Theta(s) times a step-count constant, see `spectral_entry_scale`, `newton_schulz_band`). Exact "
+               "real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py)."),
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),

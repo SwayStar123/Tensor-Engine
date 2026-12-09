@@ -5,6 +5,7 @@ and the claims hold for the code torch executes.
     hold numerically for the executed optimizer code (`torch_optim`), CPU float64.
 (b) tests marked ``# needs rule integration`` fail until `tensor_engine/calculus.py` reads its exponents from the
     claims (changing a claim's coefficient must change the transform's output)."""
+import dataclasses
 import itertools
 import math
 from fractions import Fraction
@@ -36,7 +37,7 @@ CALCULUS = AREAS["Calculus"]
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return dataclasses.replace(claim, terms=terms)
 
 
 def _coefs(claim, **overrides):

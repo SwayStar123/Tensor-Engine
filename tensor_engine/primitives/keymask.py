@@ -17,8 +17,9 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
   the read set of key s is its group's selector entry, keys past the last complete group are never selected.
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
-scores, nothing to the selector). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
-causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
+scores, nothing to the selector); where it alone hides a self-contraction's diagonal, x + P^1/2, a lower bound
+whose P is stated (claims.KEYMASK_HIDDEN_DIAGONAL, `hidden_diagonal`, provenance.GRAM_ACROSS_POSITIONS). The visible counts, the keys each query sees
+(claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
 softmax / attend rules read (their ``keys`` / ``queries``, `base.visible_counts`), and what the contraction behind
 the mask sums its backward over when the mask's output is read (the masked entries' score gradient is zero;
 `base.read_pairs`). A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
@@ -33,14 +34,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from .. import provenance, rulelang
+from .. import provenance, rules, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import DENSE, Dim, Graph, Tensor
+from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
-from ..rulelang import DX, G, X, claim, present
+from ..overlap import Role, contracted, gram, positions, producer, through
+from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
                    key_position_count, own_first, visible_counts, same_axes)
@@ -61,6 +63,15 @@ RESELECTION_VALUE_SCALE = Stated(
     "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
     "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
     "including the zero-valued sink.")
+TYPICAL_MASK_COUNTS = Stated(
+    "typical masked counts",
+    "a window's or block causality's counts (claims.KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS) are read at a "
+    "typical query and key: none exceeds them and a constant fraction attains them (later queries, earlier keys); "
+    "an early query or a late key sees or is seen by fewer",
+    consequence=("keymask_visible_counts", "keymask_attending_counts"))
+
+
+HIDDEN = Var("hidden_diagonal")
 
 
 def _selection_readers(scores, readers, roots):
@@ -133,7 +144,11 @@ class Keymask(Primitive):
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
     def own_stated(self, op, assumptions=None):
-        return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
+        if op.attrs["mode"] == "topk":
+            return self.assumes                 # both are about the top-k selection
+        # its maps' law and its input's Gram magnitude (`overlap.gram`) are stated, not derived; counts it read, typical
+        hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op) is not None else ()
+        return hidden + (() if all(op.attrs.get("given", (False, False))) else (TYPICAL_MASK_COUNTS,))
 
     def post_solve_premises(self, op, d, readers):
         if op.attrs["mode"] != "topk":
@@ -248,11 +263,24 @@ class Keymask(Primitive):
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
     # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the
     # visible scores get g, the masked ones 0, and a top-k selector (input 1) gets none through the selection
+    # the forward: x, or below it by the input's Gram where the mask hides a self-contraction's diagonal
     rule_set = rulelang.RuleSet(
-        "keymask", forward=claim("KEYMASK_RESTRICTION", x=X), delta=present("KEYMASK_RESTRICTION", x=DX),
-        backward=(claim("KEYMASK_RESTRICTION", x=G),))
+        "keymask", forward=If(Absent(HIDDEN), claim("KEYMASK_RESTRICTION", x=X),
+                              claim("KEYMASK_HIDDEN_DIAGONAL", x=X, overlap=HIDDEN)),
+        delta=present("KEYMASK_RESTRICTION", x=DX), backward=(claim("KEYMASK_RESTRICTION", x=G),))
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS",       # its builder reads
                                   "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
+
+    @staticmethod
+    def own_position(op: Op) -> bool | None:
+        """Whether every query sees its own position, keys and queries indexing the same positions (None: value
+        dependent, or an empty window)."""
+        mode, count = op.attrs["mode"], op.attrs["count"]
+        if mode == "window":            # k = q is visible: q <= q < q + w for a count w >= 1
+            return True if isinstance(count, Dim) or count >= 1 else None
+        if mode == "blocks":            # k < q // r <= q: never k = q
+            return False
+        return None                     # top-k: the selector decides
 
     def visible_keys(self, op):
         return self.pair_restriction(op)
@@ -405,6 +433,66 @@ class Keymask(Primitive):
         out = builder.g.keymask(scores.tensor, node.name, mode, selector=None if selector is None else selector.tensor,
                                 count=count, block=block)
         return Value(out, list(scores.axes))
+
+
+def _behind(op: Op) -> tuple[Op, tuple[Op, ...]] | None:
+    """The pairwise contraction behind a keymask's scores (`overlap.Role` QUERIES, KEYS) and the keymasks from it to
+    ``op`` (nearest the contraction first), through ops carrying values and positions unchanged (`overlap.through`);
+    None past any other op."""
+    masks, t = [op], through(op.inputs[0])
+    while t.producer is not None and t.producer.kind == Keymask.kind:
+        masks.append(t.producer)
+        t = through(t.producer.inputs[0])
+    pairs = producer(t, Role.QUERIES, Role.KEYS)
+    return None if pairs is None else (pairs[0], tuple(reversed(masks)))
+
+
+def _hiding(op: Op) -> Op | None:
+    """The contraction behind ``op`` where ``op``, block causality, is the one mask on a self-contraction (one tensor at
+    both sides past `overlap.through`, so read coherent whatever the assumptions); None otherwise. A window before it
+    can leave no key visible (k > q - w and k < q // r)."""
+    behind = _behind(op)
+    if behind is None:
+        return None
+    pairs, masks = behind
+    a, b = (through(t) for t in pairs.inputs)
+    return pairs if a is b and masks == (op,) and Keymask.own_position(op) is False else None
+
+
+def _gram(pairs: Op) -> Mono | None:
+    """The exponent of P^1/2 of a self-contraction's operand (`overlap.gram` over the dims `overlap.contracted`)."""
+    dims = contracted(pairs)
+    return None if dims is None else gram(pairs.inputs[0], dims)
+
+
+def hidden_diagonal(op: Op) -> Mono | None:
+    """The exponent of P^1/2 where ``op`` hides a self-contraction's coherent diagonal (`_hiding`;
+    claims.CONTRACT_SELF_DIAGONAL); None where it hides none or the Gram is underived."""
+    pairs = _hiding(op)
+    return None if pairs is None else _gram(pairs)
+
+
+def keeps_input_scale(op: Op, assumptions) -> bool:
+    """Whether the visible scores are derived at the input scores' scale (claims.KEYMASK_RESTRICTION attained), the
+    masks on the chain (`_behind`) provably leaving each row a key (all windows, all block causality, or one top-k):
+    entries alike (neither one tensor past `overlap.through` nor init-coherent, `rules.init_coherent`; unresolved
+    ``assumptions`` fail closed); or windows showing the coherent diagonal (both sides on one source's positions,
+    `overlap.positions`) among a fixed count of keys (a growing count averages it down); or block causality whose
+    first mask read the hidden diagonal (`hidden_diagonal`)."""
+    behind = _behind(op)
+    if behind is None:
+        return False
+    pairs, masks = behind
+    shown = [Keymask.own_position(m) for m in masks]
+    windows, blocks = (all(s is kind for s in shown) for kind in (True, False))
+    if not (windows or blocks or masks == (op,) and op.attrs["mode"] == "topk"):
+        return False
+    a, b = (through(t) for t in pairs.inputs)
+    if not (a is b or assumptions.init_coherent is None or rules.init_coherent(pairs, assumptions)):
+        return True
+    if windows:                         # the coherent entries on k = q
+        return op.attrs["keys"] == ONE and positions(a) is positions(b)
+    return blocks and len(masks) > 1 and hidden_diagonal(masks[0]) is not None
 
 
 def conformance_graph() -> Graph:

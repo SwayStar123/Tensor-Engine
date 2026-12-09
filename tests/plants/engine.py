@@ -13,8 +13,8 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
-                           finite_width, parts, solve, structural)
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
+                           effective_positions, finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
@@ -23,10 +23,11 @@ from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
-from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
+from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset
 from tensor_engine.param_geometry import Share, param_geometry
@@ -37,7 +38,7 @@ from tensor_engine.primitives.depth_read import _whole
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.provenance import broadcast_parameter_means
+from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine import sde
 from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
@@ -132,10 +133,11 @@ def _uncopied_bias():
 
 
 def _two_copies():
-    """A bias over data copies along two growing dims, read out by a random W_out: one sum over (c1, c2)."""
+    """An expand's copies along two growing dims, read out by a random W_out: one sum over (c1, c2)."""
     g = Graph()
     c1, c2, features = g.dim("c1", width=1), g.dim("c2", width=1), g.dim("features")
-    output = g.bias(g.input("x", (c1, c2, features), encoding="dense"), "shifted", dims=(features,))
+    hidden = g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (features,), "W1")
+    output = g.expand(hidden, (c1, c2, features), "shifted", new=(0, 1))
     g.loss(g.linear(output, g.dim("out"), "W_out"))
     return g, output
 
@@ -156,6 +158,28 @@ def _two_contracted():
     s = g.contract(g.input("x", (a, b), encoding="dense"), g.input("y", (a, b), encoding="dense"), (a, b), "s")
     g.loss(s)
     return g, s
+
+
+def routed_group() -> tuple:
+    """tok -> E -> a broadcast group of G members (growing), routed to k = 2 of them by its own router -> a readout;
+    with its grouped use."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8)
+    members, h = g.dim("G", width=1, base_size=8), g.dim("h", base_size=8)
+    e = g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E")
+    y = g.grouped(e, members, (h,), "W_g")
+    scores = g.act(g.linear(e, members, "router"), "sigmoid", "scores")
+    g.loss(g.linear(g.route(scores, y, members, g.dim("top", base_size=2), "routed"),
+                    (g.dim("classes", base_size=8),), "W_out"), CROSS_ENTROPY)
+    return g, y.producer
+
+
+def _unrouted_group():
+    """A broadcast group of G members every gradient reaches: its grouped use."""
+    g = Graph()
+    y = g.grouped(g.input("x", (g.dim("d", base_size=8),), "dense"), g.dim("G", width=1), (g.dim("h"),), "W_g")
+    g.loss(y)
+    return y.producer
 
 
 def _coherent(build, entry):
@@ -187,6 +211,49 @@ def _copy_sums(resolved: bool):
     g = _copy_readout()
     return solve._check_copy_sums(g, solve.resolve_assumptions(g, Assumptions()) if resolved
                                   else Assumptions(init_coherent=()))
+
+
+def _identical_copies(site: str) -> Graph:
+    """Copies along a growing d (an expand's, or a bias's over dense x) averaged over d: identical."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if site == "expand":
+        copies = g.expand(g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1"), (d, f),
+                          "copies", new=(0,))
+    else:
+        copies = g.bias(g.input("x", (d, f), "dense"), "b", dims=(f,))
+    copies.layout = ("batch", ONE, d, f)
+    g.loss(g.linear(g.feature_reduce(copies, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _identical_sums(site: str, **given):
+    """`_check_copy_sums` on `_identical_copies`' resolved assumptions with ``given`` in their place."""
+    g = _identical_copies(site)
+    return solve._check_copy_sums(g, replace(solve.resolve_assumptions(g, Assumptions()), **given))
+
+
+def _lerp_sums(tied: bool):
+    """`_check_copy_sums` given a below-coherent init mean of a lerp factor's copies over n, read by a matrix tied to
+    the one feeding the site (its operand moves with it: a bound) or by its own, which the site does not read
+    (`provenance.separated`: neither the site's value nor its Jacobian moves, so each copy is odd in it)."""
+    g = Graph()
+    n, k = g.dim("n", width=1), g.dim("classes", base_size=8)
+    h = g.linear(g.input("x", (n,), encoding="dense"), (n,), "W")
+    s = g.lerp(h, g.linear(g.act(h, "relu"), (n,), "W_mix"), "skip", "fac")
+    read = g.linear(s, (n,), "W_tied", shared="W") if tied else g.linear(s, (n,), "W_read")
+    g.loss(g.linear(g.act(read, "tanh"), (k,), "W_out"), CROSS_ENTROPY)
+    given = (("skip", BroadcastMean(Mono.of(width=-1))),)
+    return solve._check_copy_sums(g, replace(solve.resolve_assumptions(g, Assumptions()), broadcast_means=given))
+
+
+def _incomparable_span() -> Graph:
+    """W's inputs confined to U's span of rank n (`linear.span_rank`) at P_eff seq: incomparable."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    r, f, o, k = g.dim("r", width=1), g.dim("f", width=2), g.dim("o", width=1), g.dim("classes", base_size=8)
+    y = g.linear(g.linear(g.input("x", (r,), encoding="dense"), (f,), "U"), (o,), "W")
+    g.loss(g.linear(g.act(y, "tanh"), (k,), "W_out"), CROSS_ENTROPY)
+    return g
 
 
 def _averages(resolved: bool):
@@ -373,8 +440,18 @@ SOLVE = {
               lambda: _coherent(_two_contracted, lambda g, y: (y, ("a",))), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
               lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
-    "tensor_engine.solve:_check_copy_sums": Plant(lambda: _copy_sums(False), lambda: _copy_sums(True),
-                                                  raises=DerivationError),
+    "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
+                                                        lambda: _routed_members(_unrouted_group())),
+    "tensor_engine.solve:_check_copy_sums": (
+        Plant(lambda: _copy_sums(False), lambda: _copy_sums(True), raises=CoherentCopySum),
+        Plant(lambda: _identical_sums("expand", init_coherent=()), lambda: _identical_sums("expand"),
+              raises=CoherentCopySum),
+        Plant(lambda: _identical_sums("bias", broadcast_means=(("b", BroadcastMean(Mono.of(width=-1))),)),
+              lambda: _identical_sums("bias"), raises=CoherentCopySum),
+        Plant(lambda: _lerp_sums(True), lambda: _lerp_sums(False), raises=CoherentCopySum)),
+    "tensor_engine.solve:_check_sign_positions": Plant(lambda: derive_for(_incomparable_span(), ADAM),
+                                                       lambda: derive_for(_incomparable_span(), SGD),
+                                                       raises=DerivationError),
     "tensor_engine.solve:_check_averages": Plant(lambda: _averages(False), lambda: _averages(True),
                                                  raises=DerivationError),
     "tensor_engine.solve:_check_solved_streams": (
@@ -532,9 +609,9 @@ def _homogeneity(patched: str | None):
     stream = PRIMITIVES["stream"]
     with pytest.MonkeyPatch.context() as patch:
         if patched == "stale":
-            patch.setattr(stream, "rule_set", replace(stream.rule_set, forward_homogeneity="stale_theorem"))
+            patch.setitem(vars(stream), "rule_set", replace(stream.rule_set, forward_homogeneity="stale_theorem"))
         elif patched == "regime":
-            patch.setattr(stream, "regime_reads", lambda op: ("a read",))
+            patch.setitem(vars(stream), "regime_reads", lambda op: ("a read",))
         return forward_homogeneity_theorem(op)
 
 

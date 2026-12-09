@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from . import provenance
 from .graph import Graph, Op
 from .primitives import of
 from .primitives.base import ANY, FEATURES, LOCAL, PARAM, SCALE, SHIFTS
@@ -111,15 +112,16 @@ def refresh(graph: Graph) -> None:
     parameter does (`solve._delta_terms` gives it no change; elsewhere the op's attained change and its reads of those
     operands count none of their change)."""
     found = contributions(graph)
-    for op in graph.ops:
-        op.attrs.pop("absorbed", None)
-        op.attrs.pop("silent", None)
-        if not _read(op):
-            continue
-        out, nothing = found[op.output.name], _invariant(op, None)
-        absorbed = {t.name: not (found[t.name].keys() & out.keys()) for i, t in enumerate(op.inputs)
-                    if any(s not in out or _ignores(k.part, nothing[i]) for s, k in found[t.name].items())}
-        if absorbed:
-            op.attrs["absorbed"] = absorbed
-        if not out and (absorbed or op.param is not None and op.param.trainable):
-            op.attrs["silent"] = True
+    with provenance.refreshing(graph, ("absorbed", "silent")):
+        for op in graph.ops:
+            op.attrs.pop("absorbed", None)
+            op.attrs.pop("silent", None)
+            if not _read(op):
+                continue
+            out, nothing = found[op.output.name], _invariant(op, None)
+            absorbed = {t.name: not (found[t.name].keys() & out.keys()) for i, t in enumerate(op.inputs)
+                        if any(s not in out or _ignores(k.part, nothing[i]) for s, k in found[t.name].items())}
+            if absorbed:
+                op.attrs["absorbed"] = absorbed
+            if not out and (absorbed or op.param is not None and op.param.trainable):
+                op.attrs["silent"] = True

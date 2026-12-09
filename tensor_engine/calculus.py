@@ -37,8 +37,8 @@ import numpy as np
 from ._scalar import full_rank_rms_width
 from . import certified
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
-                          Stated, Structure)
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
+                          Monotonicity, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -49,7 +49,8 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, ENTRY_FROBENIUS,
                      FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE,
-                     KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, ROTATED_DAMPING,
+                     ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
@@ -249,11 +250,10 @@ class Optimizer:
     def assumptions_for(self, param, geometry: ParamGeometry) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         transform = self.transform_for(param, geometry)
-        kept = self.capture_kept(param, geometry)
         assumptions = transform.assumes
-        if not kept:
+        if not self.capture_kept(param, geometry):
             assumptions = uncertified_capture(assumptions)
-        if transform.needs_attained_step(kept) and self.keeps_damping(param, geometry):
+        if transform.needs_attained_step and self.keeps_damping(param, geometry):
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         degree, damping = self.noise_powers(param, geometry)
         if degree < 0:      # largest at the smallest gradient: only its damping caps it
@@ -672,13 +672,11 @@ class Transform:
         None unless this primitive explicitly certifies it; wrappers must declare their own bound."""
         return None
 
-    def needs_attained_step(self, capture_kept: bool = True) -> bool:
+    @property
+    def needs_attained_step(self) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size
-        is gradient-free, and none of its own assumptions entails it; not ``capture_kept``, its capture is the
-        uncertified one (`uncertified_capture`)."""
-        assumes = self.assumes if capture_kept else uncertified_capture(self.assumes)
-        bounded = self.damping is not None or self.gradient_free_step
-        return bounded and not _entails_attainment(assumes)
+        is gradient-free."""
+        return self.damping is not None or self.gradient_free_step
 
     @classmethod
     def variants(cls) -> tuple:
@@ -860,10 +858,6 @@ class Transform:
             raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
 
-def _entails_attainment(assumptions) -> bool:
-    return any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions)
-
-
 def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tuple) -> tuple:
     """``assumptions`` plus the flat step's counted-rank premise, unless ``rank_source``
     (the assumptions of the part whose rank the step has) already premises that rank or the step is a fixed multiple
@@ -877,16 +871,20 @@ def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tup
     return (*assumptions, premise)
 
 
-def reduced(assumptions) -> tuple:
-    """``assumptions`` without repeats and without those another of them entails (`Stated.entails`)."""
+def deduplicated(assumptions) -> tuple[Deduplicated, ...]:
+    """Each of ``assumptions`` (one use) another of them implies (`Stated.deduplicates`), with that parent and its
+    claim. One step only: a parent itself implied there (a chain or cycle, which no registered claim forms) is refused."""
     unique = tuple(dict.fromkeys(assumptions))
-    entailed = {e for s in unique for e in s.entails}
-    return tuple(s for s in unique if s not in entailed)
+    found = tuple(Deduplicated(child, parent, parent.entailment(child)) for child in unique for parent in unique
+                  if parent is not child and parent.deduplicates(child))
+    if chained := sorted({r.parent.name for r in found} & {r.child.name for r in found}):
+        raise ValueError(f"entailments chain through {chained} at one use: deduplicated drops one step only")
+    return found
 
 
 def uncertified_capture(assumptions) -> tuple:
     """``assumptions`` of a step the certified capture does not describe: the uncertified capture in its place."""
-    return reduced(UNCERTIFIED_INPUT_CAPTURE if s is ORTHOGONAL_INPUT_CAPTURE else s for s in assumptions)
+    return tuple(dict.fromkeys(UNCERTIFIED_INPUT_CAPTURE if s is ORTHOGONAL_INPUT_CAPTURE else s for s in assumptions))
 
 
 def _inner(name: str) -> property:
@@ -978,7 +976,8 @@ class Wrapper(Transform):
 
     @property
     def assumes(self):
-        return reduced(with_rank_premise(self, self.inner.assumes + tuple(self.own_assumptions), self.inner.assumes))
+        return tuple(dict.fromkeys(with_rank_premise(self, self.inner.assumes + tuple(self.own_assumptions),
+                                                     self.inner.assumes)))
 
     @property
     def keeps_row_space(self):
@@ -996,14 +995,10 @@ class Wrapper(Transform):
         # a weight-relative scale vanishes with RMS(W), but a step from a zero init is undetermined (`_weight_scale`)
         return self.scalar_multiple and self.inner.keeps_sign
 
-    def needs_attained_step(self, capture_kept=True):
-        """The inner's need, or a gradient-free size the wrapper imposes (a normalisation) that the inner's assumptions
-        do not cover, discharged only by its own assumptions (an inner's entailing assumption is about the inner's
-        step: a graft part's covers that part only)."""
-        inner = self.inner.assumes if capture_kept else uncertified_capture(self.inner.assumes)
-        imposed = self.gradient_free_step and not _entails_attainment(inner)
-        return ((self.inner.needs_attained_step(capture_kept) or imposed)
-                and not _entails_attainment(self.own_assumptions))
+    @property
+    def needs_attained_step(self):
+        """The inner's need, or a gradient-free size the wrapper imposes (a normalisation)."""
+        return self.inner.needs_attained_step or self.gradient_free_step
 
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
@@ -1307,6 +1302,12 @@ SIGN_MONOTONICITY = Monotonicity(True, Stated(
     "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
     "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
     "<Sign(A) - Sign(B), A - B> >= 0."))
+NONZERO_SIGN_ARGUMENTS = Stated(
+    "sign arguments nonzero",
+    "a sign step (sign descent, Lion) reads its entries as +-1 (claims.SIGN_STEP): a constant fraction of its "
+    "argument's entries (Lion's b1 m + (1 - b1) g) is nonzero at every step; a coordinate with a structurally zero "
+    "gradient steps by 0, and where most do the step's RMS falls below N^0",
+    consequence=("sign_step",))
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1447,7 +1448,7 @@ class Elementwise(Transform):
 
     @property
     def assumes(self):
-        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + (() if self.damped else (NONZERO_SIGN_ARGUMENTS,))
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
         return assumptions
@@ -1648,7 +1649,8 @@ FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
-    "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
+    "in part (the upper half for any spectrum, `muon_rank_cap` (1); the lower half under the saturated branch's "
+    "hypothesis); nothing is "
     "proved for calculus.Rotated.",
     consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band",
                  "spectral_entry_scale"),
@@ -1658,14 +1660,14 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
     "(claims.FLAT_SINGULAR_VALUE), which Shampoo maps (s -> s^p, p != 0); a decaying gradient spectrum breaks it like "
     "Muon's flat spectrum.",
-    consequence=("flat_singular_value",), gradient_rank=True)
+    consequence=("flat_singular_value", "spectral_entry_scale"), gradient_rank=True)
 SPECTRUM_SIZED_EPS = Stated(
     "spectrum_sized_eps",
     "A step mapping every undamped singular value to one (two-sided SOAP, U diag(s / (s + eps)) V^T; Shampoo at "
     "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
     "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
     "which singular values it damps (tests/test_soap_premises.py).",
-    consequence=("flat_singular_value",))
+    consequence=("flat_singular_value", "spectral_entry_scale"))
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
@@ -2253,10 +2255,10 @@ UNCERTIFIED_INPUT_CAPTURE = Stated(
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes kappa_in = Theta(1) (`uncertified input capture`) for the executed "
-    "damped Newton-Schulz update; kappa_in ~ n^-z corrects it by +z/2. Its derived value carries the damping "
-    "(`damped normalisation floor`), so it includes `attained step magnitude`. Each parameter's own-input, "
-    "population, persistence and depth obligations are derived or stated in `Derivation.capture` (`capture.py`).",
-    entails=(ATTAINED_STEP_MAGNITUDE, UNCERTIFIED_INPUT_CAPTURE))
+    "damped Newton-Schulz update; kappa_in ~ n^-z corrects it by +z/2. kappa_in is scale-free: its derived value "
+    "carries the damping only through `damped normalisation floor`, a premise of the obligations, so it does not imply "
+    "`attained step magnitude`, which is stated beside it. Each parameter's own-input, population, persistence and "
+    "depth obligations are derived or stated in `Derivation.capture` (`capture.py`).")
 
 ORTHOGONAL_MOMENTUM = 0.95      # Muon's fixed Nesterov momentum
 
@@ -3113,10 +3115,10 @@ class Grafted(Transform):
         """The direction's rows times ||Q1||_F / ||Q2||_F: fixed where both parts' rows are (Q1's norm is then fixed)."""
         return self.direction.unit_rows(geometry) and self.norm.unit_rows(geometry)
 
-    def needs_attained_step(self, capture_kept=True):
-        """Either part's: the norm sizes the step (its own shape is not executed: its capture is uncertified), the
-        direction shapes it."""
-        return self.norm.needs_attained_step(False) or self.direction.needs_attained_step(capture_kept)
+    @property
+    def needs_attained_step(self):
+        """Either part's: the norm sizes the step, the direction shapes it."""
+        return self.norm.needs_attained_step or self.direction.needs_attained_step
 
     @property
     def executable(self):
@@ -3145,7 +3147,8 @@ class Grafted(Transform):
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
         epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
-        return reduced(with_rank_premise(self, norm + self.direction.assumes + shared, self.direction.assumes))
+        return tuple(dict.fromkeys(with_rank_premise(self, norm + self.direction.assumes + shared,
+                                                     self.direction.assumes)))
 
     @property
     def structure(self):

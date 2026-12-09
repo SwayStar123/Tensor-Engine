@@ -29,6 +29,40 @@ CAPTURE_FRAME = Claim(
 """,
 )
 
+_F = "Real.sqrt (∑ i, ∑ l, g i l ^ 2)"
+
+ATTAINED_DAMPING_FLOOR = Claim(
+    name="attained_damping_floor",
+    used_by=("assumptions.ATTAINED_STEP_MAGNITUDE entails assumptions.NORMALISATION_FLOOR (`calculus.deduplicated` "
+             "drops the floor beside it at the same use)"),
+    statement=("For the matrix g that the executed Muon direction `Ops.orthogonalise k eps g` normalises (eps >= 0, "
+               "as `EngineOptimizer` requires; g is the filtered buffer, the floor's Y): with ||g||_F > 0 (an attained "
+               "step is nonzero), `attained step magnitude`'s damping clause read at Muon's Frobenius damping, c eps <= "
+               "||g||_F for a share c > 0 (any entry, column or singular-pair reading implies it: ||g||_F dominates "
+               "each), is the `damped normalisation floor` ||g||_F / (||g||_F + eps) >= v0 at v0 = c / (1 + c). The "
+               "implication is algebra; the reading is the step Lean does not check. The second conjunct is "
+               "`capture_frame`'s corollary: with it that claim's lower bound "
+               "(17/25)^2 ||g u||^2 / (||g||_F + eps)^2 on the executed direction's action is at least (17/25)^2 v0^2 "
+               "||g u||^2 / ||g||_F^2 for every u. Without ||g||_F > 0 the implication fails (g = 0, eps = 0, where the "
+               "floor's ratio is 0 in Lean's 0/0 = 0). "
+               "Nondegenerate instance: g = 1 (1 x 1), eps = 1/2, c = 1 meets every hypothesis and the executed "
+               "direction's action on u = 1 is positive at every k. Exact real arithmetic: the float execution matches "
+               "it to rounding only (tests/test_lean_differential_updates.py)."),
+    terms=(),
+    entails=(("attained step magnitude", "damped normalisation floor"),),
+    lean_identity=f"""
+(∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c → 0 < {_F} →
+  (c * eps ≤ {_F} ↔ c / (1 + c) ≤ {_F} / ({_F} + eps)) ∧
+  (c * eps ≤ {_F} → ∀ u : Fin n → ℝ,
+    (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
+      ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2)) ∧
+¬ (∀ (m n : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c →
+  c * eps ≤ {_F} → c / (1 + c) ≤ {_F} / ({_F} + eps)) ∧
+∀ k : ℕ, let g : Fin 1 → Fin 1 → ℝ := fun _ _ => 1
+  0 < {_F} ∧ 1 * (1 / 2 : ℝ) ≤ {_F} ∧ 0 < ∑ i, (∑ l, Ops.orthogonalise k (1 / 2) g i l * 1) ^ 2
+""",
+)
+
 CAPTURE_DESCENT = Claim(
     name="capture_descent",
     bounds=Bounds.LOWER,
@@ -119,7 +153,8 @@ KEY_POSITION_NULL = Claim(
     bounds=Bounds.EXACT,
     used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
              "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
-             "operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``"),
+             "operand: `contract_key_shift`), per op only: `onset.invariances` composing them through other ops into "
+             "``position_null`` is not credited here"),
     statement=("Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and "
                "`Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a "
                "row-constant score shift (`contract_key_shift`). End to end "
@@ -127,8 +162,8 @@ KEY_POSITION_NULL = Claim(
                "summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - "
                "sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not "
                "Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every "
-               "position. That chain is linear -> contract -> softmax only; the engine's composition "
-               "also passes through reshape, scale, offset, add and bias ops, which it does not cover."),
+               "position. That chain is linear -> contract -> softmax only and no rule reads it: the engine's composition "
+               "(`onset.invariances`, also through reshape, scale, offset, add and bias ops) is uncredited."),
     terms=(),
     facts={"causal_softmax_shift_invariant": _CAUSAL_SHIFT, "softmax_shift_invariant": _SHIFT,
            "contract_key_shift": _CONTRACT_SHIFT,
@@ -169,6 +204,7 @@ TIED_COHERENCE = Claim(
 
 CLAIMS: tuple[Claim, ...] = (
     CAPTURE_FRAME,
+    ATTAINED_DAMPING_FLOOR,
     CAPTURE_DESCENT,
     LINEAR_MEAN_DECOMPOSITION,
     LEDGER_BOUND,

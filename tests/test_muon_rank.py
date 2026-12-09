@@ -49,7 +49,7 @@ from . import slope_null
 from . import bands
 from .known_misses import listed
 from .slope_null import SETS, Mean, log_slope
-from .tp_checks import GAIN, linear_cubic, linear_quintic
+from .tp_checks import GAIN, linear_cubic, linear_quintic, polar_edge
 from .tp_models import dense_tanh_mlp
 
 D = torch.float64
@@ -615,3 +615,12 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
     growing = Chain(Orthogonal(rank=rank), "muon", memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE))
     with pytest.raises(ValueError, match="first-moment clock D contradicts fixed memory"):
         parameterize(derive_for(graph, growing), growing, training=TrainingScale())
+
+
+def test_polar_edge_is_where_the_shipped_spectrum_status_turns_polar():
+    """`tp_checks.polar_edge`, which `limit_polar` places draws against, splits `spectrum_status(...).polar_like` on
+    a spectrum whose other value (near 1) is polar: a hair above the edge polar, a hair below not."""
+    def polar(s):
+        return spectrum_status([s, math.sqrt(1 - s * s)]).polar_like
+    edge = polar_edge()
+    assert polar(edge * (1 + 1e-9)) and not polar(edge * (1 - 1e-9))

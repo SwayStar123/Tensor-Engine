@@ -141,9 +141,10 @@ RESIDUAL_DEPTH_BOUND = Claim(
                "pairwise-uncorrelated mean-zero branches, slo^2 <= E[b_l^2] <= shi^2, x0 fixed: x0^2 + L^(1 - 2 alpha) "
                "c^2 slo^2 <= E[out^2] <= x0^2 + L^(1 - 2 alpha) c^2 shi^2; so for alpha >= 1/2 it is <= x0^2 + c^2 "
                "shi^2 at every L, and for alpha < 1/2, c slo != 0 it exceeds every M from some L0 on. Reading: the "
-               "constraint's gap factor + depth/2 + branch - stream <= 0, two-sided with slo, shi = Theta(N^branch) "
-               "(the template's one scale). The branches' premise is `roles.mean_zero_writes`, else stated (`writes "
-               "mean zero over depth`, `per-layer buffers differ`)."),
+               "gap factor + depth/2 + branch - stream <= 0, two-sided for the band slo, shi = Theta(N^branch): the "
+               "branch's scale exponent, a Theta reading like every exponent, not a further premise. The branches' "
+               "premise is `roles.mean_zero_writes`, else stated (`writes mean zero over depth`, `per-layer buffers "
+               "differ`, `depth-tied blocks`)."),
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)), ("stream", F(-1))),),
     lean_identity="""
 (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

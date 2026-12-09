@@ -8,7 +8,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..assumptions import SYMMETRIC_ACT_INPUT
+from ..assumptions import SYMMETRIC_ACT_INPUT, Assumptions
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -184,6 +184,22 @@ def _names_operands(op: Op, role: str) -> bool:
     return all(m is None or m[1] in names for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])))
 
 
+def _by_reading() -> dict[tuple, list[tuple[Key, tuple[str, str]]]]:
+    """`attains_table`'s entries by (op kind, direction, source, index)."""
+    rows: dict[tuple, list[tuple[Key, tuple[str, str]]]] = {}
+    for key, value in attains_table().items():
+        rows.setdefault(key[:4], []).append((Key(*key), value))
+    return rows
+
+
+def _entries(table: dict, name: str, indices: tuple[int, ...], op: Op, direction: str) -> dict[int, list]:
+    """By term index of a reading of ``name`` at op, ``table``'s entries naming it."""
+    prefix = role_prefix(op)
+    return {i: [(key, value) for key, value in table.get((op.kind, direction, name, i), ())
+                if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
+            for i in indices}
+
+
 class Unattained:
     """Where a graph's claim readings are not attained. A claim with `Claim.unattained`: where the op says so
     (`Primitive.unattained_inputs`). An UPPER claim (`Claim.bounds`): at each term whose ATTAINS entries at the op (its
@@ -193,19 +209,16 @@ class Unattained:
 
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
-        self.rows: dict[tuple, list[tuple[Key, tuple[str, str]]]] = {}     # by (op kind, direction, source, index)
-        for key, value in attains_table().items():
-            self.rows.setdefault(key[:4], []).append((Key(*key), value))
+        self.rows = provenance.once_in_scope("attains_table", None, None, _by_reading, False)
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
         with `Claim.unattained`); a reading no term of which has an entry raises."""
         if claim.bounds is not Bounds.UPPER or claim.unattained or not claim.terms or requirement_read():
             return frozenset()          # no term read, or a requirement's: it reaches no result
-        prefix = role_prefix(op)
-        rows = {i: [(key, value) for key, value in self.rows.get((op.kind, direction, claim.name, i), ())
-                    if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
-                for i in claim.term_indices or range(len(claim.terms))}
+        indices = claim.term_indices or tuple(range(len(claim.terms)))
+        rows = provenance.once_in_scope("attains", (id(op), direction, claim.name, indices), op,
+                                         lambda: _entries(self.rows, claim.name, indices, op, direction))
         if not any(rows.values()):
             raise DerivationError(f"{op.output.name}: {op.kind}'s {direction} rule reads {claim.name}, an upper bound "
                                   "with no positivity.ATTAINS entry there")
@@ -242,11 +255,13 @@ class Unattained:
 
 class InitStructure:
     """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``, ``zeros``: the parameters zero at
-    init and each tensor's exact-zero flag there (`onset.zero_at_init`)."""
+    init and each tensor's exact-zero flag there (`onset.zero_at_init`); ``assumptions``: the derivation's (a
+    predicate reading an unresolved one fails closed)."""
 
-    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool]):
+    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool], assumptions: Assumptions):
         self.graph = graph
         self.zero, self.zeros = zero, zeros
+        self.assumptions = assumptions
         self.parity = provenance.init_provenance(graph).parity
         users: dict[str, list[Op]] = {}
         for o in graph.ops:

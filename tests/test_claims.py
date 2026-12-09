@@ -18,7 +18,7 @@ import pytest
 import tensor_engine
 from tensor_engine import Mono, claim_readers, claims, rules
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
@@ -324,9 +324,8 @@ def test_rules_take_their_coefficients_from_the_claims(monkeypatch):
     """Changing a claim changes the engine: the rules hold no copies of the coefficients."""
     n = Mono.of(width=1)
     assert rules.init_gain(n) == n / 2
-    changed = SUM_OF_MEAN_PLUS_NOISE.__class__(**{**SUM_OF_MEAN_PLUS_NOISE.__dict__,
-                                                  "terms": ((("size", Fraction(1)), ("mean", Fraction(1))),
-                                                            (("size", Fraction(1, 3)), ("noise", Fraction(1))))})
+    changed = replace(SUM_OF_MEAN_PLUS_NOISE, terms=((("size", Fraction(1)), ("mean", Fraction(1))),
+                                                     (("size", Fraction(1, 3)), ("noise", Fraction(1)))))
     patch_claim(monkeypatch, rules, "SUM_OF_MEAN_PLUS_NOISE", changed)
     assert rules.init_gain(n) == n / 3
 
@@ -338,9 +337,8 @@ def test_claim_exponents_match_the_rules():
 
 
 def test_equal_claims_restrict_to_their_own_regime_entails_and_terms():
-    inner = Stated("inner", "an included assumption")
-    first, second = (replace(LINEAR_INIT_FORWARD, regime=Stated("regime", "same statement", entails=entails))
-                     for entails in ((), (inner,)))
+    first, second = (replace(LINEAR_INIT_FORWARD, regime=replace(ATTAINED_STEP_MAGNITUDE, entails=entails))
+                     for entails in ((), ATTAINED_STEP_MAGNITUDE.entails))
     assert first == second and first.regime.entails != second.regime.entails
     for claim in (first, second):
         assert claim.restricted((0,)).regime.entails == claim.regime.entails
@@ -351,7 +349,7 @@ def test_equal_claims_restrict_to_their_own_regime_entails_and_terms():
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 def _op(graph, kind):
