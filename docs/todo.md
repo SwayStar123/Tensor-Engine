@@ -38,13 +38,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
   (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
   mlp and lookup_mlp). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads unknowns,
-  `reads` checked against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split
-  forward reads, `M`/`T` variables, unit tensors, copy deviations, desideratum coverage); duals that avoid decided
-  rows where an undecided bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup
-  input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union
-  pieces; the replay lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the
-  same emitter (per-coefficient attribution by `closure`, each row replayed from its call). →
-  `research/derivation_certificates.md`
+  deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked against the
+  rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads, `M`/`T`
+  variables, unit tensors, copy deviations, desideratum coverage); duals that avoid decided rows where an undecided
+  bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup input, update attained:
+  the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay lemma
+  beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
+  (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs

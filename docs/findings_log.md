@@ -9,8 +9,9 @@ An op line now binds the tensors its rules read past its inputs (`reads=`, `rule
 ranked input's ranking tensor), and the core's operand list is the inputs then those. `reads` is a new trusted Python
 analysis: a wrong tensor there (one not produced, read at `1` with no change) drops rows from both the listed and the
 rebuilt sets (statement review). The checker now matches attend's recipe calls; the what-if blocker on
-attention_block, transformer, deep_transformer and gpt moves to norm's delta rule, whose `saturate` compares an
-unknown. Strict coverage 0 of 355; what-ifs mlp 6, lookup_mlp 3, the rest 0.
+attention_block, transformer and gpt moves to norm's delta rule, whose `saturate` compares an unknown, and on
+deep_transformer to a shared delta call whose parameter `mu` is not its variable. Strict coverage 0 of 355; what-ifs
+mlp 6, lookup_mlp 3, the rest 0.
 
 ## 2026-12-09 — The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp
 
