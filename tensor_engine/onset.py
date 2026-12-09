@@ -1147,7 +1147,10 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
             derivation.evaluated_factors, reading, optimizer)
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
-    out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
+    try:
+        out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
+    except (InvalidState, NoLimit, ScaleTooComplex):   # the interval read has no finite state: read Cor 3b (N3)
+        out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True, interval=False)
     alignment = TRAINED_ALIGNMENT
     try:
         unaligned = _recurrence(derivation, optimizer, damping, start, peak, aligned=False)
@@ -1201,17 +1204,18 @@ def normaliser_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     return found
 
 
-def _falls_read(x0: Scale | None, change: Scale | None) -> Stated | None:
-    """What the interval read of an input a backward rule falls in rests on at a state whose accumulated change is
-    ``change``: nothing where there is none or it is strictly below the init order ``x0`` on every ray (P448 Cor 3b
-    (N1)); `NORMALISER_ATTAINED` where the input is exactly zero at init; `NORMALISER_INPUT` otherwise."""
+def _falls_read(x0: Scale | None, change: Scale | None, interval: bool) -> Stated | None:
+    """What the read of an input a backward rule falls in rests on at a state whose accumulated change is ``change``:
+    nothing where there is none or it is strictly below the init order ``x0`` on every ray (P448 Cor 3b (N1));
+    `NORMALISER_ATTAINED` where the input is exactly zero at init or read at its upper order alone (not
+    ``interval``); `NORMALISER_INPUT` otherwise."""
     if change is None:
         return None
     if x0 is None:
         return NORMALISER_ATTAINED
     if not is_envelope(x0) and not is_envelope(change) and change.strictly_below(x0):
         return None
-    return NORMALISER_INPUT
+    return NORMALISER_INPUT if interval else NORMALISER_ATTAINED
 
 
 def lower_forward(derivation) -> dict[str, Scale]:
@@ -1222,7 +1226,7 @@ def lower_forward(derivation) -> dict[str, Scale]:
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
-                aligned: bool) -> Orders:
+                aligned: bool, interval: bool = True) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
     init-scale coherence (the alignment training builds never built). A gradient-linear step's lr is sized at the
     larger of its ``peak`` and its training-scale gradient (under `GradientScale.INIT` the over-step that hides is
@@ -1235,7 +1239,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
     stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
     on = onset(graph, zero, strict=False, stepping=stepping)
-    low = lower_forward(derivation) if aligned else None
+    # ``interval`` false: each falling input read at its upper order alone (`_falls_read`'s `NORMALISER_ATTAINED`)
+    init = lower_forward(derivation) if aligned else None
+    low = (init if interval else {}) if aligned else None
     fell: set[str] | None = set() if aligned else None
     scales = derivation.scales
     read, shares, change, tensor_grad, training = start()
@@ -1294,7 +1300,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                                               forward_at=None if plain and early == grown else forward_at, low=low,
                                               fell=fell)
         for t in fell or ():
-            rests = _falls_read(low.get(t), out.delta[-1].get(t) if out.delta else None)
+            rests = _falls_read(init.get(t), out.delta[-1].get(t) if out.delta else None, interval)
             if rests is not None and t not in out.normaliser_inputs:
                 out.normaliser_inputs[t] = rests
                 out.stated = tuple(dict.fromkeys((*out.stated, rests)))

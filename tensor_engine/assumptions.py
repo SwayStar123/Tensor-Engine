@@ -879,9 +879,10 @@ NORMALISER_INPUT = Stated(
 
 NORMALISER_ATTAINED = Stated(
     "normaliser input attained",
-    "a backward rule falls in an input exactly zero at init that training has changed: nothing bounds that input "
-    "below, so the interval recurrence reads it at its change's upper order, an upper bound on the gradient only if "
-    "the change is attained at that order (`onset.Orders.normaliser_inputs`)")
+    "a backward rule falls in an input training has changed that nothing bounds below (exactly zero at init, or the "
+    "interval read through its init order reaches no finite state, as through a depth stack's normalised keys): the "
+    "recurrence reads it at its upper order, an upper bound on the gradient only if the change is attained at that "
+    "order (P448 Cor 3b (N3), `onset.Orders.normaliser_inputs`)")
 
 # decided, never stated (`Derivation.decided`): the steps before a peak-sized step is attained (`solve._peak_onset`)
 PEAK_STEP_ONSET = Stated(

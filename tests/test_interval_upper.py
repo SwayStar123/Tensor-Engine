@@ -16,13 +16,14 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import NORMALISER_INPUT
+from tensor_engine import onset as onset_module
+from tensor_engine.assumptions import NORMALISER_ATTAINED, NORMALISER_INPUT
 from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.onset import _step_order, onset, orders, peak_gradients, zero_params
+from tensor_engine.onset import _step_order, normaliser_params, onset, orders, peak_gradients, zero_params
 from tensor_engine.rules import ParamScales
-from tensor_engine.solve import evaluate
+from tensor_engine.solve import InvalidState, evaluate
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _mean, _objective, mean_loss
@@ -137,6 +138,23 @@ def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient():
     (first, second) = _slopes(_gradients_of_m(e, 2, 0.01, gain_lr=8.0))   # Model C's eta_V n^1/2 at unit eta_V
     assert first.narrow().within(0) and second.value > 0.4             # the truth: n^0, then n^1/2
     assert second.value <= width(peak_gradients(e, SGD)["M"]) + second.band
+
+
+def test_an_interval_read_with_no_finite_state_reads_the_upper_order_and_states_it(monkeypatch):
+    """Where the corners reach no finite state (Kimi K3's depth stack: its keys' norm through each source's init
+    order), the recurrence reads each falling input at its upper order and states `NORMALISER_ATTAINED` (Cor 3b (N3))
+    on the parameters upstream, rather than refusing; planted here by refusing every state read with a lower bound."""
+    real = onset_module.state
+
+    def refusing(*args, low=None, **kwargs):
+        if low:
+            raise InvalidState("planted: no finite interval state")
+        return real(*args, low=low, **kwargs)
+    monkeypatch.setattr(onset_module, "state", refusing)
+    e = model_c(gain=True)
+    run = orders(e, SGD)
+    assert set(run.normaliser_inputs.values()) == {NORMALISER_ATTAINED}
+    assert NORMALISER_ATTAINED in normaliser_params(e, SGD)["M"]
 
 
 def test_a_momentum_step_reads_the_largest_gradient_so_far():
