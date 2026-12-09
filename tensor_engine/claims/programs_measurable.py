@@ -142,7 +142,7 @@ NETSOR_MEASURABLE_RANK_STABILITY = Claim(
     name="netsor_measurable_rank_stability",
     used_by=("No rule reads it: TP3's rank stability (`thm:rankstabilitymain` [PS:129-130]) and zero stability "
              "(`lemma:zerofunStability` [P:2395], via `netsor_measurable_master_rate`) for the Borel polynomially "
-             "bounded φ of `netsor_measurable_master_rate`, beyond the pseudo-Lipschitz φ and continuous y, f_i of "
+             "bounded φ of `netsor_measurable_master_rate` on NETSOR⊤, beyond the pseudo-Lipschitz φ and continuous y, f_i of "
              "`netsor_rank_stability_general`"),
     statement=("For the program of `netsor_measurable_master_rate` (NETSOR⊤, any transposes, φ_k Borel and "
                "polynomially bounded, no nondegeneracy), let f be any function of the G-row with f = 0 μ_K-a.e. "
@@ -179,14 +179,16 @@ _GRAM_STAR = ("LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l =>\n"
 
 NETSOR_MEASURABLE_GRAM_RANK_STABILITY = Claim(
     name="netsor_measurable_gram_rank_stability",
-    used_by=("No rule reads it: TP3's `lemma:rankStability` (1) [P:2361-2391] (kernel, image and rank of the "
-             "empirical Gram matrix) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`"),
+    used_by=("No rule reads it: TP3's `lemma:rankStability` (1) [P:2361-2391] (the kernel of the empirical Gram "
+             "matrix; image and rank follow) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`"),
     statement=("For the program of `netsor_measurable_master_rate` and Borel polynomially bounded ψ_1..ψ_l of the "
                "G-row, let K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ and K* = E_μ_K ψψᵀ. (1) For every s there is C < ∞ with "
                "P(ker K_n ≠ ker K*) ≤ C/nˢ for every n ≥ 1. (2) Under any coupling of the widths, a.s. "
                "ker K_n = ker K* for all large n. Equal kernels give equal ranks and, K_n and K* being symmetric, "
-               "equal images; TP3's part (2) (ψ_i = Σ_j F_ij ψ_j at every row) is "
-               "`netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j. Proof (P446 Thm 2.1(3)): "
+               "equal images (by linear algebra, not in Lean); TP3's part (2) (ψ_i = Σ_j F_ij ψ_j at every row) "
+               "follows from `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j, as K*_i = Σ_j F_ij K*_j "
+               "gives E(ψ_i − Σ_j F_ij ψ_j)² = 0 (not in Lean). P446 Thm 2.1(3) also covers non-polynomially "
+               "bounded Borel ψ by truncation; Lean has TP3's polynomially bounded class only. Proof (P446 Thm 2.1(3)): "
                "ker K* ⊆ ker K_n off the event of "
                "`netsor_measurable_rank_stability` (1) for f = Σ_a (v_aᵀψ)², v_a a basis of ker K* "
                "(E(vᵀψ)² = vᵀK*v = 0); ker K_n ⊆ ker K* once K_n is entrywise close to K*, which is positive "

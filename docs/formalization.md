@@ -1105,7 +1105,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   balanced summable and ratio schedules.
 - **G4 (L), closed for square programs** `netsor_rank_stability_general`: every executed row is a limit row
   (`DegMomentFree`), so rank and zero stability hold exactly at every n for continuous y, y^i of the G-var row
-  (discontinuous: G5; moment-reading H-vars of ⁺ programs not covered). `netsor_asrankstab_bridge`:
+  (Borel y on NETSOR⊤: `netsor_measurable_rank_stability`, `netsor_measurable_gram_rank_stability`; moment-reading
+  H-vars of ⁺ programs: G5). `netsor_asrankstab_bridge`:
   TP3's `assm:asRankStab` ⇒ `RankStableG` (any coupling), ⇒ `RankStableI SummableRate` (product coupling: the
   zero-pivot events are independent, second Borel–Cantelli); TP1/TP2's conditional form ⇒ `RankStableI SummableRate`
   (product coupling, induction over the uses). The VarDim bridge (TP1/TP2's form to `cdc_plus_master_commensurate`'s
@@ -1119,7 +1120,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   - **P446 (refereed, on paper)**: Borel φ with moment feedback, any transposes. Rate n⁻ˢ for every test under
     L¹ parameter control on the composed row map and θ-continuous exact relations at zero pivots (Thm 1.1B; constant
     c* and parameter-free Borel tests: Cor 1.1A), TP3's modes (Thm 1.4), VarDim on balanced boxes with continuous
-    θ*(ρ) and a.s. on summable schedules (Thms 3.1–3.2), a rank-free degree-1 form (Thm 4.2); counterexamples for each
+    θ*(ρ) and a.s. on summable schedules (Thms 3.1–3.2), VarDim box zero / Gram stability (Thm 2.3), ⁺ rank
+    stability (Thm 2.4), a rank-free degree-1 form (Thm 4.2); counterexamples for each
     kept hypothesis (C1–C7, G4). Open: necessity with zero pivots and transposes, rank-free degree > 1, feedback with
     transposes on unbalanced widths. In Lean: moment-free zero, rank and Gram stability (square).
   - **G5a** Borel moment-free classes, discontinuous included: proved in Lean. `netsor_measurable_master_rate` (P76

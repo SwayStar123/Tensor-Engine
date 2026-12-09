@@ -186,7 +186,9 @@ private lemma gram_ker_eq_of_close {l : ℕ} {A : Matrix (Fin l) (Fin l) ℝ} (h
     have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ : Fin l => (1 : ℝ)) (fun p => |v p|)
     have h1 : (∑ p : Fin l, (1 : ℝ) * |v p|) = ∑ p : Fin l, |v p| := by simp
     have h2 : (∑ _ : Fin l, (1 : ℝ) ^ 2) = (l : ℝ) := by simp
-    have h3 : (∑ p : Fin l, |v p| ^ 2) = v ⬝ᵥ v := by simp only [sq_abs, dotProduct, sq]
+    have h3 : (∑ p : Fin l, |v p| ^ 2) = v ⬝ᵥ v := by
+      rw [dotProduct]
+      exact Finset.sum_congr rfl fun p _ => by rw [sq_abs, sq]
     rw [h1, h2, h3] at h
     exact h
   have hv_nonneg : 0 ≤ v ⬝ᵥ v := Finset.sum_nonneg fun p _ => mul_self_nonneg (v p)

@@ -34,8 +34,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     or in a backward pass is open maths; both orientations together may follow from Fang–Su–Wang–Wang
     (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
-  - G5 (TP3 modes, TP3 VarDim): P446's refereed Borel-feedback theorems (Thm 1.1B, modes 1.4, VarDim box 3.1–3.2,
-    `formalization.md` G5) into Lean; the VarDim box zero / Gram stability (P446 Thm 2.3) into Lean.
+  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): P446's refereed Borel-feedback theorems (Thm 1.1B, modes 1.4,
+    VarDim box 3.1–3.2, ⁺ rank stability 2.4, `formalization.md` G5) into Lean; the VarDim box zero / Gram stability
+    (P446 Thm 2.3) into Lean.
   - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
     without summable w⁻ˢ.
