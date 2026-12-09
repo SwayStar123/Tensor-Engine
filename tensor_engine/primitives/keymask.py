@@ -122,6 +122,9 @@ class Keymask(Primitive):
     def kinked(self, op):
         return op.attrs["mode"] == "topk"       # the selection jumps where two selector scores cross
 
+    def dead_entries(self, op):
+        return op.attrs["mode"] == "topk"       # an unselected key passes no gradient
+
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 

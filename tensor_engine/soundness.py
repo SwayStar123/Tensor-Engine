@@ -650,17 +650,18 @@ def _input_grads(site: Site, xs, cotangent):
 
 def check_dead_entries(site: Site):
     """`Primitive.dead_entries` (default: none): at one random output gradient no nonzero input entry's executed
-    gradient is exactly 0 at the recorded inputs and nonzero once they move, or the reverse."""
+    gradient is exactly 0 at the recorded inputs and nonzero once that input alone moves, or the reverse."""
     if of(site.op).dead_entries(site.op):
         return None
     g = torch.Generator().manual_seed(19)
     cotangent = noise_like(site.run(), g)
-    moved_xs = other_point(site, g)
-    pairs = [(xs, _input_grads(site, xs, cotangent)) for xs in (site.xs, moved_xs)]
-    if any(grads is None for _, grads in pairs):
+    before = _input_grads(site, site.xs, cotangent)
+    if before is None:
         return None
     for k, i in enumerate(site.free):
-        (x0, g0), (x1, g1) = ((xs[i], grads[k]) for xs, grads in pairs)
+        x0, x1 = site.xs[i], site.xs[i] + noise_like(site.xs[i], g)
+        after = _input_grads(site, site.with_slot(i, x1)[0], cotangent)
+        g0, g1 = before[k], None if after is None else after[k]
         if g0 is None or g1 is None:
             continue
         live = torch.isfinite(g0) & torch.isfinite(g1) & (x0 != 0) & (x1 != 0)

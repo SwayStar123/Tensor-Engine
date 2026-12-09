@@ -1032,8 +1032,8 @@ class Primitive:
         return False
 
     def projects_backward(self, op: Op) -> bool:
-        """Whether its backward subtracts its output's share of the output gradient over a growing group (a
-        normalisation's y <y, dy> / n), so an entry whose output gradient is exactly 0 gets a CLT-scale one
+        """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
+        y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
         (`kernel_regularity`).
         Probed: `soundness.check_projects_backward`."""
         return False

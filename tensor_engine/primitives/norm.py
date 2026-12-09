@@ -489,8 +489,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return over.extents, self.rescaling(op).stated.get(0, ())
 
     def projects_backward(self, op):
-        # dx = (g - [mean g] - y <y, g> / n) / rho over each slot's growing group
-        return not couples_slots(op) and any(isinstance(d, Dim) and d.size.powers for d in op.attrs["over"].extents)
+        return not couples_slots(op)            # dx = (g - [mean g] - y <y, g> / n) / rho over each slot's group
 
     def renormalises_output(self, op):
         constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
