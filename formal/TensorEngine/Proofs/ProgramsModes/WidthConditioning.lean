@@ -231,7 +231,7 @@ theorem condMean_deviation_le_sqrt_tail {m : MeasurableSpace Ω} (hm : m ≤ mΩ
           (setIntegral_le_integral hY2 (ae_of_all _ fun ω => sq_nonneg (Y ω))) (by norm_num))
         (Real.rpow_nonneg measureReal_nonneg _)
   have hmarkov : P.real D * (ε / 2) ≤ P.real s ^ (1 / 2 : ℝ) * (∫ ω, Y ω ^ 2 ∂P) ^ (1 / 2 : ℝ) :=
-    (condMean_deviation_mul_le_tail hm hfm hfi c hε).trans htail
+    (condMean_deviation_mul_le_tail (mΩ := mΩ) hm hfm hfi c hε).trans htail
   have hcancel : 2 / ε * (ε / 2) = 1 := by
     rw [div_mul_div_comm, mul_comm (2 : ℝ) ε, div_self (mul_ne_zero hε.ne' two_ne_zero)]
   calc
