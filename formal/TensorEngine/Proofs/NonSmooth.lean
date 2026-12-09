@@ -4,6 +4,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
+import TensorEngine.Proofs.Programs.NonSmooth.ThmA
 import TensorEngine.Proofs.Programs.NonSmooth.RankPWExample
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
@@ -53,5 +54,12 @@ theorem netsor_relu_mlp_t_steps_identity_holds : netsor_relu_mlp_t_steps_identit
   obtain ⟨-, -, -, h4⟩ := relu_t_steps_out hl hη hND
   obtain ⟨h1, h2, h3⟩ := relu_t_steps_full hl hη hND hlast
   exact ⟨hND, hlast, pwFun_tPhiE dl η T, pwFun_tPsiE dl η T, h1, h2, h3, h4⟩
+
+open Programs.GenX.NonSmooth in
+theorem netsor_param_controlled_master_identity_holds : netsor_param_controlled_master_identity :=
+  ⟨fun mat tr σ _ _ _ hA hRS => ⟨fun _ hfm hf ε hε => netsorA_master mat tr σ hA hRS hfm hf ε hε,
+    fun b hb ε hε => netsorA_moments mat tr σ hA hRS b hb ε hε⟩,
+   fun hf0 hf hbar hctrl hu => continuousAt_stacked_of_paramCtrl hf0 hf hbar hctrl hu,
+   fun mat tr σ _ _ hφ hψ _ hKO => classA_of_pw mat tr σ hφ hψ hKO⟩
 
 end TensorEngine
