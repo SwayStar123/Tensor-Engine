@@ -726,6 +726,9 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp](findings_log.md#2026-12-09--the-checker-rebuilds-the-recipes-rows-what-ifs-drop-to-mlp-and-lookup_mlp)
+- [Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-355-coefficients-the-row-set-is-unchecked)
+- [Strict derivation certificates certify 0 of 326 coefficients; decided reads block most](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-326-coefficients-decided-reads-block-most)
 - [A sound per-derive manifest cache does not pay in this suite](findings_log.md#2026-12-09--a-sound-per-derive-manifest-cache-does-not-pay-in-this-suite)
 - [A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)
 - [Capture does not entail attainment](findings_log.md#2026-12-07--capture-does-not-entail-attainment)

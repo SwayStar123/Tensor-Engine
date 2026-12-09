@@ -31,6 +31,7 @@ import pytest
 
 import tests.plants
 from experiments.fuzz.mutants import Recovery
+from tensor_engine import core
 from tensor_engine.validate import CheckReading
 from tensor_engine.checks import Record
 from tests.plants import Plant, merged
@@ -422,8 +423,12 @@ def test_every_def_of_the_layer_states_its_return_type():
     assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
 
 
+NO_CORE = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
+
+
 @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants)
-                                              + [pytest.mark.corpus] * any(p.corpus for p in plants))
+                                              + [pytest.mark.corpus] * any(p.corpus for p in plants)
+                                              + [NO_CORE] * any(p.core for p in plants))
                                  for key, plants in sorted(PLANTS.items())])
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
     assert not (found := check_problems(discovered()[key], PLANTS[key])), found
