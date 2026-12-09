@@ -9808,8 +9808,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             found = [rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
                                          symmetry.at(op, fwd[op.output], out)) for xs in corners]
             return (_largest([gxs for gxs, _ in found]),
-                    [{a: mono_max(c[i][a] for _, c in found if c[i].get(a) is not None) for a in found[0][1][i]}
-                     for i in range(len(op.inputs))])
+                    [{a: mono_max(c[i][a] for _, c in found if c[i].get(a) is not None)
+                      for a in dict.fromkeys(a for _, c in found for a in c[i])} for i in range(len(found[0][1]))])
         gxs, cxs = call()
         if ctx.fell is not None:
             ctx.fell.update(op.inputs[i].name for i in _falls(op, [fwd[t] for t in op.inputs], gxs, g, p, factor,
