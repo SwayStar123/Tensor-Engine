@@ -768,7 +768,7 @@ def test_an_unused_import_is_a_violation_unless_pytest_reads_it_as_a_fixture_or_
 
 
 def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_requests_an_imported_fixture(tmp_path):
-    """Each fixture import resolves statically to a `@pytest.fixture` def or its parameter is flagged."""
+    """A parameter is clean only where pytest's collection resolves it to the fixture its import holds."""
     files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
              "tests/__init__.py": "",
              "tests/fixtures.py": "import pytest\ndef factory():\n    def declare(f):\n"
@@ -776,7 +776,7 @@ def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_reques
                                   "@pytest.fixture\ndef lean():\n    return 1\n@factory()\ndef made():\n    return 1\n"
                                   "def relabel(f):\n    return f\n@relabel\ndef plain():\n    return 1\n",
              "tests/test_a.py": "import pytest\nfrom tests.fixtures import lean, made, plain\n"
-                                "def test_x(lean, made):\n    assert lean and made\n"
+                                "def test_x(lean, made, both):\n    assert lean and made and both\n"
                                 "@pytest.fixture\ndef both(lean):\n    return lean\n"
                                 "def test_y(plain):\n    assert plain\n"
                                 "def shadowed():\n    return 1\ndef shadowed():\n    return 2\n",
@@ -792,106 +792,145 @@ def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_reques
 
 
 FX = "import pytest\n@pytest.fixture\ndef lean():\n    return 1\ndef plain():\n    return 1\n"
+DEF_C = "def c():\n    return 1\n"
+NAMED_C = "import pytest\n@pytest.fixture(name='zz')\n" + DEF_C
+LEAN, C = "from tests.fx import lean\n", "from tests.fx import c\n"
+
+
 def wrapper(keywords: str) -> str:
     """A module defining decorator ``w``, which returns ``pytest.fixture(<keywords>)(f)``."""
     return (f"import pytest\ndef w(**k):\n    def deco(f):\n        return pytest.fixture({keywords})(f)\n"
             "    return deco\n")
 
 
-WRAP, SESSION, NAMED = wrapper("**k"), wrapper("scope='session'"), wrapper("name='zz'")
-DEF_C = "def c():\n    return 1\n"
-REQUEST_C = {"tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"}
-REQUEST_ZZ = {"tests/test_a.py": "from tests.fx import c\ndef test_x(zz):\n    assert zz\n"}
-SHADOWS = [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]
+def a_test(params: str, body: str = "lean") -> str:
+    return f"def test_x({params}):\n    assert {body}\n"
+
+
+def unused(imported: str, path: str = "tests/test_a.py", at: int = 1) -> list:
+    return [(path, at, "ruff-F401", f"`{imported}` imported but unused")]
+
+
+def shadowing(imported: str, line: int, name: str = "lean", path: str = "tests/test_a.py", at: int = 1) -> list:
+    """The import of ``imported`` at line ``at`` unused, and its binding ``name`` redefined at ``line``."""
+    return unused(imported, path, at) + [(path, line, "ruff-F811", f"Redefinition of unused `{name}` from line {at}")]
+
+
 RESOLUTION_CASES = {
-    "unresolvable source": ({"tests/test_a.py": "from missing.mod import lean\ndef test_x(lean):\n    assert lean\n"},
-                            [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "aliased fixture": ({"tests/fx.py": FX,
-                         "tests/test_a.py": "from tests.fx import lean as g\ndef test_x(g):\n    assert g\n"}, []),
+    "unresolvable source": ({"tests/test_a.py": "from missing.mod import lean\n" + a_test("lean")},
+                            shadowing("missing.mod.lean", 2)),
+    "aliased fixture": ({"tests/fx.py": FX, "tests/test_a.py": "from tests.fx import lean as g\n" + a_test("g", "g")},
+                        []),
     "aliased non-fixture": ({"tests/fx.py": FX,
-                             "tests/test_a.py": "from tests.fx import plain as g\ndef test_x(g):\n    assert g\n"},
-                            [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "re-export": ({"tensor_engine/fx.py": FX,
-                   "tensor_engine/hub.py": "from tensor_engine.fx import lean\n__all__ = ['lean']\n",
-                   "tests/test_a.py": "from tensor_engine.hub import lean\ndef test_x(lean):\n    assert lean\n"}, []),
+                             "tests/test_a.py": "from tests.fx import plain as g\n" + a_test("g", "g")},
+                            shadowing("tests.fx.plain", 2, "g")),
+    "aliased fixture requested under its def name": ({"tests/fx.py": FX, "tests/test_a.py": "from tests.fx import lean "
+                                                      "as g\n" + a_test("lean")}, unused("tests.fx.lean")),
+    "re-export of a fixture": ({"tensor_engine/fx.py": FX,
+                                "tensor_engine/hub.py": "from tensor_engine.fx import lean\n__all__ = ['lean']\n",
+                                "tests/test_a.py": "from tensor_engine.hub import lean\n" + a_test("lean")}, []),
+    "re-export of a non-fixture": ({"tensor_engine/fx.py": FX,
+                                    "tensor_engine/hub.py": "from tensor_engine.fx import plain as lean\n"
+                                                            "__all__ = ['lean']\n",
+                                    "tests/test_a.py": "from tensor_engine.hub import lean\n" + a_test("lean")},
+                                   shadowing("tensor_engine.hub.lean", 2)),
     "fixture with arguments": ({"tests/fx.py": "import pytest\n@pytest.fixture(scope='session')\ndef lean():\n"
-                                                "    return 1\n",
-                                "tests/test_a.py": "from tests.fx import lean\ndef test_x(lean):\n    assert lean\n"},
-                               []),
+                                               "    return 1\n", "tests/test_a.py": LEAN + a_test("lean")}, []),
     "aliased pytest.fixture": ({"tests/fx.py": "from pytest import fixture as fx\n@fx\ndef lean():\n    return 1\n",
-                                "tests/test_a.py": "from tests.fx import lean\ndef test_x(lean):\n    assert lean\n"},
-                               []),
-    "plain helper": ({"tests/fx.py": FX,
-                      "tests/test_a.py": "from tests.fx import lean\ndef helper(lean):\n    return lean\n"},
-                     [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "local import and inner function": ({"tests/fx.py": FX,
-                                         "tests/test_a.py": "def test_x():\n    from tests.fx import lean\n"
-                                                            "    def test_inner(lean):\n        return lean\n"
-                                                            "    return test_inner\n"},
-                                        [("tests/test_a.py", 2, "ruff-F401"), ("tests/test_a.py", 3, "ruff-F811")]),
-    "wrapper not making a fixture": ({"tests/fx.py": "def wrap(f):\n    return f\n@wrap\ndef lean():\n    return 1\n",
-                                      "tests/test_a.py": "from tests.fx import lean\ndef test_x(lean):\n"
-                                                         "    assert lean\n"},
-                                     [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "renamed fixture": ({"tests/fx.py": "import pytest\n@pytest.fixture(name='zz')\ndef c():\n    return 1\n",
-                         "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
-                        [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "renamed fixture imported under its name": ({"tests/fx.py": "import pytest\n@pytest.fixture(name='zz')\n"
-                                                                "def c():\n    return 1\n",
-                                                 "tests/test_a.py": "from tests.fx import c as zz\n"
-                                                                    "def test_x(zz):\n    assert zz\n"}, []),
-    "computed fixture name": ({"tests/fx.py": "import pytest\nNAME = 'c'\n@pytest.fixture(name=NAME)\ndef c():\n"
-                                              "    return 1\n",
-                               "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
-                              [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "request under the registered name": ({"tests/fx.py": "import pytest\n@pytest.fixture(name='zz')\ndef c():\n"
-                                                          "    return 1\n",
-                                           "tests/test_a.py": "from tests.fx import c\ndef test_x(zz):\n"
-                                                              "    assert zz\n"}, []),
-    "wrapper renaming the fixture": ({"tests/fx.py": WRAP + "@w(name='zz')\ndef c():\n    return 1\n",
-                                      "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
-                                     [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "wrapper forwarding unpacked keywords": ({"tests/fx.py": WRAP + "@w()\n" + DEF_C, **REQUEST_C}, SHADOWS),
-    "wrapper with constant keywords": ({"tests/fx.py": SESSION + "@w()\n" + DEF_C, **REQUEST_C}, []),
-    "wrapper ignoring its name keyword": ({"tests/fx.py": SESSION + "@w(name='zz')\n" + DEF_C, **REQUEST_ZZ},
-                                          [("tests/test_a.py", 1, "ruff-F401")]),
-    "wrapper naming the fixture": ({"tests/fx.py": NAMED + "@w()\n" + DEF_C, **REQUEST_ZZ}, []),
-    "fixture with unpacked keywords": ({"tests/fx.py": "import pytest\nKW = {}\n@pytest.fixture(**KW)\ndef c():\n"
-                                                       "    return 1\n",
-                                        "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
-                                       [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "fixture named None": ({"tests/fx.py": "import pytest\n@pytest.fixture(name=None)\ndef c():\n    return 1\n",
-                            "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
-                           [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "nested test function": ({"tests/fx.py": FX,
-                              "tests/test_a.py": "from tests.fx import lean\ndef helper():\n"
-                                                 "    def test_inner(lean):\n        return lean\n"
-                                                 "    return test_inner\n"},
-                             [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 3, "ruff-F811")]),
-    "test method of a helper class": ({"tests/fx.py": FX,
-                                       "tests/test_a.py": "from tests.fx import lean\nclass Helper:\n"
-                                                          "    def test_m(self, lean):\n        return lean\n"},
-                                      [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 3, "ruff-F811")]),
-    "test method of a Test class": ({"tests/fx.py": FX,
-                                     "tests/test_a.py": "from tests.fx import lean\nclass TestA:\n"
-                                                        "    def test_m(self, lean):\n        assert lean\n"}, []),
-    "fixture requesting a fixture": ({"tests/fx.py": FX,
-                                      "tests/test_a.py": "import pytest\nfrom tests.fx import lean\n@pytest.fixture\n"
-                                                         "def other(lean):\n    return lean\n"}, []),
+                                "tests/test_a.py": LEAN + a_test("lean")}, []),
+    "fx aliased to a non-pytest decorator": ({"tests/deco.py": "def fixture(f):\n    return f\n",
+                                              "tests/fx.py": "from tests.deco import fixture as fx\n@fx\ndef lean():\n"
+                                                             "    return 1\n",
+                                              "tests/test_a.py": LEAN + a_test("lean")}, shadowing("tests.fx.lean", 2)),
+    "wrapper making no fixture": ({"tests/fx.py": "def wrap(f):\n    return f\n@wrap\ndef lean():\n    return 1\n",
+                                   "tests/test_a.py": LEAN + a_test("lean")}, shadowing("tests.fx.lean", 2)),
+    "wrapper forwarding unpacked keywords": ({"tests/fx.py": wrapper("**k") + "@w()\n" + DEF_C,
+                                              "tests/test_a.py": C + a_test("c", "c")}, []),
+    "wrapper ignoring its name keyword": ({"tests/fx.py": wrapper("scope='session'") + "@w(name='zz')\n" + DEF_C,
+                                           "tests/test_a.py": C + a_test("zz", "zz")}, unused("tests.fx.c")),
+    "wrapper naming the fixture": ({"tests/fx.py": wrapper("name='zz'") + "@w()\n" + DEF_C,
+                                    "tests/test_a.py": C + a_test("zz", "zz")}, []),
+    "renamed fixture requested by its def name": ({"tests/fx.py": NAMED_C, "tests/test_a.py": C + a_test("c", "c")},
+                                                  shadowing("tests.fx.c", 2, "c")),
+    "renamed fixture requested by its name": ({"tests/fx.py": NAMED_C, "tests/test_a.py": C + a_test("zz", "zz")}, []),
+    "renamed fixture imported as its name": ({"tests/fx.py": NAMED_C,
+                                              "tests/test_a.py": "from tests.fx import c as zz\n" + a_test("zz", "zz")},
+                                             []),
+    "computed fixture name": ({"tests/fx.py": "import pytest\nNAME = 'c'\n@pytest.fixture(name=NAME)\n" + DEF_C,
+                               "tests/test_a.py": C + a_test("c", "c")}, []),
+    "fixture named None": ({"tests/fx.py": "import pytest\n@pytest.fixture(name=None)\n" + DEF_C,
+                            "tests/test_a.py": C + a_test("c", "c")}, []),
+    "fixture with unpacked keywords": ({"tests/fx.py": "import pytest\nKW = {}\n@pytest.fixture(**KW)\n" + DEF_C,
+                                        "tests/test_a.py": C + a_test("c", "c")}, []),
+    "fixture requesting a fixture": ({"tests/fx.py": FX, "tests/test_a.py": "import pytest\n" + LEAN
+                                      + "@pytest.fixture\ndef both(lean):\n    return lean\n" + a_test("both", "both")},
+                                     []),
+    "non-test helper": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "def helper(lean):\n    return lean\n"},
+                        shadowing("tests.fx.lean", 2)),
+    "nested test function": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "def helper():\n    def test_inner(lean):\n"
+                                                                    "        return lean\n    return test_inner\n"},
+                             shadowing("tests.fx.lean", 3)),
+    "function-local import shadowed by an inner test": ({"tests/fx.py": FX, "tests/test_a.py": "def test_x():\n"
+                                                         "    from tests.fx import lean\n    def test_inner(lean):\n"
+                                                         "        return lean\n    return test_inner\n"},
+                                                        shadowing("tests.fx.lean", 3, at=2)),
+    "function-local import": ({"tests/fx.py": FX, "tests/test_a.py": "def test_x():\n    from tests.fx import plain\n"
+                                                                     "    assert plain()\n"}, []),
+    "test method of a Test class": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "class TestA:\n"
+                                                                           "    def test_m(self, lean):\n"
+                                                                           "        assert lean\n"}, []),
+    "test method of a helper class": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "class Helper:\n"
+                                                                             "    def test_m(self, lean):\n"
+                                                                             "        return lean\n"},
+                                      shadowing("tests.fx.lean", 3)),
+    "Test class with __init__": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "class TestA:\n    def __init__(self):\n"
+                                                                        "        pass\n    def test_m(self, lean):\n"
+                                                                        "        assert lean\n"},
+                                 shadowing("tests.fx.lean", 5)),
+    "Test class with __test__ = False": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "class TestA:\n"
+                                                                                "    __test__ = False\n"
+                                                                                "    def test_m(self, lean):\n"
+                                                                                "        assert lean\n"},
+                                         shadowing("tests.fx.lean", 4)),
+    "test under if True": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "if True:\n    def test_x(lean):\n"
+                                                                  "        assert lean\n"}, []),
+    "parameter with a default": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + a_test("lean=3")},
+                                 shadowing("tests.fx.lean", 2)),
+    "positional-only parameter": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + a_test("lean, /")},
+                                  shadowing("tests.fx.lean", 2)),
+    "*args parameter": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + a_test("*lean")}, shadowing("tests.fx.lean", 2)),
+    "**kwargs parameter": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + a_test("**lean")},
+                           shadowing("tests.fx.lean", 2)),
+    "uncollected test module": ({"tests/fx.py": FX, "tests/helpers.py": LEAN + a_test("lean")},
+                                shadowing("tests.fx.lean", 2, path="tests/helpers.py")),
+    "uncollected engine module": ({"tests/fx.py": FX, "tensor_engine/m.py": LEAN + a_test("lean")},
+                                  shadowing("tests.fx.lean", 2, path="tensor_engine/m.py")),
+    # a rebinding import is ruff's F811 on the import itself, never a parameter's: pytest's reads cannot clear it
+    "import rebinding a fixture name": ({"tests/fx.py": FX, "tests/other.py": FX,
+                                         "tests/test_a.py": LEAN + "from tests.other import lean\n" + a_test("lean")},
+                                        shadowing("tests.fx.lean", 2)[1:]),
 }
 
 
 @pytest.mark.parametrize("files, expected", RESOLUTION_CASES.values(), ids=RESOLUTION_CASES)
-def test_a_fixture_request_is_clean_only_when_the_import_resolves_to_a_fixture_under_that_name(tmp_path, files,
-                                                                                                    expected):
+def test_a_fixture_request_is_clean_only_when_pytest_collects_it_from_the_import(tmp_path, files, expected):
+    """An imported fixture's parameter is clean only where pytest's own collection resolves it through that import."""
     files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
              "tests/__init__.py": "", **files}
     for path, text in files.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text)
     sources = {p: code_check.Source(p, t) for p, t in files.items() if p.endswith(".py")}
-    found = sorted((v.path, v.line, v.rule) for v in code_check.ruff(sources, tmp_path))
-    assert found == expected
+    assert sorted((v.path, v.line, v.rule, v.message) for v in code_check.ruff(sources, tmp_path)) == expected
+
+
+def test_a_collection_that_reports_nothing_is_an_error(tmp_path, monkeypatch):
+    """pytest's collection writing no reads raises, never accepts or flags silently."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("")
+    monkeypatch.setattr(code_check.sys, "executable", "false")
+    with pytest.raises(RuntimeError, match="pytest's collection wrote no reads"):
+        code_check.pytest_reads(tmp_path, {"tests/test_a.py"})
 
 
 def test_every_rule_has_a_rationale_and_a_planted_case():
