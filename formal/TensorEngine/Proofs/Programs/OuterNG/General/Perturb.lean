@@ -1,6 +1,5 @@
-/- Deterministic perturbation and W-free post-processing bounds for G10 (docs/research/g10_nongaussian_vector_rate.md
-   Part I §§1.1, 8): full-matrix perturbation (`lemma_trunc_a`, Lemma TRUNC(a)) and the Π-Lipschitz bound for the
-   W-free replay Φ(x⁰, S) (`wFreeRows_lipschitz`, Corollary G10 [fix a-M7]). -/
+/- Deterministic perturbation and W-free post-processing bounds for G10 (Part I §§1.1, 8): full-matrix perturbation
+   (`lemma_trunc_a`) and the Π-Lipschitz bound for the W-free replay `Φ(x⁰, S)` (`wFreeRows_lipschitz`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Defs
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Moments
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Pathwise
@@ -20,7 +19,7 @@ variable {M V d : ℕ}
 def matOpNorm {n : ℕ} (x : PrimitiveDraw M V n) (w : Fin M) : ℝ :=
   Univ.opNorm fun i j => blk x.2 w i j / Real.sqrt n
 
-/-- Scaled operator norm `‖(W_w − W'_w) / √n‖_op` of matrix `w`'s difference across draws `x, x'` (Part I §8). -/
+/-- Scaled operator norm `‖(W_w − W'_w) / √n‖_op` across draws `x, x'` (Part I §8). -/
 def matOpNormDiff {n : ℕ} (x x' : PrimitiveDraw M V n) (w : Fin M) : ℝ :=
   Univ.opNorm fun i j => (blk x.2 w i j - blk x'.2 w i j) / Real.sqrt n
 
@@ -28,11 +27,11 @@ def matOpNormDiff {n : ℕ} (x x' : PrimitiveDraw M V n) (w : Fin M) : ℝ :=
 def sumOpNorm {n : ℕ} (x : PrimitiveDraw M V n) : ℝ :=
   ∑ w : Fin M, matOpNorm x w
 
-/-- Maximum scaled matrix operator-norm difference `max_w ‖(W_w − W'_w) / √n‖_op` (Part I §8 Lemma TRUNC(a)). -/
+/-- Maximum scaled operator-norm difference `max_w ‖(W_w − W'_w) / √n‖_op` (Part I §8). -/
 def maxOpNormDiff {n : ℕ} (x x' : PrimitiveDraw M V n) : ℝ :=
   ‖fun w : Fin M => matOpNormDiff x x' w‖
 
-/-- Size parameter `Λ(x) = 1 + Σ_w ‖W_w / √n‖_op + ‖P.rows K c x‖` (Part I §1.1, A §0.2). -/
+/-- Size parameter `Λ(x) = 1 + Σ_w ‖W_w / √n‖_op + ‖P.rows K c x‖` (Part I §1.1). -/
 def Lambda (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) : ℝ :=
   1 + sumOpNorm x + ‖P.rows K c x‖
 
@@ -90,8 +89,7 @@ private lemma opFactor_le_stepScale_mul (s : PrimitiveStep M V) {n : ℕ} (x : P
     simp only [opFactor, stepScale]
     exact mul_le_mul_of_nonneg_left (matOpNorm_le_sumOpNorm x w) (abs_nonneg σ)
 
-/-- Across two draws with the same initial vectors, a step's G-var at a fixed register moves by at most
-    `stepScale · maxOpNormDiff · ‖h‖`. -/
+/-- Across draws sharing `x⁰`, a step's G-var moves by at most `stepScale · maxOpNormDiff · ‖h‖`. -/
 private lemma sqrt_ms_stepValue_sub_draw_le (s : PrimitiveStep M V) {n : ℕ} {x x' : PrimitiveDraw M V n}
     (hx : x.1 = x'.1) (h : Fin n → ℝ) :
     Real.sqrt (Stab.ms fun α => stepValue s x h α - stepValue s x' h α) ≤
@@ -136,9 +134,8 @@ private lemma sqrt_ms_stepValue_sub_draw_le (s : PrimitiveStep M V) {n : ℕ} {x
       refine (sqrt_ms_mul_le σ (fun i j => B j i) h).trans_eq ?_
       rw [Univ.opNorm_transpose]
 
-/-- **Lemma TRUNC(a)** (Part I §8, deterministic full-matrix perturbation): for any two draws `x, x'` sharing the same
-    initial vectors `x⁰`, the rows move in `traceDistance` (= `n^(-1/2) ‖·‖_F`) by at most a polynomial in
-    `1 + ‖c‖ + Λ(x) + Λ(x')` times `max_w ‖(W_w − W'_w) / √n‖_op`. -/
+/-- **Lemma TRUNC(a)** (Part I §8, Theorem T step-2 input): across two draws sharing `x⁰`, rows move in
+    `traceDistance` by at most a polynomial in `1 + ‖c‖ + Λ(x) + Λ(x')` times `maxOpNormDiff x x'`. -/
 theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
     ∃ (A : ℝ) (D : ℕ), 0 ≤ A ∧
       ∀ (c : Fin d → ℝ) {n : ℕ} (x x' : PrimitiveDraw M V n), x.1 = x'.1 →
@@ -148,7 +145,6 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
   | zero =>
     refine ⟨0, 0, le_rfl, fun c n x x' _ => ?_⟩
     rw [traceDistance, Finset.sum_eq_zero fun j _ => Fin.elim0 j, Real.sqrt_zero, zero_mul, zero_mul]
-    exact le_rfl
   | succ k ih =>
     obtain ⟨A₀, D₀, hA₀, hih⟩ := ih
     obtain ⟨L, hL, p, hreg⟩ := abs_reg_sub_le (P.line k)
@@ -185,7 +181,7 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
     have hu : Real.sqrt (Stab.ms u) ≤ traceDistance X X' := sqrt_ms_norm_le X X'
     have hmean : (∑ γ, u γ) / n ≤ traceDistance X X' := (mean_le_sqrt_ms u).trans hu
     have hbase : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖ ≤ 2 * U := by
-      dsimp only [U, Lambda]
+      dsimp only [U, Lambda, X, X']
       linarith [norm_nonneg c, sumOpNorm_nonneg x, sumOpNorm_nonneg x',
         norm_rows_mono P c k.le_succ x, norm_rows_mono P c k.le_succ x']
     set E := L * (2 * U) ^ p
@@ -221,11 +217,12 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
       have h1 : ‖(P.line k).reg c X‖ ≤ ‖P.rows (k + 1) c x‖ := by
         refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun α => ?_
         have heq : (P.line k).reg c X α = P.rows (k + 1) c x α (Fin.natAdd (k + 1) (Fin.last k)) := by
+          dsimp only [X]
           rw [rows_succ, next_last_reg]
         rw [heq]
         exact (norm_le_pi_norm (P.rows (k + 1) c x α) _).trans (norm_le_pi_norm (P.rows (k + 1) c x) α)
       dsimp only [U, Lambda]
-      linarith [norm_nonneg c, sumOpNorm_nonneg x, one_le_Lambda P (k + 1) c x']
+      linarith [norm_nonneg c, sumOpNorm_nonneg x, sumOpNorm_nonneg x', norm_nonneg (P.rows (k + 1) c x')]
     -- G-var move split across draws and across registers.
     have hG : Real.sqrt (Stab.ms fun α => stepValue (P.line k).step x ((P.line k).reg c X) α -
         stepValue (P.line k).step x' ((P.line k).reg c X') α) ≤ s * maxOpNormDiff x x' * U + s * U * R := by
@@ -237,7 +234,8 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
       have h3 : opFactor (P.step k) x' ≤ s * U := by
         refine (opFactor_le_stepScale_mul (P.step k) x').trans (mul_le_mul_of_nonneg_left ?_ hs)
         dsimp only [U, Lambda]
-        linarith [norm_nonneg c, one_le_Lambda P (k + 1) c x, norm_nonneg (P.rows (k + 1) c x')]
+        linarith [norm_nonneg c, sumOpNorm_nonneg x, norm_nonneg (P.rows (k + 1) c x),
+          norm_nonneg (P.rows (k + 1) c x')]
       exact h1.trans (add_le_add h2 (mul_le_mul_of_nonneg_right h3 (Real.sqrt_nonneg _)))
     have h1Up1 : 1 ≤ U ^ (p + 1) := one_le_pow₀ hU1
     have hD0 : D ≠ 0 := by
@@ -245,7 +243,9 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
       omega
     have hUD : U ≤ U ^ D := le_self_pow₀ hU1 hD0
     have hT0 : 0 ≤ traceDistance X X' := Real.sqrt_nonneg _
-    have h1sU : 1 + s * U ≤ (1 + s) * U := by linarith
+    have h1sU : 1 + s * U ≤ (1 + s) * U := by
+      rw [add_mul, one_mul]
+      linarith
     have hstep : traceDistance (P.rows (k + 1) c x) (P.rows (k + 1) c x') ≤
         traceDistance X X' + (1 + s * U) * R + s * U * maxOpNormDiff x x' := by
       rw [rows_succ, rows_succ]
@@ -287,45 +287,31 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
             _ = C₁ * A₀ * U ^ D * maxOpNormDiff x x' + s * U ^ D * maxOpNormDiff x x' := by rw [hUexp]
             _ = (C₁ * A₀ + s) * U ^ D * maxOpNormDiff x x' := by ring
 
-/-- One line of the W-free replay `Φ(x⁰, S)`: initial vectors come from `x⁰`, MatMul outputs from `s`, and
-    every register is evaluated without reading any matrix (Part I §1.1, §8). -/
+/-- W-free G-var of a step: `0` on a register, `x⁰` on an input, and `s` on a MatMul. -/
+def wFreeStepValue (st : PrimitiveStep M V) {n : ℕ} (x₀ : Fin n → Fin V → ℝ) (s : Fin n → ℝ) (α : Fin n) : ℝ :=
+  match st with
+  | .register => 0
+  | .input v => x₀ α v
+  | .matMul _ _ _ => s α
+
+/-- One line of the W-free replay `Φ(x⁰, S)`: inputs from `x⁰`, MatMul outputs from `s` (Part I §§1.1, 8). -/
 def Line.nextWFree {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ} (x₀ : Fin n → Fin V → ℝ)
     (s : Fin n → ℝ) (X : Rows n (k + k)) (α : Fin n) : Fin ((k + 1) + (k + 1)) → ℝ :=
-  Fin.append (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.castAdd k j)) (match ℓ.step with
-    | .register => 0
-    | .input v => x₀ α v
-    | .matMul _ _ _ => s α))
+  Fin.append (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.castAdd k j)) (wFreeStepValue ℓ.step x₀ s α))
     (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.natAdd k j)) (ℓ.reg c X α))
 
-/-- W-free replay `Φ(x⁰, S)` of the first `k` lines of a frozen prefix of length `K`: reads initial vectors from `x⁰`
-    and MatMul outputs from `S : Rows n K` (Part I §1.1, §8). -/
+/-- W-free replay `Φ(x⁰, S)` of the first `k` lines from initial vectors `x⁰` and MatMul outputs `S` (Part I §8). -/
 def wFreeRows (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ} (x₀ : Fin n → Fin V → ℝ)
     (S : Rows n K) : (k : ℕ) → Rows n (k + k)
   | 0 => fun _ => Fin.elim0
   | k + 1 => (P.line k).nextWFree c x₀ (fun α => if h : k < K then S α ⟨k, h⟩ else 0) (wFreeRows P K c x₀ S k)
 
-/-- `S(x)`: the MatMul outputs of `P` up to line `K` (zero on non-MatMul lines), in `Rows n K` (Part I §1.1). -/
+/-- MatMul outputs `S(x)` of `P` up to line `K`, zero on non-MatMul lines (Part I §1.1). -/
 def matMulOutputs (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
     (x : PrimitiveDraw M V n) : Rows n K :=
   fun α k => match P.step k with
     | .matMul _ _ _ => P.rows K c x α (Fin.castAdd K k)
     | _ => 0
-
-/-- The MatMul outputs `S(x)` are a subset of the G-var columns of `P.rows K c x`, so their `traceDistance` is at
-    most that of the full rows (Part I §8 Lemma TRUNC(a): `|S(Y) − S(Y')| ≤ ‖V(Y) − V(Y')‖_F`). -/
-lemma traceDistance_matMulOutputs_le (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
-    (x x' : PrimitiveDraw M V n) :
-    traceDistance (matMulOutputs P K c x) (matMulOutputs P K c x') ≤
-      traceDistance (P.rows K c x) (P.rows K c x') := by
-  refine Real.sqrt_le_sqrt ?_
-  rw [Fin.sum_univ_add]
-  refine (Finset.sum_le_sum fun k _ => ?_).trans (le_add_of_nonneg_right
-    (Finset.sum_nonneg fun _ _ => Stab.ms_nonneg _))
-  dsimp only [matMulOutputs]
-  cases P.step k with
-  | register => simp [Stab.ms, Stab.ms_nonneg]
-  | input _ => simp [Stab.ms, Stab.ms_nonneg]
-  | matMul _ _ _ => exact le_rfl
 
 lemma measurable_matMulOutputs (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) (n : ℕ) :
     Measurable fun x : PrimitiveDraw M V n => matMulOutputs P K c x := by
@@ -360,7 +346,7 @@ lemma continuous_wFreeRows (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d →
     refine continuous_pi fun α => continuous_pi fun j => ?_
     refine Fin.addCases (fun j => ?_) (fun j => ?_) j
     · refine Fin.lastCases ?_ (fun j => ?_) j
-      · simp only [wFreeRows, Line.nextWFree, Fin.append_left, Fin.snoc_last]
+      · simp only [wFreeRows, Line.nextWFree, wFreeStepValue, Fin.append_left, Fin.snoc_last]
         cases (P.line k).step with
         | register => exact continuous_const
         | input v => exact (continuous_apply v).comp ((continuous_apply α).comp continuous_fst)
@@ -382,8 +368,7 @@ lemma measurable_wFreeRows (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d →
     Measurable fun p : (Fin n → Fin V → ℝ) × Rows n K => wFreeRows P K c p.1 p.2 k :=
   (continuous_wFreeRows P K c n k).measurable
 
-/-- Exact replay: feeding the MatMul outputs `S(x)` into `Φ(x⁰, ·)` recovers `P.rows k c x` for every `k ≤ K`
-    (Part I §1.1, §8). -/
+/-- Exact replay: feeding `S(x)` into `Φ(x⁰, ·)` recovers `P.rows k c x` for every `k ≤ K` (Part I §§1.1, 8). -/
 theorem wFreeRows_matMulOutputs (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
     (x : PrimitiveDraw M V n) {k : ℕ} (hk : k ≤ K) :
     wFreeRows P K c x.1 (matMulOutputs P K c x) k = P.rows k c x := by
@@ -401,7 +386,7 @@ theorem wFreeRows_matMulOutputs (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin 
         | input v => rfl
         | matMul w t s =>
           have hstep : P.step k = .matMul w t s := hs
-          simp only [matMulOutputs, hstep]
+          simp only [wFreeStepValue, matMulOutputs, Fin.val_mk, hstep]
           have hslot : Fin.castAdd K (⟨k, hkK⟩ : Fin K) =
               mapSlot (Fin.castLE hk) (Fin.castAdd (k + 1) (Fin.last k)) := by
             simp only [mapSlot, Fin.addCases_left]
@@ -422,44 +407,42 @@ private lemma norm_wFreeRows_succ_le (P : PrimitiveProgram M V d) (K : ℕ) (c :
   rw [← hslot]
   exact (norm_le_pi_norm (wFreeRows P K c x₀ S (k + 1) α) _).trans (norm_le_pi_norm (wFreeRows P K c x₀ S (k + 1)) α)
 
-lemma norm_wFreeRows_mono (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
-    (x₀ : Fin n → Fin V → ℝ) (S : Rows n K) {k l : ℕ} (hkl : k ≤ l) :
-    ‖wFreeRows P K c x₀ S k‖ ≤ ‖wFreeRows P K c x₀ S l‖ := by
-  induction l, hkl using Nat.le_induction with
-  | base => exact le_rfl
-  | succ l _ ih => exact ih.trans (norm_wFreeRows_succ_le P K c x₀ S l)
-
 /-- One line of `Φ(x⁰, S)` adds at most the MatMul-slot difference and the register difference to `traceDistance`. -/
 private lemma traceDistance_nextWFree_le {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ}
     (x₀ : Fin n → Fin V → ℝ) (s s' : Fin n → ℝ) (X X' : Rows n (k + k)) :
     traceDistance (ℓ.nextWFree c x₀ s X) (ℓ.nextWFree c x₀ s' X') ≤ traceDistance X X' +
       Real.sqrt (Stab.ms fun α => s α - s' α) +
       Real.sqrt (Stab.ms fun α => ℓ.reg c X α - ℓ.reg c X' α) := by
-  let g (s : Fin n → ℝ) (α : Fin n) : ℝ := match ℓ.step with
-    | .register => 0
-    | .input v => x₀ α v
-    | .matMul _ _ _ => s α
   have hsum : ∑ j, Stab.ms (fun α => ℓ.nextWFree c x₀ s X α j - ℓ.nextWFree c x₀ s' X' α j) =
-      traceDistance X X' ^ 2 + Stab.ms (fun α => g s α - g s' α) +
+      traceDistance X X' ^ 2 +
+        Stab.ms (fun α => wFreeStepValue ℓ.step x₀ s α - wFreeStepValue ℓ.step x₀ s' α) +
         Stab.ms (fun α => ℓ.reg c X α - ℓ.reg c X' α) := by
     rw [traceDistance, Real.sq_sqrt (Finset.sum_nonneg fun j _ => Stab.ms_nonneg _)]
     simp only [Fin.sum_univ_add, Fin.sum_univ_castSucc, Line.nextWFree, Fin.append_left, Fin.append_right,
-      Fin.snoc_castSucc, Fin.snoc_last, g]
+      Fin.snoc_castSucc, Fin.snoc_last]
     ring
-  have hg : Stab.ms (fun α => g s α - g s' α) ≤ Stab.ms (fun α => s α - s' α) := by
+  have hg : Stab.ms (fun α => wFreeStepValue ℓ.step x₀ s α - wFreeStepValue ℓ.step x₀ s' α) ≤
+      Stab.ms (fun α => s α - s' α) := by
     cases ℓ.step with
-    | register => simp [g, Stab.ms, Stab.ms_nonneg]
-    | input _ => simp [g, Stab.ms, Stab.ms_nonneg]
+    | register =>
+      calc _ = (0 : ℝ) := by simp [wFreeStepValue, Stab.ms]
+        _ ≤ _ := Stab.ms_nonneg _
+    | input _ =>
+      calc _ = (0 : ℝ) := by simp [wFreeStepValue, Stab.ms]
+        _ ≤ _ := Stab.ms_nonneg _
     | matMul _ _ _ => exact le_rfl
-  have htri : Real.sqrt (traceDistance X X' ^ 2 + Stab.ms (fun α => g s α - g s' α) +
+  have htri : Real.sqrt (traceDistance X X' ^ 2 +
+      Stab.ms (fun α => wFreeStepValue ℓ.step x₀ s α - wFreeStepValue ℓ.step x₀ s' α) +
       Stab.ms (fun α => ℓ.reg c X α - ℓ.reg c X' α)) ≤
-      traceDistance X X' + Real.sqrt (Stab.ms fun α => g s α - g s' α) +
+      traceDistance X X' +
+        Real.sqrt (Stab.ms fun α => wFreeStepValue ℓ.step x₀ s α - wFreeStepValue ℓ.step x₀ s' α) +
         Real.sqrt (Stab.ms fun α => ℓ.reg c X α - ℓ.reg c X' α) := by
     have hT : 0 ≤ traceDistance X X' := Real.sqrt_nonneg _
-    have h1 := Real.sqrt_nonneg (Stab.ms fun α => g s α - g s' α)
+    have h1 := Real.sqrt_nonneg (Stab.ms fun α => wFreeStepValue ℓ.step x₀ s α - wFreeStepValue ℓ.step x₀ s' α)
     have h2 := Real.sqrt_nonneg (Stab.ms fun α => ℓ.reg c X α - ℓ.reg c X' α)
     refine Real.sqrt_le_iff.2 ⟨by positivity, ?_⟩
-    nlinarith [Real.sq_sqrt (Stab.ms_nonneg fun α => g s α - g s' α),
+    nlinarith [
+      Real.sq_sqrt (Stab.ms_nonneg fun α => wFreeStepValue ℓ.step x₀ s α - wFreeStepValue ℓ.step x₀ s' α),
       Real.sq_sqrt (Stab.ms_nonneg fun α => ℓ.reg c X α - ℓ.reg c X' α),
       mul_nonneg hT h1, mul_nonneg hT h2, mul_nonneg h1 h2]
   rw [traceDistance, hsum]
@@ -470,10 +453,8 @@ private lemma sqrt_ms_col_le_traceDistance {n K : ℕ} (S S' : Rows n K) (k : Fi
   Real.sqrt_le_sqrt (Finset.single_le_sum (f := fun j : Fin K => Stab.ms fun α => S α j - S' α j)
     (fun _ _ => Stab.ms_nonneg _) (Finset.mem_univ k))
 
-/-- **Π-Lipschitz post-processing** (Part I §8 Corollary G10 [fix a-M7]):
-    for fixed initial vectors `x⁰` and scalars `c`, `Φ(x⁰, S)` satisfies
-    `d(Φ(x⁰, S), Φ(x⁰, S')) ≤ A (1 + ‖c‖ + ‖Φ(x⁰, S)‖ + ‖Φ(x⁰, S')‖)^D · d(S, S')`,
-    depending only on `Λ_vec` (a function of `(x⁰, S)` alone, never on matrix operator norms). -/
+/-- **Π-Lipschitz post-processing** (Part I §8): `Φ(x⁰, S)` is polynomially Lipschitz in `S` with constant
+    depending only on `1 + ‖c‖ + ‖Φ(x⁰, S)‖ + ‖Φ(x⁰, S')‖` (no matrix operator norms). -/
 theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
     ∃ (A : ℝ) (D : ℕ), 0 ≤ A ∧
       ∀ (c : Fin d → ℝ) {n : ℕ} (x₀ : Fin n → Fin V → ℝ) (S S' : Rows n K),
@@ -490,7 +471,6 @@ theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
   | zero =>
     refine ⟨0, 0, le_rfl, fun c n x₀ S S' => ?_⟩
     rw [traceDistance, Finset.sum_eq_zero fun j _ => Fin.elim0 j, Real.sqrt_zero, zero_mul, zero_mul]
-    exact le_rfl
   | succ k ih =>
     have hkK : k < K := hk
     obtain ⟨A₀, D₀, hA₀, hih⟩ := ih hkK.le
@@ -524,7 +504,7 @@ theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
     have hu : Real.sqrt (Stab.ms u) ≤ traceDistance X X' := sqrt_ms_norm_le X X'
     have hmean : (∑ γ, u γ) / n ≤ traceDistance X X' := (mean_le_sqrt_ms u).trans hu
     have hbase : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖ ≤ 2 * U := by
-      dsimp only [U]
+      dsimp only [U, X, X']
       linarith [norm_nonneg c, norm_wFreeRows_succ_le P K c x₀ S k, norm_wFreeRows_succ_le P K c x₀ S' k]
     set E := L * (2 * U) ^ p
     have hE₀ : 0 ≤ E := by

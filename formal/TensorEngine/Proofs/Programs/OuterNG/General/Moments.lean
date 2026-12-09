@@ -32,11 +32,11 @@ private lemma eLpNorm_of_momLe {M' n N : ℕ} (hN : 1 ≤ N) {P : Measure (Idx M
   exact ENNReal.ofReal_le_ofReal (Real.rpow_le_rpow
     (integral_nonneg fun W => pow_nonneg (abs_nonneg (F W)) N) hM.2 (inv_nonneg.mpr hNpos.le))
 
-/-- Every moment of every coordinate of every executed row of a smooth prefix at fixed scalars is uniformly bounded
-    under Setup 2.6.4 draws (TP4b Lemma 4.9.2 via `regular_prefix` and `readDraw_preserving`). -/
+/-- Every moment of every coordinate of a smooth prefix at fixed scalars is uniformly bounded under Setup 2.6.4
+    (TP4b Lemma 4.9.2). -/
 private lemma smooth_coord_moments {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPrefix P.encoded K)
     (E : EntryLaws M) (c : Fin d → ℝ) {k : ℕ} (hk : k ≤ K) (j : Fin (k + k)) :
-    UnifMoments (fun n => drawLaw E V n) fun _ (α : Fin n) x => P.rows k c x α j := by
+    UnifMoments (fun n => drawLaw E V n) fun n (α : Fin n) x => P.rows k c x α j := by
   obtain ⟨m₀, hm₀⟩ := E.moments
   obtain ⟨m, hm, hγ⟩ := Univ.exists_inClass_gaussian m₀
   have hEnc (n : ℕ) (e : Idx ((M + 1) + V) n) : Univ.InClass m (encodedEntry E V n e) := by
@@ -64,11 +64,11 @@ private lemma smooth_coord_moments {P : PrimitiveProgram M V d} {K : ℕ} (hs : 
   rw [← eLpNorm_comp_measurePreserving hmeas.aestronglyMeasurable (readDraw_preserving E V n), ← hcomp]
   exact eLpNorm_of_momLe hN hEm (hC n ((), α) c (encodedEntry E V n) (hEnc n) [] le_rfl)
 
-/-- Under Setup 2.6.4 draws, every moment of every executed row of a smooth prefix at fixed scalars is bounded
-    uniformly in the width and the row (TP4b Lemma 4.9.2). -/
+/-- Every moment of every executed row of a smooth prefix at fixed scalars is uniformly bounded in width and row
+    (TP4b Lemma 4.9.2). -/
 theorem smooth_row_moments {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPrefix P.encoded K)
     (E : EntryLaws M) (c : Fin d → ℝ) {k : ℕ} (hk : k ≤ K) :
-    UnifMoments (fun n => drawLaw E V n) fun _ (α : Fin n) x => ‖P.rows k c x α‖ := by
+    UnifMoments (fun n => drawLaw E V n) fun n (α : Fin n) x => ‖P.rows k c x α‖ := by
   intro p hp
   choose C hC using fun j : Fin (k + k) => smooth_coord_moments hs E c hk j p hp
   refine ⟨∑ j : Fin (k + k), max (C j) 0, fun n α => ?_⟩
@@ -94,7 +94,7 @@ theorem smooth_row_moments {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPr
     _ = ENNReal.ofReal (∑ j : Fin (k + k), max (C j) 0) :=
       (ENNReal.ofReal_sum_of_nonneg fun j _ => le_max_right _ _).symm
 
-/-- The largest executed row of a smooth prefix at fixed scalars is Õ(1) under Setup 2.6.4 draws (A Lemma 2). -/
+/-- The largest executed row of a smooth prefix at fixed scalars is Õ(1) under Setup 2.6.4 draws. -/
 theorem smooth_maxRow {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPrefix P.encoded K) (E : EntryLaws M)
     (c : Fin d → ℝ) {k : ℕ} (hk : k ≤ K) :
     OTilde (fun n => drawLaw E V n) 0 fun _ x => ‖P.rows k c x‖ := by
@@ -116,14 +116,13 @@ theorem opNorm_otilde (E : EntryLaws M) (w : Fin M) :
   have : ∀ n, IsProbabilityMeasure (Univ.prodLaw (E.law n)) := fun n => by
     unfold Univ.prodLaw
     infer_instance
-  exact OTilde.comp
-    (fun n => measurePreserving_snd (μ := Measure.pi fun _ : Fin n => stdPi V) (ν := Univ.prodLaw (E.law n)))
+  have hsnd (n : ℕ) : MeasurePreserving Prod.snd (drawLaw E V n) (Univ.prodLaw (E.law n)) :=
+    measurePreserving_snd (μ := Measure.pi fun _ : Fin n => stdPi V) (ν := Univ.prodLaw (E.law n))
+  exact OTilde.comp hsnd
     (fun n => (Univ.continuous_opNorm.measurable.comp (measurable_pi_iff.2 fun i =>
       measurable_pi_iff.2 fun j => (measurable_pi_apply (w, i, j)).div_const _)).aestronglyMeasurable) hW
 
-/-- Two draws of a smooth prefix, the second distributed as a Setup 2.6.4 draw: with scalars c_n within Õ(n^-1/2)
-    of c' and each line's G-var moving across the draws by Õ(n^-1/2) at the first draw's register, the rows at c_n
-    on the first draw stay within Õ(n^-1/2) of the rows at c' on the second (pathwise line steps, no staging). -/
+/-- Pathwise line-by-line `Õ(n^(-1/2))` row stability for any smooth prefix across two draws (no staging). -/
 theorem smooth_rows_otilde {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPrefix P.encoded K) {E : EntryLaws M}
     {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {ν : ∀ n, Measure (Ω n)}
     {X X' : ∀ n, Ω n → PrimitiveDraw M V n} (hX : ∀ n, Measurable (X n))
@@ -169,9 +168,11 @@ theorem smooth_rows_otilde {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPr
       | register => simpa [opFactor] using OTilde.const (ν := ν) (0 : ℝ)
       | input v => simpa [opFactor] using OTilde.const (ν := ν) (0 : ℝ)
       | matMul w t σ =>
-        exact (OTilde.comp hX' (fun n => (Univ.continuous_opNorm.measurable.comp (measurable_pi_iff.2 fun i =>
-          measurable_pi_iff.2 fun j => ((measurable_pi_apply (w, i, j)).comp measurable_snd).div_const _)).aestronglyMeasurable)
-          (opNorm_otilde E w)).const_mul |σ|
+        have hm (n : ℕ) : AEStronglyMeasurable
+            (fun x : PrimitiveDraw M V n => Univ.opNorm fun i j => blk x.2 w i j / Real.sqrt n) (drawLaw E V n) :=
+          (Univ.continuous_opNorm.measurable.comp (measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j =>
+            ((measurable_pi_apply (w, i, j)).comp measurable_snd).div_const _)).aestronglyMeasurable
+        exact (OTilde.comp hX' hm (opNorm_otilde E w)).const_mul |σ|
     have hopm (n : ℕ) : AEStronglyMeasurable (fun ω => 1 + opFactor (P.step k) (X' n ω)) (ν n) :=
       aestronglyMeasurable_const.add ((measurable_opFactor _ n).comp (hX' n).measurable).aestronglyMeasurable
     -- The envelope's base 1 + 2‖c'‖ + ‖Δc‖ + 2‖rows at c'‖ + √nΔ_k is Õ(1).
@@ -199,8 +200,7 @@ theorem smooth_rows_otilde {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPr
     rw [abs_of_nonneg (show 0 ≤ traceDistance _ _ from Real.sqrt_nonneg _), abs_of_nonneg hb]
     exact hstep (c n ω) c' (X n ω) (X' n ω)
 
-/-- On Setup 2.6.4 draws of a smooth prefix, rows at scalars c_n converging to c' at an Lᵖ root rate stay at that
-    rate from the rows at c', pathwise on the same draw (A Lemmas 3(b), 8). -/
+/-- On Setup 2.6.4 draws of a smooth prefix, rows at `L^p`-root-rate scalars stay at that rate from rows at `c'`. -/
 theorem smooth_rows_scalar_lp_rate {S : Type*} [MeasurableSpace S] {μ : Measure S} {P : PrimitiveProgram M V d}
     {K : ℕ} (hs : SmoothPrefix P.encoded K) {E : EntryLaws M} {X : ∀ n, S → PrimitiveDraw M V n}
     (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n)) {c : ℕ → S → Fin d → ℝ} {c' : Fin d → ℝ}

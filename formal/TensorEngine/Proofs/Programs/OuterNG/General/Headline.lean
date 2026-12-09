@@ -29,10 +29,8 @@ private lemma map_rows_col {r m n : ℕ} {Ω : Type*} [MeasurableSpace Ω] {ν :
   rw [← hY.map_eq, Measure.map_map hsel hY.measurable]
   rfl
 
-/-- Rem 2.6.11's vector half [TP4b:1244-1246, 4413-4423] on Setup 2.6.4 [TP4b:1073-1090]: as
-    `nexort_vector_wasserstein` (same (+) and (=), initial Õ in Lᵖ), for every polynomially smooth program on
-    non-Gaussian draws, a matrix reused on its own outputs, in both orientations, tied or in a backward pass
-    included (tp4b 9a#31). -/
+/-- TP4b Rem 2.6.11 vector half on Setup 2.6.4 (Part I §8): for every smooth program (unrestricted matrix reuse),
+    executed vectors are within `Õ(n^(-1/2))` of iid ket rows in tensor `W_q` for all `q ≥ 1`. -/
 theorem nexort_vector_wasserstein_nongaussian {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ}
     (N : Nexort M V d a b) (hS : N.Smooth) (E : EntryLaws M)
     (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
@@ -71,18 +69,14 @@ theorem nexort_vector_wasserstein_nongaussian {θ : ℕ → S → Fin d → ℝ}
   exact mul_le_mul_right ((tensorWasserstein_triangle hq _ _ _).trans
     (add_le_add_left (tensorWasserstein_triangle hq _ _ _) _)) _
 
-/-- Backprop through W (the shape Wᵀψ(Wx)) and reuse on its own outputs: one Gaussian input vector x and one initial scalar θ (d = 1);
-    h = Wx; the Avg of h fed back as a scalar; u = tanh(h + θ + Avg h); then Wᵀu (both orientations, on a vector
-    depending on W) and Wu (reuse on its own outputs). -/
+/-- Backprop and self-reuse witness (`M = V = d = 1`): `h = Wx`, scalar `Avg h`, `u = tanh(h + θ + Avg h)`,
+    then `Wᵀu` and `Wu`. -/
 def tanhBackprop : Nexort 1 1 1 5 2 :=
-  ((((Nexort.init.matMul 0 false 0).avg 1).outer 0 fun u => Real.tanh (u 1 + u 2 + u 3)).matMul 0 true 2).matMul
-    0 false 2
+  (((((Nexort.init (M := 1) (V := 1) (d := 1)).matMul 0 false 0).avg 1).outer 0
+    fun u : Fin 4 → ℝ => Real.tanh (u 1 + u 2 + u 3)).matMul 0 true 2).matMul 0 false 2
 
-/-- The backprop witness is polynomially smooth and not staged, and on independent sign matrices with
-    θ = 1 + n^-1/2 → c₀ = 1 its executed vectors are within Õ(n^-1/2) of n iid Lean kets in every tensor W_q.
-    Covered: an initial scalar read by a kernel at an Lᵖ root rate; a fed-back Avg; one matrix in both orientations
-    and reused on its own outputs. Not covered: a random initial scalar, an OuterNonlin of order r ≥ 1, several
-    matrices. -/
+/-- `tanhBackprop` is smooth and not staged; on Rademacher matrices with Gaussian input `x` and `θ = 1 + n^(-1/2)`
+    its vectors are within `Õ(n^(-1/2))` of iid ket rows in every tensor `W_q`. -/
 theorem nexort_vector_wasserstein_nongaussian_witness :
     tanhBackprop.Smooth ∧ ¬ tanhBackprop.Staged ∧ ∀ (h : tanhBackprop.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
       Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
@@ -94,7 +88,10 @@ theorem nexort_vector_wasserstein_nongaussian_witness :
     Univ.iteratedDeriv_tanh_bound (0 : Fin 1)).comp_real
     (((Univ.polySmooth_coord 1).add (Univ.polySmooth_coord 2)).add (Univ.polySmooth_coord 3))⟩
   have hT : ¬ tanhBackprop.Staged := by
-    simp [tanhBackprop, Nexort.Staged, Nexort.first, Nexort.stop, Nexort.flag]
+    intro h
+    dsimp only [tanhBackprop, Nexort.Staged] at h
+    have hstop := h.1.2.1
+    simp [Nexort.first, Nexort.stop] at hstop
   refine ⟨hS, hT, fun h q hq ε hε => ?_⟩
   obtain ⟨zHat, hk, -⟩ := (nexort_ket_law.{0, 0} (tanhBackprop.prog h) ((tanhBackprop.hist h).limit 1) 5).1
   rw [← Nexort.map_col_ket h hk]
