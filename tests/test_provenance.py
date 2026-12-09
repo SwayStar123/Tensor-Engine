@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine.errors import CoherentCopySum, DerivationError
+from tensor_engine.errors import CoherentCopySum
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
