@@ -45,11 +45,8 @@ def _pair(a: str, b: str) -> str:
 ENTRY_FROBENIUS = Claim(
     name="entry_frobenius",
     bounds=Bounds.EXACT,
-    used_by=("calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus._frobenius "
-             "(the exponent of ||G||_F, which Kronecker._lam reads for a rank-one block), calculus.Grafted.eps "
-             "(||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F), "
-             "calculus._singular (||G||_F spread over the rank), calculus._check_spectral_cap (a step's ||G||_F), "
-             "update_norms (||Sign(M)||_F, a unit-entry block)"),
+    used_by=("the exponent of ||G||_F: calculus.Orthogonal.eps, calculus._frobenius (Kronecker._lam), "
+             "calculus.Grafted.eps, dual.Dual.eps, calculus._singular, calculus._check_spectral_cap, update_norms"),
     statement=("Any block G in R^(m x n) (any rank) whose entries have RMS rho, sum_ij G_ij^2 = m n rho^2, has "
                "||G||_F = sqrt(m n) |rho| (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: "
                "||G||_F = N^(entry + (fan_in + fan_out)/2). About mathematical matrices, not an executable op."),
@@ -212,9 +209,8 @@ MAX_NORM_STEP = Claim(
                "largest-entry norms, n_j <= C n_k with C the scales' ratio times 1, the square root of one count (a "
                "line's length or the number of lines) or of the product of both (operator norm against entry: sqrt(mn)). "
                "(d) Restricting to injectively chosen columns (a use's part) does not raise the operator norm, the "
-               "largest row norm, column norm or entry, and zero-padding a part back does not raise them either. (e) "
-               "The bounds are attained, so every `max_norm.bound` case is "
-               "exact: for b, a > 0, equal columns of norm b (op = sqrt(n) b), the row b e_0^T repeated (op = column = "
+               "largest row norm, column norm or entry, nor does zero-padding a part back. (e) The bounds are "
+               "attained, so every `max_norm.bound` case is exact: for b, a > 0, equal columns of norm b (op = sqrt(n) b), the row b e_0^T repeated (op = column = "
                "sqrt(m) b at row norm b), the constant matrix a (column sqrt(m) a, row sqrt(n) a, op sqrt(mn) a) and a "
                "single entry a (entry = column = row = op = a). (f) Weak duality over parts, the bound `certified` "
                "computes: G = sum_k G_k with G_k zero off the columns e_k of use k; d_k with <G_k restricted, Z> <= d_k "
@@ -596,7 +592,8 @@ ADAM_STEP_BOUND = Claim(
 SIGN_STEP = Claim(
     name="sign_step",
     bounds=Bounds.EXACT,
-    used_by="calculus.Elementwise.entry (sign descent / Lion, undamped: entries are exactly +-1 off zero, exponent 0)",
+    used_by=("calculus.Elementwise.entry (sign descent / Lion, undamped: entries are exactly +-1 off zero, exponent 0 "
+             "under `sign arguments nonzero`)"),
     statement=("sign(x) has absolute value exactly 1 for x != 0 (and 0 at 0), and sign(c x) = sign(x) for c > 0 "
                "(degree-0 homogeneity). Lion's step is sign(b1 m + (1 - b1) g) with the executed momentum "
                "m_{t+1} = b2 m_t + (1 - b2) g_t: the argument is linear in the gradient sequence, so scaling "
@@ -753,8 +750,9 @@ GRAFT_NORM = Claim(
     name="graft_norm",
     bounds=Bounds.EXACT,
     used_by="calculus.Grafted.entry (Q1#Q2: the step has the direction of Q2 and the Frobenius norm of Q1)",
-    statement=("Grafting rescales the direction B = Q2(G) (nonzero) to the Frobenius norm of A = Q1(G): the step "
-               "S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly. So the RMS of S's entries is the RMS "
+    statement=("Grafting rescales the direction B = Q2(G) to the Frobenius norm of A = Q1(G): the step "
+               "S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly wherever it executes (B != 0, or A = 0 with "
+               "S = 0; `Grafted.execute` refuses B = 0 with A != 0). So the RMS of S's entries is the RMS "
                "of A's: with entries of scale N^norm_entry for Q1 the grafted step's entry scale is the same "
                "(`Grafted.entry` = Q1's). This is the Frobenius (RMS-entry) statement. The step's action on its "
                "inputs, which sets the lr, is not read from Frobenius ~ spectral at low stable rank (Qiu et al. "
@@ -762,7 +760,7 @@ GRAFT_NORM = Claim(
                "(`rules.update_gains`). About mathematical matrices, not an executable op."),
     terms=((("norm_entry", F(1)),),),
     lean_identity="""
-∀ (m n : ℕ) (A B : Fin m → Fin n → ℝ), ∑ i, ∑ j, B i j ^ 2 ≠ 0 →
+∀ (m n : ℕ) (A B : Fin m → Fin n → ℝ), (∑ i, ∑ j, B i j ^ 2 ≠ 0 ∨ ∑ i, ∑ j, A i j ^ 2 = 0) →
   Real.sqrt (∑ i, ∑ j, (Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) * B i j) ^ 2)
     = Real.sqrt (∑ i, ∑ j, A i j ^ 2)
 """,
