@@ -480,6 +480,7 @@ formal/TensorEngine/Axioms/Updates.lean
 formal/TensorEngine/Axioms/Vardim.lean
 formal/TensorEngine/Axioms/VardimPL.lean
 formal/TensorEngine/Axioms/VardimPoincare.lean
+formal/TensorEngine/Axioms/VardimStretched.lean
 formal/TensorEngine/Axioms/VardimUniform.lean
 formal/TensorEngine/Axioms/VardimZdot.lean
 formal/TensorEngine/BroadMathlibImports.txt
@@ -599,6 +600,7 @@ formal/TensorEngine/Generated/Updates.lean
 formal/TensorEngine/Generated/Vardim.lean
 formal/TensorEngine/Generated/VardimPL.lean
 formal/TensorEngine/Generated/VardimPoincare.lean
+formal/TensorEngine/Generated/VardimStretched.lean
 formal/TensorEngine/Generated/VardimUniform.lean
 formal/TensorEngine/Generated/VardimZdot.lean
 formal/TensorEngine/Ops.lean
@@ -1608,6 +1610,7 @@ formal/TensorEngine/Proofs/NormStreamJoint/Floor.lean
 formal/TensorEngine/Proofs/Outer.lean
 formal/TensorEngine/Proofs/Pairing.lean
 formal/TensorEngine/Proofs/Pairing/Lemmas.lean
+formal/TensorEngine/Proofs/Poincare/Concentration.lean
 formal/TensorEngine/Proofs/Poincare/Defs.lean
 formal/TensorEngine/Proofs/Poincare/EfronStein.lean
 formal/TensorEngine/Proofs/Poincare/Gradient.lean
@@ -3138,6 +3141,7 @@ formal/TensorEngine/Proofs/VardimRate/ForwardFeedback.lean
 formal/TensorEngine/Proofs/VardimRate/GaussianRow.lean
 formal/TensorEngine/Proofs/VardimRate/GaussianStepWitness.lean
 formal/TensorEngine/Proofs/VardimRate/Initial.lean
+formal/TensorEngine/Proofs/VardimRate/LipschitzConcentration.lean
 formal/TensorEngine/Proofs/VardimRate/RateSummability.lean
 formal/TensorEngine/Proofs/VardimRate/Resampling.lean
 formal/TensorEngine/Proofs/VardimRate/Shared.lean
@@ -3147,6 +3151,10 @@ formal/TensorEngine/Proofs/VardimRate/SharedStepWitness.lean
 formal/TensorEngine/Proofs/VardimRate/SharedWitness.lean
 formal/TensorEngine/Proofs/VardimRate/SlowMin.lean
 formal/TensorEngine/Proofs/VardimRate/SlowMinTwoLayer.lean
+formal/TensorEngine/Proofs/VardimRate/Stretched.lean
+formal/TensorEngine/Proofs/VardimRate/StretchedSchedule.lean
+formal/TensorEngine/Proofs/VardimRate/StretchedWitness.lean
+formal/TensorEngine/Proofs/VardimRate/SubWeibull.lean
 formal/TensorEngine/Proofs/VardimRate/Summability.lean
 formal/TensorEngine/Proofs/VardimRate/Support.lean
 formal/TensorEngine/Proofs/VardimRate/Unbalanced.lean
@@ -3185,6 +3193,7 @@ formal/TensorEngine/Proofs/VardimReal/TailMoments.lean
 formal/TensorEngine/Proofs/VardimReal/UniformJoint.lean
 formal/TensorEngine/Proofs/VardimReal/UniformMoments.lean
 formal/TensorEngine/Proofs/VardimReal/UniformNet.lean
+formal/TensorEngine/Proofs/VardimStretched.lean
 formal/TensorEngine/Proofs/VardimUniform.lean
 formal/TensorEngine/Proofs/VardimZdot.lean
 formal/TensorEngine/Rules/AttnHeadDim.lean
@@ -3525,6 +3534,7 @@ tensor_engine/claims/vardim.py
 tensor_engine/claims/vardim_pl.py
 tensor_engine/claims/vardim_poincare.py
 tensor_engine/claims/vardim_recursion.py
+tensor_engine/claims/vardim_stretched.py
 tensor_engine/claims/vardim_uniform.py
 tensor_engine/claims/vardim_zdot.py
 tensor_engine/codegen.py

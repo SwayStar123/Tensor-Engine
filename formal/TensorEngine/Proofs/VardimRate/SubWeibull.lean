@@ -1,6 +1,9 @@
 /- Stretched-exponential tails of i.i.d. averages (P444 B Lemma T1.2 at a fixed threshold, the case the referee
    keeps): truncation at the sample size and a Chernoff bound at λ = b n^(α-1); the Gaussian moment it needs. -/
-import TensorEngine.Proofs.VardimRate.Witnesses
+import Mathlib.Algebra.Order.Star.Real
+import Mathlib.MeasureTheory.Order.Group.Lattice
+import TensorEngine.Proofs.GaussPi
+import TensorEngine.Proofs.Programs.Univ.Markov
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped NNReal ENNReal

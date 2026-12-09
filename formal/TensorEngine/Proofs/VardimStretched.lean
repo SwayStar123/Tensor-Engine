@@ -1,6 +1,5 @@
 /- Sharp stretched-exponential VarDim concentration and the exact a.s. schedule condition (P444, G9). -/
 import TensorEngine.Generated.VardimStretched
-import TensorEngine.Proofs.Poincare.Concentration
 import TensorEngine.Proofs.VardimRate.LipschitzConcentration
 
 namespace TensorEngine

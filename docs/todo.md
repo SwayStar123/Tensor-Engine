@@ -37,7 +37,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
   - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
-    without summable w⁻ˢ.
+    without summable w⁻ˢ beyond forward moment-free PL and degree-0 Lipschitz programs (`vardim_*_stretched_iff`):
+    forward feedback, p_out = 1, general PL with transposes (P444 §4 items 4–6).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in

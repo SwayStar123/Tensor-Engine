@@ -7,8 +7,9 @@ from .core import Claim, claim_exports
 
 AREA = "VardimStretched"
 LEAN_IMPORTS = (
-    "TensorEngine.Proofs.VardimRate.StretchedWitness",
-    "TensorEngine.Proofs.VardimRate.LipschitzConcentration",
+    "TensorEngine.Proofs.VardimPL.FeedbackContinuity",
+    "TensorEngine.Proofs.VardimRate.BalancedProfile",
+    "TensorEngine.Proofs.VardimRate.Stretched",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")

@@ -3,8 +3,6 @@
    and the Gaussian MGF of the linear form give `E exp (t (G - E G)) ≤ exp (π² K² t² / 8)`; mollification passes to
    Lipschitz `F`. Mathlib has the sub-Gaussian calculus (`HasSubgaussianMGF`) but not this inequality. -/
 import Mathlib.Analysis.Convex.Integral
-import Mathlib.Analysis.Convex.SpecificFunctions.Basic
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 import Mathlib.Probability.Moments.SubGaussian
 import TensorEngine.Proofs.Poincare.StdGaussian
 
