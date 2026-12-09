@@ -3603,6 +3603,7 @@ tensor_engine/input_set.py
 tensor_engine/intervals.py
 tensor_engine/jets.py
 tensor_engine/kernel_regularity.py
+tensor_engine/kinks.py
 tensor_engine/latent.py
 tensor_engine/lineage.py
 tensor_engine/linear_filter.py
@@ -3849,6 +3850,7 @@ tests/plants/forward_check.py
 tests/plants/frontend.py
 tests/plants/grown.py
 tests/plants/kernel_regularity.py
+tests/plants/kinks.py
 tests/plants/memo.py
 tests/plants/objectives.py
 tests/plants/observed.py

@@ -15,6 +15,7 @@ from typing import NamedTuple
 import numpy as np
 import torch
 
+from . import kinks
 from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
@@ -670,6 +671,26 @@ def check_dead_entries(site: Site):
     return []
 
 
+def check_kinked(site: Site):
+    """`Primitive.kinked` of a scalar function (`scalar_function`'s nonsmooth values): moving each free input at one
+    place, the others held at their recorded values there, its executed derivative jumps exactly at the declared
+    values (`kinks.check_kinks`)."""
+    declared = of(site.op).scalar_function(site.op)
+    if declared is None:
+        return None
+    out = site.run()
+    try:
+        place = [x.expand(out.shape).reshape(-1)[:1] if x.is_floating_point() else x for x in site.xs]
+    except RuntimeError:
+        return None
+    found = []
+    for i in site.free:
+        def moved(t, i=i):
+            return site.run(tuple(t if j == i else x.expand(t.shape) for j, x in enumerate(place)))
+        found += [refute(site, "kinked", f"input {i}: {fault}") for fault in kinks.check_kinks(moved, declared)]
+    return found
+
+
 def check_projects_backward(site: Site):
     """`Primitive.projects_backward` (default: none): along each axis of at least 8, the output gradient on one index
     (every other index 0) reaches, through the executed backward, at most half that axis of each carried input of the
@@ -1161,7 +1182,7 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
     check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
-    check_projects_backward)}
+    check_projects_backward, check_kinked)}
 
 
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:

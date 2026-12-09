@@ -2450,3 +2450,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Kink probe (2026-12-09).** `kinks.check_kinks` compares a scalar function's float64 autograd derivative on a dense
+  grid (bisected to 1e-9) with its declared breakpoints: an undeclared jump or a declared kink without one fails.
+  Every activation (`test_conformance`) and every elementwise site of the soundness corpus (`soundness.check_kinked`)
+  passes; none was misdeclared.
