@@ -368,6 +368,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
+  - **O33 The head's own cross-token population term (2026-12-09).** The Stein term on the CE head weight, (V - 1)
+    σ_R² / V² E(h_t·h_s)² (T - 1) / T (0.0786 derived), is the 0.075 cross part of the readout's executed gain that
+    the first step omits. Derive it; the readout pins are expected to move.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
