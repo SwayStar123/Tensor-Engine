@@ -369,8 +369,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
   - **O32 Cross-use Wishart fourth moments (2026-12-08).** Behind a final norm the population term's realised value
-    given the head draw is coherent over uses (ln1, `tests/known_misses.py`). The sweep would have to carry the joint
-    E[(z_u . z_v)(t_u . t_v)] of the normalised features and the norm-projected tangents across uses, not each apart.
+    given the head draw is coherent over uses (five gains, `tests/known_misses.py`). The sweep would have to carry the
+    joint E[(z_u . z_v)(t_u . t_v)] of the normalised features and the norm-projected tangents across uses.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

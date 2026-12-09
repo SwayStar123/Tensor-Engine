@@ -459,12 +459,14 @@ MISSES: tuple[Miss, ...] = (
           ("sgd", 2, 32, "embed", 0.379, 0.0988), ("sgd", 2, 32, "ln_in", 0.418, 0.0882),
           ("sgd", 2, 32, "W_up", 0.371, 0.0778), ("sgd", 2, 32, "W_down", 0.463, 0.0727),
           ("sgd", 2, 32, "head", 0.454, 0.0676))),
-    # tests/test_first_step_norm_statistic.py `test_ln1_behind_a_final_norm_at_64_by_32_is_a_listed_miss`:
+    # tests/test_first_step_norm_statistic.py `test_the_gains_behind_a_final_norm_at_64_by_32_are_listed_misses`:
     # (graph, loss, optimizer, batch, seq, parameter), `BRANCH_SEEDS`, beyond the 0.15 band
-    Miss("first-step population spread gaps", ("branch_graph final norm", "cross_entropy", "adam", 64, 32, "ln1"),
-         "0.381 predicted / measured (se 0.022), first step, against 0.15",
-         "cross-use Wishart fourth moments not carried by the sweep", "todo O32 'Cross-use Wishart fourth moments'",
-         0.381),
+    *(Miss("first-step population spread gaps", ("branch_graph final norm", "cross_entropy", "adam", 64, 32, p),
+           f"{r} predicted / measured (se {se}), first step, against 0.15",
+           "coherent population term not carried by the sweep (cross-use Wishart fourth moments)",
+           "todo O32 'Cross-use Wishart fourth moments'", r)
+      for p, r, se in (("head", 0.517, 0.0095), ("W_up", 0.391, 0.0168), ("W_down", 0.695, 0.0177),
+                       ("embed", 0.434, 0.0137), ("ln1", 0.381, 0.0223))),
     # tests/test_attention_mask_signals.py `OPEN_RMS`: (case, target) -> r, pinned two-sided against the test block
     Miss('mask signal rms pins', ('causal_4q_6k', 'W_q'),
          'r 0.7973 against the 0.20 RMS budget (calibration block, 10,000 seeds)',

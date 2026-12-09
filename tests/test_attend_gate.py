@@ -140,6 +140,14 @@ GRAPHS = ({case: (lambda final_norm, a=args: block(a[0], a[1], final_norm, *a[3:
           | {"qk_bottleneck": qk_bottleneck, "v_bias": lambda final_norm: biased("v", final_norm),
              "q_bias": lambda final_norm: biased("q", final_norm)})
 CASES = tuple(CONCENTRATES)
+# (case, final_norm) -> the refusal of a step whose gate verdict is not read: a LayerNorm of nonzero-mean rows (the
+# sigmoid's) keeps its removed directions opaque, and ln_m reads them through the sigmoid (master read them as
+# isotropic: alpha 0.163 against an executed 0 in `test_a_later_read_of_a_norm_s_underived_directions_refuses_even_
+# behind_a_map`); behind a final norm the gated statistic refuses first
+LOST = {("sigmoid_layer", False): r"ln_m: a gradient whose lost directions or row moments for the normalisation are "
+                                  r"not derived \(LayerNorm centres rows with nonzero or underived means\)",
+        ("sigmoid_layer", True): GATED}
+GATE_CASES = tuple(case for case in CASES if (case, False) not in LOST)
 
 
 @cache
@@ -191,12 +199,18 @@ def executed_cv(case: str, width: float) -> np.ndarray:
     return _executed_cvs(GRAPH_CASE.get(case, case), width)[read]
 
 
-@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("case", GATE_CASES)
 def test_the_weights_gate_exactly_where_the_executed_statistic_does_not_concentrate(case):
     assert verdict(case) is not CONCENTRATES[case]
 
 
-@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize(("case", "final_norm"), sorted(LOST))
+def test_a_read_of_a_layer_norm_s_opaque_directions_refuses_before_the_gate(case, final_norm):
+    with pytest.raises(UnsupportedFirstStepError, match=LOST[case, final_norm]):
+        step_constants(model(case, 1.0, final_norm), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
+
+
+@pytest.mark.parametrize("case", GATE_CASES)
 def test_a_norm_after_gated_weights_refuses_and_after_ungated_ones_does_not(case):
     run = lambda: step_constants(model(case, 1.0, final_norm=True), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
     if verdict(case):

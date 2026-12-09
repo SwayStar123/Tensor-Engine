@@ -615,16 +615,17 @@ def test_a_squared_error_reads_the_final_gains_population_mean_by_stein(optimize
 SPREAD_GAPS = listed("first-step population spread gaps")
 
 
-def test_ln1_behind_a_final_norm_at_64_by_32_is_a_listed_miss():
+def test_the_gains_behind_a_final_norm_at_64_by_32_are_listed_misses():
     """Behind ln_f the population term's Stein mean is 0, but its value given the head draw is coherent over the 2048
-    uses: ln1's gain is under-predicted (listed); the test fails once that gap closes."""
+    uses: every gain but ln_f's is under-predicted (listed); the test fails once a gap closes or ln_f's opens."""
     g = branch_graph(True, CROSS_ENTROPY)
     predicted = predict(g, ADAM, BRANCH_BASE, POP_RATIOS, 64, 32)
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     measured = [measure_first_step(g, ADAM, BRANCH_BASE, POP_RATIOS, batch=64, seq=32, seed=seed,
                                    derivation=derivation) for seed in BRANCH_SEEDS]
-    gaps = {("ln1", 0)} if ("branch_graph final norm", "cross_entropy", "adam", 64, 32, "ln1") in SPREAD_GAPS else ()
-    check(predicted, measured, {"ln1"}, BRANCH_BUDGET["adam"], gaps)
+    gaps = {(name, 0) for name, _ in predicted.params
+            if ("branch_graph final norm", "cross_entropy", "adam", 64, 32, name) in SPREAD_GAPS}
+    check(predicted, measured, {name for name, _ in predicted.params}, BRANCH_BUDGET["adam"], gaps)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
