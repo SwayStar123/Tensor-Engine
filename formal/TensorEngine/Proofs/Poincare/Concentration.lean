@@ -97,6 +97,7 @@ private lemma charFunDual_stdReal (L : StrongDual ℝ ℝ) :
       charFun (gaussianReal 0 1) (L 1) := by
     rw [charFun_apply_real]
     refine integral_congr_ae (Filter.Eventually.of_forall fun x => ?_)
+    dsimp only
     rw [hL x, Complex.ofReal_mul]
   rw [h, charFun_gaussianReal]
   congr 1
@@ -269,13 +270,18 @@ private lemma integral_exp_sub_le_of_smooth {G : (Fin n → ℝ) → ℝ} (hG : 
         ((Real.continuous_sin.comp continuous_fst).smul (continuous_snd.comp continuous_snd))
     exact continuous_finsetSum _ fun i _ =>
       ((continuous_coordPartial hG1 i).comp hX).mul ((continuous_apply i).comp hV)
+  have hφc : ∀ p : (Fin n → ℝ) × (Fin n → ℝ), Continuous (fun θ : ℝ => φ θ p) := fun p =>
+      continuous_finsetSum _ fun i _ =>
+        ((continuous_coordPartial hG1 i).comp (Real.continuous_sin.smul continuous_const |>.add
+          (Real.continuous_cos.smul continuous_const))).mul
+          ((continuous_apply i).comp ((Real.continuous_cos.smul continuous_const).sub
+            (Real.continuous_sin.smul continuous_const)))
   -- Pointwise Jensen on `(0, π / 2]` along the trigonometric path.
   have hpt : ∀ p : (Fin n → ℝ) × (Fin n → ℝ),
       Real.exp (t * (G p.1 - G p.2)) ≤
         (Real.pi / 2)⁻¹ * ∫ θ in Set.Ioc (0 : ℝ) (Real.pi / 2), Real.exp (s * φ θ p) := by
     intro p
-    have hcont_p : Continuous (fun θ : ℝ => s * φ θ p) :=
-      continuous_const.mul (hcont_φ.comp (continuous_id.prodMk continuous_const))
+    have hcont_p : Continuous (fun θ : ℝ => s * φ θ p) := continuous_const.mul (hφc p)
     have hvol0 : volume (Set.Ioc (0 : ℝ) (Real.pi / 2)) ≠ 0 := by
       rw [Real.volume_Ioc, sub_zero]
       exact (ENNReal.ofReal_pos.2 hpi).ne'
@@ -328,7 +334,9 @@ private lemma integral_exp_sub_le_of_smooth {G : (Fin n → ℝ) → ℝ} (hG : 
         dsimp only [ψ]
         rw [Finset.mul_sum, Real.exp_sum]
         refine Finset.prod_congr rfl fun i _ => ?_
-        rw [mul_assoc]
+        congr 1
+        dsimp only [s]
+        ring
       have hint_v : Integrable (fun v => ψ (u, v)) (stdPi n) := by
         simp_rw [hfac]
         exact Integrable.fintype_prod fun i => integrable_exp_mul_gaussianReal (s * coordPartial G i u)
@@ -374,6 +382,7 @@ private lemma integral_exp_sub_le_of_smooth {G : (Fin n → ℝ) → ℝ} (hG : 
         ((stdPi n).prod (stdPi n)) :=
       (integrable_exp_mul_of_euclLip hL t).mul_prod (integrable_exp_mul_of_euclLip hL (-t))
     refine hprod.congr (Filter.Eventually.of_forall fun p => ?_)
+    dsimp only
     rw [← Real.exp_add]
     congr 1
     ring
@@ -394,17 +403,16 @@ private lemma integral_exp_sub_le_of_smooth {G : (Fin n → ℝ) → ℝ} (hG : 
             ∂(stdPi n).prod (stdPi n) :=
           lintegral_mono fun p => ENNReal.ofReal_le_ofReal (hpt p)
       _ = ∫⁻ p, ENNReal.ofReal (Real.pi / 2)⁻¹ *
-            ∫⁻ θ in Set.Ioc (0 : ℝ) (Real.pi / 2), ENNReal.ofReal (Real.exp (s * φ θ p))
+            (∫⁻ θ in Set.Ioc (0 : ℝ) (Real.pi / 2), ENNReal.ofReal (Real.exp (s * φ θ p)))
             ∂(stdPi n).prod (stdPi n) := by
           refine lintegral_congr fun p => ?_
           have hcont_p : Continuous (fun θ : ℝ => Real.exp (s * φ θ p)) :=
-            Real.continuous_exp.comp (continuous_const.mul
-              (hcont_φ.comp (continuous_id.prodMk continuous_const)))
+            Real.continuous_exp.comp (continuous_const.mul (hφc p))
           rw [ENNReal.ofReal_mul (inv_nonneg.2 hpi.le),
             ofReal_integral_eq_lintegral_ofReal hcont_p.integrableOn_Ioc
               (Filter.Eventually.of_forall fun _ => Real.exp_nonneg _)]
       _ = ENNReal.ofReal (Real.pi / 2)⁻¹ *
-            ∫⁻ p, ∫⁻ θ in Set.Ioc (0 : ℝ) (Real.pi / 2), ENNReal.ofReal (Real.exp (s * φ θ p))
+            ∫⁻ p, (∫⁻ θ in Set.Ioc (0 : ℝ) (Real.pi / 2), ENNReal.ofReal (Real.exp (s * φ θ p)))
             ∂(stdPi n).prod (stdPi n) :=
           lintegral_const_mul' _ _ ENNReal.ofReal_ne_top
       _ = ENNReal.ofReal (Real.pi / 2)⁻¹ *
@@ -441,6 +449,7 @@ theorem integral_exp_centered_le_of_smooth {G : (Fin n → ℝ) → ℝ} (hG : C
       (∫ x, Real.exp (t * G x) ∂stdPi n) * Real.exp ((-t) * m) := by
     rw [← integral_mul_const]
     refine integral_congr_ae (Filter.Eventually.of_forall fun x => ?_)
+    dsimp only
     rw [← Real.exp_add]
     congr 1
     ring
@@ -448,6 +457,7 @@ theorem integral_exp_centered_le_of_smooth {G : (Fin n → ℝ) → ℝ} (hG : C
       ∫ p : (Fin n → ℝ) × (Fin n → ℝ), Real.exp (t * (G p.1 - G p.2)) ∂(stdPi n).prod (stdPi n) := by
     rw [← integral_prod_mul]
     refine integral_congr_ae (Filter.Eventually.of_forall fun p => ?_)
+    dsimp only
     rw [← Real.exp_add]
     congr 1
     ring
@@ -539,7 +549,7 @@ theorem euclLip_tail {F : (Fin n → ℝ) → ℝ} (hF : EuclLip K F) (hK : 0 < 
   -- Combine right-tail Chernoff bounds for `X` and `-X`.
   have hsub : {x | u ≤ |X x|} ⊆ {x | u ≤ X x} ∪ {x | u ≤ (-X) x} := by
     intro x hx
-    simp only [Set.mem_setOf_eq, Set.mem_union, Pi.neg_apply] at hx ⊢
+    simp only [Set.mem_ofPred_eq, Set.mem_union, Pi.neg_apply] at hx ⊢
     rcases le_total 0 (X x) with h0 | h0
     · left
       rwa [abs_of_nonneg h0] at hx

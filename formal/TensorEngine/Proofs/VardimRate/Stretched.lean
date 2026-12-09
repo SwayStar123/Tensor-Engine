@@ -1,5 +1,5 @@
 /- P444 §4 item 4, the sharp forward concentration: events whose complements have mass `K exp (-a (min n)^β)` for
-   some `a > 0` form a filter, so the pathwise forward recursion (`Forward.empiricalAverage_tendsto_of`) carries the
+   some `a > 0` form a filter, so the pathwise forward recursion (`Forward.sampleFactor_tendsto_of`) carries the
    exponent of its fixed class averages: Gram tests of degree `2p + 1` from two MatMuls on, the test of degree `pψ`. -/
 import TensorEngine.Proofs.VardimRate.Forward
 import TensorEngine.Proofs.VardimRate.Shared
@@ -38,12 +38,10 @@ theorem forwardExponent_anti {T D : ℕ} (h : T ≤ D) (p pψ : ℕ) : forwardEx
   unfold forwardExponent
   by_cases hD : D ≤ 1
   · rw [if_pos hD, if_pos (h.trans hD)]
-    exact le_rfl
   · by_cases hT : T ≤ 1
     · rw [if_neg hD, if_pos hT]
       exact min_le_min le_rfl (min_le_right _ _)
     · rw [if_neg hD, if_neg hT]
-      exact le_rfl
 
 /-- A bound `K exp (-a (min n)^β)` with some `a > 0`, uniformly over positive profiles. -/
 def StretchedBound (β : ℝ) (bad : (C → ℕ) → ℝ≥0∞) : Prop :=
@@ -66,7 +64,8 @@ theorem exists_stretched_filter (β : ℝ) :
   let P (U : Set (Σ n : C → ℕ, Seeds n T)) : Prop :=
     StretchedBound β fun n => Limits.weightLaw (outerWidth n) T {E : Seeds n T | Sigma.mk n E ∈ U}
   refine ⟨Filter.comk P ⟨1, one_pos, 0, fun _ _ => by simp⟩
-    (fun V ⟨a, ha, K, hK⟩ U hUV => ⟨a, ha, K, fun n hn => (measure_mono fun _ hE => hUV hE).trans (hK n hn)⟩)
+    (fun V ⟨a, ha, K, hK⟩ U hUV => ⟨a, ha, K, fun n hn => (measure_mono (s := {E | ⟨n, E⟩ ∈ U}) (t := {E | ⟨n, E⟩ ∈ V})
+      fun _ hE => hUV hE).trans (hK n hn)⟩)
     (fun U ⟨a, ha, K, hK⟩ V ⟨a', ha', K', hK'⟩ => ?_), fun _ => Iff.rfl⟩
   -- The smaller rate exponent bounds both terms of the union bound.
   refine ⟨min a a', lt_min ha ha', K + K', fun n hn => ?_⟩
@@ -220,10 +219,18 @@ theorem vardim_forward_stretched_rate (P : PLProgram S T L p) (hf : S.Forward T)
     · exact (Forward.fixed_class_average_tracksExp hk b g hg
         (forwardExponent_pos T p pψ) (hβ_le hqd)).tendsto hl
   -- Carry convergence to the resampled average, then transfer to the executed law.
-  have hlim := Forward.empiricalAverage_tendsto_of S (ι := Σ n : C → ℕ, Forward.Seeds n T) (l := l)
-    (fun z => z.1) (fun z => z.2) P hf hd hfix hpos hzero c hψ hψd
+  have hlim : Tendsto (fun z : Σ n : C → ℕ, Forward.Seeds n T => empiricalAverage S z.1
+      (Forward.cropHistory S z.1 (Forward.resampled S (fun _ => false) z.1 T T z.2)) c ψ) l
+        (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
+    rw [forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => one_pos)]
+    simp only [Forward.empiricalAverage_crop_resampled S _ le_rfl]
+    have hΛ := Forward.sampleFactor_tendsto_of S (ι := Σ n : C → ℕ, Forward.Seeds n T) (l := l) (fun z => z.1)
+      (fun z => z.2) P hf (d := d) hd hfix hpos hzero T le_rfl
+    exact Forward.linearAverage_tendsto_of (l := l) (fun z => z.1) (fun z => z.2) (d := d) hfix le_rfl c
+      (Forward.classTest_pl S c ψ hψ) (Or.inr hψd) hΛ
   obtain ⟨a, ha, K, hK⟩ := (hl _).1 (Metric.tendsto_nhds.1 hlim ε hε)
   refine ⟨a, ha, K, fun n hn => ?_⟩
+  dsimp only
   rw [Forward.executed_deviation_eq S P.toMeas hf c ψ hψ.continuous.measurable n hn ε
     (S.realLimit (fun _ => 1) c ψ)]
   simpa only [Forward.empiricalAverage_crop_resampled S n le_rfl, dist_eq_norm, not_lt] using hK n hn

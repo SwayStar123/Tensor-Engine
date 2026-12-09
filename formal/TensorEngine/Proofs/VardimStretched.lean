@@ -18,6 +18,6 @@ theorem vardim_lipschitz_balanced_rate_identity_holds : vardim_lipschitz_balance
   fun S _ _ _ _ _ P hf hR c => VardimRate.vardim_lipschitz_balanced_rate S P hf hR c
 
 theorem vardim_lipschitz_stretched_iff_identity_holds : vardim_lipschitz_stretched_iff_identity :=
-  fun _ hρ n _ hn => VardimRate.vardim_lipschitz_stretched_iff hρ n hn
+  fun hρ n _ hn => VardimRate.vardim_lipschitz_stretched_iff hρ n hn
 
 end TensorEngine

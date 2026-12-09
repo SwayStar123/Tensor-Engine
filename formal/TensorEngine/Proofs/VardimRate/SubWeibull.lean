@@ -35,7 +35,7 @@ private lemma pow_le_const_mul_exp_rpow {α c : ℝ} (hα : 0 < α) (hc : 0 < c)
         _ = (x ^ α) ^ (k : ℝ) := Real.rpow_mul hx α k
         _ = (x ^ α) ^ k := Real.rpow_natCast _ k
     have hexp_k : (c * x ^ α) ^ k / (k.factorial : ℝ) ≤ Real.exp (c * x ^ α) :=
-      Real.pow_div_factorial_le_exp (by positivity) k
+      Real.pow_div_factorial_le_exp _ (by positivity) k
     have hxk : (x ^ α) ^ k ≤ ((k.factorial : ℝ) / c ^ k) * Real.exp (c * x ^ α) := by
       rw [mul_pow, div_le_iff₀ hfac] at hexp_k
       rw [div_mul_eq_mul_div, le_div_iff₀ (pow_pos hc k), mul_comm ((x ^ α) ^ k),
@@ -125,20 +125,19 @@ private lemma truncated_mgf_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure �
     have hYsq : Y y ^ 2 ≤ f y ^ 2 := by
       by_cases hy : y ∈ A
       · rw [show Y y = f y from Set.indicator_of_mem hy f]
-        exact le_rfl
       · rw [show Y y = 0 from Set.indicator_of_notMem hy f, zero_pow two_ne_zero]
         exact sq_nonneg _
     calc
       Real.exp (lam * Y y) ≤ 1 + lam * Y y + (lam * Y y) ^ 2 * Real.exp |lam * Y y| :=
         exp_le_one_add_add_sq_mul_exp_abs (lam * Y y)
       _ = 1 + lam * Y y + lam ^ 2 * (Y y ^ 2 * Real.exp (lam * |Y y|)) := by
-        rw [abs_mul, abs_of_pos hlam0, mul_pow, mul_assoc]
+        rw [abs_mul, abs_of_pos hlam0]
+        ring
       _ ≤ 1 + lam * Y y + lam ^ 2 * (f y ^ 2 * Real.exp ((a / 2) * |f y| ^ α)) :=
-        add_le_add_left
+        add_le_add le_rfl
           (mul_le_mul_of_nonneg_left
             (mul_le_mul hYsq (Real.exp_le_exp.2 (hlamY y)) (Real.exp_pos _).le (sq_nonneg _))
             (sq_nonneg _))
-          _
   have hrhs_int : Integrable (fun y => (1 + lam * Y y) +
       lam ^ 2 * (f y ^ 2 * Real.exp ((a / 2) * |f y| ^ α))) μ :=
     ((integrable_const (1 : ℝ)).fun_add (hY_int.const_mul lam)).fun_add (hV_int.const_mul (lam ^ 2))
@@ -169,7 +168,7 @@ private lemma truncation_tail_bound {Ω : Type*} [MeasurableSpace Ω] {μ : Meas
   have hset : {x : Fin n → Ω | ∃ i : Fin n, (n : ℝ) < |f (x i)|} =
       ⋃ i : Fin n, (fun x : Fin n → Ω => x i) ⁻¹' {y | (n : ℝ) < |f y|} := by
     ext x
-    simp only [Set.mem_setOf_eq, Set.mem_iUnion, Set.mem_preimage]
+    simp only [Set.mem_ofPred_eq, Set.mem_iUnion, Set.mem_preimage]
   have hmeas : MeasurableSet {y : Ω | (n : ℝ) < |f y|} := measurableSet_lt measurable_const hf.abs
   -- Markov on exp (a |f|^α) bounds the single-coordinate exceedance probability.
   have hsingle : μ {y : Ω | (n : ℝ) < |f y|} ≤ ENNReal.ofReal (M * Real.exp (-(a * (n : ℝ) ^ α))) := by
@@ -253,7 +252,6 @@ private lemma iid_average_stretched_upper_tail {Ω : Type*} [MeasurableSpace Ω]
       (Filter.Eventually.of_forall fun y => ?_)
     · by_cases hy : y ∈ (A n)ᶜ
       · rw [Set.indicator_of_mem hy, Real.norm_eq_abs]
-        exact le_rfl
       · rw [Set.indicator_of_notMem hy, norm_zero]
         exact abs_nonneg _
     · obtain ⟨N, hN⟩ := exists_nat_ge |f y|
@@ -539,6 +537,6 @@ theorem integrable_exp_rpow_of_growth {k : ℕ} {f : (Fin k → ℝ) → ℝ} (h
     a * |f u| ^ α ≤ a * (2 * A' * (1 + ‖u‖ ^ 2)) := mul_le_mul_of_nonneg_left hpow_le ha0.le
     _ = 2 * a * A' + a * (2 * A') * ‖u‖ ^ 2 := by ring
     _ ≤ 2 * a * A' + (1 / 4 : ℝ) * ‖u‖ ^ 2 :=
-      add_le_add_left (mul_le_mul_of_nonneg_right haA' (sq_nonneg ‖u‖)) _
+      add_le_add le_rfl (mul_le_mul_of_nonneg_right haA' (sq_nonneg ‖u‖))
 
 end TensorEngine.VardimReal.Forward

@@ -147,9 +147,9 @@ private lemma pseudoLipschitz_abs_coord_pow {k : ℕ} (j : Fin k) (p : ℕ) :
   intro u v
   have h := abs_pow_sub_pow_le |u j| |v j| (p + 1)
   simp only [Nat.add_sub_cancel, abs_abs] at h
-  have hd : ||u j| - |v j|| ≤ ‖u - v‖ :=
+  have hd : |(|u j| - |v j|)| ≤ ‖u - v‖ :=
     (abs_abs_sub_abs_le_abs_sub (u j) (v j)).trans
-      (by simpa only [Real.norm_eq_abs] using norm_le_pi_norm (u - v) j)
+      (by simpa only [Real.norm_eq_abs, Pi.sub_apply] using norm_le_pi_norm (u - v) j)
   have hm : max |u j| |v j| ≤ 1 + ‖u‖ + ‖v‖ := by
     have hu : |u j| ≤ ‖u‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm u j
     have hv : |v j| ≤ ‖v‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm v j
@@ -157,8 +157,8 @@ private lemma pseudoLipschitz_abs_coord_pow {k : ℕ} (j : Fin k) (p : ℕ) :
   have hmp : max |u j| |v j| ^ p ≤ (1 + ‖u‖ + ‖v‖) ^ p :=
     pow_le_pow_left₀ (le_max_of_le_left (abs_nonneg _)) hm p
   calc
-    ||u j| ^ (p + 1) - |v j| ^ (p + 1)|
-        ≤ ||u j| - |v j|| * ↑(p + 1) * max |u j| |v j| ^ p := h
+    |(|u j| ^ (p + 1) - |v j| ^ (p + 1))|
+        ≤ |(|u j| - |v j|)| * ↑(p + 1) * max |u j| |v j| ^ p := h
     _ ≤ ‖u - v‖ * ↑(p + 1) * (1 + ‖u‖ + ‖v‖) ^ p :=
       mul_le_mul (mul_le_mul_of_nonneg_right hd (by positivity)) hmp
         (pow_nonneg (le_max_of_le_left (abs_nonneg _)) p) (by positivity)
@@ -172,12 +172,12 @@ private lemma pseudoLipschitz_min_abs_coord {k : ℕ} (j : Fin k) :
   intro u v
   simp only [pow_zero, mul_one, one_mul]
   calc
-    |min |u j| 1 - min |v j| 1| ≤ max ||u j| - |v j|| |1 - 1| :=
+    |(min |u j| 1 - min |v j| 1)| ≤ max |(|u j| - |v j|)| |1 - 1| :=
       abs_min_sub_min_le_max |u j| 1 |v j| 1
-    _ = ||u j| - |v j|| := by
+    _ = |(|u j| - |v j|)| := by
       rw [sub_self, abs_zero, max_eq_left (abs_nonneg _)]
     _ ≤ |u j - v j| := abs_abs_sub_abs_le_abs_sub (u j) (v j)
-    _ ≤ ‖u - v‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm (u - v) j
+    _ ≤ ‖u - v‖ := by simpa only [Real.norm_eq_abs, Pi.sub_apply] using norm_le_pi_norm (u - v) j
 
 variable [Fintype C] in
 theorem onesSpec_program (c₀ : C) (p : ℕ) : PLProgram (onesSpec c₀) 1 0 p ∧ (onesSpec c₀).Forward 1 := by
@@ -210,7 +210,7 @@ private lemma stdGaussian_abs_tail_exp_sq :
   have hpre : t ≤ (C₀ / 4) * Real.exp (t ^ 2 / 2) := by
     have h1 : t ^ 2 / 2 ≤ Real.exp (t ^ 2 / 2) := by
       linarith [Real.add_one_le_exp (t ^ 2 / 2)]
-    have h2 : 8 ≤ C₀ * t := (div_le_iff₀ hC₀).1 h8
+    have h2 : 8 ≤ C₀ * t := by linarith [(div_le_iff₀ hC₀).1 h8]
     calc
       t = (8 * t) / 8 := by ring
       _ ≤ ((C₀ * t) * t) / 8 := by gcongr
@@ -242,7 +242,7 @@ theorem onesSpec_row_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
     MeasurePreserving (fun (W : WIdx (onesSpec c₀) n → ℝ) (i : Fin (n c₀)) =>
       history (onesSpec c₀) c₀ (execute (onesSpec c₀) n W 1) i 0)
       (law (onesSpec c₀) n) (Programs.stdPi (n c₀)) := by
-  let g : Fin (n c₀) × Fin (n c₀) → WIdx (onesSpec c₀) n := fun p => ⟨0, p⟩
+  let g : Fin (n c₀) × Fin (n c₀) → WIdx (onesSpec c₀) n := fun p => ⟨(⟨0, Nat.one_pos⟩ : Fin 1), p⟩
   have hg : Function.Injective g := fun _ _ h => eq_of_heq (Sigma.mk.inj h).2
   have hsel : MeasurePreserving (fun (W : WIdx (onesSpec c₀) n → ℝ) p => W (g p))
       (law (onesSpec c₀) n) (Programs.stdG (Fin (n c₀) × Fin (n c₀))) :=
@@ -254,7 +254,7 @@ theorem onesSpec_row_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
       (fun W p => W (g p)) := by
     funext W i
     simp only [history, Spec.outputClass, onesSpec, Bool.false_eq_true, if_false]
-    rw [if_pos rfl]
+    rw [if_pos trivial]
     change execute (onesSpec c₀) n W 1 (Fin.last 0) i = _
     rw [execute, Fin.snoc_last]
     simp only [next, factor, matrix, input, onesSpec, Bool.false_eq_true, if_false, mul_one]
@@ -342,7 +342,9 @@ theorem onesSpec_bounded_lower (c₀ : C) (M : ℕ) :
 private lemma refFactor_onesSpec (c₀ : C) :
     Forward.refFactor (onesSpec c₀) 1 1 0 0 = 1 := by
   change Programs.limStage (onesSpec c₀).mat (fun _ => 1) (Forward.rowGate (onesSpec c₀) 1) 1 (Fin.last 0) 0 = 1
-  rw [Programs.limStage, Fin.lastCases_last]
+  rw [Programs.limStage]
+  beta_reduce
+  rw [Fin.lastCases_last]
   change Programs.cholRec (onesSpec c₀).mat (Forward.refGram (onesSpec c₀) 1 0) 0 0 = 1
   rw [Programs.cholRec_diag]
   simp only [Fin.sum_univ_zero, sub_zero]
@@ -419,9 +421,9 @@ theorem onesSpec_power_lower (c₀ : C) {q : ℕ} (hq : 2 ≤ q) {a : ℝ} (ha :
         |(if (onesSpec c₀).outputClass (0 : Fin 1) = c₀ then
           Programs.mv (Forward.refFactor (onesSpec c₀) 1 1) ξ 0 else 0)| ^ (q' + 1) =
         |ξ 0| ^ (q' + 1) := by
-      simp only [Spec.outputClass, onesSpec, Bool.false_eq_true, if_false,
-        Programs.mv, Fin.sum_univ_one, refFactor_onesSpec, one_mul]
-      rw [if_pos rfl]
+      simp only [Programs.mv, Fin.sum_univ_one, refFactor_onesSpec, one_mul]
+      simp only [Spec.outputClass, onesSpec, Bool.false_eq_true, if_false]
+      rw [if_pos trivial]
     simp_rw [hpt]
     exact Programs.integral_stdPi_coord (0 : Fin 1) (continuous_abs.pow (q' + 1)).measurable
   -- Apply the one-big-jump lower bound to `|Z|^q` under `N(0, 1)`.
@@ -501,7 +503,7 @@ theorem onesSpec_power_lower (c₀ : C) {q : ℕ} (hq : 2 ≤ q) {a : ℝ} (ha :
     _ ≤ gaussianReal 0 1 {z : ℝ | 2 * (m : ℝ) * ε ≤ |z| ^ q} / 2 :=
       ENNReal.div_le_div_right (measure_mono hsub_z) 2
     _ ≤ Programs.stdPi m E := hN₁ m hmN₁
-    _ = law (onesSpec c₀) n ((fun W i =>
+    _ = law (onesSpec c₀) n ((fun W (i : Fin m) =>
         history (onesSpec c₀) c₀ (execute (onesSpec c₀) n W 1) i 0) ⁻¹' E) :=
       ((onesSpec_row_law c₀ n hm0).measure_preimage hE.nullMeasurableSet).symm
     _ ≤ _ := measure_mono hpre
@@ -523,12 +525,9 @@ private lemma jumpSpec_rowGate_zero (c₀ : C) (p : ℕ) (u : Fin 0 → ℝ) :
 
 private lemma jumpSpec_rowGate_one (c₀ : C) (p : ℕ) (u : Fin 1 → ℝ) :
     Forward.rowGate (jumpSpec c₀ p) 2 1 u = |u 0| ^ (p + 1) := by
-  unfold Forward.rowGate Spec.rowInput Spec.outputClass Spec.inputClass jumpSpec
-  dsimp only
-  rw [if_pos (show 1 < 2 by omega), dif_pos Nat.zero_lt_one]
-  dsimp only
-  rw [dif_pos Nat.zero_lt_one, if_pos rfl, one_mul]
-  rfl
+  unfold Forward.rowGate Spec.rowInput
+  rw [if_pos (show 1 < 2 by omega)]
+  simp [jumpSpec, Spec.outputClass, Spec.inputClass]
 
 /-- W2's reference mean is `E min(√q₁ |Z|, 1)` with `q₁ = E |Z|^(2p + 2)`. -/
 private lemma jumpSpec_referenceMean (c₀ : C) (p : ℕ) :
@@ -538,13 +537,15 @@ private lemma jumpSpec_referenceMean (c₀ : C) (p : ℕ) :
   set S := jumpSpec c₀ p with hS
   have hmat01 : S.mat 0 ≠ S.mat 1 := fun h => Nat.zero_ne_one (congrArg Fin.val h)
   have hinp0 (u : Fin 0 → ℝ) : Programs.inp (fun _ => 1) (Forward.rowGate S 2) 0 0 u = 1 := by
-    simp only [Programs.inp, dif_pos le_rfl, one_mul, jumpSpec_rowGate_zero]
+    simp only [hS, Programs.inp, dif_pos le_rfl, one_mul, jumpSpec_rowGate_zero]
   have hinp1 (u : Fin 1 → ℝ) : Programs.inp (fun _ => 1) (Forward.rowGate S 2) 1 1 u = |u 0| ^ (p + 1) := by
-    simp only [Programs.inp, dif_pos le_rfl, one_mul, Fin.castLE_refl, jumpSpec_rowGate_one]
+    simp only [hS, Programs.inp, dif_pos le_rfl, one_mul, Fin.castLE_refl, jumpSpec_rowGate_one]
   -- Stage 1 has reference factor `1`.
   have href1 : Forward.refFactor S 2 1 0 0 = 1 := by
     change Programs.limStage S.mat (fun _ => 1) (Forward.rowGate S 2) 1 (Fin.last 0) 0 = 1
-    rw [Programs.limStage, Fin.lastCases_last]
+    rw [Programs.limStage]
+    beta_reduce
+    rw [Fin.lastCases_last]
     change Programs.cholRec S.mat (Forward.refGram S 2 0) 0 0 = 1
     rw [Programs.cholRec_diag]
     simp only [Fin.sum_univ_zero, sub_zero]
@@ -568,13 +569,17 @@ private lemma jumpSpec_referenceMean (c₀ : C) (p : ℕ) :
   -- Instructions 0 and 1 use distinct matrices, so row 1 of `refFactor` is `(0, √q₁)`.
   have href2_10 : Forward.refFactor S 2 2 1 0 = 0 := by
     change Programs.limStage S.mat (fun _ => 1) (Forward.rowGate S 2) 2 (Fin.last 1) 0 = 0
-    rw [Programs.limStage, Fin.lastCases_last]
+    rw [Programs.limStage]
+    beta_reduce
+    rw [Fin.lastCases_last]
     change Programs.cholRec S.mat (Forward.refGram S 2 1) 1 0 = 0
     exact Programs.cholRec_lt_ne S.mat (Forward.refGram S 2 1) Nat.zero_lt_one hmat01
   have href2_11 : Forward.refFactor S 2 2 1 1 =
       Real.sqrt (∫ y : ℝ, |y| ^ (2 * p + 2) ∂gaussianReal 0 1) := by
     change Programs.limStage S.mat (fun _ => 1) (Forward.rowGate S 2) 2 (Fin.last 1) (Fin.last 1) = _
-    rw [Programs.limStage, Fin.lastCases_last]
+    rw [Programs.limStage]
+    beta_reduce
+    rw [Fin.lastCases_last]
     change Programs.cholRec S.mat (Forward.refGram S 2 1) 1 1 = _
     rw [Programs.cholRec_diag, Fin.sum_univ_one]
     change Real.sqrt (Forward.refGram S 2 1 1 1 -
@@ -606,9 +611,9 @@ private lemma jumpSpec_linearAverage_eq (c₀ : C) (p : ℕ) (n : C → ℕ) (hn
   have hf := (jumpSpec_program c₀ p).2
   have hmat01 : S.mat 0 ≠ S.mat 1 := fun h => Nat.zero_ne_one (congrArg Fin.val h)
   have hinp0 (u : Fin 0 → ℝ) : Programs.inp (fun _ => 1) (Forward.rowGate S 2) 0 0 u = 1 := by
-    simp only [Programs.inp, dif_pos le_rfl, one_mul, jumpSpec_rowGate_zero]
+    simp only [hS, Programs.inp, dif_pos le_rfl, one_mul, jumpSpec_rowGate_zero]
   have hinp1 (u : Fin 1 → ℝ) : Programs.inp (fun _ => 1) (Forward.rowGate S 2) 1 1 u = |u 0| ^ (p + 1) := by
-    simp only [Programs.inp, dif_pos le_rfl, one_mul, Fin.castLE_refl, jumpSpec_rowGate_one]
+    simp only [hS, Programs.inp, dif_pos le_rfl, one_mul, Fin.castLE_refl, jumpSpec_rowGate_one]
   -- Stage 1 has sample factor `1`.
   have hsf1 : Forward.sampleFactor S n 2 1 E 0 0 = 1 := by
     change Programs.cholRec S.mat (Forward.sampleGram S n 2 1 E) 0 0 = 1

@@ -428,7 +428,7 @@ theorem vardim_lipschitz_stretched_iff {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) 
       filter_upwards [hev, hlarge_ev,
         (classRowLimit_minimumRatios_tendsto S P hf c hρ n hn).eventually
           (Metric.ball_mem_nhds _ (half_pos hε))] with m ⟨hbal, _, hκw⟩ hbig hmove
-      rw [Metric.mem_ball, Real.dist_eq] at hmove
+      rw [Real.dist_eq] at hmove
       have hN : N₀ ≤ minDim (n m) := by
         have hlt : -(1 * w m) < -((N₀ : ℝ) / κ) := Real.exp_lt_exp.1 hbig
         have hdiv : (N₀ : ℝ) / κ < w m := by linarith
