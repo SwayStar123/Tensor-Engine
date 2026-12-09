@@ -23,7 +23,7 @@ change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--t
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
-without a key axis is read and executed differently. Five live under-statements, found by the fuzzer ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
+without a key axis is read and executed differently. Five live under-statements, found by the fuzzer; since #641 a weight's own gradient along a copy axis is read as its prefix's copy sum (its change along the copies stays live) ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
 
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.
@@ -385,7 +385,8 @@ before they are relied on.
   factor itself need not). Quadrature on the shipped route against 128 seeds in four normalised cases, three score maps
   (the fourth is sqrt-softplus at a tenth of its logits); not yet an engine rule.
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
-  (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+  (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes),
+  capped by the rank of a fixed span its inputs lie in ([log](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
@@ -650,6 +651,13 @@ before they are relied on.
   transient orders"; finite width supports TP at step 0). Copy-invariant Jacobians pass centered cotangents;
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
+**Infrastructure:**
+- **A sound per-derive manifest cache does not pay in this suite** (2026-12-09): derives are ~630 of 3,564
+  worker-seconds; a store costs 1.3–2 s and a hit 0.9 s against a 1.5 s median derive; at the history's 53% hit rate
+  the suite nets −9%, and −27% even with free stores. Lessons: memo-skipped callees, non-engine modules and
+  process-history ledgers each break warm-process manifests (reproduced), so soundness needs whole-file records of
+  every loaded non-installed module ([log](findings_log.md#2026-12-09--a-sound-per-derive-manifest-cache-does-not-pay-in-this-suite)).
+
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
   12-pair blocks: batch 4→16 within 1% of the approximate finite-horizon recursion; duration through 16x tokens falls
@@ -718,6 +726,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A sound per-derive manifest cache does not pay in this suite](findings_log.md#2026-12-09--a-sound-per-derive-manifest-cache-does-not-pay-in-this-suite)
+- [A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)
 - [Capture does not entail attainment](findings_log.md#2026-12-07--capture-does-not-entail-attainment)
 - [Init coherence read sums over width only; shared means and rolled copies went unstated](findings_log.md#2026-12-07--init-coherence-read-sums-over-width-only-shared-means-and-rolled-copies-went-unstated)
 - [The init decay radius read a radius below the step](findings_log.md#2026-12-07--the-init-decay-radius-read-a-radius-below-the-step)

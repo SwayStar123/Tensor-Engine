@@ -414,7 +414,6 @@ def test_a_rule_sets_out_of_range_input_read_is_an_error():
 
 
 def test_identical_operand_scales_keep_the_declared_input():
-    from tensor_engine import rules
     from tensor_engine.assumptions import Assumptions
     from tensor_engine.solve import _LPContext
     g = Graph()
@@ -672,10 +671,10 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
 @pytest.mark.slow
 def test_the_mhc_gate_fires_on_a_shifted_init():
     """The pre and residual maps' init raised by depth^1/2: each trained read leaves the engine's."""
-    def edit(rules):
+    def edit(scales):
         for name in ("W_pre", "W_res"):
-            rules[name] = replace(rules[name], init_std=rules[name].init_std + Mono.of(depth=Fraction(1, 2)))
-        return rules
+            scales[name] = replace(scales[name], init_std=scales[name].init_std + Mono.of(depth=Fraction(1, 2)))
+        return scales
 
     _, checks = _mhc_checks(ADAM, 1, edit)
     failing = fired(checks, MHC_SIZES)

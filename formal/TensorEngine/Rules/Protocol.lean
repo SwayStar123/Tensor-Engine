@@ -74,7 +74,8 @@
      routed over the parameter's group, `2` over another dim: `vocabulary._active_members` raises) and routed_output
      (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
-     linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
+     linear / grouped use whose input is member-private), coherent_members (bool: a broadcast use whose members'
+     input-gradient sum is read coherent), selects_all (bool: a route selecting every member at every
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
      nonpositive_input (bool: `act.nonpositive_read`).
      floor_bound (bool: `primitives.base.floor_bound`).
@@ -273,6 +274,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize",
            memberValues := bool f "member_values", privateInput := bool f "private_input",
+           coherentMembers := bool f "coherent_members",
            selectsAll := bool f "selects_all",
            subgaussianInput := bool f "subgaussian_input", nonpositiveInput := bool f "nonpositive_input",
            floorBound := bool f "floor_bound",
@@ -309,6 +311,7 @@ def flagOf : String → Except String Flag
   | "transpose" => pure .transpose | "normalized" => pure .normalized | "erase" => pure .erase
   | "normalize" => pure .normalize | "batched" => pure .batched | "copyCommon" => pure .copyCommon
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
+  | "coherentMembers" => pure .coherentMembers
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
   | "floorBound" => pure .floorBound

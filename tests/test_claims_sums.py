@@ -9,7 +9,6 @@ claims in tensor_engine/claims/sums.py.
 """
 import dataclasses
 import itertools
-from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -26,7 +25,7 @@ HOWS = ("aligned", "independent", "1/2", "3/4", "0", "1")
 
 
 def _with_terms(claim, terms):
-    return replace(claim, terms=terms)
+    return dataclasses.replace(claim, terms=terms)
 
 
 def _expect(outcomes, f):

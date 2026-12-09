@@ -524,27 +524,33 @@ def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan
                     ("tested use swapped", "growing_fan_out" if grows else "fixed_fan_out"))
 
 
+@pytest.mark.parametrize("between", ["plain", "tanh"])
 @pytest.mark.parametrize("grows,positions", [(True, True), (False, True), (True, False)],
                          ids=["growing_member_fan_out", "fixed_member_fan_out", "fixed_M"])
-def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows, positions):
+def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows, positions, between):
     """x -> B -> routed W -> R: W's backward reads a routed member's M (`BACKWARD_READS_M`), so B, unrouted, rests on
     ROUTED_SIGN_COHERENCE through it where W's member fan-out (the swapped fan-in) grows, and not where it is fixed; W
     carries its own forward's (growing fan-in). The coherence is over M positions, so where M is fixed (a graph with no
-    positions axis) nothing carries it."""
+    positions axis) nothing carries it. Plain, W's inputs lie in B's column span of fixed rank (x's fixed dim,
+    `linear.span_rank`): its P_eff is that rank, not M, and nothing carries it either; a tanh between spans no rank."""
     from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import SPAN_RANK_POSITIONS
     g = Graph(positions=Mono.of(positions=1) if positions else ONE)
     d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
     h = g.dim("h", **({"width": 1} if grows else {}))
     experts, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
     x = g.input("x", d_in, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
-    values = g.linear(g.linear(x, d, "B"), (experts, h), "W")
+    b = g.linear(x, d, "B")
+    values = g.linear(b if between == "plain" else g.act(b, "tanh"), (experts, h), "W")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
     d = derive_for(g, ADAM)
     carrying = {name for name, found in d.param_stated.items() if ROUTED_SIGN_COHERENCE in found}
     forward = {op.param.name for op in g.ops
                if op.param is not None and ROUTED_SIGN_COHERENCE in primitives.of(op).stated(op, d.assumptions)}
-    if not positions:
+    capped = positions and between == "plain"
+    assert (values.producer.attrs["positions"] == ONE and SPAN_RANK_POSITIONS in d.param_stated["W"]) == capped
+    if not positions or capped:
         assert forward == carrying == set()
         return
     assert forward == {"W"}

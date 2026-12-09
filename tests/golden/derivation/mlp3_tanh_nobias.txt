@@ -48,7 +48,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  1     -    1     1        1
 W_h2   hidden x hidden  1           n^(-1/2)  1     -    1     1        1
 W_out  out x hidden     1           n^-1      n^-1  -    n     1        1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 24, act_bounded_forward 24, act_lipschitz 24, aligned_update_action 24, linear_backward_aligned 24, linear_backward_random 24, linear_init_forward 24, linear_lookup_rows 24, propagation_split 24, sgd_momentum 24, weight_decay_equilibrium 24
+uncredited: act_backward 24, act_bounded_forward 24, act_lipschitz 24, aligned_update_action 24, broadcast_backward_sum 24, linear_backward_aligned 24, linear_backward_random 24, linear_init_forward 24, linear_lookup_rows 24, propagation_split 24, sgd_momentum 24, weight_decay_equilibrium 24
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param  shape            multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------------  ---  -----------------  -------  -------
@@ -155,7 +155,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1        1
 W_h2   hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1        1
 W_out  out x hidden     1           n^-1      n^-1  1     n   1        1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 28, act_bounded_forward 28, act_lipschitz 28, adam_damping 28, adam_step_bound 28, linear_backward_random 28, linear_init_forward 28, linear_lookup_rows 28, propagation_split 28, sign_update_coherence 28, weight_decay_equilibrium 28
+uncredited: act_backward 28, act_bounded_forward 28, act_lipschitz 28, adam_damping 28, adam_step_bound 28, broadcast_backward_sum 28, linear_backward_random 28, linear_init_forward 28, linear_lookup_rows 28, propagation_split 28, sign_update_coherence 28, weight_decay_equilibrium 28
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param  shape            multiplier  init std  lr                     eps            wd                  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------------  -------------  ------------------  -------  -------
@@ -262,7 +262,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  1         1         1         1   
 W_h2   hidden x hidden  1           n^(-1/2)  1         1         1         1        1
 W_out  out x hidden     1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 28, act_bounded_forward 28, act_lipschitz 28, linear_backward_random 28, linear_init_forward 28, linear_lookup_rows 28, newton_schulz_band 28, orthogonal_damping 28, propagation_split 28, rank_one_frobenius 28, spectral_entry_scale 28, weight_decay_equilibrium 28
+uncredited: act_backward 28, act_bounded_forward 28, act_lipschitz 28, broadcast_backward_sum 28, linear_backward_random 28, linear_init_forward 28, linear_lookup_rows 28, newton_schulz_band 28, orthogonal_damping 28, propagation_split 28, rank_one_frobenius 28, spectral_entry_scale 28, weight_decay_equilibrium 28
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
@@ -369,7 +369,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  1   1     -   1        1
 W_h2   hidden x hidden  1           n^(-1/2)  1   1     -   1        1
 W_out  out x hidden     1           n^-1      1   1     -   1        1
 verified: 0 proved, 0 derived, 25 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 25, act_bounded_forward 25, act_lipschitz 25, adam_damping 25, adam_step_bound 25, linear_backward_random 25, linear_init_forward 25, linear_lookup_rows 25, newton_schulz_band 25, orthogonal_damping 25, propagation_split 25, rank_one_frobenius 25, sign_update_coherence 25, spectral_entry_scale 25, weight_decay_equilibrium 25
+uncredited: act_backward 25, act_bounded_forward 25, act_lipschitz 25, adam_damping 25, adam_step_bound 25, broadcast_backward_sum 25, linear_backward_random 25, linear_init_forward 25, linear_lookup_rows 25, newton_schulz_band 25, orthogonal_damping 25, propagation_split 25, rank_one_frobenius 25, sign_update_coherence 25, spectral_entry_scale 25, weight_decay_equilibrium 25
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
@@ -476,7 +476,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  n^-1  n^-1  -   1        1
 W_h2   hidden x hidden  1           n^(-1/2)  n^-1  n^-1  -   1        1
 W_out  out x hidden     1           n^-1      n^-1  1     -   1        1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 24, act_bounded_forward 24, act_lipschitz 24, adam_damping 24, adam_step_bound 24, linear_backward_random 24, linear_init_forward 24, linear_lookup_rows 24, propagation_split 24, sign_update_coherence 24
+uncredited: act_backward 24, act_bounded_forward 24, act_lipschitz 24, adam_damping 24, adam_step_bound 24, broadcast_backward_sum 24, linear_backward_random 24, linear_init_forward 24, linear_lookup_rows 24, propagation_split 24, sign_update_coherence 24
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param  shape            multiplier  init std  lr                     eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------------  -------------  --  -------  -------

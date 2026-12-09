@@ -6,8 +6,8 @@
 (c) the rules compute from the claims: patch a claim, the depth-mixing primitives' rules change with it;
 (d) the Lean templates fill without a missing placeholder.
 """
+import dataclasses
 import math
-from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -81,7 +81,7 @@ class _Ctx:
 
 
 def _with_terms(claim, terms):
-    return replace(claim, terms=terms)
+    return dataclasses.replace(claim, terms=terms)
 
 
 def _graph():

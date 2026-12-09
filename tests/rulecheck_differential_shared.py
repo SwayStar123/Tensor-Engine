@@ -695,6 +695,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "selects_all": "1" if at.get("selects_all") else "0",
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
+         "coherent_members": "1" if at.get("coherent_members") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
@@ -2300,8 +2301,9 @@ def _partial_coherence_queries() -> dict:
 
 
 def _coherent_param_queries() -> dict:
-    """Each broadcast parameter use's gradient read coherent (`Assumptions.init_coherent`) along its copies
-    (`provenance.broadcast_axes`), or along its whole output where the parameter indexes every output axis."""
+    """Each broadcast parameter use's gradient with its mean resolved as the solver resolves it
+    (`solve.resolve_assumptions`, `provenance.broadcast_parameter_means`), at both gradient scales, and with a supplied
+    Theta(1) mean, which applies at init too: its sum read coherent along its copies."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
     queries = {}
     for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
@@ -2310,10 +2312,11 @@ def _coherent_param_queries() -> dict:
                         ("hdit", "skip")):
         graph = graphs[gname]()
         op = graph.tensors[name].producer
-        copies = [op.output.dims[k] for k in provenance.broadcast_axes(op)] or op.output.dims
         xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
-        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name, assumptions=Assumptions(
-            init_coherent=((op.output, tuple(d.name for d in copies)),))))
+        for a in (Assumptions(), Assumptions(gradient_scale="init"),
+                  Assumptions(gradient_scale="init", broadcast_means=((name, BroadcastMean(Mono())),))):
+            queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
+                                         assumptions=solve.resolve_assumptions(graph, a)))
     return queries
 
 
@@ -3332,6 +3335,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "member_values": (False, True), "private_input": (False, True), "selects_all": (False, True),
+        "coherent_members": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"), "constant_gain": (1.0, 0.0),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written

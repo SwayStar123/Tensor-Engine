@@ -12,7 +12,7 @@ computes from them. Tests:
     shrinking like n^-1/2 over widths 256..4096), and `netsor_master_theorem` on a program with a skip connection
     and a product of branches (pseudo-Lipschitz test functions of several G-vars).
 """
-from dataclasses import replace
+import dataclasses
 from fractions import Fraction
 import math
 
@@ -32,7 +32,7 @@ F = Fraction
 
 
 def _with_terms(claim, terms):
-    return replace(claim, terms=terms)
+    return dataclasses.replace(claim, terms=terms)
 
 
 # ----- exponent reading ------------------------------------------------------------------------------------

@@ -259,6 +259,8 @@ FLAGS: dict[str, Callable] = {
     "inserts_constant": _inserts_constant,
     # a routed linear / grouped use whose input is member-private (`route.member_private`)
     "private_input": lambda env: bool(env.op.attrs.get("private_input")),
+    # a broadcast use whose members' input-gradient sum is read coherent (`primitives.base.refresh_use_attrs`)
+    "coherent_members": lambda env: bool(env.op.attrs.get("coherent_members")),
     # route: its values are a member-private matrix use (`route.member_values`)
     "member_values": lambda env: bool(env.op.attrs.get("member_values")),
     # route: k = N at every size (`route._exposure`)

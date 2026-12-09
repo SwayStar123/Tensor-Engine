@@ -78,6 +78,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
+from .primitives.base import refresh_use_attrs
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -99,7 +100,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
-from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
+from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
@@ -127,10 +128,10 @@ from .contract import Contract, update_contract
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
-                         coherent_copies_stated, coherent_copy_sums, coherent_reads, contractions, copy_common,
+                         bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
                          derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
-                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for)
+                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind)
 from .rules import Assumptions, Channel, ParamScales
 from .rulelang.vocabulary import earliest as at_earliest
 
@@ -1224,8 +1225,10 @@ def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
     parameters, as `_attained_by_order`): the claims whose unattained readings (`attainment.Unattained`), or the
     coherent copy sums, cut its own use or an edge downstream of it. Empty where only the order refinement does
     (`_attained_by_order`)."""
+    from .provenance import zero_set     # cycle: provenance imports solve
     graph = d.graph
-    why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))}).why
+    with _scoped(zero_set(d)):
+        why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))}).why
     ops = {id(op): op for op in graph.ops}
     own = [op for op in graph.ops if op.param is not None and op.param.name == name]
     below = {op.output for op in own}
@@ -1268,7 +1271,7 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> Unattained
     """Where no attained path reaches (`UnattainedPaths`; its parameter and tensor sets only where a gradient does,
     `onset.gradient_reach`). An edge
     (consumer, input) is unattained where the consumer's backward result for that input reads an unattained claim
-    (`attainment.Unattained.inputs`) or a sum over copies read coherent as a bound (`provenance.coherent_copy_sums`: an
+    (`attainment.Unattained.inputs`) or a sum over copies read coherent as a bound (`provenance.bounded_copy_sums`: an
     expand's input); a use where its `param_activation` reads either (a broadcast parameter's own gradient). A gradient
     is reached by an attained path if some path from the loss to it passes no unattained edge; a zero-init weight's
     input edge is unattained where only its grown part passes a gradient. Which claims a rule reads does not depend on
@@ -1297,7 +1300,9 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
     typed_uses: set[str] = set()
     why: dict = {}
     # a coherent sum over copies not identical, over depth or not (a training-built common part included): a bound
-    bounded = {c.site for c in coherent_copy_sums(graph, a)} | {
+    bounded = bounded_copy_sums(graph, a)
+    inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}    # its input's
+    own = {c.site for c in bounded if c.site not in inputs} | {      # a parameter use's own gradient
         c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
     unattained = _unattained(graph, zero, a)
     gradients, live_uses = gradient_reach(graph)        # the rest's gradient is identically zero: no bound
@@ -1309,21 +1314,21 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
             p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.trainable else None, None)
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
-        summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
+        summed = op.output.name in inputs           # an expand's, a use's members' sum over its input's gradient
         claimed = _claimed(unattained, op, used, "backward")
         typed = frozenset(claimed)
-        copies = (f"a coherent copy sum at {op.output.name}",) if summed else ()
-        cut = typed | (frozenset(range(len(op.inputs))) if summed and p is None else frozenset())
+        copies = (f"a coherent copy sum at {op.output.name}",) if summed or op.output.name in own else ()
+        cut = typed | (frozenset(range(len(op.inputs))) if summed else frozenset())
         other = unattained.inputs(op, [claim for claim in used if not claim.unattained], "backward") | (
             cut if summed else frozenset())
         passing = cut
-        if not (summed and p is None):
+        if not summed:
             # a witnessed part passes: at the whole value on every input it is attained, else whether it reaches the
             # gradient's order is `_attained_by_order`'s
             some, whole = _witnessed(unattained, op, "backward", typed, a)
             passing, cut = cut - some, cut - whole
             typed_edges.update((id(op), i) for i in typed - whole)
-        why |= {(id(op), i): claimed.get(i, ()) + (copies if p is None else ()) for i in cut}
+        why |= {(id(op), i): claimed.get(i, ()) + (copies if summed else ()) for i in cut}
         if p is not None and p.sigma is None:       # a weight zero at init passes a gradient only once grown
             # a deliberate second backward call (grown=ONE), outside `claims_used`: its claims are not attributed
             grown = rules.backward(op, ones, ONE, replace(p, grown=ONE), ONE if op.has_factor else None, a)
@@ -1342,6 +1347,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
                 rules.param_activation(op, ones, a, ONE)
             claimed = _claimed(unattained, op, used, "param_activation")
             typed = frozenset(claimed)
+            summed = op.output.name in own
             some, whole = (frozenset(), frozenset()) if summed or not typed else _witnessed(
                 unattained, op, "param_activation", {0}, a)
             if summed or (typed and not whole):
@@ -4705,9 +4711,10 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
     from .provenance import scoped     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
-    _refresh(graph)     # before any memo of the enclosing scope reads the graph (`provenance.refreshing`)
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
-    assumptions, pruned = _without_pruned(full, graph, assumptions)
+    with scoped(dict(init or {})):        # the user's graph, at its zero set
+        _refresh(graph)     # before any memo of the enclosing scope reads the graph (`provenance.refreshing`)
+        assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = _stepped_init(full, stepped, init)
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
         derivation = _derive(graph, assumptions, init_independent_of, init)
@@ -4889,9 +4896,11 @@ class _ShareStep:
 
 
 def _refresh(graph: Graph) -> None:
-    """The op attributes the derive reads, from the whole graph (`refresh_routed_support`, `absorption.refresh`)."""
+    """The op attributes the derive reads, from the whole graph (`refresh_routed_support`, `absorption.refresh`,
+    `refresh_use_attrs`)."""
     refresh_routed_support(graph)
     absorption.refresh(graph)
+    refresh_use_attrs(graph)      # last: `absorption.refresh` refuses writes once its copy sums have read the graph
 
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -5627,6 +5636,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     else:
         _check_coherent_tensors(graph, assumptions)
     _check_assumed_names(graph, assumptions)
+    _check_sign_positions(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
     if assumptions.across_overlaps is None:
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
@@ -5658,7 +5668,8 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     copies."""
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
-    copies = {c.site: Counter(d.name for d in c.over) for c in copy_sums(graph)}
+    copies = {c.site: Counter(d.name for d in c.over) for c in copy_sums(graph)
+              if sum_kind(graph, c) == "expand"}      # a parameter use's: its broadcast mean
     for output, dims in assumptions.init_coherent or ():
         if not isinstance(output, Tensor) or output.source not in outputs:
             name = getattr(output, "name", repr(output))
@@ -5693,10 +5704,9 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
     """The derivation's resolved assumptions along a sampled direction, so the ray re-runs the derivation (`_reach`):
-    exponents mapped as `Graph.along` maps the graph's scales; a broadcast mean carried (`BroadcastMean.carried`)
-    where the derivation's rule reads it (the projection forms the use's copies, or they are not coherent at init),
-    the projection's own elsewhere; the entries naming a sum over copies the projection no longer forms mapped onto
-    it (`_along_coherent`)."""
+    exponents mapped as `Graph.along` maps the graph's scales; each broadcast mean carried (`BroadcastMean.carried`:
+    the derivation's rule reads it, `rulelang.broadcast_pick`); the entries naming a sum over copies the projection no
+    longer forms mapped onto it (`_along_coherent`)."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
@@ -5714,13 +5724,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                          if (kept := _along_coherent(t.name, dims, *copies)))
     means = assumptions.broadcast_means
     if means is not None:
-        inferred = dict(broadcast_parameter_means(projected))
-
-        def read(name):         # the derivation's rule reads the mean: copies kept, or not coherent at init
-            return projected.tensors[name].producer.has_copies or not rules.init_coherent(
-                graph.tensors[name].producer, assumptions)
         means = tuple((name, replace(m, carried=True, exponent=None if m.exponent is None else along_scale(
-            m.exponent, rates)) if read(name) else inferred[name]) for name, m in means)
+            m.exponent, rates))) for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
@@ -6182,8 +6187,10 @@ def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies
 
     if gradient_scale is not None:
         assumptions = replace(assumptions, gradient_scale=gradient_scale)
+    from .provenance import zero_set     # cycle: provenance imports solve
     scales = {name: s for name, s in aliased(d.scales, copies.params).items() if name in graph.params}
-    return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors, copies.tensors))
+    with _scoped(zero_set(d)):
+        return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors, copies.tensors))
 
 
 PIECE_STEP = Fraction(1, 8)
@@ -6904,9 +6911,11 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction). It evaluates `Graph.executed`.
     """
     graph = graph.executed()                # a stream start read after its block is its final stream
-    absorption.refresh(graph)
-    # the graph is unchanged from here; a parameter given no init scale is zero at init (as `_resolved` reads it)
+    # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
+    # refreshes' copy sums read too
     with _scoped({name: "zero" for name, s in scales.items() if s.sigma is None}):
+        absorption.refresh(graph)
+        refresh_use_attrs(graph)
         return _evaluate(graph, scales, assumptions, factors, unsettled)
 
 
@@ -7814,7 +7823,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    stated=_stated(graph, assumptions, change, ctx.required) + _swept_regimes(swept)
                    + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
-                   + tuple(coherent_copies_stated(c) for c in coherent_copy_sums(graph, assumptions))
+                   + tuple(coherent_copies_stated(c) for c in _stated_copy_sums(graph, assumptions))
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -8258,13 +8267,19 @@ def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> di
     return result
 
 
+def _stated_copy_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
+    """The expands' and uses' members' sums over copies ``a`` reads coherent as a bound (`provenance.bounded_copy_sums`; a parameter
+    use's bound is its broadcast mean's statement, `_broadcast_param_stated`)."""
+    return [c for c in bounded_copy_sums(graph, a) if sum_kind(graph, c) != "use"]
+
+
 def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tuple[Stated, ...]]:
     """`provenance.coherent_copies_stated` for each parameter whose gradient reads such a sum
     (`provenance.copy_sum_readers`), or sums its uses over depth at an upper bound (`_depth_copy_sums`: a derived bound,
     or a training-built common part read coherent): its gradient, and the lr or eps sized from it, rest on the bound."""
     result: dict[str, tuple[Stated, ...]] = {}
-    for c in coherent_copy_sums(graph, a):
-        for name in copy_sum_readers(graph, c.site):
+    for c in _stated_copy_sums(graph, a):
+        for name in copy_sum_readers(graph, c.site, c.members):
             result[name] = result.get(name, ()) + (coherent_copies_stated(c),)
     for c in _depth_copy_sums(graph, a):
         if c.bound is not None or c.common and a.gradient_scale == GradientScale.TRAINING:
@@ -8297,14 +8312,31 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     return result
 
 
+def _check_sign_positions(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses a sign step on a trained matrix use whose P_eff is the min of two incomparable powers
+    (`Linear.refreshed_positions`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
+    P_eff."""
+    for op in graph.ops:
+        if ("incomparable" in op.attrs and op.param.trainable
+                and rules.param_structure(op, assumptions) == Structure.SIGN):
+            raise DerivationError(f"{op.output.name}: {op.attrs['incomparable']} are incomparable: a sign step's "
+                                  "P_eff, their min, is no one power")
+
+
 def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses resolved ``assumptions`` whose `init_coherent` leaves out a sum over copies derived neither identical
-    nor mean-zero (`provenance.CopySum.bound`): the rules would read it as a CLT sum, not derived. As
-    `_check_averages`."""
-    if bound := [c for c in copy_sums(graph) if c.bound and not reads_copies_coherent(c, assumptions)]:
-        raise BoundedCopySum(f"{bound[0].bound}; init_coherent leaves it out, reading it as a CLT sum (leave "
-                             "init_coherent None to read it coherent, a stated upper bound)",
-                             frozenset().union(*(copy_sum_readers(graph, c.site) for c in bound)))
+    """Refuses resolved ``assumptions`` reading below coherent at init a sum over copies derived identical or a
+    ``bound`` (`provenance.copy_sums`): an expand's left out of `init_coherent`, a use's broadcast mean below Theta(1)
+    (a structural zero or a ray's carried mean excepted). Members' sums are read from the derivation alone."""
+    means = dict(assumptions.broadcast_means or ())
+    ignored = {name for name, mean in broadcast_parameter_means(graph) if mean.exponent is None} | {
+        name for name, mean in means.items() if mean.carried}
+    if left := [c for c in copy_sums(graph) if (c.bound or c.identical) and not c.members and c.site not in ignored
+                and not (reads_copies_coherent(graph, c, assumptions)
+                         and (c.site not in means or ONE.le(means[c.site].exponent)))]:
+        why = left[0].bound or f"{left[0].site}: its copies are identical (nothing separates them)"
+        raise CoherentCopySum(f"{why}; the assumptions leave it out or read it below Theta(1) (leave init_coherent / "
+                              "broadcast_means None to read it coherent)",
+                              frozenset().union(*(copy_sum_readers(graph, c.site) for c in left)))
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:

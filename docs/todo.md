@@ -24,70 +24,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
-- **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
-  - κ comes from the TP limit (`tp.kappa`, held-out, bounded) with the readout in its width limit (P115: reduced
-    class space, SGD's targets integrated, particle halves for b; no K / V bias, no K-sized array); ratios are paired
-    across the models. Open: the hidden kernel exactly where `cl-kappa-exact-a`'s recursion has it (`tp.kernel.
-    row_kernels`, zero particle bias) once it lands; degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
-    attention / delta-rule layer statistics at finite T leave the particle bias uncertified (`KAPPA_PARTICLE_BIAS`, open
-    gap 1) unless a derived width certificate bounds a mean (`tp.width`, `first_steps(certificates=)`: no caller; lead
-    16385d90's limit-direct derivation from the graph, PR #453, feeds it; no hand-entered intervals);
-    `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
-    `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
-    attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
-    (K−1)/K, not (K−1−D)/K: findings 2026-11-19); the step constants' W_in gain ~5% below the limit's (same entry,
-    `tests/known_misses.py` "kappa first-order gain").
-    Exact a / b̊ controls, the P77b Gram-floor check (‖Ĝ−G‖ ≤ λ/2) and Rao–Blackwellisation need the kernel statistics.
-  - GDN / KDA: the order-0 delta output norm keeps positive ε. Its low-order rows are read under
-    `FIXED_EPS_PARTICLES` (finite, uncertified moments, screened by the paired variance per doubling of V, P151).
-    At ε = 0, v, β (including erasure) and per-head decay are radial where `DeltaRule.radial_inputs` applies.
-    In the demos the radial groups' first step has a → 0, as for the dense q / k / v groups.
-    The certified per-row gate fails at the demo N (≥ 1.8e4 heads, P151 §3). Certified moments at the actual ε
-    (P153) depend on owner priority. P79 / P85 give position-0 quadrature over s (breakpoints √(ε/U), R_ε)
-    under `ROW0_REGULAR_JOINT`, `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC` for q / k and upstream
-    (Adam / sign at d_v ≥ 2; SGD without coincidence). Rows 1–3 need their own bounds.
-  - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
-    d-init edit confirmed for now (re-registers once exact κ lands).
-  - The demo arm (d) needs a per-group lr field in the runner.
-  - The arm (d) export at V = 64 exceeds 14 GiB in the GDN target's κ init forward: each recorded short conv holds
-    ~1.3–1.7 GiB (~1 GiB already at V = 16; suspected: `Tape._sliced`'s split caches, held to the backward).
-  - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
-    (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
-  - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
-    measured. `tp.kappa` gets it right (eps .3, width 256: a 0.573 vs 0.566 ± 0.047 Adam, 0.0238 vs 0.0223 ± 0.0018
-    SGD), so κ ratios no longer read it; the step constants still over-state.
-  - Refused: per-use factors that can cancel (`latent`, `noncancelling`: tanh, relu, linear gates; `parallel_block`'s
-    kv copies, then its contract on value-conditioned keys), a mix's weights under an oblique radial share; at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys
-    or values correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several
-    signal parts' joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix
-    coordinates of unequal profile.
-  - mHC's latent quadrature converges at about the Monte Carlo rate (52 coordinates; 1024 draws per 3% SE): variance
-    reduction, a bound on the conditioned statistic for cancelling factors (an ungated summand), the Gamma match given
-    a common draw, the within-sequence excess read per use, the energy-coherence covariance of the per-draw
-    function-space readings, and an executed control for `Stat.oblique` are open. A normalised read of several
-    streams hands dx a lost direction W ŷ that no share carries, so a directed read after it refuses: `multi_stream`,
-    `hyper`, scaled and near copies. Re-admitting them needs each gradient path's lost direction (a fixed-axes map of
-    its stream) with its own covariance, through sums, products, copies, norms and mixes. A gradient carried by an
-    op's eps alone (annihilated at eps = 0) is refused, a Sinkhorn's at 20 iterations too (eps 1e-3). Over-refused: a
-    final whole norm over (n, d) in place of the gated collapse (`Stat.row`), nonzero-init gate biases.
-  - Diagnose `_gated_mix`'s Adam miss (copied streams times copies of a second embedding; `tests/known_misses.py`
-    "first-step misses", findings 2026-11-18), and `written_shared`'s head under Adam (1.64x: read at the mean of a
-    normalised input of nonzero mean; SGD within budget).
-  - "One source" is structural (a summed dim of exact extent 1): a dim of base size 1 without an exact extent takes
-    the generic mix rule, which predicts nonzero read-gate gains the executed step annihilates.
-  - Engine-wide, not mHC's: ln_f's first-step gain (`NORM_STATISTIC_AT_MEAN`) and small vocabularies (token
-    collisions) miss the executed step (`tests/known_misses.py` "first-step misses": a plain norm stack, vocab 4 and 2;
-    findings 2026-11-20). Diagnose; state or refuse token collisions (a vocabulary small against batch x seq: vocab
-    4's SGD gains are 0.27-0.46x); measure the release models' first steps, so their misses can block the release.
-  - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
-  - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
-    verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the
-    executed step, W_k matching (predates O2(b); probe on branch `cl-breakit-280-259`); a norm reading a fixed-size
-    draw's tensor (`Stat.random_gram`, a shared bias or a bottleneck) reads its statistic at the mean over inits (CV
-    0.53 → 0.55 at width 8 → 64; gains within budget); over-gates: a drawn k bias (softmax cancels it), a sigmoid → RMS-norm branch, Θ(1) deterministic logits (ALiBi, positional: RMS stands
-    for noise), a value-preserving op between a softmax and its mix (`_uniform`), and every sum part downstream of a
-    zero-init parameter (a default zero-init bias included: `init_growth` reads no scale there). A growing key count
-    at Θ(1) scores is refused earlier, with no gate branch.
+- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 /
+  Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
+  certificate checked by verified Lean (CLAUDE.md "Certified derivations"); prototype on the dense Llama proxy, then
+  DeepSeek-V4.1 and K3. → `research/derivation_certificates.md` (lead 6fba4e30)
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G5a (#273), G7, G8 and G1's scalar part (#270), G9a (#282), G1, G6 and G10 partly (`formalization.md`
   "Master Theorem coverage"). Open in Lean: G9 beyond G9a (math refereed, P67–P76), G1 and G6 remainders, G10's
@@ -124,12 +64,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - A tighter collision bracket for heavily skewed laws at large T.
   - The collision law's same-target remainder beyond the shared target mean (findings 2026-11-24): ~5% at 256
     sequences, larger below ~16.
-- **R7 Depth-transfer demo, d6 vs CompleteP, at the end and only if d6 holds (owner, 2026-11-29).** Base hps tuned
-  at a shallow proxy, transferred along depth by d6 (ρ_W measured at k = 0, one run) and by CompleteP's α = 1 rule,
-  on an expanded-residual architecture (mHC, xHC or Block AttnRes), Engine vs CompleteP vs μP tuned per condition.
-  Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
-  misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
-  write-back in `hyper_residual`.
 - **R9 Release replica width coverage (owner, 2026-12-01): a release blocker.** The gate (`tests/test_conformance_
   coverage_replica.py`) loses coverage on DeepSeek-V4.1 and Kimi K3 rows measured across their meetings until the
   second sweep is past every one and its run verifies it (O21, O31); until then it fails, not listed. Closes only on
@@ -698,6 +632,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against
   distinct structure".
+  Persistent derivation cache: closed (#652, −9% at the replayed hit rate) → findings.md, "A sound per-derive
+  manifest cache does not pay in this suite".
   Release conformance (lead ae65z5): the checker's symbolic work is now under half of a DeepSeek-V4.1 axis; module
   measurement leads (depth 2.3 h of 3.0 h, width 3.5 h of 3.9 h: class probes, the fused-reference float64 checks,
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
@@ -760,7 +696,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #318, then #321: init coherence beyond width growth; rotated operands.
   - #330: a keymask hiding a self-contraction's diagonal.
   - #319: Muon capture entails attained step magnitude.
-  - #322, then #332: one copy-sum reading; group members and span rank.
   - #328: base betas and eps on the optimizer.
   - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
   - #262, #274, #278, #292, #310, #327: O6 claim credit.

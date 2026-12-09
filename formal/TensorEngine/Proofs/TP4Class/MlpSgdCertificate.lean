@@ -28,14 +28,15 @@ private def trainedInputScale (point : ℕ → ℚ) (i : ℕ) : Rules.RuleM Rule
 
 /-- Run the corpus backward and parameter rules at the supplied rational width coordinates. -/
 def certificateGradients (point : ℕ → ℚ) : Rules.RuleM (List (String × ℚ)) := do
-  -- derive_for sets SGD structures; resolve_assumptions supplies coherent reads, copy sums and bias means.
+  -- derive_for sets SGD structures; resolve_assumptions supplies coherent reads, copy sums and use means.
   let assumptions : Rules.Assumptions :=
     { structures := [("W_in", "aligned"), ("b_in", "aligned"), ("W_h1", "aligned"),
                      ("b_h1", "aligned"), ("W_out", "aligned"), ("b_out", "aligned")]
       initCoherent := some []
       copyCommon := some []
-      broadcastMeans := [("b_h1", some Rules.Exp.one, true), ("b_in", some Rules.Exp.one, true),
-                         ("b_out", some Rules.Exp.one, true)] }
+      broadcastMeans := [("W_h1", some Rules.Exp.one, true), ("W_in", some Rules.Exp.one, true),
+                         ("W_out", some Rules.Exp.one, true), ("b_h1", some Rules.Exp.one, true),
+                         ("b_in", some Rules.Exp.one, true), ("b_out", some Rules.Exp.one, true)] }
   let mut g := Rules.Exp.one
   let mut gradients : List (String × ℚ) := []
   for node in Rules.Mlp2.ops.reverse do

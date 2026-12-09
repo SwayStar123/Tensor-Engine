@@ -989,6 +989,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('expand', 'backward', 'broadcast_backward_sum', 0, 'in0: g'):
         'upper_only: coherent sum over copies rests on training alignment',
     ('expand', 'backward', 'broadcast_backward_sum', 1, 'in0: g'): 'exact',
+    # ----- grouped ----- (a broadcast group's input gradient: the CLT sum over its members, exact as a copy sum's)
+    ('grouped', 'backward', 'grouped_member_sum', 1, 'in0: factor+g+sigma'): 'exact',
     # ----- spatial transform -----
     ('spatial_transform', 'forward', 'passthrough', 0, 'x0'):
         ('upper_only: padding/cropping can remove all input energy; attained for interpolation and when retained '
@@ -1201,7 +1203,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'backward', 'sign_update_coherence', 1, 'in0: factor+g+gain+grown'):
         ('upper_only: grown part acting on the gradient: '
          + _GROWN),
-    ('linear', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
+    ('linear', 'param_activation', 'broadcast_backward_sum', 0, 'factor+x0'):
+        'upper_only: the coherent sum over the prefix rests on identical terms or a mean read at its largest order',
+    ('linear', 'param_activation', 'broadcast_backward_sum', 1, 'factor+x0'): 'exact',
     ('linear', 'param_activation', 'linear_lookup_rows', 0, 'factor+x0'):
         ('upper_only: a row\'s share of the uses holding its id is reached only when those uses carry aligned '
          'gradients (the training reading); linear_lookup_rows proves the bound'),

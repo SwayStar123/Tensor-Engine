@@ -7,9 +7,9 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import random
-from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -29,7 +29,7 @@ S, W, G, V, K, N = (Mono.of(**{a: F(1, 3)}) for a in ("s", "w", "g", "v", "k", "
 
 
 def _with_terms(claim, terms):
-    return replace(claim, terms=terms)
+    return dataclasses.replace(claim, terms=terms)
 
 
 # ---------------------------------------------------------------- (a) exponent readings

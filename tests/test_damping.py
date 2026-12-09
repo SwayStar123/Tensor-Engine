@@ -222,6 +222,7 @@ def test_stream_memo_accounts_for_solver_context():
         "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
         "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",
         "solve._gradient_evaluators": "The solver neither evaluates graph gradients nor verifies their certificates.",
+        "solve._SWEPT": "Only records the contexts `_sweep` returns. The solver runs no sweeps.",
         "solve._row_log": "The solver builds no graph-derived rows or rule logs.",
         "solve._solve_certificates": "Cell feasibility is `fixpoint._Margin`'s, outside the derivation certificates.",
         "solve._solve_log": "The solver never calls the logged lexicographic axis solver.",
