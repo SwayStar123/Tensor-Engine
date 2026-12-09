@@ -22,9 +22,9 @@ include P hρ hn
 /-- (G1) at a diverging normaliser with (UM) on the eventual box gives every integer mean. -/
 theorem classAverage_ratio_powerMeans (hw : Tendsto w atTop atTop) (c : C) :
     (classRowModel S T c ρ n).PowerMeans := by
-  haveI : Nonempty C := ⟨c⟩
+  have : Nonempty C := ⟨c⟩
   let D := classRowModel S T c ρ n
-  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
+  have : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
   rintro f ⟨Lf, pf, hf⟩ r hr
   obtain ⟨R, _, -, hbal⟩ := eventually_balanced_minDim hρ hn
   obtain ⟨q, hq⟩ : ∃ q, 2 * r = q + 1 := ⟨2 * r - 1, by omega⟩
@@ -38,7 +38,9 @@ theorem classAverage_ratio_powerMeans (hw : Tendsto w atTop atTop) (c : C) :
     obtain ⟨K, hK, htail⟩ := feedback_ratio_tail S P hf c hρ n hn hε 1
     have hinv : Tendsto (fun m => (ENNReal.ofReal (w m))⁻¹) atTop (𝓝 0) := by
       have hz : Tendsto (fun m => ENNReal.ofReal (w m)⁻¹) atTop (𝓝 0) := by
-        simpa only [ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal (tendsto_inv_atTop_zero.comp hw)
+        have h := ENNReal.tendsto_ofReal (tendsto_inv_atTop_zero.comp hw)
+        rw [ENNReal.ofReal_zero] at h
+        exact h
       exact hz.congr' ((hw.eventually (eventually_gt_atTop (0 : ℝ))).mono fun m hwm =>
         ENNReal.ofReal_inv_of_pos hwm)
     have hbound : Tendsto (fun m => K * (ENNReal.ofReal (w m))⁻¹) atTop (𝓝 0) := by
@@ -46,7 +48,8 @@ theorem classAverage_ratio_powerMeans (hw : Tendsto w atTop atTop) (c : C) :
     refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hbound
       (Eventually.of_forall fun _ => zero_le) ?_
     filter_upwards [htail] with m hm
-    simpa only [pow_one] using hm
+    rw [pow_one] at hm
+    exact hm
   have hs := classRows_symmetric (ρ := ρ) (n := n) c P
   have hm (m : ℕ) : Measurable (D.average f m) :=
     D.measurable_average hf.continuous.measurable m (hs.measurable_row m)
@@ -69,9 +72,9 @@ theorem vardim_ratio_modes.{u} (hw : Tendsto w atTop atTop) (c : C) :
     converge a.s. under every coupling and every sequence of sub-σ-algebras. -/
 theorem vardim_ratio_modes_as.{u} (hw : Tendsto w atTop atTop) (c : C) {s : ℕ}
     (hs : Summable fun m => (w m)⁻¹ ^ s) : RowModel.Modes.{u} (classRowModel S T c ρ n) := by
-  haveI : Nonempty C := ⟨c⟩
+  have : Nonempty C := ⟨c⟩
   let D := classRowModel S T c ρ n
-  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
+  have : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
   have hmodes : RowModel.MeanModes.{u} D := vardim_ratio_modes.{u} P hρ hn hw c
   refine ⟨hmodes, ?_⟩
   intro f hf Ω mΩ Pr hPr W hW B hB

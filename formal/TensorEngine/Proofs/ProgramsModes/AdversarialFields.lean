@@ -28,13 +28,13 @@ private lemma condExp_generateFrom_singleton_ae {Ω : Type*} [mΩ : MeasurableSp
     have hge : g = D.indicator (fun _ => c₁) + Dᶜ.indicator (fun _ => c₂) := by
       funext ω
       by_cases hω : ω ∈ D
-      · simp only [g, Pi.add_apply, if_pos hω, Set.indicator_of_mem hω,
+      · simp only [g, Pi.add_apply, ite_eq_left hω, Set.indicator_of_mem hω,
           Set.indicator_of_notMem (show ω ∉ Dᶜ from fun h => h hω), add_zero]
-      · simp only [g, Pi.add_apply, if_neg hω, Set.indicator_of_notMem hω,
+      · simp only [g, Pi.add_apply, ite_eq_right hω, Set.indicator_of_notMem hω,
           Set.indicator_of_mem (show ω ∈ Dᶜ from hω), zero_add]
     rw [hge]
     exact ((integrable_const c₁).indicator hD).add ((integrable_const c₂).indicator hD.compl)
-  have hpart (s : Set Ω) (hs : MeasurableSet s) (c : ℝ) (hc : c = (∫ x in s, f x ∂P) / P.real s)
+  have hpart (s : Set Ω) (hs : MeasurableSet[mΩ] s) (c : ℝ) (hc : c = (∫ x in s, f x ∂P) / P.real s)
       (hgs : ∀ x ∈ s, g x = c) : ∫ x in s, g x ∂P = ∫ x in s, f x ∂P := by
     rw [setIntegral_congr_fun hs hgs, setIntegral_const, smul_eq_mul, hc]
     by_cases h0 : P.real s = 0
@@ -42,9 +42,9 @@ private lemma condExp_generateFrom_singleton_ae {Ω : Type*} [mΩ : MeasurableSp
       rw [h0, zero_mul, setIntegral_measure_zero f hs0]
     · exact mul_div_cancel₀ _ h0
   have hD_eq : ∫ x in D, g x ∂P = ∫ x in D, f x ∂P :=
-    hpart D hD c₁ rfl fun _ hx => if_pos hx
+    hpart D hD c₁ rfl fun _ hx => ite_eq_left hx
   have hDc_eq : ∫ x in Dᶜ, g x ∂P = ∫ x in Dᶜ, f x ∂P :=
-    hpart Dᶜ hD.compl c₂ rfl fun _ hx => if_neg hx
+    hpart Dᶜ hD.compl c₂ rfl fun _ hx => ite_eq_right hx
   have hae : g =ᵐ[P] condExp mD P f := by
     refine ae_eq_condExp_of_forall_setIntegral_eq hmD hf (fun s _ _ => hgi.integrableOn) ?_
       hgmD.aestronglyMeasurable
@@ -57,7 +57,7 @@ private lemma condExp_generateFrom_singleton_ae {Ω : Type*} [mΩ : MeasurableSp
         hD_eq, hDc_eq]
   filter_upwards [hae] with ω hω hωD
   rw [← hω]
-  exact if_pos hωD
+  exact ite_eq_left hωD
 
 /-- The cumulative distribution function of an atomless probability measure on ℝ is continuous. -/
 private lemma continuous_cdf_of_nullSingleton (μ : Measure ℝ) [IsProbabilityMeasure μ] [NullSingletonClass μ] :
@@ -120,7 +120,7 @@ private lemma measureReal_fract_arc_le {Ω : Type*} [MeasurableSpace Ω] (P : Me
     [IsProbabilityMeasure P] {Y : Ω → ℝ} (hY : Measurable Y) [NullSingletonClass (P.map Y)]
     (s : ℝ) {w : ℝ} (hw : 0 ≤ w) :
     P.real {ω | Int.fract (cdf (P.map Y) (Y ω) - s) < w} ≤ w := by
-  haveI : IsProbabilityMeasure (P.map Y) := (Measure.isProbabilityMeasure_map_iff hY.aemeasurable).2 inferInstance
+  have : IsProbabilityMeasure (P.map Y) := (Measure.isProbabilityMeasure_map_iff hY.aemeasurable).2 inferInstance
   let F := cdf (P.map Y)
   have hF_cont : Continuous F := continuous_cdf_of_nullSingleton (P.map Y)
   have hIcc (a b : ℝ) (hab : a ≤ b) : P.real {ω | a ≤ F (Y ω) ∧ F (Y ω) ≤ b} ≤ b - a := by
@@ -132,7 +132,7 @@ private lemma measureReal_fract_arc_le {Ω : Type*} [MeasurableSpace Ω] (P : Me
   · refine (measureReal_mono (Set.subset_univ _) (measure_ne_top P _)).trans ?_
     rw [probReal_univ]
     exact hw1
-  push_neg at hw1
+  push Not at hw1
   let s₀ : ℝ := Int.fract s
   have hs₀_lo : 0 ≤ s₀ := Int.fract_nonneg s
   have hs₀_hi : s₀ < 1 := Int.fract_lt_one s
@@ -168,7 +168,7 @@ private lemma measureReal_fract_arc_le {Ω : Type*} [MeasurableSpace Ω] (P : Me
         by_cases hcmp : F (Y ω) < s₀
         · rw [hlt_s₀ h0 hcmp] at hω
           linarith
-        · push_neg at hcmp
+        · push Not at hcmp
           rw [hge_s₀ hcmp hlt1] at hω
           exact Or.inl ⟨hcmp, by linarith⟩
     calc
@@ -179,7 +179,7 @@ private lemma measureReal_fract_arc_le {Ω : Type*} [MeasurableSpace Ω] (P : Me
             measureReal_union_le _ _
       _ ≤ (s₀ + w - s₀) + (1 - 1) := add_le_add (hIcc s₀ (s₀ + w) (by linarith)) (hIcc 1 1 le_rfl)
       _ = w := by ring
-  · push_neg at hwrap
+  · push Not at hwrap
     have hsub : {ω | Int.fract (F (Y ω) - s) < w} ⊆
         {ω | 0 ≤ F (Y ω) ∧ F (Y ω) ≤ s₀ + w - 1} ∪ {ω | s₀ ≤ F (Y ω) ∧ F (Y ω) ≤ 1} := by
       intro ω hω
@@ -190,7 +190,7 @@ private lemma measureReal_fract_arc_le {Ω : Type*} [MeasurableSpace Ω] (P : Me
       by_cases hcmp : F (Y ω) < s₀
       · rw [hlt_s₀ h0 hcmp] at hω
         exact Or.inl ⟨h0, by linarith⟩
-      · push_neg at hcmp
+      · push Not at hcmp
         exact Or.inr ⟨hcmp, h1⟩
     calc
       P.real {ω | Int.fract (F (Y ω) - s) < w}
@@ -246,7 +246,7 @@ private lemma frequently_mem_fract_arcs {a : ℕ → ℝ} (ha : ∀ k, 0 ≤ a k
   rw [hshift]
   by_cases ha1 : 1 ≤ a (M - 1)
   · exact (Int.fract_lt_one (t - S (M - 1))).trans_le ha1
-  · push_neg at ha1
+  · push Not at ha1
     rw [Int.fract_eq_self.2 ⟨by linarith, by linarith⟩]
     linarith
 
@@ -257,7 +257,7 @@ private lemma exists_twoAtom_fields_frequently_upper {Ω : Type*} [MeasurableSpa
     (hdiv : ∑' m, P {ω | ε ≤ X m ω - ℓ} = ∞) {Y : Ω → ℝ} (hY : Measurable Y) [NullSingletonClass (P.map Y)] :
     ∃ D : ℕ → Set Ω, (∀ m, MeasurableSet (D m)) ∧
       ∀ᵐ ω ∂P, ∃ᶠ m in atTop, ε / 6 ≤ |condExp (MeasurableSpace.generateFrom {D m}) P (X m) ω - ℓ| := by
-  haveI : IsProbabilityMeasure (P.map Y) := (Measure.isProbabilityMeasure_map_iff hY.aemeasurable).2 inferInstance
+  have : IsProbabilityMeasure (P.map Y) := (Measure.isProbabilityMeasure_map_iff hY.aemeasurable).2 inferInstance
   let F := cdf (P.map Y)
   have hV_meas : Measurable (fun ω => F (Y ω)) := (continuous_cdf_of_nullSingleton (P.map Y)).measurable.comp hY
   let A (m : ℕ) : Set Ω := {ω | ε ≤ X m ω - ℓ}
@@ -278,7 +278,7 @@ private lemma exists_twoAtom_fields_frequently_upper {Ω : Type*} [MeasurableSpa
   have hSunbdd : ∀ t : ℝ, ∃ m : ℕ, t < S m := by
     intro t
     by_contra hle
-    push_neg at hle
+    push Not at hle
     have htop : (∑' k, P (A k)) ≤ ENNReal.ofReal (max t 0) := by
       rw [ENNReal.tsum_eq_iSup_nat]
       refine iSup_le fun m => ?_
@@ -380,7 +380,7 @@ theorem exists_twoAtom_fields_frequently_far {Ω : Type*} [MeasurableSpace Ω] (
       · rw [abs_of_nonneg h] at hω
         exact Or.inl hω
       · rw [abs_of_nonpos h] at hω
-        exact Or.inr (by linarith)
+        exact Or.inr (show ε ≤ -X m ω - -ℓ by linarith)
     exact (measure_mono hsub).trans (measure_union_le _ _)
   have hsum : (∑' m, P {ω | ε ≤ X m ω - ℓ}) + (∑' m, P {ω | ε ≤ (-X m ω) - (-ℓ)}) = ∞ := by
     rw [← ENNReal.tsum_add]
@@ -425,7 +425,7 @@ private lemma logProfile_not_summable (s : ℕ) :
     have hd_pos : 0 < (logProfile k true : ℝ) := Nat.cast_pos.2 (logProfile_pos k true)
     have hd_le : (logProfile k true : ℝ) ≤ Real.log m := Nat.floor_le (Real.log_nonneg hm₁)
     have hexp : Real.log m ^ s ≤ (s.factorial : ℝ) * m := by
-      have h1 := Real.pow_div_factorial_le_exp (Real.log_nonneg hm₁) s
+      have h1 := Real.pow_div_factorial_le_exp _ (Real.log_nonneg hm₁) s
       rw [Real.exp_log hm0, div_le_iff₀ hfact, mul_comm] at h1
       exact h1
     have hpow : (logProfile k true : ℝ) ^ s ≤ (s.factorial : ℝ) * m :=
@@ -467,22 +467,22 @@ private lemma integrable_slowMinShared (n : Bool → ℕ) (hn : ∀ b, 0 < n b) 
     (continuous_empiricalAverage slowMinTwoSpec (N := n) hP ((continuous_apply 1).pow 2) false).measurable
   have hexec1 (j : Fin (n true)) (W : WIdx slowMinTwoSpec n → ℝ) :
       execute slowMinTwoSpec n W 1 0 j =
-        (1 / Real.sqrt (n false)) * ∑ l : Fin (n false), W ⟨0, j, l⟩ := by
+        (1 / Real.sqrt (n false)) * ∑ l : Fin (n false), W ⟨(0 : Fin 2), j, l⟩ := by
     change Programs.eg (Ops.linear (m := n true) (n := n false) (1 / Real.sqrt (n false))
-      (fun r l => W ⟨0, r, l⟩) (fun _ => (1 : ℝ) * 1)) j = _
+      (fun r l => W ⟨(0 : Fin 2), r, l⟩) (fun _ => (1 : ℝ) * 1)) j = _
     rw [Programs.eg_of_lt, Ops.linear_apply]
     simp only [mul_one]
     rw [mul_comm]
   have hexec2 (i : Fin (n false)) (W : WIdx slowMinTwoSpec n → ℝ) :
       execute slowMinTwoSpec n W 2 1 i =
         (1 / Real.sqrt (n true)) *
-          ∑ j : Fin (n true), W ⟨1, i, j⟩ * max (execute slowMinTwoSpec n W 1 0 j) 0 := by
+          ∑ j : Fin (n true), W ⟨(1 : Fin 2), i, j⟩ * max (execute slowMinTwoSpec n W 1 0 j) 0 := by
     have hoc0 : slowMinTwoSpec.outputClass (0 : Fin 1) = true := rfl
     have hhist (j : Fin (n true)) :
         history slowMinTwoSpec true (execute slowMinTwoSpec n W 1) j 0 = execute slowMinTwoSpec n W 1 0 j :=
-      if_pos hoc0
+      ite_eq_left hoc0
     change Programs.eg (Ops.linear (m := n false) (n := n true) (1 / Real.sqrt (n true))
-      (fun r j => W ⟨1, r, j⟩)
+      (fun r j => W ⟨(1 : Fin 2), r, j⟩)
       (fun j => (1 : ℝ) * max (history slowMinTwoSpec true (execute slowMinTwoSpec n W 1) j 0) 0)) i = _
     rw [Programs.eg_of_lt, Ops.linear_apply]
     simp only [hhist, one_mul]
@@ -494,7 +494,7 @@ private lemma integrable_slowMinShared (n : Bool → ℕ) (hn : ∀ b, 0 < n b) 
       (n false : ℝ) = _
     refine congrArg (· / (n false : ℝ)) (Finset.sum_congr rfl fun i _ => ?_)
     have hhist2 : history slowMinTwoSpec false (execute slowMinTwoSpec n W 2) i 1 =
-        execute slowMinTwoSpec n W 2 1 i := if_pos hoc1
+        execute slowMinTwoSpec n W 2 1 i := ite_eq_left hoc1
     rw [hhist2]
   have hcoord (a : WIdx slowMinTwoSpec n) :
       MemLp (fun W : WIdx slowMinTwoSpec n → ℝ => W a) 4 (law slowMinTwoSpec n) :=
@@ -503,10 +503,10 @@ private lemma integrable_slowMinShared (n : Bool → ℕ) (hn : ∀ b, 0 < n b) 
   have h1 (j : Fin (n true)) :
       MemLp (fun W : WIdx slowMinTwoSpec n → ℝ => execute slowMinTwoSpec n W 1 0 j) 4 (law slowMinTwoSpec n) := by
     have heq1 : (fun W : WIdx slowMinTwoSpec n → ℝ => execute slowMinTwoSpec n W 1 0 j) =
-        fun W => (1 / Real.sqrt (n false)) * ∑ l : Fin (n false), W ⟨0, j, l⟩ :=
+        fun W => (1 / Real.sqrt (n false)) * ∑ l : Fin (n false), W ⟨(0 : Fin 2), j, l⟩ :=
       funext (hexec1 j)
     rw [heq1]
-    exact (memLp_finsetSum Finset.univ fun l _ => hcoord ⟨0, j, l⟩).const_mul' (1 / Real.sqrt (n false))
+    exact (memLp_finsetSum Finset.univ fun l _ => hcoord ⟨(0 : Fin 2), j, l⟩).const_mul' (1 / Real.sqrt (n false))
   have hrelu (j : Fin (n true)) :
       MemLp (fun W : WIdx slowMinTwoSpec n → ℝ => max (execute slowMinTwoSpec n W 1 0 j) 0) 4
         (law slowMinTwoSpec n) := by
@@ -515,19 +515,19 @@ private lemma integrable_slowMinShared (n : Bool → ℕ) (hn : ∀ b, 0 < n b) 
         (h1 j).aestronglyMeasurable) (ae_of_all _ fun W => ?_)
     rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_of_nonneg (le_max_right _ _)]
     exact max_le (le_abs_self _) (abs_nonneg _)
-  haveI : ENNReal.HolderTriple 4 4 2 := ⟨by
+  have : ENNReal.HolderTriple 4 4 2 := ⟨by
     have h4 : (4 : ℝ≥0∞) = 2 * 2 := by norm_num
     rw [h4, ENNReal.mul_inv (Or.inl two_ne_zero) (Or.inl ENNReal.ofNat_ne_top), ← mul_add,
       ENNReal.HolderConjugate.inv_add_inv_eq_one 2 2, mul_one]⟩
   have hprod (i : Fin (n false)) (j : Fin (n true)) :
       MemLp (fun W : WIdx slowMinTwoSpec n → ℝ =>
-        W ⟨1, i, j⟩ * max (execute slowMinTwoSpec n W 1 0 j) 0) 2 (law slowMinTwoSpec n) :=
-    (hcoord ⟨1, i, j⟩).fun_mul (hrelu j)
+        W ⟨(1 : Fin 2), i, j⟩ * max (execute slowMinTwoSpec n W 1 0 j) 0) 2 (law slowMinTwoSpec n) :=
+    (hcoord ⟨(1 : Fin 2), i, j⟩).fun_mul (hrelu j)
   have h2 (i : Fin (n false)) :
       MemLp (fun W : WIdx slowMinTwoSpec n → ℝ => execute slowMinTwoSpec n W 2 1 i) 2 (law slowMinTwoSpec n) := by
     have heq2 : (fun W : WIdx slowMinTwoSpec n → ℝ => execute slowMinTwoSpec n W 2 1 i) =
         fun W => (1 / Real.sqrt (n true)) *
-          ∑ j : Fin (n true), W ⟨1, i, j⟩ * max (execute slowMinTwoSpec n W 1 0 j) 0 :=
+          ∑ j : Fin (n true), W ⟨(1 : Fin 2), i, j⟩ * max (execute slowMinTwoSpec n W 1 0 j) 0 :=
       funext (hexec2 i)
     rw [heq2]
     exact (memLp_finsetSum Finset.univ fun j _ => hprod i j).const_mul' (1 / Real.sqrt (n true))
@@ -675,7 +675,7 @@ theorem vardim_shared_adversarial_fields :
     rw [hcomp, ← Measure.map_map (measurable_pi_apply (0 : Fin (slowMinInputs.d + 2))) (measurable_pi_apply 0),
       Measure.infinitePi_map_eval]
     exact (measurePreserving_eval (fun _ : Fin (slowMinInputs.d + 2) => gaussianReal 0 1) 0).map_eq
-  haveI : NullSingletonClass ((Forward.sharedLaw (slowMinInputs.d + 2)).map Y) := by
+  have : NullSingletonClass ((Forward.sharedLaw (slowMinInputs.d + 2)).map Y) := by
     rw [hY_law]
     exact nullSingletonClass_gaussianReal one_ne_zero
   obtain ⟨D, hDm, hfreq⟩ := exists_twoAtom_fields_frequently_far (Forward.sharedLaw (slowMinInputs.d + 2))

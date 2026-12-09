@@ -418,7 +418,7 @@ theorem vardim_box_conditional_as.{v} (c : C) (R : ℝ) : BoxConditionalAS.{v} S
     ENNReal.toReal_le_of_le_ofReal (mul_nonneg hK (zpow_nonneg hpos.le _)) (htail N.val N.property)
   have hpow : ((minDim N.val : ℝ) ^ (-((2 * s : ℕ) : ℤ))) ^ (1 / 2 : ℝ) =
       (minDim N.val : ℝ) ^ (-(s : ℤ)) := by
-    have hexp : ((-((2 * s : ℕ) : ℤ) : ℝ) * (1 / 2 : ℝ)) = (-(s : ℤ) : ℝ) := by
+    have hexp : (((-((2 * s : ℕ) : ℤ) : ℤ) : ℝ) * (1 / 2 : ℝ)) = (((-(s : ℤ)) : ℤ) : ℝ) := by
       push_cast
       ring
     rw [← Real.rpow_intCast_mul hpos.le, hexp, Real.rpow_intCast]
